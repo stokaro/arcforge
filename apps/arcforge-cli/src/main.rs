@@ -8,8 +8,8 @@ use arcforge_core::archive::{
     ArchiveCapability, ArchiveEdits, ArchiveError, ArchiveLimits, ArchiveSnapshot,
     CancellationToken, EntryId, ExtractionLimits, ExtractionReport, ExtractionSelection,
     ExtractionStatus, FilenameChoice, FilenameEncoding, FilenamePolicy, IntegrityFailure,
-    IntegrityMode, NameState, RenameTarget, StreamLimits, escape_display, extract_archive,
-    inspect_archive, open_archive, plan_rename, preview_entry, save_archive_copy,
+    IntegrityMode, NameCandidateId, NameState, RenameTarget, StreamLimits, escape_display,
+    extract_archive, inspect_archive, open_archive, plan_rename, preview_entry, save_archive_copy,
     save_without_entries, supports_zip_removal,
 };
 use arcforge_core::{
@@ -42,6 +42,7 @@ Options:
   --filename-encoding-mode MODE  fallback (default) or force (explicit recovery)
   --entry-encoding ID=NAME   Override an entry's fallback; requires --metadata-revision
   --recover-entry ID=NAME    Override an entry's declarations; requires --metadata-revision
+  --entry-name ID=CANDIDATE  Select a listed name representation; requires --metadata-revision
   --metadata-revision SHA256  Require the metadata revision reported by list/info
   --entry ID                 Repeat for extract, delete, test and hash
   --expect SHA256            Verify the expected digest (hash of one entry)
@@ -52,7 +53,9 @@ Options:
   --                         End options; use before an option-like archive path
 
 Entry IDs are central-directory ordinals scoped to a snapshot, never filenames.
-Metadata revisions bind retained directory bytes; they are not whole-file hashes.
+Metadata revisions bind retained central/local metadata; they are not whole-file hashes.
+Use list --json to inspect original header evidence and selectable name candidates.
+--entry-name selects a validated representation; --recover-entry decodes raw bytes.
 Unmarked non-ASCII names use a visible provisional CP437 fallback. Filename choices
 do not change file contents or the archive. Preview is complete and CRC-checked;
 oversized entries, encrypted content and other compression methods are rejected.
@@ -188,8 +191,10 @@ fn archive_options(
         let option = argument.to_str();
         if !positional && option.is_some_and(|value| value.starts_with('-')) {
             let option = option.expect("checked UTF-8 option");
-            if !matches!(option, "--entry-encoding" | "--recover-entry" | "--entry")
-                && !seen.insert(option)
+            if !matches!(
+                option,
+                "--entry-encoding" | "--recover-entry" | "--entry-name" | "--entry"
+            ) && !seen.insert(option)
             {
                 return Err(format!("{option} may be supplied only once"));
             }
@@ -207,6 +212,7 @@ fn archive_options(
                     | "--filename-encoding-mode"
                     | "--entry-encoding"
                     | "--recover-entry"
+                    | "--entry-name"
                     | "--entry"
                     | "--folder"
                     | "--name"
@@ -252,6 +258,24 @@ fn archive_options(
                     let choice = FilenameChoice {
                         encoding: encoding(label, !recovery)?,
                         recovery,
+                        ..FilenameChoice::default()
+                    };
+                    if policy.entries.insert(id, choice).is_some() {
+                        return Err(format!("entry {id} has more than one filename override"));
+                    }
+                }
+                "--entry-name" => {
+                    let (id, candidate) = value
+                        .split_once('=')
+                        .ok_or("entry name must be ID=CANDIDATE")?;
+                    let id = id
+                        .parse::<u64>()
+                        .map_err(|_| "entry ID must be an unsigned integer")?;
+                    let representation = NameCandidateId::parse(candidate)
+                        .ok_or("unknown filename candidate; use a token from list --json")?;
+                    let choice = FilenameChoice {
+                        representation: Some(representation),
+                        ..FilenameChoice::default()
                     };
                     if policy.entries.insert(id, choice).is_some() {
                         return Err(format!("entry {id} has more than one filename override"));
@@ -442,6 +466,20 @@ fn archive_operation(
                     entry.name.state,
                     escape_display(&entry.name.display)
                 );
+                if let Some(candidate) = entry.name.selected_candidate {
+                    let _ = writeln!(text, "  Selected name evidence: {candidate}");
+                }
+                if matches!(entry.name.state, NameState::Conflict | NameState::Invalid) {
+                    for candidate in &entry.name.candidates {
+                        let _ = writeln!(
+                            text,
+                            "  Name candidate {}={}: {}",
+                            entry.id,
+                            candidate.id,
+                            escape_display(&candidate.display)
+                        );
+                    }
+                }
             }
             Output { code: 0, text }
         }

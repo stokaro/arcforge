@@ -102,6 +102,7 @@ pub(crate) struct Session {
     saved_copy: PathBuf,
     entry_menu_click_sent: bool,
     rename_input_sent: bool,
+    filename_selection_sent: bool,
     pending_input: VecDeque<egui::Event>,
 }
 
@@ -145,6 +146,7 @@ impl Session {
             saved_copy,
             entry_menu_click_sent: false,
             rename_input_sent: false,
+            filename_selection_sent: false,
             pending_input: VecDeque::new(),
         })
     }
@@ -216,6 +218,37 @@ impl Session {
         let ready = match workspace.prepare_native_capture(scene, context, &self.saved_copy) {
             Ok(Some(ready)) => ready,
             Ok(None) => {
+                if matches!(scene, Scene::FilenameConflict | Scene::FilenameSelected)
+                    && self.pending_input.is_empty()
+                    && let Some((control, clip)) = workspace.capture_filename_control()
+                {
+                    if !clip.contains_rect(control) {
+                        self.pending_input
+                            .push_back(egui::Event::PointerMoved(clip.center()));
+                        self.pending_input.push_back(egui::Event::MouseWheel {
+                            unit: egui::MouseWheelUnit::Point,
+                            delta: egui::vec2(
+                                0.0,
+                                (clip.center().y - control.center().y).clamp(-600.0, 600.0),
+                            ),
+                            phase: egui::TouchPhase::Move,
+                            source: egui::MouseWheelSource::Wheel,
+                            modifiers: egui::Modifiers::NONE,
+                        });
+                    } else if scene == Scene::FilenameSelected && !self.filename_selection_sent {
+                        self.filename_selection_sent = true;
+                        let pos = control.center();
+                        self.pending_input.push_back(egui::Event::PointerMoved(pos));
+                        for pressed in [true, false] {
+                            self.pending_input.push_back(egui::Event::PointerButton {
+                                pos,
+                                button: egui::PointerButton::Primary,
+                                pressed,
+                                modifiers: egui::Modifiers::NONE,
+                            });
+                        }
+                    }
+                }
                 if scene == Scene::EntryMenu
                     && !self.entry_menu_click_sent
                     && let Some(pos) = workspace.capture_entry_menu_position()
@@ -466,6 +499,19 @@ fn scene_metadata(
             value["discard_prompt"] = json!(edit.discard_prompt);
             value["native_picker_pending"] = json!(edit.picker_pending);
             value["workspace_error"] = json!(edit.error);
+        }
+        ReadyScene::Filename(filename) => {
+            value["archive_open"] = json!(true);
+            value["snapshot_id"] = json!(filename.snapshot_id);
+            value["metadata_revision"] = json!(filename.metadata_revision);
+            value["selected_entry_id"] = json!(filename.entry_id);
+            value["selected_entry_name"] = json!(filename.entry_name);
+            value["filename_state"] = json!(filename.name_state);
+            value["filename_candidate_count"] = json!(filename.candidate_count);
+            value["filename_selected_candidate"] = json!(filename.selected_candidate);
+            value["filename_control_visible"] = json!(filename.control_visible);
+            value["pending_deletions"] = json!(0);
+            value["pending_renames"] = json!(0);
         }
         #[cfg(target_os = "macos")]
         ReadyScene::OpenPanelRequested => {

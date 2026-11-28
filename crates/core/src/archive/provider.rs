@@ -27,12 +27,13 @@ use zip::{HasZipMetadata, ZipReadOptions};
 use super::{
     ArchiveCapability, ArchiveContents, ArchiveEdits, ArchiveEntry, ArchiveError, ArchiveLimits,
     ArchiveSession, ArchiveStream, CancellationToken, EntryAccess, EntryId, EntryKind,
-    EntryPreview, FilenameChoice, FilenamePolicy, FormatCapabilities, NameProvenance, NameState,
-    OpenedArchive, ProviderDescriptor, ProviderSource, StreamLimits, WrittenArchive, resolve_name,
+    EntryPreview, FilenameChoice, FilenamePolicy, FormatCapabilities, HeaderNameEvidence,
+    NameState, OpenedArchive, ProviderDescriptor, ProviderSource, StreamLimits, WrittenArchive,
+    resolve_names,
 };
 use headers::{
-    CentralRecord, Footer, checked_end, invalid, preflight, read_central, u16_at, u32_at, u64_at,
-    zip64_extra, zip64_value,
+    CentralRecord, Footer, LocalRecord, checked_end, invalid, preflight, read_central, read_local,
+    u16_at, u32_at, u64_at, zip64_extra, zip64_value,
 };
 use io::BudgetReader;
 
@@ -112,7 +113,7 @@ impl super::ArchiveProvider for ZipProvider {
         };
         Ok(OpenedArchive {
             format: variant.into(),
-            metadata_revision: hex(&opened.source.fingerprint),
+            metadata_revision: hex(&opened.source.metadata_revision),
             contents: opened.contents,
             disabled,
             session: Arc::new(opened.source),
@@ -126,7 +127,10 @@ struct SourceState {
     // Keeping this original handle alive prevents filesystem identity reuse.
     identity: Handle,
     stamp: SourceStamp,
+    // Central-directory/footer digest, checked before reading local evidence.
     fingerprint: [u8; 32],
+    metadata_revision: [u8; 32],
+    metadata_bytes: u64,
     footer: Footer,
     records: Vec<ProviderRecord>,
 }
@@ -158,6 +162,7 @@ impl SourceState {
 #[derive(Debug)]
 struct ProviderRecord {
     raw: CentralRecord,
+    local: LocalRecord,
     metadata: OwnedZipFileEntry,
 }
 
@@ -296,8 +301,8 @@ fn read_zip(
     let count = usize::try_from(footer.count).map_err(|_| {
         ArchiveError::LimitExceeded("entry count does not fit this platform".into())
     })?;
-    let mut records = Vec::new();
-    records.try_reserve(count).map_err(|_| {
+    let mut central_records = Vec::new();
+    central_records.try_reserve(count).map_err(|_| {
         ArchiveError::LimitExceeded("could not reserve bounded entry metadata".into())
     })?;
     let files = archive.files()?;
@@ -331,17 +336,40 @@ fn read_zip(
             "entry extent",
         )?;
         next_offset = raw.next_offset;
-        records.push(ProviderRecord { raw, metadata });
+        central_records.push((raw, metadata));
     }
     if next_offset != directory_end || files.next().is_some() {
         return invalid("central-directory count and byte extent disagree");
     }
     files.reader_mut().resume_file_reads()?;
+    let mut records = Vec::with_capacity(count);
+    let mut metadata_bytes = footer.directory_size + footer.comment.len() as u64;
+    for (raw, metadata) in central_records {
+        files.reader_mut().check()?;
+        let local = read_local(
+            files.reader_mut(),
+            &raw,
+            footer.directory_offset,
+            limits.max_metadata_bytes.saturating_sub(metadata_bytes),
+        )?;
+        metadata_bytes += local.metadata_len(); // bounded by the remaining allowance
+        records.push(ProviderRecord {
+            raw,
+            local,
+            metadata,
+        });
+    }
     check_source_identity(files.reader_mut(), &path, &identity, &stamp)?;
     if metadata_fingerprint(files.reader_mut(), &footer)? != fingerprint {
         return Err(ArchiveError::SourceChanged);
     }
+    // Bind the returned snapshot to the same local bytes used for resolution,
+    // including when a writer restored the file's timestamp during discovery.
+    for record in &records {
+        verify_local_evidence(files.reader_mut(), record)?;
+    }
     check_source_identity(files.reader_mut(), &path, &identity, &stamp)?;
+    let metadata_revision = evidence_revision(&fingerprint, &records);
     let name_timeout = files.reader_mut().remaining_time();
     let (entries, compressed_size, uncompressed_size) =
         build_entries(&records, policy, cancel, name_timeout)?;
@@ -358,6 +386,8 @@ fn read_zip(
             identity,
             stamp,
             fingerprint,
+            metadata_revision,
+            metadata_bytes,
             footer,
             records,
         },
@@ -482,11 +512,7 @@ fn preview_zip_entry(
     }
     if source.footer.directory_size > limits.max_central_directory_bytes
         || source.records.len() as u64 > limits.max_entries
-        || source
-            .footer
-            .directory_size
-            .checked_add(source.footer.comment.len() as u64)
-            .is_none_or(|size| size > limits.max_metadata_bytes)
+        || source.metadata_bytes > limits.max_metadata_bytes
     {
         return Err(ArchiveError::LimitExceeded(
             "snapshot exceeds operation metadata limits".into(),
@@ -620,11 +646,14 @@ fn build_entries(
         }
         entries.push(ArchiveEntry {
             id,
-            name: resolve_name(&raw.name, raw.flags(), &raw.extra, policy.choice_for(id)),
+            name: resolve_record_name(record, policy.choice_for(id)),
             raw_name_hex: hex(&raw.name),
             raw_extra_hex: hex(&raw.extra),
             raw_comment_hex: hex(&raw.comment),
             flags: raw.flags(),
+            raw_local_name_hex: hex(&record.local.name),
+            raw_local_extra_hex: hex(&record.local.extra),
+            local_flags: record.local.flags(),
             compressed_size: raw.compressed_size,
             size: raw.size,
             compression_method: raw.method(),
@@ -734,7 +763,7 @@ fn encrypted(record: &ProviderRecord) -> bool {
 
 fn snapshot_warnings() -> Vec<String> {
     vec![
-        "Read-only metadata snapshot. Local headers are checked when a selected entry is previewed or streamed.".into(),
+        "Read-only metadata snapshot with retained local and central filename evidence. Selected entry structure is rechecked before placement.".into(),
         "Listing does not verify payloads. CRC is verified only for successful complete entry reads.".into(),
     ]
 }
@@ -791,7 +820,61 @@ fn verify_source(reader: &mut BudgetReader, source: &SourceState) -> Result<(), 
     if metadata_fingerprint(reader, &source.footer)? != source.fingerprint {
         return Err(ArchiveError::SourceChanged);
     }
+    for record in &source.records {
+        verify_local_evidence(reader, record)?;
+    }
     check_source_identity(reader, &source.path, &source.identity, &source.stamp)
+}
+
+fn evidence_revision(central: &[u8; 32], records: &[ProviderRecord]) -> [u8; 32] {
+    let mut hash = Sha256::new();
+    hash.update(b"arcforge-zip-name-evidence-v1\0");
+    hash.update(central);
+    for record in records {
+        hash.update(record.raw.local_offset.to_le_bytes());
+        hash.update(record.local.metadata_len().to_le_bytes());
+        hash.update(record.local.fingerprint);
+    }
+    hash.finalize().into()
+}
+
+/// Re-read only the original bounded extent, never lengths changed by a writer.
+fn verify_local_evidence(
+    reader: &mut BudgetReader,
+    record: &ProviderRecord,
+) -> Result<(), ArchiveError> {
+    reader.check()?;
+    reader.seek(SeekFrom::Start(record.raw.local_offset))?;
+    let mut remaining = record.local.metadata_len();
+    let mut hash = Sha256::new();
+    let mut chunk = [0; 16 * 1024];
+    while remaining != 0 {
+        reader.check()?;
+        let size = remaining.min(chunk.len() as u64) as usize;
+        reader.read_exact(&mut chunk[..size])?;
+        hash.update(&chunk[..size]);
+        remaining -= size as u64;
+    }
+    if <[u8; 32]>::from(hash.finalize()) != record.local.fingerprint {
+        return Err(ArchiveError::SourceChanged);
+    }
+    Ok(())
+}
+
+fn resolve_record_name(record: &ProviderRecord, choice: FilenameChoice) -> super::NameResolution {
+    resolve_names(
+        HeaderNameEvidence {
+            raw: &record.raw.name,
+            flags: record.raw.flags(),
+            extra: &record.raw.extra,
+        },
+        Some(HeaderNameEvidence {
+            raw: &record.local.name,
+            flags: record.local.flags(),
+            extra: &record.local.extra,
+        }),
+        choice,
+    )
 }
 
 fn metadata_fingerprint(
@@ -815,92 +898,64 @@ fn metadata_fingerprint(
     Ok(hash.finalize().into())
 }
 
-#[derive(Debug, Eq, PartialEq)]
-struct LocalEvidence {
-    data_start: u64,
-    data_end: u64,
-    extra: Vec<u8>,
-    fingerprint: [u8; 32],
-}
-
-fn validate_local(
+fn validate_local<'a>(
     reader: &mut BudgetReader,
-    record: &ProviderRecord,
+    record: &'a ProviderRecord,
     directory_offset: u64,
     choice: Option<FilenameChoice>,
-) -> Result<LocalEvidence, ArchiveError> {
+) -> Result<&'a LocalRecord, ArchiveError> {
+    verify_local_evidence(reader, record)?;
     let central = &record.raw;
-    checked_end(central.local_offset, 30, directory_offset, "local header")?;
-    let mut local = [0; 30];
-    reader.read_at(central.local_offset, &mut local)?;
-    if local[..4] != *b"PK\x03\x04" {
-        return invalid("selected entry has no local file header");
-    }
-    if u16_at(&local, 6) != central.flags()
-        || u16_at(&local, 8) != central.method()
-        || u16_at(&local, 10) != u16_at(&central.header, 12)
-        || u16_at(&local, 12) != u16_at(&central.header, 14)
+    let local = &record.local;
+    let header = &local.header;
+    // EFS is reconciled with filename declarations. Operational flag
+    // disagreement still cannot change how the payload is read.
+    if (local.flags() ^ central.flags()) & !(1 << 11) != 0
+        || u16_at(header, 8) != central.method()
+        || u16_at(header, 10) != u16_at(&central.header, 12)
+        || u16_at(header, 12) != u16_at(&central.header, 14)
     {
         return invalid(
             "selected local flags, method, or timestamp disagree with central metadata",
         );
     }
-    let name_len = usize::from(u16_at(&local, 26));
-    let extra_len = usize::from(u16_at(&local, 28));
-    let data_start = checked_end(
+    checked_end(
         central.local_offset,
-        30 + name_len as u64 + extra_len as u64,
+        local.metadata_len(),
         directory_offset,
         "local filename and extra fields",
     )?;
-    let data_end = checked_end(
-        data_start,
+    checked_end(
+        local.data_start,
         central.compressed_size,
         directory_offset,
         "selected compressed data",
     )?;
-    let mut name = vec![0; name_len];
-    let mut extra = vec![0; extra_len];
-    reader.read_at(central.local_offset + 30, &mut name)?;
-    reader.read_at(central.local_offset + 30 + name_len as u64, &mut extra)?;
-    if name != central.name {
-        return invalid("selected local and central filename bytes disagree");
-    }
-    let zip64 = zip64_extra(&extra)?;
+    let zip64 = zip64_extra(&local.extra)?;
     let mut position = 0;
-    let size = zip64_value(u32_at(&local, 22), zip64, &mut position)?;
-    let compressed_size = zip64_value(u32_at(&local, 18), zip64, &mut position)?;
+    let size = zip64_value(u32_at(header, 22), zip64, &mut position)?;
+    let compressed_size = zip64_value(u32_at(header, 18), zip64, &mut position)?;
     let descriptor = central.flags() & 8 != 0;
-    if (!descriptor || u32_at(&local, 14) != 0) && u32_at(&local, 14) != central.crc32()
+    if (!descriptor || u32_at(header, 14) != 0) && u32_at(header, 14) != central.crc32()
         || (!descriptor || size != 0) && size != central.size
         || (!descriptor || compressed_size != 0) && compressed_size != central.compressed_size
     {
         return invalid("selected local CRC or sizes disagree with central metadata");
     }
     if let Some(choice) = choice {
-        let local_name = resolve_name(&name, central.flags(), &extra, choice);
-        let central_name = resolve_name(&central.name, central.flags(), &central.extra, choice);
-        if local_name.state == NameState::Conflict || central_name.state == NameState::Conflict {
+        let name = resolve_record_name(record, choice);
+        if name.state == NameState::Conflict {
             return invalid("selected filename declarations conflict");
         }
-        if local_name.provenance == NameProvenance::UnicodePath
-            && local_name.display != central_name.display
+        if (choice.representation.is_some() || local.name != central.name)
+            && name.state != NameState::Resolved
         {
-            return invalid(
-                "local Unicode Path metadata disagrees with the displayed central-directory evidence",
-            );
+            return invalid("selected filename representation is not valid for this entry");
         }
+    } else if local.name != central.name {
+        return invalid("local and central filename bytes disagree without an explicit choice");
     }
-    let mut hash = Sha256::new();
-    hash.update(local);
-    hash.update(name);
-    hash.update(&extra);
-    Ok(LocalEvidence {
-        data_start,
-        data_end,
-        extra,
-        fingerprint: hash.finalize().into(),
-    })
+    Ok(local)
 }
 
 fn validate_descriptor(

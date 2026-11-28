@@ -274,6 +274,7 @@ fn provisional_names_require_an_explicit_choice_before_writing_paths() {
         archive: FilenameChoice {
             encoding: Some(FilenameEncoding::Cp866),
             recovery: false,
+            representation: None,
         },
         ..Default::default()
     };

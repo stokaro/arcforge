@@ -24,6 +24,8 @@ const SCENES: &[(&str, Option<&str>)] = &[
     ("07-save-panel", None),
     ("08-save-collision", None),
     ("09-saved-copy", None),
+    ("14-filename-conflict", None),
+    ("15-filename-selected", None),
     ("03-empty-window", None),
     #[cfg(target_os = "macos")]
     ("04-open-panel", None),
@@ -149,6 +151,21 @@ fn capture(
         "sha256": fixture_hash,
         "original_content": true,
     });
+    let filename_fixture = directory.join("filename-evidence.zip");
+    let mut generate = Command::new(if cfg!(windows) { "python" } else { "python3" });
+    generate
+        .current_dir(root)
+        .arg(root.join("scripts/generate_name_evidence_fixture.py"))
+        .arg(&filename_fixture);
+    crate::run(&mut generate)?;
+    let filename_fixture_hash = file_sha256(&filename_fixture)?;
+    evidence["filename_fixture"] = json!({
+        "file": "filename-evidence.zip",
+        "generator": "scripts/generate_name_evidence_fixture.py",
+        "generator_sha256": file_sha256(&root.join("scripts/generate_name_evidence_fixture.py"))?,
+        "sha256": filename_fixture_hash,
+        "original_content": true,
+    });
     let mac_helper = prepare_mac_helper(root, directory);
     evidence["display_configuration"] = configure_mac_display(&mac_helper, directory);
     let clients = directory.join("client");
@@ -232,6 +249,20 @@ fn capture(
                 let png = clients.join(format!("{scene}.png"));
                 let dimensions = png_dimensions(&png)?;
                 validate_scene(&observed, scene, *entry, dimensions)?;
+                if matches!(*scene, "14-filename-conflict" | "15-filename-selected") {
+                    let current_hash = file_sha256(&filename_fixture)?;
+                    if current_hash != filename_fixture_hash {
+                        return Err(
+                            "filename fixture changed between conflict and selection scenes".into(),
+                        );
+                    }
+                    recorded["fixture_sha256"] = json!(current_hash);
+                }
+                if *scene == "15-filename-selected" {
+                    let before = read_json(&clients.join("14-filename-conflict.json"))?;
+                    validate_filename_transition(&before, &observed)?;
+                    evidence["filename_selection_identity_preserved"] = json!(true);
+                }
                 if *scene == "10-open-in-default-app" {
                     opened_copies = temporary_open_copies(&temporary)?;
                     if opened_copies.len() != 2 {
@@ -318,6 +349,10 @@ fn capture(
         return Err("native capture changed its source ZIP fixture".into());
     }
     evidence["fixture"]["unchanged_after_capture"] = json!(true);
+    if file_sha256(&filename_fixture)? != filename_fixture_hash {
+        return Err("native capture changed its filename-evidence ZIP fixture".into());
+    }
+    evidence["filename_fixture"]["unchanged_after_capture"] = json!(true);
     #[cfg(target_os = "linux")]
     verify_capture_file_handler(root, directory, &fixture, evidence)?;
     verify_saved_copy(root, directory, &fixture, evidence)?;
@@ -389,6 +424,8 @@ fn validate_scene(
         {
             return Err(format!("invalid archive preview provenance for {scene}").into());
         }
+    } else if matches!(scene, "14-filename-conflict" | "15-filename-selected") {
+        validate_filename_state(value, scene)?;
     } else if matches!(scene, "12-rename-editor" | "13-staged-rename") {
         let staged = scene == "13-staged-rename";
         let name = if staged {
@@ -432,6 +469,51 @@ fn validate_scene(
             || value["opened_copy_bytes"] != value["preview_bytes"])
     {
         return Err("file-open scene lacks a verified copy and a successful system handoff".into());
+    }
+    Ok(())
+}
+
+fn validate_filename_state(value: &Value, scene: &str) -> Result<()> {
+    let selected = scene == "15-filename-selected";
+    if value["archive_open"] != true
+        || value["snapshot_id"].as_str().is_none_or(str::is_empty)
+        || value["metadata_revision"].as_str().is_none_or(|revision| {
+            revision.len() != 64
+                || !revision
+                    .bytes()
+                    .all(|byte| byte.is_ascii_digit() || (b'a'..=b'f').contains(&byte))
+        })
+        || value["selected_entry_id"] != 0
+        || value["selected_entry_name"]
+            .as_str()
+            .is_none_or(str::is_empty)
+        || value["filename_state"] != if selected { "resolved" } else { "conflict" }
+        || !value["filename_candidate_count"]
+            .as_u64()
+            .is_some_and(|count| (2..=64).contains(&count))
+        || value["filename_selected_candidate"]
+            != json!(if selected {
+                Some("local-unicode:0")
+            } else {
+                None
+            })
+        || value["filename_control_visible"] != true
+        || value["pending_renames"] != 0
+        || value["pending_deletions"] != 0
+        || (selected && value["selected_entry_name"] != "Local name.txt")
+    {
+        return Err(
+            "filename capture lacks the expected original evidence and explicit selection".into(),
+        );
+    }
+    Ok(())
+}
+
+fn validate_filename_transition(before: &Value, after: &Value) -> Result<()> {
+    for field in ["snapshot_id", "metadata_revision", "selected_entry_id"] {
+        if before[field].is_null() || before[field] != after[field] {
+            return Err(format!("filename selection changed the captured {field}").into());
+        }
     }
     Ok(())
 }
@@ -977,6 +1059,83 @@ mod tests {
         assert!(require_clean_source(&(Some("a".repeat(40)), false)).is_ok());
         assert!(require_clean_source(&(Some("a".repeat(40)), true)).is_err());
         assert!(require_clean_source(&(None, false)).is_err());
+    }
+
+    #[test]
+    fn filename_capture_requires_conflict_then_explicit_original_name_selection() {
+        for (name, selected) in [
+            ("14-filename-conflict", false),
+            ("15-filename-selected", true),
+        ] {
+            let mut observed = scene();
+            observed["scene"] = json!(name);
+            observed["selected_entry_id"] = json!(0);
+            observed["selected_entry_name"] = json!(if selected {
+                "Local name.txt"
+            } else {
+                "legacy.txt"
+            });
+            observed["filename_state"] = json!(if selected { "resolved" } else { "conflict" });
+            observed["filename_candidate_count"] = json!(2);
+            observed["filename_selected_candidate"] = json!(if selected {
+                Some("local-unicode:0")
+            } else {
+                None
+            });
+            observed["filename_control_visible"] = json!(true);
+            observed["pending_renames"] = json!(0);
+            observed["pending_deletions"] = json!(0);
+            let validate = |value: &Value| validate_scene(value, name, None, [1280, 800]);
+            assert!(validate(&observed).is_ok());
+            for (key, value) in [
+                ("archive_open", json!(false)),
+                ("selected_entry_id", json!(1)),
+                ("snapshot_id", json!(null)),
+                ("metadata_revision", json!("not-a-revision")),
+                ("filename_state", json!("provisional")),
+                ("filename_candidate_count", json!(1)),
+                ("filename_selected_candidate", json!("central-unicode:0")),
+                ("filename_control_visible", json!(false)),
+                ("pending_renames", json!(1)),
+            ] {
+                let mut invalid = observed.clone();
+                invalid[key] = value;
+                assert!(validate(&invalid).is_err(), "{name}: {key}");
+            }
+            if selected {
+                observed["selected_entry_name"] = json!("legacy.txt");
+                assert!(
+                    validate(&observed).is_err(),
+                    "raw recovery is not a recorded-name selection"
+                );
+            }
+        }
+    }
+
+    #[test]
+    fn filename_selection_cannot_replace_the_snapshot_revision_or_entry() {
+        let before = json!({
+            "snapshot_id": "original-open", "metadata_revision": "ab".repeat(32),
+            "selected_entry_id": 0,
+        });
+        assert!(validate_filename_transition(&before, &before).is_ok());
+        for (field, changed) in [
+            ("snapshot_id", json!("another-open")),
+            ("metadata_revision", json!("cd".repeat(32))),
+            ("selected_entry_id", json!(1)),
+        ] {
+            let mut after = before.clone();
+            after[field] = changed;
+            assert!(
+                validate_filename_transition(&before, &after).is_err(),
+                "{field}"
+            );
+            after[field] = json!(null);
+            assert!(
+                validate_filename_transition(&after, &after).is_err(),
+                "missing {field}"
+            );
+        }
     }
 
     #[test]
