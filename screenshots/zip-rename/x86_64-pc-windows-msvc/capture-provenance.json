@@ -1,0 +1,184 @@
+{
+  "target": "x86_64-pc-windows-msvc",
+  "source_commit": "f951e56ada0cb39e2426ca4e9c366d8c79709719",
+  "github_actions_run": 46156595853,
+  "source_dirty": false,
+  "capture_run_sha256": "b21855f2c8120d69894292af0266125307891539ad6ee056f1701fd9655a739b",
+  "runtime": {
+    "architecture": "x86_64",
+    "environment": {
+      "ARCFORGE_CAPTURE_DISPLAY": "GitHub-hosted native desktop session",
+      "ARCFORGE_CAPTURE_GL_DRIVER": "Mesa 26.3.1 llvmpipe; software OpenGL; CI-only WGL driver",
+      "ARCFORGE_CAPTURE_GL_LIBRARY_PATH": "D:\\a\\arcforge\\arcforge\\target\\x86_64-pc-windows-msvc\\debug\\opengl32.dll",
+      "ARCFORGE_CAPTURE_GL_LIBRARY_SHA256": "7b3235a70bf390d6b15cd3877fa63d3bd303117f162a329ce48f7af5068a4b3b",
+      "ARCFORGE_CAPTURE_GL_LICENSES": "Mesa component licenses (mostly MIT); LLVM Apache-2.0 WITH LLVM-exception",
+      "ARCFORGE_CAPTURE_GL_PACKAGE_SHA256": "08145a3717e0c1be0d97b74b53070f14eb39cb2f7de22f84fe20d1a581299c12",
+      "ARCFORGE_CAPTURE_GL_SOURCE_COMMIT": "73f7cfb6d2ec725d1c036c33eba62f420f87818e",
+      "GITHUB_ACTIONS": "true",
+      "GITHUB_RUN_ATTEMPT": "1",
+      "GITHUB_RUN_ID": "46156595853",
+      "GITHUB_SHA": "f951e56ada0cb39e2426ca4e9c366d8c79709719",
+      "ImageOS": "win25-vs2026",
+      "ImageVersion": "20261123.321.1",
+      "RUNNER_ARCH": "X64",
+      "RUNNER_OS": "Windows"
+    },
+    "os": "windows",
+    "os_version": "Microsoft Windows [Version 10.0.26100.33828]",
+    "renderer": "production Glow backend; no offscreen or alternate renderer",
+    "window": "actual native eframe window with shared platform::native_options"
+  },
+  "build": {
+    "command": [
+      "cargo",
+      "build",
+      "--locked",
+      "--target",
+      "x86_64-pc-windows-msvc",
+      "-p",
+      "arcforge",
+      "--features",
+      "native-capture"
+    ],
+    "feature": "native-capture",
+    "profile": "debug",
+    "release_bundle": false
+  },
+  "binary_sha256": "6a29b240fa77d322f5d315bc59121b730f1768f11ef59bdeaeb8c4b1b142c3dc",
+  "fixture": {
+    "file": "workspace-demo.zip",
+    "generator": "scripts/generate_ui_fixture.py --images",
+    "generator_sha256": "f08427b3389702f953b7bbf84c14dc37dfe1a82b982864f3897ac7290a157aec",
+    "original_content": true,
+    "sha256": "eef9fd6de48a3e465ab99dae9cdb5df13353e25056fe9365584d9e722d0da70e",
+    "unchanged_after_capture": true
+  },
+  "saved_copy": {
+    "file": "workspace-demo-edited.zip",
+    "removed_entry": "Photos/Color-study.png",
+    "renamed_entry": {
+      "from": "Documents/Guide.txt",
+      "to": "Documents/Handbook.txt"
+    },
+    "sha256": "8b97eceee66e86a0700ba16931aa043e3926181571a2331d7120fa34e7feb028",
+    "verified_independently_with": "Python zipfile"
+  },
+  "temporary_open_cleanup": {
+    "copies_observed": 2,
+    "native_exit_code": 0,
+    "remaining_after_exit": 0,
+    "retained_after_archive_close": true,
+    "unrelated_directory_preserved": true
+  },
+  "original_payload_sha256": "3654e1e91695ee3ed1a44d373e5ef47d0b7a905a3be6de435342599eb2e6f225",
+  "scenes": [
+    {
+      "file": "01-inline-rename.png",
+      "scene": "12-rename-editor",
+      "capture_kind": "native application client area",
+      "metadata_sha256": "841f57efae4210b9af2390e35b4fa777de0c67e7e77bdd9d7398d6e598a26143",
+      "sha256": "701c22e6efa86b0f694f07b89ada45c27ac0b6e0c044b2be92f4756e0a87cd7a",
+      "pixel_dimensions": [
+        1024,
+        768
+      ],
+      "scale": 1.0,
+      "theme": "light",
+      "viewport": {
+        "focused": true,
+        "inner_rect_points": [
+          86.0,
+          109.0,
+          1024.0,
+          768.0
+        ],
+        "minimized": false,
+        "native_pixels_per_point": 1.0,
+        "occluded": null,
+        "outer_rect_points": [
+          78.0,
+          78.0,
+          1040.0,
+          807.0
+        ]
+      },
+      "fonts": {
+        "regular": {
+          "embedded": false,
+          "face_index": 0,
+          "font_name": "Segoe UI",
+          "source_path": "C:\\Windows\\Fonts\\segoeui.ttf",
+          "variation_coordinates": [],
+          "weight": 400.0
+        },
+        "semibold": {
+          "embedded": false,
+          "face_index": 0,
+          "font_name": "Segoe UI Semibold",
+          "source_path": "C:\\Windows\\Fonts\\seguisb.ttf",
+          "variation_coordinates": [],
+          "weight": 600.0
+        }
+      },
+      "process_id": 4060,
+      "entry_id": 1,
+      "entry": "Documents/Guide.txt",
+      "editor": "Guide.txt",
+      "pending_renames": 0
+    },
+    {
+      "file": "02-staged-rename.png",
+      "scene": "13-staged-rename",
+      "capture_kind": "native application client area",
+      "metadata_sha256": "e506a1d8577035fef9dbca0c8d82acbf32b23a7e04599e8ffbb416cf24f9c440",
+      "sha256": "6feab7fe1e2743cb4a875e9a78a4b91e642f860cfb7e47001d6f59dcfd3cdcbd",
+      "pixel_dimensions": [
+        1024,
+        768
+      ],
+      "scale": 1.0,
+      "theme": "light",
+      "viewport": {
+        "focused": true,
+        "inner_rect_points": [
+          86.0,
+          109.0,
+          1024.0,
+          768.0
+        ],
+        "minimized": false,
+        "native_pixels_per_point": 1.0,
+        "occluded": null,
+        "outer_rect_points": [
+          78.0,
+          78.0,
+          1040.0,
+          807.0
+        ]
+      },
+      "fonts": {
+        "regular": {
+          "embedded": false,
+          "face_index": 0,
+          "font_name": "Segoe UI",
+          "source_path": "C:\\Windows\\Fonts\\segoeui.ttf",
+          "variation_coordinates": [],
+          "weight": 400.0
+        },
+        "semibold": {
+          "embedded": false,
+          "face_index": 0,
+          "font_name": "Segoe UI Semibold",
+          "source_path": "C:\\Windows\\Fonts\\seguisb.ttf",
+          "variation_coordinates": [],
+          "weight": 600.0
+        }
+      },
+      "process_id": 4060,
+      "entry_id": 1,
+      "entry": "Documents/Handbook.txt",
+      "editor": null,
+      "pending_renames": 1
+    }
+  ]
+}

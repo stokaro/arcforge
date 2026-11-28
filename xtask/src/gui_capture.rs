@@ -14,7 +14,9 @@ use crate::{Options, Result};
 const SCENES: &[(&str, Option<&str>)] = &[
     ("01-text-preview", Some("Documents/Guide.txt")),
     ("11-entry-context-menu", Some("Documents/Guide.txt")),
-    ("10-open-in-default-app", Some("Documents/Guide.txt")),
+    ("12-rename-editor", None),
+    ("13-staged-rename", None),
+    ("10-open-in-default-app", Some("Documents/Handbook.txt")),
     ("02-image-preview", Some("Photos/Color-study.png")),
     ("05-staged-delete", None),
     ("06-discard-prompt", None),
@@ -30,7 +32,7 @@ const PROCESS_DEADLINE: Duration = Duration::from_secs(150);
 const MAX_FILE_BYTES: u64 = 64 * 1024 * 1024;
 const NEIGHBOR_TEMP_DIRECTORY: &str = "arcforge-open-capture-neighbor";
 const NEIGHBOR_TEMP_CONTENTS: &[u8] = b"Outside the ArcForge session";
-const TEMPORARY_GUIDE: &str = "entry/Documents/Guide.txt";
+const TEMPORARY_HANDBOOK: &str = "entry/Documents/Handbook.txt";
 
 pub(crate) fn run(root: &Path, options: &Options) -> Result<()> {
     let host = crate::package::host_target(root)?;
@@ -240,7 +242,7 @@ fn capture(
                         .into());
                     }
                     for copy in &opened_copies {
-                        let file = fs::metadata(copy.join(TEMPORARY_GUIDE))?;
+                        let file = fs::metadata(copy.join(TEMPORARY_HANDBOOK))?;
                         if !file.is_file()
                             || Some(file.len()) != observed["opened_copy_bytes"].as_u64()
                         {
@@ -260,7 +262,7 @@ fn capture(
                         );
                     }
                     for copy in &opened_copies {
-                        if !copy.join(TEMPORARY_GUIDE).is_file() {
+                        if !copy.join(TEMPORARY_HANDBOOK).is_file() {
                             return Err("closing the archive removed an opened file".into());
                         }
                     }
@@ -387,6 +389,22 @@ fn validate_scene(
         {
             return Err(format!("invalid archive preview provenance for {scene}").into());
         }
+    } else if matches!(scene, "12-rename-editor" | "13-staged-rename") {
+        let staged = scene == "13-staged-rename";
+        let name = if staged {
+            "Documents/Handbook.txt"
+        } else {
+            "Documents/Guide.txt"
+        };
+        if value["archive_open"] != true
+            || value["snapshot_id"].as_str().is_none_or(str::is_empty)
+            || value["selected_entry_id"].as_u64().is_none()
+            || value["selected_entry_name"] != name
+            || value["pending_renames"] != u8::from(staged)
+            || value["rename_editor_text"] != json!(if staged { None } else { Some("Guide.txt") })
+        {
+            return Err("rename capture lacks the intended focused editor or staged name".into());
+        }
     } else if matches!(
         scene,
         "05-staged-delete" | "06-discard-prompt" | "08-save-collision" | "09-saved-copy"
@@ -433,7 +451,7 @@ fn configure_capture_file_handler(command: &mut Command, directory: &Path) -> Re
     fs::write(
         applications.join("arcforge-capture-reader.desktop"),
         format!(
-            "[Desktop Entry]\nType=Application\nName=ArcForge Capture Reader\nExec=/usr/bin/cp -- %f opened-guide.txt\nPath={working_directory}\nMimeType=text/plain;\nNoDisplay=true\n"
+            "[Desktop Entry]\nType=Application\nName=ArcForge Capture Reader\nExec=/usr/bin/cp -- %f opened-handbook.txt\nPath={working_directory}\nMimeType=text/plain;\nNoDisplay=true\n"
         ),
     )?;
     fs::write(
@@ -454,7 +472,7 @@ fn verify_capture_file_handler(
     fixture: &Path,
     evidence: &mut Value,
 ) -> Result<()> {
-    let opened = directory.join("opened-guide.txt");
+    let opened = directory.join("opened-handbook.txt");
     let mut verify = Command::new("python3");
     verify
         .current_dir(root)
@@ -467,7 +485,7 @@ fn verify_capture_file_handler(
     crate::run(&mut verify)?;
     evidence["file_open_handoff"] = json!({
         "handler": "capture-only XDG text/plain association",
-        "entry": "Documents/Guide.txt",
+        "entry": "Documents/Handbook.txt",
         "received_sha256": file_sha256(&opened)?,
         "verified_independently_with": "Python zipfile",
     });
@@ -484,7 +502,8 @@ fn validate_edit_state(value: &Value, scene: &str) -> Result<()> {
     let error = &value["workspace_error"];
     if value["archive_open"] != true
         || value["archive_name"] != source
-        || value["pending_deletions"] != if saved { 0 } else { 1 }
+        || value["pending_deletions"] != u8::from(!saved)
+        || value["pending_renames"] != u8::from(!saved)
         || value["visible_entry_count"] != 13
         || value["discard_prompt"] != (scene == "06-discard-prompt")
         || value["native_picker_pending"] != (scene == "07-save-panel")
@@ -560,12 +579,14 @@ import zipfile
 
 with zipfile.ZipFile(sys.argv[1]) as source, zipfile.ZipFile(sys.argv[2]) as saved:
     removed = 'Photos/Color-study.png'
-    expected = [name for name in source.namelist() if name != removed]
+    retained = [name for name in source.namelist() if name != removed]
+    renamed = {'Documents/Guide.txt': 'Documents/Handbook.txt'}
+    expected = [renamed.get(name, name) for name in retained]
     if len(source.namelist()) != len(expected) + 1 or saved.namelist() != expected:
-        raise SystemExit('saved copy differs from the expected deletion')
+        raise SystemExit('saved copy differs from the intended rename and deletion')
     if saved.comment != source.comment or saved.testzip() is not None:
         raise SystemExit('saved copy failed archive comment or CRC verification')
-    if any(saved.read(name) != source.read(name) for name in expected):
+    if any(saved.read(new) != source.read(old) for old, new in zip(retained, expected)):
         raise SystemExit('saved copy modified a retained payload')
 "#,
         )
@@ -576,6 +597,7 @@ with zipfile.ZipFile(sys.argv[1]) as source, zipfile.ZipFile(sys.argv[2]) as sav
         "file": "workspace-demo-edited.zip",
         "sha256": file_sha256(&saved)?,
         "removed_entry": "Photos/Color-study.png",
+        "renamed_entry": {"from": "Documents/Guide.txt", "to": "Documents/Handbook.txt"},
         "verified_independently_with": "Python zipfile",
     });
     Ok(())
@@ -932,13 +954,13 @@ mod tests {
     fn file_open_capture_requires_a_handoff_and_the_complete_copy() {
         let mut observed = scene();
         observed["scene"] = json!("10-open-in-default-app");
-        observed["selected_entry_name"] = json!("Documents/Guide.txt");
+        observed["selected_entry_name"] = json!("Documents/Handbook.txt");
         observed["preview_bytes"] = json!(200);
         let validate = |value: &Value| {
             validate_scene(
                 value,
                 "10-open-in-default-app",
-                Some("Documents/Guide.txt"),
+                Some("Documents/Handbook.txt"),
                 [1280, 800],
             )
         };

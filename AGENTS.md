@@ -1,6 +1,6 @@
 # Working on ArcForge
 
-ArcForge provides ZIP/ZIP64 browsing, small-entry previews, and bounded extraction. Classic ZIP supports staged deletion with Undo, Redo and Save As to a new file. See the [ZIP contracts](docs/zip-browser.md) and [implementation epic](https://github.com/stokaro/arcforge/issues/1).
+ArcForge provides ZIP/ZIP64 browsing, small-entry previews, and bounded extraction. Classic ZIP supports staged rename and deletion with Undo, Redo and Save As to a new file. See the [ZIP contracts](docs/zip-browser.md) and [implementation epic](https://github.com/stokaro/arcforge/issues/1).
 
 ## Boundaries
 

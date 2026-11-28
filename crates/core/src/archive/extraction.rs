@@ -298,7 +298,7 @@ fn prepare_plan(
                 prefix.push('/');
             }
             prefix.push_str(component);
-            let key: String = prefix.nfd().default_case_fold().nfd().collect();
+            let key = portable_collision_key(&prefix);
             let last = index + 1 == components.len();
             let directory = !last || entry.kind == EntryKind::Directory;
             if let Some(node) = nodes.get_mut(&key) {
@@ -358,15 +358,28 @@ fn charge_plan(
 }
 
 fn validated_path(entry: &ArchiveEntry, limits: &ExtractionLimits) -> Result<String, ArchiveError> {
-    let fail = |reason: &str| ArchiveError::UnsafeEntryPath {
-        entry_id: entry.id,
-        reason: reason.into(),
-    };
     let name = &entry.name.display;
     let path = if entry.kind == EntryKind::Directory {
         name.strip_suffix('/').unwrap_or(name)
     } else {
         name
+    };
+    validate_portable_path(entry.id, path, limits)?;
+    Ok(path.to_owned())
+}
+
+pub(super) fn portable_collision_key(path: &str) -> String {
+    path.nfd().default_case_fold().nfd().collect()
+}
+
+pub(super) fn validate_portable_path(
+    entry_id: EntryId,
+    path: &str,
+    limits: &ExtractionLimits,
+) -> Result<(), ArchiveError> {
+    let fail = |reason: &str| ArchiveError::UnsafeEntryPath {
+        entry_id,
+        reason: reason.into(),
     };
     if path.is_empty() || path.len() > limits.max_path_bytes {
         return Err(fail(
@@ -421,7 +434,7 @@ fn validated_path(entry: &ArchiveEntry, limits: &ExtractionLimits) -> Result<Str
             return Err(fail("reserved device name"));
         }
     }
-    Ok(path.to_owned())
+    Ok(())
 }
 
 /// Extract into one new directory. `Err` means no destination was created by

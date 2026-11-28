@@ -235,6 +235,181 @@ fn unicode_path(raw_name: &[u8], unicode: &str) -> Vec<u8> {
     extra
 }
 
+#[test]
+fn rename_rewrites_both_names_and_preserves_descriptors_comments_and_unedited_records() {
+    let mut edited = EntryFixture::deflated(b"folder/caf\x82.txt", b"retained compressed payload");
+    edited.extra = unicode_path(&edited.name, "folder/café.txt");
+    edited.comment = b"entry comment".to_vec();
+    edited.descriptor = Some(true);
+    let mut retained = EntryFixture::stored(b"legacy-\x82.txt", b"legacy data");
+    retained.comment = b"legacy \x82".to_vec();
+    let archive_comment = b"archive \x82";
+    let fixture = zip_fixture(&[edited, retained], archive_comment);
+    let archive = TempArchive::new(&fixture.bytes);
+    let source = archive.open();
+    let cancel = CancellationToken::new();
+    let removed = BTreeSet::new();
+    let name = "folder/письмо.txt";
+    let renamed = plan_zip_rename(
+        &source,
+        &removed,
+        ZipRenameTarget::Entry(0),
+        "письмо.txt",
+        &cancel,
+    )
+    .unwrap();
+    let destination = archive.directory.join("renamed.zip");
+    let saved = save_zip_edits(
+        &source,
+        ZipEdits {
+            removed: &removed,
+            renamed: &renamed,
+        },
+        &destination,
+        &StreamLimits::default(),
+        &cancel,
+    )
+    .unwrap();
+    assert_eq!(saved.report.entries_renamed, 1);
+    assert_eq!(saved.report.entries_retained, 2);
+    let entries = &saved.snapshot.entries;
+    assert_eq!(entries[0].name.display, name);
+    assert!(entries[0].raw_extra_hex.is_empty());
+    assert_eq!(
+        entries[0].raw_comment_hex,
+        source.entries[0].raw_comment_hex
+    );
+    assert_eq!(entries[1].raw_name_hex, source.entries[1].raw_name_hex);
+    assert_eq!(
+        entries[1].raw_comment_hex,
+        source.entries[1].raw_comment_hex
+    );
+    assert_eq!(entries[1].flags, source.entries[1].flags);
+    assert_eq!(saved.snapshot.comment_hex, source.comment_hex);
+    assert_eq!(
+        preview(&saved.snapshot, 0).bytes,
+        b"retained compressed payload"
+    );
+
+    let bytes = fs::read(destination).unwrap();
+    let eocd = bytes.len() - 22 - archive_comment.len();
+    let central = u32::from_le_bytes(bytes[eocd + 16..eocd + 20].try_into().unwrap()) as usize;
+    let edited_data_start = 30 + name.len();
+    let old_second = source.entries[1].local_header_offset as usize;
+    let new_second = entries[1].local_header_offset as usize;
+    assert_eq!(&bytes[30..edited_data_start], name.as_bytes());
+    assert_eq!(
+        &bytes[central + 46..central + 46 + name.len()],
+        name.as_bytes()
+    );
+    assert_eq!(
+        u16::from_le_bytes(bytes[6..8].try_into().unwrap()),
+        entries[0].flags
+    );
+    assert_eq!(entries[0].flags, source.entries[0].flags | (1 << 11));
+    assert_eq!(&bytes[28..30], &[0, 0]); // Stale local Unicode Path was removed.
+    assert_eq!(
+        &bytes[edited_data_start..new_second],
+        &fixture.bytes[fixture.data_offsets[0]..old_second]
+    );
+    assert_eq!(
+        &bytes[new_second..central],
+        &fixture.bytes[old_second..fixture.central_offset]
+    );
+    assert_eq!(fs::read(&archive.path).unwrap(), fixture.bytes);
+}
+
+#[test]
+fn rename_refuses_a_legacy_comment_with_a_different_valid_unicode_representation() {
+    let mut entry = EntryFixture::stored(b"guide.txt", b"content");
+    entry.comment = b"legacy comment".to_vec();
+    entry.extra = unicode_path(&entry.comment, "éditorial");
+    entry.extra[..2].copy_from_slice(&0x6375_u16.to_le_bytes());
+    let fixture = zip_fixture(&[entry], b"other encoding");
+    let archive = TempArchive::new(&fixture.bytes);
+    let source = archive.open();
+    let cancel = CancellationToken::new();
+    let removed = BTreeSet::new();
+    assert!(matches!(
+        plan_zip_rename(&source, &removed, ZipRenameTarget::Entry(0), "new.txt", &cancel),
+        Err(ArchiveError::Unsupported(reason)) if reason.contains("comment")
+    ));
+    assert_eq!(fs::read(&archive.path).unwrap(), fixture.bytes);
+}
+
+#[test]
+fn folder_rename_reserves_the_complete_destination_and_preserves_unrelated_duplicates() {
+    let fixture = zip_fixture(
+        &[
+            EntryFixture::stored(b"folder/child.txt", b"inside"),
+            EntryFixture::stored(b"taken/other.txt", b"outside"),
+            EntryFixture::stored(b"same.txt", b"first"),
+            EntryFixture::stored(b"same.txt", b"last"),
+        ],
+        b"",
+    );
+    let archive = TempArchive::new(&fixture.bytes);
+    let source = Arc::new(archive.open());
+    let cancel = CancellationToken::new();
+    let removed = BTreeSet::new();
+    assert!(matches!(
+        plan_zip_rename(
+            &source,
+            &removed,
+            ZipRenameTarget::Folder("folder"),
+            "TAKEN",
+            &cancel
+        ),
+        Err(ArchiveError::PathCollision { .. })
+    ));
+    assert!(
+        plan_zip_rename(
+            &source,
+            &removed,
+            ZipRenameTarget::Folder("/"),
+            "new",
+            &cancel
+        )
+        .is_err()
+    );
+    assert!(
+        plan_zip_rename(
+            &source,
+            &removed,
+            ZipRenameTarget::Entry(0),
+            "../new",
+            &cancel
+        )
+        .is_err()
+    );
+    let renamed = plan_zip_rename(
+        &source,
+        &removed,
+        ZipRenameTarget::Folder("folder/"),
+        "new",
+        &cancel,
+    )
+    .unwrap();
+    let edited = project_zip_names(
+        &source,
+        ZipEdits {
+            removed: &removed,
+            renamed: &renamed,
+        },
+        &cancel,
+    )
+    .unwrap();
+    assert_eq!(edited.entries[0].name.display, "new/child.txt");
+    assert_eq!(edited.entries[0].id, source.entries[0].id);
+    assert_eq!(
+        edited.entries[0].name.provenance,
+        NameProvenance::StagedRename
+    );
+    for id in [2, 3] {
+        assert_eq!(edited.entries[id].name.display, "same.txt");
+    }
+}
+
 fn zip64_fixture() -> ZipFixture {
     zip64_fixture_with_payload(b"small ZIP64 payload")
 }

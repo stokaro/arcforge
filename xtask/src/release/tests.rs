@@ -272,7 +272,7 @@ fn evidence_requires_the_actual_native_command_contract() -> Result<()> {
     let build = build_info(&manifest, target, Some(COMMIT), false);
     let digest = "a".repeat(64);
     let evidence = evidence_fixture(target, &build, &digest);
-    assert_eq!(smoke_commands(target).len(), 9);
+    assert_eq!(smoke_commands(target).len(), 12);
     validate_evidence(&evidence, target, &build, &digest)?;
     for key in ["host_target", "evidence_class"] {
         let mut invalid = evidence.clone();
@@ -288,19 +288,19 @@ fn evidence_requires_the_actual_native_command_contract() -> Result<()> {
     assert!(validate_smoke_output(0, b"wrong version").is_err());
     validate_smoke_output(
         0,
-        format!("ArcForge {VERSION} (zip-staged-delete)\n").as_bytes(),
+        format!("ArcForge {VERSION} (zip-staged-editing)\n").as_bytes(),
     )?;
     assert!(validate_smoke_output(1, br#"{"kind":"commands","data":[]}"#).is_err());
     let command_rows: Vec<_> = [
         "version", "commands", "doctor", "list", "info", "preview", "create", "extract", "test",
-        "update", "convert", "hash", "delete",
+        "update", "convert", "hash", "delete", "rename",
     ]
     .iter()
     .enumerate()
     .map(|(index, name)| {
         json!({
             "name": name,
-            "availability": if index < 6 || matches!(*name, "extract" | "delete") { "implemented" } else { "planned" }
+            "availability": if index < 6 || matches!(*name, "extract" | "delete" | "rename") { "implemented" } else { "planned" }
         })
     })
     .collect();
@@ -320,11 +320,17 @@ fn evidence_requires_the_actual_native_command_contract() -> Result<()> {
     preview["data"]["preview"]["entry_id"] = json!(0);
     validate_smoke_output(8, &serde_json::to_vec(&preview)?)?;
     let mut deletion = json!({"kind":"delete","data":{
-        "entries_removed":1,"entries_retained":1,"bytes_written":100,"retained_crc32_verified":true,
+        "entries_removed":1,"entries_renamed":0,"entries_retained":1,"bytes_written":100,"retained_crc32_verified":true,
     }});
     validate_smoke_output(7, &serde_json::to_vec(&deletion)?)?;
     deletion["data"]["retained_crc32_verified"] = json!(false);
     assert!(validate_smoke_output(7, &serde_json::to_vec(&deletion)?).is_err());
+    let mut rename = json!({"kind":"rename","data":{
+        "entries_removed":0,"entries_renamed":1,"entries_retained":2,"bytes_written":120,"retained_crc32_verified":true,
+    }});
+    validate_smoke_output(9, &serde_json::to_vec(&rename)?)?;
+    rename["data"]["entries_renamed"] = json!(0);
+    assert!(validate_smoke_output(9, &serde_json::to_vec(&rename)?).is_err());
     let extraction = json!({"kind":"extract","data":{"report":{
         "status":"completed","destination_created":true,"entries_planned":2,
         "completed_entries":[0,1],"files_written":2,"directories_created":1,

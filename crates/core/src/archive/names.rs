@@ -138,6 +138,7 @@ pub enum NameProvenance {
     Ascii,
     ProvisionalCp437,
     Recovery,
+    StagedRename,
     EscapedBytes,
 }
 

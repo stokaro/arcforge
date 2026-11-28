@@ -101,6 +101,7 @@ pub(crate) struct Session {
     panel_to_cancel: Option<u32>,
     saved_copy: PathBuf,
     entry_menu_click_sent: bool,
+    rename_input_sent: bool,
     pending_input: VecDeque<egui::Event>,
 }
 
@@ -143,6 +144,7 @@ impl Session {
             panel_to_cancel: None,
             saved_copy,
             entry_menu_click_sent: false,
+            rename_input_sent: false,
             pending_input: VecDeque::new(),
         })
     }
@@ -226,6 +228,23 @@ impl Session {
                             button: egui::PointerButton::Secondary,
                             pressed,
                             modifiers: egui::Modifiers::NONE,
+                        });
+                    }
+                }
+                if scene == Scene::StagedRename
+                    && !self.rename_input_sent
+                    && workspace.capture_rename_active()
+                {
+                    self.rename_input_sent = true;
+                    self.pending_input
+                        .push_back(egui::Event::Text("Handbook".into()));
+                    for pressed in [true, false] {
+                        self.pending_input.push_back(egui::Event::Key {
+                            key: egui::Key::Enter,
+                            physical_key: None,
+                            pressed,
+                            modifiers: egui::Modifiers::NONE,
+                            repeat: false,
                         });
                     }
                 }
@@ -429,12 +448,21 @@ fn scene_metadata(
             value["archive_open"] = json!(false);
             value["native_picker_pending"] = json!(false);
         }
+        ReadyScene::Rename(rename) => {
+            value["archive_open"] = json!(true);
+            value["snapshot_id"] = json!(rename.snapshot_id);
+            value["selected_entry_id"] = json!(rename.entry_id);
+            value["selected_entry_name"] = json!(rename.entry_name);
+            value["rename_editor_text"] = json!(rename.editor_text);
+            value["pending_renames"] = json!(rename.pending_renames);
+        }
         ReadyScene::Editing(edit) => {
             value["archive_open"] = json!(true);
             value["snapshot_id"] = json!(edit.snapshot_id);
             value["archive_name"] = json!(edit.archive_name);
             value["visible_entry_count"] = json!(edit.visible_entry_count);
             value["pending_deletions"] = json!(edit.pending_deletions);
+            value["pending_renames"] = json!(edit.pending_renames);
             value["discard_prompt"] = json!(edit.discard_prompt);
             value["native_picker_pending"] = json!(edit.picker_pending);
             value["workspace_error"] = json!(edit.error);

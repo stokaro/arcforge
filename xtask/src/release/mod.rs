@@ -21,7 +21,8 @@ use unpack::{Directory, read_small, regular_file};
 use crate::{Options, Result};
 
 const EVIDENCE_CLASS: &str = "native-command-smoke";
-const SMOKE_STAGE: &str = "zip-staged-delete";
+const SMOKE_STAGE: &str = "zip-staged-editing";
+const SMOKE_RENAMED_ZIP: &str = "arcforge-smoke-renamed.zip";
 const SMOKE_EXTRACT_DIRECTORY: &str = "arcforge-smoke-output";
 const SMOKE_EDITED_ZIP: &str = "arcforge-smoke-edited.zip";
 const SMOKE_EXTRACT_BYTES: u64 =
@@ -381,6 +382,25 @@ fn smoke_commands(target: &Target) -> Vec<(&str, Vec<&'static str>)> {
             &target.cli,
             vec!["preview", SMOKE_EDITED_ZIP, "--entry", "0", "--json"],
         ),
+        (
+            &target.cli,
+            vec![
+                "rename",
+                "arcforge-smoke.zip",
+                "--entry",
+                "1",
+                "--name",
+                "renamed.txt",
+                "--output",
+                SMOKE_RENAMED_ZIP,
+                "--json",
+            ],
+        ),
+        (&target.cli, vec!["list", SMOKE_RENAMED_ZIP, "--json"]),
+        (
+            &target.cli,
+            vec!["preview", SMOKE_RENAMED_ZIP, "--entry", "1", "--json"],
+        ),
     ]
 }
 
@@ -435,7 +455,7 @@ fn smoke(directory: &Path, target: &Target) -> Result<Vec<Value>> {
         validate_smoke_output(index, &stdout)?;
         if index == 6 {
             validate_extracted_fixture(directory, &fixture)?;
-        } else if index == 8 {
+        } else if matches!(index, 8 | 11) {
             validate_smoke_source(directory, &fixture)?;
         }
         checks.push(json!({
@@ -488,6 +508,7 @@ fn validate_smoke_output(index: usize, stdout: &[u8]) -> Result<()> {
                 .ok_or("commands response has no array")?;
             let implemented = [
                 "version", "commands", "doctor", "list", "info", "preview", "extract", "delete",
+                "rename",
             ];
             let planned = ["create", "test", "update", "convert", "hash"];
             let mut names = BTreeSet::new();
@@ -525,22 +546,27 @@ fn validate_smoke_output(index: usize, stdout: &[u8]) -> Result<()> {
                 || value["data"]["archive_provider_count"] != 1
                 || value["data"]["supported_archive_formats"] != json!(["zip", "zip64"])
                 || value["data"]["providers"][0]["operations"]
-                    != json!(["list", "info", "preview", "extract", "delete"])
+                    != json!(["list", "info", "preview", "extract", "delete", "rename"])
                 || value["data"]["providers"][0]["extraction_compression"]
                     != json!(["stored", "deflate"])
                 || value["data"]["providers"][0]["write"] != false
                 || value["data"]["providers"][0]["encrypted_content"] != false)
         {
             return Err("unpacked CLI violated the ZIP capability contract".into());
-        } else if index == 4 {
+        } else if matches!(index, 4 | 10) {
             let entries = &value["data"]["entries"];
             let revision = value["data"]["metadata_revision"].as_str().unwrap_or("");
+            let second_name = if index == 4 {
+                "folder/Привет.txt"
+            } else {
+                "folder/renamed.txt"
+            };
             if value["kind"] != "list"
                 || entries.as_array().map(Vec::len) != Some(2)
                 || entries[0]["id"] != 0
                 || entries[1]["id"] != 1
                 || entries[0]["name"]["display"] != "hello.txt"
-                || entries[1]["name"]["display"] != "folder/Привет.txt"
+                || entries[1]["name"]["display"] != second_name
                 || entries[0]["raw_name_hex"] != "68656c6c6f2e747874"
                 || entries[1]["compression_method"] != 8
                 || revision.len() != 64
@@ -548,9 +574,9 @@ fn validate_smoke_output(index: usize, stdout: &[u8]) -> Result<()> {
             {
                 return Err("unpacked CLI could not list the independent ZIP fixture".into());
             }
-        } else if matches!(index, 5 | 8)
+        } else if matches!(index, 5 | 8 | 11)
             && (value["kind"] != "preview"
-                || value["data"]["preview"]["entry_id"] != u8::from(index == 5)
+                || value["data"]["preview"]["entry_id"] != u8::from(index != 8)
                 || value["data"]["preview"]["text"] != "Привет из ZIP.\n"
                 || value["data"]["preview"]["crc32_verified"] != true)
         {
@@ -573,11 +599,14 @@ fn validate_smoke_output(index: usize, stdout: &[u8]) -> Result<()> {
                         .into(),
                 );
             }
-        } else if index == 7 {
+        } else if matches!(index, 7 | 9) {
             let report = &value["data"];
-            if value["kind"] != "delete"
-                || report["entries_removed"] != 1
-                || report["entries_retained"] != 1
+            let removed = u8::from(index == 7);
+            let kind = if index == 7 { "delete" } else { "rename" };
+            if value["kind"] != kind
+                || report["entries_removed"] != removed
+                || report["entries_renamed"] != 1 - removed
+                || report["entries_retained"] != 2 - removed
                 || report["retained_crc32_verified"] != true
                 || report["bytes_written"]
                     .as_u64()

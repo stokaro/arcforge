@@ -1,4 +1,4 @@
-//! A bounded, read-only adapter around the pinned zip crate's duplicate-preserving
+//! A bounded adapter around the pinned zip crate's duplicate-preserving
 //! iterator. The small header reads retain original evidence and validate the
 //! allocation/range boundaries; the dependency owns ZIP metadata and decoding.
 
@@ -8,8 +8,10 @@ mod rewrite;
 mod stream;
 
 #[cfg(test)]
-pub(super) use rewrite::rewrite as save_with_publish_hook;
-pub use rewrite::{SavedZip, ZipEditReport, save_zip_without_entries, supports_zip_removal};
+pub(super) use rewrite::rewrite_for_test as save_with_publish_hook;
+pub use rewrite::{
+    SavedZip, ZipEditReport, save_zip_edits, save_zip_without_entries, supports_zip_removal,
+};
 pub use stream::{ArchiveStream, begin_stream};
 
 use std::collections::BTreeMap;
@@ -55,6 +57,52 @@ pub(super) struct SourceState {
 struct ProviderRecord {
     raw: CentralRecord,
     metadata: OwnedZipFileEntry,
+}
+
+pub(super) fn validate_rename_comment(
+    snapshot: &ArchiveSnapshot,
+    id: EntryId,
+) -> Result<(), ArchiveError> {
+    let raw = &snapshot
+        .source_state
+        .records
+        .get(id as usize)
+        .ok_or(ArchiveError::EntryNotFound(id))?
+        .raw;
+    // EFS covers both the filename and entry comment. Legacy ASCII bytes
+    // survive that transition only when there is no different Unicode comment.
+    let compatible = if raw.flags() & (1 << 11) != 0 {
+        std::str::from_utf8(&raw.comment).is_ok()
+    } else {
+        raw.comment.is_ascii() && !has_alternate_unicode_comment(raw)
+    };
+    if compatible {
+        Ok(())
+    } else {
+        Err(ArchiveError::Unsupported(format!(
+            "entry {id} has a comment incompatible with a UTF-8 rename"
+        )))
+    }
+}
+
+fn has_alternate_unicode_comment(raw: &CentralRecord) -> bool {
+    let crc = crc32fast::hash(&raw.comment);
+    let mut fields = raw.extra.as_slice();
+    // Central-directory preflight verified the containing extra-field lengths.
+    while !fields.is_empty() {
+        let (field, rest) = fields.split_at(4 + usize::from(u16_at(fields, 2)));
+        fields = rest;
+        let payload = &field[4..];
+        if u16_at(field, 0) == 0x6375
+            && payload.len() >= 5
+            && payload[0] == 1
+            && u32_at(payload, 1) == crc
+            && std::str::from_utf8(&payload[5..]).is_ok_and(|text| text.as_bytes() != raw.comment)
+        {
+            return true;
+        }
+    }
+    false
 }
 
 #[derive(Clone, Debug, Eq, PartialEq)]

@@ -5,6 +5,7 @@ mod filesystem;
 mod jobs;
 mod open_file;
 mod preview_image;
+mod rename;
 mod row_menu;
 pub mod typography;
 
@@ -64,6 +65,7 @@ pub enum WorkspaceCommand {
     CloseArchive,
     CloseWindow,
     DeleteSelected,
+    RenameSelected,
     Undo,
     Redo,
     SaveAs,
@@ -92,6 +94,7 @@ pub struct ToolbarState {
     pub title: String,
     pub dirty: bool,
     pub can_delete: bool,
+    pub can_rename: bool,
     pub can_undo: bool,
     pub can_redo: bool,
     pub can_save_as: bool,
@@ -185,6 +188,8 @@ pub struct ArchiveWorkspace {
     selected_entries: BTreeSet<EntryId>,
     selected_folders: BTreeSet<String>,
     selection_anchor: Option<RowKey>,
+    inline_rename: Option<rename::InlineRename>,
+    visible_rows: std::ops::Range<usize>,
     #[cfg(feature = "native-capture")]
     capture_entry_menu: Option<(egui::Pos2, egui::Id)>,
     view_mode: ViewMode,
@@ -257,6 +262,8 @@ impl ArchiveWorkspace {
             selected_entries: BTreeSet::new(),
             selected_folders: BTreeSet::new(),
             selection_anchor: None,
+            inline_rename: None,
+            visible_rows: 0..0,
             #[cfg(feature = "native-capture")]
             capture_entry_menu: None,
             view_mode: ViewMode::Outline,
@@ -326,6 +333,7 @@ impl ArchiveWorkspace {
             ),
             dirty,
             can_delete: ready && editable && self.selection_count() > 0,
+            can_rename: ready && editable && self.rename_selection_available(),
             can_undo: can_history
                 && self
                     .document
@@ -501,6 +509,7 @@ impl ArchiveWorkspace {
                 }
             }
             WorkspaceCommand::DeleteSelected => self.delete_selection(context),
+            WorkspaceCommand::RenameSelected => self.begin_inline_rename(context),
             WorkspaceCommand::Undo | WorkspaceCommand::Redo if context.text_edit_focused() => {
                 context.input_mut(|input| {
                     input.events.push(egui::Event::Key {
@@ -738,11 +747,23 @@ impl ArchiveWorkspace {
             self.show_search = true;
             ui.memory_mut(|memory| memory.request_focus(egui::Id::unique("archive_search")));
         }
-        if self.workspace_idle()
+        if self.inline_rename.is_none()
+            && self.workspace_idle()
             && !ui.ctx().text_edit_focused()
             && !self.show_open_path
             && !self.extraction.open
         {
+            let rename_key = if cfg!(target_os = "macos") {
+                egui::Key::Enter
+            } else {
+                egui::Key::F2
+            };
+            if !egui::Popup::is_any_open(ui.ctx())
+                && self.toolbar_state().can_rename
+                && ui.input_mut(|input| input.consume_key(egui::Modifiers::NONE, rename_key))
+            {
+                self.begin_inline_rename(ui.ctx());
+            }
             if ui.input_mut(|input| input.consume_key(egui::Modifiers::COMMAND, egui::Key::A)) {
                 self.select_all_visible();
             }
@@ -790,7 +811,9 @@ impl ArchiveWorkspace {
             && !self.native_picker_pending()
             && ui.input_mut(|input| input.consume_key(egui::Modifiers::NONE, egui::Key::Escape))
         {
-            if egui::Popup::is_any_open(ui.ctx()) {
+            if self.inline_rename.take().is_some() {
+                rename::release_editor_focus(ui.ctx());
+            } else if egui::Popup::is_any_open(ui.ctx()) {
                 egui::Popup::close_all(ui.ctx());
             } else if self.file_job_active() {
                 self.cancel();
@@ -880,7 +903,9 @@ impl ArchiveWorkspace {
                 document,
                 rows,
                 folder,
-            }) => self.apply_edit(document, rows, folder),
+                expanded,
+                relocation,
+            }) => self.apply_edit(document, rows, folder, expanded, relocation),
             Ok(Completed::Saved { report, view }) => self.apply_save(report, view),
             Ok(Completed::Filter {
                 rows,
@@ -1038,6 +1063,7 @@ impl ArchiveWorkspace {
             return false;
         }
         self.cancel_worker();
+        self.inline_rename = None;
         let Some(next) = self.generation.checked_add(1) else {
             self.error = Some("Document generation limit reached; restart the application.".into());
             return false;
@@ -1057,6 +1083,7 @@ impl ArchiveWorkspace {
         if self.reject_during_file_job() {
             return;
         }
+        self.inline_rename = None;
         let Some(request) = self.request.checked_add(1) else {
             self.cancel_worker();
             self.error = Some("Request limit reached; close and reopen the archive.".into());
@@ -1562,6 +1589,7 @@ impl ArchiveWorkspace {
         let Some(row) = self.rows.get(index).copied() else {
             return;
         };
+        self.inline_rename = None;
         let key = row_key(&document, row);
         let additive = modifiers.command || modifiers.ctrl;
         let anchor = self.selection_anchor.as_ref().and_then(|anchor| {
@@ -2049,8 +2077,13 @@ impl ArchiveWorkspace {
                 "Delete Selected",
                 WorkspaceCommand::DeleteSelected,
             ),
-            (state.can_undo, "Undo Delete", WorkspaceCommand::Undo),
-            (state.can_redo, "Redo Delete", WorkspaceCommand::Redo),
+            (
+                state.can_rename,
+                "Rename…",
+                WorkspaceCommand::RenameSelected,
+            ),
+            (state.can_undo, "Undo", WorkspaceCommand::Undo),
+            (state.can_redo, "Redo", WorkspaceCommand::Redo),
         ] {
             if ui.add_enabled(enabled, egui::Button::new(label)).clicked() {
                 self.dispatch_command(command, ui.ctx());
@@ -2119,15 +2152,19 @@ impl ArchiveWorkspace {
                             self.cancel();
                         }
                     }
-                    if let Some(document) = &self.document
-                        && document.edits.is_dirty()
-                    {
-                        let count = document.edits.removed.len();
-                        ui.small(format!(
-                            "{count} pending {}",
-                            if count == 1 { "deletion" } else { "deletions" }
-                        ));
-                        ui.separator();
+                    if let Some(document) = &self.document {
+                        for (count, singular, plural) in [
+                            (document.renamed_count, "rename", "renames"),
+                            (document.edits.removed.len(), "deletion", "deletions"),
+                        ] {
+                            if count != 0 {
+                                ui.small(format!(
+                                    "{count} pending {}",
+                                    if count == 1 { singular } else { plural }
+                                ));
+                                ui.separator();
+                            }
+                        }
                     }
                     let selection = self.selection_count();
                     if selection > 0 {
@@ -2478,8 +2515,14 @@ impl ArchiveWorkspace {
                 ui.add_enabled_ui(!self.blocks_selection && self.workspace_idle(), |ui| {
                     let background = ui.painter().add(egui::Shape::Noop);
                     let mut content_origin_y = ui.cursor().top();
-                    let scrolling = egui::ScrollArea::vertical().id_salt("contents_rows").auto_shrink([false, false])
-                        .show_rows(ui, 25.0, self.rows.len(), |ui, range| {
+                    let mut scrolling = egui::ScrollArea::vertical().id_salt("contents_rows").auto_shrink([false, false]);
+                    if let Some(index) = self.inline_rename.as_mut().and_then(|rename| rename.reveal.take())
+                        && !self.visible_rows.contains(&index)
+                    {
+                        scrolling = scrolling.vertical_scroll_offset(index.saturating_sub(3) as f32 * 25.0);
+                    }
+                    let scrolling = scrolling.show_rows(ui, 25.0, self.rows.len(), |ui, range| {
+                            self.visible_rows = range.clone();
                             content_origin_y = ui.max_rect().top() - range.start as f32 * 25.0;
                             for index in range {
                                 let row = self.rows[index];
@@ -2511,7 +2554,10 @@ impl ArchiveWorkspace {
                                     paint_archive_icon(ui.painter(), icon_rect, image_file);
                                 }
                                 let name_rect = egui::Rect::from_min_max(egui::pos2(rect.left() + 48.0 + indent, rect.top()), egui::pos2(rect.left() + columns[0].1, rect.bottom()));
-                                paint_cell(ui, name_rect, &name, color, false);
+                                let editing_name = self.rename_cell(ui, &key, name_rect);
+                                if !editing_name {
+                                    paint_cell(ui, name_rect, &name, color, false);
+                                }
                                 let entry = row.entry.map(|entry| &document.snapshot.entries[entry]);
                                 let totals = row.folder.map(|folder| document.folder_totals[folder]);
                                 let values = [
@@ -2528,6 +2574,9 @@ impl ArchiveWorkspace {
                                     x += cell_width;
                                 }
                                 let response = response.on_hover_text(row_full_path(&document, row));
+                                if editing_name {
+                                    continue;
+                                }
                                 if self.entry_context_menu(&response, &document, &key, index) {
                                     continue;
                                 }

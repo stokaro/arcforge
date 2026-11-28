@@ -152,6 +152,38 @@ fn delete_writes_a_new_archive_without_changing_the_original() {
 }
 
 #[test]
+fn rename_changes_a_folder_prefix_and_preserves_each_payload_and_the_source() {
+    let fixture = Fixture::new();
+    let source = fixture.path();
+    let original = fs::read(&source).unwrap();
+    let output = fixture.0.join("renamed.zip");
+    let changed = success(cli(
+        "rename",
+        &source,
+        &[
+            "--json",
+            "--folder",
+            "folder",
+            "--name",
+            "Папка",
+            "--output",
+            output.to_str().unwrap(),
+        ],
+    ));
+    assert_eq!(changed["kind"], "rename");
+    assert_eq!(changed["data"]["entries_renamed"], 1);
+    let listed = success(cli("list", &output, &["--json"]));
+    assert_eq!(listed["data"]["entries"][0]["name"]["display"], "hello.txt");
+    assert_eq!(
+        listed["data"]["entries"][1]["name"]["display"],
+        "Папка/Привет.txt"
+    );
+    let preview = success(cli("preview", &output, &["--entry", "1", "--json"]));
+    assert_eq!(preview["data"]["preview"]["text"], "Привет из ZIP.\n");
+    assert_eq!(fs::read(source).unwrap(), original);
+}
+
+#[test]
 fn per_entry_choices_bind_metadata_across_processes_and_reject_stale_revisions() {
     let fixture = Fixture::new();
     let listing = success(cli("list", &fixture.path(), &["--json"]));

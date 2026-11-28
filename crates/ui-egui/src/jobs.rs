@@ -8,11 +8,13 @@ use std::sync::{Arc, Mutex};
 use arcforge_core::archive::{
     ArchiveEntry, ArchiveError, ArchiveLimits, ArchiveSnapshot, CancellationToken, EntryId,
     EntryPreview, ExtractionLimits, ExtractionProgress, ExtractionReport, ExtractionSelection,
-    FilenamePolicy, StreamLimits, ZipEditReport, extract_archive, open_archive, preview_entry,
-    reinterpret, save_zip_without_entries, supports_zip_removal,
+    FilenamePolicy, StreamLimits, ZipEditReport, ZipRenameTarget, extract_archive, open_archive,
+    plan_zip_rename, preview_entry, project_zip_names, reinterpret, save_zip_edits,
+    supports_zip_removal,
 };
 
-use super::edits::{EditAction, RemovalHistory};
+use super::RowKey;
+use super::edits::{EditAction, EditHistory, FolderRelocation};
 
 const MAX_VIEW_BYTES: usize = 64 * 1024 * 1024;
 const MAX_FOLDER_BYTES: usize = 8 * 1024 * 1024;
@@ -63,8 +65,10 @@ impl FolderTotals {
 }
 
 pub(super) struct PreparedDocument {
+    source: Arc<ArchiveSnapshot>,
     pub snapshot: Arc<ArchiveSnapshot>,
-    pub edits: RemovalHistory,
+    pub edits: EditHistory,
+    pub renamed_count: usize,
     pub editable: bool,
     pub totals: FolderTotals,
     pub folders: Vec<String>,
@@ -79,20 +83,22 @@ impl PreparedDocument {
         snapshot: ArchiveSnapshot,
         cancel: &CancellationToken,
     ) -> Result<Self, ArchiveError> {
-        Self::with_edits(Arc::new(snapshot), RemovalHistory::default(), cancel)
+        Self::with_edits(Arc::new(snapshot), EditHistory::default(), cancel)
     }
 
     fn with_edits(
-        snapshot: Arc<ArchiveSnapshot>,
-        edits: RemovalHistory,
+        source: Arc<ArchiveSnapshot>,
+        edits: EditHistory,
         cancel: &CancellationToken,
     ) -> Result<Self, ArchiveError> {
+        let snapshot = project_zip_names(&source, edits.changes(), cancel)?;
         let mut folders = BTreeSet::new();
         let mut folder_bytes = 0;
         let mut key_bytes = 0usize;
         let mut folders_limited = false;
         let mut search_keys = Vec::with_capacity(snapshot.entries.len());
         let mut totals = FolderTotals::default();
+        let mut renamed_count = 0;
         for entry in &snapshot.entries {
             check_cancel(cancel)?;
             if edits.removed.contains(&entry.id) {
@@ -104,6 +110,7 @@ impl PreparedDocument {
                 size: entry.size,
                 compressed_size: entry.compressed_size,
             })?;
+            renamed_count += usize::from(edits.changes().renamed.contains_key(&entry.id));
             let name = &entry.name.display;
             let key = name.to_lowercase();
             key_bytes = key_bytes.checked_add(key.len()).ok_or_else(view_limit)?;
@@ -207,9 +214,11 @@ impl PreparedDocument {
                 .then_with(|| right.folder.is_some().cmp(&left.folder.is_some()))
         });
         Ok(Self {
-            editable: supports_zip_removal(&snapshot),
+            editable: supports_zip_removal(&source),
+            source,
             snapshot,
             edits,
+            renamed_count,
             totals,
             folders,
             folder_totals,
@@ -536,6 +545,8 @@ pub(super) enum Completed {
         document: Arc<PreparedDocument>,
         rows: Vec<ViewRow>,
         folder: Option<String>,
+        expanded: BTreeSet<String>,
+        relocation: Option<FolderRelocation>,
     },
     Saved {
         report: ZipEditReport,
@@ -714,7 +725,7 @@ fn execute(
             let snapshot = open_archive(path, policy, &limits, &request.cancel)?;
             prepare(
                 Arc::new(snapshot),
-                RemovalHistory::default(),
+                EditHistory::default(),
                 "",
                 ViewMode::Outline,
                 &request.cancel,
@@ -726,7 +737,7 @@ fn execute(
             query,
             mode,
         } => {
-            let snapshot = reinterpret(&document.snapshot, policy, &request.cancel)?;
+            let snapshot = reinterpret(&document.source, policy, &request.cancel)?;
             prepare(
                 Arc::new(snapshot),
                 document.edits.clone(),
@@ -753,7 +764,7 @@ fn execute(
             })
         }
         Task::Preview { document, entry } => {
-            let preview = preview_entry(&document.snapshot, *entry, &limits, &request.cancel)?;
+            let preview = preview_entry(&document.source, *entry, &limits, &request.cancel)?;
             PreparedPreview::new(preview, &request.cancel).map(Completed::Preview)
         }
         Task::OpenFile { document, entry } => {
@@ -776,21 +787,54 @@ fn execute(
             expanded,
         } => {
             let mut edits = document.edits.clone();
-            match action {
-                EditAction::Delete { ids, folders } => edits.delete(document.expand_selection(
-                    ids.clone(),
-                    folders.clone(),
-                    &request.cancel,
-                )?),
+            let relocation = match action {
+                EditAction::Delete { ids, folders } => {
+                    edits.delete(document.expand_selection(
+                        ids.clone(),
+                        folders.clone(),
+                        &request.cancel,
+                    )?);
+                    None
+                }
+                EditAction::Rename { key, name } => {
+                    let (target, folder) = match key {
+                        RowKey::Entry(id) => {
+                            let entry = document
+                                .entry(*id)
+                                .ok_or(ArchiveError::EntryNotFound(*id))?;
+                            (
+                                ZipRenameTarget::Entry(*id),
+                                entry.is_directory.then_some(entry.name.display.as_str()),
+                            )
+                        }
+                        RowKey::Folder(path) => {
+                            (ZipRenameTarget::Folder(path), Some(path.as_str()))
+                        }
+                    };
+                    let names = plan_zip_rename(
+                        &document.snapshot,
+                        &edits.removed,
+                        target,
+                        name,
+                        &request.cancel,
+                    )?;
+                    let folder = folder.map(|path| FolderRelocation::new(path, name));
+                    edits.rename(names, &document.source, folder)?
+                }
                 EditAction::Undo => edits.undo(),
                 EditAction::Redo => edits.redo(),
-            }
+            };
             let updated = Arc::new(PreparedDocument::with_edits(
-                document.snapshot.clone(),
+                document.source.clone(),
                 edits,
                 &request.cancel,
             )?);
             let mut folder = folder.clone();
+            let mut expanded = expanded.clone();
+            if let Some(relocation) = &relocation {
+                folder = folder.map(|path| relocation.remap(&path));
+                expanded = expanded.iter().map(|path| relocation.remap(path)).collect();
+            }
             while let Some(current) = &folder {
                 if updated.folders.binary_search(current).is_ok() {
                     break;
@@ -801,20 +845,22 @@ fn execute(
                     .map(|end| current[..=end].into());
             }
             let rows =
-                updated.view_rows(query, folder.as_deref(), *mode, expanded, &request.cancel)?;
+                updated.view_rows(query, folder.as_deref(), *mode, &expanded, &request.cancel)?;
             Ok(Completed::Edited {
                 document: updated,
                 rows,
                 folder,
+                expanded,
+                relocation,
             })
         }
         Task::Save {
             document,
             destination,
         } => {
-            let saved = save_zip_without_entries(
-                &document.snapshot,
-                &document.edits.removed,
+            let saved = save_zip_edits(
+                &document.source,
+                document.edits.changes(),
                 destination,
                 &StreamLimits::default(),
                 &request.cancel,
@@ -878,7 +924,7 @@ fn execute(
 
 fn prepare(
     snapshot: Arc<ArchiveSnapshot>,
-    edits: RemovalHistory,
+    edits: EditHistory,
     query: &str,
     mode: ViewMode,
     cancel: &CancellationToken,

@@ -2,7 +2,7 @@
 
 A cross-platform archive-manager project written in Rust, with **BetterZip 6 look and feel as a mandatory target**. [OpenZip](https://github.com/burakgon/openzip-mac) supplies fallback UX/implementation references where BetterZip evidence is unclear; MIT-covered reuse retains attribution.
 
-**Status: ZIP/ZIP64 browsing, bounded previews, extraction, and staged deletion for classic ZIP.** The desktop supports Undo, Redo and Save As. The desktop and headless CLI share filename interpretation, streaming extraction, and the verified ZIP copy writer. See the [ZIP contracts](docs/zip-browser.md) and [implementation epic](https://github.com/stokaro/arcforge/issues/1).
+ArcForge supports ZIP/ZIP64 browsing, bounded previews and extraction. Classic ZIP supports staged rename and deletion with Undo, Redo and Save As in the desktop. The desktop and headless CLI share filename interpretation, streaming extraction, and the verified ZIP copy writer. See the [ZIP contracts](docs/zip-browser.md) and [implementation epic](https://github.com/stokaro/arcforge/issues/1).
 
 ## Run and build
 
@@ -17,6 +17,7 @@ cargo run --locked -p arcforge-cli -- list example.zip --json
 cargo run --locked -p arcforge-cli -- preview example.zip --entry 0 --json
 cargo run --locked -p arcforge-cli -- extract example.zip --output new-output --json
 cargo run --locked -p arcforge-cli -- delete example.zip --entry 0 --output edited.zip --json
+cargo run --locked -p arcforge-cli -- rename example.zip --entry 0 --name new.txt --output renamed.zip --json
 cargo xtask check
 cargo xtask package
 ```
@@ -30,13 +31,13 @@ cargo xtask package
 - Bounded text/hex previews of complete Stored/Deflate entries up to 256 KiB, with CRC32 verification. Archive reads, filename reinterpretation, search preparation, and previews run on one cancellable worker outside the UI thread.
 - Double-click a file to open a verified temporary copy in the system's default application. [ZIP file-opening behavior](docs/zip-browser.md#open-a-file-in-the-default-app)
 - Selected/all Stored/Deflate extraction into a new directory, with portable name/collision checks, bounded streaming, CRC verification, cancellation, and an explicit report of completed and partial output. Existing destinations are never merged or overwritten.
-- Delete selected files or folders in classic ZIP, undo or redo staged changes, and use Save As to create a verified ZIP at a new filename.
+- Rename or delete entries in classic ZIP, undo or redo staged changes, and use Save As to create a verified ZIP at a new filename.
 - Filename evidence and manual archive/per-entry interpretation controls, including explicit recovery. Reinterpretation preserves source bytes and entry identity.
 - One command catalog shared by GUI and CLI, with explicit implemented/planned states.
-- CLI help, version, command discovery, capability diagnostics, `list`, `info`, `preview`, `extract` and `delete`, including JSON output.
+- CLI help, version, command discovery, capability diagnostics, `list`, `info`, `preview`, `extract`, `delete` and `rename`, including JSON output.
 - Rust build orchestration, enforced dependency boundaries, portable packaging, and a six-target native CI matrix.
 
-`doctor` reports compiled capabilities. Creating new archives, adding, renaming and replacing entries, and saving in place remain in the M1 roadmap. ZIP64 remains available for browsing and supported extraction. Further filename-encoding work is tracked in [issue #7](https://github.com/stokaro/arcforge/issues/7).
+`doctor` reports compiled capabilities. Creating new archives, adding and replacing entries, and saving in place remain in the M1 roadmap. ZIP64 supports browsing and extraction. Further filename-encoding work is tracked in [issue #7](https://github.com/stokaro/arcforge/issues/7).
 
 ## Workspace
 
