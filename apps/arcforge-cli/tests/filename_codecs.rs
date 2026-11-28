@@ -170,6 +170,7 @@ fn registry_serialization_preserves_existing_policy_names() {
             archive: FilenameChoice {
                 encoding: Some(encoding),
                 recovery: false,
+                ..FilenameChoice::default()
             },
             ..Default::default()
         };

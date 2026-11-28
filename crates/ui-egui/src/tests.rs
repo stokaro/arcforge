@@ -291,6 +291,19 @@ impl Fixture {
         .expect("open fixture");
         Arc::new(PreparedDocument::new(snapshot, &cancel).expect("prepare fixture"))
     }
+
+    fn name_evidence() -> Self {
+        let fixture = Self::new(b"placeholder.txt");
+        let hex: String = include_str!("../../../tests/fixtures/zip-name-evidence.hex")
+            .split_whitespace()
+            .collect();
+        let bytes: Vec<_> = (0..hex.len())
+            .step_by(2)
+            .map(|index| u8::from_str_radix(&hex[index..index + 2], 16).unwrap())
+            .collect();
+        fs::write(&fixture.path, bytes).unwrap();
+        fixture
+    }
 }
 
 impl Drop for Fixture {
@@ -894,6 +907,168 @@ fn stale_preview_and_cancelled_error_cannot_overwrite_current_selection() {
     assert!(!workspace.source_changed);
     assert!(workspace.error.is_none());
     assert_eq!(workspace.selected, Some(0));
+}
+
+#[test]
+fn choosing_name_evidence_preserves_selection_staged_edits_and_original_bytes() {
+    let fixture = Fixture::name_evidence();
+    let before = fs::read(&fixture.path).unwrap();
+    let context = egui::Context::default();
+    let mut workspace = ArchiveWorkspace::default();
+    workspace.open(fixture.path.clone(), &context);
+    finish_job(&mut workspace);
+    workspace.select_row(0, egui::Modifiers::NONE);
+    workspace.choose_name_candidate(0, NameCandidateId::CentralUnicode(0), &context);
+    finish_job(&mut workspace);
+    workspace.preview_selected(&context);
+    finish_job(&mut workspace);
+    assert!(
+        workspace.preview.is_some(),
+        "the original interpretation has a prepared preview"
+    );
+    let original_generation = workspace.generation;
+    let original_snapshot = workspace.document.as_ref().unwrap().snapshot.id.clone();
+    workspace.choose_name_candidate(0, NameCandidateId::LocalUnicode(77), &context);
+    assert_eq!(
+        workspace.generation, original_generation,
+        "unlisted evidence is not applied"
+    );
+    assert!(workspace.preview.is_some());
+    assert_eq!(
+        workspace.policy.entries[&0].representation,
+        Some(NameCandidateId::CentralUnicode(0))
+    );
+    workspace.choose_name_candidate(0, NameCandidateId::LocalUnicode(0), &context);
+    assert!(workspace.generation > original_generation);
+    assert!(workspace.preview.is_none());
+    finish_job(&mut workspace);
+    let document = workspace.document.as_ref().unwrap();
+    assert_eq!(document.snapshot.id, original_snapshot);
+    assert_eq!(document.entry(0).unwrap().name.display, "Local name.txt");
+    assert_eq!(workspace.selected, Some(0));
+    assert!(!workspace.toolbar_state().dirty);
+
+    workspace.edit(
+        EditAction::Rename {
+            key: RowKey::Entry(0),
+            name: "Intended name.txt".into(),
+        },
+        &context,
+    );
+    finish_job(&mut workspace);
+    assert!(workspace.toolbar_state().dirty);
+    workspace.choose_name_candidate(0, NameCandidateId::CentralUnicode(0), &context);
+    finish_job(&mut workspace);
+    let document = workspace.document.as_ref().unwrap();
+    assert_eq!(document.snapshot.id, original_snapshot);
+    assert_eq!(document.entry(0).unwrap().name.display, "Intended name.txt");
+    assert_eq!(
+        document.entry(0).unwrap().name.provenance,
+        NameProvenance::StagedRename
+    );
+    assert_eq!(workspace.selected, Some(0));
+    assert!(workspace.toolbar_state().dirty);
+    workspace.dispatch_command(WorkspaceCommand::Undo, &context);
+    finish_job(&mut workspace);
+    assert_eq!(
+        workspace
+            .document
+            .as_ref()
+            .unwrap()
+            .entry(0)
+            .unwrap()
+            .name
+            .display,
+        "Central name.txt"
+    );
+    assert!(!workspace.toolbar_state().dirty);
+    assert_eq!(fs::read(&fixture.path).unwrap(), before);
+    let current_generation = workspace.generation;
+    workspace.source_changed = true;
+    workspace.choose_name_candidate(0, NameCandidateId::LocalUnicode(0), &context);
+    assert_eq!(
+        workspace.generation, current_generation,
+        "invalidated sources cannot accept a stale choice"
+    );
+    assert!(workspace.current.is_none());
+    assert_eq!(
+        workspace.policy.entries[&0].representation,
+        Some(NameCandidateId::CentralUnicode(0))
+    );
+}
+
+#[test]
+fn inspector_name_choice_dispatches_a_representation_instead_of_raw_recovery() {
+    let fixture = Fixture::name_evidence();
+    let context = egui::Context::default();
+    let mut workspace = ArchiveWorkspace::default();
+    workspace.open(fixture.path.clone(), &context);
+    finish_job(&mut workspace);
+    workspace.select_row(0, egui::Modifiers::NONE);
+    let size = egui::vec2(1400.0, 1100.0);
+    // First pass establishes layout; the next pass contains settled disclosure text.
+    native_workspace_frame(&context, &mut workspace, size, 0, vec![]);
+    let output = native_workspace_frame(&context, &mut workspace, size, 1, vec![]);
+    let (_, clip) =
+        painted_text_rect(&output, "Filename and archive metadata").expect("filename disclosure");
+    native_workspace_frame(
+        &context,
+        &mut workspace,
+        size,
+        2,
+        vec![
+            egui::Event::PointerMoved(clip.center()),
+            egui::Event::MouseWheel {
+                unit: egui::MouseWheelUnit::Point,
+                delta: egui::vec2(0.0, -200.0),
+                phase: egui::TouchPhase::Move,
+                source: egui::MouseWheelSource::Wheel,
+                modifiers: egui::Modifiers::NONE,
+            },
+        ],
+    );
+    let mut output = output;
+    for frame in 3..8 {
+        output = native_workspace_frame(&context, &mut workspace, size, frame, vec![]);
+    }
+    let (candidate, clip) = painted_text_rect(&output, "Local header Unicode name: Local name.txt")
+        .expect("local Unicode candidate is visible in the inspector");
+    assert!(
+        clip.contains_rect(candidate),
+        "the complete choice is available after scrolling"
+    );
+    click_workspace(
+        &context,
+        &mut workspace,
+        size,
+        candidate.center(),
+        egui::PointerButton::Primary,
+        8,
+    );
+    finish_job(&mut workspace);
+    let choice = workspace
+        .policy
+        .entries
+        .get(&0)
+        .expect("explicit entry choice");
+    assert_eq!(
+        choice.representation,
+        Some(NameCandidateId::LocalUnicode(0))
+    );
+    assert_eq!(choice.encoding, None);
+    assert!(!choice.recovery);
+    assert_eq!(
+        workspace
+            .document
+            .as_ref()
+            .unwrap()
+            .entry(0)
+            .unwrap()
+            .name
+            .display,
+        "Local name.txt"
+    );
+    assert!(!workspace.toolbar_state().dirty);
 }
 
 #[test]

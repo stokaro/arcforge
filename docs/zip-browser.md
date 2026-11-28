@@ -10,7 +10,7 @@ On Linux, native Open, Save As and extraction-parent panels require a working de
 
 The workspace is being developed against the [BetterZip 6 design contract](reference/betterzip-6.md), with macOS the primary visual target: filesystem Favorites on the left, a central expandable **Outline** or **Flat** list, and Info/Preview on the right. Remaining visual and native-integration differences are recorded in that contract; the broad arrangement is not a completed fidelity claim. Duplicate central-directory records stay separate. Search is case-insensitive substring matching over decoded names; outline ancestors remain visible. Prepared rows are virtualized. Selection supports modifiers, ranges, and Select All. The inspector exposes sizes, method, CRC, filename evidence, diagnostics, and original bytes. Read-only cancellation invalidates the request; extraction cancellation keeps its ticket until the terminal report is received. Close waits for an active file operation and asks before discarding staged edits.
 
-The archive encoding selector applies a fallback only where metadata does not already declare a name. The inspector offers an entry override and explicit recovery. Reinterpretation uses retained original bytes, keeps entry ordinals, and rebuilds folders/search state without writing the archive. Overrides last for the open document; persistent per-archive preferences are not implemented.
+The archive encoding selector applies a fallback only where metadata does not already declare a name. The inspector offers an entry override, explicit raw-byte recovery, and a separate choice among validated local/central representations. Candidate labels identify their header and evidence origin. Choosing a representation clears the entry fallback/recovery choice; Reset restores the archive policy. Reinterpretation uses retained original bytes, keeps entry ordinals and snapshot identity, and rebuilds folders/search state without writing the archive or staging edits. Overrides last for the open document; persistent per-archive preferences are not implemented.
 
 ### Open a file in the default app
 
@@ -45,7 +45,7 @@ arcforge-cli preview archive.zip --entry 0 --max-bytes 1048576
 arcforge-cli list -- -option-like-filename.zip
 ```
 
-Entry IDs are zero-based central-directory ordinals. They are scoped to an opened snapshot, not derived from decoded paths. `list` includes both an ephemeral `id` for the open snapshot and a reproducible `metadata_revision`; `info` and `preview` expose `snapshot_id` and `metadata_revision`. A revision is SHA-256 over source length, directory location, original central records, and footer/comment. It binds entry ordering and original metadata independently of decoding policy. It is not a hash of every payload byte.
+Entry IDs are zero-based central-directory ordinals. They are scoped to an opened snapshot, not derived from decoded paths. `list` includes both an ephemeral `id` for the open snapshot and a reproducible `metadata_revision`; `info` and `preview` expose `snapshot_id` and `metadata_revision`. A revision is SHA-256 over source length, directory location, original central records, footer/comment, and every retained original local fixed header, filename and extra field. It binds entry ordering and the full collected filename evidence independently of decoding policy. It is not a hash of every payload byte.
 
 For a per-entry override in another invocation, pass the revision from `list` or `info`:
 
@@ -54,11 +54,12 @@ arcforge-cli list mixed.zip --json
 # Substitute the metadata_revision returned above:
 arcforge-cli list mixed.zip --metadata-revision REVISION --entry-encoding 3=windows-1251 --json
 arcforge-cli preview mixed.zip --entry 3 --metadata-revision REVISION --recover-entry 3=cp866 --json
+arcforge-cli list mixed.zip --metadata-revision REVISION --entry-name 3=local-unicode:0 --json
 ```
 
-`--entry-encoding` sets a fallback for that ordinal. `--recover-entry` overrides declarations explicitly. Either requires `--metadata-revision`. A changed revision fails without success output. Repeated conflicting options, unknown codecs, invalid IDs, and recovery without a concrete codec are errors. `--metadata-revision` may also guard list, info, preview, extract, delete, rename, test, hash and export-listing requests. IDs without a revision select the archive as opened by the current invocation.
+`--entry-encoding` sets a fallback for that ordinal; `--recover-entry` overrides declarations explicitly. `--entry-name ID=CANDIDATE` selects one validated representation from that entry’s `name.candidates` list, preserving its provenance. All three require `--metadata-revision`. A changed revision fails without success output. A representation choice cannot be combined with an entry encoding/recovery choice for the same ID. Repeated conflicting options, unknown codecs, invalid IDs, and recovery without a concrete codec are errors. A syntactically valid but absent/invalid candidate remains unresolved; it never silently falls back. `--metadata-revision` may also guard list, info, preview, extract, delete, rename, test, hash and export-listing requests. IDs without a revision select the archive as opened by the current invocation.
 
-JSON uses `{ "kind": "list|info|preview|extract|delete|rename|test|hash|export_listing", "data": ... }`. Extraction success data contains `snapshot_id`, `metadata_revision`, and `report`. A failed or cancelled extraction after destination creation includes the complete report in `data.extraction` on stderr with exit code 4. Archive failures produce `{ "kind": "error", "data": { "exit_code": 4, "error": ... } }` on stderr with empty stdout. Usage errors are text on stderr.
+JSON uses `{ "kind": "list|info|preview|extract|delete|rename|test|hash|export_listing", "data": ... }`. Extraction success data contains `snapshot_id`, `metadata_revision`, and `report`. A failed or cancelled extraction after destination creation includes the complete report in `data.extraction` on stderr with exit code 4; preflight errors have no extraction report. Archive failures produce `{ "kind": "error", "data": { "exit_code": 4, "error": ... } }` on stderr with empty stdout. Usage errors are text on stderr.
 
 | Exit code | Meaning |
 | --- | --- |
@@ -88,26 +89,40 @@ For spreadsheet imports, set `path`, `raw_name_hex` and `metadata_revision` to t
 
 ## Filename evidence and interpretation
 
-The provider retains every original central-directory filename, flag word, extra field, and comment. Hex values are exact bytes. Display names and provenance are separate fields; interpretation never changes original bytes or marks archive contents modified.
+The provider retains every original central-directory filename, flag word, extra field and comment, together with the complete fixed local header and its original filename and extra fields. It collects and rechecks the bounded local evidence before returning a listing; extraction does not discover new filename authority after destination creation. Hex values are exact bytes. The JSON fields are `raw_name_hex`, `flags`, `raw_extra_hex`, `raw_comment_hex`, `raw_local_name_hex`, `local_flags` and `raw_local_extra_hex`. Display names, candidates and provenance are separate; interpretation never changes original bytes or marks archive contents modified.
+
+The automatic rules below require matching original local/central name bytes, no invalid EFS declaration, and no candidate overflow. Explicit conflict rows take precedence.
 
 | Evidence | Automatic/fallback behavior |
 | --- | --- |
-| UTF-8 flag (EFS / bit 11) and valid UTF-8 | Use declared UTF-8 |
-| Invalid bytes with EFS | Keep escaped bytes and an invalid-name diagnostic |
-| Unicode Path `0x7075`, version 1, matching filename CRC, valid UTF-8 | Use the declared Unicode name when EFS is absent |
+| Valid UTF-8 with EFS / bit 11 in either header | Use declared UTF-8; retain each header-qualified declaration |
+| Invalid UTF-8 with EFS in either header | Keep an invalid-name result even if another declaration is valid; require explicit selection of a valid candidate or deliberate raw recovery |
+| Valid `0x7075` only in the central header | Use the central Unicode Path after version, central-name CRC and UTF-8 checks |
+| Valid `0x7075` only in the local header | Use the local Unicode Path after version, local-name CRC and UTF-8 checks |
+| Agreeing valid local/central EFS and Unicode Path declarations | Resolve the common path; retain every declaration with its own stable candidate ID |
 | Conflicting valid declarations | Keep the conflict visible; ordinary fallback cannot erase it |
+| Repeated agreeing Unicode Path fields | Retain distinct byte-offset IDs and a duplicate diagnostic; resolve only within the candidate bound |
+| Repeated conflicting Unicode Path fields | Keep every retained validated alternative; require an explicit choice |
+| Unsupported Unicode Path version, wrong original-name CRC, or invalid UTF-8 payload | Diagnose and ignore that field as name authority; retain its original bytes |
+| Extended Language Encoding `0x0008` | Retain and diagnose the undefined representation; never infer a filename from it |
+| Different original local/central filename bytes | Remain conflicted under automatic, fallback and raw recovery; require an explicit header-qualified candidate |
 | No declaration, ASCII bytes | Resolve as ASCII |
 | No declaration, non-ASCII bytes | Show provisional CP437 with provenance; UTF-8-shaped bytes alone do not establish UTF-8 |
 | Explicit ordinary codec | Decode undeclared original bytes with that fallback |
-| Explicit recovery codec | Decode original bytes while ignoring declarations; record recovery provenance |
+| Explicit validated representation | Resolve that exact candidate and expose `selected_candidate`; retain alternatives and diagnostics |
+| Explicit recovery codec | Decode original central bytes while ignoring declarations; record recovery provenance, with no selected metadata candidate; a raw-header mismatch remains blocked |
 
-Unknown/malformed Unicode Path versions, CRC mismatches, and invalid UTF-8 are diagnosed. Structurally invalid extra-field lengths may cause the ZIP dependency to reject the complete archive; no partial listing is reported as success. Duplicate decoded names and raw duplicate records remain separate entries with collision warnings. No Unicode normalization, heuristic UTF-8 guessing, replacement-character decoding, or BOM switching is used.
+Candidate IDs are stable within the entry and its metadata revision: `central-efs`, `local-efs`, `central-unicode:OFFSET`, and `local-unicode:OFFSET`. `OFFSET` is the decimal byte offset of the complete extra-field header within that header's extra-field area. Strict raw-byte candidates use `central-raw:CODEC` or `local-raw:CODEC`; they are offered only when an explicit codec is supplied, including in the candidate token. A name copied from another entry or revision is not a valid substitute for this provenance. Candidate IDs are serialized as the same strings accepted by the CLI.
+
+Each entry exposes at most 64 candidates and 32 diagnostics plus one omission notice. Diagnostic space is reserved for the final resolution decision. Candidate overflow blocks automatic resolution even when the retained prefix agrees; explicit selection can retain a validated requested field beyond that prefix. The parser still checks the entire bounded evidence. Structurally truncated extra-field headers or payloads extending beyond their container reject archive discovery without a successful partial listing. A well-framed Unicode Path field shorter than its version/CRC header is diagnosed and ignored. Duplicate decoded names and raw duplicate records remain separate entries with collision warnings. No Unicode normalization, heuristic UTF-8 guessing, replacement-character decoding, or BOM switching is used.
+
+The format references are [PKWARE APPNOTE 6.3.10](https://pkware.cachefly.net/webdocs/casestudies/APPNOTE.TXT), §§4.4.4 and 4.6.9. EFS declares UTF-8 filenames/comments; Unicode Path supplies a versioned UTF-8 name tied by CRC to the original name bytes. The specification expects consistent storage methods in the local and central headers. ArcForge exposes inconsistent evidence explicitly rather than treating it as conforming input. Appendix D.3–D.4 leaves the `0x0008` field's layout/values undefined. Masked local headers indicated by bit 13 are unsupported, rather than interpreted as ordinary name evidence.
 
 Available choices are UTF-8, CP437, CP850, CP866, Windows-1251, Windows-1252, KOI8-R, KOI8-U, Shift JIS, GBK, Big5, and EUC-KR. The shared [filename codec registry](filename-codecs.md) defines canonical policy names, selector labels, accepted aliases and exact mapping provenance. CP437/CP850 use audited lookup tables; other legacy choices use strict `encoding_rs` mappings. WHATWG differences from historical Windows/KOI8-U tables are explicit. Unsupported labels such as `iso-8859-1`, `cp932`, `cp936`, `cp949` and `cp950` are rejected with available choices. Choosing CP850 never changes the automatic provisional CP437 fallback.
 
 Only decoded `/` characters form folder boundaries. Original byte `0x5c` is never split before a multibyte decoder runs. Control characters and bidi formatting controls are escaped in visible labels/terminal output. Text preview is decoded separately as strict UTF-8; a filename codec never reinterprets payload contents.
 
-This slice reports central-directory name evidence. It does not yet collect local-only Unicode Path metadata for every listed entry. Preview compares the selected raw local name, flags, method, timestamps, lengths, and data descriptor with its central record. Structural or raw-name disagreement prevents preview. Conflicting Unicode declarations require explicit recovery even when original local/central name bytes match. Full local/central name reconciliation, persistent preferences, configurable extraction collision policies, and metadata-preserving save remain in issue #7. Current extraction rejects ambiguous names and portable path collisions before writing.
+Listing and reinterpretation use the same retained central/local evidence as preview and extraction. Before destination creation, extraction verifies source identity and retained metadata, checks every selected local structural header, and validates the complete chosen decoded paths for traversal, collisions and file/directory prefix conflicts. An explicit name choice does not bypass structural method, flags, length, CRC or data-descriptor validation. A returned extraction plan is descriptive; extraction rebuilds a fresh plan and repeats the source/preflight checks. Broader encoding decision UX ([#22](https://github.com/stokaro/arcforge/issues/22)), persistent preferences, configurable collision policies, and name/comment-preserving writer changes ([#25](https://github.com/stokaro/arcforge/issues/25)) remain separate work under [#7](https://github.com/stokaro/arcforge/issues/7).
 
 ## Preview and source consistency
 
@@ -115,7 +130,7 @@ Preview supports unencrypted Stored (0) and Deflate (8) entries. It reads a comp
 
 The desktop additionally recognizes PNG/JPEG signatures in these verified bytes and decodes small images on the worker. The existing **256 KiB complete-entry cap** remains in force; ordinary multi-megabyte photos are not yet previewable. Width and height are limited to **2048 pixels**, with explicit pixel/output checks before decoding and a **64 MiB best-effort decoder allocation budget**. The strict dimensions and input bound are distinct from the library's non-strict allocation budget. EXIF orientation is applied. Decoding is bounded but not preemptible; cancellation discards its result before presentation. Corrupt or oversized images retain an explicit image error and access to the verified raw hex. Other image formats, PDF previews, image color management, and animated playback remain unsupported. Image codecs belong to the UI layer and do not change the shared core or CLI payload contract.
 
-An opened snapshot retains a file-identity handle, native path, length/modified observations, directory/footer fingerprint, and immutable provider records. Preview opens an independent reader, checks path/file identity and observations before/after reading, and rechecks directory/footer and selected local metadata. Replacing, truncating, or changing observed metadata invalidates the snapshot. This does not lock the source or provide an atomic filesystem snapshot: concurrent payload changes are additionally detected by the selected entry's CRC, and unselected payloads are not hashed.
+An opened snapshot retains a file-identity handle, native path, length/modified observations, directory/footer fingerprint, and immutable provider records. Preview opens an independent reader, checks path/file identity and observations before/after reading, and rechecks the directory/footer and all retained local metadata. It additionally validates the selected entry’s structural metadata. Rechecks read only the original bounded local extents; changed length fields do not authorize a larger read or allocation. Replacing, truncating, or changing observed metadata invalidates the snapshot. This does not lock the source or provide an atomic filesystem snapshot: concurrent payload changes are additionally detected by the selected entry's CRC, and unselected payloads are not hashed.
 
 ## Bounded format support
 
@@ -123,7 +138,7 @@ An opened snapshot retains a file-identity handle, native path, length/modified 
 | --- | --- |
 | Entry count | 100,000 |
 | Original central directory | 32 MiB |
-| Original directory plus archive comment | 32 MiB |
+| Original directory, archive comment and all local fixed headers/names/extras (`max_metadata_bytes`) | 32 MiB |
 | Reads per operation | 256 MiB |
 | Complete preview output | 256 KiB; CLI may select 1 byte–1 MiB |
 | Compressed input for one preview | 16 MiB |
@@ -132,9 +147,9 @@ An opened snapshot retains a file-identity handle, native path, length/modified 
 | Prepared desktop search keys | 64 MiB |
 | Desktop folder view | 10,000 paths / 8 MiB; remaining entries stay in list/search |
 
-Lengths and offsets remain checked `u64` until bounded allocation. Directory/comment limits cover original input bytes; immutable discovery data, parsed records, hexadecimal representations, strings, and views add bounded overhead. There is no whole-file 512 MiB limit in the application provider; sparse ZIP64 beyond 4 GiB is covered by a low-read-budget regression. The development-bundle validator has separate, stricter layout and size limits.
+Lengths and offsets remain checked `u64` until bounded allocation. The combined metadata limit covers original directory/comment and local-header input bytes; immutable discovery data, parsed records, hexadecimal representations, strings, and views add bounded overhead. There is no whole-file 512 MiB limit in the application provider; sparse ZIP64 beyond 4 GiB is covered by a low-read-budget regression. The development-bundle validator has separate, stricter layout and size limits.
 
-Cancellation/deadline checks run between bounded reads and metadata records; they cannot interrupt an OS-blocked read. The provider preflights EOCD/ZIP64 ranges and allocations, then validates a bounded immutable copy of directory/footer/discovery data before dependency parsing. The dependency cannot reread changed allocation headers from the live file. Comment-embedded end signatures cannot select a different unchecked footer. Final source checks return to the live file.
+Cancellation/deadline checks run between bounded reads and metadata records; they cannot interrupt an OS-blocked read. The provider preflights EOCD/ZIP64 ranges and allocations, then validates a bounded immutable copy of directory/footer/discovery data before dependency parsing. The dependency cannot reread changed allocation headers from the live file. Comment-embedded end signatures cannot select a different unchecked footer. After the immutable central discovery pass, bounded local fixed headers, names and extras are read from the live source under the remaining combined metadata allowance. Final source checks recheck both central and local evidence on the live file.
 
 The initial provider accepts single-disk canonical ZIP layout with a contiguous central directory/footer. SFX/prefixed archives, trailing data, multi-disk layouts, encrypted headers, and inconsistent structural metadata are unsupported. Unsupported compression/encryption may remain inspectable in a structurally valid directory; this does not enable preview. Extraction and staged editing have the separate format and resource limits below.
 
@@ -168,7 +183,7 @@ In the desktop, Extract All/Selected opens a native folder panel to choose the e
 
 Select a **new directory under an existing parent**. The output itself must not exist: an existing file, directory, symlink, or other object causes failure rather than merge, rename, overwrite, or reuse. The CLI retains native OS bytes for both archive and `--output` paths. Display text is never reopened as a filesystem path.
 
-Before creating output, validate the complete selected set. Require resolved filenames; an undeclared non-ASCII CP437 fallback remains provisional until the user chooses an encoding. The existing fallback/recovery rules and optional metadata revision apply. Reject unsupported/encrypted entries, links, special files, inconsistent file types, and directory records with data.
+Before creating output, validate the complete selected set. Require resolved filenames; an undeclared non-ASCII CP437 fallback remains provisional until the user chooses an encoding. The fallback, explicit representation, raw-recovery and optional metadata-revision rules apply. Source and selected local structural preflight complete before creating the output root. Reject unsupported/encrypted entries, links, special files, inconsistent file types, and directory records with data.
 
 Accept only portable relative archive paths. Reject absolute/drive/UNC syntax, backslashes, empty or dot/dot-dot components, controls, alternate-stream syntax, reserved Windows characters/device names, and trailing dots/spaces. Limit depth and lengths. Build collision keys using canonical decomposition and Unicode default case folding, then reject duplicates, case/canonical-normalization aliases, differing parent spellings, and file/directory-prefix conflicts. This deliberately conservative policy is the same on all OSes, including case-sensitive filesystems. It never silently renames or discards entries and does not normalize the spelling written to disk.
 
@@ -176,7 +191,7 @@ Accept only portable relative archive paths. Reject absolute/drive/UNC syntax, b
 
 Open the explicitly chosen parent as a capability. Create the output root exclusively, then traverse/create individual directories through `cap-std`/`cap-fs-ext` directory handles with no-follow opens. Create regular files exclusively; never truncate an existing leaf or follow a pre-existing hardlink to replace its data. Newly created directories use mode 0700 and files 0600 on Unix, subject to the process umask. Do not restore archive ownership, permissions, executable bits, timestamps, ACLs, or extended attributes in this slice; Windows uses its ordinary inherited creation permissions.
 
-Use a fresh source cursor for the operation. Validate source identity and the full retained directory/footer at start and finish; check identity/stamps and local metadata for each entry. Verify output length and CRC for each stream. Write with a 16 KiB buffer and count bytes actually accepted by the sink, including short writes before failure. Any copy error poisons the session so later calls cannot report success. Flush each successfully written file before counting it complete.
+Use a fresh source cursor for the operation. Validate source identity, the full retained directory/footer and all original local evidence at start and finish; check identity/stamps and local metadata for each entry. Verify output length and CRC for each stream. Write with a 16 KiB buffer and count bytes actually accepted by the sink, including short writes before failure. Any copy error poisons the session so later calls cannot report success. Flush each successfully written file before counting it complete.
 
 Directory-relative handles and no-follow opens constrain placement, with parent/root identity checks before entries and final success. They do not lock the namespace or provide exclusive ownership against another process with the same filesystem permissions. In particular, creating then opening a directory is not an atomic proof that no same-user process replaced it; an already opened directory or file can be renamed while work continues. Report detected replacement as failure, retain handles during work, and never claim immunity to arbitrary concurrent modification. Source checks likewise are not an atomic whole-file snapshot, and CRC is not cryptographic authentication.
 
@@ -206,7 +221,7 @@ The core accepts explicit limit objects; this CLI slice uses the defaults. ZIP64
 
 ## Verification
 
-Core fixtures independently encode raw/Unicode duplicate names, malformed metadata, ZIP64 bounds, data descriptors, unsupported methods, CRC/truncation, source replacement, cancellation, and resource budgets. A separate archive from Python's `zipfile` writer exercises CLI listing and Stored/Deflate preview and extraction. Its [generator](../scripts/generate_zip_fixture.py) is optional maintenance tooling; normal Rust checks consume [committed hexadecimal bytes](../tests/fixtures/python-zipfile.hex).
+Core fixtures independently encode central-only/local-only Unicode declarations, agreeing/conflicting/repeated evidence, invalid metadata, explicit candidates versus recovery, multibyte names containing `0x5c`, candidate/diagnostic limits, changed local metadata, extraction-before-output preflight, raw/Unicode duplicate names, ZIP64 bounds, data descriptors, unsupported methods, CRC/truncation, source replacement, cancellation, and resource budgets. A separate archive from Python's `zipfile` writer exercises CLI listing and Stored/Deflate preview and extraction. Its [generator](../scripts/generate_zip_fixture.py) is optional maintenance tooling; normal Rust checks consume [committed hexadecimal bytes](../tests/fixtures/python-zipfile.hex).
 
 UI tests cover headless rendering and worker/state behavior, including stale results, cancellation, close, and changing search during reinterpretation. These tests do not establish native window interaction, drag/drop integration, accessibility, or visual parity. Each native CI target also unpacks its delivered bundle and runs list/Deflate-preview/extract against the independent fixture; see [release evidence](release.md).
 

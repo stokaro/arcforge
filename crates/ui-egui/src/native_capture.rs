@@ -8,8 +8,8 @@ use std::path::Path;
 
 use super::edits::DISCARD_MODAL_ID;
 use super::{
-    ArchiveWorkspace, EntryId, FilenameEncoding, ListingFormat, ListingScope, NameProvenance,
-    NameState, NativePickerPurpose, ViewMode, WorkspaceCommand,
+    ArchiveWorkspace, EntryId, FilenameEncoding, ListingFormat, ListingScope, NameCandidateId,
+    NameProvenance, NameState, NativePickerPurpose, ViewMode, WorkspaceCommand,
 };
 
 const REMOVED_ENTRY: &str = "Photos/Color-study.png";
@@ -33,6 +33,8 @@ pub enum Scene {
     ListingSavePanel,
     ListingExported,
     Cp850Fallback,
+    FilenameConflict,
+    FilenameSelected,
     Empty,
     #[cfg(target_os = "macos")]
     OpenPanel,
@@ -55,6 +57,8 @@ impl Scene {
         Self::ListingSavePanel,
         Self::ListingExported,
         Self::Cp850Fallback,
+        Self::FilenameConflict,
+        Self::FilenameSelected,
         Self::Empty,
         #[cfg(target_os = "macos")]
         Self::OpenPanel,
@@ -77,6 +81,8 @@ impl Scene {
             Self::ListingSavePanel => "14-listing-save-panel",
             Self::ListingExported => "15-listing-exported",
             Self::Cp850Fallback => "16-cp850-fallback",
+            Self::FilenameConflict => "17-filename-conflict",
+            Self::FilenameSelected => "18-filename-selected",
             Self::Empty => "03-empty-window",
             #[cfg(target_os = "macos")]
             Self::OpenPanel => "04-open-panel",
@@ -109,6 +115,7 @@ pub enum ReadyScene {
     Rename(ReadyRename),
     Encoding(ReadyEncoding),
     Editing(ReadyEdit),
+    Filename(ReadyFilename),
     Listing {
         snapshot_id: String,
         scope: ListingScope,
@@ -154,6 +161,18 @@ pub struct ReadyEncoding {
     pub encoding: &'static str,
     pub encoding_label: &'static str,
     pub preview_bytes: usize,
+}
+
+#[derive(Clone, Debug, Eq, PartialEq)]
+pub struct ReadyFilename {
+    pub snapshot_id: String,
+    pub metadata_revision: String,
+    pub entry_id: EntryId,
+    pub entry_name: String,
+    pub name_state: NameState,
+    pub candidate_count: usize,
+    pub selected_candidate: Option<String>,
+    pub control_visible: bool,
 }
 
 #[derive(Clone, Debug, Eq, PartialEq)]
@@ -207,6 +226,10 @@ impl ArchiveWorkspace {
         Ok(())
     }
 
+    pub fn capture_filename_control(&self) -> Option<(egui::Rect, egui::Rect)> {
+        self.capture_filename_control
+    }
+
     /// Drive selection through the same commands used by the visible workspace.
     /// Call after `show`; `Some` means the requested state was actually drawn in
     /// that UI pass. The native harness separately waits for renderer callbacks.
@@ -223,6 +246,9 @@ impl ArchiveWorkspace {
             return Ok(None);
         }
         match scene {
+            Scene::FilenameConflict | Scene::FilenameSelected => {
+                return self.prepare_filename_capture(scene, context, saved_copy);
+            }
             Scene::ListingExported => {
                 return self.prepare_listing_capture(scene, context, saved_copy);
             }
@@ -586,6 +612,88 @@ impl ArchiveWorkspace {
             );
         }
         Ok(None)
+    }
+
+    fn prepare_filename_capture(
+        &mut self,
+        scene: Scene,
+        context: &egui::Context,
+        saved_copy: &Path,
+    ) -> Result<Option<ReadyScene>, String> {
+        if self.show_settings {
+            self.show_settings = false;
+            context.request_repaint();
+            return Ok(None);
+        }
+        let fixture = saved_copy.with_file_name("filename-evidence.zip");
+        if self.current.is_some() {
+            return Ok(None);
+        }
+        if !self
+            .document
+            .as_ref()
+            .is_some_and(|document| document.snapshot.path() == fixture)
+        {
+            self.open(fixture, context);
+            return Ok(None);
+        }
+        if let Some(error) = &self.error {
+            return Err(format!("filename evidence scene failed: {error}"));
+        }
+        if !self.show_inspector || self.selected != Some(0) {
+            self.show_inspector = true;
+            self.select_row(0, egui::Modifiers::NONE);
+            context.request_repaint();
+            return Ok(None);
+        }
+        let document = self
+            .document
+            .clone()
+            .ok_or("filename fixture is not open")?;
+        let entry = document
+            .entry(0)
+            .ok_or("filename fixture has no first entry")?;
+        let Some((control, clip)) = self.capture_filename_control else {
+            return Ok(None);
+        };
+        if !clip.contains_rect(control) {
+            return Ok(None);
+        }
+        if scene == Scene::FilenameSelected
+            && entry.name.selected_candidate != Some(NameCandidateId::LocalUnicode(0))
+        {
+            // The application driver supplies real pointer input to this radio.
+            return Ok(None);
+        }
+        let expected = if scene == Scene::FilenameSelected {
+            NameState::Resolved
+        } else {
+            NameState::Conflict
+        };
+        if entry.name.state != expected
+            || entry.name.candidates.len() < 2
+            || self.toolbar_state().dirty
+        {
+            return Err(
+                "filename capture did not retain the expected evidence without an edit".into(),
+            );
+        }
+        if scene == Scene::FilenameSelected && entry.name.display != "Local name.txt" {
+            return Err("filename capture selected a different representation".into());
+        }
+        Ok(Some(ReadyScene::Filename(ReadyFilename {
+            snapshot_id: document.snapshot.id.clone(),
+            metadata_revision: document.snapshot.metadata_revision.clone(),
+            entry_id: entry.id,
+            entry_name: entry.name.display.clone(),
+            name_state: entry.name.state,
+            candidate_count: entry.name.candidates.len(),
+            selected_candidate: entry
+                .name
+                .selected_candidate
+                .map(|candidate| candidate.to_string()),
+            control_visible: clip.contains_rect(control),
+        })))
     }
 
     fn prepare_rename_capture(

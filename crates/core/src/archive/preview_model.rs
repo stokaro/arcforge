@@ -11,7 +11,7 @@ use serde::Serialize;
 
 use super::{
     ArchiveCapability, ArchiveEntry, ArchiveError, ArchiveSnapshot, CancellationToken, EntryAccess,
-    EntryId, EntryKind, NameResolution, NameState, escape_display,
+    EntryId, EntryKind, NameCandidate, NameResolution, NameState, escape_display,
 };
 
 /// IDs belong to one `PreviewIdentity`; filenames are never payload selectors.
@@ -278,7 +278,7 @@ pub struct PreviewModelLimits {
     pub max_nodes: usize,
     pub max_depth: usize,
     /// Cumulative owned text and string descriptors, including escaped labels
-    /// and retained diagnostic vectors. Node/map/edge counts have separate bounds.
+    /// and retained diagnostic/candidate vectors. Node/map/edge counts have separate bounds.
     pub max_text_bytes: usize,
     /// Metadata/ancestor bytes examined, with bounded tree lookup costs charged.
     pub max_work: usize,
@@ -429,16 +429,23 @@ impl<'a> Builder<'a> {
         payload_diagnostic: Option<String>,
     ) -> Result<EntryPlan<'a>, PreviewFailure> {
         let mut metadata_bytes = entry.name.display.len();
-        for (field, size) in std::iter::once(entry.raw_name_hex.len())
+        for (field, (size, descriptor)) in std::iter::once(entry.raw_name_hex.len())
             .chain(entry.modified.iter().map(String::len))
             .chain(entry.name.diagnostics.iter().map(String::len))
             .chain(entry.warnings.iter().map(String::len))
             .chain(payload_diagnostic.iter().map(String::len))
+            .map(|size| (size, std::mem::size_of::<String>()))
+            .chain(entry.name.candidates.iter().map(|candidate| {
+                (
+                    candidate.display.len(),
+                    std::mem::size_of::<NameCandidate>(),
+                )
+            }))
             .enumerate()
         {
             metadata_bytes = metadata_bytes
                 .checked_add(size)
-                .and_then(|n| n.checked_add(std::mem::size_of::<String>()))
+                .and_then(|n| n.checked_add(descriptor))
                 .ok_or(PreviewFailure::Limit(PreviewLimit::Text))?;
             if metadata_bytes > self.limits.max_text_bytes.saturating_sub(self.text_bytes) {
                 return Err(PreviewFailure::Limit(PreviewLimit::Text));

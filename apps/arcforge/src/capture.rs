@@ -103,6 +103,7 @@ pub(crate) struct Session {
     entry_menu_click_sent: bool,
     rename_input_sent: bool,
     encoding_clicks: u8,
+    filename_selection_sent: bool,
     pending_input: VecDeque<egui::Event>,
 }
 
@@ -147,6 +148,7 @@ impl Session {
             entry_menu_click_sent: false,
             rename_input_sent: false,
             encoding_clicks: 0,
+            filename_selection_sent: false,
             pending_input: VecDeque::new(),
         })
     }
@@ -229,9 +231,51 @@ impl Session {
             return;
         }
         let scene = Scene::ALL[self.scene_index];
+        // A visible radio can still move while egui smooths an earlier wheel
+        // event. Drain queued input and finish that scroll action before using
+        // its rectangle for another wheel, a click, or screenshot readiness.
+        // ScrollArea consumes smooth_scroll_delta during show; is_scrolling
+        // retains the action's state after the widgets have been laid out.
+        if matches!(scene, Scene::FilenameConflict | Scene::FilenameSelected)
+            && (!self.pending_input.is_empty() || context.input(|input| input.is_scrolling()))
+        {
+            context.request_repaint_after(Duration::from_millis(25));
+            return;
+        }
         let ready = match workspace.prepare_native_capture(scene, context, &self.saved_copy) {
             Ok(Some(ready)) => ready,
             Ok(None) => {
+                if matches!(scene, Scene::FilenameConflict | Scene::FilenameSelected)
+                    && self.pending_input.is_empty()
+                    && let Some((control, clip)) = workspace.capture_filename_control()
+                {
+                    if !clip.contains_rect(control) {
+                        self.pending_input
+                            .push_back(egui::Event::PointerMoved(clip.center()));
+                        self.pending_input.push_back(egui::Event::MouseWheel {
+                            unit: egui::MouseWheelUnit::Point,
+                            delta: egui::vec2(
+                                0.0,
+                                (clip.center().y - control.center().y).clamp(-600.0, 600.0),
+                            ),
+                            phase: egui::TouchPhase::Move,
+                            source: egui::MouseWheelSource::Wheel,
+                            modifiers: egui::Modifiers::NONE,
+                        });
+                    } else if scene == Scene::FilenameSelected && !self.filename_selection_sent {
+                        self.filename_selection_sent = true;
+                        let pos = control.center();
+                        self.pending_input.push_back(egui::Event::PointerMoved(pos));
+                        for pressed in [true, false] {
+                            self.pending_input.push_back(egui::Event::PointerButton {
+                                pos,
+                                button: egui::PointerButton::Primary,
+                                pressed,
+                                modifiers: egui::Modifiers::NONE,
+                            });
+                        }
+                    }
+                }
                 if scene == Scene::EntryMenu
                     && !self.entry_menu_click_sent
                     && let Some(pos) = workspace.capture_entry_menu_position()
@@ -546,6 +590,19 @@ fn scene_metadata(
             value["native_picker_pending"] = json!(edit.picker_pending);
             value["workspace_error"] = json!(edit.error);
         }
+        ReadyScene::Filename(filename) => {
+            value["archive_open"] = json!(true);
+            value["snapshot_id"] = json!(filename.snapshot_id);
+            value["metadata_revision"] = json!(filename.metadata_revision);
+            value["selected_entry_id"] = json!(filename.entry_id);
+            value["selected_entry_name"] = json!(filename.entry_name);
+            value["filename_state"] = json!(filename.name_state);
+            value["filename_candidate_count"] = json!(filename.candidate_count);
+            value["filename_selected_candidate"] = json!(filename.selected_candidate);
+            value["filename_control_visible"] = json!(filename.control_visible);
+            value["pending_deletions"] = json!(0);
+            value["pending_renames"] = json!(0);
+        }
         #[cfg(target_os = "macos")]
         ReadyScene::OpenPanelRequested => {
             value["archive_open"] = json!(false);
@@ -641,6 +698,133 @@ fn write_png(path: &Path, width: u32, height: u32, bytes: &[u8]) -> Result<(), S
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[cfg(not(target_os = "macos"))]
+    #[test]
+    fn filename_selection_uses_settled_control_geometry_after_scrolling() {
+        for size in [egui::vec2(1280.0, 800.0), egui::vec2(1024.0, 768.0)] {
+            assert_filename_selection_after_scroll(size);
+        }
+    }
+
+    #[cfg(not(target_os = "macos"))]
+    fn assert_filename_selection_after_scroll(size: egui::Vec2) {
+        // Exercise the real Session input queue and real workspace at the failed
+        // Linux/Windows viewports. Renderer acknowledgements are simulated; this is
+        // an interaction regression, not native screenshot evidence.
+        let directory = std::env::temp_dir().join(format!(
+            "arcforge-capture-name-input-{}-{}",
+            std::process::id(),
+            SystemTime::now()
+                .duration_since(UNIX_EPOCH)
+                .unwrap()
+                .as_nanos()
+        ));
+        fs::create_dir(&directory).unwrap();
+        let hexadecimal: String = include_str!("../../../tests/fixtures/zip-name-evidence.hex")
+            .split_whitespace()
+            .collect();
+        let bytes: Vec<_> = (0..hexadecimal.len())
+            .step_by(2)
+            .map(|offset| u8::from_str_radix(&hexadecimal[offset..offset + 2], 16).unwrap())
+            .collect();
+        let fixture = directory.join("filename-evidence.zip");
+        fs::write(&fixture, bytes).unwrap();
+        let context = egui::Context::default();
+        let mut workspace = arcforge_ui_egui::ArchiveWorkspace::new(Some(fixture));
+        let outcome = Outcome::default();
+        let mut session =
+            Session::new(directory.join("client"), context.clone(), outcome.clone()).unwrap();
+        session.scene_index = Scene::ALL
+            .iter()
+            .position(|scene| *scene == Scene::FilenameConflict)
+            .unwrap();
+        let mut scrolled = false;
+        let mut resolved = false;
+        let mut readiness_settled = true;
+        let mut buttons = Vec::new();
+        for frame in 0..360 {
+            let mut input = egui::RawInput {
+                screen_rect: Some(egui::Rect::from_min_size(egui::Pos2::ZERO, size)),
+                time: Some(f64::from(frame) / 60.0),
+                ..Default::default()
+            };
+            session.feed_input(&mut input);
+            scrolled |= input
+                .events
+                .iter()
+                .any(|event| matches!(event, egui::Event::MouseWheel { .. }));
+            let button = input.events.iter().find_map(|event| match event {
+                egui::Event::PointerButton {
+                    pos,
+                    button: egui::PointerButton::Primary,
+                    pressed,
+                    ..
+                } => Some((*pos, *pressed)),
+                _ => None,
+            });
+            let mut output = context.run_ui(input, |ui| {
+                workspace.enable_filesystem_favorites(ui.ctx());
+                workspace.show(ui);
+                session.after_frame(&mut workspace, ui.ctx(), None, None);
+            });
+            output.textures_delta.clear();
+            let scrolling = context.input(|input| input.is_scrolling());
+            if let Some((pos, pressed)) = button {
+                buttons.push((
+                    pressed,
+                    pos,
+                    workspace.capture_filename_control(),
+                    scrolling,
+                ));
+            }
+            if matches!(session.phase, Phase::AwaitingPaint(_) | Phase::Saving) {
+                readiness_settled &= session.pending_input.is_empty() && !scrolling;
+            }
+            if let Phase::AwaitingPaint(ReadyScene::Filename(ready)) = &session.phase {
+                if Scene::ALL[session.scene_index] == Scene::FilenameSelected {
+                    assert_eq!(ready.selected_candidate.as_deref(), Some("local-unicode:0"));
+                    assert_eq!(ready.entry_name, "Local name.txt");
+                    assert!(ready.control_visible);
+                    resolved = true;
+                    break;
+                }
+                session.event_sender.send(Event::Painted).unwrap();
+            } else if matches!(session.phase, Phase::Saving) {
+                session.event_sender.send(Event::Saved).unwrap();
+            } else if session.finished() {
+                break;
+            }
+        }
+        drop(session);
+        drop(workspace);
+        drop(context);
+        fs::remove_dir_all(directory).unwrap();
+        assert!(
+            scrolled,
+            "the regression must exercise the short inspector's scroll path"
+        );
+        assert!(
+            readiness_settled,
+            "{size:?}: screenshot readiness must wait for queued input and scrolling"
+        );
+        assert!(
+            resolved,
+            "{size:?}: selection did not resolve after scrolling; outcome={:?}, buttons={buttons:?}",
+            outcome.lock().unwrap()
+        );
+        assert_eq!(
+            buttons.iter().map(|button| button.0).collect::<Vec<_>>(),
+            [true, false]
+        );
+        for (pressed, pos, geometry, scrolling) in buttons {
+            let (control, clip) = geometry.expect("the candidate stays present during the click");
+            assert!(
+                !scrolling && clip.contains_rect(control) && control.contains(pos),
+                "{size:?}: pressed={pressed} at {pos:?}, live={control:?}, clip={clip:?}, scrolling={scrolling}"
+            );
+        }
+    }
 
     #[test]
     fn rejects_uniform_or_excessive_renderer_images_before_writing() {

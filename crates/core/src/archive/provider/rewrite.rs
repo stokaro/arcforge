@@ -320,7 +320,7 @@ pub(super) fn rewrite(
             bytes_written,
             retained_crc32_verified: true,
         },
-        metadata_revision: hex(&saved.source.fingerprint),
+        metadata_revision: hex(&saved.source.metadata_revision),
         contents: saved.contents,
         policy,
         disabled: Vec::new(), // The checked output uses the classic ZIP layout.

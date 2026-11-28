@@ -170,6 +170,7 @@ fn preview_hierarchy_does_not_merge_decoded_case_or_normalization_collisions() {
             archive: FilenameChoice {
                 encoding: Some(FilenameEncoding::Utf8),
                 recovery: false,
+                ..FilenameChoice::default()
             },
             ..FilenamePolicy::default()
         },
@@ -265,6 +266,7 @@ fn preview_hierarchy_decodes_shift_jis_backslash_continuation_before_hierarchy()
             archive: FilenameChoice {
                 encoding: Some(FilenameEncoding::ShiftJis),
                 recovery: false,
+                ..FilenameChoice::default()
             },
             ..FilenamePolicy::default()
         },
@@ -430,6 +432,70 @@ fn preview_hierarchy_bounds_provider_diagnostics_and_empty_diagnostic_overhead()
     assert!(diagnostic.len() <= 1024);
     assert!(diagnostic.ends_with('…'));
     snapshot.entries[0].warnings = vec![String::new(); 200];
+    let result = build_archive_preview(
+        &snapshot,
+        0,
+        &PreviewModelLimits {
+            max_text_bytes: 4096,
+            ..PreviewModelLimits::default()
+        },
+        &CancellationToken::new(),
+    );
+    assert_eq!(
+        result.state,
+        PreviewState::Unavailable(PreviewFailure::Limit(PreviewLimit::Text))
+    );
+    assert!(result.nodes.is_empty());
+}
+
+#[test]
+fn preview_hierarchy_bounds_alternate_name_candidates_before_cloning() {
+    let mut entry = EntryFixture::stored(b"short.txt", b"data");
+    entry.flags = 1 << 11;
+    entry.extra = unicode_path(&entry.name, &"a".repeat(8192));
+    let fixture = zip_fixture(&[entry], b"");
+    let file = TempArchive::new(&fixture.bytes);
+    let mut snapshot = file.open();
+    assert_eq!(snapshot.entries[0].name.display, "short.txt");
+    let complete = model(&snapshot);
+    assert_eq!(complete.state, PreviewState::Complete);
+    assert_eq!(
+        entry_node(&complete, 0)
+            .record
+            .as_ref()
+            .unwrap()
+            .name
+            .candidates,
+        snapshot.entries[0].name.candidates
+    );
+    for (limits, reason) in [
+        (
+            PreviewModelLimits {
+                max_text_bytes: 4096,
+                ..PreviewModelLimits::default()
+            },
+            PreviewLimit::Text,
+        ),
+        (
+            PreviewModelLimits {
+                max_work: 4096,
+                ..PreviewModelLimits::default()
+            },
+            PreviewLimit::Work,
+        ),
+    ] {
+        let result = build_archive_preview(&snapshot, 0, &limits, &CancellationToken::new());
+        assert_eq!(
+            result.state,
+            PreviewState::Unavailable(PreviewFailure::Limit(reason))
+        );
+        assert!(result.nodes.is_empty());
+    }
+
+    // Other providers may expose many empty candidates; their vector still owns memory.
+    let mut empty_candidate = snapshot.entries[0].name.candidates[0].clone();
+    empty_candidate.display.clear();
+    snapshot.entries[0].name.candidates = vec![empty_candidate; 256];
     let result = build_archive_preview(
         &snapshot,
         0,

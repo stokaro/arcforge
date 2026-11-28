@@ -66,6 +66,58 @@ pub(super) fn begin_zip_stream<'a>(
 }
 
 impl ZipStream<'_> {
+    /// Validate the selected original headers before a caller creates output.
+    /// Names were already reconciled in the immutable snapshot; this cannot
+    /// discover a different path after destination placement starts.
+    pub(in crate::archive) fn preflight_entries(
+        &mut self,
+        entries: impl IntoIterator<Item = EntryId>,
+    ) -> Result<(), ArchiveError> {
+        if let Some(error) = &self.failure {
+            return Err(error.clone());
+        }
+        let result = self.preflight_entries_inner(entries);
+        if let Err(error) = &result {
+            self.failure = Some(error.clone());
+        }
+        result
+    }
+
+    fn preflight_entries_inner(
+        &mut self,
+        entries: impl IntoIterator<Item = EntryId>,
+    ) -> Result<(), ArchiveError> {
+        let source = self.source;
+        for (count, entry_id) in entries.into_iter().enumerate() {
+            self.check()?;
+            if count as u64 >= self.limits.max_entries {
+                return Err(ArchiveError::LimitExceeded("preflight entry count".into()));
+            }
+            let record = usize::try_from(entry_id)
+                .ok()
+                .and_then(|index| source.records.get(index))
+                .ok_or(ArchiveError::EntryNotFound(entry_id))?;
+            check_streamable(record)?;
+            let local = validate_local(
+                &mut self.reader,
+                record,
+                source.footer.directory_offset,
+                Some(self.policy.choice_for(entry_id)),
+            )?;
+            if record.raw.flags() & 8 != 0 {
+                validate_descriptor(
+                    &mut self.reader,
+                    record,
+                    local.data_end,
+                    source.footer.directory_offset,
+                )?;
+            }
+            pin_data_start(record, local.data_start)?;
+        }
+        check_source_identity(&self.reader, &source.path, &source.identity, &source.stamp)?;
+        self.check()
+    }
+
     /// Copy a complete regular file, or verify an empty directory with a sink.
     /// Every error poisons the session. No later call can report success after a
     /// failed CRC, cancellation, source conflict or sink write.
@@ -276,6 +328,13 @@ impl ZipStream<'_> {
 }
 
 impl EntryStream for ZipStream<'_> {
+    fn preflight_entries(
+        &mut self,
+        entries: &mut dyn Iterator<Item = EntryId>,
+    ) -> Result<(), ArchiveError> {
+        ZipStream::preflight_entries(self, entries)
+    }
+
     fn copy_entry(
         &mut self,
         entry: EntryId,

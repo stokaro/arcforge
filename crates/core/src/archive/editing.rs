@@ -140,6 +140,8 @@ pub fn project_names(
             provenance: NameProvenance::StagedRename,
             state: NameState::Resolved,
             diagnostics: Vec::new(),
+            candidates: snapshot.entries[id as usize].name.candidates.clone(),
+            selected_candidate: None,
         };
     }
     Ok(Arc::new(projected))

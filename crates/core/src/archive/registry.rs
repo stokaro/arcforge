@@ -184,6 +184,16 @@ fn unavailable(capability: ArchiveCapability) -> ArchiveError {
 }
 
 pub trait EntryStream {
+    /// Validate the selected entries and their source metadata before the caller
+    /// creates a destination. This consumes no payload output and must honor the
+    /// stream's read/time limits. An error poisons the stream as for copying.
+    /// The borrowed iterator keeps this mandatory provider boundary object-safe
+    /// without allocating a second selection list.
+    fn preflight_entries(
+        &mut self,
+        entries: &mut dyn Iterator<Item = EntryId>,
+    ) -> Result<(), ArchiveError>;
+
     /// Write a complete verified entry to the caller's sink. An error poisons
     /// the stream. The caller owns placement, flushing and partial reports.
     fn copy_entry(

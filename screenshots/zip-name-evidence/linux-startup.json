@@ -1,0 +1,17 @@
+{
+  "source_commit": "3d699dbd8a10b758d74ae544dd48717b8ee5f0ed",
+  "command": [
+    "/workspace/scratch/bdbe347ca7f8/arcforge-target/debug/arcforge",
+    "--capture-native",
+    "/workspace/scratch/4b8d4ce8aeca/local-native-probe/client",
+    "--",
+    "/workspace/scratch/4b8d4ce8aeca/local-native-probe/workspace-demo.zip"
+  ],
+  "platform": "Linux-6.18.57-x86_64-with-glibc2.41",
+  "binary_sha256": "bdfb37c1b53af237921ccaea87412d0c4646975b68172a0d8f2de358ec2d4c45",
+  "display": null,
+  "wayland_display": null,
+  "exit_code": 1,
+  "native_window_verified": false,
+  "output": "arcforge capture: could not run the native window: winit EventLoopError: os error at /home/agent/.cargo/registry/src/index.crates.io-1949cf8c6b5b557f/winit-0.30.13/src/platform_impl/linux/mod.rs:765: neither WAYLAND_DISPLAY nor WAYLAND_SOCKET nor DISPLAY is set.\n"
+}
