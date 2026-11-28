@@ -1,0 +1,214 @@
+{
+  "target": "aarch64-apple-darwin",
+  "source_commit": "f951e56ada0cb39e2426ca4e9c366d8c79709719",
+  "github_actions_run": 46156595853,
+  "source_dirty": false,
+  "capture_run_sha256": "aa9d2cc8882134652fc799e3ecd256886ddee75b992c87d94672d4b9e8c75e81",
+  "runtime": {
+    "architecture": "aarch64",
+    "environment": {
+      "ARCFORGE_CAPTURE_DISPLAY": "GitHub-hosted macOS 26 native desktop session",
+      "GITHUB_ACTIONS": "true",
+      "GITHUB_RUN_ATTEMPT": "1",
+      "GITHUB_RUN_ID": "46156595853",
+      "GITHUB_SHA": "f951e56ada0cb39e2426ca4e9c366d8c79709719",
+      "ImageOS": "macos26",
+      "ImageVersion": "20261123.0526.1",
+      "RUNNER_ARCH": "ARM64",
+      "RUNNER_OS": "macOS"
+    },
+    "os": "macos",
+    "os_version": "ProductName:\t\tmacOS\nProductVersion:\t\t26.7.2\nBuildVersion:\t\t25G332",
+    "renderer": "production Glow backend; no offscreen or alternate renderer",
+    "window": "actual native eframe window with shared platform::native_options"
+  },
+  "build": {
+    "command": [
+      "cargo",
+      "build",
+      "--locked",
+      "--target",
+      "aarch64-apple-darwin",
+      "-p",
+      "arcforge",
+      "--features",
+      "native-capture"
+    ],
+    "feature": "native-capture",
+    "profile": "debug",
+    "release_bundle": false
+  },
+  "binary_sha256": "586ef209d3c60ac0df944d11ef207f93d9558a78ab7c90c5e660b5f14e9b3c3f",
+  "fixture": {
+    "file": "workspace-demo.zip",
+    "generator": "scripts/generate_ui_fixture.py --images",
+    "generator_sha256": "f08427b3389702f953b7bbf84c14dc37dfe1a82b982864f3897ac7290a157aec",
+    "original_content": true,
+    "sha256": "eef9fd6de48a3e465ab99dae9cdb5df13353e25056fe9365584d9e722d0da70e",
+    "unchanged_after_capture": true
+  },
+  "saved_copy": {
+    "file": "workspace-demo-edited.zip",
+    "removed_entry": "Photos/Color-study.png",
+    "renamed_entry": {
+      "from": "Documents/Guide.txt",
+      "to": "Documents/Handbook.txt"
+    },
+    "sha256": "8b97eceee66e86a0700ba16931aa043e3926181571a2331d7120fa34e7feb028",
+    "verified_independently_with": "Python zipfile"
+  },
+  "temporary_open_cleanup": {
+    "copies_observed": 2,
+    "native_exit_code": 0,
+    "remaining_after_exit": 0,
+    "retained_after_archive_close": true,
+    "unrelated_directory_preserved": true
+  },
+  "original_payload_sha256": "3654e1e91695ee3ed1a44d373e5ef47d0b7a905a3be6de435342599eb2e6f225",
+  "scenes": [
+    {
+      "file": "01-inline-rename.png",
+      "scene": "12-rename-editor",
+      "capture_kind": "macOS native window including AppKit chrome",
+      "metadata_sha256": "7098813accde9ddd023e871d31c554b27abbe97bfd2541d9918feb5f30c4889f",
+      "sha256": "7b1abee7c300b75f1fa09e7de77e5df89a95ed516424447ecebc05a8d47a76c2",
+      "pixel_dimensions": [
+        1280,
+        884
+      ],
+      "scale": 1.0,
+      "theme": "light",
+      "viewport": {
+        "focused": true,
+        "inner_rect_points": [
+          160.0,
+          148.0,
+          1280.0,
+          832.0
+        ],
+        "minimized": false,
+        "native_pixels_per_point": 1.0,
+        "occluded": false,
+        "outer_rect_points": [
+          160.0,
+          96.0,
+          1280.0,
+          884.0
+        ]
+      },
+      "fonts": {
+        "regular": {
+          "embedded": false,
+          "face_index": 0,
+          "font_name": "System Font",
+          "source_path": "/System/Library/Fonts/SFNS.ttf",
+          "variation_coordinates": [
+            [
+              "wght",
+              400.0
+            ],
+            [
+              "opsz",
+              17.0
+            ]
+          ],
+          "weight": 400.0
+        },
+        "semibold": {
+          "embedded": false,
+          "face_index": 0,
+          "font_name": "System Font",
+          "source_path": "/System/Library/Fonts/SFNS.ttf",
+          "variation_coordinates": [
+            [
+              "wght",
+              600.0
+            ],
+            [
+              "opsz",
+              17.0
+            ]
+          ],
+          "weight": 600.0
+        }
+      },
+      "process_id": 3166,
+      "entry_id": 1,
+      "entry": "Documents/Guide.txt",
+      "editor": "Guide.txt",
+      "pending_renames": 0
+    },
+    {
+      "file": "02-staged-rename.png",
+      "scene": "13-staged-rename",
+      "capture_kind": "macOS native window including AppKit chrome",
+      "metadata_sha256": "10de34e7f4a8adaecffc9196b4fec16669733e4cbdcb06771623df154d88673a",
+      "sha256": "c3c4fcfc4684866b53507984d9d0b64ea39d2c79a400a90ec8a56ad15b34c79d",
+      "pixel_dimensions": [
+        1280,
+        884
+      ],
+      "scale": 1.0,
+      "theme": "light",
+      "viewport": {
+        "focused": true,
+        "inner_rect_points": [
+          160.0,
+          148.0,
+          1280.0,
+          832.0
+        ],
+        "minimized": false,
+        "native_pixels_per_point": 1.0,
+        "occluded": false,
+        "outer_rect_points": [
+          160.0,
+          96.0,
+          1280.0,
+          884.0
+        ]
+      },
+      "fonts": {
+        "regular": {
+          "embedded": false,
+          "face_index": 0,
+          "font_name": "System Font",
+          "source_path": "/System/Library/Fonts/SFNS.ttf",
+          "variation_coordinates": [
+            [
+              "wght",
+              400.0
+            ],
+            [
+              "opsz",
+              17.0
+            ]
+          ],
+          "weight": 400.0
+        },
+        "semibold": {
+          "embedded": false,
+          "face_index": 0,
+          "font_name": "System Font",
+          "source_path": "/System/Library/Fonts/SFNS.ttf",
+          "variation_coordinates": [
+            [
+              "wght",
+              600.0
+            ],
+            [
+              "opsz",
+              17.0
+            ]
+          ],
+          "weight": 600.0
+        }
+      },
+      "process_id": 3166,
+      "entry_id": 1,
+      "entry": "Documents/Handbook.txt",
+      "editor": null,
+      "pending_renames": 1
+    }
+  ]
+}
