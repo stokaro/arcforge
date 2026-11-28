@@ -4,7 +4,7 @@ Issue: [#21](https://github.com/stokaro/arcforge/issues/21), under [#7](https://
 
 Initial implementation baseline: `18c2140c667fa6fc5660167be3bb33798b8b2e46`.
 Current-main baseline: `392941d714065026ba0b07a53d294e240a149baa`.
-Verified integrated implementation and contract: `7b5fd262a23a67c417b94f16d3e3c684eafaccab`.
+Verified integrated implementation and capture fix: `8cd88916b0b14158be1ea2bbd4d7d6f14c110712`.
 The earlier standalone implementation was verified at `3d699dbd8a10b758d74ae544dd48717b8ee5f0ed`; the results below cover the later integration with provider capabilities and the CLI integrity/listing commands.
 
 ## Result
@@ -29,12 +29,12 @@ cargo xtask check
 | UI, including the native-capture feature | 59 passed |
 | CLI archive integration | 18 passed |
 | xtask | 40 passed |
-| Other desktop/CLI entry-point tests | 15 passed |
-| **Total** | **246 passed; 0 failed** |
+| Other desktop/CLI entry-point tests | 16 passed |
+| **Total** | **247 passed; 0 failed** |
 
 The command also passed formatting, dependency boundaries, scoped skills, license notices, Clippy with denied warnings, and workspace builds with all features. The final whitespace check passed.
 
-The first implementation was lost when the active executor directory disappeared before publication. Source and tests were reconstructed and the standalone gate passed 237 tests. Three unnecessary fixture clones identified by Clippy in the reconstructed tests were replaced with borrowed slices before that successful gate. After merging the newer main, the entire gate was rerun and passed the 246 tests recorded above. This report relies on the restored and integrated source's results.
+The first implementation was lost when the active executor directory disappeared before publication. Source and tests were reconstructed and the standalone gate passed 237 tests. Three unnecessary fixture clones identified by Clippy in the reconstructed tests were replaced with borrowed slices before that successful gate. After merging the newer main, the gate passed 246 tests at `7b5fd262a23a67c417b94f16d3e3c684eafaccab`. The subsequent capture interaction fix and regression passed the full 247-test gate recorded above. This report relies on the restored and integrated source's results.
 
 ## Regression coverage and review
 
@@ -50,6 +50,14 @@ The two initial defects were observed against the baseline: a local-only Unicode
 CLI tests exercise real processes and per-entry revision binding. UI tests exercise the actual radio control, generation/preview invalidation and staged rename preservation. Capture-state tests require a visible control and stable snapshot/revision/entry identity across the conflict and selected-name scenes.
 
 An independent review after reconstruction found no confirmed blocking correctness issue. It checked the resolver, fixed-span local revalidation, source binding, placement preflight and the preservation assertions in the restored tests.
+
+## Capture interaction regression
+
+The [first PR CI run](https://github.com/stokaro/arcforge/actions/runs/46166522526), with checkout `563c920150da280d61dad58ff3728e2d2c756460`, passed the native macOS captures but timed out between filename scenes 14 and 15 on both Linux and Windows architectures. Compilation, tests and package verification had passed. In the failed Windows frame, the control had moved out of view after the readiness observation.
+
+A focused test using the real capture Session, workspace and pointer queue reproduced the error: the queued click used an earlier radio position while egui continued smoothing the wheel input. The one-shot click then missed. The fix waits for an empty input queue and a finished scroll action before another wheel event, the pointer click, or screenshot readiness. Full-control visibility checks, the ordinary radio handler and the original deadline remain in force.
+
+The bounded regression covers the observed 1280 × 800 Linux and 1024 × 768 Windows viewports. It verifies that press and release hit the current visible control, readiness has no pending input or scrolling, and the worker resolves the local Unicode name. The regression failed before the fix and passed afterwards; an independent review found no confirmed blocking issue. This headless regression does not replace the subsequent native CI run and image inspection.
 
 ## Native acceptance still pending
 
