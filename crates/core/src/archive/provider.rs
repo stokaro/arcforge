@@ -4,9 +4,12 @@
 
 mod headers;
 mod io;
+mod representation;
 mod rewrite;
 mod stream;
 
+#[cfg(test)]
+pub(super) use rewrite::rewrite_edits_for_test as save_edits_with_publish_hook;
 #[cfg(test)]
 pub(super) use rewrite::rewrite_for_test as save_with_publish_hook;
 
@@ -26,10 +29,10 @@ use zip::{HasZipMetadata, ZipReadOptions};
 
 use super::{
     ArchiveCapability, ArchiveContents, ArchiveEdits, ArchiveEntry, ArchiveError, ArchiveLimits,
-    ArchiveSession, ArchiveStream, CancellationToken, EntryAccess, EntryId, EntryKind,
-    EntryPreview, FilenameChoice, FilenamePolicy, FormatCapabilities, HeaderNameEvidence,
-    NameState, OpenedArchive, ProviderDescriptor, ProviderSource, StreamLimits, WrittenArchive,
-    resolve_names,
+    ArchiveSession, ArchiveStream, CancellationToken, CommentChoice, EntryAccess, EntryId,
+    EntryKind, EntryPreview, FilenameChoice, FilenamePolicy, FormatCapabilities,
+    HeaderNameEvidence, NameState, OpenedArchive, ProviderDescriptor, ProviderSource, StreamLimits,
+    Utf8EntryMetadata, WrittenArchive, resolve_names,
 };
 use headers::{
     CentralRecord, Footer, LocalRecord, checked_end, invalid, preflight, read_central, read_local,
@@ -41,6 +44,7 @@ const CODECS: &[(u16, &str)] = &[(0, "stored"), (8, "deflate")];
 const EDITING: &[ArchiveCapability] = &[
     ArchiveCapability::Delete,
     ArchiveCapability::Rename,
+    ArchiveCapability::ConvertFilenames,
     ArchiveCapability::SaveCopy,
 ];
 
@@ -166,41 +170,30 @@ struct ProviderRecord {
     metadata: OwnedZipFileEntry,
 }
 
-fn validate_rename_comment(raw: &CentralRecord, id: EntryId) -> Result<(), ArchiveError> {
-    // EFS covers both the filename and entry comment. Legacy ASCII bytes
-    // survive that transition only when there is no different Unicode comment.
-    let compatible = if raw.flags() & (1 << 11) != 0 {
-        std::str::from_utf8(&raw.comment).is_ok()
-    } else {
-        raw.comment.is_ascii() && !has_alternate_unicode_comment(raw)
-    };
-    if compatible {
-        Ok(())
-    } else {
-        Err(ArchiveError::Unsupported(format!(
-            "entry {id} has a comment incompatible with a UTF-8 rename"
-        )))
+impl ProviderRecord {
+    fn representation(&self) -> representation::OriginalRepresentation<'_> {
+        representation::OriginalRepresentation {
+            local_name: &self.local.name,
+            central_name: &self.raw.name,
+            local_flags: self.local.flags(),
+            central_flags: self.raw.flags(),
+            local_extra: &self.local.extra,
+            central_extra: &self.raw.extra,
+            comment: &self.raw.comment,
+        }
     }
 }
 
-fn has_alternate_unicode_comment(raw: &CentralRecord) -> bool {
-    let crc = crc32fast::hash(&raw.comment);
-    let mut fields = raw.extra.as_slice();
-    // Central-directory preflight verified the containing extra-field lengths.
-    while !fields.is_empty() {
-        let (field, rest) = fields.split_at(4 + usize::from(u16_at(fields, 2)));
-        fields = rest;
-        let payload = &field[4..];
-        if u16_at(field, 0) == 0x6375
-            && payload.len() >= 5
-            && payload[0] == 1
-            && u32_at(payload, 1) == crc
-            && std::str::from_utf8(&payload[5..]).is_ok_and(|text| text.as_bytes() != raw.comment)
-        {
-            return true;
+fn entry_edit_error(id: EntryId, error: ArchiveError) -> ArchiveError {
+    match error {
+        ArchiveError::Unsupported(reason) => {
+            ArchiveError::Unsupported(format!("entry {id}: {reason}"))
         }
+        ArchiveError::LimitExceeded(reason) => {
+            ArchiveError::LimitExceeded(format!("entry {id}: {reason}"))
+        }
+        error => error,
     }
-    false
 }
 
 #[derive(Clone, Debug, Eq, PartialEq)]
@@ -481,8 +474,36 @@ impl ArchiveSession for SourceState {
         )?))
     }
 
-    fn check_rename(&self, id: EntryId, _name: &str) -> Result<(), ArchiveError> {
-        validate_rename_comment(&self.record(id)?.raw, id)
+    fn check_rename(&self, id: EntryId, name: &str) -> Result<(), ArchiveError> {
+        representation::serialize(
+            self.record(id)?.representation(),
+            representation::NameWrite::Utf8(name),
+            representation::CommentWrite::Preserve,
+        )
+        .map(|_| ())
+        .map_err(|error| entry_edit_error(id, error))
+    }
+
+    fn prepare_utf8_entry(
+        &self,
+        id: EntryId,
+        name: &str,
+        choice: CommentChoice,
+    ) -> Result<Utf8EntryMetadata, ArchiveError> {
+        if !self.can_save_copy() {
+            return Err(ArchiveError::Unsupported(
+                "UTF-8 conversion currently supports classic ZIP only".into(),
+            ));
+        }
+        let record = self.record(id)?;
+        stream::check_streamable(record).map_err(|error| entry_edit_error(id, error))?;
+        if record.raw.flags() & !(0x0800 | 0x000e) != 0 {
+            return Err(ArchiveError::Unsupported(format!(
+                "entry {id} uses ZIP flags that cannot be saved",
+            )));
+        }
+        representation::prepare_utf8(record.representation(), name, choice)
+            .map_err(|error| entry_edit_error(id, error))
     }
 
     fn save_copy(

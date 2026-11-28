@@ -1,6 +1,7 @@
 //! Desktop presentation over shared archive operations.
 
 mod edits;
+mod filename_review;
 mod filesystem;
 mod jobs;
 mod listing;
@@ -71,6 +72,8 @@ pub enum WorkspaceCommand {
     Undo,
     Redo,
     SaveAs,
+    FilenameEncoding,
+    ConvertFilenamesToUtf8,
     ExportListing {
         scope: ListingScope,
         format: ListingFormat,
@@ -104,6 +107,8 @@ pub struct ToolbarState {
     pub can_undo: bool,
     pub can_redo: bool,
     pub can_save_as: bool,
+    pub can_filename_encoding: bool,
+    pub can_convert_filenames: bool,
     pub can_export_listing: bool,
     pub can_export_listing_selection: bool,
     pub can_open: bool,
@@ -203,6 +208,8 @@ pub struct ArchiveWorkspace {
     capture_entry_menu: Option<(egui::Pos2, egui::Id)>,
     #[cfg(feature = "native-capture")]
     capture_filename_control: Option<(egui::Rect, egui::Rect)>,
+    #[cfg(feature = "native-capture")]
+    capture_filename_workflow: native_capture::WorkflowState,
     view_mode: ViewMode,
     expanded_folders: BTreeSet<String>,
     applied_view_mode: ViewMode,
@@ -229,6 +236,8 @@ pub struct ArchiveWorkspace {
     saving: Option<bool>,
     exporting_listing: Option<bool>,
     listing: listing::ListingExportState,
+    filename_review: filename_review::FilenameReview,
+    filename_preferences_path: Option<PathBuf>,
     opening_file: Option<bool>,
     opened_files: Vec<open_file::OpenCopy>,
     edit_pending: bool,
@@ -281,6 +290,8 @@ impl ArchiveWorkspace {
             capture_entry_menu: None,
             #[cfg(feature = "native-capture")]
             capture_filename_control: None,
+            #[cfg(feature = "native-capture")]
+            capture_filename_workflow: native_capture::WorkflowState::default(),
             view_mode: ViewMode::Outline,
             expanded_folders: BTreeSet::new(),
             applied_view_mode: ViewMode::Outline,
@@ -307,6 +318,8 @@ impl ArchiveWorkspace {
             saving: None,
             exporting_listing: None,
             listing: listing::ListingExportState::default(),
+            filename_review: filename_review::FilenameReview::default(),
+            filename_preferences_path: None,
             opening_file: None,
             opened_files: Vec::new(),
             edit_pending: false,
@@ -369,6 +382,8 @@ impl ArchiveWorkspace {
                     .as_ref()
                     .is_some_and(|doc| doc.edits.can_redo()),
             can_save_as: ready && dirty && supports(ArchiveCapability::SaveCopy),
+            can_filename_encoding: ready && supports(ArchiveCapability::ReinterpretNames),
+            can_convert_filenames: ready && supports(ArchiveCapability::ConvertFilenames),
             can_export_listing: ready && supports(ArchiveCapability::Info),
             can_export_listing_selection: ready
                 && supports(ArchiveCapability::Info)
@@ -417,6 +432,10 @@ impl ArchiveWorkspace {
             return;
         }
         self.filesystem_initialized = true;
+        if self.filename_preferences_path.is_none() {
+            self.filename_preferences_path = dirs::config_dir()
+                .map(|path| path.join("ArcForge").join("filename-decisions.json"));
+        }
         match FilesystemBrowser::new(context.clone()) {
             Ok(browser) => self.filesystem = Some(browser),
             Err(error) => {
@@ -560,6 +579,27 @@ impl ArchiveWorkspace {
                 self.edit(EditAction::Redo, context)
             }
             WorkspaceCommand::SaveAs => self.request_save_as(),
+            WorkspaceCommand::FilenameEncoding if self.toolbar_state().can_filename_encoding => {
+                self.begin_filename_review(
+                    filename_review::ReviewPurpose::Interpretation,
+                    filename_review::ReviewScope::Archive,
+                    context,
+                );
+            }
+            WorkspaceCommand::ConvertFilenamesToUtf8
+                if self.toolbar_state().can_convert_filenames =>
+            {
+                let scope = if self.selection_count() == 0 {
+                    filename_review::ReviewScope::Archive
+                } else {
+                    filename_review::ReviewScope::Selection
+                };
+                self.begin_filename_review(
+                    filename_review::ReviewPurpose::Conversion,
+                    scope,
+                    context,
+                );
+            }
             WorkspaceCommand::ExportListing { scope, format } => {
                 self.open_listing(scope, format, context)
             }
@@ -612,6 +652,9 @@ impl ArchiveWorkspace {
             }
             WorkspaceCommand::SelectAll if !self.native_picker_pending() => {
                 self.select_all_visible()
+            }
+            WorkspaceCommand::CancelOperation if self.filename_review.open => {
+                self.cancel_filename_review()
             }
             WorkspaceCommand::CancelOperation if self.current.is_some() => self.cancel(),
             WorkspaceCommand::Cut => context.send_viewport_cmd(egui::ViewportCommand::RequestCut),
@@ -808,6 +851,7 @@ impl ArchiveWorkspace {
             self.style_initialized = true;
         }
         self.poll();
+        self.pump_filename_review(ui.ctx());
         self.poll_filesystem_favorites();
         if let Some(path) = self.initial_path.take() {
             self.open(path, ui.ctx());
@@ -905,6 +949,8 @@ impl ArchiveWorkspace {
                 rename::release_editor_focus(ui.ctx());
             } else if egui::Popup::is_any_open(ui.ctx()) {
                 egui::Popup::close_all(ui.ctx());
+            } else if self.filename_review.open {
+                self.cancel_filename_review();
             } else if self.file_job_active() {
                 self.cancel();
             } else if self.extraction.open {
@@ -923,10 +969,15 @@ impl ArchiveWorkspace {
         if self.show_sidebar {
             self.favorites(ui, workspace_width);
         }
-        if self.show_inspector {
+        if self.show_inspector && !self.filename_review.open {
             self.inspector(ui, workspace_width);
         }
-        self.entries(ui);
+        if self.filename_review.open {
+            self.show_filename_review(ui);
+        } else {
+            self.filename_banner(ui);
+            self.entries(ui);
+        }
         self.open_path_window(ui.ctx());
         self.extraction_window(ui.ctx());
         self.settings_window(ui.ctx());
@@ -958,6 +1009,8 @@ impl ArchiveWorkspace {
                     self.status = "The worker stopped before reporting the file open.".into();
                 }
                 self.edit_pending = false;
+                self.filename_review.preparing = false;
+                self.filename_review.applying = false;
                 self.listing = listing::ListingExportState::default();
                 self.current = None;
                 self.blocks_selection = false;
@@ -985,10 +1038,13 @@ impl ArchiveWorkspace {
         let opening_file = self.opening_file.take().is_some();
         let exporting_listing = self.exporting_listing.take().is_some();
         let preparing_listing = std::mem::take(&mut self.listing.preparing);
+        let preparing_filenames = std::mem::take(&mut self.filename_review.preparing);
+        let applying_filenames = std::mem::take(&mut self.filename_review.applying);
         self.edit_pending = false;
         self.current = None;
         self.blocks_selection = false;
         match reply.result {
+            Ok(Completed::Filenames(completed)) => self.apply_filename_completion(completed),
             Ok(Completed::ListingDetails(prepared)) => {
                 self.status = format!(
                     "Choose a destination for {} listing records.",
@@ -1074,6 +1130,12 @@ impl ArchiveWorkspace {
                 self.extraction.open = true;
                 self.extraction.state = ExtractionState::Finished(Ok(report));
                 self.error = None;
+            }
+            Err(error) if preparing_filenames || applying_filenames => {
+                self.source_changed |= error == ArchiveError::SourceChanged;
+                self.filename_review.prepared = None;
+                self.status = "Filename operation did not complete. The document and staged changes are unchanged.".into();
+                self.error = (error != ArchiveError::Cancelled).then(|| error.to_string());
             }
             Err(error) if exporting_listing => {
                 self.source_changed |= error == ArchiveError::SourceChanged;
@@ -1288,6 +1350,7 @@ impl ArchiveWorkspace {
         self.navigation_index = 0;
         self.extraction = ExtractionDialog::default();
         self.listing = listing::ListingExportState::default();
+        self.filename_review = filename_review::FilenameReview::default();
         self.clear_preview();
         self.policy = FilenamePolicy::default();
         self.query.clear();
@@ -1300,6 +1363,7 @@ impl ArchiveWorkspace {
             Task::Open {
                 path,
                 policy: self.policy.clone(),
+                preferences: self.filename_preferences_path.clone(),
             },
             true,
             "Reading ZIP metadata…",
@@ -1332,6 +1396,7 @@ impl ArchiveWorkspace {
         self.selection_anchor = None;
         self.extraction = ExtractionDialog::default();
         self.listing = listing::ListingExportState::default();
+        self.filename_review = filename_review::FilenameReview::default();
         self.clear_preview();
         self.query.clear();
         self.folder = None;
@@ -1363,9 +1428,23 @@ impl ArchiveWorkspace {
         self.current = None;
         self.edit_pending = false;
         self.blocks_selection = false;
+        self.filename_review.preparing = false;
+        self.filename_review.check_placement = false;
+        if !self.filename_review.open {
+            self.filename_review.placement = None;
+            self.filename_review.resume_placement = false;
+        }
     }
 
     fn cancel(&mut self) {
+        if self.filename_review.applying {
+            if let Some(worker) = &mut self.worker {
+                worker.cancel();
+            }
+            self.status =
+                "Cancellation requested; waiting for the filename preference result…".into();
+            return;
+        }
         if let Some(requested) = &mut self.exporting_listing {
             if let Some(worker) = &mut self.worker {
                 worker.cancel();
@@ -1465,6 +1544,7 @@ impl ArchiveWorkspace {
         }
     }
 
+    #[cfg(test)]
     fn change_policy(&mut self, policy: FilenamePolicy, context: &egui::Context) {
         if !self.workspace_idle() {
             return;
@@ -1517,15 +1597,14 @@ impl ArchiveWorkspace {
         {
             return;
         }
-        let mut policy = self.policy.clone();
-        policy.entries.insert(
-            entry_id,
+        self.preview_filename_choice(
+            filename_review::ReviewScope::Entry(entry_id),
             FilenameChoice {
                 representation: Some(candidate_id),
                 ..FilenameChoice::default()
             },
+            context,
         );
-        self.change_policy(policy, context);
     }
 
     fn clear_preview(&mut self) {
@@ -1563,6 +1642,14 @@ impl ArchiveWorkspace {
         {
             return;
         }
+        if document
+            .entry(entry)
+            .is_some_and(|entry| entry.name.state != NameState::Resolved)
+        {
+            self.queue_filename_placement(filename_review::PlacementAction::OpenFile(entry));
+            self.pump_filename_review(context);
+            return;
+        }
         if let Err(error) = document.snapshot.check_entry(EntryAccess::Extract, entry) {
             self.error = Some(error.to_string());
             return;
@@ -1587,6 +1674,7 @@ impl ArchiveWorkspace {
             || self.saving.is_some()
             || self.opening_file.is_some()
             || self.exporting_listing.is_some()
+            || self.filename_review.applying
     }
 
     fn workspace_idle(&self) -> bool {
@@ -1595,10 +1683,17 @@ impl ArchiveWorkspace {
             && self.discard.is_none()
             && !self.native_picker_pending()
             && !self.listing.preparing
+            && !self.filename_review.open
+            && !self.filename_review.preparing
+            && !self.filename_review.check_placement
     }
 
     fn reject_during_file_job(&mut self) -> bool {
-        if self.extraction_active() {
+        if self.filename_review.applying {
+            self.error =
+                Some("Wait for the filename decision result, or request cancellation.".into());
+            true
+        } else if self.extraction_active() {
             self.error = Some("Wait for the extraction result, or request cancellation.".into());
             true
         } else if self.saving.is_some() {
@@ -1642,8 +1737,19 @@ impl ArchiveWorkspace {
         if scope == ExtractionScope::Selected && self.selection_count() == 0 {
             return;
         }
-        self.native_picker_request =
-            Some(NativePickerPurpose::ExtractionParent { scope, keep_name });
+        if self
+            .document
+            .as_ref()
+            .is_some_and(|document| document.unresolved_names != 0)
+        {
+            self.queue_filename_placement(filename_review::PlacementAction::Extract {
+                scope,
+                keep_name,
+            });
+        } else {
+            self.native_picker_request =
+                Some(NativePickerPurpose::ExtractionParent { scope, keep_name });
+        }
     }
 
     fn review_extraction_parent(
@@ -2261,6 +2367,23 @@ impl ArchiveWorkspace {
         ui.menu_button("View", |ui| self.view_menu(ui));
         ui.separator();
         let state = self.toolbar_state();
+        for (enabled, label, command) in [
+            (
+                state.can_filename_encoding,
+                "Filename Encoding…",
+                WorkspaceCommand::FilenameEncoding,
+            ),
+            (
+                state.can_convert_filenames,
+                "Convert Filenames to UTF-8…",
+                WorkspaceCommand::ConvertFilenamesToUtf8,
+            ),
+        ] {
+            if ui.add_enabled(enabled, egui::Button::new(label)).clicked() {
+                self.dispatch_command(command, ui.ctx());
+                ui.close();
+            }
+        }
         if ui
             .add_enabled(state.can_save_as, egui::Button::new("Save As…"))
             .clicked()
@@ -2381,6 +2504,11 @@ impl ArchiveWorkspace {
                         for (count, singular, plural) in [
                             (document.renamed_count, "rename", "renames"),
                             (document.edits.removed.len(), "deletion", "deletions"),
+                            (
+                                document.edits.converted_count(),
+                                "UTF-8 conversion",
+                                "UTF-8 conversions",
+                            ),
                         ] {
                             if count != 0 {
                                 ui.small(format!(
@@ -2962,7 +3090,7 @@ impl ArchiveWorkspace {
                 NameState::Invalid | NameState::Conflict | NameState::Provisional
             );
             egui::CollapsingHeader::new("Filename and archive metadata").id_salt(("entry_filename_metadata", &document.snapshot.id, entry.id)).default_open(issue).show(ui, |ui| {
-                let mut policy = self.policy.clone();
+                let policy = self.policy.clone();
                 let mut overridden = policy.entries.contains_key(&entry.id);
                 let mut choice = policy.entries.get(&entry.id).copied().unwrap_or(policy.archive);
                 let mut changed = false;
@@ -2995,10 +3123,10 @@ impl ArchiveWorkspace {
                 if let Some(candidate) = selected_candidate {
                     self.choose_name_candidate(entry.id, candidate, ui.ctx());
                 } else if changed {
-                    if overridden { policy.entries.insert(entry.id, choice); } else { policy.entries.remove(&entry.id); }
-                    self.change_policy(policy, ui.ctx());
+                    self.preview_filename_choice(filename_review::ReviewScope::Entry(entry.id),
+                        if overridden { choice } else { FilenameChoice::default() }, ui.ctx());
                 }
-                ui.small("Interpretation preserves original archive bytes. Archive fallback is in Settings.");
+                ui.small("Choices open a full-path review before Apply. Interpretation preserves original archive bytes.");
                 ui.label(format!("Entry ID: {}", entry.id));
                 ui.label(format!("Method: {}", method_name(entry.compression_method)));
                 ui.label(format!("Encrypted: {}", if entry.encrypted { "Yes" } else { "No" }));
@@ -3515,7 +3643,7 @@ impl ArchiveWorkspace {
                     changed = encoding_picker(ui, "archive_encoding", &mut policy.archive);
                 });
                 if changed {
-                    self.change_policy(policy, context);
+                    self.preview_filename_choice(filename_review::ReviewScope::Archive, policy.archive, context);
                 }
                 ui.small("Interpretation does not rewrite the source archive.");
                 ui.separator();
@@ -3523,7 +3651,7 @@ impl ArchiveWorkspace {
                     self.show_commands = true;
                 }
             });
-        self.show_settings = visible;
+        self.show_settings = visible && !self.filename_review.open;
     }
 
     fn commands_window(&mut self, context: &egui::Context) {

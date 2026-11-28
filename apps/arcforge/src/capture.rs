@@ -13,7 +13,7 @@ use std::sync::mpsc::{self, Receiver, SyncSender};
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 
-use arcforge_ui_egui::native_capture::{ReadyScene, Scene};
+use arcforge_ui_egui::native_capture::{FilenameInteraction, ReadyScene, Scene};
 use eframe::egui;
 use image::ImageEncoder;
 use serde_json::{Value, json};
@@ -44,9 +44,15 @@ pub(crate) fn run(options: Options) -> ExitCode {
         "ArcForge",
         super::platform::native_options(),
         Box::new(move |context| {
+            let preferences = options
+                .directory
+                .join("filename-preferences")
+                .join("filename-decisions.json");
             let capture = Session::new(options.directory, context.egui_ctx.clone(), app_outcome)?;
+            let mut workspace = arcforge_ui_egui::ArchiveWorkspace::new(Some(options.archive));
+            workspace.capture_filename_preferences(preferences);
             Ok(Box::new(super::DesktopApp {
-                workspace: arcforge_ui_egui::ArchiveWorkspace::new(Some(options.archive)),
+                workspace,
                 capture: Some(capture),
                 ..Default::default()
             }))
@@ -245,6 +251,27 @@ impl Session {
         let ready = match workspace.prepare_native_capture(scene, context, &self.saved_copy) {
             Ok(Some(ready)) => ready,
             Ok(None) => {
+                if self.pending_input.is_empty()
+                    && let Some(interaction) =
+                        workspace.capture_filename_interaction(scene, context)
+                {
+                    match interaction {
+                        FilenameInteraction::Click(position) => {
+                            self.queue_click(position, egui::PointerButton::Primary)
+                        }
+                        FilenameInteraction::Key(key, modifiers) => {
+                            for pressed in [true, false] {
+                                self.pending_input.push_back(egui::Event::Key {
+                                    key,
+                                    physical_key: None,
+                                    pressed,
+                                    repeat: false,
+                                    modifiers,
+                                });
+                            }
+                        }
+                    }
+                }
                 if matches!(scene, Scene::FilenameConflict | Scene::FilenameSelected)
                     && self.pending_input.is_empty()
                     && let Some((control, clip)) = workspace.capture_filename_control()
@@ -603,6 +630,25 @@ fn scene_metadata(
             value["pending_deletions"] = json!(0);
             value["pending_renames"] = json!(0);
         }
+        ReadyScene::FilenameWorkflow(workflow) => {
+            value["archive_open"] = json!(true);
+            value["snapshot_id"] = json!(workflow.snapshot_id);
+            value["metadata_revision"] = json!(workflow.metadata_revision);
+            value["filename_paths"] = json!(workflow.paths);
+            value["filename_proposed_paths"] = json!(workflow.proposed_paths);
+            value["filename_selected_ids"] = json!(workflow.selected_ids);
+            value["filename_selected_folders"] = json!(workflow.selected_folders);
+            value["filename_review_open"] = json!(workflow.review_open);
+            value["filename_can_apply"] = json!(workflow.can_apply);
+            value["filename_can_place"] = json!(workflow.can_place);
+            value["filename_collision_count"] = json!(workflow.collisions);
+            value["filename_remembered"] = json!(workflow.remembered);
+            value["pending_conversions"] = json!(workflow.pending_conversions);
+            value["document_dirty"] = json!(workflow.dirty);
+            value["conversion_undo_redo_verified"] = json!(workflow.undo_redo_verified);
+            value["native_picker_pending"] = json!(workflow.picker_pending);
+            value["native_picker_title"] = json!(workflow.picker_title);
+        }
         #[cfg(target_os = "macos")]
         ReadyScene::OpenPanelRequested => {
             value["archive_open"] = json!(false);
@@ -729,9 +775,14 @@ mod tests {
             .map(|offset| u8::from_str_radix(&hexadecimal[offset..offset + 2], 16).unwrap())
             .collect();
         let fixture = directory.join("filename-evidence.zip");
-        fs::write(&fixture, bytes).unwrap();
+        fs::write(&fixture, &bytes).unwrap();
         let context = egui::Context::default();
-        let mut workspace = arcforge_ui_egui::ArchiveWorkspace::new(Some(fixture));
+        let mut workspace = arcforge_ui_egui::ArchiveWorkspace::new(Some(fixture.clone()));
+        workspace.capture_filename_preferences(
+            directory
+                .join("preferences")
+                .join("filename-decisions.json"),
+        );
         let outcome = Outcome::default();
         let mut session =
             Session::new(directory.join("client"), context.clone(), outcome.clone()).unwrap();
@@ -742,6 +793,10 @@ mod tests {
         let mut scrolled = false;
         let mut resolved = false;
         let mut readiness_settled = true;
+        let mut review_seen = false;
+        let mut proposal_seen = false;
+        let mut review_geometry = (None, None);
+        let mut apply_keys = Vec::new();
         let mut buttons = Vec::new();
         for frame in 0..360 {
             let mut input = egui::RawInput {
@@ -763,17 +818,45 @@ mod tests {
                 } => Some((*pos, *pressed)),
                 _ => None,
             });
+            let candidate_before_input = workspace.capture_filename_control();
+            for event in &input.events {
+                if let egui::Event::Key {
+                    key: egui::Key::Enter,
+                    pressed,
+                    modifiers,
+                    ..
+                } = event
+                {
+                    assert!(modifiers.command, "the review requires explicit Apply");
+                    assert!(
+                        review_seen && proposal_seen,
+                        "Apply must follow a visible review of the proposed full path: size={size:?}, frame={frame}, review={review_seen}, proposal={proposal_seen}, geometry={review_geometry:?}"
+                    );
+                    apply_keys.push(*pressed);
+                }
+            }
             let mut output = context.run_ui(input, |ui| {
                 workspace.enable_filesystem_favorites(ui.ctx());
                 workspace.show(ui);
                 session.after_frame(&mut workspace, ui.ctx(), None, None);
             });
+            review_geometry = (
+                text_geometry(&output, "Filename encoding"),
+                text_geometry(&output, "Proposed: Local name.txt"),
+            );
+            review_seen |= review_geometry
+                .0
+                .is_some_and(|(rect, clip)| clip.contains_rect(rect));
+            proposal_seen |= review_geometry
+                .1
+                .is_some_and(|(rect, clip)| clip.contains_rect(rect));
             output.textures_delta.clear();
             let scrolling = context.input(|input| input.is_scrolling());
             if let Some((pos, pressed)) = button {
                 buttons.push((
                     pressed,
                     pos,
+                    candidate_before_input,
                     workspace.capture_filename_control(),
                     scrolling,
                 ));
@@ -783,6 +866,7 @@ mod tests {
             }
             if let Phase::AwaitingPaint(ReadyScene::Filename(ready)) = &session.phase {
                 if Scene::ALL[session.scene_index] == Scene::FilenameSelected {
+                    assert_eq!(apply_keys, [true, false]);
                     assert_eq!(ready.selected_candidate.as_deref(), Some("local-unicode:0"));
                     assert_eq!(ready.entry_name, "Local name.txt");
                     assert!(ready.control_visible);
@@ -799,6 +883,7 @@ mod tests {
         drop(session);
         drop(workspace);
         drop(context);
+        assert_eq!(fs::read(&fixture).unwrap(), bytes);
         fs::remove_dir_all(directory).unwrap();
         assert!(
             scrolled,
@@ -817,13 +902,49 @@ mod tests {
             buttons.iter().map(|button| button.0).collect::<Vec<_>>(),
             [true, false]
         );
-        for (pressed, pos, geometry, scrolling) in buttons {
-            let (control, clip) = geometry.expect("the candidate stays present during the click");
+        assert!(review_seen && proposal_seen);
+        assert_eq!(apply_keys, [true, false]);
+        for (pressed, pos, before, after, scrolling) in buttons {
+            let (control, clip) =
+                before.expect("the candidate must be visible before each click event");
             assert!(
                 !scrolling && clip.contains_rect(control) && control.contains(pos),
                 "{size:?}: pressed={pressed} at {pos:?}, live={control:?}, clip={clip:?}, scrolling={scrolling}"
             );
+            if pressed {
+                assert_eq!(
+                    after, before,
+                    "press must retain the settled inspector control"
+                );
+            } else {
+                assert!(
+                    after.is_none(),
+                    "release must enter transactional review before Apply"
+                );
+            }
         }
+    }
+
+    #[cfg(not(target_os = "macos"))]
+    fn text_geometry(
+        output: &egui::FullOutput,
+        expected: &str,
+    ) -> Option<(egui::Rect, egui::Rect)> {
+        fn find(shape: &egui::epaint::Shape, expected: &str) -> Option<egui::Rect> {
+            match shape {
+                egui::epaint::Shape::Text(text) if text.galley.job.text == expected => {
+                    Some(text.galley.rect.translate(text.pos.to_vec2()))
+                }
+                egui::epaint::Shape::Vec(shapes) => {
+                    shapes.iter().find_map(|shape| find(shape, expected))
+                }
+                _ => None,
+            }
+        }
+        output
+            .shapes
+            .iter()
+            .find_map(|shape| find(&shape.shape, expected).map(|rect| (rect, shape.clip_rect)))
     }
 
     #[test]

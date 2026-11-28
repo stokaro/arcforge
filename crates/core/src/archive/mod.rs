@@ -4,23 +4,30 @@ mod capabilities;
 mod destination;
 mod editing;
 mod extraction;
+mod filename_decisions;
+mod filename_profiles;
 mod integrity;
 mod listing;
 mod names;
 mod preview_model;
 mod provider;
 mod registry;
+mod utf8;
 
 #[cfg(test)]
 mod provider_tests;
 
 pub use capabilities::*;
-pub use editing::{ArchiveEdits, RenameTarget, Renames, plan_rename, project_names};
+pub use editing::{
+    ArchiveEdits, RenameTarget, Renames, plan_rename, plan_rename_with_edits, project_names,
+};
 pub use editing::{
     ArchiveEdits as ZipEdits, RenameTarget as ZipRenameTarget, Renames as ZipRenames,
     plan_rename as plan_zip_rename, project_names as project_zip_names,
 };
 pub use extraction::*;
+pub use filename_decisions::*;
+pub use filename_profiles::*;
 pub use integrity::{
     CheckedEntry, IntegrityFailure, IntegrityMode, IntegrityReport, inspect_archive,
 };
@@ -31,6 +38,7 @@ pub use registry::*;
 pub use registry::{
     save_archive_copy as save_zip_edits, save_without_entries as save_zip_without_entries,
 };
+pub use utf8::*;
 
 use std::fmt;
 use std::path::{Path, PathBuf};
@@ -165,6 +173,7 @@ pub struct EditReport {
     pub destination: String,
     pub entries_removed: usize,
     pub entries_renamed: usize,
+    pub entries_converted: usize,
     pub entries_retained: usize,
     pub bytes_written: u64,
     pub retained_crc32_verified: bool,

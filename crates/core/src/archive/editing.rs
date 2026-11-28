@@ -5,7 +5,7 @@ use super::extraction::{portable_collision_key, validate_portable_path};
 use super::{
     ArchiveCapability, ArchiveEntry, ArchiveError, ArchiveLimits, ArchiveSnapshot,
     CancellationToken, EntryId, EntryKind, ExtractionLimits, FilenameEncoding, NameProvenance,
-    NameResolution, NameState,
+    NameResolution, NameState, Utf8Conversions,
 };
 
 pub type Renames = BTreeMap<EntryId, Arc<str>>;
@@ -14,6 +14,8 @@ pub type Renames = BTreeMap<EntryId, Arc<str>>;
 pub struct ArchiveEdits<'a> {
     pub removed: &'a BTreeSet<EntryId>,
     pub renamed: &'a Renames,
+    /// Explicit representation changes; independent from display-only choices.
+    pub utf8: &'a Utf8Conversions,
 }
 
 #[derive(Clone, Copy)]
@@ -32,8 +34,31 @@ pub fn plan_rename(
     basename: &str,
     cancel: &CancellationToken,
 ) -> Result<Renames, ArchiveError> {
+    plan_rename_with_edits(
+        snapshot,
+        ArchiveEdits {
+            removed,
+            renamed: &Renames::new(),
+            utf8: &Utf8Conversions::new(),
+        },
+        target,
+        basename,
+        cancel,
+    )
+}
+
+/// Plan against the effective snapshot while retaining earlier representation
+/// changes. A rename above a conversion uses that conversion's comment policy.
+pub fn plan_rename_with_edits(
+    snapshot: &ArchiveSnapshot,
+    edits: ArchiveEdits<'_>,
+    target: RenameTarget<'_>,
+    basename: &str,
+    cancel: &CancellationToken,
+) -> Result<Renames, ArchiveError> {
     cancel.check()?;
     snapshot.require(ArchiveCapability::Rename)?;
+    let removed = edits.removed;
     let (old_path, directory, id) = match target {
         RenameTarget::Entry(id) => {
             let entry = entry_by_id(snapshot, id)?;
@@ -103,11 +128,14 @@ pub fn plan_rename(
     if destination == old_path {
         return Ok(Renames::new());
     }
+    let mut combined = edits.renamed.clone();
+    combined.extend(renamed.clone());
     validate_names(
         snapshot,
         ArchiveEdits {
             removed,
-            renamed: &renamed,
+            renamed: &combined,
+            utf8: edits.utf8,
         },
         directory.then_some(destination.as_str()),
         cancel,
@@ -122,22 +150,35 @@ pub fn project_names(
     edits: ArchiveEdits<'_>,
     cancel: &CancellationToken,
 ) -> Result<Arc<ArchiveSnapshot>, ArchiveError> {
-    if edits.renamed.is_empty() {
+    if edits.renamed.is_empty() && edits.utf8.is_empty() {
         return Ok(snapshot.clone());
     }
-    snapshot.require(ArchiveCapability::Rename)?;
+    if !edits.renamed.is_empty() {
+        snapshot.require(ArchiveCapability::Rename)?;
+    }
+    if !edits.utf8.is_empty() {
+        snapshot.require(ArchiveCapability::ConvertFilenames)?;
+    }
     validate_names(snapshot, edits, None, cancel)?;
     let mut projected = (**snapshot).clone();
-    for (&id, name) in edits.renamed {
+    for entry in &mut projected.entries {
         cancel.check()?;
+        let id = entry.id;
         if edits.removed.contains(&id) {
             continue;
         }
-        // Validation above proved the ordinal is valid for this snapshot.
-        projected.entries[id as usize].name = NameResolution {
+        let (name, provenance) = if let Some(name) = edits.renamed.get(&id) {
+            (&**name, NameProvenance::StagedRename)
+        } else if let Some(conversion) = edits.utf8.get(&id) {
+            (conversion.name(), NameProvenance::StagedUtf8Conversion)
+        } else {
+            continue;
+        };
+        // IDs and original evidence survive every policy and history transition.
+        entry.name = NameResolution {
             display: name.to_string(),
             encoding: Some(FilenameEncoding::Utf8),
-            provenance: NameProvenance::StagedRename,
+            provenance,
             state: NameState::Resolved,
             diagnostics: Vec::new(),
             candidates: snapshot.entries[id as usize].name.candidates.clone(),
@@ -159,14 +200,32 @@ pub(super) fn validate_names(
     let mut names_bytes = 0_usize;
     let mut node_bytes = 0_usize;
     let mut node_count = 0_usize;
-    for (&id, name) in edits.renamed {
+    for &id in edits.renamed.keys().chain(
+        edits
+            .utf8
+            .keys()
+            .filter(|id| !edits.renamed.contains_key(id)),
+    ) {
         cancel.check()?;
         let entry = entry_by_id(snapshot, id)?;
         if edits.removed.contains(&id) {
             continue;
         }
-        require_renamable(entry)?;
-        snapshot.session.check_rename(id, name)?;
+        // Full staged names are explicit intent. Resetting the reading policy
+        // must not discard them just because the original bytes become unclear.
+        require_editable_kind(entry)?;
+        let conversion = edits.utf8.get(&id);
+        let name = edits
+            .renamed
+            .get(&id)
+            .map(|value| &**value)
+            .or_else(|| conversion.map(|value| value.name()))
+            .expect("entry came from an edit map");
+        if let Some(conversion) = conversion {
+            conversion.validate(snapshot, id, name)?;
+        } else {
+            snapshot.session.check_rename(id, name)?;
+        }
         let path = checked_destination(entry, name, &limits)?;
         charge_names(&mut names_bytes, name.len())?;
         for (prefix, leaf) in prefixes(path) {
@@ -204,7 +263,10 @@ pub(super) fn validate_names(
     }
     for entry in &snapshot.entries {
         cancel.check()?;
-        if edits.removed.contains(&entry.id) || edits.renamed.contains_key(&entry.id) {
+        if edits.removed.contains(&entry.id)
+            || edits.renamed.contains_key(&entry.id)
+            || edits.utf8.contains_key(&entry.id)
+        {
             continue;
         }
         let path = entry
@@ -233,13 +295,18 @@ fn entry_by_id(snapshot: &ArchiveSnapshot, id: EntryId) -> Result<&ArchiveEntry,
 }
 
 fn require_renamable(entry: &ArchiveEntry) -> Result<(), ArchiveError> {
+    require_editable_kind(entry)?;
+    if entry.name.state != NameState::Resolved {
+        return Err(ArchiveError::FilenameEncodingRequired(vec![entry.id]));
+    }
+    Ok(())
+}
+
+fn require_editable_kind(entry: &ArchiveEntry) -> Result<(), ArchiveError> {
     if !matches!(entry.kind, EntryKind::File | EntryKind::Directory) {
         return Err(ArchiveError::Unsupported(
             "only regular files and folders can be renamed".into(),
         ));
-    }
-    if entry.name.state != NameState::Resolved {
-        return Err(ArchiveError::FilenameEncodingRequired(vec![entry.id]));
     }
     Ok(())
 }

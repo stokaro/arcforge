@@ -216,6 +216,7 @@ dependencies = [
  "getrandom",
  "same-file",
  "serde",
+ "serde_json",
  "sha2",
  "unicode-normalization",
  "zip",

@@ -3,6 +3,12 @@
 #[path = "preview_model_tests.rs"]
 mod preview_model_tests;
 
+#[path = "filename_decision_tests.rs"]
+mod filename_decision_tests;
+
+#[path = "utf8_tests.rs"]
+mod utf8_tests;
+
 use std::collections::BTreeSet;
 use std::fs::{self, File, FileTimes, OpenOptions};
 use std::io::{Seek, SeekFrom, Write};
@@ -300,6 +306,7 @@ fn rename_rewrites_both_names_and_preserves_descriptors_comments_and_unedited_re
         ZipEdits {
             removed: &removed,
             renamed: &renamed,
+            utf8: &Utf8Conversions::new(),
         },
         &destination,
         &StreamLimits::default(),
@@ -431,6 +438,7 @@ fn folder_rename_reserves_the_complete_destination_and_preserves_unrelated_dupli
         ZipEdits {
             removed: &removed,
             renamed: &renamed,
+            utf8: &Utf8Conversions::new(),
         },
         &cancel,
     )

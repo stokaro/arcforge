@@ -3,7 +3,8 @@ use std::path::PathBuf;
 use std::sync::Arc;
 
 use arcforge_core::archive::{
-    ArchiveEdits, ArchiveError, ArchiveSnapshot, EditReport, EntryId, Renames,
+    ArchiveEdits, ArchiveError, ArchiveSnapshot, EditReport, EntryId, Renames, Utf8Conversion,
+    Utf8Conversions,
 };
 
 use super::jobs::{PreparedDocument, Task, ViewMode, ViewRow};
@@ -29,6 +30,7 @@ pub(super) enum EditAction {
 pub(super) struct EditHistory {
     pub removed: BTreeSet<EntryId>,
     renamed: Renames,
+    utf8: Utf8Conversions,
     undo: VecDeque<EditBatch>,
     redo: Vec<EditBatch>,
     undo_bytes: usize,
@@ -43,6 +45,7 @@ struct EditBatch {
 #[derive(Clone)]
 enum ChangeBatch {
     Delete(Arc<[EntryId]>),
+    Convert(Arc<[ConvertedEntry]>),
     Rename {
         names: Arc<[RenamedEntry]>,
         folder: Option<FolderRelocation>,
@@ -53,6 +56,12 @@ struct RenamedEntry {
     id: EntryId,
     before: Option<Arc<str>>,
     after: Option<Arc<str>>,
+}
+
+struct ConvertedEntry {
+    id: EntryId,
+    before: Option<Utf8Conversion>,
+    after: Utf8Conversion,
 }
 
 #[derive(Clone)]
@@ -92,15 +101,54 @@ impl EditHistory {
         ArchiveEdits {
             removed: &self.removed,
             renamed: &self.renamed,
+            utf8: &self.utf8,
         }
     }
 
     pub fn is_dirty(&self) -> bool {
-        !self.removed.is_empty() || !self.renamed.is_empty()
+        !self.removed.is_empty() || !self.renamed.is_empty() || !self.utf8.is_empty()
     }
 
     pub fn can_undo(&self) -> bool {
         !self.undo.is_empty()
+    }
+
+    pub fn converted_count(&self) -> usize {
+        self.utf8
+            .keys()
+            .filter(|id| !self.removed.contains(id))
+            .count()
+    }
+
+    pub fn convert(&mut self, conversions: Utf8Conversions) -> Result<(), ArchiveError> {
+        let mut changes = Vec::new();
+        let mut bytes = 0usize;
+        for (id, after) in conversions {
+            let before = self.utf8.get(&id).cloned();
+            if before.as_ref() == Some(&after) {
+                continue;
+            }
+            bytes = bytes
+                .checked_add(size_of::<ConvertedEntry>())
+                .and_then(|value| value.checked_add(after.retained_bytes()))
+                .and_then(|value| {
+                    value.checked_add(before.as_ref().map_or(0, Utf8Conversion::retained_bytes))
+                })
+                .filter(|value| *value <= MAX_HISTORY_BYTES)
+                .ok_or_else(|| {
+                    ArchiveError::LimitExceeded(
+                        "filename conversion exceeds the undo history limit".into(),
+                    )
+                })?;
+            changes.push(ConvertedEntry { id, before, after });
+        }
+        if !changes.is_empty() {
+            self.record(EditBatch {
+                change: ChangeBatch::Convert(changes.into()),
+                bytes,
+            });
+        }
+        Ok(())
     }
 
     pub fn can_redo(&self) -> bool {
@@ -133,9 +181,14 @@ impl EditHistory {
         for (id, name) in names {
             let original = &source.entries[id as usize].name;
             let before = self.renamed.get(&id).cloned();
-            let after = (original.display != *name
-                || original.state != arcforge_core::archive::NameState::Resolved)
-                .then_some(name);
+            let unchanged = self.utf8.get(&id).map_or_else(
+                || {
+                    original.display == *name
+                        && original.state == arcforge_core::archive::NameState::Resolved
+                },
+                |conversion| conversion.name() == &*name,
+            );
+            let after = (!unchanged).then_some(name);
             if before != after {
                 bytes += size_of::<RenamedEntry>()
                     + before.as_deref().map_or(0, str::len)
@@ -177,6 +230,18 @@ impl EditHistory {
 
     fn apply(&mut self, batch: &EditBatch, forward: bool) -> Option<FolderRelocation> {
         match &batch.change {
+            ChangeBatch::Convert(changes) => {
+                for change in changes.iter() {
+                    if forward {
+                        self.utf8.insert(change.id, change.after.clone());
+                    } else if let Some(before) = &change.before {
+                        self.utf8.insert(change.id, before.clone());
+                    } else {
+                        self.utf8.remove(&change.id);
+                    }
+                }
+                None
+            }
             ChangeBatch::Delete(ids) => {
                 if forward {
                     self.removed.extend(ids.iter().copied());
@@ -447,7 +512,12 @@ impl ArchiveWorkspace {
                 self.clear_preview();
                 self.extraction = super::ExtractionDialog::default();
                 self.install_document(document, rows, String::new(), ViewMode::Outline);
-                self.status = if report.entries_renamed == 0 {
+                self.status = if report.entries_converted != 0 {
+                    format!(
+                        "Saved {name} · {} UTF-8 conversions · {} renamed · {} removed",
+                        report.entries_converted, report.entries_renamed, report.entries_removed
+                    )
+                } else if report.entries_renamed == 0 {
                     format!("Saved {name} · {} removed", report.entries_removed)
                 } else if report.entries_removed == 0 {
                     format!("Saved {name} · {} renamed", report.entries_renamed)

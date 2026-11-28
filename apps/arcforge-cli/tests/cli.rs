@@ -21,7 +21,7 @@ fn version_does_not_require_a_display() {
 }
 
 #[test]
-fn doctor_reports_zip_extraction_without_archive_modification() {
+fn doctor_reports_supported_archive_operations() {
     let output = cli(&["doctor", "--json"]);
     assert!(output.status.success());
     let report: serde_json::Value = serde_json::from_slice(&output.stdout).expect("valid JSON");
@@ -33,7 +33,16 @@ fn doctor_reports_zip_extraction_without_archive_modification() {
     assert_eq!(
         report["data"]["providers"][0]["operations"],
         serde_json::json!([
-            "list", "info", "preview", "extract", "delete", "rename", "test", "hash"
+            "list",
+            "info",
+            "preview",
+            "reinterpret_names",
+            "convert_filenames",
+            "extract",
+            "delete",
+            "rename",
+            "test",
+            "hash"
         ])
     );
     assert_eq!(
@@ -73,7 +82,7 @@ fn doctor_distinguishes_zip_and_zip64_operations() {
                 .any(|value| value == operation)
         }));
     }
-    for operation in ["delete", "rename", "save_copy"] {
+    for operation in ["delete", "rename", "save_copy", "convert_filenames"] {
         assert!(
             variants[0]["operations"]
                 .as_array()

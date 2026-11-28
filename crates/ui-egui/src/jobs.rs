@@ -10,8 +10,8 @@ use arcforge_core::archive::{
     ArchiveSnapshot, CancellationToken, EditReport, EntryId, EntryPreview, ExtractionLimits,
     ExtractionProgress, ExtractionReport, ExtractionSelection, FilenamePolicy, ListingFormat,
     ListingLimits, ListingReport, ListingRequest, RenameTarget, StreamLimits, archive_properties,
-    export_listing, extract_archive, open_archive, plan_rename, preview_entry, project_names,
-    reinterpret, save_archive_copy,
+    export_listing, extract_archive, open_archive, plan_rename_with_edits, preview_entry,
+    project_names, reinterpret, save_archive_copy,
 };
 
 use super::RowKey;
@@ -66,10 +66,12 @@ impl FolderTotals {
 }
 
 pub(super) struct PreparedDocument {
-    source: Arc<ArchiveSnapshot>,
+    pub source: Arc<ArchiveSnapshot>,
     pub snapshot: Arc<ArchiveSnapshot>,
     pub edits: EditHistory,
     pub renamed_count: usize,
+    pub unresolved_names: usize,
+    pub filename_preferences: super::filename_review::PreferenceState,
     pub totals: FolderTotals,
     pub properties: ArchiveProperties,
     pub folders: Vec<String>,
@@ -87,7 +89,7 @@ impl PreparedDocument {
         Self::with_edits(Arc::new(snapshot), EditHistory::default(), cancel)
     }
 
-    fn with_edits(
+    pub(super) fn with_edits(
         source: Arc<ArchiveSnapshot>,
         edits: EditHistory,
         cancel: &CancellationToken,
@@ -100,6 +102,7 @@ impl PreparedDocument {
         let mut search_keys = Vec::with_capacity(snapshot.entries.len());
         let mut totals = FolderTotals::default();
         let mut renamed_count = 0;
+        let mut unresolved_names = 0;
         for entry in &snapshot.entries {
             check_cancel(cancel)?;
             if edits.removed.contains(&entry.id) {
@@ -112,6 +115,8 @@ impl PreparedDocument {
                 compressed_size: entry.compressed_size,
             })?;
             renamed_count += usize::from(edits.changes().renamed.contains_key(&entry.id));
+            unresolved_names +=
+                usize::from(entry.name.state != arcforge_core::archive::NameState::Resolved);
             let name = &entry.name.display;
             let key = name.to_lowercase();
             key_bytes = key_bytes.checked_add(key.len()).ok_or_else(view_limit)?;
@@ -221,6 +226,8 @@ impl PreparedDocument {
             snapshot,
             edits,
             renamed_count,
+            unresolved_names,
+            filename_preferences: super::filename_review::PreferenceState::default(),
             totals,
             folders,
             folder_totals,
@@ -382,7 +389,7 @@ fn view_limit() -> ArchiveError {
     ArchiveError::LimitExceeded("prepared filename search data exceeds 64 MiB".into())
 }
 
-fn check_cancel(cancel: &CancellationToken) -> Result<(), ArchiveError> {
+pub(super) fn check_cancel(cancel: &CancellationToken) -> Result<(), ArchiveError> {
     if cancel.is_cancelled() {
         Err(ArchiveError::Cancelled)
     } else {
@@ -471,6 +478,7 @@ impl PreparedPreview {
 }
 
 pub(super) enum Task {
+    Filenames(super::filename_review::FilenameTask),
     ListingDetails {
         document: Arc<PreparedDocument>,
         rows: Vec<ViewRow>,
@@ -488,6 +496,7 @@ pub(super) enum Task {
     Open {
         path: PathBuf,
         policy: FilenamePolicy,
+        preferences: Option<PathBuf>,
     },
     Reinterpret {
         document: Arc<PreparedDocument>,
@@ -537,6 +546,7 @@ pub(super) struct Request {
 }
 
 pub(super) enum Completed {
+    Filenames(super::filename_review::FilenameCompleted),
     ListingDetails(Box<super::listing::PreparedListing>),
     ListingExported(ListingReport),
     Document {
@@ -659,6 +669,9 @@ impl Worker {
         if matches!(
             &request.task,
             Task::Extract { .. } | Task::Save { .. } | Task::OpenFile { .. }
+        ) || matches!(
+            &request.task,
+            Task::Filenames(task) if task.exclusive()
         ) {
             self.exclusive = Some(request.ticket);
         }
@@ -735,6 +748,7 @@ fn execute(
     check_cancel(&request.cancel)?;
     let limits = ArchiveLimits::default();
     let result = match &request.task {
+        Task::Filenames(task) => return task.execute(&request.cancel).map(Completed::Filenames),
         Task::ListingDetails {
             document,
             rows,
@@ -769,15 +783,30 @@ fn execute(
             )
             .map(Completed::ListingExported);
         }
-        Task::Open { path, policy } => {
+        Task::Open {
+            path,
+            policy,
+            preferences,
+        } => {
             let snapshot = open_archive(path, policy, &limits, &request.cancel)?;
-            prepare(
-                Arc::new(snapshot),
-                EditHistory::default(),
-                "",
-                ViewMode::Outline,
+            let document = Arc::new(super::filename_review::load_preferences(
+                snapshot,
+                preferences.as_deref(),
                 &request.cancel,
-            )
+            )?);
+            let rows = document.view_rows(
+                "",
+                None,
+                ViewMode::Outline,
+                &BTreeSet::new(),
+                &request.cancel,
+            )?;
+            Ok(Completed::Document {
+                document,
+                rows,
+                query: String::new(),
+                mode: ViewMode::Outline,
+            })
         }
         Task::Reinterpret {
             document,
@@ -858,9 +887,9 @@ fn execute(
                         }
                         RowKey::Folder(path) => (RenameTarget::Folder(path), Some(path.as_str())),
                     };
-                    let names = plan_rename(
+                    let names = plan_rename_with_edits(
                         &document.snapshot,
-                        &edits.removed,
+                        edits.changes(),
                         target,
                         name,
                         &request.cancel,
@@ -871,11 +900,10 @@ fn execute(
                 EditAction::Undo => edits.undo(),
                 EditAction::Redo => edits.redo(),
             };
-            let updated = Arc::new(PreparedDocument::with_edits(
-                document.source.clone(),
-                edits,
-                &request.cancel,
-            )?);
+            let mut updated =
+                PreparedDocument::with_edits(document.source.clone(), edits, &request.cancel)?;
+            updated.filename_preferences = document.filename_preferences.clone();
+            let updated = Arc::new(updated);
             let mut folder = folder.clone();
             let mut expanded = expanded.clone();
             if let Some(relocation) = &relocation {
@@ -1000,6 +1028,7 @@ mod tests {
             task: Task::Open {
                 path: "not-opened.zip".into(),
                 policy: FilenamePolicy::default(),
+                preferences: None,
             },
         }
     }

@@ -68,6 +68,8 @@ enum Action {
     ExportArchiveText,
     ExportViewText,
     ExportSelectionText,
+    FilenameEncoding,
+    ConvertFilenamesToUtf8,
 }
 
 impl Action {
@@ -108,6 +110,8 @@ impl Action {
             32 => Self::ExportArchiveText,
             33 => Self::ExportViewText,
             34 => Self::ExportSelectionText,
+            35 => Self::FilenameEncoding,
+            36 => Self::ConvertFilenamesToUtf8,
             _ => return None,
         })
     }
@@ -125,6 +129,8 @@ impl Action {
             Self::Undo => state.can_undo,
             Self::Redo => state.can_redo,
             Self::SaveAs => state.can_save_as,
+            Self::FilenameEncoding => state.can_filename_encoding,
+            Self::ConvertFilenamesToUtf8 => state.can_convert_filenames,
             Self::ExportArchiveCsv
             | Self::ExportViewCsv
             | Self::ExportArchiveText
@@ -163,6 +169,8 @@ impl Action {
             Self::Undo => Command::Undo,
             Self::Redo => Command::Redo,
             Self::SaveAs => Command::SaveAs,
+            Self::FilenameEncoding => Command::FilenameEncoding,
+            Self::ConvertFilenamesToUtf8 => Command::ConvertFilenamesToUtf8,
             Self::ExportArchiveCsv => Command::ExportArchiveCsv,
             Self::ExportViewCsv => Command::ExportViewCsv,
             Self::ExportSelectionCsv => Command::ExportSelectionCsv,
@@ -681,6 +689,16 @@ fn build_menus(target: &ShellTarget) -> (Retained<NSMenu>, Retained<NSMenu>) {
     }
     add_submenu(&file, "Export Listing", &listing, mtm);
     target.add_menu_item(&file, "Test Archive", "", Action::Test);
+    file.addItem(&NSMenuItem::separatorItem(mtm));
+    let encoding = target.add_menu_item(&file, "Filename Encoding…", "e", Action::FilenameEncoding);
+    encoding
+        .setKeyEquivalentModifierMask(NSEventModifierFlags::Command | NSEventModifierFlags::Shift);
+    target.add_menu_item(
+        &file,
+        "Convert Filenames to UTF-8…",
+        "",
+        Action::ConvertFilenamesToUtf8,
+    );
     file.addItem(&NSMenuItem::separatorItem(mtm));
     target.add_menu_item(&file, "Cancel Operation", ".", Action::Cancel);
     add_submenu(&main, "File", &file, mtm);

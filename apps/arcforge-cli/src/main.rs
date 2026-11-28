@@ -6,12 +6,12 @@ use std::process::ExitCode;
 
 use arcforge_core::archive::{
     ArchiveCapability, ArchiveEdits, ArchiveError, ArchiveLimits, ArchiveSnapshot,
-    CancellationToken, EntryId, ExtractionLimits, ExtractionReport, ExtractionSelection,
-    ExtractionStatus, FilenameChoice, FilenameEncoding, FilenamePolicy, IntegrityFailure,
-    IntegrityMode, ListingFormat, ListingLimits, ListingRequest, ListingScope, NameCandidateId,
-    NameState, RenameTarget, StreamLimits, archive_properties, entry_properties, escape_display,
-    export_listing, extract_archive, inspect_archive, open_archive, plan_rename, preview_entry,
-    save_archive_copy, save_without_entries, supports_zip_removal,
+    CancellationToken, CommentChoice, EntryId, ExtractionLimits, ExtractionReport,
+    ExtractionSelection, ExtractionStatus, FilenameChoice, FilenameEncoding, FilenamePolicy,
+    IntegrityFailure, IntegrityMode, ListingFormat, ListingLimits, ListingRequest, ListingScope,
+    NameCandidateId, NameState, RenameTarget, StreamLimits, archive_properties, entry_properties,
+    escape_display, export_listing, extract_archive, inspect_archive, open_archive, plan_rename,
+    preview_entry, save_archive_copy, save_without_entries, supports_zip_removal,
 };
 use arcforge_core::{
     ArchiveOperation, Availability, Command, CommandError, CommandResult, diagnostics, execute,
@@ -28,6 +28,10 @@ Usage: arcforge-cli <command> [arguments]
   info ZIP                   Inspect ZIP metadata and filename diagnostics
   export-listing ZIP --output FILE [--format csv|text] [--entry ID]
   preview ZIP --entry ID     Read a small Stored/Deflate entry and verify its CRC
+  filename-preview ZIP [--entry ID]   Review a filename policy without applying edits
+  filename-profile ZIP --output FILE  Export an explicit metadata-bound filename profile
+  convert-filenames ZIP --output ZIP [--entry ID]   Save an explicit UTF-8 copy
+  convert-filenames ZIP --dry-run [--entry ID]      Review the complete conversion plan
   extract ZIP --output DIR   Extract all entries into a new directory
   delete ZIP --entry ID --output ZIP   Save a new classic ZIP without selected records
   rename ZIP (--entry ID | --folder PATH) --name BASENAME --output ZIP
@@ -41,16 +45,20 @@ Options:
   --csv                      Stream a UTF-8 CSV listing to stdout (list only)
   --filename-encoding NAME   {filename_encodings}
   --filename-encoding-mode MODE  fallback (default) or force (explicit recovery)
+  --filename-profile FILE    Load only this explicit profile; cannot combine with policy flags
   --entry-encoding ID=NAME   Override an entry's fallback; requires --metadata-revision
   --recover-entry ID=NAME    Override an entry's declarations; requires --metadata-revision
   --entry-name ID=CANDIDATE  Select a listed name representation; requires --metadata-revision
   --metadata-revision SHA256  Require the metadata revision reported by list/info
   --entry ID                 Select a record; repeat for info, export-listing,
-                             extract, delete, test or hash
+                             filename-preview, convert-filenames, extract, delete, test or hash
   --expect SHA256            Verify the expected digest (hash of one entry)
   --folder PATH               Rename this folder and all its descendants
   --name BASENAME             New file or folder name within its current parent
   --format FORMAT            Listing format: csv (default) or text (escaped TSV)
+  --comment-encoding NAME    Explicit entry-comment codec for UTF-8 conversion
+  --comment-recovery        Override comment declarations using --comment-encoding
+  --dry-run                 Return conversion effects without creating a ZIP
   --output PATH              New extraction directory, ZIP copy or listing; parent must exist
   --max-bytes BYTES          Preview limit: 1..1048576 (default 262144)
   --                         End options; use before an option-like archive path
@@ -59,6 +67,10 @@ Entry IDs are central-directory ordinals scoped to a snapshot, never filenames.
 Metadata revisions bind retained central/local metadata; they are not whole-file hashes.
 Use list --json to inspect original header evidence and selectable name candidates.
 --entry-name selects a validated representation; --recover-entry decodes raw bytes.
+filename-preview starts from Automatic; --entry scopes its common choice to those IDs.
+Explicit profile loading supplies the proposed policy without consulting GUI history.
+Selected UTF-8 conversion requires --metadata-revision. Use --dry-run to inspect its
+full name/comment effects, then the same options with --output to publish a new copy.
 Unmarked non-ASCII names use a visible provisional CP437 fallback. Filename choices
 do not change file contents or the archive. Preview is complete and CRC-checked;
 oversized entries, encrypted content and other compression methods are rejected.
@@ -201,6 +213,9 @@ struct ArchiveOptions {
     limits: ArchiveLimits,
     format: ListingFormat,
     expected_sha256: Option<String>,
+    filename_profile: Option<PathBuf>,
+    comment_choice: CommentChoice,
+    dry_run: bool,
 }
 
 fn archive_options(
@@ -220,6 +235,10 @@ fn archive_options(
     let mut limits = ArchiveLimits::default();
     let mut format = ListingFormat::default();
     let mut expected_sha256 = None;
+    let mut filename_profile = None;
+    let mut policy_supplied = false;
+    let mut comment_choice = CommentChoice::default();
+    let mut dry_run = false;
     let mut seen = BTreeSet::new();
     let mut positional = false;
     let mut args = args.iter();
@@ -246,6 +265,24 @@ fn archive_options(
                 csv = true;
                 continue;
             }
+            if option == "--comment-recovery" {
+                comment_choice.recovery = true;
+                continue;
+            }
+            if option == "--dry-run" {
+                dry_run = true;
+                continue;
+            }
+            if matches!(
+                option,
+                "--filename-encoding"
+                    | "--filename-encoding-mode"
+                    | "--entry-encoding"
+                    | "--recover-entry"
+                    | "--entry-name"
+            ) {
+                policy_supplied = true;
+            }
             if !matches!(
                 option,
                 "--filename-encoding"
@@ -261,6 +298,8 @@ fn archive_options(
                     | "--max-bytes"
                     | "--format"
                     | "--expect"
+                    | "--filename-profile"
+                    | "--comment-encoding"
             ) {
                 return Err(format!(
                     "unrecognized argument {option:?}; use -- before an option-like archive path"
@@ -269,11 +308,15 @@ fn archive_options(
             let value = args
                 .next()
                 .ok_or_else(|| format!("{option} requires a value"))?;
-            if option == "--output" {
+            if matches!(option, "--output" | "--filename-profile") {
                 if value.is_empty() {
-                    return Err("the output path must not be empty".into());
+                    return Err(format!("{option} path must not be empty"));
                 }
-                output = Some(PathBuf::from(value));
+                if option == "--output" {
+                    output = Some(PathBuf::from(value));
+                } else {
+                    filename_profile = Some(PathBuf::from(value));
+                }
                 continue;
             }
             let value = value
@@ -281,6 +324,7 @@ fn archive_options(
                 .ok_or_else(|| format!("{option} requires a UTF-8 value"))?;
             match option {
                 "--filename-encoding" => policy.archive.encoding = encoding(value, true)?,
+                "--comment-encoding" => comment_choice.encoding = encoding(value, false)?,
                 "--filename-encoding-mode" => {
                     policy.archive.recovery = match value {
                         "fallback" => false,
@@ -390,9 +434,17 @@ fn archive_options(
                 "delete requires at least one --entry ID and --output with a new ZIP path".into(),
             );
         }
-        ArchiveOperation::List if !entries.is_empty() => {
+        ArchiveOperation::FilenameProfile if output.is_none() => {
+            return Err("filename-profile requires --output with a new file path".into());
+        }
+        ArchiveOperation::ConvertFilenames if output.is_none() && !dry_run => {
             return Err(
-                "--entry is supported by info, export-listing, preview, extract, delete, rename, test and hash"
+                "convert-filenames requires --output with a new ZIP path, or --dry-run".into(),
+            );
+        }
+        ArchiveOperation::List | ArchiveOperation::FilenameProfile if !entries.is_empty() => {
+            return Err(
+                "--entry is supported by info, export-listing, preview, filename-preview, convert-filenames, extract, delete, rename, test and hash"
                     .into(),
             );
         }
@@ -422,9 +474,11 @@ fn archive_options(
                 | ArchiveOperation::Delete
                 | ArchiveOperation::Rename
                 | ArchiveOperation::ExportListing
+                | ArchiveOperation::FilenameProfile
+                | ArchiveOperation::ConvertFilenames
         )
     {
-        return Err("--output is an extract, delete, rename or export-listing option".into());
+        return Err("--output is an extract, delete, rename, export-listing, filename-profile or convert-filenames option".into());
     }
     if (folder.is_some() || name.is_some()) && operation != ArchiveOperation::Rename {
         return Err("--folder and --name are rename options".into());
@@ -434,6 +488,32 @@ fn archive_options(
     }
     if seen.contains("--format") && operation != ArchiveOperation::ExportListing {
         return Err("--format is an export-listing option".into());
+    }
+    if filename_profile.is_some() && policy_supplied {
+        return Err("--filename-profile cannot be combined with filename policy flags".into());
+    }
+    if (dry_run || seen.contains("--comment-encoding") || comment_choice.recovery)
+        && operation != ArchiveOperation::ConvertFilenames
+    {
+        return Err(
+            "--dry-run, --comment-encoding and --comment-recovery are convert-filenames options"
+                .into(),
+        );
+    }
+    comment_choice
+        .validate()
+        .map_err(|error| error.to_string())?;
+    if operation == ArchiveOperation::ConvertFilenames
+        && !entries.is_empty()
+        && metadata_revision.is_none()
+    {
+        return Err("selected UTF-8 conversion requires --metadata-revision from list/info".into());
+    }
+    if operation == ArchiveOperation::FilenamePreview
+        && !entries.is_empty()
+        && policy.entries.keys().any(|id| !selected_ids.contains(id))
+    {
+        return Err("filename-preview overrides must belong to the selected --entry scope".into());
     }
     policy.validate()?;
     if !policy.entries.is_empty() && metadata_revision.is_none() {
@@ -454,6 +534,9 @@ fn archive_options(
         limits,
         format,
         expected_sha256,
+        filename_profile,
+        comment_choice,
+        dry_run,
     })
 }
 
@@ -471,11 +554,17 @@ fn encoding(label: &str, allow_auto: bool) -> Result<Option<FilenameEncoding>, S
 
 fn archive_operation(
     operation: ArchiveOperation,
-    options: ArchiveOptions,
+    mut options: ArchiveOptions,
     stdout: &mut dyn Write,
 ) -> Output {
     let cancel = CancellationToken::new();
-    let snapshot = match open_archive(&options.path, &options.policy, &options.limits, &cancel) {
+    let automatic = FilenamePolicy::default();
+    let opening_policy = if operation == ArchiveOperation::FilenamePreview {
+        &automatic
+    } else {
+        &options.policy
+    };
+    let mut snapshot = match open_archive(&options.path, opening_policy, &options.limits, &cancel) {
         Ok(snapshot) => snapshot,
         Err(error) => return archive_error(error, options.json),
     };
@@ -486,12 +575,35 @@ fn archive_operation(
     {
         return archive_error(ArchiveError::SourceChanged, options.json);
     }
+    if let Some(path) = options.filename_profile.as_deref() {
+        let policy = match arcforge_core::archive::load_filename_profile(path, &snapshot, &cancel) {
+            Ok(policy) => policy,
+            Err(error) => return filename_commands::profile_error(error, options.json),
+        };
+        if operation == ArchiveOperation::FilenamePreview {
+            options.policy = policy;
+        } else {
+            snapshot = match arcforge_core::archive::reinterpret(&snapshot, &policy, &cancel) {
+                Ok(snapshot) => snapshot,
+                Err(error) => return archive_error(error, options.json),
+            };
+        }
+    }
     if let Some(capability) = operation.capability()
         && let Err(error) = snapshot.require(capability)
     {
         return archive_error(error, options.json);
     }
     match operation {
+        ArchiveOperation::FilenamePreview => {
+            filename_commands::preview(snapshot, &options, &cancel)
+        }
+        ArchiveOperation::FilenameProfile => {
+            filename_commands::export_profile(&snapshot, &options, &cancel)
+        }
+        ArchiveOperation::ConvertFilenames => {
+            filename_commands::convert(&snapshot, &options, &cancel)
+        }
         ArchiveOperation::List if options.csv => {
             match listing_csv::write_listing(&snapshot, stdout) {
                 Ok(()) => Output {
@@ -732,6 +844,7 @@ fn archive_operation(
                     ArchiveEdits {
                         removed: &removed,
                         renamed: &renamed,
+                        utf8: &Default::default(),
                     },
                     options.output.as_deref().expect("validated ZIP output"),
                     &StreamLimits::default(),
@@ -755,7 +868,7 @@ fn archive_operation(
                         },
                     ),
                 },
-                Err(error) => archive_error(error, options.json),
+                Err(error) => filename_commands::operation_error(&snapshot, error, options.json),
             }
         }
         _ => command_error(CommandError::NotImplemented(operation.name())),
@@ -939,7 +1052,7 @@ fn extraction_output(
         Ok(report) => {
             extraction_report_output(&snapshot.id, &snapshot.metadata_revision, report, json)
         }
-        Err(error) => archive_error(error, json),
+        Err(error) => filename_commands::operation_error(snapshot, error, json),
     }
 }
 
@@ -1141,4 +1254,5 @@ mod tests {
         }
     }
 }
+mod filename_commands;
 mod listing_csv;

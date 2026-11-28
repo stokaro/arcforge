@@ -31,6 +31,16 @@ const SCENES: &[(&str, Option<&str>)] = &[
     ("16-cp850-fallback", Some("Søren.txt")),
     ("17-filename-conflict", None),
     ("18-filename-selected", None),
+    ("19-filename-group-preview", None),
+    ("20-filename-cancelled", None),
+    ("21-filename-remembered", None),
+    ("22-filename-reset", None),
+    ("23-filename-restored", None),
+    ("24-filename-conversion-preview", None),
+    ("25-filename-conversion-staged", None),
+    ("26-filename-conversion-save-panel", None),
+    ("27-filename-conversion-saved", None),
+    ("28-filename-collision", None),
     ("03-empty-window", None),
     #[cfg(target_os = "macos")]
     ("04-open-panel", None),
@@ -190,6 +200,25 @@ fn capture(
         "sha256": filename_fixture_hash,
         "original_content": true,
     });
+    let workflow_fixture = directory.join("filename-workflow.zip");
+    let collision_fixture = directory.join("filename-collisions.zip");
+    let mut generate = Command::new(if cfg!(windows) { "python" } else { "python3" });
+    generate
+        .current_dir(root)
+        .arg(root.join("scripts/generate_filename_workflow_fixture.py"))
+        .arg(&workflow_fixture)
+        .arg("--collision-output")
+        .arg(&collision_fixture);
+    crate::run(&mut generate)?;
+    let workflow_hash = file_sha256(&workflow_fixture)?;
+    let collision_hash = file_sha256(&collision_fixture)?;
+    evidence["filename_workflow_fixture"] = json!({
+        "file": "filename-workflow.zip", "sha256": workflow_hash,
+        "collision_file": "filename-collisions.zip", "collision_sha256": collision_hash,
+        "generator": "scripts/generate_filename_workflow_fixture.py",
+        "generator_sha256": file_sha256(&root.join("scripts/generate_filename_workflow_fixture.py"))?,
+        "original_content": true,
+    });
     let mac_helper = prepare_mac_helper(root, directory);
     evidence["display_configuration"] = configure_mac_display(&mac_helper, directory);
     let clients = directory.join("client");
@@ -251,7 +280,10 @@ fn capture(
             });
             if matches!(
                 *scene,
-                "04-open-panel" | "07-save-panel" | "14-listing-save-panel"
+                "04-open-panel"
+                    | "07-save-panel"
+                    | "14-listing-save-panel"
+                    | "26-filename-conversion-save-panel"
             ) {
                 let mut panel = if cfg!(target_os = "macos") {
                     let panel_id = validate_file_panel(&observed, scene)?;
@@ -303,6 +335,27 @@ fn capture(
                     let before = read_json(&clients.join("17-filename-conflict.json"))?;
                     validate_filename_transition(&before, &observed)?;
                     evidence["filename_selection_identity_preserved"] = json!(true);
+                }
+                if scene.starts_with("19-")
+                    || scene.starts_with("20-")
+                    || scene.starts_with("21-")
+                    || scene.starts_with("22-")
+                    || scene.starts_with("23-")
+                    || scene.starts_with("24-")
+                    || scene.starts_with("25-")
+                    || scene.starts_with("27-")
+                    || scene.starts_with("28-")
+                {
+                    if file_sha256(&workflow_fixture)? != workflow_hash
+                        || file_sha256(&collision_fixture)? != collision_hash
+                    {
+                        return Err("native filename workflow changed an original fixture".into());
+                    }
+                    recorded["fixture_sha256"] = json!(if *scene == "28-filename-collision" {
+                        &collision_hash
+                    } else {
+                        &workflow_hash
+                    });
                 }
                 if *scene == "10-open-in-default-app" {
                     opened_copies = temporary_open_copies(&temporary)?;
@@ -398,6 +451,13 @@ fn capture(
         return Err("native capture changed its filename-evidence ZIP fixture".into());
     }
     evidence["filename_fixture"]["unchanged_after_capture"] = json!(true);
+    if file_sha256(&workflow_fixture)? != workflow_hash
+        || file_sha256(&collision_fixture)? != collision_hash
+    {
+        return Err("native filename workflow changed its source ZIPs".into());
+    }
+    evidence["filename_workflow_fixture"]["unchanged_after_capture"] = json!(true);
+    verify_filename_conversion(root, directory, evidence)?;
     #[cfg(target_os = "linux")]
     verify_capture_file_handler(root, directory, &fixture, evidence)?;
     verify_saved_copy(root, directory, &fixture, evidence)?;
@@ -471,6 +531,8 @@ fn validate_scene(
         }
     } else if matches!(scene, "17-filename-conflict" | "18-filename-selected") {
         validate_filename_state(value, scene)?;
+    } else if scene.contains("filename-") && scene != "16-cp850-fallback" {
+        validate_filename_workflow(value, scene)?;
     } else if matches!(scene, "12-rename-editor" | "13-staged-rename") {
         let staged = scene == "13-staged-rename";
         let name = if staged {
@@ -576,6 +638,198 @@ fn validate_filename_transition(before: &Value, after: &Value) -> Result<()> {
             return Err(format!("filename selection changed the captured {field}").into());
         }
     }
+    Ok(())
+}
+
+fn validate_filename_workflow(value: &Value, scene: &str) -> Result<()> {
+    if value["archive_open"] != true
+        || value["snapshot_id"].as_str().is_none_or(str::is_empty)
+        || value["metadata_revision"].as_str().is_none_or(|revision| {
+            revision.len() != 64 || !revision.bytes().all(|byte| byte.is_ascii_hexdigit())
+        })
+    {
+        return Err("filename workflow lacks verified snapshot provenance".into());
+    }
+    let collision = scene == "28-filename-collision";
+    let paths = value["filename_paths"]
+        .as_array()
+        .ok_or("filename workflow lacks observed entry paths")?;
+    if paths.len() != if collision { 2 } else { 4 }
+        || paths
+            .iter()
+            .enumerate()
+            .any(|(id, row)| row[0].as_u64() != Some(id as u64))
+    {
+        return Err("filename workflow changed entry identities".into());
+    }
+    if collision {
+        if value["filename_review_open"] != true
+            || value["filename_can_apply"] != false
+            || value["filename_can_place"] != false
+            || value["filename_collision_count"]
+                .as_u64()
+                .is_none_or(|count| count == 0)
+            || value["document_dirty"] != false
+        {
+            return Err("filename collision review did not block the concrete paths".into());
+        }
+        return Ok(());
+    }
+    let staged = matches!(
+        scene,
+        "25-filename-conversion-staged" | "26-filename-conversion-save-panel"
+    );
+    let saved = scene == "27-filename-conversion-saved";
+    let provisional = matches!(
+        scene,
+        "19-filename-group-preview" | "20-filename-cancelled" | "22-filename-reset"
+    );
+    let review = matches!(
+        scene,
+        "19-filename-group-preview" | "24-filename-conversion-preview"
+    );
+    let remembered = matches!(
+        scene,
+        "21-filename-remembered"
+            | "23-filename-restored"
+            | "24-filename-conversion-preview"
+            | "25-filename-conversion-staged"
+            | "26-filename-conversion-save-panel"
+    );
+    if !matches!(
+        scene,
+        "19-filename-group-preview"
+            | "20-filename-cancelled"
+            | "21-filename-remembered"
+            | "22-filename-reset"
+            | "23-filename-restored"
+            | "24-filename-conversion-preview"
+            | "25-filename-conversion-staged"
+            | "26-filename-conversion-save-panel"
+            | "27-filename-conversion-saved"
+    ) || value["document_dirty"] != staged
+        || value["pending_conversions"] != u8::from(staged)
+        || value["filename_review_open"] != review
+        || value["filename_remembered"] != remembered
+        || paths[0][1]
+            != if provisional {
+                "Group/S¢ren.txt"
+            } else {
+                "Group/Søren.txt"
+            }
+        || paths[0][2]
+            != if provisional {
+                "provisional"
+            } else {
+                "resolved"
+            }
+        || paths[1][1] != "Group/café.txt"
+        || paths[1][2] != "resolved"
+        || paths[2][1] != "Other/S¢ren.txt"
+        || paths[2][2] != "provisional"
+        || paths[2][3] != "4f746865722f539b72656e2e747874"
+        || paths[2][4] != 0
+        || paths[3][1] != "plain.txt"
+    {
+        return Err(format!("filename workflow lost scope, dirty state, remembered state or raw-preserved entries in {scene}").into());
+    }
+    if review
+        && (value["filename_proposed_paths"]
+            .as_array()
+            .is_none_or(|rows| rows.len() != 2)
+            || value["filename_proposed_paths"][0][0] != 0
+            || value["filename_proposed_paths"][0][2] != "Group/Søren.txt"
+            || value["filename_proposed_paths"][1][0] != 1
+            || value["filename_proposed_paths"][1][2] != "Group/café.txt"
+            || value["filename_can_apply"] != true
+            || value["filename_can_place"] != true)
+    {
+        return Err("filename group preview does not contain complete intended paths".into());
+    }
+    if scene == "20-filename-cancelled" && value["filename_selected_folders"] != json!(["Group/"]) {
+        return Err("keyboard Cancel changed the selected group".into());
+    }
+    if scene == "25-filename-conversion-staged"
+        && (value["conversion_undo_redo_verified"] != true
+            || value["filename_selected_ids"] != json!([0, 1]))
+    {
+        return Err("conversion capture lacks observed keyboard Undo/Redo and retained IDs".into());
+    }
+    if saved
+        && (paths[0][4].as_u64().is_none_or(|flags| flags & 0x0800 == 0)
+            || paths[0][3] != "47726f75702f53c3b872656e2e747874")
+    {
+        return Err("saved UTF-8 entry lacks its intended UTF-8 bytes and EFS flag".into());
+    }
+    if scene == "26-filename-conversion-save-panel"
+        && (value["native_picker_pending"] != true || value["native_picker_title"] != "Save ZIP As")
+    {
+        return Err("conversion has no pending native Save As picker".into());
+    }
+    Ok(())
+}
+
+fn verify_filename_conversion(root: &Path, directory: &Path, evidence: &mut Value) -> Result<()> {
+    let clients = directory.join("client");
+    let first = read_json(&clients.join("19-filename-group-preview.json"))?;
+    for scene in [
+        "20-filename-cancelled",
+        "21-filename-remembered",
+        "22-filename-reset",
+    ] {
+        let observed = read_json(&clients.join(format!("{scene}.json")))?;
+        for field in ["snapshot_id", "metadata_revision"] {
+            if first[field] != observed[field] {
+                return Err(format!("filename review changed its {field} at {scene}").into());
+            }
+        }
+    }
+    let restored = read_json(&clients.join("23-filename-restored.json"))?;
+    if restored["metadata_revision"] != first["metadata_revision"] {
+        return Err("remembered reopen did not match verified source metadata".into());
+    }
+    for scene in [
+        "24-filename-conversion-preview",
+        "25-filename-conversion-staged",
+        "26-filename-conversion-save-panel",
+    ] {
+        let observed = read_json(&clients.join(format!("{scene}.json")))?;
+        for field in ["snapshot_id", "metadata_revision"] {
+            if restored[field] != observed[field] {
+                return Err(format!("conversion changed the source {field} before Save As").into());
+            }
+        }
+    }
+    let saved = directory.join("filename-workflow-utf8.zip");
+    let mut verify = Command::new(if cfg!(windows) { "python" } else { "python3" });
+    verify.current_dir(root).arg("-c").arg(r#"
+import platform, sys, zipfile
+from hashlib import sha256
+with zipfile.ZipFile(sys.argv[1]) as source, zipfile.ZipFile(sys.argv[2]) as saved:
+    old, new = source.infolist(), saved.infolist()
+    assert len(old) == len(new) == 4
+    assert new[0].filename == 'Group/Søren.txt' and new[0].flag_bits & 0x800
+    assert [item.filename for item in new[1:]] == [item.filename for item in old[1:]]
+    assert source.comment == saved.comment and saved.testzip() is None
+    for index, (before, after) in enumerate(zip(old, new)):
+        assert sha256(source.read(before)).digest() == sha256(saved.read(after)).digest()
+        assert before.comment == after.comment and before.compress_type == after.compress_type
+        if index != 0:
+            assert before.flag_bits == after.flag_bits and before.extra == after.extra
+    print('CPython ' + platform.python_version() + '; zipfile.ZipFile default read; testzip + all payload SHA256, comments, methods and unselected flags/extras verified')
+"#).arg(directory.join("filename-workflow.zip")).arg(&saved);
+    logged_command(
+        &mut verify,
+        directory,
+        "filename-conversion-verification",
+        Duration::from_secs(20),
+    )?;
+    let report = fs::read_to_string(directory.join("filename-conversion-verification.stdout.log"))?;
+    evidence["filename_conversion"] = json!({
+        "file": "filename-workflow-utf8.zip", "sha256": file_sha256(&saved)?,
+        "independent_verification": report.trim(), "source_and_staged_id_transitions_verified": true,
+        "native_save_panel_scene": "26-filename-conversion-save-panel",
+    });
     Ok(())
 }
 
@@ -726,6 +980,8 @@ fn validate_file_panel(value: &Value, scene: &str) -> Result<u32> {
     }
     if scene == "14-listing-save-panel" {
         validate_listing_state(value, false)?;
+    } else if scene == "26-filename-conversion-save-panel" {
+        validate_filename_workflow(value, scene)?;
     } else if !opening {
         validate_edit_state(value, scene)?;
     }
@@ -1286,6 +1542,39 @@ mod tests {
                 "missing {field}"
             );
         }
+    }
+
+    #[test]
+    fn filename_workflow_evidence_rejects_scope_loss_and_unobserved_conversion_undo() {
+        let observed = json!({
+            "archive_open": true, "snapshot_id": "same-open-document", "metadata_revision": "ab".repeat(32),
+            "filename_paths": [[0,"Group/Søren.txt","resolved","47726f75702f539b72656e2e747874",0],
+                [1,"Group/café.txt","resolved","47726f75702f636166c3a92e747874",2048],
+                [2,"Other/S¢ren.txt","provisional","4f746865722f539b72656e2e747874",0],
+                [3,"plain.txt","resolved","706c61696e2e747874",0]],
+            "document_dirty": true, "pending_conversions": 1, "filename_review_open": false,
+            "filename_remembered": true, "conversion_undo_redo_verified": true, "filename_selected_ids": [0,1],
+        });
+        validate_filename_workflow(&observed, "25-filename-conversion-staged").unwrap();
+        for (field, value) in [
+            ("conversion_undo_redo_verified", json!(false)),
+            ("filename_selected_ids", json!([0, 1, 2])),
+            ("document_dirty", json!(false)),
+            ("pending_conversions", json!(2)),
+            ("filename_remembered", json!(false)),
+        ] {
+            let mut invalid = observed.clone();
+            invalid[field] = value;
+            assert!(
+                validate_filename_workflow(&invalid, "25-filename-conversion-staged").is_err(),
+                "{field}"
+            );
+        }
+        let mut changed_outside = observed;
+        changed_outside["filename_paths"][2][1] = json!("Other/Søren.txt");
+        assert!(
+            validate_filename_workflow(&changed_outside, "25-filename-conversion-staged").is_err()
+        );
     }
 
     #[test]

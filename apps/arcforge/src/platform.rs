@@ -128,6 +128,8 @@ fn workspace_command(
         Native::Undo => Workspace::Undo,
         Native::Redo => Workspace::Redo,
         Native::SaveAs => Workspace::SaveAs,
+        Native::FilenameEncoding => Workspace::FilenameEncoding,
+        Native::ConvertFilenamesToUtf8 => Workspace::ConvertFilenamesToUtf8,
         Native::ExportArchiveCsv => Workspace::ExportListing {
             scope: ListingScope::Archive,
             format: ListingFormat::Csv,
@@ -182,6 +184,8 @@ fn native_state(state: arcforge_ui_egui::ToolbarState) -> arcforge_platform_maco
         can_undo: state.can_undo,
         can_redo: state.can_redo,
         can_save_as: state.can_save_as,
+        can_filename_encoding: state.can_filename_encoding,
+        can_convert_filenames: state.can_convert_filenames,
         can_export_listing: state.can_export_listing,
         can_export_listing_selection: state.can_export_listing_selection,
         can_open: state.can_open,

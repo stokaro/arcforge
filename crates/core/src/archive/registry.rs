@@ -11,9 +11,9 @@ use std::time::{Instant, SystemTime, UNIX_EPOCH};
 
 use super::{
     ArchiveCapabilities, ArchiveCapability, ArchiveEdits, ArchiveEntry, ArchiveError,
-    ArchiveLimits, ArchiveSnapshot, CancellationToken, EditReport, EntryId, EntryPreview,
-    FilenamePolicy, ProviderDescriptor, Renames, SavedArchive, StreamLimits, StreamProgress,
-    StreamTotals, StreamedEntry,
+    ArchiveLimits, ArchiveSnapshot, CancellationToken, CommentChoice, EditReport, EntryId,
+    EntryPreview, FilenamePolicy, ProviderDescriptor, Renames, SavedArchive, StreamLimits,
+    StreamProgress, StreamTotals, StreamedEntry, Utf8Conversions, Utf8EntryMetadata,
 };
 
 const PROBE_BYTES: usize = 512;
@@ -163,6 +163,17 @@ pub trait ArchiveSession: fmt::Debug + Send + Sync {
 
     fn check_rename(&self, _entry: EntryId, _name: &str) -> Result<(), ArchiveError> {
         Err(unavailable(ArchiveCapability::Rename))
+    }
+
+    /// Validate and preview one explicit UTF-8 name/comment representation using
+    /// retained source bytes. This does not create output or alter reading policy.
+    fn prepare_utf8_entry(
+        &self,
+        _entry: EntryId,
+        _name: &str,
+        _choice: CommentChoice,
+    ) -> Result<Utf8EntryMetadata, ArchiveError> {
+        Err(unavailable(ArchiveCapability::ConvertFilenames))
     }
 
     /// Verify the proposed copy before publication. Successful return is the
@@ -451,6 +462,9 @@ pub fn save_archive_copy(
     if !edits.renamed.is_empty() {
         snapshot.require(ArchiveCapability::Rename)?;
     }
+    if !edits.utf8.is_empty() {
+        snapshot.require(ArchiveCapability::ConvertFilenames)?;
+    }
     super::editing::validate_names(snapshot, edits, None, cancel)?;
     let id = snapshot_id()?;
     if destination.as_os_str().is_empty() {
@@ -493,6 +507,7 @@ pub fn save_without_entries(
         ArchiveEdits {
             removed,
             renamed: &Renames::new(),
+            utf8: &Utf8Conversions::new(),
         },
         destination,
         limits,
