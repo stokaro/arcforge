@@ -298,8 +298,20 @@ namespace ArcForge.Capture
 
         private static string WindowIdentity(IntPtr window)
         {
-            return "HWND=" + HandleValue(window) + ", PID=" + WindowProcess(window) +
+            uint processId = WindowProcess(window);
+            string identity = "HWND=" + HandleValue(window) + ", PID=" + processId +
                 ", class=" + WindowClass(window);
+            try
+            {
+                using (var process = Process.GetProcessById(checked((int)processId)))
+                    identity += ", process=" + process.ProcessName + ", session=" + process.SessionId;
+            }
+            catch (Exception error)
+            {
+                identity += ", process-query=" + error.GetType().Name;
+            }
+            string title = WindowText(window).Replace('\r', ' ').Replace('\n', ' ');
+            return identity + ", title=" + title.Substring(0, Math.Min(title.Length, 160));
         }
 
         private static void Activate(Dialog dialog, uint appProcessId, string title)
