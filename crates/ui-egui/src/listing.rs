@@ -1,4 +1,4 @@
-//! Explicit property inspection and listing export over the shared core.
+//! Listing export prepared in the worker and saved through the native OS picker.
 
 use std::collections::BTreeSet;
 use std::path::PathBuf;
@@ -10,11 +10,11 @@ use arcforge_core::archive::{
 };
 
 use super::jobs::{PreparedDocument, Task, ViewRow};
-use super::{ArchiveWorkspace, NativePickerPurpose, detailed_size, inspector_property};
+use super::{ArchiveWorkspace, NativePickerPurpose};
 
 #[derive(Default)]
-pub(super) struct ListingDialog {
-    pub open: bool,
+pub(super) struct ListingExportState {
+    pub preparing: bool,
     pub scope: ListingScope,
     pub format: ListingFormat,
     pub prepared: Option<Box<PreparedListing>>,
@@ -77,6 +77,14 @@ impl PreparedListing {
         })
     }
 
+    pub fn record_count(&self, scope: ListingScope) -> u64 {
+        match scope {
+            ListingScope::Archive => self.properties.archive.records,
+            ListingScope::CurrentView => self.current.len() as u64,
+            ListingScope::Selection => self.properties.selection.records,
+        }
+    }
+
     pub fn request(&self, scope: ListingScope) -> ListingRequest {
         let ids = match scope {
             ListingScope::Archive => &self.all,
@@ -103,14 +111,26 @@ impl PreparedListing {
 }
 
 impl ArchiveWorkspace {
-    pub(super) fn open_listing(&mut self, context: &egui::Context) {
-        if !self.workspace_idle() || self.blocks_selection || self.source_changed {
+    pub(super) fn open_listing(
+        &mut self,
+        scope: ListingScope,
+        format: ListingFormat,
+        context: &egui::Context,
+    ) {
+        let state = self.toolbar_state();
+        if !state.can_export_listing
+            || (scope == ListingScope::Selection && !state.can_export_listing_selection)
+        {
             return;
         }
         let Some(document) = self.document.clone() else {
             return;
         };
-        self.listing = ListingDialog::default();
+        self.listing = ListingExportState {
+            scope,
+            format,
+            ..Default::default()
+        };
         self.submit(
             Task::ListingDetails {
                 document,
@@ -121,80 +141,23 @@ impl ArchiveWorkspace {
                 folder: self.applied_folder.clone(),
             },
             true,
-            "Preparing archive properties…",
+            "Preparing archive listing…",
             context,
         );
-        self.listing.open = self.current.is_some();
-    }
-
-    pub(super) fn listing_window(&mut self, context: &egui::Context) {
-        if !self.listing.open {
-            return;
-        }
-        let mut choose = false;
-        let mut close = false;
-        egui::Modal::new(egui::Id::unique("export-archive-listing")).show(context, |ui| {
-            ui.set_width(430.0);
-            ui.heading("Export archive listing");
-            ui.add_space(12.0);
-            if let Some(prepared) = &self.listing.prepared {
-                let props = &prepared.properties;
-                inspector_property(ui, "Archive records", &props.archive.records.to_string());
-                inspector_property(ui, "Archive size", &detailed_size(props.archive.original_bytes));
-                inspector_property(ui, "Selected records", &props.selection.records.to_string());
-                inspector_property(ui, "Selected size", &detailed_size(props.selection.original_bytes));
-                inspector_property(ui, "Provider", &format!("{} {}", props.provider, props.provider_version));
-                inspector_property(ui, "Volumes", &props.volume_count.map_or_else(|| "Unknown".into(), |count| count.to_string()));
-                inspector_property(ui, "Encrypted entries", &props.archive.encrypted_entries.to_string());
-                ui.collapsing("Additional archive properties", |ui| {
-                    inspector_property(ui, "Header encryption", props.header_encrypted.map_or("Unknown", |value| if value { "Declared" } else { "No" }));
-                    inspector_property(ui, "Save copy", if props.save_copy_supported { "Supported" } else { "Unavailable" });
-                    inspector_property(ui, "Provider writing", if props.provider_write_supported { "Supported" } else { "Unavailable" });
-                    if let Some(comment) = &props.comment.text { ui.label(format!("Comment: {}", super::bounded_display(comment))); }
-                    else if props.comment.byte_length != 0 { ui.weak("Archive comment encoding is unknown."); }
-                });
-                ui.small("Listing metadata does not verify payload checksums or passwords.");
-                if prepared.document.edits.is_dirty() { ui.weak("Includes staged names and excludes staged deletions."); }
-                ui.separator();
-                ui.label("Records to include");
-                ui.radio_value(&mut self.listing.scope, ListingScope::Archive, format!("Full archive — {} records", prepared.all.len()));
-                ui.radio_value(&mut self.listing.scope, ListingScope::CurrentView, format!("Current visible records — {}", prepared.current.len()));
-                ui.add_enabled_ui(!prepared.selected.is_empty(), |ui| {
-                    ui.radio_value(&mut self.listing.scope, ListingScope::Selection, format!("Selection and folder descendants — {} records", prepared.selected.len()));
-                });
-                ui.small("Full archive ignores search and collapsed folders. Inferred folders have no stored record.");
-                ui.add_space(10.0);
-                ui.horizontal(|ui| {
-                    ui.label("Format");
-                    ui.radio_value(&mut self.listing.format, ListingFormat::Csv, "CSV");
-                    ui.radio_value(&mut self.listing.format, ListingFormat::Text, "Escaped text");
-                });
-                ui.small("UTF-8. Duplicate names keep their entry IDs. Choose a new file; existing files are preserved.");
-                ui.add_space(10.0);
-                ui.horizontal(|ui| {
-                    choose = ui.button("Choose destination…").clicked();
-                    close = ui.button("Cancel").clicked();
-                });
-            } else {
-                ui.spinner(); ui.label("Reading document properties…");
-                close = ui.button("Cancel").clicked();
-            }
-        });
-        if close {
-            self.listing.open = false;
-            if self.current.is_some() {
-                self.cancel();
-            }
-        }
-        if choose {
-            self.listing.open = false;
-            self.native_picker_request = Some(NativePickerPurpose::ExportListing);
-        }
+        self.listing.preparing = self.current.is_some();
     }
 
     pub(super) fn start_listing_export(&mut self, destination: PathBuf, context: &egui::Context) {
-        if self.file_job_active() || self.source_changed {
+        if self.file_job_active()
+            || self.source_changed
+            || self.current.is_some()
+            || self.native_picker.is_some()
+            || self.listing.preparing
+        {
             return;
+        }
+        if self.native_picker_request == Some(NativePickerPurpose::ExportListing) {
+            self.native_picker_request = None;
         }
         let Some(prepared) = self.listing.prepared.take() else {
             return;
@@ -208,7 +171,6 @@ impl ArchiveWorkspace {
             return;
         }
         let request = prepared.request(self.listing.scope);
-        self.listing.open = false;
         self.submit(
             Task::ExportListing {
                 document: prepared.document,

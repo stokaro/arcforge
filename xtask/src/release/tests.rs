@@ -272,7 +272,7 @@ fn evidence_requires_the_actual_native_command_contract() -> Result<()> {
     let build = build_info(&manifest, target, Some(COMMIT), false);
     let digest = "a".repeat(64);
     let evidence = evidence_fixture(target, &build, &digest);
-    assert_eq!(smoke_commands(target).len(), 12);
+    assert_eq!(smoke_commands(target).len(), 15);
     validate_evidence(&evidence, target, &build, &digest)?;
     for key in ["host_target", "evidence_class"] {
         let mut invalid = evidence.clone();
@@ -300,7 +300,7 @@ fn evidence_requires_the_actual_native_command_contract() -> Result<()> {
     .map(|(index, name)| {
         json!({
             "name": name,
-            "availability": if index < 6 || matches!(*name, "extract" | "delete" | "rename" | "export-listing") { "implemented" } else { "planned" }
+            "availability": if index < 6 || matches!(*name, "extract" | "delete" | "rename" | "test" | "hash" | "export-listing") { "implemented" } else { "planned" }
         })
     })
     .collect();
@@ -345,6 +345,17 @@ fn evidence_requires_the_actual_native_command_contract() -> Result<()> {
     let mut incomplete = extraction;
     incomplete["data"]["report"]["completed_entries"] = json!([0]);
     assert!(validate_smoke_output(6, &serde_json::to_vec(&incomplete)?).is_err());
+    assert!(
+        validate_smoke_output(
+            12,
+            br#"{"kind":"test","data":{"report":{"whole_archive":true}}}"#
+        )
+        .is_err()
+    );
+    assert!(
+        validate_smoke_output(13, br#"{"kind":"hash","data":{"matches_expected":true}}"#).is_err()
+    );
+    assert!(validate_smoke_output(14, b"entry_id,path\r\n0,hello.txt\r\n").is_err());
     Ok(())
 }
 

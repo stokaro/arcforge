@@ -14,6 +14,36 @@ use super::*;
 
 static NEXT_TEMP: AtomicU64 = AtomicU64::new(0);
 
+#[test]
+fn multibyte_filename_is_decoded_before_extraction_path_validation() {
+    let fixture = zip_fixture(&[EntryFixture::stored(b"\x95\x5c.txt", b"payload")], b"");
+    let file = TempArchive::new(&fixture.bytes);
+    let cancel = CancellationToken::new();
+    let policy = FilenamePolicy {
+        archive: FilenameChoice {
+            encoding: Some(FilenameEncoding::ShiftJis),
+            recovery: false,
+        },
+        ..FilenamePolicy::default()
+    };
+    let snapshot = open_archive(&file.path, &policy, &ArchiveLimits::default(), &cancel).unwrap();
+    assert_eq!(snapshot.entries[0].name.display, "表.txt");
+    assert_eq!(snapshot.entries[0].raw_name_hex, "955c2e747874");
+    let destination = file.directory.join("decoded");
+    let report = extract_archive(
+        &snapshot,
+        &ExtractionSelection::All,
+        &destination,
+        &ExtractionLimits::default(),
+        &cancel,
+        &mut |_| {},
+    )
+    .unwrap();
+    assert_eq!(report.status, ExtractionStatus::Completed);
+    assert_eq!(fs::read(destination.join("表.txt")).unwrap(), b"payload");
+    assert_eq!(fs::read(&file.path).unwrap(), fixture.bytes);
+}
+
 struct TempArchive {
     directory: PathBuf,
     path: PathBuf,
@@ -1746,6 +1776,35 @@ fn streaming_finish_rechecks_real_metadata_even_when_mtime_is_restored() {
         .set_times(FileTimes::new().set_modified(modified))
         .unwrap();
     assert_eq!(stream.finish().unwrap_err(), ArchiveError::SourceChanged);
+}
+
+#[test]
+fn entry_hash_is_withheld_if_source_changes_after_reading_the_payload() {
+    let fixture = zip_fixture(&[EntryFixture::stored(b"file", b"data")], b"comment");
+    let file = TempArchive::new(&fixture.bytes);
+    let snapshot = file.open();
+    let modified = fs::metadata(&file.path).unwrap().modified().unwrap();
+    let result = inspect_archive(
+        &snapshot,
+        &BTreeSet::from([0]),
+        IntegrityMode::Sha256,
+        &StreamLimits::default(),
+        &CancellationToken::new(),
+        &mut |progress| {
+            if progress.entry_bytes_written == 4 {
+                let mut writer = File::options().write(true).open(&file.path).unwrap();
+                writer.seek(SeekFrom::End(-1)).unwrap();
+                writer.write_all(b"X").unwrap();
+                writer
+                    .set_times(FileTimes::new().set_modified(modified))
+                    .unwrap();
+            }
+        },
+    );
+    let failure = result.unwrap_err();
+    assert_eq!(failure.entries_completed, 1);
+    assert_eq!(failure.entry_id, None);
+    assert_eq!(failure.error, ArchiveError::SourceChanged);
 }
 
 #[test]

@@ -127,6 +127,10 @@ impl eframe::App for DesktopApp {
         self.native_shell
             .before_frame(&mut self.workspace, ui.ctx(), frame);
         self.workspace.show(ui);
+        #[cfg(feature = "native-capture")]
+        if let Some(capture) = &mut self.capture {
+            capture.before_native_picker(&mut self.workspace, ui.ctx());
+        }
         self.workspace.service_native_picker(frame, ui.ctx());
         self.native_shell.after_frame(&self.workspace);
         #[cfg(feature = "native-capture")]

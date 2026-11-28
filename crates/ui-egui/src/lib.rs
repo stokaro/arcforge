@@ -28,7 +28,7 @@ use arcforge_core::archive::{
     ArchiveCapability, ArchiveEntry, ArchiveError, CancellationToken, EntryAccess, EntryId,
     EntryKind, ExtractionLimits, ExtractionPhase, ExtractionProgress, ExtractionReport,
     ExtractionSelection, ExtractionStatus, FilenameChoice, FilenameEncoding, FilenamePolicy,
-    NameProvenance, NameState, escape_display,
+    ListingFormat, ListingScope, NameProvenance, NameState, escape_display,
 };
 use arcforge_core::{Availability, COMMANDS, VERSION};
 use edits::{DiscardAction, EditAction};
@@ -71,7 +71,10 @@ pub enum WorkspaceCommand {
     Undo,
     Redo,
     SaveAs,
-    ExportListing,
+    ExportListing {
+        scope: ListingScope,
+        format: ListingFormat,
+    },
     ExtractAll,
     ExtractSelected,
     TestArchive,
@@ -102,6 +105,7 @@ pub struct ToolbarState {
     pub can_redo: bool,
     pub can_save_as: bool,
     pub can_export_listing: bool,
+    pub can_export_listing_selection: bool,
     pub can_open: bool,
     pub can_close: bool,
     pub can_extract_all: bool,
@@ -222,7 +226,7 @@ pub struct ArchiveWorkspace {
     extraction: ExtractionDialog,
     saving: Option<bool>,
     exporting_listing: Option<bool>,
-    listing: listing::ListingDialog,
+    listing: listing::ListingExportState,
     opening_file: Option<bool>,
     opened_files: Vec<open_file::OpenCopy>,
     edit_pending: bool,
@@ -298,7 +302,7 @@ impl ArchiveWorkspace {
             extraction: ExtractionDialog::default(),
             saving: None,
             exporting_listing: None,
-            listing: listing::ListingDialog::default(),
+            listing: listing::ListingExportState::default(),
             opening_file: None,
             opened_files: Vec::new(),
             edit_pending: false,
@@ -362,6 +366,9 @@ impl ArchiveWorkspace {
                     .is_some_and(|doc| doc.edits.can_redo()),
             can_save_as: ready && dirty && supports(ArchiveCapability::SaveCopy),
             can_export_listing: ready && supports(ArchiveCapability::Info),
+            can_export_listing_selection: ready
+                && supports(ArchiveCapability::Info)
+                && self.selection_count() > 0,
             can_open: idle,
             can_close: has_archive && idle,
             can_extract_all: can_extract
@@ -549,7 +556,9 @@ impl ArchiveWorkspace {
                 self.edit(EditAction::Redo, context)
             }
             WorkspaceCommand::SaveAs => self.request_save_as(),
-            WorkspaceCommand::ExportListing => self.open_listing(context),
+            WorkspaceCommand::ExportListing { scope, format } => {
+                self.open_listing(scope, format, context)
+            }
             WorkspaceCommand::ExtractAll => self.open_extraction(ExtractionScope::All),
             WorkspaceCommand::ExtractSelected => self.open_extraction(ExtractionScope::Selected),
             WorkspaceCommand::TestArchive => {
@@ -631,6 +640,9 @@ impl ArchiveWorkspace {
             && let Some(purpose) = self.native_picker_request.take()
         {
             if self.file_job_active() || self.edit_pending || self.discard.is_some() {
+                if purpose == NativePickerPurpose::ExportListing {
+                    self.listing = listing::ListingExportState::default();
+                }
                 return;
             }
             if let Err(error) = parent
@@ -638,6 +650,9 @@ impl ArchiveWorkspace {
                 .map(|_| ())
                 .and_then(|()| parent.display_handle().map(|_| ()))
             {
+                if purpose == NativePickerPurpose::ExportListing {
+                    self.listing = listing::ListingExportState::default();
+                }
                 self.error = Some(format!("Could not open the file chooser: {error}"));
                 return;
             }
@@ -656,7 +671,22 @@ impl ArchiveWorkspace {
                                 save_format.map_or("Archive", |format| format.label.as_str())
                             )
                         }
-                        NativePickerPurpose::ExportListing => "Export archive listing".to_owned(),
+                        NativePickerPurpose::ExportListing => format!(
+                            "Export {} — {} ({})",
+                            self.document.as_ref().map_or_else(
+                                || "archive".into(),
+                                |document| archive_label(document.snapshot.path()),
+                            ),
+                            match self.listing.scope {
+                                ListingScope::Archive => "full archive",
+                                ListingScope::CurrentView => "current view",
+                                ListingScope::Selection => "selection",
+                            },
+                            match self.listing.format {
+                                ListingFormat::Csv => "CSV",
+                                ListingFormat::Text => "Text",
+                            },
+                        ),
                         NativePickerPurpose::ExtractionParent { .. } => {
                             "Choose a folder for extraction".to_owned()
                         }
@@ -705,11 +735,32 @@ impl ArchiveWorkspace {
                         )
                     }
                     NativePickerPurpose::ExportListing => {
+                        let Some(prepared) = &self.listing.prepared else {
+                            return;
+                        };
                         let extension = self.listing.format.extension();
+                        let filter = match self.listing.format {
+                            ListingFormat::Csv => "CSV archive listing",
+                            ListingFormat::Text => "Escaped text archive listing",
+                        };
+                        let scope = match self.listing.scope {
+                            ListingScope::Archive => "full archive",
+                            ListingScope::CurrentView => "current view",
+                            ListingScope::Selection => "selection",
+                        };
+                        let stem = prepared
+                            .document
+                            .snapshot
+                            .path()
+                            .file_stem()
+                            .unwrap_or(OsStr::new("Archive"));
                         Box::pin(
                             dialog
-                                .add_filter("Archive listing", &[extension])
-                                .set_file_name(format!("Archive listing.{extension}"))
+                                .add_filter(filter, &[extension])
+                                .set_file_name(format!(
+                                    "{} {scope} listing.{extension}",
+                                    stem.to_string_lossy()
+                                ))
                                 .save_file(),
                         )
                     }
@@ -742,17 +793,21 @@ impl ArchiveWorkspace {
             // A later drop/open/close takes precedence over an older chooser.
             // Cancellation (and backend failures exposed by rfd as None) leaves
             // the existing document, selection, preview and worker untouched.
-            if generation == self.generation
-                && !self.file_job_active()
-                && let Some(path) = path
-            {
-                match purpose {
-                    NativePickerPurpose::OpenArchive => self.open(path, context),
-                    NativePickerPurpose::SaveAs => self.start_save_as(path, context),
-                    NativePickerPurpose::ExportListing => self.start_listing_export(path, context),
-                    NativePickerPurpose::ExtractionParent { scope, keep_name } => {
+            if generation == self.generation && !self.file_job_active() {
+                match (purpose, path) {
+                    (NativePickerPurpose::OpenArchive, Some(path)) => self.open(path, context),
+                    (NativePickerPurpose::SaveAs, Some(path)) => self.start_save_as(path, context),
+                    (NativePickerPurpose::ExportListing, Some(path)) => {
+                        self.start_listing_export(path, context)
+                    }
+                    (NativePickerPurpose::ExportListing, None) => {
+                        self.listing = listing::ListingExportState::default();
+                        self.status = "Listing export cancelled.".into();
+                    }
+                    (NativePickerPurpose::ExtractionParent { scope, keep_name }, Some(path)) => {
                         self.review_extraction_parent(scope, path, keep_name);
                     }
+                    (_, None) => {}
                 }
             }
         }
@@ -888,7 +943,6 @@ impl ArchiveWorkspace {
         self.settings_window(ui.ctx());
         self.commands_window(ui.ctx());
         self.discard_window(ui.ctx());
-        self.listing_window(ui.ctx());
     }
 
     fn poll(&mut self) {
@@ -915,7 +969,7 @@ impl ArchiveWorkspace {
                     self.status = "The worker stopped before reporting the file open.".into();
                 }
                 self.edit_pending = false;
-                self.listing.open = false;
+                self.listing = listing::ListingExportState::default();
                 self.current = None;
                 self.blocks_selection = false;
                 self.error = Some(error.to_string());
@@ -941,13 +995,18 @@ impl ArchiveWorkspace {
         let saving = self.saving.take().is_some();
         let opening_file = self.opening_file.take().is_some();
         let exporting_listing = self.exporting_listing.take().is_some();
+        let preparing_listing = std::mem::take(&mut self.listing.preparing);
         self.edit_pending = false;
         self.current = None;
         self.blocks_selection = false;
         match reply.result {
             Ok(Completed::ListingDetails(prepared)) => {
+                self.status = format!(
+                    "Choose a destination for {} listing records.",
+                    prepared.record_count(self.listing.scope)
+                );
                 self.listing.prepared = Some(prepared);
-                self.status = "Archive properties prepared.".into();
+                self.native_picker_request = Some(NativePickerPurpose::ExportListing);
             }
             Ok(Completed::ListingExported(report)) => {
                 self.status = format!(
@@ -1034,9 +1093,10 @@ impl ArchiveWorkspace {
                         .into();
                 self.error = (error != ArchiveError::Cancelled).then(|| error.to_string());
             }
-            Err(error) if self.listing.open => {
-                self.listing.open = false;
+            Err(error) if preparing_listing => {
+                self.listing = listing::ListingExportState::default();
                 self.source_changed |= error == ArchiveError::SourceChanged;
+                self.status = "Listing preparation did not complete.".into();
                 self.error = Some(error.to_string());
             }
             Err(error) if extracting => {
@@ -1238,7 +1298,7 @@ impl ArchiveWorkspace {
         self.navigation = vec![None];
         self.navigation_index = 0;
         self.extraction = ExtractionDialog::default();
-        self.listing = listing::ListingDialog::default();
+        self.listing = listing::ListingExportState::default();
         self.clear_preview();
         self.policy = FilenamePolicy::default();
         self.query.clear();
@@ -1282,7 +1342,7 @@ impl ArchiveWorkspace {
         self.selected_folder = None;
         self.selection_anchor = None;
         self.extraction = ExtractionDialog::default();
-        self.listing = listing::ListingDialog::default();
+        self.listing = listing::ListingExportState::default();
         self.clear_preview();
         self.query.clear();
         self.folder = None;
@@ -1305,8 +1365,11 @@ impl ArchiveWorkspace {
         if let Some(worker) = &mut self.worker {
             worker.cancel();
         }
-        if self.listing.open {
-            self.listing = listing::ListingDialog::default();
+        if self.listing.preparing || self.listing.prepared.is_some() {
+            self.listing = listing::ListingExportState::default();
+            if self.native_picker_request == Some(NativePickerPurpose::ExportListing) {
+                self.native_picker_request = None;
+            }
         }
         self.current = None;
         self.edit_pending = false;
@@ -1512,7 +1575,7 @@ impl ArchiveWorkspace {
             && !self.edit_pending
             && self.discard.is_none()
             && !self.native_picker_pending()
-            && !self.listing.open
+            && !self.listing.preparing
     }
 
     fn reject_during_file_job(&mut self) -> bool {
@@ -2179,13 +2242,42 @@ impl ArchiveWorkspace {
         ui.menu_button("View", |ui| self.view_menu(ui));
         ui.separator();
         let state = self.toolbar_state();
+        if ui
+            .add_enabled(state.can_save_as, egui::Button::new("Save As…"))
+            .clicked()
+        {
+            self.dispatch_command(WorkspaceCommand::SaveAs, ui.ctx());
+            ui.close();
+        }
+        ui.add_enabled_ui(state.can_export_listing, |ui| {
+            ui.menu_button("Export Listing", |ui| {
+                for (scope, label) in [
+                    (ListingScope::Archive, "Full archive"),
+                    (ListingScope::CurrentView, "Current view"),
+                    (ListingScope::Selection, "Selection"),
+                ] {
+                    ui.add_enabled_ui(
+                        scope != ListingScope::Selection || state.can_export_listing_selection,
+                        |ui| {
+                            ui.menu_button(label, |ui| {
+                                for (format, label) in
+                                    [(ListingFormat::Csv, "CSV…"), (ListingFormat::Text, "Text…")]
+                                {
+                                    if ui.button(label).clicked() {
+                                        self.dispatch_command(
+                                            WorkspaceCommand::ExportListing { scope, format },
+                                            ui.ctx(),
+                                        );
+                                        ui.close();
+                                    }
+                                }
+                            });
+                        },
+                    );
+                }
+            });
+        });
         for (enabled, label, command) in [
-            (state.can_save_as, "Save As…", WorkspaceCommand::SaveAs),
-            (
-                state.can_export_listing,
-                "Export Listing…",
-                WorkspaceCommand::ExportListing,
-            ),
             (
                 state.can_delete,
                 "Delete Selected",
@@ -2949,6 +3041,32 @@ impl ArchiveWorkspace {
                     ui,
                     "Encrypted entries",
                     &document.properties.archive.encrypted_entries.to_string(),
+                );
+                inspector_property(
+                    ui,
+                    "Header encryption",
+                    document
+                        .properties
+                        .header_encrypted
+                        .map_or("Unknown", |value| if value { "Declared" } else { "No" }),
+                );
+                inspector_property(
+                    ui,
+                    "Save copy",
+                    if document.properties.save_copy_supported {
+                        "Supported"
+                    } else {
+                        "Unavailable"
+                    },
+                );
+                inspector_property(
+                    ui,
+                    "Provider writing",
+                    if document.properties.provider_write_supported {
+                        "Supported"
+                    } else {
+                        "Unavailable"
+                    },
                 );
                 ui.small("Payload integrity has not been verified.");
                 if let Some(comment) = &document.properties.comment.text {
@@ -4414,7 +4532,14 @@ fn encoding_picker(
     choice: &mut FilenameChoice,
 ) -> bool {
     let previous = *choice;
-    egui::ComboBox::from_id_salt(id)
+    #[cfg(feature = "native-capture")]
+    let capture_id = native_capture::encoding_position_id(&id);
+    #[cfg(feature = "native-capture")]
+    ui.data_mut(|data| {
+        data.remove::<egui::Pos2>(capture_id.with("picker"));
+        data.remove::<egui::Pos2>(capture_id.with("cp850"));
+    });
+    let _picker = egui::ComboBox::from_id_salt(id)
         .selected_text(
             choice
                 .encoding
@@ -4428,9 +4553,28 @@ fn encoding_picker(
                 "Automatic (use filename evidence)",
             );
             for encoding in FilenameEncoding::ALL {
-                ui.selectable_value(&mut choice.encoding, Some(*encoding), encoding.label());
+                let _option =
+                    ui.selectable_value(&mut choice.encoding, Some(*encoding), encoding.label());
+                #[cfg(feature = "native-capture")]
+                if *encoding == FilenameEncoding::Cp850
+                    && _option.enabled()
+                    && _option.interact_rect.is_positive()
+                {
+                    ui.data_mut(|data| {
+                        data.insert_temp(capture_id.with("cp850"), _option.interact_rect.center())
+                    });
+                }
             }
         });
+    #[cfg(feature = "native-capture")]
+    if _picker.response.enabled() && _picker.response.interact_rect.is_positive() {
+        ui.data_mut(|data| {
+            data.insert_temp(
+                capture_id.with("picker"),
+                _picker.response.interact_rect.center(),
+            )
+        });
+    }
     if choice.encoding.is_none() {
         choice.recovery = false;
     }

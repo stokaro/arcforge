@@ -14,6 +14,9 @@ cargo run --locked -p arcforge -- example.zip
 cargo run --locked -p arcforge-cli -- commands --json
 cargo run --locked -p arcforge-cli -- doctor --json
 cargo run --locked -p arcforge-cli -- list example.zip --json
+cargo run --locked -p arcforge-cli -- list example.zip --csv
+cargo run --locked -p arcforge-cli -- test example.zip --json
+cargo run --locked -p arcforge-cli -- hash example.zip --entry 0 --json
 cargo run --locked -p arcforge-cli -- preview example.zip --entry 0 --json
 cargo run --locked -p arcforge-cli -- extract example.zip --output new-output --json
 cargo run --locked -p arcforge-cli -- delete example.zip --entry 0 --output edited.zip --json
@@ -37,7 +40,7 @@ cargo xtask package
 - Shared archive/selection properties and explicit CSV or escaped-text [listing export](docs/archive-listings.md), with exact entry IDs, source validation and no overwrite of existing output.
 - A bounded, UI-independent [native preview hierarchy model](docs/native-preview-model.md), retaining duplicate records and accurate hidden-item totals. Quick Look and Explorer adapters remain separate work.
 - One command catalog shared by GUI and CLI, with explicit implemented/planned states.
-- CLI help, version, command discovery, capability diagnostics, `list`, `info`, `preview`, `extract`, `delete`, `rename` and `export-listing`, including JSON output.
+- CLI command discovery, capability diagnostics, listing, previews, extraction, deletion, rename and scoped listing export. The CLI also checks entry integrity, computes and verifies entry SHA-256 digests, and streams a CSV listing. [CLI contracts](docs/zip-browser.md#cli-use)
 - Rust build orchestration, enforced dependency boundaries, portable packaging, and a six-target native CI matrix.
 
 `doctor --json` reports compiled capabilities per format variant. `info ARCHIVE --json` reports the provider and operations for that archive. ZIP64 supports browsing and extraction. Classic ZIP also supports staged delete, rename and Save As. Creating new archives, adding and replacing entries, and saving in place remain in the M1 roadmap. [Provider architecture](docs/architecture.md#shared-operations) · [Filename encoding roadmap](https://github.com/stokaro/arcforge/issues/7)

@@ -2462,6 +2462,23 @@ fn narrow_preview_keeps_prepared_rows_on_one_line_and_scrolls_horizontally() {
         );
     }
 }
+fn complete_listing_picker(
+    workspace: &mut ArchiveWorkspace,
+    context: &egui::Context,
+    path: Option<PathBuf>,
+) {
+    let purpose = workspace
+        .native_picker_request
+        .take()
+        .expect("native Save picker requested");
+    assert_eq!(purpose, NativePickerPurpose::ExportListing);
+    let (mut picker, result) = controlled_picker(workspace.generation, context);
+    picker.purpose = purpose;
+    workspace.native_picker = Some(picker);
+    result.send(path).unwrap();
+    workspace.poll_native_picker(context);
+}
+
 #[test]
 fn listing_scopes_use_shared_properties_and_preserve_staged_names() {
     let fixture = Fixture::new(b"replaced.txt");
@@ -2482,7 +2499,13 @@ fn listing_scopes_use_shared_properties_and_preserve_staged_names() {
         .position(|row| row.folder.is_some())
         .unwrap();
     workspace.select_row(folder, egui::Modifiers::NONE);
-    workspace.open_listing(&context);
+    workspace.dispatch_command(
+        WorkspaceCommand::ExportListing {
+            scope: ListingScope::Selection,
+            format: ListingFormat::Csv,
+        },
+        &context,
+    );
     finish_job(&mut workspace);
     let prepared = workspace.listing.prepared.as_ref().unwrap();
     assert_eq!(prepared.properties.archive.records, 4);
@@ -2503,9 +2526,8 @@ fn listing_scopes_use_shared_properties_and_preserve_staged_names() {
     )
     .unwrap();
     assert_eq!(prepared.properties, shared);
-    workspace.listing.scope = arcforge_core::archive::ListingScope::Selection;
     let destination = fixture.directory.join("selection.csv");
-    workspace.start_listing_export(destination.clone(), &context);
+    complete_listing_picker(&mut workspace, &context, Some(destination.clone()));
     assert!(!workspace.toolbar_state().can_open);
     finish_job(&mut workspace);
     assert_eq!(workspace.listing.report.as_ref().unwrap().records, 2);
@@ -2516,7 +2538,6 @@ fn listing_scopes_use_shared_properties_and_preserve_staged_names() {
     assert!(workspace.toolbar_state().can_export_listing);
 
     let document = workspace.document.as_ref().unwrap().clone();
-    workspace.listing.open = false;
     workspace.edit(
         super::edits::EditAction::Delete {
             ids: BTreeSet::from([3]),
@@ -2537,7 +2558,13 @@ fn listing_scopes_use_shared_properties_and_preserve_staged_names() {
         &document,
         workspace.document.as_ref().unwrap()
     ));
-    workspace.open_listing(&context);
+    workspace.dispatch_command(
+        WorkspaceCommand::ExportListing {
+            scope: ListingScope::Archive,
+            format: ListingFormat::Text,
+        },
+        &context,
+    );
     finish_job(&mut workspace);
     let request = workspace
         .listing
@@ -2547,10 +2574,13 @@ fn listing_scopes_use_shared_properties_and_preserve_staged_names() {
         .request(arcforge_core::archive::ListingScope::Archive);
     assert_eq!(request.entry_ids, [0, 1, 2]);
     assert!(request.staged_changes);
-    workspace.listing.scope = arcforge_core::archive::ListingScope::Archive;
-    let staged_output = fixture.directory.join("staged.csv");
-    workspace.start_listing_export(staged_output.clone(), &context);
+    let staged_output = fixture.directory.join("staged.txt");
+    complete_listing_picker(&mut workspace, &context, Some(staged_output.clone()));
     finish_job(&mut workspace);
+    assert_eq!(
+        workspace.listing.report.as_ref().unwrap().format,
+        ListingFormat::Text
+    );
     let text = fs::read_to_string(staged_output).unwrap();
     assert!(text.contains("renamed.txt"));
     assert!(!text.contains("drop.txt"));
@@ -2564,11 +2594,17 @@ fn listing_exports_reject_changed_sources_and_leave_destination_untouched() {
     let mut workspace = ArchiveWorkspace::default();
     workspace.open(fixture.path.clone(), &context);
     finish_job(&mut workspace);
-    workspace.open_listing(&context);
+    workspace.dispatch_command(
+        WorkspaceCommand::ExportListing {
+            scope: ListingScope::Archive,
+            format: ListingFormat::Csv,
+        },
+        &context,
+    );
     finish_job(&mut workspace);
     fs::write(&fixture.path, b"replaced").unwrap();
     let destination = fixture.directory.join("listing.csv");
-    workspace.start_listing_export(destination.clone(), &context);
+    complete_listing_picker(&mut workspace, &context, Some(destination.clone()));
     finish_job(&mut workspace);
     assert!(workspace.source_changed);
     assert!(!destination.exists());
@@ -2577,30 +2613,123 @@ fn listing_exports_reject_changed_sources_and_leave_destination_untouched() {
 }
 
 #[test]
-fn cancelling_listing_preparation_closes_the_modal_and_allows_a_new_request() {
+fn cancelling_listing_preparation_does_not_open_a_picker_and_allows_a_new_request() {
     let fixture = Fixture::new(b"file.txt");
     let context = egui::Context::default();
     let mut workspace = ArchiveWorkspace::default();
     workspace.open(fixture.path.clone(), &context);
     finish_job(&mut workspace);
     let document = workspace.document.clone().unwrap();
-    workspace.dispatch_command(WorkspaceCommand::ExportListing, &context);
+    let command = WorkspaceCommand::ExportListing {
+        scope: ListingScope::Archive,
+        format: ListingFormat::Csv,
+    };
+    workspace.dispatch_command(command.clone(), &context);
     assert!(workspace.current.is_some());
-    assert!(workspace.listing.open);
+    assert!(workspace.listing.preparing);
+    assert!(workspace.native_picker_request.is_none());
     // Cancel before polling the worker, including a result already in its queue.
     workspace.dispatch_command(WorkspaceCommand::CancelOperation, &context);
     assert!(workspace.current.is_none());
-    assert!(!workspace.listing.open);
+    assert!(!workspace.listing.preparing);
     assert!(workspace.listing.prepared.is_none());
+    assert!(workspace.native_picker_request.is_none());
     assert!(workspace.toolbar_state().can_export_listing);
     assert!(Arc::ptr_eq(&document, workspace.document.as_ref().unwrap()));
 
-    workspace.dispatch_command(WorkspaceCommand::ExportListing, &context);
+    workspace.dispatch_command(command, &context);
     finish_job(&mut workspace);
-    assert!(workspace.listing.open);
+    assert!(!workspace.listing.preparing);
     assert!(workspace.listing.prepared.is_some());
+    assert_eq!(
+        workspace.native_picker_request,
+        Some(NativePickerPurpose::ExportListing)
+    );
     workspace.close();
     assert!(workspace.document.is_none());
-    assert!(!workspace.listing.open);
+    assert!(workspace.listing.prepared.is_none());
+    assert!(workspace.native_picker_request.is_none());
     assert!(workspace.toolbar_state().can_open);
+}
+
+#[test]
+fn native_listing_commands_freeze_scope_format_and_discard_cancelled_or_stale_pickers() {
+    let fixture = Fixture::new(b"first.txt");
+    let replacement = Fixture::new(b"second.txt");
+    let context = egui::Context::default();
+    let mut workspace = ArchiveWorkspace::default();
+    workspace.open(fixture.path.clone(), &context);
+    finish_job(&mut workspace);
+    assert!(!workspace.toolbar_state().can_export_listing_selection);
+    workspace.dispatch_command(
+        WorkspaceCommand::ExportListing {
+            scope: ListingScope::Selection,
+            format: ListingFormat::Csv,
+        },
+        &context,
+    );
+    assert!(workspace.current.is_none());
+    assert!(workspace.native_picker_request.is_none());
+    workspace.selected_entries.insert(0);
+    assert!(workspace.toolbar_state().can_export_listing_selection);
+    for scope in [
+        ListingScope::Archive,
+        ListingScope::CurrentView,
+        ListingScope::Selection,
+    ] {
+        for format in [ListingFormat::Csv, ListingFormat::Text] {
+            workspace.dispatch_command(WorkspaceCommand::ExportListing { scope, format }, &context);
+            finish_job(&mut workspace);
+            assert_eq!(workspace.listing.scope, scope);
+            assert_eq!(workspace.listing.format, format);
+            assert_eq!(
+                workspace
+                    .listing
+                    .prepared
+                    .as_ref()
+                    .unwrap()
+                    .request(scope)
+                    .entry_ids,
+                [0]
+            );
+            assert!(!workspace.toolbar_state().can_export_listing);
+            workspace.dispatch_command(
+                WorkspaceCommand::ExportListing {
+                    scope: ListingScope::Archive,
+                    format: ListingFormat::Csv,
+                },
+                &context,
+            );
+            assert_eq!(workspace.listing.scope, scope);
+            assert_eq!(workspace.listing.format, format);
+            complete_listing_picker(&mut workspace, &context, None);
+            assert!(workspace.listing.prepared.is_none());
+            assert!(workspace.current.is_none());
+            assert!(workspace.toolbar_state().can_export_listing);
+        }
+    }
+    workspace.dispatch_command(
+        WorkspaceCommand::ExportListing {
+            scope: ListingScope::Archive,
+            format: ListingFormat::Csv,
+        },
+        &context,
+    );
+    finish_job(&mut workspace);
+    let purpose = workspace.native_picker_request.take().unwrap();
+    let (mut picker, result) = controlled_picker(workspace.generation, &context);
+    picker.purpose = purpose;
+    workspace.native_picker = Some(picker);
+    workspace.open(replacement.path.clone(), &context);
+    finish_job(&mut workspace);
+    let current = workspace.document.clone().unwrap();
+    let destination = fixture.directory.join("stale.csv");
+    result.send(Some(destination.clone())).unwrap();
+    workspace.poll_native_picker(&context);
+    assert!(!destination.exists());
+    assert!(workspace.listing.prepared.is_none());
+    assert!(workspace.current.is_none());
+    assert!(Arc::ptr_eq(&current, workspace.document.as_ref().unwrap()));
+    assert_eq!(current.snapshot.path(), replacement.path);
+    assert!(workspace.toolbar_state().can_export_listing);
 }

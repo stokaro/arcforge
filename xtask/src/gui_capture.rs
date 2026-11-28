@@ -24,8 +24,10 @@ const SCENES: &[(&str, Option<&str>)] = &[
     ("07-save-panel", None),
     ("08-save-collision", None),
     ("09-saved-copy", None),
-    ("14-listing-options", None),
+    #[cfg(target_os = "macos")]
+    ("14-listing-save-panel", None),
     ("15-listing-exported", None),
+    ("16-cp850-fallback", Some("Søren.txt")),
     ("03-empty-window", None),
     #[cfg(target_os = "macos")]
     ("04-open-panel", None),
@@ -35,6 +37,7 @@ const MAX_FILE_BYTES: u64 = 64 * 1024 * 1024;
 const NEIGHBOR_TEMP_DIRECTORY: &str = "arcforge-open-capture-neighbor";
 const NEIGHBOR_TEMP_CONTENTS: &[u8] = b"Outside the ArcForge session";
 const TEMPORARY_HANDBOOK: &str = "entry/Documents/Handbook.txt";
+const CP850_FIXTURE: &str = "workspace-cp850.zip";
 
 pub(crate) fn run(root: &Path, options: &Options) -> Result<()> {
     let host = crate::package::host_target(root)?;
@@ -151,6 +154,24 @@ fn capture(
         "sha256": fixture_hash,
         "original_content": true,
     });
+    let cp850_fixture = directory.join(CP850_FIXTURE);
+    let hex: String = include_str!("../../tests/fixtures/python-cp850.hex")
+        .split_whitespace()
+        .collect();
+    let bytes: Vec<_> = (0..hex.len())
+        .step_by(2)
+        .map(|index| u8::from_str_radix(&hex[index..index + 2], 16))
+        .collect::<std::result::Result<_, _>>()?;
+    fs::write(&cp850_fixture, &bytes)?;
+    let cp850_hash = file_sha256(&cp850_fixture)?;
+    evidence["cp850_fixture"] = json!({
+        "file": CP850_FIXTURE,
+        "generator": "scripts/generate_zip_fixture.py",
+        "generator_sha256": file_sha256(&root.join("scripts/generate_zip_fixture.py"))?,
+        "fixture_source": "tests/fixtures/python-cp850.hex",
+        "sha256": cp850_hash,
+        "original_content": true,
+    });
     let mac_helper = prepare_mac_helper(root, directory);
     evidence["display_configuration"] = configure_mac_display(&mac_helper, directory);
     let clients = directory.join("client");
@@ -210,7 +231,10 @@ fn capture(
                 "metadata": format!("client/{scene}.json"),
                 "metadata_sha256": file_sha256(&scene_json)?,
             });
-            if matches!(*scene, "04-open-panel" | "07-save-panel") {
+            if matches!(
+                *scene,
+                "04-open-panel" | "07-save-panel" | "14-listing-save-panel"
+            ) {
                 let panel_id = validate_file_panel(&observed, scene)?;
                 let mut panel =
                     capture_mac_window(&mac_helper, directory, scene, child.0.id(), Some(panel_id));
@@ -320,6 +344,10 @@ fn capture(
         return Err("native capture changed its source ZIP fixture".into());
     }
     evidence["fixture"]["unchanged_after_capture"] = json!(true);
+    if file_sha256(&cp850_fixture)? != cp850_hash {
+        return Err("native capture changed its CP850 ZIP fixture".into());
+    }
+    evidence["cp850_fixture"]["unchanged_after_capture"] = json!(true);
     #[cfg(target_os = "linux")]
     verify_capture_file_handler(root, directory, &fixture, evidence)?;
     verify_saved_copy(root, directory, &fixture, evidence)?;
@@ -412,24 +440,8 @@ fn validate_scene(
         "05-staged-delete" | "06-discard-prompt" | "08-save-collision" | "09-saved-copy"
     ) {
         validate_edit_state(value, scene)?;
-    } else if matches!(scene, "14-listing-options" | "15-listing-exported") {
-        let exported = scene == "15-listing-exported";
-        if value["archive_open"] != true
-            || value["snapshot_id"].as_str().is_none_or(str::is_empty)
-            || value["listing_record_count"]
-                .as_u64()
-                .is_none_or(|count| count == 0)
-            || value["listing_dialog_open"] != !exported
-            || if exported {
-                value["listing_exported_bytes"]
-                    .as_u64()
-                    .is_none_or(|bytes| bytes == 0)
-            } else {
-                !value["listing_exported_bytes"].is_null()
-            }
-        {
-            return Err(format!("invalid metadata listing provenance for {scene}").into());
-        }
+    } else if scene == "15-listing-exported" {
+        validate_listing_state(value, true)?;
     } else if scene != "03-empty-window"
         || value["archive_open"] != false
         || value["native_picker_pending"] != false
@@ -443,6 +455,20 @@ fn validate_scene(
     }
     if scene == "11-entry-context-menu" && value["entry_context_menu_open"] != true {
         return Err("the selected archive row's context menu did not open".into());
+    }
+    if scene == "16-cp850-fallback"
+        && (value["selected_entry_id"] != 0
+            || value["raw_name_hex"] != "539b72656e2e747874"
+            || value["filename_encoding"] != "cp850"
+            || value["filename_encoding_label"]
+                .as_str()
+                .is_none_or(str::is_empty)
+            || value["preview_bytes"] != b"Legacy filename fixture.\n".len())
+    {
+        return Err(
+            "the CP850 capture lacks the chosen encoding, original bytes or verified payload"
+                .into(),
+        );
     }
     if scene == "10-open-in-default-app"
         && (value["system_open_succeeded"] != true
@@ -542,6 +568,32 @@ fn validate_edit_state(value: &Value, scene: &str) -> Result<()> {
     Ok(())
 }
 
+fn validate_listing_state(value: &Value, exported: bool) -> Result<()> {
+    if value["archive_open"] != true
+        || value["snapshot_id"].as_str().is_none_or(str::is_empty)
+        || value["listing_scope"] != "archive"
+        || value["listing_format"] != "csv"
+        || value["listing_record_count"] != 13
+        || value["native_picker_pending"] != !exported
+        || value["listing_destination_source"]
+            != if exported {
+                "capture-controller"
+            } else {
+                "native-save-panel"
+            }
+        || if exported {
+            value["listing_exported_bytes"]
+                .as_u64()
+                .is_none_or(|bytes| bytes == 0)
+        } else {
+            !value["listing_exported_bytes"].is_null()
+        }
+    {
+        return Err("listing capture lacks its prepared scope or completed export evidence".into());
+    }
+    Ok(())
+}
+
 fn validate_file_panel(value: &Value, scene: &str) -> Result<u32> {
     let opening = scene == "04-open-panel";
     let class = if opening {
@@ -575,7 +627,9 @@ fn validate_file_panel(value: &Value, scene: &str) -> Result<u32> {
             format!("native {scene} readiness did not identify an actual owned {class}").into(),
         );
     }
-    if !opening {
+    if scene == "14-listing-save-panel" {
+        validate_listing_state(value, false)?;
+    } else if !opening {
         validate_edit_state(value, scene)?;
     }
     Ok(window.expect("nonzero window ID validated"))
@@ -785,7 +839,10 @@ fn capture_mac_window(
     command.arg(pid.to_string()).arg(&png);
     if let Some(window_id) = window_id {
         command.arg(window_id.to_string());
-        if matches!(scene, "04-open-panel" | "07-save-panel") {
+        if matches!(
+            scene,
+            "04-open-panel" | "07-save-panel" | "14-listing-save-panel"
+        ) {
             command.arg("--sheet");
         }
     }
@@ -995,18 +1052,59 @@ mod tests {
     #[test]
     fn listing_capture_requires_real_scope_and_successful_export_evidence() {
         let mut observed = scene();
-        observed["scene"] = json!("14-listing-options");
-        observed["listing_record_count"] = json!(13);
-        observed["listing_dialog_open"] = json!(true);
-        observed["listing_exported_bytes"] = json!(null);
-        assert!(validate_scene(&observed, "14-listing-options", None, [1280, 800]).is_ok());
         observed["scene"] = json!("15-listing-exported");
-        observed["listing_dialog_open"] = json!(false);
-        assert!(validate_scene(&observed, "15-listing-exported", None, [1280, 800]).is_err());
+        observed["listing_scope"] = json!("archive");
+        observed["listing_format"] = json!("csv");
+        observed["listing_record_count"] = json!(13);
+        observed["native_picker_pending"] = json!(false);
+        observed["listing_destination_source"] = json!("capture-controller");
         observed["listing_exported_bytes"] = json!(1200);
         assert!(validate_scene(&observed, "15-listing-exported", None, [1280, 800]).is_ok());
-        observed["listing_record_count"] = json!(null);
-        assert!(validate_scene(&observed, "15-listing-exported", None, [1280, 800]).is_err());
+        for (key, value) in [
+            ("listing_scope", json!("selection")),
+            ("listing_format", json!("text")),
+            ("listing_record_count", json!(12)),
+            ("listing_exported_bytes", json!(null)),
+            ("listing_exported_bytes", json!(0)),
+            ("native_picker_pending", json!(true)),
+            ("listing_destination_source", json!("native-save-panel")),
+        ] {
+            let mut invalid = observed.clone();
+            invalid[key] = value;
+            assert!(
+                validate_scene(&invalid, "15-listing-exported", None, [1280, 800]).is_err(),
+                "{key}"
+            );
+        }
+    }
+
+    #[test]
+    fn cp850_capture_requires_the_selected_codec_original_name_and_verified_payload() {
+        let mut observed = scene();
+        observed["scene"] = json!("16-cp850-fallback");
+        observed["selected_entry_id"] = json!(0);
+        observed["selected_entry_name"] = json!("Søren.txt");
+        observed["raw_name_hex"] = json!("539b72656e2e747874");
+        observed["filename_encoding"] = json!("cp850");
+        observed["filename_encoding_label"] = json!("CP850");
+        observed["preview_bytes"] = json!(b"Legacy filename fixture.\n".len());
+        let validate = |value: &Value| {
+            validate_scene(value, "16-cp850-fallback", Some("Søren.txt"), [1280, 800])
+        };
+        assert!(validate(&observed).is_ok());
+        for (key, value) in [
+            ("selected_entry_id", json!(1)),
+            ("selected_entry_name", json!("S¢ren.txt")),
+            ("raw_name_hex", json!("536f72656e2e747874")),
+            ("filename_encoding", json!("cp437")),
+            ("filename_encoding_label", json!(null)),
+            ("preview_bytes", json!(0)),
+            ("preview_crc32_verified", json!(false)),
+        ] {
+            let mut invalid = observed.clone();
+            invalid[key] = value;
+            assert!(validate(&invalid).is_err(), "{key}");
+        }
     }
 
     #[test]
@@ -1070,8 +1168,49 @@ mod tests {
     }
 
     #[test]
-    fn a_client_frame_cannot_establish_a_native_open_panel() {
+    fn a_client_frame_cannot_establish_a_native_file_panel() {
         assert!(validate_file_panel(&scene(), "04-open-panel").is_err());
+        assert!(validate_file_panel(&scene(), "14-listing-save-panel").is_err());
+    }
+
+    #[cfg(target_os = "macos")]
+    #[test]
+    fn native_listing_save_panel_requires_prepared_export_and_an_owned_save_sheet() {
+        let ready = json!({
+            "schema_version": 2, "scene": "14-listing-save-panel",
+            "os": "macos", "architecture": std::env::consts::ARCH,
+            "capture_kind": "native-panel-request", "archive_open": true,
+            "native_picker_pending": true, "rendered_frames_after_ready": 0,
+            "native_shell_attached": true, "native_window_id": 12,
+            "native_panel": {"class": "NSSavePanel", "window_id": 14, "parent_window_id": 12},
+            "snapshot_id": "saved-copy-snapshot", "listing_scope": "archive",
+            "listing_format": "csv", "listing_record_count": 13,
+            "listing_destination_source": "native-save-panel", "listing_exported_bytes": null,
+        });
+        assert_eq!(
+            validate_file_panel(&ready, "14-listing-save-panel").unwrap(),
+            14
+        );
+        for (key, value) in [
+            ("listing_scope", json!("selection")),
+            ("listing_format", json!("text")),
+            ("listing_record_count", json!(0)),
+            ("listing_exported_bytes", json!(1200)),
+            ("listing_destination_source", json!("capture-controller")),
+            ("native_picker_pending", json!(false)),
+            ("native_window_id", json!(13)),
+            ("pixel_dimensions", json!([1280, 800])),
+        ] {
+            let mut invalid = ready.clone();
+            invalid[key] = value;
+            assert!(
+                validate_file_panel(&invalid, "14-listing-save-panel").is_err(),
+                "{key}"
+            );
+        }
+        let mut wrong_kind = ready;
+        wrong_kind["native_panel"]["class"] = json!("NSOpenPanel");
+        assert!(validate_file_panel(&wrong_kind, "14-listing-save-panel").is_err());
     }
 
     #[cfg(target_os = "macos")]

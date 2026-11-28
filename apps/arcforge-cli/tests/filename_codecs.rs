@@ -50,7 +50,14 @@ fn cp850_cli_interpretation_is_locale_independent_and_does_not_recode_payloads()
     let fixture = Fixture::new();
     let original = fs::read(fixture.path()).unwrap();
     for locale in ["C", "C.UTF-8", "tr_TR.UTF-8"] {
-        for alias in ["cp850", "ibm850", "IBM850"] {
+        for alias in [
+            "cp850",
+            "ibm850",
+            "IBM850",
+            "850",
+            "csPC850Multilingual",
+            "CSPC850MULTILINGUAL",
+        ] {
             let output = Command::new(env!("CARGO_BIN_EXE_arcforge-cli"))
                 .args(["list", "--json", "--filename-encoding", alias])
                 .arg(fixture.path())

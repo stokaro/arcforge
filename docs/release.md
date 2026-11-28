@@ -21,7 +21,7 @@ The packager checks executable architecture before archiving. `verify-package` r
 
 The current limits are 512 MiB for the archive or any individual file, 2 GiB for the expanded stream/content, and 10,000 entries. ZIP uses stored regular files and a classic bounded central directory; ZIP64 is outside these development-bundle limits. TAR permits regular files and bounded GNU long-name records (up to 1,200 bytes), rejecting PAX, links, and other special records before their payloads can be expanded into metadata buffers. Increasing package size or changing the writer's format requires an explicit matching verifier change.
 
-Native verification runs these twelve commands from the unpacked bundle and checks their exit and output contracts.
+Native verification runs these fifteen commands from the unpacked bundle and checks their exit and output contracts.
 
 | Executable | Arguments | Evidence |
 | --- | --- | --- |
@@ -37,10 +37,13 @@ Native verification runs these twelve commands from the unpacked bundle and chec
 | CLI | `rename arcforge-smoke.zip --entry 1 --name renamed.txt --output arcforge-smoke-renamed.zip --json` | One renamed record, both payloads verified |
 | CLI | `list arcforge-smoke-renamed.zip --json` | New `folder/renamed.txt` path and stable entry order |
 | CLI | `preview arcforge-smoke-renamed.zip --entry 1 --json` | Original Deflate text and verified CRC under the new name |
+| CLI | `test arcforge-smoke.zip --json` | Complete data verification of both entry IDs |
+| CLI | `hash arcforge-smoke.zip --entry 0 --expect DIGEST --json` | SHA-256 of the Stored entry matches the known digest and the CRC is verified |
+| CLI | `list arcforge-smoke.zip --csv` | UTF-8 CSV with exact entry IDs, sizes, names, raw bytes and shared revision |
 
 The ZIP commands use `arcforge-smoke.zip`, materialized in the isolated verification directory from the committed [Python zipfile fixture](../tests/fixtures/python-zipfile.hex). It contains independently generated Stored and Deflate entries. The optional [fixture generator](../scripts/generate_zip_fixture.py) uses Python; package verification consumes the committed bytes without requiring Python.
 
-The verifier removes previous evidence before a new attempt and writes a sidecar after every check passes. The record binds the artifact name and hash, build metadata, native host target, and twelve successful command records. The evidence class **`native-command-smoke`** covers packaged command execution on the recorded target.
+The verifier removes previous evidence before a new attempt and writes a sidecar after every check passes. The record binds the artifact name and hash, build metadata, native host target, and fifteen successful command records. The evidence class **`native-command-smoke`** covers packaged command execution on the recorded target.
 
 Local packages may record a dirty source tree for development. Such a package cannot satisfy the release gate. Run native verification only for a bundle you intentionally built from trusted source: executing its binaries is part of the command.
 

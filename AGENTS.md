@@ -11,6 +11,7 @@ ArcForge provides ZIP/ZIP64 browsing, small-entry previews, and bounded extracti
 - Keep capabilities truthful: planned, unsupported, and implemented operations are distinct. Preserve the source archive on failed/cancelled updates. Keep blocking I/O and archive processing off the UI thread.
 - Use the pinned toolchain and `Cargo.lock`. Document native prerequisites. Record source adaptations with pinned paths, revisions, modifications, and full license notices in the relevant reuse inventory linked from `THIRD_PARTY_NOTICES.md`.
 - Require **BetterZip 6 look and feel**, with **macOS as the primary visual target**: a familiar user should recognize the original application's appearance and interaction on first use. Use native platform file/destination panels and actual macOS toolbar/window behavior. Use OpenZip only to resolve details that BetterZip evidence leaves unclear; retain attribution and full notices for any MIT-covered source/asset adaptation. The [reference inventory](docs/reference/betterzip-6.md) records evidence, decisions, and remaining differences.
+- Preserve native look and feel on **every supported OS**, not only macOS. Use system dialogs and platform controls for file selection, save destinations and confirmations. Do not add application-painted modal replacements; expose operation parameters through existing menus or native controls.
 
 ## Load only the relevant skills
 

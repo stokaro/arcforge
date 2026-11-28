@@ -1,8 +1,16 @@
 # Archive properties and listing export
 
 ArcForge exposes shared metadata projections through `info --json`, the desktop
-inspector and **File → Export Listing…**. Export is an explicit user operation;
+inspector and **File → Export Listing**. Export is an explicit user operation;
 opening an archive does not persist its filenames or comments elsewhere.
+
+`list --csv` retains its eight-column stdout schema:
+`entry_id,metadata_revision,kind,size,compressed_size,name_state,path,raw_name_hex`.
+It streams all records with lowercase kind/name-state values and no manifest.
+The explicit `export-listing` command and desktop export use the versioned
+26-column schema documented below, including scope/source/view metadata and a
+manifest. Their source revalidation and exclusive file-publication guarantees
+do not apply to shell redirection of `list --csv`.
 
 ## Properties
 
@@ -55,8 +63,12 @@ The output filename must be new and its parent must already exist. Native OS
 paths remain native through both interfaces. Existing filename-policy options
 also apply to these commands; they interpret metadata without rewriting it.
 
-The desktop options sheet shows archive and selection totals, format choices and
-three explicit scopes, then opens a native Save panel:
+The desktop **File → Export Listing** submenu offers **Full archive**, **Current
+view** and **Selection**, each with **CSV…** and **Text…**. Choosing a command
+prepares that scope in the archive worker and opens the operating system's native
+Save dialog directly, with the selected format filter and a suggested filename.
+Selection export is enabled only when records or folders are selected. Archive
+and entry properties remain in the existing Info inspector.
 
 | Scope | Records and order |
 | --- | --- |
@@ -73,7 +85,8 @@ conflicting and provisional names remain visible with their resolution state;
 exporting metadata does not approve those names for filesystem extraction.
 
 The desktop prepares properties and selection expansion on its bounded archive
-worker. The chosen document is frozen while the options/Save panel is active;
+worker. The chosen document, scope and format are frozen during preparation and
+while the native Save dialog is active;
 generation checks reject a stale chooser or document. Export runs on the same
 worker and supports cancellation. A successful publication remains successful
 if cancellation arrives after its commit point.

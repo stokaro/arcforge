@@ -6,10 +6,11 @@ use std::process::ExitCode;
 
 use arcforge_core::archive::{
     ArchiveCapability, ArchiveEdits, ArchiveError, ArchiveLimits, ArchiveSnapshot,
-    CancellationToken, ExtractionLimits, ExtractionReport, ExtractionSelection, ExtractionStatus,
-    FilenameChoice, FilenameEncoding, FilenamePolicy, ListingFormat, ListingLimits, ListingRequest,
-    ListingScope, NameState, RenameTarget, StreamLimits, archive_properties, entry_properties,
-    escape_display, export_listing, extract_archive, open_archive, plan_rename, preview_entry,
+    CancellationToken, EntryId, ExtractionLimits, ExtractionReport, ExtractionSelection,
+    ExtractionStatus, FilenameChoice, FilenameEncoding, FilenamePolicy, IntegrityFailure,
+    IntegrityMode, ListingFormat, ListingLimits, ListingRequest, ListingScope, NameState,
+    RenameTarget, StreamLimits, archive_properties, entry_properties, escape_display,
+    export_listing, extract_archive, inspect_archive, open_archive, plan_rename, preview_entry,
     save_archive_copy, save_without_entries, supports_zip_removal,
 };
 use arcforge_core::{
@@ -23,24 +24,29 @@ Usage: arcforge-cli <command> [arguments]
   version                    Show application version
   commands                   List commands and implementation status
   doctor                     Report compiled capabilities (no system probes)
-  list ZIP                   List every ZIP central-directory entry
+  list ZIP [--csv]           List every ZIP central-directory entry
   info ZIP                   Inspect ZIP metadata and filename diagnostics
   export-listing ZIP --output FILE [--format csv|text] [--entry ID]
   preview ZIP --entry ID     Read a small Stored/Deflate entry and verify its CRC
   extract ZIP --output DIR   Extract all entries into a new directory
   delete ZIP --entry ID --output ZIP   Save a new classic ZIP without selected records
   rename ZIP (--entry ID | --folder PATH) --name BASENAME --output ZIP
+  test ZIP [--entry ID]       Verify all or selected entries by fully reading their data
+  hash ZIP --entry ID         Compute SHA-256 over an entry's uncompressed bytes
 
 Options:
   -h, --help                 Show this help
   -V, --version              Show application version
   --json                     Structured output (archive failures go to stderr)
+  --csv                      Stream a UTF-8 CSV listing to stdout (list only)
   --filename-encoding NAME   {filename_encodings}
   --filename-encoding-mode MODE  fallback (default) or force (explicit recovery)
   --entry-encoding ID=NAME   Override an entry's fallback; requires --metadata-revision
   --recover-entry ID=NAME    Override an entry's declarations; requires --metadata-revision
   --metadata-revision SHA256  Require the metadata revision reported by list/info
-  --entry ID                 Repeat for extract/delete; without IDs extract selects all
+  --entry ID                 Select a record; repeat for info, export-listing,
+                             extract, delete, test or hash
+  --expect SHA256            Verify the expected digest (hash of one entry)
   --folder PATH               Rename this folder and all its descendants
   --name BASENAME             New file or folder name within its current parent
   --format FORMAT            Listing format: csv (default) or text (escaped TSV)
@@ -100,9 +106,10 @@ fn help() -> String {
 
 fn main() -> ExitCode {
     let args: Vec<_> = std::env::args_os().skip(1).collect();
-    let output = run(&args);
+    let mut stdout = io::stdout().lock();
+    let output = run(&args, &mut stdout);
     let result = if output.code == 0 {
-        io::stdout().lock().write_all(output.text.as_bytes())
+        stdout.write_all(output.text.as_bytes())
     } else {
         io::stderr().lock().write_all(output.text.as_bytes())
     };
@@ -121,7 +128,7 @@ struct Output {
     text: String,
 }
 
-fn run(args: &[OsString]) -> Output {
+fn run(args: &[OsString], stdout: &mut dyn Write) -> Output {
     let Some(first) = args.first() else {
         return Output {
             code: 0,
@@ -154,7 +161,7 @@ fn run(args: &[OsString]) -> Output {
         && operation.capability().is_some()
     {
         return match archive_options(operation, &args[1..]) {
-            Ok(options) => archive_operation(operation, options),
+            Ok(options) => archive_operation(operation, options, stdout),
             Err(error) => usage_error(&error),
         };
     }
@@ -181,6 +188,7 @@ fn run(args: &[OsString]) -> Output {
 struct ArchiveOptions {
     path: PathBuf,
     json: bool,
+    csv: bool,
     policy: FilenamePolicy,
     entries: Vec<u64>,
     folder: Option<String>,
@@ -189,6 +197,7 @@ struct ArchiveOptions {
     metadata_revision: Option<String>,
     limits: ArchiveLimits,
     format: ListingFormat,
+    expected_sha256: Option<String>,
 }
 
 fn archive_options(
@@ -197,6 +206,7 @@ fn archive_options(
 ) -> Result<ArchiveOptions, String> {
     let mut path = None;
     let mut json = false;
+    let mut csv = false;
     let mut policy = FilenamePolicy::default();
     let mut entries = Vec::new();
     let mut folder = None;
@@ -206,6 +216,7 @@ fn archive_options(
     let mut metadata_revision = None;
     let mut limits = ArchiveLimits::default();
     let mut format = ListingFormat::default();
+    let mut expected_sha256 = None;
     let mut seen = BTreeSet::new();
     let mut positional = false;
     let mut args = args.iter();
@@ -226,6 +237,10 @@ fn archive_options(
                 json = true;
                 continue;
             }
+            if option == "--csv" {
+                csv = true;
+                continue;
+            }
             if !matches!(
                 option,
                 "--filename-encoding"
@@ -239,6 +254,7 @@ fn archive_options(
                     | "--metadata-revision"
                     | "--max-bytes"
                     | "--format"
+                    | "--expect"
             ) {
                 return Err(format!(
                     "unrecognized argument {option:?}; use -- before an option-like archive path"
@@ -306,6 +322,14 @@ fn archive_options(
                     }
                     metadata_revision = Some(value.to_ascii_lowercase());
                 }
+                "--expect" => {
+                    if value.len() != 64 || !value.bytes().all(|byte| byte.is_ascii_hexdigit()) {
+                        return Err(
+                            "--expect requires a 64-character hexadecimal SHA-256 digest".into(),
+                        );
+                    }
+                    expected_sha256 = Some(value.to_ascii_lowercase());
+                }
                 "--max-bytes" => {
                     let maximum = value
                         .parse::<u64>()
@@ -324,6 +348,12 @@ fn archive_options(
     let path = path
         .filter(|path| !path.as_os_str().is_empty())
         .ok_or("an archive path is required")?;
+    if csv && (json || operation != ArchiveOperation::List) {
+        return Err("--csv is a list option and cannot be combined with --json".into());
+    }
+    if expected_sha256.is_some() && (operation != ArchiveOperation::Hash || entries.len() != 1) {
+        return Err("--expect requires hash with exactly one --entry ID".into());
+    }
     match operation {
         ArchiveOperation::Preview if entries.len() != 1 => {
             return Err("preview requires exactly one --entry ID".into());
@@ -338,12 +368,15 @@ fn archive_options(
         }
         ArchiveOperation::List if !entries.is_empty() => {
             return Err(
-                "--entry is supported by info, export-listing, preview, extract, delete and rename"
+                "--entry is supported by info, export-listing, preview, extract, delete, rename, test and hash"
                     .into(),
             );
         }
         ArchiveOperation::ExportListing if output.is_none() => {
             return Err("export-listing requires --output with a new file path".into());
+        }
+        ArchiveOperation::Hash if entries.is_empty() => {
+            return Err("hash requires at least one --entry ID".into());
         }
         ArchiveOperation::Rename => {
             let single_entry = entries.len() == 1 && folder.is_none();
@@ -387,6 +420,7 @@ fn archive_options(
     Ok(ArchiveOptions {
         path,
         json,
+        csv,
         policy,
         entries,
         folder,
@@ -395,6 +429,7 @@ fn archive_options(
         metadata_revision,
         limits,
         format,
+        expected_sha256,
     })
 }
 
@@ -410,7 +445,11 @@ fn encoding(label: &str, allow_auto: bool) -> Result<Option<FilenameEncoding>, S
     })
 }
 
-fn archive_operation(operation: ArchiveOperation, options: ArchiveOptions) -> Output {
+fn archive_operation(
+    operation: ArchiveOperation,
+    options: ArchiveOptions,
+    stdout: &mut dyn Write,
+) -> Output {
     let cancel = CancellationToken::new();
     let snapshot = match open_archive(&options.path, &options.policy, &options.limits, &cancel) {
         Ok(snapshot) => snapshot,
@@ -429,6 +468,22 @@ fn archive_operation(operation: ArchiveOperation, options: ArchiveOptions) -> Ou
         return archive_error(error, options.json);
     }
     match operation {
+        ArchiveOperation::List if options.csv => {
+            match listing_csv::write_listing(&snapshot, stdout) {
+                Ok(()) => Output {
+                    code: 0,
+                    text: String::new(),
+                },
+                Err(error) if error.kind() == io::ErrorKind::BrokenPipe => Output {
+                    code: 0,
+                    text: String::new(),
+                },
+                Err(error) => Output {
+                    code: 1,
+                    text: format!("arcforge-cli: CSV output failed: {error}\n"),
+                },
+            }
+        }
         ArchiveOperation::List if options.json => {
             json_output(&serde_json::json!({"kind":"list","data":snapshot}))
         }
@@ -563,6 +618,21 @@ fn archive_operation(operation: ArchiveOperation, options: ArchiveOptions) -> Ou
             &cancel,
             options.json,
         ),
+        ArchiveOperation::Test | ArchiveOperation::Hash => {
+            let mode = if operation == ArchiveOperation::Test {
+                IntegrityMode::Test
+            } else {
+                IntegrityMode::Sha256
+            };
+            integrity_output(
+                &snapshot,
+                &options.entries.into_iter().collect(),
+                mode,
+                options.expected_sha256.as_deref(),
+                &cancel,
+                options.json,
+            )
+        }
         ArchiveOperation::Extract => {
             let selection = if options.entries.is_empty() {
                 ExtractionSelection::All
@@ -651,6 +721,130 @@ fn archive_operation(operation: ArchiveOperation, options: ArchiveOptions) -> Ou
             }
         }
         _ => command_error(CommandError::NotImplemented(operation.name())),
+    }
+}
+
+fn integrity_output(
+    snapshot: &ArchiveSnapshot,
+    selected: &BTreeSet<EntryId>,
+    mode: IntegrityMode,
+    expected_sha256: Option<&str>,
+    cancel: &CancellationToken,
+    json: bool,
+) -> Output {
+    let report = match inspect_archive(
+        snapshot,
+        selected,
+        mode,
+        &StreamLimits::default(),
+        cancel,
+        &mut |_| {},
+    ) {
+        Ok(report) => report,
+        Err(failure) => return integrity_failure(snapshot, failure, json),
+    };
+    if let Some(expected) = expected_sha256 {
+        let entry = &report.entries[0];
+        let actual = entry
+            .sha256
+            .as_deref()
+            .expect("selected entry has a digest");
+        if actual != expected {
+            return integrity_failure(
+                snapshot,
+                IntegrityFailure {
+                    entry_id: Some(entry.entry_id),
+                    entries_completed: report.entries.len(),
+                    error: ArchiveError::HashMismatch {
+                        entry_id: entry.entry_id,
+                        expected_sha256: expected.into(),
+                        actual_sha256: actual.into(),
+                    },
+                },
+                json,
+            );
+        }
+    }
+    if json {
+        let mut data = serde_json::json!({
+            "snapshot_id": snapshot.id,
+            "metadata_revision": snapshot.metadata_revision,
+            "report": report,
+        });
+        let kind = match mode {
+            IntegrityMode::Test => "test",
+            IntegrityMode::Sha256 => {
+                data["algorithm"] = "sha256".into();
+                data["byte_domain"] = "uncompressed_entry".into();
+                if let Some(expected) = expected_sha256 {
+                    data["expected_sha256"] = expected.into();
+                    data["matches_expected"] = true.into();
+                }
+                "hash"
+            }
+        };
+        return json_output(&serde_json::json!({"kind": kind, "data": data}));
+    }
+    let mut text = format!(
+        "Snapshot: {}\nMetadata revision: {}\n",
+        snapshot.id, snapshot.metadata_revision,
+    );
+    use std::fmt::Write as _;
+    match mode {
+        IntegrityMode::Test => {
+            let scope = if report.whole_archive {
+                "archive"
+            } else {
+                "selection"
+            };
+            let _ = writeln!(
+                text,
+                "Verified {scope} ({} entries, {} bytes).",
+                report.entries.len(),
+                report.bytes_verified
+            );
+        }
+        IntegrityMode::Sha256 => {
+            text.push_str("SHA-256 (uncompressed entry bytes)\tEntry ID\n");
+            for entry in report.entries {
+                let digest = entry.sha256.expect("checked entry has a digest");
+                let _ = writeln!(text, "{digest}\t{}", entry.entry_id);
+            }
+            if expected_sha256.is_some() {
+                text.push_str("SHA-256 matches the expected digest.\n");
+            }
+        }
+    }
+    Output { code: 0, text }
+}
+
+fn integrity_failure(snapshot: &ArchiveSnapshot, failure: IntegrityFailure, json: bool) -> Output {
+    if json {
+        return Output {
+            code: 4,
+            text: format!(
+                "{}\n",
+                serde_json::json!({"kind":"error","data":{
+                    "exit_code":4,
+                    "error":failure.error,
+                    "entry_id":failure.entry_id,
+                    "entries_completed":failure.entries_completed,
+                    "snapshot_id":snapshot.id,
+                    "metadata_revision":snapshot.metadata_revision,
+                }})
+            ),
+        };
+    }
+    let location = failure
+        .entry_id
+        .map_or_else(String::new, |id| format!(" at entry {id}"));
+    Output {
+        code: 4,
+        text: format!(
+            "arcforge-cli: check failed{location} after reading {} entries. {}\n",
+            failure.entries_completed,
+            escape_display(&failure.error.to_string()),
+        ),
     }
 }
 
@@ -909,3 +1103,4 @@ mod tests {
         }
     }
 }
+mod listing_csv;

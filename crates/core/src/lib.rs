@@ -82,8 +82,8 @@ pub const COMMANDS: &[CommandDescriptor] = &[
     },
     CommandDescriptor {
         name: "test",
-        description: "Verify archive integrity",
-        availability: Availability::Planned,
+        description: "Verify streamed ZIP entries in the CLI",
+        availability: Availability::Implemented,
     },
     CommandDescriptor {
         name: "update",
@@ -97,8 +97,8 @@ pub const COMMANDS: &[CommandDescriptor] = &[
     },
     CommandDescriptor {
         name: "hash",
-        description: "Compute or verify file hashes",
-        availability: Availability::Planned,
+        description: "Compute or check SHA-256 of ZIP entry bytes in the CLI",
+        availability: Availability::Implemented,
     },
 ];
 
@@ -127,7 +127,9 @@ impl ArchiveOperation {
             Self::Extract => Some(ArchiveCapability::Extract),
             Self::Delete => Some(ArchiveCapability::Delete),
             Self::Rename => Some(ArchiveCapability::Rename),
-            Self::Create | Self::Test | Self::Update | Self::Convert | Self::Hash => None,
+            Self::Test => Some(ArchiveCapability::Test),
+            Self::Hash => Some(ArchiveCapability::Hash),
+            Self::Create | Self::Update | Self::Convert => None,
         }
     }
 
@@ -362,7 +364,9 @@ mod tests {
         assert_eq!(report.supported_archive_formats, ["zip", "zip64"]);
         assert_eq!(
             report.providers[0].operations,
-            ["list", "info", "preview", "extract", "delete", "rename"]
+            [
+                "list", "info", "preview", "extract", "delete", "rename", "test", "hash"
+            ]
         );
         assert_eq!(
             report.providers[0].extraction_compression,

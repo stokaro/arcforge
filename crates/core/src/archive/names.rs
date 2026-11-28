@@ -71,7 +71,7 @@ impl FilenameEncoding {
             Self::Cp850 => (
                 "cp850",
                 "CP850 (DOS Latin-1)",
-                &["ibm850"],
+                &["ibm850", "850", "csPC850Multilingual"],
                 "Unicode cp850_DOSLatin1 table 2.00 (1996-04-24); all 256 bytes defined",
             ),
             Self::Cp866 => (

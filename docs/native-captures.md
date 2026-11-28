@@ -2,8 +2,9 @@
 
 `cargo xtask gui-capture` starts the real ArcForge desktop on its native host,
 opens the original UI fixture through the ordinary archive worker, records two
-finished previews, stages a deletion, saves a verified ZIP copy, then closes the
-archive. On macOS it also captures actual Open and Save As panels. This is maintainer tooling behind
+finished previews, stages a deletion, saves a verified ZIP copy, exports its
+listing, checks CP850 filename selection, then closes the archive. On macOS it
+also captures actual Open, Save As and listing Save panels. This is maintainer tooling behind
 the `native-capture` feature. Normal development release packages do not enable
 that feature and do not expose its launch argument.
 
@@ -51,7 +52,7 @@ On Windows, CI explicitly prepares the pinned Mesa software OpenGL driver
 described below. The window and production Glow/WGL backend remain native;
 software OpenGL is recorded as part of the runtime evidence.
 
-Every completed capture contains these client scenes, plus two native file panels on macOS.
+Every completed capture contains these client scenes, plus three native file panels on macOS.
 
 | Scene | Actual selected entry | Required worker result |
 | --- | --- | --- |
@@ -68,6 +69,9 @@ Every completed capture contains these client scenes, plus two native file panel
 | `07-save-panel-native-window.png` (macOS) | None | Actual owned `NSSavePanel` opened for the edited ZIP |
 | `client/08-save-collision.png` | None | Save to the original path rejected with both edits still staged |
 | `client/09-saved-copy.png` | None | Clean copy open with Handbook.txt in place of Guide.txt and the selected image removed |
+| `14-listing-save-panel-native-window.png` (macOS) | None | Actual owned `NSSavePanel` follows preparation of all 13 archive records as CSV |
+| `client/15-listing-exported.png` | None | Completed CSV export to a controller-supplied destination matches its report and expected header |
+| `client/16-cp850-fallback.png` | `Søren.txt` | Settings selects CP850, the legacy filename resolves and the original payload passes CRC32 |
 
 The file-open scene uses the same controller action as a double-click. On macOS and Windows the developer harness uses the machine's current text-file association. On Linux it supplies a process-local XDG text handler that copies the file it receives into the evidence directory. The gate compares that copy independently against the fixture with Python's `zipfile`. The capture records the ArcForge workspace after the handoff.
 
@@ -76,6 +80,30 @@ The capture parent gives the ArcForge child a dedicated temporary directory and 
 The harness cancels the inspected Save As panel and submits the collision and
 success destinations through the workspace's save controller. It verifies the
 new ZIP with Python's independent `zipfile` reader and checks the input SHA-256.
+
+Listing export uses the normal command with an explicit archive scope and CSV
+format. There is no custom options dialog. After the worker prepares the listing,
+the macOS scene captures the real native Save sheet and cancels it. Cancellation
+clears that prepared export, so the following scene prepares the listing again.
+For the completed-export scene on every OS, the capture controller supplies its
+deterministic destination before the native chooser opens. This scene checks the
+completed report, all 13 records, the output length and CSV header; its metadata
+identifies `listing_destination_source: capture-controller`. It does not establish
+picker acceptance. Windows and Linux listing-picker interaction is not covered
+by these captures; their completed-export screenshots establish the worker
+result. Only the macOS native-panel scene establishes the listing Save sheet's
+appearance and owned window identity.
+
+The CP850 scene opens a separate fixture from
+[`python-cp850.hex`](../tests/fixtures/python-cp850.hex). The driver clicks the
+existing archive filename picker and the actual CP850 option, using their
+rendered response coordinates. The option's label comes from the current codec
+registry. It waits for the reinterpreted `Søren.txt` entry and CRC-verified
+preview; `café.txt` must retain its declared UTF-8 interpretation and no edit may
+be staged. Evidence retains the selected encoding and label, original byte name,
+payload size, generator hash and fixture SHA-256. The fixture hash is checked
+again after capture. This scene follows the listing scenes without replacing
+them; it does not reuse screenshots from earlier PRs.
 
 The fixture is generated with `scripts/generate_ui_fixture.py --images`. Its
 text and image are original repository content. The driver invokes normal

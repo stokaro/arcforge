@@ -151,6 +151,19 @@ fn web_mapping_differences_and_invalid_sequences_are_explicit() {
         decode(&[0x81, 0x41], FilenameEncoding::EucKr),
         Some("갂".into())
     );
+    // Witnesses retained from the separate CP850 proposal (#127). Similar
+    // Windows code-page labels must not silently select these web mappings.
+    for (encoding, raw, expected) in [
+        (FilenameEncoding::ShiftJis, &[0x80][..], "\u{0080}"),
+        (
+            FilenameEncoding::Gbk,
+            &[0x81, 0x30, 0x81, 0x30][..],
+            "\u{0080}",
+        ),
+        (FilenameEncoding::Big5, &[0xf9, 0xfe][..], "\u{ffed}"),
+    ] {
+        assert_eq!(decode(raw, encoding).as_deref(), Some(expected));
+    }
     for (encoding, invalid) in [
         (FilenameEncoding::Utf8, &[0xff][..]),
         (FilenameEncoding::Utf8, &[0xc0, 0xaf][..]),
@@ -163,6 +176,7 @@ fn web_mapping_differences_and_invalid_sequences_are_explicit() {
         (FilenameEncoding::Gbk, &[0x81, 0x20][..]),
         (FilenameEncoding::Big5, &[0x81, 0x20][..]),
         (FilenameEncoding::EucKr, &[0x81, 0x20][..]),
+        (FilenameEncoding::EucKr, &[0xc9, 0xa1][..]),
     ] {
         assert_eq!(decode(invalid, encoding), None, "{encoding:?}: {invalid:?}");
         assert_eq!(

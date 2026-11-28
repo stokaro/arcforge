@@ -39,6 +39,24 @@ def main() -> None:
         zipfile.ZIP64_LIMIT = limit
     write_fixture("python-zip64.hex", output)
 
+    output = BytesIO()
+    with ZipFile(output, "w") as archive:
+        for name, data in [
+            ("Soren.txt", b"Legacy filename fixture.\n"),
+            ("café.txt", b"Declared UTF-8 filename.\n"),
+        ]:
+            entry = ZipInfo(name, (2024, 1, 2, 3, 4, 6))
+            entry.create_system = 3
+            entry.external_attr = 0o100644 << 16
+            archive.writestr(entry, data)
+    # Python writes non-ASCII names with EFS. Replace a same-length ASCII
+    # placeholder in the two headers to model a legacy writer with no flags.
+    data = output.getvalue()
+    placeholder = b"Soren.txt"
+    legacy = "Søren.txt".encode("cp850")
+    assert data.count(placeholder) == 2 and len(placeholder) == len(legacy)
+    write_fixture("python-cp850.hex", BytesIO(data.replace(placeholder, legacy)))
+
 
 def write_fixture(filename: str, output: BytesIO) -> None:
     root = Path(__file__).resolve().parent.parent

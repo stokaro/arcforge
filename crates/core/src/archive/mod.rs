@@ -4,6 +4,7 @@ mod capabilities;
 mod destination;
 mod editing;
 mod extraction;
+mod integrity;
 mod listing;
 mod names;
 mod preview_model;
@@ -20,6 +21,9 @@ pub use editing::{
     plan_rename as plan_zip_rename, project_names as project_zip_names,
 };
 pub use extraction::*;
+pub use integrity::{
+    CheckedEntry, IntegrityFailure, IntegrityMode, IntegrityReport, inspect_archive,
+};
 pub use listing::*;
 pub use names::*;
 pub use preview_model::*;
@@ -301,9 +305,20 @@ pub enum ArchiveError {
     Cancelled,
     SourceChanged,
     EntryNotFound(EntryId),
+    HashMismatch {
+        entry_id: EntryId,
+        expected_sha256: String,
+        actual_sha256: String,
+    },
     FilenameEncodingRequired(Vec<EntryId>),
-    UnsafeEntryPath { entry_id: EntryId, reason: String },
-    PathCollision { path: String, entries: Vec<EntryId> },
+    UnsafeEntryPath {
+        entry_id: EntryId,
+        reason: String,
+    },
+    PathCollision {
+        path: String,
+        entries: Vec<EntryId>,
+    },
     InvalidDestination(String),
     DestinationExists(String),
     DestinationChanged,
@@ -322,6 +337,16 @@ impl fmt::Display for ArchiveError {
             }
             Self::EntryNotFound(id) => {
                 write!(f, "entry {id} does not belong to this archive snapshot")
+            }
+            Self::HashMismatch {
+                entry_id,
+                expected_sha256,
+                actual_sha256,
+            } => {
+                write!(
+                    f,
+                    "SHA-256 mismatch for entry {entry_id} (expected {expected_sha256}, got {actual_sha256})"
+                )
             }
             Self::FilenameEncodingRequired(entries) => write!(
                 f,

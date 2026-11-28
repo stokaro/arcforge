@@ -17,7 +17,7 @@ choice and does not change that fallback.
 | --- | --- | --- |
 | `utf-8` | `utf8` | Strict UTF-8; BOM remains U+FEFF |
 | `cp437` | `ibm437` | Retained zip-rs 9.8.2 CP437 table; ASCII/control bytes retain their code points |
-| `cp850` | `ibm850` | Unicode `cp850_DOSLatin1` table 2.00, 1996-04-24; all 256 bytes defined |
+| `cp850` | `ibm850`, `850`, `csPC850Multilingual` | Unicode `cp850_DOSLatin1` table 2.00, 1996-04-24; all 256 bytes defined |
 | `cp866` | `ibm866` | `encoding_rs` 0.8.44 IBM866 (WHATWG) |
 | `windows-1251` | `cp1251` | `encoding_rs` 0.8.44 windows-1251 (WHATWG), including 0x98 → U+0098 |
 | `windows-1252` | `cp1252` | `encoding_rs` 0.8.44 windows-1252 (WHATWG), including C1 mappings for historical undefined bytes |
