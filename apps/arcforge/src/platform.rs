@@ -73,6 +73,21 @@ impl NativeShell {
     }
 
     #[cfg(feature = "native-capture")]
+    pub(crate) fn capture_history_shortcut(&self, redo: bool) -> bool {
+        #[cfg(target_os = "macos")]
+        {
+            self.inner
+                .as_ref()
+                .is_some_and(|shell| shell.capture_history_shortcut(redo))
+        }
+        #[cfg(not(target_os = "macos"))]
+        {
+            let _ = redo;
+            false
+        }
+    }
+
+    #[cfg(feature = "native-capture")]
     pub(crate) fn active_file_panel(&self) -> Option<FilePanelInfo> {
         #[cfg(target_os = "macos")]
         {

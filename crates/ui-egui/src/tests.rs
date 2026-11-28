@@ -152,6 +152,98 @@ fn filename_capture_sequence_reaches_preview_cancel_reset_remember_and_keyboard_
 }
 
 #[test]
+fn filename_surfaces_paint_opaque_theme_backgrounds() {
+    fn covers_label(
+        shape: &egui::epaint::Shape,
+        label: egui::Rect,
+        expected: egui::Color32,
+        minimum_height: f32,
+    ) -> bool {
+        match shape {
+            egui::epaint::Shape::Rect(rect) => {
+                rect.fill == expected
+                    && rect.rect.height() >= minimum_height
+                    && rect.rect.contains_rect(label.expand(4.0))
+            }
+            egui::epaint::Shape::Vec(shapes) => shapes
+                .iter()
+                .any(|shape| covers_label(shape, label, expected, minimum_height)),
+            _ => false,
+        }
+    }
+
+    for dark in [false, true] {
+        let fixture = Fixture::new(b"legacy\x9b.txt");
+        let context = egui::Context::default();
+        configure_style(&context);
+        context.set_theme(if dark {
+            egui::Theme::Dark
+        } else {
+            egui::Theme::Light
+        });
+        let expected = if dark {
+            egui::Color32::from_rgb(29, 30, 33)
+        } else {
+            egui::Color32::WHITE
+        };
+        let mut workspace = ArchiveWorkspace {
+            style_initialized: true,
+            filename_preferences_path: None,
+            ..Default::default()
+        };
+        workspace.set_native_toolbar_attached(true);
+        workspace.open(fixture.path.clone(), &context);
+        finish_job(&mut workspace);
+        let mut frame = 0;
+        let mut assert_surface = |workspace: &mut ArchiveWorkspace, text: &str, height: f32| {
+            let mut output = None;
+            for _ in 0..3 {
+                output = Some(native_workspace_frame(
+                    &context,
+                    workspace,
+                    egui::vec2(1100.0, 760.0),
+                    frame,
+                    vec![],
+                ));
+                frame += 1;
+            }
+            let output = output.unwrap();
+            let (label, clip) = painted_text_rect(&output, text).expect("visible filename text");
+            assert!(
+                clip.contains_rect(label),
+                "filename text must not be clipped"
+            );
+            assert!(
+                output.shapes.iter().any(|shape| {
+                    shape.clip_rect.contains_rect(label)
+                        && covers_label(&shape.shape, label, expected, height)
+                }),
+                "{text:?} needs a padded opaque workspace background (dark={dark})"
+            );
+        };
+        assert_surface(
+            &mut workspace,
+            "1 filenames need a decision before extraction.",
+            24.0,
+        );
+        workspace.preview_filename_choice(
+            filename_review::ReviewScope::Archive,
+            FilenameChoice {
+                encoding: Some(FilenameEncoding::Cp850),
+                ..Default::default()
+            },
+            &context,
+        );
+        finish_job(&mut workspace);
+        assert_surface(&mut workspace, "Filename encoding", 500.0);
+        accept_filename_review(&mut workspace, &context);
+        workspace.dispatch_command(WorkspaceCommand::ConvertFilenamesToUtf8, &context);
+        finish_job(&mut workspace);
+        assert_surface(&mut workspace, "Convert filenames to UTF-8", 500.0);
+    }
+}
+
+#[test]
 fn filename_review_preserves_active_policy_selection_and_edits_until_apply() {
     use super::filename_review::ReviewScope;
     let fixture = Fixture::new(b"unused");

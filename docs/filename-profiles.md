@@ -157,8 +157,18 @@ arcforge-cli extract sample.zip --filename-profile sample-filenames.json \
   --output extracted --json
 ```
 
-The profile path is a native path, including non-UTF-8 paths on Unix. A profile
-must be an individual `arcforge-filename-profile` document, not the GUI store.
+Profile paths remain native OS paths without lossy conversion. Unicode paths
+are supported on all target OSes. Non-UTF-8 Unix path bytes work only when the
+selected filesystem permits them; the Unix `OsString` type does not imply that
+all filesystems accept arbitrary byte sequences. If the filesystem rejects a
+name (for example, with EILSEQ on the macOS APFS runners), export returns a
+structured profile I/O error. It preserves the source and any distinct Unicode
+filename, and leaves no output or staging file.
+The path tests always exercise Unicode round trips and probe raw-byte support;
+unsupported names exercise the rejection and preservation assertions.
+
+A profile must be an individual `arcforge-filename-profile` document, not the
+GUI store.
 The CLI accepts exactly the same decoded policy as the GUI. It rejects combining
 `--filename-profile` with raw filename policy flags; export another profile or
 supply explicit flags instead of silently merging competing choices.

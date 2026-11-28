@@ -685,35 +685,53 @@ impl ArchiveWorkspace {
         if unresolved == 0 && !preferences.active && preferences.diagnostic.is_none() {
             return;
         }
-        ui.horizontal_wrapped(|ui| {
-            if unresolved != 0 {
-                ui.label(format!(
-                    "{unresolved} filenames need a decision before extraction."
-                ));
-            }
-            if preferences.active {
-                ui.label("Remembered filename choices active");
-            }
-            if ui
-                .add_enabled(
-                    self.workspace_idle() && !self.blocks_selection,
-                    egui::Button::new("Review filenames…"),
-                )
-                .clicked()
-            {
-                self.begin_filename_review(
-                    ReviewPurpose::Interpretation,
-                    ReviewScope::Archive,
-                    ui.ctx(),
-                );
-            }
-        });
-        if let Some(diagnostic) = preferences.diagnostic {
-            ui.weak(diagnostic);
-        }
+        egui::Panel::top("filename_decisions_banner")
+            .frame(
+                egui::Frame::NONE
+                    .fill(super::content_color(ui))
+                    .inner_margin(egui::Margin::symmetric(10, 8)),
+            )
+            .show(ui, |ui| {
+                ui.horizontal_wrapped(|ui| {
+                    if unresolved != 0 {
+                        ui.label(format!(
+                            "{unresolved} filenames need a decision before extraction."
+                        ));
+                    }
+                    if preferences.active {
+                        ui.label("Remembered filename choices active");
+                    }
+                    if ui
+                        .add_enabled(
+                            self.workspace_idle() && !self.blocks_selection,
+                            egui::Button::new("Review filenames…"),
+                        )
+                        .clicked()
+                    {
+                        self.begin_filename_review(
+                            ReviewPurpose::Interpretation,
+                            ReviewScope::Archive,
+                            ui.ctx(),
+                        );
+                    }
+                });
+                if let Some(diagnostic) = preferences.diagnostic {
+                    ui.weak(diagnostic);
+                }
+            });
     }
 
     pub(super) fn show_filename_review(&mut self, ui: &mut egui::Ui) {
+        egui::CentralPanel::default()
+            .frame(
+                egui::Frame::NONE
+                    .fill(super::content_color(ui))
+                    .inner_margin(12),
+            )
+            .show(ui, |ui| self.filename_review_contents(ui));
+    }
+
+    fn filename_review_contents(&mut self, ui: &mut egui::Ui) {
         let title = if self.filename_review.purpose == ReviewPurpose::Conversion {
             "Convert filenames to UTF-8"
         } else {

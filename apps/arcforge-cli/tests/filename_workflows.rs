@@ -553,16 +553,8 @@ fn explicit_profile_and_preview_are_locale_independent_and_ignore_gui_store() {
     }
 }
 
-#[cfg(unix)]
-#[test]
-fn explicit_profile_paths_preserve_non_utf8_native_filenames() {
-    use std::ffi::OsString;
-    use std::os::unix::ffi::OsStringExt;
-    let fixture = Fixture::new();
-    let path = fixture
-        .0
-        .join(OsString::from_vec(b"profile-\xff.json".to_vec()));
-    let exported = Command::new(env!("CARGO_BIN_EXE_arcforge-cli"))
+fn export_native_profile(fixture: &Fixture, path: &Path) -> Output {
+    Command::new(env!("CARGO_BIN_EXE_arcforge-cli"))
         .args([
             "filename-profile",
             "--json",
@@ -570,23 +562,105 @@ fn explicit_profile_paths_preserve_non_utf8_native_filenames() {
             "cp850",
             "--output",
         ])
-        .arg(&path)
+        .arg(path)
         .arg("--")
         .arg(fixture.source())
+        .env_remove("DISPLAY")
+        .env_remove("WAYLAND_DISPLAY")
+        .stdin(std::process::Stdio::null())
         .output()
-        .unwrap();
-    success(exported);
-    let listed = Command::new(env!("CARGO_BIN_EXE_arcforge-cli"))
+        .unwrap()
+}
+
+fn load_native_profile(fixture: &Fixture, path: &Path) -> Output {
+    Command::new(env!("CARGO_BIN_EXE_arcforge-cli"))
         .args(["list", "--json", "--filename-profile"])
-        .arg(&path)
+        .arg(path)
         .arg("--")
         .arg(fixture.source())
+        .env_remove("DISPLAY")
+        .env_remove("WAYLAND_DISPLAY")
+        .stdin(std::process::Stdio::null())
         .output()
-        .unwrap();
+        .unwrap()
+}
+
+fn assert_native_profile_round_trip(fixture: &Fixture, path: &Path) {
+    let original = fs::read(fixture.source()).unwrap();
+    success(export_native_profile(fixture, path));
+    let profile: Value = serde_json::from_slice(&fs::read(path).unwrap()).unwrap();
+    assert_eq!(profile["archive"]["encoding"], "cp850");
     assert_eq!(
-        success(listed)["data"]["entries"][0]["name"]["display"],
+        success(load_native_profile(fixture, path))["data"]["entries"][0]["name"]["display"],
         "Søren.txt"
     );
+    assert_eq!(fs::read(fixture.source()).unwrap(), original);
+}
+
+#[test]
+fn explicit_profile_paths_preserve_native_unicode_filenames() {
+    let fixture = Fixture::new();
+    let path = fixture.0.join("профиль 資料 𐐷.json");
+    assert_native_profile_round_trip(&fixture, &path);
+    assert_eq!(fs::read_dir(&fixture.0).unwrap().count(), 2);
+}
+
+#[cfg(unix)]
+#[test]
+fn explicit_profile_paths_honor_filesystem_support_for_non_utf8_names() {
+    use std::ffi::OsString;
+    use std::os::unix::ffi::OsStringExt;
+    let fixture = Fixture::new();
+    let path = fixture
+        .0
+        .join(OsString::from_vec(b"profile-\xff.json".to_vec()));
+    // OsString can hold arbitrary Unix bytes; an actual filesystem may reject
+    // them (for example, EILSEQ on our APFS runners). Probe that same parent.
+    let native_rejection = match fs::write(&path, b"native path capability probe") {
+        Ok(()) => {
+            fs::remove_file(&path).unwrap();
+            None
+        }
+        Err(error) => Some(error),
+    };
+    // Lossy fallback must neither overwrite nor read this different valid name.
+    let lossy_path = fixture
+        .0
+        .join(path.file_name().unwrap().to_string_lossy().as_ref());
+    assert_ne!(path, lossy_path);
+    let sentinel = b"preserve the distinct Unicode filename";
+    fs::write(&lossy_path, sentinel).unwrap();
+    if let Some(error) = native_rejection {
+        assert!(
+            error.raw_os_error().is_some(),
+            "expected a real filesystem rejection: {error}"
+        );
+        let original = fs::read(fixture.source()).unwrap();
+        let before: std::collections::BTreeSet<_> = fs::read_dir(&fixture.0)
+            .unwrap()
+            .map(|entry| entry.unwrap().file_name())
+            .collect();
+        let rejected = failure(export_native_profile(&fixture, &path));
+        assert_eq!(rejected["data"]["error"]["kind"], "filename_profile");
+        assert_eq!(rejected["data"]["error"]["detail"]["kind"], "io");
+        assert_eq!(
+            rejected["data"]["error"]["detail"]["detail"],
+            error.to_string()
+        );
+        let after: std::collections::BTreeSet<_> = fs::read_dir(&fixture.0)
+            .unwrap()
+            .map(|entry| entry.unwrap().file_name())
+            .collect();
+        assert_eq!(
+            after, before,
+            "rejected native name must not leave a profile or staging file"
+        );
+        assert_eq!(fs::read(fixture.source()).unwrap(), original);
+    } else {
+        assert_native_profile_round_trip(&fixture, &path);
+        assert_eq!(fs::read_dir(&fixture.0).unwrap().count(), 3);
+    }
+    assert_eq!(fs::read(lossy_path).unwrap(), sentinel);
 }
 
 #[test]

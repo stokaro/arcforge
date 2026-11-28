@@ -537,6 +537,9 @@ fn validate_smoke_output(index: usize, stdout: &[u8]) -> Result<()> {
                 "test",
                 "hash",
                 "export-listing",
+                "filename-preview",
+                "filename-profile",
+                "convert-filenames",
             ];
             let planned = ["create", "update", "convert"];
             let mut names = BTreeSet::new();
@@ -575,7 +578,16 @@ fn validate_smoke_output(index: usize, stdout: &[u8]) -> Result<()> {
                 || value["data"]["supported_archive_formats"] != json!(["zip", "zip64"])
                 || value["data"]["providers"][0]["operations"]
                     != json!([
-                        "list", "info", "preview", "extract", "delete", "rename", "test", "hash"
+                        "list",
+                        "info",
+                        "preview",
+                        "reinterpret_names",
+                        "convert_filenames",
+                        "extract",
+                        "delete",
+                        "rename",
+                        "test",
+                        "hash"
                     ])
                 || value["data"]["providers"][0]["extraction_compression"]
                     != json!(["stored", "deflate"])

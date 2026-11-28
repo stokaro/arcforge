@@ -21,13 +21,13 @@ impl Fixture {
             std::process::id(),
             NEXT_TEMP.fetch_add(1, Ordering::Relaxed)
         ));
-        let mut builder = fs::DirBuilder::new();
         #[cfg(unix)]
         {
             use std::os::unix::fs::DirBuilderExt;
-            builder.mode(0o700);
+            fs::DirBuilder::new().mode(0o700).create(&root).unwrap();
         }
-        builder.create(&root).unwrap();
+        #[cfg(not(unix))]
+        fs::create_dir(&root).unwrap();
         let source = root.join("source.zip");
         fs::write(
             &source,

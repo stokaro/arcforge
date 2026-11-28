@@ -14,7 +14,9 @@ use objc2_app_kit::{
     NSWindowTitleVisibility, NSWindowToolbarStyle,
 };
 #[cfg(feature = "native-capture")]
-use objc2_app_kit::{NSOpenPanel, NSSavePanel};
+use objc2_app_kit::{NSEvent, NSEventType, NSOpenPanel, NSSavePanel};
+#[cfg(feature = "native-capture")]
+use objc2_foundation::NSPoint;
 use objc2_foundation::{MainThreadMarker, NSArray, NSObject, NSObjectProtocol, NSString};
 use raw_window_handle::{HasWindowHandle, RawWindowHandle};
 
@@ -928,6 +930,41 @@ impl NativeShell {
         u32::try_from(self.window.windowNumber())
             .ok()
             .filter(|id| *id != 0)
+    }
+
+    /// Exercise this window's real Edit-menu shortcut during a bounded capture.
+    /// The event stays inside our installed menu; it is not posted system-wide.
+    #[cfg(feature = "native-capture")]
+    pub fn capture_history_shortcut(&self, redo: bool) -> bool {
+        let app = NSApplication::sharedApplication(self.target.mtm());
+        if self.window.attachedSheet().is_some()
+            || !app
+                .mainMenu()
+                .is_some_and(|menu| std::ptr::eq(&*menu, &*self.main_menu))
+        {
+            return false;
+        }
+        let mut modifiers = NSEventModifierFlags::Command;
+        if redo {
+            modifiers |= NSEventModifierFlags::Shift;
+        }
+        // charactersIgnoringModifiers retains Shift, just like a real event.
+        let characters = NSString::from_str(if redo { "Z" } else { "z" });
+        let Some(event) = NSEvent::keyEventWithType_location_modifierFlags_timestamp_windowNumber_context_characters_charactersIgnoringModifiers_isARepeat_keyCode(
+            NSEventType::KeyDown,
+            NSPoint::new(0.0, 0.0),
+            modifiers,
+            0.0,
+            self.window.windowNumber(),
+            None,
+            &characters,
+            &characters,
+            false,
+            6,
+        ) else {
+            return false;
+        };
+        self.main_menu.performKeyEquivalent(&event)
     }
 
     #[cfg(feature = "native-capture")]

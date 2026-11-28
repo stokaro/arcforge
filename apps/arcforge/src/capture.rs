@@ -111,6 +111,7 @@ pub(crate) struct Session {
     encoding_clicks: u8,
     filename_selection_sent: bool,
     pending_input: VecDeque<egui::Event>,
+    native_history_shortcut: Option<bool>,
 }
 
 impl Session {
@@ -156,6 +157,7 @@ impl Session {
             encoding_clicks: 0,
             filename_selection_sent: false,
             pending_input: VecDeque::new(),
+            native_history_shortcut: None,
         })
     }
 
@@ -260,15 +262,7 @@ impl Session {
                             self.queue_click(position, egui::PointerButton::Primary)
                         }
                         FilenameInteraction::Key(key, modifiers) => {
-                            for pressed in [true, false] {
-                                self.pending_input.push_back(egui::Event::Key {
-                                    key,
-                                    physical_key: None,
-                                    pressed,
-                                    repeat: false,
-                                    modifiers,
-                                });
-                            }
+                            self.queue_key(key, modifiers, native_window_id.is_some());
                         }
                     }
                 }
@@ -475,6 +469,44 @@ impl Session {
     pub(crate) fn feed_input(&mut self, input: &mut egui::RawInput) {
         if let Some(event) = self.pending_input.pop_front() {
             input.events.push(event);
+        }
+    }
+
+    fn queue_key(&mut self, key: egui::Key, modifiers: egui::Modifiers, native_menu: bool) {
+        // AppKit owns these key equivalents while its menu is attached. Raw
+        // egui input cannot reach that menu; invoke the same native shortcut
+        // path instead of silently waiting for an ignored event.
+        if native_menu
+            && key == egui::Key::Z
+            && (modifiers == egui::Modifiers::COMMAND
+                || modifiers == egui::Modifiers::COMMAND | egui::Modifiers::SHIFT)
+        {
+            self.native_history_shortcut = Some(modifiers.shift);
+            return;
+        }
+        for pressed in [true, false] {
+            self.pending_input.push_back(egui::Event::Key {
+                key,
+                physical_key: None,
+                pressed,
+                repeat: false,
+                modifiers,
+            });
+        }
+    }
+
+    pub(crate) fn service_native_shortcut(
+        &mut self,
+        shell: &super::platform::NativeShell,
+        context: &egui::Context,
+    ) {
+        if let Some(redo) = self.native_history_shortcut.take()
+            && !shell.capture_history_shortcut(redo)
+        {
+            self.finish(
+                Err("the native Edit menu did not accept the capture history shortcut".into()),
+                context,
+            );
         }
     }
 
@@ -744,6 +776,61 @@ fn write_png(path: &Path, width: u32, height: u32, bytes: &[u8]) -> Result<(), S
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn native_history_shortcuts_do_not_enter_the_workspace_input_queue() {
+        let context = egui::Context::default();
+        let mut session = Session::new(
+            PathBuf::from("unused-native-history-capture/shots"),
+            context,
+            Outcome::default(),
+        )
+        .unwrap();
+        for redo in [false, true] {
+            let modifiers = if redo {
+                egui::Modifiers::COMMAND | egui::Modifiers::SHIFT
+            } else {
+                egui::Modifiers::COMMAND
+            };
+            session.queue_key(egui::Key::Z, modifiers, true);
+            let mut input = egui::RawInput::default();
+            session.feed_input(&mut input);
+            assert!(
+                input.events.is_empty(),
+                "AppKit must receive its own shortcut"
+            );
+            assert_eq!(session.native_history_shortcut.take(), Some(redo));
+
+            session.queue_key(egui::Key::Z, modifiers, false);
+            for pressed in [true, false] {
+                let mut input = egui::RawInput::default();
+                session.feed_input(&mut input);
+                assert!(matches!(
+                    input.events.as_slice(),
+                    [egui::Event::Key { key: egui::Key::Z, pressed: actual, .. }]
+                        if *actual == pressed
+                ));
+            }
+        }
+        // Review Apply and Escape remain real workspace key events even when
+        // the host has attached a native menu.
+        for (key, modifiers) in [
+            (egui::Key::Enter, egui::Modifiers::COMMAND),
+            (egui::Key::Escape, egui::Modifiers::NONE),
+        ] {
+            session.queue_key(key, modifiers, true);
+            assert!(session.native_history_shortcut.is_none());
+            for pressed in [true, false] {
+                let mut input = egui::RawInput::default();
+                session.feed_input(&mut input);
+                assert!(matches!(
+                    input.events.as_slice(),
+                    [egui::Event::Key { key: actual_key, pressed: actual_pressed, .. }]
+                        if *actual_key == key && *actual_pressed == pressed
+                ));
+            }
+        }
+    }
 
     #[cfg(not(target_os = "macos"))]
     #[test]
