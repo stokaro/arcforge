@@ -938,7 +938,10 @@ impl NativeShell {
         let expected = if redo { Command::Redo } else { Command::Undo };
         let name = if redo { "Redo" } else { "Undo" };
         let app = NSApplication::sharedApplication(self.target.mtm());
-        let sheet = self.window.attachedSheet().map(|sheet| sheet.windowNumber());
+        let sheet = self
+            .window
+            .attachedSheet()
+            .map(|sheet| sheet.windowNumber());
         let menu_owned = app
             .mainMenu()
             .is_some_and(|menu| std::ptr::eq(&*menu, &*self.main_menu));
@@ -956,7 +959,9 @@ impl NativeShell {
         eprintln!("arcforge native capture: {diagnostic}");
         let failure = |reason: &str| format!("{reason}: {diagnostic}");
         if sheet.is_some() {
-            return Err(failure("native history menu is blocked by an attached sheet"));
+            return Err(failure(
+                "native history menu is blocked by an attached sheet",
+            ));
         }
         if !menu_owned {
             return Err(failure("native history menu ownership changed"));
@@ -998,7 +1003,9 @@ impl NativeShell {
             .skip(queued_before)
             .any(|command| command == &expected);
         if !queued {
-            return Err(failure("native history menu action did not reach the workspace"));
+            return Err(failure(
+                "native history menu action did not reach the workspace",
+            ));
         }
         eprintln!("arcforge native capture: native-menu {name} queued=true");
         Ok(())

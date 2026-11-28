@@ -1194,7 +1194,10 @@ fn capture_mac_window(
         command.arg(window_id.to_string());
         if matches!(
             scene,
-            "04-open-panel" | "07-save-panel" | "14-listing-save-panel"
+            "04-open-panel"
+                | "07-save-panel"
+                | "14-listing-save-panel"
+                | "26-filename-conversion-save-panel"
         ) {
             command.arg("--sheet");
         }
