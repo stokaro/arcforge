@@ -1,0 +1,117 @@
+{
+  "architecture": "x86_64",
+  "archive_open": true,
+  "capture_api": "egui::Context::request_screenshot",
+  "capture_kind": "native-client-area",
+  "conversion_undo_redo_input": null,
+  "conversion_undo_redo_verified": false,
+  "document_dirty": false,
+  "filename_can_apply": true,
+  "filename_can_place": true,
+  "filename_collision_count": 0,
+  "filename_paths": [
+    [
+      0,
+      "Group/Søren.txt",
+      "resolved",
+      "47726f75702f539b72656e2e747874",
+      0
+    ],
+    [
+      1,
+      "Group/café.txt",
+      "resolved",
+      "47726f75702f636166c3a92e747874",
+      2048
+    ],
+    [
+      2,
+      "Other/S¢ren.txt",
+      "provisional",
+      "4f746865722f539b72656e2e747874",
+      0
+    ],
+    [
+      3,
+      "plain.txt",
+      "resolved",
+      "706c61696e2e747874",
+      0
+    ]
+  ],
+  "filename_proposed_paths": [
+    [
+      0,
+      "Group/Søren.txt",
+      "Group/Søren.txt"
+    ],
+    [
+      1,
+      "Group/café.txt",
+      "Group/café.txt"
+    ]
+  ],
+  "filename_remembered": true,
+  "filename_review_open": true,
+  "filename_selected_folders": [
+    "Group/"
+  ],
+  "filename_selected_ids": [],
+  "fonts": {
+    "regular": {
+      "embedded": true,
+      "face_index": 0,
+      "font_name": "Open Sans",
+      "source_path": "crates/ui-egui/assets/fonts/OpenSans-Regular.ttf",
+      "variation_coordinates": [],
+      "weight": 400.0
+    },
+    "semibold": {
+      "embedded": true,
+      "face_index": 0,
+      "font_name": "Open Sans Semibold",
+      "source_path": "crates/ui-egui/assets/fonts/OpenSans-Semibold.ttf",
+      "variation_coordinates": [],
+      "weight": 600.0
+    }
+  },
+  "metadata_revision": "1425e4d9fb61f6fb7c7c6a3a83b879cf28fe5b7ffe3ff44b40c6c83118b22088",
+  "native_picker_pending": false,
+  "native_picker_title": "Save ZIP As",
+  "native_shell_attached": false,
+  "native_window_chrome": false,
+  "native_window_id": null,
+  "os": "linux",
+  "pending_conversions": 0,
+  "pixel_dimensions": [
+    1280,
+    800
+  ],
+  "pixels_per_point": 1.0,
+  "process_id": 5444,
+  "rendered_frames_after_ready": 2,
+  "renderer": "eframe Glow",
+  "scene": "24-filename-conversion-preview",
+  "schema_version": 2,
+  "snapshot_id": "1544-18ec57b369d2481f-6",
+  "theme": "light",
+  "unix_timestamp_seconds": 1795906780,
+  "viewport": {
+    "focused": true,
+    "inner_rect_points": [
+      160.0,
+      107.0,
+      1280.0,
+      800.0
+    ],
+    "minimized": false,
+    "native_pixels_per_point": 1.0,
+    "occluded": false,
+    "outer_rect_points": [
+      159.0,
+      87.0,
+      1282.0,
+      825.0
+    ]
+  }
+}

@@ -1,0 +1,126 @@
+{
+  "architecture": "aarch64",
+  "archive_open": true,
+  "capture_api": "AppKit sheet observation; external native window capture required",
+  "capture_kind": "native-panel-request",
+  "conversion_undo_redo_input": null,
+  "conversion_undo_redo_verified": false,
+  "document_dirty": true,
+  "filename_can_apply": false,
+  "filename_can_place": false,
+  "filename_collision_count": 0,
+  "filename_paths": [
+    [
+      0,
+      "Group/Søren.txt",
+      "resolved",
+      "47726f75702f539b72656e2e747874",
+      0
+    ],
+    [
+      1,
+      "Group/café.txt",
+      "resolved",
+      "47726f75702f636166c3a92e747874",
+      2048
+    ],
+    [
+      2,
+      "Other/S¢ren.txt",
+      "provisional",
+      "4f746865722f539b72656e2e747874",
+      0
+    ],
+    [
+      3,
+      "plain.txt",
+      "resolved",
+      "706c61696e2e747874",
+      0
+    ]
+  ],
+  "filename_proposed_paths": [],
+  "filename_remembered": true,
+  "filename_review_open": false,
+  "filename_selected_folders": [],
+  "filename_selected_ids": [
+    0,
+    1
+  ],
+  "fonts": {
+    "regular": {
+      "embedded": false,
+      "face_index": 0,
+      "font_name": "System Font",
+      "source_path": "/System/Library/Fonts/SFNS.ttf",
+      "variation_coordinates": [
+        [
+          "wght",
+          400.0
+        ],
+        [
+          "opsz",
+          17.0
+        ]
+      ],
+      "weight": 400.0
+    },
+    "semibold": {
+      "embedded": false,
+      "face_index": 0,
+      "font_name": "System Font",
+      "source_path": "/System/Library/Fonts/SFNS.ttf",
+      "variation_coordinates": [
+        [
+          "wght",
+          600.0
+        ],
+        [
+          "opsz",
+          17.0
+        ]
+      ],
+      "weight": 600.0
+    }
+  },
+  "metadata_revision": "1425e4d9fb61f6fb7c7c6a3a83b879cf28fe5b7ffe3ff44b40c6c83118b22088",
+  "native_panel": {
+    "class": "NSSavePanel",
+    "parent_window_id": 24,
+    "window_id": 51
+  },
+  "native_picker_pending": true,
+  "native_picker_title": "Save ZIP As",
+  "native_shell_attached": true,
+  "native_window_chrome": false,
+  "native_window_id": 24,
+  "os": "macos",
+  "pending_conversions": 1,
+  "pixels_per_point": 1.0,
+  "process_id": 4582,
+  "rendered_frames_after_ready": 0,
+  "renderer": "eframe Glow",
+  "scene": "26-filename-conversion-save-panel",
+  "schema_version": 2,
+  "snapshot_id": "11e6-18ec57baa60a4de0-6",
+  "theme": "light",
+  "unix_timestamp_seconds": 1795906816,
+  "viewport": {
+    "focused": false,
+    "inner_rect_points": [
+      160.0,
+      146.0,
+      1280.0,
+      828.0
+    ],
+    "minimized": false,
+    "native_pixels_per_point": 1.0,
+    "occluded": false,
+    "outer_rect_points": [
+      160.0,
+      94.0,
+      1280.0,
+      880.0
+    ]
+  }
+}

@@ -1,0 +1,506 @@
+{
+  "binary_sha256": "73eb689195d91cc9b4ff6cad352ea2ceb743d221d28b445502a0f27f5fda7141",
+  "binary_sha256_after_capture": "73eb689195d91cc9b4ff6cad352ea2ceb743d221d28b445502a0f27f5fda7141",
+  "build": {
+    "command": [
+      "cargo",
+      "build",
+      "--locked",
+      "--target",
+      "aarch64-unknown-linux-gnu",
+      "-p",
+      "arcforge",
+      "--features",
+      "native-capture"
+    ],
+    "feature": "native-capture",
+    "profile": "debug",
+    "release_bundle": false
+  },
+  "cp850_fixture": {
+    "file": "workspace-cp850.zip",
+    "fixture_source": "tests/fixtures/python-cp850.hex",
+    "generator": "scripts/generate_zip_fixture.py",
+    "generator_sha256": "66bdcc9985251178ccdd5d2a9b70963f2006b25bed6958295e4ae036b87c4457",
+    "original_content": true,
+    "sha256": "cc89de4f85ca99e253311939dedc3b638cfdd32d1356f6efbf173b7d1d61d264",
+    "unchanged_after_capture": true
+  },
+  "display_configuration": {
+    "reason": "desktop mode selection is limited to macOS CI",
+    "status": "not-requested"
+  },
+  "file_open_handoff": {
+    "entry": "Documents/Handbook.txt",
+    "handler": "capture-only XDG text/plain association",
+    "received_sha256": "3654e1e91695ee3ed1a44d373e5ef47d0b7a905a3be6de435342599eb2e6f225",
+    "verified_independently_with": "Python zipfile"
+  },
+  "filename_conversion": {
+    "file": "filename-workflow-utf8.zip",
+    "independent_verification": "CPython 3.12.3; zipfile.ZipFile default read; testzip + all payload SHA256, comments, methods and unselected flags/extras verified",
+    "native_save_panel_scene": "26-filename-conversion-save-panel",
+    "sha256": "5a3986f34cd1a70b0010757f4aa3a912daf16f6ff4ea02a15366addbbaab46f4",
+    "source_and_staged_id_transitions_verified": true
+  },
+  "filename_fixture": {
+    "file": "filename-evidence.zip",
+    "generator": "scripts/generate_name_evidence_fixture.py",
+    "generator_sha256": "b5e3e3e3fa1d2768273e2416dba31abed6131e905a0cf52036f339f5f6c33750",
+    "original_content": true,
+    "sha256": "772318f3536db2e0e4518762dc70a38a50e29a27308652fa3bbb8bcffb00b5ed",
+    "unchanged_after_capture": true
+  },
+  "filename_selection_identity_preserved": true,
+  "filename_workflow_fixture": {
+    "collision_file": "filename-collisions.zip",
+    "collision_sha256": "c41962b59070915630a52b161179958b96b2b0d020bb1e7b01745646c91a0020",
+    "file": "filename-workflow.zip",
+    "generator": "scripts/generate_filename_workflow_fixture.py",
+    "generator_sha256": "60cac3799d95696508d57b82302ae2cd646dcce0ce2dc0e0ba1ca61e75699812",
+    "original_content": true,
+    "sha256": "63a1ce6c1532af6ab5ce9c3b1a59629a5a5ab61fe8b02f137b0406eb44637948",
+    "unchanged_after_capture": true
+  },
+  "fixture": {
+    "file": "workspace-demo.zip",
+    "generator": "scripts/generate_ui_fixture.py --images",
+    "generator_sha256": "f08427b3389702f953b7bbf84c14dc37dfe1a82b982864f3897ac7290a157aec",
+    "original_content": true,
+    "sha256": "eef9fd6de48a3e465ab99dae9cdb5df13353e25056fe9365584d9e722d0da70e",
+    "unchanged_after_capture": true
+  },
+  "host_target": "aarch64-unknown-linux-gnu",
+  "process_id": 5542,
+  "runtime": {
+    "architecture": "aarch64",
+    "environment": {
+      "ARCFORGE_CAPTURE_DISPLAY": "Xvfb X11; Openbox; isolated D-Bus; GTK XDG FileChooser portal; Mesa software OpenGL",
+      "DISPLAY": ":99",
+      "GITHUB_ACTIONS": "true",
+      "GITHUB_RUN_ATTEMPT": "1",
+      "GITHUB_RUN_ID": "46199105830",
+      "GITHUB_SHA": "6e69982159b884d4f5245df5a0e4ab033018809a",
+      "ImageOS": "ubuntu24-arm64",
+      "ImageVersion": "20261122.193.1",
+      "LIBGL_ALWAYS_SOFTWARE": "1",
+      "RUNNER_ARCH": "ARM64",
+      "RUNNER_OS": "Linux"
+    },
+    "os": "linux",
+    "os_version": "Linux runnervmu7lcj 7.0.0-1020-azure #21~24.04.2-Ubuntu SMP PREEMPT Tue Nov 10 01:19:17 UTC 2026 aarch64 aarch64 aarch64 GNU/Linux",
+    "renderer": "production Glow backend; no offscreen or alternate renderer",
+    "window": "actual native eframe window with shared platform::native_options"
+  },
+  "saved_copy": {
+    "file": "workspace-demo-edited.zip",
+    "removed_entry": "Photos/Color-study.png",
+    "renamed_entry": {
+      "from": "Documents/Guide.txt",
+      "to": "Documents/Handbook.txt"
+    },
+    "sha256": "8b97eceee66e86a0700ba16931aa043e3926181571a2331d7120fa34e7feb028",
+    "verified_independently_with": "Python zipfile"
+  },
+  "scenes": [
+    {
+      "client_png": "client/01-text-preview.png",
+      "client_sha256": "edb22af6e1bf97a05a5f5269a4a9c6cbd05143cf43d6332a9c6eda9c3a6ac7b8",
+      "metadata": "client/01-text-preview.json",
+      "metadata_sha256": "5610965b10d3ea5b3c97d2f9d7642cb16834cc9707da088b5349e04f202fe257",
+      "native_window": {
+        "reason": "OS window capture is implemented only for macOS; native client pixels are captured on every OS",
+        "status": "unavailable"
+      },
+      "scene": "01-text-preview"
+    },
+    {
+      "client_png": "client/11-entry-context-menu.png",
+      "client_sha256": "761fd883789cd1bb76e08b30cbc7d659eda6e2f1a6a4b8a0a38d9734dcd68663",
+      "metadata": "client/11-entry-context-menu.json",
+      "metadata_sha256": "f3c3ed6003485c3c16ee169d9fe5a49311e01e386987ca8e364decd1ea59c324",
+      "native_window": {
+        "reason": "OS window capture is implemented only for macOS; native client pixels are captured on every OS",
+        "status": "unavailable"
+      },
+      "scene": "11-entry-context-menu"
+    },
+    {
+      "client_png": "client/12-rename-editor.png",
+      "client_sha256": "dc666eb39f2398780adc707bccfe988042e03e081e9dca6aeb4822d9f801a157",
+      "metadata": "client/12-rename-editor.json",
+      "metadata_sha256": "1963e3a38847756fa5ba26bd80370ed5f3dbc8d31d58f251e84b3460391210fa",
+      "native_window": {
+        "reason": "OS window capture is implemented only for macOS; native client pixels are captured on every OS",
+        "status": "unavailable"
+      },
+      "scene": "12-rename-editor"
+    },
+    {
+      "client_png": "client/13-staged-rename.png",
+      "client_sha256": "56d4b17e99c86594b8e741f0568d022120d279afa841c0b359fe1f41447540dd",
+      "metadata": "client/13-staged-rename.json",
+      "metadata_sha256": "c05e34ef7b066a73ed169f848e736fe4c05cbcc93cee4595614a9d94ab2f7574",
+      "native_window": {
+        "reason": "OS window capture is implemented only for macOS; native client pixels are captured on every OS",
+        "status": "unavailable"
+      },
+      "scene": "13-staged-rename"
+    },
+    {
+      "client_png": "client/10-open-in-default-app.png",
+      "client_sha256": "9d5dc8037c0f0ae67411d87a44e24e62bc998f5982c9952f2f5bd73d26bcbe7b",
+      "metadata": "client/10-open-in-default-app.json",
+      "metadata_sha256": "18029e0deedb8f38f374a8ccfae483a1e6e7a0ac33f2acc60cd17d92ed41d336",
+      "native_window": {
+        "reason": "OS window capture is implemented only for macOS; native client pixels are captured on every OS",
+        "status": "unavailable"
+      },
+      "scene": "10-open-in-default-app"
+    },
+    {
+      "client_png": "client/02-image-preview.png",
+      "client_sha256": "7b23868372ec71554923f5c801f416dd60cab84f763cc5092951038daf804dfe",
+      "metadata": "client/02-image-preview.json",
+      "metadata_sha256": "459972c3dd8b256a62ec85d81eb9814702b443b02b8bf1626c6c115f54d2b871",
+      "native_window": {
+        "reason": "OS window capture is implemented only for macOS; native client pixels are captured on every OS",
+        "status": "unavailable"
+      },
+      "scene": "02-image-preview"
+    },
+    {
+      "client_png": "client/05-staged-delete.png",
+      "client_sha256": "ac9bc0b356b02a64b34c202d66157e01bf6dbb98d1628b596631f5251cbccd6f",
+      "metadata": "client/05-staged-delete.json",
+      "metadata_sha256": "150b644e98ffd1b98d346c0dd17d982b4bec9158b4c5dcf739e0bf74e9e51376",
+      "native_window": {
+        "reason": "OS window capture is implemented only for macOS; native client pixels are captured on every OS",
+        "status": "unavailable"
+      },
+      "scene": "05-staged-delete"
+    },
+    {
+      "client_png": "client/06-discard-prompt.png",
+      "client_sha256": "c0d3ac5cce10811e46c82472d1c0d0bad2edbb68ee0fcde69637efa6ab819425",
+      "metadata": "client/06-discard-prompt.json",
+      "metadata_sha256": "2f1cb42824aea6403991e6763580c9d856d4a85e823ef424fba04d8ceddf3028",
+      "native_window": {
+        "reason": "OS window capture is implemented only for macOS; native client pixels are captured on every OS",
+        "status": "unavailable"
+      },
+      "scene": "06-discard-prompt"
+    },
+    {
+      "client_png": "client/08-save-collision.png",
+      "client_sha256": "6a92ef00917c13ac3a5d8804d2ddb96ca2c416f0b3bb641534a3a5b89b5c9fba",
+      "metadata": "client/08-save-collision.json",
+      "metadata_sha256": "7c10d48c562e871197588d6139540facf6d88fc2e5261026d3d784f31ecc36c5",
+      "native_window": {
+        "reason": "OS window capture is implemented only for macOS; native client pixels are captured on every OS",
+        "status": "unavailable"
+      },
+      "scene": "08-save-collision"
+    },
+    {
+      "client_png": "client/09-saved-copy.png",
+      "client_sha256": "fd8f3e08eae9684c3314c46a4d18abf536ce1dca19f9428d4e8b34dac98d4fcd",
+      "metadata": "client/09-saved-copy.json",
+      "metadata_sha256": "94a1d710791b92235e56f6908cf0726cb0051e5602157202b4aba03185d094cc",
+      "native_window": {
+        "reason": "OS window capture is implemented only for macOS; native client pixels are captured on every OS",
+        "status": "unavailable"
+      },
+      "scene": "09-saved-copy"
+    },
+    {
+      "metadata": "client/14-listing-save-panel.json",
+      "metadata_sha256": "f504d113ecfe9c65930bfc9407f1d3d13e44d50376deaf803554dd8c97d54fdc",
+      "native_window": {
+        "app_executable": "/home/runner/work/arcforge/arcforge/target/aarch64-unknown-linux-gnu/debug/arcforge",
+        "app_process_id": 5542,
+        "backend_executable": "/usr/libexec/xdg-desktop-portal-gtk",
+        "bounds": {
+          "height": 847,
+          "width": 1098,
+          "x": 251,
+          "y": 76
+        },
+        "bounds_stable_ms": 400,
+        "cancellation": {
+          "closure_observation": "destroyed",
+          "method": "WM_DELETE_WINDOW",
+          "window_closed": true
+        },
+        "capture_api": "X11 XGetImage of visible Openbox frame bounds; Pillow PNG encoding",
+        "capture_kind": "native-window",
+        "dialog_backend": "xdg-desktop-portal-gtk",
+        "display": ":99",
+        "focused": true,
+        "frame_extents": [
+          1,
+          1,
+          20,
+          5
+        ],
+        "frame_window_id": 4194807,
+        "gtk_frame_extents": [],
+        "helper": "scripts/capture_linux_dialog.py",
+        "helper_sha256": "a6029a230f4ce6c7e83adefa8902f530aba9d36c929226a5fb146534f5676769",
+        "native_window_chrome": true,
+        "os": "linux",
+        "ownership_verified": true,
+        "parent_process_id": 5542,
+        "parent_window_id": 8388611,
+        "pixel_dimensions": [
+          1098,
+          847
+        ],
+        "png": "14-listing-save-panel-native-window.png",
+        "portal_bus_name": "org.freedesktop.impl.portal.desktop.gtk",
+        "process_id": 5460,
+        "sha256": "236f3a08d4b5f8555577fb3466687a07c4b57b3b9ba4af6b8286689e2ba572fd",
+        "status": "captured",
+        "title": "Export workspace-demo-edited.zip — full archive (CSV)",
+        "transient_for_verified": true,
+        "window_class": "xdg-desktop-portal-gtk / Xdg-desktop-portal-gtk",
+        "window_id": 10485763,
+        "window_role": "save-panel"
+      },
+      "scene": "14-listing-save-panel"
+    },
+    {
+      "client_png": "client/15-listing-exported.png",
+      "client_sha256": "3df3c0c7a15b612b1e4c58e86ee2bee3bdd7b19c1eb1ed51265504513936f6dd",
+      "metadata": "client/15-listing-exported.json",
+      "metadata_sha256": "efe44eac6adc7e266e0c7591b42ab63c9690cb2f5c08ca9a0711484230cf219c",
+      "native_window": {
+        "reason": "OS window capture is implemented only for macOS; native client pixels are captured on every OS",
+        "status": "unavailable"
+      },
+      "scene": "15-listing-exported"
+    },
+    {
+      "client_png": "client/16-cp850-fallback.png",
+      "client_sha256": "26d8f29ea2225d84151c5b04515eb6c75bae69c98b6356ff9e3c21d10a591ef3",
+      "metadata": "client/16-cp850-fallback.json",
+      "metadata_sha256": "4e81fc5868ebb6d80502e2312585ad40c1d77d6f2e5eed91fe01a646f7226316",
+      "native_window": {
+        "reason": "OS window capture is implemented only for macOS; native client pixels are captured on every OS",
+        "status": "unavailable"
+      },
+      "scene": "16-cp850-fallback"
+    },
+    {
+      "client_png": "client/17-filename-conflict.png",
+      "client_sha256": "a280d1937689251ad1aab4ba64f7d782ea7fef370ffd141d45eee6c837b6930c",
+      "fixture_sha256": "772318f3536db2e0e4518762dc70a38a50e29a27308652fa3bbb8bcffb00b5ed",
+      "metadata": "client/17-filename-conflict.json",
+      "metadata_sha256": "406df272a280aefe4d6e0485285f295eac6e4af18c1fcf14874b242bc6e9b41f",
+      "native_window": {
+        "reason": "OS window capture is implemented only for macOS; native client pixels are captured on every OS",
+        "status": "unavailable"
+      },
+      "scene": "17-filename-conflict"
+    },
+    {
+      "client_png": "client/18-filename-selected.png",
+      "client_sha256": "0ead4ff91e0c020bcd37c0ba491d92192e8346814d9a98ae66858da3b41f2c3e",
+      "fixture_sha256": "772318f3536db2e0e4518762dc70a38a50e29a27308652fa3bbb8bcffb00b5ed",
+      "metadata": "client/18-filename-selected.json",
+      "metadata_sha256": "a28f1fa798d196d5fbb190d24041037af4a48a84a2e85ef6ac90928fa4bcb82d",
+      "native_window": {
+        "reason": "OS window capture is implemented only for macOS; native client pixels are captured on every OS",
+        "status": "unavailable"
+      },
+      "scene": "18-filename-selected"
+    },
+    {
+      "client_png": "client/19-filename-group-preview.png",
+      "client_sha256": "2ff11285df5c237341f2ef24104d7d6da60bc8cd83f65bbf3549ca6009744da6",
+      "fixture_sha256": "63a1ce6c1532af6ab5ce9c3b1a59629a5a5ab61fe8b02f137b0406eb44637948",
+      "metadata": "client/19-filename-group-preview.json",
+      "metadata_sha256": "fea5fc9ca359789c5493f2f331864fa644d0b5d506c3cafb602abc6901b66312",
+      "native_window": {
+        "reason": "OS window capture is implemented only for macOS; native client pixels are captured on every OS",
+        "status": "unavailable"
+      },
+      "scene": "19-filename-group-preview"
+    },
+    {
+      "client_png": "client/20-filename-cancelled.png",
+      "client_sha256": "ce8fd8b17af1e2d51e23b1c01dbae695d4569d5c86a75c364b5109bf781794f1",
+      "fixture_sha256": "63a1ce6c1532af6ab5ce9c3b1a59629a5a5ab61fe8b02f137b0406eb44637948",
+      "metadata": "client/20-filename-cancelled.json",
+      "metadata_sha256": "058392cb3f7cc145e6a64950a85c1b16a3503392d41d1569c7ed46c1a2f7ff27",
+      "native_window": {
+        "reason": "OS window capture is implemented only for macOS; native client pixels are captured on every OS",
+        "status": "unavailable"
+      },
+      "scene": "20-filename-cancelled"
+    },
+    {
+      "client_png": "client/21-filename-remembered.png",
+      "client_sha256": "bfb79684899953c3aeb5825609b01b6111bcb931c5d364775f365104b89a1457",
+      "fixture_sha256": "63a1ce6c1532af6ab5ce9c3b1a59629a5a5ab61fe8b02f137b0406eb44637948",
+      "metadata": "client/21-filename-remembered.json",
+      "metadata_sha256": "35e9730b9330b54cc056f84eaac2e24ac852a7148219ba6cbf94a7da41274ee6",
+      "native_window": {
+        "reason": "OS window capture is implemented only for macOS; native client pixels are captured on every OS",
+        "status": "unavailable"
+      },
+      "scene": "21-filename-remembered"
+    },
+    {
+      "client_png": "client/22-filename-reset.png",
+      "client_sha256": "5a9bcd535dcbcdfcf19dafe7ba56e1d5646576e695804077deb1970e2e1e6d06",
+      "fixture_sha256": "63a1ce6c1532af6ab5ce9c3b1a59629a5a5ab61fe8b02f137b0406eb44637948",
+      "metadata": "client/22-filename-reset.json",
+      "metadata_sha256": "7b93e1a518553177724a0f79e2a027913d03af5cb5de7601196a447dc8273967",
+      "native_window": {
+        "reason": "OS window capture is implemented only for macOS; native client pixels are captured on every OS",
+        "status": "unavailable"
+      },
+      "scene": "22-filename-reset"
+    },
+    {
+      "client_png": "client/23-filename-restored.png",
+      "client_sha256": "c484db1d851d81f863f0b61b9a1e6212f60fa2821a5b47857721ed8727614210",
+      "fixture_sha256": "63a1ce6c1532af6ab5ce9c3b1a59629a5a5ab61fe8b02f137b0406eb44637948",
+      "metadata": "client/23-filename-restored.json",
+      "metadata_sha256": "0593c13af43ee6638c2e4303ef06d15197d1d2f3446a085590675fea2a91f909",
+      "native_window": {
+        "reason": "OS window capture is implemented only for macOS; native client pixels are captured on every OS",
+        "status": "unavailable"
+      },
+      "scene": "23-filename-restored"
+    },
+    {
+      "client_png": "client/24-filename-conversion-preview.png",
+      "client_sha256": "1a68783a30dc12e386f7427840daa09baf0349cca40cc1bf672187110c87fe03",
+      "fixture_sha256": "63a1ce6c1532af6ab5ce9c3b1a59629a5a5ab61fe8b02f137b0406eb44637948",
+      "metadata": "client/24-filename-conversion-preview.json",
+      "metadata_sha256": "884e50c94d96e0f5b509f32e23e283fd89f9a483b9e53c97abf601857268c7f2",
+      "native_window": {
+        "reason": "OS window capture is implemented only for macOS; native client pixels are captured on every OS",
+        "status": "unavailable"
+      },
+      "scene": "24-filename-conversion-preview"
+    },
+    {
+      "client_png": "client/25-filename-conversion-staged.png",
+      "client_sha256": "3e8c5e0d119cc701c2f2f86455c8932b3a7289c7ff0c7092568a0e974da68173",
+      "fixture_sha256": "63a1ce6c1532af6ab5ce9c3b1a59629a5a5ab61fe8b02f137b0406eb44637948",
+      "metadata": "client/25-filename-conversion-staged.json",
+      "metadata_sha256": "b9347083d31945a79b9a092f99b3f41806a192c9fd597e0bf6cddbfb72e8274d",
+      "native_window": {
+        "reason": "OS window capture is implemented only for macOS; native client pixels are captured on every OS",
+        "status": "unavailable"
+      },
+      "scene": "25-filename-conversion-staged"
+    },
+    {
+      "metadata": "client/26-filename-conversion-save-panel.json",
+      "metadata_sha256": "c67600e11ee37a89836130163c481214fb02527de07f3ea9a1fef7efe53852d2",
+      "native_window": {
+        "app_executable": "/home/runner/work/arcforge/arcforge/target/aarch64-unknown-linux-gnu/debug/arcforge",
+        "app_process_id": 5542,
+        "backend_executable": "/usr/libexec/xdg-desktop-portal-gtk",
+        "bounds": {
+          "height": 847,
+          "width": 1098,
+          "x": 251,
+          "y": 76
+        },
+        "bounds_stable_ms": 400,
+        "cancellation": {
+          "closure_observation": "destroyed",
+          "method": "WM_DELETE_WINDOW",
+          "window_closed": true
+        },
+        "capture_api": "X11 XGetImage of visible Openbox frame bounds; Pillow PNG encoding",
+        "capture_kind": "native-window",
+        "dialog_backend": "xdg-desktop-portal-gtk",
+        "display": ":99",
+        "focused": true,
+        "frame_extents": [
+          1,
+          1,
+          20,
+          5
+        ],
+        "frame_window_id": 4194944,
+        "gtk_frame_extents": [],
+        "helper": "scripts/capture_linux_dialog.py",
+        "helper_sha256": "a6029a230f4ce6c7e83adefa8902f530aba9d36c929226a5fb146534f5676769",
+        "native_window_chrome": true,
+        "os": "linux",
+        "ownership_verified": true,
+        "parent_process_id": 5542,
+        "parent_window_id": 8388611,
+        "pixel_dimensions": [
+          1098,
+          847
+        ],
+        "png": "26-filename-conversion-save-panel-native-window.png",
+        "portal_bus_name": "org.freedesktop.impl.portal.desktop.gtk",
+        "process_id": 5460,
+        "sha256": "00279cc7cb314c1be78f10fd831080152a5a8f132cd74367ea224db65df67d9c",
+        "status": "captured",
+        "title": "Save ZIP As",
+        "transient_for_verified": true,
+        "window_class": "xdg-desktop-portal-gtk / Xdg-desktop-portal-gtk",
+        "window_id": 10486656,
+        "window_role": "save-panel"
+      },
+      "scene": "26-filename-conversion-save-panel"
+    },
+    {
+      "client_png": "client/27-filename-conversion-saved.png",
+      "client_sha256": "8b84d913ba53793f4bdc4fb5f4b34ef0279414287b004b5149758411fdc304a0",
+      "fixture_sha256": "63a1ce6c1532af6ab5ce9c3b1a59629a5a5ab61fe8b02f137b0406eb44637948",
+      "metadata": "client/27-filename-conversion-saved.json",
+      "metadata_sha256": "ab465d829c3bf4932c5f2037c86ec49d227ebda5f8d1cfaff7f46ae257c8e6b6",
+      "native_window": {
+        "reason": "OS window capture is implemented only for macOS; native client pixels are captured on every OS",
+        "status": "unavailable"
+      },
+      "scene": "27-filename-conversion-saved"
+    },
+    {
+      "client_png": "client/28-filename-collision.png",
+      "client_sha256": "05079dad27ff25518f5325cb9bf80b847e9e0eac210d8adbf70ee9ee37232133",
+      "fixture_sha256": "c41962b59070915630a52b161179958b96b2b0d020bb1e7b01745646c91a0020",
+      "metadata": "client/28-filename-collision.json",
+      "metadata_sha256": "3317fc216b9dc943252733662c7c7900fb3f8f3584d3ac71e656563fba873148",
+      "native_window": {
+        "reason": "OS window capture is implemented only for macOS; native client pixels are captured on every OS",
+        "status": "unavailable"
+      },
+      "scene": "28-filename-collision"
+    },
+    {
+      "client_png": "client/03-empty-window.png",
+      "client_sha256": "59c246aa21ad96be1f18117240c955c65752b7e2f8059553f2d482fb02247d3c",
+      "metadata": "client/03-empty-window.json",
+      "metadata_sha256": "aa3dbbb47bb53f0490140fd578711e16e61cc8b624df76928b18e7c6530b8751",
+      "native_window": {
+        "reason": "OS window capture is implemented only for macOS; native client pixels are captured on every OS",
+        "status": "unavailable"
+      },
+      "scene": "03-empty-window"
+    }
+  ],
+  "schema_version": 1,
+  "source_commit": "6e69982159b884d4f5245df5a0e4ab033018809a",
+  "source_dirty": false,
+  "status": "completed",
+  "target": "aarch64-unknown-linux-gnu",
+  "temporary_open_cleanup": {
+    "copies_observed": 2,
+    "native_exit_code": 0,
+    "remaining_after_exit": 0,
+    "retained_after_archive_close": true,
+    "unrelated_directory_preserved": true
+  }
+}

@@ -438,3 +438,9 @@ and inspected.
 After review, keep selected original images and their provenance under the
 [repository screenshot convention](../screenshots/README.md). Capture metadata
 supports comparison; it does not assert BetterZip fidelity by itself.
+
+## Reviewed filename workflow delivery
+
+The [filename workflow gallery](../screenshots/zip-filename-workflow/README.md) records 30 reviewed original PNGs in the linked CI artifacts for scenes 19–28 on macOS 26 ARM64, Windows x64 and Linux x64. All seven native variants retain their original capture manifest and ten scene JSON files. Publication of the PNG files in the public repository is pending explicit approval. The [delivery verification record](verification/zip-filename-workflow.md) pins the source, successful CI jobs, independent-reader report and limitations.
+
+Scene 26 captures and cancels the real native Save As panel. Scene 27 separately publishes a deterministic destination through the ordinary Save As worker and independently verifies the reopened ZIP; it does not establish an automated native Save-button click. macOS Undo/Redo uses the installed native Edit-menu action; Windows/Linux use application keyboard events. These records do not claim physical macOS keyboard delivery or tooltip hover. The gallery distinguishes client-area pixels, native window chrome, visually inspected platforms and metadata-only variants.

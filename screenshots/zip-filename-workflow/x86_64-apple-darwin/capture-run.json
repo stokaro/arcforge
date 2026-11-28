@@ -1,0 +1,1140 @@
+{
+  "binary_sha256": "565bcd43abca5c6181db88ca368439c6627d45a0ff141a22129f57ff15726bfa",
+  "binary_sha256_after_capture": "565bcd43abca5c6181db88ca368439c6627d45a0ff141a22129f57ff15726bfa",
+  "build": {
+    "command": [
+      "cargo",
+      "build",
+      "--locked",
+      "--target",
+      "x86_64-apple-darwin",
+      "-p",
+      "arcforge",
+      "--features",
+      "native-capture"
+    ],
+    "feature": "native-capture",
+    "profile": "debug",
+    "release_bundle": false
+  },
+  "cp850_fixture": {
+    "file": "workspace-cp850.zip",
+    "fixture_source": "tests/fixtures/python-cp850.hex",
+    "generator": "scripts/generate_zip_fixture.py",
+    "generator_sha256": "66bdcc9985251178ccdd5d2a9b70963f2006b25bed6958295e4ae036b87c4457",
+    "original_content": true,
+    "sha256": "cc89de4f85ca99e253311939dedc3b638cfdd32d1356f6efbf173b7d1d61d264",
+    "unchanged_after_capture": true
+  },
+  "display_configuration": {
+    "after": {
+      "height": 1080,
+      "mode_id": -2147479552,
+      "pixel_height": 1080,
+      "pixel_width": 1920,
+      "refresh_hz": 30,
+      "usable_for_desktop": true,
+      "width": 1920
+    },
+    "after_bounds": [
+      0,
+      0,
+      1920,
+      1080
+    ],
+    "after_helper_exit": {
+      "bounds": [
+        0,
+        0,
+        1920,
+        1080
+      ],
+      "display_id": 25165824,
+      "mode": {
+        "height": 1080,
+        "mode_id": -2147479552,
+        "pixel_height": 1080,
+        "pixel_width": 1920,
+        "refresh_hz": 30,
+        "usable_for_desktop": true,
+        "width": 1920
+      },
+      "process_id": 8198,
+      "status": "observed"
+    },
+    "api": "CGDisplayCopyAllDisplayModes + CGConfigureDisplayWithDisplayMode + CGCompleteDisplayConfiguration",
+    "available_modes": [
+      {
+        "height": 1080,
+        "mode_id": -2147479552,
+        "pixel_height": 1080,
+        "pixel_width": 1920,
+        "refresh_hz": 30,
+        "usable_for_desktop": true,
+        "width": 1920
+      },
+      {
+        "height": 1080,
+        "mode_id": -2147479552,
+        "pixel_height": 1080,
+        "pixel_width": 1920,
+        "refresh_hz": 30,
+        "usable_for_desktop": true,
+        "width": 1920
+      },
+      {
+        "height": 1080,
+        "mode_id": -2147479552,
+        "pixel_height": 1080,
+        "pixel_width": 1920,
+        "refresh_hz": 30,
+        "usable_for_desktop": true,
+        "width": 1920
+      }
+    ],
+    "available_modes_truncated": false,
+    "before": {
+      "height": 1080,
+      "mode_id": -2147479552,
+      "pixel_height": 1080,
+      "pixel_width": 1920,
+      "refresh_hz": 30,
+      "usable_for_desktop": true,
+      "width": 1920
+    },
+    "before_bounds": [
+      0,
+      0,
+      1920,
+      1080
+    ],
+    "display_id": 25165824,
+    "minimum_desktop_mode": [
+      1440,
+      900
+    ],
+    "permanent_configuration_changed": false,
+    "persists_after_helper_exit": false,
+    "preferred_desktop_mode": [
+      1600,
+      1000
+    ],
+    "process_id": 8193,
+    "reason": "larger desktop mode was not observed by a separate process after the configuration helper exited",
+    "requested_configuration_scope": "current-login-session",
+    "requested_scene_points": [
+      1280,
+      800
+    ],
+    "status": "unavailable"
+  },
+  "filename_conversion": {
+    "file": "filename-workflow-utf8.zip",
+    "independent_verification": "CPython 3.14.7; zipfile.ZipFile default read; testzip + all payload SHA256, comments, methods and unselected flags/extras verified",
+    "native_save_panel_scene": "26-filename-conversion-save-panel",
+    "sha256": "5a3986f34cd1a70b0010757f4aa3a912daf16f6ff4ea02a15366addbbaab46f4",
+    "source_and_staged_id_transitions_verified": true
+  },
+  "filename_fixture": {
+    "file": "filename-evidence.zip",
+    "generator": "scripts/generate_name_evidence_fixture.py",
+    "generator_sha256": "b5e3e3e3fa1d2768273e2416dba31abed6131e905a0cf52036f339f5f6c33750",
+    "original_content": true,
+    "sha256": "772318f3536db2e0e4518762dc70a38a50e29a27308652fa3bbb8bcffb00b5ed",
+    "unchanged_after_capture": true
+  },
+  "filename_selection_identity_preserved": true,
+  "filename_workflow_fixture": {
+    "collision_file": "filename-collisions.zip",
+    "collision_sha256": "c41962b59070915630a52b161179958b96b2b0d020bb1e7b01745646c91a0020",
+    "file": "filename-workflow.zip",
+    "generator": "scripts/generate_filename_workflow_fixture.py",
+    "generator_sha256": "60cac3799d95696508d57b82302ae2cd646dcce0ce2dc0e0ba1ca61e75699812",
+    "original_content": true,
+    "sha256": "63a1ce6c1532af6ab5ce9c3b1a59629a5a5ab61fe8b02f137b0406eb44637948",
+    "unchanged_after_capture": true
+  },
+  "fixture": {
+    "file": "workspace-demo.zip",
+    "generator": "scripts/generate_ui_fixture.py --images",
+    "generator_sha256": "f08427b3389702f953b7bbf84c14dc37dfe1a82b982864f3897ac7290a157aec",
+    "original_content": true,
+    "sha256": "eef9fd6de48a3e465ab99dae9cdb5df13353e25056fe9365584d9e722d0da70e",
+    "unchanged_after_capture": true
+  },
+  "host_target": "x86_64-apple-darwin",
+  "process_id": 8199,
+  "runtime": {
+    "architecture": "x86_64",
+    "environment": {
+      "ARCFORGE_CAPTURE_DISPLAY": "GitHub-hosted native desktop session",
+      "GITHUB_ACTIONS": "true",
+      "GITHUB_RUN_ATTEMPT": "1",
+      "GITHUB_RUN_ID": "46199105830",
+      "GITHUB_SHA": "6e69982159b884d4f5245df5a0e4ab033018809a",
+      "ImageOS": "macos15",
+      "ImageVersion": "20260824.0482.1",
+      "RUNNER_ARCH": "X64",
+      "RUNNER_OS": "macOS"
+    },
+    "os": "macos",
+    "os_version": "ProductName:\t\tmacOS\nProductVersion:\t\t15.7.9\nBuildVersion:\t\t24G830",
+    "renderer": "production Glow backend; no offscreen or alternate renderer",
+    "window": "actual native eframe window with shared platform::native_options"
+  },
+  "saved_copy": {
+    "file": "workspace-demo-edited.zip",
+    "removed_entry": "Photos/Color-study.png",
+    "renamed_entry": {
+      "from": "Documents/Guide.txt",
+      "to": "Documents/Handbook.txt"
+    },
+    "sha256": "8b97eceee66e86a0700ba16931aa043e3926181571a2331d7120fa34e7feb028",
+    "verified_independently_with": "Python zipfile"
+  },
+  "scenes": [
+    {
+      "client_png": "client/01-text-preview.png",
+      "client_sha256": "3d0331b788b87c9409c2246ceb1c49a636cf29858a50514785ddbda30da8fc99",
+      "metadata": "client/01-text-preview.json",
+      "metadata_sha256": "144437afa5010c96e3b0488cf75a46a05bd948aa3bb291f43797d27f2b3924d9",
+      "native_window": {
+        "capture_api": "/usr/sbin/screencapture -x -o -l",
+        "capture_kind": "native-window",
+        "capture_presentation": "window",
+        "native_window_chrome": true,
+        "pixel_dimensions": [
+          1280,
+          880
+        ],
+        "png": "01-text-preview-native-window.png",
+        "process_id": 8199,
+        "screen_recording_permission": "already granted; unchanged",
+        "selection": "explicit-owned-window-id",
+        "sha256": "7f39032e308b5f0cd5ad937ac021be101bb4d8330d15fd0f6c9325b1e058b656",
+        "shadow_included": false,
+        "status": "captured",
+        "visibility_wait_seconds": 0.5692929840000716,
+        "visible_stable_bounds_seconds": 0.15,
+        "window_bounds": {
+          "Height": 880,
+          "Width": 1280,
+          "X": 320,
+          "Y": 61
+        },
+        "window_id": 25
+      },
+      "scene": "01-text-preview"
+    },
+    {
+      "client_png": "client/11-entry-context-menu.png",
+      "client_sha256": "f2006361b16bf940f5d831cc34a253f19ce42b8f58a32d13ea3c714cdf7ea278",
+      "metadata": "client/11-entry-context-menu.json",
+      "metadata_sha256": "dc218b1b219cd003e9eb67e1b0675186de14ebef80437e803dfe4efb09b856d4",
+      "native_window": {
+        "capture_api": "/usr/sbin/screencapture -x -o -l",
+        "capture_kind": "native-window",
+        "capture_presentation": "window",
+        "native_window_chrome": true,
+        "pixel_dimensions": [
+          1280,
+          880
+        ],
+        "png": "11-entry-context-menu-native-window.png",
+        "process_id": 8199,
+        "screen_recording_permission": "already granted; unchanged",
+        "selection": "explicit-owned-window-id",
+        "sha256": "76170910f6ef753532b78f0ce660658e4c3dc8704765f619b164842f1523d0c8",
+        "shadow_included": false,
+        "status": "captured",
+        "visibility_wait_seconds": 0.4029818980000073,
+        "visible_stable_bounds_seconds": 0.15,
+        "window_bounds": {
+          "Height": 880,
+          "Width": 1280,
+          "X": 320,
+          "Y": 61
+        },
+        "window_id": 25
+      },
+      "scene": "11-entry-context-menu"
+    },
+    {
+      "client_png": "client/12-rename-editor.png",
+      "client_sha256": "b3f63316a88db32a638ac8dec77a6fde2afe5b1d3cb33b53d5bd5b415bb29640",
+      "metadata": "client/12-rename-editor.json",
+      "metadata_sha256": "300678c6c0d466b8c0acb92acd2bbdacdbcc763c76593678a1270be6e65ec5ab",
+      "native_window": {
+        "capture_api": "/usr/sbin/screencapture -x -o -l",
+        "capture_kind": "native-window",
+        "capture_presentation": "window",
+        "native_window_chrome": true,
+        "pixel_dimensions": [
+          1280,
+          880
+        ],
+        "png": "12-rename-editor-native-window.png",
+        "process_id": 8199,
+        "screen_recording_permission": "already granted; unchanged",
+        "selection": "explicit-owned-window-id",
+        "sha256": "d9d84d264bdb245cb7d51b90b49b360d6191c82a918638cc4e6385c85107574b",
+        "shadow_included": false,
+        "status": "captured",
+        "visibility_wait_seconds": 0.39854037400004927,
+        "visible_stable_bounds_seconds": 0.15,
+        "window_bounds": {
+          "Height": 880,
+          "Width": 1280,
+          "X": 320,
+          "Y": 61
+        },
+        "window_id": 25
+      },
+      "scene": "12-rename-editor"
+    },
+    {
+      "client_png": "client/13-staged-rename.png",
+      "client_sha256": "b313fb398a3e1fb7d73c51aa29ec313b5a224ad0770a2bf859a6b8dce1c4f444",
+      "metadata": "client/13-staged-rename.json",
+      "metadata_sha256": "664f3138e024be7e8e46b6c4e254cb8b0fca31de8fdce50c3b8b6e8e5ed48925",
+      "native_window": {
+        "capture_api": "/usr/sbin/screencapture -x -o -l",
+        "capture_kind": "native-window",
+        "capture_presentation": "window",
+        "native_window_chrome": true,
+        "pixel_dimensions": [
+          1280,
+          880
+        ],
+        "png": "13-staged-rename-native-window.png",
+        "process_id": 8199,
+        "screen_recording_permission": "already granted; unchanged",
+        "selection": "explicit-owned-window-id",
+        "sha256": "affd394172bd55e0707a611be8dc56998cf7b1f3dd4367df35246efd932331e7",
+        "shadow_included": false,
+        "status": "captured",
+        "visibility_wait_seconds": 0.33277716700001747,
+        "visible_stable_bounds_seconds": 0.15,
+        "window_bounds": {
+          "Height": 880,
+          "Width": 1280,
+          "X": 320,
+          "Y": 61
+        },
+        "window_id": 25
+      },
+      "scene": "13-staged-rename"
+    },
+    {
+      "client_png": "client/10-open-in-default-app.png",
+      "client_sha256": "8a46274a985ae240569bc1f659d651f5337d91b0b1d22ffeb0ec474da3734024",
+      "metadata": "client/10-open-in-default-app.json",
+      "metadata_sha256": "4ad403bc286d7410c923b1dfb93b83940265368da605a2fb7fd5e5c7e806ed48",
+      "native_window": {
+        "capture_api": "/usr/sbin/screencapture -x -o -l",
+        "capture_kind": "native-window",
+        "capture_presentation": "window",
+        "native_window_chrome": true,
+        "pixel_dimensions": [
+          1280,
+          880
+        ],
+        "png": "10-open-in-default-app-native-window.png",
+        "process_id": 8199,
+        "screen_recording_permission": "already granted; unchanged",
+        "selection": "explicit-owned-window-id",
+        "sha256": "54b354a7a74d9d9b3f430e5a1dd521f24a6325cc5630aa8d2f756ee0e30c24c5",
+        "shadow_included": false,
+        "status": "captured",
+        "visibility_wait_seconds": 0.8097173710000335,
+        "visible_stable_bounds_seconds": 0.15,
+        "window_bounds": {
+          "Height": 880,
+          "Width": 1280,
+          "X": 320,
+          "Y": 61
+        },
+        "window_id": 25
+      },
+      "scene": "10-open-in-default-app"
+    },
+    {
+      "client_png": "client/02-image-preview.png",
+      "client_sha256": "5de63dd0fb578dfec0e4aeec862e17af3d76815450a41a2244ef546ba9f0990d",
+      "metadata": "client/02-image-preview.json",
+      "metadata_sha256": "5953aeb454e81ee6d74a1acc6e38b4144c23f7017820979ac03482c06e7c3746",
+      "native_window": {
+        "capture_api": "/usr/sbin/screencapture -x -o -l",
+        "capture_kind": "native-window",
+        "capture_presentation": "window",
+        "native_window_chrome": true,
+        "pixel_dimensions": [
+          1280,
+          880
+        ],
+        "png": "02-image-preview-native-window.png",
+        "process_id": 8199,
+        "screen_recording_permission": "already granted; unchanged",
+        "selection": "explicit-owned-window-id",
+        "sha256": "7ac87d1b4d10037bf339d0e127a260313f193465ef75dbded2d0911f24096a3a",
+        "shadow_included": false,
+        "status": "captured",
+        "visibility_wait_seconds": 0.517534511000008,
+        "visible_stable_bounds_seconds": 0.15,
+        "window_bounds": {
+          "Height": 880,
+          "Width": 1280,
+          "X": 320,
+          "Y": 61
+        },
+        "window_id": 25
+      },
+      "scene": "02-image-preview"
+    },
+    {
+      "client_png": "client/05-staged-delete.png",
+      "client_sha256": "d4d64c3b7bcd0335f649d3867d275f847caafbe5fd71f3b505047c5200a65411",
+      "metadata": "client/05-staged-delete.json",
+      "metadata_sha256": "9b4689b143d947fda726f43e5e39f791f23e1832dd16753b4131525960fd99c8",
+      "native_window": {
+        "capture_api": "/usr/sbin/screencapture -x -o -l",
+        "capture_kind": "native-window",
+        "capture_presentation": "window",
+        "native_window_chrome": true,
+        "pixel_dimensions": [
+          1280,
+          880
+        ],
+        "png": "05-staged-delete-native-window.png",
+        "process_id": 8199,
+        "screen_recording_permission": "already granted; unchanged",
+        "selection": "explicit-owned-window-id",
+        "sha256": "a198a129594190f2a17950952deebb76795d3d5af64b71af34122d8c228e0e74",
+        "shadow_included": false,
+        "status": "captured",
+        "visibility_wait_seconds": 0.4608834990000332,
+        "visible_stable_bounds_seconds": 0.15,
+        "window_bounds": {
+          "Height": 880,
+          "Width": 1280,
+          "X": 320,
+          "Y": 61
+        },
+        "window_id": 25
+      },
+      "scene": "05-staged-delete"
+    },
+    {
+      "client_png": "client/06-discard-prompt.png",
+      "client_sha256": "b68de69d2c2ded80256f758b62d816dc5b9e9b48570a9801daf35e7130d57d0a",
+      "metadata": "client/06-discard-prompt.json",
+      "metadata_sha256": "6121035c48ee3125f253cf0bdd632b8f5c15d571f1e2387d0291f2b24ecd6459",
+      "native_window": {
+        "capture_api": "/usr/sbin/screencapture -x -o -l",
+        "capture_kind": "native-window",
+        "capture_presentation": "window",
+        "native_window_chrome": true,
+        "pixel_dimensions": [
+          1280,
+          880
+        ],
+        "png": "06-discard-prompt-native-window.png",
+        "process_id": 8199,
+        "screen_recording_permission": "already granted; unchanged",
+        "selection": "explicit-owned-window-id",
+        "sha256": "9d13668be6cd3b0ac803f6602519408ef8358edfc6661a9a34fb172a5c17969b",
+        "shadow_included": false,
+        "status": "captured",
+        "visibility_wait_seconds": 0.37827207299994825,
+        "visible_stable_bounds_seconds": 0.15,
+        "window_bounds": {
+          "Height": 880,
+          "Width": 1280,
+          "X": 320,
+          "Y": 61
+        },
+        "window_id": 25
+      },
+      "scene": "06-discard-prompt"
+    },
+    {
+      "metadata": "client/07-save-panel.json",
+      "metadata_sha256": "36fd604c156dbebf1c669272b41152ce1ecc7822bc865b69c6f34e68b1504a87",
+      "native_window": {
+        "capture_api": "/usr/sbin/screencapture -x -o -l",
+        "capture_kind": "native-window",
+        "capture_presentation": "sheet",
+        "native_window_chrome": true,
+        "pixel_dimensions": [
+          1280,
+          880
+        ],
+        "png": "07-save-panel-native-window.png",
+        "process_id": 8199,
+        "screen_recording_permission": "already granted; unchanged",
+        "selection": "explicit-owned-window-id",
+        "sha256": "114c15ed73a0c1bed9f0cf3504272699f6c3c0f4ed0b66e740163123babd6da8",
+        "shadow_included": false,
+        "status": "captured",
+        "visibility_wait_seconds": 0.5793836000000283,
+        "visible_stable_bounds_seconds": 0.15,
+        "window_bounds": {
+          "Height": 191,
+          "Width": 430,
+          "X": 745,
+          "Y": 405
+        },
+        "window_id": 48,
+        "window_role": "save-panel"
+      },
+      "scene": "07-save-panel"
+    },
+    {
+      "client_png": "client/08-save-collision.png",
+      "client_sha256": "7f3ef204e87f3eefb95d20ccaae80a894b8837377ebce28d8623900274a65e96",
+      "metadata": "client/08-save-collision.json",
+      "metadata_sha256": "b5cf43ae7c146947d7b3ee3af93697737163e6233e2c4e6e8efe2e4544fbf2a5",
+      "native_window": {
+        "capture_api": "/usr/sbin/screencapture -x -o -l",
+        "capture_kind": "native-window",
+        "capture_presentation": "window",
+        "native_window_chrome": true,
+        "pixel_dimensions": [
+          1280,
+          880
+        ],
+        "png": "08-save-collision-native-window.png",
+        "process_id": 8199,
+        "screen_recording_permission": "already granted; unchanged",
+        "selection": "explicit-owned-window-id",
+        "sha256": "a3dad77fb980e01dc1745cce42493a3a54ced66fe55587c3622a9ce2ec5ee744",
+        "shadow_included": false,
+        "status": "captured",
+        "visibility_wait_seconds": 0.3962204609999844,
+        "visible_stable_bounds_seconds": 0.15,
+        "window_bounds": {
+          "Height": 880,
+          "Width": 1280,
+          "X": 320,
+          "Y": 61
+        },
+        "window_id": 25
+      },
+      "scene": "08-save-collision"
+    },
+    {
+      "client_png": "client/09-saved-copy.png",
+      "client_sha256": "f79e7c9ff3b085fe312d5290e5ef7bb54f9296d4dedea3308447de171b31817d",
+      "metadata": "client/09-saved-copy.json",
+      "metadata_sha256": "d03b59bbc5dbe30efdc884e35cab4c92ac2e0da128a2056d6b2fea766cd4f5a1",
+      "native_window": {
+        "capture_api": "/usr/sbin/screencapture -x -o -l",
+        "capture_kind": "native-window",
+        "capture_presentation": "window",
+        "native_window_chrome": true,
+        "pixel_dimensions": [
+          1280,
+          880
+        ],
+        "png": "09-saved-copy-native-window.png",
+        "process_id": 8199,
+        "screen_recording_permission": "already granted; unchanged",
+        "selection": "explicit-owned-window-id",
+        "sha256": "3e0fc4b6fa76c3f5697ea7652d76a82bd81a8adf4e4a58a21997d42465904679",
+        "shadow_included": false,
+        "status": "captured",
+        "visibility_wait_seconds": 0.444522963000054,
+        "visible_stable_bounds_seconds": 0.15,
+        "window_bounds": {
+          "Height": 880,
+          "Width": 1280,
+          "X": 320,
+          "Y": 61
+        },
+        "window_id": 25
+      },
+      "scene": "09-saved-copy"
+    },
+    {
+      "metadata": "client/14-listing-save-panel.json",
+      "metadata_sha256": "ba079456848525496e55609bad2ead9cf364398009ee3d2e674e047663e4c7b9",
+      "native_window": {
+        "capture_api": "/usr/sbin/screencapture -x -o -l",
+        "capture_kind": "native-window",
+        "capture_presentation": "sheet",
+        "native_window_chrome": true,
+        "pixel_dimensions": [
+          1280,
+          880
+        ],
+        "png": "14-listing-save-panel-native-window.png",
+        "process_id": 8199,
+        "screen_recording_permission": "already granted; unchanged",
+        "selection": "explicit-owned-window-id",
+        "sha256": "a61d3daed25acfc345ac662c0c727d931e73547eaf5fb206a567bcf6c7d8dfac",
+        "shadow_included": false,
+        "status": "captured",
+        "visibility_wait_seconds": 0.560000682000009,
+        "visible_stable_bounds_seconds": 0.15,
+        "window_bounds": {
+          "Height": 191,
+          "Width": 430,
+          "X": 745,
+          "Y": 405
+        },
+        "window_id": 51,
+        "window_role": "save-panel"
+      },
+      "scene": "14-listing-save-panel"
+    },
+    {
+      "client_png": "client/15-listing-exported.png",
+      "client_sha256": "fa47c17cf30fb3d7a1a5ae306e4fb4403ad6ca424e83660886c058619e122117",
+      "metadata": "client/15-listing-exported.json",
+      "metadata_sha256": "b746f9a30d76677791270e7c9a1c3974f7bf7adf02f4ba87efa61a495e40de8c",
+      "native_window": {
+        "capture_api": "/usr/sbin/screencapture -x -o -l",
+        "capture_kind": "native-window",
+        "capture_presentation": "window",
+        "native_window_chrome": true,
+        "pixel_dimensions": [
+          1280,
+          880
+        ],
+        "png": "15-listing-exported-native-window.png",
+        "process_id": 8199,
+        "screen_recording_permission": "already granted; unchanged",
+        "selection": "explicit-owned-window-id",
+        "sha256": "c8431b35c05dce22619b9e13b298b01a42978dfd5ca5d3d1ed9392088cbc3dcd",
+        "shadow_included": false,
+        "status": "captured",
+        "visibility_wait_seconds": 0.43411181099997975,
+        "visible_stable_bounds_seconds": 0.15,
+        "window_bounds": {
+          "Height": 880,
+          "Width": 1280,
+          "X": 320,
+          "Y": 61
+        },
+        "window_id": 25
+      },
+      "scene": "15-listing-exported"
+    },
+    {
+      "client_png": "client/16-cp850-fallback.png",
+      "client_sha256": "2801966fc6689951c531835e59e6660017b06bd0c760c7b988f199298a2a9a69",
+      "metadata": "client/16-cp850-fallback.json",
+      "metadata_sha256": "51e479dcf6bbec85d7d2bd6dbbabd347e4ded58d9dd3e7c019da26dc9902a521",
+      "native_window": {
+        "capture_api": "/usr/sbin/screencapture -x -o -l",
+        "capture_kind": "native-window",
+        "capture_presentation": "window",
+        "native_window_chrome": true,
+        "pixel_dimensions": [
+          1280,
+          880
+        ],
+        "png": "16-cp850-fallback-native-window.png",
+        "process_id": 8199,
+        "screen_recording_permission": "already granted; unchanged",
+        "selection": "explicit-owned-window-id",
+        "sha256": "2248ebf7d7fc669b5a17830305b1b9ca2d47fc49b1683f73890965024304e5f2",
+        "shadow_included": false,
+        "status": "captured",
+        "visibility_wait_seconds": 0.40284584200003337,
+        "visible_stable_bounds_seconds": 0.15,
+        "window_bounds": {
+          "Height": 880,
+          "Width": 1280,
+          "X": 320,
+          "Y": 61
+        },
+        "window_id": 25
+      },
+      "scene": "16-cp850-fallback"
+    },
+    {
+      "client_png": "client/17-filename-conflict.png",
+      "client_sha256": "c67ccf53d510ac07288b3896af70cf23214859bb453151d4065479d9e17291cb",
+      "fixture_sha256": "772318f3536db2e0e4518762dc70a38a50e29a27308652fa3bbb8bcffb00b5ed",
+      "metadata": "client/17-filename-conflict.json",
+      "metadata_sha256": "0f176725a8bddd8c664d3d4360f914adb9b004b0b89197afd4d247ac58f1a4fb",
+      "native_window": {
+        "capture_api": "/usr/sbin/screencapture -x -o -l",
+        "capture_kind": "native-window",
+        "capture_presentation": "window",
+        "native_window_chrome": true,
+        "pixel_dimensions": [
+          1280,
+          880
+        ],
+        "png": "17-filename-conflict-native-window.png",
+        "process_id": 8199,
+        "screen_recording_permission": "already granted; unchanged",
+        "selection": "explicit-owned-window-id",
+        "sha256": "f80a6709e03a578822c32be535cfcdd3b556194d08cde66f1cfa92f046ce79c4",
+        "shadow_included": false,
+        "status": "captured",
+        "visibility_wait_seconds": 0.3659282109999822,
+        "visible_stable_bounds_seconds": 0.15,
+        "window_bounds": {
+          "Height": 880,
+          "Width": 1280,
+          "X": 320,
+          "Y": 61
+        },
+        "window_id": 25
+      },
+      "scene": "17-filename-conflict"
+    },
+    {
+      "client_png": "client/18-filename-selected.png",
+      "client_sha256": "c4b3391779358a90a0ea8afbe08344fdbfca95ab3d6b30de43748259e851b556",
+      "fixture_sha256": "772318f3536db2e0e4518762dc70a38a50e29a27308652fa3bbb8bcffb00b5ed",
+      "metadata": "client/18-filename-selected.json",
+      "metadata_sha256": "602a6720cf3a901433797c08a468db558b51a5a5bfe8b264245f7646c2dd7115",
+      "native_window": {
+        "capture_api": "/usr/sbin/screencapture -x -o -l",
+        "capture_kind": "native-window",
+        "capture_presentation": "window",
+        "native_window_chrome": true,
+        "pixel_dimensions": [
+          1280,
+          880
+        ],
+        "png": "18-filename-selected-native-window.png",
+        "process_id": 8199,
+        "screen_recording_permission": "already granted; unchanged",
+        "selection": "explicit-owned-window-id",
+        "sha256": "135643cbbb5f250bcc3c504d9ff341ec3e6eac66a0e21c9cdadca6088263d9ad",
+        "shadow_included": false,
+        "status": "captured",
+        "visibility_wait_seconds": 0.418513596999901,
+        "visible_stable_bounds_seconds": 0.15,
+        "window_bounds": {
+          "Height": 880,
+          "Width": 1280,
+          "X": 320,
+          "Y": 61
+        },
+        "window_id": 25
+      },
+      "scene": "18-filename-selected"
+    },
+    {
+      "client_png": "client/19-filename-group-preview.png",
+      "client_sha256": "3b6af9e31455f1b9a5a66f47f174bf215298682ce19312da84f910e4b03742f8",
+      "fixture_sha256": "63a1ce6c1532af6ab5ce9c3b1a59629a5a5ab61fe8b02f137b0406eb44637948",
+      "metadata": "client/19-filename-group-preview.json",
+      "metadata_sha256": "23524a36b8d9c29512fdb25a66cb73fe91eb2104a6866a90a8f4c5f5f271b47a",
+      "native_window": {
+        "capture_api": "/usr/sbin/screencapture -x -o -l",
+        "capture_kind": "native-window",
+        "capture_presentation": "window",
+        "native_window_chrome": true,
+        "pixel_dimensions": [
+          1280,
+          880
+        ],
+        "png": "19-filename-group-preview-native-window.png",
+        "process_id": 8199,
+        "screen_recording_permission": "already granted; unchanged",
+        "selection": "explicit-owned-window-id",
+        "sha256": "a551e8857c7dd70212d7d1bbb3af9367b857ae26e239c8f942127684e251ad9a",
+        "shadow_included": false,
+        "status": "captured",
+        "visibility_wait_seconds": 0.40576234299999214,
+        "visible_stable_bounds_seconds": 0.15,
+        "window_bounds": {
+          "Height": 880,
+          "Width": 1280,
+          "X": 320,
+          "Y": 61
+        },
+        "window_id": 25
+      },
+      "scene": "19-filename-group-preview"
+    },
+    {
+      "client_png": "client/20-filename-cancelled.png",
+      "client_sha256": "6f1db2d6cb67ba6f44f6b881508d96ce074bda1b4cb0139bb93b5856f87755ea",
+      "fixture_sha256": "63a1ce6c1532af6ab5ce9c3b1a59629a5a5ab61fe8b02f137b0406eb44637948",
+      "metadata": "client/20-filename-cancelled.json",
+      "metadata_sha256": "8aa3f90266925c4a06c91f9ae8191c059b1d4b3e037779ee8b2816b820f077c8",
+      "native_window": {
+        "capture_api": "/usr/sbin/screencapture -x -o -l",
+        "capture_kind": "native-window",
+        "capture_presentation": "window",
+        "native_window_chrome": true,
+        "pixel_dimensions": [
+          1280,
+          880
+        ],
+        "png": "20-filename-cancelled-native-window.png",
+        "process_id": 8199,
+        "screen_recording_permission": "already granted; unchanged",
+        "selection": "explicit-owned-window-id",
+        "sha256": "a82deeb86bd0d92f5002da956960d7e78007dcc4bf20c0f2d20fd2ab111b706b",
+        "shadow_included": false,
+        "status": "captured",
+        "visibility_wait_seconds": 0.36300595299996985,
+        "visible_stable_bounds_seconds": 0.15,
+        "window_bounds": {
+          "Height": 880,
+          "Width": 1280,
+          "X": 320,
+          "Y": 61
+        },
+        "window_id": 25
+      },
+      "scene": "20-filename-cancelled"
+    },
+    {
+      "client_png": "client/21-filename-remembered.png",
+      "client_sha256": "c089afcba5a2a63258650db9d1da942736e5ac1df7eec22958febf488fb465c5",
+      "fixture_sha256": "63a1ce6c1532af6ab5ce9c3b1a59629a5a5ab61fe8b02f137b0406eb44637948",
+      "metadata": "client/21-filename-remembered.json",
+      "metadata_sha256": "6a3345fbb6f1cb1aefaf2909e4ca5631899c2931aaba72a195aafa4d69b19d74",
+      "native_window": {
+        "capture_api": "/usr/sbin/screencapture -x -o -l",
+        "capture_kind": "native-window",
+        "capture_presentation": "window",
+        "native_window_chrome": true,
+        "pixel_dimensions": [
+          1280,
+          880
+        ],
+        "png": "21-filename-remembered-native-window.png",
+        "process_id": 8199,
+        "screen_recording_permission": "already granted; unchanged",
+        "selection": "explicit-owned-window-id",
+        "sha256": "d4525f4b4deff547ed5b17c3b034c264535fd74f0533a1543f6558108f4ae0fb",
+        "shadow_included": false,
+        "status": "captured",
+        "visibility_wait_seconds": 0.5453062380000802,
+        "visible_stable_bounds_seconds": 0.15,
+        "window_bounds": {
+          "Height": 880,
+          "Width": 1280,
+          "X": 320,
+          "Y": 61
+        },
+        "window_id": 25
+      },
+      "scene": "21-filename-remembered"
+    },
+    {
+      "client_png": "client/22-filename-reset.png",
+      "client_sha256": "e7d7c6b2d9007498560ce5f2327e981d7867e0eaf154278324e271a375593e5d",
+      "fixture_sha256": "63a1ce6c1532af6ab5ce9c3b1a59629a5a5ab61fe8b02f137b0406eb44637948",
+      "metadata": "client/22-filename-reset.json",
+      "metadata_sha256": "d73648178f6f2c6fe0ef72c1698f2c0b1c74cf5dc354404d8494ae10f5be127e",
+      "native_window": {
+        "capture_api": "/usr/sbin/screencapture -x -o -l",
+        "capture_kind": "native-window",
+        "capture_presentation": "window",
+        "native_window_chrome": true,
+        "pixel_dimensions": [
+          1280,
+          880
+        ],
+        "png": "22-filename-reset-native-window.png",
+        "process_id": 8199,
+        "screen_recording_permission": "already granted; unchanged",
+        "selection": "explicit-owned-window-id",
+        "sha256": "5af1eea86a97ba3138cd3e67c8894c5d0f2b843a2fa362fc3cb04c10bd60f2fb",
+        "shadow_included": false,
+        "status": "captured",
+        "visibility_wait_seconds": 0.41773394899996674,
+        "visible_stable_bounds_seconds": 0.15,
+        "window_bounds": {
+          "Height": 880,
+          "Width": 1280,
+          "X": 320,
+          "Y": 61
+        },
+        "window_id": 25
+      },
+      "scene": "22-filename-reset"
+    },
+    {
+      "client_png": "client/23-filename-restored.png",
+      "client_sha256": "5ad6976a2a268db5d6381d4cb4b1e2ead3356d563f4b22b4d89e303bc1b4ae7f",
+      "fixture_sha256": "63a1ce6c1532af6ab5ce9c3b1a59629a5a5ab61fe8b02f137b0406eb44637948",
+      "metadata": "client/23-filename-restored.json",
+      "metadata_sha256": "7cdfd61c25b3ba4ac6db275d0d7e157bb6fd46ed2f6f4e359bb6d47d3bb40b66",
+      "native_window": {
+        "capture_api": "/usr/sbin/screencapture -x -o -l",
+        "capture_kind": "native-window",
+        "capture_presentation": "window",
+        "native_window_chrome": true,
+        "pixel_dimensions": [
+          1280,
+          880
+        ],
+        "png": "23-filename-restored-native-window.png",
+        "process_id": 8199,
+        "screen_recording_permission": "already granted; unchanged",
+        "selection": "explicit-owned-window-id",
+        "sha256": "d83dd24f36527dc2e2826a570df9b847c264ad1bdf2ab4a33a5c224776440733",
+        "shadow_included": false,
+        "status": "captured",
+        "visibility_wait_seconds": 0.4802956969999741,
+        "visible_stable_bounds_seconds": 0.15,
+        "window_bounds": {
+          "Height": 880,
+          "Width": 1280,
+          "X": 320,
+          "Y": 61
+        },
+        "window_id": 25
+      },
+      "scene": "23-filename-restored"
+    },
+    {
+      "client_png": "client/24-filename-conversion-preview.png",
+      "client_sha256": "40b3dc7b71bc93d16b55caeb05ddec76c0ab38a39fe5553be91c8c97ef7e048d",
+      "fixture_sha256": "63a1ce6c1532af6ab5ce9c3b1a59629a5a5ab61fe8b02f137b0406eb44637948",
+      "metadata": "client/24-filename-conversion-preview.json",
+      "metadata_sha256": "42925ebd19e2973b625230b168e3c0122c7aa0a271687477bcbe904580294576",
+      "native_window": {
+        "capture_api": "/usr/sbin/screencapture -x -o -l",
+        "capture_kind": "native-window",
+        "capture_presentation": "window",
+        "native_window_chrome": true,
+        "pixel_dimensions": [
+          1280,
+          880
+        ],
+        "png": "24-filename-conversion-preview-native-window.png",
+        "process_id": 8199,
+        "screen_recording_permission": "already granted; unchanged",
+        "selection": "explicit-owned-window-id",
+        "sha256": "fcf19e8955fb08c36408377304ad3bd7443f7019eb9c75976d19f11f5785046e",
+        "shadow_included": false,
+        "status": "captured",
+        "visibility_wait_seconds": 0.375126483000031,
+        "visible_stable_bounds_seconds": 0.15,
+        "window_bounds": {
+          "Height": 880,
+          "Width": 1280,
+          "X": 320,
+          "Y": 61
+        },
+        "window_id": 25
+      },
+      "scene": "24-filename-conversion-preview"
+    },
+    {
+      "client_png": "client/25-filename-conversion-staged.png",
+      "client_sha256": "2803388bd78095dc96bdfb0b69b55cbeb1939211da5659495ae060a5a2c65129",
+      "fixture_sha256": "63a1ce6c1532af6ab5ce9c3b1a59629a5a5ab61fe8b02f137b0406eb44637948",
+      "metadata": "client/25-filename-conversion-staged.json",
+      "metadata_sha256": "51b3317bd04fc9a74b569a9850b257070cb61e1fd1827e28d1b23581f7e1b4ba",
+      "native_window": {
+        "capture_api": "/usr/sbin/screencapture -x -o -l",
+        "capture_kind": "native-window",
+        "capture_presentation": "window",
+        "native_window_chrome": true,
+        "pixel_dimensions": [
+          1280,
+          880
+        ],
+        "png": "25-filename-conversion-staged-native-window.png",
+        "process_id": 8199,
+        "screen_recording_permission": "already granted; unchanged",
+        "selection": "explicit-owned-window-id",
+        "sha256": "6e8035c6008bdf49d4e80ada6dd66d921df80448c14a8da711bf56fec4bd2dcb",
+        "shadow_included": false,
+        "status": "captured",
+        "visibility_wait_seconds": 0.3376390390000097,
+        "visible_stable_bounds_seconds": 0.15,
+        "window_bounds": {
+          "Height": 880,
+          "Width": 1280,
+          "X": 320,
+          "Y": 61
+        },
+        "window_id": 25
+      },
+      "scene": "25-filename-conversion-staged"
+    },
+    {
+      "metadata": "client/26-filename-conversion-save-panel.json",
+      "metadata_sha256": "3327130c513fc16238b351a929fbf53751ad9533c66e047ca6a0583a888dde50",
+      "native_window": {
+        "capture_api": "/usr/sbin/screencapture -x -o -l",
+        "capture_kind": "native-window",
+        "capture_presentation": "sheet",
+        "native_window_chrome": true,
+        "pixel_dimensions": [
+          1280,
+          880
+        ],
+        "png": "26-filename-conversion-save-panel-native-window.png",
+        "process_id": 8199,
+        "screen_recording_permission": "already granted; unchanged",
+        "selection": "explicit-owned-window-id",
+        "sha256": "3552aad2f5e456f66669f00f5f4872fa932c7a71931b28ab031c481d3ade7999",
+        "shadow_included": false,
+        "status": "captured",
+        "visibility_wait_seconds": 0.6055925519999619,
+        "visible_stable_bounds_seconds": 0.15,
+        "window_bounds": {
+          "Height": 191,
+          "Width": 430,
+          "X": 745,
+          "Y": 405
+        },
+        "window_id": 53,
+        "window_role": "save-panel"
+      },
+      "scene": "26-filename-conversion-save-panel"
+    },
+    {
+      "client_png": "client/27-filename-conversion-saved.png",
+      "client_sha256": "615230657af02f4627ef5d1086da06c0e3b9c3dc57e47eead22a0423238bb89b",
+      "fixture_sha256": "63a1ce6c1532af6ab5ce9c3b1a59629a5a5ab61fe8b02f137b0406eb44637948",
+      "metadata": "client/27-filename-conversion-saved.json",
+      "metadata_sha256": "da6000cff1e2ea7821cbede64ffbcdd585115260edcff648c53e5e6f271020b3",
+      "native_window": {
+        "capture_api": "/usr/sbin/screencapture -x -o -l",
+        "capture_kind": "native-window",
+        "capture_presentation": "window",
+        "native_window_chrome": true,
+        "pixel_dimensions": [
+          1280,
+          880
+        ],
+        "png": "27-filename-conversion-saved-native-window.png",
+        "process_id": 8199,
+        "screen_recording_permission": "already granted; unchanged",
+        "selection": "explicit-owned-window-id",
+        "sha256": "f53c166c1e747c0b819403a0c3ed1ec642b1f14e6bab8d022f50a2717fadc1ba",
+        "shadow_included": false,
+        "status": "captured",
+        "visibility_wait_seconds": 0.46067510599993966,
+        "visible_stable_bounds_seconds": 0.15,
+        "window_bounds": {
+          "Height": 880,
+          "Width": 1280,
+          "X": 320,
+          "Y": 61
+        },
+        "window_id": 25
+      },
+      "scene": "27-filename-conversion-saved"
+    },
+    {
+      "client_png": "client/28-filename-collision.png",
+      "client_sha256": "91beb53ae1c319bb1c5cab6ae6b17259ccdd0995ceb44e3149ab5e4db84e62b5",
+      "fixture_sha256": "c41962b59070915630a52b161179958b96b2b0d020bb1e7b01745646c91a0020",
+      "metadata": "client/28-filename-collision.json",
+      "metadata_sha256": "821c33b398049e80fcf265495a6ec665a2d4e4ea31413d665335cab68cd912d5",
+      "native_window": {
+        "capture_api": "/usr/sbin/screencapture -x -o -l",
+        "capture_kind": "native-window",
+        "capture_presentation": "window",
+        "native_window_chrome": true,
+        "pixel_dimensions": [
+          1280,
+          880
+        ],
+        "png": "28-filename-collision-native-window.png",
+        "process_id": 8199,
+        "screen_recording_permission": "already granted; unchanged",
+        "selection": "explicit-owned-window-id",
+        "sha256": "58115e757e49ad4887c9bd2e91fc8f3cfccd684471e31d01191aa1c8280c484a",
+        "shadow_included": false,
+        "status": "captured",
+        "visibility_wait_seconds": 0.3425998640000216,
+        "visible_stable_bounds_seconds": 0.15,
+        "window_bounds": {
+          "Height": 880,
+          "Width": 1280,
+          "X": 320,
+          "Y": 61
+        },
+        "window_id": 25
+      },
+      "scene": "28-filename-collision"
+    },
+    {
+      "client_png": "client/03-empty-window.png",
+      "client_sha256": "d3473ab112d8b53f2f7c28ca6399f52b0c4039fe70932356da9f28ac4b2fec05",
+      "metadata": "client/03-empty-window.json",
+      "metadata_sha256": "77989d4430969db8bf864157a53ed174627ccb8c8bf74614232ebe2a05b6ad6e",
+      "native_window": {
+        "capture_api": "/usr/sbin/screencapture -x -o -l",
+        "capture_kind": "native-window",
+        "capture_presentation": "window",
+        "native_window_chrome": true,
+        "pixel_dimensions": [
+          1280,
+          880
+        ],
+        "png": "03-empty-window-native-window.png",
+        "process_id": 8199,
+        "screen_recording_permission": "already granted; unchanged",
+        "selection": "explicit-owned-window-id",
+        "sha256": "beafc5011532680791bcf21401e10cd18406cf4a1fe4c6c14bf78ac37cba4c5e",
+        "shadow_included": false,
+        "status": "captured",
+        "visibility_wait_seconds": 0.5162531610000087,
+        "visible_stable_bounds_seconds": 0.15,
+        "window_bounds": {
+          "Height": 880,
+          "Width": 1280,
+          "X": 320,
+          "Y": 61
+        },
+        "window_id": 25
+      },
+      "scene": "03-empty-window"
+    },
+    {
+      "metadata": "client/04-open-panel.json",
+      "metadata_sha256": "853a841673c77eb40c90266ede657b79478e0d8f41d4de2af38f0bb73d80d02f",
+      "native_window": {
+        "capture_api": "/usr/sbin/screencapture -x -o -l",
+        "capture_kind": "native-window",
+        "capture_presentation": "sheet",
+        "native_window_chrome": true,
+        "pixel_dimensions": [
+          1280,
+          880
+        ],
+        "png": "04-open-panel-native-window.png",
+        "process_id": 8199,
+        "screen_recording_permission": "already granted; unchanged",
+        "selection": "explicit-owned-window-id",
+        "sha256": "296966bb6956bd499b5331515493d711c56b8eaf3c51f6f5cc059f02b04dc5b4",
+        "shadow_included": false,
+        "status": "captured",
+        "visibility_wait_seconds": 0.6973432530000991,
+        "visible_stable_bounds_seconds": 0.15,
+        "window_bounds": {
+          "Height": 448,
+          "Width": 800,
+          "X": 560,
+          "Y": 277
+        },
+        "window_id": 55,
+        "window_role": "open-panel"
+      },
+      "scene": "04-open-panel"
+    }
+  ],
+  "schema_version": 1,
+  "source_commit": "6e69982159b884d4f5245df5a0e4ab033018809a",
+  "source_dirty": false,
+  "status": "completed",
+  "target": "x86_64-apple-darwin",
+  "temporary_open_cleanup": {
+    "copies_observed": 2,
+    "native_exit_code": 0,
+    "remaining_after_exit": 0,
+    "retained_after_archive_close": true,
+    "unrelated_directory_preserved": true
+  }
+}

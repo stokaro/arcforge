@@ -1,0 +1,104 @@
+{
+  "architecture": "aarch64",
+  "archive_open": true,
+  "capture_api": "egui::Context::request_screenshot",
+  "capture_kind": "native-client-area",
+  "conversion_undo_redo_input": null,
+  "conversion_undo_redo_verified": false,
+  "document_dirty": false,
+  "filename_can_apply": false,
+  "filename_can_place": false,
+  "filename_collision_count": 0,
+  "filename_paths": [
+    [
+      0,
+      "Group/Søren.txt",
+      "resolved",
+      "47726f75702f53c3b872656e2e747874",
+      2048
+    ],
+    [
+      1,
+      "Group/café.txt",
+      "resolved",
+      "47726f75702f636166c3a92e747874",
+      2048
+    ],
+    [
+      2,
+      "Other/S¢ren.txt",
+      "provisional",
+      "4f746865722f539b72656e2e747874",
+      0
+    ],
+    [
+      3,
+      "plain.txt",
+      "resolved",
+      "706c61696e2e747874",
+      0
+    ]
+  ],
+  "filename_proposed_paths": [],
+  "filename_remembered": false,
+  "filename_review_open": false,
+  "filename_selected_folders": [],
+  "filename_selected_ids": [],
+  "fonts": {
+    "regular": {
+      "embedded": false,
+      "face_index": 0,
+      "font_name": "Segoe UI",
+      "source_path": "C:\\Windows\\Fonts\\segoeui.ttf",
+      "variation_coordinates": [],
+      "weight": 400.0
+    },
+    "semibold": {
+      "embedded": false,
+      "face_index": 0,
+      "font_name": "Segoe UI Semibold",
+      "source_path": "C:\\Windows\\Fonts\\seguisb.ttf",
+      "variation_coordinates": [],
+      "weight": 600.0
+    }
+  },
+  "metadata_revision": "311420cae67fa786eba641812d0e5cf5f656fe187ec8bd1ee4b09d9c520dc7f8",
+  "native_picker_pending": false,
+  "native_picker_title": "Save ZIP As",
+  "native_shell_attached": false,
+  "native_window_chrome": false,
+  "native_window_id": null,
+  "os": "windows",
+  "pending_conversions": 0,
+  "pixel_dimensions": [
+    1024,
+    768
+  ],
+  "pixels_per_point": 1.0,
+  "process_id": 3928,
+  "rendered_frames_after_ready": 2,
+  "renderer": "eframe Glow",
+  "scene": "27-filename-conversion-saved",
+  "schema_version": 2,
+  "snapshot_id": "f58-18ec57c64855e6d0-7",
+  "theme": "light",
+  "unix_timestamp_seconds": 1795906860,
+  "viewport": {
+    "focused": false,
+    "inner_rect_points": [
+      86.0,
+      109.0,
+      1024.0,
+      768.0
+    ],
+    "minimized": false,
+    "native_pixels_per_point": 1.0,
+    "occluded": null,
+    "outer_rect_points": [
+      78.0,
+      78.0,
+      1040.0,
+      807.0
+    ]
+  }
+}
