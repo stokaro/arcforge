@@ -363,6 +363,48 @@ fn read_zip(
 }
 
 impl ArchiveSession for SourceState {
+    fn metadata_properties(&self, entry: Option<EntryId>) -> super::ProviderMetadataProperties {
+        let (bytes, utf8) = match entry {
+            Some(id) => match self.record(id) {
+                Ok(record) => (
+                    record.raw.comment.as_slice(),
+                    record.raw.flags() & (1 << 11) != 0,
+                ),
+                Err(_) => return super::ProviderMetadataProperties::default(),
+            },
+            None => (self.footer.comment.as_slice(), false),
+        };
+        let encoding = if utf8 {
+            Some("utf-8")
+        } else if bytes.is_ascii() {
+            Some("ascii")
+        } else {
+            None
+        };
+        let decoded_comment =
+            encoding.and_then(|_| std::str::from_utf8(bytes).ok().map(str::to_owned));
+        super::ProviderMetadataProperties {
+            header_encrypted: entry.is_none().then(|| {
+                !self
+                    .records
+                    .iter()
+                    .all(|record| record.raw.flags() & (1 << 13) == 0)
+            }),
+            volume_count: entry.is_none().then_some(1),
+            comment_encoding: decoded_comment.as_ref().and(encoding),
+            decoded_comment,
+        }
+    }
+
+    fn verify_metadata(
+        &self,
+        limits: &ArchiveLimits,
+        cancel: &CancellationToken,
+    ) -> Result<(), ArchiveError> {
+        let mut reader = open_source_reader(self, limits, cancel)?;
+        verify_source(&mut reader, self)
+    }
+
     fn check_entry(&self, access: EntryAccess, id: EntryId) -> Result<(), ArchiveError> {
         let record = self.record(id)?;
         match access {

@@ -4,6 +4,9 @@
 # Preserve whitespace in original third-party license notices.
 licenses/** -whitespace
 
+# Preserve the unchanged upstream Unicode mapping fixture, including its comments.
+tests/fixtures/unicode-cp850.txt -whitespace
+
 # Preserve byte-identical pinned third-party Rust reference chapters.
 .agents/skills/arcforge-rust/references/** -whitespace
 

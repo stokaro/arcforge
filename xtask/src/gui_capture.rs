@@ -24,6 +24,8 @@ const SCENES: &[(&str, Option<&str>)] = &[
     ("07-save-panel", None),
     ("08-save-collision", None),
     ("09-saved-copy", None),
+    ("14-listing-options", None),
+    ("15-listing-exported", None),
     ("03-empty-window", None),
     #[cfg(target_os = "macos")]
     ("04-open-panel", None),
@@ -410,6 +412,24 @@ fn validate_scene(
         "05-staged-delete" | "06-discard-prompt" | "08-save-collision" | "09-saved-copy"
     ) {
         validate_edit_state(value, scene)?;
+    } else if matches!(scene, "14-listing-options" | "15-listing-exported") {
+        let exported = scene == "15-listing-exported";
+        if value["archive_open"] != true
+            || value["snapshot_id"].as_str().is_none_or(str::is_empty)
+            || value["listing_record_count"]
+                .as_u64()
+                .is_none_or(|count| count == 0)
+            || value["listing_dialog_open"] != !exported
+            || if exported {
+                value["listing_exported_bytes"]
+                    .as_u64()
+                    .is_none_or(|bytes| bytes == 0)
+            } else {
+                !value["listing_exported_bytes"].is_null()
+            }
+        {
+            return Err(format!("invalid metadata listing provenance for {scene}").into());
+        }
     } else if scene != "03-empty-window"
         || value["archive_open"] != false
         || value["native_picker_pending"] != false
@@ -970,6 +990,23 @@ mod tests {
         assert!(validate(&observed).is_err());
         observed["opened_copy_bytes"] = json!(200);
         assert!(validate(&observed).is_ok());
+    }
+
+    #[test]
+    fn listing_capture_requires_real_scope_and_successful_export_evidence() {
+        let mut observed = scene();
+        observed["scene"] = json!("14-listing-options");
+        observed["listing_record_count"] = json!(13);
+        observed["listing_dialog_open"] = json!(true);
+        observed["listing_exported_bytes"] = json!(null);
+        assert!(validate_scene(&observed, "14-listing-options", None, [1280, 800]).is_ok());
+        observed["scene"] = json!("15-listing-exported");
+        observed["listing_dialog_open"] = json!(false);
+        assert!(validate_scene(&observed, "15-listing-exported", None, [1280, 800]).is_err());
+        observed["listing_exported_bytes"] = json!(1200);
+        assert!(validate_scene(&observed, "15-listing-exported", None, [1280, 800]).is_ok());
+        observed["listing_record_count"] = json!(null);
+        assert!(validate_scene(&observed, "15-listing-exported", None, [1280, 800]).is_err());
     }
 
     #[test]

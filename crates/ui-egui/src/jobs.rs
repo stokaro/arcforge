@@ -6,11 +6,12 @@ use std::sync::mpsc::{self, Receiver, SyncSender, TryRecvError, TrySendError};
 use std::sync::{Arc, Mutex};
 
 use arcforge_core::archive::{
-    ArchiveCapability, ArchiveEntry, ArchiveError, ArchiveLimits, ArchiveSnapshot,
-    CancellationToken, EditReport, EntryId, EntryPreview, ExtractionLimits, ExtractionProgress,
-    ExtractionReport, ExtractionSelection, FilenamePolicy, RenameTarget, StreamLimits,
-    extract_archive, open_archive, plan_rename, preview_entry, project_names, reinterpret,
-    save_archive_copy,
+    ArchiveCapability, ArchiveEntry, ArchiveError, ArchiveLimits, ArchiveProperties,
+    ArchiveSnapshot, CancellationToken, EditReport, EntryId, EntryPreview, ExtractionLimits,
+    ExtractionProgress, ExtractionReport, ExtractionSelection, FilenamePolicy, ListingFormat,
+    ListingLimits, ListingReport, ListingRequest, RenameTarget, StreamLimits, archive_properties,
+    export_listing, extract_archive, open_archive, plan_rename, preview_entry, project_names,
+    reinterpret, save_archive_copy,
 };
 
 use super::RowKey;
@@ -70,6 +71,7 @@ pub(super) struct PreparedDocument {
     pub edits: EditHistory,
     pub renamed_count: usize,
     pub totals: FolderTotals,
+    pub properties: ArchiveProperties,
     pub folders: Vec<String>,
     pub folder_totals: Vec<FolderTotals>,
     pub folders_limited: bool,
@@ -212,7 +214,9 @@ impl PreparedDocument {
                 .cmp(path(right))
                 .then_with(|| right.folder.is_some().cmp(&left.folder.is_some()))
         });
+        let properties = archive_properties(&snapshot, &edits.removed, &BTreeSet::new(), cancel)?;
         Ok(Self {
+            properties,
             source,
             snapshot,
             edits,
@@ -253,7 +257,7 @@ impl PreparedDocument {
         Ok(rows)
     }
 
-    fn expand_selection(
+    pub(super) fn expand_selection(
         &self,
         mut ids: BTreeSet<EntryId>,
         mut folders: BTreeSet<String>,
@@ -467,6 +471,20 @@ impl PreparedPreview {
 }
 
 pub(super) enum Task {
+    ListingDetails {
+        document: Arc<PreparedDocument>,
+        rows: Vec<ViewRow>,
+        selected: BTreeSet<EntryId>,
+        folders: BTreeSet<String>,
+        filter: String,
+        folder: Option<String>,
+    },
+    ExportListing {
+        document: Arc<PreparedDocument>,
+        request: ListingRequest,
+        format: ListingFormat,
+        destination: PathBuf,
+    },
     Open {
         path: PathBuf,
         policy: FilenamePolicy,
@@ -519,6 +537,8 @@ pub(super) struct Request {
 }
 
 pub(super) enum Completed {
+    ListingDetails(Box<super::listing::PreparedListing>),
+    ListingExported(ListingReport),
     Document {
         document: Arc<PreparedDocument>,
         rows: Vec<ViewRow>,
@@ -715,6 +735,40 @@ fn execute(
     check_cancel(&request.cancel)?;
     let limits = ArchiveLimits::default();
     let result = match &request.task {
+        Task::ListingDetails {
+            document,
+            rows,
+            selected,
+            folders,
+            filter,
+            folder,
+        } => super::listing::PreparedListing::new(
+            document.clone(),
+            rows,
+            selected.clone(),
+            folders.clone(),
+            filter.clone(),
+            folder.clone(),
+            &request.cancel,
+        )
+        .map(Box::new)
+        .map(Completed::ListingDetails),
+        Task::ExportListing {
+            document,
+            request: listing,
+            format,
+            destination,
+        } => {
+            return export_listing(
+                &document.snapshot,
+                listing,
+                *format,
+                destination,
+                &ListingLimits::default(),
+                &request.cancel,
+            )
+            .map(Completed::ListingExported);
+        }
         Task::Open { path, policy } => {
             let snapshot = open_archive(path, policy, &limits, &request.cancel)?;
             prepare(

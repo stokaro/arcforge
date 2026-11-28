@@ -27,6 +27,8 @@ pub enum Scene {
     SavePanel,
     SaveCollision,
     SavedCopy,
+    ListingOptions,
+    ListingExported,
     Empty,
     #[cfg(target_os = "macos")]
     OpenPanel,
@@ -46,6 +48,8 @@ impl Scene {
         Self::SavePanel,
         Self::SaveCollision,
         Self::SavedCopy,
+        Self::ListingOptions,
+        Self::ListingExported,
         Self::Empty,
         #[cfg(target_os = "macos")]
         Self::OpenPanel,
@@ -65,6 +69,8 @@ impl Scene {
             Self::SavePanel => "07-save-panel",
             Self::SaveCollision => "08-save-collision",
             Self::SavedCopy => "09-saved-copy",
+            Self::ListingOptions => "14-listing-options",
+            Self::ListingExported => "15-listing-exported",
             Self::Empty => "03-empty-window",
             #[cfg(target_os = "macos")]
             Self::OpenPanel => "04-open-panel",
@@ -92,6 +98,11 @@ pub enum ReadyScene {
     Preview(ReadyPreview),
     Rename(ReadyRename),
     Editing(ReadyEdit),
+    Listing {
+        snapshot_id: String,
+        records: u64,
+        exported_bytes: Option<u64>,
+    },
     Empty,
     #[cfg(target_os = "macos")]
     OpenPanelRequested,
@@ -155,6 +166,45 @@ impl ArchiveWorkspace {
             return Ok(None);
         }
         match scene {
+            Scene::ListingOptions | Scene::ListingExported => {
+                if let Some(error) = &self.error {
+                    return Err(error.clone());
+                }
+                if self.current.is_some() {
+                    return Ok(None);
+                }
+                if scene == Scene::ListingOptions {
+                    if !self.listing.open {
+                        self.select_all_visible();
+                        self.dispatch_command(WorkspaceCommand::ExportListing, context);
+                        return Ok(None);
+                    }
+                    let Some(prepared) = &self.listing.prepared else {
+                        return Ok(None);
+                    };
+                    return Ok(Some(ReadyScene::Listing {
+                        snapshot_id: prepared.document.snapshot.id.clone(),
+                        records: prepared.properties.archive.records,
+                        exported_bytes: None,
+                    }));
+                }
+                if let Some(report) = &self.listing.report {
+                    let path = saved_copy.with_extension("csv");
+                    let bytes = std::fs::read(&path).map_err(|error| error.to_string())?;
+                    if bytes.len() as u64 != report.bytes_written
+                        || !bytes.starts_with(b"\"row_type\"")
+                    {
+                        return Err("exported listing does not match its completed report".into());
+                    }
+                    return Ok(Some(ReadyScene::Listing {
+                        snapshot_id: report.snapshot_id.clone(),
+                        records: report.records as u64,
+                        exported_bytes: Some(report.bytes_written),
+                    }));
+                }
+                self.start_listing_export(saved_copy.with_extension("csv"), context);
+                return Ok(None);
+            }
             Scene::RenameEditor | Scene::StagedRename => {
                 return self.prepare_rename_capture(scene, context);
             }

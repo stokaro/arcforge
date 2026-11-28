@@ -51,6 +51,11 @@ pub const COMMANDS: &[CommandDescriptor] = &[
         availability: Availability::Implemented,
     },
     CommandDescriptor {
+        name: "export-listing",
+        description: "Export a bounded CSV or escaped-text archive listing to a new file",
+        availability: Availability::Implemented,
+    },
+    CommandDescriptor {
         name: "preview",
         description: "Preview a complete small Stored/Deflate ZIP entry",
         availability: Availability::Implemented,
@@ -101,6 +106,7 @@ pub const COMMANDS: &[CommandDescriptor] = &[
 pub enum ArchiveOperation {
     List,
     Info,
+    ExportListing,
     Preview,
     Create,
     Extract,
@@ -116,7 +122,7 @@ impl ArchiveOperation {
     pub const fn capability(self) -> Option<ArchiveCapability> {
         match self {
             Self::List => Some(ArchiveCapability::List),
-            Self::Info => Some(ArchiveCapability::Info),
+            Self::Info | Self::ExportListing => Some(ArchiveCapability::Info),
             Self::Preview => Some(ArchiveCapability::Preview),
             Self::Extract => Some(ArchiveCapability::Extract),
             Self::Delete => Some(ArchiveCapability::Delete),
@@ -129,6 +135,7 @@ impl ArchiveOperation {
         match self {
             Self::List => "list",
             Self::Info => "info",
+            Self::ExportListing => "export-listing",
             Self::Preview => "preview",
             Self::Create => "create",
             Self::Extract => "extract",
@@ -158,6 +165,7 @@ impl Command {
             "doctor" => Ok(Self::Doctor),
             "list" => Ok(Self::Archive(ArchiveOperation::List)),
             "info" => Ok(Self::Archive(ArchiveOperation::Info)),
+            "export-listing" => Ok(Self::Archive(ArchiveOperation::ExportListing)),
             "preview" => Ok(Self::Archive(ArchiveOperation::Preview)),
             "create" => Ok(Self::Archive(ArchiveOperation::Create)),
             "extract" => Ok(Self::Archive(ArchiveOperation::Extract)),
@@ -209,6 +217,7 @@ pub struct ProviderCapabilities {
 impl From<&ProviderDescriptor> for ProviderCapabilities {
     fn from(provider: &ProviderDescriptor) -> Self {
         let variants = &provider.variants;
+        let mut seen_operations = std::collections::BTreeSet::new();
         let operations = COMMANDS
             .iter()
             .filter_map(|command| match Command::parse(command.name) {
@@ -217,6 +226,7 @@ impl From<&ProviderDescriptor> for ProviderCapabilities {
             })
             .filter(|&capability| variants.iter().any(|variant| variant.supports(capability)))
             .map(ArchiveCapability::name)
+            .filter(|name| seen_operations.insert(*name))
             .collect();
         Self {
             name: provider.id.clone(),

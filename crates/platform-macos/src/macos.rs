@@ -62,6 +62,7 @@ enum Action {
     SaveAs,
     Quit,
     Rename,
+    ExportListing,
 }
 
 impl Action {
@@ -96,6 +97,7 @@ impl Action {
             26 => Self::SaveAs,
             27 => Self::Quit,
             28 => Self::Rename,
+            29 => Self::ExportListing,
             _ => return None,
         })
     }
@@ -113,6 +115,7 @@ impl Action {
             Self::Undo => state.can_undo,
             Self::Redo => state.can_redo,
             Self::SaveAs => state.can_save_as,
+            Self::ExportListing => state.can_export_listing,
             Self::Preview => state.can_preview,
             Self::Outline | Self::Flat => state.can_change_view,
             Self::Search => state.can_search,
@@ -144,6 +147,7 @@ impl Action {
             Self::Undo => Command::Undo,
             Self::Redo => Command::Redo,
             Self::SaveAs => Command::SaveAs,
+            Self::ExportListing => Command::ExportListing,
             Self::Quit => Command::CloseWindow,
             Self::ExtractAll => Command::ExtractAll,
             Self::ExtractSelected => Command::ExtractSelected,
@@ -631,6 +635,7 @@ fn build_menus(target: &ShellTarget) -> (Retained<NSMenu>, Retained<NSMenu>) {
     let save_as = target.add_menu_item(&file, "Save As…", "s", Action::SaveAs);
     save_as
         .setKeyEquivalentModifierMask(NSEventModifierFlags::Command | NSEventModifierFlags::Shift);
+    target.add_menu_item(&file, "Export Listing…", "", Action::ExportListing);
     target.add_menu_item(&file, "Test Archive", "", Action::Test);
     file.addItem(&NSMenuItem::separatorItem(mtm));
     target.add_menu_item(&file, "Cancel Operation", ".", Action::Cancel);

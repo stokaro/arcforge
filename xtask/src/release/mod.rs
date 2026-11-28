@@ -507,8 +507,16 @@ fn validate_smoke_output(index: usize, stdout: &[u8]) -> Result<()> {
                 .as_array()
                 .ok_or("commands response has no array")?;
             let implemented = [
-                "version", "commands", "doctor", "list", "info", "preview", "extract", "delete",
+                "version",
+                "commands",
+                "doctor",
+                "list",
+                "info",
+                "preview",
+                "extract",
+                "delete",
                 "rename",
+                "export-listing",
             ];
             let planned = ["create", "test", "update", "convert", "hash"];
             let mut names = BTreeSet::new();

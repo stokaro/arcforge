@@ -4,7 +4,9 @@ mod capabilities;
 mod destination;
 mod editing;
 mod extraction;
+mod listing;
 mod names;
+mod preview_model;
 mod provider;
 mod registry;
 
@@ -18,7 +20,9 @@ pub use editing::{
     plan_rename as plan_zip_rename, project_names as project_zip_names,
 };
 pub use extraction::*;
+pub use listing::*;
 pub use names::*;
+pub use preview_model::*;
 pub use registry::*;
 pub use registry::{
     save_archive_copy as save_zip_edits, save_without_entries as save_zip_without_entries,

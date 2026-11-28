@@ -293,14 +293,14 @@ fn evidence_requires_the_actual_native_command_contract() -> Result<()> {
     assert!(validate_smoke_output(1, br#"{"kind":"commands","data":[]}"#).is_err());
     let command_rows: Vec<_> = [
         "version", "commands", "doctor", "list", "info", "preview", "create", "extract", "test",
-        "update", "convert", "hash", "delete", "rename",
+        "update", "convert", "hash", "delete", "rename", "export-listing",
     ]
     .iter()
     .enumerate()
     .map(|(index, name)| {
         json!({
             "name": name,
-            "availability": if index < 6 || matches!(*name, "extract" | "delete" | "rename") { "implemented" } else { "planned" }
+            "availability": if index < 6 || matches!(*name, "extract" | "delete" | "rename" | "export-listing") { "implemented" } else { "planned" }
         })
     })
     .collect();

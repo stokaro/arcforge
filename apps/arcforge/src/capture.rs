@@ -427,6 +427,17 @@ fn scene_metadata(
         "fonts": {"regular": font(fonts.regular), "semibold": font(fonts.semibold)},
     });
     match ready {
+        ReadyScene::Listing {
+            snapshot_id,
+            records,
+            exported_bytes,
+        } => {
+            value["archive_open"] = json!(true);
+            value["snapshot_id"] = json!(snapshot_id);
+            value["listing_record_count"] = json!(records);
+            value["listing_dialog_open"] = json!(exported_bytes.is_none());
+            value["listing_exported_bytes"] = json!(exported_bytes);
+        }
         ReadyScene::Preview(preview) => {
             value["archive_open"] = json!(true);
             value["snapshot_id"] = json!(preview.snapshot_id);

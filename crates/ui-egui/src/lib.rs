@@ -3,6 +3,7 @@
 mod edits;
 mod filesystem;
 mod jobs;
+mod listing;
 mod open_file;
 mod preview_image;
 mod rename;
@@ -70,6 +71,7 @@ pub enum WorkspaceCommand {
     Undo,
     Redo,
     SaveAs,
+    ExportListing,
     ExtractAll,
     ExtractSelected,
     TestArchive,
@@ -99,6 +101,7 @@ pub struct ToolbarState {
     pub can_undo: bool,
     pub can_redo: bool,
     pub can_save_as: bool,
+    pub can_export_listing: bool,
     pub can_open: bool,
     pub can_close: bool,
     pub can_extract_all: bool,
@@ -134,6 +137,7 @@ enum ExtractionScope {
 enum NativePickerPurpose {
     OpenArchive,
     SaveAs,
+    ExportListing,
     ExtractionParent {
         scope: ExtractionScope,
         keep_name: bool,
@@ -217,6 +221,8 @@ pub struct ArchiveWorkspace {
     style_initialized: bool,
     extraction: ExtractionDialog,
     saving: Option<bool>,
+    exporting_listing: Option<bool>,
+    listing: listing::ListingDialog,
     opening_file: Option<bool>,
     opened_files: Vec<open_file::OpenCopy>,
     edit_pending: bool,
@@ -291,6 +297,8 @@ impl ArchiveWorkspace {
             style_initialized: false,
             extraction: ExtractionDialog::default(),
             saving: None,
+            exporting_listing: None,
+            listing: listing::ListingDialog::default(),
             opening_file: None,
             opened_files: Vec::new(),
             edit_pending: false,
@@ -353,6 +361,7 @@ impl ArchiveWorkspace {
                     .as_ref()
                     .is_some_and(|doc| doc.edits.can_redo()),
             can_save_as: ready && dirty && supports(ArchiveCapability::SaveCopy),
+            can_export_listing: ready && supports(ArchiveCapability::Info),
             can_open: idle,
             can_close: has_archive && idle,
             can_extract_all: can_extract
@@ -540,6 +549,7 @@ impl ArchiveWorkspace {
                 self.edit(EditAction::Redo, context)
             }
             WorkspaceCommand::SaveAs => self.request_save_as(),
+            WorkspaceCommand::ExportListing => self.open_listing(context),
             WorkspaceCommand::ExtractAll => self.open_extraction(ExtractionScope::All),
             WorkspaceCommand::ExtractSelected => self.open_extraction(ExtractionScope::Selected),
             WorkspaceCommand::TestArchive => {
@@ -646,6 +656,7 @@ impl ArchiveWorkspace {
                                 save_format.map_or("Archive", |format| format.label.as_str())
                             )
                         }
+                        NativePickerPurpose::ExportListing => "Export archive listing".to_owned(),
                         NativePickerPurpose::ExtractionParent { .. } => {
                             "Choose a folder for extraction".to_owned()
                         }
@@ -693,6 +704,15 @@ impl ArchiveWorkspace {
                                 .save_file(),
                         )
                     }
+                    NativePickerPurpose::ExportListing => {
+                        let extension = self.listing.format.extension();
+                        Box::pin(
+                            dialog
+                                .add_filter("Archive listing", &[extension])
+                                .set_file_name(format!("Archive listing.{extension}"))
+                                .save_file(),
+                        )
+                    }
                     NativePickerPurpose::ExtractionParent { .. } => Box::pin(dialog.pick_folder()),
                 };
             self.native_picker = Some(PendingNativePicker {
@@ -729,6 +749,7 @@ impl ArchiveWorkspace {
                 match purpose {
                     NativePickerPurpose::OpenArchive => self.open(path, context),
                     NativePickerPurpose::SaveAs => self.start_save_as(path, context),
+                    NativePickerPurpose::ExportListing => self.start_listing_export(path, context),
                     NativePickerPurpose::ExtractionParent { scope, keep_name } => {
                         self.review_extraction_parent(scope, path, keep_name);
                     }
@@ -867,6 +888,7 @@ impl ArchiveWorkspace {
         self.settings_window(ui.ctx());
         self.commands_window(ui.ctx());
         self.discard_window(ui.ctx());
+        self.listing_window(ui.ctx());
     }
 
     fn poll(&mut self) {
@@ -886,10 +908,14 @@ impl ArchiveWorkspace {
                 if self.saving.take().is_some() {
                     self.status = "Save worker stopped. Check the requested filename; your changes are still staged.".into();
                 }
+                if self.exporting_listing.take().is_some() {
+                    self.status = "Listing worker stopped; check the requested destination.".into();
+                }
                 if self.opening_file.take().is_some() {
                     self.status = "The worker stopped before reporting the file open.".into();
                 }
                 self.edit_pending = false;
+                self.listing.open = false;
                 self.current = None;
                 self.blocks_selection = false;
                 self.error = Some(error.to_string());
@@ -914,10 +940,24 @@ impl ArchiveWorkspace {
         let extracting = self.extraction_active();
         let saving = self.saving.take().is_some();
         let opening_file = self.opening_file.take().is_some();
+        let exporting_listing = self.exporting_listing.take().is_some();
         self.edit_pending = false;
         self.current = None;
         self.blocks_selection = false;
         match reply.result {
+            Ok(Completed::ListingDetails(prepared)) => {
+                self.listing.prepared = Some(prepared);
+                self.status = "Archive properties prepared.".into();
+            }
+            Ok(Completed::ListingExported(report)) => {
+                self.status = format!(
+                    "Exported {} records · {} · Source archive unchanged",
+                    report.records,
+                    format_bytes(report.bytes_written)
+                );
+                self.listing.report = Some(report);
+                self.error = None;
+            }
             Ok(Completed::Document {
                 document,
                 rows,
@@ -986,6 +1026,18 @@ impl ArchiveWorkspace {
                 self.extraction.open = true;
                 self.extraction.state = ExtractionState::Finished(Ok(report));
                 self.error = None;
+            }
+            Err(error) if exporting_listing => {
+                self.source_changed |= error == ArchiveError::SourceChanged;
+                self.status =
+                    "Listing was not published; source and existing destination are unchanged."
+                        .into();
+                self.error = (error != ArchiveError::Cancelled).then(|| error.to_string());
+            }
+            Err(error) if self.listing.open => {
+                self.listing.open = false;
+                self.source_changed |= error == ArchiveError::SourceChanged;
+                self.error = Some(error.to_string());
             }
             Err(error) if extracting => {
                 if matches!(error, ArchiveError::SourceChanged) {
@@ -1186,6 +1238,7 @@ impl ArchiveWorkspace {
         self.navigation = vec![None];
         self.navigation_index = 0;
         self.extraction = ExtractionDialog::default();
+        self.listing = listing::ListingDialog::default();
         self.clear_preview();
         self.policy = FilenamePolicy::default();
         self.query.clear();
@@ -1229,6 +1282,7 @@ impl ArchiveWorkspace {
         self.selected_folder = None;
         self.selection_anchor = None;
         self.extraction = ExtractionDialog::default();
+        self.listing = listing::ListingDialog::default();
         self.clear_preview();
         self.query.clear();
         self.folder = None;
@@ -1251,12 +1305,23 @@ impl ArchiveWorkspace {
         if let Some(worker) = &mut self.worker {
             worker.cancel();
         }
+        if self.listing.open {
+            self.listing = listing::ListingDialog::default();
+        }
         self.current = None;
         self.edit_pending = false;
         self.blocks_selection = false;
     }
 
     fn cancel(&mut self) {
+        if let Some(requested) = &mut self.exporting_listing {
+            if let Some(worker) = &mut self.worker {
+                worker.cancel();
+            }
+            *requested = true;
+            self.status = "Cancellation requested; waiting for the listing result…".into();
+            return;
+        }
         if let Some(requested) = &mut self.opening_file {
             if let Some(worker) = &mut self.worker {
                 worker.cancel();
@@ -1436,7 +1501,10 @@ impl ArchiveWorkspace {
     }
 
     fn file_job_active(&self) -> bool {
-        self.extraction_active() || self.saving.is_some() || self.opening_file.is_some()
+        self.extraction_active()
+            || self.saving.is_some()
+            || self.opening_file.is_some()
+            || self.exporting_listing.is_some()
     }
 
     fn workspace_idle(&self) -> bool {
@@ -1444,6 +1512,7 @@ impl ArchiveWorkspace {
             && !self.edit_pending
             && self.discard.is_none()
             && !self.native_picker_pending()
+            && !self.listing.open
     }
 
     fn reject_during_file_job(&mut self) -> bool {
@@ -1452,6 +1521,9 @@ impl ArchiveWorkspace {
             true
         } else if self.saving.is_some() {
             self.error = Some("Wait for the save result, or request cancellation.".into());
+            true
+        } else if self.exporting_listing.is_some() {
+            self.error = Some("Wait for the listing result, or request cancellation.".into());
             true
         } else if self.opening_file.is_some() {
             self.error = Some("Wait for the file open result, or request cancellation.".into());
@@ -2109,6 +2181,11 @@ impl ArchiveWorkspace {
         let state = self.toolbar_state();
         for (enabled, label, command) in [
             (state.can_save_as, "Save As…", WorkspaceCommand::SaveAs),
+            (
+                state.can_export_listing,
+                "Export Listing…",
+                WorkspaceCommand::ExportListing,
+            ),
             (
                 state.can_delete,
                 "Delete Selected",
@@ -2773,6 +2850,11 @@ impl ArchiveWorkspace {
                 ui.label(format!("Entry ID: {}", entry.id));
                 ui.label(format!("Method: {}", method_name(entry.compression_method)));
                 ui.label(format!("Encrypted: {}", if entry.encrypted { "Yes" } else { "No" }));
+                let properties = arcforge_core::archive::entry_properties(&document.snapshot, entry);
+                ui.label(format!("Payload reading: {}", if properties.payload_read_supported { "Supported, subject to validation and limits" } else { "Unavailable" }));
+                if let Some(reason) = properties.payload_limitation { ui.weak(reason); }
+                if let Some(comment) = properties.comment.text { ui.label(format!("Comment: {}", bounded_display(&comment))); }
+                else if properties.comment.byte_length != 0 { ui.weak("Entry comment encoding is unknown or invalid."); }
                 ui.label(format!("Name state: {:?}", entry.name.state));
                 ui.label(format!("Evidence: {:?}", entry.name.provenance));
                 ui.label(format!("Encoding: {}", entry.name.encoding.map(FilenameEncoding::label).unwrap_or("Unresolved")));
@@ -2833,7 +2915,11 @@ impl ArchiveWorkspace {
         } else {
             centered_heading(ui, "Archive info");
             ui.add_space(22.0);
-            inspector_property(ui, "Entries", &document.totals.entries.to_string());
+            inspector_property(
+                ui,
+                "Entries",
+                &document.properties.archive.records.to_string(),
+            );
             inspector_property(ui, "Size", &detailed_size(document.totals.size));
             inspector_property(
                 ui,
@@ -2843,6 +2929,33 @@ impl ArchiveWorkspace {
             ui.add_space(16.0);
             ui.weak("Select an item to see its properties and preview.");
             ui.collapsing("Archive metadata", |ui| {
+                inspector_property(
+                    ui,
+                    "Provider",
+                    &format!(
+                        "{} {}",
+                        document.properties.provider, document.properties.provider_version
+                    ),
+                );
+                inspector_property(
+                    ui,
+                    "Volumes",
+                    &document
+                        .properties
+                        .volume_count
+                        .map_or_else(|| "Unknown".into(), |count| count.to_string()),
+                );
+                inspector_property(
+                    ui,
+                    "Encrypted entries",
+                    &document.properties.archive.encrypted_entries.to_string(),
+                );
+                ui.small("Payload integrity has not been verified.");
+                if let Some(comment) = &document.properties.comment.text {
+                    ui.label(format!("Comment: {}", bounded_display(comment)));
+                } else if document.properties.comment.byte_length != 0 {
+                    ui.weak("Archive comment encoding is unknown.");
+                }
                 show_diagnostics(ui, &document.snapshot.warnings);
                 show_hex(ui, "archive_comment", &document.snapshot.comment_hex);
             });

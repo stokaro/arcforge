@@ -72,7 +72,7 @@ The provider retains every original central-directory filename, flag word, extra
 
 Unknown/malformed Unicode Path versions, CRC mismatches, and invalid UTF-8 are diagnosed. Structurally invalid extra-field lengths may cause the ZIP dependency to reject the complete archive; no partial listing is reported as success. Duplicate decoded names and raw duplicate records remain separate entries with collision warnings. No Unicode normalization, heuristic UTF-8 guessing, replacement-character decoding, or BOM switching is used.
 
-Available choices are UTF-8, CP437, CP866, Windows-1251, Windows-1252, KOI8-R, KOI8-U, Shift JIS, GBK, Big5, and EUC-KR. CP437 uses the retained lookup table; other legacy choices use strict `encoding_rs` mappings. East Asian labels identify WHATWG mappings, not arbitrary operating-system code-page aliases. Unsupported labels such as `iso-8859-1` and `cp932` are rejected. CP850 and additional codecs remain future work.
+Available choices are UTF-8, CP437, CP850, CP866, Windows-1251, Windows-1252, KOI8-R, KOI8-U, Shift JIS, GBK, Big5, and EUC-KR. The shared [filename codec registry](filename-codecs.md) defines canonical policy names, selector labels, accepted aliases and exact mapping provenance. CP437/CP850 use audited lookup tables; other legacy choices use strict `encoding_rs` mappings. WHATWG differences from historical Windows/KOI8-U tables are explicit. Unsupported labels such as `iso-8859-1`, `cp932`, `cp936`, `cp949` and `cp950` are rejected with available choices. Choosing CP850 never changes the automatic provisional CP437 fallback.
 
 Only decoded `/` characters form folder boundaries. Original byte `0x5c` is never split before a multibyte decoder runs. Control characters and bidi formatting controls are escaped in visible labels/terminal output. Text preview is decoded separately as strict UTF-8; a filename codec never reinterprets payload contents.
 
@@ -184,3 +184,12 @@ UI tests cover headless rendering and worker/state behavior, including stale res
 The dependency remains pinned to `zip = 9.8.2`. The adapter isolates `zip::unstable::read::ZipIterable` behind core. The usual `ZipArchive` name index merges duplicate effective names, while parsed Unicode fields can replace original name bytes. Sequential iteration plus bounded reads of original central records preserves separate ordinals and original evidence. ArcForge owns policy/range validation; zip-rs owns metadata decoding and the Deflate stream. The unstable entry point must be re-audited on dependency upgrades.
 
 The CP437 table in `crates/core/src/archive/names.rs` is adapted from [`src/cp437.rs`](https://github.com/zip-rs/zip2/blob/37a9a8156893c7bce8ac3bf5c3c7cf264f7242ba/src/cp437.rs), zip-rs/zip2 commit `37a9a8156893c7bce8ac3bf5c3c7cf264f7242ba`, recorded in the published 9.8.2 crate. High-byte match arms become a 128-character lookup table; ASCII bytes retain direct values. Copyright (c) 2014 Mathijs van de Nes, MIT. The complete unchanged notice is in [licenses/zip-rs-MIT.txt](../licenses/zip-rs-MIT.txt). No BetterZip/OpenZip application source or artwork is imported.
+# Metadata properties and listing export
+
+`info` now exposes the shared current-document/selection property projection,
+including actual provider capabilities and explicit unknown fields. The desktop
+inspector and **File → Export Listing…** use the same model. The CLI
+`export-listing ZIP --output FILE --format csv|text [--entry ID]` publishes a
+new listing without reading payloads or changing the source. The [listing
+contract](archive-listings.md) defines scope/order, duplicate IDs, unresolved
+names, comment decoding, escaping, limits and atomic no-clobber publication.

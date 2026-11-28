@@ -1,0 +1,180 @@
+use std::fs;
+use std::path::PathBuf;
+use std::process::Command;
+
+use arcforge_core::archive::{FilenameChoice, FilenameEncoding, FilenamePolicy};
+use serde_json::{Value, json};
+
+struct Fixture(PathBuf);
+
+impl Fixture {
+    fn new() -> Self {
+        let directory =
+            std::env::temp_dir().join(format!("arcforge-codecs-{}", std::process::id()));
+        fs::create_dir(&directory).expect("isolated codec fixture directory");
+        let hex: String = include_str!("../../../tests/fixtures/python-zipfile.hex")
+            .split_whitespace()
+            .collect();
+        let mut bytes: Vec<_> = (0..hex.len())
+            .step_by(2)
+            .map(|offset| u8::from_str_radix(&hex[offset..offset + 2], 16).unwrap())
+            .collect();
+        // Change only the two equal-width names in independently generated headers.
+        // The first record has no EFS flag, filename extra or comment.
+        let offsets: Vec<_> = bytes
+            .windows(9)
+            .enumerate()
+            .filter_map(|(offset, window)| (window == b"hello.txt").then_some(offset))
+            .collect();
+        assert_eq!(offsets.len(), 2);
+        for offset in offsets {
+            bytes[offset..offset + 9].copy_from_slice(b"hell\x9b.txt");
+        }
+        fs::write(directory.join("legacy.zip"), bytes).unwrap();
+        Self(directory)
+    }
+
+    fn path(&self) -> PathBuf {
+        self.0.join("legacy.zip")
+    }
+}
+
+impl Drop for Fixture {
+    fn drop(&mut self) {
+        let _ = fs::remove_dir_all(&self.0);
+    }
+}
+
+#[test]
+fn cp850_cli_interpretation_is_locale_independent_and_does_not_recode_payloads() {
+    let fixture = Fixture::new();
+    let original = fs::read(fixture.path()).unwrap();
+    for locale in ["C", "C.UTF-8", "tr_TR.UTF-8"] {
+        for alias in ["cp850", "ibm850", "IBM850"] {
+            let output = Command::new(env!("CARGO_BIN_EXE_arcforge-cli"))
+                .args(["list", "--json", "--filename-encoding", alias])
+                .arg(fixture.path())
+                .env("LC_ALL", locale)
+                .env("LANG", locale)
+                .env_remove("DISPLAY")
+                .env_remove("WAYLAND_DISPLAY")
+                .output()
+                .unwrap();
+            assert!(
+                output.status.success(),
+                "{}",
+                String::from_utf8_lossy(&output.stderr)
+            );
+            assert!(output.stderr.is_empty());
+            let listing: Value = serde_json::from_slice(&output.stdout).unwrap();
+            assert_eq!(
+                listing["data"]["entries"][0]["name"]["display"],
+                "hellø.txt"
+            );
+            assert_eq!(listing["data"]["entries"][0]["name"]["encoding"], "cp850");
+            assert_eq!(
+                listing["data"]["entries"][0]["raw_name_hex"],
+                "68656c6c9b2e747874"
+            );
+            assert_eq!(listing["data"]["policy"]["archive"]["encoding"], "cp850");
+            assert_eq!(
+                listing["data"]["entries"][1]["name"]["display"],
+                "folder/Привет.txt"
+            );
+        }
+    }
+    let output = Command::new(env!("CARGO_BIN_EXE_arcforge-cli"))
+        .args([
+            "preview",
+            "--json",
+            "--entry",
+            "0",
+            "--filename-encoding",
+            "cp850",
+        ])
+        .arg(fixture.path())
+        .output()
+        .unwrap();
+    assert!(
+        output.status.success(),
+        "{}",
+        String::from_utf8_lossy(&output.stderr)
+    );
+    let preview: Value = serde_json::from_slice(&output.stdout).unwrap();
+    assert_eq!(preview["data"]["preview"]["text"], "Hello from ArcForge.\n");
+    assert_eq!(preview["data"]["preview"]["crc32_verified"], true);
+    assert_eq!(fs::read(fixture.path()).unwrap(), original);
+}
+
+#[test]
+fn help_and_unknown_encoding_diagnostics_use_the_selector_registry() {
+    let output = Command::new(env!("CARGO_BIN_EXE_arcforge-cli"))
+        .arg("--help")
+        .output()
+        .unwrap();
+    assert!(output.status.success());
+    let help = String::from_utf8(output.stdout).unwrap();
+    let choices = help
+        .split_once("--filename-encoding NAME")
+        .unwrap()
+        .1
+        .split_once("--filename-encoding-mode")
+        .unwrap()
+        .0;
+    let actual: Vec<_> = choices.split(',').map(str::trim).collect();
+    let expected: Vec<_> = std::iter::once("auto")
+        .chain(
+            FilenameEncoding::ALL
+                .iter()
+                .map(|encoding| encoding.as_str()),
+        )
+        .collect();
+    assert_eq!(actual, expected);
+    for label in ["cp932", "cp936", "cp949", "cp950", "iso-8859-1", "unknown"] {
+        let output = Command::new(env!("CARGO_BIN_EXE_arcforge-cli"))
+            .args(["list", "missing.zip", "--filename-encoding", label])
+            .output()
+            .unwrap();
+        assert_eq!(output.status.code(), Some(2));
+        assert!(output.stdout.is_empty());
+        let message = String::from_utf8(output.stderr).unwrap();
+        assert!(message.contains(&format!("available choices: {}", expected.join(", "))));
+    }
+}
+
+#[test]
+fn registry_serialization_preserves_existing_policy_names() {
+    let existing = [
+        (FilenameEncoding::Utf8, "utf-8"),
+        (FilenameEncoding::Cp437, "cp437"),
+        (FilenameEncoding::Cp866, "cp866"),
+        (FilenameEncoding::Windows1251, "windows-1251"),
+        (FilenameEncoding::Windows1252, "windows-1252"),
+        (FilenameEncoding::Koi8R, "koi8-r"),
+        (FilenameEncoding::Koi8U, "koi8-u"),
+        (FilenameEncoding::ShiftJis, "shift-jis"),
+        (FilenameEncoding::Gbk, "gbk"),
+        (FilenameEncoding::Big5, "big5"),
+        (FilenameEncoding::EucKr, "euc-kr"),
+        (FilenameEncoding::Cp850, "cp850"),
+    ];
+    for (encoding, expected) in existing {
+        let policy = FilenamePolicy {
+            archive: FilenameChoice {
+                encoding: Some(encoding),
+                recovery: false,
+            },
+            ..Default::default()
+        };
+        assert_eq!(
+            serde_json::to_value(policy).unwrap()["archive"]["encoding"],
+            json!(expected)
+        );
+        for alias in encoding.codec().aliases {
+            assert_eq!(
+                serde_json::to_value(FilenameEncoding::parse(alias).unwrap()).unwrap(),
+                json!(expected)
+            );
+        }
+    }
+}

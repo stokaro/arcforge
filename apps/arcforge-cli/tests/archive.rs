@@ -513,3 +513,68 @@ fn extraction_output_paths_preserve_native_unicode_and_supported_native_bytes() 
         );
     }
 }
+#[test]
+fn explicit_listing_export_preserves_record_identity_and_refuses_overwrite() {
+    let fixture = Fixture::new();
+    let source = fixture.path();
+    let bytes = fs::read(&source).unwrap();
+    let destination = fixture.0.join("listing.csv");
+    let info = success(cli("info", &source, &["--entry", "1", "--json"]));
+    use arcforge_core::archive::{
+        ArchiveLimits, CancellationToken, FilenamePolicy, archive_properties, entry_properties,
+        open_archive,
+    };
+    let cancel = CancellationToken::new();
+    let snapshot = open_archive(
+        &source,
+        &FilenamePolicy::default(),
+        &ArchiveLimits::default(),
+        &cancel,
+    )
+    .unwrap();
+    let mut properties = archive_properties(
+        &snapshot,
+        &std::collections::BTreeSet::new(),
+        &std::collections::BTreeSet::from([1]),
+        &cancel,
+    )
+    .unwrap();
+    // Snapshot IDs identify one opening, so use the CLI's independently opened ID.
+    properties.snapshot_id = info["data"]["snapshot_id"].as_str().unwrap().into();
+    assert_eq!(
+        info["data"]["properties"],
+        serde_json::to_value(properties).unwrap()
+    );
+    assert_eq!(
+        info["data"]["entry_properties"],
+        serde_json::to_value([entry_properties(&snapshot, &snapshot.entries[1])]).unwrap()
+    );
+    let output = Command::new(env!("CARGO_BIN_EXE_arcforge-cli"))
+        .args(["export-listing"])
+        .arg(&source)
+        .args(["--entry", "1", "--format", "csv", "--output"])
+        .arg(&destination)
+        .arg("--json")
+        .output()
+        .unwrap();
+    assert!(
+        output.status.success(),
+        "{}",
+        String::from_utf8_lossy(&output.stderr)
+    );
+    let result: serde_json::Value = serde_json::from_slice(&output.stdout).unwrap();
+    assert_eq!(result["data"]["records"], 1);
+    assert_eq!(result["data"]["scope"], "selection");
+    let exported = fs::read(&destination).unwrap();
+    assert!(String::from_utf8_lossy(&exported).contains("\"entry\""));
+    let second = Command::new(env!("CARGO_BIN_EXE_arcforge-cli"))
+        .arg("export-listing")
+        .arg(&source)
+        .arg("--output")
+        .arg(&destination)
+        .output()
+        .unwrap();
+    assert_eq!(second.status.code(), Some(4));
+    assert_eq!(fs::read(&destination).unwrap(), exported);
+    assert_eq!(fs::read(&source).unwrap(), bytes);
+}

@@ -38,6 +38,13 @@ Filesystem Favorites use a separate worker for actual platform Desktop, Document
 
 ## Shared operations
 
+Native preview adapters can consume the UI-independent, bounded
+[archive hierarchy model](native-preview-model.md). It preserves original record
+identities, inferred directories, hidden-item summaries and explicit partial
+states while keeping metadata availability separate from provider-approved
+payload reads. It performs no payload I/O or filesystem mutation; native host
+extensions remain separate work.
+
 The command catalog reports features implemented by ArcForge. `ProviderRegistry` supplies the capabilities for each format variant. When a file opens, the provider can narrow the capabilities for that document. The GUI uses the resulting snapshot to enable its controls, and the shared operations enforce the same capabilities before reading or writing. The CLI returns a structured `unsupported` error for an available command that the opened archive cannot perform.
 
 | Scope | Source | Example |
@@ -119,3 +126,18 @@ The current Windows desktop executable uses the console subsystem, so launching 
 The `crates/` + `apps/` + `xtask` organization, engine-first interfaces, executable dependency checks, and reference-comparison workflow follow patterns studied in PhotoCraft and Craft Anything. The exact copied/adapted files, revisions, and license choices are documented in [artcraft-reuse.md](artcraft-reuse.md). The entire ArtCraft framework is not a dependency of this scaffold.
 
 [hiewbie-reuse.md](hiewbie-reuse.md) records the additional workflow, release-verification, and document-contract adaptations. Its platform roadmap does not expand ArcForge's six primary native targets.
+## Property projections and listing publication
+
+Shared archive/entry properties derive from the bound provider's capabilities,
+retained metadata and per-entry access checks. Optional layout/comment details
+come from the provider; unknown fields remain unknown. A dedicated bounded
+`ArchiveSession::verify_metadata` hook protects metadata export independently of
+payload extraction. See the [listing contract](archive-listings.md).
+
+The GUI prepares document and selected-record totals on its existing worker.
+Listing options retain that immutable `PreparedDocument`; the native chooser's
+generation and document identity must still match when its destination returns.
+The export worker serializes the exact request IDs and projected names, checks
+the source again, and publishes an exclusively created destination. Late cancel
+does not erase a committed success. No provider or UI code silently exports
+private names on open.

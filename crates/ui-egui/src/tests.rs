@@ -2462,3 +2462,145 @@ fn narrow_preview_keeps_prepared_rows_on_one_line_and_scrolls_horizontally() {
         );
     }
 }
+#[test]
+fn listing_scopes_use_shared_properties_and_preserve_staged_names() {
+    let fixture = Fixture::new(b"replaced.txt");
+    let original = stored_zip_entries(&[
+        (b"keep.txt", b"1"),
+        (b"folder/a.txt", b"22"),
+        (b"folder/b.txt", b"333"),
+        (b"drop.txt", b"4444"),
+    ]);
+    fs::write(&fixture.path, &original).unwrap();
+    let context = egui::Context::default();
+    let mut workspace = ArchiveWorkspace::default();
+    workspace.open(fixture.path.clone(), &context);
+    finish_job(&mut workspace);
+    let folder = workspace
+        .rows
+        .iter()
+        .position(|row| row.folder.is_some())
+        .unwrap();
+    workspace.select_row(folder, egui::Modifiers::NONE);
+    workspace.open_listing(&context);
+    finish_job(&mut workspace);
+    let prepared = workspace.listing.prepared.as_ref().unwrap();
+    assert_eq!(prepared.properties.archive.records, 4);
+    assert_eq!(prepared.properties.archive.original_bytes, 10);
+    assert_eq!(prepared.properties.selection.records, 2);
+    assert_eq!(prepared.properties.selection.original_bytes, 5);
+    let selected = prepared.request(arcforge_core::archive::ListingScope::Selection);
+    assert_eq!(selected.entry_ids, [1, 2]);
+    let current = prepared.request(arcforge_core::archive::ListingScope::CurrentView);
+    assert_eq!(current.entry_ids.len(), 2); // the collapsed inferred folder is not a stored record
+    let all = prepared.request(arcforge_core::archive::ListingScope::Archive);
+    assert_eq!(all.entry_ids, [0, 1, 2, 3]);
+    let shared = arcforge_core::archive::archive_properties(
+        &prepared.document.snapshot,
+        &BTreeSet::new(),
+        &BTreeSet::from([1, 2]),
+        &CancellationToken::new(),
+    )
+    .unwrap();
+    assert_eq!(prepared.properties, shared);
+    workspace.listing.scope = arcforge_core::archive::ListingScope::Selection;
+    let destination = fixture.directory.join("selection.csv");
+    workspace.start_listing_export(destination.clone(), &context);
+    assert!(!workspace.toolbar_state().can_open);
+    finish_job(&mut workspace);
+    assert_eq!(workspace.listing.report.as_ref().unwrap().records, 2);
+    let text = fs::read_to_string(&destination).unwrap();
+    assert!(text.contains("folder/a.txt"));
+    assert!(!text.contains("keep.txt"));
+    assert_eq!(fs::read(&fixture.path).unwrap(), original);
+    assert!(workspace.toolbar_state().can_export_listing);
+
+    let document = workspace.document.as_ref().unwrap().clone();
+    workspace.listing.open = false;
+    workspace.edit(
+        super::edits::EditAction::Delete {
+            ids: BTreeSet::from([3]),
+            folders: BTreeSet::new(),
+        },
+        &context,
+    );
+    finish_job(&mut workspace);
+    workspace.edit(
+        super::edits::EditAction::Rename {
+            key: RowKey::Entry(0),
+            name: "renamed.txt".into(),
+        },
+        &context,
+    );
+    finish_job(&mut workspace);
+    assert!(!Arc::ptr_eq(
+        &document,
+        workspace.document.as_ref().unwrap()
+    ));
+    workspace.open_listing(&context);
+    finish_job(&mut workspace);
+    let request = workspace
+        .listing
+        .prepared
+        .as_ref()
+        .unwrap()
+        .request(arcforge_core::archive::ListingScope::Archive);
+    assert_eq!(request.entry_ids, [0, 1, 2]);
+    assert!(request.staged_changes);
+    workspace.listing.scope = arcforge_core::archive::ListingScope::Archive;
+    let staged_output = fixture.directory.join("staged.csv");
+    workspace.start_listing_export(staged_output.clone(), &context);
+    finish_job(&mut workspace);
+    let text = fs::read_to_string(staged_output).unwrap();
+    assert!(text.contains("renamed.txt"));
+    assert!(!text.contains("drop.txt"));
+    assert_eq!(fs::read(&fixture.path).unwrap(), original);
+}
+
+#[test]
+fn listing_exports_reject_changed_sources_and_leave_destination_untouched() {
+    let fixture = Fixture::new(b"file.txt");
+    let context = egui::Context::default();
+    let mut workspace = ArchiveWorkspace::default();
+    workspace.open(fixture.path.clone(), &context);
+    finish_job(&mut workspace);
+    workspace.open_listing(&context);
+    finish_job(&mut workspace);
+    fs::write(&fixture.path, b"replaced").unwrap();
+    let destination = fixture.directory.join("listing.csv");
+    workspace.start_listing_export(destination.clone(), &context);
+    finish_job(&mut workspace);
+    assert!(workspace.source_changed);
+    assert!(!destination.exists());
+    assert!(workspace.listing.report.is_none());
+    assert!(!workspace.toolbar_state().can_export_listing);
+}
+
+#[test]
+fn cancelling_listing_preparation_closes_the_modal_and_allows_a_new_request() {
+    let fixture = Fixture::new(b"file.txt");
+    let context = egui::Context::default();
+    let mut workspace = ArchiveWorkspace::default();
+    workspace.open(fixture.path.clone(), &context);
+    finish_job(&mut workspace);
+    let document = workspace.document.clone().unwrap();
+    workspace.dispatch_command(WorkspaceCommand::ExportListing, &context);
+    assert!(workspace.current.is_some());
+    assert!(workspace.listing.open);
+    // Cancel before polling the worker, including a result already in its queue.
+    workspace.dispatch_command(WorkspaceCommand::CancelOperation, &context);
+    assert!(workspace.current.is_none());
+    assert!(!workspace.listing.open);
+    assert!(workspace.listing.prepared.is_none());
+    assert!(workspace.toolbar_state().can_export_listing);
+    assert!(Arc::ptr_eq(&document, workspace.document.as_ref().unwrap()));
+
+    workspace.dispatch_command(WorkspaceCommand::ExportListing, &context);
+    finish_job(&mut workspace);
+    assert!(workspace.listing.open);
+    assert!(workspace.listing.prepared.is_some());
+    workspace.close();
+    assert!(workspace.document.is_none());
+    assert!(!workspace.listing.open);
+    assert!(workspace.toolbar_state().can_open);
+}
