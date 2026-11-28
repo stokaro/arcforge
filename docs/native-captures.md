@@ -68,6 +68,7 @@ Every completed capture contains these client scenes, plus two native file panel
 | `07-save-panel-native-window.png` (macOS) | None | Actual owned `NSSavePanel` opened for the edited ZIP |
 | `client/08-save-collision.png` | None | Save to the original path rejected with both edits still staged |
 | `client/09-saved-copy.png` | None | Clean copy open with Handbook.txt in place of Guide.txt and the selected image removed |
+| `client/14-cp850-fallback.png` | `Søren.txt` | Settings selects CP850, the legacy filename resolves and the original payload passes CRC32 |
 
 The file-open scene uses the same controller action as a double-click. On macOS and Windows the developer harness uses the machine's current text-file association. On Linux it supplies a process-local XDG text handler that copies the file it receives into the evidence directory. The gate compares that copy independently against the fixture with Python's `zipfile`. The capture records the ArcForge workspace after the handoff.
 
@@ -76,6 +77,12 @@ The capture parent gives the ArcForge child a dedicated temporary directory and 
 The harness cancels the inspected Save As panel and submits the collision and
 success destinations through the workspace's save controller. It verifies the
 new ZIP with Python's independent `zipfile` reader and checks the input SHA-256.
+
+The CP850 scene opens a separate fixture from
+[`python-cp850.hex`](../tests/fixtures/python-cp850.hex). The driver clicks the
+existing archive filename picker and selects CP850. It waits for the
+reinterpreted entry and verified preview. The original byte name, the declared
+UTF-8 entry and the fixture SHA-256 are checked.
 
 The fixture is generated with `scripts/generate_ui_fixture.py --images`. Its
 text and image are original repository content. The driver invokes normal

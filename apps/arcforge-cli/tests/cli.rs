@@ -21,6 +21,30 @@ fn version_does_not_require_a_display() {
 }
 
 #[test]
+fn encoding_help_and_rejection_list_the_registry_choices() {
+    let expected = arcforge_core::archive::FilenameEncoding::ALL
+        .iter()
+        .map(|encoding| encoding.as_str())
+        .collect::<Vec<_>>()
+        .join(", ");
+    let help = cli(&["--help"]);
+    assert!(help.status.success());
+    assert!(
+        String::from_utf8_lossy(&help.stdout)
+            .contains(&format!("Filename encodings: auto, {expected}"))
+    );
+    for label in ["iso-8859-1", "windows-932", "cp936", "cp949", "cp950"] {
+        let rejection = cli(&["list", "unused.zip", "--filename-encoding", label]);
+        assert_eq!(rejection.status.code(), Some(2));
+        assert!(rejection.stdout.is_empty());
+        assert!(
+            String::from_utf8_lossy(&rejection.stderr)
+                .contains(&format!("available: auto, {expected}"))
+        );
+    }
+}
+
+#[test]
 fn doctor_reports_zip_extraction_without_archive_modification() {
     let output = cli(&["doctor", "--json"]);
     assert!(output.status.success());

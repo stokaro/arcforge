@@ -24,6 +24,7 @@ const SCENES: &[(&str, Option<&str>)] = &[
     ("07-save-panel", None),
     ("08-save-collision", None),
     ("09-saved-copy", None),
+    ("14-cp850-fallback", Some("Søren.txt")),
     ("03-empty-window", None),
     #[cfg(target_os = "macos")]
     ("04-open-panel", None),
@@ -33,6 +34,7 @@ const MAX_FILE_BYTES: u64 = 64 * 1024 * 1024;
 const NEIGHBOR_TEMP_DIRECTORY: &str = "arcforge-open-capture-neighbor";
 const NEIGHBOR_TEMP_CONTENTS: &[u8] = b"Outside the ArcForge session";
 const TEMPORARY_HANDBOOK: &str = "entry/Documents/Handbook.txt";
+const CP850_FIXTURE: &str = "workspace-cp850.zip";
 
 pub(crate) fn run(root: &Path, options: &Options) -> Result<()> {
     let host = crate::package::host_target(root)?;
@@ -148,6 +150,20 @@ fn capture(
         "generator_sha256": file_sha256(&root.join("scripts/generate_ui_fixture.py"))?,
         "sha256": fixture_hash,
         "original_content": true,
+    });
+    let cp850_fixture = directory.join(CP850_FIXTURE);
+    let hex: String = include_str!("../../tests/fixtures/python-cp850.hex")
+        .split_whitespace()
+        .collect();
+    let bytes: Vec<_> = (0..hex.len())
+        .step_by(2)
+        .map(|index| u8::from_str_radix(&hex[index..index + 2], 16))
+        .collect::<std::result::Result<_, _>>()?;
+    fs::write(&cp850_fixture, &bytes)?;
+    let cp850_hash = file_sha256(&cp850_fixture)?;
+    evidence["cp850_fixture"] = json!({
+        "file": CP850_FIXTURE, "generator": "scripts/generate_zip_fixture.py",
+        "fixture_source": "tests/fixtures/python-cp850.hex", "sha256": cp850_hash,
     });
     let mac_helper = prepare_mac_helper(root, directory);
     evidence["display_configuration"] = configure_mac_display(&mac_helper, directory);
@@ -318,6 +334,10 @@ fn capture(
         return Err("native capture changed its source ZIP fixture".into());
     }
     evidence["fixture"]["unchanged_after_capture"] = json!(true);
+    if file_sha256(&cp850_fixture)? != cp850_hash {
+        return Err("native capture changed its CP850 ZIP fixture".into());
+    }
+    evidence["cp850_fixture"]["unchanged_after_capture"] = json!(true);
     #[cfg(target_os = "linux")]
     verify_capture_file_handler(root, directory, &fixture, evidence)?;
     verify_saved_copy(root, directory, &fixture, evidence)?;
@@ -423,6 +443,17 @@ fn validate_scene(
     }
     if scene == "11-entry-context-menu" && value["entry_context_menu_open"] != true {
         return Err("the selected archive row's context menu did not open".into());
+    }
+    if scene == "14-cp850-fallback"
+        && (value["selected_entry_id"] != 0
+            || value["raw_name_hex"] != "539b72656e2e747874"
+            || value["filename_encoding"] != "cp850"
+            || value["preview_bytes"] != b"Legacy filename fixture.\n".len())
+    {
+        return Err(
+            "the CP850 capture lacks the chosen encoding, original bytes or verified payload"
+                .into(),
+        );
     }
     if scene == "10-open-in-default-app"
         && (value["system_open_succeeded"] != true

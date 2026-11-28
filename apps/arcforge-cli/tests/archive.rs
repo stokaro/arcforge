@@ -87,6 +87,71 @@ fn archive_failure(output: Output) -> Value {
 }
 
 #[test]
+fn cp850_fallback_preserves_the_archive_and_extracts_the_resolved_name() {
+    let fixture = Fixture::new();
+    let source = fixture.0.join("legacy.zip");
+    let original = fixture_bytes(include_str!("../../../tests/fixtures/python-cp850.hex"));
+    fs::write(&source, &original).unwrap();
+    let automatic = success(cli("list", &source, &["--json"]));
+    let data = &automatic["data"];
+    let revision = data["metadata_revision"].as_str().unwrap();
+    assert_eq!(data["entries"][0]["name"]["display"], "S¢ren.txt");
+    assert_eq!(data["entries"][0]["name"]["state"], "provisional");
+
+    for (label, locale) in [
+        ("CP850", "C"),
+        ("IBM850", "cs_CZ.UTF-8"),
+        ("850", "ja_JP.UTF-8"),
+        ("csPC850Multilingual", "en_US.UTF-8"),
+    ] {
+        let listing = success(
+            Command::new(env!("CARGO_BIN_EXE_arcforge-cli"))
+                .args(["list", "--json", "--filename-encoding", label, "--"])
+                .arg(&source)
+                .env("LC_ALL", locale)
+                .output()
+                .unwrap(),
+        );
+        let data = &listing["data"];
+        assert_eq!(data["metadata_revision"], revision);
+        assert_eq!(data["policy"]["archive"]["encoding"], "cp850");
+        let entry = &data["entries"][0];
+        assert_eq!(entry["id"], 0);
+        assert_eq!(entry["raw_name_hex"], "539b72656e2e747874");
+        assert_eq!(entry["name"]["display"], "Søren.txt");
+        assert_eq!(entry["name"]["encoding"], "cp850");
+        assert_eq!(entry["name"]["provenance"], "user_fallback");
+        assert_eq!(data["entries"][1]["name"]["display"], "café.txt");
+        assert_eq!(data["entries"][1]["name"]["provenance"], "declared_utf8");
+    }
+
+    let destination = fixture.0.join("output");
+    let accepted = success(extract(
+        &source,
+        &destination,
+        &[
+            "--metadata-revision",
+            revision,
+            "--entry-encoding",
+            "0=ibm850",
+        ],
+    ));
+    assert_eq!(
+        accepted["data"]["report"]["completed_entries"],
+        json!([0, 1])
+    );
+    assert_eq!(
+        fs::read(destination.join("Søren.txt")).unwrap(),
+        b"Legacy filename fixture.\n"
+    );
+    assert_eq!(
+        fs::read(destination.join("café.txt")).unwrap(),
+        b"Declared UTF-8 filename.\n"
+    );
+    assert_eq!(fs::read(source).unwrap(), original);
+}
+
+#[test]
 fn independent_python_zip_lists_inspects_and_previews_without_changing_source() {
     let fixture = Fixture::new();
     let original = fs::read(fixture.path()).unwrap();

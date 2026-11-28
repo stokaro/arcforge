@@ -8,94 +8,77 @@ use serde::Serialize;
 
 use super::EntryId;
 
-#[derive(Clone, Copy, Debug, Eq, PartialEq, Serialize)]
-pub enum FilenameEncoding {
-    #[serde(rename = "utf-8")]
+enum Decoder {
     Utf8,
-    #[serde(rename = "cp437")]
-    Cp437,
-    #[serde(rename = "cp866")]
-    Cp866,
-    #[serde(rename = "windows-1251")]
-    Windows1251,
-    #[serde(rename = "windows-1252")]
-    Windows1252,
-    #[serde(rename = "koi8-r")]
-    Koi8R,
-    #[serde(rename = "koi8-u")]
-    Koi8U,
-    #[serde(rename = "shift-jis")]
-    ShiftJis,
-    #[serde(rename = "gbk")]
-    Gbk,
-    #[serde(rename = "big5")]
-    Big5,
-    #[serde(rename = "euc-kr")]
-    EucKr,
+    Dos(&'static [char; 128]),
+    Whatwg(&'static encoding_rs::Encoding),
+}
+
+struct Codec {
+    name: &'static str,
+    label: &'static str,
+    aliases: &'static [&'static str],
+    decoder: Decoder,
+}
+
+// Keep accepted labels, serialized names, GUI labels and decoders in one list.
+macro_rules! filename_codecs {
+    ($($variant:ident => $name:literal, $label:literal, $aliases:expr, $decoder:expr;)*) => {
+        #[derive(Clone, Copy, Debug, Eq, PartialEq, Serialize)]
+        pub enum FilenameEncoding {
+            $(#[serde(rename = $name)] $variant,)*
+        }
+
+        impl FilenameEncoding {
+            pub const ALL: &[Self] = &[$(Self::$variant,)*];
+
+            const fn codec(self) -> Codec {
+                match self {
+                    $(Self::$variant => Codec {
+                        name: $name,
+                        label: $label,
+                        aliases: $aliases,
+                        decoder: $decoder,
+                    },)*
+                }
+            }
+        }
+    };
+}
+
+filename_codecs! {
+    Utf8        => "utf-8",        "UTF-8",             &["utf8"], Decoder::Utf8;
+    Cp437       => "cp437",        "CP437 (DOS)",       &["ibm437"], Decoder::Dos(&CP437_HIGH);
+    Cp850       => "cp850",        "CP850 (DOS Latin 1)", &["ibm850", "850", "cspc850multilingual"], Decoder::Dos(&CP850_HIGH);
+    Cp866       => "cp866",        "CP866 (DOS Cyrillic)", &["ibm866"], Decoder::Whatwg(encoding_rs::IBM866);
+    Windows1251 => "windows-1251", "Windows-1251 (WHATWG)", &["cp1251"], Decoder::Whatwg(encoding_rs::WINDOWS_1251);
+    Windows1252 => "windows-1252", "Windows-1252 (WHATWG)", &["cp1252"], Decoder::Whatwg(encoding_rs::WINDOWS_1252);
+    Koi8R       => "koi8-r",       "KOI8-R",            &[], Decoder::Whatwg(encoding_rs::KOI8_R);
+    Koi8U       => "koi8-u",       "KOI8-U",            &[], Decoder::Whatwg(encoding_rs::KOI8_U);
+    ShiftJis    => "shift-jis",    "Shift JIS (WHATWG)", &["shift_jis"], Decoder::Whatwg(encoding_rs::SHIFT_JIS);
+    Gbk         => "gbk",          "GBK (WHATWG)",      &[], Decoder::Whatwg(encoding_rs::GBK);
+    Big5        => "big5",         "Big5 (WHATWG)",     &[], Decoder::Whatwg(encoding_rs::BIG5);
+    EucKr       => "euc-kr",       "EUC-KR (WHATWG)",   &[], Decoder::Whatwg(encoding_rs::EUC_KR);
 }
 
 impl FilenameEncoding {
-    pub const ALL: &[Self] = &[
-        Self::Utf8,
-        Self::Cp437,
-        Self::Cp866,
-        Self::Windows1251,
-        Self::Windows1252,
-        Self::Koi8R,
-        Self::Koi8U,
-        Self::ShiftJis,
-        Self::Gbk,
-        Self::Big5,
-        Self::EucKr,
-    ];
-
     pub const fn as_str(self) -> &'static str {
-        match self {
-            Self::Utf8 => "utf-8",
-            Self::Cp437 => "cp437",
-            Self::Cp866 => "cp866",
-            Self::Windows1251 => "windows-1251",
-            Self::Windows1252 => "windows-1252",
-            Self::Koi8R => "koi8-r",
-            Self::Koi8U => "koi8-u",
-            Self::ShiftJis => "shift-jis",
-            Self::Gbk => "gbk",
-            Self::Big5 => "big5",
-            Self::EucKr => "euc-kr",
-        }
+        self.codec().name
     }
 
     pub const fn label(self) -> &'static str {
-        match self {
-            Self::Utf8 => "UTF-8",
-            Self::Cp437 => "CP437 (DOS)",
-            Self::Cp866 => "CP866 (DOS Cyrillic)",
-            Self::Windows1251 => "Windows-1251",
-            Self::Windows1252 => "Windows-1252",
-            Self::Koi8R => "KOI8-R",
-            Self::Koi8U => "KOI8-U",
-            Self::ShiftJis => "Shift JIS (WHATWG)",
-            Self::Gbk => "GBK (WHATWG)",
-            Self::Big5 => "Big5 (WHATWG)",
-            Self::EucKr => "EUC-KR (WHATWG)",
-        }
+        self.codec().label
     }
 
     pub fn parse(label: &str) -> Option<Self> {
-        match label.to_ascii_lowercase().as_str() {
-            "utf-8" | "utf8" => Some(Self::Utf8),
-            "cp437" | "ibm437" => Some(Self::Cp437),
-            "cp866" | "ibm866" => Some(Self::Cp866),
-            "windows-1251" | "cp1251" => Some(Self::Windows1251),
-            "windows-1252" | "cp1252" => Some(Self::Windows1252),
-            "koi8-r" => Some(Self::Koi8R),
-            "koi8-u" => Some(Self::Koi8U),
-            "shift-jis" | "shift_jis" => Some(Self::ShiftJis),
-            "gbk" => Some(Self::Gbk),
-            "big5" => Some(Self::Big5),
-            "euc-kr" => Some(Self::EucKr),
-            _ => None,
-        }
+        Self::ALL.iter().copied().find(|encoding| {
+            let codec = encoding.codec();
+            codec.name.eq_ignore_ascii_case(label)
+                || codec
+                    .aliases
+                    .iter()
+                    .any(|alias| alias.eq_ignore_ascii_case(label))
+        })
     }
 }
 
@@ -238,7 +221,7 @@ pub fn resolve_name(
     }
     diagnostics.push("Unmarked non-ASCII filename: CP437 is provisional, not detected. Select a filename encoding if needed.".into());
     NameResolution {
-        display: decode_cp437(raw),
+        display: decode_dos(raw, &CP437_HIGH),
         encoding: Some(FilenameEncoding::Cp437),
         provenance: NameProvenance::ProvisionalCp437,
         state: NameState::Provisional,
@@ -288,22 +271,13 @@ fn invalid(
 }
 
 fn decode(raw: &[u8], encoding: FilenameEncoding) -> Option<String> {
-    let decoder = match encoding {
-        FilenameEncoding::Utf8 => return std::str::from_utf8(raw).ok().map(str::to_owned),
-        FilenameEncoding::Cp437 => return Some(decode_cp437(raw)),
-        FilenameEncoding::Cp866 => encoding_rs::IBM866,
-        FilenameEncoding::Windows1251 => encoding_rs::WINDOWS_1251,
-        FilenameEncoding::Windows1252 => encoding_rs::WINDOWS_1252,
-        FilenameEncoding::Koi8R => encoding_rs::KOI8_R,
-        FilenameEncoding::Koi8U => encoding_rs::KOI8_U,
-        FilenameEncoding::ShiftJis => encoding_rs::SHIFT_JIS,
-        FilenameEncoding::Gbk => encoding_rs::GBK,
-        FilenameEncoding::Big5 => encoding_rs::BIG5,
-        FilenameEncoding::EucKr => encoding_rs::EUC_KR,
-    };
-    decoder
-        .decode_without_bom_handling_and_without_replacement(raw)
-        .map(|value| value.into_owned())
+    match encoding.codec().decoder {
+        Decoder::Utf8 => std::str::from_utf8(raw).ok().map(str::to_owned),
+        Decoder::Dos(high) => Some(decode_dos(raw, high)),
+        Decoder::Whatwg(decoder) => decoder
+            .decode_without_bom_handling_and_without_replacement(raw)
+            .map(|value| value.into_owned()),
+    }
 }
 
 fn unicode_paths(raw: &[u8], mut extra: &[u8], diagnostics: &mut Vec<String>) -> Vec<String> {
@@ -387,21 +361,21 @@ pub fn escape_display(value: &str) -> String {
     result
 }
 
-// CP437 mapping adapted from zip-rs/zip2 37a9a8156893c7bce8ac3bf5c3c7cf264f7242ba,
-// src/cp437.rs (MIT). Copyright (c) 2014 Mathijs van de Nes.
-// Full upstream license and source mapping: licenses/zip-rs-MIT.txt, docs/zip-browser.md.
-fn decode_cp437(raw: &[u8]) -> String {
+fn decode_dos(raw: &[u8], high: &[char; 128]) -> String {
     raw.iter()
         .map(|byte| {
             if *byte < 128 {
                 char::from(*byte)
             } else {
-                CP437_HIGH[usize::from(*byte - 128)]
+                high[usize::from(*byte - 128)]
             }
         })
         .collect()
 }
 
+// CP437 mapping adapted from zip-rs/zip2 37a9a8156893c7bce8ac3bf5c3c7cf264f7242ba,
+// src/cp437.rs (MIT). Copyright (c) 2014 Mathijs van de Nes.
+// Full upstream license and source mapping: licenses/zip-rs-MIT.txt, docs/zip-browser.md.
 const CP437_HIGH: [char; 128] = [
     'Ç', 'ü', 'é', 'â', 'ä', 'à', 'å', 'ç', 'ê', 'ë', 'è', 'ï', 'î', 'ì', 'Ä', 'Å', 'É', 'æ', 'Æ',
     'ô', 'ö', 'ò', 'û', 'ù', 'ÿ', 'Ö', 'Ü', '¢', '£', '¥', '₧', 'ƒ', 'á', 'í', 'ó', 'ú', 'ñ', 'Ñ',
@@ -410,6 +384,18 @@ const CP437_HIGH: [char; 128] = [
     '╠', '═', '╬', '╧', '╨', '╤', '╥', '╙', '╘', '╒', '╓', '╫', '╪', '┘', '┌', '█', '▄', '▌', '▐',
     '▀', 'α', 'ß', 'Γ', 'π', 'Σ', 'σ', 'µ', 'τ', 'Φ', 'Θ', 'Ω', 'δ', '∞', 'φ', 'ε', '∩', '≡', '±',
     '≥', '≤', '⌠', '⌡', '÷', '≈', '°', '∙', '·', '√', 'ⁿ', '²', '■', '\u{00a0}',
+];
+
+// Microsoft CP850.TXT, table 2.00 (1996-04-24), from the Unicode mapping archive.
+// Unicode License v3, retained in licenses/unicode-v3.txt. See THIRD_PARTY_NOTICES.md.
+const CP850_HIGH: [char; 128] = [
+    'Ç', 'ü', 'é', 'â', 'ä', 'à', 'å', 'ç', 'ê', 'ë', 'è', 'ï', 'î', 'ì', 'Ä', 'Å', 'É', 'æ', 'Æ',
+    'ô', 'ö', 'ò', 'û', 'ù', 'ÿ', 'Ö', 'Ü', 'ø', '£', 'Ø', '×', 'ƒ', 'á', 'í', 'ó', 'ú', 'ñ', 'Ñ',
+    'ª', 'º', '¿', '®', '¬', '½', '¼', '¡', '«', '»', '░', '▒', '▓', '│', '┤', 'Á', 'Â', 'À', '©',
+    '╣', '║', '╗', '╝', '¢', '¥', '┐', '└', '┴', '┬', '├', '─', '┼', 'ã', 'Ã', '╚', '╔', '╩', '╦',
+    '╠', '═', '╬', '¤', 'ð', 'Ð', 'Ê', 'Ë', 'È', 'ı', 'Í', 'Î', 'Ï', '┘', '┌', '█', '▄', '¦', 'Ì',
+    '▀', 'Ó', 'ß', 'Ô', 'Ò', 'õ', 'Õ', 'µ', 'þ', 'Þ', 'Ú', 'Û', 'Ù', 'ý', 'Ý', '¯', '´',
+    '\u{00ad}', '±', '‗', '¾', '¶', '§', '÷', '¸', '°', '¨', '·', '¹', '³', '²', '■', '\u{00a0}',
 ];
 
 #[cfg(test)]

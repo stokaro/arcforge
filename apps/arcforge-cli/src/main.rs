@@ -37,8 +37,7 @@ Options:
   -V, --version              Show application version
   --json                     Structured output (archive failures go to stderr)
   --csv                      Stream a UTF-8 CSV listing to stdout (list only)
-  --filename-encoding NAME   auto, utf-8, cp437, cp866, windows-1251, windows-1252,
-                             koi8-r, koi8-u, shift-jis, gbk, big5, euc-kr
+  --filename-encoding NAME   Choose a filename fallback (see encodings below)
   --filename-encoding-mode MODE  fallback (default) or force (explicit recovery)
   --entry-encoding ID=NAME   Override an entry's fallback; requires --metadata-revision
   --recover-entry ID=NAME    Override an entry's declarations; requires --metadata-revision
@@ -94,7 +93,7 @@ fn run(args: &[OsString], stdout: &mut dyn Write) -> Output {
     let Some(first) = args.first() else {
         return Output {
             code: 0,
-            text: HELP.into(),
+            text: help(),
         };
     };
     let Some(name) = first.to_str() else {
@@ -104,7 +103,7 @@ fn run(args: &[OsString], stdout: &mut dyn Write) -> Output {
         return if args.len() == 1 {
             Output {
                 code: 0,
-                text: HELP.into(),
+                text: help(),
             }
         } else {
             usage_error("help does not accept arguments")
@@ -374,12 +373,28 @@ fn archive_options(
     })
 }
 
+fn encoding_names() -> String {
+    FilenameEncoding::ALL
+        .iter()
+        .map(|encoding| encoding.as_str())
+        .collect::<Vec<_>>()
+        .join(", ")
+}
+
+fn help() -> String {
+    format!("{HELP}\nFilename encodings: auto, {}\n", encoding_names())
+}
+
 fn encoding(label: &str, allow_auto: bool) -> Result<Option<FilenameEncoding>, String> {
     if allow_auto && label.eq_ignore_ascii_case("auto") {
         return Ok(None);
     }
     FilenameEncoding::parse(label).map(Some).ok_or_else(|| {
-        format!("unsupported filename encoding {label:?}; see --help for exact supported mappings")
+        let auto = if allow_auto { "auto, " } else { "" };
+        format!(
+            "unsupported filename encoding {label:?} (available: {auto}{})",
+            encoding_names()
+        )
     })
 }
 

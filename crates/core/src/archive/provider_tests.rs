@@ -11,6 +11,36 @@ use super::*;
 
 static NEXT_TEMP: AtomicU64 = AtomicU64::new(0);
 
+#[test]
+fn multibyte_filename_is_decoded_before_extraction_path_validation() {
+    let fixture = zip_fixture(&[EntryFixture::stored(b"\x95\x5c.txt", b"payload")], b"");
+    let file = TempArchive::new(&fixture.bytes);
+    let cancel = CancellationToken::new();
+    let policy = FilenamePolicy {
+        archive: FilenameChoice {
+            encoding: Some(FilenameEncoding::ShiftJis),
+            recovery: false,
+        },
+        ..FilenamePolicy::default()
+    };
+    let snapshot = open_archive(&file.path, &policy, &ArchiveLimits::default(), &cancel).unwrap();
+    assert_eq!(snapshot.entries[0].name.display, "表.txt");
+    assert_eq!(snapshot.entries[0].raw_name_hex, "955c2e747874");
+    let destination = file.directory.join("decoded");
+    let report = extract_archive(
+        &snapshot,
+        &ExtractionSelection::All,
+        &destination,
+        &ExtractionLimits::default(),
+        &cancel,
+        &mut |_| {},
+    )
+    .unwrap();
+    assert_eq!(report.status, ExtractionStatus::Completed);
+    assert_eq!(fs::read(destination.join("表.txt")).unwrap(), b"payload");
+    assert_eq!(fs::read(&file.path).unwrap(), fixture.bytes);
+}
+
 struct TempArchive {
     directory: PathBuf,
     path: PathBuf,

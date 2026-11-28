@@ -40,6 +40,7 @@ arcforge-cli extract archive.zip --output selected-output --entry 0 --entry 3 --
 arcforge-cli delete archive.zip --entry 1 --entry 2 --output edited.zip --json
 arcforge-cli rename archive.zip --folder Documents --name Manuals --output renamed.zip --json
 arcforge-cli list legacy.zip --filename-encoding cp866
+arcforge-cli list legacy.zip --filename-encoding cp850
 arcforge-cli list broken.zip --filename-encoding windows-1251 --filename-encoding-mode force
 arcforge-cli preview archive.zip --entry 0 --max-bytes 1048576
 arcforge-cli list -- -option-like-filename.zip
@@ -103,7 +104,37 @@ The provider retains every original central-directory filename, flag word, extra
 
 Unknown/malformed Unicode Path versions, CRC mismatches, and invalid UTF-8 are diagnosed. Structurally invalid extra-field lengths may cause the ZIP dependency to reject the complete archive; no partial listing is reported as success. Duplicate decoded names and raw duplicate records remain separate entries with collision warnings. No Unicode normalization, heuristic UTF-8 guessing, replacement-character decoding, or BOM switching is used.
 
-Available choices are UTF-8, CP437, CP866, Windows-1251, Windows-1252, KOI8-R, KOI8-U, Shift JIS, GBK, Big5, and EUC-KR. CP437 uses the retained lookup table; other legacy choices use strict `encoding_rs` mappings. East Asian labels identify WHATWG mappings, not arbitrary operating-system code-page aliases. Unsupported labels such as `iso-8859-1` and `cp932` are rejected. CP850 and additional codecs remain future work.
+### Supported filename codecs
+
+The core registry supplies the GUI label, CLI names and serialized encoding for each codec. Choose a fallback under **Settings → Archive filename fallback**, or pass `--filename-encoding` in the CLI. CLI labels are ASCII case-insensitive and alias inputs serialize as the canonical name. `auto` selects metadata-based resolution.
+
+| Canonical name | Accepted aliases | Mapping |
+| --- | --- | --- |
+| `utf-8` | `utf8` | Strict UTF-8 |
+| `cp437` | `ibm437` | DOS CP437 from zip-rs |
+| `cp850` | `ibm850`, `850`, `csPC850Multilingual` | DOS Multilingual Latin 1, all 256 bytes |
+| `cp866` | `ibm866` | WHATWG IBM866 |
+| `windows-1251` | `cp1251` | WHATWG Windows-1251 |
+| `windows-1252` | `cp1252` | WHATWG Windows-1252 |
+| `koi8-r` | — | WHATWG KOI8-R |
+| `koi8-u` | — | WHATWG KOI8-U |
+| `shift-jis` | `shift_jis` | WHATWG Shift_JIS |
+| `gbk` | — | WHATWG GBK |
+| `big5` | — | WHATWG Big5 |
+| `euc-kr` | — | WHATWG EUC-KR |
+
+CP850 uses the published DOS mapping and the registered IBM850 aliases. For example, byte `9B` decodes to `ø` in CP850 and `¢` in CP437. [Mapping source and license](../THIRD_PARTY_NOTICES.md#zip-filename-mapping) · [IANA registry](https://www.iana.org/assignments/character-sets/character-sets.xhtml)
+
+The WHATWG codecs use the locked `encoding_rs` 0.8.44 implementation. Its strict decoder rejects undefined multibyte sequences and preserves control code points assigned by the mapping, such as Windows-1251 byte `98` and Windows-1252 byte `81`. Portable pathname validation handles controls during extraction. `iso-8859-1` and `latin1` produce explicit unsupported-label errors. [WHATWG Encoding Standard](https://encoding.spec.whatwg.org/#names-and-labels)
+
+| Windows code-page request | Closest ArcForge codec | Difference checked |
+| --- | --- | --- |
+| `cp932`, `windows-932`, `windows-31j` | `shift-jis` | The Microsoft table leaves `80` undefined. WHATWG decodes it to U+0080. Both decode `95 5C` as 表. |
+| `cp936`, `windows-936` | `gbk` | WHATWG GBK accepts the gb18030 four-byte sequence `81 30 81 30` for U+0080. The CP936 table maps single and double bytes. |
+| `cp949`, `windows-949` | `euc-kr` | All assigned mappings in the Microsoft table agree. Windows separately documents `C9 A1` in an end-user-defined range. The WHATWG decoder rejects it. |
+| `cp950`, `windows-950` | `big5` | Bytes `F9 FE` decode to U+2593 in the Microsoft table and U+FFED in WHATWG Big5. |
+
+These Windows labels require a distinct mapping contract and currently produce unsupported-label errors. Verification compared assigned Microsoft table entries with the locked decoder and checks the displayed vectors in the test suite. [Microsoft mapping files](https://www.unicode.org/Public/MAPPINGS/VENDORS/MICSFT/WINDOWS/) · [Windows end-user-defined character ranges](https://learn.microsoft.com/en-us/windows/win32/intl/eudccoderange)
 
 Only decoded `/` characters form folder boundaries. Original byte `0x5c` is never split before a multibyte decoder runs. Control characters and bidi formatting controls are escaped in visible labels/terminal output. Text preview is decoded separately as strict UTF-8; a filename codec never reinterprets payload contents.
 

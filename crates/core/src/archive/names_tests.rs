@@ -1,5 +1,90 @@
 use super::*;
 
+#[test]
+fn cp850_matches_the_complete_reference_mapping() {
+    use sha2::{Digest, Sha256};
+
+    let raw: Vec<u8> = (0..=u8::MAX).collect();
+    let expected = decode(&raw, FilenameEncoding::Cp850).unwrap();
+    assert_eq!(expected.chars().count(), 256);
+    // SHA-256 over the 256 decoded code points as UTF-8, in byte order.
+    // Generated independently with Python bytes(range(256)).decode("cp850").
+    assert_eq!(
+        format!("{:x}", Sha256::digest(expected.as_bytes())),
+        "4e721f6806dbbff270cf16c56a1dbdd658c17186e4fef4c534f905e7f979ea1b"
+    );
+    for (byte, character) in raw.into_iter().zip(expected.chars()) {
+        assert_eq!(
+            decode(&[byte], FilenameEncoding::Cp850).unwrap(),
+            character.to_string()
+        );
+    }
+}
+
+#[test]
+fn canonical_names_and_aliases_are_unique_and_case_insensitive() {
+    let mut labels = std::collections::BTreeSet::new();
+    for &encoding in FilenameEncoding::ALL {
+        let codec = encoding.codec();
+        assert!(!encoding.label().is_empty());
+        for label in std::iter::once(codec.name).chain(codec.aliases.iter().copied()) {
+            assert!(label.is_ascii());
+            assert!(
+                labels.insert(label.to_ascii_lowercase()),
+                "duplicate label {label}"
+            );
+            assert_eq!(FilenameEncoding::parse(label), Some(encoding));
+            assert_eq!(
+                FilenameEncoding::parse(&label.to_ascii_uppercase()),
+                Some(encoding)
+            );
+        }
+    }
+    for label in [
+        "iso-8859-1",
+        "latin1",
+        "cp858",
+        "windows-31j",
+        "cp932",
+        "windows-932",
+        "cp936",
+        "windows-936",
+        "cp949",
+        "windows-949",
+        "cp950",
+        "windows-950",
+    ] {
+        assert_eq!(FilenameEncoding::parse(label), None, "{label}");
+    }
+}
+
+#[test]
+fn strict_whatwg_decoders_keep_their_defined_and_undefined_byte_behavior() {
+    use FilenameEncoding::{Big5, EucKr, Gbk, ShiftJis, Windows1251, Windows1252};
+
+    // The web mappings retain these bytes as C1 controls. They still face
+    // the same separate path and visible-label checks as other controls.
+    for (encoding, raw, expected) in [
+        (Windows1251, b"\x98".as_slice(), "\u{0098}"),
+        (Windows1252, b"\x81", "\u{0081}"),
+        (Windows1252, b"\x80", "€"),
+        (ShiftJis, b"\x80", "\u{0080}"),
+        (ShiftJis, b"\x95\x5c", "表"),
+        (Gbk, b"\x81\x30\x81\x30", "\u{0080}"),
+        (Big5, b"\xf9\xfe", "￭"),
+    ] {
+        assert_eq!(decode(raw, encoding).as_deref(), Some(expected));
+    }
+    for (encoding, raw) in [
+        (ShiftJis, b"\x95".as_slice()),
+        (Gbk, b"\x81"),
+        (Big5, b"\xff"),
+        (EucKr, b"\xc9\xa1"),
+    ] {
+        assert_eq!(decode(raw, encoding), None, "{encoding:?} {raw:02x?}");
+    }
+}
+
 fn choice(encoding: FilenameEncoding) -> FilenameChoice {
     FilenameChoice {
         encoding: Some(encoding),

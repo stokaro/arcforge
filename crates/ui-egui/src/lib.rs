@@ -4301,7 +4301,14 @@ fn encoding_picker(
     choice: &mut FilenameChoice,
 ) -> bool {
     let previous = *choice;
-    egui::ComboBox::from_id_salt(id)
+    #[cfg(feature = "native-capture")]
+    let capture_id = native_capture::encoding_position_id(&id);
+    #[cfg(feature = "native-capture")]
+    ui.data_mut(|data| {
+        data.remove::<egui::Pos2>(capture_id.with("picker"));
+        data.remove::<egui::Pos2>(capture_id.with("cp850"));
+    });
+    let _picker = egui::ComboBox::from_id_salt(id)
         .selected_text(
             choice
                 .encoding
@@ -4315,9 +4322,28 @@ fn encoding_picker(
                 "Automatic (use filename evidence)",
             );
             for encoding in FilenameEncoding::ALL {
-                ui.selectable_value(&mut choice.encoding, Some(*encoding), encoding.label());
+                let _option =
+                    ui.selectable_value(&mut choice.encoding, Some(*encoding), encoding.label());
+                #[cfg(feature = "native-capture")]
+                if *encoding == FilenameEncoding::Cp850
+                    && _option.enabled()
+                    && _option.interact_rect.is_positive()
+                {
+                    ui.data_mut(|data| {
+                        data.insert_temp(capture_id.with("cp850"), _option.interact_rect.center())
+                    });
+                }
             }
         });
+    #[cfg(feature = "native-capture")]
+    if _picker.response.enabled() && _picker.response.interact_rect.is_positive() {
+        ui.data_mut(|data| {
+            data.insert_temp(
+                capture_id.with("picker"),
+                _picker.response.interact_rect.center(),
+            )
+        });
+    }
     if choice.encoding.is_none() {
         choice.recovery = false;
     }

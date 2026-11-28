@@ -7,7 +7,10 @@ use std::io::Read;
 use std::path::Path;
 
 use super::edits::DISCARD_MODAL_ID;
-use super::{ArchiveWorkspace, EntryId, ViewMode, WorkspaceCommand};
+use super::{
+    ArchiveWorkspace, EntryId, FilenameEncoding, NameProvenance, NameState, ViewMode,
+    WorkspaceCommand,
+};
 
 const REMOVED_ENTRY: &str = "Photos/Color-study.png";
 const ORIGINAL_ENTRY: &str = "Documents/Guide.txt";
@@ -27,6 +30,7 @@ pub enum Scene {
     SavePanel,
     SaveCollision,
     SavedCopy,
+    Cp850Fallback,
     Empty,
     #[cfg(target_os = "macos")]
     OpenPanel,
@@ -46,6 +50,7 @@ impl Scene {
         Self::SavePanel,
         Self::SaveCollision,
         Self::SavedCopy,
+        Self::Cp850Fallback,
         Self::Empty,
         #[cfg(target_os = "macos")]
         Self::OpenPanel,
@@ -65,6 +70,7 @@ impl Scene {
             Self::SavePanel => "07-save-panel",
             Self::SaveCollision => "08-save-collision",
             Self::SavedCopy => "09-saved-copy",
+            Self::Cp850Fallback => "14-cp850-fallback",
             Self::Empty => "03-empty-window",
             #[cfg(target_os = "macos")]
             Self::OpenPanel => "04-open-panel",
@@ -91,6 +97,7 @@ impl Scene {
 pub enum ReadyScene {
     Preview(ReadyPreview),
     Rename(ReadyRename),
+    Encoding(ReadyEncoding),
     Editing(ReadyEdit),
     Empty,
     #[cfg(target_os = "macos")]
@@ -116,6 +123,17 @@ pub struct ReadyRename {
     pub entry_name: String,
     pub editor_text: Option<String>,
     pub pending_renames: usize,
+}
+
+#[derive(Clone, Debug, Eq, PartialEq)]
+pub struct ReadyEncoding {
+    pub snapshot_id: String,
+    pub metadata_revision: String,
+    pub entry_id: EntryId,
+    pub entry_name: String,
+    pub raw_name_hex: String,
+    pub encoding: &'static str,
+    pub preview_bytes: usize,
 }
 
 #[derive(Clone, Debug, Eq, PartialEq)]
@@ -158,6 +176,12 @@ impl ArchiveWorkspace {
             Scene::RenameEditor | Scene::StagedRename => {
                 return self.prepare_rename_capture(scene, context);
             }
+            Scene::Cp850Fallback => {
+                return self.prepare_cp850_capture(
+                    context,
+                    &saved_copy.with_file_name("workspace-cp850.zip"),
+                );
+            }
             Scene::StagedDelete
             | Scene::DiscardPrompt
             | Scene::SaveCollision
@@ -169,6 +193,10 @@ impl ArchiveWorkspace {
             _ => {}
         }
         if scene.entry_name().is_empty() {
+            if self.show_settings {
+                self.show_settings = false;
+                return Ok(None);
+            }
             if self.document.is_some() || self.initial_path.is_some() {
                 self.close();
                 return Ok(None);
@@ -326,6 +354,88 @@ impl ArchiveWorkspace {
             image_size,
             opened_copy_bytes,
             entry_menu_open,
+        })))
+    }
+
+    fn prepare_cp850_capture(
+        &mut self,
+        context: &egui::Context,
+        fixture: &Path,
+    ) -> Result<Option<ReadyScene>, String> {
+        if let Some(error) = &self.error {
+            return Err(error.clone());
+        }
+        if self.current.is_some() {
+            return Ok(None);
+        }
+        let Some(document) = self
+            .document
+            .clone()
+            .filter(|doc| doc.snapshot.path() == fixture)
+        else {
+            self.open(fixture.to_path_buf(), context);
+            return Ok(None);
+        };
+        let entry = document
+            .entry(0)
+            .ok_or("CP850 fixture has no legacy entry")?;
+        if entry.raw_name_hex != "539b72656e2e747874" {
+            return Err("CP850 fixture does not retain the expected original name bytes".into());
+        }
+        if !self.show_settings {
+            if entry.name.state != NameState::Provisional || entry.name.display != "S¢ren.txt" {
+                return Err("CP850 fixture did not initially use provisional CP437".into());
+            }
+            self.dispatch_command(WorkspaceCommand::OpenSettings, context);
+            return Ok(None);
+        }
+        if document.snapshot.policy.archive.encoding != Some(FilenameEncoding::Cp850) {
+            return Ok(None);
+        }
+        if entry.name.state != NameState::Resolved
+            || entry.name.provenance != NameProvenance::UserFallback
+            || entry.name.display != "Søren.txt"
+            || document.entry(1).is_none_or(|declared| {
+                declared.name.provenance != NameProvenance::DeclaredUtf8
+                    || declared.name.display != "café.txt"
+            })
+            || self.has_staged_edits()
+        {
+            return Err(
+                "CP850 did not resolve the legacy name and preserve the declared name".into(),
+            );
+        }
+        if self.selected != Some(entry.id) {
+            let row = self
+                .rows
+                .iter()
+                .position(|row| {
+                    row.entry
+                        .is_some_and(|index| document.snapshot.entries[index].id == entry.id)
+                })
+                .ok_or("the CP850 result is absent from the contents table")?;
+            self.select_row(row, egui::Modifiers::NONE);
+            self.preview_selected(context);
+            return Ok(None);
+        }
+        let Some(preview) = &self.preview else {
+            self.preview_selected(context);
+            return Ok(None);
+        };
+        if preview.preview.entry_id != entry.id
+            || !preview.preview.crc32_verified
+            || preview.preview.bytes != b"Legacy filename fixture.\n"
+        {
+            return Err("the selected CP850 entry lost its verified payload".into());
+        }
+        Ok(Some(ReadyScene::Encoding(ReadyEncoding {
+            snapshot_id: document.snapshot.id.clone(),
+            metadata_revision: document.snapshot.metadata_revision.clone(),
+            entry_id: entry.id,
+            entry_name: entry.name.display.clone(),
+            raw_name_hex: entry.raw_name_hex.clone(),
+            encoding: FilenameEncoding::Cp850.as_str(),
+            preview_bytes: preview.preview.bytes.len(),
         })))
     }
 
@@ -497,4 +607,14 @@ impl ArchiveWorkspace {
             error: self.error.clone(),
         })))
     }
+}
+
+pub(super) fn encoding_position_id(id: impl std::hash::Hash + std::fmt::Debug) -> egui::Id {
+    egui::Id::unique(("native-capture-encoding", id))
+}
+
+pub fn cp850_click_position(context: &egui::Context, option_open: bool) -> Option<egui::Pos2> {
+    let id =
+        encoding_position_id("archive_encoding").with(if option_open { "cp850" } else { "picker" });
+    context.data(|data| data.get_temp(id))
 }

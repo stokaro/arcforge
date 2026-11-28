@@ -102,6 +102,7 @@ pub(crate) struct Session {
     saved_copy: PathBuf,
     entry_menu_click_sent: bool,
     rename_input_sent: bool,
+    encoding_clicks: u8,
     pending_input: VecDeque<egui::Event>,
 }
 
@@ -145,6 +146,7 @@ impl Session {
             saved_copy,
             entry_menu_click_sent: false,
             rename_input_sent: false,
+            encoding_clicks: 0,
             pending_input: VecDeque::new(),
         })
     }
@@ -221,15 +223,18 @@ impl Session {
                     && let Some(pos) = workspace.capture_entry_menu_position()
                 {
                     self.entry_menu_click_sent = true;
-                    self.pending_input.push_back(egui::Event::PointerMoved(pos));
-                    for pressed in [true, false] {
-                        self.pending_input.push_back(egui::Event::PointerButton {
-                            pos,
-                            button: egui::PointerButton::Secondary,
-                            pressed,
-                            modifiers: egui::Modifiers::NONE,
-                        });
-                    }
+                    self.queue_click(pos, egui::PointerButton::Secondary);
+                }
+                if scene == Scene::Cp850Fallback
+                    && self.encoding_clicks < 2
+                    && self.pending_input.is_empty()
+                    && let Some(position) = arcforge_ui_egui::native_capture::cp850_click_position(
+                        context,
+                        self.encoding_clicks == 1,
+                    )
+                {
+                    self.queue_click(position, egui::PointerButton::Primary);
+                    self.encoding_clicks += 1;
                 }
                 if scene == Scene::StagedRename
                     && !self.rename_input_sent
@@ -374,6 +379,18 @@ impl Session {
             input.events.push(event);
         }
     }
+
+    fn queue_click(&mut self, pos: egui::Pos2, button: egui::PointerButton) {
+        self.pending_input.push_back(egui::Event::PointerMoved(pos));
+        for pressed in [true, false] {
+            self.pending_input.push_back(egui::Event::PointerButton {
+                pos,
+                button,
+                pressed,
+                modifiers: egui::Modifiers::NONE,
+            });
+        }
+    }
 }
 
 fn scene_metadata(
@@ -455,6 +472,17 @@ fn scene_metadata(
             value["selected_entry_name"] = json!(rename.entry_name);
             value["rename_editor_text"] = json!(rename.editor_text);
             value["pending_renames"] = json!(rename.pending_renames);
+        }
+        ReadyScene::Encoding(encoding) => {
+            value["archive_open"] = json!(true);
+            value["snapshot_id"] = json!(encoding.snapshot_id);
+            value["metadata_revision"] = json!(encoding.metadata_revision);
+            value["selected_entry_id"] = json!(encoding.entry_id);
+            value["selected_entry_name"] = json!(encoding.entry_name);
+            value["raw_name_hex"] = json!(encoding.raw_name_hex);
+            value["filename_encoding"] = json!(encoding.encoding);
+            value["preview_crc32_verified"] = json!(true);
+            value["preview_bytes"] = json!(encoding.preview_bytes);
         }
         ReadyScene::Editing(edit) => {
             value["archive_open"] = json!(true);
