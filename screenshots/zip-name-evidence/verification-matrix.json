@@ -1,0 +1,964 @@
+{
+  "schema_version": 1,
+  "description": "Review summary derived from original native CI artifacts; not a replacement for raw capture-run or scene metadata.",
+  "workflow_run_id": "46168077422",
+  "workflow_run_attempt": "1",
+  "workflow_url": "https://github.com/stokaro/arcforge/actions/runs/46168077422",
+  "source_commit": "d23e61408a033ad28688d7e5b435f13062d4ff62",
+  "source_tree": "474906ef46ecd0e4fd6be8a93c60446d52a59c02",
+  "source_dirty": false,
+  "pull_request_head": "33b382c2bdb6990bea56bed65af42271d3b227e4",
+  "pull_request_base": "392941d714065026ba0b07a53d294e240a149baa",
+  "all_nine_workflow_jobs_succeeded": true,
+  "build_profile": "debug with native-capture; production Glow renderer",
+  "committed_source_sha256": {
+    "xtask/src/gui_capture.rs": "cab817daa82730e7775d4451fd83a513994b15811c602e23d320114bddb11ded",
+    "apps/arcforge/src/capture.rs": "f8341bdbac13f14cecf15f9916e96d6301b7c220bc8918a0dee39116e3b0928e",
+    "crates/ui-egui/src/native_capture.rs": "850b9d75c2689a34c362b604f6c170b2c522bfb6db3c8045cd40437de659833d",
+    "crates/ui-egui/src/lib.rs": "870e41f97a51c17ba4ad462185e5391ea0a383011c2cd7f1c20ffde5e11010dc",
+    "scripts/capture_macos_window.swift": "7ce4a37ace07c3996fe9f493c20ec80de483bad90352105099b59ee4c5164248",
+    ".github/workflows/ci.yml": "b70c98024ead4c750be7e7503254ab90acb867b238534bd8629dd9bf90426106",
+    "scripts/generate_name_evidence_fixture.py": "b5e3e3e3fa1d2768273e2416dba31abed6131e905a0cf52036f339f5f6c33750",
+    "tests/fixtures/zip-name-evidence.hex": "960841cddb125f22b2141addafd960487c46b59dbaef0726cae7bc93133fab78"
+  },
+  "platforms": [
+    {
+      "platform": "aarch64-apple-darwin",
+      "target": "aarch64-apple-darwin",
+      "artifact": {
+        "filename": "native-gui-aarch64-apple-darwin.zip",
+        "sha256": "8072ea8e3a13c3de0edd6ab2ce05001c761fcea399bceb2547123a76c6453554",
+        "size_bytes": 5078561,
+        "github_artifact_id": "15271923731",
+        "external_download_digest_checked": true
+      },
+      "runtime": {
+        "architecture": "aarch64",
+        "environment": {
+          "ARCFORGE_CAPTURE_DISPLAY": "GitHub-hosted native desktop session",
+          "GITHUB_ACTIONS": "true",
+          "GITHUB_RUN_ATTEMPT": "1",
+          "GITHUB_RUN_ID": "46168077422",
+          "GITHUB_SHA": "d23e61408a033ad28688d7e5b435f13062d4ff62",
+          "ImageOS": "macos15",
+          "ImageVersion": "20261123.0558.1",
+          "RUNNER_ARCH": "ARM64",
+          "RUNNER_OS": "macOS"
+        },
+        "os": "macos",
+        "os_version": "ProductName:\t\tmacOS\nProductVersion:\t\t15.8.2\nBuildVersion:\t\t24H232",
+        "renderer": "production Glow backend; no offscreen or alternate renderer",
+        "window": "actual native eframe window with shared platform::native_options"
+      },
+      "fonts": {
+        "regular": {
+          "embedded": false,
+          "face_index": 0,
+          "font_name": "System Font",
+          "source_path": "/System/Library/Fonts/SFNS.ttf",
+          "variation_coordinates": [
+            [
+              "wght",
+              400.0
+            ],
+            [
+              "opsz",
+              17.0
+            ]
+          ],
+          "weight": 400.0
+        },
+        "semibold": {
+          "embedded": false,
+          "face_index": 0,
+          "font_name": "System Font",
+          "source_path": "/System/Library/Fonts/SFNS.ttf",
+          "variation_coordinates": [
+            [
+              "wght",
+              600.0
+            ],
+            [
+              "opsz",
+              17.0
+            ]
+          ],
+          "weight": 600.0
+        }
+      },
+      "binary": {
+        "reported_sha256_before_and_after": "da841b999d3a7207bafc2af27a7bf54b89ae62f33ad1cd30ae44d9a6d336786b",
+        "independently_hashed_binary_bytes": false
+      },
+      "fixture_sha256": "772318f3536db2e0e4518762dc70a38a50e29a27308652fa3bbb8bcffb00b5ed",
+      "fixture_unchanged": true,
+      "interaction_evidence": {
+        "control_visible_in_both_scene_metadata": true,
+        "state_transition": [
+          "conflict",
+          "resolved"
+        ],
+        "selected_candidate": "local-unicode:0",
+        "stable_snapshot_revision_and_entry": true,
+        "pending_renames_and_deletions": 0,
+        "input_path_evidence": "source-derived: apps/arcforge/src/capture.rs queues pointer press/release on the candidate radio; crates/ui-egui/src/native_capture.rs waits for the worker-selected name and visible control",
+        "explicit_pointer_receipt_in_capture_metadata": false
+      },
+      "provenance_sha256": "cc3510fb0dd12574b8dd12b79171f1dfbe1e039879847d3f9020ba3a7210b6bd",
+      "verifier_sha256": "dd4fb5bf2b36d02de3fa12d7b9dba396249a7107fae277ee8073f2556a8e922e",
+      "independent_verifier_passed": true,
+      "both_images_visually_inspected": true,
+      "committed_gallery": false,
+      "scenes": [
+        {
+          "scene": "14-filename-conflict",
+          "image_sha256": "d5d51111302ce0a897584ac98701f5290bc521973187feb5114af2cebe7abb78",
+          "metadata_sha256": "95989df100cbb05a885e56976ec86b6635353c55d25e55e707f6a7092c5d02af",
+          "pixel_dimensions": [
+            1280,
+            880
+          ],
+          "capture_kind": "native-window",
+          "native_window_chrome": true,
+          "state": {
+            "filename_state": "conflict",
+            "filename_candidate_count": 2,
+            "filename_selected_candidate": null,
+            "filename_control_visible": true,
+            "snapshot_id": "c55-18ec443a3c3dcba0-3",
+            "metadata_revision": "a8042a490483dc06420c8c2de8d8f5042d0469547ad96134c20022065c4abec6",
+            "selected_entry_id": 0,
+            "selected_entry_name": "Central name.txt",
+            "pending_renames": 0,
+            "pending_deletions": 0,
+            "process_id": 3157,
+            "pixels_per_point": 1.0,
+            "theme": "light"
+          }
+        },
+        {
+          "scene": "15-filename-selected",
+          "image_sha256": "ba6a48a9708cf20056b1fc5680fbc9c1ee4386d5f77bff628ddaafa6c0f4d7e4",
+          "metadata_sha256": "829f6cea42b9f13323121de1f5dfb8f34c28e6645e47c2e60b2afd66e41deb5c",
+          "pixel_dimensions": [
+            1280,
+            880
+          ],
+          "capture_kind": "native-window",
+          "native_window_chrome": true,
+          "state": {
+            "filename_state": "resolved",
+            "filename_candidate_count": 2,
+            "filename_selected_candidate": "local-unicode:0",
+            "filename_control_visible": true,
+            "snapshot_id": "c55-18ec443a3c3dcba0-3",
+            "metadata_revision": "a8042a490483dc06420c8c2de8d8f5042d0469547ad96134c20022065c4abec6",
+            "selected_entry_id": 0,
+            "selected_entry_name": "Local name.txt",
+            "pending_renames": 0,
+            "pending_deletions": 0,
+            "process_id": 3157,
+            "pixels_per_point": 1.0,
+            "theme": "light"
+          }
+        }
+      ]
+    },
+    {
+      "platform": "aarch64-pc-windows-msvc",
+      "target": "aarch64-pc-windows-msvc",
+      "artifact": {
+        "filename": "native-gui-aarch64-pc-windows-msvc.zip",
+        "sha256": "c609cccb5aa2d1ce1162d4a826e4812eb5979a0c70866f08ac4521b70730ddb7",
+        "size_bytes": 2029627,
+        "github_artifact_id": "15272184499",
+        "external_download_digest_checked": true
+      },
+      "runtime": {
+        "architecture": "aarch64",
+        "environment": {
+          "ARCFORGE_CAPTURE_DISPLAY": "GitHub-hosted native desktop session",
+          "ARCFORGE_CAPTURE_GL_DRIVER": "Mesa 26.3.1 llvmpipe; software OpenGL; CI-only WGL driver",
+          "ARCFORGE_CAPTURE_GL_LIBRARY_PATH": "C:\\a\\arcforge\\arcforge\\target\\aarch64-pc-windows-msvc\\debug\\opengl32.dll",
+          "ARCFORGE_CAPTURE_GL_LIBRARY_SHA256": "7cd18f3d4e1a62d38951f19063d7d0017526c05d024490507357b2272860f55c",
+          "ARCFORGE_CAPTURE_GL_LICENSES": "Mesa component licenses (mostly MIT); LLVM Apache-2.0 WITH LLVM-exception",
+          "ARCFORGE_CAPTURE_GL_PACKAGE_SHA256": "c74c960c0416f3fa7f55dd877c34bbb1408f097cdf20a5638cd10ac1c90ae3c5",
+          "ARCFORGE_CAPTURE_GL_SOURCE_COMMIT": "73f7cfb6d2ec725d1c036c33eba62f420f87818e",
+          "GITHUB_ACTIONS": "true",
+          "GITHUB_RUN_ATTEMPT": "1",
+          "GITHUB_RUN_ID": "46168077422",
+          "GITHUB_SHA": "d23e61408a033ad28688d7e5b435f13062d4ff62",
+          "ImageOS": "win11-vs2026-arm64",
+          "ImageVersion": "20261123.225.2",
+          "RUNNER_ARCH": "ARM64",
+          "RUNNER_OS": "Windows"
+        },
+        "os": "windows",
+        "os_version": "Microsoft Windows [Version 10.0.26200.9974]",
+        "renderer": "production Glow backend; no offscreen or alternate renderer",
+        "window": "actual native eframe window with shared platform::native_options"
+      },
+      "fonts": {
+        "regular": {
+          "embedded": false,
+          "face_index": 0,
+          "font_name": "Segoe UI",
+          "source_path": "C:\\Windows\\Fonts\\segoeui.ttf",
+          "variation_coordinates": [],
+          "weight": 400.0
+        },
+        "semibold": {
+          "embedded": false,
+          "face_index": 0,
+          "font_name": "Segoe UI Semibold",
+          "source_path": "C:\\Windows\\Fonts\\seguisb.ttf",
+          "variation_coordinates": [],
+          "weight": 600.0
+        }
+      },
+      "binary": {
+        "reported_sha256_before_and_after": "0ce20e1efbc9c4dac6e7c0aad2fc12d7fcb960b90f4618af06337a559cda1048",
+        "independently_hashed_binary_bytes": false
+      },
+      "fixture_sha256": "772318f3536db2e0e4518762dc70a38a50e29a27308652fa3bbb8bcffb00b5ed",
+      "fixture_unchanged": true,
+      "interaction_evidence": {
+        "control_visible_in_both_scene_metadata": true,
+        "state_transition": [
+          "conflict",
+          "resolved"
+        ],
+        "selected_candidate": "local-unicode:0",
+        "stable_snapshot_revision_and_entry": true,
+        "pending_renames_and_deletions": 0,
+        "input_path_evidence": "source-derived: apps/arcforge/src/capture.rs queues pointer press/release on the candidate radio; crates/ui-egui/src/native_capture.rs waits for the worker-selected name and visible control",
+        "explicit_pointer_receipt_in_capture_metadata": false
+      },
+      "provenance_sha256": "09e1f6ac2ac7d599992c7329c8ef052183dc7b1886eb4fd9c9cdcd32b419c3bd",
+      "verifier_sha256": "dd4fb5bf2b36d02de3fa12d7b9dba396249a7107fae277ee8073f2556a8e922e",
+      "independent_verifier_passed": true,
+      "both_images_visually_inspected": true,
+      "committed_gallery": false,
+      "scenes": [
+        {
+          "scene": "14-filename-conflict",
+          "image_sha256": "252ead254a67b922e8bab586ccb1aa8d971418b2319fe4061db9edf0b17a9536",
+          "metadata_sha256": "72cbe07e4f1e95f2700d74afe42371ec079e49842861ab9e80c47d3d205e057a",
+          "pixel_dimensions": [
+            1024,
+            768
+          ],
+          "capture_kind": "native-client-area",
+          "native_window_chrome": false,
+          "state": {
+            "filename_state": "conflict",
+            "filename_candidate_count": 2,
+            "filename_selected_candidate": null,
+            "filename_control_visible": true,
+            "snapshot_id": "fd8-18ec444bc0463a70-3",
+            "metadata_revision": "a8042a490483dc06420c8c2de8d8f5042d0469547ad96134c20022065c4abec6",
+            "selected_entry_id": 0,
+            "selected_entry_name": "Central name.txt",
+            "pending_renames": 0,
+            "pending_deletions": 0,
+            "process_id": 4056,
+            "pixels_per_point": 1.0,
+            "theme": "light"
+          }
+        },
+        {
+          "scene": "15-filename-selected",
+          "image_sha256": "b42532851a02454f38c6fda5dd991b5ac7fe7d833e71fe5eb77463d94b64e1ad",
+          "metadata_sha256": "4968506445e6fb1907ad6e63fd0b97086e8aef3db4b5f5f2ac108c0d92ada6f8",
+          "pixel_dimensions": [
+            1024,
+            768
+          ],
+          "capture_kind": "native-client-area",
+          "native_window_chrome": false,
+          "state": {
+            "filename_state": "resolved",
+            "filename_candidate_count": 2,
+            "filename_selected_candidate": "local-unicode:0",
+            "filename_control_visible": true,
+            "snapshot_id": "fd8-18ec444bc0463a70-3",
+            "metadata_revision": "a8042a490483dc06420c8c2de8d8f5042d0469547ad96134c20022065c4abec6",
+            "selected_entry_id": 0,
+            "selected_entry_name": "Local name.txt",
+            "pending_renames": 0,
+            "pending_deletions": 0,
+            "process_id": 4056,
+            "pixels_per_point": 1.0,
+            "theme": "light"
+          }
+        }
+      ]
+    },
+    {
+      "platform": "aarch64-unknown-linux-gnu",
+      "target": "aarch64-unknown-linux-gnu",
+      "artifact": {
+        "filename": "native-gui-aarch64-unknown-linux-gnu.zip",
+        "sha256": "7d384f71809f8b33b1d8ad944268a0f4b99b61c7a6c282e9ccf7e836a7381544",
+        "size_bytes": 2469321,
+        "github_artifact_id": "15272214201",
+        "external_download_digest_checked": true
+      },
+      "runtime": {
+        "architecture": "aarch64",
+        "environment": {
+          "ARCFORGE_CAPTURE_DISPLAY": "Xvfb X11; Mesa software OpenGL requested",
+          "DISPLAY": ":99",
+          "GITHUB_ACTIONS": "true",
+          "GITHUB_RUN_ATTEMPT": "1",
+          "GITHUB_RUN_ID": "46168077422",
+          "GITHUB_SHA": "d23e61408a033ad28688d7e5b435f13062d4ff62",
+          "ImageOS": "ubuntu24-arm64",
+          "ImageVersion": "20261122.193.1",
+          "LIBGL_ALWAYS_SOFTWARE": "1",
+          "RUNNER_ARCH": "ARM64",
+          "RUNNER_OS": "Linux"
+        },
+        "os": "linux",
+        "os_version": "Linux runnervmu7lcj 7.0.0-1020-azure #21~24.04.2-Ubuntu SMP PREEMPT Tue Nov 10 01:19:17 UTC 2026 aarch64 aarch64 aarch64 GNU/Linux",
+        "renderer": "production Glow backend; no offscreen or alternate renderer",
+        "window": "actual native eframe window with shared platform::native_options"
+      },
+      "fonts": {
+        "regular": {
+          "embedded": true,
+          "face_index": 0,
+          "font_name": "Open Sans",
+          "source_path": "crates/ui-egui/assets/fonts/OpenSans-Regular.ttf",
+          "variation_coordinates": [],
+          "weight": 400.0
+        },
+        "semibold": {
+          "embedded": true,
+          "face_index": 0,
+          "font_name": "Open Sans Semibold",
+          "source_path": "crates/ui-egui/assets/fonts/OpenSans-Semibold.ttf",
+          "variation_coordinates": [],
+          "weight": 600.0
+        }
+      },
+      "binary": {
+        "reported_sha256_before_and_after": "922eff2909e391e50ae5d82a68dadb258f44f8308b3be16d8f6bf3a53a1fee0c",
+        "independently_hashed_binary_bytes": false
+      },
+      "fixture_sha256": "772318f3536db2e0e4518762dc70a38a50e29a27308652fa3bbb8bcffb00b5ed",
+      "fixture_unchanged": true,
+      "interaction_evidence": {
+        "control_visible_in_both_scene_metadata": true,
+        "state_transition": [
+          "conflict",
+          "resolved"
+        ],
+        "selected_candidate": "local-unicode:0",
+        "stable_snapshot_revision_and_entry": true,
+        "pending_renames_and_deletions": 0,
+        "input_path_evidence": "source-derived: apps/arcforge/src/capture.rs queues pointer press/release on the candidate radio; crates/ui-egui/src/native_capture.rs waits for the worker-selected name and visible control",
+        "explicit_pointer_receipt_in_capture_metadata": false
+      },
+      "provenance_sha256": "7a111156c2c8a7731c41d0018b925aae7a427668318b6835398b970d5f4637a3",
+      "verifier_sha256": "dd4fb5bf2b36d02de3fa12d7b9dba396249a7107fae277ee8073f2556a8e922e",
+      "independent_verifier_passed": true,
+      "both_images_visually_inspected": true,
+      "committed_gallery": false,
+      "scenes": [
+        {
+          "scene": "14-filename-conflict",
+          "image_sha256": "0f518b6697230a517c65af01b2e758f85bc27856d69e9e4f8194252590dddaa6",
+          "metadata_sha256": "f203d0e8eecfc6d7917b87145748af01da3aa448283470a6a75055f1ece4f66e",
+          "pixel_dimensions": [
+            1280,
+            800
+          ],
+          "capture_kind": "native-client-area",
+          "native_window_chrome": false,
+          "state": {
+            "filename_state": "conflict",
+            "filename_candidate_count": 2,
+            "filename_selected_candidate": null,
+            "filename_control_visible": true,
+            "snapshot_id": "11c7-18ec443c3e306b23-3",
+            "metadata_revision": "a8042a490483dc06420c8c2de8d8f5042d0469547ad96134c20022065c4abec6",
+            "selected_entry_id": 0,
+            "selected_entry_name": "Central name.txt",
+            "pending_renames": 0,
+            "pending_deletions": 0,
+            "process_id": 4551,
+            "pixels_per_point": 1.0,
+            "theme": "light"
+          }
+        },
+        {
+          "scene": "15-filename-selected",
+          "image_sha256": "607b55e3f8a2da821b986fdf3c7e361ece774245c2dd9871c7c4068cb67d28ee",
+          "metadata_sha256": "5f9b34dce69792ec032f2faf4da438e31d91e7406f5393028d86c08ac354d03b",
+          "pixel_dimensions": [
+            1280,
+            800
+          ],
+          "capture_kind": "native-client-area",
+          "native_window_chrome": false,
+          "state": {
+            "filename_state": "resolved",
+            "filename_candidate_count": 2,
+            "filename_selected_candidate": "local-unicode:0",
+            "filename_control_visible": true,
+            "snapshot_id": "11c7-18ec443c3e306b23-3",
+            "metadata_revision": "a8042a490483dc06420c8c2de8d8f5042d0469547ad96134c20022065c4abec6",
+            "selected_entry_id": 0,
+            "selected_entry_name": "Local name.txt",
+            "pending_renames": 0,
+            "pending_deletions": 0,
+            "process_id": 4551,
+            "pixels_per_point": 1.0,
+            "theme": "light"
+          }
+        }
+      ]
+    },
+    {
+      "platform": "macos-26-aarch64-apple-darwin",
+      "target": "aarch64-apple-darwin",
+      "artifact": {
+        "filename": "native-gui-macos-26-aarch64-apple-darwin.zip",
+        "sha256": "6f146b9c5916e5a0ea4579d4d291f13243413491bf00083d9d606bda1a1cb22f",
+        "size_bytes": 5190187,
+        "github_artifact_id": "15272393252",
+        "external_download_digest_checked": true
+      },
+      "runtime": {
+        "architecture": "aarch64",
+        "environment": {
+          "ARCFORGE_CAPTURE_DISPLAY": "GitHub-hosted macOS 26 native desktop session",
+          "GITHUB_ACTIONS": "true",
+          "GITHUB_RUN_ATTEMPT": "1",
+          "GITHUB_RUN_ID": "46168077422",
+          "GITHUB_SHA": "d23e61408a033ad28688d7e5b435f13062d4ff62",
+          "ImageOS": "macos26",
+          "ImageVersion": "20261117.0516.1",
+          "RUNNER_ARCH": "ARM64",
+          "RUNNER_OS": "macOS"
+        },
+        "os": "macos",
+        "os_version": "ProductName:\t\tmacOS\nProductVersion:\t\t26.7.2\nBuildVersion:\t\t25G332",
+        "renderer": "production Glow backend; no offscreen or alternate renderer",
+        "window": "actual native eframe window with shared platform::native_options"
+      },
+      "fonts": {
+        "regular": {
+          "embedded": false,
+          "face_index": 0,
+          "font_name": "System Font",
+          "source_path": "/System/Library/Fonts/SFNS.ttf",
+          "variation_coordinates": [
+            [
+              "wght",
+              400.0
+            ],
+            [
+              "opsz",
+              17.0
+            ]
+          ],
+          "weight": 400.0
+        },
+        "semibold": {
+          "embedded": false,
+          "face_index": 0,
+          "font_name": "System Font",
+          "source_path": "/System/Library/Fonts/SFNS.ttf",
+          "variation_coordinates": [
+            [
+              "wght",
+              600.0
+            ],
+            [
+              "opsz",
+              17.0
+            ]
+          ],
+          "weight": 600.0
+        }
+      },
+      "binary": {
+        "reported_sha256_before_and_after": "b9170ab81e424b26e5d316b52948db72a144adaf7237569f8b9bcbe67e9992fd",
+        "independently_hashed_binary_bytes": false
+      },
+      "fixture_sha256": "772318f3536db2e0e4518762dc70a38a50e29a27308652fa3bbb8bcffb00b5ed",
+      "fixture_unchanged": true,
+      "interaction_evidence": {
+        "control_visible_in_both_scene_metadata": true,
+        "state_transition": [
+          "conflict",
+          "resolved"
+        ],
+        "selected_candidate": "local-unicode:0",
+        "stable_snapshot_revision_and_entry": true,
+        "pending_renames_and_deletions": 0,
+        "input_path_evidence": "source-derived: apps/arcforge/src/capture.rs queues pointer press/release on the candidate radio; crates/ui-egui/src/native_capture.rs waits for the worker-selected name and visible control",
+        "explicit_pointer_receipt_in_capture_metadata": false
+      },
+      "provenance_sha256": "ef09527e0eb15ac5a44133d0b1af1b37054e7d89136c61b52f9fcd2a2cc3d4e4",
+      "verifier_sha256": "dd4fb5bf2b36d02de3fa12d7b9dba396249a7107fae277ee8073f2556a8e922e",
+      "independent_verifier_passed": true,
+      "both_images_visually_inspected": true,
+      "committed_gallery": true,
+      "scenes": [
+        {
+          "scene": "14-filename-conflict",
+          "image_sha256": "16621b7bb26ee27c3f5f78914010abb7dae92e424d49dd3d75a8ce6573a0582b",
+          "metadata_sha256": "3465fc3abae89cae981a29d7708932891376792a51c7acf3bf82eb149bb82dbd",
+          "pixel_dimensions": [
+            1280,
+            884
+          ],
+          "capture_kind": "native-window",
+          "native_window_chrome": true,
+          "state": {
+            "filename_state": "conflict",
+            "filename_candidate_count": 2,
+            "filename_selected_candidate": null,
+            "filename_control_visible": true,
+            "snapshot_id": "607-18ec441ef3f57638-3",
+            "metadata_revision": "a8042a490483dc06420c8c2de8d8f5042d0469547ad96134c20022065c4abec6",
+            "selected_entry_id": 0,
+            "selected_entry_name": "Central name.txt",
+            "pending_renames": 0,
+            "pending_deletions": 0,
+            "process_id": 1543,
+            "pixels_per_point": 1.0,
+            "theme": "light"
+          }
+        },
+        {
+          "scene": "15-filename-selected",
+          "image_sha256": "3bb9fc1c108c273cad32ae8b2a3efbfd8b7720247d550c83ec5f53fedd98d2c7",
+          "metadata_sha256": "297ca37802623a0699b3e98eb37a466efe6678acf9b6d6f5f5a48aaed26de8fa",
+          "pixel_dimensions": [
+            1280,
+            884
+          ],
+          "capture_kind": "native-window",
+          "native_window_chrome": true,
+          "state": {
+            "filename_state": "resolved",
+            "filename_candidate_count": 2,
+            "filename_selected_candidate": "local-unicode:0",
+            "filename_control_visible": true,
+            "snapshot_id": "607-18ec441ef3f57638-3",
+            "metadata_revision": "a8042a490483dc06420c8c2de8d8f5042d0469547ad96134c20022065c4abec6",
+            "selected_entry_id": 0,
+            "selected_entry_name": "Local name.txt",
+            "pending_renames": 0,
+            "pending_deletions": 0,
+            "process_id": 1543,
+            "pixels_per_point": 1.0,
+            "theme": "light"
+          }
+        }
+      ]
+    },
+    {
+      "platform": "x86_64-apple-darwin",
+      "target": "x86_64-apple-darwin",
+      "artifact": {
+        "filename": "native-gui-x86_64-apple-darwin.zip",
+        "sha256": "d13b3405ee1a5b9d9ef67fa0161bc19a33ad85125e22a8682ff5385213e3e477",
+        "size_bytes": 5055581,
+        "github_artifact_id": "15272507805",
+        "external_download_digest_checked": true
+      },
+      "runtime": {
+        "architecture": "x86_64",
+        "environment": {
+          "ARCFORGE_CAPTURE_DISPLAY": "GitHub-hosted native desktop session",
+          "GITHUB_ACTIONS": "true",
+          "GITHUB_RUN_ATTEMPT": "1",
+          "GITHUB_RUN_ID": "46168077422",
+          "GITHUB_SHA": "d23e61408a033ad28688d7e5b435f13062d4ff62",
+          "ImageOS": "macos15",
+          "ImageVersion": "20260824.0482.1",
+          "RUNNER_ARCH": "X64",
+          "RUNNER_OS": "macOS"
+        },
+        "os": "macos",
+        "os_version": "ProductName:\t\tmacOS\nProductVersion:\t\t15.7.9\nBuildVersion:\t\t24G830",
+        "renderer": "production Glow backend; no offscreen or alternate renderer",
+        "window": "actual native eframe window with shared platform::native_options"
+      },
+      "fonts": {
+        "regular": {
+          "embedded": false,
+          "face_index": 0,
+          "font_name": "System Font",
+          "source_path": "/System/Library/Fonts/SFNS.ttf",
+          "variation_coordinates": [
+            [
+              "wght",
+              400.0
+            ],
+            [
+              "opsz",
+              17.0
+            ]
+          ],
+          "weight": 400.0
+        },
+        "semibold": {
+          "embedded": false,
+          "face_index": 0,
+          "font_name": "System Font",
+          "source_path": "/System/Library/Fonts/SFNS.ttf",
+          "variation_coordinates": [
+            [
+              "wght",
+              600.0
+            ],
+            [
+              "opsz",
+              17.0
+            ]
+          ],
+          "weight": 600.0
+        }
+      },
+      "binary": {
+        "reported_sha256_before_and_after": "63fde122570139e6b5a4be1ba0925e6b8ee52a0b9ac1c757542171221648cd96",
+        "independently_hashed_binary_bytes": false
+      },
+      "fixture_sha256": "772318f3536db2e0e4518762dc70a38a50e29a27308652fa3bbb8bcffb00b5ed",
+      "fixture_unchanged": true,
+      "interaction_evidence": {
+        "control_visible_in_both_scene_metadata": true,
+        "state_transition": [
+          "conflict",
+          "resolved"
+        ],
+        "selected_candidate": "local-unicode:0",
+        "stable_snapshot_revision_and_entry": true,
+        "pending_renames_and_deletions": 0,
+        "input_path_evidence": "source-derived: apps/arcforge/src/capture.rs queues pointer press/release on the candidate radio; crates/ui-egui/src/native_capture.rs waits for the worker-selected name and visible control",
+        "explicit_pointer_receipt_in_capture_metadata": false
+      },
+      "provenance_sha256": "9f66a5fbca5931b76060ad81956cf00bed6bff926623586d0dcdcc6161a9858f",
+      "verifier_sha256": "dd4fb5bf2b36d02de3fa12d7b9dba396249a7107fae277ee8073f2556a8e922e",
+      "independent_verifier_passed": true,
+      "both_images_visually_inspected": true,
+      "committed_gallery": false,
+      "scenes": [
+        {
+          "scene": "14-filename-conflict",
+          "image_sha256": "f5c1d340b0215a17a8386ebcfbb0d5383d4f1e41ef2c4dd8cc343db30b63ac64",
+          "metadata_sha256": "61eebac488846bc2e94e0df2adc8a504a973ea82f591d1754de88896d27aa8d2",
+          "pixel_dimensions": [
+            1280,
+            880
+          ],
+          "capture_kind": "native-window",
+          "native_window_chrome": true,
+          "state": {
+            "filename_state": "conflict",
+            "filename_candidate_count": 2,
+            "filename_selected_candidate": null,
+            "filename_control_visible": true,
+            "snapshot_id": "7096-18ec4452fbb8af28-3",
+            "metadata_revision": "a8042a490483dc06420c8c2de8d8f5042d0469547ad96134c20022065c4abec6",
+            "selected_entry_id": 0,
+            "selected_entry_name": "Central name.txt",
+            "pending_renames": 0,
+            "pending_deletions": 0,
+            "process_id": 28822,
+            "pixels_per_point": 1.0,
+            "theme": "light"
+          }
+        },
+        {
+          "scene": "15-filename-selected",
+          "image_sha256": "e8375421c9f657eedd207be7d24e581ae1a30635059c79d73cb9528cf6d9b307",
+          "metadata_sha256": "1c6e120c31bd47df9a642269ca7bc962fc9705bc1ab2ddf8029389387b06098e",
+          "pixel_dimensions": [
+            1280,
+            880
+          ],
+          "capture_kind": "native-window",
+          "native_window_chrome": true,
+          "state": {
+            "filename_state": "resolved",
+            "filename_candidate_count": 2,
+            "filename_selected_candidate": "local-unicode:0",
+            "filename_control_visible": true,
+            "snapshot_id": "7096-18ec4452fbb8af28-3",
+            "metadata_revision": "a8042a490483dc06420c8c2de8d8f5042d0469547ad96134c20022065c4abec6",
+            "selected_entry_id": 0,
+            "selected_entry_name": "Local name.txt",
+            "pending_renames": 0,
+            "pending_deletions": 0,
+            "process_id": 28822,
+            "pixels_per_point": 1.0,
+            "theme": "light"
+          }
+        }
+      ]
+    },
+    {
+      "platform": "x86_64-pc-windows-msvc",
+      "target": "x86_64-pc-windows-msvc",
+      "artifact": {
+        "filename": "native-gui-x86_64-pc-windows-msvc.zip",
+        "sha256": "be319c11e3bcd53b4abd3ceb7bf8ed3bc7b3dd8b66b959540e89a4ca538440c3",
+        "size_bytes": 2029557,
+        "github_artifact_id": "15272234374",
+        "external_download_digest_checked": true
+      },
+      "runtime": {
+        "architecture": "x86_64",
+        "environment": {
+          "ARCFORGE_CAPTURE_DISPLAY": "GitHub-hosted native desktop session",
+          "ARCFORGE_CAPTURE_GL_DRIVER": "Mesa 26.3.1 llvmpipe; software OpenGL; CI-only WGL driver",
+          "ARCFORGE_CAPTURE_GL_LIBRARY_PATH": "D:\\a\\arcforge\\arcforge\\target\\x86_64-pc-windows-msvc\\debug\\opengl32.dll",
+          "ARCFORGE_CAPTURE_GL_LIBRARY_SHA256": "7b3235a70bf390d6b15cd3877fa63d3bd303117f162a329ce48f7af5068a4b3b",
+          "ARCFORGE_CAPTURE_GL_LICENSES": "Mesa component licenses (mostly MIT); LLVM Apache-2.0 WITH LLVM-exception",
+          "ARCFORGE_CAPTURE_GL_PACKAGE_SHA256": "08145a3717e0c1be0d97b74b53070f14eb39cb2f7de22f84fe20d1a581299c12",
+          "ARCFORGE_CAPTURE_GL_SOURCE_COMMIT": "73f7cfb6d2ec725d1c036c33eba62f420f87818e",
+          "GITHUB_ACTIONS": "true",
+          "GITHUB_RUN_ATTEMPT": "1",
+          "GITHUB_RUN_ID": "46168077422",
+          "GITHUB_SHA": "d23e61408a033ad28688d7e5b435f13062d4ff62",
+          "ImageOS": "win25-vs2026",
+          "ImageVersion": "20261123.321.1",
+          "RUNNER_ARCH": "X64",
+          "RUNNER_OS": "Windows"
+        },
+        "os": "windows",
+        "os_version": "Microsoft Windows [Version 10.0.26100.33828]",
+        "renderer": "production Glow backend; no offscreen or alternate renderer",
+        "window": "actual native eframe window with shared platform::native_options"
+      },
+      "fonts": {
+        "regular": {
+          "embedded": false,
+          "face_index": 0,
+          "font_name": "Segoe UI",
+          "source_path": "C:\\Windows\\Fonts\\segoeui.ttf",
+          "variation_coordinates": [],
+          "weight": 400.0
+        },
+        "semibold": {
+          "embedded": false,
+          "face_index": 0,
+          "font_name": "Segoe UI Semibold",
+          "source_path": "C:\\Windows\\Fonts\\seguisb.ttf",
+          "variation_coordinates": [],
+          "weight": 600.0
+        }
+      },
+      "binary": {
+        "reported_sha256_before_and_after": "75c710b0da55815dabda505e4612fcb87951efd51df7b4582852b1d9e375dfaa",
+        "independently_hashed_binary_bytes": false
+      },
+      "fixture_sha256": "772318f3536db2e0e4518762dc70a38a50e29a27308652fa3bbb8bcffb00b5ed",
+      "fixture_unchanged": true,
+      "interaction_evidence": {
+        "control_visible_in_both_scene_metadata": true,
+        "state_transition": [
+          "conflict",
+          "resolved"
+        ],
+        "selected_candidate": "local-unicode:0",
+        "stable_snapshot_revision_and_entry": true,
+        "pending_renames_and_deletions": 0,
+        "input_path_evidence": "source-derived: apps/arcforge/src/capture.rs queues pointer press/release on the candidate radio; crates/ui-egui/src/native_capture.rs waits for the worker-selected name and visible control",
+        "explicit_pointer_receipt_in_capture_metadata": false
+      },
+      "provenance_sha256": "5b20089fbf82e9f93d159139de549af97e22425a6eab286955d031b15d5f0f7d",
+      "verifier_sha256": "dd4fb5bf2b36d02de3fa12d7b9dba396249a7107fae277ee8073f2556a8e922e",
+      "independent_verifier_passed": true,
+      "both_images_visually_inspected": true,
+      "committed_gallery": true,
+      "scenes": [
+        {
+          "scene": "14-filename-conflict",
+          "image_sha256": "252ead254a67b922e8bab586ccb1aa8d971418b2319fe4061db9edf0b17a9536",
+          "metadata_sha256": "55585fb5ae688b0952d840d9ac735c45f76ccd9ea92117d3bf2fa4d9a9e7c461",
+          "pixel_dimensions": [
+            1024,
+            768
+          ],
+          "capture_kind": "native-client-area",
+          "native_window_chrome": false,
+          "state": {
+            "filename_state": "conflict",
+            "filename_candidate_count": 2,
+            "filename_selected_candidate": null,
+            "filename_control_visible": true,
+            "snapshot_id": "2198-18ec4447597ca8f0-3",
+            "metadata_revision": "a8042a490483dc06420c8c2de8d8f5042d0469547ad96134c20022065c4abec6",
+            "selected_entry_id": 0,
+            "selected_entry_name": "Central name.txt",
+            "pending_renames": 0,
+            "pending_deletions": 0,
+            "process_id": 8600,
+            "pixels_per_point": 1.0,
+            "theme": "light"
+          }
+        },
+        {
+          "scene": "15-filename-selected",
+          "image_sha256": "b42532851a02454f38c6fda5dd991b5ac7fe7d833e71fe5eb77463d94b64e1ad",
+          "metadata_sha256": "6990802e7f42e3ca23b79bf201be2123217c8191838071a5c24fcef2d61b7c6f",
+          "pixel_dimensions": [
+            1024,
+            768
+          ],
+          "capture_kind": "native-client-area",
+          "native_window_chrome": false,
+          "state": {
+            "filename_state": "resolved",
+            "filename_candidate_count": 2,
+            "filename_selected_candidate": "local-unicode:0",
+            "filename_control_visible": true,
+            "snapshot_id": "2198-18ec4447597ca8f0-3",
+            "metadata_revision": "a8042a490483dc06420c8c2de8d8f5042d0469547ad96134c20022065c4abec6",
+            "selected_entry_id": 0,
+            "selected_entry_name": "Local name.txt",
+            "pending_renames": 0,
+            "pending_deletions": 0,
+            "process_id": 8600,
+            "pixels_per_point": 1.0,
+            "theme": "light"
+          }
+        }
+      ]
+    },
+    {
+      "platform": "x86_64-unknown-linux-gnu",
+      "target": "x86_64-unknown-linux-gnu",
+      "artifact": {
+        "filename": "native-gui-x86_64-unknown-linux-gnu.zip",
+        "sha256": "941becd14f8025d9596a78ce14b1cbb5e05fe51cee1369fd998832235a9d45a1",
+        "size_bytes": 2463262,
+        "github_artifact_id": "15272581130",
+        "external_download_digest_checked": true
+      },
+      "runtime": {
+        "architecture": "x86_64",
+        "environment": {
+          "ARCFORGE_CAPTURE_DISPLAY": "Xvfb X11; Mesa software OpenGL requested",
+          "DISPLAY": ":99",
+          "GITHUB_ACTIONS": "true",
+          "GITHUB_RUN_ATTEMPT": "1",
+          "GITHUB_RUN_ID": "46168077422",
+          "GITHUB_SHA": "d23e61408a033ad28688d7e5b435f13062d4ff62",
+          "ImageOS": "ubuntu24",
+          "ImageVersion": "20261122.23.1",
+          "LIBGL_ALWAYS_SOFTWARE": "1",
+          "RUNNER_ARCH": "X64",
+          "RUNNER_OS": "Linux"
+        },
+        "os": "linux",
+        "os_version": "Linux runnervm0j63q 7.0.0-1020-azure #21~24.04.2-Ubuntu SMP PREEMPT Tue Nov 10 01:36:36 UTC 2026 x86_64 x86_64 x86_64 GNU/Linux",
+        "renderer": "production Glow backend; no offscreen or alternate renderer",
+        "window": "actual native eframe window with shared platform::native_options"
+      },
+      "fonts": {
+        "regular": {
+          "embedded": true,
+          "face_index": 0,
+          "font_name": "Open Sans",
+          "source_path": "crates/ui-egui/assets/fonts/OpenSans-Regular.ttf",
+          "variation_coordinates": [],
+          "weight": 400.0
+        },
+        "semibold": {
+          "embedded": true,
+          "face_index": 0,
+          "font_name": "Open Sans Semibold",
+          "source_path": "crates/ui-egui/assets/fonts/OpenSans-Semibold.ttf",
+          "variation_coordinates": [],
+          "weight": 600.0
+        }
+      },
+      "binary": {
+        "reported_sha256_before_and_after": "4b250795aa59f301fd247ff66bbc655e5c789c25d2961565134b3a507f6094b7",
+        "independently_hashed_binary_bytes": false
+      },
+      "fixture_sha256": "772318f3536db2e0e4518762dc70a38a50e29a27308652fa3bbb8bcffb00b5ed",
+      "fixture_unchanged": true,
+      "interaction_evidence": {
+        "control_visible_in_both_scene_metadata": true,
+        "state_transition": [
+          "conflict",
+          "resolved"
+        ],
+        "selected_candidate": "local-unicode:0",
+        "stable_snapshot_revision_and_entry": true,
+        "pending_renames_and_deletions": 0,
+        "input_path_evidence": "source-derived: apps/arcforge/src/capture.rs queues pointer press/release on the candidate radio; crates/ui-egui/src/native_capture.rs waits for the worker-selected name and visible control",
+        "explicit_pointer_receipt_in_capture_metadata": false
+      },
+      "provenance_sha256": "b200b5525c5789e02bcc1e125581d9e127b5c8152af4e8242e819d4a9faceaa2",
+      "verifier_sha256": "dd4fb5bf2b36d02de3fa12d7b9dba396249a7107fae277ee8073f2556a8e922e",
+      "independent_verifier_passed": true,
+      "both_images_visually_inspected": true,
+      "committed_gallery": true,
+      "scenes": [
+        {
+          "scene": "14-filename-conflict",
+          "image_sha256": "0a916fda5c6b873b3a2783db7f63d76c42aa51ac832b65b88db47f659d0e0fd7",
+          "metadata_sha256": "3ed3e6c30a8cf2e5ff5d5b835393c22d99b0dad5fb17b4e7227706f328a4732b",
+          "pixel_dimensions": [
+            1280,
+            800
+          ],
+          "capture_kind": "native-client-area",
+          "native_window_chrome": false,
+          "state": {
+            "filename_state": "conflict",
+            "filename_candidate_count": 2,
+            "filename_selected_candidate": null,
+            "filename_control_visible": true,
+            "snapshot_id": "1156-18ec4432c4801779-3",
+            "metadata_revision": "a8042a490483dc06420c8c2de8d8f5042d0469547ad96134c20022065c4abec6",
+            "selected_entry_id": 0,
+            "selected_entry_name": "Central name.txt",
+            "pending_renames": 0,
+            "pending_deletions": 0,
+            "process_id": 4438,
+            "pixels_per_point": 1.0,
+            "theme": "light"
+          }
+        },
+        {
+          "scene": "15-filename-selected",
+          "image_sha256": "a9b9f95bb5d9c85fc8089a4cc7e0763cc2b97b3244f0892eee34e0db6acf0fc1",
+          "metadata_sha256": "0d36567f87befd7200cdcfed5f300a3d5f5adadefb98d83155f20430d323e198",
+          "pixel_dimensions": [
+            1280,
+            800
+          ],
+          "capture_kind": "native-client-area",
+          "native_window_chrome": false,
+          "state": {
+            "filename_state": "resolved",
+            "filename_candidate_count": 2,
+            "filename_selected_candidate": "local-unicode:0",
+            "filename_control_visible": true,
+            "snapshot_id": "1156-18ec4432c4801779-3",
+            "metadata_revision": "a8042a490483dc06420c8c2de8d8f5042d0469547ad96134c20022065c4abec6",
+            "selected_entry_id": 0,
+            "selected_entry_name": "Local name.txt",
+            "pending_renames": 0,
+            "pending_deletions": 0,
+            "process_id": 4438,
+            "pixels_per_point": 1.0,
+            "theme": "light"
+          }
+        }
+      ]
+    }
+  ]
+}

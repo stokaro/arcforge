@@ -1,0 +1,296 @@
+{
+  "schema_version": 1,
+  "source_commit": "d23e61408a033ad28688d7e5b435f13062d4ff62",
+  "source_dirty": false,
+  "workflow_run_id": "46168077422",
+  "workflow_run_attempt": "1",
+  "workflow_url": "https://github.com/stokaro/arcforge/actions/runs/46168077422",
+  "platform": "x86_64-unknown-linux-gnu",
+  "target": "x86_64-unknown-linux-gnu",
+  "artifact": {
+    "filename": "native-gui-x86_64-unknown-linux-gnu.zip",
+    "sha256": "941becd14f8025d9596a78ce14b1cbb5e05fe51cee1369fd998832235a9d45a1",
+    "size_bytes": 2463262,
+    "github_artifact_id": "15272581130",
+    "external_download_digest_checked": true
+  },
+  "capture_run_sha256": "82b94b3f479669183430fae8e3a4e7f9e4e4eabfbf0151e7cb6d75ab17894ce1",
+  "build": {
+    "command": [
+      "cargo",
+      "build",
+      "--locked",
+      "--target",
+      "x86_64-unknown-linux-gnu",
+      "-p",
+      "arcforge",
+      "--features",
+      "native-capture"
+    ],
+    "feature": "native-capture",
+    "profile": "debug",
+    "release_bundle": false
+  },
+  "runtime": {
+    "architecture": "x86_64",
+    "environment": {
+      "ARCFORGE_CAPTURE_DISPLAY": "Xvfb X11; Mesa software OpenGL requested",
+      "DISPLAY": ":99",
+      "GITHUB_ACTIONS": "true",
+      "GITHUB_RUN_ATTEMPT": "1",
+      "GITHUB_RUN_ID": "46168077422",
+      "GITHUB_SHA": "d23e61408a033ad28688d7e5b435f13062d4ff62",
+      "ImageOS": "ubuntu24",
+      "ImageVersion": "20261122.23.1",
+      "LIBGL_ALWAYS_SOFTWARE": "1",
+      "RUNNER_ARCH": "X64",
+      "RUNNER_OS": "Linux"
+    },
+    "os": "linux",
+    "os_version": "Linux runnervm0j63q 7.0.0-1020-azure #21~24.04.2-Ubuntu SMP PREEMPT Tue Nov 10 01:36:36 UTC 2026 x86_64 x86_64 x86_64 GNU/Linux",
+    "renderer": "production Glow backend; no offscreen or alternate renderer",
+    "window": "actual native eframe window with shared platform::native_options"
+  },
+  "binary": {
+    "reported_sha256_before_and_after": "4b250795aa59f301fd247ff66bbc655e5c789c25d2961565134b3a507f6094b7",
+    "independently_hashed_binary_bytes": false
+  },
+  "filename_fixture": {
+    "file": "filename-evidence.zip",
+    "generator": "scripts/generate_name_evidence_fixture.py",
+    "generator_sha256": "b5e3e3e3fa1d2768273e2416dba31abed6131e905a0cf52036f339f5f6c33750",
+    "original_content": true,
+    "sha256": "772318f3536db2e0e4518762dc70a38a50e29a27308652fa3bbb8bcffb00b5ed",
+    "unchanged_after_capture": true,
+    "independent_verification": {
+      "size_bytes": 210,
+      "sha256": "772318f3536db2e0e4518762dc70a38a50e29a27308652fa3bbb8bcffb00b5ed",
+      "raw_name_hex": "6c65676163792e747874",
+      "payload_sha256": "0725b1240af081c87e69f3e0192fbe7eb0ca09e8f8252e69d437925012d83d8d",
+      "payload_crc32_verified": true,
+      "declarations": [
+        {
+          "header": "local",
+          "extra_offset": 0,
+          "display": "Local name.txt",
+          "raw_name_crc32_verified": true
+        },
+        {
+          "header": "central",
+          "extra_offset": 0,
+          "display": "Central name.txt",
+          "raw_name_crc32_verified": true
+        }
+      ]
+    }
+  },
+  "committed_source_sha256": {
+    "xtask/src/gui_capture.rs": "cab817daa82730e7775d4451fd83a513994b15811c602e23d320114bddb11ded",
+    "apps/arcforge/src/capture.rs": "f8341bdbac13f14cecf15f9916e96d6301b7c220bc8918a0dee39116e3b0928e",
+    "crates/ui-egui/src/native_capture.rs": "850b9d75c2689a34c362b604f6c170b2c522bfb6db3c8045cd40437de659833d",
+    "crates/ui-egui/src/lib.rs": "870e41f97a51c17ba4ad462185e5391ea0a383011c2cd7f1c20ffde5e11010dc",
+    "scripts/capture_macos_window.swift": "7ce4a37ace07c3996fe9f493c20ec80de483bad90352105099b59ee4c5164248",
+    ".github/workflows/ci.yml": "b70c98024ead4c750be7e7503254ab90acb867b238534bd8629dd9bf90426106",
+    "scripts/generate_name_evidence_fixture.py": "b5e3e3e3fa1d2768273e2416dba31abed6131e905a0cf52036f339f5f6c33750",
+    "tests/fixtures/zip-name-evidence.hex": "960841cddb125f22b2141addafd960487c46b59dbaef0726cae7bc93133fab78"
+  },
+  "interaction_evidence": {
+    "control_visible_in_both_scene_metadata": true,
+    "state_transition": [
+      "conflict",
+      "resolved"
+    ],
+    "selected_candidate": "local-unicode:0",
+    "stable_snapshot_revision_and_entry": true,
+    "pending_renames_and_deletions": 0,
+    "input_path_evidence": "source-derived: apps/arcforge/src/capture.rs queues pointer press/release on the candidate radio; crates/ui-egui/src/native_capture.rs waits for the worker-selected name and visible control",
+    "explicit_pointer_receipt_in_capture_metadata": false
+  },
+  "display_configuration": {
+    "reason": "desktop mode selection is limited to macOS CI",
+    "status": "not-requested"
+  },
+  "scenes": [
+    {
+      "scene": "14-filename-conflict",
+      "output": "01-filename-conflict.png",
+      "image_sha256": "0a916fda5c6b873b3a2783db7f63d76c42aa51ac832b65b88db47f659d0e0fd7",
+      "source_image": "client/14-filename-conflict.png",
+      "pixel_dimensions": [
+        1280,
+        800
+      ],
+      "capture_kind": "native-client-area",
+      "native_window_chrome": false,
+      "metadata_sha256": "3ed3e6c30a8cf2e5ff5d5b835393c22d99b0dad5fb17b4e7227706f328a4732b",
+      "client_sha256": "0a916fda5c6b873b3a2783db7f63d76c42aa51ac832b65b88db47f659d0e0fd7",
+      "fixture_sha256_at_scene": "772318f3536db2e0e4518762dc70a38a50e29a27308652fa3bbb8bcffb00b5ed",
+      "metadata": {
+        "architecture": "x86_64",
+        "archive_open": true,
+        "capture_api": "egui::Context::request_screenshot",
+        "capture_kind": "native-client-area",
+        "filename_candidate_count": 2,
+        "filename_control_visible": true,
+        "filename_selected_candidate": null,
+        "filename_state": "conflict",
+        "fonts": {
+          "regular": {
+            "embedded": true,
+            "face_index": 0,
+            "font_name": "Open Sans",
+            "source_path": "crates/ui-egui/assets/fonts/OpenSans-Regular.ttf",
+            "variation_coordinates": [],
+            "weight": 400.0
+          },
+          "semibold": {
+            "embedded": true,
+            "face_index": 0,
+            "font_name": "Open Sans Semibold",
+            "source_path": "crates/ui-egui/assets/fonts/OpenSans-Semibold.ttf",
+            "variation_coordinates": [],
+            "weight": 600.0
+          }
+        },
+        "metadata_revision": "a8042a490483dc06420c8c2de8d8f5042d0469547ad96134c20022065c4abec6",
+        "native_shell_attached": false,
+        "native_window_chrome": false,
+        "native_window_id": null,
+        "os": "linux",
+        "pending_deletions": 0,
+        "pending_renames": 0,
+        "pixel_dimensions": [
+          1280,
+          800
+        ],
+        "pixels_per_point": 1.0,
+        "process_id": 4438,
+        "rendered_frames_after_ready": 2,
+        "renderer": "eframe Glow",
+        "scene": "14-filename-conflict",
+        "schema_version": 2,
+        "selected_entry_id": 0,
+        "selected_entry_name": "Central name.txt",
+        "snapshot_id": "1156-18ec4432c4801779-3",
+        "theme": "light",
+        "unix_timestamp_seconds": 1795885336,
+        "viewport": {
+          "focused": false,
+          "inner_rect_points": [
+            0.0,
+            0.0,
+            1280.0,
+            800.0
+          ],
+          "minimized": false,
+          "native_pixels_per_point": 1.0,
+          "occluded": false,
+          "outer_rect_points": [
+            0.0,
+            0.0,
+            1280.0,
+            800.0
+          ]
+        }
+      },
+      "native_window": {
+        "reason": "OS window capture is implemented only for macOS; native client pixels are captured on every OS",
+        "status": "unavailable"
+      }
+    },
+    {
+      "scene": "15-filename-selected",
+      "output": "02-filename-selected.png",
+      "image_sha256": "a9b9f95bb5d9c85fc8089a4cc7e0763cc2b97b3244f0892eee34e0db6acf0fc1",
+      "source_image": "client/15-filename-selected.png",
+      "pixel_dimensions": [
+        1280,
+        800
+      ],
+      "capture_kind": "native-client-area",
+      "native_window_chrome": false,
+      "metadata_sha256": "0d36567f87befd7200cdcfed5f300a3d5f5adadefb98d83155f20430d323e198",
+      "client_sha256": "a9b9f95bb5d9c85fc8089a4cc7e0763cc2b97b3244f0892eee34e0db6acf0fc1",
+      "fixture_sha256_at_scene": "772318f3536db2e0e4518762dc70a38a50e29a27308652fa3bbb8bcffb00b5ed",
+      "metadata": {
+        "architecture": "x86_64",
+        "archive_open": true,
+        "capture_api": "egui::Context::request_screenshot",
+        "capture_kind": "native-client-area",
+        "filename_candidate_count": 2,
+        "filename_control_visible": true,
+        "filename_selected_candidate": "local-unicode:0",
+        "filename_state": "resolved",
+        "fonts": {
+          "regular": {
+            "embedded": true,
+            "face_index": 0,
+            "font_name": "Open Sans",
+            "source_path": "crates/ui-egui/assets/fonts/OpenSans-Regular.ttf",
+            "variation_coordinates": [],
+            "weight": 400.0
+          },
+          "semibold": {
+            "embedded": true,
+            "face_index": 0,
+            "font_name": "Open Sans Semibold",
+            "source_path": "crates/ui-egui/assets/fonts/OpenSans-Semibold.ttf",
+            "variation_coordinates": [],
+            "weight": 600.0
+          }
+        },
+        "metadata_revision": "a8042a490483dc06420c8c2de8d8f5042d0469547ad96134c20022065c4abec6",
+        "native_shell_attached": false,
+        "native_window_chrome": false,
+        "native_window_id": null,
+        "os": "linux",
+        "pending_deletions": 0,
+        "pending_renames": 0,
+        "pixel_dimensions": [
+          1280,
+          800
+        ],
+        "pixels_per_point": 1.0,
+        "process_id": 4438,
+        "rendered_frames_after_ready": 2,
+        "renderer": "eframe Glow",
+        "scene": "15-filename-selected",
+        "schema_version": 2,
+        "selected_entry_id": 0,
+        "selected_entry_name": "Local name.txt",
+        "snapshot_id": "1156-18ec4432c4801779-3",
+        "theme": "light",
+        "unix_timestamp_seconds": 1795885337,
+        "viewport": {
+          "focused": false,
+          "inner_rect_points": [
+            0.0,
+            0.0,
+            1280.0,
+            800.0
+          ],
+          "minimized": false,
+          "native_pixels_per_point": 1.0,
+          "occluded": false,
+          "outer_rect_points": [
+            0.0,
+            0.0,
+            1280.0,
+            800.0
+          ]
+        }
+      },
+      "native_window": {
+        "reason": "OS window capture is implemented only for macOS; native client pixels are captured on every OS",
+        "status": "unavailable"
+      }
+    }
+  ],
+  "verifier_sha256": "dd4fb5bf2b36d02de3fa12d7b9dba396249a7107fae277ee8073f2556a8e922e",
+  "limitations": [
+    "Hash/state checks do not replace human inspection of the pixels or establish BetterZip visual parity.",
+    "The native binary hash is a clean-source producer report; the binary is not independently downloaded or inspected.",
+    "Windows/Linux images contain application client pixels; native window chrome is not claimed.",
+    "Pointer input is supported by pinned producer source; scene metadata directly records the visible control and resulting selection, not an input receipt."
+  ]
+}

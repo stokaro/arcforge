@@ -1,0 +1,565 @@
+{
+  "schema_version": 1,
+  "source_commit": "d23e61408a033ad28688d7e5b435f13062d4ff62",
+  "source_dirty": false,
+  "workflow_run_id": "46168077422",
+  "workflow_run_attempt": "1",
+  "workflow_url": "https://github.com/stokaro/arcforge/actions/runs/46168077422",
+  "platform": "macos-26-aarch64-apple-darwin",
+  "target": "aarch64-apple-darwin",
+  "artifact": {
+    "filename": "native-gui-macos-26-aarch64-apple-darwin.zip",
+    "sha256": "6f146b9c5916e5a0ea4579d4d291f13243413491bf00083d9d606bda1a1cb22f",
+    "size_bytes": 5190187,
+    "github_artifact_id": "15272393252",
+    "external_download_digest_checked": true
+  },
+  "capture_run_sha256": "5b5d84351d7bcd8b993ebb29a2ad31d8c464c98b39ff615bbc88083247139b95",
+  "build": {
+    "command": [
+      "cargo",
+      "build",
+      "--locked",
+      "--target",
+      "aarch64-apple-darwin",
+      "-p",
+      "arcforge",
+      "--features",
+      "native-capture"
+    ],
+    "feature": "native-capture",
+    "profile": "debug",
+    "release_bundle": false
+  },
+  "runtime": {
+    "architecture": "aarch64",
+    "environment": {
+      "ARCFORGE_CAPTURE_DISPLAY": "GitHub-hosted macOS 26 native desktop session",
+      "GITHUB_ACTIONS": "true",
+      "GITHUB_RUN_ATTEMPT": "1",
+      "GITHUB_RUN_ID": "46168077422",
+      "GITHUB_SHA": "d23e61408a033ad28688d7e5b435f13062d4ff62",
+      "ImageOS": "macos26",
+      "ImageVersion": "20261117.0516.1",
+      "RUNNER_ARCH": "ARM64",
+      "RUNNER_OS": "macOS"
+    },
+    "os": "macos",
+    "os_version": "ProductName:\t\tmacOS\nProductVersion:\t\t26.7.2\nBuildVersion:\t\t25G332",
+    "renderer": "production Glow backend; no offscreen or alternate renderer",
+    "window": "actual native eframe window with shared platform::native_options"
+  },
+  "binary": {
+    "reported_sha256_before_and_after": "b9170ab81e424b26e5d316b52948db72a144adaf7237569f8b9bcbe67e9992fd",
+    "independently_hashed_binary_bytes": false
+  },
+  "filename_fixture": {
+    "file": "filename-evidence.zip",
+    "generator": "scripts/generate_name_evidence_fixture.py",
+    "generator_sha256": "b5e3e3e3fa1d2768273e2416dba31abed6131e905a0cf52036f339f5f6c33750",
+    "original_content": true,
+    "sha256": "772318f3536db2e0e4518762dc70a38a50e29a27308652fa3bbb8bcffb00b5ed",
+    "unchanged_after_capture": true,
+    "independent_verification": {
+      "size_bytes": 210,
+      "sha256": "772318f3536db2e0e4518762dc70a38a50e29a27308652fa3bbb8bcffb00b5ed",
+      "raw_name_hex": "6c65676163792e747874",
+      "payload_sha256": "0725b1240af081c87e69f3e0192fbe7eb0ca09e8f8252e69d437925012d83d8d",
+      "payload_crc32_verified": true,
+      "declarations": [
+        {
+          "header": "local",
+          "extra_offset": 0,
+          "display": "Local name.txt",
+          "raw_name_crc32_verified": true
+        },
+        {
+          "header": "central",
+          "extra_offset": 0,
+          "display": "Central name.txt",
+          "raw_name_crc32_verified": true
+        }
+      ]
+    }
+  },
+  "committed_source_sha256": {
+    "xtask/src/gui_capture.rs": "cab817daa82730e7775d4451fd83a513994b15811c602e23d320114bddb11ded",
+    "apps/arcforge/src/capture.rs": "f8341bdbac13f14cecf15f9916e96d6301b7c220bc8918a0dee39116e3b0928e",
+    "crates/ui-egui/src/native_capture.rs": "850b9d75c2689a34c362b604f6c170b2c522bfb6db3c8045cd40437de659833d",
+    "crates/ui-egui/src/lib.rs": "870e41f97a51c17ba4ad462185e5391ea0a383011c2cd7f1c20ffde5e11010dc",
+    "scripts/capture_macos_window.swift": "7ce4a37ace07c3996fe9f493c20ec80de483bad90352105099b59ee4c5164248",
+    ".github/workflows/ci.yml": "b70c98024ead4c750be7e7503254ab90acb867b238534bd8629dd9bf90426106",
+    "scripts/generate_name_evidence_fixture.py": "b5e3e3e3fa1d2768273e2416dba31abed6131e905a0cf52036f339f5f6c33750",
+    "tests/fixtures/zip-name-evidence.hex": "960841cddb125f22b2141addafd960487c46b59dbaef0726cae7bc93133fab78"
+  },
+  "interaction_evidence": {
+    "control_visible_in_both_scene_metadata": true,
+    "state_transition": [
+      "conflict",
+      "resolved"
+    ],
+    "selected_candidate": "local-unicode:0",
+    "stable_snapshot_revision_and_entry": true,
+    "pending_renames_and_deletions": 0,
+    "input_path_evidence": "source-derived: apps/arcforge/src/capture.rs queues pointer press/release on the candidate radio; crates/ui-egui/src/native_capture.rs waits for the worker-selected name and visible control",
+    "explicit_pointer_receipt_in_capture_metadata": false
+  },
+  "display_configuration": {
+    "after": {
+      "height": 1200,
+      "mode_id": 9,
+      "pixel_height": 1200,
+      "pixel_width": 1600,
+      "refresh_hz": 60,
+      "usable_for_desktop": true,
+      "width": 1600
+    },
+    "after_bounds": [
+      0,
+      0,
+      1600,
+      1200
+    ],
+    "after_helper_exit": {
+      "bounds": [
+        0,
+        0,
+        1600,
+        1200
+      ],
+      "display_id": 1,
+      "mode": {
+        "height": 1200,
+        "mode_id": 9,
+        "pixel_height": 1200,
+        "pixel_width": 1600,
+        "refresh_hz": 60,
+        "usable_for_desktop": true,
+        "width": 1600
+      },
+      "process_id": 1542,
+      "status": "observed"
+    },
+    "api": "CGDisplayCopyAllDisplayModes + CGConfigureDisplayWithDisplayMode + CGCompleteDisplayConfiguration",
+    "applied_configuration_scope": "current-login-session",
+    "available_modes": [
+      {
+        "height": 600,
+        "mode_id": 0,
+        "pixel_height": 600,
+        "pixel_width": 800,
+        "refresh_hz": 60,
+        "usable_for_desktop": true,
+        "width": 800
+      },
+      {
+        "height": 540,
+        "mode_id": 1,
+        "pixel_height": 540,
+        "pixel_width": 960,
+        "refresh_hz": 60,
+        "usable_for_desktop": true,
+        "width": 960
+      },
+      {
+        "height": 576,
+        "mode_id": 2,
+        "pixel_height": 576,
+        "pixel_width": 1024,
+        "refresh_hz": 60,
+        "usable_for_desktop": true,
+        "width": 1024
+      },
+      {
+        "height": 768,
+        "mode_id": 3,
+        "pixel_height": 768,
+        "pixel_width": 1024,
+        "refresh_hz": 60,
+        "usable_for_desktop": true,
+        "width": 1024
+      },
+      {
+        "height": 720,
+        "mode_id": 4,
+        "pixel_height": 720,
+        "pixel_width": 1280,
+        "refresh_hz": 60,
+        "usable_for_desktop": true,
+        "width": 1280
+      },
+      {
+        "height": 960,
+        "mode_id": 5,
+        "pixel_height": 960,
+        "pixel_width": 1280,
+        "refresh_hz": 60,
+        "usable_for_desktop": true,
+        "width": 1280
+      },
+      {
+        "height": 756,
+        "mode_id": 6,
+        "pixel_height": 756,
+        "pixel_width": 1344,
+        "refresh_hz": 60,
+        "usable_for_desktop": true,
+        "width": 1344
+      },
+      {
+        "height": 1008,
+        "mode_id": 7,
+        "pixel_height": 1008,
+        "pixel_width": 1344,
+        "refresh_hz": 60,
+        "usable_for_desktop": true,
+        "width": 1344
+      },
+      {
+        "height": 900,
+        "mode_id": 8,
+        "pixel_height": 900,
+        "pixel_width": 1600,
+        "refresh_hz": 60,
+        "usable_for_desktop": true,
+        "width": 1600
+      },
+      {
+        "height": 1200,
+        "mode_id": 9,
+        "pixel_height": 1200,
+        "pixel_width": 1600,
+        "refresh_hz": 60,
+        "usable_for_desktop": true,
+        "width": 1600
+      },
+      {
+        "height": 1080,
+        "mode_id": 10,
+        "pixel_height": 1080,
+        "pixel_width": 1920,
+        "refresh_hz": 60,
+        "usable_for_desktop": true,
+        "width": 1920
+      },
+      {
+        "height": 480,
+        "mode_id": 11,
+        "pixel_height": 480,
+        "pixel_width": 640,
+        "refresh_hz": 60,
+        "usable_for_desktop": false,
+        "width": 640
+      }
+    ],
+    "available_modes_truncated": false,
+    "before": {
+      "height": 768,
+      "mode_id": 3,
+      "pixel_height": 768,
+      "pixel_width": 1024,
+      "refresh_hz": 60,
+      "usable_for_desktop": true,
+      "width": 1024
+    },
+    "before_bounds": [
+      0,
+      0,
+      1024,
+      768
+    ],
+    "begin_configuration_result": 0,
+    "configure_mode_result": 0,
+    "coregraphics_result": 0,
+    "display_id": 1,
+    "minimum_desktop_mode": [
+      1440,
+      900
+    ],
+    "permanent_configuration_changed": false,
+    "persists_after_helper_exit": true,
+    "preferred_desktop_mode": [
+      1600,
+      1000
+    ],
+    "process_id": 1540,
+    "requested_configuration_scope": "current-login-session",
+    "requested_scene_points": [
+      1280,
+      800
+    ],
+    "selected": {
+      "height": 1200,
+      "mode_id": 9,
+      "pixel_height": 1200,
+      "pixel_width": 1600,
+      "refresh_hz": 60,
+      "usable_for_desktop": true,
+      "width": 1600
+    },
+    "status": "changed"
+  },
+  "scenes": [
+    {
+      "scene": "14-filename-conflict",
+      "output": "01-filename-conflict.png",
+      "image_sha256": "16621b7bb26ee27c3f5f78914010abb7dae92e424d49dd3d75a8ce6573a0582b",
+      "source_image": "14-filename-conflict-native-window.png",
+      "pixel_dimensions": [
+        1280,
+        884
+      ],
+      "capture_kind": "native-window",
+      "native_window_chrome": true,
+      "metadata_sha256": "3465fc3abae89cae981a29d7708932891376792a51c7acf3bf82eb149bb82dbd",
+      "client_sha256": "bb095596256637f41abeeb31983ab0d8231df4b2e685ce77e346c7156adf5451",
+      "fixture_sha256_at_scene": "772318f3536db2e0e4518762dc70a38a50e29a27308652fa3bbb8bcffb00b5ed",
+      "metadata": {
+        "architecture": "aarch64",
+        "archive_open": true,
+        "capture_api": "egui::Context::request_screenshot",
+        "capture_kind": "native-client-area",
+        "filename_candidate_count": 2,
+        "filename_control_visible": true,
+        "filename_selected_candidate": null,
+        "filename_state": "conflict",
+        "fonts": {
+          "regular": {
+            "embedded": false,
+            "face_index": 0,
+            "font_name": "System Font",
+            "source_path": "/System/Library/Fonts/SFNS.ttf",
+            "variation_coordinates": [
+              [
+                "wght",
+                400.0
+              ],
+              [
+                "opsz",
+                17.0
+              ]
+            ],
+            "weight": 400.0
+          },
+          "semibold": {
+            "embedded": false,
+            "face_index": 0,
+            "font_name": "System Font",
+            "source_path": "/System/Library/Fonts/SFNS.ttf",
+            "variation_coordinates": [
+              [
+                "wght",
+                600.0
+              ],
+              [
+                "opsz",
+                17.0
+              ]
+            ],
+            "weight": 600.0
+          }
+        },
+        "metadata_revision": "a8042a490483dc06420c8c2de8d8f5042d0469547ad96134c20022065c4abec6",
+        "native_shell_attached": true,
+        "native_window_chrome": false,
+        "native_window_id": 32,
+        "os": "macos",
+        "pending_deletions": 0,
+        "pending_renames": 0,
+        "pixel_dimensions": [
+          1280,
+          832
+        ],
+        "pixels_per_point": 1.0,
+        "process_id": 1543,
+        "rendered_frames_after_ready": 2,
+        "renderer": "eframe Glow",
+        "scene": "14-filename-conflict",
+        "schema_version": 2,
+        "selected_entry_id": 0,
+        "selected_entry_name": "Central name.txt",
+        "snapshot_id": "607-18ec441ef3f57638-3",
+        "theme": "light",
+        "unix_timestamp_seconds": 1795885251,
+        "viewport": {
+          "focused": false,
+          "inner_rect_points": [
+            160.0,
+            148.0,
+            1280.0,
+            832.0
+          ],
+          "minimized": false,
+          "native_pixels_per_point": 1.0,
+          "occluded": false,
+          "outer_rect_points": [
+            160.0,
+            96.0,
+            1280.0,
+            884.0
+          ]
+        }
+      },
+      "native_window": {
+        "capture_api": "/usr/sbin/screencapture -x -o -l",
+        "capture_kind": "native-window",
+        "capture_presentation": "window",
+        "native_window_chrome": true,
+        "pixel_dimensions": [
+          1280,
+          884
+        ],
+        "png": "14-filename-conflict-native-window.png",
+        "process_id": 1543,
+        "screen_recording_permission": "already granted; unchanged",
+        "selection": "explicit-owned-window-id",
+        "sha256": "16621b7bb26ee27c3f5f78914010abb7dae92e424d49dd3d75a8ce6573a0582b",
+        "shadow_included": false,
+        "status": "captured",
+        "visibility_wait_seconds": 0.3475643750000046,
+        "visible_stable_bounds_seconds": 0.15,
+        "window_bounds": {
+          "Height": 884,
+          "Width": 1280,
+          "X": 160,
+          "Y": 96
+        },
+        "window_id": 32
+      }
+    },
+    {
+      "scene": "15-filename-selected",
+      "output": "02-filename-selected.png",
+      "image_sha256": "3bb9fc1c108c273cad32ae8b2a3efbfd8b7720247d550c83ec5f53fedd98d2c7",
+      "source_image": "15-filename-selected-native-window.png",
+      "pixel_dimensions": [
+        1280,
+        884
+      ],
+      "capture_kind": "native-window",
+      "native_window_chrome": true,
+      "metadata_sha256": "297ca37802623a0699b3e98eb37a466efe6678acf9b6d6f5f5a48aaed26de8fa",
+      "client_sha256": "0db38d6cabc83acd4213976bb570108ab670f2192deed362d677cd9f39841659",
+      "fixture_sha256_at_scene": "772318f3536db2e0e4518762dc70a38a50e29a27308652fa3bbb8bcffb00b5ed",
+      "metadata": {
+        "architecture": "aarch64",
+        "archive_open": true,
+        "capture_api": "egui::Context::request_screenshot",
+        "capture_kind": "native-client-area",
+        "filename_candidate_count": 2,
+        "filename_control_visible": true,
+        "filename_selected_candidate": "local-unicode:0",
+        "filename_state": "resolved",
+        "fonts": {
+          "regular": {
+            "embedded": false,
+            "face_index": 0,
+            "font_name": "System Font",
+            "source_path": "/System/Library/Fonts/SFNS.ttf",
+            "variation_coordinates": [
+              [
+                "wght",
+                400.0
+              ],
+              [
+                "opsz",
+                17.0
+              ]
+            ],
+            "weight": 400.0
+          },
+          "semibold": {
+            "embedded": false,
+            "face_index": 0,
+            "font_name": "System Font",
+            "source_path": "/System/Library/Fonts/SFNS.ttf",
+            "variation_coordinates": [
+              [
+                "wght",
+                600.0
+              ],
+              [
+                "opsz",
+                17.0
+              ]
+            ],
+            "weight": 600.0
+          }
+        },
+        "metadata_revision": "a8042a490483dc06420c8c2de8d8f5042d0469547ad96134c20022065c4abec6",
+        "native_shell_attached": true,
+        "native_window_chrome": false,
+        "native_window_id": 32,
+        "os": "macos",
+        "pending_deletions": 0,
+        "pending_renames": 0,
+        "pixel_dimensions": [
+          1280,
+          832
+        ],
+        "pixels_per_point": 1.0,
+        "process_id": 1543,
+        "rendered_frames_after_ready": 2,
+        "renderer": "eframe Glow",
+        "scene": "15-filename-selected",
+        "schema_version": 2,
+        "selected_entry_id": 0,
+        "selected_entry_name": "Local name.txt",
+        "snapshot_id": "607-18ec441ef3f57638-3",
+        "theme": "light",
+        "unix_timestamp_seconds": 1795885253,
+        "viewport": {
+          "focused": false,
+          "inner_rect_points": [
+            160.0,
+            148.0,
+            1280.0,
+            832.0
+          ],
+          "minimized": false,
+          "native_pixels_per_point": 1.0,
+          "occluded": false,
+          "outer_rect_points": [
+            160.0,
+            96.0,
+            1280.0,
+            884.0
+          ]
+        }
+      },
+      "native_window": {
+        "capture_api": "/usr/sbin/screencapture -x -o -l",
+        "capture_kind": "native-window",
+        "capture_presentation": "window",
+        "native_window_chrome": true,
+        "pixel_dimensions": [
+          1280,
+          884
+        ],
+        "png": "15-filename-selected-native-window.png",
+        "process_id": 1543,
+        "screen_recording_permission": "already granted; unchanged",
+        "selection": "explicit-owned-window-id",
+        "sha256": "3bb9fc1c108c273cad32ae8b2a3efbfd8b7720247d550c83ec5f53fedd98d2c7",
+        "shadow_included": false,
+        "status": "captured",
+        "visibility_wait_seconds": 0.3232131666666618,
+        "visible_stable_bounds_seconds": 0.15,
+        "window_bounds": {
+          "Height": 884,
+          "Width": 1280,
+          "X": 160,
+          "Y": 96
+        },
+        "window_id": 32
+      }
+    }
+  ],
+  "verifier_sha256": "dd4fb5bf2b36d02de3fa12d7b9dba396249a7107fae277ee8073f2556a8e922e",
+  "limitations": [
+    "Hash/state checks do not replace human inspection of the pixels or establish BetterZip visual parity.",
+    "The native binary hash is a clean-source producer report; the binary is not independently downloaded or inspected.",
+    "Windows/Linux images contain application client pixels; native window chrome is not claimed.",
+    "Pointer input is supported by pinned producer source; scene metadata directly records the visible control and resulting selection, not an input receipt."
+  ]
+}
