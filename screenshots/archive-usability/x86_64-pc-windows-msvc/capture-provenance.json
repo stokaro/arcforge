@@ -1,0 +1,242 @@
+{
+  "github_actions_run": 46166956034,
+  "artifact_id": 15272326697,
+  "artifact_name": "native-gui-x86_64-pc-windows-msvc",
+  "artifact_sha256": "sha256:a0b82035c256d3d53d4bb64395a8237e9b266144a8f57376d4adab834f930cd0",
+  "source_commit": "752e44d78c4df2607a62ffad388a3b0cfc2fc7cd",
+  "source_head": "532a898b2a64d55cf334ff849e481a609d11a733",
+  "source_tree": "8f06318de37f78454edf833a9f9fcffbc84e9a1a",
+  "source_dirty": false,
+  "capture_run_sha256": "74aa1ddec4bd1e2a003dc71dfd050527c31d7f8ca78779d282a0e1689341a12a",
+  "target": "x86_64-pc-windows-msvc",
+  "runtime": {
+    "architecture": "x86_64",
+    "environment": {
+      "ARCFORGE_CAPTURE_DISPLAY": "GitHub-hosted native desktop session",
+      "ARCFORGE_CAPTURE_GL_DRIVER": "Mesa 26.3.1 llvmpipe; software OpenGL; CI-only WGL driver",
+      "ARCFORGE_CAPTURE_GL_LIBRARY_PATH": "D:\\a\\arcforge\\arcforge\\target\\x86_64-pc-windows-msvc\\debug\\opengl32.dll",
+      "ARCFORGE_CAPTURE_GL_LIBRARY_SHA256": "7b3235a70bf390d6b15cd3877fa63d3bd303117f162a329ce48f7af5068a4b3b",
+      "ARCFORGE_CAPTURE_GL_LICENSES": "Mesa component licenses (mostly MIT); LLVM Apache-2.0 WITH LLVM-exception",
+      "ARCFORGE_CAPTURE_GL_PACKAGE_SHA256": "08145a3717e0c1be0d97b74b53070f14eb39cb2f7de22f84fe20d1a581299c12",
+      "ARCFORGE_CAPTURE_GL_SOURCE_COMMIT": "73f7cfb6d2ec725d1c036c33eba62f420f87818e",
+      "GITHUB_ACTIONS": "true",
+      "GITHUB_RUN_ATTEMPT": "1",
+      "GITHUB_RUN_ID": "46166956034",
+      "GITHUB_SHA": "752e44d78c4df2607a62ffad388a3b0cfc2fc7cd",
+      "ImageOS": "win25-vs2026",
+      "ImageVersion": "20261123.321.1",
+      "RUNNER_ARCH": "X64",
+      "RUNNER_OS": "Windows"
+    },
+    "os": "windows",
+    "os_version": "Microsoft Windows [Version 10.0.26100.33828]",
+    "renderer": "production Glow backend; no offscreen or alternate renderer",
+    "window": "actual native eframe window with shared platform::native_options"
+  },
+  "build": {
+    "command": [
+      "cargo",
+      "build",
+      "--locked",
+      "--target",
+      "x86_64-pc-windows-msvc",
+      "-p",
+      "arcforge",
+      "--features",
+      "native-capture"
+    ],
+    "feature": "native-capture",
+    "profile": "debug",
+    "release_bundle": false
+  },
+  "binary_sha256": "22bafcacd6ffad2f5cd36203902b963324ddff4a8f840ed3beab76d97a1830e4",
+  "fixture": {
+    "file": "workspace-demo.zip",
+    "generator": "scripts/generate_ui_fixture.py --images",
+    "generator_sha256": "f08427b3389702f953b7bbf84c14dc37dfe1a82b982864f3897ac7290a157aec",
+    "original_content": true,
+    "sha256": "eef9fd6de48a3e465ab99dae9cdb5df13353e25056fe9365584d9e722d0da70e",
+    "unchanged_after_capture": true
+  },
+  "cp850_fixture": {
+    "file": "workspace-cp850.zip",
+    "fixture_source": "tests/fixtures/python-cp850.hex",
+    "generator": "scripts/generate_zip_fixture.py",
+    "generator_sha256": "66bdcc9985251178ccdd5d2a9b70963f2006b25bed6958295e4ae036b87c4457",
+    "original_content": true,
+    "sha256": "cc89de4f85ca99e253311939dedc3b638cfdd32d1356f6efbf173b7d1d61d264",
+    "unchanged_after_capture": true
+  },
+  "saved_copy": {
+    "file": "workspace-demo-edited.zip",
+    "removed_entry": "Photos/Color-study.png",
+    "renamed_entry": {
+      "from": "Documents/Guide.txt",
+      "to": "Documents/Handbook.txt"
+    },
+    "sha256": "8b97eceee66e86a0700ba16931aa043e3926181571a2331d7120fa34e7feb028",
+    "verified_independently_with": "Python zipfile"
+  },
+  "scenes": [
+    {
+      "file": "02-listing-exported.png",
+      "original_artifact_file": "client/15-listing-exported.png",
+      "sha256": "a96f53fa2cddd2dea5e92aa9ee74484fab6aac3c5b7641aa4424479407b3e300",
+      "pixel_dimensions": [
+        1024,
+        768
+      ],
+      "scene": "15-listing-exported",
+      "metadata": {
+        "architecture": "x86_64",
+        "archive_open": true,
+        "capture_api": "egui::Context::request_screenshot",
+        "capture_kind": "native-client-area",
+        "fonts": {
+          "regular": {
+            "embedded": false,
+            "face_index": 0,
+            "font_name": "Segoe UI",
+            "source_path": "C:\\Windows\\Fonts\\segoeui.ttf",
+            "variation_coordinates": [],
+            "weight": 400.0
+          },
+          "semibold": {
+            "embedded": false,
+            "face_index": 0,
+            "font_name": "Segoe UI Semibold",
+            "source_path": "C:\\Windows\\Fonts\\seguisb.ttf",
+            "variation_coordinates": [],
+            "weight": 600.0
+          }
+        },
+        "listing_destination_source": "capture-controller",
+        "listing_exported_bytes": 2869,
+        "listing_format": "csv",
+        "listing_record_count": 13,
+        "listing_scope": "archive",
+        "native_picker_pending": false,
+        "native_shell_attached": false,
+        "native_window_chrome": false,
+        "native_window_id": null,
+        "os": "windows",
+        "pixel_dimensions": [
+          1024,
+          768
+        ],
+        "pixels_per_point": 1.0,
+        "process_id": 2140,
+        "rendered_frames_after_ready": 2,
+        "renderer": "eframe Glow",
+        "scene": "15-listing-exported",
+        "schema_version": 2,
+        "snapshot_id": "85c-18ec43818a3d8f20-2",
+        "theme": "light",
+        "unix_timestamp_seconds": 1795884575,
+        "viewport": {
+          "focused": false,
+          "inner_rect_points": [
+            112.0,
+            135.0,
+            1024.0,
+            768.0
+          ],
+          "minimized": false,
+          "native_pixels_per_point": 1.0,
+          "occluded": null,
+          "outer_rect_points": [
+            104.0,
+            104.0,
+            1040.0,
+            807.0
+          ]
+        }
+      },
+      "native_window": {
+        "reason": "OS window capture is implemented only for macOS; native client pixels are captured on every OS",
+        "status": "unavailable"
+      }
+    },
+    {
+      "file": "03-cp850-fallback.png",
+      "original_artifact_file": "client/16-cp850-fallback.png",
+      "sha256": "946c5487e141697de411187db076970ac5821370e890f16fd96bb5814749ae4d",
+      "pixel_dimensions": [
+        1024,
+        768
+      ],
+      "scene": "16-cp850-fallback",
+      "metadata": {
+        "architecture": "x86_64",
+        "archive_open": true,
+        "capture_api": "egui::Context::request_screenshot",
+        "capture_kind": "native-client-area",
+        "filename_encoding": "cp850",
+        "filename_encoding_label": "CP850 (DOS Latin-1)",
+        "fonts": {
+          "regular": {
+            "embedded": false,
+            "face_index": 0,
+            "font_name": "Segoe UI",
+            "source_path": "C:\\Windows\\Fonts\\segoeui.ttf",
+            "variation_coordinates": [],
+            "weight": 400.0
+          },
+          "semibold": {
+            "embedded": false,
+            "face_index": 0,
+            "font_name": "Segoe UI Semibold",
+            "source_path": "C:\\Windows\\Fonts\\seguisb.ttf",
+            "variation_coordinates": [],
+            "weight": 600.0
+          }
+        },
+        "metadata_revision": "16f930141042cfde4080320b6c861ed1a57cc5d9bf402ad2d58c91d5fa7c2b9c",
+        "native_shell_attached": false,
+        "native_window_chrome": false,
+        "native_window_id": null,
+        "os": "windows",
+        "pixel_dimensions": [
+          1024,
+          768
+        ],
+        "pixels_per_point": 1.0,
+        "preview_bytes": 25,
+        "preview_crc32_verified": true,
+        "process_id": 2140,
+        "raw_name_hex": "539b72656e2e747874",
+        "rendered_frames_after_ready": 2,
+        "renderer": "eframe Glow",
+        "scene": "16-cp850-fallback",
+        "schema_version": 2,
+        "selected_entry_id": 0,
+        "selected_entry_name": "Søren.txt",
+        "snapshot_id": "85c-18ec4381cdbf7588-3",
+        "theme": "light",
+        "unix_timestamp_seconds": 1795884576,
+        "viewport": {
+          "focused": false,
+          "inner_rect_points": [
+            112.0,
+            135.0,
+            1024.0,
+            768.0
+          ],
+          "minimized": false,
+          "native_pixels_per_point": 1.0,
+          "occluded": null,
+          "outer_rect_points": [
+            104.0,
+            104.0,
+            1040.0,
+            807.0
+          ]
+        }
+      },
+      "native_window": {
+        "reason": "OS window capture is implemented only for macOS; native client pixels are captured on every OS",
+        "status": "unavailable"
+      }
+    }
+  ]
+}

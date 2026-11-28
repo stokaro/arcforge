@@ -1,5 +1,8 @@
 # Explicit filename codec registry
 
+[Native application captures](../screenshots/archive-usability/README.md) show
+explicit CP850 selection and the resolved filename on macOS, Windows and Linux.
+
 `FilenameEncoding::ALL` and `FilenameEncoding::codec()` in the shared core define
 the supported choices, selector order, canonical serialized names, UI labels,
 accepted aliases and mapping descriptions. GUI selectors, CLI help, parsing and
