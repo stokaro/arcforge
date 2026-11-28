@@ -43,12 +43,23 @@ try {
 
     # Add-Type with explicit references does not retain its default .NET references
     # in PowerShell 7. Use that installation's matching reference set plus Drawing.
+    # .NET 10 Drawing types also implement interfaces from its private Windows
+    # assemblies; include the installed companions when compiling those types.
     Add-Type -AssemblyName System.Drawing.Common
+    $DrawingReferences = @([Drawing.Bitmap].Assembly.Location) + @(
+        Get-ChildItem -LiteralPath ([IO.Path]::GetDirectoryName([Drawing.Bitmap].Assembly.Location)) `
+            -Filter 'System.Private.Windows.*.dll' |
+            ForEach-Object { $_.FullName }
+    )
+    $DrawingReferenceNames = @(
+        $DrawingReferences | ForEach-Object { [IO.Path]::GetFileName($_) }
+    )
     $CompilationReferences = @(
         Get-ChildItem -LiteralPath (Join-Path $PSHOME 'ref') -Filter '*.dll' |
-            Where-Object { $_.Name -ne 'System.Drawing.Common.dll' } |
+            Where-Object { $DrawingReferenceNames -notcontains $_.Name } |
             ForEach-Object { $_.FullName }
-    ) + @([Drawing.Bitmap].Assembly.Location)
+    ) + $DrawingReferences
+    $CompilationReferences = @($CompilationReferences | Sort-Object -Unique)
     $CaptureSource = @'
 using System;
 using System.Collections.Generic;
