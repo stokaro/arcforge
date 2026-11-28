@@ -8,6 +8,7 @@ No client rendering, synthetic image, overwrite, or global keyboard input is use
 Win32 contracts: learn.microsoft.com/windows/win32/api/winuser/nf-winuser-getwindow
 learn.microsoft.com/windows/win32/api/winuser/nf-winuser-setthreaddpiawarenesscontext
 learn.microsoft.com/windows/win32/api/winuser/nf-winuser-getwindowrect
+learn.microsoft.com/windows/win32/api/winuser/nf-winuser-attachthreadinput
 learn.microsoft.com/windows/win32/menurc/wm-command
 #>
 param(
@@ -108,6 +109,18 @@ namespace ArcForge.Capture
             public NativePoint(int x, int y) { X = x; Y = y; }
         }
 
+        [StructLayout(LayoutKind.Sequential)]
+        private struct NativeMessage
+        {
+            public IntPtr Window;
+            public uint Message;
+            public UIntPtr WParam;
+            public IntPtr LParam;
+            public uint Time;
+            public NativePoint Point;
+            public uint Private;
+        }
+
         private sealed class Dialog
         {
             public IntPtr Window, Owner, CancelButton;
@@ -148,6 +161,13 @@ namespace ArcForge.Capture
         private static extern bool SetForegroundWindow(IntPtr window);
         [DllImport("user32.dll")]
         private static extern IntPtr GetForegroundWindow();
+        [DllImport("kernel32.dll")]
+        private static extern uint GetCurrentThreadId();
+        [DllImport("user32.dll")]
+        private static extern bool PeekMessageW(out NativeMessage message, IntPtr window,
+            uint first, uint last, uint remove);
+        [DllImport("user32.dll", SetLastError = true)]
+        private static extern bool AttachThreadInput(uint thread, uint otherThread, bool attach);
         [DllImport("user32.dll")]
         private static extern IntPtr WindowFromPoint(NativePoint point);
         [DllImport("user32.dll")]
@@ -276,15 +296,84 @@ namespace ArcForge.Capture
             return bounds;
         }
 
-        private static bool Unobscured(IntPtr window, Rect bounds)
+        private static string WindowIdentity(IntPtr window)
         {
-            if (GetForegroundWindow() != window || IsIconic(window)) return false;
+            return "HWND=" + HandleValue(window) + ", PID=" + WindowProcess(window) +
+                ", class=" + WindowClass(window);
+        }
+
+        private static void Activate(Dialog dialog, uint appProcessId, string title)
+        {
+            BringWindowToTop(dialog.Window);
+            SetForegroundWindow(dialog.Window);
+            if (GetForegroundWindow() == dialog.Window) return;
+
+            // A CI desktop can retain another process's foreground input queue.
+            // Share that state only while activating the verified native dialog.
+            // PM_NOREMOVE ensures this helper has a queue without consuming input.
+            NativeMessage pending;
+            PeekMessageW(out pending, IntPtr.Zero, 0, 0, 0);
+            uint currentThread = GetCurrentThreadId();
+            IntPtr foreground = GetForegroundWindow();
+            uint foregroundProcess;
+            uint foregroundThread = GetWindowThreadProcessId(foreground, out foregroundProcess);
+            var attachedThreads = new List<uint>();
+            try
+            {
+                foreach (uint thread in new uint[] { foregroundThread, dialog.ThreadId })
+                {
+                    if (thread == 0 || thread == currentThread || attachedThreads.Contains(thread))
+                        continue;
+                    if (!AttachThreadInput(currentThread, thread, true))
+                        throw new InvalidOperationException("Native foreground input attachment failed for thread " +
+                            thread + " (Win32 " + Marshal.GetLastWin32Error() + "); foreground " +
+                            WindowIdentity(GetForegroundWindow()));
+                    attachedThreads.Add(thread);
+                }
+                Revalidate(dialog, appProcessId, title);
+                BringWindowToTop(dialog.Window);
+                SetForegroundWindow(dialog.Window);
+            }
+            finally
+            {
+                bool detachFailed = false;
+                int detachError = 0;
+                for (int index = attachedThreads.Count - 1; index >= 0; index--)
+                    if (!AttachThreadInput(currentThread, attachedThreads[index], false))
+                    {
+                        detachFailed = true;
+                        detachError = Marshal.GetLastWin32Error();
+                    }
+                // A failed detach ends this helper instead of retrying with shared
+                // queues still attached. Process exit releases its thread state.
+                if (detachFailed)
+                    throw new Win32Exception(detachError, "Could not detach the native capture input queue.");
+            }
+        }
+
+        private static string VisibilityFailure(IntPtr window, Rect bounds)
+        {
+            IntPtr foreground = GetForegroundWindow();
+            if (foreground != window)
+                return "Native dialog is not foreground; expected " + WindowIdentity(window) +
+                    "; foreground " + WindowIdentity(foreground);
+            if (IsIconic(window)) return "The verified native dialog is minimized.";
             // Check interior points, avoiding rounded DWM corners and shadows.
             foreach (int x in new int[] { bounds.Left + 32, bounds.Left + bounds.Width / 2, bounds.Right - 32 })
                 foreach (int y in new int[] { bounds.Top + 16, bounds.Top + bounds.Height / 2, bounds.Bottom - 24 })
-                    if (GetAncestor(WindowFromPoint(new NativePoint(x, y)), 2) != window)
-                        return false;
-            return true;
+                {
+                    IntPtr hit = WindowFromPoint(new NativePoint(x, y));
+                    IntPtr root = GetAncestor(hit, 2);
+                    if (root != window)
+                        return "Native dialog is obscured at (" + x + "," + y + ") by " +
+                            WindowIdentity(root) + "; hit " + WindowIdentity(hit);
+                }
+            return null;
+        }
+
+        private static bool Unobscured(IntPtr window, Rect bounds)
+        {
+            return VisibilityFailure(window, bounds) == null;
         }
 
         private static Dialog WaitForDialog(Process application, uint appProcessId, string title,
@@ -317,13 +406,11 @@ namespace ArcForge.Capture
                         if (IsIconic(dialog.Owner)) ShowWindowAsync(dialog.Owner, 9);
                         if (IsIconic(dialog.Window)) ShowWindowAsync(dialog.Window, 9);
                         if (GetForegroundWindow() != dialog.Window)
-                        {
-                            BringWindowToTop(dialog.Window);
-                            SetForegroundWindow(dialog.Window);
-                        }
+                            Activate(dialog, appProcessId, title);
                         Rect bounds = Bounds(dialog.Window);
-                        if (!Unobscured(dialog.Window, bounds))
-                            throw new InvalidOperationException("Native dialog is not foreground and unobscured.");
+                        string visibilityFailure = VisibilityFailure(dialog.Window, bounds);
+                        if (visibilityFailure != null)
+                            throw new InvalidOperationException(visibilityFailure);
                         if (previous != null && previous.Window == dialog.Window &&
                             previous.Owner == dialog.Owner && previousBounds.Same(bounds))
                             stableObservations++;
