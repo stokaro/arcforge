@@ -10,12 +10,16 @@ use super::edits::DISCARD_MODAL_ID;
 use super::{ArchiveWorkspace, EntryId, ViewMode, WorkspaceCommand};
 
 const REMOVED_ENTRY: &str = "Photos/Color-study.png";
+const ORIGINAL_ENTRY: &str = "Documents/Guide.txt";
+const RENAMED_ENTRY: &str = "Documents/Handbook.txt";
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub enum Scene {
     Text,
     EntryMenu,
     OpenFile,
+    RenameEditor,
+    StagedRename,
     Image,
     StagedDelete,
     DiscardPrompt,
@@ -32,6 +36,8 @@ impl Scene {
     pub const ALL: &'static [Self] = &[
         Self::Text,
         Self::EntryMenu,
+        Self::RenameEditor,
+        Self::StagedRename,
         Self::OpenFile,
         Self::Image,
         Self::StagedDelete,
@@ -50,6 +56,8 @@ impl Scene {
             Self::Text => "01-text-preview",
             Self::EntryMenu => "11-entry-context-menu",
             Self::OpenFile => "10-open-in-default-app",
+            Self::RenameEditor => "12-rename-editor",
+            Self::StagedRename => "13-staged-rename",
             Self::Image => "02-image-preview",
             Self::StagedDelete => "05-staged-delete",
             Self::DiscardPrompt => "06-discard-prompt",
@@ -65,7 +73,8 @@ impl Scene {
 
     pub fn entry_name(self) -> &'static str {
         match self {
-            Self::Text | Self::EntryMenu | Self::OpenFile => "Documents/Guide.txt",
+            Self::Text | Self::EntryMenu | Self::RenameEditor => ORIGINAL_ENTRY,
+            Self::StagedRename | Self::OpenFile => RENAMED_ENTRY,
             Self::Image => REMOVED_ENTRY,
             _ => "",
         }
@@ -81,6 +90,7 @@ impl Scene {
 #[derive(Clone, Debug, Eq, PartialEq)]
 pub enum ReadyScene {
     Preview(ReadyPreview),
+    Rename(ReadyRename),
     Editing(ReadyEdit),
     Empty,
     #[cfg(target_os = "macos")]
@@ -93,9 +103,19 @@ pub struct ReadyEdit {
     pub archive_name: String,
     pub visible_entry_count: u64,
     pub pending_deletions: usize,
+    pub pending_renames: usize,
     pub discard_prompt: bool,
     pub picker_pending: bool,
     pub error: Option<String>,
+}
+
+#[derive(Clone, Debug, Eq, PartialEq)]
+pub struct ReadyRename {
+    pub snapshot_id: String,
+    pub entry_id: EntryId,
+    pub entry_name: String,
+    pub editor_text: Option<String>,
+    pub pending_renames: usize,
 }
 
 #[derive(Clone, Debug, Eq, PartialEq)]
@@ -115,6 +135,10 @@ impl ArchiveWorkspace {
         self.capture_entry_menu.map(|(position, _)| position)
     }
 
+    pub fn capture_rename_active(&self) -> bool {
+        self.inline_rename.is_some()
+    }
+
     /// Drive selection through the same commands used by the visible workspace.
     /// Call after `show`; `Some` means the requested state was actually drawn in
     /// that UI pass. The native harness separately waits for renderer callbacks.
@@ -131,6 +155,9 @@ impl ArchiveWorkspace {
             return Ok(None);
         }
         match scene {
+            Scene::RenameEditor | Scene::StagedRename => {
+                return self.prepare_rename_capture(scene, context);
+            }
             Scene::StagedDelete
             | Scene::DiscardPrompt
             | Scene::SaveCollision
@@ -302,6 +329,61 @@ impl ArchiveWorkspace {
         })))
     }
 
+    fn prepare_rename_capture(
+        &mut self,
+        scene: Scene,
+        context: &egui::Context,
+    ) -> Result<Option<ReadyScene>, String> {
+        if let Some(error) = &self.error {
+            return Err(error.clone());
+        }
+        if self.current.is_some() {
+            return Ok(None);
+        }
+        if scene == Scene::RenameEditor && !self.capture_rename_active() {
+            if !self.toolbar_state().can_rename {
+                return Err("the fixture selection cannot be renamed".into());
+            }
+            self.dispatch_command(WorkspaceCommand::RenameSelected, context);
+            return Ok(None);
+        }
+        let editor_text = if let Some(editor) = &self.inline_rename {
+            if scene == Scene::StagedRename
+                || !context.memory(|memory| memory.has_focus(super::rename::editor_id()))
+            {
+                return Ok(None);
+            }
+            if editor.text != "Guide.txt" {
+                return Err("inline editor does not show the original basename".into());
+            }
+            Some(editor.text.clone())
+        } else {
+            None
+        };
+        let document = self
+            .document
+            .as_ref()
+            .ok_or("rename capture lost its archive")?;
+        let entry = self
+            .selected
+            .and_then(|id| document.entry(id))
+            .ok_or("rename capture lost its selection")?;
+        let pending = usize::from(scene == Scene::StagedRename);
+        if entry.name.display != scene.entry_name()
+            || document.renamed_count != pending
+            || (editor_text.is_none() && pending == 0)
+        {
+            return Err("rename capture did not reach the expected editor or staged state".into());
+        }
+        Ok(Some(ReadyScene::Rename(ReadyRename {
+            snapshot_id: document.snapshot.id.clone(),
+            entry_id: entry.id,
+            entry_name: entry.name.display.clone(),
+            editor_text,
+            pending_renames: pending,
+        })))
+    }
+
     fn prepare_edit_capture(
         &mut self,
         scene: Scene,
@@ -321,7 +403,7 @@ impl ArchiveWorkspace {
         let copy_open = document.snapshot.path() == saved_copy;
         let dirty = document.edits.is_dirty();
         match scene {
-            Scene::StagedDelete if !dirty => {
+            Scene::StagedDelete if document.edits.removed.is_empty() => {
                 let selected = self.selected.and_then(|id| document.entry(id));
                 if selected.is_none_or(|entry| entry.name.display != REMOVED_ENTRY)
                     || !self.toolbar_state().can_delete
@@ -387,8 +469,14 @@ impl ArchiveWorkspace {
         if image_still_visible
             || (copy_open == dirty)
             || (!copy_open && document.edits.removed.len() != 1)
+            || document.renamed_count != usize::from(!copy_open)
+            || !document
+                .snapshot
+                .entries
+                .iter()
+                .any(|entry| entry.name.display == RENAMED_ENTRY)
         {
-            return Err("edit capture does not show the intended staged or saved deletion".into());
+            return Err("edit capture does not show the intended rename and deletion".into());
         }
         if (scene == Scene::SaveCollision)
             != self
@@ -403,6 +491,7 @@ impl ArchiveWorkspace {
             archive_name: super::archive_label(document.snapshot.path()),
             visible_entry_count: document.totals.entries,
             pending_deletions: document.edits.removed.len(),
+            pending_renames: document.renamed_count,
             discard_prompt: self.discard.is_some(),
             picker_pending: self.native_picker_pending(),
             error: self.error.clone(),

@@ -61,6 +61,7 @@ enum Action {
     Redo,
     SaveAs,
     Quit,
+    Rename,
 }
 
 impl Action {
@@ -94,6 +95,7 @@ impl Action {
             25 => Self::Redo,
             26 => Self::SaveAs,
             27 => Self::Quit,
+            28 => Self::Rename,
             _ => return None,
         })
     }
@@ -107,6 +109,7 @@ impl Action {
             Self::ExtractSelected => state.can_extract_selected,
             Self::Test => state.can_test,
             Self::Delete => state.can_delete,
+            Self::Rename => state.can_rename,
             Self::Undo => state.can_undo,
             Self::Redo => state.can_redo,
             Self::SaveAs => state.can_save_as,
@@ -137,6 +140,7 @@ impl Action {
             Self::Settings => Command::OpenSettings,
             Self::Close => Command::CloseArchive,
             Self::Delete => Command::DeleteSelected,
+            Self::Rename => Command::RenameSelected,
             Self::Undo => Command::Undo,
             Self::Redo => Command::Redo,
             Self::SaveAs => Command::SaveAs,
@@ -640,6 +644,7 @@ fn build_menus(target: &ShellTarget) -> (Retained<NSMenu>, Retained<NSMenu>) {
     target.add_menu_item(&edit, "Cut", "x", Action::Cut);
     target.add_menu_item(&edit, "Copy", "c", Action::Copy);
     target.add_menu_item(&edit, "Paste", "v", Action::Paste);
+    target.add_menu_item(&edit, "Rename…", "", Action::Rename);
     target.add_menu_item(&edit, "Delete Selected", "", Action::Delete);
     target.add_menu_item(&edit, "Select All", "a", Action::SelectAll);
     edit.addItem(&NSMenuItem::separatorItem(mtm));

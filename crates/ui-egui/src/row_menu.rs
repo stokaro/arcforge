@@ -84,6 +84,9 @@ impl ArchiveWorkspace {
         if menu_action(ui, state.can_extract_selected, "Extract Selected…") {
             self.dispatch_command(WorkspaceCommand::ExtractSelected, ui.ctx());
         }
+        if menu_action(ui, state.can_rename, "Rename…") {
+            self.dispatch_command(WorkspaceCommand::RenameSelected, ui.ctx());
+        }
         if menu_action(ui, state.can_delete, "Delete Selected") {
             self.dispatch_command(WorkspaceCommand::DeleteSelected, ui.ctx());
         }

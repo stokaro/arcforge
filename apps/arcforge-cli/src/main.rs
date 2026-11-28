@@ -1,3 +1,4 @@
+use std::collections::BTreeSet;
 use std::ffi::OsString;
 use std::io::{self, Write};
 use std::path::{Path, PathBuf};
@@ -6,8 +7,9 @@ use std::process::ExitCode;
 use arcforge_core::archive::{
     ArchiveError, ArchiveLimits, ArchiveSnapshot, CancellationToken, ExtractionLimits,
     ExtractionReport, ExtractionSelection, ExtractionStatus, FilenameChoice, FilenameEncoding,
-    FilenamePolicy, NameState, StreamLimits, escape_display, extract_archive, open_archive,
-    preview_entry, save_zip_without_entries, supports_zip_removal,
+    FilenamePolicy, NameState, StreamLimits, ZipEdits, ZipRenameTarget, escape_display,
+    extract_archive, open_archive, plan_zip_rename, preview_entry, save_zip_edits,
+    save_zip_without_entries, supports_zip_removal,
 };
 use arcforge_core::{
     ArchiveOperation, Availability, Command, CommandError, CommandResult, execute,
@@ -25,6 +27,7 @@ Usage: arcforge-cli <command> [arguments]
   preview ZIP --entry ID     Read a small Stored/Deflate entry and verify its CRC
   extract ZIP --output DIR   Extract all entries into a new directory
   delete ZIP --entry ID --output ZIP   Save a new classic ZIP without selected records
+  rename ZIP (--entry ID | --folder PATH) --name BASENAME --output ZIP
 
 Options:
   -h, --help                 Show this help
@@ -37,6 +40,8 @@ Options:
   --recover-entry ID=NAME    Override an entry's declarations; requires --metadata-revision
   --metadata-revision SHA256  Require the metadata revision reported by list/info
   --entry ID                 Repeat for extract/delete; without IDs extract selects all
+  --folder PATH               Rename this folder and all its descendants
+  --name BASENAME             New file or folder name within its current parent
   --output PATH              New extraction directory or ZIP copy; its parent must exist
   --max-bytes BYTES          Preview limit: 1..1048576 (default 262144)
   --                         End options; use before an option-like archive path
@@ -113,7 +118,8 @@ fn run(args: &[OsString]) -> Output {
         | ArchiveOperation::Info
         | ArchiveOperation::Preview
         | ArchiveOperation::Extract
-        | ArchiveOperation::Delete),
+        | ArchiveOperation::Delete
+        | ArchiveOperation::Rename),
     ) = command
     {
         return match archive_options(operation, &args[1..]) {
@@ -146,6 +152,8 @@ struct ArchiveOptions {
     json: bool,
     policy: FilenamePolicy,
     entries: Vec<u64>,
+    folder: Option<String>,
+    name: Option<String>,
     output: Option<PathBuf>,
     metadata_revision: Option<String>,
     limits: ArchiveLimits,
@@ -159,11 +167,13 @@ fn archive_options(
     let mut json = false;
     let mut policy = FilenamePolicy::default();
     let mut entries = Vec::new();
-    let mut selected_ids = std::collections::BTreeSet::new();
+    let mut folder = None;
+    let mut name = None;
+    let mut selected_ids = BTreeSet::new();
     let mut output = None;
     let mut metadata_revision = None;
     let mut limits = ArchiveLimits::default();
-    let mut seen = std::collections::BTreeSet::new();
+    let mut seen = BTreeSet::new();
     let mut positional = false;
     let mut args = args.iter();
     while let Some(argument) = args.next() {
@@ -190,6 +200,8 @@ fn archive_options(
                     | "--entry-encoding"
                     | "--recover-entry"
                     | "--entry"
+                    | "--folder"
+                    | "--name"
                     | "--output"
                     | "--metadata-revision"
                     | "--max-bytes"
@@ -245,6 +257,8 @@ fn archive_options(
                     }
                     entries.push(id);
                 }
+                "--folder" => folder = Some(value.to_owned()),
+                "--name" => name = Some(value.to_owned()),
                 "--metadata-revision" => {
                     if value.len() != 64 || !value.bytes().all(|byte| byte.is_ascii_hexdigit()) {
                         return Err("metadata revision must be the 64-character hexadecimal token reported by list/info".into());
@@ -282,17 +296,31 @@ fn archive_options(
             );
         }
         ArchiveOperation::List | ArchiveOperation::Info if !entries.is_empty() => {
-            return Err("--entry is supported by preview, extract and delete".into());
+            return Err("--entry is supported by preview, extract, delete and rename".into());
+        }
+        ArchiveOperation::Rename => {
+            let single_entry = entries.len() == 1 && folder.is_none();
+            let single_folder =
+                entries.is_empty() && folder.as_ref().is_some_and(|path| !path.is_empty());
+            if !(single_entry || single_folder)
+                || output.is_none()
+                || name.as_ref().is_none_or(String::is_empty)
+            {
+                return Err("rename requires one --entry ID or --folder PATH, --name BASENAME and --output ZIP".into());
+            }
         }
         _ => {}
     }
     if output.is_some()
         && !matches!(
             operation,
-            ArchiveOperation::Extract | ArchiveOperation::Delete
+            ArchiveOperation::Extract | ArchiveOperation::Delete | ArchiveOperation::Rename
         )
     {
-        return Err("--output is an extract or delete option".into());
+        return Err("--output is an extract, delete or rename option".into());
+    }
+    if (folder.is_some() || name.is_some()) && operation != ArchiveOperation::Rename {
+        return Err("--folder and --name are rename options".into());
     }
     if seen.contains("--max-bytes") && operation != ArchiveOperation::Preview {
         return Err("--max-bytes is a preview option".into());
@@ -308,6 +336,8 @@ fn archive_options(
         json,
         policy,
         entries,
+        folder,
+        name,
         output,
         metadata_revision,
         limits,
@@ -445,6 +475,46 @@ fn archive_operation(operation: ArchiveOperation, options: ArchiveOptions) -> Ou
                         escape_display(&saved.report.destination),
                         saved.report.entries_removed,
                         saved.report.entries_retained
+                    ),
+                },
+                Err(error) => archive_error(error, options.json),
+            }
+        }
+        ArchiveOperation::Rename => {
+            let target = options.folder.as_deref().map_or_else(
+                || ZipRenameTarget::Entry(options.entries[0]),
+                ZipRenameTarget::Folder,
+            );
+            let removed = BTreeSet::new();
+            let result = plan_zip_rename(
+                &snapshot,
+                &removed,
+                target,
+                options.name.as_deref().expect("validated basename"),
+                &cancel,
+            )
+            .and_then(|renamed| {
+                save_zip_edits(
+                    &snapshot,
+                    ZipEdits {
+                        removed: &removed,
+                        renamed: &renamed,
+                    },
+                    options.output.as_deref().expect("validated ZIP output"),
+                    &StreamLimits::default(),
+                    &cancel,
+                )
+            });
+            match result {
+                Ok(saved) if options.json => {
+                    json_output(&serde_json::json!({"kind":"rename","data":saved.report}))
+                }
+                Ok(saved) => Output {
+                    code: 0,
+                    text: format!(
+                        "Saved {} ({} renamed; CRC32 verified).\n",
+                        escape_display(&saved.report.destination),
+                        saved.report.entries_renamed
                     ),
                 },
                 Err(error) => archive_error(error, options.json),

@@ -1,4 +1,4 @@
-//! Publish a classic ZIP copy with specified central-directory records removed.
+//! Publish a classic ZIP copy with staged entry deletions and renames.
 
 use std::collections::BTreeSet;
 use std::io::{self, BufWriter, Read, Write};
@@ -12,10 +12,12 @@ use serde::Serialize;
 use sha2::{Digest, Sha256};
 
 use super::super::destination::{DestinationParent, directory_identity, private_directory_builder};
+use super::super::editing::validate_names;
 use super::super::{
-    ArchiveError, ArchiveLimits, ArchiveSnapshot, CancellationToken, EntryId, StreamLimits,
+    ArchiveError, ArchiveLimits, ArchiveSnapshot, CancellationToken, EntryId, FilenameChoice,
+    NameState, StreamLimits, ZipEdits, ZipRenames,
 };
-use super::headers::{u16_at, u32_at};
+use super::headers::{invalid, u16_at, u32_at};
 use super::stream::check_streamable;
 use super::{
     SourceStamp, begin_stream, check_source_identity, hex, open_archive, open_source_reader,
@@ -23,11 +25,13 @@ use super::{
 };
 
 const STAGED_FILE: &str = "archive.zip";
+const UTF8_FLAG: u16 = 1 << 11;
 
 #[derive(Clone, Debug, Serialize)]
 pub struct ZipEditReport {
     pub destination: String,
     pub entries_removed: usize,
+    pub entries_renamed: usize,
     pub entries_retained: usize,
     pub bytes_written: u64,
     pub retained_crc32_verified: bool,
@@ -65,9 +69,28 @@ pub fn save_zip_without_entries(
     limits: &StreamLimits,
     cancel: &CancellationToken,
 ) -> Result<SavedZip, ArchiveError> {
+    save_zip_edits(
+        snapshot,
+        ZipEdits {
+            removed,
+            renamed: &ZipRenames::new(),
+        },
+        destination,
+        limits,
+        cancel,
+    )
+}
+
+pub fn save_zip_edits(
+    snapshot: &ArchiveSnapshot,
+    edits: ZipEdits<'_>,
+    destination: &Path,
+    limits: &StreamLimits,
+    cancel: &CancellationToken,
+) -> Result<SavedZip, ArchiveError> {
     rewrite(
         snapshot,
-        removed,
+        edits,
         destination,
         limits,
         cancel,
@@ -76,9 +99,31 @@ pub fn save_zip_without_entries(
     )
 }
 
-pub(in crate::archive) fn rewrite(
+#[cfg(test)]
+pub(in crate::archive) fn rewrite_for_test(
     snapshot: &ArchiveSnapshot,
     removed: &BTreeSet<EntryId>,
+    destination: &Path,
+    limits: &StreamLimits,
+    cancel: &CancellationToken,
+    before_publish: impl FnOnce(),
+) -> Result<SavedZip, ArchiveError> {
+    rewrite(
+        snapshot,
+        ZipEdits {
+            removed,
+            renamed: &ZipRenames::new(),
+        },
+        destination,
+        limits,
+        cancel,
+        before_publish,
+    )
+}
+
+fn rewrite(
+    snapshot: &ArchiveSnapshot,
+    edits: ZipEdits<'_>,
     destination: &Path,
     limits: &StreamLimits,
     cancel: &CancellationToken,
@@ -86,14 +131,15 @@ pub(in crate::archive) fn rewrite(
 ) -> Result<SavedZip, ArchiveError> {
     cancel.check()?;
     let source = &snapshot.source_state;
+    let ZipEdits { removed, renamed } = edits;
     if !supports_zip_removal(snapshot) {
         return Err(ArchiveError::Unsupported(
             "Save As currently supports classic ZIP only".into(),
         ));
     }
-    if removed.is_empty() {
+    if removed.is_empty() && renamed.is_empty() {
         return Err(ArchiveError::Unsupported(
-            "select at least one ZIP entry to delete".into(),
+            "make at least one change to the ZIP before saving a copy".into(),
         ));
     }
     if let Some(&id) = removed.last().filter(|&&id| id >= source.footer.count) {
@@ -104,6 +150,7 @@ pub(in crate::archive) fn rewrite(
             "ZIP rewrite entry count".into(),
         ));
     }
+    validate_names(snapshot, edits, None, cancel)?;
     let target = DestinationParent::open(
         destination,
         "choose a new ZIP filename under an existing parent",
@@ -205,17 +252,23 @@ pub(in crate::archive) fn rewrite(
         if actual != fingerprint {
             return Err(ArchiveError::SourceChanged);
         }
-        writer.write_all(&local_header)?;
+        let written_header = if let Some(new_name) = renamed.get(&(index as u64)) {
+            write_renamed_local(&mut writer, &mut local_header, new_name)?
+        } else {
+            writer.write_all(&local_header)?;
+            local_header.len()
+        };
         let remaining = end - data_start;
         if io::copy(&mut (&mut reader).take(remaining), &mut writer)? != remaining {
             return Err(ArchiveError::SourceChanged);
         }
-        new_offsets[index] = Some(directory_offset as u32);
-        // Disjoint input regions were bounded by the classic source length.
-        directory_offset += end - start;
+        new_offsets[index] = Some(classic_field(directory_offset)?);
+        directory_offset += remaining + written_header as u64;
+        classic_field(directory_offset)?;
     }
     let mut directory_size = 0_u64;
     let mut count = 0_u16;
+    let mut renamed_count = 0;
     let mut policy = snapshot.policy.clone();
     policy.entries.clear();
     for (index, offset) in new_offsets.into_iter().enumerate() {
@@ -224,15 +277,31 @@ pub(in crate::archive) fn rewrite(
         let raw = &source.records[index].raw;
         let mut header = raw.header;
         header[42..46].copy_from_slice(&offset.to_le_bytes());
-        for bytes in [&header[..], &raw.name, &raw.extra, &raw.comment] {
+        let edited_extra;
+        let (name, extra) = if let Some(new_name) = renamed.get(&(index as u64)) {
+            renamed_count += 1;
+            edited_extra = without_unicode_path(&raw.extra);
+            set_utf8_name(&mut header, 8, 28, new_name, &edited_extra);
+            if policy.archive.recovery {
+                // Honor the new declaration while preserving recovery for unchanged entries.
+                policy
+                    .entries
+                    .insert(u64::from(count), FilenameChoice::default());
+            }
+            (new_name.as_bytes(), edited_extra.as_slice())
+        } else {
+            if let Some(choice) = snapshot.policy.entries.get(&(index as u64)) {
+                policy.entries.insert(u64::from(count), *choice);
+            }
+            (raw.name.as_slice(), raw.extra.as_slice())
+        };
+        for bytes in [&header[..], name, extra, &raw.comment] {
             writer.write_all(bytes)?;
             directory_size += bytes.len() as u64;
         }
-        if let Some(choice) = snapshot.policy.entries.get(&(index as u64)) {
-            policy.entries.insert(u64::from(count), *choice);
-        }
         count += 1; // Bounded by the classic ZIP count validated on open.
     }
+    classic_field(directory_offset + directory_size + 22 + source.footer.comment.len() as u64)?;
     write_footer(
         &mut writer,
         directory_offset,
@@ -253,6 +322,15 @@ pub(in crate::archive) fn rewrite(
     let mut saved = open_archive(&staging.path(), &policy, &metadata_limits, cancel)?;
     if saved.source_state.identity != identity || saved.entries.len() != usize::from(count) {
         return Err(ArchiveError::DestinationChanged);
+    }
+    let retained_ids = (0..source.footer.count).filter(|id| !removed.contains(id));
+    for (original, entry) in retained_ids.zip(&saved.entries) {
+        cancel.check()?;
+        if let Some(expected) = renamed.get(&original)
+            && (entry.name.state != NameState::Resolved || entry.name.display != **expected)
+        {
+            return invalid("written ZIP name differs from the planned rename");
+        }
     }
     let verify_limits = StreamLimits {
         operation_timeout: reader.remaining_time(),
@@ -296,12 +374,66 @@ pub(in crate::archive) fn rewrite(
         report: ZipEditReport {
             destination: saved.source.clone(),
             entries_removed: removed.len(),
+            entries_renamed: renamed_count,
             entries_retained: usize::from(count),
             bytes_written,
             retained_crc32_verified: true,
         },
         snapshot: saved,
     })
+}
+
+fn classic_field(value: u64) -> Result<u32, ArchiveError> {
+    u32::try_from(value)
+        .ok()
+        .filter(|&field| field < u32::MAX)
+        .ok_or_else(|| {
+            ArchiveError::LimitExceeded("edited archive exceeds the classic ZIP size limit".into())
+        })
+}
+
+fn write_renamed_local(
+    writer: &mut impl Write,
+    original: &mut [u8],
+    name: &str,
+) -> io::Result<usize> {
+    let extra_offset = 30 + usize::from(u16_at(original, 26));
+    let extra = without_unicode_path(&original[extra_offset..]);
+    let header = &mut original[..30];
+    set_utf8_name(header, 6, 26, name, &extra);
+    writer.write_all(header)?;
+    writer.write_all(name.as_bytes())?;
+    writer.write_all(&extra)?;
+    Ok(header.len() + name.len() + extra.len())
+}
+
+fn set_utf8_name(
+    header: &mut [u8],
+    flags_offset: usize,
+    length_offset: usize,
+    name: &str,
+    extra: &[u8],
+) {
+    let flags = u16_at(header, flags_offset) | UTF8_FLAG;
+    header[flags_offset..flags_offset + 2].copy_from_slice(&flags.to_le_bytes());
+    // Name validation bounds the UTF-8 bytes. Filtering only shortens the
+    // original extra field, whose length was already stored in a u16.
+    header[length_offset..length_offset + 2].copy_from_slice(&(name.len() as u16).to_le_bytes());
+    header[length_offset + 2..length_offset + 4]
+        .copy_from_slice(&(extra.len() as u16).to_le_bytes());
+}
+
+fn without_unicode_path(mut extra: &[u8]) -> Vec<u8> {
+    let mut kept = Vec::with_capacity(extra.len());
+    while !extra.is_empty() {
+        let length = 4 + usize::from(u16_at(extra, 2));
+        let (field, remaining) = extra.split_at(length);
+        if u16_at(field, 0) != 0x7075 {
+            kept.extend_from_slice(field);
+        }
+        extra = remaining;
+    }
+    kept
 }
 
 fn check_extra_fields(mut fields: &[u8]) -> Result<(), ArchiveError> {

@@ -57,19 +57,21 @@ Every completed capture contains these client scenes, plus two native file panel
 | --- | --- | --- |
 | `client/01-text-preview.png` | `Documents/Guide.txt` | Complete UTF-8 text preview with verified CRC32 |
 | `client/11-entry-context-menu.png` | `Documents/Guide.txt` | Secondary-button input opens the selected row's popup |
-| `client/10-open-in-default-app.png` | `Documents/Guide.txt` | Normal file-open command succeeded; the temporary copy matches the CRC-verified preview |
+| `client/12-rename-editor.png` | `Documents/Guide.txt` | The focused inline editor presents the original basename |
+| `client/13-staged-rename.png` | `Documents/Handbook.txt` | The renamed item retains its identity and the workspace reports one pending rename |
+| `client/10-open-in-default-app.png` | `Documents/Handbook.txt` | The file opens under its staged name with the original CRC-verified payload |
 | `client/02-image-preview.png` | `Photos/Color-study.png` | Complete verified preview and decoded 960 × 640 PNG texture |
 | `client/03-empty-window.png` | None | Closed document, cleared selection/preview, no pending picker |
 | `04-open-panel-native-window.png` (macOS) | None | Actual owned `NSOpenPanel`, active native picker and verified window identity |
-| `client/05-staged-delete.png` | None | Original document with the image removed, one staged deletion |
+| `client/05-staged-delete.png` | None | Original document with a staged rename and image deletion |
 | `client/06-discard-prompt.png` | None | Attempt to close opens the unsaved-changes prompt |
 | `07-save-panel-native-window.png` (macOS) | None | Actual owned `NSSavePanel` opened for the edited ZIP |
-| `client/08-save-collision.png` | None | Save to the original path rejected with the deletion still staged |
-| `client/09-saved-copy.png` | None | Clean copy open, only the selected image missing |
+| `client/08-save-collision.png` | None | Save to the original path rejected with both edits still staged |
+| `client/09-saved-copy.png` | None | Clean copy open with Handbook.txt in place of Guide.txt and the selected image removed |
 
 The file-open scene uses the same controller action as a double-click. On macOS and Windows the developer harness uses the machine's current text-file association. On Linux it supplies a process-local XDG text handler that copies the file it receives into the evidence directory. The gate compares that copy independently against the fixture with Python's `zipfile`. The capture records the ArcForge workspace after the handoff.
 
-The capture parent gives the ArcForge child a dedicated temporary directory and observes two separate copies of Guide.txt. Both copies must still exist after Close Archive. The parent then waits for the real desktop process to exit normally and fails the run if any ArcForge open-copy directory remains or a neighboring sentinel directory was modified. The `temporary_open_cleanup` fields in `capture-run.json` record the observations.
+The capture parent gives the ArcForge child a dedicated temporary directory and observes two separate copies of the staged Handbook.txt. Both copies must still exist after Close Archive. The parent then waits for the real desktop process to exit normally and fails the run if any ArcForge open-copy directory remains or a neighboring sentinel directory was modified. The `temporary_open_cleanup` fields in `capture-run.json` record the observations.
 
 The harness cancels the inspected Save As panel and submits the collision and
 success destinations through the workspace's save controller. It verifies the

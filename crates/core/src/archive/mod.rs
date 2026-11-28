@@ -1,6 +1,7 @@
 //! Archive snapshots and operations shared by the GUI and standalone CLI.
 
 mod destination;
+mod editing;
 mod extraction;
 mod names;
 mod provider;
@@ -8,11 +9,12 @@ mod provider;
 #[cfg(test)]
 mod provider_tests;
 
+pub use editing::{ZipEdits, ZipRenameTarget, ZipRenames, plan_zip_rename, project_zip_names};
 pub use extraction::*;
 pub use names::*;
 pub use provider::{
     ArchiveStream, SavedZip, ZipEditReport, begin_stream, open_archive, preview_entry, reinterpret,
-    save_zip_without_entries, supports_zip_removal,
+    save_zip_edits, save_zip_without_entries, supports_zip_removal,
 };
 
 use std::fmt;

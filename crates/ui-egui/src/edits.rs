@@ -1,33 +1,100 @@
-use std::collections::BTreeSet;
+use std::collections::{BTreeSet, VecDeque};
 use std::path::PathBuf;
 use std::sync::Arc;
 
-use arcforge_core::archive::EntryId;
+use arcforge_core::archive::{ArchiveError, ArchiveSnapshot, EntryId, ZipEdits, ZipRenames};
 
 use super::jobs::{PreparedDocument, Task, ViewMode, ViewRow};
-use super::{ArchiveWorkspace, NativePickerPurpose, archive_label};
+use super::{ArchiveWorkspace, NativePickerPurpose, RowKey, archive_label};
 
 pub(super) const DISCARD_MODAL_ID: &str = "discard-staged-edits";
+const MAX_HISTORY_BYTES: usize = 64 * 1024 * 1024;
 
 pub(super) enum EditAction {
     Delete {
         ids: BTreeSet<EntryId>,
         folders: BTreeSet<String>,
     },
+    Rename {
+        key: RowKey,
+        name: String,
+    },
     Undo,
     Redo,
 }
 
 #[derive(Clone, Default)]
-pub(super) struct RemovalHistory {
+pub(super) struct EditHistory {
     pub removed: BTreeSet<EntryId>,
-    undo: Vec<Arc<[EntryId]>>,
-    redo: Vec<Arc<[EntryId]>>,
+    renamed: ZipRenames,
+    undo: VecDeque<EditBatch>,
+    redo: Vec<EditBatch>,
+    undo_bytes: usize,
 }
 
-impl RemovalHistory {
+#[derive(Clone)]
+struct EditBatch {
+    change: ChangeBatch,
+    bytes: usize,
+}
+
+#[derive(Clone)]
+enum ChangeBatch {
+    Delete(Arc<[EntryId]>),
+    Rename {
+        names: Arc<[RenamedEntry]>,
+        folder: Option<FolderRelocation>,
+    },
+}
+
+struct RenamedEntry {
+    id: EntryId,
+    before: Option<Arc<str>>,
+    after: Option<Arc<str>>,
+}
+
+#[derive(Clone)]
+pub(super) struct FolderRelocation {
+    from: Arc<str>,
+    to: Arc<str>,
+}
+
+impl FolderRelocation {
+    pub fn new(old: &str, name: &str) -> Self {
+        let old = old.trim_end_matches('/');
+        let to = old.rsplit_once('/').map_or_else(
+            || format!("{name}/"),
+            |(parent, _)| format!("{parent}/{name}/"),
+        );
+        Self {
+            from: Arc::from(format!("{old}/")),
+            to: Arc::from(to),
+        }
+    }
+
+    fn reversed(&self) -> Self {
+        Self {
+            from: self.to.clone(),
+            to: self.from.clone(),
+        }
+    }
+
+    pub fn remap(&self, path: &str) -> String {
+        path.strip_prefix(&*self.from)
+            .map_or_else(|| path.to_owned(), |suffix| format!("{}{suffix}", self.to))
+    }
+}
+
+impl EditHistory {
+    pub fn changes(&self) -> ZipEdits<'_> {
+        ZipEdits {
+            removed: &self.removed,
+            renamed: &self.renamed,
+        }
+    }
+
     pub fn is_dirty(&self) -> bool {
-        !self.removed.is_empty()
+        !self.removed.is_empty() || !self.renamed.is_empty()
     }
 
     pub fn can_undo(&self) -> bool {
@@ -45,26 +112,117 @@ impl RemovalHistory {
             .collect::<Vec<_>>()
             .into();
         if !added.is_empty() {
-            self.removed.extend(added.iter().copied());
-            self.undo.push(added);
-            self.redo.clear();
+            let bytes = added.len() * size_of::<EntryId>();
+            self.record(EditBatch {
+                change: ChangeBatch::Delete(added),
+                bytes,
+            });
         }
     }
 
-    pub fn undo(&mut self) {
-        if let Some(batch) = self.undo.pop() {
-            for id in batch.iter() {
-                self.removed.remove(id);
+    pub fn rename(
+        &mut self,
+        names: ZipRenames,
+        source: &ArchiveSnapshot,
+        folder: Option<FolderRelocation>,
+    ) -> Result<Option<FolderRelocation>, ArchiveError> {
+        let mut deltas = Vec::new();
+        let mut bytes = 0_usize;
+        for (id, name) in names {
+            let original = &source.entries[id as usize].name;
+            let before = self.renamed.get(&id).cloned();
+            let after = (original.display != *name
+                || original.state != arcforge_core::archive::NameState::Resolved)
+                .then_some(name);
+            if before != after {
+                bytes += size_of::<RenamedEntry>()
+                    + before.as_deref().map_or(0, str::len)
+                    + after.as_deref().map_or(0, str::len);
+                if bytes > MAX_HISTORY_BYTES {
+                    return Err(ArchiveError::LimitExceeded(
+                        "this rename exceeds the undo history limit".into(),
+                    ));
+                }
+                deltas.push(RenamedEntry { id, before, after });
             }
-            self.redo.push(batch);
+        }
+        if deltas.is_empty() {
+            return Ok(None);
+        }
+        self.record(EditBatch {
+            change: ChangeBatch::Rename {
+                names: deltas.into(),
+                folder: folder.clone(),
+            },
+            bytes,
+        });
+        Ok(folder)
+    }
+
+    fn record(&mut self, batch: EditBatch) {
+        self.apply(&batch, true);
+        self.redo.clear();
+        while self.undo_bytes + batch.bytes > MAX_HISTORY_BYTES {
+            let oldest = self
+                .undo
+                .pop_front()
+                .expect("new edit fits the history budget");
+            self.undo_bytes -= oldest.bytes;
+        }
+        self.undo_bytes += batch.bytes;
+        self.undo.push_back(batch);
+    }
+
+    fn apply(&mut self, batch: &EditBatch, forward: bool) -> Option<FolderRelocation> {
+        match &batch.change {
+            ChangeBatch::Delete(ids) => {
+                if forward {
+                    self.removed.extend(ids.iter().copied());
+                } else {
+                    for id in ids.iter() {
+                        self.removed.remove(id);
+                    }
+                }
+                None
+            }
+            ChangeBatch::Rename { names, folder } => {
+                for change in names.iter() {
+                    let target = if forward {
+                        &change.after
+                    } else {
+                        &change.before
+                    };
+                    if let Some(name) = target {
+                        self.renamed.insert(change.id, name.clone());
+                    } else {
+                        self.renamed.remove(&change.id);
+                    }
+                }
+                folder.as_ref().map(|move_| {
+                    if forward {
+                        move_.clone()
+                    } else {
+                        move_.reversed()
+                    }
+                })
+            }
         }
     }
 
-    pub fn redo(&mut self) {
-        if let Some(batch) = self.redo.pop() {
-            self.removed.extend(batch.iter().copied());
-            self.undo.push(batch);
-        }
+    pub fn undo(&mut self) -> Option<FolderRelocation> {
+        let batch = self.undo.pop_back()?;
+        self.undo_bytes -= batch.bytes;
+        let folder = self.apply(&batch, false);
+        self.redo.push(batch);
+        folder
+    }
+
+    pub fn redo(&mut self) -> Option<FolderRelocation> {
+        let batch = self.redo.pop()?;
+        self.undo_bytes += batch.bytes;
+        let folder = self.apply(&batch, true);
+        self.undo.push_back(batch);
+        folder
     }
 }
 
@@ -121,6 +279,8 @@ impl ArchiveWorkspace {
         document: Arc<PreparedDocument>,
         rows: Vec<ViewRow>,
         folder: Option<String>,
+        expanded: BTreeSet<String>,
+        relocation: Option<FolderRelocation>,
     ) {
         if self.selected.is_some_and(|id| document.entry(id).is_none()) {
             self.selected = None;
@@ -128,6 +288,22 @@ impl ArchiveWorkspace {
         }
         self.selected_entries
             .retain(|id| document.entry(*id).is_some());
+        if let Some(relocation) = relocation {
+            self.selected_folders = self
+                .selected_folders
+                .iter()
+                .map(|path| relocation.remap(path))
+                .collect();
+            if let Some(path) = &mut self.selected_folder {
+                *path = relocation.remap(path);
+            }
+            if let Some(RowKey::Folder(path)) = &mut self.selection_anchor {
+                *path = relocation.remap(path);
+            }
+            for path in self.navigation.iter_mut().flatten() {
+                *path = relocation.remap(path);
+            }
+        }
         let valid_folder = |path: &String| document.folders.binary_search(path).is_ok();
         self.selected_folders.retain(valid_folder);
         if self
@@ -137,7 +313,16 @@ impl ArchiveWorkspace {
         {
             self.selected_folder = None;
         }
-        self.selection_anchor = None;
+        if self
+            .selection_anchor
+            .as_ref()
+            .is_some_and(|anchor| match anchor {
+                RowKey::Entry(id) => document.entry(*id).is_none(),
+                RowKey::Folder(path) => !valid_folder(path),
+            })
+        {
+            self.selection_anchor = None;
+        }
         self.navigation
             .retain(|item| item.as_ref().is_none_or(valid_folder));
         if let Some(index) = self.navigation.iter().rposition(|item| *item == folder) {
@@ -148,6 +333,8 @@ impl ArchiveWorkspace {
         }
         self.folder = folder.clone();
         self.applied_folder = folder;
+        self.expanded_folders = expanded.clone();
+        self.applied_expanded_folders = expanded;
         self.status = super::view_status(
             rows.len(),
             document.totals.entries as usize,
@@ -219,7 +406,7 @@ impl ArchiveWorkspace {
         let decision = egui::Modal::new(egui::Id::unique(DISCARD_MODAL_ID)).show(context, |ui| {
             ui.set_width(330.0);
             ui.heading("Discard unsaved changes?");
-            ui.label(format!("Staged deletions in {name} will be lost."));
+            ui.label(format!("Unsaved changes in {name} will be lost."));
             ui.add_space(8.0);
             let mut discard = false;
             let mut cancel = false;
@@ -258,7 +445,16 @@ impl ArchiveWorkspace {
                 self.clear_preview();
                 self.extraction = super::ExtractionDialog::default();
                 self.install_document(document, rows, String::new(), ViewMode::Outline);
-                self.status = format!("Saved {name} · {} removed", report.entries_removed);
+                self.status = if report.entries_renamed == 0 {
+                    format!("Saved {name} · {} removed", report.entries_removed)
+                } else if report.entries_removed == 0 {
+                    format!("Saved {name} · {} renamed", report.entries_renamed)
+                } else {
+                    format!(
+                        "Saved {name} · {} renamed · {} removed",
+                        report.entries_renamed, report.entries_removed
+                    )
+                };
             }
             Err(error) => {
                 self.status = format!(

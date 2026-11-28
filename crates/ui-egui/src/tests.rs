@@ -146,6 +146,93 @@ fn extraction_from_an_edited_folder_does_not_restore_removed_descendants() {
     assert!(workspace.toolbar_state().dirty);
 }
 
+#[test]
+fn inline_folder_rename_preserves_selection_through_undo_redo_extraction_and_save() {
+    let fixture = Fixture::new(b"initial.txt");
+    let original = stored_zip_entries(&[(b"folder/", b""), (b"folder/guide.txt", b"chapter")]);
+    fs::write(&fixture.path, &original).unwrap();
+    let context = egui::Context::default();
+    let mut workspace = ArchiveWorkspace::default();
+    workspace.open(fixture.path.clone(), &context);
+    finish_job(&mut workspace);
+    workspace.select_row(0, egui::Modifiers::NONE);
+    assert_eq!(
+        workspace.selected_folders,
+        BTreeSet::from(["folder/".into()])
+    );
+    workspace.dispatch_command(WorkspaceCommand::RenameSelected, &context);
+    let size = egui::vec2(1300.0, 780.0);
+    native_workspace_frame(&context, &mut workspace, size, 0, vec![]);
+    assert!(context.memory(|memory| memory.has_focus(rename::editor_id())));
+    native_workspace_frame(
+        &context,
+        &mut workspace,
+        size,
+        1,
+        vec![egui::Event::Text("manual".into())],
+    );
+    native_workspace_frame(
+        &context,
+        &mut workspace,
+        size,
+        2,
+        vec![egui::Event::Key {
+            key: egui::Key::Enter,
+            physical_key: None,
+            pressed: true,
+            repeat: false,
+            modifiers: egui::Modifiers::NONE,
+        }],
+    );
+    finish_job(&mut workspace);
+    assert_eq!(
+        workspace.selected_folders,
+        BTreeSet::from(["manual/".into()])
+    );
+    assert_eq!(
+        workspace
+            .document
+            .as_ref()
+            .unwrap()
+            .entry(1)
+            .unwrap()
+            .name
+            .display,
+        "manual/guide.txt"
+    );
+    workspace.dispatch_command(WorkspaceCommand::Undo, &context);
+    finish_job(&mut workspace);
+    assert_eq!(
+        workspace.selected_folders,
+        BTreeSet::from(["folder/".into()])
+    );
+    assert!(!workspace.toolbar_state().dirty);
+    workspace.dispatch_command(WorkspaceCommand::Redo, &context);
+    finish_job(&mut workspace);
+    assert_eq!(
+        workspace.selected_folders,
+        BTreeSet::from(["manual/".into()])
+    );
+    assert!(workspace.toolbar_state().dirty);
+    workspace.review_extraction_parent(ExtractionScope::Selected, fixture.directory.clone(), false);
+    let destination = workspace.extraction.destination.clone();
+    workspace.start_extraction(&context);
+    finish_job(&mut workspace);
+    assert_eq!(
+        fs::read(destination.join("manual/guide.txt")).unwrap(),
+        b"chapter"
+    );
+    let saved = fixture.directory.join("renamed.zip");
+    workspace.start_save_as(saved.clone(), &context);
+    finish_job(&mut workspace);
+    let document = workspace.document.as_ref().unwrap();
+    assert_eq!(document.snapshot.path(), saved);
+    assert_eq!(document.entry(0).unwrap().name.display, "manual/");
+    assert_eq!(document.entry(1).unwrap().name.display, "manual/guide.txt");
+    assert!(!workspace.toolbar_state().dirty);
+    assert_eq!(fs::read(&fixture.path).unwrap(), original);
+}
+
 struct Fixture {
     directory: PathBuf,
     path: PathBuf,

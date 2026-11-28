@@ -1,6 +1,6 @@
-# ZIP browsing, extraction, and staged deletion
+# ZIP browsing, extraction, and staged editing
 
-ArcForge supports ZIP/ZIP64 browsing, filename interpretation, bounded previews, and extraction into a new directory. Classic ZIP also supports staged deletion with Undo, Redo and Save As. The [M1 epic](https://github.com/stokaro/arcforge/issues/1) and [filename-policy issue](https://github.com/stokaro/arcforge/issues/7) track the remaining work.
+ArcForge supports ZIP/ZIP64 browsing, filename interpretation, bounded previews, and extraction into a new directory. Classic ZIP also supports staged rename and deletion with Undo, Redo and Save As. The [M1 epic](https://github.com/stokaro/arcforge/issues/1) and [filename-policy issue](https://github.com/stokaro/arcforge/issues/7) track the remaining work.
 
 ## Desktop use
 
@@ -33,6 +33,7 @@ arcforge-cli preview archive.zip --entry 0 --json
 arcforge-cli extract archive.zip --output new-output --json
 arcforge-cli extract archive.zip --output selected-output --entry 0 --entry 3 --json
 arcforge-cli delete archive.zip --entry 1 --entry 2 --output edited.zip --json
+arcforge-cli rename archive.zip --folder Documents --name Manuals --output renamed.zip --json
 arcforge-cli list legacy.zip --filename-encoding cp866
 arcforge-cli list broken.zip --filename-encoding windows-1251 --filename-encoding-mode force
 arcforge-cli preview archive.zip --entry 0 --max-bytes 1048576
@@ -50,9 +51,9 @@ arcforge-cli list mixed.zip --metadata-revision REVISION --entry-encoding 3=wind
 arcforge-cli preview mixed.zip --entry 3 --metadata-revision REVISION --recover-entry 3=cp866 --json
 ```
 
-`--entry-encoding` sets a fallback for that ordinal; `--recover-entry` overrides declarations explicitly. Either requires `--metadata-revision`. A changed revision fails without success output. Repeated conflicting options, unknown codecs, invalid IDs, and recovery without a concrete codec are errors. `--metadata-revision` may also guard list, info, preview, extract and delete requests. IDs without a revision select the archive as opened by the current invocation.
+`--entry-encoding` sets a fallback for that ordinal; `--recover-entry` overrides declarations explicitly. Either requires `--metadata-revision`. A changed revision fails without success output. Repeated conflicting options, unknown codecs, invalid IDs, and recovery without a concrete codec are errors. `--metadata-revision` may also guard list, info, preview, extract, delete and rename requests. IDs without a revision select the archive as opened by the current invocation.
 
-JSON uses `{ "kind": "list|info|preview|extract|delete", "data": ... }`. Extraction success data contains `snapshot_id`, `metadata_revision`, and `report`. A failed/cancelled extraction after destination creation includes the complete report in `data.extraction` on stderr, with exit code 4; preflight errors have no extraction report. Archive failures produce `{ "kind": "error", "data": { "exit_code": 4, "error": ... } }` on stderr with empty stdout. Usage errors are text on stderr. Exit codes: `0` success, `1` output failure, `2` invalid usage, `3` planned operation, `4` archive failure. Commands never prompt or read stdin. The CLI imports no desktop dependencies.
+JSON uses `{ "kind": "list|info|preview|extract|delete|rename", "data": ... }`. Extraction success data contains `snapshot_id`, `metadata_revision`, and `report`. A failed/cancelled extraction after destination creation includes the complete report in `data.extraction` on stderr, with exit code 4; preflight errors have no extraction report. Archive failures produce `{ "kind": "error", "data": { "exit_code": 4, "error": ... } }` on stderr with empty stdout. Usage errors are text on stderr. Exit codes: `0` success, `1` output failure, `2` invalid usage, `3` planned operation, `4` archive failure. Commands never prompt or read stdin. The CLI imports no desktop dependencies.
 
 ## Filename evidence and interpretation
 
@@ -104,19 +105,27 @@ Lengths and offsets remain checked `u64` until bounded allocation. Directory/com
 
 Cancellation/deadline checks run between bounded reads and metadata records; they cannot interrupt an OS-blocked read. The provider preflights EOCD/ZIP64 ranges and allocations, then validates a bounded immutable copy of directory/footer/discovery data before dependency parsing. The dependency cannot reread changed allocation headers from the live file. Comment-embedded end signatures cannot select a different unchecked footer. Final source checks return to the live file.
 
-The initial provider accepts single-disk canonical ZIP layout with a contiguous central directory/footer. SFX/prefixed archives, trailing data, multi-disk layouts, encrypted headers, and inconsistent structural metadata are unsupported. Unsupported compression/encryption may remain inspectable in a structurally valid directory; this does not enable preview. Extraction and staged deletion have the separate format and resource limits below.
+The initial provider accepts single-disk canonical ZIP layout with a contiguous central directory/footer. SFX/prefixed archives, trailing data, multi-disk layouts, encrypted headers, and inconsistent structural metadata are unsupported. Unsupported compression/encryption may remain inspectable in a structurally valid directory; this does not enable preview. Extraction and staged editing have the separate format and resource limits below.
 
-## Staged deletion and Save As
+<a id="staged-deletion-and-save-as"></a>
 
-Select one or more files or folders and invoke **Delete Selected** from the toolbar, Edit menu on macOS, or Archive menu on Windows/Linux. Delete or Backspace works in the archive table. A folder selection includes all descendants, including entries hidden by a search. Undo and Redo work on one deletion at a time. The pending deletion count stays visible and all browsing, search and extraction use the edited view. Opening another archive, closing the archive, or quitting asks before discarding staged changes.
+## Staged editing and Save As
 
-Choose **Save As…** and a new filename in the system file panel. A successful save opens the new copy with a fresh undo history. Error and cancellation before publication keep the edits in the original document. An existing filename, including any link to the original, is rejected. The CLI command applies exact entry IDs and requires at least one ID. Pass each descendant ID explicitly to remove a whole directory through the CLI. Its JSON report includes the destination, removed and retained counts, byte length, and retained CRC status.
+Select one item and choose **Rename…** from its context menu, Edit on macOS, or Archive on Windows/Linux. **Return** on macOS and **F2** on Windows/Linux start the same inline editor. Enter accepts a basename in the same parent folder. Escape discards the typed name. Archive views, lookup, extraction and opening in the default app use staged names.
 
-The writer accepts single-volume classic ZIP with contiguous local records and a classic end record below 4 GiB. Retained records must be regular unencrypted Stored/Deflate files or empty directory records and use supported, position-independent extra fields. It preserves retained local headers, descriptors, compressed payloads, central-directory names/flags/extras/comments and the archive comment byte for byte. Central offsets and the archive footer are rebuilt. Standard Unicode path/comment, timestamp and Unix owner extra fields are supported. ZIP64, unfamiliar retained fields, ambiguous record extents, and totals above the streaming budgets report explicit errors. The verification limits are 1 GiB per retained entry, 4 GiB total decompressed data, and a five-minute cooperative deadline.
+A folder rename updates the complete interpreted subtree, including entries hidden by a search. The planner preserves entry identity and rejects collisions with retained paths using portable case and Unicode normalization rules. The CLI accepts one `--entry ID` or `--folder PATH`, with `--name BASENAME` and a new `--output ZIP`.
+
+**Delete Selected** stages removal of the selected files or complete folders. Delete or Backspace works in the archive table. Through the CLI, pass explicit entry IDs for deletion, including each descendant of a removed folder. A folder operation uses one Undo/Redo step. Pending rename and deletion counts appear in the status bar. Opening another archive, closing the archive, or quitting asks before discarding staged changes.
+
+Choose **Save As…** and a new filename in the system file panel. A successful save opens the new copy with a fresh undo history. Error and cancellation before publication keep the edits in the original document. An existing filename, including any link to the original, is rejected. The CLI report includes the destination, changed and retained counts, byte length, and retained CRC status.
+
+The writer accepts single-volume classic ZIP with contiguous local records and a classic end record below 4 GiB. Retained records must be regular unencrypted Stored/Deflate files or empty directory records and use supported, position-independent extra fields. Compressed payloads, descriptors, unchanged local records, central metadata and archive comments retain their original bytes outside the fields required by the edit. A renamed record has a UTF-8 name and EFS flag in both headers, with obsolete Unicode Path extras removed. The rename requires entry comments that already have a compatible representation. Legacy comment bytes requiring conversion or a different valid Unicode Comment interpretation cause an explicit error. Central offsets and the archive footer are rebuilt.
+
+ZIP64, unfamiliar retained fields, ambiguous record extents, and totals above the streaming budgets report explicit errors. The verification limits are 1 GiB per retained entry, 4 GiB total decompressed data, and a five-minute cooperative deadline.
 
 The operation writes and flushes a private same-directory staging archive, reopens it, and verifies the length and CRC of every retained payload. It rechecks source identity, observed length/mtime and central-directory fingerprint, then publishes the verified file using an atomic exclusive hard link in the selected parent. The filesystem must support hard links. Pre-publication failures leave the requested filename vacant or preserve the existing object. A late cancel after publication reports success. Staging cleanup is best-effort, and process termination may leave a hidden `.arcforge-save-*` directory. The operation uses bounded reads and observes source changes without acquiring an exclusive source lock or flushing the parent directory for power-loss recovery.
 
-In-place save, standalone creation, adding, renaming, and replacing entries are planned.
+In-place save, standalone creation, adding, moving, and replacing entries are planned.
 
 ## Extraction
 

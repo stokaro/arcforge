@@ -70,6 +70,11 @@ pub const COMMANDS: &[CommandDescriptor] = &[
         availability: Availability::Implemented,
     },
     CommandDescriptor {
+        name: "rename",
+        description: "Rename a file or folder by saving a verified classic ZIP copy",
+        availability: Availability::Implemented,
+    },
+    CommandDescriptor {
         name: "test",
         description: "Verify archive integrity",
         availability: Availability::Planned,
@@ -99,6 +104,7 @@ pub enum ArchiveOperation {
     Create,
     Extract,
     Delete,
+    Rename,
     Test,
     Update,
     Convert,
@@ -114,6 +120,7 @@ impl ArchiveOperation {
             Self::Create => "create",
             Self::Extract => "extract",
             Self::Delete => "delete",
+            Self::Rename => "rename",
             Self::Test => "test",
             Self::Update => "update",
             Self::Convert => "convert",
@@ -142,6 +149,7 @@ impl Command {
             "create" => Ok(Self::Archive(ArchiveOperation::Create)),
             "extract" => Ok(Self::Archive(ArchiveOperation::Extract)),
             "delete" => Ok(Self::Archive(ArchiveOperation::Delete)),
+            "rename" => Ok(Self::Archive(ArchiveOperation::Rename)),
             "test" => Ok(Self::Archive(ArchiveOperation::Test)),
             "update" => Ok(Self::Archive(ArchiveOperation::Update)),
             "convert" => Ok(Self::Archive(ArchiveOperation::Convert)),
@@ -163,7 +171,7 @@ pub const fn application_info() -> ApplicationInfo {
     ApplicationInfo {
         name: "ArcForge",
         version: VERSION,
-        stage: "zip-staged-delete",
+        stage: "zip-staged-editing",
         license: "MIT",
     }
 }
@@ -186,7 +194,7 @@ pub const PROVIDERS: &[ProviderCapabilities] = &[ProviderCapabilities {
     name: "zip-rs",
     version: "9.8.2",
     formats: &["zip", "zip64"],
-    operations: &["list", "info", "preview", "extract", "delete"],
+    operations: &["list", "info", "preview", "extract", "delete", "rename"],
     preview_compression: &["stored", "deflate"],
     extraction_compression: &["stored", "deflate"],
     encrypted_content: false,
@@ -215,7 +223,7 @@ pub const fn diagnostics() -> DiagnosticReport {
         providers: PROVIDERS,
         os: std::env::consts::OS,
         architecture: std::env::consts::ARCH,
-        scope: "ZIP listing, metadata, bounded previews and streamed extraction into a new directory. Delete saves a verified classic ZIP copy to a new filename. Source archives remain unchanged. Extraction requires resolved safe paths and rejects links, special files, collisions and encrypted content. Compiled capabilities only; the system was not probed.",
+        scope: "ZIP listing, metadata, bounded previews and streamed extraction into a new directory. Delete and rename save a verified classic ZIP copy to a new filename. Extraction requires resolved safe paths and rejects links, special files, collisions and encrypted content. Compiled capabilities only.",
     }
 }
 
@@ -262,7 +270,8 @@ pub fn execute(command: Command) -> Result<CommandResult, CommandError> {
             | ArchiveOperation::Info
             | ArchiveOperation::Preview
             | ArchiveOperation::Extract
-            | ArchiveOperation::Delete),
+            | ArchiveOperation::Delete
+            | ArchiveOperation::Rename),
         ) => Err(CommandError::ArgumentsRequired(operation.name())),
         Command::Archive(operation) => Err(CommandError::NotImplemented(operation.name())),
     }
@@ -308,7 +317,7 @@ mod tests {
         assert_eq!(report.supported_archive_formats, ["zip", "zip64"]);
         assert_eq!(
             report.providers[0].operations,
-            ["list", "info", "preview", "extract", "delete"]
+            ["list", "info", "preview", "extract", "delete", "rename"]
         );
         assert_eq!(
             report.providers[0].extraction_compression,
