@@ -14,6 +14,9 @@ cargo run --locked -p arcforge -- example.zip
 cargo run --locked -p arcforge-cli -- commands --json
 cargo run --locked -p arcforge-cli -- doctor --json
 cargo run --locked -p arcforge-cli -- list example.zip --json
+cargo run --locked -p arcforge-cli -- list example.zip --csv
+cargo run --locked -p arcforge-cli -- test example.zip --json
+cargo run --locked -p arcforge-cli -- hash example.zip --entry 0 --json
 cargo run --locked -p arcforge-cli -- preview example.zip --entry 0 --json
 cargo run --locked -p arcforge-cli -- extract example.zip --output new-output --json
 cargo run --locked -p arcforge-cli -- delete example.zip --entry 0 --output edited.zip --json
@@ -34,7 +37,7 @@ cargo xtask package
 - Rename or delete entries in classic ZIP, undo or redo staged changes, and use Save As to create a verified ZIP at a new filename.
 - Filename evidence and manual archive/per-entry interpretation controls, including explicit recovery. Reinterpretation preserves source bytes and entry identity.
 - One command catalog shared by GUI and CLI, with explicit implemented/planned states.
-- CLI help, version, command discovery, capability diagnostics, `list`, `info`, `preview`, `extract`, `delete` and `rename`, including JSON output.
+- CLI command discovery, capability diagnostics, listing, previews, extraction, deletion and rename. The CLI also checks entry integrity, computes and verifies entry SHA-256 digests, and streams a CSV listing. [CLI contracts](docs/zip-browser.md#cli-use)
 - Rust build orchestration, enforced dependency boundaries, portable packaging, and a six-target native CI matrix.
 
 `doctor --json` reports compiled capabilities per format variant. `info ARCHIVE --json` reports the provider and operations for that archive. ZIP64 supports browsing and extraction. Classic ZIP also supports staged delete, rename and Save As. Creating new archives, adding and replacing entries, and saving in place remain in the M1 roadmap. [Provider architecture](docs/architecture.md#shared-operations) · [Filename encoding roadmap](https://github.com/stokaro/arcforge/issues/7)

@@ -42,7 +42,7 @@ The command catalog reports features implemented by ArcForge. `ProviderRegistry`
 
 | Scope | Source | Example |
 | --- | --- | --- |
-| Compiled variants | `ArchiveProvider::descriptor` in `doctor --json` | Classic ZIP advertises rename, deletion and Save Copy. ZIP64 advertises listing, metadata, name interpretation, preview and extraction. |
+| Compiled variants | `ArchiveProvider::descriptor` in `doctor --json` | ZIP and ZIP64 advertise listing, metadata, name interpretation, preview, extraction and the CLI's integrity and hash operations. Classic ZIP adds rename, deletion and Save Copy. |
 | Open archive | `ArchiveSnapshot::capabilities` in `list --json` and `info --json` | The ZIP adapter checks its actual footer, central records and layout size before enabling copy edits. |
 | Selected entry or edit | `ArchiveSession` checks | ZIP checks the actual entry's codec and encryption for reads, and comment compatibility for a UTF-8 rename. Shared extraction and name checks validate paths and collisions. |
 

@@ -1687,6 +1687,35 @@ fn streaming_finish_rechecks_real_metadata_even_when_mtime_is_restored() {
 }
 
 #[test]
+fn entry_hash_is_withheld_if_source_changes_after_reading_the_payload() {
+    let fixture = zip_fixture(&[EntryFixture::stored(b"file", b"data")], b"comment");
+    let file = TempArchive::new(&fixture.bytes);
+    let snapshot = file.open();
+    let modified = fs::metadata(&file.path).unwrap().modified().unwrap();
+    let result = inspect_archive(
+        &snapshot,
+        &BTreeSet::from([0]),
+        IntegrityMode::Sha256,
+        &StreamLimits::default(),
+        &CancellationToken::new(),
+        &mut |progress| {
+            if progress.entry_bytes_written == 4 {
+                let mut writer = File::options().write(true).open(&file.path).unwrap();
+                writer.seek(SeekFrom::End(-1)).unwrap();
+                writer.write_all(b"X").unwrap();
+                writer
+                    .set_times(FileTimes::new().set_modified(modified))
+                    .unwrap();
+            }
+        },
+    );
+    let failure = result.unwrap_err();
+    assert_eq!(failure.entries_completed, 1);
+    assert_eq!(failure.entry_id, None);
+    assert_eq!(failure.error, ArchiveError::SourceChanged);
+}
+
+#[test]
 fn streaming_classifies_raw_entry_modes_and_rejects_links_specials_and_conflicts() {
     let cases = [
         (b"regular".as_slice(), 0o104_755_u32, 0_u32, EntryKind::File),
