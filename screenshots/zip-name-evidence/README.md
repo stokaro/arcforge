@@ -23,6 +23,10 @@ Both raw names are `legacy.txt`. Each header has a valid version-1 Unicode Path 
 
 Across each pair, provenance records `conflict` → `resolved`, candidate `null` → `local-unicode:0`, two candidates, stable snapshot/revision/entry ID `0`, no staged edits and unchanged fixture bytes. The revision is `a8042a490483dc06420c8c2de8d8f5042d0469547ad96134c20022065c4abec6`. Snapshot/process IDs are stable within a pair, not across independent jobs. The visible controls and changed name are present in the pixels; no separate conflict-warning banner is visible in these scrolled inspector views.
 
+The current integrated harness names these scenes `17-filename-conflict` and
+`18-filename-selected`, after listing export and CP850. The original artifacts
+and source snapshots below retain their historical scene numbers 14 and 15.
+
 ## Gallery
 
 All frames use light theme and scale 1. Viewports report `focused: false`; active-window styling is outside this evidence.

@@ -1,5 +1,191 @@
 use super::*;
 
+#[test]
+fn cp850_is_selectable_without_changing_the_cp437_fallback() {
+    let encoding = FilenameEncoding::parse("cp850").expect("CP850 is an explicit codec");
+    let raw = b"\x9b\x9d\xa9.txt";
+    let result = resolve_name(raw, 0, &[], choice(encoding));
+    assert_eq!(result.display, "øØ®.txt");
+    assert_eq!(result.state, NameState::Resolved);
+    assert_eq!(result.provenance, NameProvenance::UserFallback);
+    let automatic = resolve_name(raw, 0, &[], FilenameChoice::default());
+    assert_eq!(automatic.display, "¢¥⌐.txt");
+    assert_eq!(automatic.state, NameState::Provisional);
+}
+
+#[test]
+fn cp850_matches_the_complete_published_unicode_mapping() {
+    let mut seen = [false; 256];
+    for line in include_str!("../../../../tests/fixtures/unicode-cp850.txt").lines() {
+        if !line.starts_with("0x") {
+            continue;
+        }
+        let mut fields = line.split_whitespace();
+        let byte = u8::from_str_radix(&fields.next().unwrap()[2..], 16).unwrap();
+        let scalar = u32::from_str_radix(&fields.next().unwrap()[2..], 16).unwrap();
+        let expected = char::from_u32(scalar).unwrap().to_string();
+        assert!(
+            !seen[usize::from(byte)],
+            "duplicate fixture byte {byte:02x}"
+        );
+        seen[usize::from(byte)] = true;
+        assert_eq!(decode(&[byte], FilenameEncoding::Cp850), Some(expected));
+    }
+    assert!(seen.into_iter().all(|present| present));
+}
+
+#[test]
+fn single_byte_codecs_match_independent_vectors_for_every_byte() {
+    let raw: Vec<_> = (0..=u8::MAX).collect();
+    let mut tested = Vec::new();
+    for line in include_str!("../../../../tests/fixtures/filename-single-byte-vectors.txt").lines()
+    {
+        if line.starts_with('#') {
+            continue;
+        }
+        let mut fields = line.split_whitespace();
+        let label = fields.next().unwrap();
+        let encoding = FilenameEncoding::parse(label).unwrap();
+        let expected: String = fields
+            .map(|value| char::from_u32(u32::from_str_radix(value, 16).unwrap()).unwrap())
+            .collect();
+        assert_eq!(expected.chars().count(), 256, "{label}");
+        assert_eq!(decode(&raw, encoding), Some(expected.clone()), "{label}");
+        for (byte, scalar) in raw.iter().zip(expected.chars()) {
+            assert_eq!(
+                decode(&[*byte], encoding),
+                Some(scalar.to_string()),
+                "{label} {byte:02x}"
+            );
+        }
+        tested.push(encoding);
+    }
+    assert_eq!(
+        tested,
+        [
+            FilenameEncoding::Cp437,
+            FilenameEncoding::Cp850,
+            FilenameEncoding::Cp866,
+            FilenameEncoding::Windows1251,
+            FilenameEncoding::Windows1252,
+            FilenameEncoding::Koi8R,
+            FilenameEncoding::Koi8U,
+        ]
+    );
+}
+
+#[test]
+fn registry_names_and_aliases_identify_one_exact_mapping() {
+    let mut labels = std::collections::BTreeSet::new();
+    for encoding in FilenameEncoding::ALL {
+        let codec = encoding.codec();
+        assert!(!codec.label.is_empty());
+        assert!(!codec.mapping.is_empty());
+        for label in std::iter::once(codec.canonical_name).chain(codec.aliases.iter().copied()) {
+            assert!(labels.insert(label), "ambiguous alias {label}");
+            assert_eq!(FilenameEncoding::parse(label), Some(*encoding));
+            assert_eq!(
+                FilenameEncoding::parse(&label.to_ascii_uppercase()),
+                Some(*encoding)
+            );
+        }
+    }
+    for unverified in [
+        "iso-8859-1",
+        "latin1",
+        "cp932",
+        "windows-932",
+        "cp936",
+        "windows-936",
+        "cp949",
+        "windows-949",
+        "cp950",
+        "windows-950",
+        "auto",
+        " cp850 ",
+    ] {
+        assert_eq!(FilenameEncoding::parse(unverified), None, "{unverified}");
+    }
+}
+
+#[test]
+fn web_mapping_differences_and_invalid_sequences_are_explicit() {
+    assert_eq!(
+        decode(&[0xae, 0xbe], FilenameEncoding::Koi8U),
+        Some("ўЎ".into())
+    );
+    // These historical Windows holes have defined C1 mappings in WHATWG.
+    assert_eq!(
+        decode(&[0x98], FilenameEncoding::Windows1251),
+        Some("\u{98}".into())
+    );
+    for byte in [0x81, 0x8d, 0x8f, 0x90, 0x9d] {
+        assert_eq!(
+            decode(&[byte], FilenameEncoding::Windows1252),
+            Some(char::from(byte).to_string())
+        );
+    }
+    // WHATWG Windows-1252 is not ISO-8859-1.
+    assert_eq!(
+        decode(&[0x80], FilenameEncoding::Windows1252),
+        Some("€".into())
+    );
+    // Independent WHATWG index/algorithm examples, including a two-scalar Big5 result.
+    assert_eq!(
+        decode(&[0x95, 0x5c], FilenameEncoding::ShiftJis),
+        Some("表".into())
+    );
+    assert_eq!(
+        decode(&[0x81, 0x60], FilenameEncoding::ShiftJis),
+        Some("～".into())
+    );
+    assert_eq!(
+        decode(&[0xc4, 0xe3, 0xba, 0xc3], FilenameEncoding::Gbk),
+        Some("你好".into())
+    );
+    assert_eq!(
+        decode(&[0x88, 0x62], FilenameEncoding::Big5),
+        Some("Ê\u{304}".into())
+    );
+    assert_eq!(
+        decode(&[0x81, 0x41], FilenameEncoding::EucKr),
+        Some("갂".into())
+    );
+    // Witnesses retained from the separate CP850 proposal (#127). Similar
+    // Windows code-page labels must not silently select these web mappings.
+    for (encoding, raw, expected) in [
+        (FilenameEncoding::ShiftJis, &[0x80][..], "\u{0080}"),
+        (
+            FilenameEncoding::Gbk,
+            &[0x81, 0x30, 0x81, 0x30][..],
+            "\u{0080}",
+        ),
+        (FilenameEncoding::Big5, &[0xf9, 0xfe][..], "\u{ffed}"),
+    ] {
+        assert_eq!(decode(raw, encoding).as_deref(), Some(expected));
+    }
+    for (encoding, invalid) in [
+        (FilenameEncoding::Utf8, &[0xff][..]),
+        (FilenameEncoding::Utf8, &[0xc0, 0xaf][..]),
+        (FilenameEncoding::ShiftJis, &[0x82][..]),
+        (FilenameEncoding::ShiftJis, &[0xa0][..]),
+        (FilenameEncoding::Gbk, &[0x81][..]),
+        (FilenameEncoding::Big5, &[0x81][..]),
+        (FilenameEncoding::EucKr, &[0x81][..]),
+        (FilenameEncoding::ShiftJis, &[0x82, 0x20][..]),
+        (FilenameEncoding::Gbk, &[0x81, 0x20][..]),
+        (FilenameEncoding::Big5, &[0x81, 0x20][..]),
+        (FilenameEncoding::EucKr, &[0x81, 0x20][..]),
+        (FilenameEncoding::EucKr, &[0xc9, 0xa1][..]),
+    ] {
+        assert_eq!(decode(invalid, encoding), None, "{encoding:?}: {invalid:?}");
+        assert_eq!(
+            resolve_name(invalid, 0, &[], choice(encoding)).state,
+            NameState::Invalid
+        );
+    }
+}
+
 fn choice(encoding: FilenameEncoding) -> FilenameChoice {
     FilenameChoice {
         encoding: Some(encoding),

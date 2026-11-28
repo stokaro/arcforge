@@ -5,7 +5,9 @@ mod destination;
 mod editing;
 mod extraction;
 mod integrity;
+mod listing;
 mod names;
+mod preview_model;
 mod provider;
 mod registry;
 
@@ -22,7 +24,9 @@ pub use extraction::*;
 pub use integrity::{
     CheckedEntry, IntegrityFailure, IntegrityMode, IntegrityReport, inspect_archive,
 };
+pub use listing::*;
 pub use names::*;
+pub use preview_model::*;
 pub use registry::*;
 pub use registry::{
     save_archive_copy as save_zip_edits, save_without_entries as save_zip_without_entries,

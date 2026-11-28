@@ -8,9 +8,10 @@ use arcforge_core::archive::{
     ArchiveCapability, ArchiveEdits, ArchiveError, ArchiveLimits, ArchiveSnapshot,
     CancellationToken, EntryId, ExtractionLimits, ExtractionReport, ExtractionSelection,
     ExtractionStatus, FilenameChoice, FilenameEncoding, FilenamePolicy, IntegrityFailure,
-    IntegrityMode, NameCandidateId, NameState, RenameTarget, StreamLimits, escape_display,
-    extract_archive, inspect_archive, open_archive, plan_rename, preview_entry, save_archive_copy,
-    save_without_entries, supports_zip_removal,
+    IntegrityMode, ListingFormat, ListingLimits, ListingRequest, ListingScope, NameCandidateId,
+    NameState, RenameTarget, StreamLimits, archive_properties, entry_properties, escape_display,
+    export_listing, extract_archive, inspect_archive, open_archive, plan_rename, preview_entry,
+    save_archive_copy, save_without_entries, supports_zip_removal,
 };
 use arcforge_core::{
     ArchiveOperation, Availability, Command, CommandError, CommandResult, diagnostics, execute,
@@ -25,6 +26,7 @@ Usage: arcforge-cli <command> [arguments]
   doctor                     Report compiled capabilities (no system probes)
   list ZIP [--csv]           List every ZIP central-directory entry
   info ZIP                   Inspect ZIP metadata and filename diagnostics
+  export-listing ZIP --output FILE [--format csv|text] [--entry ID]
   preview ZIP --entry ID     Read a small Stored/Deflate entry and verify its CRC
   extract ZIP --output DIR   Extract all entries into a new directory
   delete ZIP --entry ID --output ZIP   Save a new classic ZIP without selected records
@@ -37,18 +39,19 @@ Options:
   -V, --version              Show application version
   --json                     Structured output (archive failures go to stderr)
   --csv                      Stream a UTF-8 CSV listing to stdout (list only)
-  --filename-encoding NAME   auto, utf-8, cp437, cp866, windows-1251, windows-1252,
-                             koi8-r, koi8-u, shift-jis, gbk, big5, euc-kr
+  --filename-encoding NAME   {filename_encodings}
   --filename-encoding-mode MODE  fallback (default) or force (explicit recovery)
   --entry-encoding ID=NAME   Override an entry's fallback; requires --metadata-revision
   --recover-entry ID=NAME    Override an entry's declarations; requires --metadata-revision
   --entry-name ID=CANDIDATE  Select a listed name representation; requires --metadata-revision
   --metadata-revision SHA256  Require the metadata revision reported by list/info
-  --entry ID                 Repeat for extract, delete, test and hash
+  --entry ID                 Select a record; repeat for info, export-listing,
+                             extract, delete, test or hash
   --expect SHA256            Verify the expected digest (hash of one entry)
   --folder PATH               Rename this folder and all its descendants
   --name BASENAME             New file or folder name within its current parent
-  --output PATH              New extraction directory or ZIP copy; its parent must exist
+  --format FORMAT            Listing format: csv (default) or text (escaped TSV)
+  --output PATH              New extraction directory, ZIP copy or listing; parent must exist
   --max-bytes BYTES          Preview limit: 1..1048576 (default 262144)
   --                         End options; use before an option-like archive path
 
@@ -68,6 +71,41 @@ and checks each retained payload before publishing the new ZIP.
 Exit codes: 0 success, 1 output error, 2 invalid usage, 3 operation not implemented,
 4 archive operation failed or cancelled. No interactive prompts or stdin reads.
 ";
+
+fn filename_encoding_names(allow_auto: bool) -> String {
+    allow_auto
+        .then_some("auto")
+        .into_iter()
+        .chain(
+            FilenameEncoding::ALL
+                .iter()
+                .map(|encoding| encoding.as_str()),
+        )
+        .collect::<Vec<_>>()
+        .join(", ")
+}
+
+fn help() -> String {
+    // Keep the selector list identical to GUI choices and parser diagnostics.
+    let names = filename_encoding_names(true);
+    let mut wrapped = String::new();
+    let mut width = 28;
+    for (index, name) in names.split(", ").enumerate() {
+        if index != 0 {
+            wrapped.push(',');
+            if width + 2 + name.len() > 85 {
+                wrapped.push_str("\n                            ");
+                width = 28;
+            } else {
+                wrapped.push(' ');
+                width += 2;
+            }
+        }
+        wrapped.push_str(name);
+        width += name.len();
+    }
+    HELP.replace("{filename_encodings}", &wrapped)
+}
 
 fn main() -> ExitCode {
     let args: Vec<_> = std::env::args_os().skip(1).collect();
@@ -97,7 +135,7 @@ fn run(args: &[OsString], stdout: &mut dyn Write) -> Output {
     let Some(first) = args.first() else {
         return Output {
             code: 0,
-            text: HELP.into(),
+            text: help(),
         };
     };
     let Some(name) = first.to_str() else {
@@ -107,7 +145,7 @@ fn run(args: &[OsString], stdout: &mut dyn Write) -> Output {
         return if args.len() == 1 {
             Output {
                 code: 0,
-                text: HELP.into(),
+                text: help(),
             }
         } else {
             usage_error("help does not accept arguments")
@@ -161,6 +199,7 @@ struct ArchiveOptions {
     output: Option<PathBuf>,
     metadata_revision: Option<String>,
     limits: ArchiveLimits,
+    format: ListingFormat,
     expected_sha256: Option<String>,
 }
 
@@ -179,6 +218,7 @@ fn archive_options(
     let mut output = None;
     let mut metadata_revision = None;
     let mut limits = ArchiveLimits::default();
+    let mut format = ListingFormat::default();
     let mut expected_sha256 = None;
     let mut seen = BTreeSet::new();
     let mut positional = false;
@@ -219,6 +259,7 @@ fn archive_options(
                     | "--output"
                     | "--metadata-revision"
                     | "--max-bytes"
+                    | "--format"
                     | "--expect"
             ) {
                 return Err(format!(
@@ -290,6 +331,13 @@ fn archive_options(
                     }
                     entries.push(id);
                 }
+                "--format" => {
+                    format = match value {
+                        "csv" => ListingFormat::Csv,
+                        "text" => ListingFormat::Text,
+                        _ => return Err("listing format must be csv or text".into()),
+                    };
+                }
                 "--folder" => folder = Some(value.to_owned()),
                 "--name" => name = Some(value.to_owned()),
                 "--metadata-revision" => {
@@ -342,10 +390,14 @@ fn archive_options(
                 "delete requires at least one --entry ID and --output with a new ZIP path".into(),
             );
         }
-        ArchiveOperation::List | ArchiveOperation::Info if !entries.is_empty() => {
+        ArchiveOperation::List if !entries.is_empty() => {
             return Err(
-                "--entry is supported by preview, extract, delete, rename, test and hash".into(),
+                "--entry is supported by info, export-listing, preview, extract, delete, rename, test and hash"
+                    .into(),
             );
+        }
+        ArchiveOperation::ExportListing if output.is_none() => {
+            return Err("export-listing requires --output with a new file path".into());
         }
         ArchiveOperation::Hash if entries.is_empty() => {
             return Err("hash requires at least one --entry ID".into());
@@ -366,16 +418,22 @@ fn archive_options(
     if output.is_some()
         && !matches!(
             operation,
-            ArchiveOperation::Extract | ArchiveOperation::Delete | ArchiveOperation::Rename
+            ArchiveOperation::Extract
+                | ArchiveOperation::Delete
+                | ArchiveOperation::Rename
+                | ArchiveOperation::ExportListing
         )
     {
-        return Err("--output is an extract, delete or rename option".into());
+        return Err("--output is an extract, delete, rename or export-listing option".into());
     }
     if (folder.is_some() || name.is_some()) && operation != ArchiveOperation::Rename {
         return Err("--folder and --name are rename options".into());
     }
     if seen.contains("--max-bytes") && operation != ArchiveOperation::Preview {
         return Err("--max-bytes is a preview option".into());
+    }
+    if seen.contains("--format") && operation != ArchiveOperation::ExportListing {
+        return Err("--format is an export-listing option".into());
     }
     policy.validate()?;
     if !policy.entries.is_empty() && metadata_revision.is_none() {
@@ -394,6 +452,7 @@ fn archive_options(
         output,
         metadata_revision,
         limits,
+        format,
         expected_sha256,
     })
 }
@@ -403,7 +462,10 @@ fn encoding(label: &str, allow_auto: bool) -> Result<Option<FilenameEncoding>, S
         return Ok(None);
     }
     FilenameEncoding::parse(label).map(Some).ok_or_else(|| {
-        format!("unsupported filename encoding {label:?}; see --help for exact supported mappings")
+        format!(
+            "unsupported filename encoding {label:?}; available choices: {}",
+            filename_encoding_names(allow_auto)
+        )
     })
 }
 
@@ -483,9 +545,50 @@ fn archive_operation(
             }
             Output { code: 0, text }
         }
+        ArchiveOperation::ExportListing => {
+            let mut request = ListingRequest::all(&snapshot);
+            if !options.entries.is_empty() {
+                request.scope = ListingScope::Selection;
+                request.entry_ids = options.entries;
+            }
+            match export_listing(
+                &snapshot,
+                &request,
+                options.format,
+                options.output.as_deref().expect("validated listing path"),
+                &ListingLimits::default(),
+                &cancel,
+            ) {
+                Ok(report) if options.json => {
+                    json_output(&serde_json::json!({"kind":"export_listing","data":report}))
+                }
+                Ok(report) => Output {
+                    code: 0,
+                    text: format!(
+                        "Exported {} records ({} bytes; {} scope). Payload integrity was not tested.\n",
+                        report.records,
+                        report.bytes_written,
+                        report.scope.as_str()
+                    ),
+                },
+                Err(error) => archive_error(error, options.json),
+            }
+        }
         ArchiveOperation::Info => {
             let capabilities = snapshot.capabilities();
             let format = &capabilities.format;
+            let selected: BTreeSet<_> = options.entries.iter().copied().collect();
+            let properties =
+                match archive_properties(&snapshot, &BTreeSet::new(), &selected, &cancel) {
+                    Ok(value) => value,
+                    Err(error) => return archive_error(error, options.json),
+                };
+            let entries: Vec<_> = snapshot
+                .entries
+                .iter()
+                .filter(|entry| selected.is_empty() || selected.contains(&entry.id))
+                .map(|entry| entry_properties(&snapshot, entry))
+                .collect();
             let provisional = snapshot
                 .entries
                 .iter()
@@ -511,12 +614,13 @@ fn archive_operation(
                     "comment_hex":snapshot.comment_hex,"warnings":snapshot.warnings,"filename_policy":snapshot.policy,"providers":diagnostics().providers,
                     "capabilities":capabilities,
                     "classic_zip_delete_copy":supports_zip_removal(&snapshot),
+                    "properties":properties,"entry_properties":entries,
                 }}))
             } else {
                 Output {
                     code: 0,
                     text: format!(
-                        "Archive: {}\nSnapshot: {}\nMetadata revision: {}\nFormat: {}\nProvider: {}\nOperations: {}\nEntries: {}\nUncompressed bytes: {}\nCompressed entry bytes: {}\nProvisional names: {provisional}\nConflicting or invalid names: {unresolved}\nEncrypted entries: {encrypted}\nRead-only: {}\n",
+                        "Archive: {}\nSnapshot: {}\nMetadata revision: {}\nFormat: {}\nProvider: {}\nOperations: {}\nEntries: {}\nUncompressed bytes: {}\nCompressed entry bytes: {}\nProvisional names: {provisional}\nConflicting or invalid names: {unresolved}\nEncrypted entries: {encrypted}\nSelected records: {}\nSelected original bytes: {}\nVolumes: {}\nHeader encryption: {}\nPayload integrity: not verified\nRead-only: {}\n",
                         escape_display(&snapshot.source),
                         snapshot.id,
                         snapshot.metadata_revision,
@@ -532,6 +636,14 @@ fn archive_operation(
                         snapshot.entries.len(),
                         snapshot.uncompressed_size,
                         snapshot.compressed_size,
+                        properties.selection.records,
+                        properties.selection.original_bytes,
+                        properties
+                            .volume_count
+                            .map_or_else(|| "Unknown".into(), |count| count.to_string()),
+                        properties
+                            .header_encrypted
+                            .map_or_else(|| "Unknown".into(), |encrypted| encrypted.to_string()),
                         if format.write { "no" } else { "yes" },
                     ),
                 }

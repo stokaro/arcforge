@@ -2,7 +2,7 @@
 //!
 //! The public screenshot callback reads the window's rendered client framebuffer.
 //! It does not include OS decorations. `xtask gui-capture` owns the fixture,
-//! process deadline, source provenance and optional macOS window capture.
+//! process deadline, source provenance and external native dialog capture.
 
 use std::collections::VecDeque;
 use std::fs::{self, File, OpenOptions};
@@ -102,6 +102,7 @@ pub(crate) struct Session {
     saved_copy: PathBuf,
     entry_menu_click_sent: bool,
     rename_input_sent: bool,
+    encoding_clicks: u8,
     filename_selection_sent: bool,
     pending_input: VecDeque<egui::Event>,
 }
@@ -146,9 +147,24 @@ impl Session {
             saved_copy,
             entry_menu_click_sent: false,
             rename_input_sent: false,
+            encoding_clicks: 0,
             filename_selection_sent: false,
             pending_input: VecDeque::new(),
         })
+    }
+
+    pub(crate) fn before_native_picker(
+        &mut self,
+        workspace: &mut arcforge_ui_egui::ArchiveWorkspace,
+        context: &egui::Context,
+    ) {
+        if matches!(self.phase, Phase::Preparing)
+            && Scene::ALL.get(self.scene_index) == Some(&Scene::ListingExported)
+            && let Err(error) = workspace
+                .capture_listing_destination(&self.saved_copy.with_extension("csv"), context)
+        {
+            self.finish(Err(error), context);
+        }
     }
 
     pub(crate) fn after_frame(
@@ -265,15 +281,18 @@ impl Session {
                     && let Some(pos) = workspace.capture_entry_menu_position()
                 {
                     self.entry_menu_click_sent = true;
-                    self.pending_input.push_back(egui::Event::PointerMoved(pos));
-                    for pressed in [true, false] {
-                        self.pending_input.push_back(egui::Event::PointerButton {
-                            pos,
-                            button: egui::PointerButton::Secondary,
-                            pressed,
-                            modifiers: egui::Modifiers::NONE,
-                        });
-                    }
+                    self.queue_click(pos, egui::PointerButton::Secondary);
+                }
+                if scene == Scene::Cp850Fallback
+                    && self.encoding_clicks < 2
+                    && self.pending_input.is_empty()
+                    && let Some(position) = arcforge_ui_egui::native_capture::cp850_click_position(
+                        context,
+                        self.encoding_clicks == 1,
+                    )
+                {
+                    self.queue_click(position, egui::PointerButton::Primary);
+                    self.encoding_clicks += 1;
                 }
                 if scene == Scene::StagedRename
                     && !self.rename_input_sent
@@ -300,35 +319,48 @@ impl Session {
                 return;
             }
         };
-        #[cfg(target_os = "macos")]
         if scene.is_panel() {
-            let Some(panel) = file_panel else {
-                context.request_repaint_after(Duration::from_millis(25));
-                return;
-            };
-            if panel.window_id == 0
-                || panel.parent_window_id == 0
-                || panel.window_id == panel.parent_window_id
-                || Some(panel.parent_window_id) != native_window_id
-                || panel.is_open != (scene == Scene::OpenPanel)
-            {
-                self.finish(
-                    Err("native file panel kind or identifiers are invalid".into()),
-                    context,
-                );
-                return;
-            }
             let mut metadata = scene_metadata(scene, &ready, context, native_window_id);
             metadata["capture_kind"] = json!("native-panel-request");
-            metadata["capture_api"] =
-                json!("AppKit sheet observation; external native window capture required");
             metadata["rendered_frames_after_ready"] = json!(0);
-            metadata["native_panel"] = json!({
-                "class": if panel.is_open { "NSOpenPanel" } else { "NSSavePanel" },
-                "window_id": panel.window_id,
-                "parent_window_id": panel.parent_window_id,
-            });
-            self.panel_window_id = Some(panel.window_id);
+            #[cfg(target_os = "macos")]
+            {
+                let Some(panel) = file_panel else {
+                    context.request_repaint_after(Duration::from_millis(25));
+                    return;
+                };
+                if panel.window_id == 0
+                    || panel.parent_window_id == 0
+                    || panel.window_id == panel.parent_window_id
+                    || Some(panel.parent_window_id) != native_window_id
+                    || panel.is_open != (scene == Scene::OpenPanel)
+                {
+                    self.finish(
+                        Err("native file panel kind or identifiers are invalid".into()),
+                        context,
+                    );
+                    return;
+                }
+                metadata["capture_api"] =
+                    json!("AppKit sheet observation; external native window capture required");
+                metadata["native_panel"] = json!({
+                    "class": if panel.is_open { "NSOpenPanel" } else { "NSSavePanel" },
+                    "window_id": panel.window_id,
+                    "parent_window_id": panel.parent_window_id,
+                });
+                self.panel_window_id = Some(panel.window_id);
+            }
+            #[cfg(not(target_os = "macos"))]
+            {
+                metadata["capture_api"] = json!(
+                    "native picker request; external OS ownership and pixel observation required"
+                );
+                let title = metadata["native_picker_title"].clone();
+                metadata["native_panel"] = json!({
+                    "observation": "external",
+                    "expected_title": title,
+                });
+            }
             self.phase = Phase::Saving;
             if let Err(error) = self.writer.try_send(Shot {
                 scene,
@@ -418,6 +450,18 @@ impl Session {
             input.events.push(event);
         }
     }
+
+    fn queue_click(&mut self, pos: egui::Pos2, button: egui::PointerButton) {
+        self.pending_input.push_back(egui::Event::PointerMoved(pos));
+        for pressed in [true, false] {
+            self.pending_input.push_back(egui::Event::PointerButton {
+                pos,
+                button,
+                pressed,
+                modifiers: egui::Modifiers::NONE,
+            });
+        }
+    }
 }
 
 fn scene_metadata(
@@ -471,6 +515,29 @@ fn scene_metadata(
         "fonts": {"regular": font(fonts.regular), "semibold": font(fonts.semibold)},
     });
     match ready {
+        ReadyScene::Listing {
+            snapshot_id,
+            scope,
+            format,
+            records,
+            exported_bytes,
+            picker_pending,
+            picker_title,
+        } => {
+            value["archive_open"] = json!(true);
+            value["snapshot_id"] = json!(snapshot_id);
+            value["listing_scope"] = json!(scope);
+            value["listing_format"] = json!(format);
+            value["listing_record_count"] = json!(records);
+            value["listing_exported_bytes"] = json!(exported_bytes);
+            value["native_picker_pending"] = json!(picker_pending);
+            value["native_picker_title"] = json!(picker_title);
+            value["listing_destination_source"] = json!(if exported_bytes.is_some() {
+                "capture-controller"
+            } else {
+                "native-save-panel"
+            });
+        }
         ReadyScene::Preview(preview) => {
             value["archive_open"] = json!(true);
             value["snapshot_id"] = json!(preview.snapshot_id);
@@ -499,6 +566,18 @@ fn scene_metadata(
             value["selected_entry_name"] = json!(rename.entry_name);
             value["rename_editor_text"] = json!(rename.editor_text);
             value["pending_renames"] = json!(rename.pending_renames);
+        }
+        ReadyScene::Encoding(encoding) => {
+            value["archive_open"] = json!(true);
+            value["snapshot_id"] = json!(encoding.snapshot_id);
+            value["metadata_revision"] = json!(encoding.metadata_revision);
+            value["selected_entry_id"] = json!(encoding.entry_id);
+            value["selected_entry_name"] = json!(encoding.entry_name);
+            value["raw_name_hex"] = json!(encoding.raw_name_hex);
+            value["filename_encoding"] = json!(encoding.encoding);
+            value["filename_encoding_label"] = json!(encoding.encoding_label);
+            value["preview_crc32_verified"] = json!(true);
+            value["preview_bytes"] = json!(encoding.preview_bytes);
         }
         ReadyScene::Editing(edit) => {
             value["archive_open"] = json!(true);

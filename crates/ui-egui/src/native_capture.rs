@@ -7,7 +7,10 @@ use std::io::Read;
 use std::path::Path;
 
 use super::edits::DISCARD_MODAL_ID;
-use super::{ArchiveWorkspace, EntryId, NameCandidateId, NameState, ViewMode, WorkspaceCommand};
+use super::{
+    ArchiveWorkspace, EntryId, FilenameEncoding, ListingFormat, ListingScope, NameCandidateId,
+    NameProvenance, NameState, NativePickerPurpose, ViewMode, WorkspaceCommand,
+};
 
 const REMOVED_ENTRY: &str = "Photos/Color-study.png";
 const ORIGINAL_ENTRY: &str = "Documents/Guide.txt";
@@ -27,6 +30,9 @@ pub enum Scene {
     SavePanel,
     SaveCollision,
     SavedCopy,
+    ListingSavePanel,
+    ListingExported,
+    Cp850Fallback,
     FilenameConflict,
     FilenameSelected,
     Empty,
@@ -48,6 +54,9 @@ impl Scene {
         Self::SavePanel,
         Self::SaveCollision,
         Self::SavedCopy,
+        Self::ListingSavePanel,
+        Self::ListingExported,
+        Self::Cp850Fallback,
         Self::FilenameConflict,
         Self::FilenameSelected,
         Self::Empty,
@@ -69,8 +78,11 @@ impl Scene {
             Self::SavePanel => "07-save-panel",
             Self::SaveCollision => "08-save-collision",
             Self::SavedCopy => "09-saved-copy",
-            Self::FilenameConflict => "14-filename-conflict",
-            Self::FilenameSelected => "15-filename-selected",
+            Self::ListingSavePanel => "14-listing-save-panel",
+            Self::ListingExported => "15-listing-exported",
+            Self::Cp850Fallback => "16-cp850-fallback",
+            Self::FilenameConflict => "17-filename-conflict",
+            Self::FilenameSelected => "18-filename-selected",
             Self::Empty => "03-empty-window",
             #[cfg(target_os = "macos")]
             Self::OpenPanel => "04-open-panel",
@@ -86,9 +98,13 @@ impl Scene {
         }
     }
 
-    #[cfg(target_os = "macos")]
     pub fn is_panel(self) -> bool {
-        matches!(self, Self::OpenPanel | Self::SavePanel)
+        match self {
+            Self::ListingSavePanel => true,
+            #[cfg(target_os = "macos")]
+            Self::OpenPanel | Self::SavePanel => true,
+            _ => false,
+        }
     }
 }
 
@@ -97,8 +113,18 @@ impl Scene {
 pub enum ReadyScene {
     Preview(ReadyPreview),
     Rename(ReadyRename),
+    Encoding(ReadyEncoding),
     Editing(ReadyEdit),
     Filename(ReadyFilename),
+    Listing {
+        snapshot_id: String,
+        scope: ListingScope,
+        format: ListingFormat,
+        records: u64,
+        exported_bytes: Option<u64>,
+        picker_pending: bool,
+        picker_title: String,
+    },
     Empty,
     #[cfg(target_os = "macos")]
     OpenPanelRequested,
@@ -123,6 +149,18 @@ pub struct ReadyRename {
     pub entry_name: String,
     pub editor_text: Option<String>,
     pub pending_renames: usize,
+}
+
+#[derive(Clone, Debug, Eq, PartialEq)]
+pub struct ReadyEncoding {
+    pub snapshot_id: String,
+    pub metadata_revision: String,
+    pub entry_id: EntryId,
+    pub entry_name: String,
+    pub raw_name_hex: String,
+    pub encoding: &'static str,
+    pub encoding_label: &'static str,
+    pub preview_bytes: usize,
 }
 
 #[derive(Clone, Debug, Eq, PartialEq)]
@@ -158,6 +196,36 @@ impl ArchiveWorkspace {
         self.inline_rename.is_some()
     }
 
+    /// Supply the deterministic export destination after normal preparation.
+    /// This bypasses chooser interaction only for the completed-export scene;
+    /// Every OS captures its actual Save dialog in the preceding scene.
+    pub fn capture_listing_destination(
+        &mut self,
+        destination: &Path,
+        context: &egui::Context,
+    ) -> Result<(), String> {
+        if self.native_picker_request != Some(NativePickerPurpose::ExportListing) {
+            return Ok(());
+        }
+        if self.native_picker.is_some() || self.current.is_some() || self.listing.preparing {
+            return Ok(());
+        }
+        if self.listing.prepared.is_none()
+            || self.listing.scope != ListingScope::Archive
+            || self.listing.format != ListingFormat::Csv
+        {
+            return Err("listing capture received an unexpected prepared export".into());
+        }
+        self.start_listing_export(destination.to_path_buf(), context);
+        if self.current.is_none() {
+            return Err(self
+                .error
+                .clone()
+                .unwrap_or_else(|| "listing capture could not start its prepared export".into()));
+        }
+        Ok(())
+    }
+
     pub fn capture_filename_control(&self) -> Option<(egui::Rect, egui::Rect)> {
         self.capture_filename_control
     }
@@ -181,8 +249,20 @@ impl ArchiveWorkspace {
             Scene::FilenameConflict | Scene::FilenameSelected => {
                 return self.prepare_filename_capture(scene, context, saved_copy);
             }
+            Scene::ListingExported => {
+                return self.prepare_listing_capture(scene, context, saved_copy);
+            }
+            Scene::ListingSavePanel => {
+                return self.prepare_listing_capture(scene, context, saved_copy);
+            }
             Scene::RenameEditor | Scene::StagedRename => {
                 return self.prepare_rename_capture(scene, context);
+            }
+            Scene::Cp850Fallback => {
+                return self.prepare_cp850_capture(
+                    context,
+                    &saved_copy.with_file_name("workspace-cp850.zip"),
+                );
             }
             Scene::StagedDelete
             | Scene::DiscardPrompt
@@ -195,6 +275,10 @@ impl ArchiveWorkspace {
             _ => {}
         }
         if scene.entry_name().is_empty() {
+            if self.show_settings {
+                self.show_settings = false;
+                return Ok(None);
+            }
             if self.document.is_some() || self.initial_path.is_some() {
                 self.close();
                 return Ok(None);
@@ -355,12 +439,192 @@ impl ArchiveWorkspace {
         })))
     }
 
+    fn prepare_cp850_capture(
+        &mut self,
+        context: &egui::Context,
+        fixture: &Path,
+    ) -> Result<Option<ReadyScene>, String> {
+        if let Some(error) = &self.error {
+            return Err(error.clone());
+        }
+        if self.current.is_some() {
+            return Ok(None);
+        }
+        let Some(document) = self
+            .document
+            .clone()
+            .filter(|doc| doc.snapshot.path() == fixture)
+        else {
+            self.open(fixture.to_path_buf(), context);
+            return Ok(None);
+        };
+        let entry = document
+            .entry(0)
+            .ok_or("CP850 fixture has no legacy entry")?;
+        if entry.raw_name_hex != "539b72656e2e747874" {
+            return Err("CP850 fixture does not retain the expected original name bytes".into());
+        }
+        if !self.show_settings {
+            if entry.name.state != NameState::Provisional || entry.name.display != "S¢ren.txt" {
+                return Err("CP850 fixture did not initially use provisional CP437".into());
+            }
+            self.dispatch_command(WorkspaceCommand::OpenSettings, context);
+            return Ok(None);
+        }
+        if document.snapshot.policy.archive.encoding != Some(FilenameEncoding::Cp850) {
+            return Ok(None);
+        }
+        if entry.name.state != NameState::Resolved
+            || entry.name.provenance != NameProvenance::UserFallback
+            || entry.name.display != "Søren.txt"
+            || document.entry(1).is_none_or(|declared| {
+                declared.name.provenance != NameProvenance::DeclaredUtf8
+                    || declared.name.display != "café.txt"
+            })
+            || self.has_staged_edits()
+        {
+            return Err(
+                "CP850 did not resolve the legacy name and preserve the declared name".into(),
+            );
+        }
+        if self.selected != Some(entry.id) {
+            let row = self
+                .rows
+                .iter()
+                .position(|row| {
+                    row.entry
+                        .is_some_and(|index| document.snapshot.entries[index].id == entry.id)
+                })
+                .ok_or("the CP850 result is absent from the contents table")?;
+            self.select_row(row, egui::Modifiers::NONE);
+            self.preview_selected(context);
+            return Ok(None);
+        }
+        let Some(preview) = &self.preview else {
+            self.preview_selected(context);
+            return Ok(None);
+        };
+        if preview.preview.entry_id != entry.id
+            || !preview.preview.crc32_verified
+            || preview.preview.bytes != b"Legacy filename fixture.\n"
+        {
+            return Err("the selected CP850 entry lost its verified payload".into());
+        }
+        Ok(Some(ReadyScene::Encoding(ReadyEncoding {
+            snapshot_id: document.snapshot.id.clone(),
+            metadata_revision: document.snapshot.metadata_revision.clone(),
+            entry_id: entry.id,
+            entry_name: entry.name.display.clone(),
+            raw_name_hex: entry.raw_name_hex.clone(),
+            encoding: FilenameEncoding::Cp850.as_str(),
+            encoding_label: FilenameEncoding::Cp850.label(),
+            preview_bytes: preview.preview.bytes.len(),
+        })))
+    }
+
+    fn prepare_listing_capture(
+        &mut self,
+        scene: Scene,
+        context: &egui::Context,
+        saved_copy: &Path,
+    ) -> Result<Option<ReadyScene>, String> {
+        if let Some(error) = &self.error {
+            return Err(error.clone());
+        }
+        if self.source_changed {
+            return Err("the archive changed during the listing capture".into());
+        }
+        if self.current.is_some() || self.listing.preparing {
+            return Ok(None);
+        }
+        let document = self
+            .document
+            .as_ref()
+            .ok_or("listing capture lost its document")?;
+        if document.snapshot.path() != saved_copy || document.edits.is_dirty() {
+            return Err("listing capture requires the completed saved copy".into());
+        }
+        if scene == Scene::ListingExported {
+            if let Some(report) = &self.listing.report {
+                let bytes = std::fs::read(saved_copy.with_extension("csv"))
+                    .map_err(|error| error.to_string())?;
+                if bytes.len() as u64 != report.bytes_written
+                    || !bytes.starts_with(b"\"row_type\"")
+                    || report.records != 13
+                    || report.scope != ListingScope::Archive
+                    || report.format != ListingFormat::Csv
+                    || report.snapshot_id != document.snapshot.id
+                    || self.native_picker_pending()
+                {
+                    return Err("exported listing does not match its completed report".into());
+                }
+                return Ok(Some(ReadyScene::Listing {
+                    snapshot_id: report.snapshot_id.clone(),
+                    scope: report.scope,
+                    format: report.format,
+                    records: report.records as u64,
+                    exported_bytes: Some(report.bytes_written),
+                    picker_pending: self.native_picker_pending(),
+                    picker_title: self.listing_picker_title(),
+                }));
+            }
+            // The preceding native dialog must finish cancellation before another
+            // preparation can start. The pre-picker hook supplies the next path.
+            if self.native_picker_pending() {
+                return Ok(None);
+            }
+        }
+        if let Some(prepared) = &self.listing.prepared {
+            if self.listing.scope != ListingScope::Archive
+                || self.listing.format != ListingFormat::Csv
+                || prepared.properties.archive.records != 13
+                || prepared.document.snapshot.id != document.snapshot.id
+            {
+                return Err("listing capture prepared an unexpected archive scope".into());
+            }
+            if scene == Scene::ListingExported {
+                return Ok(None);
+            }
+            if self
+                .native_picker
+                .as_ref()
+                .is_none_or(|picker| picker.purpose != NativePickerPurpose::ExportListing)
+            {
+                return Ok(None);
+            }
+            return Ok(Some(ReadyScene::Listing {
+                snapshot_id: prepared.document.snapshot.id.clone(),
+                scope: self.listing.scope,
+                format: self.listing.format,
+                records: prepared.properties.archive.records,
+                exported_bytes: None,
+                picker_pending: self.native_picker_pending(),
+                picker_title: self.listing_picker_title(),
+            }));
+        }
+        if !self.native_picker_pending() {
+            self.dispatch_command(
+                WorkspaceCommand::ExportListing {
+                    scope: ListingScope::Archive,
+                    format: ListingFormat::Csv,
+                },
+                context,
+            );
+        }
+        Ok(None)
+    }
+
     fn prepare_filename_capture(
         &mut self,
         scene: Scene,
         context: &egui::Context,
         saved_copy: &Path,
     ) -> Result<Option<ReadyScene>, String> {
+        if self.show_settings {
+            self.show_settings = false;
+            context.request_repaint();
+            return Ok(None);
+        }
         let fixture = saved_copy.with_file_name("filename-evidence.zip");
         if self.current.is_some() {
             return Ok(None);
@@ -600,4 +864,14 @@ impl ArchiveWorkspace {
             error: self.error.clone(),
         })))
     }
+}
+
+pub(super) fn encoding_position_id(id: impl std::hash::Hash + std::fmt::Debug) -> egui::Id {
+    egui::Id::unique(("native-capture-encoding", id))
+}
+
+pub fn cp850_click_position(context: &egui::Context, option_open: bool) -> Option<egui::Pos2> {
+    let id =
+        encoding_position_id("archive_encoding").with(if option_open { "cp850" } else { "picker" });
+    context.data(|data| data.get_temp(id))
 }

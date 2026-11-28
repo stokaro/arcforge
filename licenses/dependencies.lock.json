@@ -4,7 +4,7 @@
   "scope": "active locked graph; all targets; workspace all-features; build/dev included",
   "package_count": 352,
   "files": {
-    ".gitattributes": "97e4da03206dd111f70b9f5471759480643d30a751b632b736976968a1998b76",
+    ".gitattributes": "e9ee26aeab4a774e13f7784e8512be901f1d1bf9189d9eed6776c6e8fb3978d9",
     "Cargo.lock": "51b9afa91068e955be2cdbd482c04f17df682b996b0649b8b47bf390034324a6",
     "Cargo.toml": "530815f1c40811e2222f57a98c9baebfc0c124845a7f6a969b4b6b16637c9414",
     "LICENSE": "2ef7dd28b9197c6bd7d5beb6706c56ac863514d53908ae4675f59f61d3927739",
@@ -17,6 +17,7 @@
     "crates/ui-egui/assets/fonts/OpenSans-Regular.ttf": "e64e508b2aa2880f907e470c4550980ec4c0694d103a43f36150ac3f93189bee",
     "crates/ui-egui/assets/fonts/OpenSans-Semibold.ttf": "aa3b0ef53db12e3d45094030cac0e69d384e44cc5978643dd4390041cad546e2",
     "licenses/README.md": "ab5a45164ee31787050fecb0a191ef39a6bdf6b7e6181d645e6a46a0aba9dbff",
+    "licenses/Unicode-3.0.txt": "e7a93b009565cfce55919a381437ac4db883e9da2126fa28b91d12732bc53d96",
     "licenses/apollo-MIT.txt": "37fe5c19dc6b3904a11dc50b4ac4a2463625ace4d2aa3b8c417c58bd58cfb361",
     "licenses/artcraft-craft-anything-MIT.txt": "abcf121dcdf77d4230ea22b44a55b112cf21ce3d0c28dd39cf8d74baba95c7e1",
     "licenses/artcraft-photocraft-MIT.txt": "258e9f33c854efc431c33802c4aeb659ba701f0f4a727cc056e48798dd5335df",

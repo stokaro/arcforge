@@ -113,6 +113,23 @@ impl EntryAccess {
 /// A provider's source state pinned for this document's lifetime. Checks called
 /// by the UI use retained metadata. Reads and writes run in the archive worker.
 pub trait ArchiveSession: fmt::Debug + Send + Sync {
+    /// Retained, format-specific metadata; unknown fields stay absent.
+    fn metadata_properties(&self, _entry: Option<EntryId>) -> super::ProviderMetadataProperties {
+        super::ProviderMetadataProperties::default()
+    }
+
+    /// Revalidate this exact source's metadata without requiring payload access.
+    /// A listing-only provider can implement this without an extraction stream.
+    fn verify_metadata(
+        &self,
+        _limits: &ArchiveLimits,
+        _cancel: &CancellationToken,
+    ) -> Result<(), ArchiveError> {
+        Err(ArchiveError::Unsupported(
+            "provider cannot revalidate metadata for export".into(),
+        ))
+    }
+
     fn check_entry(&self, access: EntryAccess, _id: EntryId) -> Result<(), ArchiveError> {
         Err(unavailable(access.capability()))
     }

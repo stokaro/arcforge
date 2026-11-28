@@ -1,5 +1,8 @@
 //! Byte-level fixtures intentionally do not use the ZIP dependency's writer.
 
+#[path = "preview_model_tests.rs"]
+mod preview_model_tests;
+
 use std::collections::BTreeSet;
 use std::fs::{self, File, FileTimes, OpenOptions};
 use std::io::{Seek, SeekFrom, Write};
@@ -12,6 +15,37 @@ use super::*;
 mod local_name_evidence;
 
 static NEXT_TEMP: AtomicU64 = AtomicU64::new(0);
+
+#[test]
+fn multibyte_filename_is_decoded_before_extraction_path_validation() {
+    let fixture = zip_fixture(&[EntryFixture::stored(b"\x95\x5c.txt", b"payload")], b"");
+    let file = TempArchive::new(&fixture.bytes);
+    let cancel = CancellationToken::new();
+    let policy = FilenamePolicy {
+        archive: FilenameChoice {
+            encoding: Some(FilenameEncoding::ShiftJis),
+            recovery: false,
+            ..FilenameChoice::default()
+        },
+        ..FilenamePolicy::default()
+    };
+    let snapshot = open_archive(&file.path, &policy, &ArchiveLimits::default(), &cancel).unwrap();
+    assert_eq!(snapshot.entries[0].name.display, "表.txt");
+    assert_eq!(snapshot.entries[0].raw_name_hex, "955c2e747874");
+    let destination = file.directory.join("decoded");
+    let report = extract_archive(
+        &snapshot,
+        &ExtractionSelection::All,
+        &destination,
+        &ExtractionLimits::default(),
+        &cancel,
+        &mut |_| {},
+    )
+    .unwrap();
+    assert_eq!(report.status, ExtractionStatus::Completed);
+    assert_eq!(fs::read(destination.join("表.txt")).unwrap(), b"payload");
+    assert_eq!(fs::read(&file.path).unwrap(), fixture.bytes);
+}
 
 struct TempArchive {
     directory: PathBuf,
@@ -651,6 +685,66 @@ fn reinterpretation_preserves_snapshot_and_entry_identity_and_original_bytes() {
     );
     assert_eq!(changed.policy, policy);
     assert_eq!(preview(&changed, changed.entries[1].id).bytes, b"two");
+    assert_eq!(fs::read(&file.path).unwrap(), fixture.bytes);
+}
+
+#[test]
+fn cp850_names_are_resolved_before_placement_without_rewriting_source_or_payloads() {
+    let fixture = zip_fixture(
+        &[
+            EntryFixture::stored(b"r\x82sum\x82-\x9b.txt", &[0x80, 0xff, b'\n']),
+            EntryFixture::stored(b"../\x9b.txt", b"must not escape"),
+        ],
+        b"unchanged comment",
+    );
+    let file = TempArchive::new(&fixture.bytes);
+    let original = file.open();
+    let policy = FilenamePolicy {
+        archive: FilenameChoice {
+            encoding: Some(FilenameEncoding::Cp850),
+            recovery: false,
+            ..FilenameChoice::default()
+        },
+        ..Default::default()
+    };
+    let cancel = CancellationToken::new();
+    let resolved = reinterpret(&original, &policy, &cancel).unwrap();
+    assert_eq!(resolved.entries[0].name.display, "résumé-ø.txt");
+    assert_eq!(resolved.id, original.id);
+    assert_eq!(resolved.metadata_revision, original.metadata_revision);
+    assert_eq!(resolved.entries[0].id, original.entries[0].id);
+    assert_eq!(
+        resolved.entries[0].raw_name_hex,
+        original.entries[0].raw_name_hex
+    );
+    let refused_destination = file.directory.join("rejected");
+    assert!(matches!(
+        extract_archive(
+            &resolved,
+            &ExtractionSelection::All,
+            &refused_destination,
+            &ExtractionLimits::default(),
+            &cancel,
+            &mut |_| {}
+        ),
+        Err(ArchiveError::UnsafeEntryPath { entry_id: 1, .. })
+    ));
+    assert!(!refused_destination.exists());
+    let destination = file.directory.join("selected");
+    let report = extract_archive(
+        &resolved,
+        &ExtractionSelection::Entries(vec![0]),
+        &destination,
+        &ExtractionLimits::default(),
+        &cancel,
+        &mut |_| {},
+    )
+    .unwrap();
+    assert_eq!(report.status, ExtractionStatus::Completed);
+    assert_eq!(
+        fs::read(destination.join("résumé-ø.txt")).unwrap(),
+        [0x80, 0xff, b'\n']
+    );
     assert_eq!(fs::read(&file.path).unwrap(), fixture.bytes);
 }
 
@@ -2116,6 +2210,14 @@ impl ArchiveProvider for FixtureProvider {
 struct FixtureSession([u8; 4]);
 
 impl ArchiveSession for FixtureSession {
+    fn verify_metadata(
+        &self,
+        _limits: &ArchiveLimits,
+        cancel: &CancellationToken,
+    ) -> Result<(), ArchiveError> {
+        // This test adapter owns a frozen in-memory source.
+        cancel.check()
+    }
     fn check_entry(&self, access: EntryAccess, id: EntryId) -> Result<(), ArchiveError> {
         assert_eq!(access, EntryAccess::Extract);
         assert_eq!(id, 0);
@@ -2133,6 +2235,63 @@ impl ArchiveSession for FixtureSession {
             totals: StreamTotals::default(),
         }))
     }
+}
+
+#[test]
+fn metadata_listings_do_not_require_payload_extraction_capability() {
+    let fixture = TempArchive::new(b"fixture:data");
+    let mut registry = ProviderRegistry::default();
+    registry.register(FixtureProvider).unwrap();
+    let cancel = CancellationToken::new();
+    let mut snapshot = registry
+        .open(
+            &fixture.path,
+            &FilenamePolicy::default(),
+            &ArchiveLimits::default(),
+            &cancel,
+        )
+        .unwrap();
+    let properties =
+        archive_properties(&snapshot, &BTreeSet::new(), &BTreeSet::from([0]), &cancel).unwrap();
+    assert_eq!(properties.provider, "fixture-adapter");
+    assert_eq!(properties.format, "fixture");
+    assert_eq!(properties.volume_count, None);
+    assert_eq!(properties.header_encrypted, None);
+    assert_eq!(properties.comment.encoding, None);
+    assert!(entry_properties(&snapshot, &snapshot.entries[0]).payload_read_supported); // codec 991 belongs to this adapter
+    snapshot.capabilities = snapshot
+        .capabilities
+        .clone()
+        .with_disabled(&[ArchiveCapability::Extract, ArchiveCapability::Preview]);
+    assert!(!entry_properties(&snapshot, &snapshot.entries[0]).payload_read_supported);
+    let mut sink = Vec::new();
+    let report = write_listing(
+        &snapshot,
+        &ListingRequest::all(&snapshot),
+        ListingFormat::Csv,
+        &ListingLimits::default(),
+        &cancel,
+        &mut sink,
+    )
+    .unwrap();
+    assert_eq!(report.records, 1);
+    assert!(String::from_utf8(sink).unwrap().contains("content.txt"));
+
+    #[derive(Debug)]
+    struct PreviewOnly;
+    impl ArchiveSession for PreviewOnly {
+        fn check_entry(&self, access: EntryAccess, id: EntryId) -> Result<(), ArchiveError> {
+            assert_eq!(access, EntryAccess::Preview);
+            assert_eq!(id, 0);
+            Ok(())
+        }
+    }
+    snapshot.session = Arc::new(PreviewOnly);
+    snapshot.capabilities = snapshot
+        .capabilities
+        .clone()
+        .with_disabled(&[ArchiveCapability::Extract]);
+    assert!(entry_properties(&snapshot, &snapshot.entries[0]).payload_read_supported);
 }
 
 struct FixtureStream {
@@ -2235,4 +2394,313 @@ fn registered_adapter_uses_its_own_detection_metadata_capabilities_and_stream() 
     assert!(!report.crc32_verified);
     assert_eq!(fs::read(destination.join("content.txt")).unwrap(), b"data");
     assert_eq!(fs::read(&file.path).unwrap(), b"fixture:data");
+}
+#[test]
+fn listings_preserve_duplicate_ids_unresolved_names_and_escape_delimiters() {
+    let mut controls = EntryFixture::stored("literal\\n\t\u{202e}\u{2069}.txt".as_bytes(), b"ccc");
+    controls.flags = 1 << 11;
+    let fixture = TempArchive::new(
+        &zip_fixture(
+            &[
+                EntryFixture::stored(b"same,\"name\n.txt", b"a"),
+                EntryFixture::stored(b"same,\"name\n.txt", b"bb"),
+                controls,
+                EntryFixture::stored(b"\xff.bin", b"d"),
+            ],
+            b"",
+        )
+        .bytes,
+    );
+    let snapshot = fixture.open();
+    let request = ListingRequest::all(&snapshot);
+    let mut csv = Vec::new();
+    let report = write_listing(
+        &snapshot,
+        &request,
+        ListingFormat::Csv,
+        &ListingLimits::default(),
+        &CancellationToken::new(),
+        &mut csv,
+    )
+    .unwrap();
+    assert_eq!(report.records, 4);
+    let csv = String::from_utf8(csv).unwrap();
+    assert_eq!(csv.matches("\"same,\"\"name\n.txt\"").count(), 2);
+    assert!(csv.contains("\"0\",\"same,"));
+    assert!(csv.contains("\"1\",\"same,"));
+    assert!(csv.contains("\"Provisional\""));
+    let mut text = Vec::new();
+    write_listing(
+        &snapshot,
+        &request,
+        ListingFormat::Text,
+        &ListingLimits::default(),
+        &CancellationToken::new(),
+        &mut text,
+    )
+    .unwrap();
+    let text = String::from_utf8(text).unwrap();
+    assert_eq!(text.lines().count(), 6); // header, manifest, four records
+    assert!(text.contains("same,\"name\\n.txt"));
+    assert!(text.contains("literal\\\\n\\t\\u{202e}\\u{2069}.txt"));
+    assert!(!text.contains(['\u{202e}', '\u{2069}']));
+    let properties = archive_properties(
+        &snapshot,
+        &BTreeSet::new(),
+        &BTreeSet::from([1]),
+        &CancellationToken::new(),
+    )
+    .unwrap();
+    assert_eq!(properties.archive.records, 4);
+    assert_eq!(properties.archive.original_bytes, 7);
+    assert_eq!(properties.selection.records, 1);
+    assert_eq!(properties.selection.original_bytes, 2);
+    assert_eq!(properties.payload_integrity, "not_verified");
+    assert_eq!(properties.volume_count, Some(1));
+}
+
+#[test]
+fn listing_failures_never_publish_or_overwrite_a_destination() {
+    let bytes = zip_fixture(&[EntryFixture::stored(b"file.txt", b"payload")], b"").bytes;
+    let fixture = TempArchive::new(&bytes);
+    let snapshot = fixture.open();
+    let request = ListingRequest::all(&snapshot);
+    let output = fixture.directory.join("listing.csv");
+    let cancel = CancellationToken::new();
+    assert!(matches!(
+        export_listing(
+            &snapshot,
+            &request,
+            ListingFormat::Csv,
+            &output,
+            &ListingLimits {
+                max_output_bytes: 12,
+                ..ListingLimits::default()
+            },
+            &cancel
+        ),
+        Err(ArchiveError::LimitExceeded(_))
+    ));
+    assert!(!output.exists());
+    assert_eq!(fs::read_dir(&fixture.directory).unwrap().count(), 1);
+    let cancelled = CancellationToken::new();
+    let result = super::listing::export_listing_inner(
+        &snapshot,
+        &request,
+        ListingFormat::Csv,
+        &output,
+        &ListingLimits::default(),
+        &cancelled,
+        || cancelled.cancel(),
+    );
+    assert_eq!(result.unwrap_err(), ArchiveError::Cancelled);
+    assert!(!output.exists());
+    assert_eq!(fs::read_dir(&fixture.directory).unwrap().count(), 1);
+    let result = super::listing::export_listing_inner(
+        &snapshot,
+        &request,
+        ListingFormat::Csv,
+        &output,
+        &ListingLimits::default(),
+        &cancel,
+        || fs::write(&output, b"other writer").unwrap(),
+    );
+    assert!(matches!(result, Err(ArchiveError::DestinationExists(_))));
+    assert_eq!(fs::read(&output).unwrap(), b"other writer");
+    assert_eq!(fs::read(&fixture.path).unwrap(), bytes);
+    fs::remove_file(&output).unwrap();
+    let result = super::listing::export_listing_inner(
+        &snapshot,
+        &request,
+        ListingFormat::Csv,
+        &output,
+        &ListingLimits::default(),
+        &cancel,
+        || fs::write(&fixture.path, b"changed source").unwrap(),
+    );
+    assert!(matches!(result, Err(ArchiveError::SourceChanged)));
+    assert!(!output.exists());
+    assert_eq!(fs::read_dir(&fixture.directory).unwrap().count(), 1);
+}
+
+#[cfg(unix)]
+#[test]
+fn listing_rejects_replaced_staging_file_and_existing_links() {
+    let fixture =
+        TempArchive::new(&zip_fixture(&[EntryFixture::stored(b"file.txt", b"payload")], b"").bytes);
+    let snapshot = fixture.open();
+    let request = ListingRequest::all(&snapshot);
+    let output = fixture.directory.join("listing.txt");
+    let victim = fixture.directory.join("victim.txt");
+    fs::write(&victim, b"keep").unwrap();
+    let result = super::listing::export_listing_inner(
+        &snapshot,
+        &request,
+        ListingFormat::Text,
+        &output,
+        &ListingLimits::default(),
+        &CancellationToken::new(),
+        || {
+            let stage = fs::read_dir(&fixture.directory)
+                .unwrap()
+                .map(|entry| entry.unwrap().path())
+                .find(|path| {
+                    path.file_name()
+                        .unwrap()
+                        .to_string_lossy()
+                        .starts_with(".arcforge-listing-")
+                })
+                .unwrap()
+                .join("listing");
+            fs::remove_file(&stage).unwrap();
+            std::os::unix::fs::symlink(&victim, &stage).unwrap();
+        },
+    );
+    assert!(result.is_err());
+    assert!(!output.exists());
+    assert_eq!(fs::read(&victim).unwrap(), b"keep");
+    for symlink in [false, true] {
+        if symlink {
+            std::os::unix::fs::symlink(&victim, &output).unwrap();
+        } else {
+            fs::hard_link(&victim, &output).unwrap();
+        }
+        assert!(matches!(
+            export_listing(
+                &snapshot,
+                &request,
+                ListingFormat::Text,
+                &output,
+                &ListingLimits::default(),
+                &CancellationToken::new()
+            ),
+            Err(ArchiveError::DestinationExists(_))
+        ));
+        assert_eq!(fs::read(&victim).unwrap(), b"keep");
+        fs::remove_file(&output).unwrap();
+    }
+}
+
+#[test]
+fn listing_rejects_unknown_ids_timeout_sink_failure_and_changed_source_during_write() {
+    let fixture =
+        TempArchive::new(&zip_fixture(&[EntryFixture::stored(b"file.txt", b"payload")], b"").bytes);
+    let snapshot = fixture.open();
+    let request = ListingRequest::all(&snapshot);
+    let mut invalid = request.clone();
+    invalid.scope = ListingScope::Selection;
+    invalid.entry_ids = vec![99];
+    assert_eq!(
+        write_listing(
+            &snapshot,
+            &invalid,
+            ListingFormat::Csv,
+            &ListingLimits::default(),
+            &CancellationToken::new(),
+            &mut Vec::new()
+        )
+        .unwrap_err(),
+        ArchiveError::EntryNotFound(99)
+    );
+    assert!(matches!(
+        write_listing(
+            &snapshot,
+            &request,
+            ListingFormat::Csv,
+            &ListingLimits {
+                operation_timeout: Duration::ZERO,
+                ..ListingLimits::default()
+            },
+            &CancellationToken::new(),
+            &mut Vec::new()
+        ),
+        Err(ArchiveError::LimitExceeded(_))
+    ));
+    struct BrokenSink;
+    impl Write for BrokenSink {
+        fn write(&mut self, _: &[u8]) -> std::io::Result<usize> {
+            Err(std::io::Error::other("injected write failure"))
+        }
+        fn flush(&mut self) -> std::io::Result<()> {
+            Ok(())
+        }
+    }
+    assert!(matches!(
+        write_listing(
+            &snapshot,
+            &request,
+            ListingFormat::Csv,
+            &ListingLimits::default(),
+            &CancellationToken::new(),
+            &mut BrokenSink
+        ),
+        Err(ArchiveError::Io(_))
+    ));
+    struct ReplacingSink<'a>(&'a Path);
+    impl Write for ReplacingSink<'_> {
+        fn write(&mut self, bytes: &[u8]) -> std::io::Result<usize> {
+            fs::write(self.0, b"source replaced")?;
+            Ok(bytes.len())
+        }
+        fn flush(&mut self) -> std::io::Result<()> {
+            Ok(())
+        }
+    }
+    assert_eq!(
+        write_listing(
+            &snapshot,
+            &request,
+            ListingFormat::Csv,
+            &ListingLimits::default(),
+            &CancellationToken::new(),
+            &mut ReplacingSink(&fixture.path)
+        )
+        .unwrap_err(),
+        ArchiveError::SourceChanged
+    );
+}
+#[test]
+fn properties_keep_unknown_comments_and_unsupported_payloads_explicit() {
+    let mut legacy = EntryFixture::stored(b"legacy.txt", b"a");
+    legacy.comment = vec![0xff];
+    let mut utf8 = EntryFixture::stored(b"utf8.txt", b"b");
+    utf8.flags = 1 << 11;
+    utf8.comment = "π".as_bytes().to_vec();
+    let mut invalid = EntryFixture::stored(b"invalid.txt", b"c");
+    invalid.flags = 1 << 11;
+    invalid.comment = vec![0xff];
+    let mut encrypted = EntryFixture::stored(b"secret.txt", b"d");
+    encrypted.flags = 1;
+    let fixture =
+        TempArchive::new(&zip_fixture(&[legacy, utf8, invalid, encrypted], &[0xff]).bytes);
+    let snapshot = fixture.open();
+    let properties = archive_properties(
+        &snapshot,
+        &BTreeSet::new(),
+        &BTreeSet::new(),
+        &CancellationToken::new(),
+    )
+    .unwrap();
+    assert_eq!(properties.comment.byte_length, 1);
+    assert_eq!(properties.comment.encoding, None);
+    assert_eq!(properties.comment.text, None);
+    assert_eq!(properties.archive.encrypted_entries, 1);
+    let legacy = entry_properties(&snapshot, &snapshot.entries[0]);
+    assert_eq!(legacy.comment.byte_length, 1);
+    assert_eq!(legacy.comment.text, None);
+    let utf8 = entry_properties(&snapshot, &snapshot.entries[1]);
+    assert_eq!(utf8.comment.encoding, Some("utf-8"));
+    assert_eq!(utf8.comment.text.as_deref(), Some("π"));
+    assert_eq!(
+        entry_properties(&snapshot, &snapshot.entries[2])
+            .comment
+            .text,
+        None
+    );
+    let encrypted = entry_properties(&snapshot, &snapshot.entries[3]);
+    assert!(encrypted.content_encrypted);
+    assert!(!encrypted.payload_read_supported);
+    assert!(encrypted.payload_limitation.is_some());
+    assert!(!encrypted.crc32_verified);
+    assert_eq!(encrypted.cryptographic_hash, None);
 }

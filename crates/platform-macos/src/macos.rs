@@ -62,6 +62,12 @@ enum Action {
     SaveAs,
     Quit,
     Rename,
+    ExportArchiveCsv,
+    ExportViewCsv,
+    ExportSelectionCsv,
+    ExportArchiveText,
+    ExportViewText,
+    ExportSelectionText,
 }
 
 impl Action {
@@ -96,6 +102,12 @@ impl Action {
             26 => Self::SaveAs,
             27 => Self::Quit,
             28 => Self::Rename,
+            29 => Self::ExportArchiveCsv,
+            30 => Self::ExportViewCsv,
+            31 => Self::ExportSelectionCsv,
+            32 => Self::ExportArchiveText,
+            33 => Self::ExportViewText,
+            34 => Self::ExportSelectionText,
             _ => return None,
         })
     }
@@ -113,6 +125,13 @@ impl Action {
             Self::Undo => state.can_undo,
             Self::Redo => state.can_redo,
             Self::SaveAs => state.can_save_as,
+            Self::ExportArchiveCsv
+            | Self::ExportViewCsv
+            | Self::ExportArchiveText
+            | Self::ExportViewText => state.can_export_listing,
+            Self::ExportSelectionCsv | Self::ExportSelectionText => {
+                state.can_export_listing_selection
+            }
             Self::Preview => state.can_preview,
             Self::Outline | Self::Flat => state.can_change_view,
             Self::Search => state.can_search,
@@ -144,6 +163,12 @@ impl Action {
             Self::Undo => Command::Undo,
             Self::Redo => Command::Redo,
             Self::SaveAs => Command::SaveAs,
+            Self::ExportArchiveCsv => Command::ExportArchiveCsv,
+            Self::ExportViewCsv => Command::ExportViewCsv,
+            Self::ExportSelectionCsv => Command::ExportSelectionCsv,
+            Self::ExportArchiveText => Command::ExportArchiveText,
+            Self::ExportViewText => Command::ExportViewText,
+            Self::ExportSelectionText => Command::ExportSelectionText,
             Self::Quit => Command::CloseWindow,
             Self::ExtractAll => Command::ExtractAll,
             Self::ExtractSelected => Command::ExtractSelected,
@@ -631,6 +656,30 @@ fn build_menus(target: &ShellTarget) -> (Retained<NSMenu>, Retained<NSMenu>) {
     let save_as = target.add_menu_item(&file, "Save As…", "s", Action::SaveAs);
     save_as
         .setKeyEquivalentModifierMask(NSEventModifierFlags::Command | NSEventModifierFlags::Shift);
+    let listing = new_menu(mtm, "Export Listing");
+    for (title, csv, text) in [
+        (
+            "Full Archive",
+            Action::ExportArchiveCsv,
+            Action::ExportArchiveText,
+        ),
+        (
+            "Current View",
+            Action::ExportViewCsv,
+            Action::ExportViewText,
+        ),
+        (
+            "Selection",
+            Action::ExportSelectionCsv,
+            Action::ExportSelectionText,
+        ),
+    ] {
+        let scope = new_menu(mtm, title);
+        target.add_menu_item(&scope, "CSV…", "", csv);
+        target.add_menu_item(&scope, "Text…", "", text);
+        add_submenu(&listing, title, &scope, mtm);
+    }
+    add_submenu(&file, "Export Listing", &listing, mtm);
     target.add_menu_item(&file, "Test Archive", "", Action::Test);
     file.addItem(&NSMenuItem::separatorItem(mtm));
     target.add_menu_item(&file, "Cancel Operation", ".", Action::Cancel);

@@ -1,0 +1,374 @@
+{
+  "github_actions_run": 46170908951,
+  "artifact_id": 15273528967,
+  "artifact_name": "native-gui-x86_64-unknown-linux-gnu",
+  "artifact_sha256": "sha256:1ece2856ddd743122e7b07e78d4c16ae0e5c11ab9c0726a343a71a016ba28629",
+  "source_commit": "668dcee88cf1be22942f6d333238e9b584e52da8",
+  "source_head": "0946b5ae825a3304cbb5eda2435dc8fcc9aaff15",
+  "source_tree": "ab2dba6b1a41246635aabc1313017def843bca32",
+  "source_dirty": false,
+  "capture_run_sha256": "4f1a2b852747ab2c45bd780e22703c995a8a3fc9d6e1a166b14d282e4401dcaf",
+  "target": "x86_64-unknown-linux-gnu",
+  "runtime": {
+    "architecture": "x86_64",
+    "environment": {
+      "ARCFORGE_CAPTURE_DISPLAY": "Xvfb X11; Openbox; isolated D-Bus; GTK XDG FileChooser portal; Mesa software OpenGL",
+      "DISPLAY": ":99",
+      "GITHUB_ACTIONS": "true",
+      "GITHUB_RUN_ATTEMPT": "1",
+      "GITHUB_RUN_ID": "46170908951",
+      "GITHUB_SHA": "668dcee88cf1be22942f6d333238e9b584e52da8",
+      "ImageOS": "ubuntu24",
+      "ImageVersion": "20261122.23.1",
+      "LIBGL_ALWAYS_SOFTWARE": "1",
+      "RUNNER_ARCH": "X64",
+      "RUNNER_OS": "Linux"
+    },
+    "os": "linux",
+    "os_version": "Linux runnervm0j63q 7.0.0-1020-azure #21~24.04.2-Ubuntu SMP PREEMPT Tue Nov 10 01:36:36 UTC 2026 x86_64 x86_64 x86_64 GNU/Linux",
+    "renderer": "production Glow backend; no offscreen or alternate renderer",
+    "window": "actual native eframe window with shared platform::native_options"
+  },
+  "build": {
+    "command": [
+      "cargo",
+      "build",
+      "--locked",
+      "--target",
+      "x86_64-unknown-linux-gnu",
+      "-p",
+      "arcforge",
+      "--features",
+      "native-capture"
+    ],
+    "feature": "native-capture",
+    "profile": "debug",
+    "release_bundle": false
+  },
+  "binary_sha256": "e3100a89c2b1ffaeb86b6bc78501fc5ac2ae42ded5d7c3310294da24e2994853",
+  "fixture": {
+    "file": "workspace-demo.zip",
+    "generator": "scripts/generate_ui_fixture.py --images",
+    "generator_sha256": "f08427b3389702f953b7bbf84c14dc37dfe1a82b982864f3897ac7290a157aec",
+    "original_content": true,
+    "sha256": "eef9fd6de48a3e465ab99dae9cdb5df13353e25056fe9365584d9e722d0da70e",
+    "unchanged_after_capture": true
+  },
+  "cp850_fixture": {
+    "file": "workspace-cp850.zip",
+    "fixture_source": "tests/fixtures/python-cp850.hex",
+    "generator": "scripts/generate_zip_fixture.py",
+    "generator_sha256": "66bdcc9985251178ccdd5d2a9b70963f2006b25bed6958295e4ae036b87c4457",
+    "original_content": true,
+    "sha256": "cc89de4f85ca99e253311939dedc3b638cfdd32d1356f6efbf173b7d1d61d264",
+    "unchanged_after_capture": true
+  },
+  "filename_fixture": {
+    "file": "filename-evidence.zip",
+    "generator": "scripts/generate_name_evidence_fixture.py",
+    "generator_sha256": "b5e3e3e3fa1d2768273e2416dba31abed6131e905a0cf52036f339f5f6c33750",
+    "original_content": true,
+    "sha256": "772318f3536db2e0e4518762dc70a38a50e29a27308652fa3bbb8bcffb00b5ed",
+    "unchanged_after_capture": true
+  },
+  "saved_copy": {
+    "file": "workspace-demo-edited.zip",
+    "removed_entry": "Photos/Color-study.png",
+    "renamed_entry": {
+      "from": "Documents/Guide.txt",
+      "to": "Documents/Handbook.txt"
+    },
+    "sha256": "8b97eceee66e86a0700ba16931aa043e3926181571a2331d7120fa34e7feb028",
+    "verified_independently_with": "Python zipfile"
+  },
+  "scenes": [
+    {
+      "file": "01-native-listing-save.png",
+      "original_artifact_file": "14-listing-save-panel-native-window.png",
+      "sha256": "a475389ef431fb7331d4b770ecb5a10dde2669de4809b6c92fff39309c634adc",
+      "pixel_dimensions": [
+        1098,
+        847
+      ],
+      "scene": "14-listing-save-panel",
+      "metadata": {
+        "architecture": "x86_64",
+        "archive_open": true,
+        "capture_api": "native picker request; external OS ownership and pixel observation required",
+        "capture_kind": "native-panel-request",
+        "fonts": {
+          "regular": {
+            "embedded": true,
+            "face_index": 0,
+            "font_name": "Open Sans",
+            "source_path": "crates/ui-egui/assets/fonts/OpenSans-Regular.ttf",
+            "variation_coordinates": [],
+            "weight": 400.0
+          },
+          "semibold": {
+            "embedded": true,
+            "face_index": 0,
+            "font_name": "Open Sans Semibold",
+            "source_path": "crates/ui-egui/assets/fonts/OpenSans-Semibold.ttf",
+            "variation_coordinates": [],
+            "weight": 600.0
+          }
+        },
+        "listing_destination_source": "native-save-panel",
+        "listing_exported_bytes": null,
+        "listing_format": "csv",
+        "listing_record_count": 13,
+        "listing_scope": "archive",
+        "native_panel": {
+          "expected_title": "Export workspace-demo-edited.zip — full archive (CSV)",
+          "observation": "external"
+        },
+        "native_picker_pending": true,
+        "native_picker_title": "Export workspace-demo-edited.zip — full archive (CSV)",
+        "native_shell_attached": false,
+        "native_window_chrome": false,
+        "native_window_id": null,
+        "os": "linux",
+        "pixels_per_point": 1.0,
+        "process_id": 5289,
+        "rendered_frames_after_ready": 0,
+        "renderer": "eframe Glow",
+        "scene": "14-listing-save-panel",
+        "schema_version": 2,
+        "snapshot_id": "14a9-18ec45f2aa058e6f-2",
+        "theme": "light",
+        "unix_timestamp_seconds": 1795887260,
+        "viewport": {
+          "focused": true,
+          "inner_rect_points": [
+            160.0,
+            107.0,
+            1280.0,
+            800.0
+          ],
+          "minimized": false,
+          "native_pixels_per_point": 1.0,
+          "occluded": false,
+          "outer_rect_points": [
+            159.0,
+            87.0,
+            1282.0,
+            825.0
+          ]
+        }
+      },
+      "native_window": {
+        "app_executable": "/home/runner/work/arcforge/arcforge/target/x86_64-unknown-linux-gnu/debug/arcforge",
+        "app_process_id": 5289,
+        "backend_executable": "/usr/libexec/xdg-desktop-portal-gtk",
+        "bounds": {
+          "height": 847,
+          "width": 1098,
+          "x": 251,
+          "y": 76
+        },
+        "bounds_stable_ms": 400,
+        "cancellation": {
+          "closure_observation": "destroyed",
+          "method": "WM_DELETE_WINDOW",
+          "window_closed": true
+        },
+        "capture_api": "X11 XGetImage of visible Openbox frame bounds; Pillow PNG encoding",
+        "capture_kind": "native-window",
+        "dialog_backend": "xdg-desktop-portal-gtk",
+        "display": ":99",
+        "focused": true,
+        "frame_extents": [
+          1,
+          1,
+          20,
+          5
+        ],
+        "frame_window_id": 2097655,
+        "gtk_frame_extents": [],
+        "helper": "scripts/capture_linux_dialog.py",
+        "helper_sha256": "a6029a230f4ce6c7e83adefa8902f530aba9d36c929226a5fb146534f5676769",
+        "native_window_chrome": true,
+        "os": "linux",
+        "ownership_verified": true,
+        "parent_process_id": 5289,
+        "parent_window_id": 6291459,
+        "pixel_dimensions": [
+          1098,
+          847
+        ],
+        "png": "14-listing-save-panel-native-window.png",
+        "portal_bus_name": "org.freedesktop.impl.portal.desktop.gtk",
+        "process_id": 5227,
+        "sha256": "a475389ef431fb7331d4b770ecb5a10dde2669de4809b6c92fff39309c634adc",
+        "status": "captured",
+        "title": "Export workspace-demo-edited.zip — full archive (CSV)",
+        "transient_for_verified": true,
+        "window_class": "xdg-desktop-portal-gtk / Xdg-desktop-portal-gtk",
+        "window_id": 8388611,
+        "window_role": "save-panel"
+      }
+    },
+    {
+      "file": "02-listing-exported.png",
+      "original_artifact_file": "client/15-listing-exported.png",
+      "sha256": "9dccaa7f843acc18a2389ff901775b6ec71178179f4112511e089b3f3440def4",
+      "pixel_dimensions": [
+        1280,
+        800
+      ],
+      "scene": "15-listing-exported",
+      "metadata": {
+        "architecture": "x86_64",
+        "archive_open": true,
+        "capture_api": "egui::Context::request_screenshot",
+        "capture_kind": "native-client-area",
+        "fonts": {
+          "regular": {
+            "embedded": true,
+            "face_index": 0,
+            "font_name": "Open Sans",
+            "source_path": "crates/ui-egui/assets/fonts/OpenSans-Regular.ttf",
+            "variation_coordinates": [],
+            "weight": 400.0
+          },
+          "semibold": {
+            "embedded": true,
+            "face_index": 0,
+            "font_name": "Open Sans Semibold",
+            "source_path": "crates/ui-egui/assets/fonts/OpenSans-Semibold.ttf",
+            "variation_coordinates": [],
+            "weight": 600.0
+          }
+        },
+        "listing_destination_source": "capture-controller",
+        "listing_exported_bytes": 2870,
+        "listing_format": "csv",
+        "listing_record_count": 13,
+        "listing_scope": "archive",
+        "native_picker_pending": false,
+        "native_picker_title": "Export workspace-demo-edited.zip — full archive (CSV)",
+        "native_shell_attached": false,
+        "native_window_chrome": false,
+        "native_window_id": null,
+        "os": "linux",
+        "pixel_dimensions": [
+          1280,
+          800
+        ],
+        "pixels_per_point": 1.0,
+        "process_id": 5289,
+        "rendered_frames_after_ready": 2,
+        "renderer": "eframe Glow",
+        "scene": "15-listing-exported",
+        "schema_version": 2,
+        "snapshot_id": "14a9-18ec45f2aa058e6f-2",
+        "theme": "light",
+        "unix_timestamp_seconds": 1795887262,
+        "viewport": {
+          "focused": true,
+          "inner_rect_points": [
+            160.0,
+            107.0,
+            1280.0,
+            800.0
+          ],
+          "minimized": false,
+          "native_pixels_per_point": 1.0,
+          "occluded": false,
+          "outer_rect_points": [
+            159.0,
+            87.0,
+            1282.0,
+            825.0
+          ]
+        }
+      },
+      "native_window": {
+        "reason": "OS window capture is implemented only for macOS; native client pixels are captured on every OS",
+        "status": "unavailable"
+      }
+    },
+    {
+      "file": "03-cp850-fallback.png",
+      "original_artifact_file": "client/16-cp850-fallback.png",
+      "sha256": "fe7f1670fee49f4129787545b3df52e82e93a88315182737f5c7a4e169374220",
+      "pixel_dimensions": [
+        1280,
+        800
+      ],
+      "scene": "16-cp850-fallback",
+      "metadata": {
+        "architecture": "x86_64",
+        "archive_open": true,
+        "capture_api": "egui::Context::request_screenshot",
+        "capture_kind": "native-client-area",
+        "filename_encoding": "cp850",
+        "filename_encoding_label": "CP850 (DOS Latin-1)",
+        "fonts": {
+          "regular": {
+            "embedded": true,
+            "face_index": 0,
+            "font_name": "Open Sans",
+            "source_path": "crates/ui-egui/assets/fonts/OpenSans-Regular.ttf",
+            "variation_coordinates": [],
+            "weight": 400.0
+          },
+          "semibold": {
+            "embedded": true,
+            "face_index": 0,
+            "font_name": "Open Sans Semibold",
+            "source_path": "crates/ui-egui/assets/fonts/OpenSans-Semibold.ttf",
+            "variation_coordinates": [],
+            "weight": 600.0
+          }
+        },
+        "metadata_revision": "a000d242094740a18b50b8fe75a99d58b6c62d470f70bb5cc75253ffe2726e30",
+        "native_shell_attached": false,
+        "native_window_chrome": false,
+        "native_window_id": null,
+        "os": "linux",
+        "pixel_dimensions": [
+          1280,
+          800
+        ],
+        "pixels_per_point": 1.0,
+        "preview_bytes": 25,
+        "preview_crc32_verified": true,
+        "process_id": 5289,
+        "raw_name_hex": "539b72656e2e747874",
+        "rendered_frames_after_ready": 2,
+        "renderer": "eframe Glow",
+        "scene": "16-cp850-fallback",
+        "schema_version": 2,
+        "selected_entry_id": 0,
+        "selected_entry_name": "Søren.txt",
+        "snapshot_id": "14a9-18ec45f360ada3bc-3",
+        "theme": "light",
+        "unix_timestamp_seconds": 1795887263,
+        "viewport": {
+          "focused": true,
+          "inner_rect_points": [
+            160.0,
+            107.0,
+            1280.0,
+            800.0
+          ],
+          "minimized": false,
+          "native_pixels_per_point": 1.0,
+          "occluded": false,
+          "outer_rect_points": [
+            159.0,
+            87.0,
+            1282.0,
+            825.0
+          ]
+        }
+      },
+      "native_window": {
+        "reason": "OS window capture is implemented only for macOS; native client pixels are captured on every OS",
+        "status": "unavailable"
+      }
+    }
+  ]
+}

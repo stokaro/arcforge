@@ -114,6 +114,7 @@ pub(crate) struct FilePanelInfo {
 fn workspace_command(
     command: arcforge_platform_macos::Command,
 ) -> arcforge_ui_egui::WorkspaceCommand {
+    use arcforge_core::archive::{ListingFormat, ListingScope};
     use arcforge_platform_macos::Command as Native;
     use arcforge_ui_egui::WorkspaceCommand as Workspace;
     match command {
@@ -127,6 +128,30 @@ fn workspace_command(
         Native::Undo => Workspace::Undo,
         Native::Redo => Workspace::Redo,
         Native::SaveAs => Workspace::SaveAs,
+        Native::ExportArchiveCsv => Workspace::ExportListing {
+            scope: ListingScope::Archive,
+            format: ListingFormat::Csv,
+        },
+        Native::ExportViewCsv => Workspace::ExportListing {
+            scope: ListingScope::CurrentView,
+            format: ListingFormat::Csv,
+        },
+        Native::ExportSelectionCsv => Workspace::ExportListing {
+            scope: ListingScope::Selection,
+            format: ListingFormat::Csv,
+        },
+        Native::ExportArchiveText => Workspace::ExportListing {
+            scope: ListingScope::Archive,
+            format: ListingFormat::Text,
+        },
+        Native::ExportViewText => Workspace::ExportListing {
+            scope: ListingScope::CurrentView,
+            format: ListingFormat::Text,
+        },
+        Native::ExportSelectionText => Workspace::ExportListing {
+            scope: ListingScope::Selection,
+            format: ListingFormat::Text,
+        },
         Native::ExtractAll => Workspace::ExtractAll,
         Native::ExtractSelected => Workspace::ExtractSelected,
         Native::TestArchive => Workspace::TestArchive,
@@ -157,6 +182,8 @@ fn native_state(state: arcforge_ui_egui::ToolbarState) -> arcforge_platform_maco
         can_undo: state.can_undo,
         can_redo: state.can_redo,
         can_save_as: state.can_save_as,
+        can_export_listing: state.can_export_listing,
+        can_export_listing_selection: state.can_export_listing_selection,
         can_open: state.can_open,
         can_close: state.can_close,
         can_extract_all: state.can_extract_all,

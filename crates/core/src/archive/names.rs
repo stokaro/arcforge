@@ -9,36 +9,41 @@ use serde::Serialize;
 
 use super::EntryId;
 
-#[derive(Clone, Copy, Debug, Eq, PartialEq, Serialize)]
+/// Explicit filename codecs. Serialization uses each registry entry's canonical name.
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub enum FilenameEncoding {
-    #[serde(rename = "utf-8")]
     Utf8,
-    #[serde(rename = "cp437")]
     Cp437,
-    #[serde(rename = "cp866")]
+    Cp850,
     Cp866,
-    #[serde(rename = "windows-1251")]
     Windows1251,
-    #[serde(rename = "windows-1252")]
     Windows1252,
-    #[serde(rename = "koi8-r")]
     Koi8R,
-    #[serde(rename = "koi8-u")]
     Koi8U,
-    #[serde(rename = "shift-jis")]
     ShiftJis,
-    #[serde(rename = "gbk")]
     Gbk,
-    #[serde(rename = "big5")]
     Big5,
-    #[serde(rename = "euc-kr")]
     EucKr,
 }
 
+/// One mapping contract used by selectors, option parsing and diagnostics.
+///
+/// Aliases are explicit ArcForge spellings for the same mapping, not requests to
+/// the operating system or the broad WHATWG web-label resolver.
+#[derive(Clone, Copy, Debug, Eq, PartialEq, Serialize)]
+pub struct FilenameCodec {
+    pub canonical_name: &'static str,
+    pub label: &'static str,
+    pub aliases: &'static [&'static str],
+    pub mapping: &'static str,
+}
+
 impl FilenameEncoding {
+    /// The order in which codecs appear in the desktop selector and CLI help.
     pub const ALL: &[Self] = &[
         Self::Utf8,
         Self::Cp437,
+        Self::Cp850,
         Self::Cp866,
         Self::Windows1251,
         Self::Windows1252,
@@ -50,53 +55,115 @@ impl FilenameEncoding {
         Self::EucKr,
     ];
 
-    pub const fn as_str(self) -> &'static str {
-        match self {
-            Self::Utf8 => "utf-8",
-            Self::Cp437 => "cp437",
-            Self::Cp866 => "cp866",
-            Self::Windows1251 => "windows-1251",
-            Self::Windows1252 => "windows-1252",
-            Self::Koi8R => "koi8-r",
-            Self::Koi8U => "koi8-u",
-            Self::ShiftJis => "shift-jis",
-            Self::Gbk => "gbk",
-            Self::Big5 => "big5",
-            Self::EucKr => "euc-kr",
+    pub const fn codec(self) -> FilenameCodec {
+        let (canonical_name, label, aliases, mapping): (_, _, &[_], _) = match self {
+            Self::Utf8 => (
+                "utf-8",
+                "UTF-8",
+                &["utf8"],
+                "Strict UTF-8; no BOM stripping or normalization",
+            ),
+            Self::Cp437 => (
+                "cp437",
+                "CP437 (DOS)",
+                &["ibm437"],
+                "zip-rs 9.8.2 CP437 table; bytes 0x00..0x7f retain their code points",
+            ),
+            Self::Cp850 => (
+                "cp850",
+                "CP850 (DOS Latin-1)",
+                &["ibm850", "850", "csPC850Multilingual"],
+                "Unicode cp850_DOSLatin1 table 2.00 (1996-04-24); all 256 bytes defined",
+            ),
+            Self::Cp866 => (
+                "cp866",
+                "CP866 (DOS Cyrillic)",
+                &["ibm866"],
+                "encoding_rs 0.8.44 IBM866 (WHATWG)",
+            ),
+            Self::Windows1251 => (
+                "windows-1251",
+                "Windows-1251 (WHATWG)",
+                &["cp1251"],
+                "encoding_rs 0.8.44 windows-1251 (WHATWG), including 0x98 -> U+0098",
+            ),
+            Self::Windows1252 => (
+                "windows-1252",
+                "Windows-1252 (WHATWG)",
+                &["cp1252"],
+                "encoding_rs 0.8.44 windows-1252 (WHATWG), including C1 mappings for historical holes",
+            ),
+            Self::Koi8R => (
+                "koi8-r",
+                "KOI8-R",
+                &[],
+                "encoding_rs 0.8.44 KOI8-R (WHATWG)",
+            ),
+            Self::Koi8U => (
+                "koi8-u",
+                "KOI8-U (WHATWG)",
+                &[],
+                "encoding_rs 0.8.44 KOI8-U (WHATWG), including Belarusian letters",
+            ),
+            Self::ShiftJis => (
+                "shift-jis",
+                "Shift JIS (WHATWG)",
+                &["shift_jis"],
+                "encoding_rs 0.8.44 Shift_JIS (WHATWG); not a Windows-932 alias",
+            ),
+            Self::Gbk => (
+                "gbk",
+                "GBK (WHATWG)",
+                &[],
+                "encoding_rs 0.8.44 GBK (WHATWG); not a Windows-936 alias",
+            ),
+            Self::Big5 => (
+                "big5",
+                "Big5 (WHATWG)",
+                &[],
+                "encoding_rs 0.8.44 Big5 (WHATWG); not a Windows-950 alias",
+            ),
+            Self::EucKr => (
+                "euc-kr",
+                "EUC-KR (WHATWG)",
+                &[],
+                "encoding_rs 0.8.44 EUC-KR (WHATWG); not a Windows-949 alias",
+            ),
+        };
+        FilenameCodec {
+            canonical_name,
+            label,
+            aliases,
+            mapping,
         }
+    }
+
+    pub const fn as_str(self) -> &'static str {
+        self.codec().canonical_name
     }
 
     pub const fn label(self) -> &'static str {
-        match self {
-            Self::Utf8 => "UTF-8",
-            Self::Cp437 => "CP437 (DOS)",
-            Self::Cp866 => "CP866 (DOS Cyrillic)",
-            Self::Windows1251 => "Windows-1251",
-            Self::Windows1252 => "Windows-1252",
-            Self::Koi8R => "KOI8-R",
-            Self::Koi8U => "KOI8-U",
-            Self::ShiftJis => "Shift JIS (WHATWG)",
-            Self::Gbk => "GBK (WHATWG)",
-            Self::Big5 => "Big5 (WHATWG)",
-            Self::EucKr => "EUC-KR (WHATWG)",
-        }
+        self.codec().label
     }
 
     pub fn parse(label: &str) -> Option<Self> {
-        match label.to_ascii_lowercase().as_str() {
-            "utf-8" | "utf8" => Some(Self::Utf8),
-            "cp437" | "ibm437" => Some(Self::Cp437),
-            "cp866" | "ibm866" => Some(Self::Cp866),
-            "windows-1251" | "cp1251" => Some(Self::Windows1251),
-            "windows-1252" | "cp1252" => Some(Self::Windows1252),
-            "koi8-r" => Some(Self::Koi8R),
-            "koi8-u" => Some(Self::Koi8U),
-            "shift-jis" | "shift_jis" => Some(Self::ShiftJis),
-            "gbk" => Some(Self::Gbk),
-            "big5" => Some(Self::Big5),
-            "euc-kr" => Some(Self::EucKr),
-            _ => None,
-        }
+        Self::ALL.iter().copied().find(|encoding| {
+            let codec = encoding.codec();
+            codec.canonical_name.eq_ignore_ascii_case(label)
+                || codec
+                    .aliases
+                    .iter()
+                    .any(|alias| alias.eq_ignore_ascii_case(label))
+        })
+    }
+}
+
+impl Serialize for FilenameEncoding {
+    fn serialize<S>(&self, serializer: S) -> Result<S::Ok, S::Error>
+    where
+        S: serde::Serializer,
+    {
+        serializer.serialize_str(self.as_str())
     }
 }
 
@@ -740,6 +807,7 @@ fn decode(raw: &[u8], encoding: FilenameEncoding) -> Option<String> {
     let decoder = match encoding {
         FilenameEncoding::Utf8 => return std::str::from_utf8(raw).ok().map(str::to_owned),
         FilenameEncoding::Cp437 => return Some(decode_cp437(raw)),
+        FilenameEncoding::Cp850 => return Some(decode_single_byte(raw, &CP850_HIGH)),
         FilenameEncoding::Cp866 => encoding_rs::IBM866,
         FilenameEncoding::Windows1251 => encoding_rs::WINDOWS_1251,
         FilenameEncoding::Windows1252 => encoding_rs::WINDOWS_1252,
@@ -780,12 +848,16 @@ pub fn escape_display(value: &str) -> String {
 // src/cp437.rs (MIT). Copyright (c) 2014 Mathijs van de Nes.
 // Full upstream license and source mapping: licenses/zip-rs-MIT.txt, docs/zip-browser.md.
 fn decode_cp437(raw: &[u8]) -> String {
+    decode_single_byte(raw, &CP437_HIGH)
+}
+
+fn decode_single_byte(raw: &[u8], high: &[char; 128]) -> String {
     raw.iter()
         .map(|byte| {
             if *byte < 128 {
                 char::from(*byte)
             } else {
-                CP437_HIGH[usize::from(*byte - 128)]
+                high[usize::from(*byte - 128)]
             }
         })
         .collect()
@@ -799,6 +871,28 @@ const CP437_HIGH: [char; 128] = [
     '╠', '═', '╬', '╧', '╨', '╤', '╥', '╙', '╘', '╒', '╓', '╫', '╪', '┘', '┌', '█', '▄', '▌', '▐',
     '▀', 'α', 'ß', 'Γ', 'π', 'Σ', 'σ', 'µ', 'τ', 'Φ', 'Θ', 'Ω', 'δ', '∞', 'φ', 'ε', '∩', '≡', '±',
     '≥', '≤', '⌠', '⌡', '÷', '≈', '°', '∙', '·', '√', 'ⁿ', '²', '■', '\u{00a0}',
+];
+
+// Derived from Unicode CP850.TXT, table 2.00 (1996-04-24).
+// The unchanged table, hash, exact mapping and full Unicode-3.0 notice are
+// recorded in tests/fixtures/unicode-cp850.txt and docs/filename-codecs.md.
+const CP850_HIGH: [char; 128] = [
+    '\u{00c7}', '\u{00fc}', '\u{00e9}', '\u{00e2}', '\u{00e4}', '\u{00e0}', '\u{00e5}', '\u{00e7}',
+    '\u{00ea}', '\u{00eb}', '\u{00e8}', '\u{00ef}', '\u{00ee}', '\u{00ec}', '\u{00c4}', '\u{00c5}',
+    '\u{00c9}', '\u{00e6}', '\u{00c6}', '\u{00f4}', '\u{00f6}', '\u{00f2}', '\u{00fb}', '\u{00f9}',
+    '\u{00ff}', '\u{00d6}', '\u{00dc}', '\u{00f8}', '\u{00a3}', '\u{00d8}', '\u{00d7}', '\u{0192}',
+    '\u{00e1}', '\u{00ed}', '\u{00f3}', '\u{00fa}', '\u{00f1}', '\u{00d1}', '\u{00aa}', '\u{00ba}',
+    '\u{00bf}', '\u{00ae}', '\u{00ac}', '\u{00bd}', '\u{00bc}', '\u{00a1}', '\u{00ab}', '\u{00bb}',
+    '\u{2591}', '\u{2592}', '\u{2593}', '\u{2502}', '\u{2524}', '\u{00c1}', '\u{00c2}', '\u{00c0}',
+    '\u{00a9}', '\u{2563}', '\u{2551}', '\u{2557}', '\u{255d}', '\u{00a2}', '\u{00a5}', '\u{2510}',
+    '\u{2514}', '\u{2534}', '\u{252c}', '\u{251c}', '\u{2500}', '\u{253c}', '\u{00e3}', '\u{00c3}',
+    '\u{255a}', '\u{2554}', '\u{2569}', '\u{2566}', '\u{2560}', '\u{2550}', '\u{256c}', '\u{00a4}',
+    '\u{00f0}', '\u{00d0}', '\u{00ca}', '\u{00cb}', '\u{00c8}', '\u{0131}', '\u{00cd}', '\u{00ce}',
+    '\u{00cf}', '\u{2518}', '\u{250c}', '\u{2588}', '\u{2584}', '\u{00a6}', '\u{00cc}', '\u{2580}',
+    '\u{00d3}', '\u{00df}', '\u{00d4}', '\u{00d2}', '\u{00f5}', '\u{00d5}', '\u{00b5}', '\u{00fe}',
+    '\u{00de}', '\u{00da}', '\u{00db}', '\u{00d9}', '\u{00fd}', '\u{00dd}', '\u{00af}', '\u{00b4}',
+    '\u{00ad}', '\u{00b1}', '\u{2017}', '\u{00be}', '\u{00b6}', '\u{00a7}', '\u{00f7}', '\u{00b8}',
+    '\u{00b0}', '\u{00a8}', '\u{00b7}', '\u{00b9}', '\u{00b3}', '\u{00b2}', '\u{25a0}', '\u{00a0}',
 ];
 
 #[cfg(test)]

@@ -21,6 +21,7 @@ cargo run --locked -p arcforge-cli -- preview example.zip --entry 0 --json
 cargo run --locked -p arcforge-cli -- extract example.zip --output new-output --json
 cargo run --locked -p arcforge-cli -- delete example.zip --entry 0 --output edited.zip --json
 cargo run --locked -p arcforge-cli -- rename example.zip --entry 0 --name new.txt --output renamed.zip --json
+cargo run --locked -p arcforge-cli -- export-listing example.zip --format csv --output listing.csv --json
 cargo xtask check
 cargo xtask package
 ```
@@ -35,9 +36,11 @@ cargo xtask package
 - Double-click a file to open a verified temporary copy in the system's default application. [ZIP file-opening behavior](docs/zip-browser.md#open-a-file-in-the-default-app)
 - Selected/all Stored/Deflate extraction into a new directory, with portable name/collision checks, bounded streaming, CRC verification, cancellation, and an explicit report of completed and partial output. Existing destinations are never merged or overwritten.
 - Rename or delete entries in classic ZIP, undo or redo staged changes, and use Save As to create a verified ZIP at a new filename.
-- Filename evidence and manual archive/per-entry interpretation controls, including explicit recovery. Reinterpretation preserves source bytes and entry identity.
+- Filename evidence and manual archive/per-entry interpretation controls, including explicit recovery and strict CP850. GUI and CLI share an [explicit codec registry](docs/filename-codecs.md). Reinterpretation preserves source bytes and entry identity.
+- Shared archive/selection properties and explicit CSV or escaped-text [listing export](docs/archive-listings.md), with exact entry IDs, source validation and no overwrite of existing output.
+- A bounded, UI-independent [native preview hierarchy model](docs/native-preview-model.md), retaining duplicate records and accurate hidden-item totals. Quick Look and Explorer adapters remain separate work.
 - One command catalog shared by GUI and CLI, with explicit implemented/planned states.
-- CLI command discovery, capability diagnostics, listing, previews, extraction, deletion and rename. The CLI also checks entry integrity, computes and verifies entry SHA-256 digests, and streams a CSV listing. [CLI contracts](docs/zip-browser.md#cli-use)
+- CLI command discovery, capability diagnostics, listing, previews, extraction, deletion, rename and scoped listing export. The CLI also checks entry integrity, computes and verifies entry SHA-256 digests, and streams a CSV listing. [CLI contracts](docs/zip-browser.md#cli-use)
 - Rust build orchestration, enforced dependency boundaries, portable packaging, and a six-target native CI matrix.
 
 `doctor --json` reports compiled capabilities per format variant. `info ARCHIVE --json` reports the provider and operations for that archive. ZIP64 supports browsing and extraction. Classic ZIP also supports staged delete, rename and Save As. Creating new archives, adding and replacing entries, and saving in place remain in the M1 roadmap. [Provider architecture](docs/architecture.md#shared-operations) · [Filename encoding roadmap](https://github.com/stokaro/arcforge/issues/7)
@@ -61,7 +64,7 @@ Browse an archive like a folder, preview its contents, extract selected items, e
 ## Planned capabilities
 
 - Additional view modes, expanded previews, and multiple windows.
-- Add, rename, move and replace entries, and save changes in place.
+- Add, move and replace entries, and save changes in place.
 - External-editor round trips and explicit handling of nested archive changes.
 - Existing-directory extraction and conflict handling, ZIP/ZIP64 writing; 7z, TAR and compressed streams, plus verified providers for RAR and additional formats.
 - Encryption, split-volume handling, presets, filters, conflict resolution, and independent batch jobs.

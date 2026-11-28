@@ -2,9 +2,11 @@
 
 `cargo xtask gui-capture` starts the real ArcForge desktop on its native host,
 opens the original UI fixture through the ordinary archive worker, records two
-finished previews, stages a deletion, saves a verified ZIP copy, and exercises a
-local/central filename conflict and explicit choice. It also covers closing an
-archive and, on macOS, actual Open and Save As panels. This is maintainer tooling behind
+finished previews, stages a deletion, saves a verified ZIP copy, exports its
+listing, checks CP850 filename selection, and exercises a local/central filename
+conflict and explicit choice before closing the archive. The capture requires a
+real listing Save-dialog window on macOS, Windows and Linux; macOS also requires
+its Open and ZIP Save As panels. This is maintainer tooling behind
 the `native-capture` feature. Normal development release packages do not enable
 that feature and do not expose its launch argument.
 
@@ -31,28 +33,41 @@ The local default directory is `target/native-gui/<target>`. CI writes to a fres
 the Rust cache: even an empty restored directory would correctly fail the helper's
 create-new check. The artifact upload reads the same per-run location.
 
-On Linux, CI starts a real X11 window in Xvfb and requests Mesa software OpenGL:
+On Linux, use the session wrapper to start Xvfb, a real Openbox window manager,
+an isolated session D-Bus and the GTK XDG FileChooser portal. It requests Mesa
+software OpenGL and selects GTK through a temporary `portals.conf`; it does not
+replace services or settings in the host login session. CI installs `xvfb`,
+`xauth`, `dbus-x11`, `openbox`, `xdg-desktop-portal`, `xdg-desktop-portal-gtk`,
+`libglib2.0-bin`, `python3-xlib` and `python3-pil`. The session retains its service
+logs, portal configuration, observed FileChooser version and installed package
+versions under `linux-session/` in the evidence directory.
 
 The X11 runtime also needs `libxkbcommon-x11-0` on Ubuntu. The general
 `libxkbcommon-dev` build dependency does not supply that dynamically loaded X11
 library; a successful headless build or `--version` check cannot detect its absence.
 
 ```sh
-LIBGL_ALWAYS_SOFTWARE=1 ARCFORGE_CAPTURE_DISPLAY='Xvfb X11; Mesa software OpenGL requested' \
-  xvfb-run -a -s '-screen 0 1600x1000x24' \
-  cargo xtask gui-capture --directory target/native-gui/linux-review
+bash scripts/run_linux_gui_capture.sh \
+  --target x86_64-unknown-linux-gnu --directory target/native-gui/linux-review
 ```
 
-This is an actual X11 client rendered by the shipping backend in a virtual display.
-It does not establish behavior on a physical monitor, a particular GPU, Wayland,
-or a desktop window manager. Windows and macOS CI launch directly in their hosted
-native sessions; the runtime log and the resulting pixels establish success.
+The wrapper waits for Openbox's actual EWMH ownership and the portal's D-Bus
+FileChooser interface before launching the capture. This is an actual X11 client
+rendered by the shipping backend in a 1600 × 1000 virtual display, with Openbox
+frames and a GTK system dialog. It does not establish behavior on a physical
+monitor, a particular GPU, Wayland, GNOME or KDE. Windows and macOS CI launch
+directly in their hosted native sessions; the runtime log and the resulting pixels
+establish success. The Windows listing-dialog observer is restricted to the
+Windows GitHub Actions desktop; the example helper invocation below documents
+that CI step.
 
 On Windows, CI explicitly prepares the pinned Mesa software OpenGL driver
 described below. The window and production Glow/WGL backend remain native;
 software OpenGL is recorded as part of the runtime evidence.
 
-Every completed capture contains these client scenes, plus two native file panels on macOS.
+Every completed capture contains these client scenes and the native listing
+Save dialog on all three OSes. The Open and ZIP Save As panel scenes remain
+macOS-specific.
 
 | Scene | Actual selected entry | Required worker result |
 | --- | --- | --- |
@@ -69,8 +84,11 @@ Every completed capture contains these client scenes, plus two native file panel
 | `07-save-panel-native-window.png` (macOS) | None | Actual owned `NSSavePanel` opened for the edited ZIP |
 | `client/08-save-collision.png` | None | Save to the original path rejected with both edits still staged |
 | `client/09-saved-copy.png` | None | Clean copy open with Handbook.txt in place of Guide.txt and the selected image removed |
-| `client/14-filename-conflict.png` | First entry of `filename-evidence.zip` | Different valid central/local Unicode Path declarations are visible, unresolved, with the local candidate radio visible |
-| `client/15-filename-selected.png` | `Local name.txt` | Actual pointer input selects `local-unicode:0`; identity and original fixture remain unchanged, with no staged edits |
+| `14-listing-save-panel-native-window.png` (all OSes) | None | Actual native Save dialog, verified owner and OS window pixels after preparation of all 13 archive records as CSV |
+| `client/15-listing-exported.png` | None | Completed CSV export to a controller-supplied destination matches its report and expected header |
+| `client/16-cp850-fallback.png` | `Søren.txt` | Settings selects CP850, the legacy filename resolves and the original payload passes CRC32 |
+| `client/17-filename-conflict.png` | First entry of `filename-evidence.zip` | Different valid central/local Unicode Path declarations are visible, unresolved, with the local candidate radio visible |
+| `client/18-filename-selected.png` | `Local name.txt` | Actual pointer input selects `local-unicode:0`; identity and original fixture remain unchanged, with no staged edits |
 
 The file-open scene uses the same controller action as a double-click. On macOS and Windows the developer harness uses the machine's current text-file association. On Linux it supplies a process-local XDG text handler that copies the file it receives into the evidence directory. The gate compares that copy independently against the fixture with Python's `zipfile`. The capture records the ArcForge workspace after the handoff.
 
@@ -79,6 +97,40 @@ The capture parent gives the ArcForge child a dedicated temporary directory and 
 The harness cancels the inspected Save As panel and submits the collision and
 success destinations through the workspace's save controller. It verifies the
 new ZIP with Python's independent `zipfile` reader and checks the input SHA-256.
+
+Listing export uses the normal command with an explicit archive scope and CSV
+format. There is no custom options dialog. After the worker prepares the listing,
+scene 14 observes and captures the actual native Save dialog, then cancels that
+verified dialog. Cancellation clears the prepared export, so scene 15 prepares
+the listing again. On Windows and Linux, the app's readiness record is only a
+`native-panel-request`: its pending rfd request and expected Unicode title do not
+prove that an OS window exists. A separate observer must supply the matching
+native window, ownership, screenshot and completed cancellation evidence.
+
+For scene 15 on every OS, the capture controller supplies its deterministic
+destination before the native chooser opens. This scene checks the completed
+report, all 13 records, the output length and CSV header; its metadata identifies
+`listing_destination_source: capture-controller`. It establishes export behavior,
+not accepting a destination through the system dialog. Scene 14 is the separate,
+mandatory evidence for native Save-dialog appearance and ownership.
+
+The retained [archive usability gallery](../screenshots/archive-usability/README.md)
+contains the actual listing Save dialogs, completed export and CP850 scenes on
+macOS 26 ARM64, Windows x64 and Linux x64. Its three source jobs in
+[run 46170908951](https://github.com/stokaro/arcforge/actions/runs/46170908951)
+completed the native captures. The gallery records each artifact, source/helper
+hash and environment; it does not claim that every job in that run succeeded.
+
+The CP850 scene opens a separate fixture from
+[`python-cp850.hex`](../tests/fixtures/python-cp850.hex). The driver clicks the
+existing archive filename picker and the actual CP850 option, using their
+rendered response coordinates. The option's label comes from the current codec
+registry. It waits for the reinterpreted `Søren.txt` entry and CRC-verified
+preview; `café.txt` must retain its declared UTF-8 interpretation and no edit may
+be staged. Evidence retains the selected encoding and label, original byte name,
+payload size, generator hash and fixture SHA-256. The fixture hash is checked
+again after capture. This scene follows the listing scenes without replacing
+them; it does not reuse screenshots from earlier PRs.
 
 The fixture is generated with `scripts/generate_ui_fixture.py --images`. Its
 text and image are original repository content. The driver invokes normal
@@ -99,7 +151,7 @@ substitutes a preselected policy for the radio interaction.
 
 Each scene records `snapshot_id`, `metadata_revision`, `selected_entry_id`,
 `filename_state`, `filename_candidate_count`, `filename_selected_candidate` and
-`filename_control_visible`. Scene 15 must retain scene 14's snapshot, metadata
+`filename_control_visible`. Scene 18 must retain scene 17's snapshot, metadata
 revision and entry ID. Missing or changed identities fail the paired-scene gate.
 Both scenes independently verify the original fixture SHA-256 and record
 `fixture_sha256`; the run's `filename_fixture` section also records the generator
@@ -130,7 +182,7 @@ and each scene acknowledgement is bounded to 45 seconds.
 
 ## What the pixels include
 
-The required images have `capture_kind: native-client-area` and
+The workspace renderer images have `capture_kind: native-client-area` and
 `native_window_chrome: false`. The public
 [`egui::Context::request_screenshot` callback](https://github.com/emilk/egui/blob/7c0b40402271e8d40cda69f87cf3c2617c2e4382/crates/egui/src/context.rs)
 receives the pixels of a real rendered native viewport.
@@ -178,6 +230,75 @@ describes preconfigured capture access, but the deployed image and actual result
 remain authoritative. Missing permission, WindowServer visibility, or capture
 failure does not invalidate separately successful client-area pixels; the
 limitation stays explicit in the artifact.
+
+### Windows and Linux native Save-dialog observers
+
+`xtask` invokes the platform helper with the launched ArcForge PID, the exact
+`native_picker_title` from the ready record and a new absolute PNG path. For
+example, with the actual process and title substituted:
+
+```powershell
+pwsh -NoProfile -NonInteractive -File scripts/capture_windows_dialog.ps1 `
+  -AppProcessId 1234 -Title 'Export example.zip — full archive (CSV)' `
+  -Output 'C:\capture\14-listing-save-panel-native-window.png'
+```
+
+```sh
+/usr/bin/python3 scripts/capture_linux_dialog.py \
+  --app-pid 1234 --title 'Export example.zip — full archive (CSV)' \
+  --output /tmp/capture/14-listing-save-panel-native-window.png
+```
+
+The Windows helper requires a visible `#32770` window in the application's
+process, the exact title and a bounded `GW_OWNER` chain belonging to that same
+process. It inspects the real Common Item Dialog children, including DirectUI,
+filename editing and native Save/Cancel controls. It requests normal foreground
+activation and waits for stable bounds and a stable capture mode. When the
+window is foreground and its sampled screen points are unobscured,
+`System.Drawing.Graphics.CopyFromScreen` copies the actual desktop pixels inside
+DWM's extended frame bounds, including the Windows frame.
+
+An unrelated foreground window on a hosted desktop can prevent activation. In
+that case, the helper uses the documented
+[`PrintWindow`](https://learn.microsoft.com/en-us/windows/win32/api/winuser/nf-winuser-printwindow)
+API with flags `0` for the same verified Save HWND. The owning application
+renders its actual native window into the supplied bitmap. This mode uses the
+full [`GetWindowRect`](https://learn.microsoft.com/en-us/windows/win32/api/winuser/nf-winuser-getwindowrect)
+bounds, which can include invisible resize borders. Both modes use a
+per-monitor-v2 DPI context and preserve the returned pixels without cropping or
+redrawing. `capture_mode`, `capture_api`, `bounds_api` and `pixel_source` distinguish
+desktop pixels from native window rendering; foreground and occlusion checks are
+marked inapplicable for `window-render`, which does not establish an unobscured
+on-screen window. The helper does not attach to another process's input queue.
+
+After capture, the helper revalidates the handles, title, process and controls,
+sends `WM_COMMAND` with `IDCANCEL` for that Cancel button, and observes the
+dialog's destruction while its owner application remains open. Stage records on
+stderr identify compilation, readiness, pixel capture and cancellation; the
+parent's helper deadline also bounds a synchronous `PrintWindow` call.
+
+On Linux, the portal owns the chooser in a separate process. The helper matches
+its exact title and `_NET_WM_PID` to the GTK portal's D-Bus owner and observed
+`/proc` process identity. `WM_TRANSIENT_FOR` must directly identify a window
+owned by the launched ArcForge PID. The helper checks viewability, input focus,
+occlusion, the real Openbox frame and stable physical bounds, then reads the
+X server's root pixels with `XGetImage`. Encoding those pixels as PNG does not
+add a frame or compose another image. After revalidating the same process and
+ownership, the helper sends `WM_DELETE_WINDOW` only to that chooser and waits
+for unmapping or destruction.
+
+Both helpers refuse existing output files and report JSON on stdout. Discovery
+and readiness have a 20-second bound; cancellation has a separate five-second
+bound. The parent enforces a 35-second helper deadline. Before acknowledging the
+scene, it requires `capture_kind: native-window`, native chrome, the expected
+title, nonzero numeric window/parent IDs, matching application ownership and
+`cancellation.window_closed: true`. Windows additionally requires the dialog's
+own PID to match ArcForge and `native_controls_verified: true`. Linux requires
+the verified GTK backend process and `transient_for_verified: true`. The parent
+checks actual PNG dimensions against the reported bounds, records the helper's
+path/SHA-256 and PNG SHA-256, and keeps helper stdout/stderr logs. A request record,
+a client framebuffer, a helper error or an uncancelled dialog cannot satisfy the
+native listing-panel scene.
 
 ### macOS CI display size
 
@@ -264,7 +385,10 @@ Preview records include process ID, observed entry and snapshot identity, metada
 revision, CRC status and decoded image dimensions. Empty records explicitly have
 no document, selection or pending picker. Edit records identify the archive,
 the pending deletion count, an open prompt or picker, and the observed error.
-Native file-panel records identify the actual AppKit class, panel and parent window.
+Native file-panel evidence identifies the OS window class, dialog and parent
+window IDs, process ownership and actual pixels. Windows/Linux readiness records
+remain explicitly separate from the OS observer's result; that result also
+records targeted cancellation, bounds, capture API and helper source hash.
 Client records include actual pixel dimensions, scale, theme, viewport state and
 font paths/names/weights/variation coordinates.
 
@@ -277,7 +401,8 @@ preview content. A dirty or uncommitted source checkout is rejected before the
 capture build; a changed revision or dirty state after capture also fails the run.
 
 `app.stdout.log` and `app.stderr.log` are retained even when native startup fails.
-The macOS helper has separate build/capture logs. Read `capture-run.json` before
+Native window helpers have separate stdout/stderr logs; the macOS helper also
+retains its build log. Read `capture-run.json` before
 using any image from a failed run. Small `.ready` and `.continue` files are the
 driver's scene handshake, not application data.
 
