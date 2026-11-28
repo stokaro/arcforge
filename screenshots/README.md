@@ -9,6 +9,7 @@ Real ArcForge application captures are grouped by feature. This organization fol
 | [Open an archive file](zip-file-open/README.md) | ArcForge after handing a verified temporary copy to the default application on macOS 26, Windows and Linux |
 | [Archive context menu](archive-context-menu/README.md) | Right-click menu on a file row in the macOS 26, Windows and Linux application |
 | [ZIP rename](zip-rename/README.md) | Inline filename editing and the staged result on macOS 26, Windows and Linux |
+| [ZIP CP850 fallback](zip-filename-cp850/README.md) | Settings selection and the resolved legacy filename on macOS 26, Windows and Linux |
 | [ZIP extraction](zip-extraction/README.md) | Earlier Linux workspace and extraction states; known visual differences from BetterZip 6 |
 
 ## Add or update a scene
