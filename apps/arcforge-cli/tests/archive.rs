@@ -32,6 +32,18 @@ impl Fixture {
     fn path(&self) -> PathBuf {
         self.0.join("sample.zip")
     }
+    fn name_evidence() -> Self {
+        let fixture = Self::new();
+        let hex: String = include_str!("../../../tests/fixtures/zip-name-evidence.hex")
+            .split_whitespace()
+            .collect();
+        let bytes: Vec<_> = (0..hex.len())
+            .step_by(2)
+            .map(|index| u8::from_str_radix(&hex[index..index + 2], 16).unwrap())
+            .collect();
+        fs::write(fixture.path(), bytes).unwrap();
+        fixture
+    }
 }
 
 impl Drop for Fixture {
@@ -416,6 +428,153 @@ fn per_entry_choices_bind_metadata_across_processes_and_reject_stale_revisions()
     assert!(rejected.stdout.is_empty());
     let error: Value = serde_json::from_slice(&rejected.stderr).unwrap();
     assert_eq!(error["data"]["error"]["kind"], "source_changed");
+}
+
+#[test]
+fn local_and_central_name_candidates_are_inspectable_and_explicitly_selectable() {
+    let fixture = Fixture::name_evidence();
+    let before = fs::read(fixture.path()).unwrap();
+    let listing = success(cli("list", &fixture.path(), &["--json"]));
+    let entry = &listing["data"]["entries"][0];
+    assert_eq!(entry["name"]["state"], "conflict");
+    assert_eq!(entry["raw_name_hex"], entry["raw_local_name_hex"]);
+    assert_ne!(entry["raw_extra_hex"], entry["raw_local_extra_hex"]);
+    let candidates = entry["name"]["candidates"].as_array().unwrap();
+    for (id, display) in [
+        ("central-unicode:0", "Central name.txt"),
+        ("local-unicode:0", "Local name.txt"),
+    ] {
+        assert!(
+            candidates
+                .iter()
+                .any(|candidate| candidate["id"] == id && candidate["display"] == display)
+        );
+    }
+    let unresolved = fixture.0.join("unresolved");
+    let failure = archive_failure(extract(&fixture.path(), &unresolved, &[]));
+    assert_eq!(
+        failure["data"]["error"]["kind"],
+        "filename_encoding_required"
+    );
+    assert!(!unresolved.exists());
+    let revision = listing["data"]["metadata_revision"].as_str().unwrap();
+    let args = [
+        "--metadata-revision",
+        revision,
+        "--entry-name",
+        "0=local-unicode:0",
+    ];
+    let selected = success(cli(
+        "list",
+        &fixture.path(),
+        &[
+            "--json",
+            "--metadata-revision",
+            revision,
+            "--entry-name",
+            "0=local-unicode:0",
+        ],
+    ));
+    let name = &selected["data"]["entries"][0]["name"];
+    assert_eq!(name["state"], "resolved");
+    assert_eq!(name["display"], "Local name.txt");
+    assert_eq!(name["selected_candidate"], "local-unicode:0");
+    assert_ne!(name["provenance"], "recovery");
+    let destination = fixture.0.join("selected");
+    success(extract(&fixture.path(), &destination, &args));
+    assert_eq!(
+        fs::read(destination.join("Local name.txt")).unwrap(),
+        b"Filename evidence stays tied to this entry.\n"
+    );
+    assert!(!destination.join("Central name.txt").exists());
+    assert!(!destination.join("legacy.txt").exists());
+    let recovered = success(cli(
+        "list",
+        &fixture.path(),
+        &[
+            "--json",
+            "--metadata-revision",
+            revision,
+            "--recover-entry",
+            "0=utf-8",
+        ],
+    ));
+    let name = &recovered["data"]["entries"][0]["name"];
+    assert_eq!(name["display"], "legacy.txt");
+    assert_eq!(name["provenance"], "recovery");
+    assert!(name["selected_candidate"].is_null());
+    assert_eq!(fs::read(fixture.path()).unwrap(), before);
+}
+
+#[test]
+fn candidate_selection_requires_revision_and_rejects_ambiguous_override_syntax() {
+    let fixture = Fixture::name_evidence();
+    let listing = success(cli("list", &fixture.path(), &["--json"]));
+    let revision = listing["data"]["metadata_revision"].as_str().unwrap();
+    for args in [
+        vec!["--entry-name", "0=local-unicode:0"],
+        vec![
+            "--metadata-revision",
+            revision,
+            "--entry-name",
+            "wrong=local-unicode:0",
+        ],
+        vec!["--metadata-revision", revision, "--entry-name", "0=unknown"],
+        vec![
+            "--metadata-revision",
+            revision,
+            "--entry-name",
+            "0=local-unicode:0",
+            "--entry-name",
+            "0=central-unicode:0",
+        ],
+        vec![
+            "--metadata-revision",
+            revision,
+            "--entry-name",
+            "0=local-unicode:0",
+            "--entry-encoding",
+            "0=utf-8",
+        ],
+        vec![
+            "--metadata-revision",
+            revision,
+            "--recover-entry",
+            "0=utf-8",
+            "--entry-name",
+            "0=local-unicode:0",
+        ],
+    ] {
+        let output = cli("list", &fixture.path(), &args);
+        assert_eq!(output.status.code(), Some(2), "{args:?}");
+        assert!(output.stdout.is_empty());
+    }
+}
+
+#[test]
+fn changing_only_local_name_evidence_invalidates_cross_process_selection() {
+    let fixture = Fixture::name_evidence();
+    let listing = success(cli("list", &fixture.path(), &["--json"]));
+    let revision = listing["data"]["metadata_revision"].as_str().unwrap();
+    let mut bytes = fs::read(fixture.path()).unwrap();
+    let position = bytes
+        .windows(b"Local name.txt".len())
+        .position(|name| name == b"Local name.txt")
+        .unwrap();
+    bytes[position] = b'F';
+    fs::write(fixture.path(), bytes).unwrap();
+    let failure = archive_failure(cli(
+        "list",
+        &fixture.path(),
+        &[
+            "--json",
+            "--metadata-revision",
+            revision,
+            "--entry-name",
+            "0=local-unicode:0",
+        ],
+    ));
+    assert_eq!(failure["data"]["error"]["kind"], "source_changed");
 }
 
 #[test]

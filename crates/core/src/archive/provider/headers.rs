@@ -1,5 +1,6 @@
 use super::super::{ArchiveError, ArchiveLimits};
 use super::io::BudgetReader;
+use sha2::{Digest, Sha256};
 
 const MAX_ZIP64_EXTENSION: u64 = 64 * 1024;
 
@@ -38,6 +39,83 @@ impl CentralRecord {
     pub fn crc32(&self) -> u32 {
         u32_at(&self.header, 16)
     }
+}
+
+/// Original, bounded local filename evidence retained with the central record.
+#[derive(Debug, Eq, PartialEq)]
+pub(super) struct LocalRecord {
+    pub header: [u8; 30],
+    pub name: Vec<u8>,
+    pub extra: Vec<u8>,
+    pub data_start: u64,
+    pub data_end: u64,
+    pub fingerprint: [u8; 32],
+}
+
+impl LocalRecord {
+    pub fn flags(&self) -> u16 {
+        u16_at(&self.header, 6)
+    }
+
+    pub fn metadata_len(&self) -> u64 {
+        30 + self.name.len() as u64 + self.extra.len() as u64
+    }
+}
+
+pub(super) fn read_local(
+    reader: &mut BudgetReader,
+    central: &CentralRecord,
+    directory_offset: u64,
+    remaining_metadata: u64,
+) -> Result<LocalRecord, ArchiveError> {
+    checked_end(central.local_offset, 30, directory_offset, "local header")?;
+    let mut header = [0; 30];
+    reader.read_at(central.local_offset, &mut header)?;
+    if header[..4] != *b"PK\x03\x04" {
+        return invalid("entry has no local file header");
+    }
+    if (central.flags() | u16_at(&header, 6)) & (1 << 13) != 0 {
+        return unsupported("masked local-header names require encrypted-header support");
+    }
+    let name_len = usize::from(u16_at(&header, 26));
+    let extra_len = usize::from(u16_at(&header, 28));
+    let metadata_len = 30 + name_len as u64 + extra_len as u64;
+    if metadata_len > remaining_metadata {
+        return Err(ArchiveError::LimitExceeded(
+            "raw central and local metadata bytes".into(),
+        ));
+    }
+    let data_start = checked_end(
+        central.local_offset,
+        metadata_len,
+        directory_offset,
+        "local filename and extra fields",
+    )?;
+    let data_end = checked_end(
+        data_start,
+        central.compressed_size,
+        directory_offset,
+        "entry compressed data",
+    )?;
+    let mut name = vec![0; name_len];
+    let mut extra = vec![0; extra_len];
+    reader.read_at(central.local_offset + 30, &mut name)?;
+    reader.read_at(central.local_offset + 30 + name_len as u64, &mut extra)?;
+    // Validate framing before a resolver inspects any Unicode field. Semantic
+    // Unicode errors remain visible diagnostics; unsafe framing is structural.
+    zip64_extra(&extra)?;
+    let mut hash = Sha256::new();
+    hash.update(header);
+    hash.update(&name);
+    hash.update(&extra);
+    Ok(LocalRecord {
+        header,
+        name,
+        extra,
+        data_start,
+        data_end,
+        fingerprint: hash.finalize().into(),
+    })
 }
 
 /// Validate the bounded allocation boundary before the dependency sees ZIP64.

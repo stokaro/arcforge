@@ -9,6 +9,8 @@ use std::time::Duration;
 
 use super::*;
 
+mod local_name_evidence;
+
 static NEXT_TEMP: AtomicU64 = AtomicU64::new(0);
 
 struct TempArchive {
@@ -625,6 +627,7 @@ fn reinterpretation_preserves_snapshot_and_entry_identity_and_original_bytes() {
         archive: FilenameChoice {
             encoding: Some(FilenameEncoding::Cp866),
             recovery: false,
+            representation: None,
         },
         ..FilenamePolicy::default()
     };
@@ -633,6 +636,7 @@ fn reinterpretation_preserves_snapshot_and_entry_identity_and_original_bytes() {
         FilenameChoice {
             encoding: Some(FilenameEncoding::Windows1251),
             recovery: false,
+            representation: None,
         },
     );
     let changed = reinterpret(&snapshot, &policy, &CancellationToken::new()).unwrap();
@@ -1148,6 +1152,7 @@ fn explicit_recovery_allows_preview_of_conflicting_unicode_declarations() {
         archive: FilenameChoice {
             encoding: Some(FilenameEncoding::Cp437),
             recovery: true,
+            representation: None,
         },
         ..FilenamePolicy::default()
     };
@@ -1173,6 +1178,7 @@ fn metadata_revision_is_reproducible_but_snapshot_identity_is_per_open() {
         archive: FilenameChoice {
             encoding: Some(FilenameEncoding::Cp866),
             recovery: false,
+            representation: None,
         },
         ..FilenamePolicy::default()
     };
@@ -1873,6 +1879,7 @@ fn rewrite_preserves_retained_raw_headers_payloads_and_comments_and_remaps_entry
         FilenameChoice {
             encoding: Some(FilenameEncoding::Cp866),
             recovery: false,
+            representation: None,
         },
     );
     let cancel = CancellationToken::new();
@@ -2079,6 +2086,9 @@ impl ArchiveProvider for FixtureProvider {
                     raw_extra_hex: String::new(),
                     raw_comment_hex: String::new(),
                     flags: 0,
+                    raw_local_name_hex: String::new(),
+                    raw_local_extra_hex: String::new(),
+                    local_flags: 0,
                     compressed_size: 4,
                     size: 4,
                     compression_method: 991,
@@ -2131,6 +2141,18 @@ struct FixtureStream {
 }
 
 impl EntryStream for FixtureStream {
+    fn preflight_entries(
+        &mut self,
+        entries: &mut dyn Iterator<Item = EntryId>,
+    ) -> Result<(), ArchiveError> {
+        for entry in entries {
+            if entry != 0 {
+                return Err(ArchiveError::EntryNotFound(entry));
+            }
+        }
+        Ok(())
+    }
+
     fn copy_entry(
         &mut self,
         entry: EntryId,

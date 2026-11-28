@@ -7,7 +7,7 @@ use std::io::Read;
 use std::path::Path;
 
 use super::edits::DISCARD_MODAL_ID;
-use super::{ArchiveWorkspace, EntryId, ViewMode, WorkspaceCommand};
+use super::{ArchiveWorkspace, EntryId, NameCandidateId, NameState, ViewMode, WorkspaceCommand};
 
 const REMOVED_ENTRY: &str = "Photos/Color-study.png";
 const ORIGINAL_ENTRY: &str = "Documents/Guide.txt";
@@ -27,6 +27,8 @@ pub enum Scene {
     SavePanel,
     SaveCollision,
     SavedCopy,
+    FilenameConflict,
+    FilenameSelected,
     Empty,
     #[cfg(target_os = "macos")]
     OpenPanel,
@@ -46,6 +48,8 @@ impl Scene {
         Self::SavePanel,
         Self::SaveCollision,
         Self::SavedCopy,
+        Self::FilenameConflict,
+        Self::FilenameSelected,
         Self::Empty,
         #[cfg(target_os = "macos")]
         Self::OpenPanel,
@@ -65,6 +69,8 @@ impl Scene {
             Self::SavePanel => "07-save-panel",
             Self::SaveCollision => "08-save-collision",
             Self::SavedCopy => "09-saved-copy",
+            Self::FilenameConflict => "14-filename-conflict",
+            Self::FilenameSelected => "15-filename-selected",
             Self::Empty => "03-empty-window",
             #[cfg(target_os = "macos")]
             Self::OpenPanel => "04-open-panel",
@@ -92,6 +98,7 @@ pub enum ReadyScene {
     Preview(ReadyPreview),
     Rename(ReadyRename),
     Editing(ReadyEdit),
+    Filename(ReadyFilename),
     Empty,
     #[cfg(target_os = "macos")]
     OpenPanelRequested,
@@ -119,6 +126,18 @@ pub struct ReadyRename {
 }
 
 #[derive(Clone, Debug, Eq, PartialEq)]
+pub struct ReadyFilename {
+    pub snapshot_id: String,
+    pub metadata_revision: String,
+    pub entry_id: EntryId,
+    pub entry_name: String,
+    pub name_state: NameState,
+    pub candidate_count: usize,
+    pub selected_candidate: Option<String>,
+    pub control_visible: bool,
+}
+
+#[derive(Clone, Debug, Eq, PartialEq)]
 pub struct ReadyPreview {
     pub snapshot_id: String,
     pub metadata_revision: String,
@@ -139,6 +158,10 @@ impl ArchiveWorkspace {
         self.inline_rename.is_some()
     }
 
+    pub fn capture_filename_control(&self) -> Option<(egui::Rect, egui::Rect)> {
+        self.capture_filename_control
+    }
+
     /// Drive selection through the same commands used by the visible workspace.
     /// Call after `show`; `Some` means the requested state was actually drawn in
     /// that UI pass. The native harness separately waits for renderer callbacks.
@@ -155,6 +178,9 @@ impl ArchiveWorkspace {
             return Ok(None);
         }
         match scene {
+            Scene::FilenameConflict | Scene::FilenameSelected => {
+                return self.prepare_filename_capture(scene, context, saved_copy);
+            }
             Scene::RenameEditor | Scene::StagedRename => {
                 return self.prepare_rename_capture(scene, context);
             }
@@ -326,6 +352,83 @@ impl ArchiveWorkspace {
             image_size,
             opened_copy_bytes,
             entry_menu_open,
+        })))
+    }
+
+    fn prepare_filename_capture(
+        &mut self,
+        scene: Scene,
+        context: &egui::Context,
+        saved_copy: &Path,
+    ) -> Result<Option<ReadyScene>, String> {
+        let fixture = saved_copy.with_file_name("filename-evidence.zip");
+        if self.current.is_some() {
+            return Ok(None);
+        }
+        if !self
+            .document
+            .as_ref()
+            .is_some_and(|document| document.snapshot.path() == fixture)
+        {
+            self.open(fixture, context);
+            return Ok(None);
+        }
+        if let Some(error) = &self.error {
+            return Err(format!("filename evidence scene failed: {error}"));
+        }
+        if !self.show_inspector || self.selected != Some(0) {
+            self.show_inspector = true;
+            self.select_row(0, egui::Modifiers::NONE);
+            context.request_repaint();
+            return Ok(None);
+        }
+        let document = self
+            .document
+            .clone()
+            .ok_or("filename fixture is not open")?;
+        let entry = document
+            .entry(0)
+            .ok_or("filename fixture has no first entry")?;
+        let Some((control, clip)) = self.capture_filename_control else {
+            return Ok(None);
+        };
+        if !clip.contains_rect(control) {
+            return Ok(None);
+        }
+        if scene == Scene::FilenameSelected
+            && entry.name.selected_candidate != Some(NameCandidateId::LocalUnicode(0))
+        {
+            // The application driver supplies real pointer input to this radio.
+            return Ok(None);
+        }
+        let expected = if scene == Scene::FilenameSelected {
+            NameState::Resolved
+        } else {
+            NameState::Conflict
+        };
+        if entry.name.state != expected
+            || entry.name.candidates.len() < 2
+            || self.toolbar_state().dirty
+        {
+            return Err(
+                "filename capture did not retain the expected evidence without an edit".into(),
+            );
+        }
+        if scene == Scene::FilenameSelected && entry.name.display != "Local name.txt" {
+            return Err("filename capture selected a different representation".into());
+        }
+        Ok(Some(ReadyScene::Filename(ReadyFilename {
+            snapshot_id: document.snapshot.id.clone(),
+            metadata_revision: document.snapshot.metadata_revision.clone(),
+            entry_id: entry.id,
+            entry_name: entry.name.display.clone(),
+            name_state: entry.name.state,
+            candidate_count: entry.name.candidates.len(),
+            selected_candidate: entry
+                .name
+                .selected_candidate
+                .map(|candidate| candidate.to_string()),
+            control_visible: clip.contains_rect(control),
         })))
     }
 

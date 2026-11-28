@@ -56,6 +56,9 @@ pub struct ArchiveEntry {
     pub raw_extra_hex: String,
     pub raw_comment_hex: String,
     pub flags: u16,
+    pub raw_local_name_hex: String,
+    pub raw_local_extra_hex: String,
+    pub local_flags: u16,
     pub compressed_size: u64,
     pub size: u64,
     pub compression_method: u16,
@@ -74,8 +77,8 @@ pub struct ArchiveEntry {
 #[derive(Clone, Debug, Serialize)]
 pub struct ArchiveSnapshot {
     pub id: String,
-    /// SHA-256 of source length, directory offset, and original central-directory
-    /// plus footer bytes. Reproducible across opens; it is not a payload hash.
+    /// SHA-256 binding source length, central-directory/footer bytes and every
+    /// original local header/name/extra field. Reproducible; not a payload hash.
     pub metadata_revision: String,
     pub source: String,
     pub entries: Vec<ArchiveEntry>,
@@ -193,8 +196,8 @@ pub struct EntryPreview {
 pub struct ArchiveLimits {
     pub max_entries: u64,
     pub max_central_directory_bytes: u64,
-    /// Original central-directory bytes plus the archive comment. Parsed models
-    /// and Unicode/hex presentations have additional entry/byte-bounded overhead.
+    /// Original central-directory bytes, archive comment and all retained local
+    /// headers/names/extras. Parsed models and presentations add bounded overhead.
     pub max_metadata_bytes: u64,
     /// Cumulative physical reads, including repeated metadata verification.
     pub max_read_bytes: u64,
@@ -346,7 +349,7 @@ impl fmt::Display for ArchiveError {
             }
             Self::FilenameEncodingRequired(entries) => write!(
                 f,
-                "an explicit filename encoding is required for {} selected entries",
+                "an explicit filename encoding or name choice is required for {} selected entries",
                 entries.len()
             ),
             Self::UnsafeEntryPath { entry_id, reason } => {

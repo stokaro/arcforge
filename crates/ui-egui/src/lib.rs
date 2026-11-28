@@ -27,7 +27,7 @@ use arcforge_core::archive::{
     ArchiveCapability, ArchiveEntry, ArchiveError, CancellationToken, EntryAccess, EntryId,
     EntryKind, ExtractionLimits, ExtractionPhase, ExtractionProgress, ExtractionReport,
     ExtractionSelection, ExtractionStatus, FilenameChoice, FilenameEncoding, FilenamePolicy,
-    NameProvenance, NameState, escape_display,
+    NameCandidateId, NameProvenance, NameState, escape_display,
 };
 use arcforge_core::{Availability, COMMANDS, VERSION};
 use edits::{DiscardAction, EditAction};
@@ -193,6 +193,8 @@ pub struct ArchiveWorkspace {
     visible_rows: std::ops::Range<usize>,
     #[cfg(feature = "native-capture")]
     capture_entry_menu: Option<(egui::Pos2, egui::Id)>,
+    #[cfg(feature = "native-capture")]
+    capture_filename_control: Option<(egui::Rect, egui::Rect)>,
     view_mode: ViewMode,
     expanded_folders: BTreeSet<String>,
     applied_view_mode: ViewMode,
@@ -267,6 +269,8 @@ impl ArchiveWorkspace {
             visible_rows: 0..0,
             #[cfg(feature = "native-capture")]
             capture_entry_menu: None,
+            #[cfg(feature = "native-capture")]
+            capture_filename_control: None,
             view_mode: ViewMode::Outline,
             expanded_folders: BTreeSet::new(),
             applied_view_mode: ViewMode::Outline,
@@ -1379,6 +1383,36 @@ impl ArchiveWorkspace {
             "Reinterpreting filenames…",
             context,
         );
+    }
+
+    fn choose_name_candidate(
+        &mut self,
+        entry_id: EntryId,
+        candidate_id: NameCandidateId,
+        context: &egui::Context,
+    ) {
+        if self.source_changed
+            || !self.document.as_ref().is_some_and(|document| {
+                document.entry(entry_id).is_some_and(|entry| {
+                    entry
+                        .name
+                        .candidates
+                        .iter()
+                        .any(|candidate| candidate.id == candidate_id)
+                })
+            })
+        {
+            return;
+        }
+        let mut policy = self.policy.clone();
+        policy.entries.insert(
+            entry_id,
+            FilenameChoice {
+                representation: Some(candidate_id),
+                ..FilenameChoice::default()
+            },
+        );
+        self.change_policy(policy, context);
     }
 
     fn clear_preview(&mut self) {
@@ -2654,6 +2688,10 @@ impl ArchiveWorkspace {
     }
 
     fn inspector(&mut self, ui: &mut egui::Ui, workspace_width: f32) {
+        #[cfg(feature = "native-capture")]
+        {
+            self.capture_filename_control = None;
+        }
         let document = self.document.clone();
         egui::Panel::right("inspector")
             .default_size(workspace_width * 0.33)
@@ -2769,7 +2807,44 @@ impl ArchiveWorkspace {
                 entry.name.state,
                 NameState::Invalid | NameState::Conflict | NameState::Provisional
             );
-            egui::CollapsingHeader::new("Filename and archive metadata").default_open(issue).show(ui, |ui| {
+            egui::CollapsingHeader::new("Filename and archive metadata").id_salt(("entry_filename_metadata", &document.snapshot.id, entry.id)).default_open(issue).show(ui, |ui| {
+                let mut policy = self.policy.clone();
+                let mut overridden = policy.entries.contains_key(&entry.id);
+                let mut choice = policy.entries.get(&entry.id).copied().unwrap_or(policy.archive);
+                let mut changed = false;
+                let mut selected_candidate = None;
+                ui.add_enabled_ui(!self.source_changed && !self.blocks_selection && self.workspace_idle(), |ui| {
+                    if !entry.name.candidates.is_empty() {
+                        ui.strong("Names recorded in the archive");
+                        for candidate in &entry.name.candidates {
+                            let label = format!("{}: {}", name_candidate_origin(candidate.id), bounded_display(&candidate.display));
+                            let response = ui.radio(choice.representation == Some(candidate.id), label);
+                            #[cfg(feature = "native-capture")]
+                            if candidate.id == NameCandidateId::LocalUnicode(0) {
+                                self.capture_filename_control = Some((response.rect, ui.clip_rect()));
+                            }
+                            if response.clicked() {
+                                selected_candidate = Some(candidate.id);
+                            }
+                        }
+                        if entry.name.provenance == NameProvenance::StagedRename {
+                            ui.small("The staged rename remains the current filename.");
+                        }
+                        ui.small("Choose a recorded name, or use a codec below to read the original bytes.");
+                        ui.add_space(6.0);
+                    }
+                    changed |= ui.checkbox(&mut overridden, "Override this entry's filename interpretation").changed();
+                    if overridden {
+                        changed |= encoding_picker(ui, ("entry_encoding", entry.id), &mut choice);
+                    }
+                });
+                if let Some(candidate) = selected_candidate {
+                    self.choose_name_candidate(entry.id, candidate, ui.ctx());
+                } else if changed {
+                    if overridden { policy.entries.insert(entry.id, choice); } else { policy.entries.remove(&entry.id); }
+                    self.change_policy(policy, ui.ctx());
+                }
+                ui.small("Interpretation preserves original archive bytes. Archive fallback is in Settings.");
                 ui.label(format!("Entry ID: {}", entry.id));
                 ui.label(format!("Method: {}", method_name(entry.compression_method)));
                 ui.label(format!("Encrypted: {}", if entry.encrypted { "Yes" } else { "No" }));
@@ -2777,23 +2852,11 @@ impl ArchiveWorkspace {
                 ui.label(format!("Evidence: {:?}", entry.name.provenance));
                 ui.label(format!("Encoding: {}", entry.name.encoding.map(FilenameEncoding::label).unwrap_or("Unresolved")));
                 show_diagnostics(ui, &entry.name.diagnostics);
-                let mut policy = self.policy.clone();
-                let mut overridden = policy.entries.contains_key(&entry.id);
-                let mut choice = policy.entries.get(&entry.id).copied().unwrap_or(policy.archive);
-                let mut changed = false;
-                ui.add_enabled_ui(!self.source_changed && !self.blocks_selection && self.workspace_idle(), |ui| {
-                    changed |= ui.checkbox(&mut overridden, "Override this entry's filename interpretation").changed();
-                    if overridden {
-                        changed |= encoding_picker(ui, ("entry_encoding", entry.id), &mut choice);
-                    }
-                });
-                if changed {
-                    if overridden { policy.entries.insert(entry.id, choice); } else { policy.entries.remove(&entry.id); }
-                    self.change_policy(policy, ui.ctx());
-                }
-                ui.small("Interpretation preserves original archive bytes. Archive fallback is in Settings.");
-                ui.collapsing("Original filename bytes (hex)", |ui| show_hex(ui, ("raw_name", entry.id), &entry.raw_name_hex));
-                ui.collapsing("Original extra fields (hex)", |ui| show_hex(ui, ("raw_extra", entry.id), &entry.raw_extra_hex));
+                ui.collapsing("Central directory filename bytes (hex)", |ui| show_hex(ui, ("raw_name", entry.id), &entry.raw_name_hex));
+                ui.collapsing("Local header filename bytes (hex)", |ui| show_hex(ui, ("raw_local_name", entry.id), &entry.raw_local_name_hex));
+                ui.collapsing("Central directory extra fields (hex)", |ui| show_hex(ui, ("raw_extra", entry.id), &entry.raw_extra_hex));
+                ui.collapsing("Local header extra fields (hex)", |ui| show_hex(ui, ("raw_local_extra", entry.id), &entry.raw_local_extra_hex));
+                ui.small(format!("Header flags: central 0x{:04x}; local 0x{:04x}", entry.flags, entry.local_flags));
                 ui.collapsing("Original entry comment (hex)", |ui| show_hex(ui, ("raw_comment", entry.id), &entry.raw_comment_hex));
                 show_diagnostics(ui, &entry.warnings);
             });
@@ -4301,21 +4364,37 @@ fn encoding_picker(
     choice: &mut FilenameChoice,
 ) -> bool {
     let previous = *choice;
+    let label = if choice.representation.is_some() {
+        "Selected archive name"
+    } else {
+        choice
+            .encoding
+            .map(FilenameEncoding::label)
+            .unwrap_or("Automatic")
+    };
     egui::ComboBox::from_id_salt(id)
-        .selected_text(
-            choice
-                .encoding
-                .map(FilenameEncoding::label)
-                .unwrap_or("Automatic"),
-        )
+        .selected_text(label)
         .show_ui(ui, |ui| {
-            ui.selectable_value(
-                &mut choice.encoding,
-                None,
-                "Automatic (use filename evidence)",
-            );
+            if ui
+                .selectable_label(
+                    choice.encoding.is_none() && choice.representation.is_none(),
+                    "Automatic (use filename evidence)",
+                )
+                .clicked()
+            {
+                *choice = FilenameChoice::default();
+            }
             for encoding in FilenameEncoding::ALL {
-                ui.selectable_value(&mut choice.encoding, Some(*encoding), encoding.label());
+                if ui
+                    .selectable_label(
+                        choice.encoding == Some(*encoding) && choice.representation.is_none(),
+                        encoding.label(),
+                    )
+                    .clicked()
+                {
+                    choice.encoding = Some(*encoding);
+                    choice.representation = None;
+                }
             }
         });
     if choice.encoding.is_none() {
@@ -4324,6 +4403,19 @@ fn encoding_picker(
     ui.add_enabled(choice.encoding.is_some(), egui::Checkbox::new(&mut choice.recovery, "Recovery: ignore filename metadata"))
         .on_hover_text("Explicit recovery overrides conflicting or invalid filename metadata; original bytes are preserved.");
     *choice != previous
+}
+
+fn name_candidate_origin(candidate: NameCandidateId) -> String {
+    match candidate {
+        NameCandidateId::CentralEfs => "Central directory UTF-8".into(),
+        NameCandidateId::LocalEfs => "Local header UTF-8".into(),
+        NameCandidateId::CentralUnicode(_) => "Central directory Unicode name".into(),
+        NameCandidateId::LocalUnicode(_) => "Local header Unicode name".into(),
+        NameCandidateId::CentralRaw(encoding) => {
+            format!("Central directory bytes ({})", encoding.label())
+        }
+        NameCandidateId::LocalRaw(encoding) => format!("Local header bytes ({})", encoding.label()),
+    }
 }
 
 fn display_name(entry: &ArchiveEntry) -> String {

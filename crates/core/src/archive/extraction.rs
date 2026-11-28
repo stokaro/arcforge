@@ -131,7 +131,17 @@ pub fn plan_extraction(
     limits: &ExtractionLimits,
     cancel: &CancellationToken,
 ) -> Result<ExtractionPlan, ArchiveError> {
-    prepare_plan(snapshot, selection, limits, cancel, Instant::now())
+    let started = Instant::now();
+    let plan = prepare_plan(snapshot, selection, limits, cancel, started)?;
+    let mut stream_limits = limits.stream.clone();
+    stream_limits.operation_timeout = stream_limits
+        .operation_timeout
+        .saturating_sub(started.elapsed());
+    let mut stream = begin_stream(snapshot, &stream_limits, cancel)?;
+    stream.preflight_entries(&mut plan.entries.iter().map(|entry| entry.entry_id))?;
+    stream.finish()?;
+    check_job(started, limits, cancel)?;
+    Ok(plan)
 }
 
 fn check_job(
@@ -502,6 +512,7 @@ fn extract_impl(
         .operation_timeout
         .saturating_sub(started.elapsed());
     let mut stream = begin_stream(snapshot, &stream_limits, cancel)?;
+    stream.preflight_entries(&mut plan.entries.iter().map(|entry| entry.entry_id))?;
     check_job(started, limits, cancel)?;
     #[cfg(test)]
     if let Some(hook) = hook {
