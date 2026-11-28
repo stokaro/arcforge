@@ -223,7 +223,7 @@ fn filename_surfaces_paint_opaque_theme_backgrounds() {
         };
         assert_surface(
             &mut workspace,
-            "1 filenames need a decision before extraction.",
+            "1 filename needs a decision before extraction.",
             24.0,
         );
         workspace.preview_filename_choice(
