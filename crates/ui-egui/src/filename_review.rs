@@ -694,9 +694,11 @@ impl ArchiveWorkspace {
             .show(ui, |ui| {
                 ui.horizontal_wrapped(|ui| {
                     if unresolved != 0 {
-                        ui.label(format!(
-                            "{unresolved} filenames need a decision before extraction."
-                        ));
+                        ui.label(if unresolved == 1 {
+                            "1 filename needs a decision before extraction.".to_owned()
+                        } else {
+                            format!("{unresolved} filenames need a decision before extraction.")
+                        });
                     }
                     if preferences.active {
                         ui.label("Remembered filename choices active");
@@ -868,7 +870,7 @@ impl ArchiveWorkspace {
             match &prepared.change {
                 PreparedChange::Interpretation(preview) => {
                     ui.label(format!(
-                        "{} affected paths · {} unresolved · {} collisions",
+                        "Affected paths: {} · Unresolved: {} · Collisions: {}",
                         preview.rows.len(),
                         preview.unresolved_entries.len(),
                         preview.collisions.len()
@@ -906,7 +908,7 @@ impl ArchiveWorkspace {
                                                     super::escape_display(&row.proposed_path)
                                                 ));
                                                 ui.small(format!(
-                                                    "{:?} → {:?} · {:?} → {:?} · {}",
+                                                    "{:?} to {:?} · {:?} to {:?} · {}",
                                                     row.previous_state,
                                                     row.state,
                                                     row.previous_provenance,
@@ -915,11 +917,11 @@ impl ArchiveWorkspace {
                                                         .map(FilenameEncoding::label)
                                                         .unwrap_or("No codec")
                                                 ));
-                                                ui.small(format!(
-                                                    "Evidence: {}",
-                                                    row.evidence
-                                                        .iter()
-                                                        .map(|candidate| format!(
+                                                let evidence = row
+                                                    .evidence
+                                                    .iter()
+                                                    .map(|candidate| {
+                                                        format!(
                                                             "{} [{}]: {}",
                                                             super::name_candidate_origin(
                                                                 candidate.id
@@ -928,10 +930,19 @@ impl ArchiveWorkspace {
                                                             super::escape_display(
                                                                 &candidate.display
                                                             )
-                                                        ))
+                                                        )
+                                                    })
+                                                    .collect::<Vec<_>>()
+                                                    .join("\n");
+                                                ui.small(format!(
+                                                    "Evidence: {} (hover for full paths)",
+                                                    row.evidence
+                                                        .iter()
+                                                        .map(|candidate| candidate.id.to_string())
                                                         .collect::<Vec<_>>()
-                                                        .join(" · ")
-                                                ));
+                                                        .join(", ")
+                                                ))
+                                                .on_hover_text(evidence);
                                                 ui.small(format!(
                                             "Declarations overridden: {} · Diagnostics: {:?}",
                                             row.declarations_overridden, row.diagnostics
@@ -951,7 +962,7 @@ impl ArchiveWorkspace {
                 }
                 PreparedChange::Conversion(plan) => {
                     ui.label(format!(
-                        "{} reviewed entries · {} representation changes",
+                        "Reviewed entries: {} · Representation changes: {}",
                         plan.rows.len(),
                         plan.conversions.len()
                     ));
@@ -969,7 +980,7 @@ impl ArchiveWorkspace {
                                 ui.label(format!("Proposed: {}", super::escape_display(&row.name_after)));
                                 ui.small(format!("Comment bytes: {}", row.comment_before_hex));
                                 ui.small(format!("Comment after: {} · {}", super::escape_display(&row.comment_after), row.comment_provenance));
-                                ui.small(format!("Flags local {:04x}, central {:04x} → {:04x} · Removed Unicode fields local {:?}, central {:?}", row.local_flags_before, row.central_flags_before, row.flags_after, row.removed_local_unicode_fields, row.removed_central_unicode_fields));
+                                ui.small(format!("Flags local {:04x}, central {:04x} to {:04x} · Removed Unicode fields local {:?}, central {:?}", row.local_flags_before, row.central_flags_before, row.flags_after, row.removed_local_unicode_fields, row.removed_central_unicode_fields));
                                 ui.separator();
                                 });
                             });
