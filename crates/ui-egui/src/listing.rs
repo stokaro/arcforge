@@ -111,6 +111,25 @@ impl PreparedListing {
 }
 
 impl ArchiveWorkspace {
+    pub(super) fn listing_picker_title(&self) -> String {
+        format!(
+            "Export {} — {} ({})",
+            self.document.as_ref().map_or_else(
+                || "archive".into(),
+                |document| super::archive_label(document.snapshot.path()),
+            ),
+            match self.listing.scope {
+                ListingScope::Archive => "full archive",
+                ListingScope::CurrentView => "current view",
+                ListingScope::Selection => "selection",
+            },
+            match self.listing.format {
+                ListingFormat::Csv => "CSV",
+                ListingFormat::Text => "Text",
+            },
+        )
+    }
+
     pub(super) fn open_listing(
         &mut self,
         scope: ListingScope,

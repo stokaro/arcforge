@@ -30,7 +30,6 @@ pub enum Scene {
     SavePanel,
     SaveCollision,
     SavedCopy,
-    #[cfg(target_os = "macos")]
     ListingSavePanel,
     ListingExported,
     Cp850Fallback,
@@ -53,7 +52,6 @@ impl Scene {
         Self::SavePanel,
         Self::SaveCollision,
         Self::SavedCopy,
-        #[cfg(target_os = "macos")]
         Self::ListingSavePanel,
         Self::ListingExported,
         Self::Cp850Fallback,
@@ -76,7 +74,6 @@ impl Scene {
             Self::SavePanel => "07-save-panel",
             Self::SaveCollision => "08-save-collision",
             Self::SavedCopy => "09-saved-copy",
-            #[cfg(target_os = "macos")]
             Self::ListingSavePanel => "14-listing-save-panel",
             Self::ListingExported => "15-listing-exported",
             Self::Cp850Fallback => "16-cp850-fallback",
@@ -95,12 +92,13 @@ impl Scene {
         }
     }
 
-    #[cfg(target_os = "macos")]
     pub fn is_panel(self) -> bool {
-        matches!(
-            self,
-            Self::OpenPanel | Self::SavePanel | Self::ListingSavePanel
-        )
+        match self {
+            Self::ListingSavePanel => true,
+            #[cfg(target_os = "macos")]
+            Self::OpenPanel | Self::SavePanel => true,
+            _ => false,
+        }
     }
 }
 
@@ -118,6 +116,7 @@ pub enum ReadyScene {
         records: u64,
         exported_bytes: Option<u64>,
         picker_pending: bool,
+        picker_title: String,
     },
     Empty,
     #[cfg(target_os = "macos")]
@@ -180,7 +179,7 @@ impl ArchiveWorkspace {
 
     /// Supply the deterministic export destination after normal preparation.
     /// This bypasses chooser interaction only for the completed-export scene;
-    /// macOS captures its actual Save sheet in the preceding scene.
+    /// Every OS captures its actual Save dialog in the preceding scene.
     pub fn capture_listing_destination(
         &mut self,
         destination: &Path,
@@ -227,7 +226,6 @@ impl ArchiveWorkspace {
             Scene::ListingExported => {
                 return self.prepare_listing_capture(scene, context, saved_copy);
             }
-            #[cfg(target_os = "macos")]
             Scene::ListingSavePanel => {
                 return self.prepare_listing_capture(scene, context, saved_copy);
             }
@@ -541,9 +539,10 @@ impl ArchiveWorkspace {
                     records: report.records as u64,
                     exported_bytes: Some(report.bytes_written),
                     picker_pending: self.native_picker_pending(),
+                    picker_title: self.listing_picker_title(),
                 }));
             }
-            // The preceding macOS sheet must finish cancellation before another
+            // The preceding native dialog must finish cancellation before another
             // preparation can start. The pre-picker hook supplies the next path.
             if self.native_picker_pending() {
                 return Ok(None);
@@ -574,6 +573,7 @@ impl ArchiveWorkspace {
                 records: prepared.properties.archive.records,
                 exported_bytes: None,
                 picker_pending: self.native_picker_pending(),
+                picker_title: self.listing_picker_title(),
             }));
         }
         if !self.native_picker_pending() {

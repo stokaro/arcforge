@@ -1,0 +1,267 @@
+//! CI-only observation of the real Windows or Linux system Save dialog.
+//!
+//! Application readiness only proves that rfd has a pending request. A separate
+//! OS observer must identify the dialog and its owner, capture actual pixels,
+//! and cancel that same window before the parent acknowledges the scene.
+
+use std::path::Path;
+use std::process::Command;
+use std::time::Duration;
+
+use serde_json::{Value, json};
+
+use super::{
+    Result, file_sha256, logged_command, png_dimensions, read_json, valid_source,
+    validate_listing_state,
+};
+
+pub(super) fn capture(
+    root: &Path,
+    directory: &Path,
+    scene: &str,
+    app_pid: u32,
+    observed: &Value,
+) -> Value {
+    capture_checked(root, directory, scene, app_pid, observed)
+        .unwrap_or_else(|error| json!({"status": "unavailable", "reason": error.to_string()}))
+}
+
+fn capture_checked(
+    root: &Path,
+    directory: &Path,
+    scene: &str,
+    app_pid: u32,
+    observed: &Value,
+) -> Result<Value> {
+    let title = validate_request(observed, scene, app_pid)?;
+    let stem = format!("{scene}-native-window");
+    let png = directory.join(format!("{stem}.png"));
+    let helper = if cfg!(windows) {
+        "scripts/capture_windows_dialog.ps1"
+    } else if cfg!(target_os = "linux") {
+        "scripts/capture_linux_dialog.py"
+    } else {
+        return Err("external Save-dialog capture requires Windows or Linux".into());
+    };
+    let mut command = if cfg!(windows) {
+        let mut command = Command::new("pwsh");
+        command
+            .args(["-NoProfile", "-NonInteractive", "-File"])
+            .arg(root.join(helper))
+            .arg("-AppProcessId")
+            .arg(app_pid.to_string())
+            .arg("-Title")
+            .arg(title)
+            .arg("-Output")
+            .arg(&png);
+        command
+    } else {
+        // apt installs the X11/Pillow bindings for the system interpreter.
+        let mut command = Command::new("/usr/bin/python3");
+        command
+            .arg(root.join(helper))
+            .arg("--app-pid")
+            .arg(app_pid.to_string())
+            .arg("--title")
+            .arg(title)
+            .arg("--output")
+            .arg(&png);
+        command
+    };
+    command.current_dir(root);
+    logged_command(&mut command, directory, &stem, Duration::from_secs(35))?;
+    let mut report = read_json(&directory.join(format!("{stem}.stdout.log")))?;
+    let dimensions = png_dimensions(&png)?;
+    validate_report(&report, app_pid, title, dimensions, std::env::consts::OS)?;
+    report["png"] = json!(format!("{stem}.png"));
+    report["sha256"] = json!(file_sha256(&png)?);
+    report["helper"] = json!(helper);
+    report["helper_sha256"] = json!(file_sha256(&root.join(helper))?);
+    Ok(report)
+}
+
+fn validate_request<'a>(value: &'a Value, scene: &str, app_pid: u32) -> Result<&'a str> {
+    let title = value["native_picker_title"].as_str().filter(|title| {
+        !title.is_empty() && title.len() <= 512 && !title.chars().any(char::is_control)
+    });
+    if scene != "14-listing-save-panel"
+        || !matches!(std::env::consts::OS, "windows" | "linux")
+        || !valid_source(value, scene)
+        || value["process_id"].as_u64() != Some(u64::from(app_pid))
+        || value["capture_kind"] != "native-panel-request"
+        || value["rendered_frames_after_ready"] != 0
+        || !value["pixel_dimensions"].is_null()
+        || value["native_panel"]["observation"] != "external"
+        || value["native_panel"]["expected_title"].as_str() != title
+        || title.is_none()
+    {
+        return Err("native Save capture lacks a matching application picker request".into());
+    }
+    validate_listing_state(value, false)?;
+    Ok(title.expect("bounded title validated"))
+}
+
+fn validate_report(
+    value: &Value,
+    app_pid: u32,
+    title: &str,
+    dimensions: [u32; 2],
+    os: &str,
+) -> Result<()> {
+    let window = value["window_id"].as_u64().filter(|id| *id != 0);
+    let parent = value["parent_window_id"].as_u64().filter(|id| *id != 0);
+    let process = value["process_id"]
+        .as_u64()
+        .filter(|pid| *pid != 0 && *pid <= u64::from(u32::MAX));
+    if value["status"] != "captured"
+        || value["os"] != os
+        || value["capture_kind"] != "native-window"
+        || value["native_window_chrome"] != true
+        || value["window_role"] != "save-panel"
+        || value["ownership_verified"] != true
+        || value["app_process_id"].as_u64() != Some(u64::from(app_pid))
+        || value["parent_process_id"].as_u64() != Some(u64::from(app_pid))
+        || value["title"] != title
+        || window.is_none()
+        || parent.is_none()
+        || window == parent
+        || process.is_none()
+        || value["capture_api"].as_str().is_none_or(str::is_empty)
+        || value["window_class"].as_str().is_none_or(str::is_empty)
+        || value["pixel_dimensions"] != json!(dimensions)
+        || value["bounds"]["width"].as_u64() != Some(u64::from(dimensions[0]))
+        || value["bounds"]["height"].as_u64() != Some(u64::from(dimensions[1]))
+        || value["bounds"]["x"].as_i64().is_none()
+        || value["bounds"]["y"].as_i64().is_none()
+        || value["cancellation"]["window_closed"] != true
+        || value["cancellation"]["method"]
+            .as_str()
+            .is_none_or(str::is_empty)
+    {
+        return Err("native Save capture lacks verified window, pixels or cancellation".into());
+    }
+    match os {
+        "windows"
+            if process == Some(u64::from(app_pid))
+                && value["window_class"] == "#32770"
+                && value["native_controls_verified"] == true =>
+        {
+            Ok(())
+        }
+        "linux"
+            if process != Some(u64::from(app_pid))
+                && value["dialog_backend"] == "xdg-desktop-portal-gtk"
+                && value["transient_for_verified"] == true =>
+        {
+            Ok(())
+        }
+        _ => Err("native Save capture did not prove the platform dialog's ownership".into()),
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn report(os: &str) -> Value {
+        json!({
+            "status": "captured", "os": os, "capture_kind": "native-window",
+            "capture_api": "actual OS pixels", "native_window_chrome": true,
+            "window_role": "save-panel", "ownership_verified": true,
+            "app_process_id": 41, "parent_process_id": 41,
+            "process_id": if os == "windows" { 41 } else { 42 },
+            "window_id": 100, "parent_window_id": 99,
+            "title": "Export fixture — full archive (CSV)",
+            "window_class": if os == "windows" { "#32770" } else { "GtkFileChooserDialog" },
+            "native_controls_verified": true,
+            "dialog_backend": "xdg-desktop-portal-gtk", "transient_for_verified": true,
+            "pixel_dimensions": [800, 600],
+            "bounds": {"x": 10, "y": 20, "width": 800, "height": 600},
+            "cancellation": {"method": "targeted native cancel", "window_closed": true},
+        })
+    }
+
+    #[test]
+    fn rejects_client_frames_wrong_owners_uncancelled_dialogs_and_mismatched_pixels() {
+        for os in ["windows", "linux"] {
+            let original = report(os);
+            let validate = |value: &Value| {
+                validate_report(
+                    value,
+                    41,
+                    "Export fixture — full archive (CSV)",
+                    [800, 600],
+                    os,
+                )
+            };
+            assert!(validate(&original).is_ok());
+            for (key, value) in [
+                ("capture_kind", json!("native-client-area")),
+                ("native_window_chrome", json!(false)),
+                ("ownership_verified", json!(false)),
+                ("app_process_id", json!(42)),
+                ("parent_process_id", json!(42)),
+                ("parent_window_id", json!(100)),
+                ("title", json!("Unrelated Save dialog")),
+                ("window_id", json!(0)),
+                ("pixel_dimensions", json!([799, 600])),
+                (
+                    "bounds",
+                    json!({"x": 10, "y": 20, "width": 799, "height": 600}),
+                ),
+                (
+                    "cancellation",
+                    json!({"method": "cancel", "window_closed": false}),
+                ),
+            ] {
+                let mut invalid = original.clone();
+                invalid[key] = value;
+                assert!(validate(&invalid).is_err(), "{os}: {key}");
+            }
+            let mut wrong_backend = original;
+            if os == "windows" {
+                wrong_backend["native_controls_verified"] = json!(false);
+            } else {
+                wrong_backend["transient_for_verified"] = json!(false);
+            }
+            assert!(validate(&wrong_backend).is_err());
+        }
+    }
+
+    #[cfg(not(target_os = "macos"))]
+    #[test]
+    fn application_request_is_not_itself_evidence_of_a_native_window() {
+        let title = "Export fixture — full archive (CSV)";
+        let request = json!({
+            "schema_version": 2, "scene": "14-listing-save-panel",
+            "os": std::env::consts::OS, "architecture": std::env::consts::ARCH,
+            "process_id": 41, "capture_kind": "native-panel-request",
+            "archive_open": true, "snapshot_id": "actual-snapshot",
+            "native_picker_pending": true, "rendered_frames_after_ready": 0,
+            "native_picker_title": title,
+            "native_panel": {"observation": "external", "expected_title": title},
+            "listing_scope": "archive", "listing_format": "csv",
+            "listing_record_count": 13, "listing_destination_source": "native-save-panel",
+        });
+        assert_eq!(
+            validate_request(&request, "14-listing-save-panel", 41).unwrap(),
+            title
+        );
+        assert!(validate_report(&request, 41, title, [800, 600], std::env::consts::OS).is_err());
+        for (key, value) in [
+            ("process_id", json!(42)),
+            ("capture_kind", json!("native-client-area")),
+            ("native_picker_pending", json!(false)),
+            ("pixel_dimensions", json!([800, 600])),
+            ("native_picker_title", json!("different title")),
+            ("listing_exported_bytes", json!(1200)),
+        ] {
+            let mut invalid = request.clone();
+            invalid[key] = value;
+            assert!(
+                validate_request(&invalid, "14-listing-save-panel", 41).is_err(),
+                "{key}"
+            );
+        }
+    }
+}

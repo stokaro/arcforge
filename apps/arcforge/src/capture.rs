@@ -2,7 +2,7 @@
 //!
 //! The public screenshot callback reads the window's rendered client framebuffer.
 //! It does not include OS decorations. `xtask gui-capture` owns the fixture,
-//! process deadline, source provenance and optional macOS window capture.
+//! process deadline, source provenance and external native dialog capture.
 
 use std::collections::VecDeque;
 use std::fs::{self, File, OpenOptions};
@@ -275,35 +275,48 @@ impl Session {
                 return;
             }
         };
-        #[cfg(target_os = "macos")]
         if scene.is_panel() {
-            let Some(panel) = file_panel else {
-                context.request_repaint_after(Duration::from_millis(25));
-                return;
-            };
-            if panel.window_id == 0
-                || panel.parent_window_id == 0
-                || panel.window_id == panel.parent_window_id
-                || Some(panel.parent_window_id) != native_window_id
-                || panel.is_open != (scene == Scene::OpenPanel)
-            {
-                self.finish(
-                    Err("native file panel kind or identifiers are invalid".into()),
-                    context,
-                );
-                return;
-            }
             let mut metadata = scene_metadata(scene, &ready, context, native_window_id);
             metadata["capture_kind"] = json!("native-panel-request");
-            metadata["capture_api"] =
-                json!("AppKit sheet observation; external native window capture required");
             metadata["rendered_frames_after_ready"] = json!(0);
-            metadata["native_panel"] = json!({
-                "class": if panel.is_open { "NSOpenPanel" } else { "NSSavePanel" },
-                "window_id": panel.window_id,
-                "parent_window_id": panel.parent_window_id,
-            });
-            self.panel_window_id = Some(panel.window_id);
+            #[cfg(target_os = "macos")]
+            {
+                let Some(panel) = file_panel else {
+                    context.request_repaint_after(Duration::from_millis(25));
+                    return;
+                };
+                if panel.window_id == 0
+                    || panel.parent_window_id == 0
+                    || panel.window_id == panel.parent_window_id
+                    || Some(panel.parent_window_id) != native_window_id
+                    || panel.is_open != (scene == Scene::OpenPanel)
+                {
+                    self.finish(
+                        Err("native file panel kind or identifiers are invalid".into()),
+                        context,
+                    );
+                    return;
+                }
+                metadata["capture_api"] =
+                    json!("AppKit sheet observation; external native window capture required");
+                metadata["native_panel"] = json!({
+                    "class": if panel.is_open { "NSOpenPanel" } else { "NSSavePanel" },
+                    "window_id": panel.window_id,
+                    "parent_window_id": panel.parent_window_id,
+                });
+                self.panel_window_id = Some(panel.window_id);
+            }
+            #[cfg(not(target_os = "macos"))]
+            {
+                metadata["capture_api"] = json!(
+                    "native picker request; external OS ownership and pixel observation required"
+                );
+                let title = metadata["native_picker_title"].clone();
+                metadata["native_panel"] = json!({
+                    "observation": "external",
+                    "expected_title": title,
+                });
+            }
             self.phase = Phase::Saving;
             if let Err(error) = self.writer.try_send(Shot {
                 scene,
@@ -465,6 +478,7 @@ fn scene_metadata(
             records,
             exported_bytes,
             picker_pending,
+            picker_title,
         } => {
             value["archive_open"] = json!(true);
             value["snapshot_id"] = json!(snapshot_id);
@@ -473,6 +487,7 @@ fn scene_metadata(
             value["listing_record_count"] = json!(records);
             value["listing_exported_bytes"] = json!(exported_bytes);
             value["native_picker_pending"] = json!(picker_pending);
+            value["native_picker_title"] = json!(picker_title);
             value["listing_destination_source"] = json!(if exported_bytes.is_some() {
                 "capture-controller"
             } else {

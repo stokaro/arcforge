@@ -671,22 +671,7 @@ impl ArchiveWorkspace {
                                 save_format.map_or("Archive", |format| format.label.as_str())
                             )
                         }
-                        NativePickerPurpose::ExportListing => format!(
-                            "Export {} — {} ({})",
-                            self.document.as_ref().map_or_else(
-                                || "archive".into(),
-                                |document| archive_label(document.snapshot.path()),
-                            ),
-                            match self.listing.scope {
-                                ListingScope::Archive => "full archive",
-                                ListingScope::CurrentView => "current view",
-                                ListingScope::Selection => "selection",
-                            },
-                            match self.listing.format {
-                                ListingFormat::Csv => "CSV",
-                                ListingFormat::Text => "Text",
-                            },
-                        ),
+                        NativePickerPurpose::ExportListing => self.listing_picker_title(),
                         NativePickerPurpose::ExtractionParent { .. } => {
                             "Choose a folder for extraction".to_owned()
                         }

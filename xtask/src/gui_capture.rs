@@ -11,6 +11,8 @@ use sha2::{Digest, Sha256};
 
 use crate::{Options, Result};
 
+mod native_dialog;
+
 const SCENES: &[(&str, Option<&str>)] = &[
     ("01-text-preview", Some("Documents/Guide.txt")),
     ("11-entry-context-menu", Some("Documents/Guide.txt")),
@@ -24,7 +26,6 @@ const SCENES: &[(&str, Option<&str>)] = &[
     ("07-save-panel", None),
     ("08-save-collision", None),
     ("09-saved-copy", None),
-    #[cfg(target_os = "macos")]
     ("14-listing-save-panel", None),
     ("15-listing-exported", None),
     ("16-cp850-fallback", Some("Søren.txt")),
@@ -235,14 +236,28 @@ fn capture(
                 *scene,
                 "04-open-panel" | "07-save-panel" | "14-listing-save-panel"
             ) {
-                let panel_id = validate_file_panel(&observed, scene)?;
-                let mut panel =
-                    capture_mac_window(&mac_helper, directory, scene, child.0.id(), Some(panel_id));
-                if panel["status"] != "captured"
-                    || panel["capture_presentation"] != "sheet"
-                    || panel["window_id"].as_u64() != Some(u64::from(panel_id))
-                    || panel["process_id"].as_u64() != Some(u64::from(child.0.id()))
-                {
+                let mut panel = if cfg!(target_os = "macos") {
+                    let panel_id = validate_file_panel(&observed, scene)?;
+                    let report = capture_mac_window(
+                        &mac_helper,
+                        directory,
+                        scene,
+                        child.0.id(),
+                        Some(panel_id),
+                    );
+                    if report["status"] == "captured"
+                        && report["capture_presentation"] == "sheet"
+                        && report["window_id"].as_u64() == Some(u64::from(panel_id))
+                        && report["process_id"].as_u64() == Some(u64::from(child.0.id()))
+                    {
+                        report
+                    } else {
+                        json!({"status": "unavailable", "reason": "native sheet identity did not match its request", "capture": report})
+                    }
+                } else {
+                    native_dialog::capture(root, directory, scene, child.0.id(), &observed)
+                };
+                if panel["status"] != "captured" {
                     recorded["native_window"] = panel;
                     captured.push(recorded);
                     evidence["scenes"] = json!(captured);
