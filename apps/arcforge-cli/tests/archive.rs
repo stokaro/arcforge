@@ -125,6 +125,117 @@ fn independent_python_zip_lists_inspects_and_previews_without_changing_source() 
 }
 
 #[test]
+fn test_streams_all_entries_and_reports_the_failed_ordinal() {
+    let fixture = Fixture::new();
+    let path = fixture.path();
+    let checked = success(cli("test", &path, &["--json"]));
+    assert_eq!(checked["kind"], "test");
+    assert_eq!(checked["data"]["report"]["whole_archive"], true);
+    assert_eq!(checked["data"]["report"]["entries"][0]["entry_id"], 0);
+    assert_eq!(checked["data"]["report"]["entries"][1]["entry_id"], 1);
+    assert_eq!(
+        checked["data"]["report"]["entries"][1]["crc32_verified"],
+        true
+    );
+
+    let mut bytes = fs::read(&path).unwrap();
+    let name = b"folder/\xd0\x9f\xd1\x80\xd0\xb8\xd0\xb2\xd0\xb5\xd1\x82.txt";
+    let data = bytes
+        .windows(name.len())
+        .position(|window| window == name)
+        .unwrap()
+        + name.len();
+    bytes[data] ^= 0xff;
+    fs::write(&path, &bytes).unwrap();
+    let failed = archive_failure(cli("test", &path, &["--json"]));
+    assert_eq!(failed["data"]["error"]["kind"], "invalid_archive");
+    assert_eq!(failed["data"]["entry_id"], 1);
+    assert_eq!(failed["data"]["entries_completed"], 1);
+    let subset = success(cli("test", &path, &["--entry", "0", "--json"]));
+    assert_eq!(subset["data"]["report"]["whole_archive"], false);
+    assert_eq!(
+        subset["data"]["report"]["entries"]
+            .as_array()
+            .unwrap()
+            .len(),
+        1
+    );
+    assert_eq!(fs::read_dir(&fixture.0).unwrap().count(), 1);
+    assert_eq!(fs::read(&path).unwrap(), bytes);
+}
+
+#[test]
+fn hash_streams_entry_bytes_and_checks_the_expected_sha256() {
+    let fixture = Fixture::new();
+    let path = fixture.path();
+    let sha = "10bc4978287c4ed20b57480eeaa7353c4fa765b6236da396e2d77280c58f642d";
+    let matched = success(cli(
+        "hash",
+        &path,
+        &["--entry", "0", "--expect", sha, "--json"],
+    ));
+    assert_eq!(matched["kind"], "hash");
+    assert_eq!(matched["data"]["algorithm"], "sha256");
+    assert_eq!(matched["data"]["byte_domain"], "uncompressed_entry");
+    assert_eq!(matched["data"]["matches_expected"], true);
+    assert_eq!(matched["data"]["report"]["entries"][0]["sha256"], sha);
+    assert_eq!(
+        matched["data"]["report"]["entries"][0]["crc32_verified"],
+        true
+    );
+    let wrong = "0".repeat(64);
+    let failure = archive_failure(cli(
+        "hash",
+        &path,
+        &["--entry", "0", "--expect", &wrong, "--json"],
+    ));
+    assert_eq!(failure["data"]["error"]["kind"], "hash_mismatch");
+    assert_eq!(failure["data"]["error"]["detail"]["entry_id"], 0);
+    assert_eq!(failure["data"]["error"]["detail"]["actual_sha256"], sha);
+    assert_eq!(fs::read_dir(&fixture.0).unwrap().count(), 1);
+}
+
+#[test]
+fn list_csv_preserves_the_ordinal_revision_and_quoted_multiline_name() {
+    let fixture = Fixture::new();
+    let path = fixture.path();
+    let mut bytes = fs::read(&path).unwrap();
+    let original_name = b"hello.txt";
+    let quoted_name = b"line,\r\n\"x";
+    let offsets: Vec<_> = bytes
+        .windows(original_name.len())
+        .enumerate()
+        .filter_map(|(offset, window)| (window == original_name).then_some(offset))
+        .collect();
+    assert_eq!(offsets.len(), 2);
+    for offset in offsets {
+        bytes[offset..offset + original_name.len()].copy_from_slice(quoted_name);
+    }
+    fs::write(&path, bytes).unwrap();
+    let metadata = success(cli("info", &path, &["--json"]));
+    let revision = metadata["data"]["metadata_revision"].as_str().unwrap();
+    let output = cli("list", &path, &["--csv"]);
+    assert!(
+        output.status.success(),
+        "{}",
+        String::from_utf8_lossy(&output.stderr)
+    );
+    assert!(output.stderr.is_empty());
+    let csv = String::from_utf8(output.stdout).unwrap();
+    assert!(csv.starts_with(
+        "entry_id,metadata_revision,kind,size,compressed_size,name_state,path,raw_name_hex\r\n"
+    ));
+    assert!(csv.contains(&format!(
+        "\r\n0,{revision},file,21,21,resolved,\"line,\r\n\"\"x\",6c696e652c0d0a2278\r\n"
+    )));
+    assert!(csv.contains(&format!("\r\n1,{revision},file,")));
+    assert_eq!(
+        cli("list", &path, &["--csv", "--json"]).status.code(),
+        Some(2)
+    );
+}
+
+#[test]
 fn info_and_commands_use_zip64_capabilities_from_the_opened_bytes() {
     let fixture = Fixture::new();
     let path = fixture.0.join("container.bin");
@@ -135,7 +246,15 @@ fn info_and_commands_use_zip64_capabilities_from_the_opened_bytes() {
     assert_eq!(info["data"]["capabilities"]["provider"], "zip-rs");
     assert_eq!(
         info["data"]["capabilities"]["operations"],
-        json!(["list", "info", "preview", "extract", "reinterpret_names"])
+        json!([
+            "list",
+            "info",
+            "preview",
+            "extract",
+            "reinterpret_names",
+            "test",
+            "hash"
+        ])
     );
     assert_eq!(info["data"]["classic_zip_delete_copy"], false);
     let listing = success(cli("list", &path, &["--json"]));

@@ -53,6 +53,8 @@ impl super::ArchiveProvider for ZipProvider {
             ArchiveCapability::Preview,
             ArchiveCapability::Extract,
             ArchiveCapability::ReinterpretNames,
+            ArchiveCapability::Test,
+            ArchiveCapability::Hash,
         ];
         let codecs: Vec<_> = CODECS.iter().map(|&(_, name)| name.to_owned()).collect();
         let zip = FormatCapabilities {
@@ -519,7 +521,7 @@ fn preview_zip_entry(
         let mut chunk = [0; 16 * 1024];
         loop {
             cancel.check()?;
-            let count = file.read(&mut chunk)?;
+            let count = file.read(&mut chunk).map_err(payload_read_error)?;
             if count == 0 {
                 break; // zip's CRC reader checks the complete payload at EOF.
             }
@@ -942,6 +944,16 @@ fn validate_descriptor(
         }
     }
     invalid("selected data descriptor disagrees with central metadata")
+}
+
+fn payload_read_error(error: std::io::Error) -> ArchiveError {
+    // flate2 reports malformed Deflate bytes as InvalidInput. Keep OS errors
+    // and the reader's typed budget/cancellation errors on their usual path.
+    if error.kind() == std::io::ErrorKind::InvalidInput && error.raw_os_error().is_none() {
+        ArchiveError::InvalidArchive(error.to_string())
+    } else {
+        error.into()
+    }
 }
 
 fn hex(bytes: &[u8]) -> String {

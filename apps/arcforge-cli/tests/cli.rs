@@ -32,7 +32,9 @@ fn doctor_reports_zip_extraction_without_archive_modification() {
     assert_eq!(report["data"]["archive_provider_count"], 1);
     assert_eq!(
         report["data"]["providers"][0]["operations"],
-        serde_json::json!(["list", "info", "preview", "extract", "delete", "rename"])
+        serde_json::json!([
+            "list", "info", "preview", "extract", "delete", "rename", "test", "hash"
+        ])
     );
     assert_eq!(
         report["data"]["providers"][0]["extraction_compression"],
@@ -54,7 +56,15 @@ fn doctor_distinguishes_zip_and_zip64_operations() {
         .expect("per-format capabilities");
     assert_eq!(variants[0]["id"], "zip");
     assert_eq!(variants[1]["id"], "zip64");
-    for operation in ["list", "info", "preview", "extract", "reinterpret_names"] {
+    for operation in [
+        "list",
+        "info",
+        "preview",
+        "extract",
+        "reinterpret_names",
+        "test",
+        "hash",
+    ] {
         assert!(variants.iter().all(|format| {
             format["operations"]
                 .as_array()

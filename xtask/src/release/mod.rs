@@ -25,6 +25,7 @@ const SMOKE_STAGE: &str = "zip-staged-editing";
 const SMOKE_RENAMED_ZIP: &str = "arcforge-smoke-renamed.zip";
 const SMOKE_EXTRACT_DIRECTORY: &str = "arcforge-smoke-output";
 const SMOKE_EDITED_ZIP: &str = "arcforge-smoke-edited.zip";
+const SMOKE_SHA256: &str = "10bc4978287c4ed20b57480eeaa7353c4fa765b6236da396e2d77280c58f642d";
 const SMOKE_EXTRACT_BYTES: u64 =
     (b"Hello from ArcForge.\n".len() + "Привет из ZIP.\n".len()) as u64;
 
@@ -401,6 +402,20 @@ fn smoke_commands(target: &Target) -> Vec<(&str, Vec<&'static str>)> {
             &target.cli,
             vec!["preview", SMOKE_RENAMED_ZIP, "--entry", "1", "--json"],
         ),
+        (&target.cli, vec!["test", "arcforge-smoke.zip", "--json"]),
+        (
+            &target.cli,
+            vec![
+                "hash",
+                "arcforge-smoke.zip",
+                "--entry",
+                "0",
+                "--expect",
+                SMOKE_SHA256,
+                "--json",
+            ],
+        ),
+        (&target.cli, vec!["list", "arcforge-smoke.zip", "--csv"]),
     ]
 }
 
@@ -455,7 +470,7 @@ fn smoke(directory: &Path, target: &Target) -> Result<Vec<Value>> {
         validate_smoke_output(index, &stdout)?;
         if index == 6 {
             validate_extracted_fixture(directory, &fixture)?;
-        } else if matches!(index, 8 | 11) {
+        } else if matches!(index, 8 | 11 | 14) {
             validate_smoke_source(directory, &fixture)?;
         }
         checks.push(json!({
@@ -496,6 +511,9 @@ fn validate_smoke_source(directory: &Path, original: &[u8]) -> Result<()> {
 }
 
 fn validate_smoke_output(index: usize, stdout: &[u8]) -> Result<()> {
+    if index == 14 {
+        return validate_smoke_csv(stdout);
+    }
     if matches!(index, 0 | 3) {
         if stdout != format!("ArcForge {VERSION} ({SMOKE_STAGE})\n").as_bytes() {
             return Err("unpacked executable reported an unexpected version".into());
@@ -508,9 +526,9 @@ fn validate_smoke_output(index: usize, stdout: &[u8]) -> Result<()> {
                 .ok_or("commands response has no array")?;
             let implemented = [
                 "version", "commands", "doctor", "list", "info", "preview", "extract", "delete",
-                "rename",
+                "rename", "test", "hash",
             ];
-            let planned = ["create", "test", "update", "convert", "hash"];
+            let planned = ["create", "update", "convert"];
             let mut names = BTreeSet::new();
             if value["kind"] != "commands"
                 || commands.len() != implemented.len() + planned.len()
@@ -546,7 +564,9 @@ fn validate_smoke_output(index: usize, stdout: &[u8]) -> Result<()> {
                 || value["data"]["archive_provider_count"] != 1
                 || value["data"]["supported_archive_formats"] != json!(["zip", "zip64"])
                 || value["data"]["providers"][0]["operations"]
-                    != json!(["list", "info", "preview", "extract", "delete", "rename"])
+                    != json!([
+                        "list", "info", "preview", "extract", "delete", "rename", "test", "hash"
+                    ])
                 || value["data"]["providers"][0]["extraction_compression"]
                     != json!(["stored", "deflate"])
                 || value["data"]["providers"][0]["write"] != false
@@ -614,7 +634,67 @@ fn validate_smoke_output(index: usize, stdout: &[u8]) -> Result<()> {
             {
                 return Err("unpacked CLI did not save the edited ZIP fixture".into());
             }
+        } else if index == 12 {
+            let report = &value["data"]["report"];
+            let entries = &report["entries"];
+            if value["kind"] != "test"
+                || report["whole_archive"] != true
+                || report["bytes_verified"] != SMOKE_EXTRACT_BYTES
+                || entries.as_array().map(Vec::len) != Some(2)
+                || entries[0]["entry_id"] != 0
+                || entries[1]["entry_id"] != 1
+                || entries[0]["crc32_verified"] != true
+                || entries[1]["crc32_verified"] != true
+            {
+                return Err("unpacked CLI did not verify both fixture entries".into());
+            }
+        } else if index == 13 {
+            let data = &value["data"];
+            let entries = &data["report"]["entries"];
+            if value["kind"] != "hash"
+                || data["algorithm"] != "sha256"
+                || data["byte_domain"] != "uncompressed_entry"
+                || data["matches_expected"] != true
+                || entries.as_array().map(Vec::len) != Some(1)
+                || entries[0]["entry_id"] != 0
+                || entries[0]["sha256"] != SMOKE_SHA256
+                || entries[0]["crc32_verified"] != true
+            {
+                return Err("unpacked CLI did not hash and verify the Stored entry".into());
+            }
         }
+    }
+    Ok(())
+}
+
+fn validate_smoke_csv(stdout: &[u8]) -> Result<()> {
+    const HEADER: &str =
+        "entry_id,metadata_revision,kind,size,compressed_size,name_state,path,raw_name_hex";
+    let csv = std::str::from_utf8(stdout)?;
+    let rows: Vec<_> = csv.split_terminator("\r\n").collect();
+    let [header, first, second] = rows.as_slice() else {
+        return Err("unpacked CLI CSV has an unexpected row count".into());
+    };
+    let revision = first
+        .strip_prefix("0,")
+        .and_then(|row| row.split_once(','))
+        .map_or("", |(revision, _)| revision);
+    let second_raw = "folder/Привет.txt"
+        .as_bytes()
+        .iter()
+        .fold(String::new(), |mut hex, byte| {
+            use std::fmt::Write as _;
+            let _ = write!(hex, "{byte:02x}");
+            hex
+        });
+    if *header != HEADER
+        || revision.len() != 64
+        || !revision.bytes().all(|byte| byte.is_ascii_hexdigit())
+        || **first != format!("0,{revision},file,21,21,resolved,\"hello.txt\",68656c6c6f2e747874")
+        || **second
+            != format!("1,{revision},file,23,25,resolved,\"folder/Привет.txt\",{second_raw}")
+    {
+        return Err("unpacked CLI CSV differs from the independent fixture listing".into());
     }
     Ok(())
 }

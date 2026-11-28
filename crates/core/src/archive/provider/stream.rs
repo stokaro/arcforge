@@ -181,7 +181,9 @@ impl ZipStream<'_> {
                 // One byte of lookahead distinguishes EOF from excess output;
                 // that byte is never written if any declared or actual limit fails.
                 let requested = remaining.saturating_add(1).min(OUTPUT_CHUNK as u64) as usize;
-                let count = file.read(&mut chunk[..requested])?;
+                let count = file
+                    .read(&mut chunk[..requested])
+                    .map_err(super::payload_read_error)?;
                 if count == 0 {
                     break; // Complete read through the dependency's CRC check.
                 }

@@ -28,7 +28,12 @@ Open, indexing, search, reinterpretation, and preview use one worker with bounde
 
 ```sh
 arcforge-cli list archive.zip --json
+arcforge-cli list archive.zip --csv > listing.csv
 arcforge-cli info archive.zip --json
+arcforge-cli test archive.zip --json
+arcforge-cli test archive.zip --entry 0 --entry 3 --json
+arcforge-cli hash archive.zip --entry 0 --json
+arcforge-cli hash archive.zip --entry 0 --expect SHA256 --json
 arcforge-cli preview archive.zip --entry 0 --json
 arcforge-cli extract archive.zip --output new-output --json
 arcforge-cli extract archive.zip --output selected-output --entry 0 --entry 3 --json
@@ -51,9 +56,35 @@ arcforge-cli list mixed.zip --metadata-revision REVISION --entry-encoding 3=wind
 arcforge-cli preview mixed.zip --entry 3 --metadata-revision REVISION --recover-entry 3=cp866 --json
 ```
 
-`--entry-encoding` sets a fallback for that ordinal; `--recover-entry` overrides declarations explicitly. Either requires `--metadata-revision`. A changed revision fails without success output. Repeated conflicting options, unknown codecs, invalid IDs, and recovery without a concrete codec are errors. `--metadata-revision` may also guard list, info, preview, extract, delete and rename requests. IDs without a revision select the archive as opened by the current invocation.
+`--entry-encoding` sets a fallback for that ordinal. `--recover-entry` overrides declarations explicitly. Either requires `--metadata-revision`. A changed revision fails without success output. Repeated conflicting options, unknown codecs, invalid IDs, and recovery without a concrete codec are errors. `--metadata-revision` may also guard list, info, preview, extract, delete, rename, test and hash requests. IDs without a revision select the archive as opened by the current invocation.
 
-JSON uses `{ "kind": "list|info|preview|extract|delete|rename", "data": ... }`. Extraction success data contains `snapshot_id`, `metadata_revision`, and `report`. A failed/cancelled extraction after destination creation includes the complete report in `data.extraction` on stderr, with exit code 4; preflight errors have no extraction report. Archive failures produce `{ "kind": "error", "data": { "exit_code": 4, "error": ... } }` on stderr with empty stdout. Usage errors are text on stderr. Exit codes: `0` success, `1` output failure, `2` invalid usage, `3` planned operation, `4` archive failure. Commands never prompt or read stdin. The CLI imports no desktop dependencies.
+JSON uses `{ "kind": "list|info|preview|extract|delete|rename|test|hash", "data": ... }`. Extraction success data contains `snapshot_id`, `metadata_revision`, and `report`. A failed or cancelled extraction after destination creation includes the complete report in `data.extraction` on stderr with exit code 4. Archive failures produce `{ "kind": "error", "data": { "exit_code": 4, "error": ... } }` on stderr with empty stdout. Usage errors are text on stderr.
+
+| Exit code | Meaning |
+| --- | --- |
+| 0 | Success |
+| 1 | Output failure |
+| 2 | Invalid usage |
+| 3 | Planned operation |
+| 4 | Archive failure or digest mismatch |
+
+### Integrity and entry hashes
+
+`test` verifies every record when invoked without `--entry`. Repeat `--entry ID` for an exact selection, verified in directory order. Both modes check local metadata and fully decode the selected Stored or Deflate payloads with CRC32 verification. Empty directory records are checked as part of the requested set. Encrypted entries, links, special entries and unsupported compression produce an error for the first affected ID. A failed scan reports how many entries it completed before stopping.
+
+`hash` requires one or more regular file IDs and reports SHA-256 of their uncompressed entry bytes. `--expect` compares exactly one entry to a 64-digit hexadecimal digest. A mismatch returns exit 4 and a `hash_mismatch` error with the expected and actual digest. The hash report includes the algorithm, byte domain, entry ID, archived metadata revision, and CRC verification result.
+
+Both commands stream data through the provider's bounded reader and revalidate the source before releasing a success report. The ZIP provider uses the stream defaults of 1 GiB per entry, 4 GiB of cumulative decoded bytes, 8 GiB of physical reads, and a 300-second cooperative deadline. A source change or read, integrity, or limit failure suppresses the success report. These are headless CLI commands.
+
+### CSV listing
+
+`list --csv` streams the full snapshot in central-directory order as UTF-8 records with CRLF record separators. The first record is the header listed below. Sizes are bytes. `path` holds the current interpreted display name, with enclosing quotes and doubled internal quotes. A name can contain line breaks. `name_state` identifies resolved, provisional, conflicting or invalid names. `raw_name_hex` preserves the original filename bytes. Duplicate names occupy separate rows with distinct IDs. Each row includes the same metadata revision for use with an ID in later commands. A header-only listing represents an empty archive; `info --json` supplies its revision.
+
+```text
+entry_id,metadata_revision,kind,size,compressed_size,name_state,path,raw_name_hex
+```
+
+For spreadsheet imports, set `path`, `raw_name_hex` and `metadata_revision` to text to preserve their exact values.
 
 ## Filename evidence and interpretation
 
