@@ -22,6 +22,35 @@ fn finish_job(workspace: &mut ArchiveWorkspace) {
 }
 
 #[test]
+fn zip64_workspace_exposes_reads_and_keeps_edit_commands_disabled() {
+    let fixture = Fixture::new(b"before.txt");
+    let hex: String = include_str!("../../../tests/fixtures/python-zip64.hex")
+        .split_whitespace()
+        .collect();
+    let bytes: Vec<_> = (0..hex.len())
+        .step_by(2)
+        .map(|index| u8::from_str_radix(&hex[index..index + 2], 16).unwrap())
+        .collect();
+    fs::write(&fixture.path, &bytes).unwrap();
+    let context = egui::Context::default();
+    let mut workspace = ArchiveWorkspace::default();
+    workspace.open(fixture.path.clone(), &context);
+    finish_job(&mut workspace);
+    workspace.select_row(0, egui::Modifiers::NONE);
+    let state = workspace.toolbar_state();
+    assert!(state.can_preview && state.can_extract_all && state.can_extract_selected);
+    assert!(!state.can_delete && !state.can_rename && !state.can_save_as);
+    workspace.dispatch_command(WorkspaceCommand::DeleteSelected, &context);
+    workspace.dispatch_command(WorkspaceCommand::RenameSelected, &context);
+    workspace.dispatch_command(WorkspaceCommand::SaveAs, &context);
+    assert!(workspace.current.is_none());
+    assert!(workspace.inline_rename.is_none());
+    assert!(workspace.native_picker_request.is_none());
+    assert!(!workspace.toolbar_state().dirty);
+    assert_eq!(fs::read(&fixture.path).unwrap(), bytes);
+}
+
+#[test]
 fn editing_keeps_source_ids_and_guards_old_contents_until_save_as_succeeds() {
     let fixture = Fixture::new(b"replaced.txt");
     let original = stored_zip_entries(&[
@@ -1033,6 +1062,7 @@ fn extraction_report(status: ExtractionStatus) -> ExtractionReport {
         files_written: 1,
         directories_created: 0,
         bytes_written: 16,
+        crc32_verified: status == ExtractionStatus::Completed,
         incomplete: None,
         error: None,
     }

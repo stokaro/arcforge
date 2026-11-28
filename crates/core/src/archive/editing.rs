@@ -3,21 +3,21 @@ use std::sync::Arc;
 
 use super::extraction::{portable_collision_key, validate_portable_path};
 use super::{
-    ArchiveEntry, ArchiveError, ArchiveLimits, ArchiveSnapshot, CancellationToken, EntryId,
-    EntryKind, ExtractionLimits, FilenameEncoding, NameProvenance, NameResolution, NameState,
-    supports_zip_removal,
+    ArchiveCapability, ArchiveEntry, ArchiveError, ArchiveLimits, ArchiveSnapshot,
+    CancellationToken, EntryId, EntryKind, ExtractionLimits, FilenameEncoding, NameProvenance,
+    NameResolution, NameState,
 };
 
-pub type ZipRenames = BTreeMap<EntryId, Arc<str>>;
+pub type Renames = BTreeMap<EntryId, Arc<str>>;
 
 #[derive(Clone, Copy)]
-pub struct ZipEdits<'a> {
+pub struct ArchiveEdits<'a> {
     pub removed: &'a BTreeSet<EntryId>,
-    pub renamed: &'a ZipRenames,
+    pub renamed: &'a Renames,
 }
 
 #[derive(Clone, Copy)]
-pub enum ZipRenameTarget<'a> {
+pub enum RenameTarget<'a> {
     Entry(EntryId),
     /// An interpreted folder path, optionally ending in one slash.
     Folder(&'a str),
@@ -25,21 +25,17 @@ pub enum ZipRenameTarget<'a> {
 
 /// Plan a basename change against the effective document. A folder move
 /// includes its directory records and every child, regardless of the view.
-pub fn plan_zip_rename(
+pub fn plan_rename(
     snapshot: &ArchiveSnapshot,
     removed: &BTreeSet<EntryId>,
-    target: ZipRenameTarget<'_>,
+    target: RenameTarget<'_>,
     basename: &str,
     cancel: &CancellationToken,
-) -> Result<ZipRenames, ArchiveError> {
+) -> Result<Renames, ArchiveError> {
     cancel.check()?;
-    if !supports_zip_removal(snapshot) {
-        return Err(ArchiveError::Unsupported(
-            "renaming currently supports classic ZIP only".into(),
-        ));
-    }
+    snapshot.require(ArchiveCapability::Rename)?;
     let (old_path, directory, id) = match target {
-        ZipRenameTarget::Entry(id) => {
+        RenameTarget::Entry(id) => {
             let entry = entry_by_id(snapshot, id)?;
             if removed.contains(&id) {
                 return Err(ArchiveError::EntryNotFound(id));
@@ -47,7 +43,7 @@ pub fn plan_zip_rename(
             require_renamable(entry)?;
             (&*entry.name.display, entry.is_directory, Some(id))
         }
-        ZipRenameTarget::Folder(path) => (path, true, None),
+        RenameTarget::Folder(path) => (path, true, None),
     };
     let old_path = if directory {
         old_path.strip_suffix('/').unwrap_or(old_path)
@@ -74,7 +70,7 @@ pub fn plan_zip_rename(
         |(parent, _)| format!("{parent}/{basename}"),
     );
     let old_prefix = format!("{old_path}/");
-    let mut renamed = ZipRenames::new();
+    let mut renamed = Renames::new();
     let mut bytes = 0_usize;
     for entry in &snapshot.entries {
         cancel.check()?;
@@ -105,11 +101,11 @@ pub fn plan_zip_rename(
         ));
     }
     if destination == old_path {
-        return Ok(ZipRenames::new());
+        return Ok(Renames::new());
     }
     validate_names(
         snapshot,
-        ZipEdits {
+        ArchiveEdits {
             removed,
             renamed: &renamed,
         },
@@ -121,14 +117,15 @@ pub fn plan_zip_rename(
 
 /// Project only display and extraction names. The ordinal, original evidence,
 /// provider and source file identity are retained for preview and streaming.
-pub fn project_zip_names(
+pub fn project_names(
     snapshot: &Arc<ArchiveSnapshot>,
-    edits: ZipEdits<'_>,
+    edits: ArchiveEdits<'_>,
     cancel: &CancellationToken,
 ) -> Result<Arc<ArchiveSnapshot>, ArchiveError> {
     if edits.renamed.is_empty() {
         return Ok(snapshot.clone());
     }
+    snapshot.require(ArchiveCapability::Rename)?;
     validate_names(snapshot, edits, None, cancel)?;
     let mut projected = (**snapshot).clone();
     for (&id, name) in edits.renamed {
@@ -150,7 +147,7 @@ pub fn project_zip_names(
 
 pub(super) fn validate_names(
     snapshot: &ArchiveSnapshot,
-    edits: ZipEdits<'_>,
+    edits: ArchiveEdits<'_>,
     reserved_folder: Option<&str>,
     cancel: &CancellationToken,
 ) -> Result<(), ArchiveError> {
@@ -167,7 +164,7 @@ pub(super) fn validate_names(
             continue;
         }
         require_renamable(entry)?;
-        super::provider::validate_rename_comment(snapshot, id)?;
+        snapshot.session.check_rename(id, name)?;
         let path = checked_destination(entry, name, &limits)?;
         charge_names(&mut names_bytes, name.len())?;
         for (prefix, leaf) in prefixes(path) {
@@ -230,11 +227,7 @@ pub(super) fn validate_names(
 }
 
 fn entry_by_id(snapshot: &ArchiveSnapshot, id: EntryId) -> Result<&ArchiveEntry, ArchiveError> {
-    usize::try_from(id)
-        .ok()
-        .and_then(|index| snapshot.entries.get(index))
-        .filter(|entry| entry.id == id)
-        .ok_or(ArchiveError::EntryNotFound(id))
+    snapshot.entry(id).ok_or(ArchiveError::EntryNotFound(id))
 }
 
 fn require_renamable(entry: &ArchiveEntry) -> Result<(), ArchiveError> {
@@ -272,7 +265,7 @@ fn charge_names(bytes: &mut usize, added: usize) -> Result<(), ArchiveError> {
         .checked_add(added)
         .filter(|total| *total as u64 <= ArchiveLimits::default().max_metadata_bytes)
         .ok_or_else(|| {
-            ArchiveError::LimitExceeded("staged ZIP names exceed the metadata limit".into())
+            ArchiveError::LimitExceeded("staged names exceed the metadata limit".into())
         })?;
     Ok(())
 }

@@ -1,5 +1,6 @@
 //! Publish a classic ZIP copy with staged entry deletions and renames.
 
+#[cfg(test)]
 use std::collections::BTreeSet;
 use std::io::{self, BufWriter, Read, Write};
 use std::path::{Path, PathBuf};
@@ -8,111 +9,48 @@ use std::sync::Arc;
 use cap_fs_ext::{DirExt, FollowSymlinks, OpenOptionsFollowExt};
 use cap_std::fs::{Dir, OpenOptions};
 use same_file::Handle;
-use serde::Serialize;
 use sha2::{Digest, Sha256};
 
 use super::super::destination::{DestinationParent, directory_identity, private_directory_builder};
-use super::super::editing::validate_names;
 use super::super::{
-    ArchiveError, ArchiveLimits, ArchiveSnapshot, CancellationToken, EntryId, FilenameChoice,
-    NameState, StreamLimits, ZipEdits, ZipRenames,
+    ArchiveEdits, ArchiveError, ArchiveLimits, CancellationToken, EditReport, FilenameChoice,
+    FilenamePolicy, NameState, ProviderSource, StreamLimits, WrittenArchive,
 };
-use super::headers::{invalid, u16_at, u32_at};
-use super::stream::check_streamable;
+#[cfg(test)]
+use super::super::{EntryId, Renames};
+use super::headers::{invalid, u16_at};
+use super::stream::{begin_zip_stream, check_streamable};
 use super::{
-    SourceStamp, begin_stream, check_source_identity, hex, open_archive, open_source_reader,
+    SourceStamp, SourceState, check_source_identity, hex, open_source_reader, read_zip,
     validate_descriptor, validate_local, verify_source,
 };
 
 const STAGED_FILE: &str = "archive.zip";
 const UTF8_FLAG: u16 = 1 << 11;
 
-#[derive(Clone, Debug, Serialize)]
-pub struct ZipEditReport {
-    pub destination: String,
-    pub entries_removed: usize,
-    pub entries_renamed: usize,
-    pub entries_retained: usize,
-    pub bytes_written: u64,
-    pub retained_crc32_verified: bool,
-}
-
-#[derive(Debug)]
-pub struct SavedZip {
-    pub report: ZipEditReport,
-    /// The verified copy, associated with its published native path.
-    pub snapshot: ArchiveSnapshot,
-}
-
-/// Cheap eligibility check for the document controls. Saving also verifies
-/// record layout, preserved fields, compression and destination capabilities.
-pub fn supports_zip_removal(snapshot: &ArchiveSnapshot) -> bool {
-    let source = &snapshot.source_state;
-    let footer = &source.footer;
-    footer.file_len < u64::from(u32::MAX)
-        && footer.directory_offset + footer.directory_size == footer.eocd_offset
-        && source.records.iter().all(|record| {
-            let central = &record.raw.header;
-            [20, 24, 42]
-                .iter()
-                .all(|&field| u32_at(central, field) != u32::MAX)
-                && u16_at(central, 34) == 0
-        })
-}
-
-/// Remove exact entry IDs from this snapshot and publish a new verified ZIP.
-/// Only the final, atomic no-overwrite link creates the requested filename.
-pub fn save_zip_without_entries(
-    snapshot: &ArchiveSnapshot,
-    removed: &BTreeSet<EntryId>,
-    destination: &Path,
-    limits: &StreamLimits,
-    cancel: &CancellationToken,
-) -> Result<SavedZip, ArchiveError> {
-    save_zip_edits(
-        snapshot,
-        ZipEdits {
-            removed,
-            renamed: &ZipRenames::new(),
-        },
-        destination,
-        limits,
-        cancel,
-    )
-}
-
-pub fn save_zip_edits(
-    snapshot: &ArchiveSnapshot,
-    edits: ZipEdits<'_>,
-    destination: &Path,
-    limits: &StreamLimits,
-    cancel: &CancellationToken,
-) -> Result<SavedZip, ArchiveError> {
-    rewrite(
-        snapshot,
-        edits,
-        destination,
-        limits,
-        cancel,
-        #[cfg(test)]
-        || {},
-    )
-}
-
 #[cfg(test)]
 pub(in crate::archive) fn rewrite_for_test(
-    snapshot: &ArchiveSnapshot,
+    source: &Path,
     removed: &BTreeSet<EntryId>,
     destination: &Path,
     limits: &StreamLimits,
     cancel: &CancellationToken,
     before_publish: impl FnOnce(),
-) -> Result<SavedZip, ArchiveError> {
+) -> Result<WrittenArchive, ArchiveError> {
+    let policy = FilenamePolicy::default();
+    let opened = read_zip(
+        ProviderSource::open(source)?,
+        &policy,
+        &ArchiveLimits::default(),
+        cancel,
+        None,
+    )?;
     rewrite(
-        snapshot,
-        ZipEdits {
+        &opened.source,
+        &policy,
+        ArchiveEdits {
             removed,
-            renamed: &ZipRenames::new(),
+            renamed: &Renames::new(),
         },
         destination,
         limits,
@@ -121,18 +59,18 @@ pub(in crate::archive) fn rewrite_for_test(
     )
 }
 
-fn rewrite(
-    snapshot: &ArchiveSnapshot,
-    edits: ZipEdits<'_>,
+pub(super) fn rewrite(
+    source: &SourceState,
+    original_policy: &FilenamePolicy,
+    edits: ArchiveEdits<'_>,
     destination: &Path,
     limits: &StreamLimits,
     cancel: &CancellationToken,
     #[cfg(test)] before_publish: impl FnOnce(),
-) -> Result<SavedZip, ArchiveError> {
+) -> Result<WrittenArchive, ArchiveError> {
     cancel.check()?;
-    let source = &snapshot.source_state;
-    let ZipEdits { removed, renamed } = edits;
-    if !supports_zip_removal(snapshot) {
+    let ArchiveEdits { removed, renamed } = edits;
+    if !source.can_save_copy() {
         return Err(ArchiveError::Unsupported(
             "Save As currently supports classic ZIP only".into(),
         ));
@@ -150,7 +88,6 @@ fn rewrite(
             "ZIP rewrite entry count".into(),
         ));
     }
-    validate_names(snapshot, edits, None, cancel)?;
     let target = DestinationParent::open(
         destination,
         "choose a new ZIP filename under an existing parent",
@@ -185,7 +122,7 @@ fn rewrite(
             ));
         }
         let kept = !removed.contains(&(index as u64));
-        let choice = kept.then(|| snapshot.policy.choice_for(index as u64));
+        let choice = kept.then(|| original_policy.choice_for(index as u64));
         let local = validate_local(&mut reader, record, source.footer.directory_offset, choice)?;
         let end = if raw.flags() & 8 == 0 {
             local.data_end
@@ -269,7 +206,7 @@ fn rewrite(
     let mut directory_size = 0_u64;
     let mut count = 0_u16;
     let mut renamed_count = 0;
-    let mut policy = snapshot.policy.clone();
+    let mut policy = original_policy.clone();
     policy.entries.clear();
     for (index, offset) in new_offsets.into_iter().enumerate() {
         reader.check()?;
@@ -290,7 +227,7 @@ fn rewrite(
             }
             (new_name.as_bytes(), edited_extra.as_slice())
         } else {
-            if let Some(choice) = snapshot.policy.entries.get(&(index as u64)) {
+            if let Some(choice) = original_policy.entries.get(&(index as u64)) {
                 policy.entries.insert(u64::from(count), *choice);
             }
             (raw.name.as_slice(), raw.extra.as_slice())
@@ -319,12 +256,19 @@ fn rewrite(
         operation_timeout: reader.remaining_time(),
         ..ArchiveLimits::default()
     };
-    let mut saved = open_archive(&staging.path(), &policy, &metadata_limits, cancel)?;
-    if saved.source_state.identity != identity || saved.entries.len() != usize::from(count) {
+    let mut saved = read_zip(
+        ProviderSource::open(&staging.path())?,
+        &policy,
+        &metadata_limits,
+        cancel,
+        #[cfg(test)]
+        None,
+    )?;
+    if saved.source.identity != identity || saved.contents.entries.len() != usize::from(count) {
         return Err(ArchiveError::DestinationChanged);
     }
     let retained_ids = (0..source.footer.count).filter(|id| !removed.contains(id));
-    for (original, entry) in retained_ids.zip(&saved.entries) {
+    for (original, entry) in retained_ids.zip(&saved.contents.entries) {
         cancel.check()?;
         if let Some(expected) = renamed.get(&original)
             && (entry.name.state != NameState::Resolved || entry.name.display != **expected)
@@ -336,8 +280,8 @@ fn rewrite(
         operation_timeout: reader.remaining_time(),
         ..limits.clone()
     };
-    let mut stream = begin_stream(&saved, &verify_limits, cancel)?;
-    for entry in &saved.entries {
+    let mut stream = begin_zip_stream(&saved.source, &policy, &verify_limits, cancel)?;
+    for entry in &saved.contents.entries {
         stream.copy_entry(entry.id, &mut io::sink(), &mut |_| {})?;
     }
     stream.finish()?;
@@ -352,13 +296,10 @@ fn rewrite(
     read.read(true).follow(FollowSymlinks::No);
     let staged = staging.directory.open_with(STAGED_FILE, &read)?.into_std();
     let stamp = SourceStamp::from_metadata(staged.metadata()?)?;
-    if Handle::from_file(staged)? != identity || stamp != saved.source_state.stamp {
+    if Handle::from_file(staged)? != identity || stamp != saved.source.stamp {
         return Err(ArchiveError::DestinationChanged);
     }
-    let state = Arc::get_mut(&mut saved.source_state)
-        .ok_or_else(|| ArchiveError::Io("saved ZIP still has an active reader".into()))?;
-    state.path.clone_from(&target.path);
-    saved.source = target.path.to_string_lossy().into_owned();
+    saved.source.path.clone_from(&target.path);
     reader.check()?;
     staging.publish()?;
     // The file is published. A late cancel cannot undo the result.
@@ -368,18 +309,22 @@ fn rewrite(
         && let Ok(published) = Handle::from_file(file.into_std())
         && published == identity
     {
-        state.identity = published;
+        saved.source.identity = published;
     }
-    Ok(SavedZip {
-        report: ZipEditReport {
-            destination: saved.source.clone(),
+    Ok(WrittenArchive {
+        report: EditReport {
+            destination: saved.source.path.to_string_lossy().into_owned(),
             entries_removed: removed.len(),
             entries_renamed: renamed_count,
             entries_retained: usize::from(count),
             bytes_written,
             retained_crc32_verified: true,
         },
-        snapshot: saved,
+        metadata_revision: hex(&saved.source.fingerprint),
+        contents: saved.contents,
+        policy,
+        disabled: Vec::new(), // The checked output uses the classic ZIP layout.
+        session: Arc::new(saved.source),
     })
 }
 

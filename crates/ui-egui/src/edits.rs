@@ -2,7 +2,9 @@ use std::collections::{BTreeSet, VecDeque};
 use std::path::PathBuf;
 use std::sync::Arc;
 
-use arcforge_core::archive::{ArchiveError, ArchiveSnapshot, EntryId, ZipEdits, ZipRenames};
+use arcforge_core::archive::{
+    ArchiveEdits, ArchiveError, ArchiveSnapshot, EditReport, EntryId, Renames,
+};
 
 use super::jobs::{PreparedDocument, Task, ViewMode, ViewRow};
 use super::{ArchiveWorkspace, NativePickerPurpose, RowKey, archive_label};
@@ -26,7 +28,7 @@ pub(super) enum EditAction {
 #[derive(Clone, Default)]
 pub(super) struct EditHistory {
     pub removed: BTreeSet<EntryId>,
-    renamed: ZipRenames,
+    renamed: Renames,
     undo: VecDeque<EditBatch>,
     redo: Vec<EditBatch>,
     undo_bytes: usize,
@@ -86,8 +88,8 @@ impl FolderRelocation {
 }
 
 impl EditHistory {
-    pub fn changes(&self) -> ZipEdits<'_> {
-        ZipEdits {
+    pub fn changes(&self) -> ArchiveEdits<'_> {
+        ArchiveEdits {
             removed: &self.removed,
             renamed: &self.renamed,
         }
@@ -122,7 +124,7 @@ impl EditHistory {
 
     pub fn rename(
         &mut self,
-        names: ZipRenames,
+        names: Renames,
         source: &ArchiveSnapshot,
         folder: Option<FolderRelocation>,
     ) -> Result<Option<FolderRelocation>, ArchiveError> {
@@ -433,7 +435,7 @@ impl ArchiveWorkspace {
 
     pub(super) fn apply_save(
         &mut self,
-        report: arcforge_core::archive::ZipEditReport,
+        report: EditReport,
         view: Result<(Arc<PreparedDocument>, Vec<ViewRow>), arcforge_core::archive::ArchiveError>,
     ) {
         match view {

@@ -1,0 +1,114 @@
+use std::sync::Arc;
+
+use serde::Serialize;
+
+/// Operations a provider can expose for a particular archive variant.
+/// These IDs are shared by discovery, open snapshots and command guards.
+#[derive(Clone, Copy, Debug, Eq, PartialEq, Serialize)]
+#[serde(rename_all = "snake_case")]
+pub enum ArchiveCapability {
+    List,
+    Info,
+    Preview,
+    Extract,
+    Delete,
+    Rename,
+    ReinterpretNames,
+    SaveCopy,
+}
+
+impl ArchiveCapability {
+    pub const fn name(self) -> &'static str {
+        match self {
+            Self::List => "list",
+            Self::Info => "info",
+            Self::Preview => "preview",
+            Self::Extract => "extract",
+            Self::Delete => "delete",
+            Self::Rename => "rename",
+            Self::ReinterpretNames => "reinterpret_names",
+            Self::SaveCopy => "save_copy",
+        }
+    }
+}
+
+/// A provider's compiled support for one format variant. An opened archive
+/// can narrow the operation list based on its actual layout.
+#[derive(Clone, Debug, Eq, PartialEq, Serialize)]
+pub struct FormatCapabilities {
+    pub id: String,
+    pub label: String,
+    pub extension: String,
+    pub operations: Vec<ArchiveCapability>,
+    pub preview_compression: Vec<String>,
+    pub extraction_compression: Vec<String>,
+    pub encrypted_content: bool,
+    pub multi_disk: bool,
+    /// Source creation or in-place modification is separate from Save Copy.
+    pub write: bool,
+}
+
+impl FormatCapabilities {
+    pub fn supports(&self, capability: ArchiveCapability) -> bool {
+        self.operations.contains(&capability)
+    }
+}
+
+/// Stable provider identity and its supported variants. Identifiers are strings
+/// so registering another adapter does not require a shared format enum change.
+#[derive(Clone, Debug, Eq, PartialEq, Serialize)]
+pub struct ProviderDescriptor {
+    pub id: String,
+    pub version: String,
+    pub variants: Vec<FormatCapabilities>,
+}
+
+/// The provider and effective capabilities bound to one opened document.
+#[derive(Clone, Debug, Eq, PartialEq, Serialize)]
+pub struct ArchiveCapabilities {
+    pub provider: String,
+    pub provider_version: String,
+    #[serde(flatten)]
+    pub format: FormatCapabilities,
+    #[serde(skip)]
+    declared_operations: Arc<[ArchiveCapability]>,
+}
+
+impl ArchiveCapabilities {
+    pub(super) fn new(provider: &ProviderDescriptor, format: FormatCapabilities) -> Self {
+        Self {
+            provider: provider.id.clone(),
+            provider_version: provider.version.clone(),
+            declared_operations: Arc::from(format.operations.as_slice()),
+            format,
+        }
+    }
+
+    pub(super) fn with_disabled(mut self, disabled: &[ArchiveCapability]) -> Self {
+        let can_save_copy = self
+            .declared_operations
+            .contains(&ArchiveCapability::SaveCopy)
+            && !disabled.contains(&ArchiveCapability::SaveCopy);
+        self.format.operations.clear();
+        self.format
+            .operations
+            .extend(
+                self.declared_operations
+                    .iter()
+                    .copied()
+                    .filter(|capability| {
+                        !disabled.contains(capability)
+                            && (can_save_copy
+                                || !matches!(
+                                    capability,
+                                    ArchiveCapability::Delete | ArchiveCapability::Rename
+                                ))
+                    }),
+            );
+        self
+    }
+
+    pub fn supports(&self, capability: ArchiveCapability) -> bool {
+        self.format.supports(capability)
+    }
+}

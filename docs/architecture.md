@@ -38,15 +38,35 @@ Filesystem Favorites use a separate worker for actual platform Desktop, Document
 
 ## Shared operations
 
-Commands have stable identities and explicit availability. The GUI and CLI consume the same registry; unsupported operations remain unsupported in both interfaces. A placeholder panel or catalog entry is not evidence that an archive format or operation works.
+The command catalog reports features implemented by ArcForge. `ProviderRegistry` supplies the capabilities for each format variant. When a file opens, the provider can narrow the capabilities for that document. The GUI uses the resulting snapshot to enable its controls, and the shared operations enforce the same capabilities before reading or writing. The CLI returns a structured `unsupported` error for an available command that the opened archive cannot perform.
 
-The current ZIP provider is in `crates/core/src/archive`. The desktop and CLI use its `open_archive`, `reinterpret`, `preview_entry`, and `extract_archive` operations. Future provider integrations also belong behind core-facing interfaces. Each provider must expose operation-specific capabilities: listing, extraction, creation, editing, testing, encryption, and volume handling. Do not infer write support from a file extension or read support.
+| Scope | Source | Example |
+| --- | --- | --- |
+| Compiled variants | `ArchiveProvider::descriptor` in `doctor --json` | Classic ZIP advertises rename, deletion and Save Copy. ZIP64 advertises listing, metadata, name interpretation, preview and extraction. |
+| Open archive | `ArchiveSnapshot::capabilities` in `list --json` and `info --json` | The ZIP adapter checks its actual footer, central records and layout size before enabling copy edits. |
+| Selected entry or edit | `ArchiveSession` checks | ZIP checks the actual entry's codec and encryption for reads, and comment compatibility for a UTF-8 rename. Shared extraction and name checks validate paths and collisions. |
 
-The current document contains immutable archive metadata and filename policy. Changing filename interpretation preserves entry IDs and source bytes; it is not a staged content edit. The planned editing model will stage edits, expose undo, and commit a validated replacement without losing the source archive on failure. Extraction uses a validated plan, bounded streaming, progress events, and precise partial-output reporting; it never modifies the source archive.
+ZIP64 variant identity follows the ZIP64 footer or ZIP64 placeholders in the central directory. A classic directory can contain a record whose local header uses ZIP64. Save Copy checks retained local records during preflight. It can remove such a record when the remaining records can be verified and preserved.
+
+Registry selection reads at most 512 prefix bytes from the authorized regular file and charges them to the read budget. A recognizer nominates an adapter, which receives the same file handle, rewound. Zero or multiple matches produce an explicit error. Each adapter performs full validation after selection. Formats and codecs have string IDs owned by the adapter descriptor. The filename extension is a presentation hint.
+
+```mermaid
+flowchart TD
+    Registry["Provider registry"] --> Snapshot["Opened archive"]
+    Snapshot --> Check{"Operation available?"}
+    Check -->|"Yes"| Session["Provider session"]
+    Check -->|"No"| Unsupported["Unsupported error"]
+```
+
+`ArchiveSession` pins source state for the life of the snapshot, including during filename reinterpretation and staged renames. Entry IDs are dense and scoped to the snapshot. The host owns selection, edit history and extraction placement. Adapters write verified entry streams into host-owned sinks. The built-in ZIP adapter owns ZIP record validation, decoding, bounded reads and the verified Save Copy transaction. Save Copy keeps the provider and format variant and returns a new snapshot with the copy's capabilities.
+
+### External provider boundary
+
+An external integration can register a host-side `ArchiveProvider` adapter and return an `ArchiveSession` for each opened source. The adapter can translate the shared operations to a negotiated worker protocol. The protocol would carry stable IDs, capability declarations, bounded metadata and entry streams, limits, cancellation and typed errors. The host would own input authorization, destination placement, secret handling and publication. The in-process Rust interfaces are implementation contracts. [Issue #114](https://github.com/stokaro/arcforge/issues/114) tracks version negotiation, execution isolation and loading. [Issue #42](https://github.com/stokaro/arcforge/issues/42) tracks the broader registry and entry model.
 
 ## Document generations and background results
 
-The desktop implements this snapshot/generation approach adapted from [hiewbie](hiewbie-reuse.md). `ArchiveSnapshot` owns metadata and source state; its per-open identity and central-directory entry IDs remain stable during reinterpretation. The UI advances a checked generation on open, close, and interpretation changes, and gives each request a separate checked identity. It applies a completion only when the exact generation/request ticket is current, and preview results must also match the selected entry.
+The desktop implements this snapshot/generation approach adapted from [hiewbie](hiewbie-reuse.md). `ArchiveSnapshot` owns metadata and a provider session. Its per-open identity and entry IDs remain stable during reinterpretation. The UI advances a checked generation on open, close, and interpretation changes, and gives each request a separate checked identity. It applies a completion only when the exact generation/request ticket is current, and preview results must also match the selected entry.
 
 One persistent worker performs archive reads, search/cache preparation, filename reinterpretation, bounded previews, extraction, staged editing and Save As. Request and reply channels are bounded; the UI retains at most one latest pending request and cancels superseded work. Prepared names, folder paths, and preview rows have explicit limits and are rendered through virtualized lists. PNG/JPEG pixel decoding runs on that worker after core payload verification, with input/dimension/output limits; the UI only uploads the prepared image texture. Read-only cancellation invalidates its ticket without blocking the UI. Extraction keeps an exclusive ticket until its terminal report arrives: Open, Close, reinterpretation, and superseding reads cannot discard a job that has published files. Cancel requests cooperative termination and keeps progress/report state attached; a completed extraction is not changed to cancellation by a late request. The source and resource limits are documented in [the ZIP contract](zip-browser.md).
 

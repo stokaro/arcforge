@@ -1,4 +1,4 @@
-use arcforge_core::archive::{EntryKind, NameState};
+use arcforge_core::archive::{EntryAccess, EntryKind, NameState};
 
 use super::{ArchiveWorkspace, RowKey, WorkspaceCommand, jobs::PreparedDocument};
 
@@ -67,11 +67,13 @@ impl ArchiveWorkspace {
                 }
                 ui.separator();
             } else if let Some(entry) = file.filter(|entry| !entry.is_directory) {
-                let can_open = state.can_preview
+                let can_open = state.can_extract_selected
                     && entry.kind == EntryKind::File
                     && entry.name.state == NameState::Resolved
-                    && !entry.encrypted
-                    && matches!(entry.compression_method, 0 | 8);
+                    && document
+                        .snapshot
+                        .check_entry(EntryAccess::Extract, entry.id)
+                        .is_ok();
                 if menu_action(ui, can_open, "Open in Default App") {
                     self.open_file(entry.id, ui.ctx());
                 }

@@ -37,7 +37,7 @@ cargo xtask package
 - CLI help, version, command discovery, capability diagnostics, `list`, `info`, `preview`, `extract`, `delete` and `rename`, including JSON output.
 - Rust build orchestration, enforced dependency boundaries, portable packaging, and a six-target native CI matrix.
 
-`doctor` reports compiled capabilities. Creating new archives, adding and replacing entries, and saving in place remain in the M1 roadmap. ZIP64 supports browsing and extraction. Further filename-encoding work is tracked in [issue #7](https://github.com/stokaro/arcforge/issues/7).
+`doctor --json` reports compiled capabilities per format variant. `info ARCHIVE --json` reports the provider and operations for that archive. ZIP64 supports browsing and extraction. Classic ZIP also supports staged delete, rename and Save As. Creating new archives, adding and replacing entries, and saving in place remain in the M1 roadmap. [Provider architecture](docs/architecture.md#shared-operations) · [Filename encoding roadmap](https://github.com/stokaro/arcforge/issues/7)
 
 ## Workspace
 

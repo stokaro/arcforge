@@ -9,6 +9,7 @@ pub(super) struct Footer {
     pub directory_offset: u64,
     pub directory_size: u64,
     pub count: u64,
+    pub has_zip64: bool,
     pub eocd_offset: u64,
     pub comment: Vec<u8>,
 }
@@ -188,6 +189,7 @@ pub(super) fn preflight(
         directory_offset,
         directory_size,
         count,
+        has_zip64,
         eocd_offset,
         comment,
     })

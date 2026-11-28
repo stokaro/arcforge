@@ -4,13 +4,14 @@ use std::time::{Duration, Instant};
 use zip::ZipReadOptions;
 
 use super::super::{
-    ArchiveError, ArchiveLimits, ArchiveSnapshot, CancellationToken, EntryId, EntryKind,
-    StreamLimits, StreamProgress, StreamTotals, StreamedEntry,
+    ArchiveError, ArchiveLimits, CancellationToken, EntryId, EntryKind, EntryStream,
+    FilenamePolicy, StreamLimits, StreamProgress, StreamTotals, StreamedEntry,
 };
 use super::io::BudgetReader;
 use super::{
-    ProviderRecord, check_source_identity, encrypted, entry_kind, open_source_reader,
-    pin_data_start, validate_descriptor, validate_local, validate_policy, verify_source,
+    ProviderRecord, SourceState, check_source_identity, encrypted, entry_kind, open_source_reader,
+    pin_data_start, supports_codec, validate_descriptor, validate_local, validate_policy,
+    verify_source,
 };
 
 const OUTPUT_CHUNK: usize = 16 * 1024;
@@ -22,8 +23,9 @@ const OUTPUT_CHUNK: usize = 16 * 1024;
 /// validates that entry; `finish` is required to validate the complete source
 /// metadata again before the caller reports operation success.
 #[derive(Debug)]
-pub struct ArchiveStream<'a> {
-    snapshot: &'a ArchiveSnapshot,
+pub(super) struct ZipStream<'a> {
+    source: &'a SourceState,
+    policy: &'a FilenamePolicy,
     reader: BudgetReader,
     limits: StreamLimits,
     cancel: CancellationToken,
@@ -33,27 +35,26 @@ pub struct ArchiveStream<'a> {
     failure: Option<ArchiveError>,
 }
 
-pub fn begin_stream<'a>(
-    snapshot: &'a ArchiveSnapshot,
+pub(super) fn begin_zip_stream<'a>(
+    source: &'a SourceState,
+    policy: &'a FilenamePolicy,
     limits: &StreamLimits,
     cancel: &CancellationToken,
-) -> Result<ArchiveStream<'a>, ArchiveError> {
+) -> Result<ZipStream<'a>, ArchiveError> {
     let started = Instant::now();
     check_control(cancel, started, limits.operation_timeout)?;
-    validate_policy(
-        &snapshot.policy,
-        Some(snapshot.source_state.records.len() as u64),
-    )?;
+    validate_policy(policy, Some(source.records.len() as u64))?;
     let read_limits = ArchiveLimits {
         max_read_bytes: limits.max_read_bytes,
         operation_timeout: limits.operation_timeout,
         ..ArchiveLimits::default()
     };
-    let mut reader = open_source_reader(&snapshot.source_state, &read_limits, cancel)?;
-    verify_source(&mut reader, &snapshot.source_state)?;
+    let mut reader = open_source_reader(source, &read_limits, cancel)?;
+    verify_source(&mut reader, source)?;
     check_control(cancel, started, limits.operation_timeout)?;
-    Ok(ArchiveStream {
-        snapshot,
+    Ok(ZipStream {
+        source,
+        policy,
         reader,
         limits: limits.clone(),
         cancel: cancel.clone(),
@@ -64,7 +65,7 @@ pub fn begin_stream<'a>(
     })
 }
 
-impl ArchiveStream<'_> {
+impl ZipStream<'_> {
     /// Copy a complete regular file, or verify an empty directory with a sink.
     /// Every error poisons the session. No later call can report success after a
     /// failed CRC, cancellation, source conflict or sink write.
@@ -100,7 +101,7 @@ impl ArchiveStream<'_> {
             return Err(error.clone());
         }
         self.check()?;
-        verify_source(&mut self.reader, &self.snapshot.source_state)?;
+        verify_source(&mut self.reader, self.source)?;
         self.check()?;
         Ok(self.totals())
     }
@@ -117,11 +118,8 @@ impl ArchiveStream<'_> {
         progress: &mut dyn FnMut(StreamProgress),
     ) -> Result<StreamedEntry, ArchiveError> {
         self.check()?;
-        let source = &self.snapshot.source_state;
-        let record = usize::try_from(entry_id)
-            .ok()
-            .and_then(|index| source.records.get(index))
-            .ok_or(ArchiveError::EntryNotFound(entry_id))?;
+        let source = self.source;
+        let record = source.record(entry_id)?;
         let raw = &record.raw;
         check_streamable(record)?;
         if self.entries >= self.limits.max_entries {
@@ -142,7 +140,7 @@ impl ArchiveStream<'_> {
             ));
         }
         check_source_identity(&self.reader, &source.path, &source.identity, &source.stamp)?;
-        let choice = self.snapshot.policy.choice_for(entry_id);
+        let choice = self.policy.choice_for(entry_id);
         let local = validate_local(
             &mut self.reader,
             record,
@@ -275,6 +273,25 @@ impl ArchiveStream<'_> {
     }
 }
 
+impl EntryStream for ZipStream<'_> {
+    fn copy_entry(
+        &mut self,
+        entry: EntryId,
+        sink: &mut dyn Write,
+        progress: &mut dyn FnMut(StreamProgress),
+    ) -> Result<StreamedEntry, ArchiveError> {
+        self.copy_entry(entry, sink, progress)
+    }
+
+    fn totals(&self) -> StreamTotals {
+        self.totals()
+    }
+
+    fn finish(self: Box<Self>) -> Result<StreamTotals, ArchiveError> {
+        (*self).finish()
+    }
+}
+
 pub(super) fn check_streamable(record: &ProviderRecord) -> Result<(), ArchiveError> {
     let raw = &record.raw;
     match entry_kind(record) {
@@ -297,7 +314,7 @@ pub(super) fn check_streamable(record: &ProviderRecord) -> Result<(), ArchiveErr
             "encrypted entries cannot be streamed".into(),
         ));
     }
-    if !matches!(raw.method(), 0 | 8) {
+    if !supports_codec(raw.method()) {
         return Err(ArchiveError::Unsupported(format!(
             "streaming supports Stored (0) and Deflate (8), entry uses method {}",
             raw.method()

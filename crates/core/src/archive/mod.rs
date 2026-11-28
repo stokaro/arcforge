@@ -1,31 +1,38 @@
 //! Archive snapshots and operations shared by the GUI and standalone CLI.
 
+mod capabilities;
 mod destination;
 mod editing;
 mod extraction;
 mod names;
 mod provider;
+mod registry;
 
 #[cfg(test)]
 mod provider_tests;
 
-pub use editing::{ZipEdits, ZipRenameTarget, ZipRenames, plan_zip_rename, project_zip_names};
+pub use capabilities::*;
+pub use editing::{ArchiveEdits, RenameTarget, Renames, plan_rename, project_names};
+pub use editing::{
+    ArchiveEdits as ZipEdits, RenameTarget as ZipRenameTarget, Renames as ZipRenames,
+    plan_rename as plan_zip_rename, project_names as project_zip_names,
+};
 pub use extraction::*;
 pub use names::*;
-pub use provider::{
-    ArchiveStream, SavedZip, ZipEditReport, begin_stream, open_archive, preview_entry, reinterpret,
-    save_zip_edits, save_zip_without_entries, supports_zip_removal,
+pub use registry::*;
+pub use registry::{
+    save_archive_copy as save_zip_edits, save_without_entries as save_zip_without_entries,
 };
 
 use std::fmt;
-use std::path::Path;
+use std::path::{Path, PathBuf};
 use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::time::Duration;
 
 use serde::Serialize;
 
-/// Central-directory ordinal, scoped to one `ArchiveSnapshot::id`.
+/// Provider record ordinal, scoped to one `ArchiveSnapshot::id`.
 pub type EntryId = u64;
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq, Serialize)]
@@ -74,15 +81,97 @@ pub struct ArchiveSnapshot {
     pub comment_hex: String,
     pub warnings: Vec<String>,
     pub policy: FilenamePolicy,
+    capabilities: ArchiveCapabilities,
     #[serde(skip)]
-    source_state: Arc<provider::SourceState>,
+    path: PathBuf,
+    #[serde(skip)]
+    session: Arc<dyn ArchiveSession>,
 }
 
 impl ArchiveSnapshot {
+    fn from_parts(
+        id: String,
+        path: PathBuf,
+        metadata_revision: String,
+        contents: ArchiveContents,
+        policy: FilenamePolicy,
+        capabilities: ArchiveCapabilities,
+        session: Arc<dyn ArchiveSession>,
+    ) -> Self {
+        let ArchiveContents {
+            entries,
+            compressed_size,
+            uncompressed_size,
+            comment_hex,
+            warnings,
+        } = contents;
+        Self {
+            id,
+            metadata_revision,
+            source: path.to_string_lossy().into_owned(),
+            entries,
+            compressed_size,
+            uncompressed_size,
+            comment_hex,
+            warnings,
+            policy,
+            capabilities,
+            path,
+            session,
+        }
+    }
+
     /// Original native path; the display/JSON path is never reopened instead.
     pub fn path(&self) -> &Path {
-        &self.source_state.path
+        &self.path
     }
+
+    pub fn capabilities(&self) -> &ArchiveCapabilities {
+        &self.capabilities
+    }
+
+    pub fn require(&self, capability: ArchiveCapability) -> Result<(), ArchiveError> {
+        if self.capabilities.supports(capability) {
+            Ok(())
+        } else {
+            Err(ArchiveError::Unsupported(format!(
+                "{} does not support {}",
+                self.capabilities.format.label,
+                capability.name()
+            )))
+        }
+    }
+
+    pub fn entry(&self, id: EntryId) -> Option<&ArchiveEntry> {
+        self.entries
+            .get(usize::try_from(id).ok()?)
+            .filter(|entry| entry.id == id)
+    }
+}
+
+#[derive(Clone, Debug, Serialize)]
+pub struct EditReport {
+    pub destination: String,
+    pub entries_removed: usize,
+    pub entries_renamed: usize,
+    pub entries_retained: usize,
+    pub bytes_written: u64,
+    pub retained_crc32_verified: bool,
+}
+
+#[derive(Debug)]
+pub struct SavedArchive {
+    pub report: EditReport,
+    /// The verified copy, associated with its published native path.
+    pub snapshot: ArchiveSnapshot,
+}
+
+pub type SavedZip = SavedArchive;
+pub type ZipEditReport = EditReport;
+
+pub fn supports_zip_removal(snapshot: &ArchiveSnapshot) -> bool {
+    snapshot.capabilities.format.id == "zip"
+        && snapshot.capabilities.supports(ArchiveCapability::Delete)
 }
 
 #[derive(Clone, Debug, Serialize)]
@@ -220,7 +309,7 @@ impl fmt::Display for ArchiveError {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         match self {
             Self::Io(message) => write!(f, "archive I/O failed: {message}"),
-            Self::InvalidArchive(message) => write!(f, "invalid ZIP archive: {message}"),
+            Self::InvalidArchive(message) => write!(f, "invalid archive: {message}"),
             Self::Unsupported(message) => write!(f, "unsupported archive operation: {message}"),
             Self::LimitExceeded(message) => write!(f, "archive limit exceeded: {message}"),
             Self::Cancelled => f.write_str("archive operation cancelled"),

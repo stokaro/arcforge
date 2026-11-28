@@ -24,9 +24,10 @@ use std::sync::Arc;
 use std::task::{Context as TaskContext, Poll, Wake, Waker};
 
 use arcforge_core::archive::{
-    ArchiveEntry, ArchiveError, CancellationToken, EntryId, EntryKind, ExtractionLimits,
-    ExtractionPhase, ExtractionProgress, ExtractionReport, ExtractionSelection, ExtractionStatus,
-    FilenameChoice, FilenameEncoding, FilenamePolicy, NameProvenance, NameState, escape_display,
+    ArchiveCapability, ArchiveEntry, ArchiveError, CancellationToken, EntryAccess, EntryId,
+    EntryKind, ExtractionLimits, ExtractionPhase, ExtractionProgress, ExtractionReport,
+    ExtractionSelection, ExtractionStatus, FilenameChoice, FilenameEncoding, FilenamePolicy,
+    NameProvenance, NameState, escape_display,
 };
 use arcforge_core::{Availability, COMMANDS, VERSION};
 use edits::{DiscardAction, EditAction};
@@ -324,7 +325,12 @@ impl ArchiveWorkspace {
         let has_archive = self.document.is_some();
         let ready = has_archive && !self.blocks_selection && !self.source_changed && idle;
         let can_history = has_archive && idle && !self.blocks_selection;
-        let editable = self.document.as_ref().is_some_and(|doc| doc.editable);
+        let supports = |capability| {
+            self.document
+                .as_ref()
+                .is_some_and(|doc| doc.snapshot.capabilities().supports(capability))
+        };
+        let can_extract = ready && supports(ArchiveCapability::Extract);
         let dirty = self.has_staged_edits();
         ToolbarState {
             title: self.document.as_ref().map_or_else(
@@ -332,8 +338,10 @@ impl ArchiveWorkspace {
                 |document| archive_label(document.snapshot.path()),
             ),
             dirty,
-            can_delete: ready && editable && self.selection_count() > 0,
-            can_rename: ready && editable && self.rename_selection_available(),
+            can_delete: ready && supports(ArchiveCapability::Delete) && self.selection_count() > 0,
+            can_rename: ready
+                && supports(ArchiveCapability::Rename)
+                && self.rename_selection_available(),
             can_undo: can_history
                 && self
                     .document
@@ -344,17 +352,18 @@ impl ArchiveWorkspace {
                     .document
                     .as_ref()
                     .is_some_and(|doc| doc.edits.can_redo()),
-            can_save_as: ready && dirty && editable,
+            can_save_as: ready && dirty && supports(ArchiveCapability::SaveCopy),
             can_open: idle,
             can_close: has_archive && idle,
-            can_extract_all: ready
+            can_extract_all: can_extract
                 && self
                     .document
                     .as_ref()
                     .is_some_and(|doc| doc.totals.entries != 0 || !dirty),
-            can_extract_selected: ready && self.selection_count() > 0,
+            can_extract_selected: can_extract && self.selection_count() > 0,
             can_test: false,
             can_preview: ready
+                && supports(ArchiveCapability::Preview)
                 && self
                     .selected
                     .and_then(|id| self.document.as_ref()?.entry(id))
@@ -622,14 +631,23 @@ impl ArchiveWorkspace {
                 self.error = Some(format!("Could not open the file chooser: {error}"));
                 return;
             }
+            let save_format = self
+                .document
+                .as_ref()
+                .map(|doc| &doc.snapshot.capabilities().format);
             let mut dialog =
                 rfd::AsyncFileDialog::new()
                     .set_parent(parent)
                     .set_title(match purpose {
-                        NativePickerPurpose::OpenArchive => "Open archive",
-                        NativePickerPurpose::SaveAs => "Save ZIP As",
+                        NativePickerPurpose::OpenArchive => "Open archive".to_owned(),
+                        NativePickerPurpose::SaveAs => {
+                            format!(
+                                "Save {} As",
+                                save_format.map_or("Archive", |format| format.label.as_str())
+                            )
+                        }
                         NativePickerPurpose::ExtractionParent { .. } => {
-                            "Choose a folder for extraction"
+                            "Choose a folder for extraction".to_owned()
                         }
                     });
             let archive_directory = self
@@ -653,7 +671,7 @@ impl ArchiveWorkspace {
                 match purpose {
                     NativePickerPurpose::OpenArchive => Box::pin(dialog.pick_file()),
                     NativePickerPurpose::SaveAs => {
-                        let Some(document) = &self.document else {
+                        let (Some(document), Some(format)) = (&self.document, save_format) else {
                             return;
                         };
                         let stem = document
@@ -663,8 +681,15 @@ impl ArchiveWorkspace {
                             .unwrap_or(OsStr::new("Archive"));
                         Box::pin(
                             dialog
-                                .add_filter("ZIP archive", &["zip"])
-                                .set_file_name(format!("{} edited.zip", stem.to_string_lossy()))
+                                .add_filter(
+                                    format!("{} archive", format.label),
+                                    &[&format.extension],
+                                )
+                                .set_file_name(format!(
+                                    "{} edited.{}",
+                                    stem.to_string_lossy(),
+                                    format.extension
+                                ))
                                 .save_file(),
                         )
                     }
@@ -936,10 +961,7 @@ impl ArchiveWorkspace {
                     self.preview_hex = preview.text_rows.is_none();
                     self.preview_show_image = preview.image.is_some();
                     self.preview_texture = None;
-                    self.status = format!(
-                        "Previewed {} bytes · CRC32 verified",
-                        preview.preview.bytes.len()
-                    );
+                    self.status = format!("Previewed {}", preview_summary(&preview.preview));
                     self.preview = Some(preview);
                 }
             }
@@ -1333,6 +1355,13 @@ impl ArchiveWorkspace {
         let Some(document) = self.document.clone() else {
             return;
         };
+        if !document
+            .snapshot
+            .capabilities()
+            .supports(ArchiveCapability::ReinterpretNames)
+        {
+            return;
+        }
         if !self.next_generation() {
             return;
         }
@@ -1362,7 +1391,7 @@ impl ArchiveWorkspace {
         let (Some(document), Some(entry)) = (self.document.clone(), self.selected) else {
             return;
         };
-        if self.source_changed || self.blocks_selection || !self.workspace_idle() {
+        if !self.toolbar_state().can_preview {
             return;
         }
         self.clear_preview();
@@ -1385,6 +1414,10 @@ impl ArchiveWorkspace {
             .entry(entry)
             .is_some_and(|entry| !entry.is_directory)
         {
+            return;
+        }
+        if let Err(error) = document.snapshot.check_entry(EntryAccess::Extract, entry) {
+            self.error = Some(error.to_string());
             return;
         }
         self.submit(
@@ -1436,7 +1469,11 @@ impl ArchiveWorkspace {
         if !self.workspace_idle() || self.blocks_selection || self.source_changed {
             return;
         }
-        if self.document.is_none() {
+        if !self.document.as_ref().is_some_and(|doc| {
+            doc.snapshot
+                .capabilities()
+                .supports(ArchiveCapability::Extract)
+        }) {
             return;
         }
         if scope == ExtractionScope::All && !self.toolbar_state().can_extract_all {
@@ -2918,12 +2955,9 @@ impl ArchiveWorkspace {
             return;
         }
         ui.label(
-            egui::RichText::new(format!(
-                "{} bytes · CRC32 verified",
-                preview.preview.bytes.len()
-            ))
-            .small()
-            .color(quiet_color(ui)),
+            egui::RichText::new(preview_summary(&preview.preview))
+                .small()
+                .color(quiet_color(ui)),
         );
         if !self.preview_hex && preview.text_limited {
             ui.small("Text view capped; the hex view contains the full checked payload.");
@@ -4311,6 +4345,15 @@ fn bounded_display(value: &str) -> String {
         display.push('…');
     }
     display
+}
+
+fn preview_summary(preview: &arcforge_core::archive::EntryPreview) -> String {
+    let verification = if preview.crc32_verified {
+        " · CRC32 verified"
+    } else {
+        ""
+    };
+    format!("{} bytes{verification}", preview.bytes.len())
 }
 
 fn archive_label(path: &Path) -> String {
