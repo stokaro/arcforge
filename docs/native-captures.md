@@ -156,8 +156,16 @@ Both scenes independently verify the original fixture SHA-256 and record
 and original SHA-256, with a final unchanged-source check. Selection must resolve
 the local name without staging archive edits. The capture gate records
 `filename_selection_identity_preserved` only after these identity checks pass.
-These are required new scenes; this documentation does not claim a native run has
-already passed. Inspect the completed run's actual images and readiness records.
+The [filename evidence gallery](../screenshots/zip-name-evidence/README.md)
+records successful capture and visual inspection of both scenes across seven
+OS/architecture variants in [run 46168077422](https://github.com/stokaro/arcforge/actions/runs/46168077422),
+attempt 1. All 14 images and their artifact/source/fixture/identity records were
+checked. macOS images include actual native window chrome; Windows/Linux images
+are native application client-area captures. The recorded clean source is
+`d23e61408a033ad28688d7e5b435f13062d4ff62`; the gallery and final acceptance record
+were added in a later evidence-only documentation update. See the
+[verification record](verification/zip-filename-evidence.md#native-acceptance) for
+the source-tree equivalence, runtime coverage and remaining evidence limits.
 
 Readiness depends on the selected entry, snapshot identity, finished worker,
 matching preview, CRC verification, and a prepared image texture where relevant.
