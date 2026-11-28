@@ -9,10 +9,6 @@ mod stream;
 
 #[cfg(test)]
 pub(super) use rewrite::rewrite_for_test as save_with_publish_hook;
-pub use rewrite::{
-    SavedZip, ZipEditReport, save_zip_edits, save_zip_without_entries, supports_zip_removal,
-};
-pub use stream::{ArchiveStream, begin_stream};
 
 use std::collections::BTreeMap;
 use std::fmt::Write as _;
@@ -20,8 +16,7 @@ use std::fs::{self, File, Metadata};
 use std::io::{Read, Seek, SeekFrom};
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
-use std::sync::atomic::{AtomicU64, Ordering};
-use std::time::{Instant, SystemTime, UNIX_EPOCH};
+use std::time::{Instant, SystemTime};
 
 use same_file::Handle;
 use sha2::{Digest, Sha256};
@@ -30,9 +25,10 @@ use zip::unstable::read::ZipIterable;
 use zip::{HasZipMetadata, ZipReadOptions};
 
 use super::{
-    ArchiveEntry, ArchiveError, ArchiveLimits, ArchiveSnapshot, CancellationToken, EntryId,
-    EntryKind, EntryPreview, FilenameChoice, FilenamePolicy, NameProvenance, NameState,
-    resolve_name,
+    ArchiveCapability, ArchiveContents, ArchiveEdits, ArchiveEntry, ArchiveError, ArchiveLimits,
+    ArchiveSession, ArchiveStream, CancellationToken, EntryAccess, EntryId, EntryKind,
+    EntryPreview, FilenameChoice, FilenamePolicy, FormatCapabilities, NameProvenance, NameState,
+    OpenedArchive, ProviderDescriptor, ProviderSource, StreamLimits, WrittenArchive, resolve_name,
 };
 use headers::{
     CentralRecord, Footer, checked_end, invalid, preflight, read_central, u16_at, u32_at, u64_at,
@@ -40,11 +36,91 @@ use headers::{
 };
 use io::BudgetReader;
 
-static SNAPSHOT_SEQUENCE: AtomicU64 = AtomicU64::new(0);
+const CODECS: &[(u16, &str)] = &[(0, "stored"), (8, "deflate")];
+const EDITING: &[ArchiveCapability] = &[
+    ArchiveCapability::Delete,
+    ArchiveCapability::Rename,
+    ArchiveCapability::SaveCopy,
+];
+
+pub(super) struct ZipProvider;
+
+impl super::ArchiveProvider for ZipProvider {
+    fn descriptor(&self) -> ProviderDescriptor {
+        let read = vec![
+            ArchiveCapability::List,
+            ArchiveCapability::Info,
+            ArchiveCapability::Preview,
+            ArchiveCapability::Extract,
+            ArchiveCapability::ReinterpretNames,
+        ];
+        let codecs: Vec<_> = CODECS.iter().map(|&(_, name)| name.to_owned()).collect();
+        let zip = FormatCapabilities {
+            id: "zip".into(),
+            label: "ZIP".into(),
+            extension: "zip".into(),
+            operations: read.iter().chain(EDITING).copied().collect(),
+            preview_compression: codecs.clone(),
+            extraction_compression: codecs,
+            encrypted_content: false,
+            multi_disk: false,
+            write: false,
+        };
+        let zip64 = FormatCapabilities {
+            id: "zip64".into(),
+            label: "ZIP64".into(),
+            operations: read,
+            ..zip.clone()
+        };
+        ProviderDescriptor {
+            id: "zip-rs".into(),
+            version: "9.8.2".into(),
+            variants: vec![zip, zip64],
+        }
+    }
+
+    fn recognizes(&self, prefix: &[u8]) -> bool {
+        matches!(
+            prefix.get(..4),
+            Some(b"PK\x03\x04" | b"PK\x05\x06" | b"PK\x06\x06" | b"PK\x07\x08")
+        )
+    }
+
+    fn open(
+        &self,
+        source: ProviderSource,
+        policy: &FilenamePolicy,
+        limits: &ArchiveLimits,
+        cancel: &CancellationToken,
+    ) -> Result<OpenedArchive, ArchiveError> {
+        let opened = read_zip(
+            source,
+            policy,
+            limits,
+            cancel,
+            #[cfg(test)]
+            None,
+        )?;
+        let zip64 = opened.source.uses_zip64();
+        let variant = if zip64 { "zip64" } else { "zip" };
+        let disabled = if !zip64 && opened.source.footer.file_len >= u64::from(u32::MAX) {
+            EDITING.to_vec()
+        } else {
+            Vec::new()
+        };
+        Ok(OpenedArchive {
+            format: variant.into(),
+            metadata_revision: hex(&opened.source.fingerprint),
+            contents: opened.contents,
+            disabled,
+            session: Arc::new(opened.source),
+        })
+    }
+}
 
 #[derive(Debug)]
-pub(super) struct SourceState {
-    pub path: PathBuf,
+struct SourceState {
+    path: PathBuf,
     // Keeping this original handle alive prevents filesystem identity reuse.
     identity: Handle,
     stamp: SourceStamp,
@@ -53,22 +129,37 @@ pub(super) struct SourceState {
     records: Vec<ProviderRecord>,
 }
 
+impl SourceState {
+    fn record(&self, id: EntryId) -> Result<&ProviderRecord, ArchiveError> {
+        usize::try_from(id)
+            .ok()
+            .and_then(|index| self.records.get(index))
+            .ok_or(ArchiveError::EntryNotFound(id))
+    }
+
+    fn uses_zip64(&self) -> bool {
+        self.footer.has_zip64
+            || self.records.iter().any(|record| {
+                let central = &record.raw.header;
+                [20, 24, 42]
+                    .iter()
+                    .any(|&field| u32_at(central, field) == u32::MAX)
+                    || u16_at(central, 34) == u16::MAX
+            })
+    }
+
+    fn can_save_copy(&self) -> bool {
+        self.footer.file_len < u64::from(u32::MAX) && !self.uses_zip64()
+    }
+}
+
 #[derive(Debug)]
 struct ProviderRecord {
     raw: CentralRecord,
     metadata: OwnedZipFileEntry,
 }
 
-pub(super) fn validate_rename_comment(
-    snapshot: &ArchiveSnapshot,
-    id: EntryId,
-) -> Result<(), ArchiveError> {
-    let raw = &snapshot
-        .source_state
-        .records
-        .get(id as usize)
-        .ok_or(ArchiveError::EntryNotFound(id))?
-        .raw;
+fn validate_rename_comment(raw: &CentralRecord, id: EntryId) -> Result<(), ArchiveError> {
     // EFS covers both the filename and entry comment. Legacy ASCII bytes
     // survive that transition only when there is no different Unicode comment.
     let compatible = if raw.flags() & (1 << 11) != 0 {
@@ -125,21 +216,9 @@ impl SourceStamp {
     }
 }
 
-/// Open a metadata snapshot without decompressing entries or modifying the source.
-pub fn open_archive(
-    path: &Path,
-    policy: &FilenamePolicy,
-    limits: &ArchiveLimits,
-    cancel: &CancellationToken,
-) -> Result<ArchiveSnapshot, ArchiveError> {
-    #[cfg(test)]
-    {
-        open_archive_impl(path, policy, limits, cancel, None)
-    }
-    #[cfg(not(test))]
-    {
-        open_archive_impl(path, policy, limits, cancel)
-    }
+struct OpenedZip {
+    source: SourceState,
+    contents: ArchiveContents,
 }
 
 #[cfg(test)]
@@ -159,26 +238,27 @@ pub(super) fn open_archive_with_metadata_hook(
     limits: &ArchiveLimits,
     cancel: &CancellationToken,
     hook: MetadataMutationHook<'_>,
-) -> Result<ArchiveSnapshot, ArchiveError> {
-    open_archive_impl(path, policy, limits, cancel, Some(hook))
+) -> Result<(), ArchiveError> {
+    read_zip(
+        ProviderSource::open(path)?,
+        policy,
+        limits,
+        cancel,
+        Some(hook),
+    )
+    .map(|_| ())
 }
 
-fn open_archive_impl(
-    path: &Path,
+fn read_zip(
+    source: ProviderSource,
     policy: &FilenamePolicy,
     limits: &ArchiveLimits,
     cancel: &CancellationToken,
     #[cfg(test)] mutation_hook: Option<MetadataMutationHook<'_>>,
-) -> Result<ArchiveSnapshot, ArchiveError> {
+) -> Result<OpenedZip, ArchiveError> {
     cancel.check()?;
     validate_policy(policy, None)?;
-    let path = if path.is_absolute() {
-        path.to_path_buf()
-    } else {
-        std::env::current_dir()?.join(path)
-    };
-    SourceStamp::from_metadata(fs::metadata(&path)?)?;
-    let file = File::open(&path)?;
+    let ProviderSource { path, file } = source;
     let stamp = SourceStamp::from_metadata(file.metadata()?)?;
     let identity = Handle::from_file(file.try_clone()?)?;
     let mut reader = BudgetReader::new(file, stamp.len, limits, cancel);
@@ -261,84 +341,102 @@ fn open_archive_impl(
     }
     check_source_identity(files.reader_mut(), &path, &identity, &stamp)?;
     let name_timeout = files.reader_mut().remaining_time();
-    let source_state = Arc::new(SourceState {
-        path,
-        identity,
-        stamp,
-        fingerprint,
-        footer,
-        records,
-    });
     let (entries, compressed_size, uncompressed_size) =
-        build_entries(&source_state.records, policy, cancel, name_timeout)?;
-    let sequence = SNAPSHOT_SEQUENCE
-        .try_update(Ordering::Relaxed, Ordering::Relaxed, |value| {
-            value.checked_add(1)
-        })
-        .map_err(|_| ArchiveError::LimitExceeded("snapshot identifier space exhausted".into()))?;
-    let timestamp = SystemTime::now()
-        .duration_since(UNIX_EPOCH)
-        .unwrap_or_default()
-        .as_nanos();
-    let id = format!("{:x}-{timestamp:x}-{sequence:x}", std::process::id());
-    Ok(ArchiveSnapshot {
-        id,
-        metadata_revision: hex(&source_state.fingerprint),
-        source: source_state.path.to_string_lossy().into_owned(),
-        entries,
-        compressed_size,
-        uncompressed_size,
-        comment_hex: hex(&source_state.footer.comment),
-        warnings: snapshot_warnings(),
-        policy: policy.clone(),
-        source_state,
+        build_entries(&records, policy, cancel, name_timeout)?;
+    Ok(OpenedZip {
+        contents: ArchiveContents {
+            entries,
+            compressed_size,
+            uncompressed_size,
+            comment_hex: hex(&footer.comment),
+            warnings: snapshot_warnings(),
+        },
+        source: SourceState {
+            path,
+            identity,
+            stamp,
+            fingerprint,
+            footer,
+            records,
+        },
     })
 }
 
-/// Reinterpret retained original filename bytes without reopening or rewriting files.
-/// Snapshot and entry identities stay unchanged, including after name collisions.
-pub fn reinterpret(
-    snapshot: &ArchiveSnapshot,
-    policy: &FilenamePolicy,
-    cancel: &CancellationToken,
-) -> Result<ArchiveSnapshot, ArchiveError> {
-    cancel.check()?;
-    validate_policy(policy, Some(snapshot.source_state.records.len() as u64))?;
-    let (entries, compressed_size, uncompressed_size) = build_entries(
-        &snapshot.source_state.records,
-        policy,
-        cancel,
-        ArchiveLimits::default().operation_timeout,
-    )?;
-    Ok(ArchiveSnapshot {
-        id: snapshot.id.clone(),
-        metadata_revision: hex(&snapshot.source_state.fingerprint),
-        source: snapshot.source.clone(),
-        entries,
-        compressed_size,
-        uncompressed_size,
-        comment_hex: hex(&snapshot.source_state.footer.comment),
-        warnings: snapshot_warnings(),
-        policy: policy.clone(),
-        source_state: Arc::clone(&snapshot.source_state),
-    })
+impl ArchiveSession for SourceState {
+    fn check_entry(&self, access: EntryAccess, id: EntryId) -> Result<(), ArchiveError> {
+        let record = self.record(id)?;
+        match access {
+            EntryAccess::Preview => check_previewable(record),
+            EntryAccess::Extract => stream::check_streamable(record),
+        }
+    }
+
+    fn reinterpret(
+        &self,
+        policy: &FilenamePolicy,
+        cancel: &CancellationToken,
+    ) -> Result<Vec<ArchiveEntry>, ArchiveError> {
+        validate_policy(policy, Some(self.records.len() as u64))?;
+        let (entries, _, _) = build_entries(
+            &self.records,
+            policy,
+            cancel,
+            ArchiveLimits::default().operation_timeout,
+        )?;
+        Ok(entries)
+    }
+
+    fn preview(
+        &self,
+        entry: EntryId,
+        policy: &FilenamePolicy,
+        limits: &ArchiveLimits,
+        cancel: &CancellationToken,
+    ) -> Result<EntryPreview, ArchiveError> {
+        preview_zip_entry(self, self.record(entry)?, entry, policy, limits, cancel)
+    }
+
+    fn begin_stream<'a>(
+        &'a self,
+        policy: &'a FilenamePolicy,
+        limits: &StreamLimits,
+        cancel: &CancellationToken,
+    ) -> Result<ArchiveStream<'a>, ArchiveError> {
+        Ok(Box::new(stream::begin_zip_stream(
+            self, policy, limits, cancel,
+        )?))
+    }
+
+    fn check_rename(&self, id: EntryId, _name: &str) -> Result<(), ArchiveError> {
+        validate_rename_comment(&self.record(id)?.raw, id)
+    }
+
+    fn save_copy(
+        &self,
+        policy: &FilenamePolicy,
+        edits: ArchiveEdits<'_>,
+        destination: &Path,
+        limits: &StreamLimits,
+        cancel: &CancellationToken,
+    ) -> Result<WrittenArchive, ArchiveError> {
+        rewrite::rewrite(
+            self,
+            policy,
+            edits,
+            destination,
+            limits,
+            cancel,
+            #[cfg(test)]
+            || {},
+        )
+    }
 }
 
-/// Read one complete small Stored/Deflate payload. Success requires matching
-/// local metadata, output size, CRC at EOF, and unchanged source observations.
-pub fn preview_entry(
-    snapshot: &ArchiveSnapshot,
-    entry_id: EntryId,
-    limits: &ArchiveLimits,
-    cancel: &CancellationToken,
-) -> Result<EntryPreview, ArchiveError> {
-    cancel.check()?;
-    let source = &snapshot.source_state;
-    let record = usize::try_from(entry_id)
-        .ok()
-        .and_then(|index| source.records.get(index))
-        .ok_or(ArchiveError::EntryNotFound(entry_id))?;
-    let raw = &record.raw;
+fn supports_codec(method: u16) -> bool {
+    CODECS.iter().any(|&(id, _)| id == method)
+}
+
+fn check_previewable(record: &ProviderRecord) -> Result<(), ArchiveError> {
     if is_directory(record) {
         return Err(ArchiveError::Unsupported(
             "directories have no file preview".into(),
@@ -349,12 +447,26 @@ pub fn preview_entry(
             "encrypted entry previews are not implemented".into(),
         ));
     }
-    if !matches!(raw.method(), 0 | 8) {
+    if !supports_codec(record.raw.method()) {
         return Err(ArchiveError::Unsupported(format!(
             "preview supports Stored (0) and Deflate (8), entry uses method {}",
-            raw.method(),
+            record.raw.method(),
         )));
     }
+    Ok(())
+}
+
+/// Read one complete small Stored/Deflate payload. Success requires matching
+/// local metadata, output size, CRC at EOF, and unchanged source observations.
+fn preview_zip_entry(
+    source: &SourceState,
+    record: &ProviderRecord,
+    entry_id: EntryId,
+    policy: &FilenamePolicy,
+    limits: &ArchiveLimits,
+    cancel: &CancellationToken,
+) -> Result<EntryPreview, ArchiveError> {
+    let raw = &record.raw;
     if raw.size > limits.max_preview_bytes {
         return Err(ArchiveError::LimitExceeded(format!(
             "entry needs {} bytes; whole-entry preview limit is {} bytes",
@@ -380,7 +492,7 @@ pub fn preview_entry(
     }
     let mut reader = open_source_reader(source, limits, cancel)?;
     verify_source(&mut reader, source)?;
-    let choice = snapshot.policy.choice_for(entry_id);
+    let choice = policy.choice_for(entry_id);
     let local = validate_local(
         &mut reader,
         record,

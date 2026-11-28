@@ -1,0 +1,482 @@
+//! Provider selection and operation dispatch shared by the frontend entry points.
+
+use std::collections::BTreeSet;
+use std::fmt;
+use std::fs::{self, File};
+use std::io::{Read, Seek, Write};
+use std::path::{Path, PathBuf};
+use std::sync::atomic::{AtomicU64, Ordering};
+use std::sync::{Arc, OnceLock};
+use std::time::{Instant, SystemTime, UNIX_EPOCH};
+
+use super::{
+    ArchiveCapabilities, ArchiveCapability, ArchiveEdits, ArchiveEntry, ArchiveError,
+    ArchiveLimits, ArchiveSnapshot, CancellationToken, EditReport, EntryId, EntryPreview,
+    FilenamePolicy, ProviderDescriptor, Renames, SavedArchive, StreamLimits, StreamProgress,
+    StreamTotals, StreamedEntry,
+};
+
+const PROBE_BYTES: usize = 512;
+static SNAPSHOT_SEQUENCE: AtomicU64 = AtomicU64::new(0);
+
+/// An authorized regular file and its absolute native path. The selected
+/// provider receives the same open handle from which detection read its prefix.
+pub struct ProviderSource {
+    pub path: PathBuf,
+    pub file: File,
+}
+
+impl ProviderSource {
+    pub(super) fn open(path: &Path) -> Result<Self, ArchiveError> {
+        fn require_file(metadata: fs::Metadata) -> Result<(), ArchiveError> {
+            if metadata.is_file() {
+                Ok(())
+            } else {
+                Err(ArchiveError::Unsupported(
+                    "source is not a regular file".into(),
+                ))
+            }
+        }
+        let path = if path.is_absolute() {
+            path.to_owned()
+        } else {
+            std::env::current_dir()?.join(path)
+        };
+        require_file(fs::metadata(&path)?)?;
+        let file = File::open(&path)?;
+        require_file(file.metadata()?)?;
+        Ok(Self { path, file })
+    }
+}
+
+/// Metadata carried by an adapter. Entry IDs are dense snapshot-local ordinals.
+#[derive(Debug)]
+pub struct ArchiveContents {
+    pub entries: Vec<ArchiveEntry>,
+    pub compressed_size: u64,
+    pub uncompressed_size: u64,
+    pub comment_hex: String,
+    pub warnings: Vec<String>,
+}
+
+pub struct OpenedArchive {
+    pub format: String,
+    pub metadata_revision: String,
+    pub contents: ArchiveContents,
+    pub disabled: Vec<ArchiveCapability>,
+    pub session: Arc<dyn ArchiveSession>,
+}
+
+/// A provider-verified, published copy in the same format variant.
+#[derive(Debug)]
+pub struct WrittenArchive {
+    pub report: EditReport,
+    pub metadata_revision: String,
+    pub contents: ArchiveContents,
+    pub policy: FilenamePolicy,
+    pub disabled: Vec<ArchiveCapability>,
+    pub session: Arc<dyn ArchiveSession>,
+}
+
+/// Trusted in-process adapter interface. A future external provider can sit
+/// behind an adapter implementing this contract. Rust trait objects stay here.
+pub trait ArchiveProvider: Send + Sync {
+    fn descriptor(&self) -> ProviderDescriptor;
+
+    /// Recognition from at most 512 source bytes. Full validation belongs to open.
+    fn recognizes(&self, prefix: &[u8]) -> bool;
+
+    fn open(
+        &self,
+        source: ProviderSource,
+        policy: &FilenamePolicy,
+        limits: &ArchiveLimits,
+        cancel: &CancellationToken,
+    ) -> Result<OpenedArchive, ArchiveError>;
+}
+
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub enum EntryAccess {
+    Preview,
+    Extract,
+}
+
+impl EntryAccess {
+    const fn capability(self) -> ArchiveCapability {
+        match self {
+            Self::Preview => ArchiveCapability::Preview,
+            Self::Extract => ArchiveCapability::Extract,
+        }
+    }
+}
+
+/// A provider's source state pinned for this document's lifetime. Checks called
+/// by the UI use retained metadata. Reads and writes run in the archive worker.
+pub trait ArchiveSession: fmt::Debug + Send + Sync {
+    fn check_entry(&self, access: EntryAccess, _id: EntryId) -> Result<(), ArchiveError> {
+        Err(unavailable(access.capability()))
+    }
+
+    fn reinterpret(
+        &self,
+        _policy: &FilenamePolicy,
+        _cancel: &CancellationToken,
+    ) -> Result<Vec<ArchiveEntry>, ArchiveError> {
+        Err(unavailable(ArchiveCapability::ReinterpretNames))
+    }
+
+    fn preview(
+        &self,
+        _entry: EntryId,
+        _policy: &FilenamePolicy,
+        _limits: &ArchiveLimits,
+        _cancel: &CancellationToken,
+    ) -> Result<EntryPreview, ArchiveError> {
+        Err(unavailable(ArchiveCapability::Preview))
+    }
+
+    fn begin_stream<'a>(
+        &'a self,
+        _policy: &'a FilenamePolicy,
+        _limits: &StreamLimits,
+        _cancel: &CancellationToken,
+    ) -> Result<ArchiveStream<'a>, ArchiveError> {
+        Err(unavailable(ArchiveCapability::Extract))
+    }
+
+    fn check_rename(&self, _entry: EntryId, _name: &str) -> Result<(), ArchiveError> {
+        Err(unavailable(ArchiveCapability::Rename))
+    }
+
+    /// Verify the proposed copy before publication. Successful return is the
+    /// commit point for the caller, including when cancellation arrives late.
+    fn save_copy(
+        &self,
+        _policy: &FilenamePolicy,
+        _edits: ArchiveEdits<'_>,
+        _destination: &Path,
+        _limits: &StreamLimits,
+        _cancel: &CancellationToken,
+    ) -> Result<WrittenArchive, ArchiveError> {
+        Err(unavailable(ArchiveCapability::SaveCopy))
+    }
+}
+
+fn unavailable(capability: ArchiveCapability) -> ArchiveError {
+    ArchiveError::Unsupported(format!("provider does not implement {}", capability.name()))
+}
+
+pub trait EntryStream {
+    /// Write a complete verified entry to the caller's sink. An error poisons
+    /// the stream. The caller owns placement, flushing and partial reports.
+    fn copy_entry(
+        &mut self,
+        entry: EntryId,
+        sink: &mut dyn Write,
+        progress: &mut dyn FnMut(StreamProgress),
+    ) -> Result<StreamedEntry, ArchiveError>;
+
+    fn totals(&self) -> StreamTotals;
+
+    /// Revalidate the source before reporting operation success.
+    fn finish(self: Box<Self>) -> Result<StreamTotals, ArchiveError>;
+}
+
+pub type ArchiveStream<'a> = Box<dyn EntryStream + 'a>;
+
+struct RegisteredProvider {
+    descriptor: ProviderDescriptor,
+    adapter: Box<dyn ArchiveProvider>,
+}
+
+#[derive(Default)]
+pub struct ProviderRegistry {
+    providers: Vec<RegisteredProvider>,
+}
+
+impl ProviderRegistry {
+    /// Create a configurable registry containing the compiled adapters.
+    pub fn with_builtins() -> Self {
+        let mut registry = Self::default();
+        registry
+            .register(super::provider::ZipProvider)
+            .expect("valid built-in ZIP descriptor");
+        registry
+    }
+
+    pub fn register(
+        &mut self,
+        adapter: impl ArchiveProvider + 'static,
+    ) -> Result<(), ArchiveError> {
+        let descriptor = adapter.descriptor();
+        if self
+            .providers
+            .iter()
+            .any(|item| item.descriptor.id == descriptor.id)
+        {
+            return Err(ArchiveError::Unsupported(format!(
+                "provider {} is already registered",
+                descriptor.id
+            )));
+        }
+        let mut variants = BTreeSet::new();
+        if descriptor
+            .variants
+            .iter()
+            .any(|variant| !variants.insert(&variant.id))
+        {
+            return Err(ArchiveError::Unsupported(format!(
+                "provider {} has duplicate format IDs",
+                descriptor.id
+            )));
+        }
+        self.providers.push(RegisteredProvider {
+            descriptor,
+            adapter: Box::new(adapter),
+        });
+        Ok(())
+    }
+
+    pub fn descriptors(&self) -> impl Iterator<Item = &ProviderDescriptor> {
+        self.providers.iter().map(|item| &item.descriptor)
+    }
+
+    pub fn open(
+        &self,
+        path: &Path,
+        policy: &FilenamePolicy,
+        limits: &ArchiveLimits,
+        cancel: &CancellationToken,
+    ) -> Result<ArchiveSnapshot, ArchiveError> {
+        let started = Instant::now();
+        cancel.check()?;
+        policy.validate().map_err(ArchiveError::Unsupported)?;
+        let mut source = ProviderSource::open(path)?;
+        let mut prefix = [0; PROBE_BYTES];
+        let length = source.file.metadata()?.len().min(PROBE_BYTES as u64);
+        let mut limits = limits.clone();
+        limits.max_read_bytes = limits
+            .max_read_bytes
+            .checked_sub(length)
+            .ok_or_else(|| ArchiveError::LimitExceeded("format detection input bytes".into()))?;
+        let prefix = &mut prefix[..length as usize];
+        source.file.read_exact(prefix)?;
+        source.file.rewind()?;
+        cancel.check()?;
+        let mut matching = self
+            .providers
+            .iter()
+            .filter(|item| item.adapter.recognizes(prefix));
+        let item = matching.next().ok_or_else(|| {
+            ArchiveError::Unsupported("no registered provider recognized this archive".into())
+        })?;
+        if matching.next().is_some() {
+            return Err(ArchiveError::Unsupported(
+                "more than one provider recognized this archive".into(),
+            ));
+        }
+        limits.operation_timeout = limits
+            .operation_timeout
+            .checked_sub(started.elapsed())
+            .filter(|remaining| !remaining.is_zero())
+            .ok_or_else(|| ArchiveError::LimitExceeded("format detection time".into()))?;
+        let path = source.path.clone();
+        let opened = item.adapter.open(source, policy, &limits, cancel)?;
+        let format = item
+            .descriptor
+            .variants
+            .iter()
+            .find(|variant| variant.id == opened.format)
+            .cloned()
+            .ok_or_else(|| {
+                ArchiveError::InvalidArchive(format!(
+                    "provider {} returned an undeclared format",
+                    item.descriptor.id
+                ))
+            })?;
+        let capabilities =
+            ArchiveCapabilities::new(&item.descriptor, format).with_disabled(&opened.disabled);
+        cancel.check()?;
+        validate_entry_ids(&opened.contents.entries)?;
+        Ok(ArchiveSnapshot::from_parts(
+            snapshot_id()?,
+            path,
+            opened.metadata_revision,
+            opened.contents,
+            policy.clone(),
+            capabilities,
+            opened.session,
+        ))
+    }
+}
+
+pub fn builtin_registry() -> &'static ProviderRegistry {
+    static REGISTRY: OnceLock<ProviderRegistry> = OnceLock::new();
+    REGISTRY.get_or_init(ProviderRegistry::with_builtins)
+}
+
+pub fn open_archive(
+    path: &Path,
+    policy: &FilenamePolicy,
+    limits: &ArchiveLimits,
+    cancel: &CancellationToken,
+) -> Result<ArchiveSnapshot, ArchiveError> {
+    builtin_registry().open(path, policy, limits, cancel)
+}
+
+pub(super) fn snapshot_id() -> Result<String, ArchiveError> {
+    let sequence = SNAPSHOT_SEQUENCE
+        .try_update(Ordering::Relaxed, Ordering::Relaxed, |value| {
+            value.checked_add(1)
+        })
+        .map_err(|_| ArchiveError::LimitExceeded("snapshot identifier space exhausted".into()))?;
+    let timestamp = SystemTime::now()
+        .duration_since(UNIX_EPOCH)
+        .unwrap_or_default()
+        .as_nanos();
+    Ok(format!(
+        "{:x}-{timestamp:x}-{sequence:x}",
+        std::process::id()
+    ))
+}
+
+fn validate_entry_ids(entries: &[ArchiveEntry]) -> Result<(), ArchiveError> {
+    if entries
+        .iter()
+        .enumerate()
+        .any(|(index, entry)| entry.id != index as EntryId)
+    {
+        return Err(ArchiveError::InvalidArchive(
+            "provider returned unstable entry IDs".into(),
+        ));
+    }
+    Ok(())
+}
+
+pub fn reinterpret(
+    snapshot: &ArchiveSnapshot,
+    policy: &FilenamePolicy,
+    cancel: &CancellationToken,
+) -> Result<ArchiveSnapshot, ArchiveError> {
+    cancel.check()?;
+    snapshot.require(ArchiveCapability::ReinterpretNames)?;
+    let entries = snapshot.session.reinterpret(policy, cancel)?;
+    validate_entry_ids(&entries)?;
+    if entries.len() != snapshot.entries.len() {
+        return Err(ArchiveError::InvalidArchive(
+            "provider changed the entry count during filename interpretation".into(),
+        ));
+    }
+    Ok(ArchiveSnapshot::from_parts(
+        snapshot.id.clone(),
+        snapshot.path.clone(),
+        snapshot.metadata_revision.clone(),
+        ArchiveContents {
+            entries,
+            compressed_size: snapshot.compressed_size,
+            uncompressed_size: snapshot.uncompressed_size,
+            comment_hex: snapshot.comment_hex.clone(),
+            warnings: snapshot.warnings.clone(),
+        },
+        policy.clone(),
+        snapshot.capabilities.clone(),
+        Arc::clone(&snapshot.session),
+    ))
+}
+
+pub fn preview_entry(
+    snapshot: &ArchiveSnapshot,
+    entry: EntryId,
+    limits: &ArchiveLimits,
+    cancel: &CancellationToken,
+) -> Result<EntryPreview, ArchiveError> {
+    cancel.check()?;
+    snapshot.check_entry(EntryAccess::Preview, entry)?;
+    snapshot
+        .session
+        .preview(entry, &snapshot.policy, limits, cancel)
+}
+
+pub fn begin_stream<'a>(
+    snapshot: &'a ArchiveSnapshot,
+    limits: &StreamLimits,
+    cancel: &CancellationToken,
+) -> Result<ArchiveStream<'a>, ArchiveError> {
+    cancel.check()?;
+    snapshot.require(ArchiveCapability::Extract)?;
+    snapshot
+        .session
+        .begin_stream(&snapshot.policy, limits, cancel)
+}
+
+pub fn save_archive_copy(
+    snapshot: &ArchiveSnapshot,
+    edits: ArchiveEdits<'_>,
+    destination: &Path,
+    limits: &StreamLimits,
+    cancel: &CancellationToken,
+) -> Result<SavedArchive, ArchiveError> {
+    cancel.check()?;
+    snapshot.require(ArchiveCapability::SaveCopy)?;
+    if !edits.removed.is_empty() {
+        snapshot.require(ArchiveCapability::Delete)?;
+    }
+    if !edits.renamed.is_empty() {
+        snapshot.require(ArchiveCapability::Rename)?;
+    }
+    super::editing::validate_names(snapshot, edits, None, cancel)?;
+    let id = snapshot_id()?;
+    if destination.as_os_str().is_empty() {
+        return Err(ArchiveError::InvalidDestination(
+            "choose a new archive filename under an existing parent".into(),
+        ));
+    }
+    let destination = if destination.is_absolute() {
+        destination.to_owned()
+    } else {
+        std::env::current_dir()?.join(destination)
+    };
+    let saved =
+        snapshot
+            .session
+            .save_copy(&snapshot.policy, edits, &destination, limits, cancel)?;
+    Ok(SavedArchive {
+        report: saved.report,
+        snapshot: ArchiveSnapshot::from_parts(
+            id,
+            destination,
+            saved.metadata_revision,
+            saved.contents,
+            saved.policy,
+            snapshot.capabilities.clone().with_disabled(&saved.disabled),
+            saved.session,
+        ),
+    })
+}
+
+pub fn save_without_entries(
+    snapshot: &ArchiveSnapshot,
+    removed: &BTreeSet<EntryId>,
+    destination: &Path,
+    limits: &StreamLimits,
+    cancel: &CancellationToken,
+) -> Result<SavedArchive, ArchiveError> {
+    save_archive_copy(
+        snapshot,
+        ArchiveEdits {
+            removed,
+            renamed: &Renames::new(),
+        },
+        destination,
+        limits,
+        cancel,
+    )
+}
+
+impl ArchiveSnapshot {
+    pub fn check_entry(&self, access: EntryAccess, id: EntryId) -> Result<(), ArchiveError> {
+        self.require(access.capability())?;
+        self.entry(id).ok_or(ArchiveError::EntryNotFound(id))?;
+        self.session.check_entry(access, id)
+    }
+}

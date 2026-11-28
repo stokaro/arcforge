@@ -6,11 +6,11 @@ use std::sync::mpsc::{self, Receiver, SyncSender, TryRecvError, TrySendError};
 use std::sync::{Arc, Mutex};
 
 use arcforge_core::archive::{
-    ArchiveEntry, ArchiveError, ArchiveLimits, ArchiveSnapshot, CancellationToken, EntryId,
-    EntryPreview, ExtractionLimits, ExtractionProgress, ExtractionReport, ExtractionSelection,
-    FilenamePolicy, StreamLimits, ZipEditReport, ZipRenameTarget, extract_archive, open_archive,
-    plan_zip_rename, preview_entry, project_zip_names, reinterpret, save_zip_edits,
-    supports_zip_removal,
+    ArchiveCapability, ArchiveEntry, ArchiveError, ArchiveLimits, ArchiveSnapshot,
+    CancellationToken, EditReport, EntryId, EntryPreview, ExtractionLimits, ExtractionProgress,
+    ExtractionReport, ExtractionSelection, FilenamePolicy, RenameTarget, StreamLimits,
+    extract_archive, open_archive, plan_rename, preview_entry, project_names, reinterpret,
+    save_archive_copy,
 };
 
 use super::RowKey;
@@ -69,7 +69,6 @@ pub(super) struct PreparedDocument {
     pub snapshot: Arc<ArchiveSnapshot>,
     pub edits: EditHistory,
     pub renamed_count: usize,
-    pub editable: bool,
     pub totals: FolderTotals,
     pub folders: Vec<String>,
     pub folder_totals: Vec<FolderTotals>,
@@ -91,7 +90,7 @@ impl PreparedDocument {
         edits: EditHistory,
         cancel: &CancellationToken,
     ) -> Result<Self, ArchiveError> {
-        let snapshot = project_zip_names(&source, edits.changes(), cancel)?;
+        let snapshot = project_names(&source, edits.changes(), cancel)?;
         let mut folders = BTreeSet::new();
         let mut folder_bytes = 0;
         let mut key_bytes = 0usize;
@@ -214,7 +213,6 @@ impl PreparedDocument {
                 .then_with(|| right.folder.is_some().cmp(&left.folder.is_some()))
         });
         Ok(Self {
-            editable: supports_zip_removal(&source),
             source,
             snapshot,
             edits,
@@ -229,14 +227,10 @@ impl PreparedDocument {
     }
 
     pub fn entry(&self, id: EntryId) -> Option<&ArchiveEntry> {
-        // Provider identities are central-directory ordinals; still verify the match.
         if self.edits.removed.contains(&id) {
             return None;
         }
-        self.snapshot
-            .entries
-            .get(usize::try_from(id).ok()?)
-            .filter(|entry| entry.id == id)
+        self.snapshot.entry(id)
     }
 
     pub fn filter(
@@ -549,7 +543,7 @@ pub(super) enum Completed {
         relocation: Option<FolderRelocation>,
     },
     Saved {
-        report: ZipEditReport,
+        report: EditReport,
         view: Result<(Arc<PreparedDocument>, Vec<ViewRow>), ArchiveError>,
     },
 }
@@ -789,6 +783,7 @@ fn execute(
             let mut edits = document.edits.clone();
             let relocation = match action {
                 EditAction::Delete { ids, folders } => {
+                    document.snapshot.require(ArchiveCapability::Delete)?;
                     edits.delete(document.expand_selection(
                         ids.clone(),
                         folders.clone(),
@@ -803,15 +798,13 @@ fn execute(
                                 .entry(*id)
                                 .ok_or(ArchiveError::EntryNotFound(*id))?;
                             (
-                                ZipRenameTarget::Entry(*id),
+                                RenameTarget::Entry(*id),
                                 entry.is_directory.then_some(entry.name.display.as_str()),
                             )
                         }
-                        RowKey::Folder(path) => {
-                            (ZipRenameTarget::Folder(path), Some(path.as_str()))
-                        }
+                        RowKey::Folder(path) => (RenameTarget::Folder(path), Some(path.as_str())),
                     };
-                    let names = plan_zip_rename(
+                    let names = plan_rename(
                         &document.snapshot,
                         &edits.removed,
                         target,
@@ -858,7 +851,7 @@ fn execute(
             document,
             destination,
         } => {
-            let saved = save_zip_edits(
+            let saved = save_archive_copy(
                 &document.source,
                 document.edits.changes(),
                 destination,

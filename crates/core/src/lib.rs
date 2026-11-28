@@ -4,6 +4,7 @@ pub mod archive;
 
 use std::fmt;
 
+use archive::{ArchiveCapability, FormatCapabilities, ProviderDescriptor, builtin_registry};
 use serde::Serialize;
 
 pub const VERSION: &str = env!("CARGO_PKG_VERSION");
@@ -112,6 +113,18 @@ pub enum ArchiveOperation {
 }
 
 impl ArchiveOperation {
+    pub const fn capability(self) -> Option<ArchiveCapability> {
+        match self {
+            Self::List => Some(ArchiveCapability::List),
+            Self::Info => Some(ArchiveCapability::Info),
+            Self::Preview => Some(ArchiveCapability::Preview),
+            Self::Extract => Some(ArchiveCapability::Extract),
+            Self::Delete => Some(ArchiveCapability::Delete),
+            Self::Rename => Some(ArchiveCapability::Rename),
+            Self::Create | Self::Test | Self::Update | Self::Convert | Self::Hash => None,
+        }
+    }
+
     pub const fn name(self) -> &'static str {
         match self {
             Self::List => "list",
@@ -176,51 +189,78 @@ pub const fn application_info() -> ApplicationInfo {
     }
 }
 
-#[derive(Clone, Copy, Debug, Eq, PartialEq, Serialize)]
+#[derive(Clone, Debug, Eq, PartialEq, Serialize)]
 pub struct ProviderCapabilities {
-    pub name: &'static str,
-    pub version: &'static str,
-    pub formats: &'static [&'static str],
-    pub operations: &'static [&'static str],
-    pub preview_compression: &'static [&'static str],
-    pub extraction_compression: &'static [&'static str],
+    pub name: String,
+    pub version: String,
+    pub formats: Vec<String>,
+    /// Compatibility summary across all variants. Consult `variants` when
+    /// checking support for an individual format.
+    pub operations: Vec<&'static str>,
+    pub preview_compression: Vec<String>,
+    pub extraction_compression: Vec<String>,
     pub encrypted_content: bool,
     pub multi_disk: bool,
     /// Whether the source archive can be created or modified.
     pub write: bool,
+    pub variants: Vec<FormatCapabilities>,
 }
 
-pub const PROVIDERS: &[ProviderCapabilities] = &[ProviderCapabilities {
-    name: "zip-rs",
-    version: "9.8.2",
-    formats: &["zip", "zip64"],
-    operations: &["list", "info", "preview", "extract", "delete", "rename"],
-    preview_compression: &["stored", "deflate"],
-    extraction_compression: &["stored", "deflate"],
-    encrypted_content: false,
-    multi_disk: false,
-    write: false,
-}];
+impl From<&ProviderDescriptor> for ProviderCapabilities {
+    fn from(provider: &ProviderDescriptor) -> Self {
+        let variants = &provider.variants;
+        let operations = COMMANDS
+            .iter()
+            .filter_map(|command| match Command::parse(command.name) {
+                Ok(Command::Archive(operation)) => operation.capability(),
+                _ => None,
+            })
+            .filter(|&capability| variants.iter().any(|variant| variant.supports(capability)))
+            .map(ArchiveCapability::name)
+            .collect();
+        Self {
+            name: provider.id.clone(),
+            version: provider.version.clone(),
+            formats: variants.iter().map(|variant| variant.id.clone()).collect(),
+            operations,
+            preview_compression: unique(variants.iter().flat_map(|v| &v.preview_compression)),
+            extraction_compression: unique(variants.iter().flat_map(|v| &v.extraction_compression)),
+            encrypted_content: variants.iter().any(|v| v.encrypted_content),
+            multi_disk: variants.iter().any(|v| v.multi_disk),
+            write: variants.iter().any(|v| v.write),
+            variants: variants.clone(),
+        }
+    }
+}
 
-#[derive(Clone, Copy, Debug, Eq, PartialEq, Serialize)]
+fn unique<'a>(items: impl Iterator<Item = &'a String>) -> Vec<String> {
+    let mut seen = std::collections::BTreeSet::new();
+    items.filter(|&item| seen.insert(item)).cloned().collect()
+}
+
+#[derive(Clone, Debug, Eq, PartialEq, Serialize)]
 pub struct DiagnosticReport {
     pub application: ApplicationInfo,
     pub ready_for_archive_operations: bool,
     pub archive_provider_count: usize,
-    pub supported_archive_formats: &'static [&'static str],
-    pub providers: &'static [ProviderCapabilities],
+    pub supported_archive_formats: Vec<String>,
+    pub providers: Vec<ProviderCapabilities>,
     pub os: &'static str,
     pub architecture: &'static str,
     pub scope: &'static str,
 }
 
-pub const fn diagnostics() -> DiagnosticReport {
+pub fn diagnostics() -> DiagnosticReport {
+    let providers: Vec<_> = builtin_registry()
+        .descriptors()
+        .map(ProviderCapabilities::from)
+        .collect();
     DiagnosticReport {
         application: application_info(),
-        ready_for_archive_operations: true,
-        archive_provider_count: PROVIDERS.len(),
-        supported_archive_formats: &["zip", "zip64"],
-        providers: PROVIDERS,
+        ready_for_archive_operations: !providers.is_empty(),
+        archive_provider_count: providers.len(),
+        supported_archive_formats: unique(providers.iter().flat_map(|provider| &provider.formats)),
+        providers,
         os: std::env::consts::OS,
         architecture: std::env::consts::ARCH,
         scope: "ZIP listing, metadata, bounded previews and streamed extraction into a new directory. Delete and rename save a verified classic ZIP copy to a new filename. Extraction requires resolved safe paths and rejects links, special files, collisions and encrypted content. Compiled capabilities only.",
@@ -265,14 +305,9 @@ pub fn execute(command: Command) -> Result<CommandResult, CommandError> {
         Command::Version => Ok(CommandResult::Version(application_info())),
         Command::Commands => Ok(CommandResult::Commands(COMMANDS)),
         Command::Doctor => Ok(CommandResult::Doctor(diagnostics())),
-        Command::Archive(
-            operation @ (ArchiveOperation::List
-            | ArchiveOperation::Info
-            | ArchiveOperation::Preview
-            | ArchiveOperation::Extract
-            | ArchiveOperation::Delete
-            | ArchiveOperation::Rename),
-        ) => Err(CommandError::ArgumentsRequired(operation.name())),
+        Command::Archive(operation) if operation.capability().is_some() => {
+            Err(CommandError::ArgumentsRequired(operation.name()))
+        }
         Command::Archive(operation) => Err(CommandError::NotImplemented(operation.name())),
     }
 }

@@ -738,6 +738,64 @@ fn zip64_metadata_and_small_payloads_are_supported() {
     assert_eq!(snapshot.entries[0].size, 19);
     assert_eq!(snapshot.entries[0].local_header_offset, 0);
     assert_eq!(preview(&snapshot, 0).bytes, b"small ZIP64 payload");
+    assert_eq!(snapshot.capabilities().format.id, "zip64");
+    assert!(snapshot.capabilities().supports(ArchiveCapability::Extract));
+    assert!(
+        !snapshot
+            .capabilities()
+            .supports(ArchiveCapability::SaveCopy)
+    );
+}
+
+#[test]
+fn classic_directory_with_local_zip64_can_remove_but_cannot_retain_that_record() {
+    let mut entry = EntryFixture::stored(b"local64.txt", b"data");
+    let mut extra = Vec::new();
+    push16(&mut extra, 0x0001);
+    push16(&mut extra, 16);
+    push64(&mut extra, 4);
+    push64(&mut extra, 4);
+    entry.local_extra = Some(extra);
+    let other = EntryFixture::stored(b"classic.txt", b"keep this");
+    let mut fixture = zip_fixture(&[entry, other], b"");
+    fixture.bytes[4..6].copy_from_slice(&45_u16.to_le_bytes());
+    fixture.bytes[18..26].fill(0xff);
+    let central = fixture.central_headers[0];
+    fixture.bytes[central + 6..central + 8].copy_from_slice(&45_u16.to_le_bytes());
+    let file = TempArchive::new(&fixture.bytes);
+    let snapshot = file.open();
+    assert_eq!(snapshot.capabilities().format.id, "zip");
+    assert!(
+        snapshot
+            .capabilities()
+            .supports(ArchiveCapability::SaveCopy)
+    );
+    assert_eq!(preview(&snapshot, 0).bytes, b"data");
+
+    let cancel = CancellationToken::new();
+    let limits = StreamLimits::default();
+    let destination = file.directory.join("edited.zip");
+    let result = save_without_entries(
+        &snapshot,
+        &BTreeSet::from([1]),
+        &destination,
+        &limits,
+        &cancel,
+    );
+    assert!(matches!(result, Err(ArchiveError::Unsupported(_))));
+    assert!(!destination.exists());
+
+    let removed = save_without_entries(
+        &snapshot,
+        &BTreeSet::from([0]),
+        &destination,
+        &limits,
+        &cancel,
+    )
+    .expect("removing the local-only ZIP64 record keeps a valid classic record");
+    assert_eq!(removed.snapshot.entries.len(), 1);
+    assert_eq!(preview(&removed.snapshot, 0).bytes, b"keep this");
+    assert_eq!(fs::read(&file.path).unwrap(), fixture.bytes);
 }
 
 #[cfg(unix)]
@@ -1881,19 +1939,19 @@ fn rewrite_can_remove_every_record_but_refuses_zip64_and_corrupt_retained_data()
 fn cancellation_and_a_concurrent_name_claim_cannot_publish_or_overwrite_the_copy() {
     let original = zip_fixture(&[EntryFixture::stored(b"source", b"data")], b"");
     let file = TempArchive::new(&original.bytes);
-    let source = file.open();
     let path = file.directory.join("copy.zip");
     let ids = BTreeSet::from([0]);
     let limits = StreamLimits::default();
     let cancel = CancellationToken::new();
-    let result = provider::save_with_publish_hook(&source, &ids, &path, &limits, &cancel, || {
-        cancel.cancel()
-    });
+    let result =
+        provider::save_with_publish_hook(&file.path, &ids, &path, &limits, &cancel, || {
+            cancel.cancel()
+        });
     assert_eq!(result.unwrap_err(), ArchiveError::Cancelled);
     assert!(!path.exists());
     assert_eq!(fs::read_dir(&file.directory).unwrap().count(), 1);
     let result = provider::save_with_publish_hook(
-        &source,
+        &file.path,
         &ids,
         &path,
         &limits,
@@ -1910,11 +1968,10 @@ fn cancellation_and_a_concurrent_name_claim_cannot_publish_or_overwrite_the_copy
 fn rewrite_rechecks_source_metadata_before_publishing_the_verified_copy() {
     let fixture = zip_fixture(&[EntryFixture::stored(b"entry", b"data")], b"o");
     let file = TempArchive::new(&fixture.bytes);
-    let snapshot = file.open();
     let modified = fs::metadata(&file.path).unwrap().modified().unwrap();
     let destination = file.directory.join("copy.zip");
     let result = provider::save_with_publish_hook(
-        &snapshot,
+        &file.path,
         &BTreeSet::from([0]),
         &destination,
         &StreamLimits::default(),
@@ -1932,4 +1989,199 @@ fn rewrite_rechecks_source_metadata_before_publishing_the_verified_copy() {
     assert!(!destination.exists());
     assert_eq!(fs::read_dir(&file.directory).unwrap().count(), 1);
     assert_eq!(fs::read(&file.path).unwrap().last(), Some(&b'n'));
+}
+
+struct FixtureProvider;
+
+impl ArchiveProvider for FixtureProvider {
+    fn descriptor(&self) -> ProviderDescriptor {
+        ProviderDescriptor {
+            id: "fixture-adapter".into(),
+            version: "1".into(),
+            variants: vec![FormatCapabilities {
+                id: "fixture".into(),
+                label: "Fixture".into(),
+                extension: "fixture".into(),
+                operations: vec![
+                    ArchiveCapability::List,
+                    ArchiveCapability::Info,
+                    ArchiveCapability::Preview,
+                    ArchiveCapability::Extract,
+                ],
+                preview_compression: vec!["fixture-store".into()],
+                extraction_compression: vec!["fixture-store".into()],
+                encrypted_content: false,
+                multi_disk: false,
+                write: false,
+            }],
+        }
+    }
+
+    fn recognizes(&self, prefix: &[u8]) -> bool {
+        prefix.starts_with(b"fixture:")
+    }
+
+    fn open(
+        &self,
+        mut source: ProviderSource,
+        _policy: &FilenamePolicy,
+        _limits: &ArchiveLimits,
+        _cancel: &CancellationToken,
+    ) -> Result<OpenedArchive, ArchiveError> {
+        use std::io::Read;
+
+        let mut record = [0; 12];
+        source.file.read_exact(&mut record)?;
+        assert!(
+            self.recognizes(&record),
+            "detection must rewind the authorized handle"
+        );
+        let payload: [u8; 4] = record[8..].try_into().unwrap();
+        let name = b"content.txt";
+        let crc32 = crc32fast::hash(&payload);
+        Ok(OpenedArchive {
+            format: "fixture".into(),
+            metadata_revision: format!("{crc32:08x}"),
+            contents: ArchiveContents {
+                entries: vec![ArchiveEntry {
+                    id: 0,
+                    name: resolve_name(name, 0, &[], FilenameChoice::default()),
+                    raw_name_hex: "636f6e74656e742e747874".into(),
+                    raw_extra_hex: String::new(),
+                    raw_comment_hex: String::new(),
+                    flags: 0,
+                    compressed_size: 4,
+                    size: 4,
+                    compression_method: 991,
+                    crc32,
+                    kind: EntryKind::File,
+                    unix_mode: None,
+                    is_directory: false,
+                    encrypted: false,
+                    local_header_offset: 0,
+                    modified: None,
+                    warnings: Vec::new(),
+                }],
+                compressed_size: 4,
+                uncompressed_size: 4,
+                comment_hex: String::new(),
+                warnings: Vec::new(),
+            },
+            disabled: vec![ArchiveCapability::Preview],
+            session: Arc::new(FixtureSession(payload)),
+        })
+    }
+}
+
+#[derive(Debug)]
+struct FixtureSession([u8; 4]);
+
+impl ArchiveSession for FixtureSession {
+    fn check_entry(&self, access: EntryAccess, id: EntryId) -> Result<(), ArchiveError> {
+        assert_eq!(access, EntryAccess::Extract);
+        assert_eq!(id, 0);
+        Ok(())
+    }
+
+    fn begin_stream<'a>(
+        &'a self,
+        _policy: &'a FilenamePolicy,
+        _limits: &StreamLimits,
+        _cancel: &CancellationToken,
+    ) -> Result<ArchiveStream<'a>, ArchiveError> {
+        Ok(Box::new(FixtureStream {
+            data: self.0,
+            totals: StreamTotals::default(),
+        }))
+    }
+}
+
+struct FixtureStream {
+    data: [u8; 4],
+    totals: StreamTotals,
+}
+
+impl EntryStream for FixtureStream {
+    fn copy_entry(
+        &mut self,
+        entry: EntryId,
+        sink: &mut dyn Write,
+        progress: &mut dyn FnMut(StreamProgress),
+    ) -> Result<StreamedEntry, ArchiveError> {
+        assert_eq!(entry, 0);
+        sink.write_all(&self.data)?;
+        self.totals = StreamTotals {
+            entries: 1,
+            bytes_written: 4,
+            bytes_read: 4,
+        };
+        progress(StreamProgress {
+            entry_id: entry,
+            entry_bytes_written: 4,
+            total_bytes_written: 4,
+            entry_size: 4,
+        });
+        Ok(StreamedEntry {
+            entry_id: entry,
+            bytes_written: 4,
+            crc32_verified: false,
+        })
+    }
+
+    fn totals(&self) -> StreamTotals {
+        self.totals
+    }
+
+    fn finish(self: Box<Self>) -> Result<StreamTotals, ArchiveError> {
+        Ok(self.totals)
+    }
+}
+
+#[test]
+fn registered_adapter_uses_its_own_detection_metadata_capabilities_and_stream() {
+    let file = TempArchive::new(b"fixture:data");
+    let mut registry = ProviderRegistry::with_builtins();
+    registry.register(FixtureProvider).unwrap();
+    assert!(registry.register(FixtureProvider).is_err());
+    let cancel = CancellationToken::new();
+    let policy = FilenamePolicy::default();
+    let limits = ArchiveLimits::default();
+    assert!(matches!(
+        open_archive(&file.path, &policy, &limits, &cancel),
+        Err(ArchiveError::Unsupported(_))
+    ));
+    let snapshot = registry
+        .open(&file.path, &policy, &limits, &cancel)
+        .unwrap();
+    let capabilities = snapshot.capabilities();
+    assert_eq!(capabilities.provider, "fixture-adapter");
+    assert_eq!(capabilities.format.id, "fixture");
+    assert!(capabilities.supports(ArchiveCapability::Extract));
+    assert!(!capabilities.supports(ArchiveCapability::Preview));
+    assert!(
+        capabilities
+            .clone()
+            .with_disabled(&[])
+            .supports(ArchiveCapability::Preview)
+    );
+    assert!(matches!(
+        preview_entry(&snapshot, 0, &limits, &cancel),
+        Err(ArchiveError::Unsupported(_))
+    ));
+    assert_eq!(snapshot.entry(0).unwrap().compression_method, 991);
+    let destination = file.directory.join("output");
+    let report = extract_archive(
+        &snapshot,
+        &ExtractionSelection::All,
+        &destination,
+        &ExtractionLimits::default(),
+        &cancel,
+        &mut |_| {},
+    )
+    .unwrap();
+    assert_eq!(report.status, ExtractionStatus::Completed);
+    assert_eq!(report.bytes_written, 4);
+    assert!(!report.crc32_verified);
+    assert_eq!(fs::read(destination.join("content.txt")).unwrap(), b"data");
+    assert_eq!(fs::read(&file.path).unwrap(), b"fixture:data");
 }

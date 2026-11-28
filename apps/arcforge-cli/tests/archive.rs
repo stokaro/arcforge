@@ -7,6 +7,14 @@ use serde_json::{Value, json};
 
 static SEQUENCE: AtomicU64 = AtomicU64::new(0);
 
+fn fixture_bytes(hex: &str) -> Vec<u8> {
+    let hex: String = hex.split_whitespace().collect();
+    (0..hex.len())
+        .step_by(2)
+        .map(|index| u8::from_str_radix(&hex[index..index + 2], 16).unwrap())
+        .collect()
+}
+
 struct Fixture(PathBuf);
 
 impl Fixture {
@@ -17,13 +25,7 @@ impl Fixture {
             SEQUENCE.fetch_add(1, Ordering::Relaxed)
         ));
         fs::create_dir(&directory).expect("isolated test directory");
-        let hex: String = include_str!("../../../tests/fixtures/python-zipfile.hex")
-            .split_whitespace()
-            .collect();
-        let bytes: Vec<_> = (0..hex.len())
-            .step_by(2)
-            .map(|index| u8::from_str_radix(&hex[index..index + 2], 16).unwrap())
-            .collect();
+        let bytes = fixture_bytes(include_str!("../../../tests/fixtures/python-zipfile.hex"));
         fs::write(directory.join("sample.zip"), bytes).unwrap();
         Self(directory)
     }
@@ -120,6 +122,62 @@ fn independent_python_zip_lists_inspects_and_previews_without_changing_source() 
         assert_eq!(preview["data"]["preview"]["crc32_verified"], true);
     }
     assert_eq!(fs::read(fixture.path()).unwrap(), original);
+}
+
+#[test]
+fn info_and_commands_use_zip64_capabilities_from_the_opened_bytes() {
+    let fixture = Fixture::new();
+    let path = fixture.0.join("container.bin");
+    let bytes = fixture_bytes(include_str!("../../../tests/fixtures/python-zip64.hex"));
+    fs::write(&path, &bytes).unwrap();
+    let info = success(cli("info", &path, &["--json"]));
+    assert_eq!(info["data"]["format"], "zip64");
+    assert_eq!(info["data"]["capabilities"]["provider"], "zip-rs");
+    assert_eq!(
+        info["data"]["capabilities"]["operations"],
+        json!(["list", "info", "preview", "extract", "reinterpret_names"])
+    );
+    assert_eq!(info["data"]["classic_zip_delete_copy"], false);
+    let listing = success(cli("list", &path, &["--json"]));
+    assert_eq!(
+        listing["data"]["capabilities"],
+        info["data"]["capabilities"]
+    );
+    let preview = success(cli("preview", &path, &["--json", "--entry", "0"]));
+    assert_eq!(preview["data"]["preview"]["text"], "Hello from ZIP64.\n");
+    let destination = fixture.0.join("extracted");
+    let extracted = success(extract(&path, &destination, &[]));
+    assert_eq!(extracted["data"]["report"]["crc32_verified"], true);
+    assert_eq!(
+        fs::read(destination.join("hello.txt")).unwrap(),
+        b"Hello from ZIP64.\n"
+    );
+    let copy = fixture.0.join("copy.zip");
+    let output = copy.to_str().unwrap();
+    for (operation, args) in [
+        ("delete", vec!["--json", "--entry", "0", "--output", output]),
+        (
+            "rename",
+            vec![
+                "--json",
+                "--entry",
+                "0",
+                "--name",
+                "other.txt",
+                "--output",
+                output,
+            ],
+        ),
+    ] {
+        let failure = archive_failure(cli(operation, &path, &args));
+        assert_eq!(failure["data"]["error"]["kind"], "unsupported");
+        assert_eq!(
+            failure["data"]["error"]["detail"],
+            format!("ZIP64 does not support {operation}")
+        );
+        assert!(!copy.exists());
+    }
+    assert_eq!(fs::read(&path).unwrap(), bytes);
 }
 
 #[test]

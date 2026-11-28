@@ -5,14 +5,14 @@ use std::path::{Path, PathBuf};
 use std::process::ExitCode;
 
 use arcforge_core::archive::{
-    ArchiveError, ArchiveLimits, ArchiveSnapshot, CancellationToken, ExtractionLimits,
-    ExtractionReport, ExtractionSelection, ExtractionStatus, FilenameChoice, FilenameEncoding,
-    FilenamePolicy, NameState, StreamLimits, ZipEdits, ZipRenameTarget, escape_display,
-    extract_archive, open_archive, plan_zip_rename, preview_entry, save_zip_edits,
-    save_zip_without_entries, supports_zip_removal,
+    ArchiveCapability, ArchiveEdits, ArchiveError, ArchiveLimits, ArchiveSnapshot,
+    CancellationToken, ExtractionLimits, ExtractionReport, ExtractionSelection, ExtractionStatus,
+    FilenameChoice, FilenameEncoding, FilenamePolicy, NameState, RenameTarget, StreamLimits,
+    escape_display, extract_archive, open_archive, plan_rename, preview_entry, save_archive_copy,
+    save_without_entries, supports_zip_removal,
 };
 use arcforge_core::{
-    ArchiveOperation, Availability, Command, CommandError, CommandResult, execute,
+    ArchiveOperation, Availability, Command, CommandError, CommandResult, diagnostics, execute,
 };
 
 const HELP: &str = "ArcForge command-line interface
@@ -113,14 +113,8 @@ fn run(args: &[OsString]) -> Output {
         Ok(command) => command,
         Err(error) => return usage_error(&error.to_string()),
     };
-    if let Command::Archive(
-        operation @ (ArchiveOperation::List
-        | ArchiveOperation::Info
-        | ArchiveOperation::Preview
-        | ArchiveOperation::Extract
-        | ArchiveOperation::Delete
-        | ArchiveOperation::Rename),
-    ) = command
+    if let Command::Archive(operation) = command
+        && operation.capability().is_some()
     {
         return match archive_options(operation, &args[1..]) {
             Ok(options) => archive_operation(operation, options),
@@ -366,6 +360,11 @@ fn archive_operation(operation: ArchiveOperation, options: ArchiveOptions) -> Ou
     {
         return archive_error(ArchiveError::SourceChanged, options.json);
     }
+    if let Some(capability) = operation.capability()
+        && let Err(error) = snapshot.require(capability)
+    {
+        return archive_error(error, options.json);
+    }
     match operation {
         ArchiveOperation::List if options.json => {
             json_output(&serde_json::json!({"kind":"list","data":snapshot}))
@@ -391,6 +390,8 @@ fn archive_operation(operation: ArchiveOperation, options: ArchiveOptions) -> Ou
             Output { code: 0, text }
         }
         ArchiveOperation::Info => {
+            let capabilities = snapshot.capabilities();
+            let format = &capabilities.format;
             let provisional = snapshot
                 .entries
                 .iter()
@@ -410,23 +411,34 @@ fn archive_operation(operation: ArchiveOperation, options: ArchiveOptions) -> Ou
                 .count();
             if options.json {
                 json_output(&serde_json::json!({"kind":"info","data":{
-                    "snapshot_id":snapshot.id,"metadata_revision":snapshot.metadata_revision,"source":snapshot.source,"format":"zip",
+                    "snapshot_id":snapshot.id,"metadata_revision":snapshot.metadata_revision,"source":snapshot.source,"format":format.id,
                     "entry_count":snapshot.entries.len(),"compressed_size":snapshot.compressed_size,"uncompressed_size":snapshot.uncompressed_size,
                     "provisional_names":provisional,"conflicting_or_invalid_names":unresolved,"encrypted_entries":encrypted,
-                    "comment_hex":snapshot.comment_hex,"warnings":snapshot.warnings,"filename_policy":snapshot.policy,"providers":arcforge_core::PROVIDERS,
+                    "comment_hex":snapshot.comment_hex,"warnings":snapshot.warnings,"filename_policy":snapshot.policy,"providers":diagnostics().providers,
+                    "capabilities":capabilities,
                     "classic_zip_delete_copy":supports_zip_removal(&snapshot),
                 }}))
             } else {
                 Output {
                     code: 0,
                     text: format!(
-                        "Archive: {}\nSnapshot: {}\nMetadata revision: {}\nFormat: ZIP\nEntries: {}\nUncompressed bytes: {}\nCompressed entry bytes: {}\nProvisional names: {provisional}\nConflicting or invalid names: {unresolved}\nEncrypted entries: {encrypted}\nRead-only: yes\n",
+                        "Archive: {}\nSnapshot: {}\nMetadata revision: {}\nFormat: {}\nProvider: {}\nOperations: {}\nEntries: {}\nUncompressed bytes: {}\nCompressed entry bytes: {}\nProvisional names: {provisional}\nConflicting or invalid names: {unresolved}\nEncrypted entries: {encrypted}\nRead-only: {}\n",
                         escape_display(&snapshot.source),
                         snapshot.id,
                         snapshot.metadata_revision,
+                        format.label,
+                        capabilities.provider,
+                        format
+                            .operations
+                            .iter()
+                            .copied()
+                            .map(ArchiveCapability::name)
+                            .collect::<Vec<_>>()
+                            .join(", "),
                         snapshot.entries.len(),
                         snapshot.uncompressed_size,
-                        snapshot.compressed_size
+                        snapshot.compressed_size,
+                        if format.write { "no" } else { "yes" },
                     ),
                 }
             }
@@ -458,23 +470,23 @@ fn archive_operation(operation: ArchiveOperation, options: ArchiveOptions) -> Ou
         ArchiveOperation::Delete => {
             let removed = options.entries.into_iter().collect();
             let path = options.output.as_deref().expect("validated ZIP output");
-            match save_zip_without_entries(
-                &snapshot,
-                &removed,
-                path,
-                &StreamLimits::default(),
-                &cancel,
-            ) {
+            match save_without_entries(&snapshot, &removed, path, &StreamLimits::default(), &cancel)
+            {
                 Ok(saved) if options.json => {
                     json_output(&serde_json::json!({"kind":"delete","data":saved.report}))
                 }
                 Ok(saved) => Output {
                     code: 0,
                     text: format!(
-                        "Saved {} ({} removed, {} retained; CRC32 verified).\n",
+                        "Saved {} ({} removed, {} retained).{}\n",
                         escape_display(&saved.report.destination),
                         saved.report.entries_removed,
-                        saved.report.entries_retained
+                        saved.report.entries_retained,
+                        if saved.report.retained_crc32_verified {
+                            " CRC32 verified."
+                        } else {
+                            ""
+                        },
                     ),
                 },
                 Err(error) => archive_error(error, options.json),
@@ -482,11 +494,11 @@ fn archive_operation(operation: ArchiveOperation, options: ArchiveOptions) -> Ou
         }
         ArchiveOperation::Rename => {
             let target = options.folder.as_deref().map_or_else(
-                || ZipRenameTarget::Entry(options.entries[0]),
-                ZipRenameTarget::Folder,
+                || RenameTarget::Entry(options.entries[0]),
+                RenameTarget::Folder,
             );
             let removed = BTreeSet::new();
-            let result = plan_zip_rename(
+            let result = plan_rename(
                 &snapshot,
                 &removed,
                 target,
@@ -494,9 +506,9 @@ fn archive_operation(operation: ArchiveOperation, options: ArchiveOptions) -> Ou
                 &cancel,
             )
             .and_then(|renamed| {
-                save_zip_edits(
+                save_archive_copy(
                     &snapshot,
-                    ZipEdits {
+                    ArchiveEdits {
                         removed: &removed,
                         renamed: &renamed,
                     },
@@ -512,9 +524,14 @@ fn archive_operation(operation: ArchiveOperation, options: ArchiveOptions) -> Ou
                 Ok(saved) => Output {
                     code: 0,
                     text: format!(
-                        "Saved {} ({} renamed; CRC32 verified).\n",
+                        "Saved {} ({} renamed).{}\n",
                         escape_display(&saved.report.destination),
-                        saved.report.entries_renamed
+                        saved.report.entries_renamed,
+                        if saved.report.retained_crc32_verified {
+                            " CRC32 verified."
+                        } else {
+                            ""
+                        },
                     ),
                 },
                 Err(error) => archive_error(error, options.json),
@@ -598,7 +615,7 @@ fn extraction_report_output(
             Output {
                 code: 0,
                 text: format!(
-                    "Snapshot: {}\nMetadata revision: {}\nDestination: {}\nCompleted entries: {}\nFiles written: {}\nDirectories created: {}\nBytes written: {}\nExtraction completed; every selected entry passed CRC verification.\n",
+                    "Snapshot: {}\nMetadata revision: {}\nDestination: {}\nCompleted entries: {}\nFiles written: {}\nDirectories created: {}\nBytes written: {}\n{}\n",
                     snapshot_id,
                     metadata_revision,
                     escape_display(&report.destination),
@@ -606,6 +623,11 @@ fn extraction_report_output(
                     report.files_written,
                     report.directories_created,
                     report.bytes_written,
+                    if report.crc32_verified {
+                        "Extraction completed. CRC32 verified for every selected entry."
+                    } else {
+                        "Extraction completed."
+                    },
                 ),
             }
         };
@@ -754,6 +776,7 @@ mod tests {
                 files_written: 1,
                 directories_created: 1,
                 bytes_written: 23,
+                crc32_verified: false,
                 incomplete: Some(IncompleteExtractionEntry {
                     entry_id: 1,
                     path: "folder/pending.txt".into(),

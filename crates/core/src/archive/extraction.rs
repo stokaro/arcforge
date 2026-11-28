@@ -17,8 +17,8 @@ use unicode_normalization::UnicodeNormalization;
 
 use super::destination::{DestinationParent, directory_identity, private_directory_builder};
 use super::{
-    ArchiveEntry, ArchiveError, ArchiveSnapshot, CancellationToken, EntryId, EntryKind, NameState,
-    StreamLimits, StreamProgress, begin_stream,
+    ArchiveCapability, ArchiveEntry, ArchiveError, ArchiveSnapshot, CancellationToken, EntryAccess,
+    EntryId, EntryKind, NameState, StreamLimits, StreamProgress, begin_stream,
 };
 
 #[derive(Clone, Debug, Eq, PartialEq)]
@@ -117,6 +117,8 @@ pub struct ExtractionReport {
     /// Directories below the destination root, including implicit parents.
     pub directories_created: u64,
     pub bytes_written: u64,
+    /// True when the complete operation verified CRC32 for every selected entry.
+    pub crc32_verified: bool,
     pub incomplete: Option<IncompleteExtractionEntry>,
     pub error: Option<ArchiveError>,
 }
@@ -213,11 +215,7 @@ fn selected_ids(
 }
 
 fn entry_by_id(snapshot: &ArchiveSnapshot, id: EntryId) -> Result<&ArchiveEntry, ArchiveError> {
-    snapshot
-        .entries
-        .get(usize::try_from(id).map_err(|_| ArchiveError::EntryNotFound(id))?)
-        .filter(|entry| entry.id == id)
-        .ok_or(ArchiveError::EntryNotFound(id))
+    snapshot.entry(id).ok_or(ArchiveError::EntryNotFound(id))
 }
 
 struct PathNode {
@@ -235,6 +233,7 @@ fn prepare_plan(
     started: Instant,
 ) -> Result<ExtractionPlan, ArchiveError> {
     check_job(started, limits, cancel)?;
+    snapshot.require(ArchiveCapability::Extract)?;
     let ids = selected_ids(snapshot, selection, limits, cancel, started)?;
     let mut unresolved = Vec::new();
     for &id in &ids {
@@ -264,16 +263,12 @@ fn prepare_plan(
                 "entry {id}: links, special files and inconsistent file types cannot be extracted"
             )));
         }
-        if entry.encrypted || !matches!(entry.compression_method, 0 | 8) {
-            return Err(ArchiveError::Unsupported(format!(
-                "entry {id}: extraction supports unencrypted Stored and Deflate entries"
-            )));
-        }
         if entry.kind == EntryKind::Directory && entry.size != 0 {
             return Err(ArchiveError::Unsupported(format!(
                 "directory entry {id} has file data"
             )));
         }
+        snapshot.check_entry(EntryAccess::Extract, id)?;
         if entry.size > limits.stream.max_entry_bytes {
             return Err(ArchiveError::LimitExceeded(format!(
                 "entry {id} output bytes"
@@ -532,12 +527,14 @@ fn extract_impl(
         files_written: 0,
         directories_created: 0,
         bytes_written: 0,
+        crc32_verified: false,
         incomplete: None,
         error: None,
     };
     let operation = (|| -> Result<(), ArchiveError> {
         let root = target.parent.open_dir_nofollow(&target.leaf)?;
         let root_identity = directory_identity(&root)?;
+        let mut crc32_verified = true;
         #[cfg(test)]
         if let Some(hook) = hook {
             hook(TestStage::DestinationOpened);
@@ -562,7 +559,9 @@ fn extract_impl(
                     let mut update = |value: StreamProgress| {
                         update_progress(progress, &plan, &mut report, value)
                     };
-                    stream.copy_entry(entry.entry_id, &mut io::sink(), &mut update)?;
+                    crc32_verified &= stream
+                        .copy_entry(entry.entry_id, &mut io::sink(), &mut update)?
+                        .crc32_verified;
                 }
                 open_directories(
                     &root,
@@ -596,7 +595,9 @@ fn extract_impl(
                     let mut update = |value: StreamProgress| {
                         update_progress(progress, &plan, &mut report, value)
                     };
-                    stream.copy_entry(entry.entry_id, &mut file, &mut update)?;
+                    crc32_verified &= stream
+                        .copy_entry(entry.entry_id, &mut file, &mut update)?
+                        .crc32_verified;
                 }
                 file.sync_all()?;
                 report.files_written += 1;
@@ -609,6 +610,7 @@ fn extract_impl(
         publish_progress(progress, &plan, &report, ExtractionPhase::Finalizing, None);
         stream.finish()?;
         target.verify_directory(Path::new(&target.leaf), &root_identity)?;
+        report.crc32_verified = crc32_verified;
         Ok(())
     })();
     if let Err(error) = operation {

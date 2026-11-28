@@ -45,6 +45,43 @@ fn doctor_reports_zip_extraction_without_archive_modification() {
 }
 
 #[test]
+fn doctor_distinguishes_zip_and_zip64_operations() {
+    let output = cli(&["doctor", "--json"]);
+    assert!(output.status.success());
+    let report: serde_json::Value = serde_json::from_slice(&output.stdout).expect("valid JSON");
+    let variants = report["data"]["providers"][0]["variants"]
+        .as_array()
+        .expect("per-format capabilities");
+    assert_eq!(variants[0]["id"], "zip");
+    assert_eq!(variants[1]["id"], "zip64");
+    for operation in ["list", "info", "preview", "extract", "reinterpret_names"] {
+        assert!(variants.iter().all(|format| {
+            format["operations"]
+                .as_array()
+                .unwrap()
+                .iter()
+                .any(|value| value == operation)
+        }));
+    }
+    for operation in ["delete", "rename", "save_copy"] {
+        assert!(
+            variants[0]["operations"]
+                .as_array()
+                .unwrap()
+                .iter()
+                .any(|value| value == operation)
+        );
+        assert!(
+            !variants[1]["operations"]
+                .as_array()
+                .unwrap()
+                .iter()
+                .any(|value| value == operation)
+        );
+    }
+}
+
+#[test]
 fn discovery_reports_extraction_as_implemented() {
     let output = cli(&["commands", "--json"]);
     assert!(output.status.success());
