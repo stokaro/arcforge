@@ -115,9 +115,11 @@ not accepting a destination through the system dialog. Scene 14 is the separate,
 mandatory evidence for native Save-dialog appearance and ownership.
 
 The retained [archive usability gallery](../screenshots/archive-usability/README.md)
-establishes the macOS listing Save sheet and Windows/Linux export results. Actual
-Windows/Linux Save-dialog screenshots from the new observers are still pending;
-their presence in the required scene list is not a successful runtime claim.
+contains the actual listing Save dialogs, completed export and CP850 scenes on
+macOS 26 ARM64, Windows x64 and Linux x64. Its three source jobs in
+[run 46170908951](https://github.com/stokaro/arcforge/actions/runs/46170908951)
+completed the native captures. The gallery records each artifact, source/helper
+hash and environment; it does not claim that every job in that run succeeded.
 
 The CP850 scene opens a separate fixture from
 [`python-cp850.hex`](../tests/fixtures/python-cp850.hex). The driver clicks the
@@ -250,14 +252,30 @@ pwsh -NoProfile -NonInteractive -File scripts/capture_windows_dialog.ps1 `
 The Windows helper requires a visible `#32770` window in the application's
 process, the exact title and a bounded `GW_OWNER` chain belonging to that same
 process. It inspects the real Common Item Dialog children, including DirectUI,
-filename editing and native Save/Cancel controls. It brings the verified window
-to the foreground and waits for stable bounds and unobscured screen points.
-Under a per-monitor-v2 DPI context, DWM's extended frame bounds provide physical
-pixels including the Windows frame. `System.Drawing.Graphics.CopyFromScreen`
-copies those actual screen pixels into a new PNG; no UI is reconstructed. The
-helper revalidates the handles, title, process and controls, sends `WM_COMMAND`
-with `IDCANCEL` for that Cancel button, and observes the dialog's destruction
-while its owner application remains open.
+filename editing and native Save/Cancel controls. It requests normal foreground
+activation and waits for stable bounds and a stable capture mode. When the
+window is foreground and its sampled screen points are unobscured,
+`System.Drawing.Graphics.CopyFromScreen` copies the actual desktop pixels inside
+DWM's extended frame bounds, including the Windows frame.
+
+An unrelated foreground window on a hosted desktop can prevent activation. In
+that case, the helper uses the documented
+[`PrintWindow`](https://learn.microsoft.com/en-us/windows/win32/api/winuser/nf-winuser-printwindow)
+API with flags `0` for the same verified Save HWND. The owning application
+renders its actual native window into the supplied bitmap. This mode uses the
+full [`GetWindowRect`](https://learn.microsoft.com/en-us/windows/win32/api/winuser/nf-winuser-getwindowrect)
+bounds, which can include invisible resize borders. Both modes use a
+per-monitor-v2 DPI context and preserve the returned pixels without cropping or
+redrawing. `capture_mode`, `capture_api`, `bounds_api` and `pixel_source` distinguish
+desktop pixels from native window rendering; foreground and occlusion checks are
+marked inapplicable for `window-render`, which does not establish an unobscured
+on-screen window. The helper does not attach to another process's input queue.
+
+After capture, the helper revalidates the handles, title, process and controls,
+sends `WM_COMMAND` with `IDCANCEL` for that Cancel button, and observes the
+dialog's destruction while its owner application remains open. Stage records on
+stderr identify compilation, readiness, pixel capture and cancellation; the
+parent's helper deadline also bounds a synchronous `PrintWindow` call.
 
 On Linux, the portal owns the chooser in a separate process. The helper matches
 its exact title and `_NET_WM_PID` to the GTK portal's D-Bus owner and observed

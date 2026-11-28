@@ -1,13 +1,13 @@
 {
-  "github_actions_run": 46166956034,
-  "artifact_id": 15271844344,
+  "github_actions_run": 46170908951,
+  "artifact_id": 15273880659,
   "artifact_name": "native-gui-macos-26-aarch64-apple-darwin",
-  "artifact_sha256": "sha256:c0b3df3f3543a5e17e83a9eea6e38b4143f1a75889d5375899851348476b58fa",
-  "source_commit": "752e44d78c4df2607a62ffad388a3b0cfc2fc7cd",
-  "source_head": "532a898b2a64d55cf334ff849e481a609d11a733",
-  "source_tree": "8f06318de37f78454edf833a9f9fcffbc84e9a1a",
+  "artifact_sha256": "sha256:1885dee541e17e09171e7966907b6adcc065f018377a62883360fcce3e3782f3",
+  "source_commit": "668dcee88cf1be22942f6d333238e9b584e52da8",
+  "source_head": "0946b5ae825a3304cbb5eda2435dc8fcc9aaff15",
+  "source_tree": "ab2dba6b1a41246635aabc1313017def843bca32",
   "source_dirty": false,
-  "capture_run_sha256": "b3a3ed6637aa06c58033fd1d131870a1e373baa206d296bed94a1f87956b0033",
+  "capture_run_sha256": "a5c739e10dcf989f5f97539d21d73916adfcba0f5b5810396850245ff944732e",
   "target": "aarch64-apple-darwin",
   "runtime": {
     "architecture": "aarch64",
@@ -15,8 +15,8 @@
       "ARCFORGE_CAPTURE_DISPLAY": "GitHub-hosted macOS 26 native desktop session",
       "GITHUB_ACTIONS": "true",
       "GITHUB_RUN_ATTEMPT": "1",
-      "GITHUB_RUN_ID": "46166956034",
-      "GITHUB_SHA": "752e44d78c4df2607a62ffad388a3b0cfc2fc7cd",
+      "GITHUB_RUN_ID": "46170908951",
+      "GITHUB_SHA": "668dcee88cf1be22942f6d333238e9b584e52da8",
       "ImageOS": "macos26",
       "ImageVersion": "20261123.0526.1",
       "RUNNER_ARCH": "ARM64",
@@ -43,7 +43,7 @@
     "profile": "debug",
     "release_bundle": false
   },
-  "binary_sha256": "6c72aaa31fe0074b4ef27e0a0dfbdf23af7f7c1c3e31234883a48bab3aa004a4",
+  "binary_sha256": "a3b707e1df92f383af5bacff70f595bef0e40c54c6f2bba305f172726f9dcf2a",
   "fixture": {
     "file": "workspace-demo.zip",
     "generator": "scripts/generate_ui_fixture.py --images",
@@ -59,6 +59,14 @@
     "generator_sha256": "66bdcc9985251178ccdd5d2a9b70963f2006b25bed6958295e4ae036b87c4457",
     "original_content": true,
     "sha256": "cc89de4f85ca99e253311939dedc3b638cfdd32d1356f6efbf173b7d1d61d264",
+    "unchanged_after_capture": true
+  },
+  "filename_fixture": {
+    "file": "filename-evidence.zip",
+    "generator": "scripts/generate_name_evidence_fixture.py",
+    "generator_sha256": "b5e3e3e3fa1d2768273e2416dba31abed6131e905a0cf52036f339f5f6c33750",
+    "original_content": true,
+    "sha256": "772318f3536db2e0e4518762dc70a38a50e29a27308652fa3bbb8bcffb00b5ed",
     "unchanged_after_capture": true
   },
   "saved_copy": {
@@ -129,23 +137,24 @@
         "listing_scope": "archive",
         "native_panel": {
           "class": "NSSavePanel",
-          "parent_window_id": 32,
-          "window_id": 65
+          "parent_window_id": 30,
+          "window_id": 66
         },
         "native_picker_pending": true,
+        "native_picker_title": "Export workspace-demo-edited.zip — full archive (CSV)",
         "native_shell_attached": true,
         "native_window_chrome": false,
-        "native_window_id": 32,
+        "native_window_id": 30,
         "os": "macos",
         "pixels_per_point": 1.0,
-        "process_id": 1894,
+        "process_id": 1909,
         "rendered_frames_after_ready": 0,
         "renderer": "eframe Glow",
         "scene": "14-listing-save-panel",
         "schema_version": 2,
-        "snapshot_id": "766-18ec43765ca3f078-2",
+        "snapshot_id": "775-18ec45e5407d38e8-2",
         "theme": "light",
-        "unix_timestamp_seconds": 1795884530,
+        "unix_timestamp_seconds": 1795887204,
         "viewport": {
           "focused": false,
           "inner_rect_points": [
@@ -175,13 +184,13 @@
           884
         ],
         "png": "14-listing-save-panel-native-window.png",
-        "process_id": 1894,
+        "process_id": 1909,
         "screen_recording_permission": "already granted; unchanged",
         "selection": "explicit-owned-window-id",
         "sha256": "ee66594fe6881046131a61af67d262dd076de89390db03f56e66a00b9cdabb75",
         "shadow_included": false,
         "status": "captured",
-        "visibility_wait_seconds": 0.8051859583333112,
+        "visibility_wait_seconds": 0.755426749999998,
         "visible_stable_bounds_seconds": 0.15,
         "window_bounds": {
           "Height": 226,
@@ -189,7 +198,7 @@
           "X": 615,
           "Y": 425
         },
-        "window_id": 65,
+        "window_id": 66,
         "window_role": "save-panel"
       }
     },
@@ -249,23 +258,24 @@
         "listing_record_count": 13,
         "listing_scope": "archive",
         "native_picker_pending": false,
+        "native_picker_title": "Export workspace-demo-edited.zip — full archive (CSV)",
         "native_shell_attached": true,
         "native_window_chrome": false,
-        "native_window_id": 32,
+        "native_window_id": 30,
         "os": "macos",
         "pixel_dimensions": [
           1280,
           832
         ],
         "pixels_per_point": 1.0,
-        "process_id": 1894,
+        "process_id": 1909,
         "rendered_frames_after_ready": 2,
         "renderer": "eframe Glow",
         "scene": "15-listing-exported",
         "schema_version": 2,
-        "snapshot_id": "766-18ec43765ca3f078-2",
+        "snapshot_id": "775-18ec45e5407d38e8-2",
         "theme": "light",
-        "unix_timestamp_seconds": 1795884532,
+        "unix_timestamp_seconds": 1795887206,
         "viewport": {
           "focused": false,
           "inner_rect_points": [
@@ -295,13 +305,13 @@
           884
         ],
         "png": "15-listing-exported-native-window.png",
-        "process_id": 1894,
+        "process_id": 1909,
         "screen_recording_permission": "already granted; unchanged",
         "selection": "explicit-owned-window-id",
         "sha256": "224e641c2037409ba47b58d449d7a2f002c937875bb8378fa9a328aa680d0db0",
         "shadow_included": false,
         "status": "captured",
-        "visibility_wait_seconds": 0.5441239166666492,
+        "visibility_wait_seconds": 0.4622218750000115,
         "visible_stable_bounds_seconds": 0.15,
         "window_bounds": {
           "Height": 884,
@@ -309,7 +319,7 @@
           "X": 160,
           "Y": 96
         },
-        "window_id": 32
+        "window_id": 30
       }
     },
     {
@@ -364,10 +374,10 @@
             "weight": 600.0
           }
         },
-        "metadata_revision": "16f930141042cfde4080320b6c861ed1a57cc5d9bf402ad2d58c91d5fa7c2b9c",
+        "metadata_revision": "a000d242094740a18b50b8fe75a99d58b6c62d470f70bb5cc75253ffe2726e30",
         "native_shell_attached": true,
         "native_window_chrome": false,
-        "native_window_id": 32,
+        "native_window_id": 30,
         "os": "macos",
         "pixel_dimensions": [
           1280,
@@ -376,7 +386,7 @@
         "pixels_per_point": 1.0,
         "preview_bytes": 25,
         "preview_crc32_verified": true,
-        "process_id": 1894,
+        "process_id": 1909,
         "raw_name_hex": "539b72656e2e747874",
         "rendered_frames_after_ready": 2,
         "renderer": "eframe Glow",
@@ -384,9 +394,9 @@
         "schema_version": 2,
         "selected_entry_id": 0,
         "selected_entry_name": "Søren.txt",
-        "snapshot_id": "766-18ec43783e9ed758-3",
+        "snapshot_id": "775-18ec45e69d746980-3",
         "theme": "light",
-        "unix_timestamp_seconds": 1795884537,
+        "unix_timestamp_seconds": 1795887210,
         "viewport": {
           "focused": false,
           "inner_rect_points": [
@@ -416,13 +426,13 @@
           884
         ],
         "png": "16-cp850-fallback-native-window.png",
-        "process_id": 1894,
+        "process_id": 1909,
         "screen_recording_permission": "already granted; unchanged",
         "selection": "explicit-owned-window-id",
         "sha256": "915379d0dc1fb717196db4bf5c2887a8ec4830e965c7b0f79cb590a22d71caa9",
         "shadow_included": false,
         "status": "captured",
-        "visibility_wait_seconds": 0.5999347499999885,
+        "visibility_wait_seconds": 0.4418910833333314,
         "visible_stable_bounds_seconds": 0.15,
         "window_bounds": {
           "Height": 884,
@@ -430,7 +440,7 @@
           "X": 160,
           "Y": 96
         },
-        "window_id": 32
+        "window_id": 30
       }
     }
   ]

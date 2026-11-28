@@ -1,13 +1,13 @@
 {
-  "github_actions_run": 46166956034,
-  "artifact_id": 15272326697,
+  "github_actions_run": 46170908951,
+  "artifact_id": 15274010154,
   "artifact_name": "native-gui-x86_64-pc-windows-msvc",
-  "artifact_sha256": "sha256:a0b82035c256d3d53d4bb64395a8237e9b266144a8f57376d4adab834f930cd0",
-  "source_commit": "752e44d78c4df2607a62ffad388a3b0cfc2fc7cd",
-  "source_head": "532a898b2a64d55cf334ff849e481a609d11a733",
-  "source_tree": "8f06318de37f78454edf833a9f9fcffbc84e9a1a",
+  "artifact_sha256": "sha256:3dfa0e60a407c6cee676ff368c44f8b8e78ecae56a384ca6c125de6d39e14c4a",
+  "source_commit": "668dcee88cf1be22942f6d333238e9b584e52da8",
+  "source_head": "0946b5ae825a3304cbb5eda2435dc8fcc9aaff15",
+  "source_tree": "ab2dba6b1a41246635aabc1313017def843bca32",
   "source_dirty": false,
-  "capture_run_sha256": "74aa1ddec4bd1e2a003dc71dfd050527c31d7f8ca78779d282a0e1689341a12a",
+  "capture_run_sha256": "69fde45f20ca6f557200aec94704cf8911a6729eb659f7da29a877564e7aab07",
   "target": "x86_64-pc-windows-msvc",
   "runtime": {
     "architecture": "x86_64",
@@ -21,8 +21,8 @@
       "ARCFORGE_CAPTURE_GL_SOURCE_COMMIT": "73f7cfb6d2ec725d1c036c33eba62f420f87818e",
       "GITHUB_ACTIONS": "true",
       "GITHUB_RUN_ATTEMPT": "1",
-      "GITHUB_RUN_ID": "46166956034",
-      "GITHUB_SHA": "752e44d78c4df2607a62ffad388a3b0cfc2fc7cd",
+      "GITHUB_RUN_ID": "46170908951",
+      "GITHUB_SHA": "668dcee88cf1be22942f6d333238e9b584e52da8",
       "ImageOS": "win25-vs2026",
       "ImageVersion": "20261123.321.1",
       "RUNNER_ARCH": "X64",
@@ -49,7 +49,7 @@
     "profile": "debug",
     "release_bundle": false
   },
-  "binary_sha256": "22bafcacd6ffad2f5cd36203902b963324ddff4a8f840ed3beab76d97a1830e4",
+  "binary_sha256": "a743ad587a71be37bf1cc085521432025be5534ec88e92f5549c9176f2717127",
   "fixture": {
     "file": "workspace-demo.zip",
     "generator": "scripts/generate_ui_fixture.py --images",
@@ -67,6 +67,14 @@
     "sha256": "cc89de4f85ca99e253311939dedc3b638cfdd32d1356f6efbf173b7d1d61d264",
     "unchanged_after_capture": true
   },
+  "filename_fixture": {
+    "file": "filename-evidence.zip",
+    "generator": "scripts/generate_name_evidence_fixture.py",
+    "generator_sha256": "b5e3e3e3fa1d2768273e2416dba31abed6131e905a0cf52036f339f5f6c33750",
+    "original_content": true,
+    "sha256": "772318f3536db2e0e4518762dc70a38a50e29a27308652fa3bbb8bcffb00b5ed",
+    "unchanged_after_capture": true
+  },
   "saved_copy": {
     "file": "workspace-demo-edited.zip",
     "removed_entry": "Photos/Color-study.png",
@@ -78,6 +86,147 @@
     "verified_independently_with": "Python zipfile"
   },
   "scenes": [
+    {
+      "file": "01-native-listing-save.png",
+      "original_artifact_file": "14-listing-save-panel-native-window.png",
+      "sha256": "c6c2e9a0ed7618c07e999bdba960ca0c5dfae59096a4fc40cb282d3f996002b9",
+      "pixel_dimensions": [
+        611,
+        473
+      ],
+      "scene": "14-listing-save-panel",
+      "metadata": {
+        "architecture": "x86_64",
+        "archive_open": true,
+        "capture_api": "native picker request; external OS ownership and pixel observation required",
+        "capture_kind": "native-panel-request",
+        "fonts": {
+          "regular": {
+            "embedded": false,
+            "face_index": 0,
+            "font_name": "Segoe UI",
+            "source_path": "C:\\Windows\\Fonts\\segoeui.ttf",
+            "variation_coordinates": [],
+            "weight": 400.0
+          },
+          "semibold": {
+            "embedded": false,
+            "face_index": 0,
+            "font_name": "Segoe UI Semibold",
+            "source_path": "C:\\Windows\\Fonts\\seguisb.ttf",
+            "variation_coordinates": [],
+            "weight": 600.0
+          }
+        },
+        "listing_destination_source": "native-save-panel",
+        "listing_exported_bytes": null,
+        "listing_format": "csv",
+        "listing_record_count": 13,
+        "listing_scope": "archive",
+        "native_panel": {
+          "expected_title": "Export workspace-demo-edited.zip — full archive (CSV)",
+          "observation": "external"
+        },
+        "native_picker_pending": true,
+        "native_picker_title": "Export workspace-demo-edited.zip — full archive (CSV)",
+        "native_shell_attached": false,
+        "native_window_chrome": false,
+        "native_window_id": null,
+        "os": "windows",
+        "pixels_per_point": 1.0,
+        "process_id": 6948,
+        "rendered_frames_after_ready": 0,
+        "renderer": "eframe Glow",
+        "scene": "14-listing-save-panel",
+        "schema_version": 2,
+        "snapshot_id": "1b24-18ec4600bc966970-2",
+        "theme": "light",
+        "unix_timestamp_seconds": 1795887321,
+        "viewport": {
+          "focused": false,
+          "inner_rect_points": [
+            86.0,
+            109.0,
+            1024.0,
+            768.0
+          ],
+          "minimized": false,
+          "native_pixels_per_point": 1.0,
+          "occluded": null,
+          "outer_rect_points": [
+            78.0,
+            78.0,
+            1040.0,
+            807.0
+          ]
+        }
+      },
+      "native_window": {
+        "app_process_id": 6948,
+        "bounds": {
+          "height": 473,
+          "width": 611,
+          "x": 93,
+          "y": 109
+        },
+        "cancellation": {
+          "method": "WM_COMMAND/IDCANCEL (verified native Cancel button)",
+          "window_closed": true
+        },
+        "capture_api": "System.Drawing.Graphics.CopyFromScreen (SRCCOPY); DwmGetWindowAttribute(DWMWA_EXTENDED_FRAME_BOUNDS)",
+        "capture_kind": "native-window",
+        "dpi": 96,
+        "dpi_awareness": "per-monitor-v2",
+        "helper": "scripts/capture_windows_dialog.ps1",
+        "helper_sha256": "e6e5d8f3ccc9f97e0b9c9ee6e685e3edc94d6f67d705162e8ab3d96780bb7d15",
+        "native_control_classes": [
+          "Address Band Root",
+          "Breadcrumb Parent",
+          "Button",
+          "ComboBox",
+          "ComboBoxEx32",
+          "CtrlNotifySink",
+          "DUIViewWndClassName",
+          "DirectUIHWND",
+          "Edit",
+          "FloatNotifySink",
+          "ListBox",
+          "NamespaceTreeControl",
+          "ReBarWindow32",
+          "SHELLDLL_DefView",
+          "ScrollBar",
+          "Search Box",
+          "SearchEditBoxWrapperClass",
+          "SeparatorBand",
+          "Static",
+          "SysTreeView32",
+          "ToolbarWindow32",
+          "TravelBand",
+          "UniversalSearchBand",
+          "UpBand",
+          "WorkerW",
+          "msctls_progress32"
+        ],
+        "native_controls_verified": true,
+        "native_window_chrome": true,
+        "os": "windows",
+        "ownership_verified": true,
+        "parent_process_id": 6948,
+        "parent_window_id": 327702,
+        "pixel_dimensions": [
+          611,
+          473
+        ],
+        "png": "14-listing-save-panel-native-window.png",
+        "process_id": 6948,
+        "sha256": "c6c2e9a0ed7618c07e999bdba960ca0c5dfae59096a4fc40cb282d3f996002b9",
+        "status": "captured",
+        "title": "Export workspace-demo-edited.zip — full archive (CSV)",
+        "window_class": "#32770",
+        "window_id": 459226,
+        "window_role": "save-panel"
+      }
+    },
     {
       "file": "02-listing-exported.png",
       "original_artifact_file": "client/15-listing-exported.png",
@@ -111,11 +260,12 @@
           }
         },
         "listing_destination_source": "capture-controller",
-        "listing_exported_bytes": 2869,
+        "listing_exported_bytes": 2870,
         "listing_format": "csv",
         "listing_record_count": 13,
         "listing_scope": "archive",
         "native_picker_pending": false,
+        "native_picker_title": "Export workspace-demo-edited.zip — full archive (CSV)",
         "native_shell_attached": false,
         "native_window_chrome": false,
         "native_window_id": null,
@@ -125,19 +275,19 @@
           768
         ],
         "pixels_per_point": 1.0,
-        "process_id": 2140,
+        "process_id": 6948,
         "rendered_frames_after_ready": 2,
         "renderer": "eframe Glow",
         "scene": "15-listing-exported",
         "schema_version": 2,
-        "snapshot_id": "85c-18ec43818a3d8f20-2",
+        "snapshot_id": "1b24-18ec4600bc966970-2",
         "theme": "light",
-        "unix_timestamp_seconds": 1795884575,
+        "unix_timestamp_seconds": 1795887327,
         "viewport": {
-          "focused": false,
+          "focused": true,
           "inner_rect_points": [
-            112.0,
-            135.0,
+            86.0,
+            109.0,
             1024.0,
             768.0
           ],
@@ -145,8 +295,8 @@
           "native_pixels_per_point": 1.0,
           "occluded": null,
           "outer_rect_points": [
-            104.0,
-            104.0,
+            78.0,
+            78.0,
             1040.0,
             807.0
           ]
@@ -191,7 +341,7 @@
             "weight": 600.0
           }
         },
-        "metadata_revision": "16f930141042cfde4080320b6c861ed1a57cc5d9bf402ad2d58c91d5fa7c2b9c",
+        "metadata_revision": "a000d242094740a18b50b8fe75a99d58b6c62d470f70bb5cc75253ffe2726e30",
         "native_shell_attached": false,
         "native_window_chrome": false,
         "native_window_id": null,
@@ -203,7 +353,7 @@
         "pixels_per_point": 1.0,
         "preview_bytes": 25,
         "preview_crc32_verified": true,
-        "process_id": 2140,
+        "process_id": 6948,
         "raw_name_hex": "539b72656e2e747874",
         "rendered_frames_after_ready": 2,
         "renderer": "eframe Glow",
@@ -211,14 +361,14 @@
         "schema_version": 2,
         "selected_entry_id": 0,
         "selected_entry_name": "Søren.txt",
-        "snapshot_id": "85c-18ec4381cdbf7588-3",
+        "snapshot_id": "1b24-18ec46027e1710a8-3",
         "theme": "light",
-        "unix_timestamp_seconds": 1795884576,
+        "unix_timestamp_seconds": 1795887328,
         "viewport": {
-          "focused": false,
+          "focused": true,
           "inner_rect_points": [
-            112.0,
-            135.0,
+            86.0,
+            109.0,
             1024.0,
             768.0
           ],
@@ -226,8 +376,8 @@
           "native_pixels_per_point": 1.0,
           "occluded": null,
           "outer_rect_points": [
-            104.0,
-            104.0,
+            78.0,
+            78.0,
             1040.0,
             807.0
           ]

@@ -3,12 +3,13 @@ CI-only capture of an actual ArcForge-owned Windows Common Item Save dialog.
 Usage: pwsh -NoProfile -File capture_windows_dialog.ps1 -AppProcessId 1234 `
   -Title 'Exact native dialog title' -Output 'C:\capture\save-panel.png'
 
-Pixels come from the interactive desktop, including the native window frame.
-No client rendering, synthetic image, overwrite, or global keyboard input is used.
+Pixels come from the interactive desktop or the verified HWND's PrintWindow
+rendering, including its native frame. The actual source is recorded explicitly.
+No reconstructed scene, overwrite, or global keyboard input is used.
 Win32 contracts: learn.microsoft.com/windows/win32/api/winuser/nf-winuser-getwindow
 learn.microsoft.com/windows/win32/api/winuser/nf-winuser-setthreaddpiawarenesscontext
 learn.microsoft.com/windows/win32/api/winuser/nf-winuser-getwindowrect
-learn.microsoft.com/windows/win32/api/winuser/nf-winuser-attachthreadinput
+learn.microsoft.com/windows/win32/api/winuser/nf-winuser-printwindow
 learn.microsoft.com/windows/win32/menurc/wm-command
 #>
 param(
@@ -46,6 +47,7 @@ try {
     # in PowerShell 7. Use that installation's matching reference set plus Drawing.
     # .NET 10 Drawing types also implement interfaces from its private Windows
     # assemblies; include the installed companions when compiling those types.
+    [Console]::Error.WriteLine('Native capture stage: loading drawing assemblies')
     Add-Type -AssemblyName System.Drawing.Common
     $DrawingReferences = @([Drawing.Bitmap].Assembly.Location) + @(
         Get-ChildItem -LiteralPath ([IO.Path]::GetDirectoryName([Drawing.Bitmap].Assembly.Location)) `
@@ -85,6 +87,8 @@ namespace ArcForge.Capture
         public int X, Y, Width, Height;
         public uint Dpi;
         public string[] ControlClasses;
+        public bool ScreenCopy;
+        public string ScreenCaptureUnavailableReason;
     }
 
     public static class WindowsSaveDialog
@@ -107,18 +111,6 @@ namespace ArcForge.Capture
         {
             public int X, Y;
             public NativePoint(int x, int y) { X = x; Y = y; }
-        }
-
-        [StructLayout(LayoutKind.Sequential)]
-        private struct NativeMessage
-        {
-            public IntPtr Window;
-            public uint Message;
-            public UIntPtr WParam;
-            public IntPtr LParam;
-            public uint Time;
-            public NativePoint Point;
-            public uint Private;
         }
 
         private sealed class Dialog
@@ -161,13 +153,10 @@ namespace ArcForge.Capture
         private static extern bool SetForegroundWindow(IntPtr window);
         [DllImport("user32.dll")]
         private static extern IntPtr GetForegroundWindow();
-        [DllImport("kernel32.dll")]
-        private static extern uint GetCurrentThreadId();
-        [DllImport("user32.dll")]
-        private static extern bool PeekMessageW(out NativeMessage message, IntPtr window,
-            uint first, uint last, uint remove);
         [DllImport("user32.dll", SetLastError = true)]
-        private static extern bool AttachThreadInput(uint thread, uint otherThread, bool attach);
+        private static extern bool GetWindowRect(IntPtr window, out Rect bounds);
+        [DllImport("user32.dll")]
+        private static extern bool PrintWindow(IntPtr window, IntPtr deviceContext, uint flags);
         [DllImport("user32.dll")]
         private static extern IntPtr WindowFromPoint(NativePoint point);
         [DllImport("user32.dll")]
@@ -277,21 +266,30 @@ namespace ArcForge.Capture
             };
         }
 
-        private static Rect Bounds(IntPtr window)
+        private static Rect Bounds(IntPtr window, bool screenCopy)
         {
+            if (IsIconic(window))
+                throw new InvalidOperationException("The verified native dialog is minimized.");
             Rect bounds;
-            // DWM frame bounds are physical pixels, include native chrome, and
-            // omit only the invisible resize borders from GetWindowRect.
-            if (GetFrameBounds(window, 9, out bounds, Marshal.SizeOf<Rect>()) != 0)
-                throw new InvalidOperationException("Could not read physical DWM window bounds.");
+            if (screenCopy)
+            {
+                // Desktop pixels use the visible physical frame, omitting the
+                // invisible resize borders included by GetWindowRect.
+                if (GetFrameBounds(window, 9, out bounds, Marshal.SizeOf<Rect>()) != 0)
+                    throw new InvalidOperationException("Could not read physical DWM window bounds.");
+            }
+            else if (!GetWindowRect(window, out bounds))
+                throw new InvalidOperationException("Could not read full native window bounds.");
+            // PrintWindow(flags=0) uses the entire GetWindowRect. The caller's
+            // per-monitor-v2 DPI context keeps these coordinates in pixels too.
             if (bounds.Width < 240 || bounds.Height < 180 || bounds.Width > 8192 ||
                 bounds.Height > 8192 || (long)bounds.Width * bounds.Height > 32L * 1024 * 1024)
                 throw new InvalidOperationException("Native dialog bounds are empty, too small or excessive.");
             int desktopX = GetSystemMetrics(76), desktopY = GetSystemMetrics(77);
             int desktopWidth = GetSystemMetrics(78), desktopHeight = GetSystemMetrics(79);
-            if (desktopWidth <= 0 || desktopHeight <= 0 || bounds.Left < desktopX ||
+            if (screenCopy && (desktopWidth <= 0 || desktopHeight <= 0 || bounds.Left < desktopX ||
                 bounds.Top < desktopY || bounds.Right > (long)desktopX + desktopWidth ||
-                bounds.Bottom > (long)desktopY + desktopHeight)
+                bounds.Bottom > (long)desktopY + desktopHeight))
                 throw new InvalidOperationException("The full native dialog is not inside the interactive desktop.");
             return bounds;
         }
@@ -312,55 +310,6 @@ namespace ArcForge.Capture
             }
             string title = WindowText(window).Replace('\r', ' ').Replace('\n', ' ');
             return identity + ", title=" + title.Substring(0, Math.Min(title.Length, 160));
-        }
-
-        private static void Activate(Dialog dialog, uint appProcessId, string title)
-        {
-            BringWindowToTop(dialog.Window);
-            SetForegroundWindow(dialog.Window);
-            if (GetForegroundWindow() == dialog.Window) return;
-
-            // A CI desktop can retain another process's foreground input queue.
-            // Share that state only while activating the verified native dialog.
-            // PM_NOREMOVE ensures this helper has a queue without consuming input.
-            NativeMessage pending;
-            PeekMessageW(out pending, IntPtr.Zero, 0, 0, 0);
-            uint currentThread = GetCurrentThreadId();
-            IntPtr foreground = GetForegroundWindow();
-            uint foregroundProcess;
-            uint foregroundThread = GetWindowThreadProcessId(foreground, out foregroundProcess);
-            var attachedThreads = new List<uint>();
-            try
-            {
-                foreach (uint thread in new uint[] { foregroundThread, dialog.ThreadId })
-                {
-                    if (thread == 0 || thread == currentThread || attachedThreads.Contains(thread))
-                        continue;
-                    if (!AttachThreadInput(currentThread, thread, true))
-                        throw new InvalidOperationException("Native foreground input attachment failed for thread " +
-                            thread + " (Win32 " + Marshal.GetLastWin32Error() + "); foreground " +
-                            WindowIdentity(GetForegroundWindow()));
-                    attachedThreads.Add(thread);
-                }
-                Revalidate(dialog, appProcessId, title);
-                BringWindowToTop(dialog.Window);
-                SetForegroundWindow(dialog.Window);
-            }
-            finally
-            {
-                bool detachFailed = false;
-                int detachError = 0;
-                for (int index = attachedThreads.Count - 1; index >= 0; index--)
-                    if (!AttachThreadInput(currentThread, attachedThreads[index], false))
-                    {
-                        detachFailed = true;
-                        detachError = Marshal.GetLastWin32Error();
-                    }
-                // A failed detach ends this helper instead of retrying with shared
-                // queues still attached. Process exit releases its thread state.
-                if (detachFailed)
-                    throw new Win32Exception(detachError, "Could not detach the native capture input queue.");
-            }
         }
 
         private static string VisibilityFailure(IntPtr window, Rect bounds)
@@ -389,11 +338,12 @@ namespace ArcForge.Capture
         }
 
         private static Dialog WaitForDialog(Process application, uint appProcessId, string title,
-            out Rect settledBounds)
+            out Rect settledBounds, out bool screenCopy, out string screenCaptureUnavailableReason)
         {
             var deadline = Stopwatch.StartNew();
             Dialog previous = null;
             Rect previousBounds = new Rect();
+            bool previousScreenCopy = false;
             int stableObservations = 0;
             string lastReason = "No visible dialog with the requested process, class and exact title.";
             while (deadline.ElapsedMilliseconds < 20000)
@@ -418,22 +368,29 @@ namespace ArcForge.Capture
                         if (IsIconic(dialog.Owner)) ShowWindowAsync(dialog.Owner, 9);
                         if (IsIconic(dialog.Window)) ShowWindowAsync(dialog.Window, 9);
                         if (GetForegroundWindow() != dialog.Window)
-                            Activate(dialog, appProcessId, title);
-                        Rect bounds = Bounds(dialog.Window);
-                        string visibilityFailure = VisibilityFailure(dialog.Window, bounds);
-                        if (visibilityFailure != null)
-                            throw new InvalidOperationException(visibilityFailure);
+                        {
+                            BringWindowToTop(dialog.Window);
+                            SetForegroundWindow(dialog.Window);
+                        }
+                        Rect desktopBounds = Bounds(dialog.Window, true);
+                        string visibilityFailure = VisibilityFailure(dialog.Window, desktopBounds);
+                        bool useScreenCopy = visibilityFailure == null;
+                        Rect bounds = useScreenCopy ? desktopBounds : Bounds(dialog.Window, false);
                         if (previous != null && previous.Window == dialog.Window &&
-                            previous.Owner == dialog.Owner && previousBounds.Same(bounds))
+                            previous.Owner == dialog.Owner && previousBounds.Same(bounds) &&
+                            previousScreenCopy == useScreenCopy)
                             stableObservations++;
                         else
                             stableObservations = 1;
                         previous = dialog;
                         previousBounds = bounds;
+                        previousScreenCopy = useScreenCopy;
                         // Four successive observed frames, not a fixed readiness delay.
                         if (stableObservations >= 4)
                         {
                             settledBounds = bounds;
+                            screenCopy = useScreenCopy;
+                            screenCaptureUnavailableReason = visibilityFailure;
                             return dialog;
                         }
                     }
@@ -477,28 +434,59 @@ namespace ArcForge.Capture
                     if (application.SessionId != helper.SessionId)
                         throw new InvalidOperationException("The application is not in the helper's interactive session.");
                     Rect bounds;
-                    Dialog dialog = WaitForDialog(application, appProcessId, title, out bounds);
+                    bool screenCopy;
+                    string screenCaptureUnavailableReason;
+                    Dialog dialog = WaitForDialog(application, appProcessId, title, out bounds,
+                        out screenCopy, out screenCaptureUnavailableReason);
+                    Console.Error.WriteLine("Native capture stage: stable dialog; mode=" +
+                        (screenCopy ? "desktop-copy" : "window-render") + "; HWND=" + HandleValue(dialog.Window));
                     Revalidate(dialog, appProcessId, title);
-                    if (DwmFlush() != 0 || !Bounds(dialog.Window).Same(bounds) ||
-                        !Unobscured(dialog.Window, bounds))
-                        throw new InvalidOperationException("Native dialog did not remain settled for screen capture.");
+                    if (DwmFlush() != 0 || !Bounds(dialog.Window, screenCopy).Same(bounds) ||
+                        (screenCopy && !Unobscured(dialog.Window, bounds)))
+                        throw new InvalidOperationException("Native dialog did not remain settled for capture.");
                     uint dpi = GetDpiForWindow(dialog.Window);
                     if (dpi == 0) throw new InvalidOperationException("Native dialog DPI is unavailable.");
                     using (var bitmap = new Bitmap(bounds.Width, bounds.Height, PixelFormat.Format24bppRgb))
                     {
                         using (Graphics graphics = Graphics.FromImage(bitmap))
-                            graphics.CopyFromScreen(bounds.Left, bounds.Top, 0, 0,
-                                new Size(bounds.Width, bounds.Height),
-                                CopyPixelOperation.SourceCopy);
+                        {
+                            if (screenCopy)
+                            {
+                                Console.Error.WriteLine("Native capture stage: CopyFromScreen");
+                                graphics.CopyFromScreen(bounds.Left, bounds.Top, 0, 0,
+                                    new Size(bounds.Width, bounds.Height),
+                                    CopyPixelOperation.SourceCopy);
+                            }
+                            else
+                            {
+                                IntPtr deviceContext = graphics.GetHdc();
+                                if (deviceContext == IntPtr.Zero)
+                                    throw new InvalidOperationException("Native window capture has no destination DC.");
+                                try
+                                {
+                                    // Documented flags=0 requests the full HWND,
+                                    // including native chrome. Its owning process
+                                    // renders the actual window through WM_PRINT.
+                                    // The parent enforces the 35-second deadline
+                                    // because PrintWindow is synchronous.
+                                    Console.Error.WriteLine("Native capture stage: PrintWindow flags=0");
+                                    if (!PrintWindow(dialog.Window, deviceContext, 0))
+                                        throw new InvalidOperationException("PrintWindow did not render the verified native dialog.");
+                                }
+                                finally { graphics.ReleaseHdc(deviceContext); }
+                            }
+                        }
+                        Console.Error.WriteLine("Native capture stage: pixels returned");
                         Revalidate(dialog, appProcessId, title);
-                        if (!Bounds(dialog.Window).Same(bounds) || !Unobscured(dialog.Window, bounds))
-                            throw new InvalidOperationException("Native dialog moved or became obscured during screen capture.");
+                        if (!Bounds(dialog.Window, screenCopy).Same(bounds) ||
+                            (screenCopy && !Unobscured(dialog.Window, bounds)))
+                            throw new InvalidOperationException("Native dialog bounds or required desktop visibility changed during capture.");
                         var colors = new HashSet<int>();
                         for (int y = 0; y < bounds.Height; y += Math.Max(1, bounds.Height / 48))
                             for (int x = 0; x < bounds.Width; x += Math.Max(1, bounds.Width / 64))
                                 colors.Add(bitmap.GetPixel(x, y).ToArgb());
                         if (colors.Count < 8)
-                            throw new InvalidOperationException("Screen capture has insufficient pixel variation for a real file dialog.");
+                            throw new InvalidOperationException("Native window capture has insufficient pixel variation for a real file dialog.");
                         // CreateNew refuses every existing leaf, including links. It
                         // cannot overwrite a competitor between preflight and save.
                         using (var destination = new FileStream(output, FileMode.CreateNew, FileAccess.Write, FileShare.None))
@@ -509,10 +497,11 @@ namespace ArcForge.Capture
                     }
 
                     if (application.HasExited)
-                        throw new InvalidOperationException("The application exited during screen capture.");
+                        throw new InvalidOperationException("The application exited during native window capture.");
                     Revalidate(dialog, appProcessId, title);
                     // BN_CLICKED is zero; the low word is the inspected IDCANCEL=2.
                     // Target only this verified dialog and its native Cancel control.
+                    Console.Error.WriteLine("Native capture stage: native Cancel request");
                     if (!PostMessageW(dialog.Window, 0x0111, new UIntPtr(2), dialog.CancelButton))
                         throw new Win32Exception(Marshal.GetLastWin32Error(), "Could not request native dialog cancellation.");
                     var closing = Stopwatch.StartNew();
@@ -527,12 +516,14 @@ namespace ArcForge.Capture
                     if (application.HasExited || !IsWindow(dialog.Owner) ||
                         WindowProcess(dialog.Owner) != appProcessId)
                         throw new InvalidOperationException("The owner application did not remain open after cancellation.");
+                    Console.Error.WriteLine("Native capture stage: dialog closure observed");
                     return new DialogCaptureResult {
                         WindowId = HandleValue(dialog.Window), ProcessId = dialog.ProcessId,
                         ParentWindowId = HandleValue(dialog.Owner), ParentProcessId = dialog.OwnerProcessId,
                         Title = title, X = bounds.Left, Y = bounds.Top,
                         Width = bounds.Width, Height = bounds.Height, Dpi = dpi,
-                        ControlClasses = dialog.ControlClasses
+                        ControlClasses = dialog.ControlClasses, ScreenCopy = screenCopy,
+                        ScreenCaptureUnavailableReason = screenCaptureUnavailableReason
                     };
                 }
             }
@@ -541,13 +532,22 @@ namespace ArcForge.Capture
     }
 }
 '@
+    [Console]::Error.WriteLine('Native capture stage: compiling helper')
     Add-Type -TypeDefinition $CaptureSource -ReferencedAssemblies $CompilationReferences
+    [Console]::Error.WriteLine('Native capture stage: helper compiled')
     $Captured = [ArcForge.Capture.WindowsSaveDialog]::Capture($AppProcessId, $Title, $CapturePath)
     $Evidence = [ordered]@{
         status = 'captured'
         os = 'windows'
         capture_kind = 'native-window'
-        capture_api = 'System.Drawing.Graphics.CopyFromScreen (SRCCOPY); DwmGetWindowAttribute(DWMWA_EXTENDED_FRAME_BOUNDS)'
+        capture_mode = if ($Captured.ScreenCopy) { 'desktop-copy' } else { 'window-render' }
+        capture_api = if ($Captured.ScreenCopy) { 'System.Drawing.Graphics.CopyFromScreen (SRCCOPY)' } else { 'PrintWindow (flags=0; full native HWND via WM_PRINT)' }
+        bounds_api = if ($Captured.ScreenCopy) { 'DwmGetWindowAttribute(DWMWA_EXTENDED_FRAME_BOUNDS)' } else { 'GetWindowRect' }
+        pixel_source = if ($Captured.ScreenCopy) { 'interactive desktop' } else { 'native HWND rendered by its owning process' }
+        foreground_check = if ($Captured.ScreenCopy) { 'verified' } else { 'not-applicable' }
+        occlusion_check = if ($Captured.ScreenCopy) { 'verified-nine-points' } else { 'not-applicable' }
+        screen_capture_unavailable_reason = $Captured.ScreenCaptureUnavailableReason
+        print_window_flags = if ($Captured.ScreenCopy) { $null } else { 0 }
         native_window_chrome = $true
         native_controls_verified = $true
         window_role = 'save-panel'
@@ -566,6 +566,7 @@ namespace ArcForge.Capture
         native_control_classes = $Captured.ControlClasses
         cancellation = [ordered]@{ method = 'WM_COMMAND/IDCANCEL (verified native Cancel button)'; window_closed = $true }
     }
+    [Console]::Error.WriteLine('Native capture stage: complete')
     [Console]::Out.WriteLine(($Evidence | ConvertTo-Json -Depth 6 -Compress))
     exit 0
 } catch {
