@@ -191,3 +191,181 @@ jobs:
           merge-multiple: true
       - name: Verify all targets, checksums, source revisions and native evidence
         run: cargo xtask verify-release --directory dist --commit "$(git rev-parse HEAD)"
+
+  # BEGIN TEMPORARY ARCFORGE EVIDENCE TRANSPORT — remove after copying reviewed evidence.
+  evidence-transport:
+    name: Evidence transport ${{ matrix.label }}
+    needs: [native, macos-current-capture]
+    if: ${{ always() && !cancelled() }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    permissions:
+      contents: read
+      actions: read
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - {label: linux-x64-19-21, artifact: native-gui-x86_64-unknown-linux-gnu, target: x86_64-unknown-linux-gnu, group: "19-21"}
+          - {label: linux-x64-22-24, artifact: native-gui-x86_64-unknown-linux-gnu, target: x86_64-unknown-linux-gnu, group: "22-24"}
+          - {label: linux-x64-25-28, artifact: native-gui-x86_64-unknown-linux-gnu, target: x86_64-unknown-linux-gnu, group: "25-28"}
+          - {label: windows-x64-19-21, artifact: native-gui-x86_64-pc-windows-msvc, target: x86_64-pc-windows-msvc, group: "19-21"}
+          - {label: windows-x64-22-24, artifact: native-gui-x86_64-pc-windows-msvc, target: x86_64-pc-windows-msvc, group: "22-24"}
+          - {label: windows-x64-25-28, artifact: native-gui-x86_64-pc-windows-msvc, target: x86_64-pc-windows-msvc, group: "25-28"}
+          - {label: macos-26-arm64-19-21, artifact: native-gui-macos-26-aarch64-apple-darwin, target: aarch64-apple-darwin, group: "19-21"}
+          - {label: macos-26-arm64-22-24, artifact: native-gui-macos-26-aarch64-apple-darwin, target: aarch64-apple-darwin, group: "22-24"}
+          - {label: macos-26-arm64-25-28, artifact: native-gui-macos-26-aarch64-apple-darwin, target: aarch64-apple-darwin, group: "25-28"}
+          - {label: linux-arm64-metadata, artifact: native-gui-aarch64-unknown-linux-gnu, target: aarch64-unknown-linux-gnu, group: metadata}
+          - {label: windows-arm64-metadata, artifact: native-gui-aarch64-pc-windows-msvc, target: aarch64-pc-windows-msvc, group: metadata}
+          - {label: macos-x64-metadata, artifact: native-gui-x86_64-apple-darwin, target: x86_64-apple-darwin, group: metadata}
+          - {label: macos-arm64-metadata, artifact: native-gui-aarch64-apple-darwin, target: aarch64-apple-darwin, group: metadata}
+    steps:
+      - name: Download this run's original native evidence
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: ${{ matrix.artifact }}
+          path: ${{ runner.temp }}/evidence-transport
+      - name: Verify and emit bounded original evidence
+        shell: bash
+        env:
+          EVIDENCE_ROOT: ${{ runner.temp }}/evidence-transport
+          EVIDENCE_ARTIFACT: ${{ matrix.artifact }}
+          EVIDENCE_TARGET: ${{ matrix.target }}
+          EVIDENCE_GROUP: ${{ matrix.group }}
+        run: |
+          python3 - <<'PY'
+          import base64
+          import hashlib
+          import json
+          import os
+          import re
+          import stat
+          import struct
+          from pathlib import Path, PurePosixPath
+
+          root = Path(os.environ["EVIDENCE_ROOT"]).resolve(strict=True)
+          def require(condition, message):
+              if not condition:
+                  raise SystemExit(message)
+
+          def read_file(relative, limit):
+              require(isinstance(relative, str) and "\\" not in relative, "invalid evidence path")
+              part = PurePosixPath(relative)
+              require(not part.is_absolute() and part.parts and ".." not in part.parts, "unsafe evidence path")
+              path = root
+              for component in part.parts:
+                  path = path / component
+                  require(not path.is_symlink(), "symlink in evidence path")
+              require(stat.S_ISREG(path.stat().st_mode), "evidence is not a regular file")
+              require(path.stat().st_size <= limit, "evidence exceeds file bound")
+              with path.open("rb") as stream:
+                  data = stream.read(limit + 1)
+              require(len(data) <= limit, "evidence grew beyond file bound")
+              return data
+
+          def digest(data):
+              return hashlib.sha256(data).hexdigest()
+
+          def checked_file(relative, expected, limit):
+              require(isinstance(expected, str) and re.fullmatch("[0-9a-f]{64}", expected), "invalid SHA256")
+              data = read_file(relative, limit)
+              require(digest(data) == expected, "evidence SHA256 mismatch: " + relative)
+              return data
+
+          def b64(data):
+              return base64.b64encode(data).decode("ascii")
+
+          manifest_bytes = read_file("capture-run.json", 2 * 1024 * 1024)
+          manifest = json.loads(manifest_bytes)
+          require(manifest.get("schema_version") == 1, "unexpected capture schema")
+          require(manifest.get("status") == "completed", "capture did not complete")
+          require(manifest.get("source_dirty") is False, "capture source was dirty")
+          require(manifest.get("source_commit") == os.environ["GITHUB_SHA"], "capture source mismatch")
+          target = os.environ["EVIDENCE_TARGET"]
+          require(manifest.get("target") == target and manifest.get("host_target") == target, "target mismatch")
+          binary_hash = manifest.get("binary_sha256", "")
+          require(isinstance(binary_hash, str) and re.fullmatch("[0-9a-f]{64}", binary_hash), "invalid binary SHA256")
+          require(binary_hash == manifest.get("binary_sha256_after_capture"), "capture binary changed")
+          environment = manifest.get("runtime", {}).get("environment", {})
+          for key in ("GITHUB_SHA", "GITHUB_RUN_ID", "GITHUB_RUN_ATTEMPT"):
+              require(environment.get(key) == os.environ[key], "capture provenance mismatch: " + key)
+
+          names = [
+              "19-filename-group-preview", "20-filename-cancelled",
+              "21-filename-remembered", "22-filename-reset", "23-filename-restored",
+              "24-filename-conversion-preview", "25-filename-conversion-staged",
+              "26-filename-conversion-save-panel", "27-filename-conversion-saved",
+              "28-filename-collision",
+          ]
+          records = manifest.get("scenes", [])
+          require(isinstance(records, list) and len(records) <= 64, "invalid scene manifest")
+          require(all(isinstance(row, dict) and isinstance(row.get("scene"), str) for row in records), "invalid scene record")
+          scenes = {row["scene"]: row for row in records}
+          require(len(scenes) == len(records), "duplicate scene records")
+          require(all(name in scenes for name in names), "filename evidence is incomplete")
+          group = os.environ["EVIDENCE_GROUP"]
+          require(group in ("19-21", "22-24", "25-28", "metadata"), "invalid scene group")
+          selected = {"19-21": names[:3], "22-24": names[3:6], "25-28": names[6:], "metadata": names}[group]
+
+          provenance = {
+              "schema_version": 1,
+              "repository": os.environ["GITHUB_REPOSITORY"],
+              "run_id": os.environ["GITHUB_RUN_ID"],
+              "run_attempt": os.environ["GITHUB_RUN_ATTEMPT"],
+              "source_commit": os.environ["GITHUB_SHA"],
+              "artifact_name": os.environ["EVIDENCE_ARTIFACT"],
+              "target": target,
+              "group": group,
+          }
+          lines = []
+          def emit(kind, payload):
+              lines.append(json.dumps(dict(provenance, kind=kind, **payload), separators=(",", ":"), ensure_ascii=True))
+
+          emit("capture-manifest", {
+              "path": "capture-run.json",
+              "sha256": digest(manifest_bytes),
+              "base64": b64(manifest_bytes),
+          })
+          for name in selected:
+              record = scenes[name]
+              metadata_bytes = checked_file(record["metadata"], record["metadata_sha256"], 256 * 1024)
+              metadata = json.loads(metadata_bytes)
+              require(metadata.get("scene") == name, "scene metadata mismatch")
+              native = record.get("native_window", {})
+              if name == "26-filename-conversion-save-panel":
+                  require(native.get("status") == "captured", "actual native Save As panel is missing")
+              if native.get("status") == "captured":
+                  image_path, image_hash = native["png"], native["sha256"]
+                  image_kind = "native-window"
+              else:
+                  image_path, image_hash = record["client_png"], record["client_sha256"]
+                  image_kind = "native-client-area"
+              png = checked_file(image_path, image_hash, 4 * 1024 * 1024)
+              require(len(png) >= 24 and png[:8] == b"\x89PNG\r\n\x1a\n" and png[12:16] == b"IHDR", "invalid PNG")
+              dimensions = list(struct.unpack(">II", png[16:24]))
+              require(all(0 < value <= 16384 for value in dimensions), "invalid PNG dimensions")
+              expected_dimensions = native.get("pixel_dimensions") if image_kind == "native-window" else metadata.get("pixel_dimensions")
+              require(dimensions == expected_dimensions, "PNG dimensions disagree with capture metadata")
+              payload = {
+                  "scene": name,
+                  "scene_record": record,
+                  "metadata": metadata,
+                  "metadata_base64": b64(metadata_bytes),
+                  "metadata_sha256": digest(metadata_bytes),
+                  "native_window": native,
+                  "image_kind": image_kind,
+                  "path": image_path,
+                  "sha256": digest(png),
+                  "pixel_dimensions": dimensions,
+                  "byte_length": len(png),
+              }
+              if group != "metadata":
+                  payload["base64"] = b64(png)
+              emit("scene-metadata" if group == "metadata" else "scene-image", payload)
+
+          encoded_size = sum(len(line.encode("utf-8")) + 1 for line in lines)
+          require(encoded_size <= 950000, "evidence group exceeds bounded log budget: " + str(encoded_size))
+          for line in lines:
+              print(line)
+          PY
+  # END TEMPORARY ARCFORGE EVIDENCE TRANSPORT

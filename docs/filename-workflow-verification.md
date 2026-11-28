@@ -61,7 +61,7 @@ The existing native driver retains scenes 01–18 and adds scenes 19–28, gener
 | 22 reset | Reset followed by Command/Ctrl+Enter restores Automatic for browsing without rewriting bytes. |
 | 23 restored | Reopen consumes the output-local remembered store; verified policy and IDs return. Core/CLI separately cover a new process. |
 | 24 conversion preview | Before/after names and entry-comment/flag/Unicode-extra effects. |
-| 25 conversion staged | Confirmation dirties the document; Command/Ctrl+Z and Shift+Command/Ctrl+Z exercise Undo/Redo. |
+| 25 conversion staged | Confirmation dirties the document; native Edit-menu Undo/Redo on macOS and Ctrl+Z/Shift+Ctrl+Z on Windows/Linux restore the checked states. The input path is recorded. |
 | 26 conversion Save As | Actual system Save dialog; native window pixels and ownership metadata are required on macOS, Windows and Linux. |
 | 27 conversion saved | Shared Save As publishes a new copy; source unchanged, clean new document, independent Python verification of converted/untouched entries. |
 | 28 collision | Case-colliding paths are visible; Apply is disabled. |

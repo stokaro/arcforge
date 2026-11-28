@@ -12,7 +12,7 @@
     "apps/arcforge/Cargo.toml": "2f410b819016398c54972c69038f25084373034c70844cfb2b4a85b74768d2e4",
     "apps/arcforge-cli/Cargo.toml": "3bf33678602ca750c7ccb55c142441adfb30e0ec43394108e0c98dc05721c54a",
     "crates/core/Cargo.toml": "d5f4ecb9a5bdfc62eeaa35fafa167af2271f53bbed021a16529a613acc6d8c47",
-    "crates/platform-macos/Cargo.toml": "b98f02d1a2873ac4f9cee4d9cb12dfe0c5aa4f011e240eae6b6c9510518facac",
+    "crates/platform-macos/Cargo.toml": "6800055fefb2fe6c786730730421cedb1e71ef7eb4eea09168d0cfd181bc0467",
     "crates/ui-egui/Cargo.toml": "bb25ede77f0bd6c736799a5d0026ef2dc1e1d47c0fa7bd6e84d4d14f15754dcc",
     "crates/ui-egui/assets/fonts/OpenSans-Regular.ttf": "e64e508b2aa2880f907e470c4550980ec4c0694d103a43f36150ac3f93189bee",
     "crates/ui-egui/assets/fonts/OpenSans-Semibold.ttf": "aa3b0ef53db12e3d45094030cac0e69d384e44cc5978643dd4390041cad546e2",

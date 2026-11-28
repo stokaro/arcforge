@@ -473,9 +473,9 @@ impl Session {
     }
 
     fn queue_key(&mut self, key: egui::Key, modifiers: egui::Modifiers, native_menu: bool) {
-        // AppKit owns these key equivalents while its menu is attached. Raw
-        // egui input cannot reach that menu; invoke the same native shortcut
-        // path instead of silently waiting for an ignored event.
+        // AppKit owns history commands while its menu is attached. Raw egui
+        // input cannot reach that menu; select its native Undo/Redo item.
+        // This verifies native-menu actions, not macOS keyboard delivery.
         if native_menu
             && key == egui::Key::Z
             && (modifiers == egui::Modifiers::COMMAND
@@ -501,12 +501,9 @@ impl Session {
         context: &egui::Context,
     ) {
         if let Some(redo) = self.native_history_shortcut.take()
-            && !shell.capture_history_shortcut(redo)
+            && let Err(error) = shell.capture_history_menu_action(redo)
         {
-            self.finish(
-                Err("the native Edit menu did not accept the capture history shortcut".into()),
-                context,
-            );
+            self.finish(Err(error), context);
         }
     }
 
@@ -678,6 +675,15 @@ fn scene_metadata(
             value["pending_conversions"] = json!(workflow.pending_conversions);
             value["document_dirty"] = json!(workflow.dirty);
             value["conversion_undo_redo_verified"] = json!(workflow.undo_redo_verified);
+            value["conversion_undo_redo_input"] = if workflow.undo_redo_verified {
+                json!(if cfg!(target_os = "macos") {
+                    "AppKit Edit menu"
+                } else {
+                    "workspace keyboard"
+                })
+            } else {
+                json!(null)
+            };
             value["native_picker_pending"] = json!(workflow.picker_pending);
             value["native_picker_title"] = json!(workflow.picker_title);
         }
@@ -797,7 +803,7 @@ mod tests {
             session.feed_input(&mut input);
             assert!(
                 input.events.is_empty(),
-                "AppKit must receive its own shortcut"
+                "AppKit must receive its native menu action"
             );
             assert_eq!(session.native_history_shortcut.take(), Some(redo));
 

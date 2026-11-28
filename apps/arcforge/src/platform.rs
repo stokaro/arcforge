@@ -73,17 +73,18 @@ impl NativeShell {
     }
 
     #[cfg(feature = "native-capture")]
-    pub(crate) fn capture_history_shortcut(&self, redo: bool) -> bool {
+    pub(crate) fn capture_history_menu_action(&self, redo: bool) -> Result<(), String> {
         #[cfg(target_os = "macos")]
         {
             self.inner
                 .as_ref()
-                .is_some_and(|shell| shell.capture_history_shortcut(redo))
+                .ok_or_else(|| "native shell is unavailable".to_owned())?
+                .capture_history_menu_action(redo)
         }
         #[cfg(not(target_os = "macos"))]
         {
             let _ = redo;
-            false
+            Err("native history menu is unavailable on this platform".into())
         }
     }
 

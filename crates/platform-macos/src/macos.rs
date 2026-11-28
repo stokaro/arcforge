@@ -14,9 +14,7 @@ use objc2_app_kit::{
     NSWindowTitleVisibility, NSWindowToolbarStyle,
 };
 #[cfg(feature = "native-capture")]
-use objc2_app_kit::{NSEvent, NSEventType, NSOpenPanel, NSSavePanel};
-#[cfg(feature = "native-capture")]
-use objc2_foundation::NSPoint;
+use objc2_app_kit::{NSOpenPanel, NSSavePanel};
 use objc2_foundation::{MainThreadMarker, NSArray, NSObject, NSObjectProtocol, NSString};
 use raw_window_handle::{HasWindowHandle, RawWindowHandle};
 
@@ -932,39 +930,78 @@ impl NativeShell {
             .filter(|id| *id != 0)
     }
 
-    /// Exercise this window's real Edit-menu shortcut during a bounded capture.
-    /// The event stays inside our installed menu; it is not posted system-wide.
+    /// Select the installed native Edit-menu item during a bounded capture.
+    /// Normal target-action and native editor ownership remain in effect.
     #[cfg(feature = "native-capture")]
-    pub fn capture_history_shortcut(&self, redo: bool) -> bool {
+    pub fn capture_history_menu_action(&self, redo: bool) -> Result<(), String> {
+        let action = if redo { Action::Redo } else { Action::Undo };
+        let expected = if redo { Command::Redo } else { Command::Undo };
+        let name = if redo { "Redo" } else { "Undo" };
         let app = NSApplication::sharedApplication(self.target.mtm());
-        if self.window.attachedSheet().is_some()
-            || !app
-                .mainMenu()
-                .is_some_and(|menu| std::ptr::eq(&*menu, &*self.main_menu))
-        {
-            return false;
-        }
-        let mut modifiers = NSEventModifierFlags::Command;
-        if redo {
-            modifiers |= NSEventModifierFlags::Shift;
-        }
-        // charactersIgnoringModifiers retains Shift, just like a real event.
-        let characters = NSString::from_str(if redo { "Z" } else { "z" });
-        let Some(event) = NSEvent::keyEventWithType_location_modifierFlags_timestamp_windowNumber_context_characters_charactersIgnoringModifiers_isARepeat_keyCode(
-            NSEventType::KeyDown,
-            NSPoint::new(0.0, 0.0),
-            modifiers,
-            0.0,
+        let sheet = self.window.attachedSheet().map(|sheet| sheet.windowNumber());
+        let menu_owned = app
+            .mainMenu()
+            .is_some_and(|menu| std::ptr::eq(&*menu, &*self.main_menu));
+        let state = self.target.ivars().state.borrow().clone();
+        let queued_before = self.target.ivars().queue.borrow().len();
+        let diagnostic = format!(
+            "action={name} window={} active={} key={} main={} sheet={sheet:?} menu_owned={menu_owned} can_undo={} can_redo={} queued_before={queued_before}",
             self.window.windowNumber(),
-            None,
-            &characters,
-            &characters,
-            false,
-            6,
-        ) else {
-            return false;
-        };
-        self.main_menu.performKeyEquivalent(&event)
+            app.isActive(),
+            self.window.isKeyWindow(),
+            self.window.isMainWindow(),
+            state.can_undo,
+            state.can_redo,
+        );
+        eprintln!("arcforge native capture: {diagnostic}");
+        let failure = |reason: &str| format!("{reason}: {diagnostic}");
+        if sheet.is_some() {
+            return Err(failure("native history menu is blocked by an attached sheet"));
+        }
+        if !menu_owned {
+            return Err(failure("native history menu ownership changed"));
+        }
+        if !action.enabled(&state) {
+            return Err(failure("native history action is unavailable"));
+        }
+        let item = self
+            .target
+            .ivars()
+            .menu_items
+            .borrow()
+            .iter()
+            .find_map(|(candidate, item)| {
+                (*candidate as isize == action as isize).then(|| item.clone())
+            })
+            .ok_or_else(|| failure("native history menu item is missing"))?;
+        if !item.isEnabled() {
+            return Err(failure("native history menu item is disabled"));
+        }
+        let (menu, index) = self
+            .main_menu
+            .itemArray()
+            .into_iter()
+            .filter_map(|header| header.submenu())
+            .find_map(|menu| {
+                let index = menu.indexOfItem(&item);
+                (index >= 0 && index < menu.numberOfItems()).then_some((menu, index))
+            })
+            .ok_or_else(|| failure("native history item is not in the installed menu"))?;
+        // No RefCell borrow survives the AppKit callback below.
+        menu.performActionForItemAtIndex(index);
+        let queued = self
+            .target
+            .ivars()
+            .queue
+            .borrow()
+            .iter()
+            .skip(queued_before)
+            .any(|command| command == &expected);
+        if !queued {
+            return Err(failure("native history menu action did not reach the workspace"));
+        }
+        eprintln!("arcforge native capture: native-menu {name} queued=true");
+        Ok(())
     }
 
     #[cfg(feature = "native-capture")]
