@@ -1,0 +1,213 @@
+{
+  "target": "x86_64-unknown-linux-gnu",
+  "source_commit": "b7190b04186b547bfc8cf7a2b9afdc688a274369",
+  "github_actions_run": 46258370511,
+  "source_dirty": false,
+  "capture_run_sha256": "74dce732137592df7b8320b96333e43ebdbd9f6e146c5dbc1051ccbeebfb50bd",
+  "runtime": {
+    "architecture": "x86_64",
+    "environment": {
+      "ARCFORGE_CAPTURE_DISPLAY": "Xvfb X11; Openbox; isolated D-Bus; GTK XDG FileChooser portal; Mesa software OpenGL",
+      "DISPLAY": ":99",
+      "GITHUB_ACTIONS": "true",
+      "GITHUB_RUN_ATTEMPT": "1",
+      "GITHUB_RUN_ID": "46258370511",
+      "GITHUB_SHA": "b7190b04186b547bfc8cf7a2b9afdc688a274369",
+      "ImageOS": "ubuntu24",
+      "ImageVersion": "20261122.23.1",
+      "LIBGL_ALWAYS_SOFTWARE": "1",
+      "RUNNER_ARCH": "X64",
+      "RUNNER_OS": "Linux"
+    },
+    "os": "linux",
+    "os_version": "Linux runnervm0j63q 7.0.0-1020-azure #21~24.04.2-Ubuntu SMP PREEMPT Tue Nov 10 01:36:36 UTC 2026 x86_64 x86_64 x86_64 GNU/Linux",
+    "renderer": "production Glow backend; no offscreen or alternate renderer",
+    "window": "actual native eframe window with shared platform::native_options"
+  },
+  "build": {
+    "command": [
+      "cargo",
+      "build",
+      "--locked",
+      "--target",
+      "x86_64-unknown-linux-gnu",
+      "-p",
+      "arcforge",
+      "--features",
+      "native-capture"
+    ],
+    "feature": "native-capture",
+    "profile": "debug",
+    "release_bundle": false
+  },
+  "binary_sha256": "f47e23c716253a45a345eee5a1a8666138221074ebebe4f963b79ec1e19da9c8",
+  "fixture": {
+    "file": "workspace-demo.zip",
+    "generator": "scripts/generate_ui_fixture.py --images",
+    "generator_sha256": "f08427b3389702f953b7bbf84c14dc37dfe1a82b982864f3897ac7290a157aec",
+    "original_content": true,
+    "sha256": "eef9fd6de48a3e465ab99dae9cdb5df13353e25056fe9365584d9e722d0da70e",
+    "unchanged_after_capture": true
+  },
+  "scenes": [
+    {
+      "file": "01-moved-entry-marked.png",
+      "scene": "33-moved-entries",
+      "capture_kind": "native application client area",
+      "metadata_sha256": "e10bbef395e5808e3607dbd95619285bf8d644e27775089a762a996c62240c01",
+      "sha256": "50724f23b3269d6bb72a8f322d0f7e4fa7c2c759d17b925fb26c4be882123811",
+      "pixel_dimensions": [
+        1280,
+        800
+      ],
+      "scale": 1.0,
+      "theme": "light",
+      "archive_name": "workspace-demo.zip",
+      "workspace_status": "8 visible rows · 14 archive entries",
+      "window_title": "*workspace-demo.zip — ArcForge",
+      "workspace_error": null,
+      "document_dirty": true,
+      "pending_renames": 1,
+      "fonts": {
+        "monospace": {
+          "embedded": false,
+          "face_index": 0,
+          "font_name": "Noto Sans Mono Regular",
+          "source_path": "/usr/share/fonts/truetype/noto/NotoSansMono-Regular.ttf",
+          "variation_coordinates": [],
+          "weight": 400.0
+        },
+        "regular": {
+          "embedded": true,
+          "face_index": 0,
+          "font_name": "Open Sans",
+          "source_path": "crates/ui-egui/assets/fonts/OpenSans-Regular.ttf",
+          "variation_coordinates": [],
+          "weight": 400.0
+        },
+        "semibold": {
+          "embedded": true,
+          "face_index": 0,
+          "font_name": "Open Sans Semibold",
+          "source_path": "crates/ui-egui/assets/fonts/OpenSans-Semibold.ttf",
+          "variation_coordinates": [],
+          "weight": 600.0
+        }
+      },
+      "viewport": {
+        "focused": true,
+        "inner_rect_points": [
+          160.0,
+          107.0,
+          1280.0,
+          800.0
+        ],
+        "minimized": false,
+        "native_pixels_per_point": 1.0,
+        "occluded": false,
+        "outer_rect_points": [
+          159.0,
+          87.0,
+          1282.0,
+          825.0
+        ]
+      },
+      "process_id": 6241,
+      "type_metrics": {
+        "body": 14.666666984558105,
+        "header": 14.666666984558105,
+        "heading": 18.0,
+        "indent": 16.0,
+        "list_icon": 16.0,
+        "list_row": 28.0,
+        "mono": 13.333333015441895,
+        "section": 14.666666984558105,
+        "sidebar_icon": 16.0,
+        "sidebar_row": 32.0,
+        "small": 12.0,
+        "title": 20.0
+      },
+      "text_subpixel_binning": false,
+      "pixels_per_point": 1.0
+    },
+    {
+      "file": "02-only-staged-changes.png",
+      "scene": "38-staged-changes",
+      "capture_kind": "native application client area",
+      "metadata_sha256": "695e745486a5b4b735ad7edf8f006beb9b88ebd3f07fd0babc7cadd6fa288d1b",
+      "sha256": "0a5d7b7ab0e9b8a908ede57084b548198e7c55e1ea4e70de53cd31c30179e481",
+      "pixel_dimensions": [
+        1280,
+        800
+      ],
+      "scale": 1.0,
+      "theme": "light",
+      "archive_name": "workspace-demo.zip",
+      "workspace_status": "4 visible rows · 15 archive entries",
+      "window_title": "*workspace-demo.zip — ArcForge",
+      "workspace_error": null,
+      "document_dirty": true,
+      "fonts": {
+        "monospace": {
+          "embedded": false,
+          "face_index": 0,
+          "font_name": "Noto Sans Mono Regular",
+          "source_path": "/usr/share/fonts/truetype/noto/NotoSansMono-Regular.ttf",
+          "variation_coordinates": [],
+          "weight": 400.0
+        },
+        "regular": {
+          "embedded": true,
+          "face_index": 0,
+          "font_name": "Open Sans",
+          "source_path": "crates/ui-egui/assets/fonts/OpenSans-Regular.ttf",
+          "variation_coordinates": [],
+          "weight": 400.0
+        },
+        "semibold": {
+          "embedded": true,
+          "face_index": 0,
+          "font_name": "Open Sans Semibold",
+          "source_path": "crates/ui-egui/assets/fonts/OpenSans-Semibold.ttf",
+          "variation_coordinates": [],
+          "weight": 600.0
+        }
+      },
+      "viewport": {
+        "focused": true,
+        "inner_rect_points": [
+          160.0,
+          107.0,
+          1280.0,
+          800.0
+        ],
+        "minimized": false,
+        "native_pixels_per_point": 1.0,
+        "occluded": false,
+        "outer_rect_points": [
+          159.0,
+          87.0,
+          1282.0,
+          825.0
+        ]
+      },
+      "process_id": 6241,
+      "type_metrics": {
+        "body": 14.666666984558105,
+        "header": 14.666666984558105,
+        "heading": 18.0,
+        "indent": 16.0,
+        "list_icon": 16.0,
+        "list_row": 28.0,
+        "mono": 13.333333015441895,
+        "section": 14.666666984558105,
+        "sidebar_icon": 16.0,
+        "sidebar_row": 32.0,
+        "small": 12.0,
+        "title": 20.0
+      },
+      "text_subpixel_binning": false,
+      "pixels_per_point": 1.0
+    }
+  ]
+}
