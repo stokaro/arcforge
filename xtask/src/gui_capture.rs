@@ -1619,7 +1619,7 @@ fn png_dimensions(path: &Path) -> Result<[u32; 2]> {
 
 /// A Windows TaskDialog alert is shorter than a window or panel; its helper
 /// requires at least 240 by 100 pixels.
-pub(super) const ALERT_MINIMUM: [u32; 2] = [240, 100];
+const ALERT_MINIMUM: [u32; 2] = [240, 100];
 
 fn png_dimensions_at_least(path: &Path, minimum: [u32; 2]) -> Result<[u32; 2]> {
     let mut file = File::open(path)?;

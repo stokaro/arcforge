@@ -267,8 +267,9 @@ class X11Capture:
         gtk_extents = [int(v) for v in gtk_extents] if gtk_extents is not None else []
         # zenity 4 draws its own decorations and asks the window manager for
         # none, so the manager publishes zero extents; without a compositor
-        # GTK 4 draws no shadow either. The published property still shows
-        # the manager has placed the window.
+        # GTK 4 draws no shadow either. Zero extents prove nothing about
+        # placement: client-list membership, reparenting, viewability, focus
+        # and stable bounds do.
         client_side = self.kind == "message-box" and self.undecorated(window)
         if not ((len(extents) == 4 and (any(extents) or client_side))
                 or (len(gtk_extents) == 4 and any(gtk_extents))):

@@ -333,9 +333,12 @@ separately from a file chooser:
   child windows. The helper reads them through UI Automation and requires
   exactly **Save**, **Don't Save** and **Cancel**, left to right, whose
   automation IDs carry the control IDs 1004, 1008 and 1001 used by pinned
-  rfd 0.18.0. A failed check lists every button UI Automation reported. It
-  records labels, automation IDs and control IDs, and sends `TDM_CLICK_BUTTON`
-  for the verified Cancel control only. Standard Save dialogs retain their
+  rfd 0.18.0. The dialog must have a `DirectUIHWND` child, the buttons must
+  belong to the ArcForge process, and each automation ID must be
+  `CommandButton_` followed by the control ID. A failed check lists every
+  button UI Automation reported. The helper records labels, automation IDs and
+  control IDs, and sends `TDM_CLICK_BUTTON` for the verified Cancel control
+  only. Standard Save dialogs retain their
   existing checks.
 - Linux requires a `zenity --question` process whose `/proc` parent is the
   launched ArcForge process, the exact title and a single visible ArcForge
@@ -346,9 +349,12 @@ separately from a file chooser:
   verified zenity child only. zenity 4 also draws its own decorations and asks
   the window manager for none, so Openbox publishes zero frame extents; for
   that child the helper accepts zero extents once they are published and
-  records `decorations: client-side`. The alert PNG may be as small as 240 by
-  100 pixels, the size of a short Windows TaskDialog. Cancellation uses `WM_DELETE_WINDOW` on that verified
-  question only. The helper confirms ArcForge remains running afterwards.
+  records `decorations: client-side`. Cancellation uses `WM_DELETE_WINDOW` on
+  that verified question only. The helper confirms ArcForge remains running
+  afterwards.
+- On both systems an alert PNG may be as small as 240 by 100 pixels, against
+  320 by 240 for windows and file panels; the Windows TaskDialog is 446 by
+  148 at 96 DPI.
 
 The Windows app and UI-test executables embed a Common Controls v6 dependency;
 both supported Windows targets use MSVC. The GTK capture session installs

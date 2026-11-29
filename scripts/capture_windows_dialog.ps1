@@ -152,7 +152,7 @@ namespace ArcForge.Capture
 
         /// The alert's push buttons as UI Automation reports them, left to
         /// right: the label, the automation ID and the button ID it contains.
-        private static void AlertButtons(IntPtr window, out string[] labels,
+        private static void AlertButtons(IntPtr window, uint appProcessId, out string[] labels,
             out string[] automationIds, out int[] ids)
         {
             var found = new List<KeyValuePair<double, AutomationElement>>();
@@ -165,8 +165,10 @@ namespace ArcForge.Capture
                 AutomationElement.AutomationElementInformation info = button.Current;
                 seen.Add(info.Name + "|" + info.AutomationId + "|" + info.ClassName +
                     "|" + (info.IsEnabled ? "enabled" : "disabled"));
-                // The title bar's Close button is not one of the alert's choices.
-                if (info.IsEnabled && !info.IsOffscreen &&
+                // Only the alert's own visible choices count: the title bar's
+                // Close button has another label, and an element of another
+                // process, such as a window owned by the alert, is ignored.
+                if (info.IsEnabled && !info.IsOffscreen && info.ProcessId == appProcessId &&
                     Array.IndexOf(AlertLabels, info.Name) >= 0)
                     found.Add(new KeyValuePair<double, AutomationElement>(info.BoundingRectangle.X, button));
             }
@@ -179,11 +181,16 @@ namespace ArcForge.Capture
             ids = new int[automationIds.Length];
             for (int index = 0; index < automationIds.Length; index++)
             {
-                // Win32 and TaskDialog buttons report their control ID as the
-                // automation ID, possibly with a prefix.
-                string digits = new string(Array.FindAll(automationIds[index].ToCharArray(), Char.IsDigit));
+                // TaskDialog reports a button's control ID in its automation
+                // ID, as CommandButton_1004.
+                const string prefix = "CommandButton_";
+                string automationId = automationIds[index];
                 int id;
-                if (!Int32.TryParse(digits, out id) || id != AlertIds[index])
+                if (!automationId.StartsWith(prefix, StringComparison.Ordinal) ||
+                    !Int32.TryParse(automationId.Substring(prefix.Length),
+                        System.Globalization.NumberStyles.None,
+                        System.Globalization.CultureInfo.InvariantCulture, out id) ||
+                    id != AlertIds[index])
                     throw new InvalidOperationException("Alert button " + labels[index] +
                         " has automation ID '" + automationIds[index] + "', not button " + AlertIds[index]);
                 ids[index] = id;
@@ -330,10 +337,13 @@ namespace ArcForge.Capture
                 throw new InvalidOperationException("Native dialog contains excessive or foreign controls.");
             if (alert)
             {
+                // TaskDialog draws its buttons in a DirectUIHWND child.
                 // Inspect all three choices before allowing cancellation. The
                 // Cancel request goes to the dialog by button ID, so no button
                 // handle is needed.
-                AlertButtons(window, out buttonLabels, out buttonAutomationIds, out buttonIds);
+                if (!classes.Contains("DirectUIHWND"))
+                    throw new InvalidOperationException("The document alert is not a TaskDialog: " + String.Join(",", classes));
+                AlertButtons(window, appProcessId, out buttonLabels, out buttonAutomationIds, out buttonIds);
                 taskDialog = true;
                 cancelButtons.Clear();
                 cancelButtons.Add(IntPtr.Zero);
@@ -436,7 +446,7 @@ namespace ArcForge.Capture
             while (deadline.ElapsedMilliseconds < 20000)
             {
                 if (application.HasExited)
-                    throw new InvalidOperationException("The application exited before its native Save dialog was captured.");
+                    throw new InvalidOperationException("The application exited before its native dialog was captured.");
                 var candidates = new List<IntPtr>();
                 EnumWindows(delegate(IntPtr window, IntPtr ignored) {
                     if (IsWindowVisible(window) && WindowProcess(window) == appProcessId &&
@@ -495,7 +505,7 @@ namespace ArcForge.Capture
                 }
                 Thread.Sleep(100);
             }
-            throw new TimeoutException("Native Save dialog did not become ready within 20 seconds. " + lastReason);
+            throw new TimeoutException("Native dialog did not become ready within 20 seconds. " + lastReason);
         }
 
         private static void Revalidate(Dialog expected, uint appProcessId, string title, bool alert)
@@ -573,7 +583,7 @@ namespace ArcForge.Capture
                             for (int x = 0; x < bounds.Width; x += Math.Max(1, bounds.Width / 64))
                                 colors.Add(bitmap.GetPixel(x, y).ToArgb());
                         if (colors.Count < 8)
-                            throw new InvalidOperationException("Native window capture has insufficient pixel variation for a real file dialog.");
+                            throw new InvalidOperationException("Native window capture has insufficient pixel variation for a real dialog.");
                         // CreateNew refuses every existing leaf, including links. It
                         // cannot overwrite a competitor between preflight and save.
                         using (var destination = new FileStream(output, FileMode.CreateNew, FileAccess.Write, FileShare.None))
@@ -603,7 +613,7 @@ namespace ArcForge.Capture
                         Thread.Sleep(50);
                     }
                     if (IsWindow(dialog.Window))
-                        throw new TimeoutException("The verified native Save dialog did not close after cancellation.");
+                        throw new TimeoutException("The verified native dialog did not close after cancellation.");
                     if (application.HasExited || !IsWindow(dialog.Owner) ||
                         WindowProcess(dialog.Owner) != appProcessId)
                         throw new InvalidOperationException("The owner application did not remain open after cancellation.");

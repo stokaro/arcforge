@@ -125,6 +125,21 @@ class ZenityCancellationTests(unittest.TestCase):
         with self.assertRaisesRegex(capture.CaptureError, "not identified as a native dialog"):
             self.verify_with_type(7)
 
+    def test_a_save_panel_still_needs_the_dialog_type(self):
+        # The normal type is allowed for the zenity question only.
+        self.session.kind = "save"
+        self.session.portal = {"pid": 42, "executable": "/usr/libexec/xdg-desktop-portal-gtk", "start_ticks": "12"}
+        self.window.get_wm_transient_for.return_value = self.parent
+        identities = {41: self.session.app, 42: self.session.portal}
+        for window_type, accepted in [(1, True), (5, False)]:
+            self.session.property = Mock(return_value=[window_type])
+            with patch.object(capture, "process_identity", side_effect=identities.__getitem__):
+                if accepted:
+                    self.assertIs(self.session.verify_owner(self.window), self.parent)
+                else:
+                    with self.assertRaisesRegex(capture.CaptureError, "not identified as a native dialog"):
+                        self.session.verify_owner(self.window)
+
     def test_only_a_request_for_no_decorations_counts_as_client_side(self):
         for hints, expected in [
             ([2, 0, 0, 0, 0], True),  # decorations flag set, none wanted
