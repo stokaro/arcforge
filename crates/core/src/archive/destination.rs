@@ -73,7 +73,9 @@ impl DestinationParent {
     pub fn sync_parent(&self) -> std::io::Result<()> {
         #[cfg(unix)]
         {
-            self.parent.try_clone()?.into_std_file().sync_all()
+            // cap-std holds Linux directories as O_PATH handles, which fsync
+            // rejects with EBADF. Open the same directory for reading instead.
+            self.parent.open(".")?.into_std().sync_all()
         }
         #[cfg(not(unix))]
         {
