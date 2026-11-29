@@ -142,7 +142,7 @@ fn a_copied_folder_brings_its_files_which_rename_and_delete_like_others() {
         &context,
     );
     finish_job(&mut workspace);
-    assert_eq!(staged_copies(&workspace), [logo.clone()]);
+    assert_eq!(staged_copies(&workspace), std::slice::from_ref(&logo));
     workspace.dispatch_command(WorkspaceCommand::Undo, &context);
     finish_job(&mut workspace);
     assert_eq!(staged_copies(&workspace), expected);

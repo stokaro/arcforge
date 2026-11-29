@@ -1180,7 +1180,7 @@ fn execute(
                     edits.rename(plan, &document.source, folder)?
                 }
                 EditAction::Move { keys, destination } => {
-                    let (targets, folders) = targets(&document, keys)?;
+                    let (targets, folders) = targets(document, keys)?;
                     for key in keys {
                         if let RowKey::Staged(path) = key {
                             let name = path
@@ -1205,7 +1205,7 @@ fn execute(
                     edits.rename(plan, &document.source, Some(folders))?
                 }
                 EditAction::Copy { keys, destination } => {
-                    let (targets, _) = targets(&document, keys)?;
+                    let (targets, _) = targets(document, keys)?;
                     let plan = plan_copy(
                         &document.snapshot,
                         edits.changes(),
