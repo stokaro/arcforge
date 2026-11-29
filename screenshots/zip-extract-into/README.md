@@ -15,10 +15,15 @@ the sheet lists every item in the way with a choice per row.
 
 ## Capture details
 
-The [native CI run](https://github.com/stokaro/arcforge/actions/runs/46235041272)
-used the PR merge checkout `f5fda1410787013652400c86ab75d365115a6348`. Its
+The macOS and Linux images came from [native CI run 46235041272](https://github.com/stokaro/arcforge/actions/runs/46235041272), which
+built the PR merge checkout `f5fda1410787013652400c86ab75d365115a6348`. Its
 tree, `da5b56302830`, is the tree of PR head
 [`55e6758c5390`](https://github.com/stokaro/arcforge/tree/55e6758c5390066ce60bf4d6d1e2405ccabdb214).
+The Windows images were replaced from
+[native CI run 46252069113](https://github.com/stokaro/arcforge/actions/runs/46252069113),
+which built the PR #170 merge checkout `1c7cefcebe35d896ce17c3e060e1c3b0852af976`.
+Its tree, `936a5575a696`, is the tree of PR head
+[`9fa2fb84a0e5`](https://github.com/stokaro/arcforge/tree/9fa2fb84a0e50ff931a60e785a5f48a920728955).
 The capture build uses the production Glow renderer with the
 development-only `native-capture` feature. Each image uses light mode at
 scale 1.
@@ -40,9 +45,13 @@ Extract stopped at the two files: the list names them, says what is there,
 and counts one of two choices; Extract stays unavailable until both have
 one. The validators require exactly these rows and the folder unchanged.
 
-Known differences: on Windows the Where path shows doubled backslashes, as
-every path on disk in the desktop does today (#159). The narrower Windows
-window lets the sheet cover part of the contents table and inspector.
+On Windows the Where path now shows single backslashes (#159). The one
+forward slash in it is real: the CI harness joins its temporary folder and
+the target name with `/`, and Windows accepts both separators.
+
+Known differences: the narrower Windows window lets the sheet cover part of
+the contents table and inspector. The sheet itself is drawn by the
+application; #166 replaces drawn modal surfaces with native ones.
 
 ## Reproduce
 

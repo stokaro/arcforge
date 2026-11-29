@@ -57,7 +57,10 @@ class ZenityCancellationTests(unittest.TestCase):
         self.session.display = Mock()
         self.session.revalidate = Mock()
         self.session.window_title = Mock(return_value="ArcForge")
-        self.session.atom = {"_NET_WM_WINDOW_TYPE_DIALOG": 1, "WM_DELETE_WINDOW": 2, "WM_PROTOCOLS": 3}.__getitem__
+        self.session.atom = {
+            "_NET_WM_WINDOW_TYPE_DIALOG": 1, "WM_DELETE_WINDOW": 2, "WM_PROTOCOLS": 3,
+            "_NET_WM_WINDOW_TYPE_NORMAL": 5, "_NET_WM_WINDOW_TYPE_UTILITY": 7,
+        }.__getitem__
         self.session.property = Mock(return_value=[1])
         self.parent = Mock(id=99)
         self.parent.get_attributes.return_value = SimpleNamespace(map_state=2)
@@ -106,6 +109,46 @@ class ZenityCancellationTests(unittest.TestCase):
         with patch.object(capture, "process_identity", side_effect=FileNotFoundError("ArcForge exited")):
             with self.assertRaises(FileNotFoundError):
                 self.session.cancel(self.window, {})
+
+    def verify_with_type(self, window_type):
+        self.session.property = Mock(return_value=[window_type])
+        with patch.object(capture, "process_identity", return_value=self.session.app), \
+                patch.object(capture, "zenity_identity", return_value=self.session.backend):
+            return self.session.verify_owner(self.window)
+
+    def test_a_gtk4_question_without_a_transient_parent_is_accepted(self):
+        # zenity 4 has no transient parent, so GTK 4 gives it the normal type.
+        self.assertIs(self.verify_with_type(5), self.parent)
+        self.assertIs(self.verify_with_type(1), self.parent)
+
+    def test_other_window_types_are_rejected(self):
+        with self.assertRaisesRegex(capture.CaptureError, "not identified as a native dialog"):
+            self.verify_with_type(7)
+
+    def test_a_save_panel_still_needs_the_dialog_type(self):
+        # The normal type is allowed for the zenity question only.
+        self.session.kind = "save"
+        self.session.portal = {"pid": 42, "executable": "/usr/libexec/xdg-desktop-portal-gtk", "start_ticks": "12"}
+        self.window.get_wm_transient_for.return_value = self.parent
+        identities = {41: self.session.app, 42: self.session.portal}
+        for window_type, accepted in [(1, True), (5, False)]:
+            self.session.property = Mock(return_value=[window_type])
+            with patch.object(capture, "process_identity", side_effect=identities.__getitem__):
+                if accepted:
+                    self.assertIs(self.session.verify_owner(self.window), self.parent)
+                else:
+                    with self.assertRaisesRegex(capture.CaptureError, "not identified as a native dialog"):
+                        self.session.verify_owner(self.window)
+
+    def test_only_a_request_for_no_decorations_counts_as_client_side(self):
+        for hints, expected in [
+            ([2, 0, 0, 0, 0], True),  # decorations flag set, none wanted
+            ([2, 0, 1, 0, 0], False),  # decorations wanted
+            ([0, 0, 0, 0, 0], False),  # decorations field not in use
+            (None, False),
+        ]:
+            self.session.property = Mock(return_value=hints)
+            self.assertEqual(self.session.undecorated(self.window), expected, hints)
 
     def test_missing_backend_is_rejected_outside_cancellation(self):
         with patch.object(capture, "process_identity", return_value=self.session.app), \

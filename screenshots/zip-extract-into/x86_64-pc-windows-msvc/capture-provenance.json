@@ -1,9 +1,9 @@
 {
   "target": "x86_64-pc-windows-msvc",
-  "source_commit": "f5fda1410787013652400c86ab75d365115a6348",
-  "github_actions_run": 46235041272,
+  "source_commit": "1c7cefcebe35d896ce17c3e060e1c3b0852af976",
+  "github_actions_run": 46252069113,
   "source_dirty": false,
-  "capture_run_sha256": "ef9358964e87782e20ec8bfb99fafadfb293ec0c7a6062c4a39893a49501832b",
+  "capture_run_sha256": "8ac68dcdbb2200af7940c0817eccfe4cbabbbe212aab45282ffed0d49d124fc0",
   "runtime": {
     "architecture": "x86_64",
     "environment": {
@@ -16,8 +16,8 @@
       "ARCFORGE_CAPTURE_GL_SOURCE_COMMIT": "73f7cfb6d2ec725d1c036c33eba62f420f87818e",
       "GITHUB_ACTIONS": "true",
       "GITHUB_RUN_ATTEMPT": "1",
-      "GITHUB_RUN_ID": "46235041272",
-      "GITHUB_SHA": "f5fda1410787013652400c86ab75d365115a6348",
+      "GITHUB_RUN_ID": "46252069113",
+      "GITHUB_SHA": "1c7cefcebe35d896ce17c3e060e1c3b0852af976",
       "ImageOS": "win25-vs2026",
       "ImageVersion": "20261123.321.1",
       "RUNNER_ARCH": "X64",
@@ -44,7 +44,7 @@
     "profile": "debug",
     "release_bundle": false
   },
-  "binary_sha256": "303a1c63e18176aa786a81b276ad84760cb853170815336d66a352b2f366ca94",
+  "binary_sha256": "2c8fab81489328ccb4fa674f8ce32d101983cc3644b266c9c4e8b6cb136fdabf",
   "fixture": {
     "file": "workspace-demo.zip",
     "generator": "scripts/generate_ui_fixture.py --images",
@@ -58,33 +58,14 @@
       "file": "01-extract-directly-in-options.png",
       "scene": "35-extract-options",
       "capture_kind": "native application client area",
-      "metadata_sha256": "bf819eeaf5425c522525974bc75bf8ced14eec87e2ff91ecf3ddd8024278a601",
-      "sha256": "9be6994b13a2039fab0b770f18b0f98f1ddeaf721d34cd83369da9075b581843",
+      "metadata_sha256": "5889f6406f7355857eb6595e37885264bd9f81d1194603b41e1be70df394237f",
+      "sha256": "459f5ddda8a401107486db09911134d0af21dafb49e01fdd5abde5333e2773ae",
       "pixel_dimensions": [
         1024,
         768
       ],
       "scale": 1.0,
       "theme": "light",
-      "viewport": {
-        "focused": true,
-        "inner_rect_points": [
-          112.0,
-          135.0,
-          1024.0,
-          768.0
-        ],
-        "minimized": false,
-        "native_pixels_per_point": 1.0,
-        "occluded": null,
-        "outer_rect_points": [
-          104.0,
-          104.0,
-          1040.0,
-          807.0
-        ]
-      },
-      "process_id": 9656,
       "archive_name": "workspace-demo.zip",
       "selected_folders": [
         "Documents/"
@@ -93,15 +74,12 @@
       "extraction_placement": "existing_directory",
       "extraction_destination": "Projects",
       "extraction_top_level": "Documents",
-      "extraction_files": "stop",
-      "extraction_folders": "merge",
       "extraction_conflicts": [],
       "extraction_chosen": [],
       "extraction_nothing_written": true,
       "workspace_status": "9 visible rows · 14 archive entries",
       "window_title": "*workspace-demo.zip - ArcForge",
       "workspace_error": null,
-      "native_shell_attached": false,
       "fonts": {
         "regular": {
           "embedded": false,
@@ -119,25 +97,12 @@
           "variation_coordinates": [],
           "weight": 600.0
         }
-      }
-    },
-    {
-      "file": "02-extract-existing-items-list.png",
-      "scene": "36-extract-conflicts",
-      "capture_kind": "native application client area",
-      "metadata_sha256": "7295d013bee100c60171c1ce69033f779cd62b429fe6710a4ae16d9cbec3187a",
-      "sha256": "edcfe457f67872985dad57249a76ca13f278a00e59d84282c928ef49fde8cef2",
-      "pixel_dimensions": [
-        1024,
-        768
-      ],
-      "scale": 1.0,
-      "theme": "light",
+      },
       "viewport": {
         "focused": true,
         "inner_rect_points": [
-          112.0,
-          135.0,
+          86.0,
+          109.0,
           1024.0,
           768.0
         ],
@@ -145,13 +110,26 @@
         "native_pixels_per_point": 1.0,
         "occluded": null,
         "outer_rect_points": [
-          104.0,
-          104.0,
+          78.0,
+          78.0,
           1040.0,
           807.0
         ]
       },
-      "process_id": 9656,
+      "process_id": 4344
+    },
+    {
+      "file": "02-extract-existing-items-list.png",
+      "scene": "36-extract-conflicts",
+      "capture_kind": "native application client area",
+      "metadata_sha256": "a7c5d4c61601b2d9593f237f624caa574d365eeee01ab6502bcc530325a0083c",
+      "sha256": "edcfe457f67872985dad57249a76ca13f278a00e59d84282c928ef49fde8cef2",
+      "pixel_dimensions": [
+        1024,
+        768
+      ],
+      "scale": 1.0,
+      "theme": "light",
       "archive_name": "workspace-demo.zip",
       "selected_folders": [
         "Documents/"
@@ -160,8 +138,6 @@
       "extraction_placement": "existing_directory",
       "extraction_destination": "Projects",
       "extraction_top_level": "Documents",
-      "extraction_files": "stop",
-      "extraction_folders": "merge",
       "extraction_conflicts": [
         "Documents/README.txt",
         "Documents/Release-notes.md"
@@ -173,7 +149,6 @@
       "workspace_status": "2 items already exist. Choose what to do with each.",
       "window_title": "*workspace-demo.zip - ArcForge",
       "workspace_error": null,
-      "native_shell_attached": false,
       "fonts": {
         "regular": {
           "embedded": false,
@@ -191,7 +166,26 @@
           "variation_coordinates": [],
           "weight": 600.0
         }
-      }
+      },
+      "viewport": {
+        "focused": true,
+        "inner_rect_points": [
+          86.0,
+          109.0,
+          1024.0,
+          768.0
+        ],
+        "minimized": false,
+        "native_pixels_per_point": 1.0,
+        "occluded": null,
+        "outer_rect_points": [
+          78.0,
+          78.0,
+          1040.0,
+          807.0
+        ]
+      },
+      "process_id": 4344
     }
   ]
 }

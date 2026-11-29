@@ -329,18 +329,32 @@ reuse the same pixel, bounds and cancellation checks but verify alert ownership
 separately from a file chooser:
 
 - Windows requires the application's `#32770` and its same-process owner chain.
-  The helper inspects the three real TaskDialog controls: **Save** (1004),
-  **Don't Save** (1008) and **Cancel** (1001), as used by pinned rfd 0.18.0.
-  It records their labels/IDs and uses `TDM_CLICK_BUTTON` only for the verified
-  Cancel control. The legacy MessageBox recognizer still uses `WM_COMMAND`
-  with `IDCANCEL`, but the scene gate requires the TaskDialog backend and the
-  explicit Save labels. Standard Save dialogs retain their existing checks.
+  TaskDialog draws its buttons inside `DirectUIHWND`, so they are not `Button`
+  child windows. The helper reads them through UI Automation and requires
+  exactly **Save**, **Don't Save** and **Cancel**, left to right, whose
+  automation IDs carry the control IDs 1004, 1008 and 1001 used by pinned
+  rfd 0.18.0. The dialog must have a `DirectUIHWND` child, the buttons must
+  belong to the ArcForge process, and each automation ID must be
+  `CommandButton_` followed by the control ID. A failed check lists every
+  button UI Automation reported. The helper records labels, automation IDs and
+  control IDs, and sends `TDM_CLICK_BUTTON` for the verified Cancel control
+  only. Standard Save dialogs retain their
+  existing checks.
 - Linux requires a `zenity --question` process whose `/proc` parent is the
   launched ArcForge process, the exact title and a single visible ArcForge
   owner window. It retains process start times to detect reused PIDs. Zenity
   need not publish `WM_TRANSIENT_FOR`; an existing transient parent must still
-  belong to ArcForge. Cancellation uses `WM_DELETE_WINDOW` on that verified
-  question only. The helper confirms ArcForge remains running afterwards.
+  belong to ArcForge. Without one, GTK 4 gives zenity 4's question the normal
+  window type instead of the dialog type; the helper accepts that type for the
+  verified zenity child only. zenity 4 also draws its own decorations and asks
+  the window manager for none, so Openbox publishes zero frame extents; for
+  that child the helper accepts zero extents once they are published and
+  records `decorations: client-side`. Cancellation uses `WM_DELETE_WINDOW` on
+  that verified question only. The helper confirms ArcForge remains running
+  afterwards.
+- On both systems an alert PNG may be as small as 240 by 100 pixels, against
+  320 by 240 for windows and file panels; the Windows TaskDialog is 446 by
+  148 at 96 DPI.
 
 The Windows app and UI-test executables embed a Common Controls v6 dependency;
 both supported Windows targets use MSVC. The GTK capture session installs

@@ -11,8 +11,9 @@ use std::time::Duration;
 use serde_json::{Value, json};
 
 use super::{
-    Result, file_sha256, logged_command, png_dimensions, read_json, valid_source,
-    validate_edit_state, validate_filename_workflow, validate_listing_state,
+    ALERT_MINIMUM, Result, file_sha256, logged_command, png_dimensions, png_dimensions_at_least,
+    read_json, valid_source, validate_edit_state, validate_filename_workflow,
+    validate_listing_state,
 };
 
 pub(super) fn capture(
@@ -78,7 +79,11 @@ fn capture_checked(
     command.current_dir(root);
     logged_command(&mut command, directory, &stem, Duration::from_secs(35))?;
     let mut report = read_json(&directory.join(format!("{stem}.stdout.log")))?;
-    let dimensions = png_dimensions(&png)?;
+    let dimensions = if role == "alert" {
+        png_dimensions_at_least(&png, ALERT_MINIMUM)?
+    } else {
+        png_dimensions(&png)?
+    };
     validate_report(
         &report,
         app_pid,
