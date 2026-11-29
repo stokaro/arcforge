@@ -242,7 +242,11 @@ portal's `color-scheme` is the system appearance, and zenity's alert gets the
 appearance through its environment. Windows task dialogs have no dark style
 in any Windows version, so the unsaved-changes alert stays light there; the
 alternatives were a drawn alert, which the native-controls rule excludes, and
-a WinUI dialog, which needs the Windows App SDK.
+a WinUI dialog, which needs the Windows App SDK. [Native
+captures](../../screenshots/system-appearance/README.md) show the dark window,
+alert and row menu on macOS 26, Windows and Linux; list text in both
+appearances is [measured against each platform's own
+list](../../screenshots/native-type-metrics/README.md#comparison-with-the-native-list).
 
 The dark palette uses the macOS dark system colors: window and sidebar
 backgrounds near (30, 30, 30) to (44, 44, 46), labels at (223, 223, 225),

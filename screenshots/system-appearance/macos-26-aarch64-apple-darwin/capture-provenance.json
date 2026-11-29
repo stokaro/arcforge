@@ -1,0 +1,566 @@
+{
+  "target": "aarch64-apple-darwin",
+  "source_commit": "3f5836528003ef98b92a0f795905263d6c1f4b6a",
+  "github_actions_run": 46288316596,
+  "source_dirty": false,
+  "capture_run_sha256": "73145b18f3258a723a20ec67e901f075524dd851bfb8be30af8e6de17b4fa654",
+  "runtime": {
+    "architecture": "aarch64",
+    "environment": {
+      "ARCFORGE_CAPTURE_DISPLAY": "GitHub-hosted macOS 26 native desktop session",
+      "GITHUB_ACTIONS": "true",
+      "GITHUB_RUN_ATTEMPT": "1",
+      "GITHUB_RUN_ID": "46288316596",
+      "GITHUB_SHA": "3f5836528003ef98b92a0f795905263d6c1f4b6a",
+      "ImageOS": "macos26",
+      "ImageVersion": "20261123.0526.1",
+      "RUNNER_ARCH": "ARM64",
+      "RUNNER_OS": "macOS"
+    },
+    "os": "macos",
+    "os_version": "ProductName:\t\tmacOS\nProductVersion:\t\t26.7.2\nBuildVersion:\t\t25G332",
+    "renderer": "production Glow backend; no offscreen or alternate renderer",
+    "window": "actual native eframe window with shared platform::native_options"
+  },
+  "build": {
+    "command": [
+      "cargo",
+      "build",
+      "--locked",
+      "--target",
+      "aarch64-apple-darwin",
+      "-p",
+      "arcforge",
+      "--features",
+      "native-capture"
+    ],
+    "feature": "native-capture",
+    "profile": "debug",
+    "release_bundle": false
+  },
+  "binary_sha256": "d435a6135712842b4efcae224e976419dc1ecc2f3dacad10765d05e9afb20bce",
+  "fixture": {
+    "file": "workspace-demo.zip",
+    "generator": "scripts/generate_ui_fixture.py --images",
+    "generator_sha256": "f08427b3389702f953b7bbf84c14dc37dfe1a82b982864f3897ac7290a157aec",
+    "original_content": true,
+    "sha256": "eef9fd6de48a3e465ab99dae9cdb5df13353e25056fe9365584d9e722d0da70e",
+    "unchanged_after_capture": true
+  },
+  "scenes": [
+    {
+      "file": "01-dark-staged-changes-window.png",
+      "scene": "41-dark-staged-changes",
+      "capture_kind": "native window with OS chrome",
+      "metadata_sha256": "c6d872c707b011c4c8a118d05a46f8464f2c5e3ca6c60fa322eba35aa3f97abb",
+      "sha256": "ab89aabb875345d5506e19c395f92b89b11ba61c157528870702260850bf6f66",
+      "pixel_dimensions": [
+        1280,
+        884
+      ],
+      "scale": 1.0,
+      "theme": "dark",
+      "archive_name": "workspace-demo.zip",
+      "workspace_status": "Previewed 226 bytes · CRC32 verified",
+      "workspace_error": null,
+      "document_dirty": true,
+      "fonts": {
+        "monospace": {
+          "embedded": false,
+          "face_index": 0,
+          "font_name": ".SF NS Mono Light",
+          "source_path": "/System/Library/Fonts/SFNSMono.ttf",
+          "variation_coordinates": [
+            [
+              "wght",
+              400.0
+            ]
+          ],
+          "weight": 400.0
+        },
+        "regular": {
+          "embedded": false,
+          "face_index": 0,
+          "font_name": "System Font",
+          "source_path": "/System/Library/Fonts/SFNS.ttf",
+          "variation_coordinates": [
+            [
+              "wght",
+              400.0
+            ],
+            [
+              "opsz",
+              17.0
+            ]
+          ],
+          "weight": 400.0
+        },
+        "semibold": {
+          "embedded": false,
+          "face_index": 0,
+          "font_name": "System Font",
+          "source_path": "/System/Library/Fonts/SFNS.ttf",
+          "variation_coordinates": [
+            [
+              "wght",
+              600.0
+            ],
+            [
+              "opsz",
+              17.0
+            ]
+          ],
+          "weight": 600.0
+        }
+      },
+      "viewport": {
+        "focused": false,
+        "inner_rect_points": [
+          160.0,
+          148.0,
+          1280.0,
+          832.0
+        ],
+        "minimized": false,
+        "native_pixels_per_point": 1.0,
+        "occluded": false,
+        "outer_rect_points": [
+          160.0,
+          96.0,
+          1280.0,
+          884.0
+        ]
+      },
+      "process_id": 1912,
+      "type_metrics": {
+        "body": 13.0,
+        "header": 11.0,
+        "heading": 15.0,
+        "indent": 13.0,
+        "list_icon": 16.0,
+        "list_row": 24.0,
+        "mono": 12.0,
+        "section": 13.0,
+        "sidebar_icon": 16.0,
+        "sidebar_row": 28.0,
+        "small": 11.0,
+        "title": 17.0
+      },
+      "text_subpixel_binning": false,
+      "pixels_per_point": 1.0,
+      "native_window": {
+        "capture_api": "/usr/sbin/screencapture -x -o -l",
+        "capture_kind": "native-window",
+        "capture_presentation": "window",
+        "capture_region": null,
+        "native_window_chrome": true,
+        "pixel_dimensions": [
+          1280,
+          884
+        ],
+        "process_id": 1912,
+        "screen_recording_permission": "already granted; unchanged",
+        "selection": "explicit-owned-window-id",
+        "shadow_included": false,
+        "status": "captured",
+        "visibility_wait_seconds": 0.4760445833333051,
+        "visible_stable_bounds_seconds": 0.15,
+        "window_bounds": {
+          "Height": 884,
+          "Width": 1280,
+          "X": 160,
+          "Y": 96
+        },
+        "window_id": 32,
+        "window_layer": 0
+      }
+    },
+    {
+      "file": "02-dark-unsaved-alert-window.png",
+      "scene": "42-dark-discard-prompt",
+      "capture_kind": "native window with OS chrome",
+      "metadata_sha256": "5d0659861d8586a6babae6c2e3950ac6d2e9a1fb44105e8161e106f0ba4226ff",
+      "sha256": "705de25be978977b96641256aa5522a7f7760d554e2d9f0f31dfcd1c727f0841",
+      "pixel_dimensions": [
+        1280,
+        884
+      ],
+      "scale": 1.0,
+      "theme": "dark",
+      "archive_name": "workspace-demo.zip",
+      "workspace_status": "Previewed 226 bytes · CRC32 verified",
+      "workspace_error": null,
+      "document_dirty": true,
+      "fonts": {
+        "monospace": {
+          "embedded": false,
+          "face_index": 0,
+          "font_name": ".SF NS Mono Light",
+          "source_path": "/System/Library/Fonts/SFNSMono.ttf",
+          "variation_coordinates": [
+            [
+              "wght",
+              400.0
+            ]
+          ],
+          "weight": 400.0
+        },
+        "regular": {
+          "embedded": false,
+          "face_index": 0,
+          "font_name": "System Font",
+          "source_path": "/System/Library/Fonts/SFNS.ttf",
+          "variation_coordinates": [
+            [
+              "wght",
+              400.0
+            ],
+            [
+              "opsz",
+              17.0
+            ]
+          ],
+          "weight": 400.0
+        },
+        "semibold": {
+          "embedded": false,
+          "face_index": 0,
+          "font_name": "System Font",
+          "source_path": "/System/Library/Fonts/SFNS.ttf",
+          "variation_coordinates": [
+            [
+              "wght",
+              600.0
+            ],
+            [
+              "opsz",
+              17.0
+            ]
+          ],
+          "weight": 600.0
+        }
+      },
+      "viewport": {
+        "focused": false,
+        "inner_rect_points": [
+          160.0,
+          148.0,
+          1280.0,
+          832.0
+        ],
+        "minimized": false,
+        "native_pixels_per_point": 1.0,
+        "occluded": false,
+        "outer_rect_points": [
+          160.0,
+          96.0,
+          1280.0,
+          884.0
+        ]
+      },
+      "process_id": 1912,
+      "type_metrics": {
+        "body": 13.0,
+        "header": 11.0,
+        "heading": 15.0,
+        "indent": 13.0,
+        "list_icon": 16.0,
+        "list_row": 24.0,
+        "mono": 12.0,
+        "section": 13.0,
+        "sidebar_icon": 16.0,
+        "sidebar_row": 28.0,
+        "small": 11.0,
+        "title": 17.0
+      },
+      "text_subpixel_binning": false,
+      "pixels_per_point": 1.0,
+      "native_window": {
+        "capture_api": "/usr/sbin/screencapture -x -o -l",
+        "capture_kind": "native-window",
+        "capture_presentation": "sheet",
+        "capture_region": null,
+        "mean_luma": 28.0,
+        "native_window_chrome": true,
+        "pixel_dimensions": [
+          1280,
+          884
+        ],
+        "process_id": 1912,
+        "screen_recording_permission": "already granted; unchanged",
+        "selection": "explicit-owned-window-id",
+        "shadow_included": false,
+        "status": "captured",
+        "visibility_wait_seconds": 0.7815279999999801,
+        "visible_stable_bounds_seconds": 0.15,
+        "window_bounds": {
+          "Height": 238,
+          "Width": 260,
+          "X": 670,
+          "Y": 419
+        },
+        "window_id": 97,
+        "window_layer": 0,
+        "window_role": "alert"
+      }
+    },
+    {
+      "file": "03-dark-row-menu-window.png",
+      "scene": "43-dark-row-menu",
+      "capture_kind": "native window with OS chrome",
+      "metadata_sha256": "c5bf54d7b5c023844dc911aa34f238f44029aa13ef37461233393ce8556a10c5",
+      "sha256": "ef2bb7e1a47bd3b32bfeab136673b68f1dfba7e18ad104d26634a02524f118f1",
+      "pixel_dimensions": [
+        1280,
+        884
+      ],
+      "scale": 1.0,
+      "theme": "dark",
+      "workspace_status": "Previewed 226 bytes · CRC32 verified",
+      "workspace_error": null,
+      "fonts": {
+        "monospace": {
+          "embedded": false,
+          "face_index": 0,
+          "font_name": ".SF NS Mono Light",
+          "source_path": "/System/Library/Fonts/SFNSMono.ttf",
+          "variation_coordinates": [
+            [
+              "wght",
+              400.0
+            ]
+          ],
+          "weight": 400.0
+        },
+        "regular": {
+          "embedded": false,
+          "face_index": 0,
+          "font_name": "System Font",
+          "source_path": "/System/Library/Fonts/SFNS.ttf",
+          "variation_coordinates": [
+            [
+              "wght",
+              400.0
+            ],
+            [
+              "opsz",
+              17.0
+            ]
+          ],
+          "weight": 400.0
+        },
+        "semibold": {
+          "embedded": false,
+          "face_index": 0,
+          "font_name": "System Font",
+          "source_path": "/System/Library/Fonts/SFNS.ttf",
+          "variation_coordinates": [
+            [
+              "wght",
+              600.0
+            ],
+            [
+              "opsz",
+              17.0
+            ]
+          ],
+          "weight": 600.0
+        }
+      },
+      "viewport": {
+        "focused": true,
+        "inner_rect_points": [
+          160.0,
+          148.0,
+          1280.0,
+          832.0
+        ],
+        "minimized": false,
+        "native_pixels_per_point": 1.0,
+        "occluded": false,
+        "outer_rect_points": [
+          160.0,
+          96.0,
+          1280.0,
+          884.0
+        ]
+      },
+      "process_id": 1912,
+      "type_metrics": {
+        "body": 13.0,
+        "header": 11.0,
+        "heading": 15.0,
+        "indent": 13.0,
+        "list_icon": 16.0,
+        "list_row": 24.0,
+        "mono": 12.0,
+        "section": 13.0,
+        "sidebar_icon": 16.0,
+        "sidebar_row": 28.0,
+        "small": 11.0,
+        "title": 17.0
+      },
+      "text_subpixel_binning": false,
+      "pixels_per_point": 1.0,
+      "native_window": {
+        "capture_api": "/usr/sbin/screencapture -x -o -l",
+        "capture_kind": "native-window",
+        "capture_presentation": "window",
+        "capture_region": null,
+        "native_window_chrome": true,
+        "pixel_dimensions": [
+          1280,
+          884
+        ],
+        "process_id": 1912,
+        "screen_recording_permission": "already granted; unchanged",
+        "selection": "explicit-owned-window-id",
+        "shadow_included": false,
+        "status": "captured",
+        "visibility_wait_seconds": 0.5390559999999596,
+        "visible_stable_bounds_seconds": 0.15,
+        "window_bounds": {
+          "Height": 884,
+          "Width": 1280,
+          "X": 160,
+          "Y": 96
+        },
+        "window_id": 32,
+        "window_layer": 0
+      }
+    },
+    {
+      "file": "03-dark-row-menu.png",
+      "scene": "43-dark-row-menu",
+      "capture_kind": "native context menu window",
+      "metadata_sha256": "c5bf54d7b5c023844dc911aa34f238f44029aa13ef37461233393ce8556a10c5",
+      "sha256": "a5594665d73fc782dd8803ad2e9d4ce8f39259fc03dd2fd703b65ec7cdeccb44",
+      "pixel_dimensions": [
+        155,
+        305
+      ],
+      "scale": 1.0,
+      "theme": "dark",
+      "workspace_status": "Previewed 226 bytes · CRC32 verified",
+      "workspace_error": null,
+      "fonts": {
+        "monospace": {
+          "embedded": false,
+          "face_index": 0,
+          "font_name": ".SF NS Mono Light",
+          "source_path": "/System/Library/Fonts/SFNSMono.ttf",
+          "variation_coordinates": [
+            [
+              "wght",
+              400.0
+            ]
+          ],
+          "weight": 400.0
+        },
+        "regular": {
+          "embedded": false,
+          "face_index": 0,
+          "font_name": "System Font",
+          "source_path": "/System/Library/Fonts/SFNS.ttf",
+          "variation_coordinates": [
+            [
+              "wght",
+              400.0
+            ],
+            [
+              "opsz",
+              17.0
+            ]
+          ],
+          "weight": 400.0
+        },
+        "semibold": {
+          "embedded": false,
+          "face_index": 0,
+          "font_name": "System Font",
+          "source_path": "/System/Library/Fonts/SFNS.ttf",
+          "variation_coordinates": [
+            [
+              "wght",
+              600.0
+            ],
+            [
+              "opsz",
+              17.0
+            ]
+          ],
+          "weight": 600.0
+        }
+      },
+      "viewport": {
+        "focused": true,
+        "inner_rect_points": [
+          160.0,
+          148.0,
+          1280.0,
+          832.0
+        ],
+        "minimized": false,
+        "native_pixels_per_point": 1.0,
+        "occluded": false,
+        "outer_rect_points": [
+          160.0,
+          96.0,
+          1280.0,
+          884.0
+        ]
+      },
+      "process_id": 1912,
+      "type_metrics": {
+        "body": 13.0,
+        "header": 11.0,
+        "heading": 15.0,
+        "indent": 13.0,
+        "list_icon": 16.0,
+        "list_row": 24.0,
+        "mono": 12.0,
+        "section": 13.0,
+        "sidebar_icon": 16.0,
+        "sidebar_row": 28.0,
+        "small": 11.0,
+        "title": 17.0
+      },
+      "text_subpixel_binning": false,
+      "pixels_per_point": 1.0,
+      "native_menu": {
+        "capture_api": "/usr/sbin/screencapture -x -R",
+        "capture_kind": "native-window",
+        "capture_presentation": "menu",
+        "capture_region": [
+          704,
+          279,
+          155,
+          305
+        ],
+        "helper": "scripts/capture_macos_window.swift",
+        "mean_luma": 32.0,
+        "native_window_chrome": true,
+        "pixel_dimensions": [
+          155,
+          305
+        ],
+        "process_id": 1912,
+        "screen_recording_permission": "already granted; unchanged",
+        "selection": "single-owned-pop-up-menu-window",
+        "shadow_included": false,
+        "status": "captured",
+        "visibility_wait_seconds": 0.47898320833337493,
+        "visible_stable_bounds_seconds": 0.15,
+        "window_bounds": {
+          "Height": 305,
+          "Width": 155,
+          "X": 704,
+          "Y": 279
+        },
+        "window_id": 99,
+        "window_layer": 101,
+        "window_role": "context-menu"
+      }
+    }
+  ]
+}

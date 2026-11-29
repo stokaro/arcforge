@@ -1,0 +1,200 @@
+{
+  "appearances": {
+    "dark": {
+      "arcforge": {
+        "glyph": {
+          "background_luma": 38.0,
+          "cap_height_px": 8.87,
+          "cap_rows": 9,
+          "edge_px": 0.0,
+          "glyph_box": [
+            281,
+            108,
+            8,
+            9
+          ],
+          "stem": 0.97,
+          "word_columns": [
+            281,
+            349
+          ]
+        },
+        "report": {
+          "appearance": "dark",
+          "architecture": "aarch64",
+          "capture_api": "egui::Context::request_screenshot",
+          "font": {
+            "embedded": false,
+            "name": "System Font",
+            "points": 13.0,
+            "source_path": "/System/Library/Fonts/SFNS.ttf",
+            "weight": 400.0
+          },
+          "icon_points": 16.0,
+          "label": "Documents",
+          "label_rect": [
+            280.0,
+            104.5,
+            69.71875,
+            15.0
+          ],
+          "native_pixels_per_point": 1.0,
+          "os": "macos",
+          "pixel_dimensions": [
+            1280,
+            832
+          ],
+          "png": "arcforge-dark.png",
+          "row_points": 24.0,
+          "scale": 1.0,
+          "schema_version": 1,
+          "toolkit": "ArcForge (egui)"
+        }
+      },
+      "failure": null,
+      "matched": true,
+      "native": {
+        "glyph": {
+          "background_luma": 30.0,
+          "cap_height_px": 9.57,
+          "cap_rows": 10,
+          "edge_px": 0.0,
+          "glyph_box": [
+            35,
+            39,
+            8,
+            10
+          ],
+          "stem": 1.0,
+          "word_columns": [
+            35,
+            102
+          ]
+        },
+        "report": {
+          "appearance": "dark",
+          "capture_api": "/usr/sbin/screencapture -x -o -l",
+          "font": {
+            "cap_height_points": 9.15966796875,
+            "family": ".AppleSystemUIFont",
+            "name": ".AppleSystemUIFont",
+            "points": 13
+          },
+          "icon_points": 16,
+          "label": "Documents",
+          "label_rect": [
+            32,
+            36,
+            74,
+            16
+          ],
+          "process_id": 4881,
+          "row_points": 24,
+          "scale": 1,
+          "status": "captured",
+          "toolkit": "AppKit NSTableView"
+        }
+      },
+      "side_by_side": "compare-dark.png"
+    },
+    "light": {
+      "arcforge": {
+        "glyph": {
+          "background_luma": 244.0,
+          "cap_height_px": 8.55,
+          "cap_rows": 9,
+          "edge_px": 0.0,
+          "glyph_box": [
+            281,
+            108,
+            8,
+            9
+          ],
+          "stem": 0.91,
+          "word_columns": [
+            281,
+            349
+          ]
+        },
+        "report": {
+          "appearance": "light",
+          "architecture": "aarch64",
+          "capture_api": "egui::Context::request_screenshot",
+          "font": {
+            "embedded": false,
+            "name": "System Font",
+            "points": 13.0,
+            "source_path": "/System/Library/Fonts/SFNS.ttf",
+            "weight": 400.0
+          },
+          "icon_points": 16.0,
+          "label": "Documents",
+          "label_rect": [
+            280.0,
+            104.5,
+            69.71875,
+            15.0
+          ],
+          "native_pixels_per_point": 1.0,
+          "os": "macos",
+          "pixel_dimensions": [
+            1280,
+            832
+          ],
+          "png": "arcforge-light.png",
+          "row_points": 24.0,
+          "scale": 1.0,
+          "schema_version": 1,
+          "toolkit": "ArcForge (egui)"
+        }
+      },
+      "failure": null,
+      "matched": true,
+      "native": {
+        "glyph": {
+          "background_luma": 255.0,
+          "cap_height_px": 8.9,
+          "cap_rows": 9,
+          "edge_px": 0.0,
+          "glyph_box": [
+            35,
+            40,
+            8,
+            9
+          ],
+          "stem": 0.91,
+          "word_columns": [
+            35,
+            102
+          ]
+        },
+        "report": {
+          "appearance": "light",
+          "capture_api": "/usr/sbin/screencapture -x -o -l",
+          "font": {
+            "cap_height_points": 9.15966796875,
+            "family": ".AppleSystemUIFont",
+            "name": ".AppleSystemUIFont",
+            "points": 13
+          },
+          "icon_points": 16,
+          "label": "Documents",
+          "label_rect": [
+            32,
+            36,
+            74,
+            16
+          ],
+          "process_id": 4875,
+          "row_points": 24,
+          "scale": 1,
+          "status": "captured",
+          "toolkit": "AppKit NSTableView"
+        }
+      },
+      "side_by_side": "compare-light.png"
+    }
+  },
+  "environment": null,
+  "requested_scale": null
+}

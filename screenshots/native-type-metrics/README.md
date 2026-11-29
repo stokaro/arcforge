@@ -27,11 +27,54 @@ Each provenance file records `type_metrics`, the loaded fonts and
 
 Known differences: the Linux runner has no complete Noto Sans or Cantarell
 pair, so the body uses ArcForge's bundled Open Sans at GNOME's size. Windows
-renders with Mesa's software OpenGL in CI. Dark appearance is not captured
-(#173).
+renders with Mesa's software OpenGL in CI. The dark appearance is in
+[Dark appearance](../system-appearance/README.md).
 
 ## Reproduce
 
 Run `cargo xtask gui-capture --directory target/native-gui/type-metrics` in a
 [supported desktop session](../../docs/native-captures.md). Scene 01 of the
 full sequence produces these images.
+
+## Comparison with the native list
+
+`cargo xtask type-capture` draws the name "Documents" in ArcForge's list and
+in the platform's own list on the same display, in light and dark, and
+measures the first capital in both: its cap height, the width of its stem's
+edge and the strength of its stem
+([method](../../docs/native-captures.md#type-comparison-with-the-native-list)).
+Each `compare-*.png` shows ArcForge on the left and the native list on the
+right, enlarged without smoothing.
+
+| Platform | Reference list | Scale | Light | Dark | Measurements |
+| --- | --- | --- | --- | --- | --- |
+| macOS 26.7.2 ARM64 | AppKit `NSTableView` | 1 | [PNG](comparison/macos-26-aarch64-apple-darwin/compare-light.png) | [PNG](comparison/macos-26-aarch64-apple-darwin/compare-dark.png) | [JSON](comparison/macos-26-aarch64-apple-darwin/comparison.json) |
+| Windows x64 | Win32 `SysListView32`, Explorer theme | 1 | [PNG](comparison/x86_64-pc-windows-msvc/compare-light.png) | [PNG](comparison/x86_64-pc-windows-msvc/compare-dark.png) | [JSON](comparison/x86_64-pc-windows-msvc/comparison.json) |
+| Windows ARM64 | same, captured with `PrintWindow` | 1 | [PNG](comparison/aarch64-pc-windows-msvc/compare-light.png) | [PNG](comparison/aarch64-pc-windows-msvc/compare-dark.png) | [JSON](comparison/aarch64-pc-windows-msvc/comparison.json) |
+| Linux x64 | GTK 4.8 `ColumnView` | 1 | [PNG](comparison/x86_64-unknown-linux-gnu/scale-1/compare-light.png) | [PNG](comparison/x86_64-unknown-linux-gnu/scale-1/compare-dark.png) | [JSON](comparison/x86_64-unknown-linux-gnu/scale-1/comparison.json) |
+| Linux x64 | GTK 4.8 `ColumnView` | 2 | [PNG](comparison/x86_64-unknown-linux-gnu/scale-2/compare-light.png) | [PNG](comparison/x86_64-unknown-linux-gnu/scale-2/compare-dark.png) | [JSON](comparison/x86_64-unknown-linux-gnu/scale-2/comparison.json) |
+
+![ArcForge and the AppKit list on macOS 26, light](comparison/macos-26-aarch64-apple-darwin/compare-light.png)
+
+First capital, ArcForge against native (cap height in px, stem out of 1):
+
+| Platform, scale | Light cap | Light stem | Dark cap | Dark stem |
+| --- | --- | --- | --- | --- |
+| macOS 15 and 26, 1 | 8.55 / 8.90 | 0.91 / 0.91 | 8.87 / 9.57 | 0.97 / 1.00 |
+| Windows x64 and ARM64, 1 | 8.22 / 8.37 | 0.89 / 0.90 | 8.90 / 8.54 | 0.98 / 0.93 |
+| Linux x64 and ARM64, 1 | 10.04 / 10.19 | 0.72 / 0.72 | 10.03 / 10.19 | 0.72 / 0.72 |
+| Linux x64 and ARM64, 2 | 21.0 / 21.0 | 1.00 / 1.00 | 21.0 / 21.0 | 1.00 / 1.00 |
+
+The stem's edge is 0 px wide on macOS and Windows and 1 px on Linux, the same
+as the native list in every run. All seven native CI variants passed in
+[run 46288316596](https://github.com/stokaro/arcforge/actions/runs/46288316596)
+at merge checkout `3f5836528003ef98b92a0f795905263d6c1f4b6a`;
+`type-capture-run.json` in each folder records the build, binary hash,
+fixture, display and runtime.
+
+Known differences: the Windows list draws with ClearType, which adds colored
+fringes, while egui anti-aliases in gray; the measure works on luma, so both
+are compared alike. The Windows ARM64 runner showed a system surface
+(`Windows.UI.Core.CoreWindow`) over the reference list, so the helper took the
+list's own pixels with `PrintWindow`. macOS and Windows runners offer no 2x
+desktop, so 2x is measured on Linux only (#186).

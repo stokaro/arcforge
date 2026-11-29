@@ -109,7 +109,10 @@ of 1, before the choice:
 CoreText darkens stems in both appearances, so raw coverage left ArcForge's
 light text visibly lighter than Finder's; GTK draws dark text no heavier than
 light text, so egui's dark curve made it bolder than GNOME's. The dark curve
-is `2c - c²`; gamma 0.5 gives the same weight with softer edges.
+is `2c - c²`; gamma 0.5 gives the same weight with softer edges. Windows
+draws its list with ClearType, which egui cannot: egui anti-aliases in gray.
+The measurements after the choice are in the
+[screenshot evidence](../../screenshots/native-type-metrics/README.md#comparison-with-the-native-list).
 
 `cargo xtask type-capture` compares the list text with an AppKit, Win32 or
 GTK 4 list on the same display and fails when the cap height, the width of a
