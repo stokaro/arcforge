@@ -386,7 +386,7 @@ impl ArchiveWorkspace {
             None => "ArcForge".into(),
             Some(document) => format!(
                 "{}{}{separator}ArcForge",
-                if self.has_staged_edits() { "*" } else { "" },
+                if self.has_unsaved_changes() { "*" } else { "" },
                 archive_label(document.snapshot.path())
             ),
         }
@@ -403,7 +403,7 @@ impl ArchiveWorkspace {
                 .is_some_and(|doc| doc.snapshot.capabilities().supports(capability))
         };
         let can_extract = ready && supports(ArchiveCapability::Extract);
-        let dirty = self.has_staged_edits();
+        let dirty = self.has_unsaved_changes();
         ToolbarState {
             title: self.document.as_ref().map_or_else(
                 || "Untitled".into(),

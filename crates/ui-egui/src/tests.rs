@@ -1172,6 +1172,71 @@ fn a_refused_comment_stages_nothing_and_reports_why() {
 }
 
 #[test]
+fn save_writes_a_comment_that_was_typed_but_not_staged() {
+    let fixture = Fixture::new(b"unused.txt");
+    let context = egui::Context::default();
+    let mut workspace = opened_workspace(&fixture, &context);
+    workspace.comment_draft = Some(super::comment::CommentDraft::new(
+        workspace.generation,
+        "typed, not staged".into(),
+    ));
+    // The draft counts as an unsaved change for Save and the title.
+    assert!(!workspace.has_staged_edits());
+    assert!(workspace.toolbar_state().can_save);
+    assert!(workspace.portable_window_title().starts_with('*'));
+    workspace.dispatch_command(WorkspaceCommand::Save, &context);
+    finish_job(&mut workspace);
+    assert!(workspace.error.is_none(), "{:?}", workspace.error);
+    assert!(workspace.comment_draft.is_none());
+    let document = workspace.document.as_ref().unwrap();
+    assert_eq!(
+        document.properties.comment.text.as_deref(),
+        Some("typed, not staged")
+    );
+    assert!(!workspace.has_unsaved_changes());
+}
+
+#[test]
+fn a_refused_draft_is_kept_after_the_save_fails() {
+    let fixture = Fixture::new(b"unused.txt");
+    let context = egui::Context::default();
+    let mut workspace = workspace_with_staged_deletion(&fixture, &context);
+    let original = std::fs::read(&fixture.path).unwrap();
+    workspace.comment_draft = Some(super::comment::CommentDraft::new(
+        workspace.generation,
+        "end PK\u{5}\u{6}".into(),
+    ));
+    workspace.dispatch_command(WorkspaceCommand::Save, &context);
+    finish_job(&mut workspace);
+    let error = workspace.error.as_deref().unwrap_or_default();
+    assert!(error.contains("end-record signature"), "{error}");
+    assert_eq!(
+        workspace.pending_comment_draft().as_deref(),
+        Some("end PK\u{5}\u{6}")
+    );
+    assert!(workspace.has_staged_edits());
+    assert_eq!(std::fs::read(&fixture.path).unwrap(), original);
+}
+
+#[test]
+fn closing_with_only_a_typed_comment_asks_first() {
+    let fixture = Fixture::new(b"unused.txt");
+    let context = egui::Context::default();
+    let mut workspace = opened_workspace(&fixture, &context);
+    workspace.comment_draft = Some(super::comment::CommentDraft::new(
+        workspace.generation,
+        "typed".into(),
+    ));
+    assert!(workspace.hold_window_close());
+    assert!(
+        workspace
+            .transition
+            .as_ref()
+            .is_some_and(|pending| pending.prompt().is_some())
+    );
+}
+
+#[test]
 fn closing_the_window_during_a_revert_does_not_ask_again() {
     let fixture = Fixture::new(b"unused.txt");
     let context = egui::Context::default();

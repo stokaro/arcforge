@@ -607,6 +607,11 @@ fn comment_rejects_missing_conflicting_or_invalid_text_before_writing() {
     let result = cli("list", &source, &["--clear"]);
     assert_eq!(result.status.code(), Some(2));
     assert!(String::from_utf8_lossy(&result.stderr).contains("are comment options"));
+    // The file is read only after the arguments are valid.
+    let missing = fixture.0.join("missing.txt");
+    let result = cli("list", &source, &["--text-file", missing.to_str().unwrap()]);
+    assert_eq!(result.status.code(), Some(2));
+    assert!(String::from_utf8_lossy(&result.stderr).contains("are comment options"));
 }
 
 #[test]

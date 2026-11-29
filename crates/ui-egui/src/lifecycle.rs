@@ -233,7 +233,7 @@ impl ArchiveWorkspace {
         if self.transition.is_some() {
             return;
         }
-        if self.has_staged_edits() {
+        if self.has_unsaved_changes() {
             self.ask_transition(transition);
         } else {
             self.run_transition(transition, context);

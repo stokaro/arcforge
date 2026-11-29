@@ -1003,8 +1003,6 @@ impl ArchiveWorkspace {
         })))
     }
 
-    /// Save over a copy of the demo archive, then show the conflict when
-    /// another application rewrites that file before the next Save.
     /// Open the original demo fixture and show a draft archive comment in
     /// the inspector, with nothing selected.
     fn prepare_comment_capture(
@@ -1021,6 +1019,16 @@ impl ArchiveWorkspace {
             .clone()
             .filter(|document| document.snapshot.path() == target)
         else {
+            if self.error.is_some() || self.source_changed {
+                return Err(format!(
+                    "{}: could not open the demo fixture: {:?}",
+                    Scene::ArchiveComment.name(),
+                    self.error
+                ));
+            }
+            if self.transition.is_some() {
+                return Err("comment capture found an unexpected prompt".into());
+            }
             self.open(target.clone(), context);
             // The previous scene leaves a staged deletion: Don't Save,
             // before the shell presents the alert.
@@ -1031,11 +1039,20 @@ impl ArchiveWorkspace {
             }
             return Ok(None);
         };
-        if self.comment_draft.is_none() {
+        let Some(draft) = &self.comment_draft else {
             self.comment_draft = Some(super::comment::CommentDraft::new(
                 self.generation,
                 COMMENT_DRAFT.into(),
             ));
+            return Ok(None);
+        };
+        // Wait until the editor scrolled Cancel and Save into view and the
+        // next pass applied the scroll.
+        if draft
+            .revealed_at()
+            .is_none_or(|pass| context.cumulative_pass_nr() <= pass + 1)
+        {
+            context.request_repaint();
             return Ok(None);
         }
         Ok(Some(ReadyScene::Comment(ReadyComment {
@@ -1053,6 +1070,8 @@ impl ArchiveWorkspace {
         })))
     }
 
+    /// Save over a copy of the demo archive, then show the conflict when
+    /// another application rewrites that file before the next Save.
     fn prepare_in_place_capture(
         &mut self,
         scene: Scene,

@@ -367,6 +367,12 @@ impl ArchiveWorkspace {
             .is_some_and(|doc| doc.edits.is_dirty())
     }
 
+    /// Staged edits, or a comment typed but not yet staged. Save writes
+    /// both, and leaving the document asks first.
+    pub(super) fn has_unsaved_changes(&self) -> bool {
+        self.has_staged_edits() || self.pending_comment_draft().is_some()
+    }
+
     pub(super) fn delete_selection(&mut self, context: &egui::Context) {
         if self.toolbar_state().can_delete {
             self.edit(
@@ -507,8 +513,13 @@ impl ArchiveWorkspace {
         let Some(document) = self.document.clone() else {
             return;
         };
+        let comment = self.pending_comment_draft();
         if !self.next_generation() {
             return;
+        }
+        // A failed save keeps the typed comment for another attempt.
+        if comment.is_some() {
+            self.keep_comment_draft();
         }
         let status = if destination == SaveDestination::ReplaceSource {
             "Writing, verifying and replacing the archive…"
@@ -519,6 +530,7 @@ impl ArchiveWorkspace {
             Task::Save {
                 document,
                 destination,
+                comment,
             },
             true,
             status,
@@ -585,7 +597,7 @@ impl ArchiveWorkspace {
         if self.reverting.is_some() {
             return false;
         }
-        if self.has_staged_edits() {
+        if self.has_unsaved_changes() {
             self.ask_transition(Transition::CloseWindow);
             return true;
         }
@@ -597,6 +609,8 @@ impl ArchiveWorkspace {
         report: EditReport,
         view: Result<(Arc<PreparedDocument>, Vec<ViewRow>), arcforge_core::archive::ArchiveError>,
     ) {
+        // The save wrote any typed comment; the editor was disabled meanwhile.
+        self.comment_draft = None;
         match view {
             Ok((document, rows)) => {
                 let name = archive_label(document.snapshot.path());

@@ -545,6 +545,9 @@ pub(super) enum Task {
     Save {
         document: Arc<PreparedDocument>,
         destination: SaveDestination,
+        /// A comment typed in the inspector but not yet staged; the save
+        /// writes it so pressing Save does not lose the text.
+        comment: Option<String>,
     },
     Extract {
         document: Arc<PreparedDocument>,
@@ -963,6 +966,7 @@ fn execute(
         Task::Save {
             document,
             destination,
+            comment,
         } => {
             let target = match destination {
                 SaveDestination::ReplaceSource => SaveTarget::ReplaceSource,
@@ -977,9 +981,22 @@ fn execute(
                     Err(error) => return Err(error.into()),
                 },
             };
+            let mut with_comment;
+            let edits = match comment {
+                Some(comment) => {
+                    validate_archive_comment(&document.snapshot, comment)?;
+                    with_comment = document.edits.clone();
+                    with_comment.set_archive_comment(
+                        comment.clone(),
+                        document.properties.comment.text.as_deref(),
+                    );
+                    with_comment.changes()
+                }
+                None => document.edits.changes(),
+            };
             let saved = save_archive(
                 &document.source,
-                document.edits.changes(),
+                edits,
                 target,
                 &StreamLimits::default(),
                 &request.cancel,

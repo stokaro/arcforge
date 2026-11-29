@@ -13,24 +13,56 @@ use super::jobs::PreparedDocument;
 pub(super) struct CommentDraft {
     generation: u64,
     text: String,
-    /// Cancel and Save were scrolled into view once. A short Info pane
+    /// The pass that scrolled Cancel and Save into view. A short Info pane
     /// would otherwise hide them below the text.
-    revealed: bool,
+    revealed_at: Option<u64>,
 }
 
-#[cfg(feature = "native-capture")]
+#[cfg(any(test, feature = "native-capture"))]
 impl CommentDraft {
     pub(super) fn new(generation: u64, text: String) -> Self {
         Self {
             generation,
             text,
-            revealed: false,
+            revealed_at: None,
         }
     }
+}
 
+#[cfg(feature = "native-capture")]
+impl CommentDraft {
     pub(super) fn text(&self) -> &str {
         &self.text
     }
+
+    pub(super) fn revealed_at(&self) -> Option<u64> {
+        self.revealed_at
+    }
+}
+
+impl ArchiveWorkspace {
+    /// The typed comment of the current document that is not yet staged.
+    pub(super) fn pending_comment_draft(&self) -> Option<String> {
+        self.comment_draft
+            .as_ref()
+            .filter(|draft| draft.generation == self.generation)
+            .map(|draft| draft.text.clone())
+    }
+
+    /// Bind the draft to a new generation started for its own save.
+    pub(super) fn keep_comment_draft(&mut self) {
+        if let Some(draft) = &mut self.comment_draft {
+            draft.generation = self.generation;
+        }
+    }
+}
+
+/// Characters that `escape_display` escapes, other than line breaks and tabs.
+fn hidden_characters(text: &str) -> bool {
+    text.chars().any(|character| {
+        (character.is_control() && !matches!(character, '\n' | '\t'))
+            || matches!(character, '\u{202a}'..='\u{202e}' | '\u{2066}'..='\u{2069}')
+    })
 }
 
 /// The comment the next save writes, or `None` when the original's encoding
@@ -77,15 +109,26 @@ impl ArchiveWorkspace {
                 .desired_width(f32::INFINITY)
                 .hint_text("No comment"),
         );
-        let revealed = self
+        let revealed_at = self
             .comment_draft
             .as_ref()
-            .is_some_and(|draft| draft.revealed);
+            .and_then(|draft| draft.revealed_at);
         self.comment_draft = (text != effective).then_some(CommentDraft {
             generation: self.generation,
             text,
-            revealed,
+            revealed_at,
         });
+        // The editor shows the text as stored. Say so when it holds
+        // characters that other views escape, such as direction overrides.
+        let shown = self
+            .comment_draft
+            .as_ref()
+            .map_or(effective, |draft| draft.text.as_str());
+        if hidden_characters(shown) {
+            ui.small(
+                "The comment contains control or text-direction characters that are not visible here.",
+            );
+        }
         let Some(draft) = &self.comment_draft else {
             if document.edits.archive_comment().is_some() {
                 ui.small("Changed. Save the archive to write the comment.");
@@ -114,10 +157,13 @@ impl ArchiveWorkspace {
                 .add_enabled(enabled, egui::Button::new("Cancel"))
                 .clicked();
         });
-        if !revealed {
-            buttons.response.scroll_to_me(Some(egui::Align::Max));
+        if revealed_at.is_none() {
+            buttons.response.scroll_to_me_animation(
+                Some(egui::Align::Max),
+                egui::style::ScrollAnimation::none(),
+            );
             if let Some(draft) = &mut self.comment_draft {
-                draft.revealed = true;
+                draft.revealed_at = Some(ui.ctx().cumulative_pass_nr());
             }
         }
         if cancel {

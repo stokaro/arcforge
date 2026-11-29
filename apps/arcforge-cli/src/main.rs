@@ -251,6 +251,7 @@ fn archive_options(
     let mut comment_choice = CommentChoice::default();
     let mut dry_run = false;
     let mut archive_comment = None;
+    let mut comment_file = None;
     let mut in_place = false;
     let mut overwrite = false;
     let mut seen = BTreeSet::new();
@@ -340,7 +341,9 @@ fn archive_options(
                 if value.is_empty() {
                     return Err("--text-file path must not be empty".into());
                 }
-                archive_comment = Some(read_comment_file(Path::new(value))?);
+                // Read after every argument is validated, so a misplaced
+                // option never waits on a terminal or a pipe.
+                comment_file = Some(PathBuf::from(value));
                 continue;
             }
             if matches!(option, "--output" | "--filename-profile") {
@@ -603,6 +606,9 @@ fn archive_options(
         return Err(
             "per-entry filename overrides require --metadata-revision from list/info".into(),
         );
+    }
+    if let Some(file) = comment_file {
+        archive_comment = Some(read_comment_file(&file)?);
     }
     Ok(ArchiveOptions {
         path,

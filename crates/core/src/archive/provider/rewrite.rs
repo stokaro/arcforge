@@ -351,6 +351,24 @@ pub(super) fn rewrite(
         count += 1; // Bounded by the classic ZIP count validated on open.
     }
     classic_field(directory_offset + directory_size + 22 + footer_comment.len() as u64)?;
+    if archive_comment.is_some_and(|comment| !comment.is_empty()) {
+        // With the final offsets known, refuse a new comment that would put
+        // a second end-record signature after the real one.
+        let mut footer = Vec::with_capacity(22 + footer_comment.len());
+        write_footer(
+            &mut footer,
+            directory_offset,
+            directory_size,
+            count,
+            footer_comment,
+        )?;
+        if super::super::editing::contains_end_signature(&footer[1..]) {
+            return Err(ArchiveError::Unsupported(
+                "with this length, the comment would form a second ZIP end-record signature; change its length"
+                    .into(),
+            ));
+        }
+    }
     write_footer(
         &mut writer,
         directory_offset,

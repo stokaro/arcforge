@@ -51,16 +51,22 @@ pub(crate) fn check_archive_comment(comment: &str) -> Result<(), ArchiveError> {
     }
     // Readers find the end record by scanning back for its signature, so a
     // comment that contains one could be mistaken for the end of the archive.
-    let bytes = comment.as_bytes();
-    if [b"PK\x05\x06", b"PK\x06\x06", b"PK\x06\x07"]
-        .iter()
-        .any(|signature| bytes.windows(4).any(|window| window == *signature))
-    {
+    // The length field just before the comment can complete one too.
+    let mut framed = (comment.len() as u16).to_le_bytes().to_vec();
+    framed.extend_from_slice(comment.as_bytes());
+    if contains_end_signature(&framed) {
         return Err(ArchiveError::Unsupported(
             "the comment contains a ZIP end-record signature".into(),
         ));
     }
     Ok(())
+}
+
+/// True if `bytes` contains an end-record or ZIP64 end-record signature.
+pub(crate) fn contains_end_signature(bytes: &[u8]) -> bool {
+    [b"PK\x05\x06", b"PK\x06\x06", b"PK\x06\x07"]
+        .iter()
+        .any(|signature| bytes.windows(4).any(|window| window == *signature))
 }
 
 #[derive(Clone, Copy)]
