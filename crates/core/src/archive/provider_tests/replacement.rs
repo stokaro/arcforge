@@ -747,3 +747,54 @@ fn revalidating_a_deleted_source_is_a_change() {
         Some(ArchiveError::SourceChanged)
     );
 }
+
+#[cfg(any(target_os = "macos", windows))]
+fn save_over(source: &ArchiveSnapshot, target: &std::path::Path) -> SavedArchive {
+    save_archive(
+        source,
+        ArchiveEdits {
+            removed: &BTreeSet::from([1]),
+            renamed: &Renames::new(),
+            utf8: &Utf8Conversions::new(),
+        },
+        SaveTarget::ReplaceExisting(target),
+        &StreamLimits::default(),
+        &CancellationToken::new(),
+    )
+    .unwrap()
+}
+
+#[cfg(any(target_os = "macos", windows))]
+#[test]
+fn saving_over_another_file_carries_the_sources_download_mark() {
+    let file = TempArchive::new(&two_entries().bytes);
+    assert!(
+        marks::set_download_mark(&file.path),
+        "mark the fixture as downloaded"
+    );
+    let source = file.open();
+    let other = file.directory.join("other.zip");
+    fs::write(&other, two_entries().bytes).unwrap();
+    assert_eq!(marks::download_mark(&other), None);
+    let saved = save_over(&source, &other);
+    assert_eq!(
+        marks::download_mark(&other).as_deref(),
+        Some(marks::MARK_VALUE)
+    );
+    assert!(saved.report.post_commit_warnings.is_empty());
+}
+
+#[cfg(any(target_os = "macos", windows))]
+#[test]
+fn saving_an_unmarked_source_over_a_marked_file_keeps_that_mark() {
+    let file = TempArchive::new(&two_entries().bytes);
+    let source = file.open();
+    let other = file.directory.join("other.zip");
+    fs::write(&other, two_entries().bytes).unwrap();
+    assert!(marks::set_download_mark(&other), "mark the other file");
+    save_over(&source, &other);
+    assert_eq!(
+        marks::download_mark(&other).as_deref(),
+        Some(marks::MARK_VALUE)
+    );
+}
