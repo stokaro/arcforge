@@ -4,7 +4,10 @@
 //! A replacement keeps the replaced file's group, permission bits and
 //! extended attributes. Every save keeps the "downloaded from the internet"
 //! mark of its source or target: dropping it would let files extracted later
-//! skip Gatekeeper or SmartScreen.
+//! skip Gatekeeper or SmartScreen. Only a destination file system that cannot
+//! store the mark at all (FAT or exFAT on Windows, a share without extended
+//! attributes on macOS) gets the archive without it, with a warning, as
+//! Explorer does when it copies such a file.
 
 use std::fs::File;
 use std::io;
@@ -32,9 +35,32 @@ fn system_managed(name: &[u8]) -> bool {
     managed.iter().any(|prefix| name.starts_with(prefix))
 }
 
-/// The outcome of carrying metadata: names that could not be kept, for the
-/// report. A mark-of-the-web failure is an error instead.
-pub(super) type NotKept = Vec<String>;
+/// What could not be carried to the staged archive, for the report.
+#[derive(Debug, Default)]
+pub(super) struct NotKept {
+    /// Extended attributes other than the download mark.
+    pub attributes: Vec<String>,
+    /// The destination file system cannot store the download mark.
+    pub mark: bool,
+}
+
+impl NotKept {
+    pub(super) fn warnings(&self, attributes_of: &str) -> Vec<String> {
+        let mut warnings = Vec::new();
+        if !self.attributes.is_empty() {
+            warnings.push(format!(
+                "these extended attributes of {attributes_of} were not kept: {}",
+                self.attributes.join(", ")
+            ));
+        }
+        if self.mark {
+            warnings.push(MARK_NOT_KEPT.into());
+        }
+        warnings
+    }
+}
+
+pub(super) const MARK_NOT_KEPT: &str = "the destination cannot store the downloaded-from-the-internet mark, so the saved archive has none; files extracted from it will not be checked by Gatekeeper or SmartScreen";
 
 /// Copy the extended attributes and download mark of the file being
 /// replaced to the staged archive.
@@ -52,46 +78,56 @@ pub(super) fn copy_from_replaced(
     #[cfg(windows)]
     {
         let _ = (replaced, staged);
-        copy_zone_identifier(replaced_path, staged_path)?;
-        Ok(Vec::new())
+        Ok(NotKept {
+            attributes: Vec::new(),
+            mark: !copy_zone_identifier(replaced_path, staged_path),
+        })
     }
     #[cfg(not(any(target_os = "macos", target_os = "linux", windows)))]
     {
         let _ = (replaced, replaced_path, staged, staged_path);
-        Ok(Vec::new())
+        Ok(NotKept::default())
     }
 }
 
-/// Keep only the source's download mark on a new file written from it.
+/// Carry the source's download mark, when it has one, to an archive written
+/// from it. Returns `false` when the destination cannot store the mark.
 pub(super) fn copy_download_mark(
     source: &File,
     source_path: &Path,
     staged: &File,
     staged_path: &Path,
-) -> io::Result<()> {
+) -> io::Result<bool> {
     #[cfg(target_os = "macos")]
     {
         let _ = (source_path, staged_path);
-        copy_extended_attributes(source, staged, Some(QUARANTINE)).map(drop)
+        copy_extended_attributes(source, staged, Some(QUARANTINE)).map(|not_kept| !not_kept.mark)
     }
     #[cfg(windows)]
     {
         let _ = (source, staged);
-        copy_zone_identifier(source_path, staged_path)
+        Ok(copy_zone_identifier(source_path, staged_path))
     }
     #[cfg(not(any(target_os = "macos", windows)))]
     {
         let _ = (source, source_path, staged, staged_path);
-        Ok(())
+        Ok(true)
     }
 }
 
+/// True when the error says the file system cannot store extended
+/// attributes at all, rather than that this write failed.
+#[cfg(target_os = "macos")]
+fn cannot_store(error: rustix::io::Errno) -> bool {
+    error == rustix::io::Errno::NOTSUP || error == rustix::io::Errno::OPNOTSUPP
+}
+
 /// Copy extended attributes from `from` to `to`, or only `only` when given.
-/// Failing to copy the quarantine attribute is an error; other failures are
-/// returned as names that were not kept.
+/// Failing to copy the quarantine attribute is an error unless the file
+/// system cannot store it; other failures are returned as names not kept.
 #[cfg(any(target_os = "macos", target_os = "linux"))]
 fn copy_extended_attributes(from: &File, to: &File, only: Option<&[u8]>) -> io::Result<NotKept> {
-    let mut not_kept = Vec::new();
+    let mut not_kept = NotKept::default();
     let names = match only {
         Some(name) => vec![name.to_vec()],
         None => list_attributes(from)?,
@@ -111,12 +147,18 @@ fn copy_extended_attributes(from: &File, to: &File, only: Option<&[u8]>) -> io::
         {
             #[cfg(target_os = "macos")]
             if name == QUARANTINE {
+                if cannot_store(error) {
+                    not_kept.mark = true;
+                    continue;
+                }
                 return Err(io::Error::other(format!(
                     "the download quarantine attribute could not be kept: {error}"
                 )));
             }
             let _ = error;
-            not_kept.push(String::from_utf8_lossy(&name).into_owned());
+            not_kept
+                .attributes
+                .push(String::from_utf8_lossy(&name).into_owned());
         }
     }
     Ok(not_kept)
@@ -180,21 +222,52 @@ fn read_attribute(file: &File, name: &[u8]) -> io::Result<Vec<u8>> {
     ))
 }
 
-/// Copy the Mark of the Web stream. A volume without alternate streams has
-/// no mark to keep.
+/// Copy the Mark of the Web stream. A source without the stream has no mark
+/// to keep. Returns `false` when the stream could not be written: the staged
+/// archive was just created by this process, so a failure means its volume
+/// (FAT, exFAT, some shares) has no alternate data streams.
 #[cfg(windows)]
-fn copy_zone_identifier(from: &Path, to: &Path) -> io::Result<()> {
+fn copy_zone_identifier(from: &Path, to: &Path) -> bool {
     let stream = |path: &Path| {
         let mut name = path.as_os_str().to_owned();
         name.push(ZONE_IDENTIFIER);
         std::path::PathBuf::from(name)
     };
     let Ok(mark) = std::fs::read(stream(from)) else {
-        return Ok(());
+        return true;
     };
-    std::fs::write(stream(to), mark).map_err(|error| {
-        io::Error::other(format!(
-            "the downloaded-file mark (Zone.Identifier) could not be kept: {error}"
-        ))
-    })
+    std::fs::write(stream(to), mark).is_ok()
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[cfg(target_os = "macos")]
+    #[test]
+    fn only_a_file_system_without_attributes_drops_the_mark() {
+        assert!(cannot_store(rustix::io::Errno::NOTSUP));
+        assert!(cannot_store(rustix::io::Errno::OPNOTSUPP));
+        for error in [
+            rustix::io::Errno::ACCESS,
+            rustix::io::Errno::PERM,
+            rustix::io::Errno::NOSPC,
+            rustix::io::Errno::IO,
+            rustix::io::Errno::TOOBIG,
+        ] {
+            assert!(!cannot_store(error), "{error}");
+        }
+    }
+
+    #[test]
+    fn warnings_name_what_was_lost() {
+        let not_kept = NotKept {
+            attributes: vec!["user.a".into()],
+            mark: true,
+        };
+        let warnings = not_kept.warnings("the replaced file");
+        assert_eq!(warnings.len(), 2);
+        assert!(warnings[0].contains("user.a"));
+        assert!(warnings[1].contains("Gatekeeper or SmartScreen"));
+    }
 }

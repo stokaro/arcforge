@@ -353,20 +353,30 @@ pub(super) fn rewrite(
     )?;
     writer.flush()?;
     let staged_path = staging.path();
-    let metadata_warnings = match &existing {
+    let mut metadata_warnings = match &existing {
         Some(existing) => existing.preserve_metadata(writer.get_ref(), &staged_path, &target)?,
-        None => {
-            let staged = writer.get_ref().try_clone()?.into_std();
-            file_metadata::copy_download_mark(
-                source.identity.as_file(),
-                &source.path,
-                &staged,
-                &staged_path,
-            )
-            .map_err(|error| ArchiveError::Io(error.to_string()))?;
-            Vec::new()
-        }
+        None => Vec::new(),
     };
+    // Content written from a downloaded archive keeps its mark, whether it
+    // goes to a new name or over another file. The source's mark replaces
+    // the other file's one; without a source mark the other file's stays.
+    if existing.as_ref().is_none_or(|existing| !existing.is_source) {
+        let staged = writer.get_ref().try_clone()?.into_std();
+        let kept = file_metadata::copy_download_mark(
+            source.identity.as_file(),
+            &source.path,
+            &staged,
+            &staged_path,
+        )
+        .map_err(|error| ArchiveError::Io(error.to_string()))?;
+        if !kept
+            && !metadata_warnings
+                .iter()
+                .any(|w| w == file_metadata::MARK_NOT_KEPT)
+        {
+            metadata_warnings.push(file_metadata::MARK_NOT_KEPT.into());
+        }
+    }
     writer.get_ref().sync_all()?;
     let bytes_written = writer.get_ref().metadata()?.len();
     drop(writer);
@@ -882,12 +892,7 @@ impl ExistingTarget {
             path: target.path.to_string_lossy().into_owned(),
             reason: error.to_string(),
         })?;
-        if !not_kept.is_empty() {
-            warnings.push(format!(
-                "these extended attributes of the replaced file were not kept: {}",
-                not_kept.join(", ")
-            ));
-        }
+        warnings.extend(not_kept.warnings("the replaced file"));
         Ok(warnings)
     }
 
