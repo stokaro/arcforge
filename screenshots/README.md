@@ -15,6 +15,7 @@ Real ArcForge application captures are grouped by feature. This organization fol
 | [ZIP filename decisions and UTF-8 copies](zip-filename-workflow/README.md) | Ten reviewed scenes on macOS 26, Windows and Linux, including actual native Save As panels; all seven native variants have source-bound manifests and scene metadata; the 30 representative PNGs are committed |
 | [ZIP Save in place](zip-save-transaction/README.md) | Save replacing the opened archive and the source-changed conflict with Reopen on macOS 26, Windows and Linux |
 | [Archive comment](zip-archive-comment/README.md) | The comment editor in Archive Info with a typed draft on macOS 26, Windows and Linux |
+| [Move items between folders](zip-move-entries/README.md) | A held drag onto a folder row and the staged result on macOS 26, Windows and Linux |
 | [ZIP extraction](zip-extraction/README.md) | Earlier Linux workspace and extraction states; known visual differences from BetterZip 6 |
 
 ## Add or update a scene
