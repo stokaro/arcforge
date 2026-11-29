@@ -805,6 +805,8 @@ pub(super) enum Task {
         policy: FilenamePolicy,
         preferences: Option<PathBuf>,
         how: OpenAs,
+        /// The view the first rows are built for.
+        mode: ViewMode,
     },
     Reinterpret {
         document: Arc<PreparedDocument>,
@@ -1148,6 +1150,7 @@ fn execute(
             policy,
             preferences,
             how,
+            mode,
         } => {
             let opened = if *how == OpenAs::Scan {
                 arcforge_core::archive::scan_entries(path, policy, &limits, &request.cancel)
@@ -1172,18 +1175,12 @@ fn execute(
                 preferences.as_deref(),
                 &request.cancel,
             )?);
-            let rows = document.view_rows(
-                "",
-                None,
-                ViewMode::Outline,
-                &BTreeSet::new(),
-                &request.cancel,
-            )?;
+            let rows = document.view_rows("", None, *mode, &BTreeSet::new(), &request.cancel)?;
             Ok(Completed::Document {
                 document,
                 rows,
                 query: String::new(),
-                mode: ViewMode::Outline,
+                mode: *mode,
             })
         }
         Task::Reinterpret {
@@ -1625,6 +1622,7 @@ mod tests {
                 policy: FilenamePolicy::default(),
                 preferences: None,
                 how: OpenAs::Document,
+                mode: ViewMode::Outline,
             },
         }
     }

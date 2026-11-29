@@ -1,5 +1,6 @@
 //! Choices the user makes in menus, kept in the settings file between
-//! launches: the appearance and whether Favorites show hidden files.
+//! launches: the appearance, whether Favorites show hidden files, which
+//! panes are shown, the list view and, outside macOS, the window size.
 //!
 //! The file is read once at startup, before the first frame. Later changes
 //! are written on a thread of their own, so the UI never waits for the disk.
@@ -8,18 +9,22 @@ use std::path::PathBuf;
 use std::sync::mpsc;
 use std::time::{Duration, Instant};
 
-use arcforge_core::settings::{self, Appearance, Settings};
+use arcforge_core::settings::{self, Appearance, ListView, Settings, WindowSize};
 
 use super::ArchiveWorkspace;
+use super::jobs::ViewMode;
 
 /// How long quitting waits for a choice made just before to be written.
 const SAVE_ON_EXIT: Duration = Duration::from_secs(2);
 
 /// One choice to save.
-#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+#[derive(Clone, Copy, Debug, PartialEq)]
 pub(super) enum Change {
     Appearance(Appearance),
     ShowHiddenFiles(bool),
+    Panes { favorites: bool, inspector: bool },
+    ListView(ViewMode),
+    Window(WindowSize),
 }
 
 impl Change {
@@ -27,6 +32,15 @@ impl Change {
         match self {
             Self::Appearance(appearance) => settings.set_appearance(appearance),
             Self::ShowHiddenFiles(show) => settings.set_show_hidden_files(show),
+            Self::Panes {
+                favorites,
+                inspector,
+            } => {
+                settings.set_favorites_visible(favorites);
+                settings.set_inspector_visible(inspector);
+            }
+            Self::ListView(mode) => settings.set_list_view(list_view(mode)),
+            Self::Window(size) => settings.set_window_size(size),
         }
     }
 
@@ -34,7 +48,24 @@ impl Change {
         match self {
             Self::Appearance(_) => "appearance",
             Self::ShowHiddenFiles(_) => "hidden files choice",
+            Self::Panes { .. } => "pane layout",
+            Self::ListView(_) => "list view",
+            Self::Window(_) => "window size",
         }
+    }
+}
+
+fn list_view(mode: ViewMode) -> ListView {
+    match mode {
+        ViewMode::Outline => ListView::Outline,
+        ViewMode::Flat => ListView::List,
+    }
+}
+
+fn view_mode(view: ListView) -> ViewMode {
+    match view {
+        ListView::Outline => ViewMode::Outline,
+        ListView::List => ViewMode::Flat,
     }
 }
 
@@ -121,6 +152,14 @@ impl ArchiveWorkspace {
             Ok(settings) => {
                 self.appearance = settings.appearance();
                 self.set_hidden_files_shown(settings.show_hidden_files());
+                self.show_sidebar = settings.favorites_visible();
+                self.show_inspector = settings.inspector_visible();
+                self.saved_panes = (self.show_sidebar, self.show_inspector);
+                self.preferred_view = view_mode(settings.list_view());
+                if self.document.is_none() {
+                    self.view_mode = self.preferred_view;
+                    self.applied_view_mode = self.preferred_view;
+                }
             }
             Err(error) => {
                 self.status = format!(
@@ -157,6 +196,28 @@ impl ArchiveWorkspace {
                 change.name()
             );
         }
+    }
+
+    /// Save the Favorites and Inspector visibility once it differs from
+    /// what was saved, whichever command, shortcut or button changed it.
+    pub(super) fn save_pane_changes(&mut self, context: &egui::Context) {
+        let panes = (self.show_sidebar, self.show_inspector);
+        if panes != self.saved_panes {
+            self.saved_panes = panes;
+            self.save_setting(
+                Change::Panes {
+                    favorites: panes.0,
+                    inspector: panes.1,
+                },
+                context,
+            );
+        }
+    }
+
+    /// Save the main window's size, for platforms where ArcForge restores
+    /// it itself. macOS keeps the frame with AppKit.
+    pub fn save_window_size(&mut self, size: WindowSize, context: &egui::Context) {
+        self.save_setting(Change::Window(size), context);
     }
 
     pub(super) fn poll_settings(&mut self) {

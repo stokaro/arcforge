@@ -28,7 +28,7 @@ mod testing;
 pub mod typography;
 pub mod zenity;
 
-pub use arcforge_core::settings::Appearance;
+pub use arcforge_core::settings::{Appearance, Settings, WindowSize};
 pub use help::{Desktop, HelpItem, TrashFile};
 pub use open_with::{Application, Applications, Chooser};
 pub use preferences::settings_path;
@@ -403,6 +403,10 @@ pub struct ArchiveWorkspace {
     favorites_rows: Vec<FavoritesRow>,
     favorites_content_width: f32,
     show_sidebar: bool,
+    /// Favorites and Inspector visibility as last saved.
+    saved_panes: (bool, bool),
+    /// The view a newly opened archive starts in.
+    preferred_view: ViewMode,
     sidebar_width: f32,
     show_search: bool,
     show_settings: bool,
@@ -559,6 +563,8 @@ impl ArchiveWorkspace {
             favorites_rows: Vec::new(),
             favorites_content_width: 0.0,
             show_sidebar: true,
+            saved_panes: (true, true),
+            preferred_view: ViewMode::Outline,
             sidebar_width: 0.0,
             show_search: false,
             show_settings: false,
@@ -1280,6 +1286,7 @@ impl ArchiveWorkspace {
         }
         self.poll();
         self.poll_settings();
+        self.save_pane_changes(ui.ctx());
         self.poll_open_with(ui.ctx());
         self.poll_help();
         self.poll_relocation(ui.ctx());
@@ -1977,6 +1984,7 @@ impl ArchiveWorkspace {
                 policy: self.policy.clone(),
                 preferences: self.filename_preferences_path.clone(),
                 how: jobs::OpenAs::Document,
+                mode: self.view_mode,
             },
             true,
             "Reading ZIP metadata…",
@@ -1993,8 +2001,8 @@ impl ArchiveWorkspace {
         self.selected_staged.clear();
         self.selected_folder = None;
         self.selection_anchor = None;
-        self.view_mode = ViewMode::Outline;
-        self.applied_view_mode = ViewMode::Outline;
+        self.view_mode = self.preferred_view;
+        self.applied_view_mode = self.preferred_view;
         self.show_changes = false;
         self.applied_show_changes = false;
         self.expanded_folders.clear();
@@ -3000,6 +3008,12 @@ impl ArchiveWorkspace {
         if self.view_mode != mode && self.workspace_idle() {
             self.view_mode = mode;
             self.filter(context);
+            // The next archive opens in the view chosen last, as Finder
+            // keeps a window's view.
+            if self.preferred_view != mode {
+                self.preferred_view = mode;
+                self.save_setting(preferences::Change::ListView(mode), context);
+            }
         }
     }
 

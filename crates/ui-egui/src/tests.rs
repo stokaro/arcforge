@@ -2597,6 +2597,7 @@ fn worker_keeps_a_cancelled_pending_extraction_until_its_result() {
             policy: FilenamePolicy::default(),
             preferences: None,
             how: crate::jobs::OpenAs::Document,
+            mode: crate::jobs::ViewMode::Outline,
         },
     };
     worker
@@ -4928,6 +4929,7 @@ mod drag_targets;
 mod extraction_sheet;
 mod help;
 mod inline_rename;
+mod layout;
 mod native_paths;
 mod open_failure;
 mod open_with;

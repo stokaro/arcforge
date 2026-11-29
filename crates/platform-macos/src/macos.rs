@@ -10,8 +10,8 @@ use objc2_app_kit::{
     NSApplication, NSControlStateValueOn, NSEventModifierFlags, NSImage, NSMenu, NSMenuItem,
     NSMenuToolbarItem, NSSearchField, NSSearchToolbarItem, NSToolbar, NSToolbarDelegate,
     NSToolbarDisplayMode, NSToolbarFlexibleSpaceItemIdentifier, NSToolbarItem, NSToolbarItemGroup,
-    NSToolbarItemGroupControlRepresentation, NSToolbarItemIdentifier, NSView, NSWindow,
-    NSWindowTitleVisibility, NSWindowToolbarStyle,
+    NSToolbarItemGroupControlRepresentation, NSToolbarItemIdentifier, NSToolbarSpaceItemIdentifier,
+    NSView, NSWindow, NSWindowTitleVisibility, NSWindowToolbarStyle,
 };
 #[cfg(feature = "native-capture")]
 use objc2_app_kit::{NSOpenPanel, NSSavePanel};
@@ -93,6 +93,9 @@ enum Action {
     MoveDownloads,
     MoveOther,
     RenameArchive,
+    TextOnly,
+    CustomizeToolbar,
+    ToggleToolbar,
 }
 
 impl Action {
@@ -155,6 +158,9 @@ impl Action {
             54 => Self::MoveDownloads,
             55 => Self::MoveOther,
             56 => Self::RenameArchive,
+            57 => Self::TextOnly,
+            58 => Self::CustomizeToolbar,
+            59 => Self::ToggleToolbar,
             _ => return None,
         })
     }
@@ -203,6 +209,9 @@ impl Action {
             | Self::Quit
             | Self::IconsOnly
             | Self::IconsAndLabels
+            | Self::TextOnly
+            | Self::CustomizeToolbar
+            | Self::ToggleToolbar
             | Self::AppearanceSystem
             | Self::AppearanceLight
             | Self::AppearanceDark
@@ -278,7 +287,12 @@ impl Action {
             Self::MoveDownloads => Command::MoveArchive(MoveItem::Downloads),
             Self::MoveOther => Command::MoveArchive(MoveItem::OtherFolder),
             Self::RenameArchive => Command::MoveArchive(MoveItem::Rename),
-            Self::Unavailable | Self::IconsOnly | Self::IconsAndLabels => return None,
+            Self::Unavailable
+            | Self::IconsOnly
+            | Self::IconsAndLabels
+            | Self::TextOnly
+            | Self::CustomizeToolbar
+            | Self::ToggleToolbar => return None,
         })
     }
 
@@ -344,7 +358,7 @@ define_class!(
 
         #[unsafe(method_id(toolbarAllowedItemIdentifiers:))]
         fn allowed_identifiers(&self, _toolbar: &NSToolbar) -> Retained<NSArray<NSString>> {
-            default_identifiers()
+            allowed_identifiers()
         }
     }
 
@@ -509,12 +523,27 @@ impl ShellTarget {
             let display = match action {
                 Action::IconsOnly => Some(NSToolbarDisplayMode::IconOnly),
                 Action::IconsAndLabels => Some(NSToolbarDisplayMode::IconAndLabel),
+                Action::TextOnly => Some(NSToolbarDisplayMode::LabelOnly),
                 _ => None,
             };
             if let Some(display) = display {
                 toolbar.setDisplayMode(display);
                 (self.ivars().wake)();
                 return;
+            }
+            match action {
+                Action::CustomizeToolbar => {
+                    // SAFETY: The sender may be nil; AppKit opens its own
+                    // customization sheet on the toolbar's window.
+                    unsafe { toolbar.runCustomizationPalette(None) };
+                    return;
+                }
+                Action::ToggleToolbar => {
+                    toolbar.setVisible(!toolbar.isVisible());
+                    (self.ivars().wake)();
+                    return;
+                }
+                _ => {}
             }
         }
         if let Some(command) = action.command() {
@@ -775,6 +804,22 @@ fn default_identifiers() -> Retained<NSArray<NSString>> {
     ])
 }
 
+/// The default set plus the spaces the customization sheet offers.
+fn allowed_identifiers() -> Retained<NSArray<NSString>> {
+    // SAFETY: As above, immutable AppKit string constants.
+    let (space, flexible) = unsafe {
+        (
+            NSToolbarSpaceItemIdentifier,
+            NSToolbarFlexibleSpaceItemIdentifier,
+        )
+    };
+    let mut identifiers = default_identifiers().to_vec();
+    identifiers.retain(|identifier| **identifier != *flexible);
+    identifiers.push(NSString::from_str(&space.to_string()));
+    identifiers.push(NSString::from_str(&flexible.to_string()));
+    NSArray::from_retained_slice(&identifiers)
+}
+
 fn new_menu(mtm: MainThreadMarker, title: &str) -> Retained<NSMenu> {
     let menu = NSMenu::initWithTitle(NSMenu::alloc(mtm), &NSString::from_str(title));
     menu.setAutoenablesItems(false);
@@ -943,6 +988,12 @@ fn build_menus(target: &ShellTarget) -> (Retained<NSMenu>, Retained<NSMenu>, Ret
     view.addItem(&NSMenuItem::separatorItem(mtm));
     target.add_menu_item(&view, "Toolbar Icons Only", "", Action::IconsOnly);
     target.add_menu_item(&view, "Toolbar Icons and Text", "", Action::IconsAndLabels);
+    target.add_menu_item(&view, "Toolbar Text Only", "", Action::TextOnly);
+    // Finder, Mail and Xcode place these two items here with these keys.
+    let toolbar = target.add_menu_item(&view, "Hide Toolbar", "t", Action::ToggleToolbar);
+    toolbar
+        .setKeyEquivalentModifierMask(NSEventModifierFlags::Command | NSEventModifierFlags::Option);
+    target.add_menu_item(&view, "Customize Toolbar…", "", Action::CustomizeToolbar);
     view.addItem(&NSMenuItem::separatorItem(mtm));
     // Xcode words its appearance choice the same way. The menu bar itself
     // always follows the system.
@@ -1062,6 +1113,15 @@ impl NativeShell {
                 })
             })
             .ok_or(AttachError::WindowNotFound)?;
+        // AppKit keeps the window's size and place between launches and moves
+        // a saved frame back onto an attached screen. Captures keep the size
+        // eframe gave the window.
+        #[cfg(not(feature = "native-capture"))]
+        {
+            let name = NSString::from_str("ArcForge Main Window");
+            window.setFrameUsingName(&name);
+            window.setFrameAutosaveName(&name);
+        }
         let previous_menu = app.mainMenu();
         let previous_windows_menu = app.windowsMenu();
         let previous_help_menu = app.helpMenu();
@@ -1078,8 +1138,12 @@ impl NativeShell {
         let _ = target.ivars().toolbar.set(toolbar.clone());
         toolbar.setDelegate(Some(ProtocolObject::from_ref(&*target)));
         toolbar.setDisplayMode(NSToolbarDisplayMode::IconOnly);
-        toolbar.setAllowsUserCustomization(false);
-        toolbar.setAutosavesConfiguration(false);
+        // The standard customization sheet and toolbar context menu (label
+        // modes, Customize Toolbar…). AppKit keeps the layout, label mode and
+        // visibility in the user defaults. Captures always start from the
+        // default set.
+        toolbar.setAllowsUserCustomization(true);
+        toolbar.setAutosavesConfiguration(cfg!(not(feature = "native-capture")));
         window.setTitleVisibility(NSWindowTitleVisibility::Visible);
         window.setTitlebarAppearsTransparent(false);
         window.setToolbarStyle(NSWindowToolbarStyle::Unified);
@@ -1246,6 +1310,7 @@ impl NativeShell {
                 Action::IconsAndLabels => {
                     self.toolbar.displayMode() == NSToolbarDisplayMode::IconAndLabel
                 }
+                Action::TextOnly => self.toolbar.displayMode() == NSToolbarDisplayMode::LabelOnly,
                 Action::AppearanceSystem => state.appearance == Appearance::System,
                 Action::AppearanceLight => state.appearance == Appearance::Light,
                 Action::AppearanceDark => state.appearance == Appearance::Dark,
@@ -1268,20 +1333,46 @@ impl NativeShell {
                         "Show Inspector"
                     }))
                 }
+                Action::ToggleToolbar => {
+                    item.setTitle(&NSString::from_str(if self.toolbar.isVisible() {
+                        "Hide Toolbar"
+                    } else {
+                        "Show Toolbar"
+                    }))
+                }
                 _ => {}
             }
         }
     }
 
+    /// Begin typing in the toolbar's search field. Find brings back a
+    /// hidden toolbar and a search field removed by customization, as Finder
+    /// does, since the list has no other search field on macOS.
     pub fn focus_search(&self) {
         if !self.target.ivars().state.borrow().can_search {
             return;
         }
-        for item in self.toolbar.items() {
-            if let Some(search) = item.downcast_ref::<NSSearchToolbarItem>() {
-                search.beginSearchInteraction();
-                return;
-            }
+        if !self.toolbar.isVisible() {
+            self.toolbar.setVisible(true);
+        }
+        let search = |toolbar: &NSToolbar| {
+            toolbar
+                .items()
+                .into_iter()
+                .find_map(|item| item.downcast::<NSSearchToolbarItem>().ok())
+        };
+        let search = search(&self.toolbar).or_else(|| {
+            let items = self.toolbar.items();
+            let index = items
+                .iter()
+                .position(|item| item.itemIdentifier().to_string() == INSPECTOR)
+                .unwrap_or(items.len());
+            self.toolbar
+                .insertItemWithItemIdentifier_atIndex(&NSString::from_str(SEARCH), index as isize);
+            search(&self.toolbar)
+        });
+        if let Some(search) = search {
+            search.beginSearchInteraction();
         }
     }
 

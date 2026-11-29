@@ -132,8 +132,8 @@ ordinary content gestures retain their own meaning.
 
 Windows and Linux retain their native window decorations. ArcForge does not draw
 macOS traffic lights on those platforms. Transparent titlebar integration alone
-does not implement AppKit Liquid Glass/vibrancy, native toolbar customization,
-or every BetterZip window behavior. A renderer capture establishes client pixels;
+does not implement AppKit Liquid Glass/vibrancy or every BetterZip window
+behavior; toolbar customization comes from the native `NSToolbar` (#211). A renderer capture establishes client pixels;
 native macOS window chrome still requires an actual full-window macOS capture.
 
 References:

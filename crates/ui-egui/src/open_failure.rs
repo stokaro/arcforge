@@ -285,6 +285,7 @@ impl ArchiveWorkspace {
                         policy: self.policy.clone(),
                         preferences: self.filename_preferences_path.clone(),
                         how: super::jobs::OpenAs::Scan,
+                        mode: self.view_mode,
                     },
                     true,
                     &format!("Scanning “{name}” for entries…"),

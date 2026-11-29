@@ -11,6 +11,7 @@ mod capture;
 mod platform;
 #[cfg(feature = "native-capture")]
 mod type_capture;
+mod window_size;
 
 #[derive(Debug, Eq, PartialEq)]
 enum Startup {
@@ -94,20 +95,32 @@ fn main() -> ExitCode {
 
     // Read a bounded set of system font files before the UI event loop starts.
     arcforge_ui_egui::typography::prepare();
-    let options = platform::native_options();
+    let settings = arcforge_ui_egui::settings_path();
+    // The window has to be created at its size, so the size is read before
+    // the rest of the settings.
+    #[cfg(not(target_os = "macos"))]
+    let restored = settings
+        .as_deref()
+        .and_then(|path| arcforge_ui_egui::Settings::load(path).ok())
+        .and_then(|settings| settings.window_size())
+        .map(window_size::restored);
+    #[cfg(target_os = "macos")]
+    let restored = None;
+    let options = platform::native_options(restored);
     match eframe::run_native(
         "ArcForge",
         options,
         Box::new(move |creation| {
             let mut workspace = ArchiveWorkspace::new(path);
             // A few bytes, read once before the window first draws, so it
-            // opens in the saved appearance.
-            if let Some(settings) = arcforge_ui_egui::settings_path() {
+            // opens in the saved appearance and layout.
+            if let Some(settings) = settings {
                 workspace.load_settings(settings, &creation.egui_ctx);
             }
             platform::install_alerts(&mut workspace);
             Ok(Box::new(DesktopApp {
                 workspace,
+                window_size: window_size::WindowSizeKeeper::new(restored),
                 ..Default::default()
             }))
         }),
@@ -124,6 +137,7 @@ fn main() -> ExitCode {
 struct DesktopApp {
     workspace: ArchiveWorkspace,
     native_shell: platform::NativeShell,
+    window_size: window_size::WindowSizeKeeper,
     #[cfg(feature = "native-capture")]
     capture: Option<capture::Session>,
     #[cfg(feature = "native-capture")]
@@ -140,6 +154,13 @@ impl eframe::App for DesktopApp {
         #[cfg(feature = "native-capture")]
         if let Some(capture) = &mut self.capture {
             capture.feed_input(input);
+        }
+    }
+
+    fn on_exit(&mut self, _gl: Option<&eframe::glow::Context>) {
+        if let Some(size) = self.window_size.flush() {
+            let context = eframe::egui::Context::default();
+            self.workspace.save_window_size(size, &context);
         }
     }
 
@@ -171,6 +192,19 @@ impl eframe::App for DesktopApp {
         self.workspace.service_native_picker(frame, ui.ctx());
         self.native_shell
             .after_frame(&mut self.workspace, ui.ctx(), frame);
+        #[cfg(not(target_os = "macos"))]
+        {
+            let observation = window_size::Observation::of(ui.ctx());
+            let (save, again) = self
+                .window_size
+                .observe(observation, std::time::Instant::now());
+            if let Some(size) = save {
+                self.workspace.save_window_size(size, ui.ctx());
+            }
+            if let Some(again) = again {
+                ui.ctx().request_repaint_after(again);
+            }
+        }
         #[cfg(feature = "native-capture")]
         if let Some(session) = &mut self.type_capture {
             session.after_frame(&mut self.workspace, ui.ctx());

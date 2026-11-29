@@ -712,10 +712,16 @@ fn native_state(state: arcforge_ui_egui::ToolbarState) -> arcforge_platform_maco
     }
 }
 
-pub(crate) fn native_options() -> eframe::NativeOptions {
+/// The window ArcForge opens, at `restored` size when one was saved
+/// (Windows and Linux; AppKit restores the frame on macOS).
+pub(crate) fn native_options(
+    restored: Option<arcforge_ui_egui::WindowSize>,
+) -> eframe::NativeOptions {
+    let size = restored.map_or([1280.0, 800.0], |size| [size.width, size.height]);
     let viewport = eframe::egui::ViewportBuilder::default()
-        .with_inner_size([1280.0, 800.0])
-        .with_min_inner_size([900.0, 440.0])
+        .with_inner_size(size)
+        .with_maximized(restored.is_some_and(|size| size.maximized))
+        .with_min_inner_size(super::window_size::MIN_INNER_SIZE)
         .with_app_id("org.stokaro.arcforge")
         .with_icon(eframe::egui::IconData::default())
         .with_decorations(true);

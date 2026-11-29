@@ -42,7 +42,7 @@ pub(crate) fn run(options: Options) -> ExitCode {
     arcforge_ui_egui::typography::prepare();
     let result = eframe::run_native(
         "ArcForge",
-        super::platform::native_options(),
+        super::platform::native_options(None),
         Box::new(move |context| {
             let preferences = options
                 .directory
@@ -88,6 +88,8 @@ pub(crate) fn run(options: Options) -> ExitCode {
             Ok(Box::new(super::DesktopApp {
                 workspace,
                 native_shell,
+                // A capture has no settings file, so nothing is saved.
+                window_size: Default::default(),
                 capture: Some(capture),
                 type_capture: None,
             }))
