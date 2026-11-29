@@ -3291,7 +3291,10 @@ fn right_click_selects_the_clicked_file_and_opens_it_from_its_menu() {
         }],
     );
     assert!(!egui::Popup::is_any_open(&context));
-    assert_eq!(workspace.selected_entries, BTreeSet::from([1]));
+    // macOS keeps the selection for a dismissed menu, as Finder does; the
+    // other platforms selected the clicked row when the menu opened.
+    let after_escape = if cfg!(target_os = "macos") { 0 } else { 1 };
+    assert_eq!(workspace.selected_entries, BTreeSet::from([after_escape]));
     let output = click_workspace(
         &context,
         &mut workspace,

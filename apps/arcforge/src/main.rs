@@ -105,12 +105,13 @@ struct DesktopApp {
 }
 
 impl eframe::App for DesktopApp {
-    #[cfg(feature = "native-capture")]
     fn raw_input_hook(
         &mut self,
-        _context: &eframe::egui::Context,
+        context: &eframe::egui::Context,
         input: &mut eframe::egui::RawInput,
     ) {
+        self.native_shell.feed_input(context, input);
+        #[cfg(feature = "native-capture")]
         if let Some(capture) = &mut self.capture {
             capture.feed_input(input);
         }

@@ -1,5 +1,6 @@
-//! The selected row's context menu (scene 11) and the menu for the empty
-//! part of the list (scene 39). macOS and Windows show the platform's own
+//! The selected row's context menu (scene 11), the menu for the empty part
+//! of the list (scene 39) and the menu for a row outside the selection
+//! (scene 40). macOS and Windows show the platform's own
 //! menu, a separate window the client image does not contain, so an OS
 //! observer captures it while the application keeps it open. Linux draws the
 //! menu inside the window.
@@ -25,7 +26,7 @@ pub(super) struct MenuScene {
     required: &'static [&'static str],
 }
 
-const MENU_SCENES: [MenuScene; 2] = [
+const MENU_SCENES: [MenuScene; 3] = [
     MenuScene {
         scene: "11-entry-context-menu",
         key: "entry_context_menu",
@@ -47,6 +48,17 @@ const MENU_SCENES: [MenuScene; 2] = [
             "Select All",
             "as Outline",
             "as List",
+        ],
+    },
+    MenuScene {
+        scene: "40-unselected-row-menu",
+        key: "unselected_row_context_menu",
+        required: &[
+            "Open in Default App",
+            "Extract Selected…",
+            "Rename…",
+            "Copy",
+            "Delete Selected",
         ],
     },
 ];

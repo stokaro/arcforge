@@ -78,6 +78,7 @@ macOS-specific.
 | `client/10-open-in-default-app.png` | `Documents/Handbook.txt` | The file opens under its staged name with the original CRC-verified payload |
 | `client/02-image-preview.png` | `Photos/Color-study.png` | Complete verified preview and decoded 960 × 640 PNG texture |
 | `client/39-background-context-menu.png` | None | Secondary-button input below the rows clears the selection and opens the folder menu: drawn on Linux; on macOS and Windows captured as `39-background-context-menu-native-menu.png` |
+| `client/40-unselected-row-menu.png` | None | One file selected, secondary-button input on another file: macOS keeps the selection and rings the clicked row; Windows and Linux select it. The menu acts on the clicked row; on macOS and Windows captured as `40-unselected-row-menu-native-menu.png` |
 | `client/03-empty-window.png` | None | Closed document, cleared selection/preview, no pending picker |
 | `04-open-panel-native-window.png` (macOS) | None | Actual owned `NSOpenPanel`, active native picker and verified window identity |
 | `client/05-staged-delete.png` | None | Original document with a staged rename and image deletion |
@@ -264,7 +265,7 @@ limitation stays explicit in the artifact.
 
 ### Native context menu observers
 
-Scenes 11 and 39 open a context menu. Linux draws it in the window, so the
+Scenes 11, 39 and 40 open a context menu. Linux draws it in the window, so the
 client image shows it. On macOS and Windows the menu is the platform's own
 window, which the client image does not contain. The application writes the
 ready record in the frame that hands the menu to the shell, and the shell

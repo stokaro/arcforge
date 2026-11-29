@@ -3761,6 +3761,12 @@ impl ArchiveWorkspace {
                                 });
                                 let fill = if selected { selection_color() } else if index % 2 == 1 { stripe_color(ui) } else { content_color(ui) };
                                 ui.painter().rect_filled(rect, 0, fill);
+                                // The row a macOS context menu acts on without
+                                // selecting it, ringed as NSTableView rings its
+                                // clicked row.
+                                if self.menu_target() == Some(&key) {
+                                    ui.painter().rect_stroke(rect.shrink(1.0), 4, egui::Stroke::new(2.0, selection_color()), egui::StrokeKind::Inside);
+                                }
                                 let color = if selected { egui::Color32::WHITE } else { ui.visuals().text_color() };
                                 let indent = (row.depth.min(12) as f32) * METRICS.indent;
                                 let disclosure_rect = egui::Rect::from_center_size(
@@ -3822,7 +3828,10 @@ impl ArchiveWorkspace {
                                 if editing_name {
                                     continue;
                                 }
-                                if response.drag_started()
+                                // Only the primary button drags rows; a secondary
+                                // press opens the context menu and may slide
+                                // onto one of its items.
+                                if response.drag_started_by(egui::PointerButton::Primary)
                                     && let Some(payload) = self.drag_payload(&key, index)
                                 {
                                     response.dnd_set_drag_payload(payload);

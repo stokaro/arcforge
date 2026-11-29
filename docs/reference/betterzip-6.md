@@ -191,6 +191,19 @@ drawn in the window, since a winit window has no toolkit menu.
   Files name it.
 - Linux draws the menu as GTK does: full-width rows, shortcuts at the
   trailing edge, a dot for the chosen view, arrow keys, Return and Escape.
+- The menu opens on the button press on macOS and Linux, as AppKit
+  (`rightMouseDown:`) and GTK open theirs, so press, drag and release
+  chooses an item; Windows opens it on the release, as `WM_CONTEXTMENU`
+  does. Only the primary button drags rows. AppKit's menu tracking takes the
+  release, so the macOS shell releases the button in egui after the menu
+  opens, away from the window so that it is no click.
+- On macOS a right-click outside the selection keeps the selection and rings
+  the clicked row, as `NSTableView` does with `clickedRow`; the menu acts on
+  that row. Explorer and GNOME Files select the row instead, and so does
+  ArcForge there (#178).
+- The Win32 menu starts from a message posted to a message-only window, so
+  it opens on the next pass of the message loop even while the window
+  repaints; a thread timer ranked below `WM_PAINT`.
 - The empty-area menu clears the selection first, as Finder and Explorer do,
   and acts on the open folder. Shift+F10 and the keyboard's menu key open the
   row menu for the selection on Windows and Linux; macOS has no such key.

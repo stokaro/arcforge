@@ -53,6 +53,7 @@ const SCENES: &[(&str, Option<&str>)] = &[
     ("37-staged-copies", None),
     ("38-staged-changes", None),
     ("39-background-context-menu", None),
+    ("40-unselected-row-menu", None),
     ("03-empty-window", None),
     #[cfg(target_os = "macos")]
     ("04-open-panel", None),
@@ -776,6 +777,39 @@ fn validate_move_state(value: &Value, dragging: bool) -> Result<()> {
     }
 }
 
+/// Scene 40 right-clicks a file outside the selection. macOS keeps the
+/// selection and acts on the clicked row alone, as Finder does; Windows and
+/// Linux select the clicked row, as Explorer and GNOME Files do.
+fn validate_unselected_row_menu_state(value: &Value, os: &str) -> Result<()> {
+    let clicked = value["menu_anchor_path"]
+        .as_str()
+        .filter(|path| !path.is_empty() && !path.ends_with('/'))
+        .ok_or("the menu did not open on a file row")?;
+    let selected: Vec<&str> = value["selected_paths"]
+        .as_array()
+        .ok_or("the scene has no selected paths")?
+        .iter()
+        .filter_map(Value::as_str)
+        .collect();
+    let valid = value["archive_open"] == true
+        && value["unselected_row_context_menu"].is_object()
+        && value["workspace_error"].is_null()
+        && selected.len() == 1
+        && if os == "macos" {
+            value["menu_target_path"] == clicked && selected[0] != clicked
+        } else {
+            value["menu_target_path"].is_null() && selected[0] == clicked
+        };
+    if !valid {
+        return Err(format!(
+            "the menu for an unselected row on {os} has selection {selected:?}, target {}, clicked {clicked}",
+            value["menu_target_path"]
+        )
+        .into());
+    }
+    Ok(())
+}
+
 fn validate_scene(
     value: &Value,
     scene: &str,
@@ -865,6 +899,8 @@ fn validate_scene(
         validate_copies_state(value)?;
     } else if scene == "38-staged-changes" {
         validate_staged_changes_state(value)?;
+    } else if scene == "40-unselected-row-menu" {
+        validate_unselected_row_menu_state(value, std::env::consts::OS)?;
     } else if scene == "39-background-context-menu" {
         // A right-click on the empty part of the list clears the selection;
         // native_menu checks the menu itself.
@@ -2190,6 +2226,33 @@ mod tests {
                 "{key}"
             );
         }
+    }
+
+    #[test]
+    fn the_unselected_row_menu_keeps_the_selection_only_on_macos() {
+        let base = json!({
+            "archive_open": true,
+            "workspace_error": null,
+            "unselected_row_context_menu": {"presentation": "native", "items": []},
+            "menu_anchor_path": "Documents/README.txt",
+        });
+        let mut macos = base.clone();
+        macos["selected_paths"] = json!(["Documents/README copy.txt"]);
+        macos["menu_target_path"] = json!("Documents/README.txt");
+        validate_unselected_row_menu_state(&macos, "macos").unwrap();
+        assert!(validate_unselected_row_menu_state(&macos, "windows").is_err());
+        let mut elsewhere = base.clone();
+        elsewhere["selected_paths"] = json!(["Documents/README.txt"]);
+        elsewhere["menu_target_path"] = json!(null);
+        validate_unselected_row_menu_state(&elsewhere, "linux").unwrap();
+        validate_unselected_row_menu_state(&elsewhere, "windows").unwrap();
+        assert!(validate_unselected_row_menu_state(&elsewhere, "macos").is_err());
+        let mut folder = elsewhere.clone();
+        folder["menu_anchor_path"] = json!("Documents/");
+        assert!(validate_unselected_row_menu_state(&folder, "linux").is_err());
+        let mut two = elsewhere.clone();
+        two["selected_paths"] = json!(["Documents/README.txt", "Documents/README copy.txt"]);
+        assert!(validate_unselected_row_menu_state(&two, "linux").is_err());
     }
 
     #[test]

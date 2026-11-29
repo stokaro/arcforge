@@ -59,7 +59,25 @@ pub(super) struct PendingMenu {
     /// The drawn menu's highlighted item, moved by the pointer and the
     /// arrow keys.
     pub focus: Option<usize>,
+    /// Where the button press that opened the menu happened, until its
+    /// release: dragging from there onto an item and releasing chooses it.
+    pub press: Option<egui::Pos2>,
+    /// The row a macOS right-click opened the menu for without selecting it,
+    /// as Finder does; it gets a ring, and a chosen command acts on it.
+    pub target: Option<RowKey>,
 }
+
+/// macOS and GTK open a context menu on the button press; Windows opens it
+/// on the release, with `WM_CONTEXTMENU`.
+const OPENS_ON_PRESS: bool = !cfg!(windows);
+
+/// Finder and `NSTableView` keep the selection when the user right-clicks
+/// a row outside it (`clickedRow`); Explorer and GNOME Files select the row.
+const KEEPS_SELECTION: bool = cfg!(target_os = "macos");
+
+/// How far the pointer must move from the opening press before a release
+/// over an item chooses it.
+const DRAG_TO_CHOOSE: f32 = 4.0;
 
 /// Context menus show shortcuts only where the platform's own file manager
 /// does.
@@ -136,6 +154,10 @@ impl ArchiveWorkspace {
             command,
             ..
         }) = index.and_then(|index| pending.menu.entries.get(index))
+            && pending
+                .target
+                .as_ref()
+                .is_none_or(|target| self.select_menu_target(target))
         {
             self.run_menu_command(command.clone(), context);
         }
@@ -151,6 +173,8 @@ impl ArchiveWorkspace {
                 generation: self.generation,
                 shown: false,
                 focus: None,
+                press: None,
+                target: None,
             });
         } else {
             self.drawn_menu = Some(PendingMenu {
@@ -158,8 +182,85 @@ impl ArchiveWorkspace {
                 generation: self.generation,
                 shown: false,
                 focus: None,
+                press: None,
+                target: None,
             });
         }
+    }
+
+    /// The menu just opened, native or drawn.
+    fn opened_menu(&mut self) -> Option<&mut PendingMenu> {
+        if self.native_context_menus {
+            self.context_menu.as_mut()
+        } else {
+            self.drawn_menu.as_mut()
+        }
+    }
+
+    /// The row an open menu acts on without having selected it.
+    pub(super) fn menu_target(&self) -> Option<&RowKey> {
+        self.context_menu
+            .as_ref()
+            .or(self.drawn_menu.as_ref())?
+            .target
+            .as_ref()
+    }
+
+    /// Select the row a menu was opened for, before its command runs. False
+    /// when the row is gone or cannot be selected now.
+    fn select_menu_target(&mut self, target: &RowKey) -> bool {
+        let Some(document) = self.document.clone() else {
+            return false;
+        };
+        let Some(index) = self
+            .rows
+            .iter()
+            .position(|row| super::row_key(&document, *row) == *target)
+        else {
+            return false;
+        };
+        self.select_row(index, egui::Modifiers::NONE);
+        self.row_selected(target) && self.selection_count() == 1
+    }
+
+    /// Build with the selection set to one row, then put the selection back
+    /// untouched: no preview, job or other side effect of selecting runs.
+    fn with_selection_of<R>(
+        &mut self,
+        document: &PreparedDocument,
+        index: usize,
+        build: impl FnOnce(&Self) -> R,
+    ) -> R {
+        let saved = (
+            std::mem::take(&mut self.selected_entries),
+            std::mem::take(&mut self.selected_folders),
+            std::mem::take(&mut self.selected_staged),
+            self.selected.take(),
+            self.selected_folder.take(),
+            self.selection_anchor.take(),
+        );
+        if let Some(row) = self.rows.get(index).copied() {
+            let key = super::row_key(document, row);
+            self.mark_row(&key, true);
+            match key {
+                RowKey::Entry(id) => self.selected = Some(id),
+                RowKey::Folder(path) => {
+                    self.selected_folder = Some(path);
+                    self.selected = row.entry.map(|entry| document.snapshot.entries[entry].id);
+                }
+                RowKey::Staged(_) => {}
+            }
+        }
+        let result = build(self);
+        (
+            self.selected_entries,
+            self.selected_folders,
+            self.selected_staged,
+            self.selected,
+            self.selected_folder,
+            self.selection_anchor,
+        ) = saved;
+        result
     }
 
     pub(super) fn run_menu_command(&mut self, command: MenuCommand, context: &egui::Context) {
@@ -173,8 +274,11 @@ impl ArchiveWorkspace {
         }
     }
 
-    /// Handle a secondary click on a row: select it unless it is already in
-    /// the selection, as Finder and Explorer do, and open the row menu.
+    /// Handle a secondary click (or a Control-click on macOS) on a row and
+    /// open the row menu: on the press on macOS and Linux, on the release on
+    /// Windows. A row outside the selection is selected first, as Explorer
+    /// and GNOME Files do; on macOS it keeps the selection and gets a ring,
+    /// as Finder does, and the menu acts on that row alone.
     pub(super) fn entry_context_menu(
         &mut self,
         response: &egui::Response,
@@ -185,12 +289,21 @@ impl ArchiveWorkspace {
         if !response.enabled() {
             return false;
         }
-        let context_click = response.container_secondary_clicked()
-            || (cfg!(target_os = "macos")
-                && response.container_contains_pointer()
-                && response
-                    .ctx
-                    .input(|input| input.modifiers.ctrl && input.pointer.primary_clicked()));
+        let over = response.container_contains_pointer();
+        let (secondary_press, control_press, control_click) = response.ctx.input(|input| {
+            let pointer = &input.pointer;
+            let control = cfg!(target_os = "macos") && input.modifiers.ctrl;
+            (
+                pointer.button_pressed(egui::PointerButton::Secondary),
+                control && pointer.button_pressed(egui::PointerButton::Primary),
+                control && pointer.primary_clicked(),
+            )
+        });
+        let context_click = if OPENS_ON_PRESS {
+            over && (secondary_press || control_press)
+        } else {
+            response.container_secondary_clicked()
+        };
         if self.row_selected(row) {
             self.selected_row_rect = Some(response.rect);
         }
@@ -201,24 +314,44 @@ impl ArchiveWorkspace {
             self.capture_entry_menu = Some((response.interact_rect.center(), drawn_menu_id()));
         }
         if !context_click {
-            return false;
-        }
-        if !self.row_selected(row) {
-            self.select_row(index, egui::Modifiers::NONE);
+            // The release that ends a Control-click is not a selection click.
+            return over && control_click;
         }
         let anchor = response
             .ctx
             .pointer_interact_pos()
             .unwrap_or(response.rect.left_bottom());
-        let entries = self.row_menu(document, row);
+        let target = (KEEPS_SELECTION && !self.row_selected(row)).then(|| row.clone());
+        let entries = if target.is_some() {
+            self.with_selection_of(document, index, |workspace| {
+                workspace.row_menu(document, row)
+            })
+        } else {
+            if !self.row_selected(row) {
+                self.select_row(index, egui::Modifiers::NONE);
+            }
+            self.row_menu(document, row)
+        };
         self.open_context_menu(entries, anchor);
+        if let Some(pending) = self.opened_menu() {
+            pending.press = OPENS_ON_PRESS.then_some(anchor);
+            pending.target = target;
+        }
         true
     }
 
     /// Handle a secondary click on the empty area below the rows: clear the
     /// selection, as Finder does, and open the menu for the open folder.
     pub(super) fn empty_area_context_menu(&mut self, response: &egui::Response) {
-        if !response.secondary_clicked() || !self.workspace_idle() || self.document.is_none() {
+        let context_click = if OPENS_ON_PRESS {
+            response.contains_pointer()
+                && response
+                    .ctx
+                    .input(|input| input.pointer.button_pressed(egui::PointerButton::Secondary))
+        } else {
+            response.secondary_clicked()
+        };
+        if !context_click || !self.workspace_idle() || self.document.is_none() {
             return;
         }
         self.clear_selection();
@@ -228,6 +361,9 @@ impl ArchiveWorkspace {
             .unwrap_or(response.rect.left_top());
         let entries = self.background_menu();
         self.open_context_menu(entries, anchor);
+        if let Some(pending) = self.opened_menu() {
+            pending.press = OPENS_ON_PRESS.then_some(anchor);
+        }
     }
 
     /// Shift+F10 and the Menu key open the row menu for the selection, at
@@ -511,6 +647,14 @@ impl ArchiveWorkspace {
         if down || up {
             pending.focus = step_focus(pending.focus, &enabled, down);
         }
+        // The release of the press that opened the menu: over an item after
+        // a drag it chooses the item, as GTK menus do; where it pressed it
+        // leaves the menu open, and it never counts as a click elsewhere.
+        let opening_press = if context.input(|input| input.pointer.any_released()) {
+            pending.press.take()
+        } else {
+            None
+        };
         let mut chosen = if activate { pending.focus } else { None };
         let menu = pending.menu.clone();
         let focus = pending.focus;
@@ -548,7 +692,16 @@ impl ArchiveWorkspace {
         {
             pending.focus = hovered;
         }
-        let dismissed = !first && (escape || area.response.clicked_elsewhere());
+        if let Some(press) = opening_press
+            && let Some(index) = hovered
+            && context
+                .input(|input| input.pointer.interact_pos())
+                .is_some_and(|pointer| pointer.distance(press) > DRAG_TO_CHOOSE)
+        {
+            chosen = Some(index);
+        }
+        let dismissed =
+            !first && (escape || (opening_press.is_none() && area.response.clicked_elsewhere()));
         if chosen.is_some() || dismissed {
             let pending = self.drawn_menu.take();
             if let (Some(index), Some(pending)) = (chosen, pending)
@@ -557,6 +710,10 @@ impl ArchiveWorkspace {
                     command,
                     ..
                 }) = pending.menu.entries.get(index)
+                && pending
+                    .target
+                    .as_ref()
+                    .is_none_or(|target| self.select_menu_target(target))
             {
                 self.run_menu_command(command.clone(), context);
             }

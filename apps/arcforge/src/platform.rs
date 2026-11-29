@@ -88,6 +88,10 @@ pub(crate) struct NativeShell {
     attempted: bool,
     #[cfg(target_os = "macos")]
     inner: Option<arcforge_platform_macos::NativeShell>,
+    /// An AppKit menu opened on a button press; its tracking takes the
+    /// button's release, so winit never reports it.
+    #[cfg(target_os = "macos")]
+    menu_took_release: bool,
     /// The last title sent to the Windows or Linux window.
     #[cfg(not(target_os = "macos"))]
     title: String,
@@ -118,6 +122,51 @@ impl NativeShell {
             return Some(make());
         }
         None
+    }
+
+    /// Release, in the frame after an AppKit menu opens, any pointer button
+    /// egui still holds: the menu's tracking takes the real release. The
+    /// release happens away from the window, so it is no click, and the
+    /// pointer then returns to where it was. Without it egui would go on
+    /// treating the press as held, and a held press turns into a drag.
+    pub(crate) fn feed_input(
+        &mut self,
+        context: &eframe::egui::Context,
+        input: &mut eframe::egui::RawInput,
+    ) {
+        #[cfg(target_os = "macos")]
+        {
+            use eframe::egui::{Event, Modifiers, PointerButton, pos2};
+            if !std::mem::take(&mut self.menu_took_release) {
+                return;
+            }
+            let (held, back) = context.input(|state| {
+                let held: Vec<PointerButton> = [
+                    PointerButton::Primary,
+                    PointerButton::Secondary,
+                    PointerButton::Middle,
+                ]
+                .into_iter()
+                .filter(|button| state.pointer.button_down(*button))
+                .collect();
+                (held, state.pointer.latest_pos())
+            });
+            if held.is_empty() {
+                return;
+            }
+            let away = pos2(-10_000.0, -10_000.0);
+            let mut events = vec![Event::PointerMoved(away)];
+            events.extend(held.into_iter().map(|button| Event::PointerButton {
+                pos: away,
+                button,
+                pressed: false,
+                modifiers: Modifiers::NONE,
+            }));
+            events.push(back.map_or(Event::PointerGone, Event::PointerMoved));
+            input.events.splice(0..0, events);
+        }
+        #[cfg(not(target_os = "macos"))]
+        let _ = (context, input);
     }
 
     /// Install once, then deliver native intents before rendering the workspace.
@@ -179,7 +228,7 @@ impl NativeShell {
     ) {
         #[cfg(target_os = "macos")]
         {
-            let _ = (context, frame);
+            let _ = frame;
             if let Some(shell) = &self.inner {
                 shell.update(&native_state(workspace.toolbar_state()));
                 if let Some(menu) = workspace.take_context_menu() {
@@ -188,6 +237,8 @@ impl NativeShell {
                         (f64::from(menu.anchor.x), f64::from(menu.anchor.y)),
                         self.menu_dismiss(),
                     );
+                    self.menu_took_release = true;
+                    context.request_repaint();
                 }
             }
         }

@@ -66,6 +66,7 @@ pub enum Scene {
     StagedCopies,
     StagedChanges,
     BackgroundMenu,
+    UnselectedRowMenu,
     Empty,
     #[cfg(target_os = "macos")]
     OpenPanel,
@@ -111,6 +112,7 @@ impl Scene {
         Self::StagedCopies,
         Self::StagedChanges,
         Self::BackgroundMenu,
+        Self::UnselectedRowMenu,
         Self::Empty,
         #[cfg(target_os = "macos")]
         Self::OpenPanel,
@@ -156,6 +158,7 @@ impl Scene {
             Self::StagedCopies => "37-staged-copies",
             Self::StagedChanges => "38-staged-changes",
             Self::BackgroundMenu => "39-background-context-menu",
+            Self::UnselectedRowMenu => "40-unselected-row-menu",
             Self::Empty => "03-empty-window",
             #[cfg(target_os = "macos")]
             Self::OpenPanel => "04-open-panel",
@@ -202,6 +205,7 @@ pub enum ReadyScene {
     Copies(ReadyCopies),
     StagedChanges(ReadyStagedChanges),
     BackgroundMenu(ReadyContextMenu),
+    UnselectedRowMenu(ReadyContextMenu),
     Listing {
         snapshot_id: String,
         scope: ListingScope,
@@ -289,6 +293,12 @@ pub struct ReadyContextMenu {
     pub native: bool,
     pub items: Vec<String>,
     pub selection_count: usize,
+    /// The selected rows' paths.
+    pub selected_paths: Vec<String>,
+    /// The row under the point the menu opened at.
+    pub anchor_path: Option<String>,
+    /// The row the menu acts on without having selected it (macOS).
+    pub target_path: Option<String>,
     pub status: String,
     pub error: Option<String>,
 }
@@ -450,15 +460,62 @@ impl ArchiveWorkspace {
         self.workspace_idle() && self.current.is_none()
     }
 
-    /// A point in the empty part of the list, below the rows.
+    /// A point in the empty part of the list, two rows below the last row,
+    /// so the menu opening there fits on the screen.
     pub fn capture_background_menu_position(&self) -> Option<egui::Pos2> {
         let list = self.list_rect?;
-        let point = list.left_bottom() + egui::vec2(list.width() / 3.0, -48.0);
-        let below_rows = self
+        let row = crate::typography::METRICS.list_row;
+        let y = self
             .capture_rows
             .last()
-            .is_none_or(|(_, row)| row.bottom() < point.y);
-        below_rows.then_some(point)
+            .map_or(list.top() + 2.0 * row, |(_, last)| {
+                last.bottom() + 2.0 * row
+            });
+        let point = egui::pos2(list.left() + list.width() / 3.0, y);
+        list.contains(point).then_some(point)
+    }
+
+    /// The first two file rows on screen, by path: scene 40 selects the
+    /// first and right-clicks the second.
+    pub fn capture_file_rows(&self) -> Option<(String, String)> {
+        let mut files = self
+            .capture_rows
+            .iter()
+            .filter(|(path, _)| !path.ends_with('/'))
+            .map(|(path, _)| path.clone());
+        Some((files.next()?, files.next()?))
+    }
+
+    /// The centre of the row with `path`, while it is on screen.
+    pub fn capture_row_center(&self, path: &str) -> Option<egui::Pos2> {
+        self.capture_rows
+            .iter()
+            .find(|(row, _)| row == path)
+            .map(|(_, rect)| rect.center())
+    }
+
+    /// Select only the row with `path`.
+    pub fn capture_select_row_path(&mut self, path: &str) -> bool {
+        let Some(document) = self.document.clone() else {
+            return false;
+        };
+        let Some(index) = self
+            .rows
+            .iter()
+            .position(|row| super::row_full_path(&document, *row) == path)
+        else {
+            return false;
+        };
+        self.select_row(index, egui::Modifiers::NONE);
+        self.selection_count() == 1
+    }
+
+    fn capture_row_path(&self, key: &super::RowKey) -> Option<String> {
+        let document = self.document.as_ref()?;
+        self.rows
+            .iter()
+            .find(|row| super::row_key(document, **row) == *key)
+            .map(|row| super::row_full_path(document, *row))
     }
 
     /// Close a drawn context menu after its scene; a native menu closes
@@ -488,18 +545,20 @@ impl ArchiveWorkspace {
     }
 
     /// Scene 39 right-clicks the empty part of the list, which clears the
-    /// selection and opens the menu for the open folder.
-    fn prepare_background_menu_capture(
+    /// selection and opens the menu for the open folder. Scene 40 selects a
+    /// file and right-clicks another one.
+    fn prepare_context_menu_capture(
         &mut self,
+        scene: Scene,
         context: &egui::Context,
     ) -> Result<Option<ReadyScene>, String> {
         if let Some(error) = &self.error {
-            return Err(format!("{}: {error}", Scene::BackgroundMenu.name()));
+            return Err(format!("{}: {error}", scene.name()));
         }
         let document = self
             .document
             .clone()
-            .ok_or("background menu capture lost its archive")?;
+            .ok_or("context menu capture lost its archive")?;
         let Some((native, items)) = self.capture_open_menu() else {
             return Ok(None);
         };
@@ -513,14 +572,43 @@ impl ArchiveWorkspace {
                 return Ok(None);
             }
         }
-        Ok(Some(ReadyScene::BackgroundMenu(ReadyContextMenu {
+        let anchor = self
+            .context_menu
+            .as_ref()
+            .or(self.drawn_menu.as_ref())
+            .map(|pending| pending.menu.anchor);
+        let anchor_path = anchor.and_then(|anchor| {
+            self.capture_rows
+                .iter()
+                .find(|(_, rect)| rect.contains(anchor))
+                .map(|(path, _)| path.clone())
+        });
+        let selected_paths = self
+            .rows
+            .iter()
+            .map(|row| (super::row_key(&document, *row), *row))
+            .filter(|(key, _)| self.row_selected(key))
+            .map(|(_, row)| super::row_full_path(&document, row))
+            .collect();
+        let menu = ReadyContextMenu {
             snapshot_id: document.snapshot.id.clone(),
             native,
             items,
             selection_count: self.selection_count(),
+            selected_paths,
+            anchor_path,
+            target_path: self
+                .menu_target()
+                .cloned()
+                .and_then(|key| self.capture_row_path(&key)),
             status: self.status.clone(),
             error: self.error.clone(),
-        })))
+        };
+        Ok(Some(if scene == Scene::UnselectedRowMenu {
+            ReadyScene::UnselectedRowMenu(menu)
+        } else {
+            ReadyScene::BackgroundMenu(menu)
+        }))
     }
 
     pub fn capture_rename_active(&self) -> bool {
@@ -627,7 +715,9 @@ impl ArchiveWorkspace {
             Scene::NewFolder => return self.prepare_new_folder_capture(context),
             Scene::StagedCopies => return self.prepare_copies_capture(context),
             Scene::StagedChanges => return self.prepare_staged_changes_capture(context),
-            Scene::BackgroundMenu => return self.prepare_background_menu_capture(context),
+            Scene::BackgroundMenu | Scene::UnselectedRowMenu => {
+                return self.prepare_context_menu_capture(scene, context);
+            }
             Scene::ExtractOptions | Scene::ExtractConflicts => {
                 return self.prepare_extraction_capture(scene, context);
             }

@@ -379,3 +379,270 @@ fn shift_f10_and_the_menu_key_open_the_row_menu_for_the_selection_off_macos() {
         }
     }
 }
+
+fn pointer_frame(
+    context: &egui::Context,
+    workspace: &mut ArchiveWorkspace,
+    size: egui::Vec2,
+    frame: u32,
+    pos: egui::Pos2,
+    button: Option<(egui::PointerButton, bool)>,
+) -> egui::FullOutput {
+    let mut events = vec![egui::Event::PointerMoved(pos)];
+    if let Some((button, pressed)) = button {
+        events.push(egui::Event::PointerButton {
+            pos,
+            button,
+            pressed,
+            modifiers: egui::Modifiers::NONE,
+        });
+    }
+    native_workspace_frame(context, workspace, size, frame, events)
+}
+
+#[test]
+fn the_menu_opens_on_the_press_on_macos_and_linux_and_on_the_release_on_windows() {
+    let fixture = Fixture::new(b"unused.txt");
+    let context = egui::Context::default();
+    let mut workspace = moving_workspace(&fixture, &context);
+    workspace.set_native_context_menus(true);
+    let size = egui::vec2(1300.0, 780.0);
+    let output = native_workspace_frame(&context, &mut workspace, size, 0, vec![]);
+    let (label, _) = painted_text_rect(&output, "notes.txt").expect("file row");
+    let secondary = egui::PointerButton::Secondary;
+    pointer_frame(
+        &context,
+        &mut workspace,
+        size,
+        1,
+        label.center(),
+        Some((secondary, true)),
+    );
+    let on_press = workspace.take_context_menu();
+    assert_eq!(on_press.is_some(), !cfg!(windows));
+    pointer_frame(
+        &context,
+        &mut workspace,
+        size,
+        2,
+        label.center(),
+        Some((secondary, false)),
+    );
+    let on_release = workspace.take_context_menu();
+    assert_eq!(on_release.is_some(), cfg!(windows));
+}
+
+#[test]
+fn a_press_dragged_onto_a_drawn_item_chooses_it_on_release() {
+    if cfg!(windows) {
+        // Windows opens the menu on the release.
+        return;
+    }
+    let fixture = Fixture::new(b"unused.txt");
+    let context = egui::Context::default();
+    let mut workspace = moving_workspace(&fixture, &context);
+    let size = egui::vec2(1300.0, 780.0);
+    native_workspace_frame(&context, &mut workspace, size, 0, vec![]);
+    let list = workspace.list_rect.expect("the list was drawn");
+    let press = list.left_bottom() + egui::vec2(40.0, -200.0);
+    let secondary = egui::PointerButton::Secondary;
+    pointer_frame(
+        &context,
+        &mut workspace,
+        size,
+        1,
+        press,
+        Some((secondary, true)),
+    );
+    let output = pointer_frame(&context, &mut workspace, size, 2, press, None);
+    let (select_all, _) = painted_text_rect(&output, "Select All").expect("the drawn menu");
+    // Releasing where it pressed leaves the menu open.
+    let output = pointer_frame(&context, &mut workspace, size, 3, select_all.center(), None);
+    assert!(painted_text_rect(&output, "Select All").is_some());
+    pointer_frame(
+        &context,
+        &mut workspace,
+        size,
+        4,
+        select_all.center(),
+        Some((secondary, false)),
+    );
+    assert!(workspace.drawn_menu.is_none(), "the release chose an item");
+    assert_eq!(workspace.selection_count(), workspace.rows.len());
+}
+
+#[test]
+fn a_release_where_the_menu_opened_keeps_it_open() {
+    if cfg!(windows) {
+        return;
+    }
+    let fixture = Fixture::new(b"unused.txt");
+    let context = egui::Context::default();
+    let mut workspace = moving_workspace(&fixture, &context);
+    let size = egui::vec2(1300.0, 780.0);
+    native_workspace_frame(&context, &mut workspace, size, 0, vec![]);
+    let list = workspace.list_rect.expect("the list was drawn");
+    let press = list.left_bottom() + egui::vec2(40.0, -200.0);
+    let secondary = egui::PointerButton::Secondary;
+    pointer_frame(
+        &context,
+        &mut workspace,
+        size,
+        1,
+        press,
+        Some((secondary, true)),
+    );
+    pointer_frame(
+        &context,
+        &mut workspace,
+        size,
+        2,
+        press,
+        Some((secondary, false)),
+    );
+    let output = native_workspace_frame(&context, &mut workspace, size, 3, vec![]);
+    assert!(workspace.drawn_menu.is_some());
+    assert!(painted_text_rect(&output, "Select All").is_some());
+}
+
+#[test]
+fn a_secondary_drag_from_a_row_does_not_move_it() {
+    let fixture = Fixture::new(b"unused.txt");
+    let context = egui::Context::default();
+    let mut workspace = moving_workspace(&fixture, &context);
+    workspace.set_native_context_menus(true);
+    let size = egui::vec2(1300.0, 780.0);
+    let output = native_workspace_frame(&context, &mut workspace, size, 0, vec![]);
+    let (label, _) = painted_text_rect(&output, "notes.txt").expect("file row");
+    let secondary = egui::PointerButton::Secondary;
+    pointer_frame(
+        &context,
+        &mut workspace,
+        size,
+        1,
+        label.center(),
+        Some((secondary, true)),
+    );
+    for (frame, offset) in [(2, 20.0), (3, 60.0), (4, 120.0)] {
+        pointer_frame(
+            &context,
+            &mut workspace,
+            size,
+            frame,
+            label.center() + egui::vec2(0.0, offset),
+            None,
+        );
+        assert!(
+            !egui::DragAndDrop::has_any_payload(&context),
+            "frame {frame}"
+        );
+    }
+}
+
+#[test]
+fn a_right_click_outside_the_selection_rings_the_row_on_macos_and_selects_it_elsewhere() {
+    let fixture = Fixture::new(b"unused.txt");
+    let context = egui::Context::default();
+    let mut workspace = moving_workspace(&fixture, &context);
+    workspace.set_native_context_menus(true);
+    let size = egui::vec2(1300.0, 780.0);
+    let output = native_workspace_frame(&context, &mut workspace, size, 0, vec![]);
+    let document = workspace.document.clone().unwrap();
+    let notes = workspace
+        .rows
+        .iter()
+        .position(|row| {
+            matches!(row_key(&document, *row), RowKey::Entry(id)
+                if document.entry(id).is_some_and(|entry| entry.name.display == "notes.txt"))
+        })
+        .unwrap();
+    let other = (0..workspace.rows.len())
+        .find(|index| *index != notes)
+        .unwrap();
+    workspace.select_row(other, egui::Modifiers::NONE);
+    let selected = row_key(&document, workspace.rows[other]);
+    let notes_key = row_key(&document, workspace.rows[notes]);
+    let (label, _) = painted_text_rect(&output, "notes.txt").expect("file row");
+    click_workspace(
+        &context,
+        &mut workspace,
+        size,
+        label.center(),
+        egui::PointerButton::Secondary,
+        1,
+    );
+    let menu = workspace.take_context_menu().expect("a menu request");
+    assert_eq!(
+        titles(&menu.entries)[0],
+        "Open in Default App",
+        "the clicked file's menu"
+    );
+    if cfg!(target_os = "macos") {
+        assert!(workspace.row_selected(&selected) && workspace.selection_count() == 1);
+        assert_eq!(workspace.menu_target(), Some(&notes_key));
+    } else {
+        assert!(workspace.row_selected(&notes_key) && workspace.selection_count() == 1);
+        assert_eq!(workspace.menu_target(), None);
+    }
+    // The chosen command acts on the clicked row alone.
+    let delete = menu
+        .entries
+        .iter()
+        .position(|entry| {
+            matches!(
+                entry,
+                MenuEntry::Item {
+                    title: "Delete Selected",
+                    ..
+                }
+            )
+        })
+        .unwrap();
+    workspace.answer_context_menu(Some(delete), &context);
+    finish_job(&mut workspace);
+    assert!(workspace.toolbar_state().dirty);
+    assert_eq!(workspace.menu_target(), None);
+    let document = workspace.document.clone().unwrap();
+    assert!(
+        !workspace
+            .rows
+            .iter()
+            .any(|row| row_key(&document, *row) == notes_key),
+        "notes.txt was deleted"
+    );
+    assert!(
+        workspace
+            .rows
+            .iter()
+            .any(|row| row_key(&document, *row) == selected),
+        "the other selected item was kept"
+    );
+}
+
+#[test]
+fn a_dismissed_macos_menu_leaves_the_selection_as_it_was() {
+    let fixture = Fixture::new(b"unused.txt");
+    let context = egui::Context::default();
+    let mut workspace = moving_workspace(&fixture, &context);
+    workspace.set_native_context_menus(true);
+    let size = egui::vec2(1300.0, 780.0);
+    let output = native_workspace_frame(&context, &mut workspace, size, 0, vec![]);
+    workspace.select_row(0, egui::Modifiers::NONE);
+    let document = workspace.document.clone().unwrap();
+    let first = row_key(&document, workspace.rows[0]);
+    let (label, _) = painted_text_rect(&output, "notes.txt").expect("file row");
+    click_workspace(
+        &context,
+        &mut workspace,
+        size,
+        label.center(),
+        egui::PointerButton::Secondary,
+        1,
+    );
+    workspace.take_context_menu().expect("a menu request");
+    workspace.answer_context_menu(None, &context);
+    assert_eq!(workspace.menu_target(), None);
+    if cfg!(target_os = "macos") {
+        assert!(workspace.row_selected(&first) && workspace.selection_count() == 1);
+    }
+}
