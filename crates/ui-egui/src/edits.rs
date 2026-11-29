@@ -59,16 +59,17 @@ pub(super) struct EditHistory {
 #[derive(Clone)]
 struct EditBatch {
     change: ChangeBatch,
-    /// The staged new folders before and after this step, when it changed
-    /// them.
-    folders: Option<FolderSets>,
+    /// The staged new folders this step removes and adds, when it changes
+    /// them. Only the difference is kept, so a step's size does not grow
+    /// with the number of staged folders.
+    folders: Option<FolderChange>,
     bytes: usize,
 }
 
 #[derive(Clone)]
-struct FolderSets {
-    before: Arc<NewFolders>,
-    after: Arc<NewFolders>,
+struct FolderChange {
+    removed: Arc<[Arc<str>]>,
+    added: Arc<[Arc<str>]>,
 }
 
 #[derive(Clone)]
@@ -222,24 +223,18 @@ impl EditHistory {
 
     /// The step that replaces the staged new folders with `after`, and its
     /// retained size.
-    fn folder_change(&self, after: NewFolders) -> Option<(FolderSets, usize)> {
-        if after == self.new_folders {
+    fn folder_change(&self, after: NewFolders) -> Option<(FolderChange, usize)> {
+        let removed: Arc<[Arc<str>]> = self.new_folders.difference(&after).cloned().collect();
+        let added: Arc<[Arc<str>]> = after.difference(&self.new_folders).cloned().collect();
+        if removed.is_empty() && added.is_empty() {
             return None;
         }
-        let size = |folders: &NewFolders| {
-            folders
-                .iter()
-                .map(|folder| size_of::<Arc<str>>() + folder.len())
-                .sum::<usize>()
-        };
-        let bytes = size(&self.new_folders) + size(&after);
-        Some((
-            FolderSets {
-                before: Arc::new(self.new_folders.clone()),
-                after: Arc::new(after),
-            },
-            bytes,
-        ))
+        let bytes = removed
+            .iter()
+            .chain(added.iter())
+            .map(|folder| size_of::<Arc<str>>() + folder.len())
+            .sum();
+        Some((FolderChange { removed, added }, bytes))
     }
 
     /// The staged archive comment, if it differs from the original.
@@ -387,11 +382,10 @@ impl EditHistory {
     fn record(&mut self, batch: EditBatch) {
         self.apply(&batch, true);
         self.redo.clear();
-        while self.undo_bytes + batch.bytes > MAX_HISTORY_BYTES {
-            let oldest = self
-                .undo
-                .pop_front()
-                .expect("new edit fits the history budget");
+        // A single step larger than the budget stays as the only one.
+        while self.undo_bytes + batch.bytes > MAX_HISTORY_BYTES
+            && let Some(oldest) = self.undo.pop_front()
+        {
             self.undo_bytes -= oldest.bytes;
         }
         self.undo_bytes += batch.bytes;
@@ -399,13 +393,16 @@ impl EditHistory {
     }
 
     fn apply(&mut self, batch: &EditBatch, forward: bool) -> Option<FolderRelocation> {
-        if let Some(folders) = &batch.folders {
-            let target = if forward {
-                &folders.after
+        if let Some(change) = &batch.folders {
+            let (removed, added) = if forward {
+                (&change.removed, &change.added)
             } else {
-                &folders.before
+                (&change.added, &change.removed)
             };
-            self.new_folders = NewFolders::clone(target);
+            for folder in removed.iter() {
+                self.new_folders.remove(folder);
+            }
+            self.new_folders.extend(added.iter().cloned());
         }
         match &batch.change {
             ChangeBatch::Convert(changes) => {

@@ -20,7 +20,7 @@ use serde_json::{Value, json};
 
 use super::platform::{AlertSheetInfo, FilePanelInfo};
 
-const DEADLINE: Duration = Duration::from_secs(120);
+const DEADLINE: Duration = Duration::from_secs(180);
 const ACK_DEADLINE: Duration = Duration::from_secs(45);
 const MAX_PIXELS: usize = 16 * 1024 * 1024;
 
@@ -202,7 +202,7 @@ impl Session {
             return;
         }
         if self.started.elapsed() > DEADLINE {
-            self.finish(Err("native capture exceeded 120 seconds".into()), context);
+            self.finish(Err("native capture exceeded 180 seconds".into()), context);
             return;
         }
         while let Ok(event) = self.events.try_recv() {

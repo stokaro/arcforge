@@ -191,22 +191,38 @@ pub fn check_new_folders(
             "an item named {path} already exists in the archive"
         ))
     };
-    // Every new folder and its parents, by portable key: (spelling, explicit).
-    let mut nodes = BTreeMap::<String, (&str, bool)>::new();
+    let limits = ExtractionLimits::default();
+    // Every new folder and its parents, by portable key.
+    let mut nodes = BTreeMap::<String, FolderNode<'_>>::new();
     for folder in edits.new_folders {
         cancel.check()?;
-        let path = folder.strip_suffix('/').unwrap_or(folder);
+        // A move or rename builds the path anew, so check it every time.
+        let path = folder
+            .strip_suffix('/')
+            .filter(|path| !path.is_empty())
+            .ok_or_else(|| ArchiveError::Unsupported(format!("{folder} is not a folder path")))?;
+        validate_portable_path(0, path, &limits).map_err(|error| match error {
+            ArchiveError::UnsafeEntryPath { reason, .. } => ArchiveError::Unsupported(format!(
+                "the folder path {path} cannot be used: {reason}"
+            )),
+            other => other,
+        })?;
         for (prefix, leaf) in prefixes(path) {
             match nodes.entry(portable_collision_key(prefix)) {
                 Entry::Occupied(mut found) => {
-                    let (spelling, explicit) = found.get_mut();
-                    if *spelling != prefix || (*explicit && leaf) {
+                    let node = found.get_mut();
+                    if node.spelling != prefix || (node.explicit && leaf) {
                         return Err(exists(prefix));
                     }
-                    *explicit |= leaf;
+                    node.explicit |= leaf;
                 }
                 Entry::Vacant(slot) => {
-                    slot.insert((prefix, leaf));
+                    slot.insert(FolderNode {
+                        spelling: prefix,
+                        explicit: leaf,
+                        same_spelling: false,
+                        other_spelling: false,
+                    });
                 }
             }
         }
@@ -222,18 +238,40 @@ pub fn check_new_folders(
         let name = effective_name(entry, &edits);
         let path = name.strip_suffix('/').unwrap_or(name);
         for (prefix, leaf) in prefixes(path) {
-            let Some(&(spelling, explicit)) = nodes.get(&portable_collision_key(prefix)) else {
+            let Some(node) = nodes.get_mut(&portable_collision_key(prefix)) else {
                 break;
             };
-            // A file where a folder goes, a second record for a new folder,
-            // or one folder spelled two ways.
-            let file_here = leaf && !entry.is_directory;
-            if spelling != prefix || file_here || (leaf && explicit) {
+            // A file where a folder goes, or a second record for a new folder.
+            if (leaf && !entry.is_directory) || (leaf && node.explicit) {
                 return Err(exists(prefix));
+            }
+            if node.spelling == prefix {
+                node.same_spelling = true;
+            } else {
+                node.other_spelling = true;
             }
         }
     }
-    Ok(())
+    // A folder spelled only another way would become a second folder that
+    // differs in case or Unicode form. An archive that already has both
+    // spellings keeps them.
+    match nodes
+        .values()
+        .find(|node| node.other_spelling && !node.same_spelling)
+    {
+        Some(node) => Err(exists(node.spelling)),
+        None => Ok(()),
+    }
+}
+
+struct FolderNode<'a> {
+    spelling: &'a str,
+    /// A new folder ends here, not only passes through.
+    explicit: bool,
+    /// Some entry outside the new folders has this exact spelling.
+    same_spelling: bool,
+    /// Some entry outside the new folders spells this path another way.
+    other_spelling: bool,
 }
 
 /// Check a replacement archive comment before it is staged.

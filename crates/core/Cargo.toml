@@ -21,6 +21,7 @@ cap-fs-ext.workspace = true
 getrandom.workspace = true
 caseless.workspace = true
 unicode-normalization.workspace = true
+jiff.workspace = true
 
 [target.'cfg(unix)'.dependencies]
 rustix.workspace = true

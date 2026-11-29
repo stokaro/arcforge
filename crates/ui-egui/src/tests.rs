@@ -628,8 +628,10 @@ fn zip64_workspace_exposes_reads_and_keeps_edit_commands_disabled() {
     let state = workspace.toolbar_state();
     assert!(state.can_preview && state.can_extract_all && state.can_extract_selected);
     assert!(!state.can_delete && !state.can_rename && !state.can_save_as && !state.can_save);
+    assert!(!state.can_new_folder);
     workspace.dispatch_command(WorkspaceCommand::DeleteSelected, &context);
     workspace.dispatch_command(WorkspaceCommand::RenameSelected, &context);
+    workspace.dispatch_command(WorkspaceCommand::NewFolder, &context);
     workspace.dispatch_command(WorkspaceCommand::SaveAs, &context);
     assert!(workspace.current.is_none());
     assert!(workspace.inline_rename.is_none());
@@ -4691,7 +4693,7 @@ mod new_folder {
     }
 
     #[test]
-    fn new_folder_is_unavailable_without_the_capability() {
+    fn new_folder_waits_while_the_source_has_changed() {
         let fixture = Fixture::new(b"unused.txt");
         let context = egui::Context::default();
         let mut workspace = moving_workspace(&fixture, &context);
@@ -4700,5 +4702,50 @@ mod new_folder {
         workspace.dispatch_command(WorkspaceCommand::NewFolder, &context);
         assert!(workspace.current.is_none());
         assert!(!workspace.has_staged_edits());
+    }
+
+    #[test]
+    fn a_search_that_hides_the_new_folder_is_cleared_to_name_it() {
+        let fixture = Fixture::new(b"unused.txt");
+        let context = egui::Context::default();
+        let mut workspace = moving_workspace(&fixture, &context);
+        let (first, _) = default_names();
+        workspace.dispatch_command(WorkspaceCommand::SearchQuery("readme".into()), &context);
+        finish_job(&mut workspace);
+        workspace.dispatch_command(WorkspaceCommand::NewFolder, &context);
+        finish_job(&mut workspace);
+        let folder = workspace.created_folder.take().expect("a created folder");
+        workspace.name_created_folder(&folder, &context);
+        // The search is cleared and the rows are rebuilt before naming.
+        assert!(workspace.query.is_empty());
+        assert!(workspace.inline_rename.is_none());
+        finish_job(&mut workspace);
+        let folder = workspace.created_folder.take().expect("naming retried");
+        workspace.name_created_folder(&folder, &context);
+        let editor = workspace.inline_rename.as_ref().expect("name editor");
+        assert_eq!(editor.key, RowKey::Folder(format!("{first}/")));
+    }
+
+    #[test]
+    fn undo_keeps_only_the_folders_a_step_changed() {
+        let fixture = Fixture::new(b"unused.txt");
+        let context = egui::Context::default();
+        let mut workspace = moving_workspace(&fixture, &context);
+        let (first, second) = default_names();
+        new_folder(&mut workspace, &context);
+        workspace.inline_rename = None;
+        workspace.selected_folders.clear();
+        new_folder(&mut workspace, &context);
+        workspace.inline_rename = None;
+        // Undo removes only the second folder, Redo adds it back.
+        workspace.dispatch_command(WorkspaceCommand::Undo, &context);
+        finish_job(&mut workspace);
+        assert_eq!(staged(&workspace), [format!("{first}/")]);
+        workspace.dispatch_command(WorkspaceCommand::Redo, &context);
+        finish_job(&mut workspace);
+        assert_eq!(
+            staged(&workspace).into_iter().collect::<BTreeSet<_>>(),
+            BTreeSet::from([format!("{first}/"), format!("{second}/")])
+        );
     }
 }

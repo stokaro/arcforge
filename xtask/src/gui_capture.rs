@@ -52,7 +52,7 @@ const SCENES: &[(&str, Option<&str>)] = &[
     #[cfg(target_os = "macos")]
     ("04-open-panel", None),
 ];
-const PROCESS_DEADLINE: Duration = Duration::from_secs(150);
+const PROCESS_DEADLINE: Duration = Duration::from_secs(210);
 const MAX_FILE_BYTES: u64 = 64 * 1024 * 1024;
 const NEIGHBOR_TEMP_DIRECTORY: &str = "arcforge-open-capture-neighbor";
 const NEIGHBOR_TEMP_CONTENTS: &[u8] = b"Outside the ArcForge session";
@@ -271,7 +271,7 @@ fn capture(
     loop {
         if started.elapsed() > PROCESS_DEADLINE {
             return Err(
-                "native GUI did not finish within 150 seconds; inspect app.stderr.log".into(),
+                "native GUI did not finish within 210 seconds; inspect app.stderr.log".into(),
             );
         }
         for path in [&stdout, &stderr] {

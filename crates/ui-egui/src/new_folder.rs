@@ -1,6 +1,8 @@
 //! New Folder: stage an empty folder, then select it and open its name
 //! editor, as file managers do.
 
+use std::collections::BTreeSet;
+
 use super::jobs::PreparedDocument;
 use super::{ArchiveWorkspace, RowKey, edits::EditAction, row_key};
 
@@ -24,23 +26,29 @@ fn numbered(number: usize) -> String {
 /// The first default name that no file or folder in `parent` uses. The
 /// check ignores case; the core repeats it under the full portable rules.
 pub(super) fn default_folder_name(document: &PreparedDocument, parent: &str) -> String {
-    let taken = |name: &str| {
-        let path = format!("{parent}{name}").to_lowercase();
-        let folder = format!("{path}/");
-        document
-            .folders
-            .iter()
-            .any(|existing| existing.to_lowercase() == folder)
-            || document.snapshot.entries.iter().any(|entry| {
-                document.entry(entry.id).is_some() && {
-                    let name = entry.name.display.to_lowercase();
-                    name == path || name == folder
-                }
-            })
+    // Collect the names inside `parent` once, then try the candidates.
+    let parent = parent.to_lowercase();
+    let mut taken = BTreeSet::new();
+    let mut add = |path: &str| {
+        let path = path.to_lowercase();
+        if let Some(child) = path.strip_prefix(&parent)
+            && let Some(name) = child.split('/').next()
+            && !name.is_empty()
+        {
+            taken.insert(name.to_owned());
+        }
     };
+    for folder in &document.folders {
+        add(folder);
+    }
+    for entry in &document.snapshot.entries {
+        if document.entry(entry.id).is_some() {
+            add(&entry.name.display);
+        }
+    }
     std::iter::once(DEFAULT_NAME.to_owned())
         .chain((2..).map(numbered))
-        .find(|name| !taken(name))
+        .find(|name| !taken.contains(&name.to_lowercase()))
         .expect("an unused folder name")
 }
 
@@ -70,14 +78,29 @@ impl ArchiveWorkspace {
             return;
         };
         let key = RowKey::Folder(folder.to_owned());
-        let Some(index) = self
+        let index = self
             .rows
             .iter()
-            .position(|row| row_key(&document, *row) == key)
-        else {
-            return;
-        };
-        self.select_row(index, egui::Modifiers::NONE);
-        self.begin_inline_rename(context);
+            .position(|row| row_key(&document, *row) == key);
+        match index {
+            Some(index) => {
+                self.select_row(index, egui::Modifiers::NONE);
+                self.begin_inline_rename(context);
+            }
+            // The rows are being rebuilt; try again when they arrive.
+            None if self.current.is_some() => self.created_folder = Some(folder.to_owned()),
+            // A search hides the new row. Clear it so the row can be named.
+            None if !self.query.is_empty() => {
+                self.query.clear();
+                self.filter(context);
+                self.created_folder = Some(folder.to_owned());
+            }
+            None => {
+                self.status = format!(
+                    "Added {}. It is not listed because the archive has too many folders to show.",
+                    folder.trim_end_matches('/')
+                );
+            }
+        }
     }
 }

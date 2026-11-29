@@ -2690,6 +2690,110 @@ SHA-256: `23f18e03dc49df91622fe2a76176497404e46ced8a715d9d2b67a7446571cca3`.
 
 [Full notice](#notice-23f18e03dc49df91622fe2a76176497404e46ced8a715d9d2b67a7446571cca3).
 
+## jiff-core@1.0.2
+
+Declared license: `Unlicense OR MIT`.
+
+Upstream: <https://github.com/BurntSushi/jiff>.
+
+Manifest authors (not a substituted copyright notice): Andrew Gallant <jamslam@gmail.com>.
+
+### Packaged source: COPYING
+
+SHA-256: `01c266bced4a434da0051174d6bee16a4c82cf634e2679b6155d40d75012390f`.
+
+[Full notice](#notice-01c266bced4a434da0051174d6bee16a4c82cf634e2679b6155d40d75012390f).
+
+### Packaged source: LICENSE-MIT
+
+SHA-256: `0f96a83840e146e43c0ec96a22ec1f392e0680e6c1226e6f3ba87e0740af850f`.
+
+[Full notice](#notice-0f96a83840e146e43c0ec96a22ec1f392e0680e6c1226e6f3ba87e0740af850f).
+
+### Packaged source: UNLICENSE
+
+SHA-256: `7e12e5df4bae12cb21581ba157ced20e1986a0508dd10d0e8a4ab9a4cf94e85c`.
+
+[Full notice](#notice-7e12e5df4bae12cb21581ba157ced20e1986a0508dd10d0e8a4ab9a4cf94e85c).
+
+## jiff-tzdb-platform@1.0.0
+
+Declared license: `Unlicense OR MIT`.
+
+Upstream: <https://github.com/BurntSushi/jiff>.
+
+Manifest authors (not a substituted copyright notice): Andrew Gallant <jamslam@gmail.com>.
+
+### Packaged source: COPYING
+
+SHA-256: `01c266bced4a434da0051174d6bee16a4c82cf634e2679b6155d40d75012390f`.
+
+[Full notice](#notice-01c266bced4a434da0051174d6bee16a4c82cf634e2679b6155d40d75012390f).
+
+### Packaged source: LICENSE-MIT
+
+SHA-256: `0f96a83840e146e43c0ec96a22ec1f392e0680e6c1226e6f3ba87e0740af850f`.
+
+[Full notice](#notice-0f96a83840e146e43c0ec96a22ec1f392e0680e6c1226e6f3ba87e0740af850f).
+
+### Packaged source: UNLICENSE
+
+SHA-256: `7e12e5df4bae12cb21581ba157ced20e1986a0508dd10d0e8a4ab9a4cf94e85c`.
+
+[Full notice](#notice-7e12e5df4bae12cb21581ba157ced20e1986a0508dd10d0e8a4ab9a4cf94e85c).
+
+## jiff-tzdb@1.0.0
+
+Declared license: `Unlicense OR MIT`.
+
+Upstream: <https://github.com/BurntSushi/jiff>.
+
+Manifest authors (not a substituted copyright notice): Andrew Gallant <jamslam@gmail.com>.
+
+### Packaged source: COPYING
+
+SHA-256: `01c266bced4a434da0051174d6bee16a4c82cf634e2679b6155d40d75012390f`.
+
+[Full notice](#notice-01c266bced4a434da0051174d6bee16a4c82cf634e2679b6155d40d75012390f).
+
+### Packaged source: LICENSE-MIT
+
+SHA-256: `0f96a83840e146e43c0ec96a22ec1f392e0680e6c1226e6f3ba87e0740af850f`.
+
+[Full notice](#notice-0f96a83840e146e43c0ec96a22ec1f392e0680e6c1226e6f3ba87e0740af850f).
+
+### Packaged source: UNLICENSE
+
+SHA-256: `7e12e5df4bae12cb21581ba157ced20e1986a0508dd10d0e8a4ab9a4cf94e85c`.
+
+[Full notice](#notice-7e12e5df4bae12cb21581ba157ced20e1986a0508dd10d0e8a4ab9a4cf94e85c).
+
+## jiff@1.0.3
+
+Declared license: `Unlicense OR MIT`.
+
+Upstream: <https://github.com/BurntSushi/jiff>.
+
+Manifest authors (not a substituted copyright notice): Andrew Gallant <jamslam@gmail.com>.
+
+### Packaged source: COPYING
+
+SHA-256: `01c266bced4a434da0051174d6bee16a4c82cf634e2679b6155d40d75012390f`.
+
+[Full notice](#notice-01c266bced4a434da0051174d6bee16a4c82cf634e2679b6155d40d75012390f).
+
+### Packaged source: LICENSE-MIT
+
+SHA-256: `0f96a83840e146e43c0ec96a22ec1f392e0680e6c1226e6f3ba87e0740af850f`.
+
+[Full notice](#notice-0f96a83840e146e43c0ec96a22ec1f392e0680e6c1226e6f3ba87e0740af850f).
+
+### Packaged source: UNLICENSE
+
+SHA-256: `7e12e5df4bae12cb21581ba157ced20e1986a0508dd10d0e8a4ab9a4cf94e85c`.
+
+[Full notice](#notice-7e12e5df4bae12cb21581ba157ced20e1986a0508dd10d0e8a4ab9a4cf94e85c).
+
 ## jni-macros@0.22.4
 
 Declared license: `MIT OR Apache-2.0`.
@@ -4021,6 +4125,42 @@ SHA-256: `cfc7749b96f63bd31c3c42b5c471bf756814053e847c10f3eb003417bc523d30`.
 SHA-256: `23c23145f6eac25c28cdcc03d38506a5712a9a8cffb5bd5301457f6173ea696e`.
 
 [Full notice](#notice-23c23145f6eac25c28cdcc03d38506a5712a9a8cffb5bd5301457f6173ea696e).
+
+## portable-atomic-util@0.2.8
+
+Declared license: `Apache-2.0 OR MIT`.
+
+Upstream: <https://github.com/taiki-e/portable-atomic-util>.
+
+### Packaged source: LICENSE-APACHE
+
+SHA-256: `0d542e0c8804e39aa7f37eb00da5a762149dc682d7829451287e11b938e94594`.
+
+[Full notice](#notice-0d542e0c8804e39aa7f37eb00da5a762149dc682d7829451287e11b938e94594).
+
+### Packaged source: LICENSE-MIT
+
+SHA-256: `23f18e03dc49df91622fe2a76176497404e46ced8a715d9d2b67a7446571cca3`.
+
+[Full notice](#notice-23f18e03dc49df91622fe2a76176497404e46ced8a715d9d2b67a7446571cca3).
+
+## portable-atomic@1.15.0
+
+Declared license: `Apache-2.0 OR MIT`.
+
+Upstream: <https://github.com/taiki-e/portable-atomic>.
+
+### Packaged source: LICENSE-APACHE
+
+SHA-256: `0d542e0c8804e39aa7f37eb00da5a762149dc682d7829451287e11b938e94594`.
+
+[Full notice](#notice-0d542e0c8804e39aa7f37eb00da5a762149dc682d7829451287e11b938e94594).
+
+### Packaged source: LICENSE-MIT
+
+SHA-256: `23f18e03dc49df91622fe2a76176497404e46ced8a715d9d2b67a7446571cca3`.
+
+[Full notice](#notice-23f18e03dc49df91622fe2a76176497404e46ced8a715d9d2b67a7446571cca3).
 
 ## proc-macro-crate@3.5.0
 

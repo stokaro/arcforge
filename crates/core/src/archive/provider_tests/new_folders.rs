@@ -329,11 +329,21 @@ fn saving_rechecks_new_folders_against_the_entries() {
     let archive = TempArchive::new(&fixture.bytes);
     let source = archive.open();
     let destination = archive.directory.join("never.zip");
+    let long = format!("{}/", "x".repeat(4_100));
     for staged in [
         folders(&["notes.txt/"]),
         folders(&["docs/"]),
         folders(&["Docs/new/"]),
         folders(&["a/", "A/"]),
+        // Paths that never come from New Folder are refused all the same.
+        folders(&["../escape/"]),
+        folders(&["con/"]),
+        folders(&["x\\y/"]),
+        folders(&["trailing./"]),
+        folders(&["a//b/"]),
+        folders(&["/root/"]),
+        folders(&["no-slash"]),
+        folders(&[long.as_str()]),
     ] {
         assert!(
             save_archive(
@@ -349,4 +359,74 @@ fn saving_rechecks_new_folders_against_the_entries() {
         assert!(!destination.exists());
     }
     assert_eq!(fs::read(&archive.path).unwrap(), fixture.bytes);
+}
+
+#[test]
+fn a_moved_new_folder_path_is_checked_again() {
+    let fixture = zip_fixture(
+        &[
+            EntryFixture::stored(b"aux/", b""),
+            EntryFixture::stored(b"deep/", b""),
+        ],
+        b"",
+    );
+    let archive = TempArchive::new(&fixture.bytes);
+    let source = Arc::new(archive.open());
+    let none = Renames::new();
+    let removed = BTreeSet::new();
+    let cancel = CancellationToken::new();
+    // A reserved device name is refused for a moved file, so also for a
+    // moved new folder.
+    let staged = folders(&["Reports/"]);
+    let error = plan_move(
+        &source,
+        edits(&removed, &none, &staged),
+        &[RenameTarget::Folder("Reports/")],
+        "aux",
+        &cancel,
+    )
+    .unwrap_err();
+    assert!(
+        error.to_string().contains("reserved device name"),
+        "{error}"
+    );
+    // A path of 4,094 bytes fits the limit until the move adds "deep/".
+    let top = "a".repeat(250);
+    let path = format!("{}{}", format!("{top}/").repeat(16), "b".repeat(78));
+    assert_eq!(path.len(), 4_094);
+    let staged = NewFolders::from([Arc::from(format!("{path}/"))]);
+    let error = plan_move(
+        &source,
+        edits(&removed, &none, &staged),
+        &[RenameTarget::Folder(&top)],
+        "deep",
+        &cancel,
+    )
+    .unwrap_err();
+    assert!(error.to_string().contains("length limit"), "{error}");
+}
+
+#[test]
+fn a_folder_spelled_two_ways_in_the_archive_still_takes_new_folders() {
+    let fixture = zip_fixture(
+        &[
+            EntryFixture::stored(b"Docs/a.txt", b"a"),
+            EntryFixture::stored(b"docs/b.txt", b"b"),
+        ],
+        b"",
+    );
+    let archive = TempArchive::new(&fixture.bytes);
+    let source = Arc::new(archive.open());
+    let none = NewFolders::new();
+    for parent in ["Docs", "docs"] {
+        let folder = new_folder(&source, &none, parent, "Reports").unwrap();
+        assert_eq!(&*folder, format!("{parent}/Reports/"));
+    }
+    // A third spelling would add another folder that differs only in case.
+    let error = new_folder(&source, &none, "DOCS", "Reports").unwrap_err();
+    assert!(
+        error.to_string().contains("already exists")
+            || error.to_string().contains("does not exist"),
+        "{error}"
+    );
 }

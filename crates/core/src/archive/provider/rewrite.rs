@@ -9,6 +9,8 @@ use std::time::SystemTime;
 
 use cap_fs_ext::{DirExt, FollowSymlinks, OpenOptionsFollowExt};
 use cap_std::fs::{Dir, OpenOptions};
+use jiff::Timestamp;
+use jiff::tz::TimeZone;
 use same_file::Handle;
 use sha2::{Digest, Sha256};
 
@@ -163,7 +165,7 @@ pub(super) fn rewrite(
         super::super::editing::check_archive_comment(comment)?;
     }
     let footer_comment = archive_comment.map_or(source.footer.comment.as_slice(), str::as_bytes);
-    let directories = new_directories(new_folders, SystemTime::now())?;
+    let directories = new_directories(new_folders, SystemTime::now(), &TimeZone::system())?;
     let source_revision = hex(&source.metadata_revision);
     if source.footer.count > limits.max_entries {
         return Err(ArchiveError::LimitExceeded(
@@ -569,12 +571,13 @@ pub(super) fn rewrite(
 }
 
 /// An explicit directory record for a staged new folder: Stored, empty,
-/// UTF-8 name, Unix directory mode, and an extended timestamp in UTC.
+/// UTF-8 name, Unix directory mode, the local save time in the MS-DOS fields
+/// and, while it fits, the UTC time in an extended timestamp.
 struct NewDirectory {
     name: Vec<u8>,
     dos_time: u16,
     dos_date: u16,
-    unix_time: u32,
+    unix_time: Option<u32>,
 }
 
 const NEW_DIRECTORY_MODE: u32 = 0o40755;
@@ -582,13 +585,24 @@ const NEW_DIRECTORY_MODE: u32 = 0o40755;
 fn new_directories(
     folders: &NewFolders,
     now: SystemTime,
+    zone: &TimeZone,
 ) -> Result<Vec<NewDirectory>, ArchiveError> {
-    let unix = now
-        .duration_since(SystemTime::UNIX_EPOCH)
-        .map_or(0, |elapsed| elapsed.as_secs());
-    // The extended timestamp holds 32 bits; later dates keep only DOS time.
-    let unix_time = u32::try_from(unix).unwrap_or(u32::MAX);
-    let (dos_time, dos_date) = dos_date_time(unix);
+    let timestamp = Timestamp::try_from(now).unwrap_or(Timestamp::UNIX_EPOCH);
+    // Readers take MS-DOS times as local times, as every ZIP tool writes them.
+    let local = zone.to_datetime(timestamp);
+    let (dos_time, dos_date) = dos_fields(
+        i64::from(local.year()),
+        i64::from(local.month()),
+        i64::from(local.day()),
+        i64::from(local.hour()),
+        i64::from(local.minute()),
+        i64::from(local.second()),
+    );
+    // Many readers take the extended timestamp as a signed 32-bit count, so
+    // a time outside 1970-2038 is left to the MS-DOS fields.
+    let unix_time = i32::try_from(timestamp.as_second())
+        .ok()
+        .and_then(|seconds| u32::try_from(seconds).ok());
     folders
         .iter()
         .map(|folder| {
@@ -608,13 +622,16 @@ fn new_directories(
 }
 
 impl NewDirectory {
-    /// The 0x5455 extra field with only the modification time.
-    fn extra(&self) -> [u8; 9] {
-        let mut extra = [0; 9];
-        extra[..2].copy_from_slice(&0x5455_u16.to_le_bytes());
-        extra[2..4].copy_from_slice(&5_u16.to_le_bytes());
-        extra[4] = 1;
-        extra[5..].copy_from_slice(&self.unix_time.to_le_bytes());
+    /// The 0x5455 extra field with only the modification time, if any.
+    fn extra(&self) -> Vec<u8> {
+        let Some(unix_time) = self.unix_time else {
+            return Vec::new();
+        };
+        let mut extra = Vec::with_capacity(9);
+        extra.extend_from_slice(&0x5455_u16.to_le_bytes());
+        extra.extend_from_slice(&5_u16.to_le_bytes());
+        extra.push(1);
+        extra.extend_from_slice(&unix_time.to_le_bytes());
         extra
     }
 
@@ -626,11 +643,12 @@ impl NewDirectory {
         header[10..12].copy_from_slice(&self.dos_time.to_le_bytes());
         header[12..14].copy_from_slice(&self.dos_date.to_le_bytes());
         header[26..28].copy_from_slice(&(self.name.len() as u16).to_le_bytes());
-        header[28..30].copy_from_slice(&9_u16.to_le_bytes());
+        let extra = self.extra();
+        header[28..30].copy_from_slice(&(extra.len() as u16).to_le_bytes());
         writer.write_all(&header)?;
         writer.write_all(&self.name)?;
-        writer.write_all(&self.extra())?;
-        Ok(header.len() + self.name.len() + 9)
+        writer.write_all(&extra)?;
+        Ok(header.len() + self.name.len() + extra.len())
     }
 
     fn write_central(&self, writer: &mut impl Write, offset: u32) -> io::Result<usize> {
@@ -643,43 +661,28 @@ impl NewDirectory {
         header[12..14].copy_from_slice(&self.dos_time.to_le_bytes());
         header[14..16].copy_from_slice(&self.dos_date.to_le_bytes());
         header[28..30].copy_from_slice(&(self.name.len() as u16).to_le_bytes());
-        header[30..32].copy_from_slice(&9_u16.to_le_bytes());
+        let extra = self.extra();
+        header[30..32].copy_from_slice(&(extra.len() as u16).to_le_bytes());
         // Unix mode in the high half, MS-DOS directory attribute in the low.
         header[38..42].copy_from_slice(&((NEW_DIRECTORY_MODE << 16) | 0x10).to_le_bytes());
         header[42..46].copy_from_slice(&offset.to_le_bytes());
         writer.write_all(&header)?;
         writer.write_all(&self.name)?;
-        writer.write_all(&self.extra())?;
-        Ok(header.len() + self.name.len() + 9)
+        writer.write_all(&extra)?;
+        Ok(header.len() + self.name.len() + extra.len())
     }
 }
 
-/// MS-DOS time and date fields for a UTC Unix time, limited to 1980-2107.
-fn dos_date_time(unix: u64) -> (u16, u16) {
-    let days = unix / 86_400;
-    let seconds = unix % 86_400;
-    // Civil date from days since 1970-01-01 (Howard Hinnant's algorithm).
-    let z = days as i64 + 719_468;
-    let era = z.div_euclid(146_097);
-    let day_of_era = z.rem_euclid(146_097);
-    let year_of_era =
-        (day_of_era - day_of_era / 1_460 + day_of_era / 36_524 - day_of_era / 146_096) / 365;
-    let day_of_year = day_of_era - (365 * year_of_era + year_of_era / 4 - year_of_era / 100);
-    let month_index = (5 * day_of_year + 2) / 153;
-    let day = day_of_year - (153 * month_index + 2) / 5 + 1;
-    let month = if month_index < 10 {
-        month_index + 3
-    } else {
-        month_index - 9
-    };
-    let year = year_of_era + era * 400 + i64::from(month <= 2);
+/// MS-DOS time and date fields for a civil date and time, limited to the
+/// years 1980-2107 that the fields can hold.
+fn dos_fields(year: i64, month: i64, day: i64, hour: i64, minute: i64, second: i64) -> (u16, u16) {
     if year < 1980 {
         return (0, (1 << 5) | 1);
     }
     if year > 2107 {
         return ((23 << 11) | (59 << 5) | 29, (127 << 9) | (12 << 5) | 31);
     }
-    let time = ((seconds / 3_600) << 11) | (((seconds / 60) % 60) << 5) | ((seconds % 60) / 2);
+    let time = (hour << 11) | (minute << 5) | (second / 2);
     let date = ((year - 1980) << 9) | (month << 5) | day;
     (time as u16, date as u16)
 }
@@ -897,28 +900,51 @@ impl<'a> StagingZip<'a> {
 
 #[cfg(test)]
 mod new_directory_tests {
-    use super::dos_date_time;
+    use super::*;
+    use jiff::tz::{TimeZone, offset};
+
+    fn at(seconds: u64) -> SystemTime {
+        SystemTime::UNIX_EPOCH + std::time::Duration::from_secs(seconds)
+    }
+
+    fn record(seconds: u64, zone: &TimeZone) -> NewDirectory {
+        new_directories(&NewFolders::from([Arc::from("x/")]), at(seconds), zone)
+            .unwrap()
+            .remove(0)
+    }
 
     #[test]
-    fn dos_fields_hold_the_utc_date_and_clamp_to_their_range() {
-        // 2026-01-15 10:30:00 and the leap day 2024-02-29 12:00:00.
+    fn dos_fields_hold_the_local_time_and_clamp_to_their_range() {
+        // 2026-11-30 01:00 UTC is 2026-11-29 20:00 five hours west of UTC.
+        let west = TimeZone::fixed(offset(-5));
+        let folder = record(1_796_000_400, &west);
         assert_eq!(
-            dos_date_time(1_768_473_000),
-            ((10 << 11) | (30 << 5), (46 << 9) | (1 << 5) | 15)
+            (folder.dos_time, folder.dos_date),
+            (20 << 11, (46 << 9) | (11 << 5) | 29)
         );
+        assert_eq!(folder.unix_time, Some(1_796_000_400));
+        // The leap day 2024-02-29 12:00:00 UTC, odd seconds rounded down.
+        let folder = record(1_709_208_001, &TimeZone::UTC);
         assert_eq!(
-            dos_date_time(1_709_208_000),
+            (folder.dos_time, folder.dos_date),
             (12 << 11, (44 << 9) | (2 << 5) | 29)
         );
+        assert_eq!(dos_fields(1979, 12, 31, 23, 59, 59), (0, (1 << 5) | 1));
         assert_eq!(
-            dos_date_time(4_102_444_798),
-            ((23 << 11) | (59 << 5) | 29, (119 << 9) | (12 << 5) | 31)
-        );
-        assert_eq!(dos_date_time(315_532_799), (0, (1 << 5) | 1));
-        assert_eq!(
-            dos_date_time(4_354_819_200),
+            dos_fields(2108, 1, 1, 0, 0, 0),
             ((23 << 11) | (59 << 5) | 29, (127 << 9) | (12 << 5) | 31)
         );
+    }
+
+    #[test]
+    fn the_extended_timestamp_is_left_out_after_2038() {
+        let folder = record(2_200_000_000, &TimeZone::UTC);
+        assert_eq!(folder.unix_time, None);
+        assert!(folder.extra().is_empty());
+        let mut central = Vec::new();
+        assert_eq!(folder.write_central(&mut central, 0).unwrap(), 46 + 2);
+        assert_eq!(&central[30..32], &[0, 0]);
+        assert_eq!(record(1_000, &TimeZone::UTC).extra().len(), 9);
     }
 }
 
