@@ -159,6 +159,12 @@ pub(super) struct ClipboardItems {
     /// Paste stages copies and keeps the items for another Paste; after Cut
     /// it moves them once.
     copy: bool,
+    /// The destination of a Paste in progress.
+    pasting: Option<String>,
+    /// The copies the last Paste selected and its destination. Pasting again
+    /// while they are still the selection copies next to them, as Finder
+    /// does, rather than into a copied folder.
+    pasted: Option<(Vec<RowKey>, String)>,
 }
 
 /// Whether the platform's copy modifier is held: Option on macOS, Ctrl on
@@ -454,6 +460,8 @@ impl ArchiveWorkspace {
             source: Arc::downgrade(&document.source),
             keys,
             copy,
+            pasting: None,
+            pasted: None,
         });
     }
 
@@ -476,27 +484,64 @@ impl ArchiveWorkspace {
                 "Paste is not available while the archive is busy or changed on disk.".into();
             return true;
         }
+        let mut selection = self.selected_keys();
+        selection.sort();
         let Some(items) = self.clipboard.as_ref() else {
             return false;
         };
         // A cut or copied folder that is still selected is not its own
         // destination.
         let folders = dragged_folders(&document, &items.keys);
-        let destination = self
-            .selected_folder_path(&document)
-            .filter(|path| !inside_any(&folders, path))
-            .or_else(|| self.folder.clone())
-            .unwrap_or_default()
-            .trim_end_matches('/')
-            .to_owned();
+        let repeated = items
+            .pasted
+            .as_ref()
+            .filter(|(copies, _)| *copies == selection)
+            .map(|(_, destination)| destination.clone());
+        let destination = repeated.unwrap_or_else(|| {
+            self.selected_folder_path(&document)
+                .filter(|path| !inside_any(&folders, path))
+                .or_else(|| self.folder.clone())
+                .unwrap_or_default()
+                .trim_end_matches('/')
+                .to_owned()
+        });
         if items.copy {
             // Copied items stay on the clipboard for another Paste.
             let keys = items.keys.clone();
+            if let Some(items) = &mut self.clipboard {
+                items.pasting = Some(destination.clone());
+            }
             self.copy_items(keys, destination, context);
         } else if let Some(items) = self.clipboard.take() {
             self.move_items(items.keys, destination, context);
         }
         true
+    }
+
+    /// Remember the copies a Paste selected, for the next Paste.
+    pub(super) fn remember_pasted(&mut self, copies: &[RowKey]) {
+        if let Some(items) = &mut self.clipboard
+            && let Some(destination) = items.pasting.take()
+        {
+            let mut copies = copies.to_vec();
+            copies.sort();
+            items.pasted = Some((copies, destination));
+        }
+    }
+
+    /// Keep remembered staged rows pointing at the same items after a
+    /// rename or move of a staged item.
+    pub(super) fn relocate_staged_clipboard(&mut self, from: &str, to: &str) {
+        if let Some(items) = &mut self.clipboard {
+            for key in &mut items.keys {
+                if let RowKey::Staged(path) = key
+                    && path == from
+                {
+                    *path = to.to_owned();
+                }
+            }
+            items.pasted = None;
+        }
     }
 
     /// Keep remembered folders and staged rows pointing at the same items

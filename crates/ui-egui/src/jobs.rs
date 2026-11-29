@@ -473,11 +473,18 @@ impl PreparedDocument {
         cancel: &CancellationToken,
     ) -> Result<Vec<ViewRow>, ArchiveError> {
         let matches = self.filter(query, folder, cancel)?;
-        // A staged new folder has no entry to match, so it shows when its own
-        // path matches; in the outline its parents show with it.
+        // A staged new folder or a copied folder record has no entry to
+        // match, so it shows when its own path matches; in the outline its
+        // parents show with it.
         let lowered = query.to_lowercase();
         let mut new_folders = Vec::new();
-        for new_folder in self.edits.new_folders() {
+        let copied_folders = self
+            .edits
+            .files()
+            .copied
+            .keys()
+            .filter(|path| path.ends_with('/'));
+        for new_folder in self.edits.new_folders().iter().chain(copied_folders) {
             check_cancel(cancel)?;
             if folder.is_none_or(|prefix| new_folder.starts_with(prefix) && **new_folder != *prefix)
                 && new_folder.to_lowercase().contains(&lowered)
