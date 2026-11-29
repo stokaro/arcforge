@@ -32,12 +32,14 @@ Usage: cargo xtask <command> [options]
   verify-package  Inspect and smoke-test an unpacked native development bundle
   verify-release  Check the exact complete release assets and native evidence
   gui-capture  Capture real workspace and first-use scenes with provenance (developer feature)
+  type-capture  Compare list text with the platform's own list at the same scale (developer feature)
 
 check/build/test: [--target TARGET] [--release]
 package: [--target TARGET] [--release] (always uses release profile)
 verify-package: [--target TARGET] [--directory DIR] (default: dist)
 verify-release: --commit FULL_SHA [--directory DIR] (default: dist)
 gui-capture: [--target TARGET] [--directory NEW_DIR] (requires a native display)
+type-capture: [--target TARGET] [--directory NEW_DIR] (requires a native display)
 Other commands take no options.
 
 package always uses the release profile. Cross-compilation requires an installed
@@ -105,6 +107,7 @@ fn execute() -> Result<()> {
         Some("verify-package") => release::verify_package(&root, &options),
         Some("verify-release") => release::verify_release(&root, &options),
         Some("gui-capture") => gui_capture::run(&root, &options),
+        Some("type-capture") => gui_capture::type_capture::run(&root, &options),
         _ => Err(format!("unknown command {:?}; use cargo xtask --help", command).into()),
     }
 }
@@ -172,10 +175,13 @@ fn parse_options(args: impl Iterator<Item = OsString>) -> Result<Options> {
 fn validate_options(command: &str, options: &Options) -> Result<()> {
     let supports_target = matches!(
         command,
-        "check" | "build" | "test" | "package" | "verify-package" | "gui-capture"
+        "check" | "build" | "test" | "package" | "verify-package" | "gui-capture" | "type-capture"
     );
     let supports_release = matches!(command, "check" | "build" | "test" | "package");
-    let supports_directory = matches!(command, "verify-package" | "verify-release" | "gui-capture");
+    let supports_directory = matches!(
+        command,
+        "verify-package" | "verify-release" | "gui-capture" | "type-capture"
+    );
     if (options.target.is_some() && !supports_target)
         || (options.release && !supports_release)
         || (options.directory.is_some() && !supports_directory)

@@ -100,6 +100,15 @@ func fitDesktop() {
         output(report)
         return
     }
+    applyDisplayMode(display, selected, minimum: (1440, 900), report: &report)
+    output(report)
+}
+
+/// Switch `display` to `selected` for this login session and record the
+/// result in `report`. The mode must be observed with bounds of at least
+/// `minimum` points within two seconds.
+func applyDisplayMode(_ display: CGDirectDisplayID, _ selected: CGDisplayMode,
+                      minimum: (Int, Int), report: inout [String: Any]) {
     report["selected"] = modeDescription(selected)
     // CGDisplaySetDisplayMode reverts when its calling process exits. The app
     // starts after this helper exits, so retain the supported mode for this
@@ -111,7 +120,6 @@ func fitDesktop() {
         report["status"] = "unavailable"
         report["reason"] = "CoreGraphics could not begin the display configuration transaction"
         report["after_bounds"] = displayBounds(display)
-        output(report)
         return
     }
     let configureResult = CGConfigureDisplayWithDisplayMode(configuration, display, selected, nil)
@@ -121,7 +129,6 @@ func fitDesktop() {
         report["status"] = "unavailable"
         report["reason"] = "CoreGraphics declined the supported display mode"
         report["after_bounds"] = displayBounds(display)
-        output(report)
         return
     }
     // The configuration token is consumed even if completing the transaction fails.
@@ -136,8 +143,8 @@ func fitDesktop() {
         while Date() < deadline {
             if let observed = CGDisplayCopyDisplayMode(display),
                observed.ioDisplayModeID == selected.ioDisplayModeID,
-               CGDisplayBounds(display).width >= 1440,
-               CGDisplayBounds(display).height >= 900 {
+               CGDisplayBounds(display).width >= CGFloat(minimum.0),
+               CGDisplayBounds(display).height >= CGFloat(minimum.1) {
                 break
             }
             RunLoop.current.run(until: Date().addingTimeInterval(0.05))
@@ -147,7 +154,8 @@ func fitDesktop() {
     if let after = CGDisplayCopyDisplayMode(display) {
         report["after"] = modeDescription(after)
         if result == .success && (after.ioDisplayModeID != selected.ioDisplayModeID
-            || CGDisplayBounds(display).width < 1440 || CGDisplayBounds(display).height < 900) {
+            || CGDisplayBounds(display).width < CGFloat(minimum.0)
+            || CGDisplayBounds(display).height < CGFloat(minimum.1)) {
             report["status"] = "unavailable"
             report["reason"] = "requested display mode was not observed within two seconds"
         }
@@ -156,11 +164,65 @@ func fitDesktop() {
         report["reason"] = "CoreGraphics did not report the resulting display mode"
     }
     report["after_bounds"] = displayBounds(display)
+}
+
+/// Choose a HiDPI mode (two pixels per point) for the type capture, so text
+/// is measured at the scale of a Retina display. CI runners list such modes
+/// only with kCGDisplayShowDuplicateLowResolutionModes, if at all.
+func hidpiDesktop() {
+    guard ProcessInfo.processInfo.environment["GITHUB_ACTIONS"] == "true" else {
+        output(["status": "not-requested", "reason": "mode selection is restricted to ephemeral CI"])
+        return
+    }
+    let display = CGMainDisplayID()
+    let options = [kCGDisplayShowDuplicateLowResolutionModes: kCFBooleanTrue] as CFDictionary
+    guard let before = CGDisplayCopyDisplayMode(display),
+          let modes = CGDisplayCopyAllDisplayModes(display, options) as? [CGDisplayMode] else {
+        output(["status": "unavailable", "reason": "CoreGraphics did not return display modes"])
+        return
+    }
+    var report: [String: Any] = [
+        "api": "CGDisplayCopyAllDisplayModes(kCGDisplayShowDuplicateLowResolutionModes) + CGConfigureDisplayWithDisplayMode",
+        "requested_configuration_scope": "current-login-session",
+        "permanent_configuration_changed": false,
+        "process_id": ProcessInfo.processInfo.processIdentifier,
+        "display_id": display,
+        "before": modeDescription(before),
+        "before_bounds": displayBounds(display),
+        "available_modes": modes.prefix(256).map(modeDescription),
+        "available_modes_truncated": modes.count > 256,
+    ]
+    if before.pixelWidth == 2 * before.width && before.pixelHeight == 2 * before.height {
+        report["status"] = "already-hidpi"
+        report["after"] = modeDescription(before)
+        report["after_bounds"] = displayBounds(display)
+        output(report)
+        return
+    }
+    let candidates = modes.filter {
+        $0.isUsableForDesktopGUI() && $0.width >= 1024 && $0.height >= 640
+            && $0.pixelWidth == 2 * $0.width && $0.pixelHeight == 2 * $0.height
+            && $0.pixelWidth * $0.pixelHeight <= 16 * 1024 * 1024
+    }.sorted { $0.width * $0.height > $1.width * $1.height }
+    guard let selected = candidates.first else {
+        report["status"] = "unavailable"
+        report["reason"] = "runner exposes no HiDPI desktop mode"
+        report["after"] = modeDescription(before)
+        report["after_bounds"] = displayBounds(display)
+        output(report)
+        return
+    }
+    applyDisplayMode(display, selected, minimum: (selected.width, selected.height), report: &report)
     output(report)
 }
 
 if CommandLine.arguments.count == 2 && CommandLine.arguments[1] == "--fit-desktop" {
     fitDesktop()
+    exit(0)
+}
+
+if CommandLine.arguments.count == 2 && CommandLine.arguments[1] == "--hidpi-desktop" {
+    hidpiDesktop()
     exit(0)
 }
 

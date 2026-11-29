@@ -42,6 +42,7 @@ cargo xtask package --release
 cargo xtask ci-matrix
 cargo xtask verify-package --target x86_64-unknown-linux-gnu
 cargo xtask gui-capture --directory target/native-gui/local-review
+cargo xtask type-capture --directory target/native-type/local-review
 ```
 
 `check` is the standard local gate: formatting, scoped skills, dependency boundaries, license notices, Clippy, tests, and builds. `layers`, `notices`, and `skills` run their respective checks alone. `skills-sync` regenerates Claude entry points from canonical repository skills; see [skill maintenance](agent-skills.md). `build`, `test`, and `package` use the shared Rust orchestration rather than requiring a particular shell. Target/profile options affect Cargo build/test steps, not source-only checks. Packaging always builds the release profile; supplying `--release` to `package` is optional. `ci-matrix`, `verify-package`, and `verify-release` share the [target manifest and release contract](release.md); see `cargo xtask --help` for their options. The target and profile can be supplied explicitly:
@@ -117,3 +118,8 @@ native display session and Python 3 for the original fixture generator. Normal
 release packaging does not enable the capture feature. See [native GUI captures](native-captures.md)
 for the six-target CI steps, additional macOS 26 capture job, optional macOS window
 chrome capture, and the distinction between native client pixels and a full OS window.
+
+`type-capture` draws the list next to the platform's own list at the same scale
+and fails when the text's cap height or crispness differs; it needs the same
+display session, plus Swift on macOS and GTK 4 with PyGObject on Linux. See
+[the type comparison](native-captures.md#type-comparison-with-the-native-list).

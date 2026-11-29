@@ -646,3 +646,52 @@ fn a_collapsed_folder_with_a_deleted_item_shows_the_dot() {
         Some("Contains staged changes")
     );
 }
+
+/// Scene 42 shows the staged changes while the unsaved-changes alert of a
+/// pending close is on screen, so the capture is ready then, and not while
+/// the alert waits for the shell to present it.
+#[cfg(feature = "native-capture")]
+#[test]
+fn the_staged_changes_capture_is_ready_while_the_close_alert_is_on_screen() {
+    use super::super::lifecycle::Stage;
+    use super::super::native_capture::ReadyScene;
+    let fixture = Fixture::new(b"unused.txt");
+    let context = egui::Context::default();
+    let mut workspace = moving_workspace(&fixture, &context);
+    stage(
+        &mut workspace,
+        rename(RowKey::Entry(2), "icon.png"),
+        &context,
+    );
+    workspace.dispatch_command(WorkspaceCommand::ToggleStagedChanges, &context);
+    finish_job(&mut workspace);
+    let size = egui::vec2(1100.0, 760.0);
+    native_workspace_frame(&context, &mut workspace, size, 0, Vec::new());
+    assert!(matches!(
+        workspace.prepare_staged_changes_capture(&context),
+        Ok(Some(ReadyScene::StagedChanges(_)))
+    ));
+
+    workspace.dispatch_command(WorkspaceCommand::CloseArchive, &context);
+    assert!(workspace.alert_pending() && !workspace.alert_on_screen());
+    assert!(matches!(
+        workspace.prepare_staged_changes_capture(&context),
+        Ok(None)
+    ));
+    // The shell presents the alert; nobody answers it here.
+    let pending = workspace.transition.as_mut().unwrap();
+    let Stage::Ask(prompt) = pending.stage else {
+        panic!("the close waits for its alert");
+    };
+    pending.stage = Stage::Asking {
+        prompt,
+        future: Box::pin(std::future::pending()),
+        waker: std::task::Waker::noop().clone(),
+    };
+    match workspace.prepare_staged_changes_capture(&context) {
+        Ok(Some(ReadyScene::StagedChanges(ready))) => {
+            assert!(ready.discard_prompt && ready.dirty && ready.showing_changes);
+        }
+        other => panic!("not ready with the alert on screen: {:?}", other.is_ok()),
+    }
+}

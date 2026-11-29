@@ -537,6 +537,20 @@ impl ArchiveWorkspace {
         Some((selected, clicked))
     }
 
+    /// The error the workspace shows, if any.
+    pub fn capture_error(&self) -> Option<&str> {
+        self.error.as_deref()
+    }
+
+    /// Where the name of the row with `path` is drawn, while it is on
+    /// screen.
+    pub fn capture_name_rect(&self, path: &str) -> Option<egui::Rect> {
+        self.capture_names
+            .iter()
+            .find(|(row, _)| row == path)
+            .map(|(_, rect)| *rect)
+    }
+
     /// The centre of the row with `path`, while it is on screen.
     pub fn capture_row_center(&self, path: &str) -> Option<egui::Pos2> {
         self.capture_rows
@@ -1889,14 +1903,16 @@ impl ArchiveWorkspace {
     /// Scene 38 continues from 37 and turns on View > Only Staged Changes:
     /// the list keeps the moved README, its copy, the new folder and the
     /// folder that holds them, each changed row with its marker.
-    fn prepare_staged_changes_capture(
+    pub(super) fn prepare_staged_changes_capture(
         &mut self,
         context: &egui::Context,
     ) -> Result<Option<ReadyScene>, String> {
         if let Some(error) = &self.error {
             return Err(format!("{}: {error}", Scene::StagedChanges.name()));
         }
-        if self.current.is_some() || self.transition.is_some() {
+        // Scene 42 is captured while the alert of a pending close is on
+        // screen; any other pending transition is still settling.
+        if self.current.is_some() || (self.transition.is_some() && !self.alert_on_screen()) {
             return Ok(None);
         }
         if !self.applied_show_changes {

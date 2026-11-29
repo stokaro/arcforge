@@ -89,6 +89,7 @@ pub(crate) fn run(options: Options) -> ExitCode {
                 workspace,
                 native_shell,
                 capture: Some(capture),
+                type_capture: None,
             }))
         }),
     );
@@ -1151,7 +1152,7 @@ fn write_client_image(
     Ok([width, height])
 }
 
-fn write_png(path: &Path, width: u32, height: u32, bytes: &[u8]) -> Result<(), String> {
+pub(crate) fn write_png(path: &Path, width: u32, height: u32, bytes: &[u8]) -> Result<(), String> {
     let file: File = OpenOptions::new()
         .write(true)
         .create_new(true)

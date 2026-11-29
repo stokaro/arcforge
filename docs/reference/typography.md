@@ -95,6 +95,12 @@ Text is laid out with `subpixel_binning` off, so each glyph starts on a whole
 pixel as native text does; egui's fractional positions made small text look
 soft next to native text. Hinting stays on.
 
+`cargo xtask type-capture` compares the list text with an AppKit, Win32 or
+GTK 4 list on the same display and fails when the cap height, the width of a
+stem's edge or the stem's strength differ beyond set tolerances, in the light
+and dark appearances and, on Linux, at 1x and 2x. The method is in
+[Native GUI captures](../native-captures.md#type-comparison-with-the-native-list).
+
 ## Native macOS titlebar
 
 `apps/arcforge/src/platform.rs` uses the pinned egui/eframe 0.37 viewport API:

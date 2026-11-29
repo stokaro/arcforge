@@ -338,6 +338,9 @@ pub struct ArchiveWorkspace {
     /// Full paths and rectangles of the contents rows drawn this frame.
     #[cfg(feature = "native-capture")]
     capture_rows: Vec<(String, egui::Rect)>,
+    /// Full paths of those rows and where each name's text is drawn.
+    #[cfg(feature = "native-capture")]
+    capture_names: Vec<(String, egui::Rect)>,
     /// The folder that showed drop feedback this frame.
     #[cfg(feature = "native-capture")]
     capture_drop_target: Option<String>,
@@ -466,6 +469,8 @@ impl ArchiveWorkspace {
             capture_entry_menu: None,
             #[cfg(feature = "native-capture")]
             capture_rows: Vec::new(),
+            #[cfg(feature = "native-capture")]
+            capture_names: Vec::new(),
             #[cfg(feature = "native-capture")]
             capture_drop_target: None,
             #[cfg(feature = "native-capture")]
@@ -3788,6 +3793,7 @@ impl ArchiveWorkspace {
         {
             self.capture_entry_menu = None;
             self.capture_rows.clear();
+            self.capture_names.clear();
             self.capture_drop_target = None;
             self.capture_drop_group.clear();
         }
@@ -3921,7 +3927,9 @@ impl ArchiveWorkspace {
                                 let name_rect = egui::Rect::from_min_max(egui::pos2(icon_rect.right() + LABEL_GAP - 6.0, rect.top()), egui::pos2(rect.left() + columns[0].1, rect.bottom()));
                                 let editing_name = self.rename_cell(ui, &key, name_rect);
                                 if !editing_name {
-                                    paint_cell(ui, name_rect, &name, color, false);
+                                    let _text = paint_cell(ui, name_rect, &name, color, false);
+                                    #[cfg(feature = "native-capture")]
+                                    self.capture_names.push((row_full_path(&document, row), _text));
                                 }
                                 let entry = row.entry.map(|entry| document.row_entry(entry));
                                 let totals = row.folder.map(|folder| document.folder_totals[folder]);
@@ -5706,7 +5714,14 @@ fn table_stripes(ui: &egui::Ui, viewport: egui::Rect, origin_y: f32) -> egui::Sh
     )
 }
 
-fn paint_cell(ui: &egui::Ui, rect: egui::Rect, text: &str, color: egui::Color32, right: bool) {
+/// Paint one cell's text and return where the text is drawn.
+fn paint_cell(
+    ui: &egui::Ui,
+    rect: egui::Rect,
+    text: &str,
+    color: egui::Color32,
+    right: bool,
+) -> egui::Rect {
     let rect = rect.shrink2(egui::vec2(6.0, 0.0));
     ui.painter()
         .with_clip_rect(rect.intersect(ui.clip_rect()))
@@ -5724,7 +5739,7 @@ fn paint_cell(ui: &egui::Ui, rect: egui::Rect, text: &str, color: egui::Color32,
             text,
             typography::regular(METRICS.body),
             color,
-        );
+        )
 }
 
 fn property(ui: &mut egui::Ui, name: &str, value: &str) {

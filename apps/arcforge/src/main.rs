@@ -8,6 +8,8 @@ use arcforge_ui_egui::ArchiveWorkspace;
 #[cfg(feature = "native-capture")]
 mod capture;
 mod platform;
+#[cfg(feature = "native-capture")]
+mod type_capture;
 
 #[derive(Debug, Eq, PartialEq)]
 enum Startup {
@@ -16,6 +18,8 @@ enum Startup {
     Desktop(Option<PathBuf>),
     #[cfg(feature = "native-capture")]
     Capture(capture::Options),
+    #[cfg(feature = "native-capture")]
+    TypeCapture(type_capture::Options),
 }
 
 fn parse_args(args: Vec<OsString>) -> Result<Startup, &'static str> {
@@ -28,6 +32,18 @@ fn parse_args(args: Vec<OsString>) -> Result<Startup, &'static str> {
                 && !archive.is_empty() =>
         {
             Ok(Startup::Capture(capture::Options {
+                directory: directory.into(),
+                archive: archive.into(),
+            }))
+        }
+        #[cfg(feature = "native-capture")]
+        [flag, directory, separator, archive]
+            if flag == "--capture-type"
+                && separator == "--"
+                && !directory.is_empty()
+                && !archive.is_empty() =>
+        {
+            Ok(Startup::TypeCapture(type_capture::Options {
                 directory: directory.into(),
                 archive: archive.into(),
             }))
@@ -59,6 +75,8 @@ fn main() -> ExitCode {
     let path = match startup {
         #[cfg(feature = "native-capture")]
         Startup::Capture(options) => return capture::run(options),
+        #[cfg(feature = "native-capture")]
+        Startup::TypeCapture(options) => return type_capture::run(options),
         Startup::Version => {
             let info = application_info();
             println!("{} {} ({})", info.name, info.version, info.stage);
@@ -107,6 +125,8 @@ struct DesktopApp {
     native_shell: platform::NativeShell,
     #[cfg(feature = "native-capture")]
     capture: Option<capture::Session>,
+    #[cfg(feature = "native-capture")]
+    type_capture: Option<type_capture::Session>,
 }
 
 impl eframe::App for DesktopApp {
@@ -131,6 +151,14 @@ impl eframe::App for DesktopApp {
         {
             return;
         }
+        #[cfg(feature = "native-capture")]
+        if self
+            .type_capture
+            .as_ref()
+            .is_some_and(type_capture::Session::finished)
+        {
+            return;
+        }
         self.workspace.enable_filesystem_favorites(ui.ctx());
         self.native_shell
             .before_frame(&mut self.workspace, ui.ctx(), frame);
@@ -142,6 +170,10 @@ impl eframe::App for DesktopApp {
         self.workspace.service_native_picker(frame, ui.ctx());
         self.native_shell
             .after_frame(&mut self.workspace, ui.ctx(), frame);
+        #[cfg(feature = "native-capture")]
+        if let Some(session) = &mut self.type_capture {
+            session.after_frame(&mut self.workspace, ui.ctx());
+        }
         #[cfg(feature = "native-capture")]
         if let Some(capture) = &mut self.capture {
             let panel = self.native_shell.active_file_panel();
@@ -227,6 +259,26 @@ mod tests {
             vec!["--capture-native", "output", "--", "one.zip", "two.zip"],
         ] {
             assert!(parse_args(arguments(&args)).is_err());
+        }
+    }
+
+    #[cfg(feature = "native-capture")]
+    #[test]
+    fn type_capture_requires_explicit_output_and_one_native_archive_path() {
+        assert_eq!(
+            parse_args(arguments(&["--capture-type", "type", "--", "demo.zip"])),
+            Ok(Startup::TypeCapture(type_capture::Options {
+                directory: "type".into(),
+                archive: "demo.zip".into(),
+            }))
+        );
+        for args in [
+            vec!["--capture-type"],
+            vec!["--capture-type", "", "--", "demo.zip"],
+            vec!["--capture-type", "type", "--", ""],
+            vec!["--capture-type", "type", "demo.zip"],
+        ] {
+            assert!(parse_args(arguments(&args)).is_err(), "{args:?}");
         }
     }
 

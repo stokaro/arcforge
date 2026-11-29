@@ -13,6 +13,7 @@ use crate::{Options, Result};
 
 mod native_dialog;
 mod native_menu;
+pub(crate) mod type_capture;
 
 const SCENES: &[(&str, Option<&str>)] = &[
     ("01-text-preview", Some("Documents/Guide.txt")),
@@ -90,43 +91,16 @@ const CP850_FIXTURE: &str = "workspace-cp850.zip";
 const IN_PLACE_FIXTURE: &str = "workspace-save.zip";
 
 pub(crate) fn run(root: &Path, options: &Options) -> Result<()> {
-    let host = crate::package::host_target(root)?;
-    let target = options.target.as_deref().unwrap_or(&host);
-    crate::release::Manifest::load(root)?.target(target)?;
-    if target != host {
-        return Err(
-            format!("gui-capture requires the native host {host}, received {target}").into(),
-        );
-    }
-    let metadata = crate::metadata(root, false)?;
-    let target_directory = PathBuf::from(
-        metadata["target_directory"]
-            .as_str()
-            .ok_or("Cargo metadata lacks target_directory")?,
-    );
-    let directory = options.directory.as_ref().map_or_else(
-        || target_directory.join("native-gui").join(target),
-        |path| root.join(path),
-    );
-    if let Some(parent) = directory.parent() {
-        fs::create_dir_all(parent)?;
-    }
-    fs::create_dir(&directory).map_err(|error| {
-        format!(
-            "native capture requires a new output directory {}: {error}",
-            directory.display()
-        )
-    })?;
-    let source = crate::release::source_state(root)?;
+    let output = Output::prepare(root, options, "gui-capture", "native-gui")?;
     let mut evidence = json!({
         "schema_version": 1,
         "status": "preparing",
-        "target": target,
-        "host_target": host,
-        "source_commit": source.0,
-        "source_dirty": source.1,
+        "target": output.target,
+        "host_target": output.target,
+        "source_commit": output.source.0,
+        "source_dirty": output.source.1,
         "build": {
-            "command": ["cargo", "build", "--locked", "--target", target, "-p", "arcforge", "--features", "native-capture"],
+            "command": ["cargo", "build", "--locked", "--target", output.target, "-p", "arcforge", "--features", "native-capture"],
             "profile": "debug",
             "feature": "native-capture",
             "release_bundle": false,
@@ -134,40 +108,113 @@ pub(crate) fn run(root: &Path, options: &Options) -> Result<()> {
         "runtime": runtime_provenance(),
         "scenes": [],
     });
-    write_json(&directory.join("capture-run.json"), &evidence)?;
-    let result = require_clean_source(&source)
-        .and_then(|()| capture(root, target, &target_directory, &directory, &mut evidence));
-    let source_after = crate::release::source_state(root);
-    let result = result.and_then(|()| {
-        if source_after? != source {
-            Err("source revision or worktree cleanliness changed during native capture".into())
-        } else {
-            Ok(())
-        }
-    });
-    match &result {
-        Ok(()) => evidence["status"] = json!("completed"),
-        Err(error) => {
-            evidence["status"] = json!("failed");
-            evidence["error"] = json!(error.to_string());
-        }
-    }
-    write_json(&directory.join("capture-run.json"), &evidence)?;
-    result?;
+    output.record(root, &mut evidence, |evidence| {
+        capture(
+            root,
+            &output.target,
+            &output.target_directory,
+            &output.directory,
+            evidence,
+        )
+    })?;
     println!(
-        "Captured native workspace and first-use scenes for {target}: {}",
-        directory.display()
+        "Captured native workspace and first-use scenes for {}: {}",
+        output.target,
+        output.directory.display()
     );
     Ok(())
 }
 
-fn capture(
-    root: &Path,
-    target: &str,
-    target_directory: &Path,
-    directory: &Path,
-    evidence: &mut Value,
-) -> Result<()> {
+/// A native capture's target and its new output directory.
+pub(super) struct Output {
+    pub(super) target: String,
+    pub(super) target_directory: PathBuf,
+    pub(super) directory: PathBuf,
+    source: (Option<String>, bool),
+}
+
+impl Output {
+    /// Check that `target` is the native host and create the new output
+    /// directory, by default `<target dir>/<default_folder>/<target>`.
+    pub(super) fn prepare(
+        root: &Path,
+        options: &Options,
+        command: &str,
+        default_folder: &str,
+    ) -> Result<Self> {
+        let host = crate::package::host_target(root)?;
+        let target = options.target.clone().unwrap_or_else(|| host.clone());
+        crate::release::Manifest::load(root)?.target(&target)?;
+        if target != host {
+            return Err(
+                format!("{command} requires the native host {host}, received {target}").into(),
+            );
+        }
+        let metadata = crate::metadata(root, false)?;
+        let target_directory = PathBuf::from(
+            metadata["target_directory"]
+                .as_str()
+                .ok_or("Cargo metadata lacks target_directory")?,
+        );
+        let directory = options.directory.as_ref().map_or_else(
+            || target_directory.join(default_folder).join(&target),
+            |path| root.join(path),
+        );
+        if let Some(parent) = directory.parent() {
+            fs::create_dir_all(parent)?;
+        }
+        fs::create_dir(&directory).map_err(|error| {
+            format!(
+                "native capture requires a new output directory {}: {error}",
+                directory.display()
+            )
+        })?;
+        let source = crate::release::source_state(root)?;
+        Ok(Self {
+            target,
+            target_directory,
+            directory,
+            source,
+        })
+    }
+
+    pub(super) fn source_commit(&self) -> Option<&str> {
+        self.source.0.as_deref()
+    }
+
+    /// Run `capture` on a clean checkout and record its outcome in
+    /// capture-run.json, also when it fails.
+    pub(super) fn record(
+        &self,
+        root: &Path,
+        evidence: &mut Value,
+        capture: impl FnOnce(&mut Value) -> Result<()>,
+    ) -> Result<()> {
+        let path = self.directory.join("capture-run.json");
+        write_json(&path, evidence)?;
+        let result = require_clean_source(&self.source).and_then(|()| capture(evidence));
+        let source_after = crate::release::source_state(root);
+        let result = result.and_then(|()| {
+            if source_after? != self.source {
+                Err("source revision or worktree cleanliness changed during native capture".into())
+            } else {
+                Ok(())
+            }
+        });
+        match &result {
+            Ok(()) => evidence["status"] = json!("completed"),
+            Err(error) => {
+                evidence["status"] = json!("failed");
+                evidence["error"] = json!(error.to_string());
+            }
+        }
+        write_json(&path, evidence)?;
+        result
+    }
+}
+
+/// Build the desktop app with the developer capture feature.
+fn build_capture_binary(root: &Path, target: &str, target_directory: &Path) -> Result<PathBuf> {
     let mut build = crate::cargo(root);
     build.args([
         "build",
@@ -186,6 +233,17 @@ fn capture(
         .join("debug")
         .join(format!("arcforge{suffix}"));
     crate::package::verify_binary(&binary, target)?;
+    Ok(binary)
+}
+
+fn capture(
+    root: &Path,
+    target: &str,
+    target_directory: &Path,
+    directory: &Path,
+    evidence: &mut Value,
+) -> Result<()> {
+    let binary = build_capture_binary(root, target, target_directory)?;
     evidence["binary_sha256"] = json!(bounded_sha256(&binary, 1024 * 1024 * 1024)?);
 
     let fixture = directory.join("workspace-demo.zip");
@@ -1827,7 +1885,7 @@ fn bounded_sha256(path: &Path, limit: u64) -> Result<String> {
 
 fn require_clean_source(source: &(Option<String>, bool)) -> Result<()> {
     if source.0.is_none() || source.1 {
-        return Err("gui-capture requires a clean Git worktree at an actual commit; checkpoint the source before recording native evidence".into());
+        return Err("native capture requires a clean Git worktree at an actual commit; checkpoint the source before recording native evidence".into());
     }
     Ok(())
 }
@@ -1844,9 +1902,29 @@ fn read_json(path: &Path) -> Result<Value> {
 /// 255; light ones are far above it.
 const DARK_LUMA_LIMIT: f64 = 100.0;
 
-/// The mean luma of a PNG's opaque pixels, out of 255. Transparent pixels,
-/// such as a window's rounded corners, are left out.
-fn mean_luma(path: &Path) -> Result<f64> {
+/// A decoded PNG with 8-bit RGBA pixels.
+pub(super) struct Raster {
+    pub(super) width: usize,
+    pub(super) height: usize,
+    pub(super) rgba: Vec<u8>,
+}
+
+impl Raster {
+    pub(super) fn pixel(&self, x: usize, y: usize) -> [u8; 4] {
+        let index = (y * self.width + x) * 4;
+        self.rgba[index..index + 4]
+            .try_into()
+            .expect("four channels")
+    }
+
+    pub(super) fn luma(&self, x: usize, y: usize) -> f64 {
+        let [r, g, b, _] = self.pixel(x, y);
+        luma_of(r, g, b)
+    }
+}
+
+/// Decode a PNG of at most 64 MiB into RGBA pixels.
+pub(super) fn decode_png(path: &Path) -> Result<Raster> {
     let file = File::open(path)?;
     if file.metadata()?.len() > MAX_FILE_BYTES {
         return Err("native PNG exceeded 64 MiB".into());
@@ -1861,17 +1939,31 @@ fn mean_luma(path: &Path) -> Result<f64> {
     let mut buffer = vec![0; size];
     let info = reader.next_frame(&mut buffer)?;
     let samples = info.color_type.samples();
-    let (mut total, mut count) = (0.0, 0_u64);
+    let mut rgba = Vec::with_capacity(info.width as usize * info.height as usize * 4);
     for pixel in buffer[..info.buffer_size()].chunks_exact(samples) {
-        let (luma, alpha) = match pixel {
-            [gray] => (f64::from(*gray), 255),
-            [gray, alpha] => (f64::from(*gray), *alpha),
-            [r, g, b] => (luma_of(*r, *g, *b), 255),
-            [r, g, b, alpha] => (luma_of(*r, *g, *b), *alpha),
+        rgba.extend_from_slice(&match pixel {
+            [gray] => [*gray, *gray, *gray, 255],
+            [gray, alpha] => [*gray, *gray, *gray, *alpha],
+            [r, g, b] => [*r, *g, *b, 255],
+            [r, g, b, alpha] => [*r, *g, *b, *alpha],
             _ => return Err("the PNG has an unexpected pixel layout".into()),
-        };
-        if alpha >= 128 {
-            total += luma;
+        });
+    }
+    Ok(Raster {
+        width: info.width as usize,
+        height: info.height as usize,
+        rgba,
+    })
+}
+
+/// The mean luma of a PNG's opaque pixels, out of 255. Transparent pixels,
+/// such as a window's rounded corners, are left out.
+fn mean_luma(path: &Path) -> Result<f64> {
+    let raster = decode_png(path)?;
+    let (mut total, mut count) = (0.0, 0_u64);
+    for [r, g, b, alpha] in raster.rgba.as_chunks::<4>().0 {
+        if *alpha >= 128 {
+            total += luma_of(*r, *g, *b);
             count += 1;
         }
     }

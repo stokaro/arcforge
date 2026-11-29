@@ -489,6 +489,40 @@ These terms apply to the CI toolchain runtime, independently of ArcForge's MIT
 license. A future decision to distribute that runtime with the product requires
 its own complete source/notice inventory.
 
+## Type comparison with the native list
+
+`cargo xtask type-capture [--target TARGET] [--directory NEW_DIR]` checks that
+list text has the platform's size and is as crisp as the platform's own list
+at the same scale (#167). ArcForge opens the type fixture with
+`--capture-type`, shows the contents list in the light and then the dark
+appearance and reports where the name "Documents" is drawn, in the
+screenshot's pixels. A helper draws the same name in the platform's list:
+
+| Platform | Reference list | Pixels |
+| --- | --- | --- |
+| macOS | `scripts/native_list_macos.swift`: `NSTableView`, 13 pt system font, 24 pt rows | `screencapture -l` of its window |
+| Windows | `scripts/native_list_windows.ps1`: `SysListView32` in report view with the Explorer theme (`DarkMode_Explorer` when dark), message font | `CopyFromScreen` of the list |
+| Linux | `scripts/native_list_gtk.py`: GTK 4 `ColumnView`, the widget GNOME Files uses, with ArcForge's face and pixel size | `XGetImage` of its window |
+
+Both images are measured alike on the first glyph, the "D", inside the
+reported rectangle: the background is the median luma, the ink the luma
+furthest from it. The cap height is the sum of the glyph's rows, each counted
+by its strongest coverage relative to the strongest of all. The edge width is
+the number of pixels between 10% and 90% coverage on the way into the stem,
+averaged over the middle half of its rows; the stem strength is its peak
+coverage there. ArcForge matches when its cap height is within one pixel (or
+8% of the native height, if larger), its edge at most 0.75 px wider and its
+stem at most 0.2 weaker. Any other result fails the command; each run keeps
+both images, `compare-light.png` and `compare-dark.png` (the two words side by
+side, enlarged without smoothing) and `comparison.json`.
+
+Linux runs twice, at `WINIT_X11_SCALE_FACTOR`/`GDK_SCALE` 1 and 2, so the
+comparison includes 2x. On macOS CI the helper first asks CoreGraphics for a
+HiDPI mode, listed with `kCGDisplayShowDuplicateLowResolutionModes`, and
+records whether the runner offered one; Windows runs at the desktop's DPI.
+CI runs the comparison after the scene captures in every native job and keeps
+it in the same artifact under `type-capture/`.
+
 ## Provenance and validation
 
 `capture-run.json` records the native target, source commit and dirty state,

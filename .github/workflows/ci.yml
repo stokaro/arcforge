@@ -102,6 +102,20 @@ jobs:
         env:
           ARCFORGE_CAPTURE_DISPLAY: "GitHub-hosted native desktop session"
         run: cargo xtask gui-capture --target "$TARGET" --directory "$RUNNER_TEMP/arcforge-native-gui-$GITHUB_RUN_ID-$GITHUB_RUN_ATTEMPT/$TARGET"
+      # GTK draws the reference list; Open Sans lets it use ArcForge's face.
+      - name: Install the GTK reference list on Linux
+        if: runner.os == 'Linux'
+        run: sudo apt-get install -y python3-gi gir1.2-gtk-4.0 fonts-open-sans
+      - name: Compare list text with the native list on Linux
+        if: runner.os == 'Linux'
+        env:
+          LIBGL_ALWAYS_SOFTWARE: "1"
+        run: bash scripts/run_linux_gui_capture.sh --type-capture --target "$TARGET" --directory "$RUNNER_TEMP/arcforge-native-gui-$GITHUB_RUN_ID-$GITHUB_RUN_ATTEMPT/$TARGET/type-capture"
+      - name: Compare list text with the native list on Windows and macOS
+        if: runner.os != 'Linux'
+        env:
+          ARCFORGE_CAPTURE_DISPLAY: "GitHub-hosted native desktop session"
+        run: cargo xtask type-capture --target "$TARGET" --directory "$RUNNER_TEMP/arcforge-native-gui-$GITHUB_RUN_ID-$GITHUB_RUN_ATTEMPT/$TARGET/type-capture"
       - name: Upload native GUI evidence
         if: always()
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
@@ -138,6 +152,9 @@ jobs:
           key: native-gui-macos-26
       - name: Capture real native GUI scenes
         run: cargo xtask gui-capture --target "$TARGET" --directory "$RUNNER_TEMP/arcforge-native-gui-$GITHUB_RUN_ID-$GITHUB_RUN_ATTEMPT/macos-26-$TARGET"
+      # Last, because it may switch the display to a HiDPI mode.
+      - name: Compare list text with the native list
+        run: cargo xtask type-capture --target "$TARGET" --directory "$RUNNER_TEMP/arcforge-native-gui-$GITHUB_RUN_ID-$GITHUB_RUN_ATTEMPT/macos-26-$TARGET/type-capture"
       - name: Upload macOS 26 native GUI evidence
         if: always()
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
