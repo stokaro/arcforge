@@ -13,12 +13,19 @@ use super::jobs::PreparedDocument;
 pub(super) struct CommentDraft {
     generation: u64,
     text: String,
+    /// Cancel and Save were scrolled into view once. A short Info pane
+    /// would otherwise hide them below the text.
+    revealed: bool,
 }
 
 #[cfg(feature = "native-capture")]
 impl CommentDraft {
     pub(super) fn new(generation: u64, text: String) -> Self {
-        Self { generation, text }
+        Self {
+            generation,
+            text,
+            revealed: false,
+        }
     }
 
     pub(super) fn text(&self) -> &str {
@@ -70,9 +77,14 @@ impl ArchiveWorkspace {
                 .desired_width(f32::INFINITY)
                 .hint_text("No comment"),
         );
+        let revealed = self
+            .comment_draft
+            .as_ref()
+            .is_some_and(|draft| draft.revealed);
         self.comment_draft = (text != effective).then_some(CommentDraft {
             generation: self.generation,
             text,
+            revealed,
         });
         let Some(draft) = &self.comment_draft else {
             if document.edits.archive_comment().is_some() {
@@ -80,7 +92,8 @@ impl ArchiveWorkspace {
             }
             return;
         };
-        let length = draft.text.len();
+        let text = draft.text.clone();
+        let length = text.len();
         let fits = length <= MAX_ARCHIVE_COMMENT_BYTES;
         if !fits {
             ui.colored_label(
@@ -92,7 +105,7 @@ impl ArchiveWorkspace {
         }
         let mut save = false;
         let mut cancel = false;
-        ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+        let buttons = ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
             save = ui
                 .add_enabled(enabled && fits, egui::Button::new("Save"))
                 .on_hover_text("Stage this comment. Saving the archive writes it.")
@@ -101,10 +114,15 @@ impl ArchiveWorkspace {
                 .add_enabled(enabled, egui::Button::new("Cancel"))
                 .clicked();
         });
+        if !revealed {
+            buttons.response.scroll_to_me(Some(egui::Align::Max));
+            if let Some(draft) = &mut self.comment_draft {
+                draft.revealed = true;
+            }
+        }
         if cancel {
             self.comment_draft = None;
         } else if save {
-            let text = draft.text.clone();
             self.edit(EditAction::Comment(text), ui.ctx());
             // Keep the draft until the staged change arrives; a refused
             // comment leaves the text in place next to the error.
