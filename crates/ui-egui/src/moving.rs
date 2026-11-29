@@ -89,23 +89,55 @@ pub(super) fn spring_step(current: Option<&Spring>, hovered: Option<&str>, now: 
     }
 }
 
-/// Height of the band at the top and bottom of the list where a drag
-/// scrolls it.
-const EDGE: f32 = 28.0;
-/// Scrolling speed at the very edge, in points per second.
-const EDGE_SPEED: f32 = 900.0;
+/// The band at the top and bottom of the list where a drag scrolls it. It
+/// stays well inside one 25-point row, so the first and last visible rows
+/// still take a drop and spring open; past the list, over the header or the
+/// status bar, it reaches further.
+const EDGE_INSIDE: f32 = 10.0;
+const EDGE_OUTSIDE: f32 = 28.0;
+/// Scrolling reaches full speed this far from the band's inner boundary.
+const EDGE_RAMP: f32 = 24.0;
+/// Full scrolling speed, in points per second.
+const EDGE_SPEED: f32 = 600.0;
+/// A drag that starts inside a band scrolls only after moving this far
+/// toward that edge.
+const EDGE_TOWARD: f32 = 4.0;
 
 /// How far to scroll the list in one frame of `dt` seconds while a drag is
-/// at `pointer_y`: positive scrolls toward the top. The band reaches a
-/// little past the list, so a pointer over the header also scrolls up.
+/// at `pointer_y`: positive scrolls toward the top.
 pub(super) fn edge_scroll(pointer_y: f32, top: f32, bottom: f32, dt: f32) -> f32 {
     let step = EDGE_SPEED * dt.clamp(0.0, 0.05);
-    if (top - EDGE..top + EDGE).contains(&pointer_y) {
-        step * ((top + EDGE - pointer_y) / EDGE).min(1.0)
-    } else if (bottom - EDGE..=bottom + EDGE).contains(&pointer_y) {
-        -step * ((pointer_y - (bottom - EDGE)) / EDGE).min(1.0)
+    let ramp = |depth: f32| (depth / EDGE_RAMP).min(1.0);
+    if (top - EDGE_OUTSIDE..top + EDGE_INSIDE).contains(&pointer_y) {
+        step * ramp(top + EDGE_INSIDE - pointer_y)
+    } else if pointer_y > bottom - EDGE_INSIDE && pointer_y <= bottom + EDGE_OUTSIDE {
+        -step * ramp(pointer_y - (bottom - EDGE_INSIDE))
     } else {
         0.0
+    }
+}
+
+/// [`edge_scroll`] for a drag pressed at `origin_y`. A drag that began
+/// inside a band scrolls only once it has moved toward that edge, so one
+/// that starts on the last row and moves up does not scroll down.
+pub(super) fn edge_delta(
+    pointer_y: f32,
+    origin_y: Option<f32>,
+    top: f32,
+    bottom: f32,
+    dt: f32,
+) -> f32 {
+    let delta = edge_scroll(pointer_y, top, bottom, dt);
+    match origin_y {
+        Some(origin) if delta != 0.0 && edge_scroll(origin, top, bottom, 0.05) != 0.0 => {
+            let toward = if delta > 0.0 {
+                origin - pointer_y
+            } else {
+                pointer_y - origin
+            };
+            if toward >= EDGE_TOWARD { delta } else { 0.0 }
+        }
+        _ => delta,
     }
 }
 
@@ -164,10 +196,13 @@ impl ArchiveWorkspace {
         let keys = self.selected_keys();
         let document = self.document.as_ref()?;
         let folders = dragged_folders(document, &keys);
+        // An item inside a dragged folder moves with it, so its own parent
+        // says nothing about where the drag can go.
         let parents = keys
             .iter()
             .filter_map(|key| key_path(document, key))
             .map(|path| parent_folder(&path).to_owned())
+            .filter(|parent| !inside_any(&folders, parent))
             .collect();
         (!keys.is_empty()).then_some(MovePayload {
             generation: self.generation,
@@ -177,11 +212,17 @@ impl ArchiveWorkspace {
         })
     }
 
-    /// Whether a drag hovering `response` can drop into `folder`.
+    /// Whether a drag hovering `response` can drop into `folder`. egui also
+    /// reports a hover on a widget a few points away, so the pointer must be
+    /// inside it: below the last row the empty space takes the drop.
     pub(super) fn drop_hovered(&self, response: &egui::Response, folder: &str) -> bool {
         response
-            .dnd_hover_payload::<MovePayload>()
-            .is_some_and(|payload| self.accepts(&payload, folder))
+            .ctx
+            .pointer_latest_pos()
+            .is_some_and(|pointer| response.interact_rect.contains(pointer))
+            && response
+                .dnd_hover_payload::<MovePayload>()
+                .is_some_and(|payload| self.accepts(&payload, folder))
     }
 
     /// A dragged folder, a folder inside one, and a folder that already holds
@@ -255,15 +296,29 @@ impl ArchiveWorkspace {
             });
     }
 
-    /// Move a dropped payload into `destination`.
+    /// Move a dropped payload into `destination`. A folder that opened under
+    /// the drag may still be listing its rows; the move waits for that.
     pub(super) fn drop_payload(
         &mut self,
-        payload: &MovePayload,
+        payload: Arc<MovePayload>,
         destination: String,
         context: &egui::Context,
     ) {
-        if payload.generation == self.generation {
+        if payload.generation != self.generation {
+            self.status = "The archive changed during the drag. Nothing was moved.".into();
+        } else if self.can_move() {
             self.move_items(payload.keys.clone(), destination, context);
+        } else {
+            self.pending_drop = Some((payload, destination));
+        }
+    }
+
+    /// Apply a drop that waited for the list.
+    pub(super) fn finish_pending_drop(&mut self, context: &egui::Context) {
+        if self.can_move()
+            && let Some((payload, destination)) = self.pending_drop.take()
+        {
+            self.drop_payload(payload, destination, context);
         }
     }
 
@@ -460,12 +515,18 @@ mod tests {
     fn a_drag_at_the_edge_scrolls_faster_closer_to_it() {
         let dt = 1.0 / 60.0;
         assert_eq!(edge_scroll(300.0, 100.0, 500.0, dt), 0.0);
-        let near_top = edge_scroll(120.0, 100.0, 500.0, dt);
+        // The middle of the first and last rows is outside the band.
+        assert_eq!(edge_scroll(112.5, 100.0, 500.0, dt), 0.0);
+        assert_eq!(edge_scroll(487.5, 100.0, 500.0, dt), 0.0);
+        let near_top = edge_scroll(108.0, 100.0, 500.0, dt);
         let at_top = edge_scroll(100.0, 100.0, 500.0, dt);
         assert!(near_top > 0.0 && at_top > near_top, "{near_top} {at_top}");
-        // Over the header, just above the list, it keeps scrolling up.
-        assert_eq!(edge_scroll(90.0, 100.0, 500.0, dt), at_top);
-        let near_bottom = edge_scroll(480.0, 100.0, 500.0, dt);
+        // Over the header, above the list, it speeds up to full speed.
+        let header = edge_scroll(80.0, 100.0, 500.0, dt);
+        assert!(header > at_top);
+        assert_eq!(edge_scroll(75.0, 100.0, 500.0, dt), header);
+        assert_eq!(edge_scroll(70.0, 100.0, 500.0, dt), 0.0);
+        let near_bottom = edge_scroll(495.0, 100.0, 500.0, dt);
         assert!(near_bottom < 0.0);
         assert_eq!(edge_scroll(600.0, 100.0, 500.0, dt), 0.0);
         // A long frame does not jump.
@@ -473,6 +534,20 @@ mod tests {
             edge_scroll(100.0, 100.0, 500.0, 2.0),
             edge_scroll(100.0, 100.0, 500.0, 0.05)
         );
+    }
+
+    #[test]
+    fn a_drag_from_inside_a_band_scrolls_only_toward_its_edge() {
+        let dt = 1.0 / 60.0;
+        // Pressed 4 points above the bottom and moved up within the band.
+        assert_eq!(edge_delta(494.0, Some(496.0), 100.0, 500.0, dt), 0.0);
+        // Moved on toward the bottom.
+        assert!(edge_delta(501.0, Some(496.0), 100.0, 500.0, dt) < 0.0);
+        // From the bottom band to the top band, the top edge scrolls.
+        assert!(edge_delta(101.0, Some(496.0), 100.0, 500.0, dt) > 0.0);
+        // A drag that began outside the bands scrolls at once.
+        assert!(edge_delta(495.0, Some(300.0), 100.0, 500.0, dt) < 0.0);
+        assert!(edge_delta(495.0, None, 100.0, 500.0, dt) < 0.0);
     }
 
     #[test]

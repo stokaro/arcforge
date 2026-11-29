@@ -280,6 +280,8 @@ pub struct ArchiveWorkspace {
     cut_items: Option<moving::CutItems>,
     /// The collapsed folder a drag rests on, which opens after a delay.
     spring: Option<moving::Spring>,
+    /// A drop released while the list was updating, applied when it is ready.
+    pending_drop: Option<(Arc<moving::MovePayload>, String)>,
     visible_rows: std::ops::Range<usize>,
     #[cfg(feature = "native-capture")]
     capture_entry_menu: Option<(egui::Pos2, egui::Id)>,
@@ -387,6 +389,7 @@ impl ArchiveWorkspace {
             comment_draft: None,
             cut_items: None,
             spring: None,
+            pending_drop: None,
             visible_rows: 0..0,
             #[cfg(feature = "native-capture")]
             capture_entry_menu: None,
@@ -3330,7 +3333,7 @@ impl ArchiveWorkspace {
                 dropped = dropped.or_else(|| self.folder_drop(ui, &label, &folder));
             }
             if let Some((payload, folder)) = dropped {
-                self.drop_payload(&payload, folder, ui.ctx());
+                self.drop_payload(payload, folder, ui.ctx());
             }
             ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
                 ui.weak(match self.view_mode {
@@ -3342,6 +3345,7 @@ impl ArchiveWorkspace {
     }
 
     fn entries(&mut self, ui: &mut egui::Ui) {
+        self.finish_pending_drop(ui.ctx());
         #[cfg(feature = "native-capture")]
         {
             self.capture_entry_menu = None;
@@ -3404,20 +3408,19 @@ impl ArchiveWorkspace {
                             self.visible_rows = range.clone();
                             content_origin_y = ui.max_rect().top() - range.start as f32 * 25.0;
                             // A drag held at the top or bottom edge scrolls the
-                            // list, once it has moved there from where it began.
+                            // list while there is more of it that way.
                             if egui::DragAndDrop::has_payload_of_type::<moving::MovePayload>(ui.ctx())
                                 && let Some(pointer) = ui.ctx().pointer_latest_pos()
                                 && ui.clip_rect().x_range().contains(pointer.x)
                             {
                                 let clip = ui.clip_rect();
                                 let dt = ui.input(|input| input.stable_dt);
-                                let delta = moving::edge_scroll(pointer.y, clip.top(), clip.bottom(), dt);
-                                let origin = ui.input(|input| input.pointer.press_origin());
-                                let moved = origin.is_none_or(|origin| {
-                                    moving::edge_scroll(origin.y, clip.top(), clip.bottom(), dt) == 0.0
-                                        || (pointer.y - origin.y).abs() >= 8.0
-                                });
-                                if delta != 0.0 && moved {
+                                let origin = ui.input(|input| input.pointer.press_origin()).map(|origin| origin.y);
+                                let delta = moving::edge_delta(pointer.y, origin, clip.top(), clip.bottom(), dt);
+                                let offset = clip.top() - content_origin_y;
+                                let max_offset = (self.rows.len() as f32 * 25.0 - clip.height()).max(0.0);
+                                let room = if delta > 0.0 { offset > 0.5 } else { offset < max_offset - 0.5 };
+                                if delta != 0.0 && room {
                                     // No animation, so scrolling stops as soon as the
                                     // pointer leaves the edge.
                                     ui.scroll_with_delta_animation(egui::vec2(0.0, delta), egui::style::ScrollAnimation::none());
@@ -3574,7 +3577,7 @@ impl ArchiveWorkspace {
                 });
             });
             if let Some((payload, folder)) = dropped {
-                self.drop_payload(&payload, folder, ui.ctx());
+                self.drop_payload(payload, folder, ui.ctx());
             } else if let Some(folder) = spring_open {
                 self.toggle_folder(folder, ui.ctx());
             } else if let Some(folder) = entered {
