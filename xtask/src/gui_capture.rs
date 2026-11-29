@@ -1342,9 +1342,11 @@ fn capture_mac_window(
     command.arg(pid.to_string()).arg(&png);
     if let Some(window_id) = window_id {
         command.arg(window_id.to_string());
+        // Sheets are smaller than an ordinary window and attach to it.
         if matches!(
             scene,
             "04-open-panel"
+                | "06-discard-prompt"
                 | "07-save-panel"
                 | "14-listing-save-panel"
                 | "26-filename-conversion-save-panel"

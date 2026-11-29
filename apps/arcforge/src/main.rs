@@ -150,8 +150,10 @@ impl eframe::App for DesktopApp {
             }
             // Cancel is the alert's second button on macOS: Save, Cancel,
             // Don't Save.
-            if let Some(alert_id) = capture.take_alert_to_cancel() {
-                self.native_shell.answer_alert_sheet(alert_id, 1);
+            if let Some(alert_id) = capture.take_alert_to_cancel()
+                && !self.native_shell.answer_alert_sheet(alert_id, 1)
+            {
+                capture.alert_not_answered(alert_id, ui.ctx());
             }
         }
     }

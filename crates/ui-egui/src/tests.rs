@@ -5,7 +5,7 @@ use std::sync::atomic::{AtomicU64, Ordering};
 use arcforge_core::archive::{ArchiveLimits, EntryPreview, open_archive, reinterpret};
 
 use super::jobs::{FolderTotals, SaveDestination};
-use super::lifecycle::{Decision, Prompt, Transition};
+use super::lifecycle::{Decision, PendingTransition, Prompt, Transition};
 use super::*;
 
 /// The transition waiting for an answer, and the alert it needs.
@@ -1076,6 +1076,13 @@ fn revert_keeps_the_document_until_the_reload_succeeds() {
     let document = workspace.document.as_ref().unwrap();
     assert_eq!(document.edits.removed.len(), 1);
     assert!(document.edits.can_undo());
+    // A view change or search must not replace (and so cancel) the reload.
+    assert!(!workspace.workspace_idle());
+    let ticket = workspace.current;
+    workspace.query = "unused".into();
+    workspace.filter(&context);
+    assert_eq!(workspace.current, ticket);
+    workspace.query.clear();
     finish_job(&mut workspace);
     let document = workspace.document.as_ref().unwrap();
     assert!(!document.edits.is_dirty());
@@ -1091,6 +1098,76 @@ fn revert_keeps_the_document_until_the_reload_succeeds() {
     assert!(
         !workspace.toolbar_state().can_reopen,
         "nothing left to revert"
+    );
+}
+
+#[test]
+fn closing_the_window_during_a_revert_does_not_ask_again() {
+    let fixture = Fixture::new(b"unused.txt");
+    let context = egui::Context::default();
+    let mut workspace = workspace_with_staged_deletion(&fixture, &context);
+    workspace.dispatch_command(WorkspaceCommand::ReopenArchive, &context);
+    workspace.answer_transition(Decision::Proceed, &context);
+    // Revert already confirmed discarding the edits.
+    assert!(!workspace.hold_window_close());
+    assert!(workspace.transition.is_none());
+}
+
+#[test]
+fn an_alert_that_cannot_be_shown_keeps_the_document_and_says_why() {
+    let fixture = Fixture::new(b"unused.txt");
+    let context = egui::Context::default();
+    let mut workspace = workspace_with_staged_deletion(&fixture, &context);
+    workspace.close(&context);
+    workspace.answer_transition(Decision::Unavailable, &context);
+    assert!(workspace.transition.is_none());
+    assert_eq!(workspace.document.as_ref().unwrap().edits.removed.len(), 1);
+    let error = workspace.error.as_deref().unwrap();
+    assert!(
+        error.starts_with("ArcForge could not ask whether to save your changes"),
+        "{error}"
+    );
+    assert!(error.ends_with("so it kept the archive open."), "{error}");
+}
+
+#[test]
+fn a_cancelled_save_panel_ends_the_transition_before_the_next_save() {
+    let fixture = Fixture::new(b"unused.txt");
+    let context = egui::Context::default();
+    let mut workspace = workspace_with_staged_deletion(&fixture, &context);
+    // Save from the close alert opened the Save panel.
+    workspace.transition = Some(PendingTransition::saving_for_test(Transition::CloseArchive));
+    let (mut picker, result) = controlled_picker(workspace.generation, &context);
+    picker.purpose = NativePickerPurpose::SaveAs;
+    workspace.native_picker = Some(picker);
+    result.send(None).expect("cancel the Save panel");
+    workspace.poll_native_picker(&context);
+    workspace.settle_transition_save();
+    assert!(workspace.transition.is_none());
+    assert_eq!(
+        workspace.status,
+        "The changes were not saved. ArcForge kept the archive open."
+    );
+    // A later Save from the menu saves and keeps the archive open.
+    workspace.dispatch_command(WorkspaceCommand::Save, &context);
+    finish_job(&mut workspace);
+    assert!(workspace.document.is_some());
+    assert!(!workspace.has_staged_edits());
+}
+
+#[test]
+fn a_save_with_warnings_stops_the_transition_so_they_can_be_read() {
+    let fixture = Fixture::new(b"unused.txt");
+    let context = egui::Context::default();
+    let mut workspace = workspace_with_staged_deletion(&fixture, &context);
+    workspace.transition = Some(PendingTransition::saving_for_test(Transition::CloseWindow));
+    workspace.status = "Saved fixture.zip".into();
+    workspace.error = Some("flushing its folder entry failed".into());
+    workspace.transition_saved();
+    assert!(workspace.transition.is_none());
+    assert_eq!(
+        workspace.status,
+        "Saved fixture.zip ArcForge kept the window open so you can read the warning."
     );
 }
 

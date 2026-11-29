@@ -540,6 +540,10 @@ impl ArchiveWorkspace {
         if self.edit_pending {
             self.cancel();
         }
+        // The user already confirmed Revert, which discards the staged edits.
+        if self.reverting.is_some() {
+            return false;
+        }
         if self.has_staged_edits() {
             self.ask_transition(Transition::CloseWindow);
             return true;

@@ -34,6 +34,20 @@ pub(super) enum Decision {
     /// Don't Save, Discard Changes, or Revert.
     Proceed,
     Cancel,
+    /// The alert could not be shown, for example because zenity is missing
+    /// on Linux. The document stays and the user is told why.
+    Unavailable,
+}
+
+impl Transition {
+    /// What ArcForge did instead of the transition, for status messages.
+    fn kept(&self) -> &'static str {
+        match self {
+            Self::Open(_) => "did not open the other archive",
+            Self::CloseArchive | Self::Revert => "kept the archive open",
+            Self::CloseWindow => "kept the window open",
+        }
+    }
 }
 
 /// The kind of alert a transition needs.
@@ -68,6 +82,15 @@ pub(super) struct PendingTransition {
 }
 
 impl PendingTransition {
+    /// A transition whose save was chosen and has not returned yet.
+    #[cfg(test)]
+    pub(super) fn saving_for_test(transition: Transition) -> Self {
+        Self {
+            transition,
+            stage: Stage::Saving,
+        }
+    }
+
     pub(super) fn prompt(&self) -> Option<Prompt> {
         match self.stage {
             Stage::Ask(prompt) | Stage::Asking { prompt, .. } => Some(prompt),
@@ -152,11 +175,15 @@ impl Prompt {
         }
     }
 
-    /// Map the dialog's result to a decision. Anything unexpected, including
-    /// a backend failure that rfd reports as Cancel, keeps the document.
+    /// Map the dialog's result to a decision. Anything unexpected keeps the
+    /// document.
     pub(super) fn decide(self, result: &MessageDialogResult) -> Decision {
         let label = match result {
             MessageDialogResult::Custom(label) => label.as_str(),
+            // With custom labels, AppKit and zenity report every button,
+            // Escape and closing the window by label. rfd returns a plain
+            // Cancel only when the dialog could not be shown.
+            MessageDialogResult::Cancel if !cfg!(windows) => return Decision::Unavailable,
             MessageDialogResult::Yes => {
                 return if self == Self::SaveChanges {
                     Decision::Save
@@ -266,6 +293,17 @@ impl ArchiveWorkspace {
         }
         match decision {
             Decision::Cancel => {}
+            Decision::Unavailable => {
+                self.error = Some(format!(
+                    "ArcForge could not ask whether to save your changes{}, so it {}.",
+                    if cfg!(any(target_os = "linux", target_os = "freebsd")) {
+                        " (the question needs the zenity program)"
+                    } else {
+                        ""
+                    },
+                    pending.transition.kept()
+                ));
+            }
             Decision::Proceed => self.run_transition(pending.transition, context),
             Decision::Save => {
                 let state = self.toolbar_state();
@@ -284,14 +322,48 @@ impl ArchiveWorkspace {
         }
     }
 
-    /// Called when a save reply arrives. Success lets the transition run on
-    /// the next frame, where an egui context is available.
+    /// Called after a save reply was applied. Success lets the transition
+    /// run on the next frame, where an egui context is available. A save
+    /// with post-commit warnings stops so the user can read them; the
+    /// document is clean, so the next attempt does not ask again.
     pub(super) fn transition_saved(&mut self) {
-        if let Some(pending) = &mut self.transition
-            && pending.saving()
-        {
+        let Some(pending) = &mut self.transition else {
+            return;
+        };
+        if !pending.saving() {
+            return;
+        }
+        if self.error.is_some() {
+            let kept = pending.transition.kept();
+            self.transition = None;
+            self.status = format!(
+                "{} ArcForge {kept} so you can read the warning.",
+                self.status
+            );
+        } else {
             pending.stage = Stage::Continue;
         }
+    }
+
+    /// End a transition whose save did not start, failed, was cancelled, or
+    /// whose Save panel was cancelled. Called right after the native picker
+    /// is polled, so a later Save from a menu is never taken as this one.
+    pub(super) fn settle_transition_save(&mut self) {
+        if self.saving.is_some()
+            || self.native_picker_pending()
+            || !self
+                .transition
+                .as_ref()
+                .is_some_and(PendingTransition::saving)
+        {
+            return;
+        }
+        let pending = self.transition.take().expect("checked above");
+        // The save's own error, if any, stays in the error line.
+        self.status = format!(
+            "The changes were not saved. ArcForge {}.",
+            pending.transition.kept()
+        );
     }
 
     /// Run a transition whose save succeeded, or end one whose save did not
@@ -305,16 +377,7 @@ impl ArchiveWorkspace {
                 let pending = self.transition.take().expect("checked above");
                 self.run_transition(pending.transition, context);
             }
-            Stage::Saving if self.saving.is_none() && !self.native_picker_pending() => {
-                let pending = self.transition.take().expect("checked above");
-                let action = match pending.transition {
-                    Transition::Open(_) => "did not open the other archive",
-                    Transition::CloseArchive | Transition::Revert => "kept the archive open",
-                    Transition::CloseWindow => "kept the window open",
-                };
-                // Keep the save's own status and error; add the outcome.
-                self.status = format!("{} ArcForge {action}.", self.status.trim_end());
-            }
+            Stage::Saving => self.settle_transition_save(),
             _ => {}
         }
     }
@@ -444,7 +507,16 @@ mod tests {
         assert_eq!(save.decide(&custom(CANCEL)), Decision::Cancel);
         assert_eq!(save.decide(&MessageDialogResult::Yes), Decision::Save);
         assert_eq!(save.decide(&MessageDialogResult::No), Decision::Proceed);
-        assert_eq!(save.decide(&MessageDialogResult::Cancel), Decision::Cancel);
+        // Windows reports its Cancel button plainly; elsewhere a plain Cancel
+        // means the dialog could not be shown.
+        assert_eq!(
+            save.decide(&MessageDialogResult::Cancel),
+            if cfg!(windows) {
+                Decision::Cancel
+            } else {
+                Decision::Unavailable
+            }
+        );
         assert_eq!(save.decide(&MessageDialogResult::Ok), Decision::Cancel);
         assert_eq!(revert.decide(&custom(REVERT)), Decision::Proceed);
         assert_eq!(revert.decide(&MessageDialogResult::Ok), Decision::Proceed);

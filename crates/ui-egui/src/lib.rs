@@ -726,6 +726,15 @@ impl ArchiveWorkspace {
         context: &egui::Context,
     ) {
         self.service_transition_alert(parent, context);
+        self.present_native_picker(parent, context);
+        self.settle_transition_save();
+    }
+
+    fn present_native_picker<W: HasWindowHandle + HasDisplayHandle + ?Sized>(
+        &mut self,
+        parent: &W,
+        context: &egui::Context,
+    ) {
         if self.native_picker.is_none()
             && let Some(purpose) = self.native_picker_request.take()
         {
@@ -996,7 +1005,11 @@ impl ArchiveWorkspace {
                 }
             }
         }
-        if self.transition.is_none()
+        // Escape still cancels a transition's own save.
+        if self
+            .transition
+            .as_ref()
+            .is_none_or(PendingTransition::saving)
             && !self.native_picker_pending()
             && ui.input_mut(|input| input.consume_key(egui::Modifiers::NONE, egui::Key::Escape))
         {
@@ -1573,7 +1586,11 @@ impl ArchiveWorkspace {
     }
 
     fn filter(&mut self, context: &egui::Context) {
-        if self.edit_pending || self.transition.is_some() || self.reject_during_file_job() {
+        if self.edit_pending
+            || self.transition.is_some()
+            || self.reverting.is_some()
+            || self.reject_during_file_job()
+        {
             return;
         }
         let Some(document) = self.document.clone() else {
@@ -1769,6 +1786,8 @@ impl ArchiveWorkspace {
                 .transition
                 .as_ref()
                 .is_none_or(PendingTransition::saving)
+            // Revert keeps the old document visible until its reload returns.
+            && self.reverting.is_none()
             && !self.native_picker_pending()
             && !self.listing.preparing
             && !self.filename_review.open

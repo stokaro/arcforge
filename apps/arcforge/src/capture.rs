@@ -522,6 +522,19 @@ impl Session {
         self.alert_to_cancel.take()
     }
 
+    /// The shell could not answer the captured alert; stop now instead of
+    /// waiting for the scene deadline.
+    pub(crate) fn alert_not_answered(&mut self, alert_id: u32, context: &egui::Context) {
+        if !self.finished() {
+            self.finish(
+                Err(format!(
+                    "the native alert sheet {alert_id} could not be answered"
+                )),
+                context,
+            );
+        }
+    }
+
     pub(crate) fn finished(&self) -> bool {
         matches!(self.phase, Phase::Finished)
     }
