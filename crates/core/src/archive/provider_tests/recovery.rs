@@ -392,3 +392,49 @@ fn the_metadata_limit_ends_the_scan_with_the_entries_found_so_far() {
         snapshot.warnings
     );
 }
+
+#[test]
+fn unsigned_data_descriptors_are_found_and_checked() {
+    let mut deflated = EntryFixture::deflated(b"deflated.txt", &b"unsigned ".repeat(300));
+    deflated.descriptor = Some(false);
+    let mut stored = EntryFixture::stored(b"stored.txt", b"stored without a signature");
+    stored.descriptor = Some(false);
+    let fixture = zip_fixture(
+        &[deflated, stored, EntryFixture::stored(b"last.txt", b"last")],
+        b"",
+    );
+    let file = TempArchive::new(&fixture.bytes[..fixture.central_offset]);
+    let snapshot = scan(&file.path).unwrap();
+    let names: Vec<_> = snapshot
+        .entries
+        .iter()
+        .map(|entry| entry.name.display.as_str())
+        .collect();
+    assert_eq!(names, ["deflated.txt", "stored.txt", "last.txt"]);
+    assert_eq!(snapshot.warnings.len(), 1, "{:?}", snapshot.warnings);
+    assert_eq!(preview(&snapshot, 0).bytes, b"unsigned ".repeat(300));
+    assert_eq!(preview(&snapshot, 1).bytes, b"stored without a signature");
+    assert_eq!(preview(&snapshot, 2).bytes, b"last");
+}
+
+#[test]
+fn a_record_lookalike_inside_the_data_does_not_end_the_entry() {
+    // Inside the data: a record whose compressed size is its distance from
+    // the data start, followed by a local header signature, with a CRC that
+    // does not match the bytes before it.
+    let mut data = b"prefix--".to_vec();
+    let distance = data.len() as u32;
+    data.extend_from_slice(&0_u32.to_le_bytes());
+    data.extend_from_slice(&distance.to_le_bytes());
+    data.extend_from_slice(&distance.to_le_bytes());
+    data.extend_from_slice(b"PK\x03\x04 and the rest of the data");
+    let mut entry = EntryFixture::stored(b"tricky.bin", &data);
+    entry.descriptor = Some(false);
+    let fixture = zip_fixture(&[entry, EntryFixture::stored(b"next.txt", b"next")], b"");
+    let file = TempArchive::new(&fixture.bytes[..fixture.central_offset]);
+    let snapshot = scan(&file.path).unwrap();
+    assert_eq!(snapshot.entries.len(), 2, "{:?}", snapshot.warnings);
+    assert_eq!(snapshot.entries[0].size, data.len() as u64);
+    assert_eq!(preview(&snapshot, 0).bytes, data);
+    assert_eq!(snapshot.entries[1].name.display, "next.txt");
+}

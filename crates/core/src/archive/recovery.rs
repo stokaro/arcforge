@@ -473,45 +473,157 @@ fn descriptor_length_at(
     Ok(4 + sizes)
 }
 
-/// Find the data descriptor of an entry whose header leaves its sizes to it:
-/// a descriptor signature whose compressed size matches its distance from
-/// the data. Returns the compressed size, size and CRC.
+/// Find the data descriptor of an entry whose header leaves its sizes to it,
+/// and return its compressed size, size and CRC. A signed descriptor is a
+/// `PK\x07\x08` record whose compressed size matches its distance from the
+/// data. APPNOTE 4.3.9 also allows the record without its signature; one
+/// counts only when the next ZIP record or the end of the file follows it
+/// and the data it closes decodes to its size and CRC, since nothing else
+/// marks it.
 fn find_descriptor(
     reader: &mut ScanReader<'_>,
     record: &Recovered,
     zip64: bool,
 ) -> Result<Option<(u64, u64, u32)>, ArchiveError> {
     let length = reader.length;
-    let record_length: u64 = if zip64 { 24 } else { 16 };
+    let sizes: usize = if zip64 { 16 } else { 8 };
+    // An unsigned record and the signature after it are as long as a
+    // signed record.
+    let unsigned = 4 + sizes;
+    let record_length = 4 + unsigned;
+    let fields = |bytes: &[u8]| -> (u64, u64, u32) {
+        let crc32 = u32_at(bytes, 0);
+        if zip64 {
+            (u64_at(bytes, 4), u64_at(bytes, 12), crc32)
+        } else {
+            (
+                u64::from(u32_at(bytes, 4)),
+                u64::from(u32_at(bytes, 8)),
+                crc32,
+            )
+        }
+    };
     let mut position = record.data_start;
-    let mut window = vec![0; CHUNK + 24];
+    let mut window = vec![0; CHUNK + record_length];
     let mut size = FIRST_WINDOW;
-    while position + record_length <= length {
-        let span = size + record_length as usize;
+    while position + unsigned as u64 <= length {
+        let span = size + record_length;
         let available = usize::try_from((length - position).min(span as u64)).unwrap_or(span);
         reader.read(position, &mut window[..available])?;
+        let at_end = position + available as u64 == length;
         let mut index = 0;
-        while index + record_length as usize <= available {
-            if &window[index..index + 4] == DESCRIPTOR {
-                let at = position + index as u64;
-                let fields = &window[index + 4..];
-                let crc32 = u32_at(fields, 0);
-                let (compressed, size) = if zip64 {
-                    (u64_at(fields, 4), u64_at(fields, 12))
-                } else {
-                    (u64::from(u32_at(fields, 4)), u64::from(u32_at(fields, 8)))
-                };
-                if at - record.data_start == compressed {
+        while index + unsigned <= available {
+            let at = position + index as u64;
+            let distance = at - record.data_start;
+            let rest = &window[index..available];
+            if rest.len() >= record_length && &rest[..4] == DESCRIPTOR {
+                let (compressed, size, crc32) = fields(&rest[4..]);
+                if compressed == distance {
                     return Ok(Some((compressed, size, crc32)));
                 }
             }
+            let (compressed, size, crc32) = fields(rest);
+            let follows = if rest.len() >= record_length {
+                ZIP_RECORDS.contains(&&rest[unsigned..record_length])
+            } else {
+                at_end && rest.len() == unsigned
+            };
+            if compressed == distance && follows && data_matches(reader, record, at, size, crc32)? {
+                return Ok(Some((compressed, size, crc32)));
+            }
             index += 1;
         }
+        if at_end {
+            break;
+        }
         // Step back so a record across the boundary is seen whole.
-        position += (available as u64).saturating_sub(record_length).max(1);
+        position += (available as u64)
+            .saturating_sub(record_length as u64)
+            .max(1);
         size = (size * 2).min(CHUNK);
     }
     Ok(None)
+}
+
+/// The records that may follow an entry: another entry, the central
+/// directory, or the ZIP64 or classic end of the directory.
+const ZIP_RECORDS: [&[u8]; 4] = [b"PK\x03\x04", b"PK\x01\x02", b"PK\x06\x06", b"PK\x05\x06"];
+
+/// Whether the entry's data up to `end` decodes to `size` bytes with
+/// `crc32`. An entry ArcForge cannot decode (encrypted, or another method)
+/// cannot vouch for its record, which is then taken as it is; reading the
+/// entry checks it again.
+fn data_matches(
+    reader: &mut ScanReader<'_>,
+    record: &Recovered,
+    end: u64,
+    size: u64,
+    crc32: u32,
+) -> Result<bool, ArchiveError> {
+    if record.encrypted() || !matches!(record.method, 0 | 8) {
+        return Ok(true);
+    }
+    let mut range = RangeReader {
+        reader,
+        position: record.data_start,
+        end,
+        error: None,
+    };
+    let decoded = if record.method == 8 {
+        hash_until(&mut DeflateDecoder::new(&mut range), size)
+    } else {
+        hash_until(&mut range, size)
+    };
+    if let Some(error) = range.error {
+        return Err(error);
+    }
+    Ok(decoded == Some((size, crc32)))
+}
+
+/// The length and CRC of what `input` yields, or None when it is damaged or
+/// longer than `limit`.
+fn hash_until(input: &mut dyn Read, limit: u64) -> Option<(u64, u32)> {
+    let mut hasher = crc32fast::Hasher::new();
+    let mut length = 0_u64;
+    let mut chunk = vec![0; CHUNK];
+    loop {
+        let count = input.read(&mut chunk).ok()?;
+        if count == 0 {
+            return Some((length, hasher.finalize()));
+        }
+        length += count as u64;
+        if length > limit {
+            return None;
+        }
+        hasher.update(&chunk[..count]);
+    }
+}
+
+/// A byte range of the scanned file, read through the scan's limits. The
+/// first limit or read error is kept for the caller.
+struct RangeReader<'a, 'b> {
+    reader: &'a mut ScanReader<'b>,
+    position: u64,
+    end: u64,
+    error: Option<ArchiveError>,
+}
+
+impl Read for RangeReader<'_, '_> {
+    fn read(&mut self, buffer: &mut [u8]) -> std::io::Result<usize> {
+        let count = usize::try_from(self.end - self.position)
+            .unwrap_or(usize::MAX)
+            .min(buffer.len())
+            .min(CHUNK);
+        if count == 0 {
+            return Ok(0);
+        }
+        if let Err(error) = self.reader.read(self.position, &mut buffer[..count]) {
+            self.error = Some(error);
+            return Err(std::io::Error::other("the scan stopped"));
+        }
+        self.position += count as u64;
+        Ok(count)
+    }
 }
 
 fn read_at(
