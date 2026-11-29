@@ -89,6 +89,12 @@ impl ArchiveWorkspace {
         if menu_action(ui, state.can_rename, "Rename…") {
             self.dispatch_command(WorkspaceCommand::RenameSelected, ui.ctx());
         }
+        if menu_action(ui, state.can_move && self.selection_count() > 0, "Cut") {
+            self.cut_selection(ui.ctx());
+        }
+        if menu_action(ui, state.can_move && self.has_cut_items(), "Paste") {
+            self.paste_items(ui.ctx());
+        }
         if menu_action(ui, state.can_delete, "Delete Selected") {
             self.dispatch_command(WorkspaceCommand::DeleteSelected, ui.ctx());
         }

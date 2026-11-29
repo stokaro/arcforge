@@ -110,6 +110,9 @@ pub(crate) struct Session {
     saved_copy: PathBuf,
     entry_menu_click_sent: bool,
     rename_input_sent: bool,
+    /// Where the move drag is held; the button is released there after the
+    /// drag scene is saved.
+    move_drop_position: Option<egui::Pos2>,
     encoding_clicks: u8,
     filename_selection_sent: bool,
     pending_input: VecDeque<egui::Event>,
@@ -158,6 +161,7 @@ impl Session {
             saved_copy,
             entry_menu_click_sent: false,
             rename_input_sent: false,
+            move_drop_position: None,
             encoding_clicks: 0,
             filename_selection_sent: false,
             pending_input: VecDeque::new(),
@@ -220,6 +224,16 @@ impl Session {
                     self.phase = Phase::Painted(ready);
                 }
                 Event::Saved => {
+                    if Scene::ALL[self.scene_index] == Scene::MoveDrag
+                        && let Some(pos) = self.move_drop_position.take()
+                    {
+                        self.pending_input.push_back(egui::Event::PointerButton {
+                            pos,
+                            button: egui::PointerButton::Primary,
+                            pressed: false,
+                            modifiers: egui::Modifiers::NONE,
+                        });
+                    }
                     if Scene::ALL[self.scene_index] == Scene::EntryMenu {
                         egui::Popup::close_all(context);
                         self.pending_input
@@ -324,6 +338,28 @@ impl Session {
                 {
                     self.queue_click(position, egui::PointerButton::Primary);
                     self.encoding_clicks += 1;
+                }
+                // Press on the row, then move in steps so egui sees a drag
+                // and the folder row reports the hovered payload.
+                if scene == Scene::MoveDrag
+                    && self.move_drop_position.is_none()
+                    && self.pending_input.is_empty()
+                    && let Some((source, target)) = workspace.capture_move_rows()
+                {
+                    self.move_drop_position = Some(target);
+                    self.pending_input
+                        .push_back(egui::Event::PointerMoved(source));
+                    self.pending_input.push_back(egui::Event::PointerButton {
+                        pos: source,
+                        button: egui::PointerButton::Primary,
+                        pressed: true,
+                        modifiers: egui::Modifiers::NONE,
+                    });
+                    for step in 1..=4 {
+                        self.pending_input.push_back(egui::Event::PointerMoved(
+                            source.lerp(target, step as f32 / 4.0),
+                        ));
+                    }
                 }
                 if scene == Scene::StagedRename
                     && !self.rename_input_sent
@@ -693,6 +729,18 @@ fn scene_metadata(
             value["selection_count"] = json!(comment.selection_count);
             value["document_dirty"] = json!(comment.dirty);
             value["workspace_error"] = json!(comment.error);
+        }
+        ReadyScene::Move(moved) => {
+            value["archive_open"] = json!(true);
+            value["snapshot_id"] = json!(moved.snapshot_id);
+            value["archive_name"] = json!(moved.archive_name);
+            value["dragged_rows"] = json!(moved.dragged);
+            value["drop_target"] = json!(moved.drop_target);
+            value["moved_entry"] = json!(moved.moved_entry);
+            value["pending_renames"] = json!(moved.pending_renames);
+            value["document_dirty"] = json!(moved.dirty);
+            value["workspace_status"] = json!(moved.status);
+            value["workspace_error"] = json!(moved.error);
         }
         ReadyScene::Empty => {
             value["archive_open"] = json!(false);

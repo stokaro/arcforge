@@ -4234,3 +4234,185 @@ fn native_listing_commands_freeze_scope_format_and_discard_cancelled_or_stale_pi
     assert_eq!(current.snapshot.path(), replacement.path);
     assert!(workspace.toolbar_state().can_export_listing);
 }
+
+fn moving_workspace(fixture: &Fixture, context: &egui::Context) -> ArchiveWorkspace {
+    fs::write(
+        &fixture.path,
+        stored_zip_entries(&[
+            (b"notes.txt", b"notes"),
+            (b"Docs/guide.txt", b"guide"),
+            (b"Docs/Images/logo.png", b"logo"),
+            (b"Archive/old.txt", b"old"),
+        ]),
+    )
+    .unwrap();
+    opened_workspace(fixture, context)
+}
+
+fn entry_name(workspace: &ArchiveWorkspace, id: EntryId) -> String {
+    workspace
+        .document
+        .as_ref()
+        .unwrap()
+        .entry(id)
+        .unwrap()
+        .name
+        .display
+        .clone()
+}
+
+#[test]
+fn dragging_a_row_onto_a_folder_row_stages_the_move() {
+    let fixture = Fixture::new(b"unused.txt");
+    let context = egui::Context::default();
+    configure_style(&context);
+    let mut workspace = moving_workspace(&fixture, &context);
+    let size = egui::vec2(1300.0, 780.0);
+    let output = native_workspace_frame(&context, &mut workspace, size, 0, vec![]);
+    let source = painted_text_rect(&output, "notes.txt")
+        .expect("file row")
+        .0
+        .center();
+    let target = painted_text_rect(&output, "Archive")
+        .expect("folder row")
+        .0
+        .center();
+    let mut frame = 1;
+    let mut send = |workspace: &mut ArchiveWorkspace, events: Vec<egui::Event>| {
+        native_workspace_frame(&context, workspace, size, frame, events);
+        frame += 1;
+    };
+    send(
+        &mut workspace,
+        vec![
+            egui::Event::PointerMoved(source),
+            egui::Event::PointerButton {
+                pos: source,
+                button: egui::PointerButton::Primary,
+                pressed: true,
+                modifiers: egui::Modifiers::NONE,
+            },
+        ],
+    );
+    for step in 1..=4 {
+        send(
+            &mut workspace,
+            vec![egui::Event::PointerMoved(
+                source.lerp(target, step as f32 / 4.0),
+            )],
+        );
+    }
+    assert!(
+        egui::DragAndDrop::has_payload_of_type::<moving::MovePayload>(&context),
+        "the drag did not start"
+    );
+    assert_eq!(
+        workspace.selection_count(),
+        1,
+        "the dragged row is selected"
+    );
+    send(
+        &mut workspace,
+        vec![egui::Event::PointerButton {
+            pos: target,
+            button: egui::PointerButton::Primary,
+            pressed: false,
+            modifiers: egui::Modifiers::NONE,
+        }],
+    );
+    send(&mut workspace, vec![]);
+    finish_job(&mut workspace);
+    assert!(workspace.error.is_none(), "{:?}", workspace.error);
+    assert!(!egui::DragAndDrop::has_any_payload(&context));
+    assert_eq!(entry_name(&workspace, 0), "Archive/notes.txt");
+    assert!(workspace.toolbar_state().can_undo);
+}
+
+#[test]
+fn moving_a_file_and_a_folder_is_one_undo_step_and_keeps_identity() {
+    let fixture = Fixture::new(b"unused.txt");
+    let context = egui::Context::default();
+    let mut workspace = moving_workspace(&fixture, &context);
+    assert!(workspace.toolbar_state().can_move);
+    workspace.move_items(
+        vec![RowKey::Entry(0), RowKey::Folder("Docs/".into())],
+        "Archive".into(),
+        &context,
+    );
+    finish_job(&mut workspace);
+    assert!(workspace.error.is_none(), "{:?}", workspace.error);
+    assert_eq!(entry_name(&workspace, 0), "Archive/notes.txt");
+    assert_eq!(entry_name(&workspace, 2), "Archive/Docs/Images/logo.png");
+    assert!(workspace.has_staged_edits());
+
+    workspace.dispatch_command(WorkspaceCommand::Undo, &context);
+    finish_job(&mut workspace);
+    assert_eq!(entry_name(&workspace, 0), "notes.txt");
+    assert_eq!(entry_name(&workspace, 2), "Docs/Images/logo.png");
+    assert!(!workspace.has_staged_edits());
+    workspace.dispatch_command(WorkspaceCommand::Redo, &context);
+    finish_job(&mut workspace);
+    assert_eq!(entry_name(&workspace, 1), "Archive/Docs/guide.txt");
+}
+
+#[test]
+fn the_open_folder_follows_a_moved_folder() {
+    let fixture = Fixture::new(b"unused.txt");
+    let context = egui::Context::default();
+    let mut workspace = moving_workspace(&fixture, &context);
+    workspace.navigate(Some("Docs/Images/".into()), &context);
+    finish_job(&mut workspace);
+    workspace.move_items(
+        vec![RowKey::Folder("Docs/".into())],
+        "Archive".into(),
+        &context,
+    );
+    finish_job(&mut workspace);
+    assert_eq!(workspace.folder.as_deref(), Some("Archive/Docs/Images/"));
+    workspace.dispatch_command(WorkspaceCommand::Undo, &context);
+    finish_job(&mut workspace);
+    assert_eq!(workspace.folder.as_deref(), Some("Docs/Images/"));
+}
+
+#[test]
+fn cut_and_paste_move_the_selection_into_the_selected_folder() {
+    let fixture = Fixture::new(b"unused.txt");
+    let context = egui::Context::default();
+    let mut workspace = moving_workspace(&fixture, &context);
+    workspace.selected_entries = BTreeSet::from([0]);
+    workspace.selected = Some(0);
+    workspace.dispatch_command(WorkspaceCommand::Cut, &context);
+    assert!(workspace.has_cut_items());
+    assert!(
+        workspace.status.starts_with("Cut 1 item."),
+        "{}",
+        workspace.status
+    );
+    // Nothing moves until Paste; the destination is the selected folder.
+    assert!(!workspace.has_staged_edits());
+    workspace.selected_entries.clear();
+    workspace.selected = None;
+    workspace.selected_folders = BTreeSet::from(["Archive/".to_owned()]);
+    workspace.dispatch_command(WorkspaceCommand::Paste, &context);
+    finish_job(&mut workspace);
+    assert_eq!(entry_name(&workspace, 0), "Archive/notes.txt");
+    assert!(!workspace.has_cut_items());
+    // Without a cut, Paste is left to text fields.
+    assert!(!workspace.paste_items(&context));
+}
+
+#[test]
+fn a_folder_moved_into_itself_stages_nothing_and_says_why() {
+    let fixture = Fixture::new(b"unused.txt");
+    let context = egui::Context::default();
+    let mut workspace = moving_workspace(&fixture, &context);
+    workspace.move_items(
+        vec![RowKey::Folder("Docs/".into())],
+        "Docs/Images".into(),
+        &context,
+    );
+    finish_job(&mut workspace);
+    assert!(!workspace.has_staged_edits());
+    let error = workspace.error.as_deref().unwrap_or_default();
+    assert!(error.contains("into itself"), "{error}");
+}

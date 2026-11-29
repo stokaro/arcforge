@@ -7,6 +7,7 @@ mod filesystem;
 mod jobs;
 mod lifecycle;
 mod listing;
+mod moving;
 mod open_file;
 mod preview_image;
 mod rename;
@@ -114,6 +115,8 @@ pub struct ToolbarState {
     pub can_delete: bool,
     pub can_rename: bool,
     pub can_edit_comment: bool,
+    /// Move items between folders by dragging or with Cut and Paste.
+    pub can_move: bool,
     pub can_undo: bool,
     pub can_redo: bool,
     pub can_save: bool,
@@ -216,9 +219,17 @@ pub struct ArchiveWorkspace {
     selection_anchor: Option<RowKey>,
     inline_rename: Option<rename::InlineRename>,
     comment_draft: Option<comment::CommentDraft>,
+    /// Rows chosen by Cut, moved by the next Paste.
+    cut_items: Option<moving::CutItems>,
     visible_rows: std::ops::Range<usize>,
     #[cfg(feature = "native-capture")]
     capture_entry_menu: Option<(egui::Pos2, egui::Id)>,
+    /// Full paths and rectangles of the contents rows drawn this frame.
+    #[cfg(feature = "native-capture")]
+    capture_rows: Vec<(String, egui::Rect)>,
+    /// The folder that showed drop feedback this frame.
+    #[cfg(feature = "native-capture")]
+    capture_drop_target: Option<String>,
     #[cfg(feature = "native-capture")]
     capture_filename_control: Option<(egui::Rect, egui::Rect)>,
     #[cfg(feature = "native-capture")]
@@ -310,9 +321,14 @@ impl ArchiveWorkspace {
             selection_anchor: None,
             inline_rename: None,
             comment_draft: None,
+            cut_items: None,
             visible_rows: 0..0,
             #[cfg(feature = "native-capture")]
             capture_entry_menu: None,
+            #[cfg(feature = "native-capture")]
+            capture_rows: Vec::new(),
+            #[cfg(feature = "native-capture")]
+            capture_drop_target: None,
             #[cfg(feature = "native-capture")]
             capture_filename_control: None,
             #[cfg(feature = "native-capture")]
@@ -416,6 +432,7 @@ impl ArchiveWorkspace {
                 && supports(ArchiveCapability::Rename)
                 && self.rename_selection_available(),
             can_edit_comment: ready && supports(ArchiveCapability::EditComment),
+            can_move: ready && supports(ArchiveCapability::Rename),
             can_undo: can_history
                 && self
                     .document
@@ -709,6 +726,12 @@ impl ArchiveWorkspace {
                 self.cancel_filename_review()
             }
             WorkspaceCommand::CancelOperation if self.current.is_some() => self.cancel(),
+            // Outside a text field, Cut and Paste move archive items.
+            WorkspaceCommand::Cut if !context.text_edit_focused() && self.document.is_some() => {
+                self.cut_selection(context)
+            }
+            WorkspaceCommand::Paste
+                if !context.text_edit_focused() && self.paste_items(context) => {}
             WorkspaceCommand::Cut => context.send_viewport_cmd(egui::ViewportCommand::RequestCut),
             WorkspaceCommand::Copy => context.send_viewport_cmd(egui::ViewportCommand::RequestCopy),
             WorkspaceCommand::Paste => {
@@ -976,6 +999,27 @@ impl ArchiveWorkspace {
             }) {
                 self.delete_selection(ui.ctx());
             }
+            // Windows and Linux deliver the clipboard shortcuts as events;
+            // macOS sends them through the Edit menu commands.
+            if !self.native_toolbar_attached {
+                let (cut, paste) = ui.input(|input| {
+                    (
+                        input
+                            .events
+                            .iter()
+                            .any(|event| matches!(event, egui::Event::Cut)),
+                        input.events.iter().any(|event| {
+                            matches!(event, egui::Event::Paste(_) | egui::Event::PasteImage(_))
+                        }),
+                    )
+                });
+                if cut {
+                    self.cut_selection(ui.ctx());
+                }
+                if paste {
+                    self.paste_items(ui.ctx());
+                }
+            }
             for (key, mode) in [
                 (egui::Key::Num1, ViewMode::Flat),
                 (egui::Key::Num2, ViewMode::Outline),
@@ -1055,6 +1099,7 @@ impl ArchiveWorkspace {
         } else {
             self.filename_banner(ui);
             self.entries(ui);
+            self.drag_badge(ui.ctx());
         }
         self.open_path_window(ui.ctx());
         self.extraction_window(ui.ctx());
@@ -2966,19 +3011,31 @@ impl ArchiveWorkspace {
                 .file_name()
                 .unwrap_or(OsStr::new("Archive"))
                 .to_string_lossy();
-            if ui
-                .add_enabled(
-                    !self.extraction_active(),
-                    egui::Button::new(bounded_display(&name)).frame(false),
-                )
-                .clicked()
-            {
+            let root = ui.add_enabled(
+                !self.extraction_active(),
+                egui::Button::new(bounded_display(&name)).frame(false),
+            );
+            if root.clicked() {
                 self.navigate(None, ui.ctx());
             }
+            // The navigation bar is a drop target, as in BetterZip: the
+            // archive name for the root and the open folder for itself.
+            let mut dropped = self.folder_drop(ui, &root, &RowKey::Folder(String::new()), "");
             if let Some(folder) = self.folder.clone() {
                 ui.weak("/");
-                ui.add(egui::Label::new(bounded_display(folder.trim_end_matches('/'))).truncate())
+                let label = ui
+                    .add(
+                        egui::Label::new(bounded_display(folder.trim_end_matches('/')))
+                            .truncate()
+                            .sense(egui::Sense::hover()),
+                    )
                     .on_hover_text(escape_display(&folder));
+                dropped = dropped.or_else(|| {
+                    self.folder_drop(ui, &label, &RowKey::Folder(folder.clone()), &folder)
+                });
+            }
+            if let Some((payload, folder)) = dropped {
+                self.drop_payload(&payload, folder, ui.ctx());
             }
             ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
                 ui.weak(match self.view_mode {
@@ -2993,6 +3050,8 @@ impl ArchiveWorkspace {
         #[cfg(feature = "native-capture")]
         {
             self.capture_entry_menu = None;
+            self.capture_rows.clear();
+            self.capture_drop_target = None;
         }
         let document = self.document.clone();
         egui::CentralPanel::default().frame(egui::Frame::NONE.fill(content_color(ui)).inner_margin(6)).show(ui, |ui| {
@@ -3009,6 +3068,7 @@ impl ArchiveWorkspace {
             let mut disclosed = None;
             let mut entered = None;
             let mut opened = None;
+            let mut dropped = None;
             egui::ScrollArea::horizontal().id_salt("contents_horizontal").auto_shrink([false, false]).show(ui, |ui| {
                 let width = ui.available_width().max(600.0);
                 let columns = table_columns(width);
@@ -3044,7 +3104,7 @@ impl ArchiveWorkspace {
                                 let key = row_key(&document, row);
                                 let selected = self.row_selected(&key);
                                 let name = row_display_name(&document, row, self.view_mode);
-                                let (rect, response) = ui.allocate_exact_size(egui::vec2(width, 25.0), egui::Sense::click());
+                                let (rect, response) = ui.allocate_exact_size(egui::vec2(width, 25.0), egui::Sense::click_and_drag());
                                 response.widget_info(|| egui::WidgetInfo::selected(egui::Role::Row, ui.is_enabled(), selected, &name));
                                 let fill = if selected { selection_color() } else if index % 2 == 1 { stripe_color(ui) } else { content_color(ui) };
                                 ui.painter().rect_filled(rect, 0, fill);
@@ -3089,8 +3149,20 @@ impl ArchiveWorkspace {
                                     x += cell_width;
                                 }
                                 let response = response.on_hover_text(row_full_path(&document, row));
+                                #[cfg(feature = "native-capture")]
+                                self.capture_rows.push((row_full_path(&document, row), response.rect));
                                 if editing_name {
                                     continue;
+                                }
+                                if response.drag_started()
+                                    && let Some(payload) = self.drag_payload(&key, index)
+                                {
+                                    response.dnd_set_drag_payload(payload);
+                                }
+                                if let Some(folder) = moving::row_folder(&document, row)
+                                    && let Some(drop) = self.folder_drop(ui, &response, &key, folder)
+                                {
+                                    dropped = Some(drop);
                                 }
                                 if self.entry_context_menu(&response, &document, &key, index) {
                                     continue;
@@ -3113,7 +3185,9 @@ impl ArchiveWorkspace {
                     ui.painter().set(background, table_stripes(ui, scrolling.inner_rect, content_origin_y));
                 });
             });
-            if let Some(folder) = entered {
+            if let Some((payload, folder)) = dropped {
+                self.drop_payload(&payload, folder, ui.ctx());
+            } else if let Some(folder) = entered {
                 self.navigate(Some(folder), ui.ctx());
             } else if let Some(folder) = disclosed {
                 self.toggle_folder(folder, ui.ctx());

@@ -22,6 +22,11 @@ pub(super) enum EditAction {
         key: RowKey,
         name: String,
     },
+    /// Move files and folders into `destination` (empty for the root).
+    Move {
+        keys: Vec<RowKey>,
+        destination: String,
+    },
     /// Stage a replacement archive comment; an empty string removes it.
     Comment(String),
     Undo,
@@ -75,10 +80,11 @@ struct ConvertedEntry {
     after: Utf8Conversion,
 }
 
+/// Folder paths that a rename or move changed, each ending in a slash. The
+/// open folder, expanded folders and selection follow them.
 #[derive(Clone)]
 pub(super) struct FolderRelocation {
-    from: Arc<str>,
-    to: Arc<str>,
+    moves: Arc<[(Arc<str>, Arc<str>)]>,
 }
 
 impl FolderRelocation {
@@ -88,22 +94,66 @@ impl FolderRelocation {
             || format!("{name}/"),
             |(parent, _)| format!("{parent}/{name}/"),
         );
+        Self::from_moves(vec![(format!("{old}/"), to)])
+    }
+
+    /// Folders moved into `destination` (empty for the root). Folders inside
+    /// another moved folder follow it and need no entry of their own.
+    pub fn moved<'a>(folders: impl IntoIterator<Item = &'a str>, destination: &str) -> Self {
+        let folders = folders
+            .into_iter()
+            .map(|folder| format!("{}/", folder.trim_end_matches('/')))
+            .collect::<Vec<_>>();
+        let moves = folders
+            .iter()
+            .filter(|folder| {
+                !folders
+                    .iter()
+                    .any(|other| other.len() < folder.len() && folder.starts_with(other.as_str()))
+            })
+            .map(|folder| {
+                let name = folder
+                    .trim_end_matches('/')
+                    .rsplit_once('/')
+                    .map_or(folder.trim_end_matches('/'), |(_, name)| name);
+                let to = if destination.is_empty() {
+                    format!("{name}/")
+                } else {
+                    format!("{}/{name}/", destination.trim_end_matches('/'))
+                };
+                (folder.clone(), to)
+            })
+            .collect();
+        Self::from_moves(moves)
+    }
+
+    fn from_moves(moves: Vec<(String, String)>) -> Self {
         Self {
-            from: Arc::from(format!("{old}/")),
-            to: Arc::from(to),
+            moves: moves
+                .into_iter()
+                .map(|(from, to)| (Arc::from(from), Arc::from(to)))
+                .collect(),
         }
     }
 
     fn reversed(&self) -> Self {
         Self {
-            from: self.to.clone(),
-            to: self.from.clone(),
+            moves: self
+                .moves
+                .iter()
+                .map(|(from, to)| (to.clone(), from.clone()))
+                .collect(),
         }
     }
 
     pub fn remap(&self, path: &str) -> String {
-        path.strip_prefix(&*self.from)
-            .map_or_else(|| path.to_owned(), |suffix| format!("{}{suffix}", self.to))
+        self.moves
+            .iter()
+            .find_map(|(from, to)| {
+                path.strip_prefix(&**from)
+                    .map(|suffix| format!("{to}{suffix}"))
+            })
+            .unwrap_or_else(|| path.to_owned())
     }
 }
 
