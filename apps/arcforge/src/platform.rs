@@ -94,14 +94,19 @@ pub(crate) struct NativeShell {
     /// The choice in the last Win32 context menu, once it closed.
     #[cfg(windows)]
     menu_answer: std::rc::Rc<std::cell::Cell<Option<Option<usize>>>>,
-    /// Closes an open native context menu as dismissed once it returns true.
+    /// Makes the dismiss check for a native context menu as it opens; the
+    /// menu closes as dismissed once that check returns true.
     #[cfg(feature = "native-capture")]
-    menu_dismiss: Option<std::rc::Rc<dyn Fn() -> bool>>,
+    menu_dismiss: Option<std::rc::Rc<MenuDismiss>>,
 }
+
+/// Builds the dismiss check for one menu.
+#[cfg(feature = "native-capture")]
+pub(crate) type MenuDismiss = dyn Fn() -> Box<dyn Fn() -> bool>;
 
 impl NativeShell {
     #[cfg(feature = "native-capture")]
-    pub(crate) fn set_context_menu_dismiss(&mut self, dismiss: std::rc::Rc<dyn Fn() -> bool>) {
+    pub(crate) fn set_context_menu_dismiss(&mut self, dismiss: std::rc::Rc<MenuDismiss>) {
         self.menu_dismiss = Some(dismiss);
     }
 
@@ -109,9 +114,8 @@ impl NativeShell {
     #[cfg(any(target_os = "macos", windows))]
     fn menu_dismiss(&self) -> Option<Box<dyn Fn() -> bool>> {
         #[cfg(feature = "native-capture")]
-        if let Some(dismiss) = &self.menu_dismiss {
-            let dismiss = dismiss.clone();
-            return Some(Box::new(move || dismiss()));
+        if let Some(make) = &self.menu_dismiss {
+            return Some(make());
         }
         None
     }

@@ -48,16 +48,32 @@ pub(crate) fn run(options: Options) -> ExitCode {
                 .directory
                 .join("filename-preferences")
                 .join("filename-decisions.json");
-            // The observer has captured the native row menu once it
-            // acknowledges that scene; the menu then closes as dismissed.
-            let menu_captured = options
-                .directory
-                .join(format!("{}.continue", Scene::EntryMenu.name()));
+            // The observer has captured a native menu once it acknowledges
+            // the scene that opened it; the menu then closes as dismissed.
+            // The check is bound to that scene, so an acknowledgement left
+            // from an earlier scene does not close a later menu.
+            let current_scene = std::rc::Rc::new(std::cell::Cell::new(0));
             let mut native_shell = crate::platform::NativeShell::default();
-            native_shell.set_context_menu_dismiss(std::rc::Rc::new(move || {
-                menu_captured.try_exists().unwrap_or(false)
-            }));
-            let capture = Session::new(options.directory, context.egui_ctx.clone(), app_outcome)?;
+            native_shell.set_context_menu_dismiss({
+                let current_scene = std::rc::Rc::clone(&current_scene);
+                let directory = options.directory.clone();
+                std::rc::Rc::new(move || -> Box<dyn Fn() -> bool> {
+                    let acknowledged = Scene::ALL
+                        .get(current_scene.get())
+                        .map(|scene| directory.join(format!("{}.continue", scene.name())));
+                    Box::new(move || {
+                        acknowledged
+                            .as_ref()
+                            .is_some_and(|path| path.try_exists().unwrap_or(false))
+                    })
+                })
+            });
+            let capture = Session::new(
+                options.directory,
+                context.egui_ctx.clone(),
+                app_outcome,
+                current_scene,
+            )?;
             let mut workspace = arcforge_ui_egui::ArchiveWorkspace::new(Some(options.archive));
             crate::platform::install_alerts(&mut workspace);
             workspace.capture_filename_preferences(preferences);
@@ -108,6 +124,8 @@ enum Phase {
 pub(crate) struct Session {
     started: Instant,
     scene_index: usize,
+    /// The scene index shared with the native shell's menu dismiss check.
+    current_scene: std::rc::Rc<std::cell::Cell<usize>>,
     phase: Phase,
     events: Receiver<Event>,
     event_sender: SyncSender<Event>,
@@ -131,7 +149,12 @@ pub(crate) struct Session {
 }
 
 impl Session {
-    fn new(directory: PathBuf, context: egui::Context, outcome: Outcome) -> std::io::Result<Self> {
+    fn new(
+        directory: PathBuf,
+        context: egui::Context,
+        outcome: Outcome,
+        current_scene: std::rc::Rc<std::cell::Cell<usize>>,
+    ) -> std::io::Result<Self> {
         // Keep the runner's initial pointer off the rows and their tooltips.
         context.send_viewport_cmd(egui::ViewportCommand::CursorPosition(egui::pos2(2.0, 2.0)));
         let saved_copy = directory
@@ -160,6 +183,7 @@ impl Session {
         Ok(Self {
             started: Instant::now(),
             scene_index: 0,
+            current_scene,
             phase: Phase::Preparing,
             events,
             event_sender,
@@ -260,6 +284,7 @@ impl Session {
                             .push_back(egui::Event::PointerMoved(egui::pos2(2.0, 2.0)));
                     }
                     self.scene_index += 1;
+                    self.current_scene.set(self.scene_index);
                     if self.scene_index == Scene::ALL.len() {
                         self.finish(Ok(()), context);
                         return;
@@ -1074,6 +1099,7 @@ mod tests {
             PathBuf::from("unused-native-history-capture/shots"),
             context,
             Outcome::default(),
+            std::rc::Rc::default(),
         )
         .unwrap();
         for redo in [false, true] {

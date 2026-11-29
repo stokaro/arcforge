@@ -435,12 +435,12 @@ impl ArchiveWorkspace {
             spring: None,
             pending_drop: None,
             visible_rows: 0..0,
-            #[cfg(feature = "native-capture")]
             native_context_menus: false,
             context_menu: None,
             drawn_menu: None,
             selected_row_rect: None,
             list_rect: None,
+            #[cfg(feature = "native-capture")]
             capture_entry_menu: None,
             #[cfg(feature = "native-capture")]
             capture_rows: Vec::new(),

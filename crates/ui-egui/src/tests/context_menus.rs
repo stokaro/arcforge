@@ -219,7 +219,11 @@ fn shift_f10_and_the_menu_key_open_the_row_menu_for_the_selection_off_macos() {
             assert!(menu.is_none());
         } else {
             let menu = menu.unwrap_or_else(|| panic!("{key:?} opens the menu"));
-            assert_eq!(titles(&menu.entries)[0], "Open in Default App");
+            // The selected row's menu, not the folder menu.
+            assert!(
+                titles(&menu.entries).contains(&"Delete Selected"),
+                "{key:?}"
+            );
         }
     }
 }
