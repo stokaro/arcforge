@@ -278,6 +278,8 @@ pub struct ArchiveWorkspace {
     comment_draft: Option<comment::CommentDraft>,
     /// Rows chosen by Cut, moved by the next Paste.
     cut_items: Option<moving::CutItems>,
+    /// The collapsed folder a drag rests on, which opens after a delay.
+    spring: Option<moving::Spring>,
     visible_rows: std::ops::Range<usize>,
     #[cfg(feature = "native-capture")]
     capture_entry_menu: Option<(egui::Pos2, egui::Id)>,
@@ -287,6 +289,9 @@ pub struct ArchiveWorkspace {
     /// The folder that showed drop feedback this frame.
     #[cfg(feature = "native-capture")]
     capture_drop_target: Option<String>,
+    /// The rows inside the destination outline, in row order.
+    #[cfg(feature = "native-capture")]
+    capture_drop_group: Vec<String>,
     #[cfg(feature = "native-capture")]
     capture_filename_control: Option<(egui::Rect, egui::Rect)>,
     #[cfg(feature = "native-capture")]
@@ -381,6 +386,7 @@ impl ArchiveWorkspace {
             created_folder: None,
             comment_draft: None,
             cut_items: None,
+            spring: None,
             visible_rows: 0..0,
             #[cfg(feature = "native-capture")]
             capture_entry_menu: None,
@@ -388,6 +394,8 @@ impl ArchiveWorkspace {
             capture_rows: Vec::new(),
             #[cfg(feature = "native-capture")]
             capture_drop_target: None,
+            #[cfg(feature = "native-capture")]
+            capture_drop_group: Vec::new(),
             #[cfg(feature = "native-capture")]
             capture_filename_control: None,
             #[cfg(feature = "native-capture")]
@@ -3339,6 +3347,7 @@ impl ArchiveWorkspace {
             self.capture_entry_menu = None;
             self.capture_rows.clear();
             self.capture_drop_target = None;
+            self.capture_drop_group.clear();
         }
         let document = self.document.clone();
         egui::CentralPanel::default().frame(egui::Frame::NONE.fill(content_color(ui)).inner_margin(6)).show(ui, |ui| {
@@ -3356,6 +3365,14 @@ impl ArchiveWorkspace {
             let mut entered = None;
             let mut opened = None;
             let mut dropped = None;
+            // Drop feedback: the folder a drag would drop into, the hovered
+            // row, the visible rows with their paths, and a collapsed folder
+            // the drag rests on.
+            let mut drop_target: Option<String> = None;
+            let mut hovered_row: Option<egui::Rect> = None;
+            let mut row_paths: Vec<(egui::Rect, String)> = Vec::new();
+            let mut spring_hover: Option<String> = None;
+            let mut spring_open = None;
             egui::ScrollArea::horizontal().id_salt("contents_horizontal").auto_shrink([false, false]).show(ui, |ui| {
                 let width = ui.available_width().max(600.0);
                 let columns = table_columns(width);
@@ -3386,6 +3403,27 @@ impl ArchiveWorkspace {
                     let scrolling = scrolling.show_rows(ui, 25.0, self.rows.len(), |ui, range| {
                             self.visible_rows = range.clone();
                             content_origin_y = ui.max_rect().top() - range.start as f32 * 25.0;
+                            // A drag held at the top or bottom edge scrolls the
+                            // list, once it has moved there from where it began.
+                            if egui::DragAndDrop::has_payload_of_type::<moving::MovePayload>(ui.ctx())
+                                && let Some(pointer) = ui.ctx().pointer_latest_pos()
+                                && ui.clip_rect().x_range().contains(pointer.x)
+                            {
+                                let clip = ui.clip_rect();
+                                let dt = ui.input(|input| input.stable_dt);
+                                let delta = moving::edge_scroll(pointer.y, clip.top(), clip.bottom(), dt);
+                                let origin = ui.input(|input| input.pointer.press_origin());
+                                let moved = origin.is_none_or(|origin| {
+                                    moving::edge_scroll(origin.y, clip.top(), clip.bottom(), dt) == 0.0
+                                        || (pointer.y - origin.y).abs() >= 8.0
+                                });
+                                if delta != 0.0 && moved {
+                                    // No animation, so scrolling stops as soon as the
+                                    // pointer leaves the edge.
+                                    ui.scroll_with_delta_animation(egui::vec2(0.0, delta), egui::style::ScrollAnimation::none());
+                                    ui.ctx().request_repaint();
+                                }
+                            }
                             for index in range {
                                 let row = self.rows[index];
                                 let key = row_key(&document, row);
@@ -3440,6 +3478,7 @@ impl ArchiveWorkspace {
                                 let response = response.on_hover_text(row_full_path(&document, row));
                                 #[cfg(feature = "native-capture")]
                                 self.capture_rows.push((row_full_path(&document, row), response.rect));
+                                row_paths.push((response.rect, row.folder.map_or_else(|| entry.map(|entry| entry.name.display.clone()).unwrap_or_default(), |folder| document.folders[folder].clone())));
                                 if editing_name {
                                     continue;
                                 }
@@ -3448,10 +3487,28 @@ impl ArchiveWorkspace {
                                 {
                                     response.dnd_set_drag_payload(payload);
                                 }
-                                if let Some(folder) = moving::row_folder(&document, row)
-                                    && let Some(drop) = self.folder_drop(ui, &response, folder)
+                                // In the outline a file row hands a drop to its
+                                // folder; the flat list has no visible folders.
+                                let target = if self.view_mode == ViewMode::Outline {
+                                    Some(moving::row_drop_folder(&document, row))
+                                } else {
+                                    moving::row_folder(&document, row).map(str::to_owned)
+                                };
+                                if let Some(target) = target
+                                    && self.drop_hovered(&response, &target)
                                 {
-                                    dropped = Some(drop);
+                                    if let Some(folder) = row.folder
+                                        && self.view_mode == ViewMode::Outline
+                                        && self.query.is_empty()
+                                        && !self.expanded_folders.contains(&document.folders[folder])
+                                    {
+                                        spring_hover = Some(document.folders[folder].clone());
+                                    }
+                                    if let Some(drop) = self.released_drop(&response, &target) {
+                                        dropped = Some(drop);
+                                    }
+                                    hovered_row = Some(response.rect);
+                                    drop_target = Some(target);
                                 }
                                 if self.entry_context_menu(&response, &document, &key, index) {
                                     continue;
@@ -3472,10 +3529,54 @@ impl ArchiveWorkspace {
                             }
                         });
                     ui.painter().set(background, table_stripes(ui, scrolling.inner_rect, content_origin_y));
+                    let list = scrolling.inner_rect;
+                    // The empty space below the rows takes a drop into the
+                    // open folder.
+                    let rows_bottom = row_paths.last().map_or(list.top(), |(rect, _)| rect.bottom()).max(list.top());
+                    if rows_bottom < list.bottom() - 1.0 {
+                        let empty = egui::Rect::from_min_max(egui::pos2(list.left(), rows_bottom), list.max);
+                        let response = ui.interact(empty, ui.scope_id().with("contents_empty_drop"), egui::Sense::hover());
+                        let open = self.folder.clone().unwrap_or_default();
+                        if self.drop_hovered(&response, &open) {
+                            if let Some(drop) = self.released_drop(&response, &open) {
+                                dropped = Some(drop);
+                            }
+                            hovered_row = None;
+                            drop_target = Some(open);
+                        }
+                    }
+                    // Outline the destination: the folder row with its visible
+                    // rows, or the whole list for the open folder.
+                    if let Some(target) = &drop_target {
+                        let key = moving::folder_key(target);
+                        let open = moving::folder_key(self.folder.as_deref().unwrap_or_default());
+                        let group = if self.view_mode == ViewMode::Flat {
+                            hovered_row
+                        } else if key.is_empty() || key == open {
+                            None
+                        } else {
+                            row_paths.iter().filter(|(_, path)| path.starts_with(&key)).map(|(rect, _)| *rect).reduce(|a, b| a.union(b))
+                        };
+                        let outline = group.map_or(list, |rect| rect.intersect(list));
+                        ui.painter().rect_stroke(outline.shrink(1.0), 4, egui::Stroke::new(2.0, selection_color()), egui::StrokeKind::Inside);
+                        #[cfg(feature = "native-capture")]
+                        {
+                            self.capture_drop_group = row_paths.iter().filter(|(rect, _)| outline.contains(rect.center())).map(|(_, path)| path.clone()).collect();
+                        }
+                    }
+                    let now = ui.input(|input| input.time);
+                    let step = moving::spring_step(self.spring.as_ref(), spring_hover.as_deref(), now);
+                    self.spring = step.next;
+                    if let Some(wait) = step.wait {
+                        ui.ctx().request_repaint_after_secs(wait as f32);
+                    }
+                    spring_open = step.open;
                 });
             });
             if let Some((payload, folder)) = dropped {
                 self.drop_payload(&payload, folder, ui.ctx());
+            } else if let Some(folder) = spring_open {
+                self.toggle_folder(folder, ui.ctx());
             } else if let Some(folder) = entered {
                 self.navigate(Some(folder), ui.ctx());
             } else if let Some(folder) = disclosed {

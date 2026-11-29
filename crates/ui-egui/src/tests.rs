@@ -4795,4 +4795,5 @@ mod new_folder {
     }
 }
 
+mod drag_targets;
 mod extraction_sheet;

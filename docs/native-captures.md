@@ -169,6 +169,12 @@ were added in a later evidence-only documentation update. See the
 [verification record](verification/zip-filename-evidence.md#native-acceptance) for
 the source-tree equivalence, runtime coverage and remaining evidence limits.
 
+Scene 32 drags `README.txt` onto the collapsed `Documents` folder and holds it
+there. The scene is ready only after the folder has opened under the held drag
+(spring-loading) and the outline holds the folder row and its rows; the record
+lists those rows as `drop_group`. Scene 33 releases the button over the folder.
+On macOS its native-window image shows "Edited" under the document name.
+
 Readiness depends on the selected entry, snapshot identity, finished worker,
 matching preview, CRC verification, and a prepared image texture where relevant.
 The capture feature parks the pointer over blank workspace padding.

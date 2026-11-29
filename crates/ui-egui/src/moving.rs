@@ -1,6 +1,14 @@
 //! Moving files and folders between folders of the archive. BetterZip uses
 //! the navigation bar and folders as drop targets, and has Cut and Paste in
 //! the Edit menu. Both stage one undo step through the shared core plan.
+//!
+//! In the outline every row is a drop target, as in Finder's list view: a
+//! folder row takes the drop itself and a file row hands it to its folder.
+//! The empty space below the rows takes it into the open folder. A collapsed
+//! folder that a drag rests on opens (spring-loading), and a drag held at the
+//! top or bottom edge scrolls the list. ArcForge sorts its rows by column, so
+//! it outlines the destination folder instead of drawing an insertion line
+//! between rows, which would suggest an order that does not exist.
 
 use std::collections::BTreeSet;
 use std::sync::{Arc, Weak};
@@ -17,6 +25,88 @@ pub(super) struct MovePayload {
     keys: Vec<RowKey>,
     /// The dragged folders' paths, which cannot receive the drop.
     folders: BTreeSet<String>,
+    /// The folders the dragged items are in, `""` for the root. A folder
+    /// that already holds every dragged item is not a destination.
+    parents: BTreeSet<String>,
+}
+
+/// How long a drag rests on a collapsed folder before it opens. macOS's
+/// spring-loading delay setting ranges from about a quarter second to two
+/// seconds; this is near its default.
+pub(super) const SPRING_DELAY: f64 = 0.7;
+
+/// A collapsed folder that a drag rests on, and since when.
+#[derive(Clone, Debug, PartialEq)]
+pub(super) struct Spring {
+    pub folder: String,
+    pub since: f64,
+}
+
+/// What the spring-loading timer does in a frame where the drag rests on
+/// the collapsed folder `hovered`, or on none.
+#[derive(Debug, PartialEq)]
+pub(super) struct SpringStep {
+    pub next: Option<Spring>,
+    /// The folder to open now.
+    pub open: Option<String>,
+    /// Seconds until the folder opens, for a repaint.
+    pub wait: Option<f64>,
+}
+
+pub(super) fn spring_step(current: Option<&Spring>, hovered: Option<&str>, now: f64) -> SpringStep {
+    let Some(hovered) = hovered else {
+        return SpringStep {
+            next: None,
+            open: None,
+            wait: None,
+        };
+    };
+    match current {
+        Some(spring) if spring.folder == hovered => {
+            let rested = now - spring.since;
+            if rested >= SPRING_DELAY {
+                SpringStep {
+                    next: None,
+                    open: Some(hovered.to_owned()),
+                    wait: None,
+                }
+            } else {
+                SpringStep {
+                    next: Some(spring.clone()),
+                    open: None,
+                    wait: Some(SPRING_DELAY - rested),
+                }
+            }
+        }
+        _ => SpringStep {
+            next: Some(Spring {
+                folder: hovered.to_owned(),
+                since: now,
+            }),
+            open: None,
+            wait: Some(SPRING_DELAY),
+        },
+    }
+}
+
+/// Height of the band at the top and bottom of the list where a drag
+/// scrolls it.
+const EDGE: f32 = 28.0;
+/// Scrolling speed at the very edge, in points per second.
+const EDGE_SPEED: f32 = 900.0;
+
+/// How far to scroll the list in one frame of `dt` seconds while a drag is
+/// at `pointer_y`: positive scrolls toward the top. The band reaches a
+/// little past the list, so a pointer over the header also scrolls up.
+pub(super) fn edge_scroll(pointer_y: f32, top: f32, bottom: f32, dt: f32) -> f32 {
+    let step = EDGE_SPEED * dt.clamp(0.0, 0.05);
+    if (top - EDGE..top + EDGE).contains(&pointer_y) {
+        step * ((top + EDGE - pointer_y) / EDGE).min(1.0)
+    } else if (bottom - EDGE..=bottom + EDGE).contains(&pointer_y) {
+        -step * ((pointer_y - (bottom - EDGE)) / EDGE).min(1.0)
+    } else {
+        0.0
+    }
 }
 
 impl MovePayload {
@@ -72,29 +162,65 @@ impl ArchiveWorkspace {
             self.select_row(index, egui::Modifiers::NONE);
         }
         let keys = self.selected_keys();
-        let folders = dragged_folders(self.document.as_ref()?, &keys);
+        let document = self.document.as_ref()?;
+        let folders = dragged_folders(document, &keys);
+        let parents = keys
+            .iter()
+            .filter_map(|key| key_path(document, key))
+            .map(|path| parent_folder(&path).to_owned())
+            .collect();
         (!keys.is_empty()).then_some(MovePayload {
             generation: self.generation,
             keys,
             folders,
+            parents,
         })
     }
 
-    /// Paint drop feedback on a folder row and return a drop onto it.
+    /// Whether a drag hovering `response` can drop into `folder`.
+    pub(super) fn drop_hovered(&self, response: &egui::Response, folder: &str) -> bool {
+        response
+            .dnd_hover_payload::<MovePayload>()
+            .is_some_and(|payload| self.accepts(&payload, folder))
+    }
+
+    /// A dragged folder, a folder inside one, and a folder that already holds
+    /// every dragged item cannot take the drop.
+    pub(super) fn accepts(&self, payload: &MovePayload, folder: &str) -> bool {
+        let folder = folder_key(folder);
+        payload.generation == self.generation
+            && !inside_any(&payload.folders, &folder)
+            && payload.parents.iter().any(|parent| *parent != folder)
+    }
+
+    /// The drop onto `response` into `folder`, if the pointer was released
+    /// there and `folder` can take it.
+    pub(super) fn released_drop(
+        &mut self,
+        response: &egui::Response,
+        folder: &str,
+    ) -> Option<(Arc<MovePayload>, String)> {
+        if !self.drop_hovered(response, folder) {
+            return None;
+        }
+        #[cfg(feature = "native-capture")]
+        {
+            self.capture_drop_target = Some(folder.trim_end_matches('/').to_owned());
+        }
+        response
+            .dnd_release_payload::<MovePayload>()
+            .map(|payload| (payload, folder.trim_end_matches('/').to_owned()))
+    }
+
+    /// Paint drop feedback on a path bar item and return a drop onto it.
     pub(super) fn folder_drop(
         &mut self,
         ui: &egui::Ui,
         response: &egui::Response,
         folder: &str,
     ) -> Option<(Arc<MovePayload>, String)> {
-        let hovered = response.dnd_hover_payload::<MovePayload>()?;
-        // A dragged folder, or a folder inside one, cannot take the drop.
-        if hovered.generation != self.generation || inside_any(&hovered.folders, folder) {
+        if !self.drop_hovered(response, folder) {
             return None;
-        }
-        #[cfg(feature = "native-capture")]
-        {
-            self.capture_drop_target = Some(folder.trim_end_matches('/').to_owned());
         }
         ui.painter().rect_stroke(
             response.rect.shrink(1.0),
@@ -102,9 +228,7 @@ impl ArchiveWorkspace {
             egui::Stroke::new(2.0, super::selection_color()),
             egui::StrokeKind::Inside,
         );
-        response
-            .dnd_release_payload::<MovePayload>()
-            .map(|payload| (payload, folder.trim_end_matches('/').to_owned()))
+        self.released_drop(response, folder)
     }
 
     /// Show what is being dragged next to the pointer.
@@ -250,6 +374,34 @@ pub(super) fn row_folder(document: &PreparedDocument, row: ViewRow) -> Option<&s
     entry.is_directory.then_some(entry.name.display.as_str())
 }
 
+/// The folder a drop on `row` goes into in the outline: a folder row itself,
+/// or the folder that holds a file row, `""` for the root.
+pub(super) fn row_drop_folder(document: &PreparedDocument, row: ViewRow) -> String {
+    if let Some(folder) = row_folder(document, row) {
+        return folder_key(folder);
+    }
+    row.entry
+        .map(|entry| parent_folder(&document.snapshot.entries[entry].name.display).to_owned())
+        .unwrap_or_default()
+}
+
+/// The folder that holds `path`, ending in a slash, or `""` for the root.
+fn parent_folder(path: &str) -> &str {
+    let path = path.trim_end_matches('/');
+    path.rfind('/').map_or("", |slash| &path[..=slash])
+}
+
+/// A folder path in the form the drop checks compare: ending in a slash, or
+/// `""` for the root.
+pub(super) fn folder_key(folder: &str) -> String {
+    let folder = folder.trim_end_matches('/');
+    if folder.is_empty() {
+        String::new()
+    } else {
+        format!("{folder}/")
+    }
+}
+
 /// The folder paths among `keys`, each ending in a slash.
 fn dragged_folders(document: &PreparedDocument, keys: &[RowKey]) -> BTreeSet<String> {
     keys.iter()
@@ -282,6 +434,56 @@ fn key_path(document: &PreparedDocument, key: &RowKey) -> Option<String> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_folder_opens_after_the_drag_rests_on_it() {
+        let first = spring_step(None, Some("Docs/"), 1.0);
+        assert_eq!(first.open, None);
+        assert_eq!(first.wait, Some(SPRING_DELAY));
+        let spring = first.next.expect("timer started");
+        assert_eq!(spring.since, 1.0);
+        let waiting = spring_step(Some(&spring), Some("Docs/"), 1.5);
+        assert_eq!(waiting.open, None);
+        assert!((waiting.wait.unwrap() - 0.2).abs() < 1e-9);
+        assert_eq!(waiting.next.as_ref(), Some(&spring));
+        let opened = spring_step(Some(&spring), Some("Docs/"), 1.0 + SPRING_DELAY);
+        assert_eq!(opened.open.as_deref(), Some("Docs/"));
+        assert_eq!(opened.next, None);
+        // Moving to another folder restarts the timer; leaving cancels it.
+        let moved = spring_step(Some(&spring), Some("Images/"), 1.6);
+        assert_eq!(moved.open, None);
+        assert_eq!(moved.next.unwrap().since, 1.6);
+        assert_eq!(spring_step(Some(&spring), None, 1.6).next, None);
+    }
+
+    #[test]
+    fn a_drag_at_the_edge_scrolls_faster_closer_to_it() {
+        let dt = 1.0 / 60.0;
+        assert_eq!(edge_scroll(300.0, 100.0, 500.0, dt), 0.0);
+        let near_top = edge_scroll(120.0, 100.0, 500.0, dt);
+        let at_top = edge_scroll(100.0, 100.0, 500.0, dt);
+        assert!(near_top > 0.0 && at_top > near_top, "{near_top} {at_top}");
+        // Over the header, just above the list, it keeps scrolling up.
+        assert_eq!(edge_scroll(90.0, 100.0, 500.0, dt), at_top);
+        let near_bottom = edge_scroll(480.0, 100.0, 500.0, dt);
+        assert!(near_bottom < 0.0);
+        assert_eq!(edge_scroll(600.0, 100.0, 500.0, dt), 0.0);
+        // A long frame does not jump.
+        assert_eq!(
+            edge_scroll(100.0, 100.0, 500.0, 2.0),
+            edge_scroll(100.0, 100.0, 500.0, 0.05)
+        );
+    }
+
+    #[test]
+    fn a_file_row_drops_into_its_folder() {
+        assert_eq!(parent_folder("Docs/guide.txt"), "Docs/");
+        assert_eq!(parent_folder("Docs/Images/"), "Docs/");
+        assert_eq!(parent_folder("notes.txt"), "");
+        assert_eq!(folder_key("Docs"), "Docs/");
+        assert_eq!(folder_key("Docs/"), "Docs/");
+        assert_eq!(folder_key(""), "");
+    }
 
     #[test]
     fn a_folder_inside_a_dragged_folder_is_covered() {

@@ -739,6 +739,8 @@ fn scene_metadata(
             value["archive_name"] = json!(moved.archive_name);
             value["dragged_rows"] = json!(moved.dragged);
             value["drop_target"] = json!(moved.drop_target);
+            value["drop_target_expanded"] = json!(moved.drop_target_expanded);
+            value["drop_group"] = json!(moved.drop_group);
             value["moved_entry"] = json!(moved.moved_entry);
             value["pending_renames"] = json!(moved.pending_renames);
             value["document_dirty"] = json!(moved.dirty);
