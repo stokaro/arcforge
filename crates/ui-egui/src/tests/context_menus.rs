@@ -870,21 +870,6 @@ fn no_row_tooltip_shows_under_an_open_context_menu() {
         1,
     );
     workspace.take_context_menu().expect("a menu request");
-    // The macOS shell moves the pointer away and back as it releases the
-    // button, then the pointer rests on the row while the menu is open.
-    let mut output = native_workspace_frame(
-        &context,
-        &mut workspace,
-        size,
-        4,
-        vec![
-            egui::Event::PointerMoved(egui::pos2(-10_000.0, -10_000.0)),
-            egui::Event::PointerMoved(label.center()),
-        ],
-    );
-    for frame in 5..25 {
-        output = native_workspace_frame(&context, &mut workspace, size, frame, vec![]);
-    }
     let document = workspace.document.clone().unwrap();
     let notes = workspace
         .rows
@@ -904,15 +889,32 @@ fn no_row_tooltip_shows_under_an_open_context_menu() {
             _ => 0,
         }
     }
-    let painted: usize = output
-        .shapes
-        .iter()
-        .map(|shape| count(&shape.shape, &notes))
-        .sum();
-    // The row paints its name once; a tooltip would paint the path again.
-    let row_paints_path = usize::from(notes == "notes.txt");
+    let painted = |output: &egui::FullOutput| -> usize {
+        output
+            .shapes
+            .iter()
+            .map(|shape| count(&shape.shape, &notes))
+            .sum()
+    };
+    // The macOS shell moves the pointer away and back as it releases the
+    // button, then the pointer rests on the row while the menu is open.
+    let mut output = native_workspace_frame(
+        &context,
+        &mut workspace,
+        size,
+        4,
+        vec![
+            egui::Event::PointerMoved(egui::pos2(-10_000.0, -10_000.0)),
+            egui::Event::PointerMoved(label.center()),
+        ],
+    );
+    let before = painted(&output);
+    for frame in 5..25 {
+        output = native_workspace_frame(&context, &mut workspace, size, frame, vec![]);
+    }
     assert_eq!(
-        painted, row_paints_path,
+        painted(&output),
+        before,
         "the row's tooltip is painted under the menu"
     );
 }
