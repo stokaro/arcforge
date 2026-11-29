@@ -343,7 +343,7 @@ separately from a file chooser:
   child windows. The helper reads them through UI Automation and requires
   exactly **Save**, **Don't Save** and **Cancel**, left to right, whose
   automation IDs carry the control IDs 100, 101 and 2: the custom buttons of
-  `arcforge-platform-windows` and the system Cancel button (`IDCANCEL`). The
+  `arcforge-platform-windows`, with Cancel last under the `IDCANCEL` ID. The
   dialog must have a `DirectUIHWND` child, the buttons must belong to the
   ArcForge process, and each automation ID must be `CommandButton_` followed
   by the control ID. A failed check lists every button UI Automation

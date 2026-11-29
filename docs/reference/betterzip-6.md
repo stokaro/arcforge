@@ -140,8 +140,11 @@ platform's own save prompt rather than one shared layout.
 - Windows: ArcForge calls `TaskDialogIndirect` itself, as Notepad's save
   prompt looks. The question is the main instruction in the larger font, the
   consequence sits below it, and the caption is "ArcForge". Save and Don't
-  Save have access keys (Alt+S, Alt+N); the system Cancel button follows them
-  in the user's language and Escape chooses it. A save prompt has no icon;
+  Save have access keys (Alt+S, Alt+N); Cancel follows them and Escape
+  chooses it. Cancel is ArcForge's own button with the `IDCANCEL` ID: the
+  system's Cancel would be in the Windows display language next to English
+  buttons. Return chooses Save in a save prompt and Cancel in Discard and
+  Revert, so it never loses data. A save prompt has no icon;
   Discard and Revert, which lose data, keep the warning icon. rfd could set
   none of this. The issue proposed the archive name in the caption; Notepad
   and WordPad use the application name alone, so ArcForge does too.
@@ -150,9 +153,10 @@ platform's own save prompt rather than one shared layout.
   left to right, the order of libadwaita's own save example, so the action
   that keeps the user's work is last. An older layout (Don't Save, Cancel,
   Save) appears in GTK 3 applications; the libadwaita order matches the
-  dialog zenity actually draws. zenity cannot style Save as the suggested
-  action, make it the default, or attach the alert to the ArcForge window;
-  those parts of #172 need a GTK helper.
+  dialog zenity actually draws. zenity 3 shows the question in the body under
+  the caption "ArcForge". zenity cannot style Save as the suggested action,
+  make it the default, drop its question icon, or attach the alert to the
+  ArcForge window; those parts of #172 need a GTK helper.
 - macOS keeps rfd's AppKit sheet, which already follows the HIG.
 
 The current arrangement, first derived from the BetterZip main-window image, is ArcForge's baseline. Change it only through a recorded design decision:

@@ -8,10 +8,11 @@ presentation, such as the native context menus in #162, belongs here too.
 
 The task dialog shows the question as the main instruction in the larger
 font and the consequence below it. Buttons carry access keys (`&Save`,
-`Do&n't Save`), the system Cancel button follows them in the user's language,
-Enter chooses the first button and Escape or the close box cancels. Save
-prompts have no icon; Discard and Revert, which lose changes, show the
-warning icon.
+`Do&n't Save`). Cancel follows them as a custom button with the `IDCANCEL`
+ID, so its label is in the alert's language rather than the system's.
+Enter chooses the first button, or Cancel when the choice loses changes;
+Escape or the close box cancels. Save prompts have no icon; Discard and
+Revert show the warning icon.
 
 ## Audited unsafe scope
 

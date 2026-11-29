@@ -7,8 +7,7 @@
 use windows_sys::Win32::Foundation::HWND;
 use windows_sys::Win32::UI::Controls::{
     TASKDIALOG_BUTTON, TASKDIALOGCONFIG, TASKDIALOGCONFIG_0, TASKDIALOGCONFIG_1, TD_WARNING_ICON,
-    TDCBF_CANCEL_BUTTON, TDF_ALLOW_DIALOG_CANCELLATION, TDF_POSITION_RELATIVE_TO_WINDOW,
-    TaskDialogIndirect,
+    TDF_ALLOW_DIALOG_CANCELLATION, TDF_POSITION_RELATIVE_TO_WINDOW, TaskDialogIndirect,
 };
 use windows_sys::Win32::UI::WindowsAndMessaging::IDCANCEL;
 use windows_sys::core::BOOL;
@@ -27,19 +26,27 @@ pub(super) fn show_alert(alert: &Alert, owner: Option<OwnerWindow>) -> Answer {
     let instruction = wide(&alert.instruction);
     let content = wide(&alert.content);
     let labels: Vec<Vec<u16>> = alert.buttons.iter().map(|label| wide(label)).collect();
-    let Ok(count) = u32::try_from(labels.len()) else {
+    let cancel = wide(&alert.cancel);
+    let Ok(count) = u32::try_from(labels.len() + 1) else {
         return Answer::Unavailable("too many alert buttons".into());
     };
+    // Cancel is a custom button with the IDCANCEL ID, after the others as
+    // Windows places it, so its label is in the alert's language.
     let buttons: Vec<TASKDIALOG_BUTTON> = labels
         .iter()
         .zip(FIRST_BUTTON..)
+        .chain(std::iter::once((&cancel, IDCANCEL)))
         .map(|(label, id)| TASKDIALOG_BUTTON {
             nButtonID: id,
             pszButtonText: label.as_ptr(),
         })
         .collect();
-    let Ok(default) = i32::try_from(alert.default_button) else {
-        return Answer::Unavailable("invalid default button".into());
+    let default = match alert.default_button {
+        None => IDCANCEL,
+        Some(index) => match i32::try_from(index) {
+            Ok(index) => FIRST_BUTTON + index,
+            Err(_) => return Answer::Unavailable("invalid default button".into()),
+        },
     };
     let config = TASKDIALOGCONFIG {
         cbSize: std::mem::size_of::<TASKDIALOGCONFIG>() as u32,
@@ -48,9 +55,7 @@ pub(super) fn show_alert(alert: &Alert, owner: Option<OwnerWindow>) -> Answer {
         // Escape and the close box report IDCANCEL; the dialog is centered
         // on its owner rather than on the monitor.
         dwFlags: TDF_ALLOW_DIALOG_CANCELLATION | TDF_POSITION_RELATIVE_TO_WINDOW,
-        // The system Cancel button, labeled in the user's language and
-        // placed after the custom buttons, as Windows places it.
-        dwCommonButtons: TDCBF_CANCEL_BUTTON,
+        dwCommonButtons: 0,
         pszWindowTitle: caption.as_ptr(),
         Anonymous1: TASKDIALOGCONFIG_0 {
             pszMainIcon: if alert.warning {
@@ -63,7 +68,7 @@ pub(super) fn show_alert(alert: &Alert, owner: Option<OwnerWindow>) -> Answer {
         pszContent: content.as_ptr(),
         cButtons: count,
         pButtons: buttons.as_ptr(),
-        nDefaultButton: FIRST_BUTTON + default,
+        nDefaultButton: default,
         cRadioButtons: 0,
         pRadioButtons: std::ptr::null(),
         nDefaultRadioButton: 0,

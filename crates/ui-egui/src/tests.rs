@@ -5064,3 +5064,59 @@ fn discard_and_revert_alerts_warn_and_name_their_action() {
         Decision::Save
     );
 }
+
+/// Wakes a waiting test thread when the alert thread answers.
+struct ThreadWake(std::thread::Thread);
+
+impl std::task::Wake for ThreadWake {
+    fn wake(self: Arc<Self>) {
+        self.0.unpark();
+    }
+}
+
+fn wait_for_answer(mut future: NativeAlertFuture) -> NativeAlertAnswer {
+    let waker = std::task::Waker::from(Arc::new(ThreadWake(std::thread::current())));
+    let mut context = std::task::Context::from_waker(&waker);
+    let deadline = std::time::Instant::now() + std::time::Duration::from_secs(10);
+    loop {
+        if let std::task::Poll::Ready(answer) = future.as_mut().poll(&mut context) {
+            return answer;
+        }
+        assert!(
+            std::time::Instant::now() < deadline,
+            "the alert thread never answered"
+        );
+        std::thread::park_timeout(std::time::Duration::from_millis(100));
+    }
+}
+
+#[test]
+fn an_alert_thread_wakes_its_poller_with_the_answer() {
+    let (release, wait) = std::sync::mpsc::channel::<()>();
+    let future = answer_on_thread(move || {
+        let _ = wait.recv();
+        NativeAlertAnswer::Action(1)
+    });
+    let mut future = future;
+    let waker = std::task::Waker::from(Arc::new(ThreadWake(std::thread::current())));
+    assert!(
+        future
+            .as_mut()
+            .poll(&mut std::task::Context::from_waker(&waker))
+            .is_pending()
+    );
+    release.send(()).unwrap();
+    assert_eq!(wait_for_answer(future), NativeAlertAnswer::Action(1));
+}
+
+#[test]
+fn an_answer_before_the_first_poll_and_a_failed_dialog_both_arrive() {
+    let early = answer_on_thread(|| NativeAlertAnswer::Cancel);
+    std::thread::sleep(std::time::Duration::from_millis(50));
+    assert_eq!(wait_for_answer(early), NativeAlertAnswer::Cancel);
+    let failed = answer_on_thread(|| panic!("the dialog failed"));
+    assert!(matches!(
+        wait_for_answer(failed),
+        NativeAlertAnswer::Unavailable(_)
+    ));
+}

@@ -48,7 +48,10 @@ mod windows_alerts {
                 .iter()
                 .map(|action| with_access_key(action.label, action.access_key))
                 .collect(),
-            default_button: 0,
+            cancel: "Cancel".into(),
+            // Return must not lose data: Discard and Revert default to
+            // Cancel, as zenity does on Linux.
+            default_button: (!alert.loses_data).then_some(0),
             warning: alert.loses_data,
         };
         // TaskDialogIndirect runs its own modal loop until the user answers.
