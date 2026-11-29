@@ -16,6 +16,7 @@ pub enum ArchiveCapability {
     Delete,
     Rename,
     ReinterpretNames,
+    ConvertFilenames,
     SaveCopy,
 }
 
@@ -31,6 +32,7 @@ impl ArchiveCapability {
             Self::Delete => "delete",
             Self::Rename => "rename",
             Self::ReinterpretNames => "reinterpret_names",
+            Self::ConvertFilenames => "convert_filenames",
             Self::SaveCopy => "save_copy",
         }
     }
@@ -105,7 +107,9 @@ impl ArchiveCapabilities {
                             && (can_save_copy
                                 || !matches!(
                                     capability,
-                                    ArchiveCapability::Delete | ArchiveCapability::Rename
+                                    ArchiveCapability::Delete
+                                        | ArchiveCapability::Rename
+                                        | ArchiveCapability::ConvertFilenames
                                 ))
                     }),
             );

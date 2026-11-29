@@ -21,6 +21,587 @@ fn finish_job(workspace: &mut ArchiveWorkspace) {
     }
 }
 
+fn accept_filename_review(workspace: &mut ArchiveWorkspace, context: &egui::Context) {
+    finish_job(workspace);
+    assert!(
+        workspace
+            .filename_review
+            .prepared
+            .as_ref()
+            .is_some_and(|preview| preview.can_apply()),
+        "review must be applicable: {:?}",
+        workspace.error
+    );
+    workspace.apply_filename_review(context);
+    finish_job(workspace);
+    assert!(workspace.error.is_none(), "{:?}", workspace.error);
+    assert!(!workspace.filename_review.open);
+}
+
+#[cfg(feature = "native-capture")]
+#[test]
+fn filename_capture_sequence_reaches_preview_cancel_reset_remember_and_keyboard_undo_redo() {
+    use super::native_capture::{FilenameInteraction, ReadyScene, Scene};
+    use std::collections::VecDeque;
+    let fixture = Fixture::new(b"unused.txt");
+    let source = fixture.directory.join("filename-workflow.zip");
+    let original = stored_zip_entries_with_flags(&[
+        (b"Group/S\x9bren.txt", b"legacy", 0),
+        ("Group/café.txt".as_bytes(), b"declared", 0x0800),
+        (b"Other/S\x9bren.txt", b"outside", 0),
+        (b"plain.txt", b"ascii", 0),
+    ]);
+    fs::write(&source, &original).unwrap();
+    fs::write(
+        fixture.directory.join("filename-collisions.zip"),
+        stored_zip_entries(&[(b"Group/A.txt", b"A"), (b"Group/a.txt", b"a")]),
+    )
+    .unwrap();
+    let context = egui::Context::default();
+    let mut workspace = ArchiveWorkspace::default();
+    workspace.capture_filename_preferences(
+        fixture
+            .directory
+            .join("preferences")
+            .join("filename-decisions.json"),
+    );
+    let mut input = VecDeque::new();
+    let mut frame = 0;
+    for scene in [
+        Scene::FilenameGroupPreview,
+        Scene::FilenameCancelled,
+        Scene::FilenameRemembered,
+        Scene::FilenameReset,
+        Scene::FilenameRestored,
+        Scene::FilenameConversionPreview,
+        Scene::FilenameConversionStaged,
+        Scene::FilenameConversionSaved,
+        Scene::FilenameCollision,
+    ] {
+        let deadline = std::time::Instant::now() + std::time::Duration::from_secs(10);
+        loop {
+            let events = input.pop_front().into_iter().collect();
+            native_workspace_frame(
+                &context,
+                &mut workspace,
+                egui::vec2(1100.0, 760.0),
+                frame,
+                events,
+            );
+            frame += 1;
+            let ready = workspace
+                .prepare_filename_workflow(
+                    scene,
+                    &context,
+                    &fixture.directory.join("workspace-demo-edited.zip"),
+                )
+                .unwrap_or_else(|error| panic!("{}: {error}", scene.name()));
+            if let Some(ReadyScene::FilenameWorkflow(ready)) = ready {
+                assert!(!ready.paths.is_empty());
+                break;
+            }
+            if input.is_empty()
+                && let Some(action) = workspace.capture_filename_interaction(scene, &context)
+            {
+                match action {
+                    FilenameInteraction::Click(position) => {
+                        input.push_back(egui::Event::PointerMoved(position));
+                        for pressed in [true, false] {
+                            input.push_back(egui::Event::PointerButton {
+                                pos: position,
+                                button: egui::PointerButton::Primary,
+                                pressed,
+                                modifiers: egui::Modifiers::NONE,
+                            });
+                        }
+                    }
+                    FilenameInteraction::Key(key, modifiers) => {
+                        for pressed in [true, false] {
+                            input.push_back(egui::Event::Key {
+                                key,
+                                physical_key: None,
+                                pressed,
+                                repeat: false,
+                                modifiers,
+                            });
+                        }
+                    }
+                }
+            }
+            assert!(
+                std::time::Instant::now() < deadline,
+                "{} did not settle: {:?}; current {:?}; scope {:?}; choice {:?}",
+                scene.name(),
+                workspace.status,
+                workspace.current,
+                workspace.filename_review.scope,
+                workspace.filename_review.choice
+            );
+            if workspace.current.is_some() {
+                std::thread::sleep(std::time::Duration::from_millis(2));
+            }
+        }
+    }
+    assert_eq!(fs::read(&source).unwrap(), original);
+    assert!(
+        fixture
+            .directory
+            .join("filename-workflow-utf8.zip")
+            .exists()
+    );
+}
+
+#[test]
+fn filename_surfaces_paint_opaque_theme_backgrounds() {
+    fn covers_label(
+        shape: &egui::epaint::Shape,
+        label: egui::Rect,
+        expected: egui::Color32,
+        minimum_height: f32,
+    ) -> bool {
+        match shape {
+            egui::epaint::Shape::Rect(rect) => {
+                rect.fill == expected
+                    && rect.rect.height() >= minimum_height
+                    && rect.rect.contains_rect(label.expand(4.0))
+            }
+            egui::epaint::Shape::Vec(shapes) => shapes
+                .iter()
+                .any(|shape| covers_label(shape, label, expected, minimum_height)),
+            _ => false,
+        }
+    }
+
+    for dark in [false, true] {
+        let fixture = Fixture::new(b"legacy\x9b.txt");
+        let context = egui::Context::default();
+        configure_style(&context);
+        context.set_theme(if dark {
+            egui::Theme::Dark
+        } else {
+            egui::Theme::Light
+        });
+        let expected = if dark {
+            egui::Color32::from_rgb(29, 30, 33)
+        } else {
+            egui::Color32::WHITE
+        };
+        let mut workspace = ArchiveWorkspace {
+            style_initialized: true,
+            filename_preferences_path: None,
+            ..Default::default()
+        };
+        workspace.set_native_toolbar_attached(true);
+        workspace.open(fixture.path.clone(), &context);
+        finish_job(&mut workspace);
+        let mut frame = 0;
+        let mut assert_surface = |workspace: &mut ArchiveWorkspace, text: &str, height: f32| {
+            let mut output = None;
+            for _ in 0..3 {
+                output = Some(native_workspace_frame(
+                    &context,
+                    workspace,
+                    egui::vec2(1100.0, 760.0),
+                    frame,
+                    vec![],
+                ));
+                frame += 1;
+            }
+            let output = output.unwrap();
+            let (label, clip) = painted_text_rect(&output, text).expect("visible filename text");
+            assert!(
+                clip.contains_rect(label),
+                "filename text must not be clipped"
+            );
+            assert!(
+                output.shapes.iter().any(|shape| {
+                    shape.clip_rect.contains_rect(label)
+                        && covers_label(&shape.shape, label, expected, height)
+                }),
+                "{text:?} needs a padded opaque workspace background (dark={dark})"
+            );
+        };
+        assert_surface(
+            &mut workspace,
+            "1 filename needs a decision before extraction.",
+            24.0,
+        );
+        workspace.preview_filename_choice(
+            filename_review::ReviewScope::Archive,
+            FilenameChoice {
+                encoding: Some(FilenameEncoding::Cp850),
+                ..Default::default()
+            },
+            &context,
+        );
+        finish_job(&mut workspace);
+        assert_surface(&mut workspace, "Filename encoding", 500.0);
+        accept_filename_review(&mut workspace, &context);
+        workspace.dispatch_command(WorkspaceCommand::ConvertFilenamesToUtf8, &context);
+        finish_job(&mut workspace);
+        assert_surface(&mut workspace, "Convert filenames to UTF-8", 500.0);
+    }
+}
+
+#[test]
+fn filename_review_preserves_active_policy_selection_and_edits_until_apply() {
+    use super::filename_review::ReviewScope;
+    let fixture = Fixture::new(b"unused");
+    let original = stored_zip_entries(&[
+        (b"Group/S\x9bren.txt", b"legacy"),
+        (b"Group/plain.txt", b"ascii"),
+        (b"Other/S\x9bren.txt", b"other"),
+        (b"delete.txt", b"delete"),
+    ]);
+    fs::write(&fixture.path, &original).unwrap();
+    let context = egui::Context::default();
+    let mut workspace = ArchiveWorkspace::default();
+    workspace.open(fixture.path.clone(), &context);
+    finish_job(&mut workspace);
+    workspace.edit(
+        EditAction::Delete {
+            ids: BTreeSet::from([3]),
+            folders: BTreeSet::new(),
+        },
+        &context,
+    );
+    finish_job(&mut workspace);
+    workspace.selected_folders = BTreeSet::from(["Group/".into()]);
+    workspace.selected_folder = Some("Group/".into());
+    let active = workspace.document.clone().unwrap();
+    let choice = FilenameChoice {
+        encoding: Some(FilenameEncoding::Cp850),
+        ..FilenameChoice::default()
+    };
+    workspace.preview_filename_choice(ReviewScope::Selection, choice, &context);
+    finish_job(&mut workspace);
+    assert!(Arc::ptr_eq(workspace.document.as_ref().unwrap(), &active));
+    assert_eq!(workspace.policy, FilenamePolicy::default());
+    assert_eq!(
+        workspace.selected_folders,
+        BTreeSet::from(["Group/".into()])
+    );
+    let super::filename_review::PreparedChange::Interpretation(preview) =
+        &workspace.filename_review.prepared.as_ref().unwrap().change
+    else {
+        panic!("interpretation preview");
+    };
+    assert_eq!(
+        preview
+            .rows
+            .iter()
+            .map(|row| row.entry_id)
+            .collect::<BTreeSet<_>>(),
+        BTreeSet::from([0, 1])
+    );
+    assert_eq!(
+        preview
+            .rows
+            .iter()
+            .find(|row| row.entry_id == 0)
+            .unwrap()
+            .proposed_path,
+        "Group/Søren.txt"
+    );
+    workspace.cancel_filename_review();
+    assert!(Arc::ptr_eq(workspace.document.as_ref().unwrap(), &active));
+    assert_eq!(workspace.selected_folder.as_deref(), Some("Group/"));
+    assert_eq!(
+        workspace.document.as_ref().unwrap().edits.removed,
+        BTreeSet::from([3])
+    );
+    workspace.preview_filename_choice(ReviewScope::Selection, choice, &context);
+    accept_filename_review(&mut workspace, &context);
+    let document = workspace.document.as_ref().unwrap();
+    assert_eq!(document.entry(0).unwrap().name.display, "Group/Søren.txt");
+    assert_eq!(
+        document.entry(2).unwrap().name.state,
+        NameState::Provisional
+    );
+    assert_eq!(workspace.selected_entries, BTreeSet::from([0, 1]));
+    assert_eq!(document.edits.removed, BTreeSet::from([3]));
+    assert!(workspace.toolbar_state().dirty);
+    workspace.preview_filename_choice(ReviewScope::Archive, FilenameChoice::default(), &context);
+    accept_filename_review(&mut workspace, &context);
+    assert_eq!(workspace.policy, FilenamePolicy::default());
+    assert_eq!(workspace.selected_entries, BTreeSet::from([0, 1]));
+    assert_eq!(
+        workspace.document.as_ref().unwrap().edits.removed,
+        BTreeSet::from([3])
+    );
+    assert_eq!(fs::read(&fixture.path).unwrap(), original);
+}
+
+#[test]
+fn unresolved_placement_requires_an_explicit_choice_before_native_destination() {
+    let fixture = Fixture::new(b"S\x9bren.txt");
+    let original = fs::read(&fixture.path).unwrap();
+    let context = egui::Context::default();
+    let mut workspace = ArchiveWorkspace::default();
+    workspace.open(fixture.path.clone(), &context);
+    finish_job(&mut workspace);
+    workspace.select_row(0, egui::Modifiers::NONE);
+    workspace.open_extraction(ExtractionScope::Selected);
+    assert!(workspace.native_picker_request.is_none());
+    workspace.pump_filename_review(&context);
+    finish_job(&mut workspace);
+    workspace.pump_filename_review(&context);
+    finish_job(&mut workspace);
+    assert!(workspace.filename_review.open);
+    assert!(
+        !workspace
+            .filename_review
+            .prepared
+            .as_ref()
+            .unwrap()
+            .can_place()
+    );
+    workspace.apply_filename_review(&context);
+    assert!(
+        workspace.current.is_none(),
+        "Automatic is not a generic Continue for pathname creation"
+    );
+    workspace.filename_review.choice = FilenameChoice {
+        encoding: Some(FilenameEncoding::Utf8),
+        ..FilenameChoice::default()
+    };
+    workspace.filename_review.choice_changed = true;
+    workspace.filename_review.needs_preview = true;
+    workspace.pump_filename_review(&context);
+    finish_job(&mut workspace);
+    assert!(
+        !workspace
+            .filename_review
+            .prepared
+            .as_ref()
+            .unwrap()
+            .can_apply()
+    );
+    workspace.apply_filename_review(&context);
+    assert!(workspace.native_picker_request.is_none());
+    workspace.filename_review.choice = FilenameChoice {
+        encoding: Some(FilenameEncoding::Cp437),
+        ..FilenameChoice::default()
+    };
+    workspace.filename_review.choice_changed = true;
+    workspace.filename_review.needs_preview = true;
+    workspace.pump_filename_review(&context);
+    accept_filename_review(&mut workspace, &context);
+    workspace.pump_filename_review(&context);
+    finish_job(&mut workspace);
+    workspace.pump_filename_review(&context);
+    assert_eq!(
+        workspace.native_picker_request,
+        Some(NativePickerPurpose::ExtractionParent {
+            scope: ExtractionScope::Selected,
+            keep_name: false
+        })
+    );
+    assert!(!workspace.filename_review.open);
+    assert_eq!(
+        workspace
+            .document
+            .as_ref()
+            .unwrap()
+            .entry(0)
+            .unwrap()
+            .name
+            .state,
+        NameState::Resolved
+    );
+    assert_eq!(fs::read(&fixture.path).unwrap(), original);
+}
+
+#[test]
+fn remembered_filename_choices_reopen_and_forget_without_becoming_edits() {
+    use super::filename_review::ReviewScope;
+    let fixture = Fixture::new(b"S\x9bren.txt");
+    let original = fs::read(&fixture.path).unwrap();
+    let preferences = fixture
+        .directory
+        .join("private-preferences")
+        .join("filenames.json");
+    let context = egui::Context::default();
+    let mut workspace = ArchiveWorkspace {
+        filename_preferences_path: Some(preferences.clone()),
+        ..Default::default()
+    };
+    workspace.open(fixture.path.clone(), &context);
+    finish_job(&mut workspace);
+    workspace.preview_filename_choice(
+        ReviewScope::Archive,
+        FilenameChoice {
+            encoding: Some(FilenameEncoding::Cp850),
+            ..FilenameChoice::default()
+        },
+        &context,
+    );
+    finish_job(&mut workspace);
+    assert!(
+        !preferences.exists(),
+        "preview cannot persist an unaccepted decision"
+    );
+    workspace.filename_review.remember = true;
+    accept_filename_review(&mut workspace, &context);
+    assert!(
+        workspace
+            .document
+            .as_ref()
+            .unwrap()
+            .filename_preferences
+            .active
+    );
+    assert!(!workspace.toolbar_state().dirty);
+    workspace.close_document();
+    workspace.open(fixture.path.clone(), &context);
+    finish_job(&mut workspace);
+    assert_eq!(
+        workspace
+            .document
+            .as_ref()
+            .unwrap()
+            .entry(0)
+            .unwrap()
+            .name
+            .display,
+        "Søren.txt"
+    );
+    assert!(
+        workspace
+            .document
+            .as_ref()
+            .unwrap()
+            .filename_preferences
+            .active
+    );
+    workspace.forget_filename_decisions(&context);
+    assert!(
+        workspace.current.is_some(),
+        "forget is performed by the archive worker"
+    );
+    finish_job(&mut workspace);
+    assert!(
+        !workspace
+            .document
+            .as_ref()
+            .unwrap()
+            .filename_preferences
+            .recorded
+    );
+    assert_eq!(
+        workspace
+            .document
+            .as_ref()
+            .unwrap()
+            .entry(0)
+            .unwrap()
+            .name
+            .display,
+        "Søren.txt"
+    );
+    assert!(!workspace.toolbar_state().dirty);
+    workspace.close_document();
+    workspace.open(fixture.path.clone(), &context);
+    finish_job(&mut workspace);
+    assert_eq!(
+        workspace
+            .document
+            .as_ref()
+            .unwrap()
+            .entry(0)
+            .unwrap()
+            .name
+            .state,
+        NameState::Provisional
+    );
+    assert_eq!(fs::read(&fixture.path).unwrap(), original);
+}
+
+#[test]
+fn same_display_utf8_conversion_is_one_undoable_representation_edit_and_uses_save_as() {
+    use super::filename_review::ReviewScope;
+    let fixture = Fixture::new(b"S\x9bren.txt");
+    let original = fs::read(&fixture.path).unwrap();
+    let context = egui::Context::default();
+    let mut workspace = ArchiveWorkspace::default();
+    workspace.open(fixture.path.clone(), &context);
+    finish_job(&mut workspace);
+    workspace.select_row(0, egui::Modifiers::NONE);
+    workspace.preview_filename_choice(
+        ReviewScope::Archive,
+        FilenameChoice {
+            encoding: Some(FilenameEncoding::Cp850),
+            ..FilenameChoice::default()
+        },
+        &context,
+    );
+    accept_filename_review(&mut workspace, &context);
+    let id = workspace.document.as_ref().unwrap().snapshot.id.clone();
+    workspace.dispatch_command(WorkspaceCommand::ConvertFilenamesToUtf8, &context);
+    finish_job(&mut workspace);
+    assert!(!workspace.has_staged_edits());
+    accept_filename_review(&mut workspace, &context);
+    assert_eq!(
+        workspace.document.as_ref().unwrap().edits.converted_count(),
+        1
+    );
+    assert_eq!(
+        workspace
+            .document
+            .as_ref()
+            .unwrap()
+            .entry(0)
+            .unwrap()
+            .name
+            .display,
+        "Søren.txt"
+    );
+    assert!(workspace.toolbar_state().can_save_as);
+    workspace.dispatch_command(WorkspaceCommand::Undo, &context);
+    finish_job(&mut workspace);
+    assert!(!workspace.has_staged_edits());
+    assert_eq!(workspace.document.as_ref().unwrap().snapshot.id, id);
+    workspace.dispatch_command(WorkspaceCommand::Redo, &context);
+    finish_job(&mut workspace);
+    assert_eq!(
+        workspace.document.as_ref().unwrap().edits.converted_count(),
+        1
+    );
+    workspace.preview_filename_choice(ReviewScope::Archive, FilenameChoice::default(), &context);
+    accept_filename_review(&mut workspace, &context);
+    assert_eq!(
+        workspace
+            .document
+            .as_ref()
+            .unwrap()
+            .entry(0)
+            .unwrap()
+            .name
+            .display,
+        "Søren.txt",
+        "later reading decisions do not change staged conversion intent"
+    );
+    workspace.request_save_as();
+    assert_eq!(
+        workspace.native_picker_request.take(),
+        Some(NativePickerPurpose::SaveAs)
+    );
+    let output = fixture.directory.join("utf8.zip");
+    workspace.start_save_as(output.clone(), &context);
+    finish_job(&mut workspace);
+    let document = workspace.document.as_ref().unwrap();
+    assert_eq!(document.snapshot.path(), output);
+    assert_eq!(document.entry(0).unwrap().name.display, "Søren.txt");
+    assert_eq!(
+        document.entry(0).unwrap().name.provenance,
+        NameProvenance::DeclaredUtf8
+    );
+    assert_ne!(document.entry(0).unwrap().flags & 0x0800, 0);
+    assert_ne!(document.entry(0).unwrap().local_flags & 0x0800, 0);
+    assert!(!workspace.has_staged_edits());
+    assert_eq!(fs::read(&fixture.path).unwrap(), original);
+}
+
 #[test]
 fn zip64_workspace_exposes_reads_and_keeps_edit_commands_disabled() {
     let fixture = Fixture::new(b"before.txt");
@@ -317,6 +898,15 @@ fn stored_zip(name: &[u8], contents: &[u8]) -> Vec<u8> {
 }
 
 fn stored_zip_entries(entries: &[(&[u8], &[u8])]) -> Vec<u8> {
+    stored_zip_entries_with_flags(
+        &entries
+            .iter()
+            .map(|(name, contents)| (*name, *contents, 0))
+            .collect::<Vec<_>>(),
+    )
+}
+
+fn stored_zip_entries_with_flags(entries: &[(&[u8], &[u8], u16)]) -> Vec<u8> {
     fn u16le(output: &mut Vec<u8>, value: u16) {
         output.extend(value.to_le_bytes());
     }
@@ -325,7 +915,7 @@ fn stored_zip_entries(entries: &[(&[u8], &[u8])]) -> Vec<u8> {
     }
     let mut bytes = Vec::new();
     let mut directory = Vec::new();
-    for (name, contents) in entries {
+    for (name, contents, flags) in entries {
         let size = u32::try_from(contents.len()).expect("small fixture");
         let name_size = u16::try_from(name.len()).expect("small fixture name");
         let mut crc = !0u32;
@@ -338,7 +928,7 @@ fn stored_zip_entries(entries: &[(&[u8], &[u8])]) -> Vec<u8> {
         crc = !crc;
         let offset = u32::try_from(bytes.len()).expect("small entry offset");
         u32le(&mut bytes, 0x0403_4b50);
-        for value in [20, 0, 0, 0, 0] {
+        for value in [20, *flags, 0, 0, 0] {
             u16le(&mut bytes, value);
         }
         for value in [crc, size, size] {
@@ -349,7 +939,7 @@ fn stored_zip_entries(entries: &[(&[u8], &[u8])]) -> Vec<u8> {
         bytes.extend_from_slice(name);
         bytes.extend_from_slice(contents);
         u32le(&mut directory, 0x0201_4b50);
-        for value in [20, 20, 0, 0, 0, 0] {
+        for value in [20, 20, *flags, 0, 0, 0] {
             u16le(&mut directory, value);
         }
         for value in [crc, size, size] {
@@ -919,7 +1509,7 @@ fn choosing_name_evidence_preserves_selection_staged_edits_and_original_bytes() 
     finish_job(&mut workspace);
     workspace.select_row(0, egui::Modifiers::NONE);
     workspace.choose_name_candidate(0, NameCandidateId::CentralUnicode(0), &context);
-    finish_job(&mut workspace);
+    accept_filename_review(&mut workspace, &context);
     workspace.preview_selected(&context);
     finish_job(&mut workspace);
     assert!(
@@ -939,9 +1529,13 @@ fn choosing_name_evidence_preserves_selection_staged_edits_and_original_bytes() 
         Some(NameCandidateId::CentralUnicode(0))
     );
     workspace.choose_name_candidate(0, NameCandidateId::LocalUnicode(0), &context);
-    assert!(workspace.generation > original_generation);
+    assert_eq!(workspace.generation, original_generation);
+    assert!(
+        workspace.preview.is_some(),
+        "review leaves the active document untouched"
+    );
+    accept_filename_review(&mut workspace, &context);
     assert!(workspace.preview.is_none());
-    finish_job(&mut workspace);
     let document = workspace.document.as_ref().unwrap();
     assert_eq!(document.snapshot.id, original_snapshot);
     assert_eq!(document.entry(0).unwrap().name.display, "Local name.txt");
@@ -958,7 +1552,7 @@ fn choosing_name_evidence_preserves_selection_staged_edits_and_original_bytes() 
     finish_job(&mut workspace);
     assert!(workspace.toolbar_state().dirty);
     workspace.choose_name_candidate(0, NameCandidateId::CentralUnicode(0), &context);
-    finish_job(&mut workspace);
+    accept_filename_review(&mut workspace, &context);
     let document = workspace.document.as_ref().unwrap();
     assert_eq!(document.snapshot.id, original_snapshot);
     assert_eq!(document.entry(0).unwrap().name.display, "Intended name.txt");
@@ -1046,6 +1640,9 @@ fn inspector_name_choice_dispatches_a_representation_instead_of_raw_recovery() {
         8,
     );
     finish_job(&mut workspace);
+    assert!(workspace.filename_review.open);
+    assert!(!workspace.policy.entries.contains_key(&0));
+    accept_filename_review(&mut workspace, &context);
     let choice = workspace
         .policy
         .entries
@@ -1332,6 +1929,7 @@ fn worker_keeps_a_cancelled_pending_extraction_until_its_result() {
         task: Task::Open {
             path: "unused.zip".into(),
             policy: FilenamePolicy::default(),
+            preferences: None,
         },
     };
     worker

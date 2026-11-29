@@ -1,0 +1,305 @@
+//! Headless filename decisions use the same bounded core preflight as the GUI.
+use std::collections::{BTreeMap, BTreeSet};
+use std::fmt::Write as _;
+use std::sync::Arc;
+use std::time::{SystemTime, UNIX_EPOCH};
+
+use arcforge_core::archive::{
+    ArchiveEdits, ArchiveError, ArchiveSnapshot, CancellationToken, FilenameDecisionLimits,
+    FilenameDecisionScope, FilenameEncoding, FilenameProfile, FilenameProfileError, NameState,
+    StreamLimits, escape_display, plan_utf8_conversion, preview_filename_policy, save_archive_copy,
+    write_filename_profile,
+};
+
+use super::{ArchiveOptions, Output, archive_error, json_output};
+
+pub(super) fn preview(
+    snapshot: ArchiveSnapshot,
+    options: &ArchiveOptions,
+    cancel: &CancellationToken,
+) -> Output {
+    let source = Arc::new(snapshot);
+    let scope = if options.entries.is_empty() {
+        FilenameDecisionScope::Archive
+    } else {
+        FilenameDecisionScope::Entries(options.entries.iter().copied().collect())
+    };
+    // A selected group receives its own choice while every unselected entry
+    // retains the baseline policy. Heterogeneous per-ID choices stay exact.
+    let policy = if options.entries.is_empty() {
+        options.policy.clone()
+    } else {
+        let mut policy = source.policy.clone();
+        for &id in &options.entries {
+            policy.entries.insert(id, options.policy.choice_for(id));
+        }
+        policy
+    };
+    let result = preview_filename_policy(
+        &source,
+        ArchiveEdits {
+            removed: &BTreeSet::new(),
+            renamed: &BTreeMap::new(),
+            utf8: &BTreeMap::new(),
+        },
+        &scope,
+        &policy,
+        &FilenameDecisionLimits::default(),
+        cancel,
+    );
+    let preview = match result {
+        Ok(preview) => preview,
+        Err(error) => return operation_error(&source, error, options.json),
+    };
+    if options.json {
+        return json_output(&serde_json::json!({"kind":"filename_preview","data":preview}));
+    }
+    let mut text = format!(
+        "Snapshot: {}\nMetadata revision: {}\nFilename policy can apply: {}\nPaths ready for placement: {}\n",
+        preview.snapshot_id, preview.metadata_revision, preview.can_apply, preview.can_place
+    );
+    for row in &preview.rows {
+        let _ = writeln!(
+            text,
+            "{}\t{} -> {}\t{:?}",
+            row.entry_id,
+            escape_display(&row.previous_path),
+            escape_display(&row.proposed_path),
+            row.state
+        );
+        if row.declarations_overridden {
+            let _ = writeln!(
+                text,
+                "  Explicit choice overrides automatic filename declarations."
+            );
+        }
+        for candidate in &row.evidence {
+            let _ = writeln!(
+                text,
+                "  Evidence {}: {}",
+                candidate.id,
+                escape_display(&candidate.display)
+            );
+        }
+        for diagnostic in row.diagnostics.iter().chain(&row.problems) {
+            let _ = writeln!(text, "  {}", escape_display(diagnostic));
+        }
+    }
+    for collision in &preview.collisions {
+        let _ = writeln!(
+            text,
+            "Collision: {} (entries {:?})",
+            escape_display(&collision.path),
+            collision.entries
+        );
+    }
+    text.push_str("No filename policy or archive bytes were changed.\n");
+    Output { code: 0, text }
+}
+
+pub(super) fn export_profile(
+    snapshot: &ArchiveSnapshot,
+    options: &ArchiveOptions,
+    cancel: &CancellationToken,
+) -> Output {
+    let result = SystemTime::now()
+        .duration_since(UNIX_EPOCH)
+        .map_err(|error| FilenameProfileError::Io(error.to_string()))
+        .and_then(|now| FilenameProfile::from_snapshot(snapshot, now.as_secs()))
+        .and_then(|profile| {
+            write_filename_profile(
+                options.output.as_deref().expect("validated profile output"),
+                &profile,
+                cancel,
+            )?;
+            Ok(profile)
+        });
+    match result {
+        Ok(profile) if options.json => json_output(&serde_json::json!({
+            "kind":"filename_profile",
+            "data":{
+                "profile":profile,
+                "destination":options.output.as_deref().expect("validated profile output").to_string_lossy(),
+            },
+        })),
+        Ok(_) => Output {
+            code: 0,
+            text: format!(
+                "Exported filename decisions to {}.\nMetadata revision: {}\nGUI history was not changed; load this profile explicitly with --filename-profile.\n",
+                escape_display(
+                    &options
+                        .output
+                        .as_deref()
+                        .expect("validated profile output")
+                        .to_string_lossy()
+                ),
+                snapshot.metadata_revision,
+            ),
+        },
+        Err(error) => profile_error(error, options.json),
+    }
+}
+
+pub(super) fn convert(
+    snapshot: &ArchiveSnapshot,
+    options: &ArchiveOptions,
+    cancel: &CancellationToken,
+) -> Output {
+    let removed = BTreeSet::new();
+    let renamed = BTreeMap::new();
+    let existing = BTreeMap::new();
+    let plan = match plan_utf8_conversion(
+        snapshot,
+        ArchiveEdits {
+            removed: &removed,
+            renamed: &renamed,
+            utf8: &existing,
+        },
+        &options.entries.iter().copied().collect(),
+        options.comment_choice,
+        cancel,
+    ) {
+        Ok(plan) => plan,
+        Err(error) => return operation_error(snapshot, error, options.json),
+    };
+    if options.dry_run {
+        if options.json {
+            return json_output(
+                &serde_json::json!({"kind":"convert_filenames_preview","data":plan}),
+            );
+        }
+        let mut text = format!(
+            "Snapshot: {}\nMetadata revision: {}\n",
+            plan.snapshot_id, plan.metadata_revision
+        );
+        for row in &plan.rows {
+            let _ = writeln!(
+                text,
+                "{}\t{} -> {}",
+                row.entry_id,
+                escape_display(&row.name_before),
+                escape_display(&row.name_after)
+            );
+            let _ = writeln!(
+                text,
+                "  Entry comment: raw {} -> {} ({})",
+                row.comment_before_hex,
+                escape_display(&row.comment_after),
+                row.comment_provenance
+            );
+            let _ = writeln!(
+                text,
+                "  Flags: local 0x{:04x}, central 0x{:04x} -> 0x{:04x}; removed Unicode fields: local {:?}, central {:?}; representation changed: {}",
+                row.local_flags_before,
+                row.central_flags_before,
+                row.flags_after,
+                row.removed_local_unicode_fields,
+                row.removed_central_unicode_fields,
+                row.representation_changed
+            );
+        }
+        text.push_str("No output was created. Reuse the same policy and metadata revision with --output to save a UTF-8 copy.\n");
+        return Output { code: 0, text };
+    }
+    let result = save_archive_copy(
+        snapshot,
+        ArchiveEdits {
+            removed: &removed,
+            renamed: &renamed,
+            utf8: &plan.conversions,
+        },
+        options
+            .output
+            .as_deref()
+            .expect("validated UTF-8 copy output"),
+        &StreamLimits::default(),
+        cancel,
+    );
+    match result {
+        Ok(saved) if options.json => json_output(&serde_json::json!({
+            "kind":"convert_filenames", "data":{"plan":plan,"report":saved.report},
+        })),
+        Ok(saved) => Output {
+            code: 0,
+            text: format!(
+                "Saved {} ({} filename representations converted, {} records retained). CRC32 verified for retained payloads.\n",
+                escape_display(&saved.report.destination),
+                saved.report.entries_converted,
+                saved.report.entries_retained
+            ),
+        },
+        Err(error) => operation_error(snapshot, error, options.json),
+    }
+}
+
+pub(super) fn profile_error(error: FilenameProfileError, json: bool) -> Output {
+    let text = if json {
+        format!(
+            "{}\n",
+            serde_json::json!({
+                "kind":"error", "data":{"exit_code":4,"error":{"kind":"filename_profile","detail":error}},
+            })
+        )
+    } else {
+        format!("arcforge-cli: {}\n", escape_display(&error.to_string()))
+    };
+    Output { code: 4, text }
+}
+
+/// Placement failures are actionable without stdin, hidden preferences, or a
+/// generic continue switch. The original typed archive error stays unchanged.
+pub(super) fn operation_error(
+    snapshot: &ArchiveSnapshot,
+    error: ArchiveError,
+    json: bool,
+) -> Output {
+    let ArchiveError::FilenameEncodingRequired(ids) = &error else {
+        return archive_error(error, json);
+    };
+    if !json {
+        let mut output = archive_error(error, false);
+        let _ = writeln!(
+            output.text,
+            "Review filename-preview --json. Choose --entry-encoding ID=ENCODING, --recover-entry ID=ENCODING, or --entry-name ID=CANDIDATE with --metadata-revision {}. Accept a provisional CP437 name with --entry-encoding ID=cp437.",
+            snapshot.metadata_revision
+        );
+        return output;
+    }
+    let entries: Vec<_> = ids.iter().filter_map(|&id| snapshot.entry(id)).map(|entry| {
+        serde_json::json!({
+            "entry_id":entry.id,
+            "state":entry.name.state,
+            "display":entry.name.display,
+            "accept_current_cp437":(entry.name.state == NameState::Provisional).then(|| format!("{}=cp437", entry.id)),
+            "candidates":entry.name.candidates,
+            "diagnostics":entry.name.diagnostics,
+        })
+    }).collect();
+    Output {
+        code: 4,
+        text: format!(
+            "{}\n",
+            serde_json::json!({
+                "kind":"error",
+                "data":{
+                    "exit_code":4,
+                    "error":error,
+                    "snapshot_id":snapshot.id,
+                    "metadata_revision":snapshot.metadata_revision,
+                    "filename_resolution":{
+                        "schema_version":1,
+                        "affected_entry_ids":ids,
+                        "metadata_revision":snapshot.metadata_revision,
+                        "preview_command":"filename-preview",
+                        "revision_option":"--metadata-revision",
+                        "fallback_option":"--entry-encoding ID=ENCODING",
+                        "recovery_option":"--recover-entry ID=ENCODING",
+                        "representation_option":"--entry-name ID=CANDIDATE",
+                        "encodings":FilenameEncoding::ALL,
+                        "entries":entries,
+                    },
+                },
+            })
+        ),
+    }
+}

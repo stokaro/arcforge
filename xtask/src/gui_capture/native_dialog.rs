@@ -12,7 +12,7 @@ use serde_json::{Value, json};
 
 use super::{
     Result, file_sha256, logged_command, png_dimensions, read_json, valid_source,
-    validate_listing_state,
+    validate_filename_workflow, validate_listing_state,
 };
 
 pub(super) fn capture(
@@ -84,8 +84,10 @@ fn validate_request<'a>(value: &'a Value, scene: &str, app_pid: u32) -> Result<&
     let title = value["native_picker_title"].as_str().filter(|title| {
         !title.is_empty() && title.len() <= 512 && !title.chars().any(char::is_control)
     });
-    if scene != "14-listing-save-panel"
-        || !matches!(std::env::consts::OS, "windows" | "linux")
+    if !matches!(
+        scene,
+        "14-listing-save-panel" | "26-filename-conversion-save-panel"
+    ) || !matches!(std::env::consts::OS, "windows" | "linux")
         || !valid_source(value, scene)
         || value["process_id"].as_u64() != Some(u64::from(app_pid))
         || value["capture_kind"] != "native-panel-request"
@@ -97,7 +99,11 @@ fn validate_request<'a>(value: &'a Value, scene: &str, app_pid: u32) -> Result<&
     {
         return Err("native Save capture lacks a matching application picker request".into());
     }
-    validate_listing_state(value, false)?;
+    if scene == "26-filename-conversion-save-panel" {
+        validate_filename_workflow(value, scene)?;
+    } else {
+        validate_listing_state(value, false)?;
+    }
     Ok(title.expect("bounded title validated"))
 }
 

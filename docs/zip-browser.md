@@ -1,6 +1,6 @@
 # ZIP browsing, extraction, and staged editing
 
-ArcForge supports ZIP/ZIP64 browsing, filename interpretation, bounded previews, and extraction into a new directory. Classic ZIP also supports staged rename and deletion with Undo, Redo and Save As. The [M1 epic](https://github.com/stokaro/arcforge/issues/1) and [filename-policy issue](https://github.com/stokaro/arcforge/issues/7) track the remaining work.
+ArcForge supports ZIP/ZIP64 browsing, reviewed filename interpretation, opt-in remembered choices, bounded previews, and extraction into a new directory. Classic ZIP also supports staged rename, deletion and explicit UTF-8 filename conversion with Undo, Redo and Save As. The [M1 epic](https://github.com/stokaro/arcforge/issues/1) and [filename-policy issue](https://github.com/stokaro/arcforge/issues/7) track the remaining work.
 
 ## Desktop use
 
@@ -10,7 +10,11 @@ On Linux, native Open, Save As and extraction-parent panels require a working de
 
 The workspace is being developed against the [BetterZip 6 design contract](reference/betterzip-6.md), with macOS the primary visual target: filesystem Favorites on the left, a central expandable **Outline** or **Flat** list, and Info/Preview on the right. Remaining visual and native-integration differences are recorded in that contract; the broad arrangement is not a completed fidelity claim. Duplicate central-directory records stay separate. Search is case-insensitive substring matching over decoded names; outline ancestors remain visible. Prepared rows are virtualized. Selection supports modifiers, ranges, and Select All. The inspector exposes sizes, method, CRC, filename evidence, diagnostics, and original bytes. Read-only cancellation invalidates the request; extraction cancellation keeps its ticket until the terminal report is received. Close waits for an active file operation and asks before discarding staged edits.
 
-The archive encoding selector applies a fallback only where metadata does not already declare a name. The inspector offers an entry override, explicit raw-byte recovery, and a separate choice among validated local/central representations. Candidate labels identify their header and evidence origin. Choosing a representation clears the entry fallback/recovery choice; Reset restores the archive policy. Reinterpretation uses retained original bytes, keeps entry ordinals and snapshot identity, and rebuilds folders/search state without writing the archive or staging edits. Overrides last for the open document; persistent per-archive preferences are not implemented.
+Choose **Filename Encoding…** from the archive menu or press **Command/Ctrl+Shift+E**. A count and direct review action appear when names need a decision. The review occupies the existing workspace, with the inspector and native window/menu behavior retained. It is not a custom modal dialog. Select the entire archive, selected files/folders, or one entry; examine full previous/proposed paths, decoding state, header-qualified evidence and portable destination collisions. Normal fallback leaves declared Unicode intact. Recovery deliberately decodes original bytes despite declarations; a concrete header-qualified candidate can resolve conflicts. **Apply** or **Command/Ctrl+Enter** accepts a verified preview; **Cancel** or **Escape** leaves the document and archive unchanged. **Reset** proposes Automatic: an archive reset clears entry overrides, and a scoped reset makes only that scope Automatic independently of the archive fallback.
+
+Reinterpretation retains entry IDs, source evidence and staged edits. It rebuilds folders/search state on the worker and never dirties the archive. Extract, Open in Default App and conversion route unresolved affected entries to the same review before producing paths; explicitly choosing CP437 accepts a provisional CP437 interpretation. Listing, whole-archive Test and safe ID-addressed previews remain usable without that decision. Invalid names and conflicts need a valid resolution; Apply cannot bypass path/collision checks. Automatic reset may restore unresolved browsing, but placement still requires resolution.
+
+**Remember for this archive** is opt-in. The workspace shows when remembered choices are active and offers Forget. Matching uses verified provider/format, metadata revision and entry count, including local-header evidence, without storing source paths, passwords or payloads. Encrypted archives remain session-only. Reading, remembering, resetting and forgetting are non-dirty operations. The [profile contract](filename-profiles.md) documents rename/copy behavior, retention, atomic storage, corrupt-store diagnostics and explicit CLI loading.
 
 ### Open a file in the default app
 
@@ -122,7 +126,7 @@ Available choices are UTF-8, CP437, CP850, CP866, Windows-1251, Windows-1252, KO
 
 Only decoded `/` characters form folder boundaries. Original byte `0x5c` is never split before a multibyte decoder runs. Control characters and bidi formatting controls are escaped in visible labels/terminal output. Text preview is decoded separately as strict UTF-8; a filename codec never reinterprets payload contents.
 
-Listing and reinterpretation use the same retained central/local evidence as preview and extraction. Before destination creation, extraction verifies source identity and retained metadata, checks every selected local structural header, and validates the complete chosen decoded paths for traversal, collisions and file/directory prefix conflicts. An explicit name choice does not bypass structural method, flags, length, CRC or data-descriptor validation. A returned extraction plan is descriptive; extraction rebuilds a fresh plan and repeats the source/preflight checks. Broader encoding decision UX ([#22](https://github.com/stokaro/arcforge/issues/22)), persistent preferences, configurable collision policies, and name/comment-preserving writer changes ([#25](https://github.com/stokaro/arcforge/issues/25)) remain separate work under [#7](https://github.com/stokaro/arcforge/issues/7).
+Listing and reinterpretation use the same retained central/local evidence as preview and extraction. Before destination creation, extraction verifies source identity and retained metadata, checks every selected local structural header, and validates the complete chosen decoded paths for traversal, collisions and file/directory prefix conflicts. An explicit name choice does not bypass structural method, flags, length, CRC or data-descriptor validation. A returned extraction plan is descriptive; extraction rebuilds a fresh plan and repeats the source/preflight checks. Filename decision previews use those same portable path/comparison rules, including collisions with unselected retained entries. The private prepared decision binds its source, policy and staged edits; Apply rechecks metadata and cannot be authorized by changing public report fields. Defaults bound decisions to 100,000 entries/path nodes, 64 MiB of conservative snapshot/evidence/row/index accounting, 256 MiB cumulative verification reads and a 15-second cooperative deadline. The [acceptance manifest](filename-workflow-verification.md) maps decisions, profiles and write behavior to byte-level, CLI, independent-reader and native checks.
 
 ## Preview and source consistency
 
@@ -172,6 +176,32 @@ ZIP64, unfamiliar retained fields, ambiguous record extents, and totals above th
 The operation writes and flushes a private same-directory staging archive, reopens it, and verifies the length and CRC of every retained payload. It rechecks source identity, observed length/mtime and central-directory fingerprint, then publishes the verified file using an atomic exclusive hard link in the selected parent. The filesystem must support hard links. Pre-publication failures leave the requested filename vacant or preserve the existing object. A late cancel after publication reports success. Staging cleanup is best-effort, and process termination may leave a hidden `.arcforge-save-*` directory. The operation uses bounded reads and observes source changes without acquiring an exclusive source lock or flushing the parent directory for power-loss recovery.
 
 In-place save, standalone creation, adding, moving, and replacing entries are planned.
+
+### Explicit UTF-8 filename conversion
+
+Choose **Convert Filenames to UTF-8…**, select the whole document or selected entries/folders, and review names, original comment bytes, decoded comments, original/proposed EFS flags and removed Unicode extras. Legacy entry comments need a separate explicit comment encoding; invalid/conflicting comment declarations need explicit raw-comment recovery. Filename fallback never silently supplies the comment codec.
+
+Confirming the preview stages one undoable representation change. A CP850 name may look identical before and after while its ZIP bytes change; that is a real dirty edit. Undo/Redo retains original entry IDs and unrelated edits. Resetting the reading policy does not discard a staged converted name/comment. Save As uses the existing native system panel and the same verified copy transaction. No-op already-consistent UTF-8 selections create no history item; the CLI refuses a save with no changes.
+
+```sh
+arcforge-cli filename-preview legacy.zip --filename-encoding cp850 --json
+arcforge-cli convert-filenames legacy.zip --filename-encoding cp850 \
+  --comment-encoding cp850 --dry-run --json
+arcforge-cli convert-filenames legacy.zip --filename-encoding cp850 \
+  --comment-encoding cp850 --metadata-revision REVISION --output utf8-copy.zip --json
+arcforge-cli convert-filenames mixed.zip --entry 3 --entry-encoding 3=cp866 \
+  --comment-encoding cp866 --metadata-revision REVISION --output selected-copy.zip --json
+```
+
+The dry run returns every affected name/comment/flag/extra effect and creates no output. Selected conversion requires a metadata revision. All commands can explicitly load `--filename-profile FILE`; they never read GUI history implicitly. Unresolved headless placement errors include affected IDs, revision and concrete fallback/recovery/representation options, with no stdin prompt or destination creation.
+
+Preflight requires resolved selected names, strict comment decoding, ZIP byte-length limits and portable collision checks. Conversion sets UTF-8 names and EFS in both local and central headers, writes a consistent UTF-8 entry comment, and removes the now-replaced `0x7075`/`0x6375` fields from both headers. Unicode Comment validation independently checks version 1, original-comment CRC32 and strict UTF-8; conflicting/invalid declarations require explicit recovery. Undefined `0x0008` is not an encoding authority and remains an unsupported write field.
+
+Entries outside the conversion set retain original names, flags, extras, comments, compressed data and descriptors, including unresolved names. EOCD archive-comment bytes remain independent and unchanged. The shared serializer has separate Preserve/UTF8 intents for names and comments; future payload replacement can consume Preserve without deriving raw names from display text. Its primitive tests do not claim that the future replacement/add/move/standalone comment-edit workflows are implemented.
+
+Classic-ZIP, encryption, method, extra-field and size limits are the same as Save As. Unsupported combinations fail explicitly instead of repacking or changing encryption. Preview cancellation, source changes and save failure preserve the source and existing staged edits.
+
+
 
 ## Extraction
 

@@ -61,6 +61,21 @@ pub const COMMANDS: &[CommandDescriptor] = &[
         availability: Availability::Implemented,
     },
     CommandDescriptor {
+        name: "filename-preview",
+        description: "Preview scoped filename decisions and portable path collisions",
+        availability: Availability::Implemented,
+    },
+    CommandDescriptor {
+        name: "filename-profile",
+        description: "Write explicit filename decisions bound to verified archive metadata",
+        availability: Availability::Implemented,
+    },
+    CommandDescriptor {
+        name: "convert-filenames",
+        description: "Save a verified ZIP copy with explicitly converted UTF-8 names",
+        availability: Availability::Implemented,
+    },
+    CommandDescriptor {
         name: "create",
         description: "Create an archive",
         availability: Availability::Planned,
@@ -108,6 +123,9 @@ pub enum ArchiveOperation {
     Info,
     ExportListing,
     Preview,
+    FilenamePreview,
+    FilenameProfile,
+    ConvertFilenames,
     Create,
     Extract,
     Delete,
@@ -124,6 +142,10 @@ impl ArchiveOperation {
             Self::List => Some(ArchiveCapability::List),
             Self::Info | Self::ExportListing => Some(ArchiveCapability::Info),
             Self::Preview => Some(ArchiveCapability::Preview),
+            Self::FilenamePreview | Self::FilenameProfile => {
+                Some(ArchiveCapability::ReinterpretNames)
+            }
+            Self::ConvertFilenames => Some(ArchiveCapability::ConvertFilenames),
             Self::Extract => Some(ArchiveCapability::Extract),
             Self::Delete => Some(ArchiveCapability::Delete),
             Self::Rename => Some(ArchiveCapability::Rename),
@@ -139,6 +161,9 @@ impl ArchiveOperation {
             Self::Info => "info",
             Self::ExportListing => "export-listing",
             Self::Preview => "preview",
+            Self::FilenamePreview => "filename-preview",
+            Self::FilenameProfile => "filename-profile",
+            Self::ConvertFilenames => "convert-filenames",
             Self::Create => "create",
             Self::Extract => "extract",
             Self::Delete => "delete",
@@ -169,6 +194,9 @@ impl Command {
             "info" => Ok(Self::Archive(ArchiveOperation::Info)),
             "export-listing" => Ok(Self::Archive(ArchiveOperation::ExportListing)),
             "preview" => Ok(Self::Archive(ArchiveOperation::Preview)),
+            "filename-preview" => Ok(Self::Archive(ArchiveOperation::FilenamePreview)),
+            "filename-profile" => Ok(Self::Archive(ArchiveOperation::FilenameProfile)),
+            "convert-filenames" => Ok(Self::Archive(ArchiveOperation::ConvertFilenames)),
             "create" => Ok(Self::Archive(ArchiveOperation::Create)),
             "extract" => Ok(Self::Archive(ArchiveOperation::Extract)),
             "delete" => Ok(Self::Archive(ArchiveOperation::Delete)),
@@ -365,7 +393,16 @@ mod tests {
         assert_eq!(
             report.providers[0].operations,
             [
-                "list", "info", "preview", "extract", "delete", "rename", "test", "hash"
+                "list",
+                "info",
+                "preview",
+                "reinterpret_names",
+                "convert_filenames",
+                "extract",
+                "delete",
+                "rename",
+                "test",
+                "hash"
             ]
         );
         assert_eq!(

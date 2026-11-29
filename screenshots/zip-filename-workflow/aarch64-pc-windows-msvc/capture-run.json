@@ -1,0 +1,544 @@
+{
+  "binary_sha256": "002ad9afd01d0d6fec865dd95cf77d9912a96252f7559704b771e58dde3efab1",
+  "binary_sha256_after_capture": "002ad9afd01d0d6fec865dd95cf77d9912a96252f7559704b771e58dde3efab1",
+  "build": {
+    "command": [
+      "cargo",
+      "build",
+      "--locked",
+      "--target",
+      "aarch64-pc-windows-msvc",
+      "-p",
+      "arcforge",
+      "--features",
+      "native-capture"
+    ],
+    "feature": "native-capture",
+    "profile": "debug",
+    "release_bundle": false
+  },
+  "cp850_fixture": {
+    "file": "workspace-cp850.zip",
+    "fixture_source": "tests/fixtures/python-cp850.hex",
+    "generator": "scripts/generate_zip_fixture.py",
+    "generator_sha256": "66bdcc9985251178ccdd5d2a9b70963f2006b25bed6958295e4ae036b87c4457",
+    "original_content": true,
+    "sha256": "cc89de4f85ca99e253311939dedc3b638cfdd32d1356f6efbf173b7d1d61d264",
+    "unchanged_after_capture": true
+  },
+  "display_configuration": {
+    "reason": "desktop mode selection is limited to macOS CI",
+    "status": "not-requested"
+  },
+  "filename_conversion": {
+    "file": "filename-workflow-utf8.zip",
+    "independent_verification": "CPython 3.13.17; zipfile.ZipFile default read; testzip + all payload SHA256, comments, methods and unselected flags/extras verified",
+    "native_save_panel_scene": "26-filename-conversion-save-panel",
+    "sha256": "5a3986f34cd1a70b0010757f4aa3a912daf16f6ff4ea02a15366addbbaab46f4",
+    "source_and_staged_id_transitions_verified": true
+  },
+  "filename_fixture": {
+    "file": "filename-evidence.zip",
+    "generator": "scripts/generate_name_evidence_fixture.py",
+    "generator_sha256": "b5e3e3e3fa1d2768273e2416dba31abed6131e905a0cf52036f339f5f6c33750",
+    "original_content": true,
+    "sha256": "772318f3536db2e0e4518762dc70a38a50e29a27308652fa3bbb8bcffb00b5ed",
+    "unchanged_after_capture": true
+  },
+  "filename_selection_identity_preserved": true,
+  "filename_workflow_fixture": {
+    "collision_file": "filename-collisions.zip",
+    "collision_sha256": "c41962b59070915630a52b161179958b96b2b0d020bb1e7b01745646c91a0020",
+    "file": "filename-workflow.zip",
+    "generator": "scripts/generate_filename_workflow_fixture.py",
+    "generator_sha256": "60cac3799d95696508d57b82302ae2cd646dcce0ce2dc0e0ba1ca61e75699812",
+    "original_content": true,
+    "sha256": "63a1ce6c1532af6ab5ce9c3b1a59629a5a5ab61fe8b02f137b0406eb44637948",
+    "unchanged_after_capture": true
+  },
+  "fixture": {
+    "file": "workspace-demo.zip",
+    "generator": "scripts/generate_ui_fixture.py --images",
+    "generator_sha256": "f08427b3389702f953b7bbf84c14dc37dfe1a82b982864f3897ac7290a157aec",
+    "original_content": true,
+    "sha256": "eef9fd6de48a3e465ab99dae9cdb5df13353e25056fe9365584d9e722d0da70e",
+    "unchanged_after_capture": true
+  },
+  "host_target": "aarch64-pc-windows-msvc",
+  "process_id": 3928,
+  "runtime": {
+    "architecture": "aarch64",
+    "environment": {
+      "ARCFORGE_CAPTURE_DISPLAY": "GitHub-hosted native desktop session",
+      "ARCFORGE_CAPTURE_GL_DRIVER": "Mesa 26.3.1 llvmpipe; software OpenGL; CI-only WGL driver",
+      "ARCFORGE_CAPTURE_GL_LIBRARY_PATH": "C:\\a\\arcforge\\arcforge\\target\\aarch64-pc-windows-msvc\\debug\\opengl32.dll",
+      "ARCFORGE_CAPTURE_GL_LIBRARY_SHA256": "7cd18f3d4e1a62d38951f19063d7d0017526c05d024490507357b2272860f55c",
+      "ARCFORGE_CAPTURE_GL_LICENSES": "Mesa component licenses (mostly MIT); LLVM Apache-2.0 WITH LLVM-exception",
+      "ARCFORGE_CAPTURE_GL_PACKAGE_SHA256": "c74c960c0416f3fa7f55dd877c34bbb1408f097cdf20a5638cd10ac1c90ae3c5",
+      "ARCFORGE_CAPTURE_GL_SOURCE_COMMIT": "73f7cfb6d2ec725d1c036c33eba62f420f87818e",
+      "GITHUB_ACTIONS": "true",
+      "GITHUB_RUN_ATTEMPT": "1",
+      "GITHUB_RUN_ID": "46199105830",
+      "GITHUB_SHA": "6e69982159b884d4f5245df5a0e4ab033018809a",
+      "ImageOS": "win11-vs2026-arm64",
+      "ImageVersion": "20261123.225.2",
+      "RUNNER_ARCH": "ARM64",
+      "RUNNER_OS": "Windows"
+    },
+    "os": "windows",
+    "os_version": "Microsoft Windows [Version 10.0.26200.9974]",
+    "renderer": "production Glow backend; no offscreen or alternate renderer",
+    "window": "actual native eframe window with shared platform::native_options"
+  },
+  "saved_copy": {
+    "file": "workspace-demo-edited.zip",
+    "removed_entry": "Photos/Color-study.png",
+    "renamed_entry": {
+      "from": "Documents/Guide.txt",
+      "to": "Documents/Handbook.txt"
+    },
+    "sha256": "8b97eceee66e86a0700ba16931aa043e3926181571a2331d7120fa34e7feb028",
+    "verified_independently_with": "Python zipfile"
+  },
+  "scenes": [
+    {
+      "client_png": "client/01-text-preview.png",
+      "client_sha256": "7acdb1a4b0cb22fcbf40db3b00f2dcd688e0487fda85d5c5d6976c6a5b7f9186",
+      "metadata": "client/01-text-preview.json",
+      "metadata_sha256": "118116cd137131e4921786bf8ce75d82fbcfd2e6aa7e38b2c0bafab5311866aa",
+      "native_window": {
+        "reason": "OS window capture is implemented only for macOS; native client pixels are captured on every OS",
+        "status": "unavailable"
+      },
+      "scene": "01-text-preview"
+    },
+    {
+      "client_png": "client/11-entry-context-menu.png",
+      "client_sha256": "8a68d920d635354feb26365feffe4b82869ec5472e7a14d8b4907367184a8d0d",
+      "metadata": "client/11-entry-context-menu.json",
+      "metadata_sha256": "070a03f0a995e64d0fbb65048b3586f8a05028a456e18979e966ea98e5184cf4",
+      "native_window": {
+        "reason": "OS window capture is implemented only for macOS; native client pixels are captured on every OS",
+        "status": "unavailable"
+      },
+      "scene": "11-entry-context-menu"
+    },
+    {
+      "client_png": "client/12-rename-editor.png",
+      "client_sha256": "99cdd3f30e6a3ce9c022f324826323237d7b0741e3afea47448b45c957481d65",
+      "metadata": "client/12-rename-editor.json",
+      "metadata_sha256": "1bbdf48f63d1dca0b9a735755e85258f7d9bbeecaa1efedd3ba82b827718ca83",
+      "native_window": {
+        "reason": "OS window capture is implemented only for macOS; native client pixels are captured on every OS",
+        "status": "unavailable"
+      },
+      "scene": "12-rename-editor"
+    },
+    {
+      "client_png": "client/13-staged-rename.png",
+      "client_sha256": "6feab7fe1e2743cb4a875e9a78a4b91e642f860cfb7e47001d6f59dcfd3cdcbd",
+      "metadata": "client/13-staged-rename.json",
+      "metadata_sha256": "cedc534a5e6f69ac220666978268d4c5e8c8b4096662869ca94063ccfa4c5ece",
+      "native_window": {
+        "reason": "OS window capture is implemented only for macOS; native client pixels are captured on every OS",
+        "status": "unavailable"
+      },
+      "scene": "13-staged-rename"
+    },
+    {
+      "client_png": "client/10-open-in-default-app.png",
+      "client_sha256": "308a7bf662d7cd005c03e49f2f8cad19517d31de40ebe220fdbf91b3ea490425",
+      "metadata": "client/10-open-in-default-app.json",
+      "metadata_sha256": "7c1216d5d78aa144a71996d5df4ff9301de48225846013a972a27f8873b4cd14",
+      "native_window": {
+        "reason": "OS window capture is implemented only for macOS; native client pixels are captured on every OS",
+        "status": "unavailable"
+      },
+      "scene": "10-open-in-default-app"
+    },
+    {
+      "client_png": "client/02-image-preview.png",
+      "client_sha256": "2975f9441c989b8b6b81e70d31f826b4bb30c91ce296d0a4178c1150270689d5",
+      "metadata": "client/02-image-preview.json",
+      "metadata_sha256": "fb0b7bb1fa8edddca2d1e6d7c9f482bdc71644d7482c3e355c81574227e1bd5b",
+      "native_window": {
+        "reason": "OS window capture is implemented only for macOS; native client pixels are captured on every OS",
+        "status": "unavailable"
+      },
+      "scene": "02-image-preview"
+    },
+    {
+      "client_png": "client/05-staged-delete.png",
+      "client_sha256": "0b8fd2c77007bd63575f84a65cecfe995a1557d1f0f860ce07d7790e4b774c6d",
+      "metadata": "client/05-staged-delete.json",
+      "metadata_sha256": "5b214c12916fb5612abae1dedade56431fbf4c920085a60ff551c09060eb5fc5",
+      "native_window": {
+        "reason": "OS window capture is implemented only for macOS; native client pixels are captured on every OS",
+        "status": "unavailable"
+      },
+      "scene": "05-staged-delete"
+    },
+    {
+      "client_png": "client/06-discard-prompt.png",
+      "client_sha256": "9402ac6b729fe6db18a3394cbfbf63643c548623c35950fe870ace75a1922fa9",
+      "metadata": "client/06-discard-prompt.json",
+      "metadata_sha256": "1aa2dd3926170ce9f492fbaf27982c14d51bf4a7bc50d07ed424d703cd5c853c",
+      "native_window": {
+        "reason": "OS window capture is implemented only for macOS; native client pixels are captured on every OS",
+        "status": "unavailable"
+      },
+      "scene": "06-discard-prompt"
+    },
+    {
+      "client_png": "client/08-save-collision.png",
+      "client_sha256": "d1a264ddca3ddbbe3755d27b4a934569570501830dd1e1128a66c955c24eb913",
+      "metadata": "client/08-save-collision.json",
+      "metadata_sha256": "cdb49c1d139c5cd79f014b81f0f29e05924942326218c34cdd5406fc148ad5f8",
+      "native_window": {
+        "reason": "OS window capture is implemented only for macOS; native client pixels are captured on every OS",
+        "status": "unavailable"
+      },
+      "scene": "08-save-collision"
+    },
+    {
+      "client_png": "client/09-saved-copy.png",
+      "client_sha256": "2f7a815ada689eb21e3c009b86fb1877ff6e7c3db29db640878daab06110b060",
+      "metadata": "client/09-saved-copy.json",
+      "metadata_sha256": "2f59bb7c46af23f2ed317eb588fb65af043c0f31115a8cfc86d3f4aa8b024644",
+      "native_window": {
+        "reason": "OS window capture is implemented only for macOS; native client pixels are captured on every OS",
+        "status": "unavailable"
+      },
+      "scene": "09-saved-copy"
+    },
+    {
+      "metadata": "client/14-listing-save-panel.json",
+      "metadata_sha256": "717554fab0cd30e0d82756c8d9e972fc5067d6371f37aa97a72e6295b7ffde69",
+      "native_window": {
+        "app_process_id": 3928,
+        "bounds": {
+          "height": 480,
+          "width": 625,
+          "x": 86,
+          "y": 109
+        },
+        "bounds_api": "GetWindowRect",
+        "cancellation": {
+          "method": "WM_COMMAND/IDCANCEL (verified native Cancel button)",
+          "window_closed": true
+        },
+        "capture_api": "PrintWindow (flags=0; full native HWND via WM_PRINT)",
+        "capture_kind": "native-window",
+        "capture_mode": "window-render",
+        "dpi": 96,
+        "dpi_awareness": "per-monitor-v2",
+        "foreground_check": "not-applicable",
+        "helper": "scripts/capture_windows_dialog.ps1",
+        "helper_sha256": "4a84a97f2d968cd9ab6ce96e33e478ef200b1432e20c1344cb6f8fbeff05c454",
+        "native_control_classes": [
+          "Address Band Root",
+          "Breadcrumb Parent",
+          "Button",
+          "ComboBox",
+          "CtrlNotifySink",
+          "DUIViewWndClassName",
+          "DirectUIHWND",
+          "Edit",
+          "FloatNotifySink",
+          "ListBox",
+          "NamespaceTreeControl",
+          "ReBarWindow32",
+          "SHELLDLL_DefView",
+          "ScrollBar",
+          "Search Box",
+          "SearchEditBoxWrapperClass",
+          "SeparatorBand",
+          "Static",
+          "SysTreeView32",
+          "ToolbarWindow32",
+          "TravelBand",
+          "UniversalSearchBand",
+          "UpBand",
+          "WorkerW",
+          "msctls_progress32"
+        ],
+        "native_controls_verified": true,
+        "native_window_chrome": true,
+        "occlusion_check": "not-applicable",
+        "os": "windows",
+        "ownership_verified": true,
+        "parent_process_id": 3928,
+        "parent_window_id": 328164,
+        "pixel_dimensions": [
+          625,
+          480
+        ],
+        "pixel_source": "native HWND rendered by its owning process",
+        "png": "14-listing-save-panel-native-window.png",
+        "print_window_flags": 0,
+        "process_id": 3928,
+        "screen_capture_unavailable_reason": "Native dialog is not foreground; expected HWND=66260, PID=3928, class=#32770, process=arcforge, session=2, title=Export workspace-demo-edited.zip — full archive (CSV); foreground HWND=66048, PID=1112, class=Windows.UI.Core.CoreWindow, process=WWAHost, session=2, title=Microsoft account",
+        "sha256": "f40f0180649b68db98216c3b6ff6bce2d9da13a14c2b2b0da99519a5eb18d7de",
+        "status": "captured",
+        "title": "Export workspace-demo-edited.zip — full archive (CSV)",
+        "window_class": "#32770",
+        "window_id": 66260,
+        "window_role": "save-panel"
+      },
+      "scene": "14-listing-save-panel"
+    },
+    {
+      "client_png": "client/15-listing-exported.png",
+      "client_sha256": "a96f53fa2cddd2dea5e92aa9ee74484fab6aac3c5b7641aa4424479407b3e300",
+      "metadata": "client/15-listing-exported.json",
+      "metadata_sha256": "9d941979ae845f57f49c552dc49f36c59aaacc0c10819c4a59afb7b80ec7d6cc",
+      "native_window": {
+        "reason": "OS window capture is implemented only for macOS; native client pixels are captured on every OS",
+        "status": "unavailable"
+      },
+      "scene": "15-listing-exported"
+    },
+    {
+      "client_png": "client/16-cp850-fallback.png",
+      "client_sha256": "7f263cd5abdb07aebac633a96c3684e046106374782a71da8744b11eb2191179",
+      "metadata": "client/16-cp850-fallback.json",
+      "metadata_sha256": "0c4bd1a8346b0e7329b91401cdf3617eeb73abffb204d2ad88214b56c0e893e0",
+      "native_window": {
+        "reason": "OS window capture is implemented only for macOS; native client pixels are captured on every OS",
+        "status": "unavailable"
+      },
+      "scene": "16-cp850-fallback"
+    },
+    {
+      "client_png": "client/17-filename-conflict.png",
+      "client_sha256": "549a7913c086ceba1b25e68e48f63b6527739337239a13faf97f83bee8bd796c",
+      "fixture_sha256": "772318f3536db2e0e4518762dc70a38a50e29a27308652fa3bbb8bcffb00b5ed",
+      "metadata": "client/17-filename-conflict.json",
+      "metadata_sha256": "5194e821174f632fc1041dd97cf9aac10c44eefa8c4fbddc93c54c7d3ad7169a",
+      "native_window": {
+        "reason": "OS window capture is implemented only for macOS; native client pixels are captured on every OS",
+        "status": "unavailable"
+      },
+      "scene": "17-filename-conflict"
+    },
+    {
+      "client_png": "client/18-filename-selected.png",
+      "client_sha256": "d50798ac1ff5b62e48619c69d827f7db835a438a1a91c4910c2d7992e33febe1",
+      "fixture_sha256": "772318f3536db2e0e4518762dc70a38a50e29a27308652fa3bbb8bcffb00b5ed",
+      "metadata": "client/18-filename-selected.json",
+      "metadata_sha256": "78918ba50a3db0279864254b64b2a2f7e3553e16fd6b4d8c98d03227b5f62338",
+      "native_window": {
+        "reason": "OS window capture is implemented only for macOS; native client pixels are captured on every OS",
+        "status": "unavailable"
+      },
+      "scene": "18-filename-selected"
+    },
+    {
+      "client_png": "client/19-filename-group-preview.png",
+      "client_sha256": "04c5aa312d321c92bf1a6e4ca4729f0caccf3df996aae3583915be063514fcc2",
+      "fixture_sha256": "63a1ce6c1532af6ab5ce9c3b1a59629a5a5ab61fe8b02f137b0406eb44637948",
+      "metadata": "client/19-filename-group-preview.json",
+      "metadata_sha256": "312ed62e5e17b99834357247b3cede05bc06419b561f23ea52afba674b9ea45d",
+      "native_window": {
+        "reason": "OS window capture is implemented only for macOS; native client pixels are captured on every OS",
+        "status": "unavailable"
+      },
+      "scene": "19-filename-group-preview"
+    },
+    {
+      "client_png": "client/20-filename-cancelled.png",
+      "client_sha256": "7e1c2870c48f5e3bdedbd6eb75846313e8c5ee9aa22e80aa91d27bedbac8759e",
+      "fixture_sha256": "63a1ce6c1532af6ab5ce9c3b1a59629a5a5ab61fe8b02f137b0406eb44637948",
+      "metadata": "client/20-filename-cancelled.json",
+      "metadata_sha256": "29202d52c31292b530ab23736e1f03cfc3efe7be2bdea82961f2bde50f24f1e3",
+      "native_window": {
+        "reason": "OS window capture is implemented only for macOS; native client pixels are captured on every OS",
+        "status": "unavailable"
+      },
+      "scene": "20-filename-cancelled"
+    },
+    {
+      "client_png": "client/21-filename-remembered.png",
+      "client_sha256": "524c08853785d9e878b3e36e2e5bf398bce642139a1fcfca66f6e6e7e0f0c1f1",
+      "fixture_sha256": "63a1ce6c1532af6ab5ce9c3b1a59629a5a5ab61fe8b02f137b0406eb44637948",
+      "metadata": "client/21-filename-remembered.json",
+      "metadata_sha256": "c22b18a60a1e3802dc1c7cfd0dd0a3c2a6a0bd0997c04ff7f96b3c4690033e97",
+      "native_window": {
+        "reason": "OS window capture is implemented only for macOS; native client pixels are captured on every OS",
+        "status": "unavailable"
+      },
+      "scene": "21-filename-remembered"
+    },
+    {
+      "client_png": "client/22-filename-reset.png",
+      "client_sha256": "ec9bff2c745f401fc5e1b851c88682c3c93cbe074a2f4af5eedc6a9e17cd362d",
+      "fixture_sha256": "63a1ce6c1532af6ab5ce9c3b1a59629a5a5ab61fe8b02f137b0406eb44637948",
+      "metadata": "client/22-filename-reset.json",
+      "metadata_sha256": "cf5084a460716f6b7c4758df56087ac807ba1da8b127bde8ee039e11a51cac0a",
+      "native_window": {
+        "reason": "OS window capture is implemented only for macOS; native client pixels are captured on every OS",
+        "status": "unavailable"
+      },
+      "scene": "22-filename-reset"
+    },
+    {
+      "client_png": "client/23-filename-restored.png",
+      "client_sha256": "f128c1b34156a0c30267b8c6a60f8f12805cfa2f0e331572ce351368fc3eb2ca",
+      "fixture_sha256": "63a1ce6c1532af6ab5ce9c3b1a59629a5a5ab61fe8b02f137b0406eb44637948",
+      "metadata": "client/23-filename-restored.json",
+      "metadata_sha256": "bb45bb6bae29f89e1c5491bfa342d171a33c0f98541dafa0dba7d27b311ce434",
+      "native_window": {
+        "reason": "OS window capture is implemented only for macOS; native client pixels are captured on every OS",
+        "status": "unavailable"
+      },
+      "scene": "23-filename-restored"
+    },
+    {
+      "client_png": "client/24-filename-conversion-preview.png",
+      "client_sha256": "8c807b13570d4cf710286e2cf508706283cb3d2d526ec04f3904927046a7db67",
+      "fixture_sha256": "63a1ce6c1532af6ab5ce9c3b1a59629a5a5ab61fe8b02f137b0406eb44637948",
+      "metadata": "client/24-filename-conversion-preview.json",
+      "metadata_sha256": "95a46fde0388040286e9a994ef1a3541aa7dfb81601797b315034c82a81fd945",
+      "native_window": {
+        "reason": "OS window capture is implemented only for macOS; native client pixels are captured on every OS",
+        "status": "unavailable"
+      },
+      "scene": "24-filename-conversion-preview"
+    },
+    {
+      "client_png": "client/25-filename-conversion-staged.png",
+      "client_sha256": "e7bee9c3c1e3b01c318c7e7d14ac032d3db78ee974df4fe18b16f65486b1389f",
+      "fixture_sha256": "63a1ce6c1532af6ab5ce9c3b1a59629a5a5ab61fe8b02f137b0406eb44637948",
+      "metadata": "client/25-filename-conversion-staged.json",
+      "metadata_sha256": "4bd9ee8eeb2d357c86329c8117d274b483b1d2da9c6f5ce45078ba928f1de41c",
+      "native_window": {
+        "reason": "OS window capture is implemented only for macOS; native client pixels are captured on every OS",
+        "status": "unavailable"
+      },
+      "scene": "25-filename-conversion-staged"
+    },
+    {
+      "metadata": "client/26-filename-conversion-save-panel.json",
+      "metadata_sha256": "5c7e6e1b586880b9b2f5e1e95dfa6b88a3c87a5328cdf9082ea7dbf1284755a4",
+      "native_window": {
+        "app_process_id": 3928,
+        "bounds": {
+          "height": 480,
+          "width": 625,
+          "x": 86,
+          "y": 109
+        },
+        "bounds_api": "GetWindowRect",
+        "cancellation": {
+          "method": "WM_COMMAND/IDCANCEL (verified native Cancel button)",
+          "window_closed": true
+        },
+        "capture_api": "PrintWindow (flags=0; full native HWND via WM_PRINT)",
+        "capture_kind": "native-window",
+        "capture_mode": "window-render",
+        "dpi": 96,
+        "dpi_awareness": "per-monitor-v2",
+        "foreground_check": "not-applicable",
+        "helper": "scripts/capture_windows_dialog.ps1",
+        "helper_sha256": "4a84a97f2d968cd9ab6ce96e33e478ef200b1432e20c1344cb6f8fbeff05c454",
+        "native_control_classes": [
+          "Address Band Root",
+          "Breadcrumb Parent",
+          "Button",
+          "ComboBox",
+          "CtrlNotifySink",
+          "DUIViewWndClassName",
+          "DirectUIHWND",
+          "Edit",
+          "FloatNotifySink",
+          "ListBox",
+          "NamespaceTreeControl",
+          "ReBarWindow32",
+          "SHELLDLL_DefView",
+          "ScrollBar",
+          "Search Box",
+          "SearchEditBoxWrapperClass",
+          "SeparatorBand",
+          "Static",
+          "SysTreeView32",
+          "ToolbarWindow32",
+          "TravelBand",
+          "UniversalSearchBand",
+          "UpBand",
+          "WorkerW",
+          "msctls_progress32"
+        ],
+        "native_controls_verified": true,
+        "native_window_chrome": true,
+        "occlusion_check": "not-applicable",
+        "os": "windows",
+        "ownership_verified": true,
+        "parent_process_id": 3928,
+        "parent_window_id": 328164,
+        "pixel_dimensions": [
+          625,
+          480
+        ],
+        "pixel_source": "native HWND rendered by its owning process",
+        "png": "26-filename-conversion-save-panel-native-window.png",
+        "print_window_flags": 0,
+        "process_id": 3928,
+        "screen_capture_unavailable_reason": "Native dialog is not foreground; expected HWND=197500, PID=3928, class=#32770, process=arcforge, session=2, title=Save ZIP As; foreground HWND=66048, PID=1112, class=Windows.UI.Core.CoreWindow, process=WWAHost, session=2, title=Microsoft account",
+        "sha256": "1dd51de6762ef5c0393c26b034607d350104dbf77518a4c5444e9db9a46ce774",
+        "status": "captured",
+        "title": "Save ZIP As",
+        "window_class": "#32770",
+        "window_id": 197500,
+        "window_role": "save-panel"
+      },
+      "scene": "26-filename-conversion-save-panel"
+    },
+    {
+      "client_png": "client/27-filename-conversion-saved.png",
+      "client_sha256": "ee7d2338c40444b7e527cc53762dc209f50fff7ee98827415ee6a22d41190b65",
+      "fixture_sha256": "63a1ce6c1532af6ab5ce9c3b1a59629a5a5ab61fe8b02f137b0406eb44637948",
+      "metadata": "client/27-filename-conversion-saved.json",
+      "metadata_sha256": "f78a7e7ddb985ba97b55f5a20888afb7c637817cf9f6adf690f23be19bb2abe9",
+      "native_window": {
+        "reason": "OS window capture is implemented only for macOS; native client pixels are captured on every OS",
+        "status": "unavailable"
+      },
+      "scene": "27-filename-conversion-saved"
+    },
+    {
+      "client_png": "client/28-filename-collision.png",
+      "client_sha256": "6d447b3c49e00d46ece424d4af657a29a43e439ce45891e82bccd72047277395",
+      "fixture_sha256": "c41962b59070915630a52b161179958b96b2b0d020bb1e7b01745646c91a0020",
+      "metadata": "client/28-filename-collision.json",
+      "metadata_sha256": "ef215bba62d4c59bf9b85cc7ece59924ade473270c6277922ab8a3cefc1c0622",
+      "native_window": {
+        "reason": "OS window capture is implemented only for macOS; native client pixels are captured on every OS",
+        "status": "unavailable"
+      },
+      "scene": "28-filename-collision"
+    },
+    {
+      "client_png": "client/03-empty-window.png",
+      "client_sha256": "dcdd1ea28eaf2e60a541b5a8da6e2caa64214488b7fa861cbf437900a5a19073",
+      "metadata": "client/03-empty-window.json",
+      "metadata_sha256": "00062681d3cdb4cbfeb9f97624b570fc90e6cbed7ea6904e339eb4b1851fa911",
+      "native_window": {
+        "reason": "OS window capture is implemented only for macOS; native client pixels are captured on every OS",
+        "status": "unavailable"
+      },
+      "scene": "03-empty-window"
+    }
+  ],
+  "schema_version": 1,
+  "source_commit": "6e69982159b884d4f5245df5a0e4ab033018809a",
+  "source_dirty": false,
+  "status": "completed",
+  "target": "aarch64-pc-windows-msvc",
+  "temporary_open_cleanup": {
+    "copies_observed": 2,
+    "native_exit_code": 0,
+    "remaining_after_exit": 0,
+    "retained_after_archive_close": true,
+    "unrelated_directory_preserved": true
+  }
+}

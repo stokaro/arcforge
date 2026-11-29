@@ -6,6 +6,8 @@
 use std::io::Read;
 use std::path::Path;
 
+mod filename_workflow;
+
 use super::edits::DISCARD_MODAL_ID;
 use super::{
     ArchiveWorkspace, EntryId, FilenameEncoding, ListingFormat, ListingScope, NameCandidateId,
@@ -35,6 +37,16 @@ pub enum Scene {
     Cp850Fallback,
     FilenameConflict,
     FilenameSelected,
+    FilenameGroupPreview,
+    FilenameCancelled,
+    FilenameRemembered,
+    FilenameReset,
+    FilenameRestored,
+    FilenameConversionPreview,
+    FilenameConversionStaged,
+    FilenameConversionSavePanel,
+    FilenameConversionSaved,
+    FilenameCollision,
     Empty,
     #[cfg(target_os = "macos")]
     OpenPanel,
@@ -59,6 +71,16 @@ impl Scene {
         Self::Cp850Fallback,
         Self::FilenameConflict,
         Self::FilenameSelected,
+        Self::FilenameGroupPreview,
+        Self::FilenameCancelled,
+        Self::FilenameRemembered,
+        Self::FilenameReset,
+        Self::FilenameRestored,
+        Self::FilenameConversionPreview,
+        Self::FilenameConversionStaged,
+        Self::FilenameConversionSavePanel,
+        Self::FilenameConversionSaved,
+        Self::FilenameCollision,
         Self::Empty,
         #[cfg(target_os = "macos")]
         Self::OpenPanel,
@@ -83,6 +105,16 @@ impl Scene {
             Self::Cp850Fallback => "16-cp850-fallback",
             Self::FilenameConflict => "17-filename-conflict",
             Self::FilenameSelected => "18-filename-selected",
+            Self::FilenameGroupPreview => "19-filename-group-preview",
+            Self::FilenameCancelled => "20-filename-cancelled",
+            Self::FilenameRemembered => "21-filename-remembered",
+            Self::FilenameReset => "22-filename-reset",
+            Self::FilenameRestored => "23-filename-restored",
+            Self::FilenameConversionPreview => "24-filename-conversion-preview",
+            Self::FilenameConversionStaged => "25-filename-conversion-staged",
+            Self::FilenameConversionSavePanel => "26-filename-conversion-save-panel",
+            Self::FilenameConversionSaved => "27-filename-conversion-saved",
+            Self::FilenameCollision => "28-filename-collision",
             Self::Empty => "03-empty-window",
             #[cfg(target_os = "macos")]
             Self::OpenPanel => "04-open-panel",
@@ -100,7 +132,7 @@ impl Scene {
 
     pub fn is_panel(self) -> bool {
         match self {
-            Self::ListingSavePanel => true,
+            Self::ListingSavePanel | Self::FilenameConversionSavePanel => true,
             #[cfg(target_os = "macos")]
             Self::OpenPanel | Self::SavePanel => true,
             _ => false,
@@ -116,6 +148,7 @@ pub enum ReadyScene {
     Encoding(ReadyEncoding),
     Editing(ReadyEdit),
     Filename(ReadyFilename),
+    FilenameWorkflow(ReadyFilenameWorkflow),
     Listing {
         snapshot_id: String,
         scope: ListingScope,
@@ -176,6 +209,37 @@ pub struct ReadyFilename {
 }
 
 #[derive(Clone, Debug, Eq, PartialEq)]
+pub struct ReadyFilenameWorkflow {
+    pub snapshot_id: String,
+    pub metadata_revision: String,
+    pub paths: Vec<(EntryId, String, NameState, String, u16)>,
+    pub proposed_paths: Vec<(EntryId, String, String)>,
+    pub selected_ids: Vec<EntryId>,
+    pub selected_folders: Vec<String>,
+    pub review_open: bool,
+    pub can_apply: bool,
+    pub can_place: bool,
+    pub collisions: usize,
+    pub remembered: bool,
+    pub pending_conversions: usize,
+    pub dirty: bool,
+    pub undo_redo_verified: bool,
+    pub picker_pending: bool,
+    pub picker_title: String,
+}
+
+#[derive(Default)]
+pub(super) struct WorkflowState {
+    scene: Option<Scene>,
+    step: u8,
+}
+
+pub enum FilenameInteraction {
+    Click(egui::Pos2),
+    Key(egui::Key, egui::Modifiers),
+}
+
+#[derive(Clone, Debug, Eq, PartialEq)]
 pub struct ReadyPreview {
     pub snapshot_id: String,
     pub metadata_revision: String,
@@ -188,6 +252,9 @@ pub struct ReadyPreview {
 }
 
 impl ArchiveWorkspace {
+    pub fn capture_filename_preferences(&mut self, path: std::path::PathBuf) {
+        self.filename_preferences_path = Some(path);
+    }
     pub fn capture_entry_menu_position(&self) -> Option<egui::Pos2> {
         self.capture_entry_menu.map(|(position, _)| position)
     }
@@ -227,7 +294,9 @@ impl ArchiveWorkspace {
     }
 
     pub fn capture_filename_control(&self) -> Option<(egui::Rect, egui::Rect)> {
-        self.capture_filename_control
+        (!self.filename_review.open)
+            .then_some(self.capture_filename_control)
+            .flatten()
     }
 
     /// Drive selection through the same commands used by the visible workspace.
@@ -246,6 +315,18 @@ impl ArchiveWorkspace {
             return Ok(None);
         }
         match scene {
+            Scene::FilenameGroupPreview
+            | Scene::FilenameCancelled
+            | Scene::FilenameRemembered
+            | Scene::FilenameReset
+            | Scene::FilenameRestored
+            | Scene::FilenameConversionPreview
+            | Scene::FilenameConversionStaged
+            | Scene::FilenameConversionSavePanel
+            | Scene::FilenameConversionSaved
+            | Scene::FilenameCollision => {
+                return self.prepare_filename_workflow(scene, context, saved_copy);
+            }
             Scene::FilenameConflict | Scene::FilenameSelected => {
                 return self.prepare_filename_capture(scene, context, saved_copy);
             }
@@ -464,11 +545,13 @@ impl ArchiveWorkspace {
         if entry.raw_name_hex != "539b72656e2e747874" {
             return Err("CP850 fixture does not retain the expected original name bytes".into());
         }
-        if !self.show_settings {
+        if document.snapshot.policy.archive.encoding != Some(FilenameEncoding::Cp850)
+            && !self.filename_review.open
+        {
             if entry.name.state != NameState::Provisional || entry.name.display != "S¢ren.txt" {
                 return Err("CP850 fixture did not initially use provisional CP437".into());
             }
-            self.dispatch_command(WorkspaceCommand::OpenSettings, context);
+            self.dispatch_command(WorkspaceCommand::FilenameEncoding, context);
             return Ok(None);
         }
         if document.snapshot.policy.archive.encoding != Some(FilenameEncoding::Cp850) {
@@ -627,6 +710,9 @@ impl ArchiveWorkspace {
         }
         let fixture = saved_copy.with_file_name("filename-evidence.zip");
         if self.current.is_some() {
+            return Ok(None);
+        }
+        if self.filename_review.open {
             return Ok(None);
         }
         if !self
@@ -871,7 +957,10 @@ pub(super) fn encoding_position_id(id: impl std::hash::Hash + std::fmt::Debug) -
 }
 
 pub fn cp850_click_position(context: &egui::Context, option_open: bool) -> Option<egui::Pos2> {
-    let id =
-        encoding_position_id("archive_encoding").with(if option_open { "cp850" } else { "picker" });
+    let id = encoding_position_id("review_filename_encoding").with(if option_open {
+        "cp850"
+    } else {
+        "picker"
+    });
     context.data(|data| data.get_temp(id))
 }

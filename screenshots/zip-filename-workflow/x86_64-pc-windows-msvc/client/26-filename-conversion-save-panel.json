@@ -1,0 +1,107 @@
+{
+  "architecture": "x86_64",
+  "archive_open": true,
+  "capture_api": "native picker request; external OS ownership and pixel observation required",
+  "capture_kind": "native-panel-request",
+  "conversion_undo_redo_input": null,
+  "conversion_undo_redo_verified": false,
+  "document_dirty": true,
+  "filename_can_apply": false,
+  "filename_can_place": false,
+  "filename_collision_count": 0,
+  "filename_paths": [
+    [
+      0,
+      "Group/Søren.txt",
+      "resolved",
+      "47726f75702f539b72656e2e747874",
+      0
+    ],
+    [
+      1,
+      "Group/café.txt",
+      "resolved",
+      "47726f75702f636166c3a92e747874",
+      2048
+    ],
+    [
+      2,
+      "Other/S¢ren.txt",
+      "provisional",
+      "4f746865722f539b72656e2e747874",
+      0
+    ],
+    [
+      3,
+      "plain.txt",
+      "resolved",
+      "706c61696e2e747874",
+      0
+    ]
+  ],
+  "filename_proposed_paths": [],
+  "filename_remembered": true,
+  "filename_review_open": false,
+  "filename_selected_folders": [],
+  "filename_selected_ids": [
+    0,
+    1
+  ],
+  "fonts": {
+    "regular": {
+      "embedded": false,
+      "face_index": 0,
+      "font_name": "Segoe UI",
+      "source_path": "C:\\Windows\\Fonts\\segoeui.ttf",
+      "variation_coordinates": [],
+      "weight": 400.0
+    },
+    "semibold": {
+      "embedded": false,
+      "face_index": 0,
+      "font_name": "Segoe UI Semibold",
+      "source_path": "C:\\Windows\\Fonts\\seguisb.ttf",
+      "variation_coordinates": [],
+      "weight": 600.0
+    }
+  },
+  "metadata_revision": "1425e4d9fb61f6fb7c7c6a3a83b879cf28fe5b7ffe3ff44b40c6c83118b22088",
+  "native_panel": {
+    "expected_title": "Save ZIP As",
+    "observation": "external"
+  },
+  "native_picker_pending": true,
+  "native_picker_title": "Save ZIP As",
+  "native_shell_attached": false,
+  "native_window_chrome": false,
+  "native_window_id": null,
+  "os": "windows",
+  "pending_conversions": 1,
+  "pixels_per_point": 1.0,
+  "process_id": 3376,
+  "rendered_frames_after_ready": 0,
+  "renderer": "eframe Glow",
+  "scene": "26-filename-conversion-save-panel",
+  "schema_version": 2,
+  "snapshot_id": "d30-18ec57b62823d9b8-6",
+  "theme": "light",
+  "unix_timestamp_seconds": 1795906793,
+  "viewport": {
+    "focused": true,
+    "inner_rect_points": [
+      112.0,
+      135.0,
+      1024.0,
+      768.0
+    ],
+    "minimized": false,
+    "native_pixels_per_point": 1.0,
+    "occluded": null,
+    "outer_rect_points": [
+      104.0,
+      104.0,
+      1040.0,
+      807.0
+    ]
+  }
+}

@@ -1,4 +1,4 @@
-//! Publish a classic ZIP copy with staged entry deletions and renames.
+//! Publish a classic ZIP copy with staged deletions, names and representations.
 
 #[cfg(test)]
 use std::collections::BTreeSet;
@@ -14,19 +14,20 @@ use sha2::{Digest, Sha256};
 use super::super::destination::{DestinationParent, directory_identity, private_directory_builder};
 use super::super::{
     ArchiveEdits, ArchiveError, ArchiveLimits, CancellationToken, EditReport, FilenameChoice,
-    FilenamePolicy, NameState, ProviderSource, StreamLimits, WrittenArchive,
+    FilenameEncoding, FilenamePolicy, NameCandidateId, NameState, ProviderSource, StreamLimits,
+    WrittenArchive,
 };
 #[cfg(test)]
-use super::super::{EntryId, Renames};
-use super::headers::{invalid, u16_at};
+use super::super::{EntryId, Renames, Utf8Conversions};
+use super::headers::invalid;
+use super::representation::{self, CommentWrite, NameWrite, SerializedRepresentation};
 use super::stream::{begin_zip_stream, check_streamable};
 use super::{
-    SourceStamp, SourceState, check_source_identity, hex, open_source_reader, read_zip,
-    validate_descriptor, validate_local, verify_source,
+    ProviderRecord, SourceStamp, SourceState, check_source_identity, entry_edit_error, hex,
+    open_source_reader, read_zip, validate_descriptor, validate_local, verify_source,
 };
 
 const STAGED_FILE: &str = "archive.zip";
-const UTF8_FLAG: u16 = 1 << 11;
 
 #[cfg(test)]
 pub(in crate::archive) fn rewrite_for_test(
@@ -38,20 +39,42 @@ pub(in crate::archive) fn rewrite_for_test(
     before_publish: impl FnOnce(),
 ) -> Result<WrittenArchive, ArchiveError> {
     let policy = FilenamePolicy::default();
+    rewrite_edits_for_test(
+        source,
+        &policy,
+        ArchiveEdits {
+            removed,
+            renamed: &Renames::new(),
+            utf8: &Utf8Conversions::new(),
+        },
+        destination,
+        limits,
+        cancel,
+        before_publish,
+    )
+}
+
+#[cfg(test)]
+pub(in crate::archive) fn rewrite_edits_for_test(
+    source: &Path,
+    policy: &FilenamePolicy,
+    edits: ArchiveEdits<'_>,
+    destination: &Path,
+    limits: &StreamLimits,
+    cancel: &CancellationToken,
+    before_publish: impl FnOnce(),
+) -> Result<WrittenArchive, ArchiveError> {
     let opened = read_zip(
         ProviderSource::open(source)?,
-        &policy,
+        policy,
         &ArchiveLimits::default(),
         cancel,
         None,
     )?;
     rewrite(
         &opened.source,
-        &policy,
-        ArchiveEdits {
-            removed,
-            renamed: &Renames::new(),
-        },
+        policy,
+        edits,
         destination,
         limits,
         cancel,
@@ -69,13 +92,17 @@ pub(super) fn rewrite(
     #[cfg(test)] before_publish: impl FnOnce(),
 ) -> Result<WrittenArchive, ArchiveError> {
     cancel.check()?;
-    let ArchiveEdits { removed, renamed } = edits;
+    let ArchiveEdits {
+        removed,
+        renamed,
+        utf8,
+    } = edits;
     if !source.can_save_copy() {
         return Err(ArchiveError::Unsupported(
             "Save As currently supports classic ZIP only".into(),
         ));
     }
-    if removed.is_empty() && renamed.is_empty() {
+    if removed.is_empty() && renamed.is_empty() && utf8.is_empty() {
         return Err(ArchiveError::Unsupported(
             "make at least one change to the ZIP before saving a copy".into(),
         ));
@@ -83,6 +110,10 @@ pub(super) fn rewrite(
     if let Some(&id) = removed.last().filter(|&&id| id >= source.footer.count) {
         return Err(ArchiveError::EntryNotFound(id));
     }
+    for &id in renamed.keys().chain(utf8.keys()) {
+        source.record(id)?;
+    }
+    let source_revision = hex(&source.metadata_revision);
     if source.footer.count > limits.max_entries {
         return Err(ArchiveError::LimitExceeded(
             "ZIP rewrite entry count".into(),
@@ -122,8 +153,15 @@ pub(super) fn rewrite(
             ));
         }
         let kept = !removed.contains(&(index as u64));
-        let choice = kept.then(|| original_policy.choice_for(index as u64));
-        let local = validate_local(&mut reader, record, source.footer.directory_offset, choice)?;
+        // Raw-copy validation uses record identity and byte extents, never a
+        // user-visible path. A qualified raw candidate lets conflicting names
+        // remain byte-for-byte intact without forcing a display decision.
+        let local = validate_local(
+            &mut reader,
+            record,
+            source.footer.directory_offset,
+            Some(raw_verification_choice()),
+        )?;
         let end = if raw.flags() & 8 == 0 {
             local.data_end
         } else {
@@ -144,9 +182,8 @@ pub(super) fn rewrite(
                     "uncompressed size of retained ZIP entries".into(),
                 ));
             }
-            // Moving records is safe for these offset-independent extra fields.
-            check_extra_fields(&local.extra)?;
-            check_extra_fields(&raw.extra)?;
+            // Validate every output representation before creating any output.
+            serialized_entry(record, index as u64, &source_revision, edits)?;
             if raw.flags() & !(0x0800 | 0x000e) != 0 {
                 return Err(ArchiveError::Unsupported(
                     "retained entry uses ZIP flags that cannot be saved".into(),
@@ -189,12 +226,13 @@ pub(super) fn rewrite(
         if actual != fingerprint {
             return Err(ArchiveError::SourceChanged);
         }
-        let written_header = if let Some(new_name) = renamed.get(&(index as u64)) {
-            write_renamed_local(&mut writer, &mut local_header, new_name)?
-        } else {
-            writer.write_all(&local_header)?;
-            local_header.len()
-        };
+        let encoded = serialized_entry(
+            &source.records[index],
+            index as u64,
+            &source_revision,
+            edits,
+        )?;
+        let written_header = write_local(&mut writer, &mut local_header, &encoded)?;
         let remaining = end - data_start;
         if io::copy(&mut (&mut reader).take(remaining), &mut writer)? != remaining {
             return Err(ArchiveError::SourceChanged);
@@ -206,33 +244,53 @@ pub(super) fn rewrite(
     let mut directory_size = 0_u64;
     let mut count = 0_u16;
     let mut renamed_count = 0;
+    let mut converted_count = 0;
     let mut policy = original_policy.clone();
     policy.entries.clear();
     for (index, offset) in new_offsets.into_iter().enumerate() {
         reader.check()?;
         let Some(offset) = offset else { continue };
         let raw = &source.records[index].raw;
+        let encoded = serialized_entry(
+            &source.records[index],
+            index as u64,
+            &source_revision,
+            edits,
+        )?;
         let mut header = raw.header;
         header[42..46].copy_from_slice(&offset.to_le_bytes());
-        let edited_extra;
-        let (name, extra) = if let Some(new_name) = renamed.get(&(index as u64)) {
-            renamed_count += 1;
-            edited_extra = without_unicode_path(&raw.extra);
-            set_utf8_name(&mut header, 8, 28, new_name, &edited_extra);
+        set_name_fields(
+            &mut header,
+            8,
+            28,
+            encoded.central_flags,
+            &encoded.central_name,
+            &encoded.central_extra,
+        );
+        header[32..34].copy_from_slice(&(encoded.comment.len() as u16).to_le_bytes());
+        let renamed_entry = renamed.contains_key(&(index as u64));
+        let converted_entry = utf8.contains_key(&(index as u64));
+        renamed_count += usize::from(renamed_entry);
+        converted_count += usize::from(converted_entry);
+        if renamed_entry || converted_entry {
+            // New declarations replace any old entry-qualified candidate and
+            // override archive-level raw recovery for this output entry only.
             if policy.archive.recovery {
-                // Honor the new declaration while preserving recovery for unchanged entries.
                 policy
                     .entries
                     .insert(u64::from(count), FilenameChoice::default());
             }
-            (new_name.as_bytes(), edited_extra.as_slice())
         } else {
             if let Some(choice) = original_policy.entries.get(&(index as u64)) {
                 policy.entries.insert(u64::from(count), *choice);
             }
-            (raw.name.as_slice(), raw.extra.as_slice())
-        };
-        for bytes in [&header[..], name, extra, &raw.comment] {
+        }
+        for bytes in [
+            &header[..],
+            &encoded.central_name,
+            &encoded.central_extra,
+            &encoded.comment,
+        ] {
             writer.write_all(bytes)?;
             directory_size += bytes.len() as u64;
         }
@@ -270,17 +328,29 @@ pub(super) fn rewrite(
     let retained_ids = (0..source.footer.count).filter(|id| !removed.contains(id));
     for (original, entry) in retained_ids.zip(&saved.contents.entries) {
         cancel.check()?;
-        if let Some(expected) = renamed.get(&original)
-            && (entry.name.state != NameState::Resolved || entry.name.display != **expected)
+        let expected = renamed
+            .get(&original)
+            .map(|name| &**name)
+            .or_else(|| utf8.get(&original).map(|conversion| conversion.name()));
+        if let Some(expected) = expected
+            && (entry.name.state != NameState::Resolved || entry.name.display != expected)
         {
-            return invalid("written ZIP name differs from the planned rename");
+            return invalid("written ZIP name differs from the planned representation");
         }
     }
     let verify_limits = StreamLimits {
         operation_timeout: reader.remaining_time(),
         ..limits.clone()
     };
-    let mut stream = begin_zip_stream(&saved.source, &policy, &verify_limits, cancel)?;
+    // This policy is private to byte/CRC verification. It never changes the
+    // returned document's names and never supplies a filesystem destination.
+    let verification_policy = FilenamePolicy {
+        entries: (0..u64::from(count))
+            .map(|id| (id, raw_verification_choice()))
+            .collect(),
+        ..FilenamePolicy::default()
+    };
+    let mut stream = begin_zip_stream(&saved.source, &verification_policy, &verify_limits, cancel)?;
     for entry in &saved.contents.entries {
         stream.copy_entry(entry.id, &mut io::sink(), &mut |_| {})?;
     }
@@ -316,6 +386,7 @@ pub(super) fn rewrite(
             destination: saved.source.path.to_string_lossy().into_owned(),
             entries_removed: removed.len(),
             entries_renamed: renamed_count,
+            entries_converted: converted_count,
             entries_retained: usize::from(count),
             bytes_written,
             retained_crc32_verified: true,
@@ -337,65 +408,83 @@ fn classic_field(value: u64) -> Result<u32, ArchiveError> {
         })
 }
 
-fn write_renamed_local(
-    writer: &mut impl Write,
-    original: &mut [u8],
-    name: &str,
-) -> io::Result<usize> {
-    let extra_offset = 30 + usize::from(u16_at(original, 26));
-    let extra = without_unicode_path(&original[extra_offset..]);
-    let header = &mut original[..30];
-    set_utf8_name(header, 6, 26, name, &extra);
-    writer.write_all(header)?;
-    writer.write_all(name.as_bytes())?;
-    writer.write_all(&extra)?;
-    Ok(header.len() + name.len() + extra.len())
+/// Verify payloads by source ordinal while preserving unresolved name metadata.
+fn raw_verification_choice() -> FilenameChoice {
+    FilenameChoice {
+        representation: Some(NameCandidateId::CentralRaw(FilenameEncoding::Cp437)),
+        ..FilenameChoice::default()
+    }
 }
 
-fn set_utf8_name(
+fn serialized_entry(
+    record: &ProviderRecord,
+    id: u64,
+    revision: &str,
+    edits: ArchiveEdits<'_>,
+) -> Result<SerializedRepresentation, ArchiveError> {
+    let conversion = edits.utf8.get(&id);
+    let name = edits
+        .renamed
+        .get(&id)
+        .map(|name| &**name)
+        .or_else(|| conversion.map(|value| value.name()));
+    if let Some(conversion) = conversion {
+        if !conversion.matches_record(id, revision) {
+            return Err(ArchiveError::SourceChanged);
+        }
+        let metadata = representation::prepare_utf8(
+            record.representation(),
+            name.expect("conversion supplies a name"),
+            conversion.choice(),
+        )
+        .map_err(|error| entry_edit_error(id, error))?;
+        if metadata.comment != conversion.comment() {
+            return Err(ArchiveError::SourceChanged);
+        }
+    }
+    representation::serialize(
+        record.representation(),
+        name.map_or(NameWrite::Preserve, NameWrite::Utf8),
+        conversion.map_or(CommentWrite::Preserve, |value| {
+            CommentWrite::Utf8(value.comment())
+        }),
+    )
+    .map_err(|error| entry_edit_error(id, error))
+}
+
+fn write_local(
+    writer: &mut impl Write,
+    original: &mut [u8],
+    encoded: &SerializedRepresentation,
+) -> io::Result<usize> {
+    let header = &mut original[..30];
+    set_name_fields(
+        header,
+        6,
+        26,
+        encoded.local_flags,
+        &encoded.local_name,
+        &encoded.local_extra,
+    );
+    writer.write_all(header)?;
+    writer.write_all(&encoded.local_name)?;
+    writer.write_all(&encoded.local_extra)?;
+    Ok(header.len() + encoded.local_name.len() + encoded.local_extra.len())
+}
+
+fn set_name_fields(
     header: &mut [u8],
     flags_offset: usize,
     length_offset: usize,
-    name: &str,
+    flags: u16,
+    name: &[u8],
     extra: &[u8],
 ) {
-    let flags = u16_at(header, flags_offset) | UTF8_FLAG;
     header[flags_offset..flags_offset + 2].copy_from_slice(&flags.to_le_bytes());
-    // Name validation bounds the UTF-8 bytes. Filtering only shortens the
-    // original extra field, whose length was already stored in a u16.
+    // Shared serialization validates every u16 field before output creation.
     header[length_offset..length_offset + 2].copy_from_slice(&(name.len() as u16).to_le_bytes());
     header[length_offset + 2..length_offset + 4]
         .copy_from_slice(&(extra.len() as u16).to_le_bytes());
-}
-
-fn without_unicode_path(mut extra: &[u8]) -> Vec<u8> {
-    let mut kept = Vec::with_capacity(extra.len());
-    while !extra.is_empty() {
-        let length = 4 + usize::from(u16_at(extra, 2));
-        let (field, remaining) = extra.split_at(length);
-        if u16_at(field, 0) != 0x7075 {
-            kept.extend_from_slice(field);
-        }
-        extra = remaining;
-    }
-    kept
-}
-
-fn check_extra_fields(mut fields: &[u8]) -> Result<(), ArchiveError> {
-    // Framing was checked while reading the local/central header.
-    while !fields.is_empty() {
-        let id = u16_at(fields, 0);
-        if !matches!(
-            id,
-            0x000a | 0x5455 | 0x5855 | 0x6375 | 0x7075 | 0x7855 | 0x7875
-        ) {
-            return Err(ArchiveError::Unsupported(format!(
-                "retained entry has unverified ZIP extra field 0x{id:04x}"
-            )));
-        }
-        fields = &fields[4 + usize::from(u16_at(fields, 2))..];
-    }
-    Ok(())
 }
 
 fn write_footer(

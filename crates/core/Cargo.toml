@@ -9,6 +9,7 @@ repository.workspace = true
 
 [dependencies]
 serde.workspace = true
+serde_json.workspace = true
 zip = { workspace = true, features = ["deflate-flate2"] }
 flate2.workspace = true
 crc32fast.workspace = true

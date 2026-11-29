@@ -62,11 +62,16 @@ cargo run --locked -p arcforge-cli -- info example.zip --json
 cargo run --locked -p arcforge-cli -- preview example.zip --entry 0 --json
 cargo run --locked -p arcforge-cli -- extract example.zip --output new-output --json
 cargo run --locked -p arcforge-cli -- export-listing example.zip --format csv --output listing.csv --json
+cargo run --locked -p arcforge-cli -- filename-preview legacy.zip --filename-encoding cp850 --json
+cargo run --locked -p arcforge-cli -- filename-profile legacy.zip --filename-encoding cp850 --output decisions.json --json
+cargo run --locked -p arcforge-cli -- convert-filenames legacy.zip --filename-profile decisions.json --comment-encoding cp850 --dry-run --json
 ```
 
 The desktop opens a ZIP/ZIP64 browser with selected/all extraction into a new directory. It accepts one native path at startup, a selection in the native Open panel, or a file drop; use `-- PATH` for a startup path beginning with a dash. Search, filename interpretation, archive reads, preview preparation and listing export run on a bounded worker outside the UI thread. The CLI implements `version`, `commands`, `doctor`, `list`, `info`, bounded `preview`, `extract`, `delete`, `rename`, `test`, `hash` and `export-listing` through the shared core. `doctor` reports compiled capabilities without probing the machine or opening an archive. Planned commands still return explicit not-implemented errors. See [the ZIP contract](zip-browser.md) for limits, filename options, metadata revisions, and unsupported cases, and [archive listings](archive-listings.md) for export scopes and formats.
 
 ## Primary target matrix
+
+Filename decisions, explicit profiles and UTF-8-copy conversion use the shared core. The [workflow verification manifest](filename-workflow-verification.md) records focused commands, exact fixture coverage, independent Python ZIP checks and native keyboard/system-panel scenes. CI runs the core/CLI/UI corpus on six targets and a separate bounded **ZIP filename interoperability** job. The latter retains actual tool versions, argv, locale settings, hashes and results; no generated large archives are committed.
 
 | OS | x86-64 | ARM64 |
 | --- | --- | --- |

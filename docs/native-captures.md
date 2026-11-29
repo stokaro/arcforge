@@ -180,6 +180,14 @@ PNG encoding and acknowledgement waits run on a separate writer thread. The
 application deadline is 120 seconds, the external process deadline is 150 seconds,
 and each scene acknowledgement is bounded to 45 seconds.
 
+## Filename review, persistence and conversion scenes
+
+Scenes **19–28** extend the same bounded native process with the original generated mixed-codec fixture from `scripts/generate_filename_workflow_fixture.py`. They cover group preview, Escape Cancel, Apply with Remember, Reset, reopen, UTF-8 conversion preview, staged conversion with native-menu Undo/Redo on macOS and keyboard Undo/Redo on Windows/Linux, actual native conversion Save As, saved-copy validation and a blocked case-collision preview. The [filename acceptance manifest](filename-workflow-verification.md#native-interaction-evidence) defines each interaction and its scope. Existing scenes 16 and 18 now also confirm their reviewed choice with Command/Ctrl+Enter.
+
+The new readiness records contain `filename_paths` (ID, interpreted path, state, raw bytes and flags), `filename_proposed_paths`, selected IDs/folders, review state, eligibility/collision counts, remembered state, pending conversion count and dirty state. `conversion_undo_redo_verified` is set only after the ordinary history commands restore the expected states. `conversion_undo_redo_input` records the tested input path: Windows and Linux receive normal egui keyboard events; macOS selects the installed native Edit-menu item through `performActionForItemAtIndex`. The native target-action and editor responder chain remain in control, and the expected workspace command must actually be queued. A foreign menu, open sheet, unavailable action or missing dispatch fails with native-state diagnostics. This establishes macOS native-menu coverage, not physical keyboard delivery. The preference store is explicit and isolated in the output directory; captures never read or alter the user's normal remembered history.
+
+Scene 26 is a real **Save As** panel identified and captured by the existing OS-specific native-dialog observer, with the same ownership, crop, pixel and Cancel requirements as listing export. It cannot be satisfied by an egui frame. Scene 27 uses the same Save As worker to publish a fresh copy; the original fixture hash must remain unchanged. The run records independent Python `zipfile` version/output and validates converted UTF-8 names/comments/flags, unchanged outside entries, compression and payload hashes. A failed comparison fails the capture job. The `filename_workflow_fixture` and `filename_conversion` records connect generator, source hash, output hash and reader evidence.
+
 ## What the pixels include
 
 The workspace renderer images have `capture_kind: native-client-area` and
@@ -430,3 +438,9 @@ and inspected.
 After review, keep selected original images and their provenance under the
 [repository screenshot convention](../screenshots/README.md). Capture metadata
 supports comparison; it does not assert BetterZip fidelity by itself.
+
+## Reviewed filename workflow delivery
+
+The [filename workflow gallery](../screenshots/zip-filename-workflow/README.md) records 30 reviewed original PNGs in the linked CI artifacts for scenes 19–28 on macOS 26 ARM64, Windows x64 and Linux x64. All seven native variants retain their original capture manifest and ten scene JSON files. Publication of the PNG files in the public repository is pending explicit approval. The [delivery verification record](verification/zip-filename-workflow.md) pins the source, successful CI jobs, independent-reader report and limitations.
+
+Scene 26 captures and cancels the real native Save As panel. Scene 27 separately publishes a deterministic destination through the ordinary Save As worker and independently verifies the reopened ZIP; it does not establish an automated native Save-button click. macOS Undo/Redo uses the installed native Edit-menu action; Windows/Linux use application keyboard events. These records do not claim physical macOS keyboard delivery or tooltip hover. The gallery distinguishes client-area pixels, native window chrome, visually inspected platforms and metadata-only variants.

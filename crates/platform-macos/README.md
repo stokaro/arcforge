@@ -44,6 +44,13 @@ explicit declarations of Objective-C callback ABI and target-action selectors.
   `NSOpenPanel`, that its sheet parent is this exact retained NSWindow, and that
   the requested window number still matches. It sends the documented `cancel:`
   action to that panel only. It never searches for or cancels unrelated dialogs.
+- Capture-only Undo/Redo selects the retained, installed native Edit-menu item
+  through `performActionForItemAtIndex:`. The native target-action and editor
+  responder chain retain ownership; the helper verifies the expected workspace
+  command was actually queued before the document-state checks. It refuses an
+  attached sheet, a replaced menu or an unavailable action and records diagnostic
+  state. This is native-menu coverage, not macOS keyboard delivery, and posts no
+  input outside the application.
 
 The adapter does no archive processing or filesystem I/O, replaces no native
 content view, and creates no background AppKit objects. `NativeShell` is neither

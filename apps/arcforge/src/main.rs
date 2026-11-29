@@ -142,6 +142,7 @@ impl eframe::App for DesktopApp {
                 self.native_shell.window_id(),
                 panel,
             );
+            capture.service_native_shortcut(&self.native_shell, ui.ctx());
             if let Some(panel_id) = capture.take_panel_to_cancel() {
                 self.native_shell.cancel_file_panel(panel_id);
             }

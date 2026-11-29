@@ -1,0 +1,101 @@
+{
+  "architecture": "x86_64",
+  "archive_open": true,
+  "capture_api": "egui::Context::request_screenshot",
+  "capture_kind": "native-client-area",
+  "conversion_undo_redo_input": null,
+  "conversion_undo_redo_verified": false,
+  "document_dirty": false,
+  "filename_can_apply": false,
+  "filename_can_place": false,
+  "filename_collision_count": 1,
+  "filename_paths": [
+    [
+      0,
+      "Group/A.txt",
+      "resolved",
+      "47726f75702f412e747874",
+      0
+    ],
+    [
+      1,
+      "Group/a.txt",
+      "resolved",
+      "47726f75702f612e747874",
+      0
+    ]
+  ],
+  "filename_proposed_paths": [
+    [
+      0,
+      "Group/A.txt",
+      "Group/A.txt"
+    ],
+    [
+      1,
+      "Group/a.txt",
+      "Group/a.txt"
+    ]
+  ],
+  "filename_remembered": false,
+  "filename_review_open": true,
+  "filename_selected_folders": [],
+  "filename_selected_ids": [],
+  "fonts": {
+    "regular": {
+      "embedded": false,
+      "face_index": 0,
+      "font_name": "Segoe UI",
+      "source_path": "C:\\Windows\\Fonts\\segoeui.ttf",
+      "variation_coordinates": [],
+      "weight": 400.0
+    },
+    "semibold": {
+      "embedded": false,
+      "face_index": 0,
+      "font_name": "Segoe UI Semibold",
+      "source_path": "C:\\Windows\\Fonts\\seguisb.ttf",
+      "variation_coordinates": [],
+      "weight": 600.0
+    }
+  },
+  "metadata_revision": "5596d3c7f134ddd737d1c26064eb2859b3015b1f2b8e86147a183c37b58330bd",
+  "native_picker_pending": false,
+  "native_picker_title": "Save ZIP As",
+  "native_shell_attached": false,
+  "native_window_chrome": false,
+  "native_window_id": null,
+  "os": "windows",
+  "pending_conversions": 0,
+  "pixel_dimensions": [
+    1024,
+    768
+  ],
+  "pixels_per_point": 1.0,
+  "process_id": 3376,
+  "rendered_frames_after_ready": 2,
+  "renderer": "eframe Glow",
+  "scene": "28-filename-collision",
+  "schema_version": 2,
+  "snapshot_id": "d30-18ec57b71a031e88-8",
+  "theme": "light",
+  "unix_timestamp_seconds": 1795906795,
+  "viewport": {
+    "focused": true,
+    "inner_rect_points": [
+      112.0,
+      135.0,
+      1024.0,
+      768.0
+    ],
+    "minimized": false,
+    "native_pixels_per_point": 1.0,
+    "occluded": null,
+    "outer_rect_points": [
+      104.0,
+      104.0,
+      1040.0,
+      807.0
+    ]
+  }
+}

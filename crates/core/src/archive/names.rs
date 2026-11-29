@@ -225,6 +225,7 @@ pub enum NameProvenance {
     ProvisionalCp437,
     Recovery,
     StagedRename,
+    StagedUtf8Conversion,
     EscapedBytes,
 }
 
@@ -803,7 +804,7 @@ fn invalid(raw: &[u8], encoding: Option<FilenameEncoding>) -> NameResolution {
     )
 }
 
-fn decode(raw: &[u8], encoding: FilenameEncoding) -> Option<String> {
+pub(super) fn decode(raw: &[u8], encoding: FilenameEncoding) -> Option<String> {
     let decoder = match encoding {
         FilenameEncoding::Utf8 => return std::str::from_utf8(raw).ok().map(str::to_owned),
         FilenameEncoding::Cp437 => return Some(decode_cp437(raw)),
