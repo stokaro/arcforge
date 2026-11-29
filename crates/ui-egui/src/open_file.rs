@@ -1,8 +1,8 @@
 use std::path::{Path, PathBuf};
 
 use arcforge_core::archive::{
-    ArchiveError, ArchiveSnapshot, CancellationToken, EntryId, EntryKind, ExtractionLimits,
-    ExtractionSelection, ExtractionStatus, extract_archive, plan_extraction,
+    ArchiveError, ArchiveSnapshot, CancellationToken, DownloadMarkOutcome, EntryId, EntryKind,
+    ExtractionLimits, ExtractionSelection, ExtractionStatus, extract_archive, plan_extraction,
 };
 
 pub(super) struct OpenCopy {
@@ -52,6 +52,13 @@ impl OpenCopy {
             &mut |_| {},
         )?;
         match report.status {
+            // Another app must not receive a file from a downloaded archive
+            // without the mark that makes the system check it.
+            ExtractionStatus::Completed if report.download_mark == DownloadMarkOutcome::NotStored => {
+                Err(ArchiveError::Unsupported(
+                    "the temporary copy cannot keep the downloaded-from-the-internet mark. Extract the file instead".into(),
+                ))
+            }
             ExtractionStatus::Completed => Ok(Self {
                 path: destination.join(relative_path),
                 _directory: directory,

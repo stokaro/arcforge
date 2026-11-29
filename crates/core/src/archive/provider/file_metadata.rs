@@ -60,6 +60,120 @@ impl NotKept {
     }
 }
 
+/// The "downloaded from the internet" mark of a source archive, carried to
+/// what extraction creates from it.
+///
+/// On macOS it is the `com.apple.quarantine` attribute, set on every created
+/// file and folder, as Archive Utility does. On Windows it is the
+/// `Zone.Identifier` stream, set on created files, as Explorer does. Other
+/// systems have no such mark, so no value exists there.
+#[derive(Clone, Debug, Eq, PartialEq)]
+pub struct DownloadMark {
+    #[cfg_attr(not(any(target_os = "macos", windows)), allow(dead_code))]
+    value: Vec<u8>,
+}
+
+impl DownloadMark {
+    /// Read the mark of the open source archive. A file system without
+    /// extended attributes or streams has no mark to read.
+    pub(in crate::archive) fn read(source: &File, source_path: &Path) -> io::Result<Option<Self>> {
+        #[cfg(target_os = "macos")]
+        {
+            let _ = source_path;
+            match read_attribute(source, QUARANTINE) {
+                Ok(value) => Ok(Some(Self { value })),
+                Err(error)
+                    if error.raw_os_error() == Some(no_attribute())
+                        || error.raw_os_error().is_some_and(|code| {
+                            cannot_store(rustix::io::Errno::from_raw_os_error(code))
+                        }) =>
+                {
+                    Ok(None)
+                }
+                Err(error) => Err(error),
+            }
+        }
+        #[cfg(windows)]
+        {
+            let _ = source;
+            Ok(std::fs::read(zone_identifier(source_path))
+                .ok()
+                .map(|value| Self { value }))
+        }
+        #[cfg(not(any(target_os = "macos", windows)))]
+        {
+            let _ = (source, source_path);
+            Ok(None)
+        }
+    }
+
+    /// Mark a file that extraction just created under `root`, before its
+    /// contents are written. Returns `false` when the destination cannot
+    /// store the mark.
+    pub(in crate::archive) fn set_on_file(
+        &self,
+        file: &cap_std::fs::File,
+        root: &Path,
+        relative: &str,
+    ) -> io::Result<bool> {
+        #[cfg(target_os = "macos")]
+        {
+            let _ = (root, relative);
+            self.set_attribute(file)
+        }
+        #[cfg(windows)]
+        {
+            // The file was just created by this process, so a failure means
+            // the volume (FAT, exFAT, some shares) has no streams.
+            let _ = file;
+            let path = relative
+                .split('/')
+                .fold(root.to_path_buf(), |path, part| path.join(part));
+            Ok(std::fs::write(zone_identifier(&path), &self.value).is_ok())
+        }
+        #[cfg(not(any(target_os = "macos", windows)))]
+        {
+            let _ = (file, root, relative);
+            Ok(true)
+        }
+    }
+
+    /// Mark a folder that extraction just created. Only macOS marks folders.
+    pub(in crate::archive) fn set_on_directory(
+        &self,
+        directory: &cap_std::fs::Dir,
+    ) -> io::Result<bool> {
+        #[cfg(target_os = "macos")]
+        {
+            self.set_attribute(directory)
+        }
+        #[cfg(not(target_os = "macos"))]
+        {
+            let _ = directory;
+            Ok(true)
+        }
+    }
+
+    #[cfg(target_os = "macos")]
+    fn set_attribute(&self, target: impl rustix::fd::AsFd) -> io::Result<bool> {
+        match rustix::fs::fsetxattr(
+            target,
+            QUARANTINE,
+            &self.value,
+            rustix::fs::XattrFlags::empty(),
+        ) {
+            Ok(()) => Ok(true),
+            Err(error) if cannot_store(error) => Ok(false),
+            Err(error) => Err(io::Error::other(format!(
+                "the download quarantine attribute could not be set: {error}"
+            ))),
+        }
+    }
+}
+
+/// The extraction report's warning when the destination cannot store the mark.
+pub(in crate::archive) const EXTRACTED_MARK_NOT_KEPT: &str = "the destination cannot store the downloaded-from-the-internet mark, so the extracted files have none; Gatekeeper or SmartScreen will not check them";
+
 pub(super) const MARK_NOT_KEPT: &str = "the destination cannot store the downloaded-from-the-internet mark, so the saved archive has none; files extracted from it will not be checked by Gatekeeper or SmartScreen";
 
 /// Copy the extended attributes and download mark of the file being
@@ -228,15 +342,18 @@ fn read_attribute(file: &File, name: &[u8]) -> io::Result<Vec<u8>> {
 /// (FAT, exFAT, some shares) has no alternate data streams.
 #[cfg(windows)]
 fn copy_zone_identifier(from: &Path, to: &Path) -> bool {
-    let stream = |path: &Path| {
-        let mut name = path.as_os_str().to_owned();
-        name.push(ZONE_IDENTIFIER);
-        std::path::PathBuf::from(name)
-    };
-    let Ok(mark) = std::fs::read(stream(from)) else {
+    let Ok(mark) = std::fs::read(zone_identifier(from)) else {
         return true;
     };
-    std::fs::write(stream(to), mark).is_ok()
+    std::fs::write(zone_identifier(to), mark).is_ok()
+}
+
+/// The path of a file's Mark of the Web stream.
+#[cfg(windows)]
+fn zone_identifier(path: &Path) -> std::path::PathBuf {
+    let mut name = path.as_os_str().to_owned();
+    name.push(ZONE_IDENTIFIER);
+    std::path::PathBuf::from(name)
 }
 
 #[cfg(test)]

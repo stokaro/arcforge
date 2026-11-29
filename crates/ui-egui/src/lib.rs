@@ -28,10 +28,11 @@ use std::sync::Arc;
 use std::task::{Context as TaskContext, Poll, Wake, Waker};
 
 use arcforge_core::archive::{
-    ArchiveCapability, ArchiveEntry, ArchiveError, CancellationToken, EntryAccess, EntryId,
-    EntryKind, ExtractionLimits, ExtractionPhase, ExtractionProgress, ExtractionReport,
-    ExtractionSelection, ExtractionStatus, FilenameChoice, FilenameEncoding, FilenamePolicy,
-    ListingFormat, ListingScope, NameCandidateId, NameProvenance, NameState, escape_display,
+    ArchiveCapability, ArchiveEntry, ArchiveError, CancellationToken, DownloadMarkOutcome,
+    EntryAccess, EntryId, EntryKind, ExtractionLimits, ExtractionPhase, ExtractionProgress,
+    ExtractionReport, ExtractionSelection, ExtractionStatus, FilenameChoice, FilenameEncoding,
+    FilenamePolicy, ListingFormat, ListingScope, NameCandidateId, NameProvenance, NameState,
+    escape_display,
 };
 use arcforge_core::{Availability, COMMANDS, VERSION};
 use edits::EditAction;
@@ -1224,6 +1225,10 @@ impl ArchiveWorkspace {
                     self.source_changed = true;
                 }
                 self.status = match &report.status {
+                    ExtractionStatus::Completed if report.download_mark == DownloadMarkOutcome::NotStored => format!(
+                        "Extracted {} · {} · Without the download mark",
+                        counted(report.files_written, "file", "files"), format_bytes(report.bytes_written)
+                    ),
                     ExtractionStatus::Completed => format!(
                         "Extracted {} · {} · Source archive unchanged",
                         counted(report.files_written, "file", "files"), format_bytes(report.bytes_written)
@@ -1231,9 +1236,9 @@ impl ArchiveWorkspace {
                     ExtractionStatus::Cancelled => "Extraction cancelled; the new directory retains completed and partial output.".into(),
                     ExtractionStatus::Failed => "Extraction failed; inspect the retained output in the new directory.".into(),
                 };
+                self.error = (!report.warnings.is_empty()).then(|| sentences(&report.warnings));
                 self.extraction.open = true;
                 self.extraction.state = ExtractionState::Finished(Ok(report));
-                self.error = None;
             }
             Err(error) if preparing_filenames || applying_filenames => {
                 self.source_changed |= error == ArchiveError::SourceChanged;
@@ -3722,6 +3727,9 @@ impl ArchiveWorkspace {
                     } else if report.destination_created {
                         ui.colored_label(ui.visuals().warn_fg_color, "The new directory is retained. It may contain completed files and incomplete output.");
                     }
+                    for warning in &report.warnings {
+                        ui.colored_label(ui.visuals().warn_fg_color, sentences(std::slice::from_ref(warning)));
+                    }
                     if let Some(incomplete) = &report.incomplete {
                         ui.label(format!("Incomplete file: {}", escape_display(&incomplete.path)));
                         ui.label(format!("{} bytes written to this file", incomplete.bytes_written));
@@ -4688,6 +4696,24 @@ fn is_image_name(name: &str) -> bool {
             "png" | "jpg" | "jpeg"
         )
     })
+}
+
+/// Core warnings are lowercase clauses; show them as sentences.
+fn sentences(warnings: &[String]) -> String {
+    warnings
+        .iter()
+        .map(|warning| {
+            let mut chars = warning.chars();
+            let first: String = chars
+                .next()
+                .into_iter()
+                .flat_map(char::to_uppercase)
+                .collect();
+            let end = if warning.ends_with('.') { "" } else { "." };
+            escape_display(&format!("{first}{}{end}", chars.as_str()))
+        })
+        .collect::<Vec<_>>()
+        .join(" ")
 }
 
 fn counted(count: u64, singular: &str, plural: &str) -> String {

@@ -633,3 +633,114 @@ fn unicode_destination_and_empty_archive_work_without_lossy_path_reopening() {
     assert_eq!(report.bytes_written, 0);
 }
 use std::path::PathBuf;
+
+/// Platform helpers for the download mark tests.
+mod marks {
+    use std::path::Path;
+
+    pub const VALUE: &[u8] = b"0081;00000000;ArcForge test;";
+
+    /// Mark a file as downloaded from the internet; `false` when the system
+    /// or the temporary file system has no such mark.
+    pub fn set(path: &Path) -> bool {
+        #[cfg(target_os = "macos")]
+        return match rustix::fs::setxattr(
+            path,
+            "com.apple.quarantine",
+            VALUE,
+            rustix::fs::XattrFlags::empty(),
+        ) {
+            Ok(()) => true,
+            Err(rustix::io::Errno::NOTSUP) => false,
+            Err(error) => panic!("set the download mark: {error}"),
+        };
+        #[cfg(windows)]
+        return std::fs::write(stream(path), VALUE).is_ok();
+        #[cfg(not(any(target_os = "macos", windows)))]
+        return {
+            let _ = path;
+            false
+        };
+    }
+
+    pub fn get(path: &Path) -> Option<Vec<u8>> {
+        #[cfg(target_os = "macos")]
+        return {
+            let mut value = vec![0_u8; 4096];
+            rustix::fs::getxattr(path, "com.apple.quarantine", &mut value[..])
+                .ok()
+                .map(|length| value[..length].to_vec())
+        };
+        #[cfg(windows)]
+        return std::fs::read(stream(path)).ok();
+        #[cfg(not(any(target_os = "macos", windows)))]
+        return {
+            let _ = path;
+            None
+        };
+    }
+
+    #[cfg(windows)]
+    fn stream(path: &Path) -> std::path::PathBuf {
+        let mut name = path.as_os_str().to_owned();
+        name.push(":Zone.Identifier");
+        std::path::PathBuf::from(name)
+    }
+}
+
+fn output_item(fixture: &Fixture, relative: &str) -> PathBuf {
+    relative
+        .split('/')
+        .filter(|part| !part.is_empty())
+        .fold(fixture.output(), |path, part| path.join(part))
+}
+
+#[test]
+fn extraction_from_a_marked_archive_marks_what_it_creates() {
+    let fixture = Fixture::new(&[
+        Entry::directory("docs/"),
+        Entry::file("docs/guide.txt", b"guide"),
+        Entry::file("deep/inner/tool.sh", b"#!/bin/sh\n"),
+        Entry::file("top.txt", b"top"),
+    ]);
+    if !marks::set(&fixture.archive()) {
+        eprintln!("skipped: no download mark on this system or temporary file system");
+        return;
+    }
+    let report = fixture.extract(ExtractionSelection::All).unwrap();
+    assert_eq!(report.status, ExtractionStatus::Completed);
+    assert_eq!(report.download_mark, DownloadMarkOutcome::Kept);
+    assert!(report.warnings.is_empty(), "{:?}", report.warnings);
+    for file in ["docs/guide.txt", "deep/inner/tool.sh", "top.txt"] {
+        assert_eq!(
+            marks::get(&output_item(&fixture, file)).as_deref(),
+            Some(marks::VALUE),
+            "{file}"
+        );
+    }
+    // macOS marks folders as Archive Utility does; Windows marks files only,
+    // as Explorer does.
+    for folder in ["", "docs", "deep", "deep/inner"] {
+        let mark = marks::get(&output_item(&fixture, folder));
+        if cfg!(target_os = "macos") {
+            assert_eq!(mark.as_deref(), Some(marks::VALUE), "{folder:?}");
+        } else {
+            assert!(mark.is_none(), "{folder:?}");
+        }
+    }
+}
+
+#[test]
+fn extraction_from_an_unmarked_archive_adds_no_mark() {
+    let fixture = Fixture::new(&[Entry::file("folder/file.txt", b"data")]);
+    let report = fixture.extract(ExtractionSelection::All).unwrap();
+    assert_eq!(report.status, ExtractionStatus::Completed);
+    assert_eq!(report.download_mark, DownloadMarkOutcome::Absent);
+    assert!(report.warnings.is_empty());
+    for item in ["", "folder", "folder/file.txt"] {
+        assert!(
+            marks::get(&output_item(&fixture, item)).is_none(),
+            "{item:?}"
+        );
+    }
+}

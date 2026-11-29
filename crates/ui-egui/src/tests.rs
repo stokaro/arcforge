@@ -2495,6 +2495,8 @@ fn extraction_report(status: ExtractionStatus) -> ExtractionReport {
         crc32_verified: status == ExtractionStatus::Completed,
         incomplete: None,
         error: None,
+        download_mark: DownloadMarkOutcome::Absent,
+        warnings: Vec::new(),
     }
 }
 
@@ -3358,6 +3360,74 @@ fn right_click_on_a_selected_folder_keeps_the_group_for_delete() {
     };
     assert_eq!(ids, BTreeSet::from([0]));
     assert_eq!(folders, BTreeSet::from(["nested/".into()]));
+}
+
+/// Set or read the download mark with the system's own tools, so this test
+/// does not share the core's implementation.
+#[cfg(any(target_os = "macos", windows))]
+mod download_mark {
+    use std::path::Path;
+
+    #[cfg(target_os = "macos")]
+    pub fn set(path: &Path, value: &str) -> bool {
+        std::process::Command::new("/usr/bin/xattr")
+            .args(["-w", "com.apple.quarantine", value])
+            .arg(path)
+            .status()
+            .is_ok_and(|status| status.success())
+    }
+
+    #[cfg(target_os = "macos")]
+    pub fn get(path: &Path) -> Option<String> {
+        let output = std::process::Command::new("/usr/bin/xattr")
+            .args(["-p", "com.apple.quarantine"])
+            .arg(path)
+            .output()
+            .ok()?;
+        output.status.success().then(|| {
+            String::from_utf8_lossy(&output.stdout)
+                .trim_end()
+                .to_owned()
+        })
+    }
+
+    #[cfg(windows)]
+    fn stream(path: &Path) -> std::path::PathBuf {
+        let mut name = path.as_os_str().to_owned();
+        name.push(":Zone.Identifier");
+        name.into()
+    }
+
+    #[cfg(windows)]
+    pub fn set(path: &Path, value: &str) -> bool {
+        std::fs::write(stream(path), value).is_ok()
+    }
+
+    #[cfg(windows)]
+    pub fn get(path: &Path) -> Option<String> {
+        std::fs::read_to_string(stream(path)).ok()
+    }
+}
+
+#[cfg(any(target_os = "macos", windows))]
+#[test]
+fn a_temporary_open_copy_of_a_downloaded_archive_keeps_the_download_mark() {
+    const MARK: &str = "0081;00000000;ArcForge test;";
+    let fixture = Fixture::new(b"initial.txt");
+    fs::write(
+        &fixture.path,
+        stored_zip_entries(&[(b"docs/report.txt", b"report")]),
+    )
+    .unwrap();
+    if !download_mark::set(&fixture.path, MARK) {
+        eprintln!("skipped: the temporary file system cannot store the download mark");
+        return;
+    }
+    let document = fixture.document();
+    let copy = open_file::OpenCopy::prepare(&document.snapshot, 0, &CancellationToken::new())
+        .expect("open a copy of a marked archive's file");
+    assert_eq!(download_mark::get(&copy.path).as_deref(), Some(MARK));
+    assert_eq!(fs::read(&copy.path).unwrap(), b"report");
 }
 
 #[test]

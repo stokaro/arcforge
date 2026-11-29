@@ -35,6 +35,7 @@ pub use integrity::{
 pub use listing::*;
 pub use names::*;
 pub use preview_model::*;
+pub use provider::DownloadMark;
 pub use registry::*;
 pub use registry::{
     save_archive_copy as save_zip_edits, save_without_entries as save_zip_without_entries,

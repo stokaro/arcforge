@@ -4,7 +4,7 @@ use std::time::{Duration, Instant};
 use zip::ZipReadOptions;
 
 use super::super::{
-    ArchiveError, ArchiveLimits, CancellationToken, EntryId, EntryKind, EntryStream,
+    ArchiveError, ArchiveLimits, CancellationToken, DownloadMark, EntryId, EntryKind, EntryStream,
     FilenamePolicy, StreamLimits, StreamProgress, StreamTotals, StreamedEntry,
 };
 use super::io::BudgetReader;
@@ -346,6 +346,10 @@ impl EntryStream for ZipStream<'_> {
 
     fn totals(&self) -> StreamTotals {
         self.totals()
+    }
+
+    fn download_mark(&self) -> Result<Option<DownloadMark>, ArchiveError> {
+        Ok(DownloadMark::read(&self.reader.file, &self.source.path)?)
     }
 
     fn finish(self: Box<Self>) -> Result<StreamTotals, ArchiveError> {
