@@ -826,6 +826,7 @@ pub(super) enum Task {
     OpenFile {
         document: Arc<PreparedDocument>,
         entry: EntryId,
+        handoff: super::open_file::Handoff,
     },
     Edit {
         document: Arc<PreparedDocument>,
@@ -886,7 +887,8 @@ pub(super) enum Completed {
         changed_only: bool,
     },
     Preview(PreparedPreview),
-    OpenedFile(super::open_file::OpenCopy),
+    /// The copy, and the application it went to (see `Handoff::run`).
+    OpenedFile(super::open_file::OpenCopy, Option<Option<String>>),
     Extraction(ExtractionReport),
     ExtractionPreview(Box<ExtractionPreview>),
     Edited {
@@ -1190,16 +1192,20 @@ fn execute(
             let preview = preview_entry(&document.source, *entry, &limits, &request.cancel)?;
             PreparedPreview::new(preview, &request.cancel).map(Completed::Preview)
         }
-        Task::OpenFile { document, entry } => {
+        Task::OpenFile {
+            document,
+            entry,
+            handoff,
+        } => {
             if document.entry(*entry).is_none() {
                 return Err(ArchiveError::EntryNotFound(*entry));
             }
             let copy =
                 super::open_file::OpenCopy::prepare(&document.snapshot, *entry, &request.cancel)?;
             check_cancel(&request.cancel)?;
-            super::open_file::handoff(&copy.path)?;
+            let application = handoff.run(&copy.path)?;
             // The OS accepted the handoff. A late cancellation must keep its copy.
-            return Ok(Completed::OpenedFile(copy));
+            return Ok(Completed::OpenedFile(copy, application));
         }
         Task::Edit {
             document,

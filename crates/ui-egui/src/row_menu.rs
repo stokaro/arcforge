@@ -13,6 +13,13 @@ pub enum MenuCommand {
     Workspace(WorkspaceCommand),
     OpenFolder(String),
     OpenItem(EntryId),
+    /// Open With: the entry in an application the platform listed.
+    OpenWith {
+        entry: EntryId,
+        application: super::open_with::Application,
+    },
+    /// Open With > Other…: the platform's application chooser.
+    OpenWithOther(EntryId),
     AddFiles,
     AddFolder,
     /// Show the inspector for the selection, or for the archive when
@@ -115,6 +122,9 @@ pub(super) struct PendingMenu {
     /// The drawn menu's submenu showing in place of the menu, by its index
     /// in `menu.entries`.
     pub submenu: Option<usize>,
+    /// When the menu was asked for. A native menu waits a moment for an
+    /// Open With list that is being looked up.
+    pub opened: std::time::Instant,
 }
 
 /// macOS and GTK open a context menu on the button press; Windows opens it
@@ -182,14 +192,70 @@ impl ArchiveWorkspace {
         self.native_context_menus = native;
     }
 
-    /// A context menu for the shell to show, once.
+    /// A context menu for the shell to show, once. A menu whose Open With
+    /// list is being looked up waits for it, briefly: a native menu cannot
+    /// change once it is open.
     pub fn take_context_menu(&mut self) -> Option<ContextMenu> {
-        let pending = self
-            .context_menu
-            .as_mut()
-            .filter(|pending| !pending.shown)?;
-        pending.shown = true;
-        Some(pending.menu.clone())
+        let mut pending = self.context_menu.take()?;
+        let mut menu = None;
+        if !pending.shown {
+            self.refresh_open_with(&mut pending.menu);
+            if !self.open_with_looking(&pending.menu)
+                || super::open_with::wait_over(pending.opened)
+            {
+                pending.shown = true;
+                menu = Some(pending.menu.clone());
+            } else if let Some(context) = &self.open_with_context {
+                // Ask again once the wait is over, if no list arrives first.
+                context.request_repaint_after(
+                    super::open_with::MENU_WAIT.saturating_sub(pending.opened.elapsed()),
+                );
+            }
+        }
+        self.context_menu = Some(pending);
+        menu
+    }
+
+    /// Put each Open With submenu's current list in `menu`.
+    pub(super) fn refresh_open_with(&mut self, menu: &mut ContextMenu) {
+        for line in &mut menu.entries {
+            if let MenuEntry::Submenu { entries, .. } = line
+                && let Some(entry) = super::open_with::submenu_entry(entries)
+                && let Some(fresh) = self.open_with_entries(entry)
+            {
+                *entries = fresh;
+            }
+        }
+    }
+
+    /// Whether a list in `menu` is still being looked up.
+    fn open_with_looking(&self, menu: &ContextMenu) -> bool {
+        let (Some(document), Some(open_with)) = (&self.document, &self.open_with) else {
+            return false;
+        };
+        menu.entries.iter().any(|line| match line {
+            MenuEntry::Submenu { entries, .. } => super::open_with::submenu_entry(entries)
+                .and_then(|entry| document.entry(entry))
+                .is_some_and(|entry| open_with.looking(&entry.name.display)),
+            _ => false,
+        })
+    }
+
+    /// The Open With submenu's lines for `entry`, asking for its list when
+    /// it is not known. None without the platform's applications.
+    pub(super) fn open_with_entries(&mut self, entry: EntryId) -> Option<Vec<MenuEntry>> {
+        let name = self
+            .document
+            .as_ref()?
+            .entry(entry)?
+            .name
+            .display
+            .clone();
+        let context = self.open_with_context.clone()?;
+        let open_with = self.open_with.as_mut()?;
+        let listing = open_with.listing(&name, &context);
+        let chooser = cfg!(target_os = "macos") || open_with.provider.has_chooser();
+        Some(super::open_with::entries(entry, &listing, chooser))
     }
 
     /// The item the user chose in the menu from [`Self::take_context_menu`],
@@ -219,7 +285,9 @@ impl ArchiveWorkspace {
     /// Open `entries` at `anchor`: natively when the shell shows menus,
     /// otherwise as an egui popup on the next frames.
     pub(super) fn open_context_menu(&mut self, entries: Vec<MenuEntry>, anchor: egui::Pos2) {
-        let menu = ContextMenu { entries, anchor };
+        let mut menu = ContextMenu { entries, anchor };
+        // Ask for an Open With list now, or fill it from what is known.
+        self.refresh_open_with(&mut menu);
         if self.native_context_menus {
             self.context_menu = Some(PendingMenu {
                 menu,
@@ -229,6 +297,7 @@ impl ArchiveWorkspace {
                 press: None,
                 target: None,
                 submenu: None,
+                opened: std::time::Instant::now(),
             });
         } else {
             self.drawn_menu = Some(PendingMenu {
@@ -239,6 +308,7 @@ impl ArchiveWorkspace {
                 press: None,
                 target: None,
                 submenu: None,
+                opened: std::time::Instant::now(),
             });
         }
     }
@@ -323,6 +393,14 @@ impl ArchiveWorkspace {
             MenuCommand::Workspace(command) => self.dispatch_command(command, context),
             MenuCommand::OpenFolder(path) => self.navigate(Some(path), context),
             MenuCommand::OpenItem(entry) => self.open_file(entry, context),
+            MenuCommand::OpenWith { entry, application } => self.open_file_in(
+                entry,
+                super::open_file::OpenTarget::Application(application),
+                context,
+            ),
+            MenuCommand::OpenWithOther(entry) => {
+                self.open_file_in(entry, super::open_file::OpenTarget::Chooser, context)
+            }
             MenuCommand::AddFiles => self.request_add(false),
             MenuCommand::AddFolder => self.request_add(true),
             MenuCommand::ShowInfo => self.show_inspector = true,
@@ -529,6 +607,20 @@ impl ArchiveWorkspace {
                     None,
                     MenuCommand::OpenItem(entry.id),
                 ));
+                // Finder and Explorer put Open With right below Open.
+                if self.open_with.is_some() {
+                    entries.push(MenuEntry::Submenu {
+                        title: super::open_with::TITLE.into(),
+                        enabled: can_open,
+                        // Filled from the platform's list when the menu
+                        // opens; see `refresh_open_with`.
+                        entries: super::open_with::entries(
+                            entry.id,
+                            &super::open_with::Listing::Looking,
+                            false,
+                        ),
+                    });
+                }
                 entries.push(item(
                     "Preview",
                     state.can_preview,
@@ -687,6 +779,11 @@ impl ArchiveWorkspace {
     /// submenu slides in place of the menu, as in a GTK 4 popover menu, with
     /// a row that goes back at its top: Right opens it, Left goes back.
     pub(super) fn show_drawn_menu(&mut self, context: &egui::Context) {
+        // A drawn menu shows an Open With list as soon as it arrives.
+        if let Some(mut pending) = self.drawn_menu.take() {
+            self.refresh_open_with(&mut pending.menu);
+            self.drawn_menu = Some(pending);
+        }
         let Some(pending) = &mut self.drawn_menu else {
             return;
         };

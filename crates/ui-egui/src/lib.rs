@@ -14,6 +14,7 @@ mod moving;
 mod native_path;
 mod new_folder;
 mod open_file;
+mod open_with;
 mod preferences;
 mod preview_image;
 mod rename;
@@ -23,6 +24,7 @@ pub mod zenity;
 
 pub use preferences::settings_path;
 pub use arcforge_core::settings::Appearance;
+pub use open_with::{Application, Applications, Chooser};
 pub use row_menu::{ContextMenu, MenuCommand, MenuEntry};
 
 pub use lifecycle::{
@@ -197,6 +199,8 @@ enum ExtractionScope {
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 enum NativePickerPurpose {
     OpenArchive,
+    /// macOS Open With > Other…: an application to open the entry with.
+    Application(EntryId),
     SaveAs,
     ExportListing,
     ExtractionParent {
@@ -400,6 +404,14 @@ pub struct ArchiveWorkspace {
     show_hidden_files: bool,
     opening_file: Option<bool>,
     opened_files: Vec<open_file::OpenCopy>,
+    /// The platform's applications for Open With, when the shell supplies
+    /// them.
+    open_with: Option<open_with::OpenWith>,
+    /// Open With > Other… for this entry, waiting for the window to prepare
+    /// the platform's chooser.
+    open_with_chooser: Option<EntryId>,
+    /// For Open With lookups to ask for a frame when a list arrives.
+    open_with_context: Option<egui::Context>,
     edit_pending: bool,
     /// The ticket of a pending Reopen revalidation. Only its own reply may
     /// clear the source conflict.
@@ -525,6 +537,9 @@ impl ArchiveWorkspace {
             show_hidden_files: false,
             opening_file: None,
             opened_files: Vec::new(),
+            open_with: None,
+            open_with_chooser: None,
+            open_with_context: None,
             edit_pending: false,
             revalidating: None,
             reverting: None,
@@ -980,6 +995,10 @@ impl ArchiveWorkspace {
     ) {
         self.service_transition_alert(parent, context);
         self.present_native_picker(parent, context);
+        if self.open_with_chooser.is_some() {
+            let window = parent.window_handle().ok().map(|handle| handle.as_raw());
+            self.service_open_with_chooser(window, context);
+        }
         self.settle_transition_save();
     }
 
@@ -1025,6 +1044,7 @@ impl ArchiveWorkspace {
                     .set_parent(parent)
                     .set_title(match purpose {
                         NativePickerPurpose::OpenArchive => "Open archive".to_owned(),
+                        NativePickerPurpose::Application(_) => "Choose Application".to_owned(),
                         NativePickerPurpose::SaveAs => {
                             format!(
                                 "Save {} As",
@@ -1043,6 +1063,7 @@ impl ArchiveWorkspace {
                 .or_else(|| self.recent_archives.first().map(PathBuf::as_path))
                 .and_then(Path::parent);
             let directory = match purpose {
+                NativePickerPurpose::Application(_) => Some(Path::new("/Applications")),
                 NativePickerPurpose::ExtractionParent {
                     keep_name: true, ..
                 } => self.extraction.destination.parent().or(archive_directory),
@@ -1056,6 +1077,11 @@ impl ArchiveWorkspace {
             let future: Pin<Box<dyn Future<Output = Option<rfd::FileHandle>> + Send>> =
                 match purpose {
                     NativePickerPurpose::OpenArchive => Box::pin(dialog.pick_file()),
+                    // Finder's Other… panel lists applications in
+                    // /Applications; an app bundle is picked as a file.
+                    NativePickerPurpose::Application(_) => {
+                        Box::pin(dialog.add_filter("Applications", &["app"]).pick_file())
+                    }
                     NativePickerPurpose::SaveAs => {
                         let (Some(document), Some(format)) = (&self.document, save_format) else {
                             return;
@@ -1141,6 +1167,9 @@ impl ArchiveWorkspace {
             if generation == self.generation && !self.file_job_active() {
                 match (purpose, path) {
                     (NativePickerPurpose::OpenArchive, Some(path)) => self.open(path, context),
+                    (NativePickerPurpose::Application(entry), Some(path)) => {
+                        self.open_with_picked(entry, &path, context)
+                    }
                     (NativePickerPurpose::SaveAs, Some(path)) => self.start_save_as(path, context),
                     (NativePickerPurpose::ExportListing, Some(path)) => {
                         self.start_listing_export(path, context)
@@ -1166,6 +1195,7 @@ impl ArchiveWorkspace {
         }
         self.poll();
         self.poll_settings();
+        self.poll_open_with(ui.ctx());
         // The click that ended the inline editor selects its row once the
         // typed name is staged.
         if self.rename_in_flight.is_none()
@@ -1549,9 +1579,13 @@ impl ArchiveWorkspace {
                     self.preview = Some(preview);
                 }
             }
-            Ok(Completed::OpenedFile(copy)) => {
+            Ok(Completed::OpenedFile(copy, application)) => {
                 let label = archive_label(&copy.path);
-                self.status = format!("Opened {label} in default app · Temporary copy");
+                self.status = match application {
+                    Some(Some(name)) => format!("Opened {label} in {name} · Temporary copy"),
+                    Some(None) => format!("Handed {label} to the chosen app · Temporary copy"),
+                    None => format!("Opened {label} in default app · Temporary copy"),
+                };
                 self.error = None;
                 self.opened_files.push(copy);
             }
@@ -1666,7 +1700,7 @@ impl ArchiveWorkspace {
                     self.status = "File open cancelled.".into();
                     self.error = None;
                 } else {
-                    self.status = "File could not be opened in the default app.".into();
+                    self.status = "The file could not be opened.".into();
                     self.error = Some(native_path::archive_error(&error));
                 }
             }
@@ -2138,6 +2172,17 @@ impl ArchiveWorkspace {
     }
 
     fn open_file(&mut self, entry: EntryId, context: &egui::Context) {
+        self.open_file_in(entry, open_file::OpenTarget::DefaultApp, context);
+    }
+
+    /// Open `entry` from a temporary copy in the default app, a chosen
+    /// application, or the platform's chooser.
+    fn open_file_in(
+        &mut self,
+        entry: EntryId,
+        target: open_file::OpenTarget,
+        context: &egui::Context,
+    ) {
         if self.source_changed || self.blocks_selection || !self.workspace_idle() {
             return;
         }
@@ -2154,7 +2199,9 @@ impl ArchiveWorkspace {
             .entry(entry)
             .is_some_and(|entry| entry.name.state != NameState::Resolved)
         {
-            self.queue_filename_placement(filename_review::PlacementAction::OpenFile(entry));
+            self.queue_filename_placement(filename_review::PlacementAction::OpenFile(
+                entry, target,
+            ));
             self.pump_filename_review(context);
             return;
         }
@@ -2162,10 +2209,50 @@ impl ArchiveWorkspace {
             self.error = Some(native_path::archive_error(&error));
             return;
         }
+        let (handoff, status) = match target {
+            open_file::OpenTarget::DefaultApp => (
+                open_file::Handoff::DefaultApp,
+                "Preparing a temporary copy for the default app…".to_owned(),
+            ),
+            open_file::OpenTarget::Application(application) => {
+                let Some(open_with) = &self.open_with else {
+                    return;
+                };
+                let status = format!("Preparing a temporary copy for {}…", application.name);
+                (
+                    open_file::Handoff::Application(open_with.provider.clone(), application),
+                    status,
+                )
+            }
+            open_file::OpenTarget::Chooser => {
+                // The window prepares the platform's chooser first.
+                if cfg!(target_os = "macos") {
+                    self.native_picker_request = Some(NativePickerPurpose::Application(entry));
+                } else {
+                    self.open_with_chooser = Some(entry);
+                }
+                return;
+            }
+        };
+        self.submit_open_file(document, entry, handoff, &status, context);
+    }
+
+    fn submit_open_file(
+        &mut self,
+        document: Arc<PreparedDocument>,
+        entry: EntryId,
+        handoff: open_file::Handoff,
+        status: &str,
+        context: &egui::Context,
+    ) {
         self.submit(
-            Task::OpenFile { document, entry },
+            Task::OpenFile {
+                document,
+                entry,
+                handoff,
+            },
             true,
-            "Preparing a temporary copy for the default app…",
+            status,
             context,
         );
         if self.current.is_some() {

@@ -4927,6 +4927,7 @@ mod drag_targets;
 mod extraction_sheet;
 mod inline_rename;
 mod native_paths;
+mod open_with;
 mod palette;
 mod staged_changes;
 
