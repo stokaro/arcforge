@@ -87,8 +87,12 @@ impl Settings {
 
     /// Write the settings to `path`, creating its folder. The new file
     /// replaces the old one in a single rename, so a reader never sees a
-    /// partial file.
+    /// partial file. A settings file that links elsewhere, as dotfile
+    /// managers set up, is replaced where it points, and keeps its
+    /// permissions on Unix.
     pub fn save(&self, path: &Path) -> Result<(), SettingsError> {
+        let resolved = fs::canonicalize(path).ok();
+        let path = resolved.as_deref().unwrap_or(path);
         let mut bytes = serde_json::to_vec_pretty(&self.values)
             .map_err(|error| SettingsError::Invalid(error.to_string()))?;
         bytes.push(b'\n');
@@ -110,6 +114,11 @@ impl Settings {
             .and_then(|()| file.sync_all())
             .map_err(|error| SettingsError::Io(error.to_string()))?;
         drop(file);
+        #[cfg(unix)]
+        if let Ok(existing) = fs::metadata(path) {
+            fs::set_permissions(&staged.path, existing.permissions())
+                .map_err(|error| SettingsError::Io(error.to_string()))?;
+        }
         fs::rename(&staged.path, path).map_err(|error| SettingsError::Io(error.to_string()))?;
         staged.published();
         Ok(())
@@ -252,6 +261,35 @@ mod tests {
         let written: Value = serde_json::from_slice(&fs::read(&path).unwrap()).unwrap();
         assert_eq!(written["appearance"], "dark");
         assert_eq!(written["toolbar"]["items"][0], "extract");
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn a_linked_file_is_updated_where_it_points_with_its_permissions() {
+        use std::os::unix::fs::PermissionsExt;
+
+        let folder = Folder::new();
+        let target = folder.0.join("dotfiles").join("settings.json");
+        fs::create_dir(target.parent().unwrap()).unwrap();
+        fs::write(&target, b"{}").unwrap();
+        fs::set_permissions(&target, fs::Permissions::from_mode(0o600)).unwrap();
+        let link = folder.0.join("settings.json");
+        std::os::unix::fs::symlink(&target, &link).unwrap();
+
+        update(&link, |settings| settings.set_appearance(Appearance::Dark)).unwrap();
+        assert!(
+            fs::symlink_metadata(&link)
+                .unwrap()
+                .file_type()
+                .is_symlink()
+        );
+        assert_eq!(
+            Settings::load(&target).unwrap().appearance(),
+            Appearance::Dark
+        );
+        let mode = fs::metadata(&target).unwrap().permissions().mode();
+        assert_eq!(mode & 0o777, 0o600);
+        assert_eq!(names(target.parent().unwrap()), ["settings.json"]);
     }
 
     #[test]

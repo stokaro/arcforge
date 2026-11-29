@@ -135,6 +135,18 @@ fn a_chosen_appearance_reaches_the_window_and_survives_a_restart() {
 }
 
 #[test]
+fn a_choice_made_just_before_quitting_is_saved() {
+    let folder = Folder::new();
+    let context = egui::Context::default();
+    let mut workspace = ArchiveWorkspace::default();
+    workspace.load_settings(folder.settings(), &context);
+    workspace.set_appearance(Appearance::Dark, &context);
+    drop(workspace);
+    let saved = fs::read_to_string(folder.settings()).expect("the settings file");
+    assert!(saved.contains("\"dark\""), "{saved}");
+}
+
+#[test]
 fn an_unreadable_settings_file_is_reported_and_kept() {
     let folder = Folder::new();
     let path = folder.settings();

@@ -6,10 +6,14 @@
 
 use std::path::PathBuf;
 use std::sync::mpsc;
+use std::time::{Duration, Instant};
 
 use arcforge_core::settings::{self, Appearance, Settings};
 
 use super::ArchiveWorkspace;
+
+/// How long quitting waits for a choice made just before to be written.
+const SAVE_ON_EXIT: Duration = Duration::from_secs(2);
 
 /// Saves the latest choice; choices made while a save runs collapse into
 /// the newest one.
@@ -39,6 +43,21 @@ impl SettingsSaver {
             })
             .map_err(|error| error.to_string())?;
         Ok(Self { choices, results })
+    }
+}
+
+impl Drop for SettingsSaver {
+    /// Close the queue and wait briefly for the worker to write what is in
+    /// it, so a choice made just before quitting is kept.
+    fn drop(&mut self) {
+        drop(std::mem::replace(&mut self.choices, mpsc::channel().0));
+        let deadline = Instant::now() + SAVE_ON_EXIT;
+        while let Some(left) = deadline.checked_duration_since(Instant::now()) {
+            // Disconnected once the worker has finished.
+            if self.results.recv_timeout(left).is_err() {
+                break;
+            }
+        }
     }
 }
 
