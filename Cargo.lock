@@ -214,6 +214,7 @@ dependencies = [
  "encoding_rs",
  "flate2",
  "getrandom",
+ "rustix 1.1.6",
  "same-file",
  "serde",
  "serde_json",

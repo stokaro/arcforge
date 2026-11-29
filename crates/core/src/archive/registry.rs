@@ -515,11 +515,19 @@ pub fn save_archive(
             "choose an archive filename under an existing parent".into(),
         ));
     }
-    let destination = if destination.is_absolute() {
+    let mut destination = if destination.is_absolute() {
         destination.to_owned()
     } else {
         std::env::current_dir()?.join(destination)
     };
+    // Save through a symbolic link replaces the file it names and keeps the
+    // link. The provider still confirms that file is the opened source.
+    if publication == Publication::ReplaceSource
+        && std::fs::symlink_metadata(&destination).is_ok_and(|metadata| metadata.is_symlink())
+    {
+        destination =
+            std::fs::canonicalize(&destination).map_err(|_| ArchiveError::SourceChanged)?;
+    }
     let saved = snapshot.session.save_copy(
         &snapshot.policy,
         edits,

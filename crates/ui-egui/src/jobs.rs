@@ -949,7 +949,7 @@ fn execute(
                 SaveDestination::ReplaceSource => SaveTarget::ReplaceSource,
                 SaveDestination::NewFile(path) => SaveTarget::NewFile(path),
                 // The native Save panel asked before returning an existing
-                // name. A file created after it returned is still refused.
+                // name. Existence is checked here, when the save starts.
                 SaveDestination::Chosen(path) => match std::fs::symlink_metadata(path) {
                     Ok(_) => SaveTarget::ReplaceExisting(path),
                     Err(error) if error.kind() == std::io::ErrorKind::NotFound => {

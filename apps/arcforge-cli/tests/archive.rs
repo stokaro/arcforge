@@ -394,16 +394,24 @@ fn replacing_saves_report_unchanged_outcomes_and_reject_ambiguous_targets() {
     let fixture = Fixture::new();
     let source = fixture.path();
     let original = fs::read(&source).unwrap();
-    let missing = fixture.0.join("missing.zip");
-    let missing = missing.to_str().unwrap();
-    let failure = archive_failure(cli(
+    // --overwrite creates a name that does not exist yet.
+    let created = fixture.0.join("created.zip");
+    let report = success(cli(
         "delete",
         &source,
-        &["--json", "--entry", "0", "--output", missing, "--overwrite"],
+        &[
+            "--json",
+            "--entry",
+            "0",
+            "--output",
+            created.to_str().unwrap(),
+            "--overwrite",
+        ],
     ));
-    assert_eq!(failure["data"]["error"]["kind"], "invalid_destination");
-    assert_eq!(failure["data"]["outcome"], "unchanged");
-    assert!(!Path::new(missing).exists());
+    assert_eq!(report["data"]["publication"], "new_file");
+    assert!(created.is_file());
+    let missing = fixture.0.join("missing.zip");
+    let missing = missing.to_str().unwrap();
 
     let read_only = fixture.0.join("read-only.zip");
     fs::write(&read_only, b"keep me").unwrap();

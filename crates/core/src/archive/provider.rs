@@ -2,6 +2,7 @@
 //! iterator. The small header reads retain original evidence and validate the
 //! allocation/range boundaries; the dependency owns ZIP metadata and decoding.
 
+mod file_metadata;
 mod headers;
 mod io;
 mod representation;

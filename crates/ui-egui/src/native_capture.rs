@@ -916,8 +916,8 @@ impl ArchiveWorkspace {
                 return Ok(None);
             }
             Scene::SaveCollision if self.error.is_none() => {
-                // A name that appeared after the Save panel returned is refused;
-                // the panel itself confirms names that already existed.
+                // A new-file save refuses a name that exists when it starts; the
+                // Save panel itself confirms names that already existed.
                 self.start_save(
                     super::jobs::SaveDestination::NewFile(document.snapshot.path().to_path_buf()),
                     context,

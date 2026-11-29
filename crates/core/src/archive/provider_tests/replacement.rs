@@ -414,3 +414,203 @@ fn zip64_documents_do_not_offer_replacement() {
     ));
     assert_eq!(fs::read(&file.path).unwrap(), zip64_fixture().bytes);
 }
+
+/// Platform attribute helpers for the metadata tests below.
+#[cfg(any(target_os = "macos", target_os = "linux", windows))]
+mod marks {
+    use std::path::Path;
+    #[cfg(windows)]
+    use std::path::PathBuf;
+
+    #[cfg(target_os = "macos")]
+    pub const NOTE: &str = "com.example.arcforge-note";
+    #[cfg(target_os = "linux")]
+    pub const NOTE: &str = "user.arcforge-note";
+    #[cfg(target_os = "macos")]
+    pub const DOWNLOAD_MARK: &str = "com.apple.quarantine";
+    pub const MARK_VALUE: &[u8] = b"0081;00000000;ArcForge test;";
+
+    /// Set an extended attribute; `false` when the file system lacks them.
+    #[cfg(any(target_os = "macos", target_os = "linux"))]
+    pub fn set(path: &Path, name: &str, value: &[u8]) -> bool {
+        match rustix::fs::setxattr(path, name, value, rustix::fs::XattrFlags::empty()) {
+            Ok(()) => true,
+            Err(rustix::io::Errno::NOTSUP) => false,
+            Err(error) => panic!("set {name}: {error}"),
+        }
+    }
+
+    #[cfg(any(target_os = "macos", target_os = "linux"))]
+    pub fn get(path: &Path, name: &str) -> Option<Vec<u8>> {
+        let mut value = vec![0_u8; 4096];
+        rustix::fs::getxattr(path, name, &mut value[..])
+            .ok()
+            .map(|length| value[..length].to_vec())
+    }
+
+    #[cfg(windows)]
+    fn stream(path: &Path) -> PathBuf {
+        let mut name = path.as_os_str().to_owned();
+        name.push(":Zone.Identifier");
+        PathBuf::from(name)
+    }
+
+    /// Mark a file as downloaded from the internet.
+    pub fn set_download_mark(path: &Path) -> bool {
+        #[cfg(target_os = "macos")]
+        return set(path, DOWNLOAD_MARK, MARK_VALUE);
+        #[cfg(target_os = "linux")]
+        return {
+            let _ = path;
+            false
+        };
+        #[cfg(windows)]
+        return std::fs::write(stream(path), MARK_VALUE).is_ok();
+    }
+
+    pub fn download_mark(path: &Path) -> Option<Vec<u8>> {
+        #[cfg(target_os = "macos")]
+        return get(path, DOWNLOAD_MARK);
+        #[cfg(target_os = "linux")]
+        return {
+            let _ = path;
+            None
+        };
+        #[cfg(windows)]
+        return std::fs::read(stream(path)).ok();
+    }
+}
+
+#[cfg(any(target_os = "macos", target_os = "linux"))]
+#[test]
+fn save_in_place_keeps_extended_attributes_and_the_download_mark() {
+    let file = TempArchive::new(&two_entries().bytes);
+    if !marks::set(&file.path, marks::NOTE, b"kept note") {
+        eprintln!("skipped: the temporary file system has no extended attributes");
+        return;
+    }
+    let marked = marks::set_download_mark(&file.path);
+    let source = file.open();
+    let saved = save_archive(
+        &source,
+        ArchiveEdits {
+            removed: &BTreeSet::from([1]),
+            renamed: &Renames::new(),
+            utf8: &Utf8Conversions::new(),
+        },
+        SaveTarget::ReplaceSource,
+        &StreamLimits::default(),
+        &CancellationToken::new(),
+    )
+    .unwrap();
+    assert!(
+        saved.report.post_commit_warnings.is_empty(),
+        "{:?}",
+        saved.report.post_commit_warnings
+    );
+    assert_eq!(names(&file.open()), ["keep.txt"]);
+    assert_eq!(
+        marks::get(&file.path, marks::NOTE).as_deref(),
+        Some(&b"kept note"[..])
+    );
+    if marked {
+        assert_eq!(
+            marks::download_mark(&file.path).as_deref(),
+            Some(marks::MARK_VALUE)
+        );
+    }
+}
+
+#[cfg(any(target_os = "macos", windows))]
+#[test]
+fn a_new_copy_keeps_the_sources_download_mark_only() {
+    let file = TempArchive::new(&two_entries().bytes);
+    assert!(
+        marks::set_download_mark(&file.path),
+        "mark the fixture as downloaded"
+    );
+    #[cfg(target_os = "macos")]
+    assert!(marks::set(&file.path, marks::NOTE, b"source note"));
+    let source = file.open();
+    let copy = file.directory.join("copy.zip");
+    save_archive(
+        &source,
+        ArchiveEdits {
+            removed: &BTreeSet::from([1]),
+            renamed: &Renames::new(),
+            utf8: &Utf8Conversions::new(),
+        },
+        SaveTarget::NewFile(&copy),
+        &StreamLimits::default(),
+        &CancellationToken::new(),
+    )
+    .unwrap();
+    assert_eq!(
+        marks::download_mark(&copy).as_deref(),
+        Some(marks::MARK_VALUE)
+    );
+    // Other attributes describe the source file, not the new copy.
+    #[cfg(target_os = "macos")]
+    assert_eq!(marks::get(&copy, marks::NOTE), None);
+}
+
+#[cfg(windows)]
+#[test]
+fn save_in_place_keeps_the_windows_download_mark() {
+    let file = TempArchive::new(&two_entries().bytes);
+    assert!(
+        marks::set_download_mark(&file.path),
+        "mark the fixture as downloaded"
+    );
+    let source = file.open();
+    save_archive(
+        &source,
+        ArchiveEdits {
+            removed: &BTreeSet::from([1]),
+            renamed: &Renames::new(),
+            utf8: &Utf8Conversions::new(),
+        },
+        SaveTarget::ReplaceSource,
+        &StreamLimits::default(),
+        &CancellationToken::new(),
+    )
+    .unwrap();
+    assert_eq!(
+        marks::download_mark(&file.path).as_deref(),
+        Some(marks::MARK_VALUE)
+    );
+}
+
+#[cfg(unix)]
+#[test]
+fn save_through_a_symbolic_link_replaces_its_file_and_keeps_the_link() {
+    let file = TempArchive::new(&two_entries().bytes);
+    let link = file.directory.join("link.zip");
+    std::os::unix::fs::symlink(&file.path, &link).unwrap();
+    let source = open_archive(
+        &link,
+        &FilenamePolicy::default(),
+        &ArchiveLimits::default(),
+        &CancellationToken::new(),
+    )
+    .unwrap();
+    let saved = save_archive(
+        &source,
+        ArchiveEdits {
+            removed: &BTreeSet::from([1]),
+            renamed: &Renames::new(),
+            utf8: &Utf8Conversions::new(),
+        },
+        SaveTarget::ReplaceSource,
+        &StreamLimits::default(),
+        &CancellationToken::new(),
+    )
+    .unwrap();
+    assert_eq!(saved.report.publication, Publication::ReplaceSource);
+    assert!(fs::symlink_metadata(&link).unwrap().is_symlink());
+    assert_eq!(names(&file.open()), ["keep.txt"]);
+    assert_eq!(
+        fs::canonicalize(saved.snapshot.path()).unwrap(),
+        fs::canonicalize(&file.path).unwrap()
+    );
+}

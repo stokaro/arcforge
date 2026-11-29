@@ -1,0 +1,156 @@
+{
+  "target": "x86_64-pc-windows-msvc",
+  "source_commit": "78cc20dccae81560b88c879a4272dce74dffcd0c",
+  "github_actions_run": 46212255891,
+  "source_dirty": false,
+  "capture_run_sha256": "b36c05b8c0d143787d1940995f8c29233cfd4998cf53f5dcc9c9355f89e15ef9",
+  "runtime": {
+    "architecture": "x86_64",
+    "environment": {
+      "ARCFORGE_CAPTURE_DISPLAY": "GitHub-hosted native desktop session",
+      "ARCFORGE_CAPTURE_GL_DRIVER": "Mesa 26.3.1 llvmpipe; software OpenGL; CI-only WGL driver",
+      "ARCFORGE_CAPTURE_GL_LIBRARY_PATH": "D:\\a\\arcforge\\arcforge\\target\\x86_64-pc-windows-msvc\\debug\\opengl32.dll",
+      "ARCFORGE_CAPTURE_GL_LIBRARY_SHA256": "7b3235a70bf390d6b15cd3877fa63d3bd303117f162a329ce48f7af5068a4b3b",
+      "ARCFORGE_CAPTURE_GL_LICENSES": "Mesa component licenses (mostly MIT); LLVM Apache-2.0 WITH LLVM-exception",
+      "ARCFORGE_CAPTURE_GL_PACKAGE_SHA256": "08145a3717e0c1be0d97b74b53070f14eb39cb2f7de22f84fe20d1a581299c12",
+      "ARCFORGE_CAPTURE_GL_SOURCE_COMMIT": "73f7cfb6d2ec725d1c036c33eba62f420f87818e",
+      "GITHUB_ACTIONS": "true",
+      "GITHUB_RUN_ATTEMPT": "1",
+      "GITHUB_RUN_ID": "46212255891",
+      "GITHUB_SHA": "78cc20dccae81560b88c879a4272dce74dffcd0c",
+      "ImageOS": "win25-vs2026",
+      "ImageVersion": "20261123.321.1",
+      "RUNNER_ARCH": "X64",
+      "RUNNER_OS": "Windows"
+    },
+    "os": "windows",
+    "os_version": "Microsoft Windows [Version 10.0.26100.33828]",
+    "renderer": "production Glow backend; no offscreen or alternate renderer",
+    "window": "actual native eframe window with shared platform::native_options"
+  },
+  "build": {
+    "command": [
+      "cargo",
+      "build",
+      "--locked",
+      "--target",
+      "x86_64-pc-windows-msvc",
+      "-p",
+      "arcforge",
+      "--features",
+      "native-capture"
+    ],
+    "feature": "native-capture",
+    "profile": "debug",
+    "release_bundle": false
+  },
+  "binary_sha256": "ccc3b2a839024158fffea5800def4a9f8601afedca7b1d5b3774ce3de6b7a378",
+  "fixture": {
+    "file": "workspace-demo.zip",
+    "generator": "scripts/generate_ui_fixture.py --images",
+    "generator_sha256": "f08427b3389702f953b7bbf84c14dc37dfe1a82b982864f3897ac7290a157aec",
+    "original_content": true,
+    "sha256": "eef9fd6de48a3e465ab99dae9cdb5df13353e25056fe9365584d9e722d0da70e",
+    "unchanged_after_capture": true
+  },
+  "in_place_fixture": {
+    "copied_from": "workspace-demo.zip",
+    "file": "workspace-save.zip",
+    "sha256": "eef9fd6de48a3e465ab99dae9cdb5df13353e25056fe9365584d9e722d0da70e"
+  },
+  "saved_in_place": {
+    "file": "workspace-save.zip",
+    "removed_entry": "Photos/Color-study.png",
+    "sha256": "8f0b93b598f4b8fdf64ef0e2d1405b3ae772ce9a0e0d0899200f34f33a5271f2",
+    "staging_removed": true,
+    "verified_independently_with": "Python zipfile"
+  },
+  "source_conflict": {
+    "external_bytes_sha256": "eef9fd6de48a3e465ab99dae9cdb5df13353e25056fe9365584d9e722d0da70e",
+    "file": "workspace-save.zip",
+    "kept_external_bytes": true,
+    "staged_deletions_kept": 1
+  },
+  "scenes": [
+    {
+      "file": "01-saved-in-place.png",
+      "scene": "29-saved-in-place",
+      "capture_kind": "native application client area",
+      "metadata_sha256": "33ef3c53103b83192131c2779ef20bfca3be598f324a2a3a0d337d1f473af957",
+      "sha256": "2b490db7655c41de71a57b3b11d9d24b875ca14a3686e0c74a1ff0cba6e92380",
+      "pixel_dimensions": [
+        1024,
+        768
+      ],
+      "scale": 1.0,
+      "theme": "light",
+      "viewport": {
+        "focused": true,
+        "inner_rect_points": [
+          112.0,
+          135.0,
+          1024.0,
+          768.0
+        ],
+        "minimized": false,
+        "native_pixels_per_point": 1.0,
+        "occluded": null,
+        "outer_rect_points": [
+          104.0,
+          104.0,
+          1040.0,
+          807.0
+        ]
+      },
+      "process_id": 6268,
+      "archive_name": "workspace-save.zip",
+      "visible_entry_count": 13,
+      "pending_deletions": 0,
+      "pending_renames": 0,
+      "source_changed": false,
+      "workspace_status": "Saved workspace-save.zip · 1 removed",
+      "workspace_error": null,
+      "native_shell_attached": false
+    },
+    {
+      "file": "02-source-changed.png",
+      "scene": "30-source-changed",
+      "capture_kind": "native application client area",
+      "metadata_sha256": "cf38b09d26436107f6f702d75449469d216f70de37d0c3eba3c9cd6c69ac53a4",
+      "sha256": "e4c7e4fbc355ba107cb1d888ec142d8c89e2570139e829a4d08d7bf1de6f6709",
+      "pixel_dimensions": [
+        1024,
+        768
+      ],
+      "scale": 1.0,
+      "theme": "light",
+      "viewport": {
+        "focused": true,
+        "inner_rect_points": [
+          112.0,
+          135.0,
+          1024.0,
+          768.0
+        ],
+        "minimized": false,
+        "native_pixels_per_point": 1.0,
+        "occluded": null,
+        "outer_rect_points": [
+          104.0,
+          104.0,
+          1040.0,
+          807.0
+        ]
+      },
+      "process_id": 6268,
+      "archive_name": "workspace-save.zip",
+      "visible_entry_count": 12,
+      "pending_deletions": 1,
+      "pending_renames": 0,
+      "source_changed": true,
+      "workspace_status": "The archive was not saved. Your changes are still staged.",
+      "workspace_error": null,
+      "native_shell_attached": false
+    }
+  ]
+}

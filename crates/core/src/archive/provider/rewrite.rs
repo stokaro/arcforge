@@ -19,6 +19,7 @@ use super::super::{
 };
 #[cfg(test)]
 use super::super::{EntryId, Renames, Utf8Conversions};
+use super::file_metadata;
 use super::headers::invalid;
 use super::representation::{self, CommentWrite, NameWrite, SerializedRepresentation};
 use super::stream::{begin_zip_stream, check_streamable};
@@ -351,9 +352,21 @@ pub(super) fn rewrite(
         &source.footer.comment,
     )?;
     writer.flush()?;
-    if let Some(existing) = &existing {
-        existing.copy_permissions(writer.get_ref())?;
-    }
+    let staged_path = staging.path();
+    let metadata_warnings = match &existing {
+        Some(existing) => existing.preserve_metadata(writer.get_ref(), &staged_path, &target)?,
+        None => {
+            let staged = writer.get_ref().try_clone()?.into_std();
+            file_metadata::copy_download_mark(
+                source.identity.as_file(),
+                &source.path,
+                &staged,
+                &staged_path,
+            )
+            .map_err(|error| ArchiveError::Io(error.to_string()))?;
+            Vec::new()
+        }
+    };
     writer.get_ref().sync_all()?;
     let bytes_written = writer.get_ref().metadata()?.len();
     drop(writer);
@@ -424,11 +437,11 @@ pub(super) fn rewrite(
     saved.source.path.clone_from(&target.path);
     reader.check()?;
     if existing.is_some() {
-        staging.replace()?;
+        staging.replace(&identity)?;
     } else {
         staging.publish()?;
     }
-    let mut post_commit_warnings = Vec::new();
+    let mut post_commit_warnings = metadata_warnings;
     if let Err(error) = target.sync_parent() {
         post_commit_warnings.push(format!(
             "the new archive is published, but flushing its folder entry failed: {error}"
@@ -644,15 +657,28 @@ impl<'a> StagingZip<'a> {
     /// Atomically rename the verified output over the existing destination.
     /// The previous file is never unlinked first. A failed rename keeps the
     /// verified output and reports where it is.
-    fn replace(&mut self) -> Result<(), ArchiveError> {
+    fn replace(&mut self, staged: &Handle) -> Result<(), ArchiveError> {
         let target = self.cleanup.target;
         #[cfg(test)]
         if let Some(error) = take_replace_failure() {
             return Err(self.retain(&error));
         }
-        self.directory
+        let Err(error) = self
+            .directory
             .rename(STAGED_FILE, &target.parent, &target.leaf)
-            .map_err(|error| self.retain(&error))
+        else {
+            return Ok(());
+        };
+        // A network file system can report an error for a rename that took
+        // effect. Then the name already holds the verified archive.
+        let mut read = OpenOptions::new();
+        read.read(true).follow(FollowSymlinks::No);
+        if let Ok(file) = target.parent.open_with(&target.leaf, &read)
+            && Handle::from_file(file.into_std()).is_ok_and(|published| &published == staged)
+        {
+            return Ok(());
+        }
+        Err(self.retain(&error))
     }
 
     fn retain(&mut self, error: &io::Error) -> ArchiveError {
@@ -691,6 +717,8 @@ struct ExistingTarget {
     mode: u32,
     #[cfg(unix)]
     uid: u32,
+    #[cfg(unix)]
+    gid: u32,
     is_source: bool,
 }
 
@@ -737,6 +765,12 @@ impl ExistingTarget {
         // the file now. No byte of the existing file is written.
         let mut options = OpenOptions::new();
         options.write(true).follow(FollowSymlinks::No);
+        // A FIFO swapped in after the check above must not block the worker.
+        #[cfg(unix)]
+        {
+            use cap_std::fs::OpenOptionsExt;
+            options.custom_flags(rustix::fs::OFlags::NONBLOCK.bits() as i32);
+        }
         let file = target
             .parent
             .open_with(&target.leaf, &options)
@@ -751,7 +785,13 @@ impl ExistingTarget {
                 }
                 _ => error.into(),
             })?;
-        let links = cap_fs_ext::MetadataExt::nlink(&file.metadata()?);
+        let opened = file.metadata()?;
+        if !opened.is_file() {
+            return Err(ArchiveError::InvalidDestination(
+                "the destination exists but is not a regular file".into(),
+            ));
+        }
+        let links = cap_fs_ext::MetadataExt::nlink(&opened);
         if links > 1 {
             return Err(not_writable(&format!(
                 "the file has {links} hard links, and replacing it would separate them; save a copy instead"
@@ -770,6 +810,8 @@ impl ExistingTarget {
             uid: std::os::unix::fs::MetadataExt::uid(&std_metadata),
             #[cfg(unix)]
             mode: std::os::unix::fs::MetadataExt::mode(&std_metadata),
+            #[cfg(unix)]
+            gid: std::os::unix::fs::MetadataExt::gid(&std_metadata),
             stamp: SourceStamp::from_metadata(std_metadata)?,
             is_source,
         })
@@ -795,19 +837,47 @@ impl ExistingTarget {
         Ok(())
     }
 
-    /// Carry the replaced file's read/write/execute bits to the new file.
-    /// Ownership, ACLs, extended attributes and special mode bits are not copied.
-    fn copy_permissions(&self, staged: &cap_std::fs::File) -> Result<(), ArchiveError> {
+    /// Carry the replaced file's group, read/write/execute bits, extended
+    /// attributes (POSIX ACLs on Linux) and download mark to the new file.
+    /// Returns what could not be kept; losing the download mark is an error.
+    fn preserve_metadata(
+        &self,
+        staged: &cap_std::fs::File,
+        staged_path: &Path,
+        target: &DestinationParent,
+    ) -> Result<Vec<String>, ArchiveError> {
+        let mut warnings = Vec::new();
+        let staged_std = staged.try_clone()?.into_std();
         #[cfg(unix)]
         {
-            use std::os::unix::fs::PermissionsExt;
-            staged.set_permissions(cap_std::fs::Permissions::from_std(
-                std::fs::Permissions::from_mode(self.mode & 0o777),
-            ))?;
+            use std::os::unix::fs::{MetadataExt, PermissionsExt};
+            if staged_std.metadata()?.gid() != self.gid
+                && let Err(error) = std::os::unix::fs::fchown(&staged_std, None, Some(self.gid))
+            {
+                warnings.push(format!(
+                    "the replaced file's group could not be kept ({error}); the file now has your default group"
+                ));
+            }
+            // After fchown, which may clear special bits.
+            staged_std.set_permissions(std::fs::Permissions::from_mode(self.mode & 0o777))?;
         }
-        #[cfg(not(unix))]
-        let _ = staged;
-        Ok(())
+        let not_kept = file_metadata::copy_from_replaced(
+            self.identity.as_file(),
+            &target.path,
+            &staged_std,
+            staged_path,
+        )
+        .map_err(|error| ArchiveError::DestinationNotWritable {
+            path: target.path.to_string_lossy().into_owned(),
+            reason: error.to_string(),
+        })?;
+        if !not_kept.is_empty() {
+            warnings.push(format!(
+                "these extended attributes of the replaced file were not kept: {}",
+                not_kept.join(", ")
+            ));
+        }
+        Ok(warnings)
     }
 
     /// Detect another application's write or replacement since planning.

@@ -60,8 +60,8 @@ Options:
   --comment-recovery        Override comment declarations using --comment-encoding
   --dry-run                 Return conversion effects without creating a ZIP
   --output PATH              New extraction directory, ZIP copy or listing; parent must exist
-  --overwrite                With --output, atomically replace an existing ZIP (delete,
-                             rename, convert-filenames); never deletes it first
+  --overwrite                With --output, replace that ZIP atomically if it exists, or
+                             create it (delete, rename, convert-filenames)
   --in-place                 Atomically replace the source ZIP instead of writing --output
   --max-bytes BYTES          Preview limit: 1..1048576 (default 262144)
   --                         End options; use before an option-like archive path
@@ -861,16 +861,19 @@ fn archive_operation(
                 }
                 Ok(saved) => Output {
                     code: 0,
-                    text: format!(
-                        "Saved {} ({} removed, {} retained).{}\n",
-                        escape_display(&saved.report.destination),
-                        saved.report.entries_removed,
-                        saved.report.entries_retained,
-                        if saved.report.retained_crc32_verified {
-                            " CRC32 verified."
-                        } else {
-                            ""
-                        },
+                    text: saved_text(
+                        format!(
+                            "Saved {} ({} removed, {} retained).{}",
+                            escape_display(&saved.report.destination),
+                            saved.report.entries_removed,
+                            saved.report.entries_retained,
+                            if saved.report.retained_crc32_verified {
+                                " CRC32 verified."
+                            } else {
+                                ""
+                            },
+                        ),
+                        &saved.report,
                     ),
                 },
                 Err(error) => save_error(error, options.json),
@@ -908,15 +911,18 @@ fn archive_operation(
                 }
                 Ok(saved) => Output {
                     code: 0,
-                    text: format!(
-                        "Saved {} ({} renamed).{}\n",
-                        escape_display(&saved.report.destination),
-                        saved.report.entries_renamed,
-                        if saved.report.retained_crc32_verified {
-                            " CRC32 verified."
-                        } else {
-                            ""
-                        },
+                    text: saved_text(
+                        format!(
+                            "Saved {} ({} renamed).{}",
+                            escape_display(&saved.report.destination),
+                            saved.report.entries_renamed,
+                            if saved.report.retained_crc32_verified {
+                                " CRC32 verified."
+                            } else {
+                                ""
+                            },
+                        ),
+                        &saved.report,
                     ),
                 },
                 Err(error) => {
@@ -1211,7 +1217,15 @@ impl ArchiveOptions {
         match self.publication {
             Publication::ReplaceSource => SaveTarget::ReplaceSource,
             Publication::ReplaceExisting => {
-                SaveTarget::ReplaceExisting(self.output.as_deref().expect("validated ZIP output"))
+                let output = self.output.as_deref().expect("validated ZIP output");
+                // --overwrite creates a missing file, like a confirmed name
+                // from a Save panel. Exclusive creation still refuses a race.
+                match std::fs::symlink_metadata(output) {
+                    Err(error) if error.kind() == std::io::ErrorKind::NotFound => {
+                        SaveTarget::NewFile(output)
+                    }
+                    _ => SaveTarget::ReplaceExisting(output),
+                }
             }
             Publication::NewFile => {
                 SaveTarget::NewFile(self.output.as_deref().expect("validated ZIP output"))
@@ -1228,6 +1242,17 @@ fn save_outcome(error: &ArchiveError) -> &'static str {
         ArchiveError::SaveNotPublished { .. } => "recoverable",
         _ => "unchanged",
     }
+}
+
+/// A successful save's text report, followed by any warning about the
+/// published file.
+pub(crate) fn saved_text(summary: String, report: &arcforge_core::archive::EditReport) -> String {
+    let mut text = summary;
+    text.push('\n');
+    for warning in &report.post_commit_warnings {
+        text.push_str(&format!("Warning: {}\n", escape_display(warning)));
+    }
+    text
 }
 
 fn save_error(error: ArchiveError, json: bool) -> Output {
