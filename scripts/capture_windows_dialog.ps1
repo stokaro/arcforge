@@ -1,5 +1,5 @@
 <#
-CI-only capture of an actual ArcForge-owned Windows Common Item Save dialog.
+CI-only capture of an ArcForge-owned Windows Save dialog or document alert.
 Usage: pwsh -NoProfile -File capture_windows_dialog.ps1 -AppProcessId 1234 `
   -Title 'Exact native dialog title' -Output 'C:\capture\save-panel.png'
 
@@ -15,7 +15,9 @@ learn.microsoft.com/windows/win32/menurc/wm-command
 param(
     [uint32]$AppProcessId = 0,
     [string]$Title = '',
-    [string]$Output = ''
+    [string]$Output = '',
+    [ValidateSet('save-panel', 'message-box')]
+    [string]$Kind = 'save-panel'
 )
 
 $ErrorActionPreference = 'Stop'
@@ -89,9 +91,12 @@ namespace ArcForge.Capture
         public string[] ControlClasses;
         public bool ScreenCopy;
         public string ScreenCaptureUnavailableReason;
+        public string DialogBackend, Cancellation;
+        public string[] ButtonLabels;
+        public int[] ButtonIds;
     }
 
-    public static class WindowsSaveDialog
+    public static class WindowsNativeDialog
     {
         [StructLayout(LayoutKind.Sequential)]
         private struct Rect
@@ -118,6 +123,9 @@ namespace ArcForge.Capture
             public IntPtr Window, Owner, CancelButton;
             public uint ProcessId, OwnerProcessId, ThreadId;
             public string[] ControlClasses;
+            public bool TaskDialog;
+            public string[] ButtonLabels;
+            public int[] ButtonIds;
         }
 
         private delegate bool EnumWindowProc(IntPtr window, IntPtr parameter);
@@ -200,7 +208,7 @@ namespace ArcForge.Capture
             return unchecked((ulong)handle.ToInt64());
         }
 
-        private static Dialog Inspect(IntPtr window, uint appProcessId, string title)
+        private static Dialog Inspect(IntPtr window, uint appProcessId, string title, bool alert)
         {
             uint processId;
             uint threadId = GetWindowThreadProcessId(window, out processId);
@@ -232,6 +240,7 @@ namespace ArcForge.Capture
             var classes = new HashSet<string>(StringComparer.Ordinal);
             var cancelButtons = new List<IntPtr>();
             bool saveButton = false;
+            var buttons = new Dictionary<int, KeyValuePair<IntPtr, string>>();
             bool foreignControl = false;
             int childCount = 0;
             EnumChildWindows(window, delegate(IntPtr child, IntPtr ignored) {
@@ -247,26 +256,54 @@ namespace ArcForge.Capture
                     GetAncestor(child, 2) == window)
                 {
                     int id = GetDlgCtrlID(child);
+                    if (IsWindowEnabled(child))
+                        buttons[id] = new KeyValuePair<IntPtr, string>(child, WindowText(child));
                     if (id == 1) saveButton = true;
                     if (id == 2 && IsWindowEnabled(child)) cancelButtons.Add(child);
                 }
                 return true;
             }, IntPtr.Zero);
-            if (childCount > 1024 || foreignControl || !classes.Contains("DirectUIHWND") ||
+            bool taskDialog = false;
+            int[] buttonIds = new int[0];
+            string[] buttonLabels = new string[0];
+            if (childCount > 1024 || foreignControl)
+                throw new InvalidOperationException("Native dialog contains excessive or foreign controls.");
+            if (alert)
+            {
+                // rfd 0.18.0's TaskDialog uses custom IDs, not IDCANCEL, for
+                // these labels. Inspect all three before allowing cancellation.
+                taskDialog = buttons.ContainsKey(1001);
+                buttonIds = taskDialog ? new int[] { 1004, 1008, 1001 } : new int[] { 6, 7, 2 };
+                var labels = new List<string>();
+                foreach (int id in buttonIds)
+                {
+                    if (!buttons.ContainsKey(id))
+                        throw new InvalidOperationException("Native alert is missing expected button " + id);
+                    labels.Add(buttons[id].Value);
+                }
+                buttonLabels = labels.ToArray();
+                if (taskDialog && (buttonLabels[0] != "Save" || buttonLabels[1] != "Don't Save" || buttonLabels[2] != "Cancel"))
+                    throw new InvalidOperationException("The document alert does not expose Save, Don't Save and Cancel.");
+                if (!taskDialog && !classes.Contains("Static"))
+                    throw new InvalidOperationException("The native message box has no text controls.");
+                cancelButtons.Clear();
+                cancelButtons.Add(buttons[buttonIds[2]].Key);
+            }
+            else if (!classes.Contains("DirectUIHWND") ||
                 !(classes.Contains("DUIViewWndClassName") || classes.Contains("SHELLDLL_DefView")) ||
                 !classes.Contains("Edit") || !saveButton || cancelButtons.Count != 1)
-                throw new InvalidOperationException("Common Item Dialog controls are not ready or verified: " +
-                    String.Join(",", classes));
+                throw new InvalidOperationException("Common Item Dialog controls are not ready or verified: " + String.Join(",", classes));
             var sortedClasses = new List<string>(classes);
             sortedClasses.Sort(StringComparer.Ordinal);
             return new Dialog {
                 Window = window, Owner = owner, CancelButton = cancelButtons[0],
                 ProcessId = processId, OwnerProcessId = WindowProcess(owner),
-                ThreadId = threadId, ControlClasses = sortedClasses.ToArray()
+                ThreadId = threadId, ControlClasses = sortedClasses.ToArray(),
+                TaskDialog = taskDialog, ButtonLabels = buttonLabels, ButtonIds = buttonIds
             };
         }
 
-        private static Rect Bounds(IntPtr window, bool screenCopy)
+        private static Rect Bounds(IntPtr window, bool screenCopy, bool alert)
         {
             if (IsIconic(window))
                 throw new InvalidOperationException("The verified native dialog is minimized.");
@@ -282,7 +319,7 @@ namespace ArcForge.Capture
                 throw new InvalidOperationException("Could not read full native window bounds.");
             // PrintWindow(flags=0) uses the entire GetWindowRect. The caller's
             // per-monitor-v2 DPI context keeps these coordinates in pixels too.
-            if (bounds.Width < 240 || bounds.Height < 180 || bounds.Width > 8192 ||
+            if (bounds.Width < 240 || bounds.Height < (alert ? 100 : 180) || bounds.Width > 8192 ||
                 bounds.Height > 8192 || (long)bounds.Width * bounds.Height > 32L * 1024 * 1024)
                 throw new InvalidOperationException("Native dialog bounds are empty, too small or excessive.");
             int desktopX = GetSystemMetrics(76), desktopY = GetSystemMetrics(77);
@@ -337,7 +374,7 @@ namespace ArcForge.Capture
             return VisibilityFailure(window, bounds) == null;
         }
 
-        private static Dialog WaitForDialog(Process application, uint appProcessId, string title,
+        private static Dialog WaitForDialog(Process application, uint appProcessId, string title, bool alert,
             out Rect settledBounds, out bool screenCopy, out string screenCaptureUnavailableReason)
         {
             var deadline = Stopwatch.StartNew();
@@ -364,7 +401,7 @@ namespace ArcForge.Capture
                 {
                     try
                     {
-                        Dialog dialog = Inspect(candidates[0], appProcessId, title);
+                        Dialog dialog = Inspect(candidates[0], appProcessId, title, alert);
                         if (IsIconic(dialog.Owner)) ShowWindowAsync(dialog.Owner, 9);
                         if (IsIconic(dialog.Window)) ShowWindowAsync(dialog.Window, 9);
                         if (GetForegroundWindow() != dialog.Window)
@@ -372,10 +409,10 @@ namespace ArcForge.Capture
                             BringWindowToTop(dialog.Window);
                             SetForegroundWindow(dialog.Window);
                         }
-                        Rect desktopBounds = Bounds(dialog.Window, true);
+                        Rect desktopBounds = Bounds(dialog.Window, true, alert);
                         string visibilityFailure = VisibilityFailure(dialog.Window, desktopBounds);
                         bool useScreenCopy = visibilityFailure == null;
-                        Rect bounds = useScreenCopy ? desktopBounds : Bounds(dialog.Window, false);
+                        Rect bounds = useScreenCopy ? desktopBounds : Bounds(dialog.Window, false, alert);
                         if (previous != null && previous.Window == dialog.Window &&
                             previous.Owner == dialog.Owner && previousBounds.Same(bounds) &&
                             previousScreenCopy == useScreenCopy)
@@ -411,15 +448,15 @@ namespace ArcForge.Capture
             throw new TimeoutException("Native Save dialog did not become ready within 20 seconds. " + lastReason);
         }
 
-        private static void Revalidate(Dialog expected, uint appProcessId, string title)
+        private static void Revalidate(Dialog expected, uint appProcessId, string title, bool alert)
         {
-            Dialog current = Inspect(expected.Window, appProcessId, title);
+            Dialog current = Inspect(expected.Window, appProcessId, title, alert);
             if (current.Owner != expected.Owner || current.CancelButton != expected.CancelButton ||
                 current.ThreadId != expected.ThreadId || current.ProcessId != expected.ProcessId)
                 throw new InvalidOperationException("Native dialog handles or ownership changed during capture.");
         }
 
-        public static DialogCaptureResult Capture(uint appProcessId, string title, string output)
+        public static DialogCaptureResult Capture(uint appProcessId, string title, string output, bool alert)
         {
             if (!Environment.UserInteractive)
                 throw new InvalidOperationException("An interactive Windows desktop is required.");
@@ -436,12 +473,12 @@ namespace ArcForge.Capture
                     Rect bounds;
                     bool screenCopy;
                     string screenCaptureUnavailableReason;
-                    Dialog dialog = WaitForDialog(application, appProcessId, title, out bounds,
+                    Dialog dialog = WaitForDialog(application, appProcessId, title, alert, out bounds,
                         out screenCopy, out screenCaptureUnavailableReason);
                     Console.Error.WriteLine("Native capture stage: stable dialog; mode=" +
                         (screenCopy ? "desktop-copy" : "window-render") + "; HWND=" + HandleValue(dialog.Window));
-                    Revalidate(dialog, appProcessId, title);
-                    if (DwmFlush() != 0 || !Bounds(dialog.Window, screenCopy).Same(bounds) ||
+                    Revalidate(dialog, appProcessId, title, alert);
+                    if (DwmFlush() != 0 || !Bounds(dialog.Window, screenCopy, alert).Same(bounds) ||
                         (screenCopy && !Unobscured(dialog.Window, bounds)))
                         throw new InvalidOperationException("Native dialog did not remain settled for capture.");
                     uint dpi = GetDpiForWindow(dialog.Window);
@@ -477,8 +514,8 @@ namespace ArcForge.Capture
                             }
                         }
                         Console.Error.WriteLine("Native capture stage: pixels returned");
-                        Revalidate(dialog, appProcessId, title);
-                        if (!Bounds(dialog.Window, screenCopy).Same(bounds) ||
+                        Revalidate(dialog, appProcessId, title, alert);
+                        if (!Bounds(dialog.Window, screenCopy, alert).Same(bounds) ||
                             (screenCopy && !Unobscured(dialog.Window, bounds)))
                             throw new InvalidOperationException("Native dialog bounds or required desktop visibility changed during capture.");
                         var colors = new HashSet<int>();
@@ -498,11 +535,15 @@ namespace ArcForge.Capture
 
                     if (application.HasExited)
                         throw new InvalidOperationException("The application exited during native window capture.");
-                    Revalidate(dialog, appProcessId, title);
-                    // BN_CLICKED is zero; the low word is the inspected IDCANCEL=2.
-                    // Target only this verified dialog and its native Cancel control.
+                    Revalidate(dialog, appProcessId, title, alert);
+                    // Custom TaskDialog controls use the documented
+                    // TDM_CLICK_BUTTON. Other dialogs use WM_COMMAND/IDCANCEL.
+                    // Neither sends global input or targets another window.
                     Console.Error.WriteLine("Native capture stage: native Cancel request");
-                    if (!PostMessageW(dialog.Window, 0x0111, new UIntPtr(2), dialog.CancelButton))
+                    uint cancelMessage = dialog.TaskDialog ? 0x0400u + 102u : 0x0111u;
+                    uint cancelId = dialog.TaskDialog ? 1001u : 2u;
+                    if (!PostMessageW(dialog.Window, cancelMessage, new UIntPtr(cancelId),
+                        dialog.TaskDialog ? IntPtr.Zero : dialog.CancelButton))
                         throw new Win32Exception(Marshal.GetLastWin32Error(), "Could not request native dialog cancellation.");
                     var closing = Stopwatch.StartNew();
                     while (IsWindow(dialog.Window) && closing.ElapsedMilliseconds < 5000)
@@ -523,7 +564,10 @@ namespace ArcForge.Capture
                         Title = title, X = bounds.Left, Y = bounds.Top,
                         Width = bounds.Width, Height = bounds.Height, Dpi = dpi,
                         ControlClasses = dialog.ControlClasses, ScreenCopy = screenCopy,
-                        ScreenCaptureUnavailableReason = screenCaptureUnavailableReason
+                        ScreenCaptureUnavailableReason = screenCaptureUnavailableReason,
+                        DialogBackend = dialog.TaskDialog ? "TaskDialogIndirect" : alert ? "MessageBox" : "IFileSaveDialog",
+                        ButtonLabels = dialog.ButtonLabels, ButtonIds = dialog.ButtonIds,
+                        Cancellation = dialog.TaskDialog ? "TDM_CLICK_BUTTON (verified custom Cancel button 1001)" : "WM_COMMAND/IDCANCEL (verified native Cancel button)"
                     };
                 }
             }
@@ -535,7 +579,7 @@ namespace ArcForge.Capture
     [Console]::Error.WriteLine('Native capture stage: compiling helper')
     Add-Type -TypeDefinition $CaptureSource -ReferencedAssemblies $CompilationReferences
     [Console]::Error.WriteLine('Native capture stage: helper compiled')
-    $Captured = [ArcForge.Capture.WindowsSaveDialog]::Capture($AppProcessId, $Title, $CapturePath)
+    $Captured = [ArcForge.Capture.WindowsNativeDialog]::Capture($AppProcessId, $Title, $CapturePath, $Kind -eq 'message-box')
     $Evidence = [ordered]@{
         status = 'captured'
         os = 'windows'
@@ -550,7 +594,10 @@ namespace ArcForge.Capture
         print_window_flags = if ($Captured.ScreenCopy) { $null } else { 0 }
         native_window_chrome = $true
         native_controls_verified = $true
-        window_role = 'save-panel'
+        window_role = if ($Kind -eq 'message-box') { 'alert' } else { 'save-panel' }
+        dialog_backend = $Captured.DialogBackend
+        button_labels = $Captured.ButtonLabels
+        button_ids = $Captured.ButtonIds
         window_id = $Captured.WindowId
         process_id = $Captured.ProcessId
         parent_window_id = $Captured.ParentWindowId
@@ -564,12 +611,12 @@ namespace ArcForge.Capture
         dpi_awareness = 'per-monitor-v2'
         dpi = $Captured.Dpi
         native_control_classes = $Captured.ControlClasses
-        cancellation = [ordered]@{ method = 'WM_COMMAND/IDCANCEL (verified native Cancel button)'; window_closed = $true }
+        cancellation = [ordered]@{ method = $Captured.Cancellation; window_closed = $true }
     }
     [Console]::Error.WriteLine('Native capture stage: complete')
     [Console]::Out.WriteLine(($Evidence | ConvertTo-Json -Depth 6 -Compress))
     exit 0
 } catch {
-    [Console]::Error.WriteLine(('Native Windows Save dialog capture failed: ' + $_.Exception.GetBaseException().Message))
+    [Console]::Error.WriteLine(('Native Windows dialog capture failed: ' + $_.Exception.GetBaseException().Message))
     exit 1
 }

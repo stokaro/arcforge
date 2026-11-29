@@ -1235,11 +1235,44 @@ enum TestStage {
     ParentOpened,
     DestinationOpened,
     BeforeEntry(EntryId),
+    /// A file sink write, numbered from one for each entry.
+    BeforeWrite {
+        entry_id: EntryId,
+        number: usize,
+    },
     /// A replacement's new copy is complete, just before the rename.
     BeforeReplace(EntryId),
 }
 #[cfg(test)]
-type TestHook<'a> = &'a dyn Fn(TestStage);
+type TestHook<'a> = &'a dyn Fn(TestStage) -> io::Result<()>;
+
+/// Exercise errors from the actual file sink, including failures after earlier
+/// writes succeeded. This wrapper and the hook do not exist in production.
+#[cfg(test)]
+struct TestWriter<'a> {
+    file: &'a mut File,
+    entry_id: EntryId,
+    writes: usize,
+    hook: Option<TestHook<'a>>,
+}
+
+#[cfg(test)]
+impl io::Write for TestWriter<'_> {
+    fn write(&mut self, bytes: &[u8]) -> io::Result<usize> {
+        self.writes += 1;
+        if let Some(hook) = self.hook {
+            hook(TestStage::BeforeWrite {
+                entry_id: self.entry_id,
+                number: self.writes,
+            })?;
+        }
+        self.file.write(bytes)
+    }
+
+    fn flush(&mut self) -> io::Result<()> {
+        self.file.flush()
+    }
+}
 
 /// The destination being written: a directory this job creates, or an
 /// existing one.
@@ -1338,7 +1371,7 @@ fn extract_impl(
     check_job(started, limits, cancel)?;
     #[cfg(test)]
     if let Some(hook) = hook {
-        hook(TestStage::ParentOpened);
+        hook(TestStage::ParentOpened)?;
     }
     let root = if let Some(target) = new_target {
         target.verify_parent()?;
@@ -1417,14 +1450,14 @@ fn extract_impl(
         let mut crc32_verified = true;
         #[cfg(test)]
         if let Some(hook) = hook {
-            hook(TestStage::DestinationOpened);
+            hook(TestStage::DestinationOpened)?;
         }
         for entry in &plan.entries {
             check_job(started, limits, cancel)?;
             root.verify(identity.as_ref())?;
             #[cfg(test)]
             if let Some(hook) = hook {
-                hook(TestStage::BeforeEntry(entry.entry_id));
+                hook(TestStage::BeforeEntry(entry.entry_id))?;
             }
             publish_progress(
                 progress,
@@ -1494,8 +1527,19 @@ fn extract_impl(
                 marker.file(&file, &display_root, &on_disk)?;
                 let mut update =
                     |value: StreamProgress| update_progress(progress, &plan, &mut report, value);
+                #[cfg(test)]
+                let mut writer = TestWriter {
+                    file: &mut file,
+                    entry_id: entry.entry_id,
+                    writes: 0,
+                    hook,
+                };
+                #[cfg(test)]
+                let sink: &mut dyn io::Write = &mut writer;
+                #[cfg(not(test))]
+                let sink: &mut dyn io::Write = &mut file;
                 let verified = stream
-                    .copy_entry(entry.entry_id, &mut file, &mut update)?
+                    .copy_entry(entry.entry_id, sink, &mut update)?
                     .crc32_verified;
                 file.sync_all()?;
                 Ok(verified)
@@ -1505,7 +1549,7 @@ fn extract_impl(
                     let replaced = copied.and_then(|verified| {
                         #[cfg(test)]
                         if let Some(hook) = hook {
-                            hook(TestStage::BeforeReplace(entry.entry_id));
+                            hook(TestStage::BeforeReplace(entry.entry_id))?;
                         }
                         let finished = finish_replace(
                             &directory,

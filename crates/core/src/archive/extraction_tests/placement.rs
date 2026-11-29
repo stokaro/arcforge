@@ -223,6 +223,7 @@ fn replace_keeps_the_old_file_until_the_new_copy_is_complete() {
                 assert_eq!(names.len(), 2, "{names:?}");
                 checked.set(true);
             }
+            Ok(())
         }),
     )
     .unwrap();
@@ -262,6 +263,188 @@ fn a_failed_replacement_leaves_the_old_file_and_no_partial_copy() {
         fs::read(fixture.output().join("good.txt")).unwrap(),
         b"good"
     );
+    assert_no_temporary_files(&fixture.output());
+}
+
+fn storage_full_on_second_write(stage: TestStage) -> io::Result<()> {
+    if stage
+        == (TestStage::BeforeWrite {
+            entry_id: 1,
+            number: 2,
+        })
+    {
+        Err(io::Error::new(
+            io::ErrorKind::StorageFull,
+            "no space left on device (injected)",
+        ))
+    } else {
+        Ok(())
+    }
+}
+
+fn assert_storage_full_report(report: &ExtractionReport) -> &IncompleteExtractionEntry {
+    assert_eq!(report.status, ExtractionStatus::Failed, "{report:?}");
+    assert_eq!(
+        report.error,
+        Some(ArchiveError::Io(
+            "destination write failed: no space left on device (injected)".into()
+        ))
+    );
+    assert_eq!(report.entries_planned, 3);
+    assert_eq!(report.completed_entries, [0]);
+    assert_eq!(report.files_written, 1);
+    assert!(!report.crc32_verified);
+    assert!(report.kept_both.is_empty());
+    assert!(report.skipped.is_empty());
+    assert!(report.warnings.is_empty(), "{:?}", report.warnings);
+    let incomplete = report.incomplete.as_ref().expect("partly written entry");
+    assert_eq!(incomplete.entry_id, 1);
+    assert_eq!(incomplete.path, "docs/partial.bin");
+    incomplete
+}
+
+fn storage_full_during_new_file(placement: Placement) {
+    let data = vec![b'x'; 40_000];
+    let fixture = Fixture::new(&[
+        Entry::file("docs/complete.txt", b"complete"),
+        Entry::file("docs/partial.bin", &data),
+        Entry::file("docs/unreached.txt", b"not reached"),
+    ]);
+    let source = fs::read(fixture.archive()).unwrap();
+    if placement == Placement::ExistingDirectory {
+        fixture.existing("docs/keep.txt", b"keep");
+    }
+    let report = extract_impl(
+        &fixture.snapshot(),
+        &ExtractionSelection::All,
+        &fixture.output(),
+        &ExtractionOptions {
+            placement,
+            ..ExtractionOptions::default()
+        },
+        &ExtractionLimits::default(),
+        &CancellationToken::new(),
+        &mut |_| {},
+        Some(&storage_full_on_second_write),
+    )
+    .unwrap();
+
+    let incomplete = assert_storage_full_report(&report);
+    assert!(!incomplete.replacing);
+    let partial = fs::read(fixture.output().join("docs/partial.bin")).unwrap();
+    assert!(!partial.is_empty() && partial.len() < data.len());
+    assert_eq!(partial, data[..partial.len()]);
+    assert_eq!(incomplete.bytes_written, partial.len() as u64);
+    assert_eq!(
+        report.bytes_written,
+        b"complete".len() as u64 + incomplete.bytes_written
+    );
+    assert!(report.replaced.is_empty());
+    assert_eq!(
+        report.destination_created,
+        placement == Placement::NewDirectory
+    );
+    assert_eq!(report.destination, fixture.output().to_string_lossy());
+    assert!(fixture.output().is_dir(), "the partial destination stays");
+    assert_eq!(
+        fs::read(fixture.output().join("docs/complete.txt")).unwrap(),
+        b"complete"
+    );
+    assert!(!fixture.output().join("docs/unreached.txt").exists());
+    if placement == Placement::ExistingDirectory {
+        assert_eq!(report.directories_created, 0);
+        assert_eq!(report.directories_merged, 1);
+        assert_eq!(
+            fs::read(fixture.output().join("docs/keep.txt")).unwrap(),
+            b"keep"
+        );
+    } else {
+        assert_eq!(report.directories_created, 1);
+        assert_eq!(report.directories_merged, 0);
+    }
+    assert_eq!(fs::read(fixture.archive()).unwrap(), source);
+    assert_no_temporary_files(&fixture.output());
+}
+
+#[test]
+fn storage_full_keeps_completed_and_partial_files_in_the_new_folder() {
+    storage_full_during_new_file(Placement::NewDirectory);
+}
+
+#[test]
+fn storage_full_keeps_completed_partial_and_existing_files_when_merging() {
+    storage_full_during_new_file(Placement::ExistingDirectory);
+}
+
+#[test]
+fn storage_full_during_replacement_keeps_the_old_file_and_removes_the_partial_copy() {
+    let data = vec![b'x'; 40_000];
+    let fixture = Fixture::new(&[
+        Entry::file("docs/complete.txt", b"complete"),
+        Entry::file("docs/partial.bin", &data),
+        Entry::file("docs/unreached.txt", b"not reached"),
+    ]);
+    let source = fs::read(fixture.archive()).unwrap();
+    let first = fixture.existing("docs/complete.txt", b"old first file");
+    let failed = fixture.existing("docs/partial.bin", b"old second file");
+    let kept = fixture.existing("docs/keep.txt", b"keep");
+    let partial_bytes = std::cell::Cell::new(0);
+    let report = extract_impl(
+        &fixture.snapshot(),
+        &ExtractionSelection::All,
+        &fixture.output(),
+        &options(ConflictChoice::Replace, ConflictChoice::Merge),
+        &ExtractionLimits::default(),
+        &CancellationToken::new(),
+        &mut |_| {},
+        Some(&|stage| {
+            if let Err(error) = storage_full_on_second_write(stage) {
+                assert_eq!(fs::read(&failed).unwrap(), b"old second file");
+                let partials: Vec<_> = fs::read_dir(failed.parent().unwrap())
+                    .unwrap()
+                    .map(|entry| entry.unwrap())
+                    .filter(|entry| {
+                        entry
+                            .file_name()
+                            .to_string_lossy()
+                            .starts_with(".arcforge-extract-")
+                    })
+                    .collect();
+                assert_eq!(partials.len(), 1);
+                let partial = fs::read(partials[0].path()).unwrap();
+                assert!(!partial.is_empty() && partial.len() < data.len());
+                assert_eq!(partial, data[..partial.len()]);
+                partial_bytes.set(partial.len() as u64);
+                return Err(error);
+            }
+            Ok(())
+        }),
+    )
+    .unwrap();
+
+    let incomplete = assert_storage_full_report(&report);
+    assert!(incomplete.replacing);
+    assert!(partial_bytes.get() > 0);
+    assert_eq!(incomplete.bytes_written, partial_bytes.get());
+    assert_eq!(
+        report.bytes_written,
+        b"complete".len() as u64 + partial_bytes.get()
+    );
+    assert!(!report.destination_created);
+    assert_eq!(report.directories_created, 0);
+    assert_eq!(report.directories_merged, 1);
+    assert_eq!(
+        report.replaced,
+        [ReplacedOutput {
+            entry_id: 0,
+            path: "docs/complete.txt".into(),
+        }]
+    );
+    assert_eq!(fs::read(first).unwrap(), b"complete");
+    assert_eq!(fs::read(failed).unwrap(), b"old second file");
+    assert_eq!(fs::read(kept).unwrap(), b"keep");
+    assert!(!fixture.output().join("docs/unreached.txt").exists());
+    assert_eq!(fs::read(fixture.archive()).unwrap(), source);
     assert_no_temporary_files(&fixture.output());
 }
 
@@ -502,6 +685,7 @@ fn a_path_created_after_the_check_is_decided_again() {
             if stage == TestStage::BeforeEntry(1) {
                 fs::write(&racer, b"racer").unwrap();
             }
+            Ok(())
         }),
     )
     .unwrap();
@@ -814,6 +998,7 @@ fn keep_newer_keeps_a_file_that_became_newer_during_the_copy() {
                 fs::write(&existing, b"user edit").unwrap();
                 set_modified(&existing, now + 100);
             }
+            Ok(())
         }),
     )
     .unwrap();

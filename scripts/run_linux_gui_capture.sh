@@ -80,7 +80,7 @@ EOF
 cp -- "$XDG_CONFIG_HOME/xdg-desktop-portal/portals.conf" "$session_directory/logs/portals.conf"
 dpkg-query -W -f='${binary:Package}\t${Version}\n' \
     xvfb xauth dbus-x11 xdg-desktop-portal xdg-desktop-portal-gtk \
-    openbox python3-xlib python3-pil libglib2.0-bin \
+    zenity openbox python3-xlib python3-pil libglib2.0-bin \
     > "$session_directory/logs/packages.txt"
 # All directly started and D-Bus-activated services share this display and the
 # session-only portal configuration. No host login-session service is replaced.

@@ -551,6 +551,7 @@ fn concurrent_hardlink_at_output_leaf_is_not_truncated_or_claimed_as_partial() {
             if stage == TestStage::BeforeEntry(0) {
                 fs::hard_link(&sentinel, fixture.output().join("file")).unwrap();
             }
+            Ok(())
         }),
     )
     .unwrap();
@@ -583,6 +584,7 @@ fn parent_replacement_is_detected_before_destination_creation() {
                 fs::rename(&parent, &moved).unwrap();
                 std::os::unix::fs::symlink(&outside, &parent).unwrap();
             }
+            Ok(())
         }),
     );
     assert_eq!(result.unwrap_err(), ArchiveError::DestinationChanged);
@@ -618,6 +620,7 @@ fn directory_and_destination_symlink_swaps_cannot_escape() {
                     fs::remove_dir(fixture.output().join("nested")).unwrap();
                     std::os::unix::fs::symlink(&outside, fixture.output().join("nested")).unwrap();
                 }
+                Ok(())
             }),
         )
         .unwrap();

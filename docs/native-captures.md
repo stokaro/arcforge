@@ -80,7 +80,7 @@ macOS-specific.
 | `client/03-empty-window.png` | None | Closed document, cleared selection/preview, no pending picker |
 | `04-open-panel-native-window.png` (macOS) | None | Actual owned `NSOpenPanel`, active native picker and verified window identity |
 | `client/05-staged-delete.png` | None | Original document with a staged rename and image deletion |
-| `06-discard-prompt-native-window.png` (macOS) | None | Close Archive with staged edits presents the native unsaved-changes alert as a sheet on the window; the harness captures it by window ID and answers Cancel. Windows and Linux helpers do not yet identify a message box or zenity window (#138) |
+| `06-discard-prompt-native-window.png` (all OSes) | None | Close Archive with staged edits presents the native unsaved-changes alert. The harness captures the owned AppKit sheet, Windows TaskDialog or direct zenity child and answers Cancel; the next scene requires both edits to remain staged |
 | `07-save-panel-native-window.png` (macOS) | None | Actual owned `NSSavePanel` opened for the edited ZIP |
 | `client/08-save-collision.png` | None | Save to the original path rejected with both edits still staged |
 | `client/09-saved-copy.png` | None | Clean copy open with Handbook.txt in place of Guide.txt and the selected image removed |
@@ -254,7 +254,7 @@ remain authoritative. Missing permission, WindowServer visibility, or capture
 failure does not invalidate separately successful client-area pixels; the
 limitation stays explicit in the artifact.
 
-### Windows and Linux native Save-dialog observers
+### Windows and Linux native dialog observers
 
 `xtask` invokes the platform helper with the launched ArcForge PID, the exact
 `native_picker_title` from the ready record and a new absolute PNG path. For
@@ -322,6 +322,35 @@ checks actual PNG dimensions against the reported bounds, records the helper's
 path/SHA-256 and PNG SHA-256, and keeps helper stdout/stderr logs. A request record,
 a client framebuffer, a helper error or an uncancelled dialog cannot satisfy the
 native listing-panel scene.
+
+For scene 06, `xtask` passes `-Kind message-box` on Windows or
+`--kind message-box` on Linux and the exact caption `ArcForge`. These modes
+reuse the same pixel, bounds and cancellation checks but verify alert ownership
+separately from a file chooser:
+
+- Windows requires the application's `#32770` and its same-process owner chain.
+  The helper inspects the three real TaskDialog controls: **Save** (1004),
+  **Don't Save** (1008) and **Cancel** (1001), as used by pinned rfd 0.18.0.
+  It records their labels/IDs and uses `TDM_CLICK_BUTTON` only for the verified
+  Cancel control. The legacy MessageBox recognizer still uses `WM_COMMAND`
+  with `IDCANCEL`, but the scene gate requires the TaskDialog backend and the
+  explicit Save labels. Standard Save dialogs retain their existing checks.
+- Linux requires a `zenity --question` process whose `/proc` parent is the
+  launched ArcForge process, the exact title and a single visible ArcForge
+  owner window. It retains process start times to detect reused PIDs. Zenity
+  need not publish `WM_TRANSIENT_FOR`; an existing transient parent must still
+  belong to ArcForge. Cancellation uses `WM_DELETE_WINDOW` on that verified
+  question only. The helper confirms ArcForge remains running afterwards.
+
+The Windows app and UI-test executables embed a Common Controls v6 dependency;
+both supported Windows targets use MSVC. The GTK capture session installs
+`zenity` in addition to the FileChooser portal. This harness does not establish
+Windows 10 or 11 runtime coverage until the corresponding native runner has
+executed it; each capture record remains authoritative for the tested OS build.
+
+Primary contracts: [rfd 0.18.0 TaskDialog implementation](https://github.com/PolyMeilex/rfd/blob/1668843402402c0b0942e900f6a1720b7b73e845/src/backend/win_cid/message_dialog.rs),
+[rfd zenity question](https://github.com/PolyMeilex/rfd/blob/1668843402402c0b0942e900f6a1720b7b73e845/src/backend/linux/zenity.rs),
+and [Windows `TDM_CLICK_BUTTON`](https://learn.microsoft.com/en-us/windows/win32/controls/tdm-click-button).
 
 ### macOS CI display size
 

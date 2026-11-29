@@ -9,6 +9,7 @@ mod jobs;
 mod lifecycle;
 mod listing;
 mod moving;
+mod native_path;
 mod new_folder;
 mod open_file;
 mod preview_image;
@@ -363,6 +364,8 @@ pub struct ArchiveWorkspace {
     blocks_selection: bool,
     source_changed: bool,
     status: String,
+    /// Ready-to-render text; escape diagnostics and native paths at their typed
+    /// boundary so rendering cannot double-escape a Windows path separator.
     error: Option<String>,
 }
 
@@ -864,7 +867,9 @@ impl ArchiveWorkspace {
                 if purpose == NativePickerPurpose::ExportListing {
                     self.listing = listing::ListingExportState::default();
                 }
-                self.error = Some(format!("Could not open the file chooser: {error}"));
+                self.error = Some(escape_display(&format!(
+                    "Could not open the file chooser: {error}"
+                )));
                 return;
             }
             let save_format = self
@@ -1215,7 +1220,7 @@ impl ArchiveWorkspace {
                 self.listing = listing::ListingExportState::default();
                 self.current = None;
                 self.blocks_selection = false;
-                self.error = Some(error.to_string());
+                self.error = Some(native_path::archive_error(&error));
                 self.worker = None;
                 if let Some(document) = &self.document {
                     self.policy = document.snapshot.policy.clone();
@@ -1299,10 +1304,10 @@ impl ArchiveWorkspace {
             Err(error) if reverting.is_some() => {
                 self.restore_filter();
                 self.status = "The archive was not reverted. Your changes are still staged.".into();
-                self.error = Some(error.to_string());
+                self.error = Some(native_path::archive_error(&error));
             }
-            Ok(Completed::Saved { report, view }) => {
-                self.apply_save(report, view);
+            Ok(Completed::Saved { report, path, view }) => {
+                self.apply_save(report, &path, view);
                 self.transition_saved();
             }
             Ok(Completed::Filter {
@@ -1383,20 +1388,22 @@ impl ArchiveWorkspace {
                 self.source_changed |= error == ArchiveError::SourceChanged;
                 self.filename_review.prepared = None;
                 self.status = "Filename operation did not complete. The document and staged changes are unchanged.".into();
-                self.error = (error != ArchiveError::Cancelled).then(|| error.to_string());
+                self.error =
+                    (error != ArchiveError::Cancelled).then(|| native_path::archive_error(&error));
             }
             Err(error) if exporting_listing => {
                 self.source_changed |= error == ArchiveError::SourceChanged;
                 self.status =
                     "Listing was not published; source and existing destination are unchanged."
                         .into();
-                self.error = (error != ArchiveError::Cancelled).then(|| error.to_string());
+                self.error =
+                    (error != ArchiveError::Cancelled).then(|| native_path::archive_error(&error));
             }
             Err(error) if preparing_listing => {
                 self.listing = listing::ListingExportState::default();
                 self.source_changed |= error == ArchiveError::SourceChanged;
                 self.status = "Listing preparation did not complete.".into();
-                self.error = Some(error.to_string());
+                self.error = Some(native_path::archive_error(&error));
             }
             Err(ArchiveError::OutputConflicts { .. })
                 if extracting
@@ -1444,7 +1451,7 @@ impl ArchiveWorkspace {
                         "A file already exists at the selected name. It appeared after the name was chosen; choose it again to replace it."
                             .into(),
                     ),
-                    error => Some(error.to_string()),
+                    error => Some(native_path::archive_error(&error)),
                 };
             }
             Err(error) if opening_file => {
@@ -1454,7 +1461,7 @@ impl ArchiveWorkspace {
                     self.error = None;
                 } else {
                     self.status = "File could not be opened in the default app.".into();
-                    self.error = Some(error.to_string());
+                    self.error = Some(native_path::archive_error(&error));
                 }
             }
             Err(error) => {
@@ -1466,7 +1473,7 @@ impl ArchiveWorkspace {
                 }
                 self.restore_filter();
                 self.status = "Operation did not complete.".into();
-                self.error = Some(error.to_string());
+                self.error = Some(native_path::archive_error(&error));
             }
         }
     }
@@ -1555,7 +1562,9 @@ impl ArchiveWorkspace {
                         self.policy = document.snapshot.policy.clone();
                     }
                     self.restore_filter();
-                    self.error = Some(format!("Could not start archive worker: {error}"));
+                    self.error = Some(escape_display(&format!(
+                        "Could not start archive worker: {error}"
+                    )));
                     return;
                 }
             }
@@ -1576,7 +1585,7 @@ impl ArchiveWorkspace {
                 Err(error) => {
                     self.current = None;
                     self.blocks_selection = false;
-                    self.error = Some(error.to_string());
+                    self.error = Some(native_path::archive_error(&error));
                     self.worker = None;
                     if let Some(document) = &self.document {
                         self.policy = document.snapshot.policy.clone();
@@ -1923,7 +1932,7 @@ impl ArchiveWorkspace {
             return;
         }
         if let Err(error) = document.snapshot.check_entry(EntryAccess::Extract, entry) {
-            self.error = Some(error.to_string());
+            self.error = Some(native_path::archive_error(&error));
             return;
         }
         self.submit(
@@ -2510,15 +2519,7 @@ impl ArchiveWorkspace {
         let title = self
             .document
             .as_ref()
-            .map(|document| {
-                document
-                    .snapshot
-                    .path()
-                    .file_name()
-                    .unwrap_or(OsStr::new("Archive"))
-                    .to_string_lossy()
-                    .into_owned()
-            })
+            .map(|document| archive_label(document.snapshot.path()))
             .unwrap_or_else(|| "Untitled".into());
         egui::Panel::top("toolbar")
             .frame(
@@ -2586,14 +2587,14 @@ impl ArchiveWorkspace {
                         .text(
                             caption.left_center() + egui::vec2(27.0, 0.0),
                             egui::Align2::LEFT_CENTER,
-                            bounded_display(&title),
+                            title.as_str(),
                             typography::semibold(15.0),
                             ui.visuals().strong_text_color(),
                         );
                     if drag.drag_started() {
                         ui.ctx().send_viewport_cmd(egui::ViewportCommand::StartDrag);
                     }
-                    drag.on_hover_text(bounded_display(&title));
+                    drag.on_hover_text(&title);
                     toolbar_group(ui, |ui| {
                         toolbar_menu(ui, LineIcon::Extract, "Extract", ready, |ui| {
                             self.extract_menu(ui)
@@ -2785,13 +2786,12 @@ impl ArchiveWorkspace {
             ui.menu_button("Open Recent", |ui| {
                 let mut open = None;
                 for path in &self.recent_archives {
-                    let name = path
-                        .file_name()
-                        .unwrap_or(path.as_os_str())
-                        .to_string_lossy();
+                    let name = native_path::bounded(Path::new(
+                        path.file_name().unwrap_or(path.as_os_str()),
+                    ));
                     if ui
-                        .button(bounded_display(&name))
-                        .on_hover_text(escape_display(&path.to_string_lossy()))
+                        .button(name)
+                        .on_hover_text(native_path::display(path))
                         .clicked()
                     {
                         open = Some(path.clone());
@@ -2964,7 +2964,7 @@ impl ArchiveWorkspace {
             )
             .show(ui, |ui| {
                 if let Some(error) = &self.error {
-                    ui.colored_label(ui.visuals().error_fg_color, escape_display(error));
+                    ui.colored_label(ui.visuals().error_fg_color, error);
                 }
                 if self.source_changed {
                     ui.horizontal(|ui| {
@@ -3226,13 +3226,17 @@ impl ArchiveWorkspace {
                                 egui::pos2(label_left, rect.top()),
                                 egui::pos2(label_right.max(label_left), rect.bottom()),
                             );
-                            paint_cell(ui, text_rect, &bounded_display(&row.label), color, false);
+                            let label = match row.kind {
+                                FavoritesRowKind::Notice => bounded_display(&row.label),
+                                _ => native_path::bounded_label(&row.label),
+                            };
+                            paint_cell(ui, text_rect, &label, color, false);
                             response.widget_info(|| {
                                 egui::WidgetInfo::selected(
                                     egui::Role::ListBoxOption,
                                     enabled,
                                     selected,
-                                    row.label.as_str(),
+                                    label.as_str(),
                                 )
                             });
                             let tip = match row.kind {
@@ -3241,14 +3245,14 @@ impl ArchiveWorkspace {
                                 } => {
                                     format!(
                                         "{}\n{count} ZIP archives in this folder",
-                                        escape_display(&row.path.to_string_lossy())
+                                        native_path::display(&row.path)
                                     )
                                 }
                                 FavoritesRowKind::Notice => format!(
                                     "{}\nClick to refresh this folder.",
                                     escape_display(&row.label)
                                 ),
-                                _ => escape_display(&row.path.to_string_lossy()),
+                                _ => native_path::display(&row.path),
                             };
                             if response.on_hover_text(tip).clicked() && enabled {
                                 match row.kind {
@@ -3305,15 +3309,10 @@ impl ArchiveWorkspace {
                 self.navigate_history(false, ui.ctx());
             }
             ui.separator();
-            let name = document
-                .snapshot
-                .path()
-                .file_name()
-                .unwrap_or(OsStr::new("Archive"))
-                .to_string_lossy();
+            let name = archive_label(document.snapshot.path());
             let root = ui.add_enabled(
                 !self.extraction_active(),
-                egui::Button::new(bounded_display(&name)).frame(false),
+                egui::Button::new(name).frame(false),
             );
             if root.clicked() {
                 self.navigate(None, ui.ctx());
@@ -4083,6 +4082,9 @@ impl ArchiveWorkspace {
         if !running {
             window = window.open(&mut visible);
         }
+        // Keep the native destination; report/preview strings are lossy JSON
+        // labels and must not replace the path chosen in the system panel.
+        let target = self.extraction.target();
         window.show(context, |ui| {
             // Fix the width for readable wrapping, while the height follows
             // the current form/progress/result rather than Window's 420px default.
@@ -4091,7 +4093,7 @@ impl ArchiveWorkspace {
                 ui.disable();
             }
             if let ExtractionState::Conflicts(conflicts) = &mut self.extraction.state {
-                conflict_step = extract_into::conflicts_ui(ui, conflicts, can_extract);
+                conflict_step = extract_into::conflicts_ui(ui, conflicts, &target, can_extract);
                 return;
             }
             match &self.extraction.state {
@@ -4116,17 +4118,17 @@ impl ArchiveWorkspace {
                         ui.label("Where");
                         let width = (ui.available_width() - 95.0).max(60.0);
                         // Cut the path at its start, so the folder's own name stays visible.
-                        let shown = extract_into::tail_to_fit(ui, &bounded_display(&parent.to_string_lossy()), width);
+                        let shown = extract_into::tail_to_fit(ui, &native_path::bounded(&parent), width);
                         ui.allocate_ui_with_layout(egui::vec2(width, 24.0), egui::Layout::left_to_right(egui::Align::Center), |ui| {
                             ui.set_min_width(width);
                             ui.label(shown)
                         })
                         .inner
-                        .on_hover_text(escape_display(&parent.to_string_lossy()));
+                        .on_hover_text(native_path::display(&parent));
                         change_parent = ui.button("Choose…").clicked();
                     });
                     ui.add_space(6.0);
-                    let parent_name = extract_into::folder_name(&parent.to_string_lossy());
+                    let parent_name = extract_into::folder_name(&parent);
                     self.extraction.placement_chosen |= ui.radio_value(&mut self.extraction.placement, Placement::ExistingDirectory, format!("Directly in “{parent_name}”")).clicked();
                     let field = ui.horizontal(|ui| {
                         self.extraction.placement_chosen |= ui.radio_value(&mut self.extraction.placement, Placement::NewDirectory, "In a new folder").clicked();
@@ -4233,7 +4235,7 @@ impl ArchiveWorkspace {
                         "Extracting…"
                     });
                     ui.add_space(8.0);
-                    ui.label(bounded_display(&self.extraction.target().to_string_lossy()));
+                    ui.label(native_path::bounded(&target));
                     if let Some(progress) = progress {
                         ui.label(match progress.phase {
                             ExtractionPhase::Checking => "Checking filenames and destination",
@@ -4274,7 +4276,7 @@ impl ArchiveWorkspace {
                         ExtractionStatus::Failed => "Extraction failed",
                     });
                     ui.add_space(8.0);
-                    ui.label(escape_display(&report.destination));
+                    ui.label(native_path::display(&target));
                     ui.label(format!("{} · {} · {}", counted(report.files_written, "file", "files"), counted(report.directories_created, "directory", "directories"), format_bytes(report.bytes_written)));
                     ui.label(format!("{} of {} planned entries completed", report.completed_entries.len(), report.entries_planned));
                     if let Some(counts) = extract_into::report_counts(report) {
@@ -4295,20 +4297,26 @@ impl ArchiveWorkspace {
                         ui.label(format!("{} bytes written to this file", incomplete.bytes_written));
                     }
                     if let Some(error) = &report.error {
-                        ui.colored_label(ui.visuals().error_fg_color, escape_display(&error.to_string()));
+                        ui.colored_label(ui.visuals().error_fg_color, native_path::archive_error(error));
                     }
                     ui.add_space(10.0);
                     dialog_actions(ui, |ui| {
                         dismiss = ui.button("Done").clicked();
                         if ui.button("Copy destination").clicked() {
-                            context.copy_text(report.destination.clone());
+                            // Text clipboards preserve a Unicode path verbatim.
+                            // Non-Unicode units remain visible as escapes instead
+                            // of silently becoming replacement characters.
+                            context.copy_text(target.to_str().map_or_else(
+                                || native_path::display(&target),
+                                str::to_owned,
+                            ));
                         }
                     });
                 }
                 ExtractionState::Finished(Err(error)) => {
                     ui.heading(if matches!(error, ArchiveError::Cancelled) { "Extraction cancelled" } else { "Could not extract" });
                     ui.add_space(8.0);
-                    ui.colored_label(ui.visuals().error_fg_color, escape_display(&error.to_string()));
+                    ui.colored_label(ui.visuals().error_fg_color, native_path::archive_error(error));
                     let new_folder = self.extraction.placement == Placement::NewDirectory;
                     ui.label(if new_folder { "No destination directory was created by this operation." } else { "Nothing was written to the folder." });
                     ui.small(match error {
@@ -4329,7 +4337,7 @@ impl ArchiveWorkspace {
                     ui.heading("Extraction worker stopped");
                     ui.colored_label(ui.visuals().error_fg_color, escape_display(error));
                     ui.label("The final output state is unknown. Inspect this directory for retained files:");
-                    ui.label(bounded_display(&self.extraction.target().to_string_lossy()));
+                    ui.label(native_path::bounded(&target));
                     dialog_actions(ui, |ui| {
                         dismiss = ui.button("Return to archive").clicked();
                     });
@@ -5565,12 +5573,7 @@ fn preview_summary(preview: &arcforge_core::archive::EntryPreview) -> String {
 }
 
 fn archive_label(path: &Path) -> String {
-    bounded_display(
-        &path
-            .file_name()
-            .unwrap_or(OsStr::new("Archive"))
-            .to_string_lossy(),
-    )
+    native_path::bounded(Path::new(path.file_name().unwrap_or(OsStr::new("Archive"))))
 }
 
 fn method_name(method: u16) -> String {

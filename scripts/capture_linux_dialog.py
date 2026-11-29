@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Capture and cancel ArcForge's actual GTK portal Save dialog under X11.
+"""Capture and cancel ArcForge's GTK portal Save dialog or zenity alert under X11.
 
 The caller supplies the running application's PID and exact dialog title. This
 helper never creates a chooser or an archive request. It reads visible pixels
@@ -39,7 +39,21 @@ def process_identity(pid):
         raise CaptureError(f"process {pid} is not owned by this capture session user")
     executable = str((directory / "exe").resolve(strict=True))
     fields = (directory / "stat").read_text().rsplit(") ", 1)[1].split()
-    return {"pid": pid, "executable": executable, "start_ticks": fields[19]}
+    return {"pid": pid, "parent_pid": int(fields[1]), "executable": executable,
+            "start_ticks": fields[19]}
+
+
+def zenity_identity(pid, app):
+    identity = process_identity(pid)
+    if (identity["parent_pid"] != app["pid"]
+            or Path(identity["executable"]).name != "zenity"):
+        raise CaptureError("dialog is not a direct zenity child of the application")
+    # Reject a file chooser or another zenity mode even when its caption agrees.
+    with (Path("/proc") / str(pid) / "cmdline").open("rb") as source:
+        command = source.read(8193)
+    if len(command) > 8192 or b"--question" not in command.split(b"\0"):
+        raise CaptureError("the owned zenity process is not a bounded question dialog")
+    return identity
 
 
 def portal_identity():
@@ -61,7 +75,7 @@ def portal_identity():
 
 
 class X11Capture:
-    def __init__(self, app_pid, title):
+    def __init__(self, app_pid, title, kind):
         # Import after argument/output validation so even missing prerequisites
         # produce the same JSON failure contract and cannot replace an output.
         from Xlib import X, Xatom, display, error, protocol
@@ -74,7 +88,9 @@ class X11Capture:
         self.screen = self.display.screen()
         self.root = self.screen.root
         self.app = process_identity(app_pid)
-        self.portal = portal_identity()
+        self.kind = kind
+        self.portal = portal_identity() if kind == "save-panel" else None
+        self.backend = self.portal
         self.title = title
         self.atoms = {}
 
@@ -165,23 +181,48 @@ class X11Capture:
                 return False
         return above
 
-    def verify_owner(self, window):
+    def verify_owner(self, window, *, allow_exited_zenity=False):
         if self.window_title(window) != self.title:
             raise CaptureError("dialog title changed or does not match the requested title")
-        if self.number(window, "_NET_WM_PID", self.Xatom.CARDINAL) != self.portal["pid"]:
-            raise CaptureError("dialog is not owned by the GTK portal backend")
-        parent = window.get_wm_transient_for()
-        if parent is None or parent.id in (0, self.root.id, window.id):
-            raise CaptureError("GTK portal has not attached the dialog to its application parent")
-        if self.number(parent, "_NET_WM_PID", self.Xatom.CARDINAL) != self.app["pid"]:
-            raise CaptureError("dialog transient parent does not belong to the requested application")
         if process_identity(self.app["pid"]) != self.app:
             raise CaptureError("application process identity changed")
-        if process_identity(self.portal["pid"]) != self.portal:
-            raise CaptureError("GTK portal process identity changed")
+        pid = self.number(window, "_NET_WM_PID", self.Xatom.CARDINAL)
+        parent = window.get_wm_transient_for()
+        if self.kind == "message-box":
+            if pid is None or pid <= 0:
+                raise CaptureError("native alert has no process identity")
+            try:
+                backend = zenity_identity(pid, self.app)
+            except (FileNotFoundError, ProcessLookupError):
+                # A closing zenity can lose /proc before X11 reports unmap or
+                # destruction. Only its previously verified PID may use the
+                # retained identity, and only while awaiting that window event.
+                # The app, caption, window PID/type and parent are still checked.
+                if (not allow_exited_zenity or self.backend is None
+                        or pid != self.backend["pid"]):
+                    raise
+                backend = self.backend
+            if self.backend is not None and backend != self.backend:
+                raise CaptureError("zenity process identity changed during capture")
+            if parent is None:
+                parents = [candidate for candidate in self.managed_windows()
+                           if self.number(candidate, "_NET_WM_PID", self.Xatom.CARDINAL) == self.app["pid"]
+                           and candidate.get_attributes().map_state == self.X.IsViewable]
+                if len(parents) != 1:
+                    raise CaptureError("zenity's application does not have one visible owner window")
+                parent = parents[0]
+        else:
+            if pid != self.portal["pid"]:
+                raise CaptureError("dialog is not owned by the GTK portal backend")
+            if process_identity(self.portal["pid"]) != self.portal:
+                raise CaptureError("GTK portal process identity changed")
+        if parent is None or parent.id in (0, self.root.id, window.id):
+            raise CaptureError("native dialog has no verified application window")
+        if self.number(parent, "_NET_WM_PID", self.Xatom.CARDINAL) != self.app["pid"]:
+            raise CaptureError("dialog parent does not belong to the requested application")
         types = self.property(window, "_NET_WM_WINDOW_TYPE", self.Xatom.ATOM)
         if types is None or self.atom("_NET_WM_WINDOW_TYPE_DIALOG") not in types:
-            raise CaptureError("GTK portal window is not identified as a native dialog")
+            raise CaptureError("window is not identified as a native dialog")
         if self.atom("WM_DELETE_WINDOW") not in (window.get_wm_protocols() or []):
             raise CaptureError("native dialog does not support targeted close/cancel")
         if parent.get_attributes().map_state != self.X.IsViewable:
@@ -190,6 +231,10 @@ class X11Capture:
 
     def observe(self, window):
         parent = self.verify_owner(window)
+        if self.kind == "message-box" and self.backend is None:
+            self.backend = zenity_identity(
+                self.number(window, "_NET_WM_PID", self.Xatom.CARDINAL), self.app,
+            )
         if window.get_attributes().map_state != self.X.IsViewable:
             raise CaptureError("native dialog is not visible")
         frame = self.frame(window)
@@ -197,7 +242,8 @@ class X11Capture:
             raise CaptureError("native dialog lacks its visible window-manager frame")
         bounds = self.bounds(frame)
         width, height = bounds["width"], bounds["height"]
-        if (width < 300 or height < 200 or width * height > MAX_PIXELS
+        min_height = 100 if self.kind == "message-box" else 200
+        if (width < 240 or height < min_height or width * height > MAX_PIXELS
                 or bounds["x"] < 0 or bounds["y"] < 0
                 or bounds["x"] + width > self.screen.width_in_pixels
                 or bounds["y"] + height > self.screen.height_in_pixels):
@@ -221,6 +267,7 @@ class X11Capture:
             "frame_window_id": frame.id, "bounds": bounds,
             "window_class": " / ".join(window_class), "frame_extents": extents,
             "gtk_frame_extents": gtk_extents,
+            "transient_for_verified": window.get_wm_transient_for() is not None,
         }
 
     def request_focus(self, window):
@@ -266,7 +313,7 @@ class X11Capture:
                     previous, stable_since = None, None
                     last_error = str(error)
             time.sleep(0.1)
-        raise CaptureError(f"native Save dialog was not ready within 20 seconds: {last_error}")
+        raise CaptureError(f"native dialog was not ready within 20 seconds: {last_error}")
 
     def image(self, observed):
         from PIL import Image
@@ -292,11 +339,12 @@ class X11Capture:
         return image
 
     def revalidate(self, window, observed):
-        if portal_identity() != self.portal or self.observe(window) != observed:
+        if ((self.portal is not None and portal_identity() != self.portal)
+                or self.observe(window) != observed):
             raise CaptureError("native dialog ownership, focus or bounds changed during capture")
 
     def cancel(self, window, observed):
-        # WM_DELETE_WINDOW is sent only to the revalidated portal dialog. It is
+        # WM_DELETE_WINDOW is sent only to the revalidated native dialog. It is
         # the normal GTK close/cancel protocol, not a global Escape or process kill.
         self.revalidate(window, observed)
         event = self.protocol.event.ClientMessage(
@@ -311,7 +359,7 @@ class X11Capture:
                 if window.get_attributes().map_state != self.X.IsViewable:
                     return {"method": "WM_DELETE_WINDOW", "window_closed": True,
                             "closure_observation": "unmapped"}
-                self.verify_owner(window)
+                self.verify_owner(window, allow_exited_zenity=True)
             except self.error.BadWindow:
                 return {"method": "WM_DELETE_WINDOW", "window_closed": True,
                         "closure_observation": "destroyed"}
@@ -327,9 +375,11 @@ def capture(arguments):
         raise CaptureError("native capture output must be a new file")
     if not output.parent.is_dir():
         raise CaptureError("native capture output parent must already exist")
-    if sys.platform != "linux" or not os.environ.get("DISPLAY") or not os.environ.get("DBUS_SESSION_BUS_ADDRESS"):
-        raise CaptureError("native capture requires Linux X11 and its matching session D-Bus")
-    session = X11Capture(arguments.app_pid, arguments.title)
+    if sys.platform != "linux" or not os.environ.get("DISPLAY"):
+        raise CaptureError("native capture requires Linux X11")
+    if arguments.kind == "save-panel" and not os.environ.get("DBUS_SESSION_BUS_ADDRESS"):
+        raise CaptureError("portal capture requires the matching session D-Bus")
+    session = X11Capture(arguments.app_pid, arguments.title, arguments.kind)
     try:
         window, observed = session.wait_ready()
         session.revalidate(window, observed)
@@ -338,15 +388,20 @@ def capture(arguments):
         with output.open("xb") as destination:
             image.save(destination, format="PNG")
         cancellation = session.cancel(window, observed)
+        if process_identity(arguments.app_pid) != session.app:
+            raise CaptureError("application did not remain open after dialog cancellation")
         return {
             "status": "captured", "os": "linux", "capture_kind": "native-window",
             "capture_api": "X11 XGetImage of visible Openbox frame bounds; Pillow PNG encoding",
-            "native_window_chrome": True, "window_role": "save-panel",
-            "dialog_backend": "xdg-desktop-portal-gtk", "portal_bus_name": PORTAL_NAME,
-            "backend_executable": session.portal["executable"],
-            "process_id": session.portal["pid"], "parent_process_id": arguments.app_pid,
+            "native_window_chrome": True,
+            "window_role": "alert" if arguments.kind == "message-box" else "save-panel",
+            "dialog_backend": "zenity" if arguments.kind == "message-box" else "xdg-desktop-portal-gtk",
+            "portal_bus_name": PORTAL_NAME if session.portal else None,
+            "backend_executable": session.backend["executable"],
+            "process_id": session.backend["pid"], "parent_process_id": arguments.app_pid,
             "app_process_id": arguments.app_pid, "app_executable": session.app["executable"],
-            "ownership_verified": True, "transient_for_verified": True,
+            "ownership_verified": True,
+            "parent_process_verified": arguments.kind == "message-box",
             "title": arguments.title, "pixel_dimensions": list(image.size),
             "focused": True, "bounds_stable_ms": 400,
             "display": session.display.get_display_name(),
@@ -360,6 +415,7 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--app-pid", type=int, required=True)
     parser.add_argument("--title", required=True)
+    parser.add_argument("--kind", choices=("save-panel", "message-box"), default="save-panel")
     parser.add_argument("--output", required=True)
     arguments = parser.parse_args()
     try:

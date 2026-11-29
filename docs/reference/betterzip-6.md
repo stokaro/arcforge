@@ -120,6 +120,18 @@ Normal archive opening must use the native platform file picker. Manual path ent
 
 ## Workspace contract
 
+### Native document alert labels — 2026-11-29
+
+**ArcForge decision (#138):** keep the existing Save/Don't Save/Cancel document
+lifecycle on every OS and use Windows TaskDialog custom labels instead of
+Yes/No/Cancel. Naming the action lets users decide without translating a
+question into a yes/no answer. AppKit keeps its native sheet/button ordering;
+Linux keeps the actual zenity question. This changes the native alert only,
+without an application-painted replacement or a new confirmation step.
+The [capture contract](../native-captures.md#windows-and-linux-native-dialog-observers)
+describes owned-window observation and targeted cancellation; native evidence
+records the tested OS rather than inferring platform behavior from compilation.
+
 The current arrangement, first derived from the BetterZip main-window image, is ArcForge's baseline. Change it only through a recorded design decision:
 
 - Use a quiet, compact title/toolbar area with the archive filename, rounded groups of line-icon actions, and archive search at the upper right. Keep native OS window controls rather than drawing macOS controls on every platform.
@@ -167,6 +179,8 @@ Native ArcForge evidence is indexed in [screenshots](../../screenshots/README.md
 The [ZIP extraction scenes](../../screenshots/zip-extraction/README.md) record five actual Linux captures: workspace, selected destination, completion, existing-destination rejection, and cancellation with retained output. Native interaction and an independent file-content check accompany the images. They preserve extraction behavior evidence for their recorded source snapshots. Their text toolbar menus, thin typography and narrow inspector are known visual defects identified by the owner; the captures are not a full-parity sign-off or the target appearance for future work.
 
 ## Recording a design decision
+
+**Filesystem path labels (#159).** The owner identified doubled Windows separators in the extraction captures. ArcForge now displays native path separators directly instead of treating an OS path as an archive entry name. The shared formatter keeps controls, bidirectional overrides and invalid native units visible as escapes; Unix literal backslashes still need escaping because they are filename characters. This retains readable Windows paths without weakening archive-name presentation. The change covers existing controls and does not introduce a custom dialog. Native visual evidence follows the source-bound capture workflow; unit and rendered-text checks do not establish appearance on an unrun OS.
 
 Record the question, the tools and documents consulted, the options seen, the chosen behavior and why. Prefer a convention users already know unless another approach is clearly better for them, and keep ArcForge's staged editing model: do not import immediate destructive editing, silent overwrite or source deletion because a reference application uses it.
 

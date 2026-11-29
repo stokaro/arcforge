@@ -390,30 +390,40 @@ impl Session {
             }
         };
         if scene.is_alert() {
-            let Some(alert) = alert_sheet else {
-                context.request_repaint_after(Duration::from_millis(25));
-                return;
-            };
-            if alert.window_id == 0
-                || alert.window_id == alert.parent_window_id
-                || Some(alert.parent_window_id) != native_window_id
-            {
-                self.finish(
-                    Err("native alert sheet identifiers are invalid".into()),
-                    context,
-                );
-                return;
-            }
             let mut metadata = scene_metadata(scene, &ready, context, native_window_id);
             metadata["capture_kind"] = json!("native-alert-request");
             metadata["rendered_frames_after_ready"] = json!(0);
-            metadata["capture_api"] =
-                json!("AppKit sheet observation; external native window capture required");
-            metadata["native_alert"] = json!({
-                "window_id": alert.window_id,
-                "parent_window_id": alert.parent_window_id,
-            });
-            self.alert_window_id = Some(alert.window_id);
+            if cfg!(target_os = "macos") {
+                let Some(alert) = alert_sheet else {
+                    context.request_repaint_after(Duration::from_millis(25));
+                    return;
+                };
+                if alert.window_id == 0
+                    || alert.window_id == alert.parent_window_id
+                    || Some(alert.parent_window_id) != native_window_id
+                {
+                    self.finish(
+                        Err("native alert sheet identifiers are invalid".into()),
+                        context,
+                    );
+                    return;
+                }
+                metadata["capture_api"] =
+                    json!("AppKit sheet observation; external native window capture required");
+                metadata["native_alert"] = json!({
+                    "window_id": alert.window_id,
+                    "parent_window_id": alert.parent_window_id,
+                });
+                self.alert_window_id = Some(alert.window_id);
+            } else {
+                metadata["capture_api"] = json!(
+                    "native alert request; external OS ownership and pixel observation required"
+                );
+                metadata["native_alert"] = json!({
+                    "observation": "external",
+                    "expected_title": "ArcForge",
+                });
+            }
             self.phase = Phase::Saving;
             if let Err(error) = self.writer.try_send(Shot {
                 scene,

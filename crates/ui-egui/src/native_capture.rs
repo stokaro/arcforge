@@ -34,9 +34,7 @@ pub enum Scene {
     StagedRename,
     Image,
     StagedDelete,
-    /// The native document alert. Windows and Linux helpers do not yet
-    /// identify a message box or zenity window, so only macOS captures it.
-    #[cfg(target_os = "macos")]
+    /// The native document alert, observed and cancelled by the OS helper.
     DiscardPrompt,
     #[cfg(target_os = "macos")]
     SavePanel,
@@ -79,7 +77,6 @@ impl Scene {
         Self::OpenFile,
         Self::Image,
         Self::StagedDelete,
-        #[cfg(target_os = "macos")]
         Self::DiscardPrompt,
         #[cfg(target_os = "macos")]
         Self::SavePanel,
@@ -122,7 +119,6 @@ impl Scene {
             Self::StagedRename => "13-staged-rename",
             Self::Image => "02-image-preview",
             Self::StagedDelete => "05-staged-delete",
-            #[cfg(target_os = "macos")]
             Self::DiscardPrompt => "06-discard-prompt",
             #[cfg(target_os = "macos")]
             Self::SavePanel => "07-save-panel",
@@ -166,12 +162,9 @@ impl Scene {
         }
     }
 
-    /// A scene whose subject is the native document alert sheet.
+    /// A scene whose subject is the native document alert.
     pub fn is_alert(self) -> bool {
-        #[cfg(target_os = "macos")]
-        return self == Self::DiscardPrompt;
-        #[cfg(not(target_os = "macos"))]
-        return false;
+        self == Self::DiscardPrompt
     }
 
     pub fn is_panel(self) -> bool {
@@ -494,11 +487,14 @@ impl ArchiveWorkspace {
                     &saved_copy.with_file_name("workspace-cp850.zip"),
                 );
             }
-            Scene::StagedDelete | Scene::SaveCollision | Scene::SavedCopy => {
+            Scene::StagedDelete
+            | Scene::DiscardPrompt
+            | Scene::SaveCollision
+            | Scene::SavedCopy => {
                 return self.prepare_edit_capture(scene, context, saved_copy);
             }
             #[cfg(target_os = "macos")]
-            Scene::SavePanel | Scene::DiscardPrompt => {
+            Scene::SavePanel => {
                 return self.prepare_edit_capture(scene, context, saved_copy);
             }
             _ => {}
@@ -1021,16 +1017,13 @@ impl ArchiveWorkspace {
                 self.dispatch_command(WorkspaceCommand::DeleteSelected, context);
                 return Ok(None);
             }
-            #[cfg(target_os = "macos")]
             Scene::DiscardPrompt if self.transition.is_none() => {
                 self.dispatch_command(WorkspaceCommand::CloseArchive, context);
                 return Ok(None);
             }
             // The native alert is presented by the shell after this frame.
             // The capture controller observes and dismisses it with Cancel.
-            #[cfg(target_os = "macos")]
             Scene::DiscardPrompt if !self.alert_on_screen() => return Ok(None),
-            #[cfg(target_os = "macos")]
             Scene::DiscardPrompt => {}
             #[cfg(target_os = "macos")]
             Scene::SavePanel if self.transition.is_some() => return Ok(None),
@@ -1575,9 +1568,7 @@ impl ArchiveWorkspace {
                 super::Placement::ExistingDirectory => "existing_directory",
                 super::Placement::NewDirectory => "new_directory",
             },
-            destination: super::extract_into::folder_name(
-                &self.extraction.parent().to_string_lossy(),
-            ),
+            destination: super::extract_into::folder_name(&self.extraction.parent()),
             top_level: match &self.extraction.top_level {
                 super::extract_into::TopLevel::One { name, .. } => Some(name.clone()),
                 _ => None,

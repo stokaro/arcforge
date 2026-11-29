@@ -10,6 +10,7 @@
 //! placement, and nothing is written while an existing item has no action.
 
 use std::collections::BTreeMap;
+use std::path::Path;
 
 use arcforge_core::archive::{
     BlockReason, ConflictChoice, ExistingKind, ExtractionOptions, ExtractionPreview,
@@ -475,14 +476,8 @@ pub(super) enum ConflictStep {
 }
 
 /// The last component of a destination path, for headings.
-pub(super) fn folder_name(path: &str) -> String {
-    let trimmed = path.trim_end_matches(['/', '\\']);
-    let name = trimmed
-        .rsplit(['/', '\\'])
-        .next()
-        .filter(|name| !name.is_empty())
-        .unwrap_or(path);
-    super::bounded_display(name)
+pub(super) fn folder_name(path: &Path) -> String {
+    super::native_path::bounded(Path::new(path.file_name().unwrap_or(path.as_os_str())))
 }
 
 /// The list of items that need a choice, with a choice per row and buttons
@@ -491,9 +486,10 @@ pub(super) fn folder_name(path: &str) -> String {
 pub(super) fn conflicts_ui(
     ui: &mut egui::Ui,
     conflicts: &mut Conflicts,
+    destination: &Path,
     can_extract: bool,
 ) -> ConflictStep {
-    let folder = folder_name(&conflicts.preview.destination);
+    let folder = folder_name(destination);
     let count = conflicts.rows.len();
     ui.heading(match count {
         0 => format!("Nothing in “{folder}” needs a choice now"),
