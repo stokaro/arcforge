@@ -4934,6 +4934,7 @@ mod open_with;
 mod palette;
 mod relocation;
 mod staged_changes;
+mod testing;
 
 /// A parent without native handles, as in a headless test.
 struct NoNativeParent;

@@ -11,10 +11,11 @@ use std::task::{Context as TaskContext, Poll, Waker};
 
 use arcforge_core::archive::{ArchiveError, OpenDiagnosis, diagnose_open};
 use raw_window_handle::{HasDisplayHandle, HasWindowHandle};
-use rfd::{MessageButtons, MessageDialogResult, MessageLevel};
 
 use super::jobs::Task;
-use super::lifecycle::{AlertAction, NativeAlert, NativeAlertAnswer};
+use super::lifecycle::{
+    AlertAction, AlertKind, Dismiss, NativeAlert, NativeAlertAnswer, present_alert,
+};
 use super::open_with::Applications;
 use super::{ArchiveWorkspace, PickerRepaint, archive_label};
 
@@ -72,6 +73,8 @@ impl OpenFailed {
             details: Some(self.diagnosis.technical.clone()),
             actions: actions.iter().map(|action| action.alert_action()).collect(),
             loses_data: false,
+            kind: AlertKind::Error,
+            dismiss: Dismiss::Cancel,
             appearance,
         }
     }
@@ -120,8 +123,6 @@ impl FailureAction {
     }
 }
 
-const CANCEL: &str = "Cancel";
-
 /// Open `path` with the usual application for files like `example`
 /// ("document.pdf"), whatever the file's own name says, so a PDF named
 /// "report.zip" does not go back to an archiver. ArcForge itself is never
@@ -142,43 +143,6 @@ pub(super) fn open_by_content(
         .or_else(|| listed.first())
         .ok_or("no application on this computer opens this kind of file")?;
     applications.open(path, example, chosen)
-}
-
-/// The rfd buttons for `actions`, for a shell without a native presenter.
-/// AppKit puts the first button at the right as the default and the third
-/// at the left, so Cancel goes second, next to the default.
-fn buttons(actions: &[FailureAction]) -> Option<MessageButtons> {
-    match actions {
-        [] => None,
-        [only] => Some(MessageButtons::OkCancelCustom(
-            only.label().into(),
-            CANCEL.into(),
-        )),
-        [first, second, ..] if cfg!(target_os = "macos") => {
-            Some(MessageButtons::YesNoCancelCustom(
-                first.label().into(),
-                CANCEL.into(),
-                second.label().into(),
-            ))
-        }
-        [first, second, ..] => Some(MessageButtons::YesNoCancelCustom(
-            first.label().into(),
-            second.label().into(),
-            CANCEL.into(),
-        )),
-    }
-}
-
-/// The action an rfd result stands for; None is Cancel or no answer.
-fn chosen(actions: &[FailureAction], result: &MessageDialogResult) -> Option<FailureAction> {
-    match result {
-        MessageDialogResult::Custom(label) => actions
-            .iter()
-            .copied()
-            .find(|action| action.label() == label),
-        MessageDialogResult::Ok | MessageDialogResult::Yes => actions.first().copied(),
-        _ => None,
-    }
 }
 
 type Answer = Pin<Box<dyn Future<Output = Option<FailureAction>> + Send>>;
@@ -250,38 +214,20 @@ impl ArchiveWorkspace {
         {
             let actions = self.failure_actions(&failed);
             let waker = Waker::from(Arc::new(PickerRepaint(context.clone())));
-            let future: Answer = if let Some(present) = &mut self.native_alerts {
-                let answer = present(
-                    failed.native_alert(&actions, self.appearance),
-                    parent.window_handle().ok().map(|handle| handle.as_raw()),
-                );
-                Box::pin(async move {
-                    match answer.await {
-                        NativeAlertAnswer::Action(index) => actions.get(index).copied(),
-                        NativeAlertAnswer::Cancel => None,
-                        NativeAlertAnswer::Unavailable(reason) => {
-                            eprintln!("arcforge: the native alert could not be shown: {reason}");
-                            None
-                        }
-                    }
-                })
-            } else if let Some(buttons) = buttons(&actions) {
-                // AppKit shows the title in bold and the description below.
-                let dialog = rfd::AsyncMessageDialog::new()
-                    .set_level(MessageLevel::Warning)
-                    .set_buttons(buttons)
-                    .set_title(failed.diagnosis.failure.summary(&failed.name()))
-                    .set_description(failed.diagnosis.failure.explanation());
-                let dialog = if parent.window_handle().is_ok() && parent.display_handle().is_ok() {
-                    dialog.set_parent(parent)
-                } else {
-                    dialog
-                };
-                let shown = dialog.show();
-                Box::pin(async move { chosen(&actions, &shown.await) })
-            } else {
+            let alert = failed.native_alert(&actions, self.appearance);
+            let Some(answer) = present_alert(&mut self.native_alerts, alert, parent) else {
                 return;
             };
+            let future: Answer = Box::pin(async move {
+                match answer.await {
+                    NativeAlertAnswer::Action(index) => actions.get(index).copied(),
+                    NativeAlertAnswer::Cancel => None,
+                    NativeAlertAnswer::Unavailable(reason) => {
+                        eprintln!("arcforge: the native alert could not be shown: {reason}");
+                        None
+                    }
+                }
+            });
             self.open_failure = Some(Pending::Asking {
                 failed,
                 future,
@@ -417,43 +363,5 @@ impl ArchiveWorkspace {
             archive_label(document.snapshot.path())
         );
         self.error = Some(document.snapshot.warnings.join(" "));
-    }
-}
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn rfd_buttons_put_cancel_where_each_platform_expects_it() {
-        let actions = [FailureAction::ScanEntries, FailureAction::Reveal];
-        let Some(MessageButtons::YesNoCancelCustom(first, second, third)) = buttons(&actions)
-        else {
-            panic!("two actions and Cancel");
-        };
-        assert_eq!(first, FailureAction::ScanEntries.label());
-        if cfg!(target_os = "macos") {
-            assert_eq!(
-                (second.as_str(), third.as_str()),
-                (CANCEL, FailureAction::Reveal.label())
-            );
-        } else {
-            assert_eq!(
-                (second.as_str(), third.as_str()),
-                (FailureAction::Reveal.label(), CANCEL)
-            );
-        }
-        assert!(buttons(&[]).is_none());
-        assert_eq!(
-            chosen(
-                &actions,
-                &MessageDialogResult::Custom(FailureAction::Reveal.label().into())
-            ),
-            Some(FailureAction::Reveal)
-        );
-        assert_eq!(
-            chosen(&actions, &MessageDialogResult::Custom(CANCEL.into())),
-            None
-        );
     }
 }

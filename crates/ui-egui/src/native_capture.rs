@@ -23,6 +23,9 @@ const DEMO_FIXTURE: &str = "workspace-demo.zip";
 /// The demo archive cut off before its central directory, which the
 /// harness writes for the open-failure alert.
 const INCOMPLETE_FIXTURE: &str = "Download.zip";
+/// The demo archive with one byte of Documents/Guide.txt changed, which the
+/// harness writes for the test alert.
+const DAMAGED_FIXTURE: &str = "Damaged.zip";
 const COMMENT_DRAFT: &str = "Spring release\nBuilt from the workspace demo sources.";
 /// The demo entry the move scenes drag, and the folder it is dropped on.
 const MOVED_ENTRY: &str = "README.txt";
@@ -85,6 +88,9 @@ pub enum Scene {
     /// Opening a cut-off copy of the demo archive asks the native alert
     /// that says it is incomplete and offers Scan for Entries.
     OpenFailure,
+    /// Testing a copy of the demo archive with a damaged entry reports it
+    /// in a native alert with the error icon.
+    TestFailure,
     #[cfg(target_os = "macos")]
     OpenPanel,
 }
@@ -137,6 +143,7 @@ impl Scene {
         Self::DarkRowMenu,
         Self::Empty,
         Self::OpenFailure,
+        Self::TestFailure,
         #[cfg(target_os = "macos")]
         Self::OpenPanel,
     ];
@@ -189,6 +196,7 @@ impl Scene {
             Self::DarkRowMenu => "43-dark-row-menu",
             Self::Empty => "03-empty-window",
             Self::OpenFailure => "45-open-failure-alert",
+            Self::TestFailure => "46-test-damaged-alert",
             #[cfg(target_os = "macos")]
             Self::OpenPanel => "04-open-panel",
         }
@@ -216,7 +224,7 @@ impl Scene {
     pub fn is_alert(self) -> bool {
         matches!(
             self,
-            Self::DiscardPrompt | Self::DarkDiscardPrompt | Self::OpenFailure
+            Self::DiscardPrompt | Self::DarkDiscardPrompt | Self::OpenFailure | Self::TestFailure
         )
     }
 
@@ -268,8 +276,26 @@ pub enum ReadyScene {
     },
     Empty,
     OpenFailure(ReadyOpenFailure),
+    TestFailure(ReadyTestFailure),
     #[cfg(target_os = "macos")]
     OpenPanelRequested,
+}
+
+/// Scene 46: the alert about damaged entries after File > Test Archive.
+#[derive(Clone, Debug, Eq, PartialEq)]
+pub struct ReadyTestFailure {
+    pub file_name: String,
+    pub question: String,
+    pub detail: String,
+    /// The buttons before OK, which the shell adds.
+    pub actions: Vec<String>,
+    /// The entries the details name, one per line.
+    pub details: Option<String>,
+    /// "question", "warning" or "error": the icon the platform may show.
+    pub kind: &'static str,
+    /// The label of the last button.
+    pub dismiss: &'static str,
+    pub status: String,
 }
 
 /// Scene 45: the alert about a file that did not open, as the shell was
@@ -537,6 +563,7 @@ impl ArchiveWorkspace {
     pub fn capture_pending_alert(&self) -> Option<super::NativeAlert> {
         self.transition_alert()
             .or_else(|| self.open_failure_alert())
+            .or_else(|| self.test_alert())
     }
 
     pub fn capture_filename_preferences(&mut self, path: std::path::PathBuf) {
@@ -988,6 +1015,10 @@ impl ArchiveWorkspace {
                     &saved_copy.with_file_name(INCOMPLETE_FIXTURE),
                 );
             }
+            Scene::TestFailure => {
+                return self
+                    .prepare_test_capture(context, &saved_copy.with_file_name(DAMAGED_FIXTURE));
+            }
             _ => {}
         }
         // The open-failure alert closes before the next scene starts.
@@ -1236,6 +1267,70 @@ impl ArchiveWorkspace {
             details: alert.details.is_some(),
             status: self.status.clone(),
             error: self.error.clone(),
+        })))
+    }
+
+    fn prepare_test_capture(
+        &mut self,
+        context: &egui::Context,
+        fixture: &Path,
+    ) -> Result<Option<ReadyScene>, String> {
+        // Scene 45's alert closes first.
+        if self.current.is_some() || self.open_failure.is_some() {
+            return Ok(None);
+        }
+        let opened = self
+            .document
+            .as_ref()
+            .is_some_and(|document| document.snapshot.path() == fixture);
+        if !opened {
+            if self.capture_test_requested {
+                return Err(format!(
+                    "{DAMAGED_FIXTURE} did not stay open: {}",
+                    self.error.as_deref().unwrap_or(&self.status)
+                ));
+            }
+            if self.document.is_none() {
+                self.open(fixture.to_path_buf(), context);
+            } else {
+                self.close(context);
+            }
+            return Ok(None);
+        }
+        if !self.capture_test_requested {
+            if !self.toolbar_state().can_test {
+                return Err(format!("{DAMAGED_FIXTURE} cannot be tested"));
+            }
+            self.capture_test_requested = true;
+            self.dispatch_command(WorkspaceCommand::TestArchive, context);
+            return Ok(None);
+        }
+        let Some(alert) = self.test_alert() else {
+            return Err(format!(
+                "testing {DAMAGED_FIXTURE} asked no alert: {}",
+                self.status
+            ));
+        };
+        if !self.test_alert_on_screen() {
+            return Ok(None);
+        }
+        Ok(Some(ReadyScene::TestFailure(ReadyTestFailure {
+            file_name: super::archive_label(fixture),
+            question: alert.question,
+            detail: alert.detail,
+            actions: alert
+                .actions
+                .iter()
+                .map(|action| action.label.to_owned())
+                .collect(),
+            details: alert.details,
+            kind: match alert.kind {
+                super::AlertKind::Question => "question",
+                super::AlertKind::Warning => "warning",
+                super::AlertKind::Error => "error",
+            },
+            dismiss: alert.dismiss.label(),
+            status: self.status.clone(),
         })))
     }
 

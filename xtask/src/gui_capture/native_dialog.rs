@@ -152,15 +152,22 @@ fn validate_request<'a>(value: &'a Value, scene: &str, app_pid: u32) -> Result<&
 }
 
 /// The buttons the scene's alert shows, left to right: the open-failure
-/// alert's actions, or the unsaved-changes alert's choices, then Cancel.
+/// alert's actions then Cancel, the test alert's actions then OK, or the
+/// unsaved-changes alert's choices.
 fn alert_buttons(observed: &Value) -> Vec<String> {
-    match observed["open_failure"]["actions"].as_array() {
-        Some(actions) => actions
+    let listed = |actions: &Vec<Value>, last: &'static str| {
+        actions
             .iter()
             .filter_map(Value::as_str)
-            .chain(["Cancel"])
+            .chain([last])
             .map(str::to_owned)
-            .collect(),
+            .collect()
+    };
+    if let Some(actions) = observed["test_failure"]["actions"].as_array() {
+        return listed(actions, "OK");
+    }
+    match observed["open_failure"]["actions"].as_array() {
+        Some(actions) => listed(actions, "Cancel"),
         None => ["Save", "Don't Save", "Cancel"].map(str::to_owned).to_vec(),
     }
 }
@@ -172,7 +179,8 @@ fn alert_title(value: &Value, title: &str) -> bool {
         || (cfg!(target_os = "linux")
             && (value["archive_name"].as_str().is_some_and(|name| {
                 title == format!("Do you want to save the changes you made to “{name}”?")
-            }) || value["open_failure"]["question"] == title))
+            }) || value["open_failure"]["question"] == title
+                || value["test_failure"]["question"] == title))
 }
 
 fn validate_report(

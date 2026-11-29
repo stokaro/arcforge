@@ -8,11 +8,14 @@ presentation, such as the native context menus in #162, belongs here too.
 
 The task dialog shows the question as the main instruction in the larger
 font and the consequence below it. Buttons carry access keys (`&Save`,
-`Do&n't Save`). Cancel follows them as a custom button with the `IDCANCEL`
-ID, so its label is in the alert's language rather than the system's.
-Enter chooses the first button, or Cancel when the choice loses changes;
-Escape or the close box cancels. Save prompts have no icon; Discard and
-Revert show the warning icon.
+`Do&n't Save`). Cancel, or OK for a report, follows them as a custom
+button with the `IDCANCEL` ID, so its label is in the alert's language
+rather than the system's. Enter chooses the first button, or the last one
+when the choice loses changes or the alert is a report; Escape or the close
+box chooses the last one. The main icon follows the Windows guidelines: none
+for a question such as the save prompt, the warning icon for Discard,
+Revert and results that leave something unchecked, and the error icon for a
+file that did not open or a test that found damaged entries (#191).
 
 ## Audited unsafe scope
 

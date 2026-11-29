@@ -144,6 +144,9 @@ pub(crate) struct Session {
     panel_to_cancel: Option<u32>,
     alert_window_id: Option<u32>,
     alert_to_cancel: Option<u32>,
+    /// The button that closes the captured alert sheet: Cancel is the
+    /// second on macOS (Save, Cancel, Don't Save); a report's OK the first.
+    alert_close_button: isize,
     saved_copy: PathBuf,
     entry_menu_click_sent: bool,
     background_menu_click_sent: bool,
@@ -206,6 +209,7 @@ impl Session {
             panel_to_cancel: None,
             alert_window_id: None,
             alert_to_cancel: None,
+            alert_close_button: 1,
             saved_copy,
             entry_menu_click_sent: false,
             background_menu_click_sent: false,
@@ -544,6 +548,7 @@ impl Session {
                     "parent_window_id": alert.parent_window_id,
                 });
                 self.alert_window_id = Some(alert.window_id);
+                self.alert_close_button = if scene == Scene::TestFailure { 0 } else { 1 };
             } else {
                 metadata["capture_api"] = json!(
                     "native alert request; external OS ownership and pixel observation required"
@@ -710,9 +715,12 @@ impl Session {
         self.panel_to_cancel.take()
     }
 
-    /// The alert sheet to answer with Cancel after its capture.
-    pub(crate) fn take_alert_to_cancel(&mut self) -> Option<u32> {
-        self.alert_to_cancel.take()
+    /// The alert sheet to close after its capture, and the button that
+    /// closes it: Cancel, or OK for a report.
+    pub(crate) fn take_alert_to_cancel(&mut self) -> Option<(u32, isize)> {
+        self.alert_to_cancel
+            .take()
+            .map(|alert| (alert, self.alert_close_button))
     }
 
     /// The shell could not answer the captured alert; stop now instead of
@@ -1027,6 +1035,20 @@ fn scene_metadata(
         ReadyScene::Empty => {
             value["archive_open"] = json!(false);
             value["native_picker_pending"] = json!(false);
+        }
+        ReadyScene::TestFailure(failure) => {
+            value["archive_open"] = json!(true);
+            value["native_picker_pending"] = json!(false);
+            value["archive_name"] = json!(failure.file_name);
+            value["test_failure"] = json!({
+                "question": failure.question,
+                "detail": failure.detail,
+                "actions": failure.actions,
+                "details": failure.details,
+                "kind": failure.kind,
+                "dismiss": failure.dismiss,
+            });
+            value["workspace_status"] = json!(failure.status);
         }
         ReadyScene::OpenFailure(failure) => {
             value["archive_open"] = json!(false);

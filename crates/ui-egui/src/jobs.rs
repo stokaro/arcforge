@@ -8,12 +8,13 @@ use std::sync::{Arc, Mutex};
 use arcforge_core::archive::{
     ArchiveCapability, ArchiveEntry, ArchiveError, ArchiveLimits, ArchiveProperties,
     ArchiveSnapshot, CancellationToken, EditReport, EntryId, EntryPreview, ExtractionLimits,
-    ExtractionOptions, ExtractionPreview, ExtractionProgress, ExtractionReport,
-    ExtractionSelection, FilenamePolicy, ListingFormat, ListingLimits, ListingReport,
-    ListingRequest, NewFolders, RenameTarget, SaveTarget, StagedFiles, StreamLimits,
+    ExtractionOptions, ExtractionPhase, ExtractionPreview, ExtractionProgress, ExtractionReport,
+    ExtractionSelection, FilenamePolicy, IntegrityMode, ListingFormat, ListingLimits,
+    ListingReport, ListingRequest, NewFolders, RenameTarget, SaveTarget, StagedFiles, StreamLimits,
     archive_properties, export_listing, extract_archive_with, open_archive, plan_copy, plan_move,
     plan_new_folder, plan_rename_with_edits, preview_entry, preview_extraction, project_names,
-    reinterpret, revalidate_archive, save_archive, validate_archive_comment,
+    reinterpret, revalidate_archive, save_archive, test_archive, test_limits,
+    validate_archive_comment,
 };
 
 use super::RowKey;
@@ -852,6 +853,10 @@ pub(super) enum Task {
         destination: PathBuf,
         options: ExtractionOptions,
     },
+    /// Read every entry of the file on disk and report each one.
+    Test {
+        document: Arc<PreparedDocument>,
+    },
     /// Check an existing folder for the outputs of an extraction without
     /// writing, to list the items that need a choice.
     PreviewExtraction {
@@ -905,6 +910,7 @@ pub(super) enum Completed {
     OpenedFile(super::open_file::OpenCopy, Option<Option<String>>),
     Extraction(ExtractionReport),
     ExtractionPreview(Box<ExtractionPreview>),
+    Tested(Box<arcforge_core::archive::TestReport>),
     Edited {
         document: Arc<PreparedDocument>,
         rows: Vec<ViewRow>,
@@ -1022,6 +1028,7 @@ impl Worker {
                 | Task::PreviewExtraction { .. }
                 | Task::Save { .. }
                 | Task::OpenFile { .. }
+                | Task::Test { .. }
         ) || matches!(
             &request.task,
             Task::Filenames(task) if task.exclusive()
@@ -1504,6 +1511,32 @@ fn execute(
                 progress,
             )
             .map(Completed::Extraction);
+        }
+        Task::Test { document } => {
+            let snapshot = &document.snapshot;
+            // A file that cannot be measured fails when the test opens it.
+            let length = std::fs::metadata(snapshot.path()).map_or(0, |metadata| metadata.len());
+            let total_bytes = snapshot.uncompressed_size;
+            return test_archive(
+                snapshot,
+                &BTreeSet::new(),
+                IntegrityMode::Test,
+                &test_limits(length),
+                &request.cancel,
+                &mut |step| {
+                    // The progress channel carries extraction progress; a
+                    // test fills in its counts.
+                    progress(ExtractionProgress {
+                        phase: ExtractionPhase::Extracting,
+                        completed_entries: step.entries_done as u64,
+                        total_entries: step.entries_total as u64,
+                        bytes_written: step.bytes_done,
+                        total_bytes,
+                        current_entry: None,
+                    });
+                },
+            )
+            .map(|report| Completed::Tested(Box::new(report)));
         }
         Task::PreviewExtraction {
             document,

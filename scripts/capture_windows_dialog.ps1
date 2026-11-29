@@ -3,8 +3,9 @@ CI-only capture of an ArcForge-owned Windows Save dialog or alert.
 Usage: pwsh -NoProfile -File capture_windows_dialog.ps1 -AppProcessId 1234 `
   -Title 'Exact native dialog title' -Output 'C:\capture\save-panel.png'
 An alert (-Kind message-box) must show exactly the -Buttons labels, separated
-by '|', left to right, ending with Cancel; the default is the unsaved-changes
-alert's Save|Don't Save|Cancel.
+by '|', left to right, ending with Cancel or, for a report, OK (the button
+with the IDCANCEL ID either way); the default is the unsaved-changes alert's
+Save|Don't Save|Cancel.
 
 Pixels come from the interactive desktop or the verified HWND's PrintWindow
 rendering, including its native frame. The actual source is recorded explicitly.
@@ -43,9 +44,9 @@ try {
     }
     $CapturePath = [IO.Path]::GetFullPath($Output)
     $AlertLabels = [string[]]$Buttons.Split('|')
-    if ($AlertLabels.Count -lt 2 -or $AlertLabels.Count -gt 8 -or $AlertLabels[-1] -cne 'Cancel' -or
+    if ($AlertLabels.Count -lt 1 -or $AlertLabels.Count -gt 8 -or $AlertLabels[-1] -cnotin @('Cancel', 'OK') -or
         @($AlertLabels | Where-Object { $_.Length -eq 0 -or $_.Length -gt 64 -or $_ -match '\p{Cc}' }).Count -ne 0) {
-        throw 'Buttons must be 2 to 8 nonempty labels separated by |, ending with Cancel.'
+        throw 'Buttons must be 1 to 8 nonempty labels separated by |, ending with Cancel or OK.'
     }
     if (-not [IO.Directory]::Exists([IO.Path]::GetDirectoryName($CapturePath))) {
         throw 'The output directory must already exist.'
