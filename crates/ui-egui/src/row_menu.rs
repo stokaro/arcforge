@@ -218,8 +218,11 @@ impl ArchiveWorkspace {
         if cfg!(target_os = "macos") || context.text_edit_focused() {
             return;
         }
-        let pressed =
-            context.input_mut(|input| input.consume_key(egui::Modifiers::SHIFT, egui::Key::F10));
+        // The keyboard's menu key and Shift+F10, as on Windows and in GTK.
+        let pressed = context.input_mut(|input| {
+            input.consume_key(egui::Modifiers::SHIFT, egui::Key::F10)
+                || input.consume_key(egui::Modifiers::NONE, egui::Key::Menu)
+        });
         if !pressed || !self.workspace_idle() {
             return;
         }

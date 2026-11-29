@@ -77,6 +77,7 @@ macOS-specific.
 | `client/13-staged-rename.png` | `Documents/Handbook.txt` | The renamed item retains its identity and the workspace reports one pending rename |
 | `client/10-open-in-default-app.png` | `Documents/Handbook.txt` | The file opens under its staged name with the original CRC-verified payload |
 | `client/02-image-preview.png` | `Photos/Color-study.png` | Complete verified preview and decoded 960 × 640 PNG texture |
+| `client/39-background-context-menu.png` | None | Secondary-button input below the rows clears the selection and opens the folder menu: drawn on Linux; on macOS and Windows captured as `39-background-context-menu-native-menu.png` |
 | `client/03-empty-window.png` | None | Closed document, cleared selection/preview, no pending picker |
 | `04-open-panel-native-window.png` (macOS) | None | Actual owned `NSOpenPanel`, active native picker and verified window identity |
 | `client/05-staged-delete.png` | None | Original document with a staged rename and image deletion |
@@ -260,6 +261,27 @@ describes preconfigured capture access, but the deployed image and actual result
 remain authoritative. Missing permission, WindowServer visibility, or capture
 failure does not invalidate separately successful client-area pixels; the
 limitation stays explicit in the artifact.
+
+### Native context menu observers
+
+Scenes 11 and 39 open a context menu. Linux draws it in the window, so the
+client image shows it. On macOS and Windows the menu is the platform's own
+window, which the client image does not contain. The application writes the
+ready record in the frame that hands the menu to the shell, and the shell
+opens the menu once that frame ends. `xtask` then captures the menu window:
+
+- macOS: `capture_macos_window.swift PID PNG --menu` selects the process's one
+  on-screen window at the pop-up menu level (`kCGPopUpMenuWindowLevel`, 101),
+  waits for stable bounds and captures it with `screencapture -l`.
+- Windows: `capture_windows_menu.ps1 -AppProcessId PID -Output PNG` waits for
+  the process's one visible `#32768` menu window with stable, unobscured
+  bounds, copies it from the desktop and reads its items through UI
+  Automation. `xtask` requires the same item titles, in order, as the
+  application's ready record.
+
+Neither helper sends input. The application closes the menu itself: its shell
+polls for the scene's `.continue` file while the menu is open, then calls
+`cancelTracking` on macOS or `EndMenu` on Windows.
 
 ### Windows and Linux native dialog observers
 

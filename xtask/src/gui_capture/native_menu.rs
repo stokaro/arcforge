@@ -1,7 +1,8 @@
-//! The selected row's context menu (scene 11). macOS and Windows show the
-//! platform's own menu, a separate window the client image does not contain,
-//! so an OS observer captures it while the application keeps it open. Linux
-//! draws the menu inside the window.
+//! The selected row's context menu (scene 11) and the menu for the empty
+//! part of the list (scene 39). macOS and Windows show the platform's own
+//! menu, a separate window the client image does not contain, so an OS
+//! observer captures it while the application keeps it open. Linux draws the
+//! menu inside the window.
 
 use std::path::{Path, PathBuf};
 use std::process::Command;
@@ -11,17 +12,47 @@ use serde_json::{Value, json};
 
 use super::{Result, file_sha256, logged_command, png_dimensions, read_json};
 
-pub(super) const SCENE: &str = "11-entry-context-menu";
+/// A capture scene that opens a context menu.
+pub(super) struct MenuScene {
+    pub scene: &'static str,
+    /// The scene metadata key that describes the menu.
+    key: &'static str,
+    /// Items the menu must offer, in this order.
+    required: &'static [&'static str],
+}
 
-/// Items the row menu of a selected file must offer, in this order.
-const REQUIRED_ITEMS: [&str; 6] = [
-    "Open in Default App",
-    "Extract Selected…",
-    "Rename…",
-    "Copy",
-    "Delete Selected",
-    "Show Info",
+const MENU_SCENES: [MenuScene; 2] = [
+    MenuScene {
+        scene: "11-entry-context-menu",
+        key: "entry_context_menu",
+        required: &[
+            "Open in Default App",
+            "Extract Selected…",
+            "Rename…",
+            "Copy",
+            "Delete Selected",
+            "Show Info",
+        ],
+    },
+    MenuScene {
+        scene: "39-background-context-menu",
+        key: "background_context_menu",
+        required: &[
+            "New Folder",
+            "Paste",
+            "Extract All…",
+            "Select All",
+            "as Outline",
+            "as List",
+            "Show Info",
+        ],
+    },
 ];
+
+/// The menu `scene` opens, if it opens one.
+pub(super) fn menu_scene(scene: &str) -> Option<&'static MenuScene> {
+    MENU_SCENES.iter().find(|menu| menu.scene == scene)
+}
 
 /// macOS `kCGPopUpMenuWindowLevel`.
 const MAC_MENU_LAYER: u64 = 101;
@@ -37,8 +68,12 @@ fn expected_presentation(os: &str) -> &'static str {
 
 /// The menu items the application reports, separators as "-". The menu
 /// must be the platform's own where one exists and offer the row commands.
-pub(super) fn validate_metadata(observed: &Value, os: &str) -> Result<Vec<String>> {
-    let menu = &observed["entry_context_menu"];
+pub(super) fn validate_metadata(
+    observed: &Value,
+    os: &str,
+    scene: &MenuScene,
+) -> Result<Vec<String>> {
+    let menu = &observed[scene.key];
     let presentation = expected_presentation(os);
     if menu["presentation"] != presentation {
         return Err(format!(
@@ -55,7 +90,7 @@ pub(super) fn validate_metadata(observed: &Value, os: &str) -> Result<Vec<String
         .collect::<Option<Vec<_>>>()
         .ok_or("the row menu items are not all text")?;
     let mut remaining = items.iter();
-    for required in REQUIRED_ITEMS {
+    for required in scene.required {
         if !remaining.any(|item| item == required) {
             return Err(format!("the row menu lacks {required} in its place: {items:?}").into());
         }
@@ -119,21 +154,22 @@ pub(super) fn validate_report(
     Ok(())
 }
 
-/// Capture the open native row menu, or None where the menu is drawn in the
-/// client image.
+/// Capture the scene's open native menu, or None where the menu is drawn in
+/// the client image.
 pub(super) fn capture(
     root: &Path,
     mac_helper: &Result<PathBuf>,
     directory: &Path,
+    scene: &MenuScene,
     app_pid: u32,
     observed: &Value,
 ) -> Result<Option<Value>> {
     let os = std::env::consts::OS;
-    let items = validate_metadata(observed, os)?;
+    let items = validate_metadata(observed, os, scene)?;
     if expected_presentation(os) == "drawn" {
         return Ok(None);
     }
-    let stem = format!("{SCENE}-native-menu");
+    let stem = format!("{}-native-menu", scene.scene);
     let png = directory.join(format!("{stem}.png"));
     let helper = if cfg!(windows) {
         "scripts/capture_windows_menu.ps1"
@@ -202,6 +238,10 @@ mod tests {
         json!({"entry_context_menu": {"presentation": presentation, "items": items}})
     }
 
+    fn entry() -> &'static MenuScene {
+        menu_scene("11-entry-context-menu").unwrap()
+    }
+
     #[test]
     fn the_menu_is_native_on_macos_and_windows_and_drawn_on_linux() {
         for (os, presentation) in [
@@ -209,19 +249,15 @@ mod tests {
             ("windows", "native"),
             ("linux", "drawn"),
         ] {
-            assert_eq!(
-                validate_metadata(&observed(presentation, &items()), os).unwrap(),
-                items()
-            );
+            let valid = observed(presentation, &items());
+            assert_eq!(validate_metadata(&valid, os, entry()).unwrap(), items());
             let other = if presentation == "native" {
                 "drawn"
             } else {
                 "native"
             };
-            assert!(
-                validate_metadata(&observed(other, &items()), os).is_err(),
-                "{os}"
-            );
+            let invalid = observed(other, &items());
+            assert!(validate_metadata(&invalid, os, entry()).is_err(), "{os}");
         }
     }
 
@@ -229,14 +265,44 @@ mod tests {
     fn the_menu_must_offer_the_row_commands_without_stray_separators() {
         let mut missing = items();
         missing.retain(|item| item != "Delete Selected");
-        assert!(validate_metadata(&observed("drawn", &missing), "linux").is_err());
+        assert!(validate_metadata(&observed("drawn", &missing), "linux", entry()).is_err());
         let mut reordered = items();
         reordered.swap(0, 14);
-        assert!(validate_metadata(&observed("drawn", &reordered), "linux").is_err());
+        assert!(validate_metadata(&observed("drawn", &reordered), "linux", entry()).is_err());
         let mut doubled = items();
         doubled.insert(3, "-".into());
-        assert!(validate_metadata(&observed("drawn", &doubled), "linux").is_err());
-        assert!(validate_metadata(&json!({}), "linux").is_err());
+        assert!(validate_metadata(&observed("drawn", &doubled), "linux", entry()).is_err());
+        assert!(validate_metadata(&json!({}), "linux", entry()).is_err());
+    }
+
+    #[test]
+    fn the_empty_area_menu_offers_folder_commands_under_its_own_key() {
+        let background = menu_scene("39-background-context-menu").unwrap();
+        let items: Vec<String> = [
+            "New Folder",
+            "Add Files…",
+            "Add Folder…",
+            "Paste",
+            "-",
+            "Extract All…",
+            "Select All",
+            "-",
+            "as Outline",
+            "as List",
+            "-",
+            "Show Info",
+        ]
+        .map(str::to_owned)
+        .to_vec();
+        let value = json!({"background_context_menu": {"presentation": "drawn", "items": items}});
+        assert_eq!(
+            validate_metadata(&value, "linux", background).unwrap(),
+            items
+        );
+        // The row menu's metadata does not stand in for it.
+        assert!(validate_metadata(&observed("drawn", &items), "linux", background).is_err());
+        assert!(validate_metadata(&value, "linux", entry()).is_err());
+        assert!(menu_scene("12-rename-editor").is_none());
     }
 
     #[test]

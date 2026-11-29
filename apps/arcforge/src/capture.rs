@@ -119,6 +119,7 @@ pub(crate) struct Session {
     alert_to_cancel: Option<u32>,
     saved_copy: PathBuf,
     entry_menu_click_sent: bool,
+    background_menu_click_sent: bool,
     rename_input_sent: bool,
     /// Where the move drag is held; the button is released there after the
     /// drag scene is saved.
@@ -170,6 +171,7 @@ impl Session {
             alert_to_cancel: None,
             saved_copy,
             entry_menu_click_sent: false,
+            background_menu_click_sent: false,
             rename_input_sent: false,
             move_drop_position: None,
             encoding_clicks: 0,
@@ -247,8 +249,13 @@ impl Session {
                         self.pending_input
                             .push_back(egui::Event::PointerMoved(egui::pos2(2.0, 2.0)));
                     }
-                    if Scene::ALL[self.scene_index] == Scene::EntryMenu {
-                        egui::Popup::close_all(context);
+                    if matches!(
+                        Scene::ALL[self.scene_index],
+                        Scene::EntryMenu | Scene::BackgroundMenu
+                    ) {
+                        // A native menu closes through the shell's dismiss
+                        // check once the scene is acknowledged.
+                        workspace.capture_close_context_menu();
                         self.pending_input
                             .push_back(egui::Event::PointerMoved(egui::pos2(2.0, 2.0)));
                     }
@@ -339,6 +346,14 @@ impl Session {
                     && let Some(pos) = workspace.capture_entry_menu_position()
                 {
                     self.entry_menu_click_sent = true;
+                    self.queue_click(pos, egui::PointerButton::Secondary);
+                }
+                if scene == Scene::BackgroundMenu
+                    && !self.background_menu_click_sent
+                    && workspace.capture_idle()
+                    && let Some(pos) = workspace.capture_background_menu_position()
+                {
+                    self.background_menu_click_sent = true;
                     self.queue_click(pos, egui::PointerButton::Secondary);
                 }
                 if scene == Scene::Cp850Fallback
@@ -831,6 +846,17 @@ fn scene_metadata(
             value["document_dirty"] = json!(copies.dirty);
             value["workspace_status"] = json!(copies.status);
             value["workspace_error"] = json!(copies.error);
+        }
+        ReadyScene::BackgroundMenu(menu) => {
+            value["archive_open"] = json!(true);
+            value["snapshot_id"] = json!(menu.snapshot_id);
+            value["selection_count"] = json!(menu.selection_count);
+            value["background_context_menu"] = json!({
+                "presentation": if menu.native { "native" } else { "drawn" },
+                "items": menu.items,
+            });
+            value["workspace_status"] = json!(menu.status);
+            value["workspace_error"] = json!(menu.error);
         }
         ReadyScene::StagedChanges(changes) => {
             value["archive_open"] = json!(true);

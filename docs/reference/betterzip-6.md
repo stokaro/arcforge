@@ -178,8 +178,8 @@ drawn in the window, since a winit window has no toolkit menu.
 - Windows menu items get access keys, as Windows menus give every item one:
   the first letter of the title that no earlier item uses.
 - The empty-area menu clears the selection first, as Finder and Explorer do,
-  and acts on the open folder. Shift+F10 opens the row menu for the selection
-  on Windows and Linux; macOS has no such key.
+  and acts on the open folder. Shift+F10 and the keyboard's menu key open the
+  row menu for the selection on Windows and Linux; macOS has no such key.
 - Both shells open the menu after the current frame, from the platform's run
   loop rather than from inside the window's event handler, so the window
   keeps drawing while the menu is open.

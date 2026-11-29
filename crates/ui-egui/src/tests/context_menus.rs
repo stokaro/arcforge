@@ -188,33 +188,38 @@ fn add_items_stay_disabled_until_the_desktop_can_add() {
 }
 
 #[test]
-fn shift_f10_opens_the_row_menu_for_the_selection_off_macos() {
-    let fixture = Fixture::new(b"unused.txt");
-    let context = egui::Context::default();
-    let mut workspace = moving_workspace(&fixture, &context);
-    workspace.set_native_context_menus(true);
-    workspace.select_row(0, egui::Modifiers::NONE);
-    let size = egui::vec2(1300.0, 780.0);
-    native_workspace_frame(&context, &mut workspace, size, 0, vec![]);
-    native_workspace_frame_with(
-        &context,
-        &mut workspace,
-        size,
-        1,
-        vec![egui::Event::Key {
-            key: egui::Key::F10,
-            physical_key: None,
-            pressed: true,
-            repeat: false,
-            modifiers: egui::Modifiers::SHIFT,
-        }],
-        egui::Modifiers::SHIFT,
-    );
-    let menu = workspace.take_context_menu();
-    if cfg!(target_os = "macos") {
-        assert!(menu.is_none());
-    } else {
-        let menu = menu.expect("Shift+F10 opens the menu");
-        assert_eq!(titles(&menu.entries)[0], "Open in Default App");
+fn shift_f10_and_the_menu_key_open_the_row_menu_for_the_selection_off_macos() {
+    for (key, modifiers) in [
+        (egui::Key::F10, egui::Modifiers::SHIFT),
+        (egui::Key::Menu, egui::Modifiers::NONE),
+    ] {
+        let fixture = Fixture::new(b"unused.txt");
+        let context = egui::Context::default();
+        let mut workspace = moving_workspace(&fixture, &context);
+        workspace.set_native_context_menus(true);
+        workspace.select_row(0, egui::Modifiers::NONE);
+        let size = egui::vec2(1300.0, 780.0);
+        native_workspace_frame(&context, &mut workspace, size, 0, vec![]);
+        native_workspace_frame_with(
+            &context,
+            &mut workspace,
+            size,
+            1,
+            vec![egui::Event::Key {
+                key,
+                physical_key: None,
+                pressed: true,
+                repeat: false,
+                modifiers,
+            }],
+            modifiers,
+        );
+        let menu = workspace.take_context_menu();
+        if cfg!(target_os = "macos") {
+            assert!(menu.is_none());
+        } else {
+            let menu = menu.unwrap_or_else(|| panic!("{key:?} opens the menu"));
+            assert_eq!(titles(&menu.entries)[0], "Open in Default App");
+        }
     }
 }
