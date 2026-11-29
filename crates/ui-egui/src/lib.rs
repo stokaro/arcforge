@@ -588,11 +588,10 @@ impl ArchiveWorkspace {
             inspector_visible: self.show_inspector,
             outline_view: self.view_mode == ViewMode::Outline,
             can_show_changes: idle
-                && (self.show_changes
-                    || self
-                        .document
-                        .as_ref()
-                        .is_some_and(|document| document.has_row_changes())),
+                && self
+                    .document
+                    .as_ref()
+                    .is_some_and(|document| self.show_changes || document.has_row_changes()),
             showing_changes: self.show_changes,
             search_query: self.query.clone(),
         }
@@ -1351,6 +1350,9 @@ impl ArchiveWorkspace {
                 self.apply_edit(document, rows, folder, expanded, relocation);
                 self.created_folder = created;
                 self.select_copies(copies);
+                if changed_only {
+                    self.keep_visible_selection();
+                }
                 if revalidating {
                     self.finish_revalidation(true);
                 }
@@ -1386,6 +1388,9 @@ impl ArchiveWorkspace {
                     !query.is_empty(),
                 );
                 self.rows = rows;
+                if changed_only {
+                    self.keep_visible_selection();
+                }
                 self.applied_query = query.clone();
                 self.query = query;
                 self.applied_folder = folder.clone();
@@ -1744,6 +1749,8 @@ impl ArchiveWorkspace {
         self.query.clear();
         self.folder = None;
         self.applied_query.clear();
+        self.show_changes = false;
+        self.applied_show_changes = false;
         self.applied_folder = None;
         self.navigation = vec![None];
         self.navigation_index = 0;
@@ -2399,6 +2406,51 @@ impl ArchiveWorkspace {
         }
     }
 
+    /// Drop selected items that the staged-changes list hides, so Delete,
+    /// Copy or Extract never act on an item the user cannot see.
+    fn keep_visible_selection(&mut self) {
+        let Some(document) = self.document.clone() else {
+            return;
+        };
+        let mut entries = BTreeSet::new();
+        let mut folders = BTreeSet::new();
+        let mut staged = BTreeSet::new();
+        for row in &self.rows {
+            match row_key(&document, *row) {
+                RowKey::Entry(id) => {
+                    entries.insert(id);
+                }
+                RowKey::Folder(path) => {
+                    folders.insert(path);
+                }
+                RowKey::Staged(path) => {
+                    staged.insert(path);
+                }
+            }
+        }
+        self.selected_entries.retain(|id| entries.contains(id));
+        self.selected_folders.retain(|path| folders.contains(path));
+        self.selected_staged.retain(|path| staged.contains(path));
+        if self.selected.is_some_and(|id| !entries.contains(&id)) {
+            self.selected = None;
+            self.clear_preview();
+        }
+        if self
+            .selected_folder
+            .as_ref()
+            .is_some_and(|path| !folders.contains(path))
+        {
+            self.selected_folder = None;
+        }
+    }
+
+    /// Search results and the staged-changes list show every folder open,
+    /// so disclosure triangles and spring-loading leave the expanded set
+    /// alone.
+    fn outline_all_open(&self) -> bool {
+        !self.query.is_empty() || self.applied_show_changes
+    }
+
     /// A folder row whose contents the outline hides. Search results and
     /// the staged-changes list show every match, so nothing there is
     /// collapsed.
@@ -2547,7 +2599,9 @@ impl ArchiveWorkspace {
     }
 
     fn toggle_folder(&mut self, path: String, context: &egui::Context) {
-        if !self.workspace_idle() {
+        // Search results and the staged-changes list draw every folder
+        // open; a click there must not change what the outline opens later.
+        if !self.workspace_idle() || self.outline_all_open() {
             return;
         }
         if !self.expanded_folders.remove(&path) {
@@ -3539,12 +3593,26 @@ impl ArchiveWorkspace {
             if let Some((payload, folder)) = dropped {
                 self.drop_payload(payload, folder, moving::copy_modifier(ui.ctx()), ui.ctx());
             }
+            let mut show_all = false;
             ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
                 ui.weak(match self.view_mode {
                     ViewMode::Outline => "Outline",
                     ViewMode::Flat => "Flat",
                 });
+                // Say that rows are hidden, as Mail says "Filtered by", with
+                // the way back next to it.
+                if self.applied_show_changes {
+                    ui.separator();
+                    show_all = ui
+                        .link("Show All")
+                        .on_hover_text("Show every item again")
+                        .clicked();
+                    ui.weak("Only staged changes");
+                }
             });
+            if show_all {
+                self.dispatch_command(WorkspaceCommand::ToggleStagedChanges, ui.ctx());
+            }
         });
     }
 
@@ -3655,11 +3723,11 @@ impl ArchiveWorkspace {
                                     && self.view_mode == ViewMode::Outline
                                 {
                                     let path = &document.folders[folder];
-                                    let expanded = !self.query.is_empty() || self.expanded_folders.contains(path);
+                                    let expanded = self.outline_all_open() || self.expanded_folders.contains(path);
                                     paint_disclosure(ui.painter(), disclosure_rect, expanded, color);
                                     let disclosure = ui.interact(disclosure_rect, ui.scope_id().with(("disclosure", folder)), egui::Sense::click());
                                     disclosure.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Button, ui.is_enabled(), if expanded { "Collapse folder" } else { "Expand folder" }));
-                                    disclosure_clicked = disclosure.clicked() && self.query.is_empty();
+                                    disclosure_clicked = disclosure.clicked() && !self.outline_all_open();
                                 }
                                 let icon_rect = egui::Rect::from_min_size(
                                     egui::pos2(disclosure_rect.right() + 2.0, rect.center().y - METRICS.list_icon / 2.0),
@@ -3722,7 +3790,7 @@ impl ArchiveWorkspace {
                                 {
                                     if let Some(folder) = row.folder
                                         && self.view_mode == ViewMode::Outline
-                                        && self.query.is_empty()
+                                        && !self.outline_all_open()
                                         && !self.expanded_folders.contains(&document.folders[folder])
                                     {
                                         spring_hover = Some(document.folders[folder].clone());
@@ -4796,6 +4864,10 @@ fn configure_style(context: &egui::Context) {
         style.text_styles.insert(
             egui::TextStyle::Heading,
             typography::semibold(METRICS.heading),
+        );
+        style.text_styles.insert(
+            egui::TextStyle::Monospace,
+            egui::FontId::monospace(METRICS.mono),
         );
         style.visuals.selection.bg_fill = selection_color();
         style.visuals.selection.stroke = egui::Stroke::new(1.0, egui::Color32::WHITE);

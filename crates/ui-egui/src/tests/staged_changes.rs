@@ -315,3 +315,334 @@ fn markers_show_in_flat_view_and_search_results() {
         "search results show the change itself, so its folder has no dot"
     );
 }
+
+#[test]
+fn the_path_bar_says_rows_are_hidden_and_show_all_ends_the_filter() {
+    let fixture = Fixture::new(b"unused.txt");
+    let context = egui::Context::default();
+    let mut workspace = moving_workspace(&fixture, &context);
+    stage(
+        &mut workspace,
+        rename(RowKey::Entry(0), "memo.txt"),
+        &context,
+    );
+    let size = egui::vec2(1300.0, 780.0);
+    let output = native_workspace_frame(&context, &mut workspace, size, 0, vec![]);
+    assert!(painted_text_rect(&output, "Only staged changes").is_none());
+    workspace.dispatch_command(WorkspaceCommand::ToggleStagedChanges, &context);
+    finish_job(&mut workspace);
+    let output = native_workspace_frame(&context, &mut workspace, size, 1, vec![]);
+    assert!(painted_text_rect(&output, "Only staged changes").is_some());
+    let (link, _) = painted_text_rect(&output, "Show All").expect("Show All is drawn");
+    let click = |pressed| egui::Event::PointerButton {
+        pos: link.center(),
+        button: egui::PointerButton::Primary,
+        pressed,
+        modifiers: egui::Modifiers::NONE,
+    };
+    native_workspace_frame(
+        &context,
+        &mut workspace,
+        size,
+        2,
+        vec![egui::Event::PointerMoved(link.center()), click(true)],
+    );
+    native_workspace_frame(&context, &mut workspace, size, 3, vec![click(false)]);
+    finish_job(&mut workspace);
+    assert!(!workspace.toolbar_state().showing_changes);
+    assert!(visible_paths(&workspace).contains(&"Docs/".to_owned()));
+}
+
+fn changed_folders(workspace: &ArchiveWorkspace) -> Vec<(String, String)> {
+    workspace
+        .document
+        .as_ref()
+        .unwrap()
+        .changes
+        .folders
+        .iter()
+        .map(|(path, change)| (path.clone(), change.describe()))
+        .collect()
+}
+
+fn open_all(workspace: &mut ArchiveWorkspace, context: &egui::Context) {
+    let folders = workspace.document.as_ref().unwrap().folders.clone();
+    for folder in folders {
+        if !workspace.expanded_folders.contains(&folder) {
+            workspace.toggle_folder(folder, context);
+            finish_job(workspace);
+        }
+    }
+}
+
+fn three_entry_workspace(
+    fixture: &Fixture,
+    context: &egui::Context,
+    entries: &[(&[u8], &[u8])],
+) -> ArchiveWorkspace {
+    fs::write(&fixture.path, stored_zip_entries(entries)).unwrap();
+    opened_workspace(fixture, context)
+}
+
+#[test]
+fn moving_a_folders_only_file_into_an_existing_folder_marks_the_file() {
+    let fixture = Fixture::new(b"unused.txt");
+    let context = egui::Context::default();
+    let mut workspace = three_entry_workspace(
+        &fixture,
+        &context,
+        &[
+            (b"Docs/guide.txt", b"guide"),
+            (b"Archive/old.txt", b"old"),
+            (b"notes.txt", b"notes"),
+        ],
+    );
+    stage(
+        &mut workspace,
+        moved(vec![RowKey::Entry(0)], "Archive"),
+        &context,
+    );
+    open_all(&mut workspace, &context);
+    assert!(
+        changed_folders(&workspace).is_empty(),
+        "{:?}",
+        changed_folders(&workspace)
+    );
+    assert_eq!(mark_at(&workspace, "Archive/"), None);
+    assert_eq!(
+        mark_at(&workspace, "Archive/guide.txt").as_deref(),
+        Some("Moved from Docs/")
+    );
+    workspace.dispatch_command(WorkspaceCommand::ToggleStagedChanges, &context);
+    finish_job(&mut workspace);
+    assert_eq!(visible_paths(&workspace), ["Archive/", "Archive/guide.txt"]);
+}
+
+#[test]
+fn moving_a_file_into_a_new_folder_marks_the_file_and_the_new_folder() {
+    let fixture = Fixture::new(b"unused.txt");
+    let context = egui::Context::default();
+    let mut workspace = three_entry_workspace(
+        &fixture,
+        &context,
+        &[(b"Docs/guide.txt", b"guide"), (b"notes.txt", b"notes")],
+    );
+    stage(
+        &mut workspace,
+        super::edits::EditAction::NewFolder {
+            parent: String::new(),
+            name: "Drafts".into(),
+        },
+        &context,
+    );
+    stage(
+        &mut workspace,
+        moved(vec![RowKey::Entry(0)], "Drafts"),
+        &context,
+    );
+    open_all(&mut workspace, &context);
+    assert!(
+        changed_folders(&workspace).is_empty(),
+        "{:?}",
+        changed_folders(&workspace)
+    );
+    assert_eq!(
+        mark_at(&workspace, "Drafts/").as_deref(),
+        Some("New folder, written when you save")
+    );
+    assert_eq!(
+        mark_at(&workspace, "Drafts/guide.txt").as_deref(),
+        Some("Moved from Docs/")
+    );
+}
+
+#[test]
+fn renaming_an_item_inside_a_moved_folder_keeps_the_folder_marked() {
+    let fixture = Fixture::new(b"unused.txt");
+    let context = egui::Context::default();
+    let mut workspace = moving_workspace(&fixture, &context);
+    stage(
+        &mut workspace,
+        moved(vec![RowKey::Folder("Docs/".into())], "Archive"),
+        &context,
+    );
+    stage(
+        &mut workspace,
+        rename(RowKey::Entry(1), "howto.txt"),
+        &context,
+    );
+    open_all(&mut workspace, &context);
+    assert_eq!(
+        changed_folders(&workspace),
+        [(
+            "Archive/Docs/".to_owned(),
+            "Moved from the top level".to_owned()
+        )]
+    );
+    assert_eq!(
+        mark_at(&workspace, "Archive/Docs/howto.txt").as_deref(),
+        Some("Renamed from guide.txt")
+    );
+    assert_eq!(mark_at(&workspace, "Archive/Docs/Images/"), None);
+    assert_eq!(mark_at(&workspace, "Archive/Docs/Images/logo.png"), None);
+}
+
+#[test]
+fn a_renamed_folder_with_its_own_record_is_listed_once() {
+    let fixture = Fixture::new(b"unused.txt");
+    let context = egui::Context::default();
+    let mut workspace = three_entry_workspace(
+        &fixture,
+        &context,
+        &[
+            (b"Docs/", b""),
+            (b"Docs/guide.txt", b"guide"),
+            (b"notes.txt", b"notes"),
+        ],
+    );
+    stage(
+        &mut workspace,
+        rename(RowKey::Folder("Docs/".into()), "Manual"),
+        &context,
+    );
+    assert!(
+        workspace
+            .document
+            .as_ref()
+            .unwrap()
+            .changes
+            .entries
+            .is_empty()
+    );
+    workspace.dispatch_command(WorkspaceCommand::ToggleStagedChanges, &context);
+    finish_job(&mut workspace);
+    assert_eq!(visible_paths(&workspace), ["Manual/"]);
+    workspace.dispatch_command(WorkspaceCommand::ViewFlat, &context);
+    finish_job(&mut workspace);
+    assert_eq!(visible_paths(&workspace), ["Manual/"]);
+    assert_eq!(
+        mark_at(&workspace, "Manual/").as_deref(),
+        Some("Renamed from Docs/")
+    );
+}
+
+#[test]
+fn closing_the_archive_ends_the_filter() {
+    let fixture = Fixture::new(b"unused.txt");
+    let context = egui::Context::default();
+    let mut workspace = moving_workspace(&fixture, &context);
+    stage(
+        &mut workspace,
+        rename(RowKey::Entry(0), "memo.txt"),
+        &context,
+    );
+    workspace.dispatch_command(WorkspaceCommand::ToggleStagedChanges, &context);
+    finish_job(&mut workspace);
+    workspace.close_document();
+    let state = workspace.toolbar_state();
+    assert!(!state.showing_changes);
+    assert!(!state.can_show_changes);
+}
+
+#[test]
+fn applying_a_filename_encoding_keeps_the_filter() {
+    use super::filename_review::ReviewScope;
+    let fixture = Fixture::new(b"unused.txt");
+    let context = egui::Context::default();
+    let mut workspace = three_entry_workspace(
+        &fixture,
+        &context,
+        &[(b"S\x9bren.txt", b"legacy"), (b"plain.txt", b"ascii")],
+    );
+    stage(
+        &mut workspace,
+        rename(RowKey::Entry(1), "memo.txt"),
+        &context,
+    );
+    workspace.dispatch_command(WorkspaceCommand::ToggleStagedChanges, &context);
+    finish_job(&mut workspace);
+    assert_eq!(visible_paths(&workspace), ["memo.txt"]);
+    workspace.preview_filename_choice(
+        ReviewScope::Archive,
+        FilenameChoice {
+            encoding: Some(FilenameEncoding::Cp850),
+            ..FilenameChoice::default()
+        },
+        &context,
+    );
+    accept_filename_review(&mut workspace, &context);
+    assert!(workspace.toolbar_state().showing_changes);
+    assert!(workspace.applied_show_changes);
+    assert_eq!(visible_paths(&workspace), ["memo.txt"]);
+}
+
+#[test]
+fn the_monospace_style_uses_the_platform_size() {
+    let context = egui::Context::default();
+    configure_style(&context);
+    let size = context.global_style().text_styles[&egui::TextStyle::Monospace].size;
+    assert_eq!(size, METRICS.mono);
+}
+
+#[test]
+fn the_filter_drops_hidden_items_from_the_selection() {
+    let fixture = Fixture::new(b"unused.txt");
+    let context = egui::Context::default();
+    let mut workspace = moving_workspace(&fixture, &context);
+    stage(
+        &mut workspace,
+        rename(RowKey::Entry(0), "memo.txt"),
+        &context,
+    );
+    workspace.selected_entries.insert(0);
+    workspace.selected_entries.insert(3);
+    workspace.dispatch_command(WorkspaceCommand::ToggleStagedChanges, &context);
+    finish_job(&mut workspace);
+    assert_eq!(
+        workspace
+            .selected_entries
+            .iter()
+            .copied()
+            .collect::<Vec<_>>(),
+        [0]
+    );
+}
+
+#[test]
+fn folders_stay_as_they_were_while_the_filter_is_on() {
+    let fixture = Fixture::new(b"unused.txt");
+    let context = egui::Context::default();
+    let mut workspace = moving_workspace(&fixture, &context);
+    stage(
+        &mut workspace,
+        rename(RowKey::Entry(2), "icon.png"),
+        &context,
+    );
+    workspace.dispatch_command(WorkspaceCommand::ToggleStagedChanges, &context);
+    finish_job(&mut workspace);
+    let before = workspace.expanded_folders.clone();
+    workspace.toggle_folder("Docs/".into(), &context);
+    finish_job(&mut workspace);
+    assert_eq!(workspace.expanded_folders, before);
+    assert!(workspace.outline_all_open());
+}
+
+#[test]
+fn a_collapsed_folder_with_a_deleted_item_shows_the_dot() {
+    let fixture = Fixture::new(b"unused.txt");
+    let context = egui::Context::default();
+    let mut workspace = moving_workspace(&fixture, &context);
+    stage(
+        &mut workspace,
+        super::edits::EditAction::Delete {
+            ids: [1].into(),
+            folders: BTreeSet::new(),
+            staged: BTreeSet::new(),
+        },
+        &context,
+    );
+    assert_eq!(
+        mark_at(&workspace, "Docs/").as_deref(),
+        Some("Contains staged changes")
+    );
+}
