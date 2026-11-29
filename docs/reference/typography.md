@@ -70,7 +70,7 @@ References:
 - [Apple typography guidance](https://developer.apple.com/design/human-interface-guidelines/typography): system fonts and readable regular/semibold weights.
 - [egui 0.37 ViewportBuilder](https://docs.rs/egui/0.37.0/egui/struct.ViewportBuilder.html): the native titlebar/full-size-content settings.
 - [egui 0.37 FontData](https://docs.rs/egui/0.37.0/egui/struct.FontData.html): collection indices and variable font data.
-- [BetterZip 6 reference evidence](betterzip-6.md): the required workspace hierarchy and remaining parity differences.
+- [Design reference](betterzip-6.md): the workspace hierarchy and open design gaps.
 
 ## Embedded Open Sans provenance
 
