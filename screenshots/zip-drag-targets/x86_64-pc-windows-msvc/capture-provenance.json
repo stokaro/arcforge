@@ -1,0 +1,183 @@
+{
+  "target": "x86_64-pc-windows-msvc",
+  "source_commit": "8a03ad3c9575db238820a23960b39e2d0ed00ee5",
+  "github_actions_run": 46237219886,
+  "source_dirty": false,
+  "capture_run_sha256": "148d31568760ee4343e543446b2a5c0086b921f478f0eb6674496f7f11db02cb",
+  "runtime": {
+    "architecture": "x86_64",
+    "environment": {
+      "ARCFORGE_CAPTURE_DISPLAY": "GitHub-hosted native desktop session",
+      "ARCFORGE_CAPTURE_GL_DRIVER": "Mesa 26.3.1 llvmpipe; software OpenGL; CI-only WGL driver",
+      "ARCFORGE_CAPTURE_GL_LIBRARY_PATH": "D:\\a\\arcforge\\arcforge\\target\\x86_64-pc-windows-msvc\\debug\\opengl32.dll",
+      "ARCFORGE_CAPTURE_GL_LIBRARY_SHA256": "7b3235a70bf390d6b15cd3877fa63d3bd303117f162a329ce48f7af5068a4b3b",
+      "ARCFORGE_CAPTURE_GL_LICENSES": "Mesa component licenses (mostly MIT); LLVM Apache-2.0 WITH LLVM-exception",
+      "ARCFORGE_CAPTURE_GL_PACKAGE_SHA256": "08145a3717e0c1be0d97b74b53070f14eb39cb2f7de22f84fe20d1a581299c12",
+      "ARCFORGE_CAPTURE_GL_SOURCE_COMMIT": "73f7cfb6d2ec725d1c036c33eba62f420f87818e",
+      "GITHUB_ACTIONS": "true",
+      "GITHUB_RUN_ATTEMPT": "1",
+      "GITHUB_RUN_ID": "46237219886",
+      "GITHUB_SHA": "8a03ad3c9575db238820a23960b39e2d0ed00ee5",
+      "ImageOS": "win25-vs2026",
+      "ImageVersion": "20261123.321.1",
+      "RUNNER_ARCH": "X64",
+      "RUNNER_OS": "Windows"
+    },
+    "os": "windows",
+    "os_version": "Microsoft Windows [Version 10.0.26100.33828]",
+    "renderer": "production Glow backend; no offscreen or alternate renderer",
+    "window": "actual native eframe window with shared platform::native_options"
+  },
+  "build": {
+    "command": [
+      "cargo",
+      "build",
+      "--locked",
+      "--target",
+      "x86_64-pc-windows-msvc",
+      "-p",
+      "arcforge",
+      "--features",
+      "native-capture"
+    ],
+    "feature": "native-capture",
+    "profile": "debug",
+    "release_bundle": false
+  },
+  "binary_sha256": "c9500228373858e31e925e768522fd5f1cad482bc32828fbaebb5c95fed445a5",
+  "fixture": {
+    "file": "workspace-demo.zip",
+    "generator": "scripts/generate_ui_fixture.py --images",
+    "generator_sha256": "f08427b3389702f953b7bbf84c14dc37dfe1a82b982864f3897ac7290a157aec",
+    "original_content": true,
+    "sha256": "eef9fd6de48a3e465ab99dae9cdb5df13353e25056fe9365584d9e722d0da70e",
+    "unchanged_after_capture": true
+  },
+  "scenes": [
+    {
+      "file": "01-folder-opened-under-drag.png",
+      "scene": "32-move-drag",
+      "capture_kind": "native application client area",
+      "metadata_sha256": "cbee7bb1ce1ace070709ece452672983a06d7096b74ddbbf0e2c6591d4d0bf2c",
+      "sha256": "2a693350908f97df8a07ed230e7e87a0bb8c22ccd0ca33d32f93967aa4abb8a9",
+      "pixel_dimensions": [
+        1024,
+        768
+      ],
+      "scale": 1.0,
+      "theme": "light",
+      "viewport": {
+        "focused": true,
+        "inner_rect_points": [
+          112.0,
+          135.0,
+          1024.0,
+          768.0
+        ],
+        "minimized": false,
+        "native_pixels_per_point": 1.0,
+        "occluded": null,
+        "outer_rect_points": [
+          104.0,
+          104.0,
+          1040.0,
+          807.0
+        ]
+      },
+      "process_id": 504,
+      "archive_name": "workspace-demo.zip",
+      "dragged_rows": 1,
+      "drop_group": [
+        "Documents/",
+        "Documents/Guide.txt",
+        "Documents/Notes/",
+        "Documents/Release-notes.md"
+      ],
+      "drop_target": "Documents",
+      "drop_target_expanded": true,
+      "moved_entry": null,
+      "workspace_status": "8 visible rows · 14 archive entries",
+      "window_title": "workspace-demo.zip - ArcForge",
+      "workspace_error": null,
+      "native_shell_attached": false,
+      "fonts": {
+        "regular": {
+          "embedded": false,
+          "face_index": 0,
+          "font_name": "Segoe UI",
+          "source_path": "C:\\Windows\\Fonts\\segoeui.ttf",
+          "variation_coordinates": [],
+          "weight": 400.0
+        },
+        "semibold": {
+          "embedded": false,
+          "face_index": 0,
+          "font_name": "Segoe UI Semibold",
+          "source_path": "C:\\Windows\\Fonts\\seguisb.ttf",
+          "variation_coordinates": [],
+          "weight": 600.0
+        }
+      }
+    },
+    {
+      "file": "02-moved-into-opened-folder.png",
+      "scene": "33-moved-entries",
+      "capture_kind": "native application client area",
+      "metadata_sha256": "42229510f608fdd3e9fdcd6ef72d7f770b1b3e5ba84d3e620f5d5a909626c743",
+      "sha256": "4b1374fc4307155d48ca4e8632c52336eb98b0f97d84431c703de0a9db8f0f00",
+      "pixel_dimensions": [
+        1024,
+        768
+      ],
+      "scale": 1.0,
+      "theme": "light",
+      "viewport": {
+        "focused": true,
+        "inner_rect_points": [
+          112.0,
+          135.0,
+          1024.0,
+          768.0
+        ],
+        "minimized": false,
+        "native_pixels_per_point": 1.0,
+        "occluded": null,
+        "outer_rect_points": [
+          104.0,
+          104.0,
+          1040.0,
+          807.0
+        ]
+      },
+      "process_id": 504,
+      "archive_name": "workspace-demo.zip",
+      "dragged_rows": 0,
+      "drop_group": [],
+      "drop_target": null,
+      "drop_target_expanded": false,
+      "moved_entry": "Documents/README.txt",
+      "workspace_status": "8 visible rows · 14 archive entries",
+      "window_title": "*workspace-demo.zip - ArcForge",
+      "workspace_error": null,
+      "native_shell_attached": false,
+      "fonts": {
+        "regular": {
+          "embedded": false,
+          "face_index": 0,
+          "font_name": "Segoe UI",
+          "source_path": "C:\\Windows\\Fonts\\segoeui.ttf",
+          "variation_coordinates": [],
+          "weight": 400.0
+        },
+        "semibold": {
+          "embedded": false,
+          "face_index": 0,
+          "font_name": "Segoe UI Semibold",
+          "source_path": "C:\\Windows\\Fonts\\seguisb.ttf",
+          "variation_coordinates": [],
+          "weight": 600.0
+        }
+      }
+    }
+  ]
+}
