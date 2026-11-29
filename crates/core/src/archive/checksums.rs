@@ -105,8 +105,10 @@ pub fn list_line(path: &str, sha256: &str) -> String {
 /// twice, so a line can only name one entry and never a place outside the
 /// archive. Blank lines are skipped, and a trailing carriage return is
 /// taken as a Windows line end: an escaped line writes a carriage return in
-/// a path as `\r`. A list without a checksum line is refused, as
-/// `sha256sum --check` refuses it, so an empty file never passes.
+/// a path as `\r`. A leading `./`, as `find . -exec sha256sum` writes it,
+/// is dropped: it names the same place. A list without a checksum line is
+/// refused, as `sha256sum --check` refuses it, so an empty file never
+/// passes.
 pub fn parse_checksum_list(text: &str) -> Result<Vec<ListedChecksum>, ChecksumListError> {
     let whole = |reason: &str| ChecksumListError {
         line: 0,
@@ -146,6 +148,7 @@ pub fn parse_checksum_list(text: &str) -> Result<Vec<ListedChecksum>, ChecksumLi
         } else {
             path.to_owned()
         };
+        let path = relative_to_here(&path).to_owned();
         check_path(&path).map_err(error)?;
         if !seen.insert(path.clone()) {
             return Err(error(format!("“{path}” is listed twice")));
@@ -177,6 +180,18 @@ fn unescape(path: &str) -> Result<String, String> {
         }
     }
     Ok(text)
+}
+
+/// The path without the leading `./` parts that only say "from here".
+/// `./` alone stays as it is, and is refused as a path with a `.` part.
+fn relative_to_here(mut path: &str) -> &str {
+    while let Some(rest) = path.strip_prefix("./") {
+        if rest.is_empty() {
+            break;
+        }
+        path = rest;
+    }
+    path
 }
 
 fn check_path(path: &str) -> Result<(), String> {

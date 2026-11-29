@@ -216,6 +216,20 @@ fn an_empty_list_or_a_recovered_listing_never_checks_as_verified() {
     .unwrap();
     assert!(check(&path, &file, &[]).status.success());
 
+    // A list as `find . -type f -exec sha256sum {} +` writes it.
+    let found = fixture.0.join("FOUND");
+    fs::write(
+        &found,
+        format!("{HELLO}  ./hello.txt\n{PRIVET}  ./folder/Привет.txt\n"),
+    )
+    .unwrap();
+    let output = check(&path, &found, &[]);
+    assert!(output.status.success());
+    assert_eq!(
+        String::from_utf8(output.stdout).unwrap(),
+        "hello.txt: OK\nfolder/Привет.txt: OK\n"
+    );
+
     // Every digest matches, but no directory confirms a recovered listing.
     let bytes = fs::read(&path).unwrap();
     let directory = bytes

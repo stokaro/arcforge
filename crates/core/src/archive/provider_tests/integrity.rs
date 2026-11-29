@@ -756,6 +756,24 @@ fn a_list_from_the_archive_always_checks_against_it() {
     .unwrap();
     assert_eq!((report.matches, report.outcome), (3, TestOutcome::Verified));
 
+    // A leading ./, as find writes it, names the same place.
+    let found = text.replace("  ", "  ./");
+    assert_eq!(parse_checksum_list(&found).unwrap(), listed);
+    let both = format!(
+        "{digest}  ./plain.txt\n{digest}  plain.txt\n",
+        digest = "a".repeat(64)
+    );
+    assert!(
+        parse_checksum_list(&both)
+            .unwrap_err()
+            .reason
+            .contains("listed twice")
+    );
+    for refused in ["./", "./../x", "a/./b", ".//x", "./."] {
+        let list = format!("{}  {refused}\n", "a".repeat(64));
+        assert!(parse_checksum_list(&list).is_err(), "{refused}");
+    }
+
     // A drive letter is still refused; a list without lines never passes.
     let digest = "a".repeat(64);
     assert!(parse_checksum_list(&format!("{digest}  C:evil.txt\n")).is_err());
