@@ -221,7 +221,13 @@ class X11Capture:
         if self.number(parent, "_NET_WM_PID", self.Xatom.CARDINAL) != self.app["pid"]:
             raise CaptureError("dialog parent does not belong to the requested application")
         types = self.property(window, "_NET_WM_WINDOW_TYPE", self.Xatom.ATOM)
-        if types is None or self.atom("_NET_WM_WINDOW_TYPE_DIALOG") not in types:
+        # GTK 4 marks a window as a dialog only when it has a transient
+        # parent, which zenity's question does not set; its process identity
+        # and parent process are verified above instead.
+        allowed = ["_NET_WM_WINDOW_TYPE_DIALOG"]
+        if self.kind == "message-box":
+            allowed.append("_NET_WM_WINDOW_TYPE_NORMAL")
+        if types is None or not any(self.atom(name) in types for name in allowed):
             raise CaptureError("window is not identified as a native dialog")
         if self.atom("WM_DELETE_WINDOW") not in (window.get_wm_protocols() or []):
             raise CaptureError("native dialog does not support targeted close/cancel")

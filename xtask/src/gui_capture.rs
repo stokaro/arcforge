@@ -1614,6 +1614,14 @@ fn read_json(path: &Path) -> Result<Value> {
 }
 
 fn png_dimensions(path: &Path) -> Result<[u32; 2]> {
+    png_dimensions_at_least(path, [320, 240])
+}
+
+/// A Windows TaskDialog alert is shorter than a window or panel; its helper
+/// requires at least 240 by 100 pixels.
+pub(super) const ALERT_MINIMUM: [u32; 2] = [240, 100];
+
+fn png_dimensions_at_least(path: &Path, minimum: [u32; 2]) -> Result<[u32; 2]> {
     let mut file = File::open(path)?;
     if file.metadata()?.len() > MAX_FILE_BYTES {
         return Err("native PNG exceeded 64 MiB".into());
@@ -1630,8 +1638,8 @@ fn png_dimensions(path: &Path) -> Result<[u32; 2]> {
         u32::from_be_bytes(header[16..20].try_into()?),
         u32::from_be_bytes(header[20..24].try_into()?),
     ];
-    if dimensions[0] < 320
-        || dimensions[1] < 240
+    if dimensions[0] < minimum[0]
+        || dimensions[1] < minimum[1]
         || u64::from(dimensions[0]) * u64::from(dimensions[1]) > 16 * 1024 * 1024
     {
         return Err("native screenshot has invalid or excessive dimensions".into());
@@ -1663,6 +1671,22 @@ mod tests {
             "native_shell_attached": cfg!(target_os = "macos"),
             "native_window_id": if cfg!(target_os = "macos") { Some(12) } else { None },
         })
+    }
+
+    #[test]
+    fn a_short_alert_png_passes_only_with_the_alert_minimum() {
+        let path = std::env::temp_dir().join(format!("arcforge-alert-{}.png", std::process::id()));
+        // A PNG signature and IHDR header for the 446 by 148 TaskDialog.
+        let mut header = b"\x89PNG\r\n\x1a\n\0\0\0\x0dIHDR".to_vec();
+        header.extend(446u32.to_be_bytes());
+        header.extend(148u32.to_be_bytes());
+        fs::write(&path, &header).unwrap();
+        assert!(png_dimensions(&path).is_err());
+        assert_eq!(
+            png_dimensions_at_least(&path, ALERT_MINIMUM).unwrap(),
+            [446, 148]
+        );
+        fs::remove_file(&path).unwrap();
     }
 
     #[test]

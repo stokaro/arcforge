@@ -341,7 +341,10 @@ separately from a file chooser:
   launched ArcForge process, the exact title and a single visible ArcForge
   owner window. It retains process start times to detect reused PIDs. Zenity
   need not publish `WM_TRANSIENT_FOR`; an existing transient parent must still
-  belong to ArcForge. Cancellation uses `WM_DELETE_WINDOW` on that verified
+  belong to ArcForge. Without one, GTK 4 gives zenity 4's question the normal
+  window type instead of the dialog type; the helper accepts that type for the
+  verified zenity child only. The alert PNG may be as small as 240 by 100
+  pixels, the size of a short Windows TaskDialog. Cancellation uses `WM_DELETE_WINDOW` on that verified
   question only. The helper confirms ArcForge remains running afterwards.
 
 The Windows app and UI-test executables embed a Common Controls v6 dependency;

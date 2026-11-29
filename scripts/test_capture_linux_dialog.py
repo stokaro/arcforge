@@ -57,7 +57,10 @@ class ZenityCancellationTests(unittest.TestCase):
         self.session.display = Mock()
         self.session.revalidate = Mock()
         self.session.window_title = Mock(return_value="ArcForge")
-        self.session.atom = {"_NET_WM_WINDOW_TYPE_DIALOG": 1, "WM_DELETE_WINDOW": 2, "WM_PROTOCOLS": 3}.__getitem__
+        self.session.atom = {
+            "_NET_WM_WINDOW_TYPE_DIALOG": 1, "WM_DELETE_WINDOW": 2, "WM_PROTOCOLS": 3,
+            "_NET_WM_WINDOW_TYPE_NORMAL": 5, "_NET_WM_WINDOW_TYPE_UTILITY": 7,
+        }.__getitem__
         self.session.property = Mock(return_value=[1])
         self.parent = Mock(id=99)
         self.parent.get_attributes.return_value = SimpleNamespace(map_state=2)
@@ -106,6 +109,21 @@ class ZenityCancellationTests(unittest.TestCase):
         with patch.object(capture, "process_identity", side_effect=FileNotFoundError("ArcForge exited")):
             with self.assertRaises(FileNotFoundError):
                 self.session.cancel(self.window, {})
+
+    def verify_with_type(self, window_type):
+        self.session.property = Mock(return_value=[window_type])
+        with patch.object(capture, "process_identity", return_value=self.session.app), \
+                patch.object(capture, "zenity_identity", return_value=self.session.backend):
+            return self.session.verify_owner(self.window)
+
+    def test_a_gtk4_question_without_a_transient_parent_is_accepted(self):
+        # zenity 4 has no transient parent, so GTK 4 gives it the normal type.
+        self.assertIs(self.verify_with_type(5), self.parent)
+        self.assertIs(self.verify_with_type(1), self.parent)
+
+    def test_other_window_types_are_rejected(self):
+        with self.assertRaisesRegex(capture.CaptureError, "not identified as a native dialog"):
+            self.verify_with_type(7)
 
     def test_missing_backend_is_rejected_outside_cancellation(self):
         with patch.object(capture, "process_identity", return_value=self.session.app), \
