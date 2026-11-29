@@ -1,4 +1,4 @@
-//! CI-only observation of the real Windows or Linux system Save dialog.
+//! CI-only observation of real Windows/Linux Save dialogs and document alerts.
 //!
 //! Application readiness only proves that rfd has a pending request. A separate
 //! OS observer must identify the dialog and its owner, capture actual pixels,
@@ -12,7 +12,7 @@ use serde_json::{Value, json};
 
 use super::{
     Result, file_sha256, logged_command, png_dimensions, read_json, valid_source,
-    validate_filename_workflow, validate_listing_state,
+    validate_edit_state, validate_filename_workflow, validate_listing_state,
 };
 
 pub(super) fn capture(
@@ -34,6 +34,9 @@ fn capture_checked(
     observed: &Value,
 ) -> Result<Value> {
     let title = validate_request(observed, scene, app_pid)?;
+    let alert = scene == "06-discard-prompt";
+    let kind = if alert { "message-box" } else { "save-panel" };
+    let role = if alert { "alert" } else { "save-panel" };
     let stem = format!("{scene}-native-window");
     let png = directory.join(format!("{stem}.png"));
     let helper = if cfg!(windows) {
@@ -41,7 +44,7 @@ fn capture_checked(
     } else if cfg!(target_os = "linux") {
         "scripts/capture_linux_dialog.py"
     } else {
-        return Err("external Save-dialog capture requires Windows or Linux".into());
+        return Err("external native-dialog capture requires Windows or Linux".into());
     };
     let mut command = if cfg!(windows) {
         let mut command = Command::new("pwsh");
@@ -52,6 +55,8 @@ fn capture_checked(
             .arg(app_pid.to_string())
             .arg("-Title")
             .arg(title)
+            .arg("-Kind")
+            .arg(kind)
             .arg("-Output")
             .arg(&png);
         command
@@ -64,6 +69,8 @@ fn capture_checked(
             .arg(app_pid.to_string())
             .arg("--title")
             .arg(title)
+            .arg("--kind")
+            .arg(kind)
             .arg("--output")
             .arg(&png);
         command
@@ -72,7 +79,14 @@ fn capture_checked(
     logged_command(&mut command, directory, &stem, Duration::from_secs(35))?;
     let mut report = read_json(&directory.join(format!("{stem}.stdout.log")))?;
     let dimensions = png_dimensions(&png)?;
-    validate_report(&report, app_pid, title, dimensions, std::env::consts::OS)?;
+    validate_report(
+        &report,
+        app_pid,
+        title,
+        dimensions,
+        std::env::consts::OS,
+        role,
+    )?;
     report["png"] = json!(format!("{stem}.png"));
     report["sha256"] = json!(file_sha256(&png)?);
     report["helper"] = json!(helper);
@@ -81,25 +95,44 @@ fn capture_checked(
 }
 
 fn validate_request<'a>(value: &'a Value, scene: &str, app_pid: u32) -> Result<&'a str> {
-    let title = value["native_picker_title"].as_str().filter(|title| {
+    let alert = scene == "06-discard-prompt";
+    let request = &value[if alert {
+        "native_alert"
+    } else {
+        "native_panel"
+    }];
+    let title = if alert {
+        &request["expected_title"]
+    } else {
+        &value["native_picker_title"]
+    };
+    let title = title.as_str().filter(|title| {
         !title.is_empty() && title.len() <= 512 && !title.chars().any(char::is_control)
     });
     if !matches!(
         scene,
-        "14-listing-save-panel" | "26-filename-conversion-save-panel"
+        "06-discard-prompt" | "14-listing-save-panel" | "26-filename-conversion-save-panel"
     ) || !matches!(std::env::consts::OS, "windows" | "linux")
         || !valid_source(value, scene)
         || value["process_id"].as_u64() != Some(u64::from(app_pid))
-        || value["capture_kind"] != "native-panel-request"
+        || value["capture_kind"]
+            != if alert {
+                "native-alert-request"
+            } else {
+                "native-panel-request"
+            }
         || value["rendered_frames_after_ready"] != 0
         || !value["pixel_dimensions"].is_null()
-        || value["native_panel"]["observation"] != "external"
-        || value["native_panel"]["expected_title"].as_str() != title
+        || request["observation"] != "external"
+        || request["expected_title"].as_str() != title
+        || (alert && title != Some("ArcForge"))
         || title.is_none()
     {
-        return Err("native Save capture lacks a matching application picker request".into());
+        return Err("native dialog capture lacks a matching application request".into());
     }
-    if scene == "26-filename-conversion-save-panel" {
+    if alert {
+        validate_edit_state(value, scene)?;
+    } else if scene == "26-filename-conversion-save-panel" {
         validate_filename_workflow(value, scene)?;
     } else {
         validate_listing_state(value, false)?;
@@ -113,6 +146,7 @@ fn validate_report(
     title: &str,
     dimensions: [u32; 2],
     os: &str,
+    role: &str,
 ) -> Result<()> {
     let window = value["window_id"].as_u64().filter(|id| *id != 0);
     let parent = value["parent_window_id"].as_u64().filter(|id| *id != 0);
@@ -123,7 +157,8 @@ fn validate_report(
         || value["os"] != os
         || value["capture_kind"] != "native-window"
         || value["native_window_chrome"] != true
-        || value["window_role"] != "save-panel"
+        || !matches!(role, "save-panel" | "alert")
+        || value["window_role"] != role
         || value["ownership_verified"] != true
         || value["app_process_id"].as_u64() != Some(u64::from(app_pid))
         || value["parent_process_id"].as_u64() != Some(u64::from(app_pid))
@@ -144,24 +179,32 @@ fn validate_report(
             .as_str()
             .is_none_or(str::is_empty)
     {
-        return Err("native Save capture lacks verified window, pixels or cancellation".into());
+        return Err("native dialog capture lacks verified window, pixels or cancellation".into());
     }
     match os {
         "windows"
             if process == Some(u64::from(app_pid))
                 && value["window_class"] == "#32770"
-                && value["native_controls_verified"] == true =>
+                && value["native_controls_verified"] == true
+                && (role != "alert"
+                    || (value["dialog_backend"] == "TaskDialogIndirect"
+                        && value["button_labels"] == json!(["Save", "Don't Save", "Cancel"])
+                        && value["button_ids"] == json!([1004, 1008, 1001]))) =>
         {
             Ok(())
         }
         "linux"
             if process != Some(u64::from(app_pid))
-                && value["dialog_backend"] == "xdg-desktop-portal-gtk"
-                && value["transient_for_verified"] == true =>
+                && ((role == "save-panel"
+                    && value["dialog_backend"] == "xdg-desktop-portal-gtk"
+                    && value["transient_for_verified"] == true)
+                    || (role == "alert"
+                        && value["dialog_backend"] == "zenity"
+                        && value["parent_process_verified"] == true)) =>
         {
             Ok(())
         }
-        _ => Err("native Save capture did not prove the platform dialog's ownership".into()),
+        _ => Err("native dialog capture did not prove the platform dialog's ownership".into()),
     }
 }
 
@@ -198,6 +241,7 @@ mod tests {
                     "Export fixture — full archive (CSV)",
                     [800, 600],
                     os,
+                    "save-panel",
                 )
             };
             assert!(validate(&original).is_ok());
@@ -234,6 +278,77 @@ mod tests {
         }
     }
 
+    #[test]
+    fn document_alert_requires_its_actual_backend_and_save_labels() {
+        for os in ["windows", "linux"] {
+            let mut alert = report(os);
+            alert["title"] = json!("ArcForge");
+            alert["window_role"] = json!("alert");
+            alert["dialog_backend"] = json!(if os == "windows" {
+                "TaskDialogIndirect"
+            } else {
+                "zenity"
+            });
+            alert["button_labels"] = json!(["Save", "Don't Save", "Cancel"]);
+            alert["button_ids"] = json!([1004, 1008, 1001]);
+            alert["parent_process_verified"] = json!(true);
+            alert["transient_for_verified"] = json!(false);
+            let validate =
+                |value: &Value| validate_report(value, 41, "ArcForge", [800, 600], os, "alert");
+            assert!(validate(&alert).is_ok());
+            assert!(validate_report(&alert, 41, "ArcForge", [800, 600], os, "save-panel").is_err());
+            for (key, value) in [
+                ("dialog_backend", json!("unrelated-dialog")),
+                ("parent_process_id", json!(43)),
+                ("title", json!("Other")),
+                ("window_role", json!("save-panel")),
+            ] {
+                let mut invalid = alert.clone();
+                invalid[key] = value;
+                assert!(validate(&invalid).is_err(), "{os}: {key}");
+            }
+            if os == "windows" {
+                alert["button_labels"] = json!(["Yes", "No", "Cancel"]);
+            } else {
+                alert["parent_process_verified"] = json!(false);
+            }
+            assert!(validate(&alert).is_err());
+        }
+    }
+
+    #[cfg(not(target_os = "macos"))]
+    #[test]
+    fn document_alert_request_requires_the_retained_staged_document() {
+        let request = json!({
+            "schema_version": 2, "scene": "06-discard-prompt",
+            "os": std::env::consts::OS, "architecture": std::env::consts::ARCH,
+            "process_id": 41, "capture_kind": "native-alert-request",
+            "archive_open": true, "snapshot_id": "actual-snapshot",
+            "archive_name": "workspace-demo.zip", "pending_deletions": 1,
+            "pending_renames": 1, "visible_entry_count": 13, "discard_prompt": true,
+            "native_picker_pending": false, "rendered_frames_after_ready": 0,
+            "native_alert": {"observation": "external", "expected_title": "ArcForge"},
+        });
+        assert_eq!(
+            validate_request(&request, "06-discard-prompt", 41).unwrap(),
+            "ArcForge"
+        );
+        for (key, value) in [
+            ("process_id", json!(42)),
+            ("discard_prompt", json!(false)),
+            ("pending_deletions", json!(0)),
+            ("archive_open", json!(false)),
+            ("workspace_error", json!("Could not ask")),
+        ] {
+            let mut invalid = request.clone();
+            invalid[key] = value;
+            assert!(
+                validate_request(&invalid, "06-discard-prompt", 41).is_err(),
+                "{key}"
+            );
+        }
+    }
+
     #[cfg(not(target_os = "macos"))]
     #[test]
     fn application_request_is_not_itself_evidence_of_a_native_window() {
@@ -253,7 +368,17 @@ mod tests {
             validate_request(&request, "14-listing-save-panel", 41).unwrap(),
             title
         );
-        assert!(validate_report(&request, 41, title, [800, 600], std::env::consts::OS).is_err());
+        assert!(
+            validate_report(
+                &request,
+                41,
+                title,
+                [800, 600],
+                std::env::consts::OS,
+                "save-panel"
+            )
+            .is_err()
+        );
         for (key, value) in [
             ("process_id", json!(42)),
             ("capture_kind", json!("native-client-area")),

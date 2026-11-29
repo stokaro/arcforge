@@ -3798,6 +3798,81 @@ fn extraction_form_and_retained_output_report_render_without_filesystem_work() {
 }
 
 #[test]
+fn storage_full_reports_render_failure_and_placement() {
+    let fixture = Fixture::new(b"partial.bin");
+    for (placement, replacing) in [
+        (Placement::NewDirectory, false),
+        (Placement::ExistingDirectory, false),
+        (Placement::ExistingDirectory, true),
+    ] {
+        let ticket = Ticket {
+            generation: 1,
+            request: 1,
+        };
+        let mut workspace = ArchiveWorkspace {
+            document: Some(fixture.document()),
+            generation: ticket.generation,
+            current: Some(ticket),
+            extraction: ExtractionDialog {
+                placement,
+                state: ExtractionState::Running {
+                    progress: None,
+                    cancel_requested: false,
+                },
+                ..Default::default()
+            },
+            ..Default::default()
+        };
+        let mut report = extraction_report(ExtractionStatus::Failed);
+        report.destination_created = placement == Placement::NewDirectory;
+        report.entries_planned = 2;
+        report.incomplete = Some(arcforge_core::archive::IncompleteExtractionEntry {
+            entry_id: 1,
+            path: "partial.bin".into(),
+            bytes_written: 8,
+            replacing,
+        });
+        let reason =
+            std::io::Error::new(std::io::ErrorKind::StorageFull, "no space left on device");
+        report.error = Some(ArchiveError::Io(reason.to_string()));
+
+        workspace.apply(Reply {
+            ticket,
+            result: Ok(Completed::Extraction(report)),
+        });
+
+        assert!(workspace.current.is_none());
+        assert!(workspace.extraction.open);
+        assert!(workspace.status.starts_with("Extraction failed"));
+        assert_eq!(
+            workspace.status.contains("new directory"),
+            placement == Placement::NewDirectory,
+        );
+        let text = frame(&mut workspace);
+        assert!(text.contains("Extraction failed"), "{text}");
+        assert!(text.contains("1 of 2 planned entries completed"), "{text}");
+        assert!(text.contains("Incomplete file: partial.bin"), "{text}");
+        assert!(text.contains("8 bytes written to this file"), "{text}");
+        assert!(text.contains("no space left on device"), "{text}");
+        assert_eq!(
+            text.contains("The new directory is retained"),
+            placement == Placement::NewDirectory,
+            "{text}",
+        );
+        if placement == Placement::ExistingDirectory {
+            assert!(text.contains("Files written before the stop remain in the folder"));
+            if replacing {
+                assert!(text.contains("The file being replaced keeps its old content"));
+            }
+        }
+        assert!(
+            workspace.worker.is_none(),
+            "displaying a report performs no I/O"
+        );
+    }
+}
+
+#[test]
 fn extraction_dialog_height_tracks_its_content_instead_of_the_viewport() {
     fn settled_rect(
         context: &egui::Context,
@@ -4797,3 +4872,4 @@ mod new_folder {
 
 mod drag_targets;
 mod extraction_sheet;
+mod native_paths;

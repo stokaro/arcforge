@@ -15,6 +15,11 @@ The desktop uses pinned `rfd` 0.18.0 with the `xdg-portal` backend. Open and ext
 
 The unsaved-changes question (Save, Don't Save or Cancel when leaving staged edits) always uses `zenity`: the portal has no message-dialog interface. Without `zenity` ArcForge cannot ask: it keeps the archive or window open and says that the question needs `zenity`. Repeating the same action (closing the window again, for example) then discards the staged edits; any new edit in between makes ArcForge try to ask again.
 
+On Windows, document alerts use the system TaskDialog with **Save**, **Don't
+Save** and **Cancel** labels. The desktop and UI-test build scripts embed the
+Common Controls v6 dependency for both supported MSVC targets. Escape and the
+window close button cancel the transition and keep the staged edits.
+
 Install/configure these through the distribution's desktop packages; the portable development archive does not supply a session bus, portal services, or `zenity`. A portal backend that only implements another interface, such as Secret, is insufficient. The [pinned upstream runtime requirements](https://docs.rs/rfd/0.18.0/rfd/#xdg-desktop-portal-backend) describe the backend choices.
 
 The current picker API can return `None` both for user cancellation and for backend failure. ArcForge preserves the existing document in either case and currently has no separate picker-backend error message; with neither backend usable, Open can appear to do nothing. Do not classify that as a successful cancellation test. Verify an actual file/folder panel in the application's desktop session; a successful build or rendered eframe window alone does not verify this integration.

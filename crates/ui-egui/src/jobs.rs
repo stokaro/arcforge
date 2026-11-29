@@ -677,6 +677,8 @@ pub(super) enum Completed {
     },
     Saved {
         report: EditReport,
+        /// Retain native units even if preparing the saved document fails.
+        path: PathBuf,
         view: Result<(Arc<PreparedDocument>, Vec<ViewRow>), ArchiveError>,
     },
 }
@@ -1141,6 +1143,7 @@ fn execute(
             )?;
             // Publication won the race against any late cancel. Always report
             // the committed copy, even if preparing its display should fail.
+            let path = saved.snapshot.path().to_path_buf();
             let view = (|| {
                 let cancel = CancellationToken::new();
                 let updated = Arc::new(PreparedDocument::new(saved.snapshot, &cancel)?);
@@ -1150,6 +1153,7 @@ fn execute(
             })();
             return Ok(Completed::Saved {
                 report: saved.report,
+                path,
                 view,
             });
         }

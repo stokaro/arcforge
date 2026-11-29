@@ -21,7 +21,6 @@ const SCENES: &[(&str, Option<&str>)] = &[
     ("10-open-in-default-app", Some("Documents/Handbook.txt")),
     ("02-image-preview", Some("Photos/Color-study.png")),
     ("05-staged-delete", None),
-    #[cfg(target_os = "macos")]
     ("06-discard-prompt", None),
     #[cfg(target_os = "macos")]
     ("07-save-panel", None),
@@ -297,14 +296,28 @@ fn capture(
                 "metadata_sha256": file_sha256(&scene_json)?,
             });
             if *scene == "06-discard-prompt" {
-                let alert_id = validate_alert_sheet(&observed, scene)?;
-                let mut alert =
-                    capture_mac_window(&mac_helper, directory, scene, child.0.id(), Some(alert_id));
-                if alert["status"] != "captured"
-                    || alert["capture_presentation"] != "sheet"
-                    || alert["window_id"].as_u64() != Some(u64::from(alert_id))
-                    || alert["process_id"].as_u64() != Some(u64::from(child.0.id()))
-                {
+                let mut alert = if cfg!(target_os = "macos") {
+                    let alert_id = validate_alert_sheet(&observed, scene)?;
+                    let report = capture_mac_window(
+                        &mac_helper,
+                        directory,
+                        scene,
+                        child.0.id(),
+                        Some(alert_id),
+                    );
+                    if report["status"] == "captured"
+                        && report["capture_presentation"] == "sheet"
+                        && report["window_id"].as_u64() == Some(u64::from(alert_id))
+                        && report["process_id"].as_u64() == Some(u64::from(child.0.id()))
+                    {
+                        report
+                    } else {
+                        json!({"status": "unavailable", "reason": "native alert identity did not match its request", "capture": report})
+                    }
+                } else {
+                    native_dialog::capture(root, directory, scene, child.0.id(), &observed)
+                };
+                if alert["status"] != "captured" {
                     recorded["native_window"] = alert;
                     captured.push(recorded);
                     evidence["scenes"] = json!(captured);

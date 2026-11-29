@@ -535,17 +535,7 @@ fn zip_extension(path: &Path) -> bool {
 }
 
 fn display_label(name: &OsStr) -> String {
-    if let Some(name) = name.to_str() {
-        return arcforge_core::archive::escape_display(name);
-    }
-    // Debug formatting escapes non-Unicode native bytes/code units. It is used
-    // only for presentation; opening/navigation always retains the PathBuf.
-    let escaped = format!("{name:?}");
-    escaped
-        .strip_prefix('"')
-        .and_then(|value| value.strip_suffix('"'))
-        .unwrap_or(&escaped)
-        .to_owned()
+    super::native_path::display(Path::new(name))
 }
 
 #[cfg(test)]

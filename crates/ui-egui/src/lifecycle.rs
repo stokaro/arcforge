@@ -153,14 +153,6 @@ impl Prompt {
             Self::Discard { .. } => Some(DISCARD),
             Self::Revert { .. } => Some(REVERT),
         };
-        // Windows message boxes take custom labels only with common controls
-        // v6, which needs an application manifest; use the standard buttons.
-        if cfg!(windows) {
-            return match affirmative {
-                None => MessageButtons::YesNoCancel,
-                Some(_) => MessageButtons::OkCancel,
-            };
-        }
         match affirmative {
             // AppKit lays out an alert's first button at the right as the
             // default, then the second; the third goes to the left. This gives
@@ -169,7 +161,8 @@ impl Prompt {
             None if cfg!(target_os = "macos") => {
                 MessageButtons::YesNoCancelCustom(SAVE.into(), CANCEL.into(), DONT_SAVE.into())
             }
-            // zenity: OK label, Cancel label, then an extra button.
+            // Windows TaskDialog and zenity: affirmative, negative, Cancel.
+            // The desktop executable embeds the Common Controls v6 manifest.
             None => MessageButtons::YesNoCancelCustom(SAVE.into(), DONT_SAVE.into(), CANCEL.into()),
             Some(label) => MessageButtons::OkCancelCustom(label.into(), CANCEL.into()),
         }
@@ -180,9 +173,9 @@ impl Prompt {
     pub(super) fn decide(self, result: &MessageDialogResult) -> Decision {
         let label = match result {
             MessageDialogResult::Custom(label) => label.as_str(),
-            // With custom labels, AppKit and zenity report every button,
-            // Escape and closing the window by label. rfd returns a plain
-            // Cancel only when the dialog could not be shown.
+            // AppKit and zenity report buttons, Escape and closing by label.
+            // TaskDialog reports Escape/close as a plain Cancel, which must
+            // continue to preserve the document on Windows.
             MessageDialogResult::Cancel if !cfg!(windows) => return Decision::Unavailable,
             MessageDialogResult::Yes => {
                 return if self == Self::SaveChanges {
@@ -215,7 +208,7 @@ impl ArchiveWorkspace {
     }
 
     /// The native alert has been presented and has not closed yet.
-    #[cfg(all(feature = "native-capture", target_os = "macos"))]
+    #[cfg(feature = "native-capture")]
     pub(super) fn alert_on_screen(&self) -> bool {
         matches!(
             self.transition,
@@ -519,8 +512,8 @@ mod tests {
         assert_eq!(save.decide(&custom(CANCEL)), Decision::Cancel);
         assert_eq!(save.decide(&MessageDialogResult::Yes), Decision::Save);
         assert_eq!(save.decide(&MessageDialogResult::No), Decision::Proceed);
-        // Windows reports its Cancel button plainly; elsewhere a plain Cancel
-        // means the dialog could not be shown.
+        // Windows reports Escape/close plainly even with custom buttons;
+        // elsewhere a plain Cancel means the dialog could not be shown.
         assert_eq!(
             save.decide(&MessageDialogResult::Cancel),
             if cfg!(windows) {
@@ -558,5 +551,22 @@ mod tests {
             };
             assert!(has_cancel, "{prompt:?}");
         }
+    }
+
+    #[test]
+    fn save_alert_labels_name_the_actions_instead_of_yes_and_no() {
+        let MessageButtons::YesNoCancelCustom(first, second, third) = Prompt::SaveChanges.buttons()
+        else {
+            panic!("save alert must label its three actions");
+        };
+        assert_eq!(first, SAVE);
+        assert_eq!(
+            (second.as_str(), third.as_str()),
+            if cfg!(target_os = "macos") {
+                (CANCEL, DONT_SAVE)
+            } else {
+                (DONT_SAVE, CANCEL)
+            }
+        );
     }
 }

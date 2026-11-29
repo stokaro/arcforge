@@ -1,5 +1,5 @@
 use std::collections::{BTreeMap, BTreeSet, VecDeque};
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
 use arcforge_core::archive::{
@@ -752,6 +752,7 @@ impl ArchiveWorkspace {
     pub(super) fn apply_save(
         &mut self,
         report: EditReport,
+        path: &Path,
         view: Result<(Arc<PreparedDocument>, Vec<ViewRow>), arcforge_core::archive::ArchiveError>,
     ) {
         // The save wrote any typed comment; the editor was disabled meanwhile.
@@ -767,11 +768,14 @@ impl ArchiveWorkspace {
                 self.install_document(document, rows, String::new(), ViewMode::Outline);
                 self.status = saved_status(&name, &report);
                 self.error = (!report.post_commit_warnings.is_empty())
-                    .then(|| report.post_commit_warnings.join(" "));
+                    .then(|| super::escape_display(&report.post_commit_warnings.join(" ")));
             }
             Err(error) => {
-                self.status = format!("Saved {}", super::bounded_display(&report.destination));
-                self.error = Some(format!("Could not display the saved archive: {error}"));
+                self.status = format!("Saved {}", super::native_path::bounded(path));
+                self.error = Some(format!(
+                    "Could not display the saved archive: {}",
+                    super::native_path::archive_error(&error)
+                ));
             }
         }
     }
