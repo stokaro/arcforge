@@ -64,7 +64,7 @@ After a move the window opens the archive from its new path, and Open Recent poi
 
 ### When a file does not open
 
-When a file does not open, ArcForge reads its first and last bytes to say why, whatever its extension, and asks in the platform's own alert: an AppKit sheet on macOS, a task dialog on Windows and zenity on Linux. The question names the case:
+When a file does not open, ArcForge reads its first and last bytes to say why, whatever its extension, and asks in the platform's own alert: an AppKit sheet on macOS, a task dialog on Windows and a GNOME message dialog on Linux. The question names the case:
 
 | Case | Example question | Offered |
 | --- | --- | --- |
@@ -95,11 +95,11 @@ A test that finds nothing wrong says so in the status bar, for example “Tested
 
 The alert ends with OK, its default. The Windows task dialog lists the entries and their reasons under **See details**. The action selects the entries in the list and opens the folders they are in, and the inspector shows each entry's result, such as “Damaged: the CRC32 does not match”. A result belongs to the version of the archive it tested: opening the archive again, Revert to Saved, a staged edit, a save or a change to the file on disk drops it. While the alert is open, Test Archive is unavailable.
 
-Escape and the close button choose OK on Windows and in the zenity alert. AppKit gives Escape only to a button named Cancel, so on macOS the alert closes with Return or a click.
+Escape and the close button choose OK on Windows and Linux. AppKit gives Escape only to a button named Cancel, so on macOS the alert closes with Return or a click.
 
 A listing from Scan for Entries can be tested too. Its entries are checked against their own headers, and even when all of them are intact the result says the archive is still damaged, because its directory is missing.
 
-Windows shows the error or warning icon in alerts that report a problem, and none in a question such as the unsaved-changes alert, following the Windows guidelines. The zenity alert on Linux shows its error or warning icon for the same alerts and its question icon for questions. macOS alerts keep the application icon, which is what AppKit shows for every alert that does not risk data loss.
+Windows shows the error or warning icon in alerts that report a problem, and none in a question such as the unsaved-changes alert, following the Windows guidelines. The GNOME message dialog on Linux has no icon, as the GNOME guidelines and libadwaita intend; the zenity fallback shows its error or warning icon for the same alerts and its question icon for questions. macOS alerts keep the application icon, which is what AppKit shows for every alert that does not risk data loss.
 
 ### Help
 
@@ -325,7 +325,7 @@ Each file is compressed with Deflate when that makes it smaller and stored other
 
 **Delete Selected** stages removal of the selected files or complete folders. Delete or Backspace works in the archive table. Through the CLI, pass explicit entry IDs for deletion, including each descendant of a removed folder. A folder operation uses one Undo/Redo step. Pending rename or move, deletion and new-folder counts appear in the status bar. On Windows and Linux the window title starts with `*` while edits are staged; on macOS the close button shows the edited dot.
 
-Opening another archive, Close Archive, closing the window and Quit all go through one decision when edits are staged. A native alert asks **Save**, **Don't Save** or **Cancel**: an AppKit sheet on the window on macOS; on Windows a task dialog owned by the window, with the question as its main instruction, no icon, and Alt+S and Alt+N for Save and Don't Save; on Linux a zenity alert with Cancel, Don't Save and Save from left to right, whose heading is the question in zenity 4 (zenity 3 puts it in the body). Return chooses Save on Windows; in an alert that loses data it chooses Cancel. Save runs the ordinary save first and continues the transition once, after it succeeds; a failed or cancelled save, or a cancelled Save panel, keeps the document and drops the transition. While the alert or its save is pending, repeated close events, Quit and a second Open are ignored rather than asked again. If the archive changed on disk, so that it cannot be saved, the alert offers **Discard Changes** or **Cancel** instead. When the alert cannot be shown (on Linux without `zenity`), ArcForge says so and keeps the document; repeating the action without new edits discards them.
+Opening another archive, Close Archive, closing the window and Quit all go through one decision when edits are staged. A native alert asks **Save**, **Don't Save** or **Cancel**: an AppKit sheet on the window on macOS; on Windows a task dialog owned by the window, with the question as its main instruction, no icon, and Alt+S and Alt+N for Save and Don't Save; on Linux a libadwaita message dialog attached to the window, with the question as its heading and Cancel, Don't Save (in the destructive style) and Save (the suggested action) from left to right. Return chooses Save on Windows; in an alert that loses data it chooses Cancel. Save runs the ordinary save first and continues the transition once, after it succeeds; a failed or cancelled save, or a cancelled Save panel, keeps the document and drops the transition. While the alert or its save is pending, repeated close events, Quit and a second Open are ignored rather than asked again. If the archive changed on disk, so that it cannot be saved, the alert offers **Discard Changes** or **Cancel** instead. On Linux the dialog comes from the `arcforge-alert-gtk` helper next to the application; without GTK 4 and libadwaita it falls back to a zenity question, which is not attached to the window. When the alert cannot be shown at all (on Linux without the helper's libraries and without `zenity`), ArcForge says so and keeps the document; repeating the action without new edits discards them.
 
 **Revert to Saved** (File menu on macOS, Archive menu on Windows and Linux) reloads the archive from disk. With staged edits it asks Revert or Cancel first. The document, its staged edits and its undo history stay until the reload succeeds; a failed reload keeps all of them and reports the error. The status says whether the file on disk had changed after it was opened.
 

@@ -77,6 +77,9 @@ pub struct NativeAlert {
     pub actions: Vec<AlertAction>,
     /// The choice loses changes, so Return must not choose it.
     pub loses_data: bool,
+    /// The action that discards the user's work, such as Don't Save, for a
+    /// platform that marks it: GNOME draws it in the destructive style.
+    pub destructive: Option<usize>,
     pub kind: AlertKind,
     pub dismiss: Dismiss,
     /// The View > Appearance choice. AppKit sheets follow the window by
@@ -96,9 +99,26 @@ pub enum NativeAlertAnswer {
 
 pub type NativeAlertFuture = Pin<Box<dyn Future<Output = NativeAlertAnswer> + Send>>;
 
+/// The window an alert belongs to. A Wayland surface can only be named to
+/// another process with its display, so both handles travel together.
+#[derive(Clone, Copy, Debug, Default)]
+pub struct AlertParent {
+    pub window: Option<RawWindowHandle>,
+    pub display: Option<raw_window_handle::RawDisplayHandle>,
+}
+
+impl AlertParent {
+    /// The handles of `window`, those it can give.
+    pub fn of<W: HasWindowHandle + HasDisplayHandle + ?Sized>(window: &W) -> Self {
+        Self {
+            window: window.window_handle().ok().map(|handle| handle.as_raw()),
+            display: window.display_handle().ok().map(|handle| handle.as_raw()),
+        }
+    }
+}
+
 /// Shows a [`NativeAlert`] attached to the window, if the handle is given.
-pub type NativeAlertPresenter =
-    Box<dyn FnMut(NativeAlert, Option<RawWindowHandle>) -> NativeAlertFuture>;
+pub type NativeAlertPresenter = Box<dyn FnMut(NativeAlert, AlertParent) -> NativeAlertFuture>;
 
 #[derive(Default)]
 struct AnswerSlot {
@@ -357,6 +377,8 @@ impl Prompt {
             actions,
             // Saving loses nothing; discarding and reverting do.
             loses_data: self != Self::SaveChanges,
+            // Don't Save, Discard and Revert each drop the staged edits.
+            destructive: Some(usize::from(self == Self::SaveChanges)),
             kind: if self == Self::SaveChanges {
                 AlertKind::Question
             } else {
@@ -679,10 +701,7 @@ impl ArchiveWorkspace {
                     appearance: self.appearance,
                     ..prompt.native_alert(&name)
                 };
-                let answer = present(
-                    alert,
-                    parent.window_handle().ok().map(|handle| handle.as_raw()),
-                );
+                let answer = present(alert, AlertParent::of(parent));
                 Box::pin(async move {
                     let answer = answer.await;
                     if let NativeAlertAnswer::Unavailable(reason) = &answer {
@@ -799,10 +818,7 @@ pub(super) fn present_alert<W: HasWindowHandle + HasDisplayHandle + ?Sized>(
     parent: &W,
 ) -> Option<NativeAlertFuture> {
     if let Some(present) = presenter {
-        return Some(present(
-            alert,
-            parent.window_handle().ok().map(|handle| handle.as_raw()),
-        ));
+        return Some(present(alert, AlertParent::of(parent)));
     }
     let buttons = rfd_buttons(&alert)?;
     // AppKit shows the title in bold and the description below; its alert
@@ -841,6 +857,7 @@ mod tests {
                 })
                 .collect(),
             loses_data: false,
+            destructive: None,
             kind: AlertKind::Error,
             dismiss,
             appearance: arcforge_core::settings::Appearance::System,

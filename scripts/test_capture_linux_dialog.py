@@ -1,4 +1,4 @@
-"""The native alert observer must never accept an unrelated zenity process."""
+"""The native alert observer must never accept an unrelated alert process."""
 
 import io
 from pathlib import Path
@@ -17,17 +17,17 @@ class ZenityOwnershipTests(unittest.TestCase):
     def inspect(self, identity, command=b"zenity\0--question\0--title\0ArcForge\0"):
         with patch.object(capture, "process_identity", return_value=identity), \
                 patch.object(Path, "open", return_value=io.BytesIO(command)):
-            return capture.zenity_identity(42, self.app)
+            return capture.alert_identity(42, self.app)
 
     def test_accepts_the_direct_question_child(self):
         self.assertEqual(self.inspect(self.child), self.child)
 
     def test_rejects_another_applications_zenity(self):
-        with self.assertRaisesRegex(capture.CaptureError, "direct zenity child"):
+        with self.assertRaisesRegex(capture.CaptureError, "direct alert child"):
             self.inspect({**self.child, "parent_pid": 99})
 
     def test_rejects_another_executable_with_the_same_parent(self):
-        with self.assertRaisesRegex(capture.CaptureError, "direct zenity child"):
+        with self.assertRaisesRegex(capture.CaptureError, "direct alert child"):
             self.inspect({**self.child, "executable": "/usr/bin/other-dialog"})
 
     def test_rejects_file_choosers_and_question_text_inside_an_argument(self):
@@ -38,6 +38,19 @@ class ZenityOwnershipTests(unittest.TestCase):
     def test_rejects_unbounded_command_lines(self):
         with self.assertRaisesRegex(capture.CaptureError, "bounded question"):
             self.inspect(self.child, b"zenity\0--question\0" + b"x" * 8192)
+
+    def test_accepts_the_gtk_helper_installed_next_to_the_application(self):
+        helper = {**self.child, "executable": "/build/arcforge-alert-gtk"}
+        command = b"arcforge-alert-gtk\0--heading=Save?\0--body=\0"
+        self.assertEqual(self.inspect(helper, command), helper)
+
+    def test_rejects_a_gtk_helper_elsewhere_or_without_a_question(self):
+        command = b"arcforge-alert-gtk\0--heading=Save?\0"
+        with self.assertRaisesRegex(capture.CaptureError, "direct alert child"):
+            self.inspect({**self.child, "executable": "/tmp/arcforge-alert-gtk"}, command)
+        with self.assertRaisesRegex(capture.CaptureError, "question dialog"):
+            self.inspect({**self.child, "executable": "/build/arcforge-alert-gtk"},
+                         b"arcforge-alert-gtk\0--body=--heading=x\0")
 
 
 class ZenityCancellationTests(unittest.TestCase):
@@ -72,7 +85,7 @@ class ZenityCancellationTests(unittest.TestCase):
 
     def cancel_after_exit(self):
         with patch.object(capture, "process_identity", return_value=self.session.app), \
-                patch.object(capture, "zenity_identity", side_effect=FileNotFoundError("zenity exited")), \
+                patch.object(capture, "alert_identity", side_effect=FileNotFoundError("zenity exited")), \
                 patch.object(capture.time, "sleep"), \
                 patch.object(capture.time, "monotonic", side_effect=[0, 1, 2]):
             return self.session.cancel(self.window, {})
@@ -91,7 +104,7 @@ class ZenityCancellationTests(unittest.TestCase):
     def test_process_disappearance_alone_is_not_window_closure(self):
         self.window.get_attributes.return_value = SimpleNamespace(map_state=2)
         with patch.object(capture, "process_identity", return_value=self.session.app), \
-                patch.object(capture, "zenity_identity", side_effect=FileNotFoundError("zenity exited")), \
+                patch.object(capture, "alert_identity", side_effect=FileNotFoundError("zenity exited")), \
                 patch.object(capture.time, "sleep"), \
                 patch.object(capture.time, "monotonic", side_effect=[0, 1, 6]):
             with self.assertRaisesRegex(capture.CaptureError, "did not close"):
@@ -100,7 +113,7 @@ class ZenityCancellationTests(unittest.TestCase):
     def test_reused_process_identity_is_still_rejected(self):
         self.window.get_attributes.return_value = SimpleNamespace(map_state=2)
         with patch.object(capture, "process_identity", return_value=self.session.app), \
-                patch.object(capture, "zenity_identity", return_value={**self.session.backend, "start_ticks": "12"}):
+                patch.object(capture, "alert_identity", return_value={**self.session.backend, "start_ticks": "12"}):
             with self.assertRaisesRegex(capture.CaptureError, "identity changed"):
                 self.session.cancel(self.window, {})
 
@@ -113,13 +126,24 @@ class ZenityCancellationTests(unittest.TestCase):
     def verify_with_type(self, window_type):
         self.session.property = Mock(return_value=[window_type])
         with patch.object(capture, "process_identity", return_value=self.session.app), \
-                patch.object(capture, "zenity_identity", return_value=self.session.backend):
+                patch.object(capture, "alert_identity", return_value=self.session.backend):
             return self.session.verify_owner(self.window)
 
     def test_a_gtk4_question_without_a_transient_parent_is_accepted(self):
         # zenity 4 has no transient parent, so GTK 4 gives it the normal type.
         self.assertIs(self.verify_with_type(5), self.parent)
         self.assertIs(self.verify_with_type(1), self.parent)
+
+    def test_the_gtk_helper_must_be_a_transient_dialog(self):
+        # The helper sets the transient parent and the dialog type itself, so
+        # neither the owner-window search nor the normal type applies to it.
+        self.session.backend = {**self.session.backend, "executable": "/build/arcforge-alert-gtk"}
+        with self.assertRaisesRegex(capture.CaptureError, "not transient"):
+            self.verify_with_type(1)
+        self.window.get_wm_transient_for.return_value = self.parent
+        self.assertIs(self.verify_with_type(1), self.parent)
+        with self.assertRaisesRegex(capture.CaptureError, "not identified as a native dialog"):
+            self.verify_with_type(5)
 
     def test_other_window_types_are_rejected(self):
         with self.assertRaisesRegex(capture.CaptureError, "not identified as a native dialog"):
@@ -152,7 +176,7 @@ class ZenityCancellationTests(unittest.TestCase):
 
     def test_missing_backend_is_rejected_outside_cancellation(self):
         with patch.object(capture, "process_identity", return_value=self.session.app), \
-                patch.object(capture, "zenity_identity", side_effect=FileNotFoundError("zenity exited")):
+                patch.object(capture, "alert_identity", side_effect=FileNotFoundError("zenity exited")):
             with self.assertRaises(FileNotFoundError):
                 self.session.verify_owner(self.window)
 

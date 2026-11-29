@@ -7,6 +7,7 @@ mod edits;
 mod extract_into;
 mod filename_review;
 mod filesystem;
+pub mod gtk_alert;
 mod help;
 mod jobs;
 mod lifecycle;
@@ -34,8 +35,8 @@ pub use relocation::{MOVE_TO_TRASH, MoveTarget, Place};
 pub use row_menu::{ContextMenu, MenuCommand, MenuEntry};
 
 pub use lifecycle::{
-    AlertAction, AlertKind, Dismiss, NativeAlert, NativeAlertAnswer, NativeAlertFuture,
-    NativeAlertPresenter, answer_on_thread,
+    AlertAction, AlertKind, AlertParent, Dismiss, NativeAlert, NativeAlertAnswer,
+    NativeAlertFuture, NativeAlertPresenter, answer_on_thread,
 };
 
 #[cfg(feature = "native-capture")]

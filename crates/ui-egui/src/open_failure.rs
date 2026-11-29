@@ -73,6 +73,7 @@ impl OpenFailed {
             details: Some(self.diagnosis.technical.clone()),
             actions: actions.iter().map(|action| action.alert_action()).collect(),
             loses_data: false,
+            destructive: None,
             kind: AlertKind::Error,
             dismiss: Dismiss::Cancel,
             appearance,

@@ -1,0 +1,136 @@
+//! The libadwaita message dialog and its tie to the ArcForge window.
+
+use std::cell::RefCell;
+use std::rc::Rc;
+
+use adw::prelude::*;
+use gtk::glib;
+use x11rb::connection::Connection as _;
+use x11rb::protocol::xproto::{AtomEnum, ConnectionExt as _, PropMode};
+use x11rb::wrapper::ConnectionExt as _;
+
+use crate::request::{Appearance, ColorScheme, Parent, Request};
+
+/// Show the dialog and return the chosen response's ID. An error means the
+/// dialog was never shown.
+pub fn ask(request: &Request) -> Result<String, String> {
+    // The window class on X11 and the application ID on Wayland, which
+    // window managers and screen readers use to name the process.
+    glib::set_prgname(Some("arcforge-alert-gtk"));
+    glib::set_application_name("ArcForge");
+    adw::init().map_err(|error| format!("GTK could not start: {error}"))?;
+    match request.color_scheme {
+        ColorScheme::System => {}
+        ColorScheme::Light => {
+            adw::StyleManager::default().set_color_scheme(adw::ColorScheme::ForceLight);
+        }
+        ColorScheme::Dark => {
+            adw::StyleManager::default().set_color_scheme(adw::ColorScheme::ForceDark);
+        }
+    }
+    let dialog = adw::MessageDialog::new(
+        gtk::Window::NONE,
+        Some(&request.heading),
+        Some(&request.body),
+    );
+    for response in &request.responses {
+        dialog.add_response(&response.id, &response.label);
+        dialog.set_response_appearance(
+            &response.id,
+            match response.appearance {
+                Appearance::Default => adw::ResponseAppearance::Default,
+                Appearance::Suggested => adw::ResponseAppearance::Suggested,
+                Appearance::Destructive => adw::ResponseAppearance::Destructive,
+            },
+        );
+    }
+    dialog.set_default_response(request.default.as_deref());
+    dialog.set_close_response(&request.close);
+    dialog.set_modal(true);
+    // The dialog draws no title bar; window lists and screen readers still
+    // name the window.
+    dialog.set_title(Some("ArcForge"));
+
+    let main_loop = glib::MainLoop::new(None, false);
+    let chosen = Rc::new(RefCell::new(None));
+    dialog.connect_response(None, {
+        let main_loop = main_loop.clone();
+        let chosen = chosen.clone();
+        move |_, response| {
+            *chosen.borrow_mut() = Some(response.to_owned());
+            main_loop.quit();
+        }
+    });
+    if let Some(parent) = &request.parent {
+        // The surface exists once the window is realized, before it is
+        // shown, so the window manager sees the parent when it maps.
+        gtk::prelude::WidgetExt::realize(&dialog);
+        if let Err(error) = attach(&dialog, parent) {
+            // An alert without a parent still asks its question.
+            eprintln!("arcforge-alert-gtk: not attached to the window: {error}");
+        }
+    }
+    dialog.present();
+    main_loop.run();
+    // The loop ends only with a response; closing the window gives the
+    // close response.
+    chosen
+        .take()
+        .ok_or_else(|| "the dialog closed without a response".to_owned())
+}
+
+/// Make the dialog transient for the ArcForge window.
+fn attach(dialog: &adw::MessageDialog, parent: &Parent) -> Result<(), String> {
+    let surface = dialog.surface().ok_or("the dialog has no surface")?;
+    match parent {
+        Parent::X11(window) => {
+            let surface = surface
+                .downcast::<gdk4_x11::X11Surface>()
+                .map_err(|_| "the parent is an X11 window, but GTK is not on X11")?;
+            let dialog_window = u32::try_from(surface.xid())
+                .map_err(|_| "the dialog's window ID is out of range")?;
+            // GDK has no call to name a window of another process as the
+            // parent, so the properties are set on a connection of our own.
+            // Without a parent it knows, GDK also leaves the window type
+            // "normal"; window managers center a dialog on its parent and
+            // keep it above it only when the type says it is one.
+            let x11 = |error: &dyn std::fmt::Display| format!("X11: {error}");
+            let (connection, _) = x11rb::connect(None).map_err(|error| x11(&error))?;
+            let atom = |name: &[u8]| -> Result<u32, String> {
+                Ok(connection
+                    .intern_atom(false, name)
+                    .map_err(|error| x11(&error))?
+                    .reply()
+                    .map_err(|error| x11(&error))?
+                    .atom)
+            };
+            let window_type = atom(b"_NET_WM_WINDOW_TYPE")?;
+            let dialog_type = atom(b"_NET_WM_WINDOW_TYPE_DIALOG")?;
+            for (property, kind, value) in [
+                (
+                    u32::from(AtomEnum::WM_TRANSIENT_FOR),
+                    AtomEnum::WINDOW,
+                    *window,
+                ),
+                (window_type, AtomEnum::ATOM, dialog_type),
+            ] {
+                connection
+                    .change_property32(PropMode::REPLACE, dialog_window, property, kind, &[value])
+                    .map_err(|error| x11(&error))?
+                    .check()
+                    .map_err(|error| x11(&error))?;
+            }
+            connection.flush().map_err(|error| x11(&error))
+        }
+        Parent::Wayland(handle) => {
+            let toplevel = surface
+                .downcast::<gdk4_wayland::WaylandToplevel>()
+                .map_err(|_| "the parent is a Wayland surface, but GTK is not on Wayland")?;
+            if toplevel.set_transient_for_exported(handle) {
+                Ok(())
+            } else {
+                Err("the compositor does not import window handles".into())
+            }
+        }
+    }
+}

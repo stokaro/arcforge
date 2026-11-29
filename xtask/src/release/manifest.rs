@@ -31,6 +31,16 @@ impl Target {
         format!("{}.evidence.json", self.stem())
     }
 
+    /// Executables installed next to the GUI: on Linux, the GTK alert
+    /// helper (#172), which ArcForge finds beside its own executable.
+    pub fn helpers(&self) -> &'static [&'static str] {
+        if self.target.contains("linux") {
+            &["arcforge-alert-gtk"]
+        } else {
+            &[]
+        }
+    }
+
     pub fn asset_names(&self) -> [String; 3] {
         [
             self.filename(),

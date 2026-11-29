@@ -4,7 +4,7 @@
 
 Use the pinned **Rust 1.100.1** toolchain from `rust-toolchain.toml`. Commit `Cargo.lock` and use locked dependencies for repeatable local and CI builds. Install the native linker, SDK, and desktop development libraries required by the target platform; these are separate from the Rust toolchain.
 
-Linux desktop builds need the window-system development dependencies used by egui/eframe. The CLI and core can be developed without launching a desktop session. CI defines the packages installed for its tested Linux environment; keep that list synchronized with changes to the UI backend.
+Linux desktop builds need the window-system development dependencies used by egui/eframe. The GTK alert helper, `arcforge-alert-gtk`, also needs GTK 4 and libadwaita 1.2 or later with their development files (`libgtk-4-dev` and `libadwaita-1-dev` on Debian and Ubuntu). The CLI and core can be developed without launching a desktop session. CI defines the packages installed for its tested Linux environment; keep that list synchronized with changes to the UI backend.
 
 ### Linux native file panels at runtime
 
@@ -13,14 +13,18 @@ The desktop uses pinned `rfd` 0.18.0 with the `xdg-portal` backend. Open and ext
 - The `libdbus-1` runtime library, a session D-Bus, `xdg-desktop-portal`, and a desktop portal backend that implements **FileChooser**, such as the GTK, GNOME, or KDE backend.
 - The `zenity` executable on the application's `PATH`, which `rfd` uses when its portal request fails.
 
-The unsaved-changes question (Save, Don't Save or Cancel when leaving staged edits) always uses `zenity`: the portal has no message-dialog interface. Without `zenity` ArcForge cannot ask: it keeps the archive or window open and says that the question needs `zenity`. Repeating the same action (closing the window again, for example) then discards the staged edits; any new edit in between makes ArcForge try to ask again.
+Document alerts (the unsaved-changes question with Save, Don't Save or Cancel, the revert and discard questions, and the reports after Test Archive or a failed open) are shown by `arcforge-alert-gtk`, a helper installed next to the `arcforge` executable. The portal has no message-dialog interface, so the helper runs as a process of its own and shows a libadwaita message dialog that is modal and transient for the ArcForge window, with the buttons in the GNOME order and styles. ArcForge names its window to the helper as `x11:WINDOW` under X11, or exports it through the `xdg-foreign` protocol (via ashpd) under Wayland. A development build finds the helper next to its own executable when it was built in the same target directory, or at the path in `ARCFORGE_ALERT_GTK`.
+
+The helper needs the GTK 4 and libadwaita runtime libraries (`libgtk-4-1` and `libadwaita-1-0`). When it is missing or cannot start, the alert falls back to `zenity`, which asks the same question in a window of its own, without the button styles and without belonging to the ArcForge window. Without either of them ArcForge cannot ask: it keeps the archive or window open and says that the question needs `zenity`. Repeating the same action (closing the window again, for example) then discards the staged edits; any new edit in between makes ArcForge try to ask again.
+
+The X11 path is verified in CI (Xvfb with Openbox): the dialog is transient for the ArcForge window, carries the modal state and the dialog window type, and is centered on it. **The Wayland path is not verified**: no CI job or local session runs a Wayland compositor, so attaching the dialog to the window with an exported `xdg-foreign` handle is untested.
 
 On Windows, document alerts use the system TaskDialog with **Save**, **Don't
 Save** and **Cancel** labels. The desktop and UI-test build scripts embed the
 Common Controls v6 dependency for both supported MSVC targets. Escape and the
 window close button cancel the transition and keep the staged edits.
 
-Install/configure these through the distribution's desktop packages; the portable development archive does not supply a session bus, portal services, or `zenity`. A portal backend that only implements another interface, such as Secret, is insufficient. The [pinned upstream runtime requirements](https://docs.rs/rfd/0.18.0/rfd/#xdg-desktop-portal-backend) describe the backend choices.
+Install/configure these through the distribution's desktop packages; the portable development archive does not supply a session bus, portal services, GTK 4, libadwaita or `zenity`. A portal backend that only implements another interface, such as Secret, is insufficient. The [pinned upstream runtime requirements](https://docs.rs/rfd/0.18.0/rfd/#xdg-desktop-portal-backend) describe the backend choices.
 
 The current picker API can return `None` both for user cancellation and for backend failure. ArcForge preserves the existing document in either case and currently has no separate picker-backend error message; with neither backend usable, Open can appear to do nothing. Do not classify that as a successful cancellation test. Verify an actual file/folder panel in the application's desktop session; a successful build or rendered eframe window alone does not verify this integration.
 
@@ -95,7 +99,7 @@ The packager creates **unsigned portable development bundles** containing the de
 
 - macOS: a ZIP containing `ArcForge.app` and the headless CLI.
 - Windows: a ZIP containing the executables.
-- Linux: a `.tar.gz` containing the executables.
+- Linux: a `.tar.gz` containing the executables, with the GTK alert helper next to `arcforge`.
 
 Each bundle includes the repository documentation and applicable source-reuse notices, with a SHA-256 sidecar for the artifact. These bundles are for development testing. DMG, MSI/NSIS, AppImage, DEB/RPM, signing/notarization, automatic updates, and production installation/upgrade tests remain work in the epic. Development packaging must not require signing credentials.
 

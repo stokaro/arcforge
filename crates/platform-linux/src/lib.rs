@@ -7,10 +7,17 @@
 //! Open With reads the applications for a type from the freedesktop
 //! databases, starts one through `gio launch`, and shows the desktop's own
 //! chooser through the OpenURI portal.
+//!
+//! A dialog shown by another process (the GTK alert helper) is made
+//! transient for the ArcForge window through the window's identifier: its
+//! X11 window ID, or a handle exported with xdg-foreign on Wayland.
 
 pub mod applications;
 #[cfg(any(target_os = "linux", target_os = "freebsd"))]
 mod portal;
+mod window;
+
+pub use window::{WindowExport, export_window};
 
 pub use applications::{Application, Environment, applications_for};
 

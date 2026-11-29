@@ -172,8 +172,9 @@ fn alert_buttons(observed: &Value) -> Vec<String> {
     }
 }
 
-/// Windows captions the task dialog "ArcForge". zenity 4 makes the question
-/// its heading and window title; older zenity versions use "ArcForge".
+/// Windows and the GTK alert helper caption the alert "ArcForge". zenity 4
+/// makes the question its heading and window title; older zenity versions
+/// use "ArcForge".
 fn alert_title(value: &Value, title: &str) -> bool {
     title == "ArcForge"
         || (cfg!(target_os = "linux")
@@ -248,8 +249,9 @@ fn validate_report(
                     && value["dialog_backend"] == "xdg-desktop-portal-gtk"
                     && value["transient_for_verified"] == true)
                     || (role == "alert"
-                        && value["dialog_backend"] == "zenity"
-                        && value["parent_process_verified"] == true)) =>
+                        && value["dialog_backend"] == "arcforge-alert-gtk"
+                        && value["parent_process_verified"] == true
+                        && value["transient_for_verified"] == true)) =>
         {
             Ok(())
         }
@@ -358,12 +360,12 @@ mod tests {
             alert["dialog_backend"] = json!(if os == "windows" {
                 "TaskDialogIndirect"
             } else {
-                "zenity"
+                "arcforge-alert-gtk"
             });
             alert["button_labels"] = json!(["Save", "Don't Save", "Cancel"]);
             alert["button_ids"] = json!([100, 101, 2]);
             alert["parent_process_verified"] = json!(true);
-            alert["transient_for_verified"] = json!(false);
+            alert["transient_for_verified"] = json!(os == "linux");
             let save = alert_buttons(&json!({}));
             let validate = |value: &Value| {
                 validate_report(value, 41, "ArcForge", [800, 600], os, "alert", &save)
@@ -375,6 +377,16 @@ mod tests {
             );
             for (key, value) in [
                 ("dialog_backend", json!("unrelated-dialog")),
+                // A capture of the zenity fallback means the helper did
+                // not start: the evidence has to show the GTK alert.
+                (
+                    "dialog_backend",
+                    json!(if os == "linux" {
+                        "zenity"
+                    } else {
+                        "unrelated-dialog"
+                    }),
+                ),
                 ("parent_process_id", json!(43)),
                 ("title", json!("Other")),
                 ("window_role", json!("save-panel")),
@@ -386,6 +398,9 @@ mod tests {
             if os == "windows" {
                 alert["button_labels"] = json!(["Yes", "No", "Cancel"]);
             } else {
+                let mut detached = alert.clone();
+                detached["transient_for_verified"] = json!(false);
+                assert!(validate(&detached).is_err());
                 alert["parent_process_verified"] = json!(false);
             }
             assert!(validate(&alert).is_err());

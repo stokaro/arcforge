@@ -35,6 +35,9 @@ pub fn run(root: &Path, options: &Options) -> Result<()> {
         "-p",
         "arcforge-cli",
     ]);
+    for helper in delivery.helpers() {
+        build.args(["-p", helper]);
+    }
     crate::run(&mut build)?;
 
     let metadata = crate::metadata(root, true)?;
@@ -66,6 +69,11 @@ pub fn run(root: &Path, options: &Options) -> Result<()> {
             staging.join(&delivery.cli)
         };
         copy_file(&source, &destination)?;
+    }
+    for helper in delivery.helpers() {
+        let source = binary_dir.join(format!("{helper}{suffix}"));
+        verify_binary(&source, &target)?;
+        copy_file(&source, &staging.join(format!("{helper}{suffix}")))?;
     }
     if target.contains("apple") {
         let app = staging.join("ArcForge.app/Contents");
@@ -221,7 +229,13 @@ fn files(root: &Path) -> Result<Vec<PathBuf>> {
 fn mode(path: &Path) -> u32 {
     if matches!(
         path.file_name().and_then(|name| name.to_str()),
-        Some("arcforge" | "arcforge-cli" | "arcforge.exe" | "arcforge-cli.exe")
+        Some(
+            "arcforge"
+                | "arcforge-cli"
+                | "arcforge.exe"
+                | "arcforge-cli.exe"
+                | "arcforge-alert-gtk"
+        )
     ) {
         0o755
     } else {

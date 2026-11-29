@@ -3,8 +3,8 @@
 use arcforge_ui_egui::ArchiveWorkspace;
 
 /// Ask document questions with ArcForge's own platform dialog: the Windows
-/// task dialog, or zenity laid out as a GNOME alert. macOS keeps rfd's AppKit
-/// sheet. Open With lists the platform's applications.
+/// task dialog, or on Linux the libadwaita dialog of ArcForge's GTK helper
+/// (zenity when the helper is missing). macOS keeps rfd's AppKit sheet. Open With lists the platform's applications.
 pub(crate) fn install_alerts(workspace: &mut ArchiveWorkspace) {
     crate::applications::install(workspace);
     crate::applications::install_desktop(workspace);
@@ -14,8 +14,18 @@ pub(crate) fn install_alerts(workspace: &mut ArchiveWorkspace) {
         // Context menus are Win32 popup menus, shown in `after_frame`.
         workspace.set_native_context_menus(true);
     }
+    // The GNOME alert of ArcForge's GTK helper, transient for this window;
+    // zenity where the helper is not installed or cannot start.
     #[cfg(any(target_os = "linux", target_os = "freebsd"))]
-    workspace.set_native_alerts(arcforge_ui_egui::zenity::presenter());
+    workspace.set_native_alerts(arcforge_ui_egui::gtk_alert::presenter(|parent| {
+        let export =
+            arcforge_platform_linux::export_window(&parent.window?, parent.display.as_ref())?;
+        Some(arcforge_ui_egui::gtk_alert::Parent {
+            identifier: export.identifier(),
+            // The Wayland handle is valid while the export lives.
+            keep: Some(Box::new(export)),
+        })
+    }));
     #[cfg(not(any(windows, target_os = "linux", target_os = "freebsd")))]
     let _ = workspace;
 }
@@ -24,7 +34,7 @@ pub(crate) fn install_alerts(workspace: &mut ArchiveWorkspace) {
 mod windows_alerts {
     use arcforge_platform_windows::{Alert, AlertIcon, Answer, show_alert};
     use arcforge_ui_egui::{
-        AlertKind, NativeAlert, NativeAlertAnswer, NativeAlertFuture, answer_on_thread,
+        AlertKind, AlertParent, NativeAlert, NativeAlertAnswer, NativeAlertFuture, answer_on_thread,
     };
     use raw_window_handle::RawWindowHandle;
 
@@ -37,11 +47,8 @@ mod windows_alerts {
         }
     }
 
-    pub(super) fn present(
-        alert: NativeAlert,
-        parent: Option<RawWindowHandle>,
-    ) -> NativeAlertFuture {
-        let owner = match parent {
+    pub(super) fn present(alert: NativeAlert, parent: AlertParent) -> NativeAlertFuture {
+        let owner = match parent.window {
             Some(RawWindowHandle::Win32(handle)) => Some(handle.hwnd.get()),
             _ => None,
         };

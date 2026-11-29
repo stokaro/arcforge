@@ -223,6 +223,9 @@ fn inspect_package(
     for relative in [&target.cli, &target.gui] {
         crate::package::verify_binary(&directory.0.join(relative), &target.target)?;
     }
+    for helper in target.helpers() {
+        crate::package::verify_binary(&directory.0.join(helper), &target.target)?;
+    }
     for filename in ["LICENSE", "NOTICE", "THIRD_PARTY_NOTICES.md", "README.md"] {
         same_file(&root.join(filename), &directory.0.join(filename))?;
     }
@@ -287,6 +290,7 @@ fn verify_bundle_inventory(root: &Path, delivered: &Path, target: &Target) -> Re
         &target.gui,
     ]
     .into_iter()
+    .chain(target.helpers().iter().copied())
     .map(str::to_owned)
     .collect();
     for relative in ["docs", "licenses"] {

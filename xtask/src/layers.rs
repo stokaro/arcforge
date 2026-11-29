@@ -33,6 +33,7 @@ fn layer(name: &str) -> Option<u8> {
         | "arcforge-platform-macos"
         | "arcforge-platform-windows"
         | "arcforge-platform-linux"
+        | "arcforge-alert-gtk"
         | "arcforge-cli" => Some(1),
         "arcforge" => Some(2),
         "xtask" => Some(3),
@@ -45,14 +46,17 @@ fn headless(name: &str) -> bool {
 }
 
 fn is_ui(name: &str) -> bool {
-    matches!(name, "egui" | "eframe" | "winit" | "rfd")
-        || name.starts_with("egui_")
+    matches!(
+        name,
+        "egui" | "eframe" | "winit" | "rfd" | "gtk4" | "libadwaita"
+    ) || name.starts_with("egui_")
         || matches!(
             name,
             "arcforge-ui-egui"
                 | "arcforge-platform-macos"
                 | "arcforge-platform-windows"
                 | "arcforge-platform-linux"
+                | "arcforge-alert-gtk"
                 | "objc2-app-kit"
         )
 }
@@ -282,7 +286,7 @@ mod tests {
     fn finds_renamed_transitive_ui_dependencies_in_all_edge_kinds_and_targets() {
         for head in ["arcforge-core", "arcforge-cli"] {
             for kind in ["normal", "dev", "build"] {
-                for ui in ["egui", "eframe", "winit", "rfd"] {
+                for ui in ["egui", "eframe", "winit", "rfd", "gtk4", "libadwaita"] {
                     let metadata =
                         fixture(&[head], &[(head, "bridge", kind), ("bridge", ui, "normal")]);
                     assert!(

@@ -92,7 +92,7 @@ macOS-specific.
 | `46-test-damaged-alert-native-window.png` (all OSes) | None | Opening `Damaged.zip`, which the harness derives from the demo archive by inverting one byte in the middle of `Documents/Guide.txt`'s data, and choosing Test Archive presents the native alert “Damaged.zip” has a damaged entry. with Select Damaged Entries and OK; the readiness record names the entry in the details, the error kind (the icon the Windows task dialog shows) and OK as the last button, and the harness captures the alert and answers OK |
 | `04-open-panel-native-window.png` (macOS) | None | Actual owned `NSOpenPanel`, active native picker and verified window identity |
 | `client/05-staged-delete.png` | None | Original document with a staged rename and image deletion |
-| `06-discard-prompt-native-window.png` (all OSes) | None | Close Archive with staged edits presents the native unsaved-changes alert. The harness captures the owned AppKit sheet, Windows TaskDialog or direct zenity child and answers Cancel; the next scene requires both edits to remain staged |
+| `06-discard-prompt-native-window.png` (all OSes) | None | Close Archive with staged edits presents the native unsaved-changes alert. The harness captures the owned AppKit sheet, Windows TaskDialog or the GTK alert helper's dialog and answers Cancel; the next scene requires both edits to remain staged |
 | `07-save-panel-native-window.png` (macOS) | None | Actual owned `NSSavePanel` opened for the edited ZIP |
 | `client/08-save-collision.png` | None | Save to the original path rejected with both edits still staged |
 | `client/09-saved-copy.png` | None | Clean copy open with Handbook.txt in place of Guide.txt and the selected image removed |
@@ -372,9 +372,11 @@ native listing-panel scene.
 
 For scene 06, `xtask` passes `-Kind message-box` on Windows or
 `--kind message-box` on Linux and the exact caption the application reports:
-`ArcForge` on Windows, and on Linux the question ("Do you want to save the
-changes you made to “workspace-demo.zip”?"), which zenity 4 uses as heading
-and window title (`ArcForge` with older zenity). These modes
+`ArcForge` on Windows and for the GTK alert helper on Linux. Without the
+helper the question ("Do you want to save the changes you made to
+“workspace-demo.zip”?") would be the caption, as zenity 4 uses it as heading
+and window title, but the Linux capture then fails: the evidence has to show
+the helper's dialog, not the zenity fallback. These modes
 reuse the same pixel, bounds and cancellation checks but verify alert ownership
 separately from a file chooser:
 
@@ -390,30 +392,37 @@ separately from a file chooser:
   reported. The helper records labels, automation IDs and control IDs, and
   sends `TDM_CLICK_BUTTON` for the verified Cancel control (ID 2) only.
   Standard Save dialogs retain their existing checks.
-- Linux requires a `zenity --question` process whose `/proc` parent is the
-  launched ArcForge process, the exact title and a single visible ArcForge
-  owner window. It retains process start times to detect reused PIDs. Zenity
-  need not publish `WM_TRANSIENT_FOR`; an existing transient parent must still
-  belong to ArcForge. Without one, GTK 4 gives zenity 4's question the normal
-  window type instead of the dialog type; the helper accepts that type for the
-  verified zenity child only. zenity 4 also draws its own decorations and asks
-  the window manager for none, so Openbox publishes zero frame extents; for
-  that child the helper accepts zero extents once they are published and
+- Linux requires an `arcforge-alert-gtk` process installed in the same
+  directory as the launched ArcForge executable, whose `/proc` parent is that
+  process and whose command line carries a `--heading=` argument, with the
+  exact title. Its window must name an ArcForge window in `WM_TRANSIENT_FOR`
+  and carry the dialog window type; `xtask` then requires
+  `dialog_backend: arcforge-alert-gtk` and `transient_for_verified: true`. The
+  script still recognizes the zenity fallback (a `zenity --question` child,
+  found through the single visible ArcForge window because zenity sets no
+  transient parent, and accepted with the normal window type GTK 4 gives it),
+  but `xtask` rejects a capture of it. It retains process start times to
+  detect reused PIDs. libadwaita and zenity 4 draw their own decorations and
+  ask the window manager for none, so Openbox publishes zero frame extents;
+  for an alert the script accepts zero extents once they are published and
   records `decorations: client-side`. Cancellation uses `WM_DELETE_WINDOW` on
-  that verified question only. The helper confirms ArcForge remains running
-  afterwards.
+  that verified dialog only. The script confirms ArcForge remains running
+  afterwards. The capture runs under X11 only: the Wayland path, where
+  ArcForge exports its window through `xdg-foreign`, is not verified.
 - On both systems an alert PNG may be as small as 240 by 100 pixels, against
   320 by 240 for windows and file panels; the Windows TaskDialog is 446 by
   148 at 96 DPI.
 
 The Windows app and UI-test executables embed a Common Controls v6 dependency;
-both supported Windows targets use MSVC. The GTK capture session installs
-`zenity` in addition to the FileChooser portal. This harness does not establish
+both supported Windows targets use MSVC. The GTK capture session builds
+`arcforge-alert-gtk` next to the capture binary and installs `zenity` in
+addition to the FileChooser portal. This harness does not establish
 Windows 10 or 11 runtime coverage until the corresponding native runner has
 executed it; each capture record remains authoritative for the tested OS build.
 
 Primary contracts: [rfd 0.18.0 TaskDialog implementation](https://github.com/PolyMeilex/rfd/blob/1668843402402c0b0942e900f6a1720b7b73e845/src/backend/win_cid/message_dialog.rs),
 [rfd zenity question](https://github.com/PolyMeilex/rfd/blob/1668843402402c0b0942e900f6a1720b7b73e845/src/backend/linux/zenity.rs),
+[libadwaita `AdwMessageDialog`](https://gnome.pages.gitlab.gnome.org/libadwaita/doc/1.2/class.MessageDialog.html),
 and [Windows `TDM_CLICK_BUTTON`](https://learn.microsoft.com/en-us/windows/win32/controls/tdm-click-button).
 
 ### macOS CI display size

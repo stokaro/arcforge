@@ -38,7 +38,7 @@ struct Invocation {
 }
 
 /// Mark `key` as the mnemonic with `_` and keep any literal `_`.
-fn with_mnemonic(label: &str, key: char) -> String {
+pub(crate) fn with_mnemonic(label: &str, key: char) -> String {
     let escaped = label.replace('_', "__");
     match escaped.find(key) {
         Some(index) => format!("{}_{}", &escaped[..index], &escaped[index..]),
@@ -166,31 +166,35 @@ fn answer(output: &Output, labels: &[(String, Option<usize>)]) -> NativeAlertAns
     }
 }
 
-/// Show document alerts with zenity, on a thread of their own.
-pub fn presenter() -> NativeAlertPresenter {
-    // Read the version off the event loop now, so neither the first alert
-    // nor the capture harness's expected title waits for it.
+/// Read zenity's version off the event loop, so neither the first alert
+/// nor the capture harness's expected title waits for it.
+pub(crate) fn warm_up() {
     let _ = std::thread::Builder::new()
         .name("arcforge-zenity-version".into())
         .spawn(heading_from_title);
-    Box::new(|alert, _parent| {
-        answer_on_thread(move || {
-            let modern = heading_from_title();
-            let invocation = invocation(&alert, modern);
-            let theme_set = std::env::var_os("GTK_THEME").is_some();
-            match Command::new("zenity")
-                .args(&invocation.arguments)
-                .envs(appearance_environment(alert.appearance, modern, theme_set))
-                .stdin(Stdio::null())
-                .output()
-            {
-                Ok(output) => answer(&output, &invocation.labels),
-                Err(error) => {
-                    NativeAlertAnswer::Unavailable(format!("could not run zenity: {error}"))
-                }
-            }
-        })
-    })
+}
+
+/// Ask with zenity and wait for the answer. Blocking; call it off the
+/// event loop.
+pub(crate) fn ask(alert: &NativeAlert) -> NativeAlertAnswer {
+    let modern = heading_from_title();
+    let invocation = invocation(alert, modern);
+    let theme_set = std::env::var_os("GTK_THEME").is_some();
+    match Command::new("zenity")
+        .args(&invocation.arguments)
+        .envs(appearance_environment(alert.appearance, modern, theme_set))
+        .stdin(Stdio::null())
+        .output()
+    {
+        Ok(output) => answer(&output, &invocation.labels),
+        Err(error) => NativeAlertAnswer::Unavailable(format!("could not run zenity: {error}")),
+    }
+}
+
+/// Show document alerts with zenity, on a thread of their own.
+pub fn presenter() -> NativeAlertPresenter {
+    warm_up();
+    Box::new(|alert, _parent| answer_on_thread(move || ask(&alert)))
 }
 
 #[cfg(test)]
@@ -268,6 +272,7 @@ mod tests {
                 access_key: 'S',
             }],
             loses_data: false,
+            destructive: None,
             kind: crate::AlertKind::Error,
             dismiss: crate::Dismiss::Ok,
             appearance: Appearance::System,

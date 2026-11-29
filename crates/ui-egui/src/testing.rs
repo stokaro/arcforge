@@ -258,6 +258,7 @@ pub(super) fn finding(
             details: Some(problem_lines(report)),
             actions: action.into_iter().collect(),
             loses_data: false,
+            destructive: None,
             kind,
             dismiss: Dismiss::Ok,
             appearance,

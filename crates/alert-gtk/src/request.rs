@@ -1,0 +1,275 @@
+//! The alert the ArcForge window asks for, as command-line options. Parsing
+//! is separate from GTK so it is tested on every platform.
+
+/// How a response's button is drawn.
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub enum Appearance {
+    Default,
+    /// The affirmative action, such as Save.
+    Suggested,
+    /// An action that loses data, such as Discard.
+    Destructive,
+}
+
+#[derive(Clone, Debug, Eq, PartialEq)]
+pub struct Response {
+    pub id: String,
+    /// The button label; `_` marks its mnemonic.
+    pub label: String,
+    pub appearance: Appearance,
+}
+
+/// The window the alert belongs to.
+#[derive(Clone, Debug, Eq, PartialEq)]
+pub enum Parent {
+    /// An X11 window ID.
+    X11(u32),
+    /// A handle the window exported with xdg-foreign.
+    Wayland(String),
+}
+
+#[derive(Clone, Copy, Debug, Default, Eq, PartialEq)]
+pub enum ColorScheme {
+    /// Follow the desktop.
+    #[default]
+    System,
+    Light,
+    Dark,
+}
+
+#[derive(Clone, Debug, Eq, PartialEq)]
+pub struct Request {
+    pub heading: String,
+    pub body: String,
+    /// In the order the buttons are laid out, start to end.
+    pub responses: Vec<Response>,
+    /// The response Enter chooses.
+    pub default: Option<String>,
+    /// The response Escape and closing the window choose.
+    pub close: String,
+    pub parent: Option<Parent>,
+    pub color_scheme: ColorScheme,
+}
+
+pub const USAGE: &str = "usage: arcforge-alert-gtk --heading=TEXT --body=TEXT \
+--response=ID:default|suggested|destructive:LABEL... --close=ID [--default=ID] \
+[--parent=x11:HEX|wayland:HANDLE] [--color-scheme=light|dark]";
+
+fn response(value: &str) -> Result<Response, String> {
+    let mut parts = value.splitn(3, ':');
+    let (Some(id), Some(appearance), Some(label)) = (parts.next(), parts.next(), parts.next())
+    else {
+        return Err(format!("--response={value}: expected ID:APPEARANCE:LABEL"));
+    };
+    if id.is_empty()
+        || !id
+            .bytes()
+            .all(|byte| byte.is_ascii_lowercase() || byte.is_ascii_digit() || byte == b'-')
+    {
+        return Err(format!(
+            "--response={value}: an ID is lowercase letters, digits and hyphens"
+        ));
+    }
+    if label.is_empty() {
+        return Err(format!("--response={value}: the label is empty"));
+    }
+    let appearance = match appearance {
+        "default" => Appearance::Default,
+        "suggested" => Appearance::Suggested,
+        "destructive" => Appearance::Destructive,
+        other => return Err(format!("--response={value}: unknown appearance {other:?}")),
+    };
+    Ok(Response {
+        id: id.to_owned(),
+        label: label.to_owned(),
+        appearance,
+    })
+}
+
+fn parent(value: &str) -> Result<Parent, String> {
+    if let Some(window) = value.strip_prefix("x11:") {
+        let window = window.strip_prefix("0x").unwrap_or(window);
+        return u32::from_str_radix(window, 16)
+            .ok()
+            .filter(|&window| window != 0)
+            .map(Parent::X11)
+            .ok_or_else(|| format!("--parent={value}: not an X11 window ID"));
+    }
+    match value.strip_prefix("wayland:") {
+        Some(handle) if !handle.is_empty() => Ok(Parent::Wayland(handle.to_owned())),
+        _ => Err(format!(
+            "--parent={value}: expected x11:HEX or wayland:HANDLE"
+        )),
+    }
+}
+
+/// Read the options. Every option is `--name=value`, so no value can be
+/// taken for an option.
+pub fn parse(arguments: impl IntoIterator<Item = String>) -> Result<Request, String> {
+    let mut heading = None;
+    let mut body = None;
+    let mut responses: Vec<Response> = Vec::new();
+    let mut default = None;
+    let mut close = None;
+    let mut window = None;
+    let mut color_scheme = ColorScheme::System;
+    for argument in arguments {
+        let Some((name, value)) = argument.split_once('=') else {
+            return Err(format!("{argument}: expected --name=value"));
+        };
+        match name {
+            "--heading" => heading = Some(value.to_owned()),
+            "--body" => body = Some(value.to_owned()),
+            "--response" => {
+                let response = response(value)?;
+                if responses.iter().any(|known| known.id == response.id) {
+                    return Err(format!("--response={value}: the ID is used twice"));
+                }
+                responses.push(response);
+            }
+            "--default" => default = Some(value.to_owned()),
+            "--close" => close = Some(value.to_owned()),
+            "--parent" => window = Some(parent(value)?),
+            "--color-scheme" => {
+                color_scheme = match value {
+                    "light" => ColorScheme::Light,
+                    "dark" => ColorScheme::Dark,
+                    other => return Err(format!("--color-scheme={other}: use light or dark")),
+                };
+            }
+            other => return Err(format!("{other}: unknown option")),
+        }
+    }
+    let heading = heading.ok_or("--heading is required")?;
+    let body = body.ok_or("--body is required")?;
+    let close = close.ok_or("--close is required")?;
+    if responses.is_empty() {
+        return Err("at least one --response is required".into());
+    }
+    for (option, id) in [("--close", Some(&close)), ("--default", default.as_ref())] {
+        if let Some(id) = id
+            && !responses.iter().any(|response| response.id == *id)
+        {
+            return Err(format!("{option}={id}: no response has this ID"));
+        }
+    }
+    Ok(Request {
+        heading,
+        body,
+        responses,
+        default,
+        close,
+        parent: window,
+        color_scheme,
+    })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn arguments(list: &[&str]) -> Vec<String> {
+        list.iter().map(|&argument| argument.to_owned()).collect()
+    }
+
+    #[test]
+    fn the_save_question_keeps_its_order_styles_and_parent() {
+        let request = parse(arguments(&[
+            "--heading=Save changes to “a:b=c.zip”?",
+            "--body=Your changes will be lost.",
+            "--response=cancel:default:_Cancel",
+            "--response=action-1:destructive:_Don't Save",
+            "--response=action-0:suggested:_Save: now",
+            "--default=action-0",
+            "--close=cancel",
+            "--parent=x11:1a00007",
+            "--color-scheme=dark",
+        ]))
+        .unwrap();
+        assert_eq!(request.heading, "Save changes to “a:b=c.zip”?");
+        let ids: Vec<_> = request
+            .responses
+            .iter()
+            .map(|response| (response.id.as_str(), response.appearance))
+            .collect();
+        assert_eq!(
+            ids,
+            [
+                ("cancel", Appearance::Default),
+                ("action-1", Appearance::Destructive),
+                ("action-0", Appearance::Suggested),
+            ]
+        );
+        assert_eq!(request.responses[2].label, "_Save: now");
+        assert_eq!(request.default.as_deref(), Some("action-0"));
+        assert_eq!(request.close, "cancel");
+        assert_eq!(request.parent, Some(Parent::X11(0x1a0_0007)));
+        assert_eq!(request.color_scheme, ColorScheme::Dark);
+    }
+
+    #[test]
+    fn a_wayland_handle_and_a_report_without_a_default_are_accepted() {
+        let request = parse(arguments(&[
+            "--heading=h",
+            "--body=",
+            "--response=ok:default:_OK",
+            "--close=ok",
+            "--parent=wayland:9f2c-handle",
+        ]))
+        .unwrap();
+        assert_eq!(request.parent, Some(Parent::Wayland("9f2c-handle".into())));
+        assert_eq!(request.default, None);
+        assert_eq!(request.color_scheme, ColorScheme::System);
+    }
+
+    #[test]
+    fn malformed_requests_are_refused_with_the_reason() {
+        let base = ["--heading=h", "--body=b", "--response=ok:default:_OK"];
+        for (extra, reason) in [
+            (vec![], "--close is required"),
+            (vec!["--close=cancel"], "no response has this ID"),
+            (
+                vec!["--close=ok", "--default=save"],
+                "no response has this ID",
+            ),
+            (
+                vec!["--close=ok", "--response=ok:default:Again"],
+                "used twice",
+            ),
+            (
+                vec!["--close=ok", "--response=Bad ID:default:x"],
+                "an ID is",
+            ),
+            (
+                vec!["--close=ok", "--response=x:bold:x"],
+                "unknown appearance",
+            ),
+            (
+                vec!["--close=ok", "--response=x:default:"],
+                "label is empty",
+            ),
+            (
+                vec!["--close=ok", "--parent=x11:zz"],
+                "not an X11 window ID",
+            ),
+            (vec!["--close=ok", "--parent=x11:0"], "not an X11 window ID"),
+            (vec!["--close=ok", "--parent=wayland:"], "expected x11:HEX"),
+            (
+                vec!["--close=ok", "--color-scheme=blue"],
+                "use light or dark",
+            ),
+            (vec!["--close=ok", "--verbose=1"], "unknown option"),
+            (vec!["--close=ok", "positional"], "expected --name=value"),
+        ] {
+            let mut list = base.to_vec();
+            list.extend(extra.iter());
+            let error = parse(arguments(&list)).unwrap_err();
+            assert!(error.contains(reason), "{list:?}: {error}");
+        }
+        assert!(
+            parse(arguments(&["--heading=h", "--body=b", "--close=ok"]))
+                .unwrap_err()
+                .contains("at least one --response")
+        );
+    }
+}
