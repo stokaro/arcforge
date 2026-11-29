@@ -74,6 +74,10 @@ pub enum Appearance {
 }
 
 /// A line of a context menu that AppKit shows.
+///
+/// A choice is reported by the line's position when the menu is walked in
+/// order, a submenu's lines right after the submenu itself, with every
+/// line counted, separators included.
 #[derive(Clone, Debug, Eq, PartialEq)]
 pub enum MenuItem {
     /// Context menus carry no key equivalents: the menu bar lists the
@@ -82,6 +86,12 @@ pub enum MenuItem {
         title: String,
         enabled: bool,
         checked: bool,
+    },
+    /// A submenu, as Finder's Open With is.
+    Submenu {
+        title: String,
+        enabled: bool,
+        items: Vec<MenuItem>,
     },
     Separator,
 }

@@ -1012,22 +1012,17 @@ impl NativeShell {
     /// the choice arrives as `Command::ContextMenuChoice`. `dismiss` is
     /// polled about every 50 ms while the menu is open and closes it as
     /// dismissed once it returns true; the capture harness uses it.
-    pub fn show_context_menu(
-        &self,
-        items: &[MenuItem],
-        location: (f64, f64),
-        dismiss: Option<Box<dyn Fn() -> bool>>,
-    ) {
+    /// An NSMenu of `items`, each tagged with its position in the walk
+    /// that `MenuItem` describes, counting on from `next`.
+    fn context_menu(&self, items: &[MenuItem], next: &mut isize) -> Retained<NSMenu> {
         let mtm = self.target.mtm();
-        let Some(view) = self.window.contentView() else {
-            self.target.enqueue(Command::ContextMenuChoice(None));
-            return;
-        };
         let menu = NSMenu::initWithTitle(NSMenu::alloc(mtm), &NSString::from_str(""));
         // Items carry the workspace's state; AppKit must not re-validate
         // them through the responder chain.
         menu.setAutoenablesItems(false);
-        for (index, item) in items.iter().enumerate() {
+        for item in items {
+            let tag = *next;
+            *next = next.saturating_add(1);
             match item {
                 MenuItem::Separator => menu.addItem(&NSMenuItem::separatorItem(mtm)),
                 MenuItem::Item {
@@ -1045,7 +1040,7 @@ impl NativeShell {
                             &NSString::from_str(""),
                         )
                     };
-                    native.setTag(isize::try_from(index).unwrap_or(isize::MAX));
+                    native.setTag(tag);
                     native.setEnabled(*enabled);
                     if *checked {
                         native.setState(NSControlStateValueOn);
@@ -1054,8 +1049,44 @@ impl NativeShell {
                     unsafe { native.setTarget(Some(&*self.target)) };
                     menu.addItem(&native);
                 }
+                MenuItem::Submenu {
+                    title,
+                    enabled,
+                    items,
+                } => {
+                    // SAFETY: A submenu's item has no action; AppKit opens
+                    // the submenu instead.
+                    let native = unsafe {
+                        NSMenuItem::initWithTitle_action_keyEquivalent(
+                            NSMenuItem::alloc(mtm),
+                            &NSString::from_str(title),
+                            None,
+                            &NSString::from_str(""),
+                        )
+                    };
+                    native.setTag(tag);
+                    native.setEnabled(*enabled);
+                    let submenu = self.context_menu(items, next);
+                    submenu.setTitle(&NSString::from_str(title));
+                    native.setSubmenu(Some(&submenu));
+                    menu.addItem(&native);
+                }
             }
         }
+        menu
+    }
+
+    pub fn show_context_menu(
+        &self,
+        items: &[MenuItem],
+        location: (f64, f64),
+        dismiss: Option<Box<dyn Fn() -> bool>>,
+    ) {
+        let Some(view) = self.window.contentView() else {
+            self.target.enqueue(Command::ContextMenuChoice(None));
+            return;
+        };
+        let menu = self.context_menu(items, &mut 0);
         let bounds = view.bounds();
         let y = if view.isFlipped() {
             location.1

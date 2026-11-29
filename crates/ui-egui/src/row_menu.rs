@@ -21,10 +21,14 @@ pub enum MenuCommand {
 }
 
 /// One line of a context menu.
+///
+/// A shell reports the chosen line by its position when the menu is walked
+/// in order, a submenu's lines right after the submenu itself, every line
+/// counted, separators included (see [`ContextMenu::entry`]).
 #[derive(Clone, Debug, Eq, PartialEq)]
 pub enum MenuEntry {
     Item {
-        title: &'static str,
+        title: String,
         enabled: bool,
         /// Drawn with a check mark, or with a dot for a `radio` item.
         checked: bool,
@@ -39,7 +43,24 @@ pub enum MenuEntry {
         shortcut: Option<egui::KeyboardShortcut>,
         command: MenuCommand,
     },
+    /// A submenu, as Open With is: a cascading menu on macOS and Windows,
+    /// a page that slides in on Linux, as GTK 4 popover menus do.
+    Submenu {
+        title: String,
+        enabled: bool,
+        entries: Vec<MenuEntry>,
+    },
     Separator,
+}
+
+impl MenuEntry {
+    /// This line and every line inside it.
+    fn lines(&self) -> usize {
+        match self {
+            Self::Submenu { entries, .. } => 1 + entries.iter().map(Self::lines).sum::<usize>(),
+            Self::Item { .. } | Self::Separator => 1,
+        }
+    }
 }
 
 /// A context menu and the point it opens at, in window points.
@@ -47,6 +68,32 @@ pub enum MenuEntry {
 pub struct ContextMenu {
     pub entries: Vec<MenuEntry>,
     pub anchor: egui::Pos2,
+}
+
+impl ContextMenu {
+    /// The line at `position` in the walk [`MenuEntry`] describes.
+    pub fn entry(&self, position: usize) -> Option<&MenuEntry> {
+        let mut level = self.entries.as_slice();
+        let mut first = 0;
+        'level: loop {
+            for entry in level {
+                if position == first {
+                    return Some(entry);
+                }
+                let lines = entry.lines();
+                if position < first + lines {
+                    let MenuEntry::Submenu { entries, .. } = entry else {
+                        return None;
+                    };
+                    level = entries;
+                    first += 1;
+                    continue 'level;
+                }
+                first += lines;
+            }
+            return None;
+        }
+    }
 }
 
 /// A menu waiting for the shell's native presentation, or shown by it and
@@ -65,6 +112,9 @@ pub(super) struct PendingMenu {
     /// The row a macOS right-click opened the menu for without selecting it,
     /// as Finder does; it gets a ring, and a chosen command acts on it.
     pub target: Option<RowKey>,
+    /// The drawn menu's submenu showing in place of the menu, by its index
+    /// in `menu.entries`.
+    pub submenu: Option<usize>,
 }
 
 /// macOS and GTK open a context menu on the button press; Windows opens it
@@ -109,13 +159,13 @@ fn command_shift() -> egui::Modifiers {
 }
 
 fn item(
-    title: &'static str,
+    title: &str,
     enabled: bool,
     shortcut: Option<egui::KeyboardShortcut>,
     command: MenuCommand,
 ) -> MenuEntry {
     MenuEntry::Item {
-        title,
+        title: title.to_owned(),
         enabled,
         checked: false,
         radio: false,
@@ -156,7 +206,7 @@ impl ArchiveWorkspace {
             enabled: true,
             command,
             ..
-        }) = index.and_then(|index| pending.menu.entries.get(index))
+        }) = index.and_then(|index| pending.menu.entry(index))
             && pending
                 .target
                 .as_ref()
@@ -178,6 +228,7 @@ impl ArchiveWorkspace {
                 focus: None,
                 press: None,
                 target: None,
+                submenu: None,
             });
         } else {
             self.drawn_menu = Some(PendingMenu {
@@ -187,6 +238,7 @@ impl ArchiveWorkspace {
                 focus: None,
                 press: None,
                 target: None,
+                submenu: None,
             });
         }
     }
@@ -427,9 +479,7 @@ impl ArchiveWorkspace {
             }
             None => (self.background_menu(), list_corner),
         };
-        let first = entries
-            .iter()
-            .position(|entry| matches!(entry, MenuEntry::Item { enabled: true, .. }));
+        let first = entries.iter().position(selectable);
         self.open_context_menu(entries, anchor);
         if let Some(pending) = &mut self.drawn_menu {
             pending.focus = first;
@@ -604,7 +654,7 @@ impl ArchiveWorkspace {
             ),
             MenuEntry::Separator,
             MenuEntry::Item {
-                title: "as Outline",
+                title: "as Outline".into(),
                 enabled: state.can_change_view,
                 checked: outline,
                 radio: true,
@@ -612,7 +662,7 @@ impl ArchiveWorkspace {
                 command: MenuCommand::Workspace(WorkspaceCommand::ViewOutline),
             },
             MenuEntry::Item {
-                title: "as List",
+                title: "as List".into(),
                 enabled: state.can_change_view,
                 checked: !outline,
                 radio: true,
@@ -633,7 +683,9 @@ impl ArchiveWorkspace {
     /// Draw a menu that no native shell shows, until the user picks an item
     /// or dismisses it. Rows span the menu, with the shortcut at the
     /// trailing edge, as GTK menus have them. The pointer and the arrow keys
-    /// move the highlight; Return or Space chooses it, Escape dismisses.
+    /// move the highlight; Return or Space chooses it, Escape dismisses. A
+    /// submenu slides in place of the menu, as in a GTK 4 popover menu, with
+    /// a row that goes back at its top: Right opens it, Left goes back.
     pub(super) fn show_drawn_menu(&mut self, context: &egui::Context) {
         let Some(pending) = &mut self.drawn_menu else {
             return;
@@ -644,19 +696,21 @@ impl ArchiveWorkspace {
         }
         let first = !pending.shown;
         pending.shown = true;
-        let enabled: Vec<usize> = pending
-            .menu
-            .entries
+        let menu = pending.menu.clone();
+        let rows = drawn_rows(&menu, pending.submenu);
+        let enabled: Vec<usize> = rows
             .iter()
             .enumerate()
-            .filter(|(_, entry)| matches!(entry, MenuEntry::Item { enabled: true, .. }))
+            .filter(|(_, row)| row.selectable())
             .map(|(index, _)| index)
             .collect();
         let none = egui::Modifiers::NONE;
-        let (down, up, activate, escape) = context.input_mut(|input| {
+        let (down, up, right, left, activate, escape) = context.input_mut(|input| {
             (
                 input.consume_key(none, egui::Key::ArrowDown),
                 input.consume_key(none, egui::Key::ArrowUp),
+                input.consume_key(none, egui::Key::ArrowRight),
+                input.consume_key(none, egui::Key::ArrowLeft),
                 input.consume_key(none, egui::Key::Enter)
                     || input.consume_key(none, egui::Key::Space),
                 input.consume_key(none, egui::Key::Escape),
@@ -685,10 +739,19 @@ impl ArchiveWorkspace {
         } else {
             None
         };
-        let mut chosen = if activate { pending.focus } else { None };
-        let menu = pending.menu.clone();
         let focus = pending.focus;
+        let mut activated = activate.then_some(focus).flatten();
+        if right && focus.is_some_and(|index| matches!(rows[index], DrawnRow::Submenu { .. })) {
+            activated = focus;
+        }
+        let mut back = left && pending.submenu.is_some();
         let mut hovered = None;
+        let layout_rows = drawn_rows(&menu, None)
+            .into_iter()
+            .chain(menu.entries.iter().enumerate().filter_map(|(index, entry)| {
+                matches!(entry, MenuEntry::Submenu { .. }).then_some(index)
+            }).flat_map(|index| drawn_rows(&menu, Some(index))))
+            .collect::<Vec<_>>();
         let area = egui::Area::new(drawn_menu_id())
             .kind(egui::UiKind::Menu)
             .order(egui::Order::Foreground)
@@ -698,27 +761,25 @@ impl ArchiveWorkspace {
                 egui::containers::menu::menu_style(ui.style_mut());
                 egui::Frame::menu(ui.style()).show(ui, |ui| {
                     ui.spacing_mut().item_spacing.y = 0.0;
-                    let layout = DrawnLayout::measure(ui, &menu.entries);
-                    for (index, entry) in menu.entries.iter().enumerate() {
-                        match entry {
-                            MenuEntry::Separator => {
-                                ui.add(egui::Separator::default().spacing(DRAWN_SEPARATOR));
-                            }
-                            MenuEntry::Item { .. } => {
-                                let response = layout.row(ui, entry, focus == Some(index), context);
-                                // egui hovers no widget while a button is
-                                // held, but the press that opened the menu
-                                // highlights the item it is dragged over.
-                                let over = response.hovered()
-                                    || (holding
-                                        && pointer.is_some_and(|pos| response.rect.contains(pos)));
-                                if over && enabled.contains(&index) {
-                                    hovered = Some(index);
-                                }
-                                if response.clicked() {
-                                    chosen = Some(index);
-                                }
-                            }
+                    // One width for the menu and its submenus, so a page
+                    // that slides in keeps the menu's edges.
+                    let layout = DrawnLayout::measure(ui, &layout_rows);
+                    for (index, row) in rows.iter().enumerate() {
+                        if matches!(row, DrawnRow::Separator) {
+                            ui.add(egui::Separator::default().spacing(DRAWN_SEPARATOR));
+                            continue;
+                        }
+                        let response = layout.row(ui, row, focus == Some(index), context);
+                        // egui hovers no widget while a button is held, but
+                        // the press that opened the menu highlights the item
+                        // it is dragged over.
+                        let over = response.hovered()
+                            || (holding && pointer.is_some_and(|pos| response.rect.contains(pos)));
+                        if over && enabled.contains(&index) {
+                            hovered = Some(index);
+                        }
+                        if response.clicked() {
+                            activated = Some(index);
                         }
                     }
                 });
@@ -729,25 +790,44 @@ impl ArchiveWorkspace {
             pending.focus = hovered;
         }
         if opening_release == Some(true) {
-            chosen = chosen.or(hovered);
+            activated = activated.or(hovered);
+        }
+        let mut chosen = None;
+        match activated.map(|index| &rows[index]) {
+            Some(DrawnRow::Entry(MenuEntry::Item { command, .. })) => chosen = Some(command.clone()),
+            Some(DrawnRow::Submenu { index, .. }) => {
+                if let Some(pending) = &mut self.drawn_menu {
+                    let opened = drawn_rows(&menu, Some(*index));
+                    pending.submenu = Some(*index);
+                    // The keyboard lands on the submenu's first item; the
+                    // pointer highlights what it is over.
+                    pending.focus = (activate || right)
+                        .then(|| opened.iter().skip(1).position(DrawnRow::selectable))
+                        .flatten()
+                        .map(|position| position + 1);
+                }
+            }
+            Some(DrawnRow::Back(_)) => back = true,
+            _ => {}
+        }
+        if back && let Some(pending) = &mut self.drawn_menu {
+            let parent = pending.submenu.take();
+            // The keyboard returns to the submenu's row; the pointer
+            // highlights what it is over.
+            pending.focus = if activate || left { parent } else { None };
         }
         let dismissed = escape
             || (opening_release == Some(true) && hovered.is_none())
             || (!first && opening_release.is_none() && area.response.clicked_elsewhere());
         if chosen.is_some() || dismissed {
             let pending = self.drawn_menu.take();
-            if let (Some(index), Some(pending)) = (chosen, pending)
-                && let Some(MenuEntry::Item {
-                    enabled: true,
-                    command,
-                    ..
-                }) = pending.menu.entries.get(index)
+            if let (Some(command), Some(pending)) = (chosen, pending)
                 && pending
                     .target
                     .as_ref()
                     .is_none_or(|target| self.select_menu_target(target))
             {
-                self.run_menu_command(command.clone(), context);
+                self.run_menu_command(command, context);
             }
         }
     }
@@ -759,6 +839,60 @@ impl ArchiveWorkspace {
 
 pub(super) fn drawn_menu_id() -> egui::Id {
     egui::Id::unique("archive-context-menu")
+}
+
+/// An item the highlight can rest on.
+fn selectable(entry: &MenuEntry) -> bool {
+    matches!(
+        entry,
+        MenuEntry::Item { enabled: true, .. } | MenuEntry::Submenu { enabled: true, .. }
+    )
+}
+
+/// A row of the drawn menu's page: the menu, or a submenu below the row
+/// that goes back.
+#[derive(Clone, Copy)]
+enum DrawnRow<'a> {
+    Entry(&'a MenuEntry),
+    /// Opens the submenu at `index` in the menu.
+    Submenu { entry: &'a MenuEntry, index: usize },
+    /// Goes back to the menu from the submenu with this title.
+    Back(&'a str),
+    Separator,
+}
+
+impl DrawnRow<'_> {
+    fn selectable(&self) -> bool {
+        match self {
+            Self::Entry(entry) | Self::Submenu { entry, .. } => selectable(entry),
+            Self::Back(_) => true,
+            Self::Separator => false,
+        }
+    }
+}
+
+/// The rows of the menu's page, or of the submenu at `submenu`.
+fn drawn_rows(menu: &ContextMenu, submenu: Option<usize>) -> Vec<DrawnRow<'_>> {
+    fn row((index, entry): (usize, &MenuEntry)) -> DrawnRow<'_> {
+        match entry {
+            MenuEntry::Separator => DrawnRow::Separator,
+            MenuEntry::Submenu { .. } => DrawnRow::Submenu { entry, index },
+            MenuEntry::Item { .. } => DrawnRow::Entry(entry),
+        }
+    }
+    match submenu.and_then(|index| menu.entries.get(index)) {
+        Some(MenuEntry::Submenu { title, entries, .. }) => {
+            // A submenu holds no further submenus.
+            std::iter::once(DrawnRow::Back(title))
+                .chain(std::iter::once(DrawnRow::Separator))
+                .chain(entries.iter().map(|entry| match entry {
+                    MenuEntry::Separator => DrawnRow::Separator,
+                    _ => DrawnRow::Entry(entry),
+                }))
+                .collect()
+        }
+        _ => menu.entries.iter().enumerate().map(row).collect(),
+    }
 }
 
 /// The next enabled item after (or before) `focus`, wrapping around.
@@ -785,6 +919,8 @@ const DRAWN_PADDING: f32 = 10.0;
 const DRAWN_MARK: f32 = 16.0;
 /// Room between a title and its shortcut.
 const DRAWN_GAP: f32 = 24.0;
+/// The column of a submenu row's arrow and of the back row's arrow.
+const DRAWN_ARROW: f32 = 16.0;
 
 /// The width and row height of a drawn menu, measured from its items.
 struct DrawnLayout {
@@ -794,7 +930,7 @@ struct DrawnLayout {
 }
 
 impl DrawnLayout {
-    fn measure(ui: &egui::Ui, entries: &[MenuEntry]) -> Self {
+    fn measure(ui: &egui::Ui, rows: &[DrawnRow<'_>]) -> Self {
         let font = egui::TextStyle::Button.resolve(ui.style());
         let context = ui.ctx();
         let text_width = |text: &str| {
@@ -805,28 +941,35 @@ impl DrawnLayout {
                     .x
             })
         };
-        let mark = if entries.iter().any(|entry| {
+        let mark = if rows.iter().any(|row| {
             matches!(
-                entry,
-                MenuEntry::Item { radio: true, .. } | MenuEntry::Item { checked: true, .. }
+                row,
+                DrawnRow::Entry(
+                    MenuEntry::Item { radio: true, .. } | MenuEntry::Item { checked: true, .. }
+                )
             )
         }) {
             DRAWN_MARK
         } else {
             0.0
         };
-        let widest = entries
+        let widest = rows
             .iter()
-            .filter_map(|entry| match entry {
-                MenuEntry::Item {
+            .filter_map(|row| match row {
+                DrawnRow::Entry(MenuEntry::Item {
                     title, shortcut, ..
-                } => {
+                }) => {
                     let shortcut = shortcut.filter(|_| SHOW_SHORTCUTS).map_or(0.0, |shortcut| {
                         DRAWN_GAP + text_width(&context.format_shortcut(&shortcut))
                     });
                     Some(text_width(title) + shortcut)
                 }
-                MenuEntry::Separator => None,
+                DrawnRow::Submenu {
+                    entry: MenuEntry::Submenu { title, .. },
+                    ..
+                } => Some(text_width(title) + DRAWN_GAP + DRAWN_ARROW),
+                DrawnRow::Back(title) => Some(text_width(title) + 2.0 * (DRAWN_ARROW + DRAWN_GAP)),
+                _ => None,
             })
             .fold(0.0_f32, f32::max);
         Self {
@@ -839,36 +982,41 @@ impl DrawnLayout {
     fn row(
         &self,
         ui: &mut egui::Ui,
-        entry: &MenuEntry,
+        row: &DrawnRow<'_>,
         highlighted: bool,
         context: &egui::Context,
     ) -> egui::Response {
-        let MenuEntry::Item {
-            title,
-            enabled,
-            checked,
-            radio,
-            shortcut,
-            ..
-        } = entry
-        else {
-            return ui.allocate_response(egui::Vec2::ZERO, egui::Sense::hover());
+        let (title, enabled, checked, radio, shortcut, arrow) = match row {
+            DrawnRow::Entry(MenuEntry::Item {
+                title,
+                enabled,
+                checked,
+                radio,
+                shortcut,
+                ..
+            }) => (title.as_str(), *enabled, *checked, *radio, *shortcut, None),
+            DrawnRow::Submenu {
+                entry: MenuEntry::Submenu { title, enabled, .. },
+                ..
+            } => (title.as_str(), *enabled, false, false, None, Some(false)),
+            DrawnRow::Back(title) => (*title, true, false, false, None, Some(true)),
+            _ => return ui.allocate_response(egui::Vec2::ZERO, egui::Sense::hover()),
         };
-        let sense = if *enabled {
+        let sense = if enabled {
             egui::Sense::click()
         } else {
             egui::Sense::hover()
         };
         let (rect, response) = ui.allocate_exact_size(egui::vec2(self.width, self.height), sense);
         let visuals = ui.visuals();
-        if *enabled && (highlighted || response.hovered()) {
+        if enabled && (highlighted || response.hovered()) {
             ui.painter().rect_filled(
                 rect,
                 visuals.widgets.hovered.corner_radius,
                 visuals.widgets.hovered.weak_bg_fill,
             );
         }
-        let color = if *enabled {
+        let color = if enabled {
             visuals.text_color()
         } else {
             visuals.weak_text_color()
@@ -876,9 +1024,9 @@ impl DrawnLayout {
         let font = egui::TextStyle::Button.resolve(ui.style());
         let left = rect.left() + DRAWN_PADDING;
         let center = rect.center().y;
-        if *checked {
+        if checked {
             let mark = egui::pos2(left + DRAWN_MARK / 2.0 - 2.0, center);
-            if *radio {
+            if radio {
                 ui.painter().circle_filled(mark, 3.0, color);
             } else {
                 let stroke = egui::Stroke::new(1.5, color);
@@ -892,13 +1040,52 @@ impl DrawnLayout {
                 );
             }
         }
-        ui.painter().text(
-            egui::pos2(left + self.mark, center),
-            egui::Align2::LEFT_CENTER,
-            *title,
-            font.clone(),
-            color,
-        );
+        // GTK's pan-end and pan-start arrows: a chevron at the trailing edge
+        // of a submenu row, and at the leading edge of the row that goes
+        // back, whose title is centered.
+        let chevron = |x: f32, back: bool| {
+            let stroke = egui::Stroke::new(1.5, color);
+            let (tip, tail) = if back { (-2.5, 2.5) } else { (2.5, -2.5) };
+            ui.painter().line_segment(
+                [egui::pos2(x + tail, center - 4.5), egui::pos2(x + tip, center)],
+                stroke,
+            );
+            ui.painter().line_segment(
+                [egui::pos2(x + tip, center), egui::pos2(x + tail, center + 4.5)],
+                stroke,
+            );
+        };
+        match arrow {
+            Some(true) => {
+                chevron(left + DRAWN_ARROW / 2.0, true);
+                ui.painter().text(
+                    rect.center(),
+                    egui::Align2::CENTER_CENTER,
+                    title,
+                    font.clone(),
+                    color,
+                );
+            }
+            Some(false) => {
+                chevron(rect.right() - DRAWN_PADDING - DRAWN_ARROW / 2.0, false);
+                ui.painter().text(
+                    egui::pos2(left + self.mark, center),
+                    egui::Align2::LEFT_CENTER,
+                    title,
+                    font.clone(),
+                    color,
+                );
+            }
+            None => {
+                ui.painter().text(
+                    egui::pos2(left + self.mark, center),
+                    egui::Align2::LEFT_CENTER,
+                    title,
+                    font.clone(),
+                    color,
+                );
+            }
+        }
         if let Some(shortcut) = shortcut.filter(|_| SHOW_SHORTCUTS) {
             ui.painter().text(
                 egui::pos2(rect.right() - DRAWN_PADDING, center),
@@ -908,14 +1095,14 @@ impl DrawnLayout {
                 visuals.weak_text_color(),
             );
         }
-        let kind = if *radio {
+        let kind = if radio {
             egui::Role::MenuItemRadio
-        } else if *checked {
+        } else if checked {
             egui::Role::MenuItemCheckBox
         } else {
             egui::Role::MenuItem
         };
-        response.widget_info(|| egui::WidgetInfo::selected(kind, *enabled, *checked, *title));
+        response.widget_info(|| egui::WidgetInfo::selected(kind, enabled, checked, title));
         response
     }
 }

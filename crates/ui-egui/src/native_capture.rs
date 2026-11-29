@@ -619,7 +619,7 @@ impl ArchiveWorkspace {
             .entries
             .iter()
             .map(|entry| match entry {
-                super::MenuEntry::Item { title, .. } => (*title).to_owned(),
+                super::MenuEntry::Item { title, .. } | super::MenuEntry::Submenu { title, .. } => title.clone(),
                 super::MenuEntry::Separator => "-".to_owned(),
             })
             .collect();
@@ -978,7 +978,7 @@ impl ArchiveWorkspace {
                     .entries
                     .iter()
                     .map(|entry| match entry {
-                        super::MenuEntry::Item { title, .. } => (*title).to_owned(),
+                        super::MenuEntry::Item { title, .. } | super::MenuEntry::Submenu { title, .. } => title.clone(),
                         super::MenuEntry::Separator => "-".to_owned(),
                     })
                     .collect()

@@ -66,13 +66,66 @@ pub enum MenuItem {
         /// it and no other item has it.
         access_key: Option<char>,
     },
+    /// A submenu, as Explorer's Open with is. Its items follow it in the
+    /// numbering that reports a choice: the menu is walked in order, a
+    /// submenu's items right after the submenu, every line counted.
+    Submenu {
+        title: String,
+        enabled: bool,
+        /// As for an item; Explorer's Open with uses `h`.
+        access_key: Option<char>,
+        items: Vec<MenuItem>,
+    },
     Separator,
 }
 
-/// The menu text for each item, with an `&` before its access key, as
-/// Windows menus give every item one. Standard keys are placed first; any
-/// other item gets the first letter of its title that no item uses. A
-/// literal `&` is doubled.
+impl MenuItem {
+    fn title(&self) -> Option<&str> {
+        match self {
+            Self::Item { title, .. } | Self::Submenu { title, .. } => Some(title),
+            Self::Separator => None,
+        }
+    }
+
+    fn access_key(&self) -> Option<char> {
+        match self {
+            Self::Item { access_key, .. } | Self::Submenu { access_key, .. } => *access_key,
+            Self::Separator => None,
+        }
+    }
+
+    /// This line and every line inside it.
+    fn lines(&self) -> usize {
+        match self {
+            Self::Submenu { items, .. } => 1 + lines(items),
+            Self::Item { .. } | Self::Separator => 1,
+        }
+    }
+}
+
+/// The lines of `items` and of every submenu in them.
+pub fn lines(items: &[MenuItem]) -> usize {
+    items.iter().map(MenuItem::lines).sum()
+}
+
+/// The position of each of `items` in the walk that numbers a menu's
+/// lines, for a level whose first line is at `first`.
+pub fn positions(items: &[MenuItem], first: usize) -> Vec<usize> {
+    let mut next = first;
+    items
+        .iter()
+        .map(|item| {
+            let position = next;
+            next += item.lines();
+            position
+        })
+        .collect()
+}
+
+/// The menu text for each item of one menu level, with an `&` before its
+/// access key, as Windows menus give every item one. Standard keys are
+/// placed first; any other item gets the first letter of its title that no
+/// item at its level uses. A literal `&` is doubled.
 pub fn menu_texts(items: &[MenuItem]) -> Vec<Option<String>> {
     fn fold(letter: char) -> char {
         letter.to_lowercase().next().unwrap_or(letter)
@@ -80,13 +133,8 @@ pub fn menu_texts(items: &[MenuItem]) -> Vec<Option<String>> {
     let mut keys: Vec<Option<usize>> = vec![None; items.len()];
     let mut used: Vec<char> = Vec::new();
     for (slot, item) in keys.iter_mut().zip(items) {
-        if let MenuItem::Item {
-            title,
-            access_key: Some(key),
-            ..
-        } = item
-        {
-            let key = fold(*key);
+        if let (Some(title), Some(key)) = (item.title(), item.access_key()) {
+            let key = fold(key);
             if !used.contains(&key)
                 && let Some((at, _)) = title
                     .char_indices()
@@ -98,7 +146,7 @@ pub fn menu_texts(items: &[MenuItem]) -> Vec<Option<String>> {
         }
     }
     for (slot, item) in keys.iter_mut().zip(items) {
-        let MenuItem::Item { title, .. } = item else {
+        let Some(title) = item.title() else {
             continue;
         };
         if slot.is_some() {
@@ -116,9 +164,7 @@ pub fn menu_texts(items: &[MenuItem]) -> Vec<Option<String>> {
         .iter()
         .zip(keys)
         .map(|(item, key)| {
-            let MenuItem::Item { title, .. } = item else {
-                return None;
-            };
+            let title = item.title()?;
             let mut text = String::new();
             for (index, letter) in title.char_indices() {
                 if key == Some(index) {
@@ -135,9 +181,15 @@ pub fn menu_texts(items: &[MenuItem]) -> Vec<Option<String>> {
 }
 
 /// Each run of adjacent radio items that has a checked one, as the menu
-/// IDs (index plus one) of its first and last item and of the checked one.
+/// IDs (position plus one) of its first and last item and of the checked
+/// one, for a top-level menu.
 pub fn radio_groups(items: &[MenuItem]) -> Vec<(u32, u32, u32)> {
-    let id = |index: usize| u32::try_from(index + 1).unwrap_or(u32::MAX);
+    radio_groups_at(items, &positions(items, 0))
+}
+
+/// [`radio_groups`] for one menu level whose items are at `positions`.
+pub fn radio_groups_at(items: &[MenuItem], positions: &[usize]) -> Vec<(u32, u32, u32)> {
+    let id = |index: usize| u32::try_from(positions[index] + 1).unwrap_or(u32::MAX);
     let mut groups = Vec::new();
     let mut index = 0;
     while index < items.len() {
@@ -309,6 +361,47 @@ mod tests {
         ];
         // IDs are the index plus one; a run with nothing checked is left alone.
         assert_eq!(radio_groups(&items), [(3, 4, 4)]);
+    }
+
+    #[test]
+    fn a_submenu_numbers_its_items_after_itself_and_keys_its_own_level() {
+        let items = [
+            keyed("Open in Default App", Some('o')),
+            MenuItem::Submenu {
+                title: "Open with".into(),
+                enabled: true,
+                access_key: Some('h'),
+                items: vec![item("Notepad"), item("Paint"), MenuItem::Separator, item("Choose another app")],
+            },
+            MenuItem::Separator,
+            item("Properties"),
+        ];
+        assert_eq!(lines(&items), 8);
+        assert_eq!(positions(&items, 0), [0, 1, 6, 7]);
+        let MenuItem::Submenu { items: inner, .. } = &items[1] else {
+            unreachable!()
+        };
+        assert_eq!(positions(inner, 2), [2, 3, 4, 5]);
+        // Explorer's letters; the submenu's own items have a level of
+        // their own.
+        assert_eq!(
+            menu_texts(&items),
+            [
+                Some("&Open in Default App".to_owned()),
+                Some("Open wit&h".to_owned()),
+                None,
+                Some("&Properties".to_owned()),
+            ]
+        );
+        assert_eq!(
+            menu_texts(inner),
+            [
+                Some("&Notepad".to_owned()),
+                Some("&Paint".to_owned()),
+                None,
+                Some("&Choose another app".to_owned()),
+            ]
+        );
     }
 
     #[test]

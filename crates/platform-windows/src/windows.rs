@@ -21,8 +21,9 @@ use windows_sys::Win32::Graphics::Gdi::{
 };
 use windows_sys::Win32::UI::WindowsAndMessaging::{
     AppendMenuW, CheckMenuRadioItem, CreatePopupMenu, CreateWindowExW, DefWindowProcW, DestroyMenu,
-    EndMenu, GWLP_HINSTANCE, GetSystemMetrics, GetWindowLongPtrW, HWND_MESSAGE, KillTimer,
-    MF_BYCOMMAND, MF_CHECKED, MF_GRAYED, MF_SEPARATOR, MF_STRING, PostMessageW, RegisterClassExW,
+    EndMenu, GWLP_HINSTANCE, GetSystemMetrics, GetWindowLongPtrW, HMENU, HWND_MESSAGE, KillTimer,
+    MF_BYCOMMAND, MF_CHECKED, MF_GRAYED, MF_POPUP, MF_SEPARATOR, MF_STRING, PostMessageW,
+    RegisterClassExW,
     SM_MENUDROPALIGNMENT, SetMenuDefaultItem, SetTimer, TPM_LEFTALIGN, TPM_NONOTIFY, TPM_RETURNCMD,
     TPM_RIGHTALIGN, TPM_RIGHTBUTTON, TrackPopupMenuEx, WM_APP, WNDCLASSEXW,
 };
@@ -37,7 +38,8 @@ use windows_sys::core::PCSTR;
 use std::cell::{Cell, RefCell};
 
 use super::{
-    Alert, Answer, MenuAppearance, MenuItem, MenuRequest, OwnerWindow, menu_texts, radio_groups,
+    Alert, Answer, MenuAppearance, MenuItem, MenuRequest, OwnerWindow, lines, menu_texts, positions,
+    radio_groups_at,
 };
 
 thread_local! {
@@ -392,63 +394,14 @@ pub(super) fn show_alert(alert: &Alert, owner: Option<OwnerWindow>) -> Answer {
     }
 }
 
-/// Build a popup menu, track it, and destroy it. Item IDs are the index plus
-/// one, since 0 means that nothing was chosen.
+/// Build a popup menu, track it, and destroy it. An item's ID is its
+/// position in the walk `MenuItem::Submenu` describes, plus one, since 0
+/// means that nothing was chosen.
 fn show_menu(owner: OwnerWindow, items: &[MenuItem], point: (i32, i32)) -> Option<usize> {
     let hwnd = owner as HWND;
-    let texts: Vec<Option<Vec<u16>>> = menu_texts(items)
-        .into_iter()
-        .map(|text| text.map(|text| wide(&text)))
-        .collect();
-    // SAFETY: CreatePopupMenu takes no arguments and returns a menu handle,
-    // null on failure.
-    let menu = unsafe { CreatePopupMenu() };
-    if menu.is_null() {
+    let Some(menu) = build_menu(items, 0) else {
         return None;
-    }
-    let mut default = None;
-    for (index, (item, text)) in items.iter().zip(&texts).enumerate() {
-        let (flags, text) = match (item, text) {
-            (
-                MenuItem::Item {
-                    enabled,
-                    checked,
-                    radio,
-                    default: is_default,
-                    ..
-                },
-                Some(text),
-            ) => {
-                let mut flags = MF_STRING;
-                if !enabled {
-                    flags |= MF_GRAYED;
-                }
-                // Radio items are checked below, as a group.
-                if *checked && !radio {
-                    flags |= MF_CHECKED;
-                }
-                if *is_default {
-                    default = Some(index + 1);
-                }
-                (flags, text.as_ptr())
-            }
-            _ => (MF_SEPARATOR, std::ptr::null()),
-        };
-        // SAFETY: `menu` is the live menu created above; `text` is null for
-        // a separator or a NUL-terminated buffer in `texts`, which outlives
-        // the call. AppendMenuW copies the string.
-        unsafe { AppendMenuW(menu, flags, index + 1, text) };
-    }
-    for (first, last, chosen) in radio_groups(items) {
-        // SAFETY: `menu` is live and the IDs are items appended above.
-        // CheckMenuRadioItem gives the chosen item a radio dot and clears
-        // the others in the run.
-        unsafe { CheckMenuRadioItem(menu, first, last, chosen, MF_BYCOMMAND) };
-    }
-    if let Some(id) = default.and_then(|id| u32::try_from(id).ok()) {
-        // SAFETY: `menu` is live and `id` is an item appended above.
-        unsafe { SetMenuDefaultItem(menu, id, 0) };
-    }
+    };
     // SAFETY: GetSystemMetrics takes an index and has no other inputs.
     let align = if unsafe { GetSystemMetrics(SM_MENUDROPALIGNMENT) } != 0 {
         TPM_RIGHTALIGN
@@ -489,5 +442,86 @@ fn show_menu(owner: OwnerWindow, items: &[MenuItem], point: (i32, i32)) -> Optio
     usize::try_from(chosen)
         .ok()
         .and_then(|id| id.checked_sub(1))
-        .filter(|index| *index < items.len())
+        .filter(|index| *index < lines(items))
+}
+
+/// A popup menu of one level of `items`, the first at position `first`,
+/// with its submenus attached. The caller destroys it; DestroyMenu also
+/// destroys the attached submenus.
+fn build_menu(items: &[MenuItem], first: usize) -> Option<HMENU> {
+    let positions = positions(items, first);
+    let texts: Vec<Option<Vec<u16>>> = menu_texts(items)
+        .into_iter()
+        .map(|text| text.map(|text| wide(&text)))
+        .collect();
+    // SAFETY: CreatePopupMenu takes no arguments and returns a menu handle,
+    // null on failure.
+    let menu = unsafe { CreatePopupMenu() };
+    if menu.is_null() {
+        return None;
+    }
+    let mut default = None;
+    for ((item, text), position) in items.iter().zip(&texts).zip(&positions) {
+        let id = position + 1;
+        let (flags, new_item, text) = match (item, text) {
+            (
+                MenuItem::Item {
+                    enabled,
+                    checked,
+                    radio,
+                    default: is_default,
+                    ..
+                },
+                Some(text),
+            ) => {
+                let mut flags = MF_STRING;
+                if !enabled {
+                    flags |= MF_GRAYED;
+                }
+                // Radio items are checked below, as a group.
+                if *checked && !radio {
+                    flags |= MF_CHECKED;
+                }
+                if *is_default {
+                    default = Some(id);
+                }
+                (flags, id, text.as_ptr())
+            }
+            (
+                MenuItem::Submenu {
+                    enabled, items, ..
+                },
+                Some(text),
+            ) => {
+                let Some(submenu) = build_menu(items, id) else {
+                    // SAFETY: `menu` was created above and is not attached.
+                    unsafe { DestroyMenu(menu) };
+                    return None;
+                };
+                let mut flags = MF_STRING | MF_POPUP;
+                if !enabled {
+                    flags |= MF_GRAYED;
+                }
+                // With MF_POPUP the item's ID is the submenu's handle.
+                (flags, submenu as usize, text.as_ptr())
+            }
+            _ => (MF_SEPARATOR, id, std::ptr::null()),
+        };
+        // SAFETY: `menu` is the live menu created above; `text` is null for
+        // a separator or a NUL-terminated buffer in `texts`, which outlives
+        // the call. AppendMenuW copies the string, and with MF_POPUP takes
+        // ownership of the submenu handle.
+        unsafe { AppendMenuW(menu, flags, new_item, text) };
+    }
+    for (first, last, chosen) in radio_groups_at(items, &positions) {
+        // SAFETY: `menu` is live and the IDs are items appended above.
+        // CheckMenuRadioItem gives the chosen item a radio dot and clears
+        // the others in the run.
+        unsafe { CheckMenuRadioItem(menu, first, last, chosen, MF_BYCOMMAND) };
+    }
+    if let Some(id) = default.and_then(|id| u32::try_from(id).ok()) {
+        // SAFETY: `menu` is live and `id` is an item appended above.
+        unsafe { SetMenuDefaultItem(menu, id, 0) };
+    }
+    Some(menu)
 }

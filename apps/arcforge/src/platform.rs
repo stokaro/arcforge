@@ -475,9 +475,18 @@ fn mac_menu(entries: &[arcforge_ui_egui::MenuEntry]) -> Vec<arcforge_platform_ma
                 checked,
                 ..
             } => MenuItem::Item {
-                title: (*title).to_owned(),
+                title: title.clone(),
                 enabled: *enabled,
                 checked: *checked,
+            },
+            MenuEntry::Submenu {
+                title,
+                enabled,
+                entries,
+            } => MenuItem::Submenu {
+                title: title.clone(),
+                enabled: *enabled,
+                items: mac_menu(entries),
             },
         })
         .collect()
@@ -502,7 +511,7 @@ fn windows_menu(
                 command,
                 ..
             } => MenuItem::Item {
-                title: (*title).to_owned(),
+                title: title.clone(),
                 enabled: *enabled,
                 checked: *checked,
                 radio: *radio,
@@ -525,6 +534,17 @@ fn windows_menu(
                     MenuCommand::ShowInfo => Some('r'),
                     _ => None,
                 },
+            },
+            MenuEntry::Submenu {
+                title,
+                enabled,
+                entries,
+            } => MenuItem::Submenu {
+                title: title.clone(),
+                enabled: *enabled,
+                // Explorer's letter for Open with.
+                access_key: Some('h'),
+                items: windows_menu(entries),
             },
         })
         .collect()
