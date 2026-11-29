@@ -851,3 +851,68 @@ fn a_dismissed_macos_menu_leaves_the_selection_as_it_was() {
         assert!(workspace.row_selected(&first) && workspace.selection_count() == 1);
     }
 }
+
+#[test]
+fn no_row_tooltip_shows_under_an_open_context_menu() {
+    let fixture = Fixture::new(b"unused.txt");
+    let context = egui::Context::default();
+    let mut workspace = moving_workspace(&fixture, &context);
+    workspace.set_native_context_menus(true);
+    let size = egui::vec2(1300.0, 780.0);
+    let output = native_workspace_frame(&context, &mut workspace, size, 0, vec![]);
+    let (label, _) = painted_text_rect(&output, "notes.txt").expect("file row");
+    click_workspace(
+        &context,
+        &mut workspace,
+        size,
+        label.center(),
+        egui::PointerButton::Secondary,
+        1,
+    );
+    workspace.take_context_menu().expect("a menu request");
+    // The macOS shell moves the pointer away and back as it releases the
+    // button, then the pointer rests on the row while the menu is open.
+    let mut output = native_workspace_frame(
+        &context,
+        &mut workspace,
+        size,
+        4,
+        vec![
+            egui::Event::PointerMoved(egui::pos2(-10_000.0, -10_000.0)),
+            egui::Event::PointerMoved(label.center()),
+        ],
+    );
+    for frame in 5..25 {
+        output = native_workspace_frame(&context, &mut workspace, size, frame, vec![]);
+    }
+    let document = workspace.document.clone().unwrap();
+    let notes = workspace
+        .rows
+        .iter()
+        .find(|row| {
+            matches!(row_key(&document, **row), RowKey::Entry(id)
+            if document.entry(id).is_some_and(|entry| entry.name.display == "notes.txt"))
+        })
+        .map(|row| row_full_path(&document, *row))
+        .unwrap();
+    fn count(shape: &egui::epaint::Shape, expected: &str) -> usize {
+        match shape {
+            egui::epaint::Shape::Text(text) => usize::from(text.galley.job.text == expected),
+            egui::epaint::Shape::Vec(shapes) => {
+                shapes.iter().map(|shape| count(shape, expected)).sum()
+            }
+            _ => 0,
+        }
+    }
+    let painted: usize = output
+        .shapes
+        .iter()
+        .map(|shape| count(&shape.shape, &notes))
+        .sum();
+    // The row paints its name once; a tooltip would paint the path again.
+    let row_paints_path = usize::from(notes == "notes.txt");
+    assert_eq!(
+        painted, row_paints_path,
+        "the row's tooltip is painted under the menu"
+    );
+}

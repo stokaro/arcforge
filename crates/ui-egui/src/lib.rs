@@ -3820,10 +3820,18 @@ impl ArchiveWorkspace {
                                     paint_cell(ui, cell, value, color, column == 1 || column == 3);
                                     x += cell_width;
                                 }
-                                let response = response.on_hover_text(match &mark {
-                                    Some(mark) => format!("{}\n{}", row_full_path(&document, row), mark.text),
-                                    None => row_full_path(&document, row),
-                                });
+                                // No row tooltip under an open context menu, as
+                                // AppKit and Win32 menus suppress them; egui still
+                                // sees the pointer resting on the row.
+                                let menu_open = self.context_menu.is_some() || self.drawn_menu.is_some();
+                                let response = if menu_open {
+                                    response
+                                } else {
+                                    response.on_hover_text(match &mark {
+                                        Some(mark) => format!("{}\n{}", row_full_path(&document, row), mark.text),
+                                        None => row_full_path(&document, row),
+                                    })
+                                };
                                 #[cfg(feature = "native-capture")]
                                 self.capture_rows.push((row_full_path(&document, row), response.rect));
                                 row_paths.push((response.rect, row.folder.map_or_else(|| entry.map(|entry| entry.name.display.clone()).unwrap_or_default(), |folder| document.folders[folder].clone())));
