@@ -1,0 +1,884 @@
+//! Files and folders from disk: plans, staged inputs and the saved entries.
+
+use std::collections::BTreeMap;
+use std::io::Read;
+use std::time::SystemTime;
+
+use super::*;
+
+pub(super) fn no_edits<'a>(
+    removed: &'a BTreeSet<EntryId>,
+    files: &'a StagedFiles,
+) -> ArchiveEdits<'a> {
+    static RENAMED: Renames = Renames::new();
+    static UTF8: Utf8Conversions = Utf8Conversions::new();
+    static FOLDERS: NewFolders = NewFolders::new();
+    ArchiveEdits {
+        removed,
+        renamed: &RENAMED,
+        utf8: &UTF8,
+        archive_comment: None,
+        new_folders: &FOLDERS,
+        files,
+    }
+}
+
+/// A 0x5455 extra field holding a UTC modification time.
+fn utc_time(seconds: u32) -> Vec<u8> {
+    let mut extra = vec![0x55, 0x54, 5, 0, 1];
+    extra.extend_from_slice(&seconds.to_le_bytes());
+    extra
+}
+
+fn timed(name: &[u8], data: &[u8], seconds: u32) -> EntryFixture {
+    let mut entry = EntryFixture::stored(name, data);
+    entry.extra = utc_time(seconds);
+    entry
+}
+
+pub(super) fn write_file(path: &Path, data: &[u8], seconds: Option<u64>) {
+    fs::create_dir_all(path.parent().unwrap()).unwrap();
+    fs::write(path, data).unwrap();
+    if let Some(seconds) = seconds {
+        set_modified(path, seconds);
+    }
+}
+
+fn set_modified(path: &Path, seconds: u64) {
+    File::options()
+        .write(true)
+        .open(path)
+        .unwrap()
+        .set_times(
+            FileTimes::new().set_modified(SystemTime::UNIX_EPOCH + Duration::from_secs(seconds)),
+        )
+        .unwrap();
+}
+
+fn plan(
+    source: &ArchiveSnapshot,
+    sources: &[PathBuf],
+    destination: &str,
+    mode: UpdateMode,
+) -> InputPlan {
+    plan_inputs(
+        source,
+        no_edits(&BTreeSet::new(), &StagedFiles::new()),
+        &InputRequest {
+            sources,
+            destination,
+            mode,
+        },
+        &InputLimits::default(),
+        &CancellationToken::new(),
+    )
+    .unwrap()
+}
+
+fn save_plan(
+    source: &ArchiveSnapshot,
+    plan: &InputPlan,
+    destination: &Path,
+) -> Result<SavedArchive, ArchiveError> {
+    let mut removed = BTreeSet::new();
+    let mut files = StagedFiles::new();
+    let mut new_folders = NewFolders::new();
+    plan.stage(&mut removed, &mut files, &mut new_folders);
+    save_archive(
+        source,
+        ArchiveEdits {
+            new_folders: &new_folders,
+            ..no_edits(&removed, &files)
+        },
+        SaveTarget::NewFile(destination),
+        &StreamLimits::default(),
+        &CancellationToken::new(),
+    )
+}
+
+/// Each planned path with its action name.
+fn actions(plan: &InputPlan) -> Vec<(String, String)> {
+    plan.items
+        .iter()
+        .map(|item| {
+            let action = match &item.action {
+                InputAction::Add => "add".to_owned(),
+                InputAction::Replace { .. } => "replace".to_owned(),
+                InputAction::Merge => "merge".to_owned(),
+                InputAction::Keep { reason } => format!("keep:{reason:?}"),
+                InputAction::Delete { .. } => "delete".to_owned(),
+                InputAction::Skip { reason } => format!("skip:{reason:?}"),
+            };
+            (item.path.clone(), action)
+        })
+        .collect()
+}
+
+fn pairs(expected: &[(&str, &str)]) -> Vec<(String, String)> {
+    expected
+        .iter()
+        .map(|(path, action)| ((*path).to_owned(), (*action).to_owned()))
+        .collect()
+}
+
+/// Read every file of a ZIP with the `zip` crate, which shares no parsing
+/// or writing code with the provider.
+pub(super) fn independent_contents(path: &Path) -> Vec<(String, Vec<u8>)> {
+    let mut archive = zip::ZipArchive::new(File::open(path).unwrap()).unwrap();
+    (0..archive.len())
+        .map(|index| {
+            let mut file = archive.by_index(index).unwrap();
+            let mut data = Vec::new();
+            file.read_to_end(&mut data).unwrap();
+            (file.name().unwrap().into_owned(), data)
+        })
+        .collect()
+}
+
+pub(super) fn names(snapshot: &ArchiveSnapshot) -> Vec<&str> {
+    snapshot
+        .entries
+        .iter()
+        .map(|entry| entry.name.display.as_str())
+        .collect()
+}
+
+#[test]
+fn added_files_and_folders_are_written_after_the_retained_entries() {
+    let fixture = zip_fixture(
+        &[
+            EntryFixture::stored(b"docs/", b""),
+            EntryFixture::stored(b"docs/guide.txt", b"guide"),
+        ],
+        b"",
+    );
+    let archive = TempArchive::new(&fixture.bytes);
+    let source = archive.open();
+    let disk = archive.directory.join("disk");
+    let compressible = b"line of text\n".repeat(400);
+    // Bytes that deflate cannot shrink are stored.
+    let mut state = 0x9e37_79b9_7f4a_7c15_u64;
+    let noise = (0..4096)
+        .map(|_| {
+            state ^= state << 13;
+            state ^= state >> 7;
+            state ^= state << 17;
+            (state >> 24) as u8
+        })
+        .collect::<Vec<_>>();
+    write_file(&disk.join("reports/summary.txt"), &compressible, None);
+    write_file(&disk.join("reports/noise.bin"), &noise, None);
+    write_file(&disk.join("reports/empty.txt"), b"", None);
+    fs::create_dir_all(disk.join("reports/empty folder")).unwrap();
+    write_file(&disk.join("readme.md"), b"readme", None);
+
+    let plan = plan(
+        &source,
+        &[disk.join("reports"), disk.join("readme.md")],
+        "docs",
+        UpdateMode::AddReplace,
+    );
+    assert_eq!(
+        actions(&plan),
+        pairs(&[
+            ("docs/reports/", "add"),
+            ("docs/reports/empty folder/", "add"),
+            ("docs/reports/empty.txt", "add"),
+            ("docs/reports/noise.bin", "add"),
+            ("docs/reports/summary.txt", "add"),
+            ("docs/readme.md", "add"),
+        ])
+    );
+    let destination = archive.directory.join("added.zip");
+    let saved = save_plan(&source, &plan, &destination).unwrap();
+    assert_eq!(
+        (
+            saved.report.files_added,
+            saved.report.folders_added,
+            saved.report.files_replaced,
+            saved.report.entries_retained,
+        ),
+        (4, 2, 0, 2)
+    );
+    assert_eq!(
+        names(&saved.snapshot),
+        [
+            "docs/",
+            "docs/guide.txt",
+            "docs/reports/",
+            "docs/reports/empty folder/",
+            "docs/readme.md",
+            "docs/reports/empty.txt",
+            "docs/reports/noise.bin",
+            "docs/reports/summary.txt",
+        ]
+    );
+    let method = |name: &str| {
+        saved
+            .snapshot
+            .entries
+            .iter()
+            .find(|entry| entry.name.display == name)
+            .map(|entry| {
+                (
+                    entry.compression_method,
+                    entry.unix_mode.map(|mode| mode & 0o170000),
+                )
+            })
+            .unwrap()
+    };
+    assert_eq!(method("docs/reports/summary.txt"), (8, Some(0o100000)));
+    assert_eq!(method("docs/reports/noise.bin"), (0, Some(0o100000)));
+    assert_eq!(method("docs/reports/empty.txt"), (0, Some(0o100000)));
+    assert_eq!(method("docs/reports/"), (0, Some(0o040000)));
+
+    let contents = independent_contents(&destination);
+    let read = |name: &str| {
+        contents
+            .iter()
+            .find(|(entry, _)| entry == name)
+            .map(|(_, data)| data.as_slice())
+            .unwrap()
+    };
+    assert_eq!(read("docs/reports/summary.txt"), compressible.as_slice());
+    assert_eq!(read("docs/reports/noise.bin"), noise.as_slice());
+    assert_eq!(read("docs/reports/empty.txt"), b"");
+    assert_eq!(read("docs/readme.md"), b"readme");
+    assert_eq!(read("docs/guide.txt"), b"guide");
+    assert_eq!(fs::read(&archive.path).unwrap(), fixture.bytes);
+}
+
+#[test]
+fn a_replaced_entry_keeps_its_place_name_and_comment() {
+    let mut first = EntryFixture::stored(b"notes.txt", b"old notes");
+    first.comment = b"keep this comment".to_vec();
+    // An old time and owner describe the old content and are dropped.
+    first.extra = utc_time(1_000_000_000);
+    first
+        .extra
+        .extend_from_slice(&[0x75, 0x78, 11, 0, 1, 4, 232, 3, 0, 0, 4, 232, 3, 0, 0]);
+    let fixture = zip_fixture(&[first, EntryFixture::stored(b"other.txt", b"other")], b"");
+    let archive = TempArchive::new(&fixture.bytes);
+    let source = archive.open();
+    let disk = archive.directory.join("disk");
+    write_file(&disk.join("notes.txt"), b"new notes", Some(1_700_000_000));
+
+    let plan = plan(
+        &source,
+        &[disk.join("notes.txt")],
+        "",
+        UpdateMode::AddReplace,
+    );
+    assert_eq!(actions(&plan), pairs(&[("notes.txt", "replace")]));
+    let destination = archive.directory.join("replaced.zip");
+    let saved = save_plan(&source, &plan, &destination).unwrap();
+    assert_eq!(
+        (saved.report.files_replaced, saved.report.files_added),
+        (1, 0)
+    );
+    assert_eq!(names(&saved.snapshot), ["notes.txt", "other.txt"]);
+    let entry = &saved.snapshot.entries[0];
+    assert_eq!(entry.raw_comment_hex, hex(b"keep this comment"));
+    assert_eq!(entry.raw_extra_hex, hex(&utc_time(1_700_000_000)));
+    assert_eq!(entry.modified_time.utc_seconds, Some(1_700_000_000));
+    assert_eq!(
+        independent_contents(&destination),
+        [
+            ("notes.txt".to_owned(), b"new notes".to_vec()),
+            ("other.txt".to_owned(), b"other".to_vec()),
+        ]
+    );
+}
+
+#[test]
+fn a_file_changed_after_it_was_added_stops_the_save_and_writes_nothing() {
+    let fixture = zip_fixture(&[EntryFixture::stored(b"a.txt", b"a")], b"");
+    let archive = TempArchive::new(&fixture.bytes);
+    let source = archive.open();
+    let disk = archive.directory.join("disk");
+    let file = disk.join("b.txt");
+    write_file(&file, b"first", Some(1_700_000_000));
+    let plan = plan(
+        &source,
+        std::slice::from_ref(&file),
+        "",
+        UpdateMode::AddReplace,
+    );
+
+    // Same length, later time.
+    write_file(&file, b"other", Some(1_700_000_100));
+    let destination = archive.directory.join("changed.zip");
+    let error = save_plan(&source, &plan, &destination).unwrap_err();
+    assert!(
+        matches!(&error, ArchiveError::InputUnavailable { reason, .. } if reason.starts_with("changed after it was added")),
+        "{error}"
+    );
+    assert!(!destination.exists());
+    assert_eq!(fs::read(&archive.path).unwrap(), fixture.bytes);
+    let leftovers = fs::read_dir(&archive.directory)
+        .unwrap()
+        .filter_map(Result::ok)
+        .filter(|entry| {
+            entry
+                .file_name()
+                .to_string_lossy()
+                .starts_with(".arcforge-save-")
+        })
+        .count();
+    assert_eq!(leftovers, 0);
+
+    // Same time, other length.
+    write_file(&file, b"longer text", Some(1_700_000_000));
+    assert!(matches!(
+        save_plan(&source, &plan, &destination),
+        Err(ArchiveError::InputUnavailable { .. })
+    ));
+    fs::remove_file(&file).unwrap();
+    let error = save_plan(&source, &plan, &destination).unwrap_err();
+    assert!(
+        matches!(&error, ArchiveError::InputUnavailable { reason, .. } if reason == "no longer exists"),
+        "{error}"
+    );
+    assert!(!destination.exists());
+}
+
+#[cfg(unix)]
+#[test]
+fn a_file_swapped_for_a_link_or_another_file_after_it_was_added_stops_the_save() {
+    let fixture = zip_fixture(&[EntryFixture::stored(b"a.txt", b"a")], b"");
+    let archive = TempArchive::new(&fixture.bytes);
+    let source = archive.open();
+    let disk = archive.directory.join("disk");
+    let file = disk.join("b.txt");
+    write_file(&file, b"same", Some(1_700_000_000));
+    let plan = plan(
+        &source,
+        std::slice::from_ref(&file),
+        "",
+        UpdateMode::AddReplace,
+    );
+    let destination = archive.directory.join("swapped.zip");
+
+    // Another file with the same length and time is still another file.
+    let other = disk.join("other.txt");
+    write_file(&other, b"same", Some(1_700_000_000));
+    fs::rename(&other, &file).unwrap();
+    let error = save_plan(&source, &plan, &destination).unwrap_err();
+    assert!(
+        matches!(&error, ArchiveError::InputUnavailable { reason, .. } if reason.starts_with("was replaced by another file")),
+        "{error}"
+    );
+
+    // A link to a file is not followed.
+    fs::remove_file(&file).unwrap();
+    write_file(&other, b"same", Some(1_700_000_000));
+    std::os::unix::fs::symlink(&other, &file).unwrap();
+    assert!(matches!(
+        save_plan(&source, &plan, &destination),
+        Err(ArchiveError::InputUnavailable { .. })
+    ));
+
+    // A pipe is not opened, so the save does not wait for a writer.
+    fs::remove_file(&file).unwrap();
+    let made = std::process::Command::new("mkfifo")
+        .arg(&file)
+        .status()
+        .unwrap();
+    assert!(made.success());
+    let error = save_plan(&source, &plan, &destination).unwrap_err();
+    assert!(
+        matches!(&error, ArchiveError::InputUnavailable { reason, .. } if reason == "is no longer a file"),
+        "{error}"
+    );
+    assert!(!destination.exists());
+    assert_eq!(fs::read(&archive.path).unwrap(), fixture.bytes);
+}
+
+#[test]
+fn update_replaces_only_older_copies_and_a_tie_keeps_the_archive_copy() {
+    let mut fixture = zip_fixture(
+        &[
+            timed(b"older.txt", b"archive", 1_700_000_000),
+            timed(b"newer.txt", b"archive", 1_700_000_000),
+            timed(b"tie.txt", b"archive", 1_700_000_000),
+            EntryFixture::stored(b"untimed.txt", b"archive"),
+            // Only the MS-DOS fields: 2024-01-01 00:00 in the local zone.
+            EntryFixture::stored(b"local.txt", b"archive"),
+            EntryFixture::stored(b"nearby.txt", b"archive"),
+            EntryFixture::stored(b"behind.txt", b"archive"),
+        ],
+        b"",
+    );
+    // An MS-DOS date of 0 is no date.
+    let local = fixture.data_offsets[3] - 30 - b"untimed.txt".len();
+    let central = fixture.central_headers[3];
+    fixture.bytes[local + 12..local + 14].fill(0);
+    fixture.bytes[central + 14..central + 16].fill(0);
+    let archive = TempArchive::new(&fixture.bytes);
+    let source = archive.open();
+    let disk = archive.directory.join("disk");
+    write_file(&disk.join("older.txt"), b"disk", Some(1_700_000_100));
+    write_file(&disk.join("newer.txt"), b"disk", Some(1_699_999_000));
+    // Within the two-second precision of MS-DOS times.
+    write_file(&disk.join("tie.txt"), b"disk", Some(1_700_000_002));
+    write_file(&disk.join("untimed.txt"), b"disk", Some(1_700_000_000));
+    // A day after the archive's local time in any zone.
+    write_file(&disk.join("local.txt"), b"disk", Some(1_704_200_000));
+    // 2024-01-01 06:00 UTC is before or after the archive's time, depending
+    // on the zone it was made in.
+    write_file(&disk.join("nearby.txt"), b"disk", Some(1_704_088_800));
+    // Older than the archive's local time in any zone.
+    write_file(&disk.join("behind.txt"), b"disk", Some(1_704_000_000));
+    write_file(&disk.join("new.txt"), b"disk", Some(1_700_000_000));
+    let sources = [
+        "older.txt",
+        "newer.txt",
+        "tie.txt",
+        "untimed.txt",
+        "local.txt",
+        "nearby.txt",
+        "behind.txt",
+        "new.txt",
+    ]
+    .map(|name| disk.join(name));
+
+    let update = plan(&source, &sources, "", UpdateMode::UpdateNewer);
+    assert_eq!(
+        actions(&update),
+        pairs(&[
+            ("older.txt", "replace"),
+            ("newer.txt", "keep:NotNewer"),
+            ("tie.txt", "keep:NotNewer"),
+            ("untimed.txt", "keep:TimeUnknown"),
+            ("local.txt", "replace"),
+            ("nearby.txt", "keep:TimeUnknown"),
+            ("behind.txt", "keep:NotNewer"),
+            ("new.txt", "add"),
+        ])
+    );
+    let freshen = plan(&source, &sources, "", UpdateMode::Freshen);
+    assert_eq!(
+        actions(&freshen),
+        pairs(&[
+            ("older.txt", "replace"),
+            ("newer.txt", "keep:NotNewer"),
+            ("tie.txt", "keep:NotNewer"),
+            ("untimed.txt", "keep:TimeUnknown"),
+            ("local.txt", "replace"),
+            ("nearby.txt", "keep:TimeUnknown"),
+            ("behind.txt", "keep:NotNewer"),
+            ("new.txt", "skip:NotInArchive"),
+        ])
+    );
+    assert!(!freshen.problems().any(|_| true));
+    let add = plan(&source, &sources, "", UpdateMode::AddReplace);
+    assert_eq!(add.summary().replaced, 7);
+
+    let destination = archive.directory.join("updated.zip");
+    let saved = save_plan(&source, &update, &destination).unwrap();
+    assert_eq!(
+        (saved.report.files_replaced, saved.report.files_added),
+        (2, 1)
+    );
+    let contents = independent_contents(&destination);
+    assert_eq!(contents[0], ("older.txt".to_owned(), b"disk".to_vec()));
+    assert_eq!(contents[1], ("newer.txt".to_owned(), b"archive".to_vec()));
+}
+
+#[test]
+fn synchronize_deletes_only_inside_its_folder() {
+    let fixture = zip_fixture(
+        &[
+            timed(b"site/index.html", b"same", 1_700_000_000),
+            timed(b"site/old.html", b"gone", 1_700_000_000),
+            timed(b"site/css/old.css", b"gone", 1_700_000_000),
+            timed(b"other/keep.txt", b"keep", 1_700_000_000),
+            timed(b"top.txt", b"keep", 1_700_000_000),
+        ],
+        b"",
+    );
+    let archive = TempArchive::new(&fixture.bytes);
+    let source = archive.open();
+    let disk = archive.directory.join("disk/site");
+    write_file(&disk.join("index.html"), b"same", Some(1_700_000_000));
+    write_file(&disk.join("new.html"), b"new", Some(1_700_000_000));
+    fs::create_dir_all(disk.join("css")).unwrap();
+
+    let plan = plan(
+        &source,
+        std::slice::from_ref(&disk),
+        "site",
+        UpdateMode::Synchronize,
+    );
+    assert_eq!(plan.scope.as_deref(), Some("site/"));
+    let mut deleted = actions(&plan)
+        .into_iter()
+        .filter(|(_, action)| action == "delete")
+        .map(|(path, _)| path)
+        .collect::<Vec<_>>();
+    deleted.sort();
+    assert_eq!(deleted, ["site/css/old.css", "site/old.html"]);
+    let destination = archive.directory.join("synced.zip");
+    let saved = save_plan(&source, &plan, &destination).unwrap();
+    assert_eq!(saved.report.entries_removed, 2);
+    let mut kept = names(&saved.snapshot);
+    kept.sort_unstable();
+    assert_eq!(
+        kept,
+        [
+            "other/keep.txt",
+            "site/index.html",
+            "site/new.html",
+            "top.txt"
+        ]
+    );
+}
+
+#[test]
+fn inputs_that_cannot_be_added_are_problems_and_policy_skips_are_not() {
+    let fixture = zip_fixture(
+        &[
+            EntryFixture::stored(b"Readme.txt", b"r"),
+            EntryFixture::stored(b"data/", b""),
+        ],
+        b"",
+    );
+    let archive = TempArchive::new(&fixture.bytes);
+    let source = archive.open();
+    let disk = archive.directory.join("disk");
+    write_file(&disk.join("readme.txt"), b"case", None);
+    write_file(&disk.join("data"), b"a file where a folder is", None);
+    write_file(&disk.join("one/same.txt"), b"1", None);
+    write_file(&disk.join("two/same.txt"), b"2", None);
+    write_file(&disk.join("ok.txt"), b"ok", None);
+    let missing = disk.join("missing.txt");
+
+    let plan = plan(
+        &source,
+        &[
+            disk.join("readme.txt"),
+            disk.join("data"),
+            disk.join("one/same.txt"),
+            disk.join("two/same.txt"),
+            missing,
+            disk.join("ok.txt"),
+        ],
+        "",
+        UpdateMode::AddReplace,
+    );
+    let problems = plan
+        .problems()
+        .map(|item| match &item.action {
+            InputAction::Skip { reason } => format!("{reason:?}"),
+            _ => unreachable!(),
+        })
+        .collect::<Vec<_>>();
+    assert_eq!(
+        problems,
+        [
+            "DifferentSpelling { existing: \"Readme.txt\" }",
+            "FolderInTheWay",
+            // Neither of two inputs with one archive name is added.
+            "Duplicate",
+            "Duplicate",
+            "Missing",
+        ]
+    );
+    assert_eq!(plan.summary().added, 1);
+}
+
+#[cfg(unix)]
+#[test]
+fn links_and_unreadable_folders_are_reported_and_not_followed() {
+    use std::os::unix::fs::PermissionsExt;
+    let fixture = zip_fixture(&[EntryFixture::stored(b"a.txt", b"a")], b"");
+    let archive = TempArchive::new(&fixture.bytes);
+    let source = archive.open();
+    let disk = archive.directory.join("disk");
+    write_file(&disk.join("in/file.txt"), b"f", None);
+    std::os::unix::fs::symlink("/etc", disk.join("in/etc")).unwrap();
+    fs::create_dir_all(disk.join("in/locked")).unwrap();
+    fs::set_permissions(disk.join("in/locked"), fs::Permissions::from_mode(0o000)).unwrap();
+    let readable = fs::read_dir(disk.join("in/locked")).is_ok();
+
+    let plan = plan(&source, &[disk.join("in")], "", UpdateMode::AddReplace);
+    fs::set_permissions(disk.join("in/locked"), fs::Permissions::from_mode(0o755)).unwrap();
+    let found = actions(&plan);
+    assert!(
+        found.contains(&("in/etc".to_owned(), "skip:Link".to_owned())),
+        "{found:?}"
+    );
+    assert!(found.contains(&("in/file.txt".to_owned(), "add".to_owned())));
+    // A process that can read anything, such as root, sees the folder.
+    if !readable {
+        assert!(
+            found
+                .iter()
+                .any(|(path, action)| path == "in/locked/" && action.starts_with("skip:Unreadable")),
+            "{found:?}"
+        );
+    }
+}
+
+#[test]
+fn a_staged_path_that_exists_or_lacks_a_folder_parent_is_refused_at_save() {
+    let fixture = zip_fixture(
+        &[
+            EntryFixture::stored(b"docs/", b""),
+            EntryFixture::stored(b"file.txt", b"f"),
+        ],
+        b"",
+    );
+    let archive = TempArchive::new(&fixture.bytes);
+    let source = archive.open();
+    let disk = archive.directory.join("disk");
+    write_file(&disk.join("x.txt"), b"x", None);
+    let staged = plan(&source, &[disk.join("x.txt")], "", UpdateMode::AddReplace);
+    let mut files = StagedFiles::new();
+    staged.stage(&mut BTreeSet::new(), &mut files, &mut NewFolders::new());
+    let input = files.added.values().next().unwrap().clone();
+    let destination = archive.directory.join("refused.zip");
+    for path in ["DOCS", "file.txt/x.txt", "Docs/x.txt", "../x.txt"] {
+        let files = StagedFiles {
+            added: BTreeMap::from([(Arc::from(path), input.clone())]),
+            ..StagedFiles::new()
+        };
+        let result = save_archive(
+            &source,
+            no_edits(&BTreeSet::new(), &files),
+            SaveTarget::NewFile(&destination),
+            &StreamLimits::default(),
+            &CancellationToken::new(),
+        );
+        assert!(
+            matches!(result, Err(ArchiveError::Unsupported(_))),
+            "{path}: {result:?}"
+        );
+    }
+    assert!(!destination.exists());
+}
+
+#[test]
+fn added_files_follow_their_folder_and_move_or_rename_like_entries() {
+    let fixture = zip_fixture(
+        &[
+            EntryFixture::stored(b"docs/", b""),
+            EntryFixture::stored(b"docs/a.txt", b"a"),
+            EntryFixture::stored(b"archive/", b""),
+        ],
+        b"",
+    );
+    let archive = TempArchive::new(&fixture.bytes);
+    let source = archive.open();
+    let disk = archive.directory.join("disk");
+    write_file(&disk.join("b.txt"), b"b", None);
+    let staged = plan(
+        &source,
+        &[disk.join("b.txt")],
+        "docs",
+        UpdateMode::AddReplace,
+    );
+    let mut files = StagedFiles::new();
+    staged.stage(&mut BTreeSet::new(), &mut files, &mut NewFolders::new());
+    let removed = BTreeSet::new();
+    let cancel = CancellationToken::new();
+    let added = |files: &StagedFiles| {
+        files
+            .added
+            .keys()
+            .map(|path| path.to_string())
+            .collect::<Vec<_>>()
+    };
+
+    let moved = plan_move(
+        &source,
+        no_edits(&removed, &files),
+        &[RenameTarget::Folder("docs")],
+        "archive",
+        &cancel,
+    )
+    .unwrap();
+    assert_eq!(added(&moved.files), ["archive/docs/b.txt"]);
+    let renamed = plan_rename_with_edits(
+        &source,
+        no_edits(&removed, &files),
+        RenameTarget::Folder("docs"),
+        "papers",
+        &cancel,
+    )
+    .unwrap();
+    assert_eq!(added(&renamed.files), ["papers/b.txt"]);
+
+    // The added file itself.
+    let renamed = plan_rename_with_edits(
+        &source,
+        no_edits(&removed, &files),
+        RenameTarget::Staged("docs/b.txt"),
+        "c.txt",
+        &cancel,
+    )
+    .unwrap();
+    assert!(renamed.renamed.is_empty());
+    assert_eq!(added(&renamed.files), ["docs/c.txt"]);
+    let moved = plan_move(
+        &source,
+        no_edits(&removed, &files),
+        &[RenameTarget::Staged("docs/b.txt")],
+        "",
+        &cancel,
+    )
+    .unwrap();
+    assert_eq!(added(&moved.files), ["b.txt"]);
+    // Onto an existing name, in any case.
+    let taken = plan_rename_with_edits(
+        &source,
+        no_edits(&removed, &files),
+        RenameTarget::Staged("docs/b.txt"),
+        "A.txt",
+        &cancel,
+    );
+    assert!(
+        matches!(&taken, Err(ArchiveError::Unsupported(message)) if message.contains("already exists")),
+        "{taken:?}"
+    );
+
+    // The moved file is saved at its new path.
+    let destination = archive.directory.join("moved.zip");
+    let saved = save_archive(
+        &source,
+        no_edits(&removed, &moved.files),
+        SaveTarget::NewFile(&destination),
+        &StreamLimits::default(),
+        &cancel,
+    )
+    .unwrap();
+    assert_eq!(
+        names(&saved.snapshot),
+        ["docs/", "docs/a.txt", "archive/", "b.txt"]
+    );
+}
+
+#[test]
+fn a_file_above_the_save_limit_is_skipped_as_a_problem() {
+    let fixture = zip_fixture(&[EntryFixture::stored(b"a.txt", b"a")], b"");
+    let archive = TempArchive::new(&fixture.bytes);
+    let source = archive.open();
+    let disk = archive.directory.join("disk");
+    write_file(&disk.join("big.bin"), &[1; 20], None);
+    write_file(&disk.join("small.bin"), &[1; 10], None);
+    let limits = InputLimits {
+        max_file_bytes: 10,
+        ..InputLimits::default()
+    };
+    let plan = plan_inputs(
+        &source,
+        no_edits(&BTreeSet::new(), &StagedFiles::new()),
+        &InputRequest {
+            sources: &[disk.join("big.bin"), disk.join("small.bin")],
+            destination: "",
+            mode: UpdateMode::AddReplace,
+        },
+        &limits,
+        &CancellationToken::new(),
+    )
+    .unwrap();
+    assert_eq!(
+        actions(&plan),
+        pairs(&[
+            ("big.bin", "skip:TooLarge { limit: 10 }"),
+            ("small.bin", "add")
+        ])
+    );
+    assert_eq!(plan.problems().count(), 1);
+    assert_eq!(
+        InputSkip::TooLarge { limit: 1 << 30 }.to_string(),
+        "is larger than 1 GiB, the most one save adds as a file"
+    );
+    assert_eq!(InputLimits::default().max_file_bytes, 1 << 30);
+}
+
+#[test]
+fn a_replaced_entry_with_a_legacy_name_keeps_the_system_that_made_it() {
+    // A name in a DOS code page, made on FAT, with the archive attribute.
+    let mut fixture = zip_fixture(
+        &[EntryFixture::stored(
+            b"\x8f\xe0\xa8\xa2\xa5\xe2.txt",
+            b"old",
+        )],
+        b"",
+    );
+    let central = fixture.central_headers[0];
+    fixture.bytes[central + 4..central + 6].copy_from_slice(&0x0014_u16.to_le_bytes());
+    fixture.bytes[central + 38..central + 42].copy_from_slice(&0x20_u32.to_le_bytes());
+    let archive = TempArchive::new(&fixture.bytes);
+    let source = archive.open();
+    let entry = &source.entries[0];
+    let disk = archive.directory.join("disk");
+    let file = disk.join("new.txt");
+    write_file(&file, b"new content", Some(1_700_000_000));
+    let mut permissions = fs::metadata(&file).unwrap().permissions();
+    permissions.set_readonly(true);
+    fs::set_permissions(&file, permissions).unwrap();
+    let mut files = StagedFiles::new();
+    files.replaced.insert(
+        entry.id,
+        StagedInput::new(file.clone(), &fs::metadata(&file).unwrap()),
+    );
+    let destination = archive.directory.join("legacy.zip");
+    save_archive(
+        &source,
+        no_edits(&BTreeSet::new(), &files),
+        SaveTarget::NewFile(&destination),
+        &StreamLimits::default(),
+        &CancellationToken::new(),
+    )
+    .unwrap();
+    let mut permissions = fs::metadata(&file).unwrap().permissions();
+    #[allow(clippy::permissions_set_readonly_false)]
+    permissions.set_readonly(false);
+    fs::set_permissions(&file, permissions).unwrap();
+
+    let bytes = fs::read(&destination).unwrap();
+    let central = bytes
+        .windows(4)
+        .position(|window| window == b"PK\x01\x02")
+        .unwrap();
+    assert_eq!(&bytes[central + 4..central + 6], &0x0014_u16.to_le_bytes());
+    // The archive attribute stays and the read-only attribute is set.
+    assert_eq!(&bytes[central + 38..central + 42], &0x21_u32.to_le_bytes());
+    assert_eq!(
+        &bytes[central + 46..central + 56],
+        b"\x8f\xe0\xa8\xa2\xa5\xe2.txt"
+    );
+}
+
+#[test]
+fn a_new_destination_folder_is_not_planned_when_nothing_goes_into_it() {
+    let fixture = zip_fixture(&[EntryFixture::stored(b"a.txt", b"a")], b"");
+    let archive = TempArchive::new(&fixture.bytes);
+    let source = archive.open();
+    let missing = archive.directory.join("missing.txt");
+    let empty = plan(
+        &source,
+        std::slice::from_ref(&missing),
+        "new",
+        UpdateMode::AddReplace,
+    );
+    assert_eq!(
+        actions(&empty),
+        pairs(&[("new/missing.txt", "skip:Missing")])
+    );
+    assert!(!empty.changes_archive());
+
+    let present = archive.directory.join("present.txt");
+    write_file(&present, b"p", None);
+    let filled = plan(&source, &[missing, present], "new", UpdateMode::AddReplace);
+    assert_eq!(
+        actions(&filled),
+        pairs(&[
+            ("new/", "add"),
+            ("new/missing.txt", "skip:Missing"),
+            ("new/present.txt", "add")
+        ])
+    );
+}

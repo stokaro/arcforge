@@ -23,6 +23,7 @@ impl ArchiveWorkspace {
         self.inline_rename.is_none()
             && self.selection_count() == 1
             && (self.selected_folders.len() == 1
+                || self.selected_staged.len() == 1
                 || self.selected_entries.iter().next().is_some_and(|id| {
                     self.document
                         .as_ref()
@@ -43,6 +44,8 @@ impl ArchiveWorkspace {
         };
         let (key, path, directory) = if let Some(folder) = self.selected_folders.iter().next() {
             (RowKey::Folder(folder.clone()), folder.as_str(), true)
+        } else if let Some(path) = self.selected_staged.iter().next() {
+            (RowKey::Staged(path.clone()), path.as_str(), false)
         } else {
             let Some(entry) = self
                 .selected_entries

@@ -165,6 +165,18 @@ pub trait ArchiveSession: fmt::Debug + Send + Sync {
         Err(unavailable(ArchiveCapability::Rename))
     }
 
+    /// Check that a copy of `entry` named `name` can be saved: its data can be
+    /// copied as it is, and its metadata written under the new name, with the
+    /// comment of a staged UTF-8 conversion when there is one.
+    fn check_copy(
+        &self,
+        _entry: EntryId,
+        _name: &str,
+        _conversion: Option<&super::Utf8Conversion>,
+    ) -> Result<(), ArchiveError> {
+        Err(unavailable(ArchiveCapability::CopyEntries))
+    }
+
     /// Validate and preview one explicit UTF-8 name/comment representation using
     /// retained source bytes. This does not create output or alter reading policy.
     fn prepare_utf8_entry(
@@ -521,6 +533,7 @@ pub fn save_archive(
     }
     super::editing::validate_names(snapshot, edits, super::editing::Reserved::NONE, cancel)?;
     super::editing::check_new_folders(snapshot, edits, cancel)?;
+    super::editing::check_staged_files(snapshot, edits, cancel)?;
     let id = snapshot_id()?;
     if destination.as_os_str().is_empty() {
         return Err(ArchiveError::InvalidDestination(
@@ -635,6 +648,7 @@ pub fn save_without_entries(
             utf8: &Utf8Conversions::new(),
             archive_comment: None,
             new_folders: &super::NewFolders::new(),
+            files: &super::NO_STAGED_FILES,
         },
         destination,
         limits,

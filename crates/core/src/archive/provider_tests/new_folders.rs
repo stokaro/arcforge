@@ -14,6 +14,7 @@ fn edits<'a>(
         utf8: &UTF8,
         archive_comment: None,
         new_folders,
+        files: &crate::archive::NO_STAGED_FILES,
     }
 }
 

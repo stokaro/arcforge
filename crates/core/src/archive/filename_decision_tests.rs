@@ -18,6 +18,7 @@ impl Edits {
             utf8: &self.utf8,
             archive_comment: None,
             new_folders: &crate::archive::editing::NO_NEW_FOLDERS,
+            files: &crate::archive::NO_STAGED_FILES,
         }
     }
 }

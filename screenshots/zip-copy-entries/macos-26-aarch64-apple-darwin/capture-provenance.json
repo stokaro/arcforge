@@ -1,0 +1,157 @@
+{
+  "target": "aarch64-apple-darwin",
+  "source_commit": "3c4585b46c7ab4cb972e2597ec57e3efa98174b1",
+  "github_actions_run": 46256034306,
+  "source_dirty": false,
+  "capture_run_sha256": "44e0d0f3877e317d9b86c5ca486cd4ef707b1155cb16ebe13fbf6c1c4baf96bd",
+  "runtime": {
+    "architecture": "aarch64",
+    "environment": {
+      "ARCFORGE_CAPTURE_DISPLAY": "GitHub-hosted macOS 26 native desktop session",
+      "GITHUB_ACTIONS": "true",
+      "GITHUB_RUN_ATTEMPT": "1",
+      "GITHUB_RUN_ID": "46256034306",
+      "GITHUB_SHA": "3c4585b46c7ab4cb972e2597ec57e3efa98174b1",
+      "ImageOS": "macos26",
+      "ImageVersion": "20261123.0526.1",
+      "RUNNER_ARCH": "ARM64",
+      "RUNNER_OS": "macOS"
+    },
+    "os": "macos",
+    "os_version": "ProductName:\t\tmacOS\nProductVersion:\t\t26.7.2\nBuildVersion:\t\t25G332",
+    "renderer": "production Glow backend; no offscreen or alternate renderer",
+    "window": "actual native eframe window with shared platform::native_options"
+  },
+  "build": {
+    "command": [
+      "cargo",
+      "build",
+      "--locked",
+      "--target",
+      "aarch64-apple-darwin",
+      "-p",
+      "arcforge",
+      "--features",
+      "native-capture"
+    ],
+    "feature": "native-capture",
+    "profile": "debug",
+    "release_bundle": false
+  },
+  "binary_sha256": "9a80c0fc0a7419b76973f3abddd0b3dfc527cf64e11b9e34e663c41cea9d8abd",
+  "fixture": {
+    "file": "workspace-demo.zip",
+    "generator": "scripts/generate_ui_fixture.py --images",
+    "generator_sha256": "f08427b3389702f953b7bbf84c14dc37dfe1a82b982864f3897ac7290a157aec",
+    "original_content": true,
+    "sha256": "eef9fd6de48a3e465ab99dae9cdb5df13353e25056fe9365584d9e722d0da70e",
+    "unchanged_after_capture": true
+  },
+  "scenes": [
+    {
+      "file": "01-staged-copy-marked.png",
+      "scene": "37-staged-copies",
+      "capture_kind": "native window with OS chrome",
+      "metadata_sha256": "9868df5cdfafb7e9b35a1d90bb9443cc16c00c8eac3696b7120b42921c0397ab",
+      "sha256": "35f454af164c982af6cf05b25249d3fedede9f177975614fe4fa5b6bbac2807a",
+      "pixel_dimensions": [
+        1280,
+        884
+      ],
+      "scale": 1.0,
+      "theme": "light",
+      "archive_name": "workspace-demo.zip",
+      "staged_copies": [
+        "Documents/README copy.txt"
+      ],
+      "selected_staged": [
+        "Documents/README copy.txt"
+      ],
+      "marked_rows": [
+        "Documents/README copy.txt"
+      ],
+      "workspace_status": "10 visible rows · 15 archive entries",
+      "workspace_error": null,
+      "document_dirty": true,
+      "fonts": {
+        "regular": {
+          "embedded": false,
+          "face_index": 0,
+          "font_name": "System Font",
+          "source_path": "/System/Library/Fonts/SFNS.ttf",
+          "variation_coordinates": [
+            [
+              "wght",
+              400.0
+            ],
+            [
+              "opsz",
+              17.0
+            ]
+          ],
+          "weight": 400.0
+        },
+        "semibold": {
+          "embedded": false,
+          "face_index": 0,
+          "font_name": "System Font",
+          "source_path": "/System/Library/Fonts/SFNS.ttf",
+          "variation_coordinates": [
+            [
+              "wght",
+              600.0
+            ],
+            [
+              "opsz",
+              17.0
+            ]
+          ],
+          "weight": 600.0
+        }
+      },
+      "viewport": {
+        "focused": false,
+        "inner_rect_points": [
+          160.0,
+          148.0,
+          1280.0,
+          832.0
+        ],
+        "minimized": false,
+        "native_pixels_per_point": 1.0,
+        "occluded": false,
+        "outer_rect_points": [
+          160.0,
+          96.0,
+          1280.0,
+          884.0
+        ]
+      },
+      "process_id": 2696,
+      "native_window": {
+        "capture_api": "/usr/sbin/screencapture -x -o -l",
+        "capture_kind": "native-window",
+        "capture_presentation": "window",
+        "native_window_chrome": true,
+        "pixel_dimensions": [
+          1280,
+          884
+        ],
+        "process_id": 2696,
+        "screen_recording_permission": "already granted; unchanged",
+        "selection": "explicit-owned-window-id",
+        "shadow_included": false,
+        "status": "captured",
+        "visibility_wait_seconds": 0.5316313333333369,
+        "visible_stable_bounds_seconds": 0.15,
+        "window_bounds": {
+          "Height": 884,
+          "Width": 1280,
+          "X": 160,
+          "Y": 96
+        },
+        "window_id": 32
+      }
+    }
+  ]
+}

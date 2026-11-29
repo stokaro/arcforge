@@ -535,6 +535,8 @@ fn validate_smoke_output(index: usize, stdout: &[u8]) -> Result<()> {
                 "delete",
                 "rename",
                 "move",
+                "copy",
+                "update",
                 "new-folder",
                 "comment",
                 "test",
@@ -544,7 +546,7 @@ fn validate_smoke_output(index: usize, stdout: &[u8]) -> Result<()> {
                 "filename-profile",
                 "convert-filenames",
             ];
-            let planned = ["create", "update", "convert"];
+            let planned = ["create", "convert"];
             let mut names = BTreeSet::new();
             if value["kind"] != "commands"
                 || commands.len() != implemented.len() + planned.len()
@@ -589,9 +591,11 @@ fn validate_smoke_output(index: usize, stdout: &[u8]) -> Result<()> {
                         "extract",
                         "delete",
                         "rename",
+                        "copy_entries",
                         "new_folder",
                         "edit_comment",
                         "test",
+                        "add_files",
                         "hash"
                     ])
                 || value["data"]["providers"][0]["extraction_compression"]

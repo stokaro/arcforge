@@ -101,6 +101,11 @@ pub const COMMANDS: &[CommandDescriptor] = &[
         availability: Availability::Implemented,
     },
     CommandDescriptor {
+        name: "copy",
+        description: "Copy files and folders inside the archive by saving a verified classic ZIP copy",
+        availability: Availability::Implemented,
+    },
+    CommandDescriptor {
         name: "new-folder",
         description: "Add an empty folder by saving a verified classic ZIP copy",
         availability: Availability::Implemented,
@@ -117,8 +122,8 @@ pub const COMMANDS: &[CommandDescriptor] = &[
     },
     CommandDescriptor {
         name: "update",
-        description: "Apply changes to an archive",
-        availability: Availability::Planned,
+        description: "Add or replace files from disk, or synchronize a folder, by saving a verified classic ZIP copy",
+        availability: Availability::Implemented,
     },
     CommandDescriptor {
         name: "convert",
@@ -146,6 +151,7 @@ pub enum ArchiveOperation {
     Delete,
     Rename,
     Move,
+    Copy,
     NewFolder,
     Comment,
     Test,
@@ -168,11 +174,13 @@ impl ArchiveOperation {
             Self::Delete => Some(ArchiveCapability::Delete),
             // A move changes entry paths through the rename writer.
             Self::Rename | Self::Move => Some(ArchiveCapability::Rename),
+            Self::Copy => Some(ArchiveCapability::CopyEntries),
             Self::NewFolder => Some(ArchiveCapability::NewFolder),
             Self::Comment => Some(ArchiveCapability::EditComment),
             Self::Test => Some(ArchiveCapability::Test),
             Self::Hash => Some(ArchiveCapability::Hash),
-            Self::Create | Self::Update | Self::Convert => None,
+            Self::Update => Some(ArchiveCapability::AddFiles),
+            Self::Create | Self::Convert => None,
         }
     }
 
@@ -190,6 +198,7 @@ impl ArchiveOperation {
             Self::Delete => "delete",
             Self::Rename => "rename",
             Self::Move => "move",
+            Self::Copy => "copy",
             Self::NewFolder => "new-folder",
             Self::Comment => "comment",
             Self::Test => "test",
@@ -226,6 +235,7 @@ impl Command {
             "delete" => Ok(Self::Archive(ArchiveOperation::Delete)),
             "rename" => Ok(Self::Archive(ArchiveOperation::Rename)),
             "move" => Ok(Self::Archive(ArchiveOperation::Move)),
+            "copy" => Ok(Self::Archive(ArchiveOperation::Copy)),
             "new-folder" => Ok(Self::Archive(ArchiveOperation::NewFolder)),
             "comment" => Ok(Self::Archive(ArchiveOperation::Comment)),
             "test" => Ok(Self::Archive(ArchiveOperation::Test)),
@@ -428,9 +438,11 @@ mod tests {
                 "extract",
                 "delete",
                 "rename",
+                "copy_entries",
                 "new_folder",
                 "edit_comment",
                 "test",
+                "add_files",
                 "hash"
             ]
         );

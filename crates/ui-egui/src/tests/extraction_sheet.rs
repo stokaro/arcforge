@@ -470,6 +470,7 @@ fn extract_in_the_list_waits_for_another_task_and_never_cancels_it() {
         EditAction::Delete {
             ids: BTreeSet::from([1]),
             folders: BTreeSet::new(),
+            staged: BTreeSet::new(),
         },
         &context,
     );

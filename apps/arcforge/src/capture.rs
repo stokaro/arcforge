@@ -769,6 +769,17 @@ fn scene_metadata(
             value["workspace_status"] = json!(created.status);
             value["workspace_error"] = json!(created.error);
         }
+        ReadyScene::Copies(copies) => {
+            value["archive_open"] = json!(true);
+            value["snapshot_id"] = json!(copies.snapshot_id);
+            value["archive_name"] = json!(copies.archive_name);
+            value["staged_copies"] = json!(copies.copies);
+            value["selected_staged"] = json!(copies.selected);
+            value["marked_rows"] = json!(copies.marked_rows);
+            value["document_dirty"] = json!(copies.dirty);
+            value["workspace_status"] = json!(copies.status);
+            value["workspace_error"] = json!(copies.error);
+        }
         ReadyScene::Extraction(extraction) => {
             value["archive_open"] = json!(true);
             value["snapshot_id"] = json!(extraction.snapshot_id);

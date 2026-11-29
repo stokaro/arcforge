@@ -40,7 +40,7 @@ cargo xtask package
 - Shared archive/selection properties and explicit CSV or escaped-text [listing export](docs/archive-listings.md), with exact entry IDs, source validation and no overwrite of existing output.
 - A bounded, UI-independent [native preview hierarchy model](docs/native-preview-model.md), retaining duplicate records and accurate hidden-item totals. Quick Look and Explorer adapters remain separate work.
 - One command catalog shared by GUI and CLI, with explicit implemented/planned states.
-- CLI command discovery, capability diagnostics, listing, previews, extraction, deletion, rename and scoped listing export. The CLI also checks entry integrity, computes and verifies entry SHA-256 digests, and streams a CSV listing. [CLI contracts](docs/zip-browser.md#cli-use)
+- CLI command discovery, capability diagnostics, listing, previews, extraction, deletion, rename, copying inside the archive, adding files from disk and scoped listing export. The CLI also checks entry integrity, computes and verifies entry SHA-256 digests, and streams a CSV listing. [CLI contracts](docs/zip-browser.md#cli-use)
 - Rust build orchestration, enforced dependency boundaries, portable packaging, and a six-target native CI matrix.
 
 `doctor --json` reports compiled capabilities per format variant. `info ARCHIVE --json` reports the provider and operations for that archive. ZIP64 supports browsing and extraction. Classic ZIP also supports staged delete, rename, Save and Save As (`replace_archive` and `save_copy`). Creating new archives and adding or replacing entries remain in the M1 roadmap. [Provider architecture](docs/architecture.md#shared-operations) · [Filename encoding roadmap](https://github.com/stokaro/arcforge/issues/7)

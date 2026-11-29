@@ -8,11 +8,12 @@ use arcforge_core::archive::{
     ArchiveCapability, ArchiveEdits, ArchiveError, ArchiveLimits, ArchiveSnapshot,
     CancellationToken, CommentChoice, ConflictChoice, EntryId, ExtractionLimits, ExtractionOptions,
     ExtractionPreview, ExtractionReport, ExtractionSelection, ExtractionStatus, FilenameChoice,
-    FilenameEncoding, FilenamePolicy, IntegrityFailure, IntegrityMode, ListingFormat,
-    ListingLimits, ListingRequest, ListingScope, MAX_ARCHIVE_COMMENT_BYTES, NameCandidateId,
-    NameState, NewFolders, OutputAction, Placement, Publication, RenameTarget, SaveTarget,
-    StreamLimits, archive_properties, entry_properties, escape_display, export_listing,
-    extract_archive_with, inspect_archive, open_archive, plan_move, plan_new_folder, plan_rename,
+    FilenameEncoding, FilenamePolicy, InputAction, InputLimits, InputPlan, InputRequest,
+    IntegrityFailure, IntegrityMode, ListingFormat, ListingLimits, ListingRequest, ListingScope,
+    MAX_ARCHIVE_COMMENT_BYTES, NameCandidateId, NameState, NewFolders, OutputAction, Placement,
+    PlanSummary, Publication, RenameTarget, SaveTarget, StagedFiles, StreamLimits, UpdateMode,
+    archive_properties, entry_properties, escape_display, export_listing, extract_archive_with,
+    inspect_archive, open_archive, plan_copy, plan_inputs, plan_move, plan_new_folder, plan_rename,
     preview_entry, preview_extraction, save_archive, supports_zip_removal,
 };
 use arcforge_core::{
@@ -40,8 +41,12 @@ Usage: arcforge-cli <command> [arguments]
   delete ZIP --entry ID (--output ZIP | --in-place)   Save a classic ZIP without selected records
   rename ZIP (--entry ID | --folder PATH) --name BASENAME (--output ZIP | --in-place)
   move ZIP (--entry ID | --folder PATH)... --to FOLDER (--output ZIP | --in-place)
+  copy ZIP (--entry ID | --folder PATH)... --to FOLDER (--output ZIP | --in-place)
+                             Copy files and folders inside the archive
   new-folder ZIP --name NAME [--parent FOLDER] (--output ZIP | --in-place)
   comment ZIP (--text TEXT | --text-file FILE | --clear) (--output ZIP | --in-place)
+  update ZIP PATH... [--to FOLDER] [--mode MODE] (--output ZIP | --in-place | --dry-run)
+                             Add or replace files and folders from disk, or synchronize
   test ZIP [--entry ID]       Verify all or selected entries by fully reading their data
   hash ZIP --entry ID         Compute SHA-256 over an entry's uncompressed bytes
 
@@ -60,11 +65,16 @@ Options:
   --entry ID                 Select a record; repeat for info, export-listing,
                              filename-preview, convert-filenames, extract, delete, test or hash
   --expect SHA256            Verify the expected digest (hash of one entry)
-  --folder PATH              Rename or move this folder and all its descendants;
-                             repeat for move
+  --folder PATH              Rename, move or copy this folder and all its descendants;
+                             repeat for move and copy
   --name BASENAME            New file or folder name within its current parent,
                              or the name of the folder new-folder adds
-  --to FOLDER                Existing destination folder for move; / is the archive root
+  --to FOLDER                Existing destination folder for move and copy, or the folder
+                             update adds into (created if missing); / is the archive root
+  --mode MODE                update: add (default) adds and replaces; update also adds but
+                             replaces only older copies; freshen only replaces older copies;
+                             sync makes FOLDER match one disk folder, deleting what it lacks
+  --skip-problems            update: save the other changes when some inputs cannot be added
   --parent FOLDER            Existing folder that new-folder adds to (default: the root)
   --text TEXT                New archive comment, saved as UTF-8 (comment)
   --text-file FILE           Read the new archive comment from a UTF-8 text file
@@ -72,7 +82,7 @@ Options:
   --format FORMAT            Listing format: csv (default) or text (escaped TSV)
   --comment-encoding NAME    Explicit entry-comment codec for UTF-8 conversion
   --comment-recovery        Override comment declarations using --comment-encoding
-  --dry-run                 Return conversion or extraction effects without writing
+  --dry-run                 Return conversion, extraction or update effects without writing
   --output PATH              New extraction directory, ZIP copy or listing; parent must exist
   --into DIR                 Existing extraction directory (extract)
   --if-exists ACTION         For files that exist: stop (default), skip, replace,
@@ -82,7 +92,7 @@ Options:
   --flat                     Extract files without their folders (extract)
   --skip-empty-folders       Leave out folders that would stay empty (extract)
   --overwrite                With --output, replace that ZIP atomically if it exists, or
-                             create it (delete, rename, move, comment, convert-filenames)
+                             create it (delete, rename, move, comment, convert-filenames, update)
   --in-place                 Atomically replace the source ZIP instead of writing --output
   --max-bytes BYTES          Preview limit: 1..1048576 (default 262144)
   --                         End options; use before an option-like archive path
@@ -251,6 +261,10 @@ struct ArchiveOptions {
     archive_comment: Option<String>,
     /// Placement, layout and conflict choices of `extract`.
     extraction: ExtractionOptions,
+    /// Files and folders on disk for `update`.
+    sources: Vec<PathBuf>,
+    mode: UpdateMode,
+    skip_problems: bool,
 }
 
 fn archive_options(
@@ -280,6 +294,9 @@ fn archive_options(
     let mut in_place = false;
     let mut overwrite = false;
     let mut extraction = ExtractionOptions::default();
+    let mut sources = Vec::new();
+    let mut mode = UpdateMode::AddReplace;
+    let mut skip_problems = false;
     let mut seen = BTreeSet::new();
     let mut positional = false;
     let mut args = args.iter();
@@ -331,6 +348,10 @@ fn archive_options(
                 overwrite = true;
                 continue;
             }
+            if option == "--skip-problems" {
+                skip_problems = true;
+                continue;
+            }
             if option == "--flat" {
                 extraction.flatten = true;
                 continue;
@@ -374,6 +395,7 @@ fn archive_options(
                     | "--if-exists"
                     | "--folders"
                     | "--choice"
+                    | "--mode"
             ) {
                 return Err(format!(
                     "unrecognized argument {option:?}; use -- before an option-like archive path"
@@ -508,6 +530,10 @@ fn archive_options(
                         return Err(format!("--choice was given more than once for {path:?}"));
                     }
                 }
+                "--mode" => {
+                    mode = UpdateMode::from_name(value)
+                        .ok_or("--mode must be add, update, freshen or sync")?;
+                }
                 "--text" => archive_comment = Some(value.to_owned()),
                 "--name" => name = Some(value.to_owned()),
                 "--metadata-revision" => {
@@ -535,7 +561,14 @@ fn archive_options(
                 }
                 _ => unreachable!("validated option"),
             }
-        } else if path.replace(PathBuf::from(argument)).is_some() {
+        } else if path.is_none() {
+            path = Some(PathBuf::from(argument));
+        } else if operation == ArchiveOperation::Update {
+            if argument.is_empty() {
+                return Err("a path to add must not be empty".into());
+            }
+            sources.push(PathBuf::from(argument));
+        } else {
             return Err("expected exactly one archive path".into());
         }
     }
@@ -547,13 +580,15 @@ fn archive_options(
         ArchiveOperation::Delete
             | ArchiveOperation::Rename
             | ArchiveOperation::Move
+            | ArchiveOperation::Copy
             | ArchiveOperation::NewFolder
             | ArchiveOperation::Comment
             | ArchiveOperation::ConvertFilenames
+            | ArchiveOperation::Update
     );
     if (in_place || overwrite) && !saves {
         return Err(
-            "--in-place and --overwrite are delete, rename, move, new-folder, comment and convert-filenames options"
+            "--in-place and --overwrite are delete, rename, move, copy, new-folder, comment, convert-filenames and update options"
                 .into(),
         );
     }
@@ -621,10 +656,11 @@ fn archive_options(
         | ArchiveOperation::FilenameProfile
         | ArchiveOperation::Comment
         | ArchiveOperation::NewFolder
+        | ArchiveOperation::Update
             if !entries.is_empty() =>
         {
             return Err(
-                "--entry is supported by info, export-listing, preview, filename-preview, convert-filenames, extract, delete, rename, move, test and hash"
+                "--entry is supported by info, export-listing, preview, filename-preview, convert-filenames, extract, delete, rename, move, copy, test and hash"
                     .into(),
             );
         }
@@ -652,6 +688,20 @@ fn archive_options(
         {
             return Err("move requires at least one --entry ID or --folder PATH, --to FOLDER and --output ZIP or --in-place".into());
         }
+        ArchiveOperation::Copy
+            if (entries.is_empty() && folders.is_empty())
+                || folders.iter().any(String::is_empty)
+                || destination.is_none()
+                || !save_target_given =>
+        {
+            return Err("copy requires at least one --entry ID or --folder PATH, --to FOLDER and --output ZIP or --in-place".into());
+        }
+        ArchiveOperation::Update if sources.is_empty() || save_target_given == dry_run => {
+            return Err(
+                "update requires at least one PATH to add, and --output with a new ZIP path, --in-place or --dry-run"
+                    .into(),
+            );
+        }
         ArchiveOperation::NewFolder
             if name.as_ref().is_none_or(String::is_empty) || !save_target_given =>
         {
@@ -669,14 +719,16 @@ fn archive_options(
                 | ArchiveOperation::Delete
                 | ArchiveOperation::Rename
                 | ArchiveOperation::Move
+                | ArchiveOperation::Copy
                 | ArchiveOperation::NewFolder
                 | ArchiveOperation::Comment
                 | ArchiveOperation::ExportListing
                 | ArchiveOperation::FilenameProfile
                 | ArchiveOperation::ConvertFilenames
+                | ArchiveOperation::Update
         )
     {
-        return Err("--output is an extract, delete, rename, move, new-folder, comment, export-listing, filename-profile or convert-filenames option".into());
+        return Err("--output is an extract, delete, rename, move, copy, new-folder, comment, export-listing, filename-profile, convert-filenames or update option".into());
     }
     if name.is_some()
         && !matches!(
@@ -687,12 +739,23 @@ fn archive_options(
         return Err("--name is a rename and new-folder option".into());
     }
     if !folders.is_empty()
-        && !matches!(operation, ArchiveOperation::Rename | ArchiveOperation::Move)
+        && !matches!(
+            operation,
+            ArchiveOperation::Rename | ArchiveOperation::Move | ArchiveOperation::Copy
+        )
     {
-        return Err("--folder is a rename and move option".into());
+        return Err("--folder is a rename, move and copy option".into());
     }
-    if seen.contains("--to") && operation != ArchiveOperation::Move {
-        return Err("--to is a move option".into());
+    if seen.contains("--to")
+        && !matches!(
+            operation,
+            ArchiveOperation::Move | ArchiveOperation::Copy | ArchiveOperation::Update
+        )
+    {
+        return Err("--to is a move, copy and update option".into());
+    }
+    if (seen.contains("--mode") || skip_problems) && operation != ArchiveOperation::Update {
+        return Err("--mode and --skip-problems are update options".into());
     }
     if seen.contains("--parent") && operation != ArchiveOperation::NewFolder {
         return Err("--parent is a new-folder option".into());
@@ -709,10 +772,12 @@ fn archive_options(
     if dry_run
         && !matches!(
             operation,
-            ArchiveOperation::ConvertFilenames | ArchiveOperation::Extract
+            ArchiveOperation::ConvertFilenames
+                | ArchiveOperation::Extract
+                | ArchiveOperation::Update
         )
     {
-        return Err("--dry-run is a convert-filenames and extract option".into());
+        return Err("--dry-run is a convert-filenames, extract and update option".into());
     }
     if (seen.contains("--comment-encoding") || comment_choice.recovery)
         && operation != ArchiveOperation::ConvertFilenames
@@ -780,7 +845,185 @@ fn archive_options(
         publication,
         archive_comment,
         extraction,
+        sources,
+        mode,
+        skip_problems,
     })
+}
+
+/// Plan the inputs of `update`, and save the plan unless it is a dry run.
+/// Inputs that cannot be added stop the save unless --skip-problems is given.
+fn update_archive(
+    snapshot: &ArchiveSnapshot,
+    options: &ArchiveOptions,
+    cancel: &CancellationToken,
+) -> Output {
+    let no_removed = BTreeSet::new();
+    let no_folders = NewFolders::new();
+    let no_files = StagedFiles::new();
+    let no_edits = ArchiveEdits {
+        removed: &no_removed,
+        renamed: &Default::default(),
+        utf8: &Default::default(),
+        archive_comment: None,
+        new_folders: &no_folders,
+        files: &no_files,
+    };
+    let request = InputRequest {
+        sources: &options.sources,
+        destination: options
+            .destination
+            .as_deref()
+            .unwrap_or_default()
+            .trim_end_matches('/'),
+        mode: options.mode,
+    };
+    let plan = match plan_inputs(
+        snapshot,
+        no_edits,
+        &request,
+        &InputLimits::default(),
+        cancel,
+    ) {
+        Ok(plan) => plan,
+        Err(error) => return archive_error(error, options.json),
+    };
+    let summary = plan.summary();
+    if options.dry_run {
+        return if options.json {
+            json_output(&serde_json::json!({
+                "kind": "update-plan",
+                "data": {"plan": plan, "summary": summary},
+            }))
+        } else {
+            Output {
+                code: 0,
+                text: plan_text(&plan, &summary, false),
+            }
+        };
+    }
+    if summary.problems > 0 && !options.skip_problems {
+        let text = if options.json {
+            format!(
+                "{}\n",
+                serde_json::json!({"kind": "error", "data": {
+                    "exit_code": 4,
+                    "error": {"kind": "input_problems", "count": summary.problems},
+                    "plan": plan,
+                    "summary": summary,
+                }})
+            )
+        } else {
+            format!(
+                "{}arcforge-cli: {} of the paths cannot be added as asked; nothing was saved.\n\
+                 Use --skip-problems to save the other changes, or --dry-run to review the plan.\n",
+                plan_text(&plan, &summary, true),
+                summary.problems,
+            )
+        };
+        return Output { code: 4, text };
+    }
+    if !plan.changes_archive() {
+        return if options.json {
+            json_output(&serde_json::json!({
+                "kind": "update",
+                "data": {"changed": false, "summary": summary},
+            }))
+        } else {
+            Output {
+                code: 0,
+                text: format!(
+                    "Nothing to change; no archive was written. {}\n",
+                    summary_text(&summary)
+                ),
+            }
+        };
+    }
+    let mut removed = BTreeSet::new();
+    let mut files = StagedFiles::new();
+    let mut new_folders = NewFolders::new();
+    plan.stage(&mut removed, &mut files, &mut new_folders);
+    let edits = ArchiveEdits {
+        removed: &removed,
+        new_folders: &new_folders,
+        files: &files,
+        ..no_edits
+    };
+    match save_archive(
+        snapshot,
+        edits,
+        options.save_target(),
+        &StreamLimits::default(),
+        cancel,
+    ) {
+        Ok(saved) if options.json => json_output(&serde_json::json!({
+            "kind": "update",
+            "data": {"changed": true, "summary": summary, "report": saved.report},
+        })),
+        Ok(saved) => {
+            let report = &saved.report;
+            Output {
+                code: 0,
+                text: saved_text(
+                    format!(
+                        "Saved {} ({} added, {} replaced, {} deleted, {} folders added).{}",
+                        escape_display(&report.destination),
+                        report.files_added,
+                        report.files_replaced,
+                        report.entries_removed,
+                        report.folders_added + report.folders_created,
+                        if report.retained_crc32_verified {
+                            " CRC32 verified."
+                        } else {
+                            ""
+                        },
+                    ),
+                    report,
+                ),
+            }
+        }
+        Err(error) => filename_commands::save_operation_error(snapshot, error, options.json),
+    }
+}
+
+/// One line per planned item, then the counts. With `problems_only`, only
+/// the items that stop the save.
+fn plan_text(plan: &InputPlan, summary: &PlanSummary, problems_only: bool) -> String {
+    let mut text = String::new();
+    for item in &plan.items {
+        let (verb, note) = match &item.action {
+            InputAction::Skip { reason } if problems_only && !reason.is_problem() => continue,
+            _ if problems_only && !matches!(item.action, InputAction::Skip { .. }) => continue,
+            InputAction::Add => ("add", None),
+            InputAction::Replace { .. } => ("replace", None),
+            InputAction::Merge => ("merge", None),
+            InputAction::Keep { reason } => ("keep", Some(reason.to_string())),
+            InputAction::Delete { .. } => ("delete", None),
+            InputAction::Skip { reason } => ("skip", Some(reason.to_string())),
+        };
+        text.push_str(&format!("{verb:<8} {}", escape_display(&item.path)));
+        if let Some(note) = note {
+            text.push_str(&format!(" ({})", escape_display(&note)));
+        }
+        text.push('\n');
+    }
+    if !problems_only {
+        text.push_str(&summary_text(summary));
+        text.push('\n');
+    }
+    text
+}
+
+fn summary_text(summary: &PlanSummary) -> String {
+    let mut text = format!(
+        "{} to add, {} to replace, {} to delete, {} kept, {} skipped",
+        summary.added, summary.replaced, summary.deleted, summary.kept, summary.skipped
+    );
+    if summary.problems > 0 {
+        text.push_str(&format!(" ({} cannot be added)", summary.problems));
+    }
+    text.push('.');
+    text
 }
 
 fn conflict_choice(value: &str) -> Result<ConflictChoice, String> {
@@ -1090,6 +1333,7 @@ fn archive_operation(
                     utf8: &Default::default(),
                     archive_comment: None,
                     new_folders: &NewFolders::new(),
+                    files: &arcforge_core::archive::NO_STAGED_FILES,
                 },
                 options.save_target(),
                 &StreamLimits::default(),
@@ -1141,6 +1385,7 @@ fn archive_operation(
                         utf8: &Default::default(),
                         archive_comment: None,
                         new_folders: &NewFolders::new(),
+                        files: &arcforge_core::archive::NO_STAGED_FILES,
                     },
                     options.save_target(),
                     &StreamLimits::default(),
@@ -1191,6 +1436,7 @@ fn archive_operation(
                 utf8: &Default::default(),
                 archive_comment: None,
                 new_folders: &NewFolders::new(),
+                files: &arcforge_core::archive::NO_STAGED_FILES,
             };
             let result = plan_move(
                 &snapshot,
@@ -1239,6 +1485,8 @@ fn archive_operation(
                 }
             }
         }
+        ArchiveOperation::Copy => copy_entries(&snapshot, &options, &cancel),
+        ArchiveOperation::Update => update_archive(&snapshot, &options, &cancel),
         ArchiveOperation::NewFolder => {
             let removed = BTreeSet::new();
             let no_folders = NewFolders::new();
@@ -1248,6 +1496,7 @@ fn archive_operation(
                 utf8: &Default::default(),
                 archive_comment: None,
                 new_folders: &no_folders,
+                files: &arcforge_core::archive::NO_STAGED_FILES,
             };
             let result = plan_new_folder(
                 &snapshot,
@@ -1306,6 +1555,7 @@ fn archive_operation(
                     utf8: &Default::default(),
                     archive_comment: Some(comment),
                     new_folders: &NewFolders::new(),
+                    files: &arcforge_core::archive::NO_STAGED_FILES,
                 },
                 options.save_target(),
                 &StreamLimits::default(),
@@ -1979,3 +2229,83 @@ mod tests {
 }
 mod filename_commands;
 mod listing_csv;
+
+/// `copy`: stage copies of the selected files and folders in `--to` and save.
+fn copy_entries(
+    snapshot: &ArchiveSnapshot,
+    options: &ArchiveOptions,
+    cancel: &CancellationToken,
+) -> Output {
+    let targets = options
+        .entries
+        .iter()
+        .map(|id| RenameTarget::Entry(*id))
+        .chain(
+            options
+                .folders
+                .iter()
+                .map(|folder| RenameTarget::Folder(folder)),
+        )
+        .collect::<Vec<_>>();
+    let removed = BTreeSet::new();
+    let no_edits = ArchiveEdits {
+        removed: &removed,
+        renamed: &Default::default(),
+        utf8: &Default::default(),
+        archive_comment: None,
+        new_folders: &NewFolders::new(),
+        files: &arcforge_core::archive::NO_STAGED_FILES,
+    };
+    let destination = options
+        .destination
+        .as_deref()
+        .expect("validated destination");
+    let result = plan_copy(snapshot, no_edits, &targets, destination, cancel).and_then(|plan| {
+        let files = StagedFiles {
+            copied: plan.copied,
+            ..StagedFiles::new()
+        };
+        let saved = save_archive(
+            snapshot,
+            ArchiveEdits {
+                files: &files,
+                new_folders: &plan.new_folders,
+                ..no_edits
+            },
+            options.save_target(),
+            &StreamLimits::default(),
+            cancel,
+        )?;
+        Ok((saved, plan.top))
+    });
+    match result {
+        Ok((saved, top)) if options.json => json_output(&serde_json::json!({
+            "kind": "copy",
+            "data": {
+                "report": saved.report,
+                "copies": top.iter().map(|path| &**path).collect::<Vec<_>>(),
+            },
+        })),
+        Ok((saved, top)) => {
+            let mut text = String::new();
+            for path in &top {
+                text.push_str(&format!("Copy: {}\n", escape_display(path)));
+            }
+            text.push_str(&format!(
+                "Saved {} ({} copied).{}",
+                escape_display(&saved.report.destination),
+                saved.report.entries_copied,
+                if saved.report.retained_crc32_verified {
+                    " CRC32 verified."
+                } else {
+                    ""
+                },
+            ));
+            Output {
+                code: 0,
+                text: saved_text(text, &saved.report),
+            }
+        }
+        Err(error) => filename_commands::save_operation_error(snapshot, error, options.json),
+    }
+}

@@ -122,6 +122,8 @@ pub struct ToolbarState {
     pub can_edit_comment: bool,
     /// Move items between folders by dragging or with Cut and Paste.
     pub can_move: bool,
+    /// Copy items with Copy and Paste or a modifier drag.
+    pub can_copy: bool,
     pub can_new_folder: bool,
     pub can_undo: bool,
     pub can_redo: bool,
@@ -154,6 +156,8 @@ pub struct ToolbarState {
 enum RowKey {
     Entry(EntryId),
     Folder(String),
+    /// A staged copy, by its new path.
+    Staged(String),
 }
 
 #[derive(Clone, Copy, Debug, Default, Eq, PartialEq)]
@@ -271,6 +275,8 @@ pub struct ArchiveWorkspace {
     selected_folder: Option<String>,
     selected_entries: BTreeSet<EntryId>,
     selected_folders: BTreeSet<String>,
+    /// Selected rows of staged copies, by path.
+    selected_staged: BTreeSet<String>,
     selection_anchor: Option<RowKey>,
     inline_rename: Option<rename::InlineRename>,
     /// A folder New Folder just added; the next frame selects it and opens
@@ -278,11 +284,12 @@ pub struct ArchiveWorkspace {
     created_folder: Option<String>,
     comment_draft: Option<comment::CommentDraft>,
     /// Rows chosen by Cut, moved by the next Paste.
-    cut_items: Option<moving::CutItems>,
+    clipboard: Option<moving::ClipboardItems>,
     /// The collapsed folder a drag rests on, which opens after a delay.
     spring: Option<moving::Spring>,
     /// A drop released while the list was updating, applied when it is ready.
-    pending_drop: Option<(Arc<moving::MovePayload>, String)>,
+    /// A drop waiting for the list, and whether it copies.
+    pending_drop: Option<(Arc<moving::MovePayload>, String, bool)>,
     visible_rows: std::ops::Range<usize>,
     #[cfg(feature = "native-capture")]
     capture_entry_menu: Option<(egui::Pos2, egui::Id)>,
@@ -386,11 +393,12 @@ impl ArchiveWorkspace {
             selected_folder: None,
             selected_entries: BTreeSet::new(),
             selected_folders: BTreeSet::new(),
+            selected_staged: BTreeSet::new(),
             selection_anchor: None,
             inline_rename: None,
             created_folder: None,
             comment_draft: None,
-            cut_items: None,
+            clipboard: None,
             spring: None,
             pending_drop: None,
             visible_rows: 0..0,
@@ -507,6 +515,7 @@ impl ArchiveWorkspace {
                 && self.rename_selection_available(),
             can_edit_comment: ready && supports(ArchiveCapability::EditComment),
             can_move: ready && supports(ArchiveCapability::Rename),
+            can_copy: ready && supports(ArchiveCapability::CopyEntries),
             can_new_folder: ready && supports(ArchiveCapability::NewFolder),
             can_undo: can_history
                 && self
@@ -529,7 +538,7 @@ impl ArchiveWorkspace {
             can_export_listing: ready && supports(ArchiveCapability::Info),
             can_export_listing_selection: ready
                 && supports(ArchiveCapability::Info)
-                && self.selection_count() > 0,
+                && self.archive_selection_count() > 0,
             can_open: idle,
             can_close: has_archive && idle,
             can_extract_all: can_extract
@@ -537,7 +546,7 @@ impl ArchiveWorkspace {
                     .document
                     .as_ref()
                     .is_some_and(|doc| doc.totals.entries != 0 || !dirty),
-            can_extract_selected: can_extract && self.selection_count() > 0,
+            can_extract_selected: can_extract && self.archive_selection_count() > 0,
             can_test: false,
             can_preview: ready
                 && supports(ArchiveCapability::Preview)
@@ -734,7 +743,7 @@ impl ArchiveWorkspace {
             WorkspaceCommand::ConvertFilenamesToUtf8
                 if self.toolbar_state().can_convert_filenames =>
             {
-                let scope = if self.selection_count() == 0 {
+                let scope = if self.archive_selection_count() == 0 {
                     filename_review::ReviewScope::Archive
                 } else {
                     filename_review::ReviewScope::Selection
@@ -802,9 +811,19 @@ impl ArchiveWorkspace {
                 self.cancel_filename_review()
             }
             WorkspaceCommand::CancelOperation if self.current.is_some() => self.cancel(),
-            // Outside a text field, Cut and Paste move archive items.
+            // Outside a text field, Cut, Copy and Paste move and copy archive
+            // items.
             WorkspaceCommand::Cut if !context.text_edit_focused() && self.document.is_some() => {
                 self.cut_selection(context)
+            }
+            // Selected label text, such as a preview or an inspector value,
+            // is copied as text.
+            WorkspaceCommand::Copy
+                if !context.text_edit_focused()
+                    && !label_text_selected(context)
+                    && self.document.is_some() =>
+            {
+                self.copy_selection(context)
             }
             WorkspaceCommand::Paste
                 if !context.text_edit_focused() && self.paste_items(context) => {}
@@ -1083,19 +1102,21 @@ impl ArchiveWorkspace {
             // Windows and Linux deliver the clipboard shortcuts as events;
             // macOS sends them through the Edit menu commands.
             if !self.native_toolbar_attached {
-                let (cut, paste) = ui.input(|input| {
+                let (cut, copy, paste) = ui.input(|input| {
+                    let any = |wanted: fn(&egui::Event) -> bool| input.events.iter().any(wanted);
                     (
-                        input
-                            .events
-                            .iter()
-                            .any(|event| matches!(event, egui::Event::Cut)),
-                        input.events.iter().any(|event| {
+                        any(|event| matches!(event, egui::Event::Cut)),
+                        any(|event| matches!(event, egui::Event::Copy)),
+                        any(|event| {
                             matches!(event, egui::Event::Paste(_) | egui::Event::PasteImage(_))
                         }),
                     )
                 });
                 if cut {
                     self.cut_selection(ui.ctx());
+                }
+                if copy && !label_text_selected(ui.ctx()) {
+                    self.copy_selection(ui.ctx());
                 }
                 if paste {
                     self.paste_items(ui.ctx());
@@ -1290,9 +1311,18 @@ impl ArchiveWorkspace {
                 expanded,
                 relocation,
                 created,
+                copies,
+                staged_moves,
             }) => {
+                for (from, to) in staged_moves {
+                    self.relocate_staged_clipboard(&from, &to);
+                    if self.selected_staged.remove(&from) {
+                        self.selected_staged.insert(to);
+                    }
+                }
                 self.apply_edit(document, rows, folder, expanded, relocation);
                 self.created_folder = created;
+                self.select_copies(copies);
                 if revalidating {
                     self.finish_revalidation(true);
                 }
@@ -1492,6 +1522,7 @@ impl ArchiveWorkspace {
         self.selected_entries
             .retain(|id| document.entry(*id).is_some());
         self.selected_folders.clear();
+        self.selected_staged.clear();
         self.selected_folder = None;
         let path = document.snapshot.path().to_path_buf();
         self.recent_archives.retain(|recent| recent != &path);
@@ -1630,6 +1661,7 @@ impl ArchiveWorkspace {
         self.selected = None;
         self.selected_entries.clear();
         self.selected_folders.clear();
+        self.selected_staged.clear();
         self.selected_folder = None;
         self.selection_anchor = None;
         self.view_mode = ViewMode::Outline;
@@ -1667,6 +1699,7 @@ impl ArchiveWorkspace {
         self.selected = None;
         self.selected_entries.clear();
         self.selected_folders.clear();
+        self.selected_staged.clear();
         self.selected_folder = None;
         self.selection_anchor = None;
         self.extraction = ExtractionDialog::default();
@@ -2021,7 +2054,7 @@ impl ArchiveWorkspace {
         {
             self.selected_entries.insert(entry);
         }
-        if scope == ExtractionScope::Selected && self.selection_count() == 0 {
+        if scope == ExtractionScope::Selected && self.archive_selection_count() == 0 {
             return;
         }
         if self
@@ -2167,7 +2200,7 @@ impl ArchiveWorkspace {
         }
         let selection = match self.extraction.scope {
             ExtractionScope::All => ExtractionSelection::All,
-            ExtractionScope::Selected if self.selection_count() > 0 => {
+            ExtractionScope::Selected if self.archive_selection_count() > 0 => {
                 ExtractionSelection::Entries(self.selected_entries.iter().copied().collect())
             }
             ExtractionScope::Selected => {
@@ -2310,6 +2343,13 @@ impl ArchiveWorkspace {
     }
 
     fn selection_count(&self) -> usize {
+        self.selected_entries.len() + self.selected_folders.len() + self.selected_staged.len()
+    }
+
+    /// The selected items that exist in the opened archive: staged copies
+    /// are written by the next save, so extraction, listings and filename
+    /// reviews leave them out.
+    fn archive_selection_count(&self) -> usize {
         self.selected_entries.len() + self.selected_folders.len()
     }
 
@@ -2317,6 +2357,7 @@ impl ArchiveWorkspace {
         match key {
             RowKey::Entry(id) => self.selected_entries.contains(id),
             RowKey::Folder(path) => self.selected_folders.contains(path),
+            RowKey::Staged(path) => self.selected_staged.contains(path),
         }
     }
 
@@ -2334,6 +2375,13 @@ impl ArchiveWorkspace {
                     self.selected_folders.insert(path.clone());
                 } else {
                     self.selected_folders.remove(path);
+                }
+            }
+            RowKey::Staged(path) => {
+                if marked {
+                    self.selected_staged.insert(path.clone());
+                } else {
+                    self.selected_staged.remove(path);
                 }
             }
         }
@@ -2360,6 +2408,7 @@ impl ArchiveWorkspace {
         if !additive {
             self.selected_entries.clear();
             self.selected_folders.clear();
+            self.selected_staged.clear();
         }
         if modifiers.shift {
             let anchor = anchor.unwrap_or(index);
@@ -2383,8 +2432,46 @@ impl ArchiveWorkspace {
                     self.selected_folder = Some(path);
                     self.selected = row.entry.map(|index| document.snapshot.entries[index].id);
                 }
+                RowKey::Staged(_) => {}
             }
         }
+    }
+
+    /// Select the items a paste or copy-drop created, as file managers do,
+    /// so the next command acts on the copies.
+    fn select_copies(&mut self, copies: Vec<RowKey>) {
+        let Some(first) = copies.first().cloned() else {
+            return;
+        };
+        self.selected_entries.clear();
+        self.selected_folders.clear();
+        self.selected_staged.clear();
+        for key in &copies {
+            self.mark_row(key, true);
+        }
+        self.selection_anchor = Some(first);
+        self.clear_preview();
+        self.selected_folder = None;
+        self.selected = None;
+        self.remember_pasted(&copies);
+    }
+
+    /// The one selected row when it is a staged copy: its path and entry.
+    fn selected_copy<'a>(
+        &self,
+        document: &'a PreparedDocument,
+    ) -> Option<(&'a str, &'a ArchiveEntry)> {
+        if self.selection_count() != 1 {
+            return None;
+        }
+        let path = self.selected_staged.first()?;
+        // Staged files follow the sorted map of copies.
+        let index = document
+            .staged
+            .binary_search_by(|entry| entry.name.display.as_str().cmp(path))
+            .ok()?;
+        let entry = &document.staged[index];
+        Some((entry.name.display.as_str(), entry))
     }
 
     fn select_all_visible(&mut self) {
@@ -2396,6 +2483,7 @@ impl ArchiveWorkspace {
         };
         self.selected_entries.clear();
         self.selected_folders.clear();
+        self.selected_staged.clear();
         for index in 0..self.rows.len() {
             self.mark_row(&row_key(&document, self.rows[index]), true);
         }
@@ -2759,7 +2847,7 @@ impl ArchiveWorkspace {
     fn extract_menu(&mut self, ui: &mut egui::Ui) {
         if ui
             .add_enabled(
-                self.selection_count() > 0,
+                self.archive_selection_count() > 0,
                 egui::Button::new("Extract Selected…"),
             )
             .clicked()
@@ -3332,7 +3420,7 @@ impl ArchiveWorkspace {
                 dropped = dropped.or_else(|| self.folder_drop(ui, &label, &folder));
             }
             if let Some((payload, folder)) = dropped {
-                self.drop_payload(payload, folder, ui.ctx());
+                self.drop_payload(payload, folder, moving::copy_modifier(ui.ctx()), ui.ctx());
             }
             ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
                 ui.weak(match self.view_mode {
@@ -3431,8 +3519,12 @@ impl ArchiveWorkspace {
                                 let key = row_key(&document, row);
                                 let selected = self.row_selected(&key);
                                 let name = row_display_name(&document, row, self.view_mode);
+                                let mark = staged_mark(&document, row);
                                 let (rect, response) = ui.allocate_exact_size(egui::vec2(width, 25.0), egui::Sense::click_and_drag());
-                                response.widget_info(|| egui::WidgetInfo::selected(egui::Role::Row, ui.is_enabled(), selected, &name));
+                                response.widget_info(|| {
+                                    let label = mark.as_ref().map_or_else(|| name.clone(), |mark| format!("{name}, {mark}"));
+                                    egui::WidgetInfo::selected(egui::Role::Row, ui.is_enabled(), selected, label)
+                                });
                                 let fill = if selected { selection_color() } else if index % 2 == 1 { stripe_color(ui) } else { content_color(ui) };
                                 ui.painter().rect_filled(rect, 0, fill);
                                 let color = if selected { egui::Color32::WHITE } else { ui.visuals().text_color() };
@@ -3450,19 +3542,22 @@ impl ArchiveWorkspace {
                                     disclosure_clicked = disclosure.clicked() && self.query.is_empty();
                                 }
                                 let icon_rect = egui::Rect::from_min_size(rect.left_top() + egui::vec2(24.0 + indent, 1.5), egui::vec2(22.0, 22.0));
-                                let directory = row.folder.is_some() || row.entry.is_some_and(|entry| document.snapshot.entries[entry].is_directory);
+                                let directory = row.folder.is_some() || row.entry.is_some_and(|entry| document.row_entry(entry).is_directory);
                                 if directory {
                                     paint_folder_icon(ui.painter(), icon_rect);
                                 } else {
-                                    let image_file = row.entry.is_some_and(|entry| is_image_name(&document.snapshot.entries[entry].name.display));
+                                    let image_file = row.entry.is_some_and(|entry| is_image_name(&document.row_entry(entry).name.display));
                                     paint_archive_icon(ui.painter(), icon_rect, image_file);
+                                }
+                                if mark.is_some() {
+                                    paint_added_mark(ui.painter(), icon_rect, fill, ui.visuals().dark_mode);
                                 }
                                 let name_rect = egui::Rect::from_min_max(egui::pos2(rect.left() + 48.0 + indent, rect.top()), egui::pos2(rect.left() + columns[0].1, rect.bottom()));
                                 let editing_name = self.rename_cell(ui, &key, name_rect);
                                 if !editing_name {
                                     paint_cell(ui, name_rect, &name, color, false);
                                 }
-                                let entry = row.entry.map(|entry| &document.snapshot.entries[entry]);
+                                let entry = row.entry.map(|entry| document.row_entry(entry));
                                 let totals = row.folder.map(|folder| document.folder_totals[folder]);
                                 let values = [
                                     entry.and_then(|entry| entry.modified.as_deref()).unwrap_or("—").to_owned(),
@@ -3477,7 +3572,10 @@ impl ArchiveWorkspace {
                                     paint_cell(ui, cell, value, color, column == 1 || column == 3);
                                     x += cell_width;
                                 }
-                                let response = response.on_hover_text(row_full_path(&document, row));
+                                let response = response.on_hover_text(match &mark {
+                                    Some(mark) => format!("{}\n{mark}", row_full_path(&document, row)),
+                                    None => row_full_path(&document, row),
+                                });
                                 #[cfg(feature = "native-capture")]
                                 self.capture_rows.push((row_full_path(&document, row), response.rect));
                                 row_paths.push((response.rect, row.folder.map_or_else(|| entry.map(|entry| entry.name.display.clone()).unwrap_or_default(), |folder| document.folders[folder].clone())));
@@ -3519,13 +3617,16 @@ impl ArchiveWorkspace {
                                     disclosed = Some(document.folders[folder].clone());
                                     continue;
                                 }
-                                if response.double_clicked() {
+                                // A staged copy has no file of its own to open
+                                // until it is saved; a double-click selects it.
+                                let staged = matches!(key, RowKey::Staged(_));
+                                if response.double_clicked() && !staged {
                                     if let Some(folder) = row.folder {
                                         entered = Some(document.folders[folder].clone());
                                     } else if let Some(entry) = entry.filter(|entry| !entry.is_directory) {
                                         opened = Some((index, entry.id));
                                     }
-                                } else if response.clicked() {
+                                } else if response.clicked() || response.double_clicked() {
                                     clicked = Some((index, ui.input(|input| input.modifiers)));
                                 }
                             }
@@ -3576,7 +3677,7 @@ impl ArchiveWorkspace {
                 });
             });
             if let Some((payload, folder)) = dropped {
-                self.drop_payload(payload, folder, ui.ctx());
+                self.drop_payload(payload, folder, moving::copy_modifier(ui.ctx()), ui.ctx());
             } else if let Some(folder) = spring_open {
                 self.toggle_folder(folder, ui.ctx());
             } else if let Some(folder) = entered {
@@ -3775,6 +3876,26 @@ impl ArchiveWorkspace {
                 ui.collapsing("Original entry comment (hex)", |ui| show_hex(ui, ("raw_comment", entry.id), &entry.raw_comment_hex));
                 show_diagnostics(ui, &entry.warnings);
             });
+        } else if let Some((path, copy)) = self.selected_copy(document) {
+            centered_heading(ui, &display_basename(copy));
+            ui.add_space(22.0);
+            let parent = path
+                .rsplit_once('/')
+                .map_or("Archive root", |(parent, _)| parent);
+            inspector_property(ui, "Path", &bounded_display(parent));
+            inspector_property(ui, "Kind", &entry_kind(copy));
+            inspector_property(ui, "Size", &detailed_size(copy.size));
+            inspector_property(ui, "Compressed", &detailed_size(copy.compressed_size));
+            inspector_property(
+                ui,
+                "Modified",
+                copy.modified.as_deref().unwrap_or("Unknown"),
+            );
+            ui.add_space(12.0);
+            ui.small(format!(
+                "A copy of {}. Save writes the original's compressed data unchanged.",
+                copy_source(document, path)
+            ));
         } else if let Some(folder) = &self.selected_folder {
             centered_heading(
                 ui,
@@ -4061,7 +4182,7 @@ impl ArchiveWorkspace {
         self.refresh_extraction_proposal();
         let can_extract = self.can_run_extraction();
         let running = self.extraction_active();
-        let selected = self.selection_count();
+        let selected = self.archive_selection_count();
         let total = self
             .document
             .as_ref()
@@ -4112,6 +4233,9 @@ impl ArchiveWorkspace {
                         ui.radio_value(&mut self.extraction.scope, ExtractionScope::All, format!("All entries ({total})"));
                     });
                     ui.small("Selected folders include their descendants. Paths inside the archive are preserved.");
+                    if !self.selected_staged.is_empty() {
+                        ui.small("Staged copies are not extracted until they are saved.");
+                    }
                     ui.add_space(12.0);
                     let parent = self.extraction.destination.parent().unwrap_or(Path::new("")).to_path_buf();
                     ui.horizontal(|ui| {
@@ -5309,21 +5433,28 @@ fn view_status(rows: usize, entries: usize, searching: bool) -> String {
 fn row_key(document: &PreparedDocument, row: ViewRow) -> RowKey {
     match row.folder {
         Some(folder) => RowKey::Folder(document.folders[folder].clone()),
-        None => RowKey::Entry(document.snapshot.entries[row.entry.expect("prepared entry row")].id),
+        None => {
+            let index = row.entry.expect("prepared entry row");
+            match document.staged_path(index) {
+                Some(path) => RowKey::Staged(path.to_owned()),
+                None => RowKey::Entry(document.snapshot.entries[index].id),
+            }
+        }
     }
 }
 
 fn row_full_path(document: &PreparedDocument, row: ViewRow) -> String {
     match row.folder {
         Some(folder) => bounded_display(&document.folders[folder]),
-        None => display_name(&document.snapshot.entries[row.entry.expect("prepared entry row")]),
+        None => display_name(document.row_entry(row.entry.expect("prepared entry row"))),
     }
 }
 
 fn row_display_name(document: &PreparedDocument, row: ViewRow, mode: ViewMode) -> String {
     let path = match row.folder {
         Some(folder) => document.folders[folder].as_str(),
-        None => document.snapshot.entries[row.entry.expect("prepared entry row")]
+        None => document
+            .row_entry(row.entry.expect("prepared entry row"))
             .name
             .display
             .as_str(),
@@ -5337,12 +5468,75 @@ fn row_display_name(document: &PreparedDocument, row: ViewRow, mode: ViewMode) -
         path
     };
     if row.entry.is_some_and(|index| {
-        document.snapshot.entries[index].name.provenance == NameProvenance::EscapedBytes
+        document.staged_path(index).is_none()
+            && document.snapshot.entries[index].name.provenance == NameProvenance::EscapedBytes
     }) {
         name.chars().take(1024).collect()
     } else {
         bounded_display(name)
     }
+}
+
+/// Whether label text, such as a preview or an inspector value, is selected;
+/// egui copies it on Copy.
+fn label_text_selected(context: &egui::Context) -> bool {
+    context
+        .with_plugin::<egui::text_selection::LabelSelectionState, _>(|state| state.has_selection())
+        .unwrap_or(false)
+}
+
+/// What the next save adds at this row, for its marker, tooltip and
+/// accessibility text: a staged copy or a new folder (#161 covers renames
+/// and moves).
+fn staged_mark(document: &PreparedDocument, row: ViewRow) -> Option<String> {
+    if let Some(path) = row.entry.and_then(|index| document.staged_path(index)) {
+        let source = copy_source(document, path);
+        return Some(format!("Copy of {source}, written when you save"));
+    }
+    let folder = &document.folders[row.folder?];
+    if document.edits.files().copied.contains_key(folder.as_str()) {
+        let source = copy_source(document, folder);
+        return Some(format!("Copy of {source}, written when you save"));
+    }
+    document
+        .edits
+        .new_folders()
+        .contains(folder.as_str())
+        .then(|| "New folder, written when you save".into())
+}
+
+/// The archive path of the entry a staged copy duplicates.
+fn copy_source(document: &PreparedDocument, path: &str) -> String {
+    document
+        .edits
+        .files()
+        .copied
+        .get(path)
+        .and_then(|id| document.entry(*id))
+        .map_or_else(|| "an archive item".into(), display_name)
+}
+
+/// The marker for an item the next save adds: a plus in a green circle at
+/// the icon's lower right, ringed in the row's fill so it stays distinct on
+/// a selected row. Further kinds of change get other shapes (#161).
+fn paint_added_mark(painter: &egui::Painter, icon: egui::Rect, ring: egui::Color32, dark: bool) {
+    let center = icon.right_bottom() - egui::vec2(3.0, 3.5);
+    let green = if dark {
+        egui::Color32::from_rgb(48, 209, 88)
+    } else {
+        egui::Color32::from_rgb(40, 167, 69)
+    };
+    painter.circle_filled(center, 5.5, ring);
+    painter.circle_filled(center, 4.5, green);
+    let stroke = egui::Stroke::new(1.25, egui::Color32::WHITE);
+    painter.line_segment(
+        [center - egui::vec2(2.5, 0.0), center + egui::vec2(2.5, 0.0)],
+        stroke,
+    );
+    painter.line_segment(
+        [center - egui::vec2(0.0, 2.5), center + egui::vec2(0.0, 2.5)],
+        stroke,
+    );
 }
 
 fn entry_kind(entry: &ArchiveEntry) -> String {
