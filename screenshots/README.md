@@ -16,6 +16,7 @@ Real ArcForge application captures are grouped by feature. This organization fol
 | [ZIP Save in place](zip-save-transaction/README.md) | Save replacing the opened archive and the source-changed conflict with Reopen on macOS 26, Windows and Linux |
 | [Archive comment](zip-archive-comment/README.md) | The comment editor in Archive Info with a typed draft on macOS 26, Windows and Linux |
 | [Move items between folders](zip-move-entries/README.md) | A held drag onto a folder row and the staged result on macOS 26, Windows and Linux |
+| [Drop targets while dragging](zip-drag-targets/README.md) | A collapsed folder opened under a held drag with its rows outlined, and the staged move, on macOS 26, Windows and Linux |
 | [New Folder](zip-new-folder/README.md) | A staged new folder with its name editor open and the platform default name on macOS 26, Windows and Linux |
 | [Extract into an existing folder](zip-extract-into/README.md) | The proposed Directly in placement and the list of existing items with a choice per row on macOS 26, Windows and Linux |
 | [ZIP extraction](zip-extraction/README.md) | Earlier Linux workspace and extraction states; known visual differences from BetterZip 6 |
