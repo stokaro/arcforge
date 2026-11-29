@@ -227,7 +227,6 @@ const SET_PREFERRED_APP_MODE: u16 = 135;
 const FLUSH_MENU_THEMES: u16 = 136;
 
 /// Values of uxtheme's `PreferredAppMode`.
-const ALLOW_DARK: i32 = 1;
 const FORCE_DARK: i32 = 2;
 const FORCE_LIGHT: i32 = 3;
 
@@ -290,7 +289,6 @@ pub(super) fn set_menu_appearance(appearance: MenuAppearance) -> bool {
         )
     };
     let mode = match appearance {
-        MenuAppearance::System => ALLOW_DARK,
         MenuAppearance::Light => FORCE_LIGHT,
         MenuAppearance::Dark => FORCE_DARK,
     };

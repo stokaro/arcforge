@@ -41,8 +41,10 @@ Other modules deny unsafe code; other workspace crates continue to forbid it.
   on older builds. It loads uxtheme from System32 only, resolves both
   exports by number, and calls them with plain integers; neither keeps a
   pointer. If Windows removes or renumbers the exports, `GetProcAddress`
-  returns null and menus stay light. System maps to `AllowDark`, which
-  follows the Windows app mode; Light and Dark force their mode.
+  returns null and menus stay light. The caller passes Light or Dark only:
+  uxtheme's `AllowDark` mode themes only windows that opt in through export
+  133, which winit does not call, so the desktop app resolves System from
+  the theme egui reports and passes the result again whenever it changes.
 
 The crate depends on `windows-sys` 0.61 (`Wdk_System_SystemServices`,
 `Win32_Foundation`, `Win32_Graphics_Gdi`, `Win32_System_LibraryLoader`,

@@ -197,11 +197,12 @@ pub fn open_menu(request: MenuRequest) {
     (request.done)(None);
 }
 
-/// The appearance of this process's popup menus.
+/// The appearance of this process's popup menus. The caller resolves the
+/// system's choice itself: uxtheme's own "allow dark" mode applies only to
+/// windows that opt in through another unnamed export, which the window
+/// library does not call.
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub enum MenuAppearance {
-    /// Dark when Windows uses dark mode for apps, as Explorer's menus are.
-    System,
     Light,
     Dark,
 }

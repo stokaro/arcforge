@@ -98,9 +98,9 @@ pub(crate) struct NativeShell {
     /// The choice in the last Win32 context menu, once it closed.
     #[cfg(windows)]
     menu_answer: std::rc::Rc<std::cell::Cell<Option<Option<usize>>>>,
-    /// The appearance last given to Win32 popup menus.
+    /// Whether Win32 popup menus were last made dark.
     #[cfg(windows)]
-    menu_appearance: Option<arcforge_ui_egui::Appearance>,
+    menus_dark: Option<bool>,
     /// Makes the dismiss check for a native context menu as it opens; the
     /// menu closes as dismissed once that check returns true.
     #[cfg(feature = "native-capture")]
@@ -232,22 +232,25 @@ impl NativeShell {
         if let Some(choice) = self.menu_answer.take() {
             workspace.answer_context_menu(choice, context);
         }
+        // egui resolves System to the theme Windows reports, and follows it
+        // when it changes, so menus follow the window under every choice.
         #[cfg(windows)]
-        if self.menu_appearance != Some(workspace.appearance()) {
-            use arcforge_platform_windows::MenuAppearance;
-            use arcforge_ui_egui::Appearance;
-            let first = self.menu_appearance.is_none();
-            let appearance = workspace.appearance();
-            self.menu_appearance = Some(appearance);
-            let applied = arcforge_platform_windows::set_menu_appearance(match appearance {
-                Appearance::System => MenuAppearance::System,
-                Appearance::Light => MenuAppearance::Light,
-                Appearance::Dark => MenuAppearance::Dark,
-            });
-            if !applied && first {
-                eprintln!(
-                    "arcforge: context menus stay light: this Windows build cannot choose their appearance"
-                );
+        {
+            let dark = context.theme() == eframe::egui::Theme::Dark;
+            if self.menus_dark != Some(dark) {
+                use arcforge_platform_windows::MenuAppearance;
+                let first = self.menus_dark.is_none();
+                self.menus_dark = Some(dark);
+                let applied = arcforge_platform_windows::set_menu_appearance(if dark {
+                    MenuAppearance::Dark
+                } else {
+                    MenuAppearance::Light
+                });
+                if !applied && first {
+                    eprintln!(
+                        "arcforge: context menus stay light: this Windows build cannot choose their appearance"
+                    );
+                }
             }
         }
         #[cfg(any(target_os = "linux", target_os = "freebsd"))]
