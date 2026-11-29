@@ -336,7 +336,9 @@ fn an_empty_copied_folder_has_a_marked_row() {
         .find(|row| row_full_path(&document, *row) == "Archive/Empty/")
         .unwrap_or_else(|| panic!("no row for the copied folder"));
     assert_eq!(
-        super::super::staged_mark(&document, row).as_deref(),
+        super::super::row_mark(&document, row, false)
+            .map(|mark| mark.text)
+            .as_deref(),
         Some("Copy of Empty/, written when you save")
     );
     let mut frames = Frames::new(&context, egui::vec2(1300.0, 780.0));

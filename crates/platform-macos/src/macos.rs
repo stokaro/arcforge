@@ -73,6 +73,7 @@ enum Action {
     Save,
     Reopen,
     NewFolder,
+    StagedChanges,
 }
 
 impl Action {
@@ -118,6 +119,7 @@ impl Action {
             37 => Self::Save,
             38 => Self::Reopen,
             39 => Self::NewFolder,
+            40 => Self::StagedChanges,
             _ => return None,
         })
     }
@@ -133,6 +135,7 @@ impl Action {
             Self::Delete => state.can_delete,
             Self::Rename => state.can_rename,
             Self::NewFolder => state.can_new_folder,
+            Self::StagedChanges => state.can_show_changes,
             Self::Undo => state.can_undo,
             Self::Redo => state.can_redo,
             // A copy-only provider answers Save with the Save panel.
@@ -177,6 +180,7 @@ impl Action {
             Self::Delete => Command::DeleteSelected,
             Self::Rename => Command::RenameSelected,
             Self::NewFolder => Command::NewFolder,
+            Self::StagedChanges => Command::ToggleStagedChanges,
             Self::Undo => Command::Undo,
             Self::Redo => Command::Redo,
             Self::Save => Command::Save,
@@ -740,6 +744,8 @@ fn build_menus(target: &ShellTarget) -> (Retained<NSMenu>, Retained<NSMenu>) {
     target.add_menu_item(&view, "as Outline", "2", Action::Outline);
     target.add_menu_item(&view, "as List", "1", Action::Flat);
     view.addItem(&NSMenuItem::separatorItem(mtm));
+    target.add_menu_item(&view, "Only Staged Changes", "", Action::StagedChanges);
+    view.addItem(&NSMenuItem::separatorItem(mtm));
     target.add_menu_item(&view, "Show Favorites", "b", Action::Favorites);
     target.add_menu_item(&view, "Show Inspector", "i", Action::Inspector);
     view.addItem(&NSMenuItem::separatorItem(mtm));
@@ -907,6 +913,7 @@ impl NativeShell {
             let checked = match action {
                 Action::Outline => state.outline_view,
                 Action::Flat => !state.outline_view,
+                Action::StagedChanges => state.showing_changes,
                 Action::Favorites => state.favorites_visible,
                 Action::Inspector => state.inspector_visible,
                 Action::IconsOnly => self.toolbar.displayMode() == NSToolbarDisplayMode::IconOnly,

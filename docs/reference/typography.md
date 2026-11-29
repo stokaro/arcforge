@@ -62,6 +62,7 @@ metadata records them under `type_metrics`.
 | Section heading, semibold | 13 | 12 | 14.67 |
 | Item name and sheet title, semibold | 15 | 15 | 18 |
 | Column headers (Name semibold) | 11 | 12 | 14.67 |
+| Text and hex previews, monospace | 12 SF Mono | 13 Consolas | 13.33 (10 pt) |
 | List row / icon | 24 / 16 | 24 / 16 | 28 / 16 |
 | Sidebar row / icon | 28 / 16 | 28 / 16 | 32 / 16 |
 | Outline indent per level | 13 | 16 | 16 |
@@ -79,6 +80,16 @@ Explorer's details view; rows follow Explorer's compact view. GNOME's interface
 font is 11 pt, which GTK draws at 14.67 px at 96 DPI; captions are 9 pt and
 libadwaita's title 4 is 18 px. Linux uses the GNOME defaults and does not read
 a changed font size from the desktop settings yet.
+
+Previews use the platform's monospace face. On macOS it is SF Mono (Menlo if
+it is missing) at 12 pt, the size of Xcode's default theme; AppKit's user
+fixed-pitch default is Menlo 11 and its monospaced system font defaults to the
+13-point body size. Windows uses Consolas at 13 px, close to Visual Studio's
+10-point editor default. Linux uses the first installed of Noto Sans Mono,
+DejaVu Sans Mono and Ubuntu Mono at 10 pt, GNOME's monospace default before
+GNOME 48 (11 pt since). egui's bundled Hack stays as the fallback for missing
+glyphs and when no system face is found. The fixed list columns (Modified, Size,
+Kind, Ratio) grow with the body size, so a date fits at 14.67 px on Linux.
 
 Text is laid out with `subpixel_binning` off, so each glyph starts on a whole
 pixel as native text does; egui's fractional positions made small text look

@@ -651,6 +651,7 @@ fn type_metrics() -> Value {
         "section": metrics.section,
         "heading": metrics.heading,
         "title": metrics.title,
+        "mono": metrics.mono,
         "header": metrics.header,
         "list_row": metrics.list_row,
         "list_icon": metrics.list_icon,
@@ -708,7 +709,11 @@ fn scene_metadata(
         "pixels_per_point": context.pixels_per_point(),
         "theme": if context.global_style().visuals.dark_mode { "dark" } else { "light" },
         "viewport": viewport,
-        "fonts": {"regular": font(fonts.regular), "semibold": font(fonts.semibold)},
+        "fonts": {
+            "regular": font(fonts.regular),
+            "semibold": font(fonts.semibold),
+            "monospace": fonts.monospace.map(font),
+        },
         "type_metrics": type_metrics(),
         "text_subpixel_binning": context.global_style().visuals.text_options.subpixel_binning,
     });
@@ -799,6 +804,22 @@ fn scene_metadata(
             value["document_dirty"] = json!(copies.dirty);
             value["workspace_status"] = json!(copies.status);
             value["workspace_error"] = json!(copies.error);
+        }
+        ReadyScene::StagedChanges(changes) => {
+            value["archive_open"] = json!(true);
+            value["snapshot_id"] = json!(changes.snapshot_id);
+            value["archive_name"] = json!(changes.archive_name);
+            value["showing_changes"] = json!(changes.showing_changes);
+            value["change_rows"] = json!(
+                changes
+                    .rows
+                    .iter()
+                    .map(|row| json!({"path": row.path, "mark": row.mark, "text": row.text}))
+                    .collect::<Vec<_>>()
+            );
+            value["document_dirty"] = json!(changes.dirty);
+            value["workspace_status"] = json!(changes.status);
+            value["workspace_error"] = json!(changes.error);
         }
         ReadyScene::Extraction(extraction) => {
             value["archive_open"] = json!(true);

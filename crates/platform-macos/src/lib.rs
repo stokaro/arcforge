@@ -42,6 +42,7 @@ pub enum Command {
     PreviewSelected,
     ViewOutline,
     ViewFlat,
+    ToggleStagedChanges,
     GoBack,
     GoForward,
     ToggleFavorites,
@@ -89,6 +90,8 @@ pub struct State {
     pub favorites_visible: bool,
     pub inspector_visible: bool,
     pub outline_view: bool,
+    pub can_show_changes: bool,
+    pub showing_changes: bool,
     pub search_query: String,
 }
 
@@ -124,6 +127,8 @@ impl Default for State {
             favorites_visible: true,
             inspector_visible: true,
             outline_view: true,
+            can_show_changes: false,
+            showing_changes: false,
             search_query: String::new(),
         }
     }

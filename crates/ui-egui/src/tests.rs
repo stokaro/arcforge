@@ -2865,14 +2865,23 @@ fn unrelated_outline_disclosure_preserves_primary_selection_and_prepared_preview
                     folder,
                     mode,
                     expanded,
+                    changed_only,
                 } => Completed::Filter {
                     rows: document
-                        .view_rows(query, folder.as_deref(), *mode, expanded, &request.cancel)
+                        .view_rows_with(
+                            query,
+                            folder.as_deref(),
+                            *mode,
+                            expanded,
+                            *changed_only,
+                            &request.cancel,
+                        )
                         .expect("updated outline rows"),
                     query: query.clone(),
                     folder: folder.clone(),
                     mode: *mode,
                     expanded: expanded.clone(),
+                    changed_only: *changed_only,
                 },
                 _ => panic!("an outline disclosure must only update the prepared view"),
             };
@@ -2991,6 +3000,7 @@ fn status_distinguishes_visible_outline_rows_from_archive_records() {
             folder: None,
             mode: ViewMode::Outline,
             expanded,
+            changed_only: false,
         }),
     });
     assert!(workspace.status.contains("3 visible rows"));
@@ -4914,3 +4924,4 @@ mod copying;
 mod drag_targets;
 mod extraction_sheet;
 mod native_paths;
+mod staged_changes;

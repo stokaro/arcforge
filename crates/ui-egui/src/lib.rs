@@ -1,5 +1,6 @@
 //! Desktop presentation over shared archive operations.
 
+mod changes;
 mod comment;
 mod edits;
 mod extract_into;
@@ -97,6 +98,9 @@ pub enum WorkspaceCommand {
     PreviewSelected,
     ViewOutline,
     ViewFlat,
+    /// View > Show Staged Changes: show only the rows the next save
+    /// changes, or every row again.
+    ToggleStagedChanges,
     GoBack,
     GoForward,
     ToggleFavorites,
@@ -149,6 +153,10 @@ pub struct ToolbarState {
     pub favorites_visible: bool,
     pub inspector_visible: bool,
     pub outline_view: bool,
+    /// Show Staged Changes is available: some row has a staged change, or
+    /// the filter is on.
+    pub can_show_changes: bool,
+    pub showing_changes: bool,
     pub search_query: String,
 }
 
@@ -309,6 +317,10 @@ pub struct ArchiveWorkspace {
     view_mode: ViewMode,
     expanded_folders: BTreeSet<String>,
     applied_view_mode: ViewMode,
+    /// View > Show Staged Changes: the list shows only the rows the next
+    /// save changes.
+    show_changes: bool,
+    applied_show_changes: bool,
     applied_expanded_folders: BTreeSet<String>,
     navigation: Vec<Option<String>>,
     navigation_index: usize,
@@ -417,6 +429,8 @@ impl ArchiveWorkspace {
             view_mode: ViewMode::Outline,
             expanded_folders: BTreeSet::new(),
             applied_view_mode: ViewMode::Outline,
+            show_changes: false,
+            applied_show_changes: false,
             applied_expanded_folders: BTreeSet::new(),
             navigation: vec![None],
             navigation_index: 0,
@@ -573,6 +587,13 @@ impl ArchiveWorkspace {
             favorites_visible: self.show_sidebar,
             inspector_visible: self.show_inspector,
             outline_view: self.view_mode == ViewMode::Outline,
+            can_show_changes: idle
+                && (self.show_changes
+                    || self
+                        .document
+                        .as_ref()
+                        .is_some_and(|document| document.has_row_changes())),
+            showing_changes: self.show_changes,
             search_query: self.query.clone(),
         }
     }
@@ -771,6 +792,10 @@ impl ArchiveWorkspace {
             }
             WorkspaceCommand::ViewFlat if !self.native_picker_pending() => {
                 self.set_view(ViewMode::Flat, context);
+            }
+            WorkspaceCommand::ToggleStagedChanges if self.toolbar_state().can_show_changes => {
+                self.show_changes = !self.show_changes;
+                self.filter(context);
             }
             WorkspaceCommand::GoBack if self.toolbar_state().can_go_back => {
                 self.navigate_history(true, context)
@@ -1313,7 +1338,10 @@ impl ArchiveWorkspace {
                 created,
                 copies,
                 staged_moves,
+                changed_only,
             }) => {
+                self.show_changes = changed_only;
+                self.applied_show_changes = changed_only;
                 for (from, to) in staged_moves {
                     self.relocate_staged_clipboard(&from, &to);
                     if self.selected_staged.remove(&from) {
@@ -1346,7 +1374,10 @@ impl ArchiveWorkspace {
                 folder,
                 mode,
                 expanded,
+                changed_only,
             }) => {
+                self.show_changes = changed_only;
+                self.applied_show_changes = changed_only;
                 self.status = view_status(
                     rows.len(),
                     self.document
@@ -1541,6 +1572,8 @@ impl ArchiveWorkspace {
         self.folder = None;
         self.view_mode = mode;
         self.applied_view_mode = mode;
+        self.show_changes = false;
+        self.applied_show_changes = false;
         self.expanded_folders.clear();
         self.applied_expanded_folders.clear();
         self.navigation = vec![None];
@@ -1666,6 +1699,8 @@ impl ArchiveWorkspace {
         self.selection_anchor = None;
         self.view_mode = ViewMode::Outline;
         self.applied_view_mode = ViewMode::Outline;
+        self.show_changes = false;
+        self.applied_show_changes = false;
         self.expanded_folders.clear();
         self.applied_expanded_folders.clear();
         self.navigation = vec![None];
@@ -1814,6 +1849,7 @@ impl ArchiveWorkspace {
         // navigation, view changes and reinterpretation still reset the inspector.
         let disclosure_only = self.view_mode == ViewMode::Outline
             && self.applied_view_mode == ViewMode::Outline
+            && self.show_changes == self.applied_show_changes
             && self.query == self.applied_query
             && self.folder == self.applied_folder
             && self.policy == document.snapshot.policy;
@@ -1839,6 +1875,7 @@ impl ArchiveWorkspace {
                 folder: self.folder.clone(),
                 mode: self.view_mode,
                 expanded: self.expanded_folders.clone(),
+                changed_only: self.show_changes,
             }
         };
         self.submit(task, true, "Filtering entries…", context);
@@ -1848,6 +1885,7 @@ impl ArchiveWorkspace {
         self.query = self.applied_query.clone();
         self.folder = self.applied_folder.clone();
         self.view_mode = self.applied_view_mode;
+        self.show_changes = self.applied_show_changes;
         self.expanded_folders = self.applied_expanded_folders.clone();
         if let Some(index) = self
             .navigation
@@ -2361,6 +2399,18 @@ impl ArchiveWorkspace {
         }
     }
 
+    /// A folder row whose contents the outline hides. Search results and
+    /// the staged-changes list show every match, so nothing there is
+    /// collapsed.
+    fn row_collapsed(&self, document: &PreparedDocument, row: ViewRow) -> bool {
+        self.view_mode == ViewMode::Outline
+            && self.applied_query.is_empty()
+            && !self.applied_show_changes
+            && row
+                .folder
+                .is_some_and(|folder| !self.expanded_folders.contains(&document.folders[folder]))
+    }
+
     fn mark_row(&mut self, key: &RowKey, marked: bool) {
         match key {
             RowKey::Entry(id) => {
@@ -2840,6 +2890,19 @@ impl ArchiveWorkspace {
             }
         }
         ui.separator();
+        let state = self.toolbar_state();
+        let mut showing = state.showing_changes;
+        if ui
+            .add_enabled(
+                state.can_show_changes,
+                egui::Checkbox::new(&mut showing, "Only Staged Changes"),
+            )
+            .clicked()
+        {
+            self.dispatch_command(WorkspaceCommand::ToggleStagedChanges, ui.ctx());
+            ui.close();
+        }
+        ui.separator();
         ui.checkbox(&mut self.show_sidebar, "Favorites");
         ui.checkbox(&mut self.show_inspector, "Info and Preview");
         ui.separator();
@@ -3089,26 +3152,45 @@ impl ArchiveWorkspace {
                             self.cancel();
                         }
                     }
+                    let mut toggle_changes = false;
                     if let Some(document) = &self.document {
-                        for (count, singular, plural) in [
-                            (document.renamed_count, "rename or move", "renames or moves"),
-                            (document.edits.removed.len(), "deletion", "deletions"),
+                        // Counts of changes that rows show open the list of
+                        // them, as View > Show Staged Changes does.
+                        for (count, singular, plural, rows) in [
+                            (document.renamed_count, "rename or move", "renames or moves", true),
+                            (document.edits.removed.len(), "deletion", "deletions", false),
                             (
                                 document.edits.new_folders().len(),
                                 "new folder",
                                 "new folders",
+                                true,
                             ),
+                            (document.edits.files().copied.len(), "copy", "copies", true),
                             (
                                 document.edits.converted_count(),
                                 "UTF-8 conversion",
                                 "UTF-8 conversions",
+                                false,
                             ),
                         ] {
                             if count != 0 {
-                                ui.small(format!(
+                                let text = format!(
                                     "{count} pending {}",
                                     if count == 1 { singular } else { plural }
-                                ));
+                                );
+                                if rows {
+                                    let response = ui
+                                        .add(egui::Label::new(egui::RichText::new(text).small()).sense(egui::Sense::click()))
+                                        .on_hover_cursor(egui::CursorIcon::PointingHand)
+                                        .on_hover_text(if self.show_changes {
+                                            "Show all items"
+                                        } else {
+                                            "Show only the items with staged changes"
+                                        });
+                                    toggle_changes |= response.clicked();
+                                } else {
+                                    ui.small(text);
+                                }
                                 ui.separator();
                             }
                         }
@@ -3116,6 +3198,9 @@ impl ArchiveWorkspace {
                             ui.small("Comment changed");
                             ui.separator();
                         }
+                    }
+                    if toggle_changes {
+                        self.dispatch_command(WorkspaceCommand::ToggleStagedChanges, ui.ctx());
                     }
                     let selection = self.selection_count();
                     if selection > 0 {
@@ -3551,10 +3636,10 @@ impl ArchiveWorkspace {
                                 let key = row_key(&document, row);
                                 let selected = self.row_selected(&key);
                                 let name = row_display_name(&document, row, self.view_mode);
-                                let mark = staged_mark(&document, row);
+                                let mark = row_mark(&document, row, self.row_collapsed(&document, row));
                                 let (rect, response) = ui.allocate_exact_size(egui::vec2(width, METRICS.list_row), egui::Sense::click_and_drag());
                                 response.widget_info(|| {
-                                    let label = mark.as_ref().map_or_else(|| name.clone(), |mark| format!("{name}, {mark}"));
+                                    let label = mark.as_ref().map_or_else(|| name.clone(), |mark| format!("{name}, {}", mark.text));
                                     egui::WidgetInfo::selected(egui::Role::Row, ui.is_enabled(), selected, label)
                                 });
                                 let fill = if selected { selection_color() } else if index % 2 == 1 { stripe_color(ui) } else { content_color(ui) };
@@ -3587,8 +3672,8 @@ impl ArchiveWorkspace {
                                     let image_file = row.entry.is_some_and(|entry| is_image_name(&document.row_entry(entry).name.display));
                                     paint_archive_icon(ui.painter(), icon_rect, image_file);
                                 }
-                                if mark.is_some() {
-                                    paint_added_mark(ui.painter(), icon_rect, fill, ui.visuals().dark_mode);
+                                if let Some(mark) = &mark {
+                                    paint_mark(ui.painter(), icon_rect, fill, ui.visuals().dark_mode, mark.kind);
                                 }
                                 let name_rect = egui::Rect::from_min_max(egui::pos2(icon_rect.right() + LABEL_GAP - 6.0, rect.top()), egui::pos2(rect.left() + columns[0].1, rect.bottom()));
                                 let editing_name = self.rename_cell(ui, &key, name_rect);
@@ -3611,7 +3696,7 @@ impl ArchiveWorkspace {
                                     x += cell_width;
                                 }
                                 let response = response.on_hover_text(match &mark {
-                                    Some(mark) => format!("{}\n{mark}", row_full_path(&document, row)),
+                                    Some(mark) => format!("{}\n{}", row_full_path(&document, row), mark.text),
                                     None => row_full_path(&document, row),
                                 });
                                 #[cfg(feature = "native-capture")]
@@ -5269,13 +5354,19 @@ fn paint_disclosure(
     ));
 }
 
+/// The list columns. The fixed ones fit their text at 13 points and grow
+/// with the platform's body size, so a date is not cut at 11 points on
+/// Linux (14.7 pixels); Name takes the rest.
 fn table_columns(width: f32) -> [(&'static str, f32); 5] {
+    let scale = METRICS.body / 13.0;
+    let [modified, size, kind, ratio] =
+        [146.0, 74.0, 100.0, 56.0].map(|points| (points * scale).round());
     [
-        ("Name", width - 376.0),
-        ("Modified", 146.0),
-        ("Size", 74.0),
-        ("Kind", 100.0),
-        ("Ratio", 56.0),
+        ("Name", width - (modified + size + kind + ratio)),
+        ("Modified", modified),
+        ("Size", size),
+        ("Kind", kind),
+        ("Ratio", ratio),
     ]
 }
 
@@ -5553,24 +5644,88 @@ fn label_text_selected(context: &egui::Context) -> bool {
         .unwrap_or(false)
 }
 
-/// What the next save adds at this row, for its marker, tooltip and
-/// accessibility text: a staged copy or a new folder (#161 covers renames
-/// and moves).
-fn staged_mark(document: &PreparedDocument, row: ViewRow) -> Option<String> {
-    if let Some(path) = row.entry.and_then(|index| document.staged_path(index)) {
-        let source = copy_source(document, path);
-        return Some(format!("Copy of {source}, written when you save"));
+/// The kind of staged change a row's marker shows. Each has its own shape,
+/// so the marker does not depend on color alone.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum MarkKind {
+    /// A copy or new folder the next save adds: a plus.
+    Added,
+    /// A renamed item: a short line, as a text cursor.
+    Renamed,
+    /// A moved item: an arrow.
+    Moved,
+    /// A collapsed folder with a change inside: a plain dot.
+    Contains,
+}
+
+impl MarkKind {
+    /// The kind's name in capture metadata.
+    #[cfg_attr(not(feature = "native-capture"), allow(dead_code))]
+    fn name(self) -> &'static str {
+        match self {
+            Self::Added => "added",
+            Self::Renamed => "renamed",
+            Self::Moved => "moved",
+            Self::Contains => "contains",
+        }
+    }
+}
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+struct RowMark {
+    kind: MarkKind,
+    /// The tooltip and accessibility text.
+    text: String,
+}
+
+/// What the next save changes at this row, for its marker, tooltip and
+/// accessibility text. A collapsed folder with changes inside gets a lighter
+/// marker, so a change in a closed folder is not hidden.
+fn row_mark(document: &PreparedDocument, row: ViewRow, collapsed: bool) -> Option<RowMark> {
+    let changed = |change: &changes::RowChange| RowMark {
+        kind: match change {
+            changes::RowChange::Renamed { .. } => MarkKind::Renamed,
+            changes::RowChange::Moved { .. } => MarkKind::Moved,
+        },
+        text: change.describe(),
+    };
+    if let Some(index) = row.entry {
+        if let Some(path) = document.staged_path(index) {
+            let source = copy_source(document, path);
+            return Some(RowMark {
+                kind: MarkKind::Added,
+                text: format!("Copy of {source}, written when you save"),
+            });
+        }
+        if let Some(change) = document
+            .changes
+            .entries
+            .get(&document.snapshot.entries[index].id)
+        {
+            return Some(changed(change));
+        }
     }
     let folder = &document.folders[row.folder?];
     if document.edits.files().copied.contains_key(folder.as_str()) {
         let source = copy_source(document, folder);
-        return Some(format!("Copy of {source}, written when you save"));
+        return Some(RowMark {
+            kind: MarkKind::Added,
+            text: format!("Copy of {source}, written when you save"),
+        });
     }
-    document
-        .edits
-        .new_folders()
-        .contains(folder.as_str())
-        .then(|| "New folder, written when you save".into())
+    if document.edits.new_folders().contains(folder.as_str()) {
+        return Some(RowMark {
+            kind: MarkKind::Added,
+            text: "New folder, written when you save".into(),
+        });
+    }
+    if let Some(change) = document.changes.folders.get(folder) {
+        return Some(changed(change));
+    }
+    (collapsed && document.changes.containing.contains(folder)).then(|| RowMark {
+        kind: MarkKind::Contains,
+        text: "Contains staged changes".into(),
+    })
 }
 
 /// The archive path of the entry a staged copy duplicates.
@@ -5584,35 +5739,90 @@ fn copy_source(document: &PreparedDocument, path: &str) -> String {
         .map_or_else(|| "an archive item".into(), display_name)
 }
 
-/// The marker for an item the next save adds: a plus in a green circle at
-/// the icon's lower right, ringed in the row's fill so it stays distinct on
-/// a selected row. Further kinds of change get other shapes (#161).
-/// The added-item mark's radius at an icon size; legible at 16 points.
+/// The marker's radius at an icon size; legible at 16 points.
 fn added_mark_radius(icon: egui::Rect) -> f32 {
     (4.5 * icon_scale(icon)).max(3.5)
 }
 
-fn paint_added_mark(painter: &egui::Painter, icon: egui::Rect, ring: egui::Color32, dark: bool) {
+/// A staged change's marker at the icon's lower right, ringed in the row's
+/// fill so it stays distinct on a selected row. Added items are green and
+/// renamed or moved ones orange, the system colors of each appearance; a
+/// collapsed folder with changes inside gets a gray dot.
+fn paint_mark(
+    painter: &egui::Painter,
+    icon: egui::Rect,
+    ring: egui::Color32,
+    dark: bool,
+    kind: MarkKind,
+) {
     let s = icon_scale(icon);
     let radius = added_mark_radius(icon);
     let center = icon.right_bottom() - egui::vec2(3.0 * s, 3.5 * s);
-    let green = if dark {
-        egui::Color32::from_rgb(48, 209, 88)
-    } else {
-        egui::Color32::from_rgb(40, 167, 69)
+    let color = match (kind, dark) {
+        (MarkKind::Added, false) => egui::Color32::from_rgb(40, 167, 69),
+        (MarkKind::Added, true) => egui::Color32::from_rgb(48, 209, 88),
+        (MarkKind::Renamed | MarkKind::Moved, false) => egui::Color32::from_rgb(230, 126, 0),
+        (MarkKind::Renamed | MarkKind::Moved, true) => egui::Color32::from_rgb(255, 159, 10),
+        (MarkKind::Contains, false) => egui::Color32::from_rgb(142, 142, 147),
+        (MarkKind::Contains, true) => egui::Color32::from_rgb(152, 152, 157),
     };
+    if kind == MarkKind::Contains {
+        let radius = radius * 0.7;
+        painter.circle_filled(center, radius + 1.0, ring);
+        painter.circle_filled(center, radius, color);
+        return;
+    }
     painter.circle_filled(center, radius + 1.0, ring);
-    painter.circle_filled(center, radius, green);
+    painter.circle_filled(center, radius, color);
     let stroke = egui::Stroke::new(1.25, egui::Color32::WHITE);
     let arm = radius * 0.56;
-    painter.line_segment(
-        [center - egui::vec2(arm, 0.0), center + egui::vec2(arm, 0.0)],
-        stroke,
-    );
-    painter.line_segment(
-        [center - egui::vec2(0.0, arm), center + egui::vec2(0.0, arm)],
-        stroke,
-    );
+    match kind {
+        MarkKind::Added => {
+            painter.line_segment(
+                [center - egui::vec2(arm, 0.0), center + egui::vec2(arm, 0.0)],
+                stroke,
+            );
+            painter.line_segment(
+                [center - egui::vec2(0.0, arm), center + egui::vec2(0.0, arm)],
+                stroke,
+            );
+        }
+        MarkKind::Renamed => {
+            // A text cursor: a vertical bar with short serifs.
+            painter.line_segment(
+                [center - egui::vec2(0.0, arm), center + egui::vec2(0.0, arm)],
+                stroke,
+            );
+            let serif = arm * 0.55;
+            for y in [-arm, arm] {
+                painter.line_segment(
+                    [
+                        center + egui::vec2(-serif, y),
+                        center + egui::vec2(serif, y),
+                    ],
+                    stroke,
+                );
+            }
+        }
+        MarkKind::Moved => {
+            // An arrow to the right.
+            painter.line_segment(
+                [center - egui::vec2(arm, 0.0), center + egui::vec2(arm, 0.0)],
+                stroke,
+            );
+            let head = arm * 0.7;
+            for y in [-head, head] {
+                painter.line_segment(
+                    [
+                        center + egui::vec2(arm, 0.0),
+                        center + egui::vec2(arm - head, y),
+                    ],
+                    stroke,
+                );
+            }
+        }
+        MarkKind::Contains => {}
+    }
 }
 
 fn entry_kind(entry: &ArchiveEntry) -> String {
