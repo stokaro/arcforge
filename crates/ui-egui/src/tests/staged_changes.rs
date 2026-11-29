@@ -282,3 +282,36 @@ fn the_status_bar_count_opens_the_changed_rows() {
     assert!(workspace.toolbar_state().showing_changes);
     assert_eq!(visible_paths(&workspace), ["memo.txt"]);
 }
+
+#[test]
+fn markers_show_in_flat_view_and_search_results() {
+    let fixture = Fixture::new(b"unused.txt");
+    let context = egui::Context::default();
+    let mut workspace = moving_workspace(&fixture, &context);
+    stage(
+        &mut workspace,
+        rename(RowKey::Entry(1), "howto.txt"),
+        &context,
+    );
+    workspace.dispatch_command(WorkspaceCommand::ViewFlat, &context);
+    finish_job(&mut workspace);
+    assert_eq!(
+        mark_at(&workspace, "Docs/howto.txt").as_deref(),
+        Some("Renamed from guide.txt")
+    );
+    assert_eq!(mark_at(&workspace, "notes.txt"), None);
+    workspace.dispatch_command(WorkspaceCommand::ViewOutline, &context);
+    finish_job(&mut workspace);
+    workspace.dispatch_command(WorkspaceCommand::SearchQuery("howto".into()), &context);
+    finish_job(&mut workspace);
+    assert!(visible_paths(&workspace).contains(&"Docs/howto.txt".to_owned()));
+    assert_eq!(
+        mark_at(&workspace, "Docs/howto.txt").as_deref(),
+        Some("Renamed from guide.txt")
+    );
+    assert_eq!(
+        mark_at(&workspace, "Docs/"),
+        None,
+        "search results show the change itself, so its folder has no dot"
+    );
+}
