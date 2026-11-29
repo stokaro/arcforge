@@ -1,6 +1,7 @@
 //! Archive snapshots and operations shared by the GUI and standalone CLI.
 
 mod capabilities;
+mod checksums;
 mod destination;
 mod diagnosis;
 mod editing;
@@ -23,6 +24,10 @@ mod utf8;
 mod provider_tests;
 
 pub use capabilities::*;
+pub use checksums::{
+    ChecksumCheck, ChecksumListError, ChecksumReport, ChecksumResult, ListedChecksum,
+    checksum_list, list_line, parse_checksum_list, verify_checksums,
+};
 pub use diagnosis::{OpenDiagnosis, OpenFailure, diagnose_open};
 pub use editing::{
     ArchiveEdits, CopyPlan, MAX_ARCHIVE_COMMENT_BYTES, NewFolders, PathPlan, RenameTarget, Renames,
@@ -42,14 +47,15 @@ pub use inputs::{
     UpdateMode, plan_inputs,
 };
 pub use integrity::{
-    CheckedEntry, IntegrityFailure, IntegrityMode, IntegrityReport, inspect_archive,
+    CheckedEntry, EntryVerdict, IntegrityFailure, IntegrityMode, IntegrityReport, TestOutcome,
+    TestProgress, TestReport, TestedEntry, inspect_archive, test_archive, test_limits,
 };
 pub use listing::*;
 pub use names::*;
 pub use placement::{BlockReason, ConflictChoice, ExistingKind, SkipReason};
 pub use preview_model::*;
 pub use provider::DownloadMark;
-pub use recovery::{RECOVERED, scan_entries};
+pub use recovery::{RECOVERED, RECOVERED_FORMAT, scan_entries};
 pub use registry::*;
 pub use registry::{
     save_archive_copy as save_zip_edits, save_without_entries as save_zip_without_entries,

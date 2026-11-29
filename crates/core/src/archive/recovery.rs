@@ -37,6 +37,9 @@ const FIRST_WINDOW: usize = 512;
 const SCAN_BYTES_PER_SECOND: u64 = 32 * 1024 * 1024;
 
 /// The warning every recovered entry carries.
+/// The format ID of a listing recovered by Scan for Entries.
+pub const RECOVERED_FORMAT: &str = "zip-recovered";
+
 pub const RECOVERED: &str =
     "Recovered from its local header; the archive's directory does not confirm it.";
 
@@ -170,14 +173,14 @@ fn counted(count: usize) -> String {
     }
 }
 
-/// A read-only format: list, inspect, preview and extract.
+/// A read-only format: list, inspect, preview, extract, test and hash.
 fn descriptor() -> ProviderDescriptor {
     let codecs = vec!["stored".to_owned(), "deflate".to_owned()];
     ProviderDescriptor {
         id: "zip-scan".into(),
         version: env!("CARGO_PKG_VERSION").into(),
         variants: vec![FormatCapabilities {
-            id: "zip-recovered".into(),
+            id: RECOVERED_FORMAT.into(),
             label: "ZIP (recovered entries)".into(),
             extension: "zip".into(),
             operations: vec![
@@ -185,6 +188,8 @@ fn descriptor() -> ProviderDescriptor {
                 ArchiveCapability::Info,
                 ArchiveCapability::Preview,
                 ArchiveCapability::Extract,
+                ArchiveCapability::Test,
+                ArchiveCapability::Hash,
             ],
             preview_compression: codecs.clone(),
             extraction_compression: codecs,

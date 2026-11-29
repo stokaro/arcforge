@@ -21,6 +21,7 @@ use super::*;
 mod add_files;
 mod archive_comment;
 mod copies;
+mod integrity;
 mod local_name_evidence;
 mod move_entries;
 mod new_folders;
