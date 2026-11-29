@@ -6,15 +6,126 @@
 use std::future::Future;
 use std::path::PathBuf;
 use std::pin::Pin;
-use std::sync::Arc;
+use std::sync::{Arc, Mutex, PoisonError};
 use std::task::{Context as TaskContext, Poll, Waker};
 
 use arcforge_core::archive::{ArchiveCapability, FilenamePolicy};
-use raw_window_handle::{HasDisplayHandle, HasWindowHandle};
+use raw_window_handle::{HasDisplayHandle, HasWindowHandle, RawWindowHandle};
 use rfd::{MessageButtons, MessageDialogResult, MessageLevel};
 
 use super::jobs::{PreparedDocument, SaveDestination, Task, ViewMode, ViewRow};
 use super::{ArchiveWorkspace, PickerRepaint, archive_label};
+
+/// A button of a [`NativeAlert`] with the letter a platform may underline as
+/// its access key.
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub struct AlertAction {
+    pub label: &'static str,
+    pub access_key: char,
+}
+
+/// A document alert described without a toolkit, for a shell that shows it
+/// with the platform's own dialog. Every alert also has Cancel, which the
+/// shell adds in the platform's place and language; Escape chooses it.
+#[derive(Clone, Debug, Eq, PartialEq)]
+pub struct NativeAlert {
+    /// The question, such as "Do you want to save the changes you made to
+    /// “report.zip”?".
+    pub question: String,
+    /// What happens otherwise.
+    pub detail: &'static str,
+    /// The buttons before Cancel; the first is the default.
+    pub actions: Vec<AlertAction>,
+    /// The choice loses changes, so the platform may show a warning icon.
+    pub loses_data: bool,
+}
+
+/// What the user chose in a [`NativeAlert`].
+#[derive(Clone, Debug, Eq, PartialEq)]
+pub enum NativeAlertAnswer {
+    /// The index in `NativeAlert::actions`.
+    Action(usize),
+    Cancel,
+    /// The dialog could not be shown; the reason goes to the log.
+    Unavailable(String),
+}
+
+pub type NativeAlertFuture = Pin<Box<dyn Future<Output = NativeAlertAnswer> + Send>>;
+
+/// Shows a [`NativeAlert`] attached to the window, if the handle is given.
+pub type NativeAlertPresenter =
+    Box<dyn FnMut(NativeAlert, Option<RawWindowHandle>) -> NativeAlertFuture>;
+
+#[derive(Default)]
+struct AnswerSlot {
+    answer: Option<NativeAlertAnswer>,
+    waker: Option<Waker>,
+}
+
+/// Resolves when the dialog thread answers.
+struct AnswerReply(Arc<Mutex<AnswerSlot>>);
+
+impl Future for AnswerReply {
+    type Output = NativeAlertAnswer;
+
+    fn poll(self: Pin<&mut Self>, context: &mut TaskContext<'_>) -> Poll<NativeAlertAnswer> {
+        let mut slot = self.0.lock().unwrap_or_else(PoisonError::into_inner);
+        match slot.answer.take() {
+            Some(answer) => Poll::Ready(answer),
+            None => {
+                slot.waker = Some(context.waker().clone());
+                Poll::Pending
+            }
+        }
+    }
+}
+
+/// Delivers the answer when dropped, so a dialog thread that panics reports
+/// "unavailable" instead of leaving the document waiting.
+struct Answering {
+    slot: Arc<Mutex<AnswerSlot>>,
+    answer: NativeAlertAnswer,
+}
+
+impl Answering {
+    fn finish(mut self, answer: NativeAlertAnswer) {
+        self.answer = answer;
+    }
+}
+
+impl Drop for Answering {
+    fn drop(&mut self) {
+        let mut slot = self.slot.lock().unwrap_or_else(PoisonError::into_inner);
+        slot.answer = Some(std::mem::replace(
+            &mut self.answer,
+            NativeAlertAnswer::Cancel,
+        ));
+        if let Some(waker) = slot.waker.take() {
+            waker.wake();
+        }
+    }
+}
+
+/// Run a blocking platform dialog on its own thread, as rfd does, so the
+/// window's event loop keeps running, and resolve with its answer.
+pub fn answer_on_thread(
+    ask: impl FnOnce() -> NativeAlertAnswer + Send + 'static,
+) -> NativeAlertFuture {
+    let slot = Arc::new(Mutex::new(AnswerSlot::default()));
+    let answering = Answering {
+        slot: slot.clone(),
+        answer: NativeAlertAnswer::Unavailable("the dialog thread stopped".into()),
+    };
+    let spawned = std::thread::Builder::new()
+        .name("arcforge-alert".into())
+        .spawn(move || answering.finish(ask()));
+    match spawned {
+        Ok(_) => Box::pin(AnswerReply(slot)),
+        Err(error) => Box::pin(std::future::ready(NativeAlertAnswer::Unavailable(format!(
+            "could not start the dialog thread: {error}"
+        )))),
+    }
+}
 
 /// What the user asked to do with the current document.
 #[derive(Clone, Debug, Eq, PartialEq)]
@@ -67,7 +178,7 @@ pub(super) enum Stage {
     /// The native alert is on screen.
     Asking {
         prompt: Prompt,
-        future: Pin<Box<dyn Future<Output = MessageDialogResult> + Send>>,
+        future: Pin<Box<dyn Future<Output = Decision> + Send>>,
         waker: Waker,
     },
     /// Save was chosen; the save, or the Save panel before it, runs first.
@@ -165,6 +276,52 @@ impl Prompt {
             // The desktop executable embeds the Common Controls v6 manifest.
             None => MessageButtons::YesNoCancelCustom(SAVE.into(), DONT_SAVE.into(), CANCEL.into()),
             Some(label) => MessageButtons::OkCancelCustom(label.into(), CANCEL.into()),
+        }
+    }
+
+    /// The alert for a platform dialog that the shell presents itself.
+    pub(super) fn native_alert(self, name: &str) -> NativeAlert {
+        let text = self.text(name);
+        let actions = match self {
+            Self::SaveChanges => vec![
+                AlertAction {
+                    label: SAVE,
+                    access_key: 'S',
+                },
+                AlertAction {
+                    label: DONT_SAVE,
+                    access_key: 'n',
+                },
+            ],
+            Self::Discard { .. } => vec![AlertAction {
+                label: DISCARD,
+                access_key: 'D',
+            }],
+            Self::Revert { .. } => vec![AlertAction {
+                label: REVERT,
+                access_key: 'R',
+            }],
+        };
+        NativeAlert {
+            question: text.question,
+            detail: text.detail,
+            actions,
+            // Saving loses nothing; discarding and reverting do.
+            loses_data: self != Self::SaveChanges,
+        }
+    }
+
+    /// Map a platform dialog's answer to a decision. Anything unexpected
+    /// keeps the document.
+    pub(super) fn decide_native(self, answer: &NativeAlertAnswer) -> Decision {
+        match (self, answer) {
+            (Self::SaveChanges, NativeAlertAnswer::Action(0)) => Decision::Save,
+            (Self::SaveChanges, NativeAlertAnswer::Action(1))
+            | (Self::Discard { .. } | Self::Revert { .. }, NativeAlertAnswer::Action(0)) => {
+                Decision::Proceed
+            }
+            (_, NativeAlertAnswer::Unavailable(_)) => Decision::Unavailable,
+            _ => Decision::Cancel,
         }
     }
 
@@ -431,6 +588,17 @@ impl ArchiveWorkspace {
         };
     }
 
+    /// The alert the pending transition asks or is about to ask, if any.
+    #[cfg(feature = "native-capture")]
+    pub(super) fn transition_alert(&self) -> Option<NativeAlert> {
+        let prompt = self.transition.as_ref()?.prompt()?;
+        let name = self.document.as_ref().map_or_else(
+            || "the archive".into(),
+            |document| archive_label(document.snapshot.path()),
+        );
+        Some(prompt.native_alert(&name))
+    }
+
     /// Present the pending transition's native alert, attached to the window
     /// where the platform supports it, and apply its answer when it closes.
     pub(super) fn service_transition_alert<W: HasWindowHandle + HasDisplayHandle + ?Sized>(
@@ -445,43 +613,57 @@ impl ArchiveWorkspace {
                 || "the archive".into(),
                 |document| archive_label(document.snapshot.path()),
             );
-            let text = prompt.text(&name);
-            let dialog = rfd::AsyncMessageDialog::new()
-                .set_level(MessageLevel::Warning)
-                .set_buttons(text.buttons);
-            // AppKit shows the title in bold and the description below it.
-            // Windows and zenity use the title for the window caption.
-            let dialog = if cfg!(target_os = "macos") {
-                dialog.set_title(text.question).set_description(text.detail)
+            let waker = Waker::from(Arc::new(PickerRepaint(context.clone())));
+            let future: Pin<Box<dyn Future<Output = Decision> + Send>> = if let Some(present) =
+                &mut self.native_alerts
+            {
+                let answer = present(
+                    prompt.native_alert(&name),
+                    parent.window_handle().ok().map(|handle| handle.as_raw()),
+                );
+                Box::pin(async move {
+                    let answer = answer.await;
+                    if let NativeAlertAnswer::Unavailable(reason) = &answer {
+                        eprintln!("arcforge: the native alert could not be shown: {reason}");
+                    }
+                    prompt.decide_native(&answer)
+                })
             } else {
-                dialog
-                    .set_title("ArcForge")
-                    .set_description(format!("{}\n\n{}", text.question, text.detail))
-            };
-            let dialog = if parent.window_handle().is_ok() && parent.display_handle().is_ok() {
-                dialog.set_parent(parent)
-            } else {
-                dialog
+                let text = prompt.text(&name);
+                let dialog = rfd::AsyncMessageDialog::new()
+                    .set_level(MessageLevel::Warning)
+                    .set_buttons(text.buttons);
+                // AppKit shows the title in bold and the description below
+                // it. Windows and zenity use the title for the caption.
+                let dialog = if cfg!(target_os = "macos") {
+                    dialog.set_title(text.question).set_description(text.detail)
+                } else {
+                    dialog
+                        .set_title("ArcForge")
+                        .set_description(format!("{}\n\n{}", text.question, text.detail))
+                };
+                let dialog = if parent.window_handle().is_ok() && parent.display_handle().is_ok() {
+                    dialog.set_parent(parent)
+                } else {
+                    dialog
+                };
+                let shown = dialog.show();
+                Box::pin(async move { prompt.decide(&shown.await) })
             };
             pending.stage = Stage::Asking {
                 prompt,
-                future: Box::pin(dialog.show()),
-                waker: Waker::from(Arc::new(PickerRepaint(context.clone()))),
+                future,
+                waker,
             };
         }
         let answered = match &mut self.transition {
             Some(PendingTransition {
-                stage:
-                    Stage::Asking {
-                        prompt,
-                        future,
-                        waker,
-                    },
+                stage: Stage::Asking { future, waker, .. },
                 ..
             }) => {
                 let mut task_context = TaskContext::from_waker(waker);
                 match future.as_mut().poll(&mut task_context) {
-                    Poll::Ready(result) => Some(prompt.decide(&result)),
+                    Poll::Ready(decision) => Some(decision),
                     Poll::Pending => None,
                 }
             }

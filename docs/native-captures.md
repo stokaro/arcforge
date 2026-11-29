@@ -324,7 +324,10 @@ a client framebuffer, a helper error or an uncancelled dialog cannot satisfy the
 native listing-panel scene.
 
 For scene 06, `xtask` passes `-Kind message-box` on Windows or
-`--kind message-box` on Linux and the exact caption `ArcForge`. These modes
+`--kind message-box` on Linux and the exact caption the application reports:
+`ArcForge` on Windows, and on Linux the question ("Do you want to save the
+changes you made to “workspace-demo.zip”?"), which zenity 4 uses as heading
+and window title (`ArcForge` with older zenity). These modes
 reuse the same pixel, bounds and cancellation checks but verify alert ownership
 separately from a file chooser:
 
@@ -332,13 +335,13 @@ separately from a file chooser:
   TaskDialog draws its buttons inside `DirectUIHWND`, so they are not `Button`
   child windows. The helper reads them through UI Automation and requires
   exactly **Save**, **Don't Save** and **Cancel**, left to right, whose
-  automation IDs carry the control IDs 1004, 1008 and 1001 used by pinned
-  rfd 0.18.0. The dialog must have a `DirectUIHWND` child, the buttons must
+  automation IDs carry the control IDs 100, 101 and 2: the custom buttons of
+  `arcforge-platform-windows` and the system Cancel button (`IDCANCEL`). The dialog must have a `DirectUIHWND` child, the buttons must
   belong to the ArcForge process, and each automation ID must be
   `CommandButton_` followed by the control ID. A failed check lists every
   button UI Automation reported. The helper records labels, automation IDs and
   control IDs, and sends `TDM_CLICK_BUTTON` for the verified Cancel control
-  only. Standard Save dialogs retain their
+  (ID 2) only. Standard Save dialogs retain their
   existing checks.
 - Linux requires a `zenity --question` process whose `/proc` parent is the
   launched ArcForge process, the exact title and a single visible ArcForge

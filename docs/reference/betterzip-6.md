@@ -132,6 +132,29 @@ The [capture contract](../native-captures.md#windows-and-linux-native-dialog-obs
 describes owned-window observation and targeted cancellation; native evidence
 records the tested OS rather than inferring platform behavior from compilation.
 
+### Native alert layout per platform — 2026-11-29
+
+**ArcForge decision (#171, #172):** each platform's alert follows that
+platform's own save prompt rather than one shared layout.
+
+- Windows: ArcForge calls `TaskDialogIndirect` itself, as Notepad's save
+  prompt looks. The question is the main instruction in the larger font, the
+  consequence sits below it, and the caption is "ArcForge". Save and Don't
+  Save have access keys (Alt+S, Alt+N); the system Cancel button follows them
+  in the user's language and Escape chooses it. A save prompt has no icon;
+  Discard and Revert, which lose data, keep the warning icon. rfd could set
+  none of this. The issue proposed the archive name in the caption; Notepad
+  and WordPad use the application name alone, so ArcForge does too.
+- Linux: ArcForge runs zenity itself. In zenity 4, an `AdwMessageDialog`, the
+  question is the heading and the buttons read Cancel, Don't Save, Save from
+  left to right, the order of libadwaita's own save example, so the action
+  that keeps the user's work is last. An older layout (Don't Save, Cancel,
+  Save) appears in GTK 3 applications; the libadwaita order matches the
+  dialog zenity actually draws. zenity cannot style Save as the suggested
+  action, make it the default, or attach the alert to the ArcForge window;
+  those parts of #172 need a GTK helper.
+- macOS keeps rfd's AppKit sheet, which already follows the HIG.
+
 The current arrangement, first derived from the BetterZip main-window image, is ArcForge's baseline. Change it only through a recorded design decision:
 
 - Use a quiet, compact title/toolbar area with the archive filename, rounded groups of line-icon actions, and archive search at the upper right. Keep native OS window controls rather than drawing macOS controls on every platform.

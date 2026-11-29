@@ -16,6 +16,12 @@ mod preview_image;
 mod rename;
 mod row_menu;
 pub mod typography;
+pub mod zenity;
+
+pub use lifecycle::{
+    AlertAction, NativeAlert, NativeAlertAnswer, NativeAlertFuture, NativeAlertPresenter,
+    answer_on_thread,
+};
 
 #[cfg(feature = "native-capture")]
 pub mod native_capture;
@@ -320,6 +326,8 @@ pub struct ArchiveWorkspace {
     show_search: bool,
     show_settings: bool,
     native_toolbar_attached: bool,
+    /// The shell's own alert dialog, used instead of rfd's when set.
+    native_alerts: Option<lifecycle::NativeAlertPresenter>,
     style_initialized: bool,
     extraction: ExtractionDialog,
     extraction_defaults: extract_into::ExtractionDefaults,
@@ -427,6 +435,7 @@ impl ArchiveWorkspace {
             show_search: false,
             show_settings: false,
             native_toolbar_attached: false,
+            native_alerts: None,
             style_initialized: false,
             extraction: ExtractionDialog::default(),
             extraction_defaults: extract_into::ExtractionDefaults::default(),
@@ -676,6 +685,12 @@ impl ArchiveWorkspace {
             self.filesystem_error = browser.refresh(path).err();
             self.rebuild_favorites_rows();
         }
+    }
+
+    /// Ask document questions with the shell's own dialog, such as the
+    /// Windows task dialog, instead of rfd's.
+    pub fn set_native_alerts(&mut self, presenter: lifecycle::NativeAlertPresenter) {
+        self.native_alerts = Some(presenter);
     }
 
     /// Hide the portable header only after the host has installed its native one.

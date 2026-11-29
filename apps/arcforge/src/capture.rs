@@ -50,6 +50,7 @@ pub(crate) fn run(options: Options) -> ExitCode {
                 .join("filename-decisions.json");
             let capture = Session::new(options.directory, context.egui_ctx.clone(), app_outcome)?;
             let mut workspace = arcforge_ui_egui::ArchiveWorkspace::new(Some(options.archive));
+            crate::platform::install_alerts(&mut workspace);
             workspace.capture_filename_preferences(preferences);
             Ok(Box::new(super::DesktopApp {
                 workspace,
@@ -419,9 +420,22 @@ impl Session {
                 metadata["capture_api"] = json!(
                     "native alert request; external OS ownership and pixel observation required"
                 );
+                // Windows captions the task dialog "ArcForge"; zenity 4 uses
+                // the question as heading and window title.
+                let expected_title = if cfg!(windows) {
+                    "ArcForge".to_owned()
+                } else {
+                    match workspace.capture_pending_alert() {
+                        Some(alert) => arcforge_ui_egui::zenity::caption(&alert),
+                        None => {
+                            self.finish(Err("the alert request has no question".into()), context);
+                            return;
+                        }
+                    }
+                };
                 metadata["native_alert"] = json!({
                     "observation": "external",
-                    "expected_title": "ArcForge",
+                    "expected_title": expected_title,
                 });
             }
             self.phase = Phase::Saving;

@@ -2,6 +2,77 @@
 
 use arcforge_ui_egui::ArchiveWorkspace;
 
+/// Ask document questions with ArcForge's own platform dialog: the Windows
+/// task dialog, or zenity laid out as a GNOME alert. macOS keeps rfd's AppKit
+/// sheet.
+pub(crate) fn install_alerts(workspace: &mut ArchiveWorkspace) {
+    #[cfg(windows)]
+    workspace.set_native_alerts(Box::new(windows_alerts::present));
+    #[cfg(any(target_os = "linux", target_os = "freebsd"))]
+    workspace.set_native_alerts(arcforge_ui_egui::zenity::presenter());
+    #[cfg(not(any(windows, target_os = "linux", target_os = "freebsd")))]
+    let _ = workspace;
+}
+
+#[cfg(windows)]
+mod windows_alerts {
+    use arcforge_platform_windows::{Alert, Answer, show_alert};
+    use arcforge_ui_egui::{NativeAlert, NativeAlertAnswer, NativeAlertFuture, answer_on_thread};
+    use raw_window_handle::RawWindowHandle;
+
+    /// Mark the access key with `&` and keep any literal `&`.
+    fn with_access_key(label: &str, key: char) -> String {
+        let escaped = label.replace('&', "&&");
+        match escaped.find(key) {
+            Some(index) => format!("{}&{}", &escaped[..index], &escaped[index..]),
+            None => escaped,
+        }
+    }
+
+    pub(super) fn present(
+        alert: NativeAlert,
+        parent: Option<RawWindowHandle>,
+    ) -> NativeAlertFuture {
+        let owner = match parent {
+            Some(RawWindowHandle::Win32(handle)) => Some(handle.hwnd.get()),
+            _ => None,
+        };
+        let request = Alert {
+            // Notepad captions its save prompt with the application name and
+            // asks about the document in the dialog itself.
+            caption: "ArcForge".into(),
+            instruction: alert.question,
+            content: alert.detail.into(),
+            buttons: alert
+                .actions
+                .iter()
+                .map(|action| with_access_key(action.label, action.access_key))
+                .collect(),
+            default_button: 0,
+            warning: alert.loses_data,
+        };
+        // TaskDialogIndirect runs its own modal loop until the user answers.
+        answer_on_thread(move || match show_alert(&request, owner) {
+            Answer::Button(index) => NativeAlertAnswer::Action(index),
+            Answer::Cancel => NativeAlertAnswer::Cancel,
+            Answer::Unavailable(reason) => NativeAlertAnswer::Unavailable(reason),
+        })
+    }
+
+    #[cfg(test)]
+    mod tests {
+        use super::with_access_key;
+
+        #[test]
+        fn access_keys_mark_the_letter_and_escape_ampersands() {
+            assert_eq!(with_access_key("Save", 'S'), "&Save");
+            assert_eq!(with_access_key("Don't Save", 'n'), "Do&n't Save");
+            assert_eq!(with_access_key("R&D", 'D'), "R&&&D");
+            assert_eq!(with_access_key("Revert", 'x'), "Revert");
+        }
+    }
+}
+
 /// The host owns the native adapter for the same lifetime as the desktop app.
 /// Other platforms retain the portable toolbar and their real OS decorations.
 #[derive(Default)]

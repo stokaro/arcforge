@@ -145,10 +145,11 @@ namespace ArcForge.Capture
             public string[] ButtonAutomationIds;
         }
 
-        // rfd 0.18.0 creates the document alert with TaskDialogIndirect and
-        // these custom button IDs, left to right.
+        // arcforge-platform-windows creates the document alert with
+        // TaskDialogIndirect: custom buttons from ID 100, then the system
+        // Cancel button (IDCANCEL), left to right.
         private static readonly string[] AlertLabels = { "Save", "Don't Save", "Cancel" };
-        private static readonly int[] AlertIds = { 1004, 1008, 1001 };
+        private static readonly int[] AlertIds = { 100, 101, 2 };
 
         /// The alert's push buttons as UI Automation reports them, left to
         /// right: the label, the automation ID and the button ID it contains.
@@ -182,7 +183,7 @@ namespace ArcForge.Capture
             for (int index = 0; index < automationIds.Length; index++)
             {
                 // TaskDialog reports a button's control ID in its automation
-                // ID, as CommandButton_1004.
+                // ID, as CommandButton_100.
                 const string prefix = "CommandButton_";
                 string automationId = automationIds[index];
                 int id;
@@ -596,12 +597,12 @@ namespace ArcForge.Capture
                     if (application.HasExited)
                         throw new InvalidOperationException("The application exited during native window capture.");
                     Revalidate(dialog, appProcessId, title, alert);
-                    // Custom TaskDialog controls use the documented
-                    // TDM_CLICK_BUTTON. Other dialogs use WM_COMMAND/IDCANCEL.
+                    // TaskDialog buttons use the documented TDM_CLICK_BUTTON.
+                    // Other dialogs use WM_COMMAND/IDCANCEL.
                     // Neither sends global input or targets another window.
                     Console.Error.WriteLine("Native capture stage: native Cancel request");
                     uint cancelMessage = dialog.TaskDialog ? 0x0400u + 102u : 0x0111u;
-                    uint cancelId = dialog.TaskDialog ? 1001u : 2u;
+                    uint cancelId = 2u;
                     if (!PostMessageW(dialog.Window, cancelMessage, new UIntPtr(cancelId),
                         dialog.TaskDialog ? IntPtr.Zero : dialog.CancelButton))
                         throw new Win32Exception(Marshal.GetLastWin32Error(), "Could not request native dialog cancellation.");
@@ -628,7 +629,7 @@ namespace ArcForge.Capture
                         DialogBackend = dialog.TaskDialog ? "TaskDialogIndirect" : "IFileSaveDialog",
                         ButtonLabels = dialog.ButtonLabels, ButtonIds = dialog.ButtonIds,
                         ButtonAutomationIds = dialog.ButtonAutomationIds,
-                        Cancellation = dialog.TaskDialog ? "TDM_CLICK_BUTTON (verified custom Cancel button 1001)" : "WM_COMMAND/IDCANCEL (verified native Cancel button)"
+                        Cancellation = dialog.TaskDialog ? "TDM_CLICK_BUTTON (verified system Cancel button 2)" : "WM_COMMAND/IDCANCEL (verified native Cancel button)"
                     };
                 }
             }

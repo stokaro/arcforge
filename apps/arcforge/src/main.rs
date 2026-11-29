@@ -80,8 +80,10 @@ fn main() -> ExitCode {
         "ArcForge",
         options,
         Box::new(move |_| {
+            let mut workspace = ArchiveWorkspace::new(path);
+            platform::install_alerts(&mut workspace);
             Ok(Box::new(DesktopApp {
-                workspace: ArchiveWorkspace::new(path),
+                workspace,
                 ..Default::default()
             }))
         }),
