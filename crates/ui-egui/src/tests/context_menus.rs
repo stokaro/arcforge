@@ -432,8 +432,45 @@ fn the_menu_opens_on_the_press_on_macos_and_linux_and_on_the_release_on_windows(
     assert_eq!(on_release.is_some(), cfg!(windows));
 }
 
+/// Opens the drawn menu for the empty area with a secondary press at
+/// frame 1 and returns the press point and the "Select All" item's centre.
+fn press_drawn_background_menu(
+    context: &egui::Context,
+    workspace: &mut ArchiveWorkspace,
+    size: egui::Vec2,
+) -> (egui::Pos2, egui::Pos2) {
+    native_workspace_frame(context, workspace, size, 0, vec![]);
+    let list = workspace.list_rect.expect("the list was drawn");
+    let press = list.left_bottom() + egui::vec2(40.0, -200.0);
+    let secondary = egui::PointerButton::Secondary;
+    pointer_frame(context, workspace, size, 1, press, Some((secondary, true)));
+    let output = pointer_frame(context, workspace, size, 2, press, None);
+    let (select_all, _) = painted_text_rect(&output, "Select All").expect("the drawn menu");
+    (press, select_all.center())
+}
+
+fn select_all_index(workspace: &ArchiveWorkspace) -> usize {
+    workspace
+        .drawn_menu
+        .as_ref()
+        .expect("the drawn menu is open")
+        .menu
+        .entries
+        .iter()
+        .position(|entry| {
+            matches!(
+                entry,
+                MenuEntry::Item {
+                    title: "Select All",
+                    ..
+                }
+            )
+        })
+        .expect("Select All")
+}
+
 #[test]
-fn a_press_dragged_onto_a_drawn_item_chooses_it_on_release() {
+fn a_press_dragged_onto_a_drawn_item_highlights_it_and_a_late_release_chooses_it() {
     if cfg!(windows) {
         // Windows opens the menu on the release.
         return;
@@ -442,33 +479,201 @@ fn a_press_dragged_onto_a_drawn_item_chooses_it_on_release() {
     let context = egui::Context::default();
     let mut workspace = moving_workspace(&fixture, &context);
     let size = egui::vec2(1300.0, 780.0);
-    native_workspace_frame(&context, &mut workspace, size, 0, vec![]);
-    let list = workspace.list_rect.expect("the list was drawn");
-    let press = list.left_bottom() + egui::vec2(40.0, -200.0);
+    let (_, select_all) = press_drawn_background_menu(&context, &mut workspace, size);
+    let index = select_all_index(&workspace);
+    // Frames are 0.1 s apart: the release comes 0.9 s after the press.
+    for frame in 3..10 {
+        pointer_frame(&context, &mut workspace, size, frame, select_all, None);
+    }
+    assert_eq!(
+        workspace.drawn_menu.as_ref().and_then(|menu| menu.focus),
+        Some(index),
+        "the item under the held button is highlighted"
+    );
     let secondary = egui::PointerButton::Secondary;
     pointer_frame(
         &context,
         &mut workspace,
         size,
-        1,
-        press,
-        Some((secondary, true)),
-    );
-    let output = pointer_frame(&context, &mut workspace, size, 2, press, None);
-    let (select_all, _) = painted_text_rect(&output, "Select All").expect("the drawn menu");
-    // Releasing where it pressed leaves the menu open.
-    let output = pointer_frame(&context, &mut workspace, size, 3, select_all.center(), None);
-    assert!(painted_text_rect(&output, "Select All").is_some());
-    pointer_frame(
-        &context,
-        &mut workspace,
-        size,
-        4,
-        select_all.center(),
+        10,
+        select_all,
         Some((secondary, false)),
     );
     assert!(workspace.drawn_menu.is_none(), "the release chose an item");
     assert_eq!(workspace.selection_count(), workspace.rows.len());
+}
+
+#[test]
+fn a_quick_release_leaves_the_drawn_menu_open_even_over_an_item() {
+    if cfg!(windows) {
+        return;
+    }
+    let fixture = Fixture::new(b"unused.txt");
+    let context = egui::Context::default();
+    let mut workspace = moving_workspace(&fixture, &context);
+    let size = egui::vec2(1300.0, 780.0);
+    let (_, select_all) = press_drawn_background_menu(&context, &mut workspace, size);
+    // A right-click that drifts onto an item, released 0.2 s after the press.
+    let secondary = egui::PointerButton::Secondary;
+    pointer_frame(
+        &context,
+        &mut workspace,
+        size,
+        3,
+        select_all,
+        Some((secondary, false)),
+    );
+    let output = native_workspace_frame(&context, &mut workspace, size, 4, vec![]);
+    assert!(workspace.drawn_menu.is_some());
+    assert!(painted_text_rect(&output, "Select All").is_some());
+    assert_eq!(workspace.selection_count(), 0, "nothing ran");
+}
+
+#[test]
+fn a_late_release_outside_the_drawn_menu_closes_it() {
+    if cfg!(windows) {
+        return;
+    }
+    let fixture = Fixture::new(b"unused.txt");
+    let context = egui::Context::default();
+    let mut workspace = moving_workspace(&fixture, &context);
+    let size = egui::vec2(1300.0, 780.0);
+    let (press, _) = press_drawn_background_menu(&context, &mut workspace, size);
+    let away = press - egui::vec2(20.0, 20.0);
+    for frame in 3..10 {
+        pointer_frame(&context, &mut workspace, size, frame, away, None);
+    }
+    let secondary = egui::PointerButton::Secondary;
+    pointer_frame(
+        &context,
+        &mut workspace,
+        size,
+        10,
+        away,
+        Some((secondary, false)),
+    );
+    assert!(workspace.drawn_menu.is_none());
+    assert_eq!(workspace.selection_count(), 0, "nothing ran");
+}
+
+#[test]
+fn the_drawn_menu_takes_the_keyboard() {
+    let fixture = Fixture::new(b"unused.txt");
+    let context = egui::Context::default();
+    let mut workspace = moving_workspace(&fixture, &context);
+    let size = egui::vec2(1300.0, 780.0);
+    native_workspace_frame(&context, &mut workspace, size, 0, vec![]);
+    let list = workspace.list_rect.expect("the list was drawn");
+    click_workspace(
+        &context,
+        &mut workspace,
+        size,
+        list.left_bottom() + egui::vec2(40.0, -200.0),
+        egui::PointerButton::Secondary,
+        1,
+    );
+    assert!(workspace.drawn_menu.is_some());
+    let key = |key, modifiers| egui::Event::Key {
+        key,
+        physical_key: None,
+        pressed: true,
+        repeat: false,
+        modifiers,
+    };
+    native_workspace_frame(
+        &context,
+        &mut workspace,
+        size,
+        4,
+        vec![key(egui::Key::A, egui::Modifiers::COMMAND)],
+    );
+    assert_eq!(workspace.selection_count(), 0, "Select All did not run");
+    assert!(workspace.drawn_menu.is_some());
+}
+
+#[test]
+fn a_menu_opened_on_another_row_ends_the_inline_rename() {
+    let fixture = Fixture::new(b"unused.txt");
+    let context = egui::Context::default();
+    let mut workspace = moving_workspace(&fixture, &context);
+    workspace.set_native_context_menus(true);
+    let size = egui::vec2(1300.0, 780.0);
+    let output = native_workspace_frame(&context, &mut workspace, size, 0, vec![]);
+    let (label, _) = painted_text_rect(&output, "notes.txt").expect("file row");
+    let document = workspace.document.clone().unwrap();
+    let other = workspace
+        .rows
+        .iter()
+        .position(|row| {
+            !matches!(row_key(&document, *row), RowKey::Entry(id)
+                if document.entry(id).is_some_and(|entry| entry.name.display == "notes.txt"))
+        })
+        .unwrap();
+    workspace.select_row(other, egui::Modifiers::NONE);
+    workspace.begin_inline_rename(&context);
+    native_workspace_frame(&context, &mut workspace, size, 1, vec![]);
+    assert!(workspace.inline_rename.is_some());
+    let secondary = egui::PointerButton::Secondary;
+    pointer_frame(
+        &context,
+        &mut workspace,
+        size,
+        2,
+        label.center(),
+        Some((secondary, true)),
+    );
+    pointer_frame(
+        &context,
+        &mut workspace,
+        size,
+        3,
+        label.center(),
+        Some((secondary, false)),
+    );
+    assert!(workspace.inline_rename.is_none());
+    let menu = workspace.take_context_menu().expect("a menu request");
+    assert!(
+        menu.entries.iter().any(|entry| matches!(
+            entry,
+            MenuEntry::Item {
+                title: "Rename…",
+                enabled: true,
+                ..
+            }
+        )),
+        "the clicked row can be renamed"
+    );
+}
+
+#[cfg(target_os = "macos")]
+#[test]
+fn a_control_click_below_the_rows_opens_the_folder_menu_on_macos() {
+    let fixture = Fixture::new(b"unused.txt");
+    let context = egui::Context::default();
+    let mut workspace = moving_workspace(&fixture, &context);
+    workspace.set_native_context_menus(true);
+    let size = egui::vec2(1300.0, 780.0);
+    native_workspace_frame(&context, &mut workspace, size, 0, vec![]);
+    let list = workspace.list_rect.expect("the list was drawn");
+    let pos = list.left_bottom() + egui::vec2(40.0, -200.0);
+    native_workspace_frame_with(
+        &context,
+        &mut workspace,
+        size,
+        1,
+        vec![
+            egui::Event::PointerMoved(pos),
+            egui::Event::PointerButton {
+                pos,
+                button: egui::PointerButton::Primary,
+                pressed: true,
+                modifiers: egui::Modifiers::CTRL,
+            },
+        ],
+        egui::Modifiers::CTRL,
+    );
+    let menu = workspace.take_context_menu().expect("a menu request");
+    assert_eq!(titles(&menu.entries)[0], "New Folder");
 }
 
 #[test]

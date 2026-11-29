@@ -59,9 +59,9 @@ pub(super) struct PendingMenu {
     /// The drawn menu's highlighted item, moved by the pointer and the
     /// arrow keys.
     pub focus: Option<usize>,
-    /// Where the button press that opened the menu happened, until its
-    /// release: dragging from there onto an item and releasing chooses it.
-    pub press: Option<egui::Pos2>,
+    /// When (egui input time) the button press that opened the menu
+    /// happened, until its release.
+    pub press: Option<f64>,
     /// The row a macOS right-click opened the menu for without selecting it,
     /// as Finder does; it gets a ring, and a chosen command acts on it.
     pub target: Option<RowKey>,
@@ -77,7 +77,10 @@ const KEEPS_SELECTION: bool = cfg!(target_os = "macos");
 
 /// How far the pointer must move from the opening press before a release
 /// over an item chooses it.
-const DRAG_TO_CHOOSE: f32 = 4.0;
+/// GTK ignores the release of the press that opened a menu within this
+/// many seconds (`MENU_SHELL_TIMEOUT`), so a quick click leaves the menu
+/// open; a later release chooses the item under the pointer or closes it.
+const OPENING_RELEASE_IGNORED: f64 = 0.5;
 
 /// Context menus show shortcuts only where the platform's own file manager
 /// does.
@@ -317,6 +320,7 @@ impl ArchiveWorkspace {
             // The release that ends a Control-click is not a selection click.
             return over && control_click;
         }
+        self.end_inline_rename(&response.ctx);
         let anchor = response
             .ctx
             .pointer_interact_pos()
@@ -333,11 +337,21 @@ impl ArchiveWorkspace {
             self.row_menu(document, row)
         };
         self.open_context_menu(entries, anchor);
+        let pressed_at = response.ctx.input(|input| input.time);
         if let Some(pending) = self.opened_menu() {
-            pending.press = OPENS_ON_PRESS.then_some(anchor);
+            pending.press = OPENS_ON_PRESS.then_some(pressed_at);
             pending.target = target;
         }
         true
+    }
+
+    /// A menu opened by the pointer ends an inline rename, as a click
+    /// elsewhere does. AppKit's menu takes the release, so on macOS no
+    /// click reaches the editor to end it.
+    fn end_inline_rename(&mut self, context: &egui::Context) {
+        if self.inline_rename.take().is_some() {
+            super::rename::release_editor_focus(context);
+        }
     }
 
     /// Handle a secondary click on the empty area below the rows: clear the
@@ -345,15 +359,20 @@ impl ArchiveWorkspace {
     pub(super) fn empty_area_context_menu(&mut self, response: &egui::Response) {
         let context_click = if OPENS_ON_PRESS {
             response.contains_pointer()
-                && response
-                    .ctx
-                    .input(|input| input.pointer.button_pressed(egui::PointerButton::Secondary))
+                && response.ctx.input(|input| {
+                    let pointer = &input.pointer;
+                    pointer.button_pressed(egui::PointerButton::Secondary)
+                        || (cfg!(target_os = "macos")
+                            && input.modifiers.ctrl
+                            && pointer.button_pressed(egui::PointerButton::Primary))
+                })
         } else {
             response.secondary_clicked()
         };
         if !context_click || !self.workspace_idle() || self.document.is_none() {
             return;
         }
+        self.end_inline_rename(&response.ctx);
         self.clear_selection();
         let anchor = response
             .ctx
@@ -361,8 +380,9 @@ impl ArchiveWorkspace {
             .unwrap_or(response.rect.left_top());
         let entries = self.background_menu();
         self.open_context_menu(entries, anchor);
+        let pressed_at = response.ctx.input(|input| input.time);
         if let Some(pending) = self.opened_menu() {
-            pending.press = OPENS_ON_PRESS.then_some(anchor);
+            pending.press = OPENS_ON_PRESS.then_some(pressed_at);
         }
     }
 
@@ -647,11 +667,23 @@ impl ArchiveWorkspace {
         if down || up {
             pending.focus = step_focus(pending.focus, &enabled, down);
         }
-        // The release of the press that opened the menu: over an item after
-        // a drag it chooses the item, as GTK menus do; where it pressed it
-        // leaves the menu open, and it never counts as a click elsewhere.
-        let opening_press = if context.input(|input| input.pointer.any_released()) {
-            pending.press.take()
+        // The release of the press that opened the menu, as GTK handles it:
+        // soon after the press it leaves the menu open; later it chooses the
+        // item under the pointer, or closes the menu anywhere else. It never
+        // counts as a click elsewhere.
+        let (now, released, pointer) = context.input(|input| {
+            (
+                input.time,
+                input.pointer.any_released(),
+                input.pointer.latest_pos(),
+            )
+        });
+        let holding = pending.press.is_some();
+        let opening_release = if released {
+            pending
+                .press
+                .take()
+                .map(|pressed| now - pressed > OPENING_RELEASE_IGNORED)
         } else {
             None
         };
@@ -676,7 +708,13 @@ impl ArchiveWorkspace {
                             }
                             MenuEntry::Item { .. } => {
                                 let response = layout.row(ui, entry, focus == Some(index), context);
-                                if response.hovered() && enabled.contains(&index) {
+                                // egui hovers no widget while a button is
+                                // held, but the press that opened the menu
+                                // highlights the item it is dragged over.
+                                let over = response.hovered()
+                                    || (holding
+                                        && pointer.is_some_and(|pos| response.rect.contains(pos)));
+                                if over && enabled.contains(&index) {
                                     hovered = Some(index);
                                 }
                                 if response.clicked() {
@@ -692,16 +730,12 @@ impl ArchiveWorkspace {
         {
             pending.focus = hovered;
         }
-        if let Some(press) = opening_press
-            && let Some(index) = hovered
-            && context
-                .input(|input| input.pointer.interact_pos())
-                .is_some_and(|pointer| pointer.distance(press) > DRAG_TO_CHOOSE)
-        {
-            chosen = Some(index);
+        if opening_release == Some(true) {
+            chosen = chosen.or(hovered);
         }
-        let dismissed =
-            !first && (escape || (opening_press.is_none() && area.response.clicked_elsewhere()));
+        let dismissed = escape
+            || (opening_release == Some(true) && hovered.is_none())
+            || (!first && opening_release.is_none() && area.response.clicked_elsewhere());
         if chosen.is_some() || dismissed {
             let pending = self.drawn_menu.take();
             if let (Some(index), Some(pending)) = (chosen, pending)

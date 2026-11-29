@@ -475,15 +475,25 @@ impl ArchiveWorkspace {
         list.contains(point).then_some(point)
     }
 
-    /// The first two file rows on screen, by path: scene 40 selects the
-    /// first and right-clicks the second.
+    /// Two file rows on screen, by path, for scene 40: one to select and
+    /// one to right-click. The clicked one is in the archive rather than a
+    /// staged copy, so its menu has Open in Default App.
     pub fn capture_file_rows(&self) -> Option<(String, String)> {
-        let mut files = self
-            .capture_rows
+        let document = self.document.as_ref()?;
+        let on_screen = |path: &String| self.capture_rows.iter().any(|(row, _)| row == path);
+        let files: Vec<(String, bool)> = self
+            .rows
             .iter()
-            .filter(|(path, _)| !path.ends_with('/'))
-            .map(|(path, _)| path.clone());
-        Some((files.next()?, files.next()?))
+            .filter(|row| row.folder.is_none())
+            .map(|row| {
+                let staged = matches!(super::row_key(document, *row), super::RowKey::Staged(_));
+                (super::row_full_path(document, *row), staged)
+            })
+            .filter(|(path, _)| on_screen(path))
+            .collect();
+        let clicked = files.iter().find(|(_, staged)| !staged)?.0.clone();
+        let selected = files.iter().find(|(path, _)| *path != clicked)?.0.clone();
+        Some((selected, clicked))
     }
 
     /// The centre of the row with `path`, while it is on screen.

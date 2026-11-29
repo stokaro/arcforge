@@ -14,7 +14,7 @@ use windows_sys::Win32::UI::Controls::{
 use windows_sys::Win32::UI::WindowsAndMessaging::IDCANCEL;
 use windows_sys::core::BOOL;
 
-use windows_sys::Win32::Foundation::{HINSTANCE, LPARAM, LRESULT, POINT, WPARAM};
+use windows_sys::Win32::Foundation::{HINSTANCE, LPARAM, LRESULT, POINT, SetLastError, WPARAM};
 use windows_sys::Win32::Graphics::Gdi::ClientToScreen;
 use windows_sys::Win32::UI::WindowsAndMessaging::{
     AppendMenuW, CheckMenuRadioItem, CreatePopupMenu, CreateWindowExW, DefWindowProcW, DestroyMenu,
@@ -330,6 +330,9 @@ fn show_menu(owner: OwnerWindow, items: &[MenuItem], point: (i32, i32)) -> Optio
     };
     // SAFETY: `hwnd` is the app's own window; `screen` is a local POINT.
     unsafe { ClientToScreen(hwnd, &mut screen) };
+    // SAFETY: SetLastError only sets this thread's error code, so a 0 from
+    // TrackPopupMenuEx below reports its own error rather than an older one.
+    unsafe { SetLastError(0) };
     // SAFETY: `menu` is live and owned here, `hwnd` is the calling thread's
     // window, and TPMPARAMS is optional. With TPM_RETURNCMD the result is
     // the chosen ID, or 0; TPM_NONOTIFY sends no WM_COMMAND to the window.

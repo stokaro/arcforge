@@ -1130,11 +1130,13 @@ impl ArchiveWorkspace {
             self.show_search = true;
             ui.memory_mut(|memory| memory.request_focus(egui::Id::unique("archive_search")));
         }
+        // A drawn menu takes the keyboard while it is open, as GTK's does.
         if self.inline_rename.is_none()
             && self.workspace_idle()
             && !ui.ctx().text_edit_focused()
             && !self.show_open_path
             && !self.extraction.open
+            && !self.drawn_menu_open()
         {
             let rename_key = if cfg!(target_os = "macos") {
                 egui::Key::Enter
@@ -1189,7 +1191,7 @@ impl ArchiveWorkspace {
                 }
             }
         }
-        if self.workspace_idle() && !self.native_toolbar_attached {
+        if self.workspace_idle() && !self.native_toolbar_attached && !self.drawn_menu_open() {
             let command_shift = egui::Modifiers::COMMAND | egui::Modifiers::SHIFT;
             // Shift is matched first: a plain Command pattern also accepts Shift.
             if ui.input_mut(|input| input.consume_key(command_shift, egui::Key::S)) {

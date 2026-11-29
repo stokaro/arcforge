@@ -336,11 +336,11 @@ impl Session {
             Scene::UnselectedRowMenu => matches!(self.unselected_menu_row, Some((_, true))),
             _ => true,
         };
-        if !menu_clicked {
-            context.request_repaint_after(Duration::from_millis(25));
-            return;
-        }
-        let ready = match workspace.prepare_native_capture(scene, context, &self.saved_copy) {
+        let prepared = match workspace.prepare_native_capture(scene, context, &self.saved_copy) {
+            Ok(Some(_)) if !menu_clicked => Ok(None),
+            prepared => prepared,
+        };
+        let ready = match prepared {
             Ok(Some(ready)) => ready,
             Ok(None) => {
                 if self.pending_input.is_empty()
