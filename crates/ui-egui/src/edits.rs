@@ -676,6 +676,7 @@ impl ArchiveWorkspace {
                 folder: self.applied_folder.clone(),
                 mode: self.applied_view_mode,
                 expanded: self.applied_expanded_folders.clone(),
+                changed_only: self.applied_show_changes,
             },
             true,
             "Updating staged changes…",

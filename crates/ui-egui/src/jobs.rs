@@ -83,6 +83,9 @@ pub(super) struct PreparedDocument {
     /// index past the snapshot indexes this list. Each is the copied entry
     /// under its new path. Core operations never see these rows.
     pub staged: Vec<ArchiveEntry>,
+    /// The rows staged renames and moves change, and the folders holding
+    /// any staged change.
+    pub changes: super::changes::Changes,
     search_keys: Vec<String>,
     outline: Vec<ViewRow>,
 }
@@ -312,8 +315,11 @@ impl PreparedDocument {
                 .then_with(|| right.folder.is_some().cmp(&left.folder.is_some()))
         });
         let properties = archive_properties(&snapshot, &edits.removed, &BTreeSet::new(), cancel)?;
+        let changes =
+            super::changes::Changes::compute(&source, &snapshot, &edits, &staged, cancel)?;
         Ok(Self {
             properties,
+            changes,
             source,
             snapshot,
             edits,
@@ -472,10 +478,46 @@ impl PreparedDocument {
         expanded: &BTreeSet<String>,
         cancel: &CancellationToken,
     ) -> Result<Vec<ViewRow>, ArchiveError> {
-        let matches = self.filter(query, folder, cancel)?;
+        self.view_rows_with(query, folder, mode, expanded, false, cancel)
+    }
+
+    /// Whether any row shows a staged change: a rename, move, copy or new
+    /// folder.
+    pub fn has_row_changes(&self) -> bool {
+        !self.changes.entries.is_empty()
+            || !self.changes.folders.is_empty()
+            || !self.edits.new_folders().is_empty()
+            || !self.edits.files().is_empty()
+    }
+
+    /// Whether the next save changes this row's item: a staged copy, or an
+    /// entry the user renamed or moved.
+    pub fn row_changed(&self, index: usize) -> bool {
+        self.snapshot
+            .entries
+            .get(index)
+            .is_none_or(|entry| self.changes.entries.contains_key(&entry.id))
+    }
+
+    /// The rows for a query and folder. With `changed_only`, only rows the
+    /// next save changes and the folders above them, all expanded.
+    pub fn view_rows_with(
+        &self,
+        query: &str,
+        folder: Option<&str>,
+        mode: ViewMode,
+        expanded: &BTreeSet<String>,
+        changed_only: bool,
+        cancel: &CancellationToken,
+    ) -> Result<Vec<ViewRow>, ArchiveError> {
+        let mut matches = self.filter(query, folder, cancel)?;
+        if changed_only {
+            matches.retain(|&index| self.row_changed(index));
+        }
         // A staged new folder or a copied folder record has no entry to
         // match, so it shows when its own path matches; in the outline its
-        // parents show with it.
+        // parents show with it. So does a moved or renamed folder when only
+        // changed rows are shown.
         let lowered = query.to_lowercase();
         let mut new_folders = Vec::new();
         let copied_folders = self
@@ -483,10 +525,24 @@ impl PreparedDocument {
             .files()
             .copied
             .keys()
-            .filter(|path| path.ends_with('/'));
-        for new_folder in self.edits.new_folders().iter().chain(copied_folders) {
+            .filter(|path| path.ends_with('/'))
+            .map(|path| &**path);
+        let moved_folders = self
+            .changes
+            .folders
+            .keys()
+            .filter(|_| changed_only)
+            .map(String::as_str);
+        for new_folder in self
+            .edits
+            .new_folders()
+            .iter()
+            .map(|path| &**path)
+            .chain(copied_folders)
+            .chain(moved_folders)
+        {
             check_cancel(cancel)?;
-            if folder.is_none_or(|prefix| new_folder.starts_with(prefix) && **new_folder != *prefix)
+            if folder.is_none_or(|prefix| new_folder.starts_with(prefix) && new_folder != prefix)
                 && new_folder.to_lowercase().contains(&lowered)
                 && let Ok(index) = self
                     .folders
@@ -553,6 +609,7 @@ impl PreparedDocument {
                 continue;
             }
             let collapsed = query.is_empty()
+                && !changed_only
                 && path.char_indices().any(|(offset, character)| {
                     if character != '/' || offset + 1 == path.len() {
                         return false;
@@ -759,6 +816,8 @@ pub(super) enum Task {
         folder: Option<String>,
         mode: ViewMode,
         expanded: BTreeSet<String>,
+        /// Show only the rows the next save changes.
+        changed_only: bool,
     },
     Preview {
         document: Arc<PreparedDocument>,
@@ -775,6 +834,7 @@ pub(super) enum Task {
         folder: Option<String>,
         mode: ViewMode,
         expanded: BTreeSet<String>,
+        changed_only: bool,
     },
     Save {
         document: Arc<PreparedDocument>,
@@ -823,6 +883,7 @@ pub(super) enum Completed {
         folder: Option<String>,
         mode: ViewMode,
         expanded: BTreeSet<String>,
+        changed_only: bool,
     },
     Preview(PreparedPreview),
     OpenedFile(super::open_file::OpenCopy),
@@ -840,6 +901,8 @@ pub(super) enum Completed {
         copies: Vec<RowKey>,
         /// New paths of staged rows that the edit moved or renamed.
         staged_moves: Vec<(String, String)>,
+        /// Whether the rows show only changes; off once nothing is left.
+        changed_only: bool,
     },
     Saved {
         report: EditReport,
@@ -1103,10 +1166,19 @@ fn execute(
             folder,
             mode,
             expanded,
+            changed_only,
         } => {
-            let rows =
-                document.view_rows(query, folder.as_deref(), *mode, expanded, &request.cancel)?;
+            let changed_only = *changed_only && document.has_row_changes();
+            let rows = document.view_rows_with(
+                query,
+                folder.as_deref(),
+                *mode,
+                expanded,
+                changed_only,
+                &request.cancel,
+            )?;
             Ok(Completed::Filter {
+                changed_only,
                 rows,
                 query: query.clone(),
                 folder: folder.clone(),
@@ -1136,6 +1208,7 @@ fn execute(
             folder,
             mode,
             expanded,
+            changed_only,
         } => {
             let mut edits = document.edits.clone();
             let mut source = document.source.clone();
@@ -1299,9 +1372,17 @@ fn execute(
                     .rfind('/')
                     .map(|end| current[..=end].into());
             }
-            let rows =
-                updated.view_rows(query, folder.as_deref(), *mode, &expanded, &request.cancel)?;
+            let changed_only = *changed_only && updated.has_row_changes();
+            let rows = updated.view_rows_with(
+                query,
+                folder.as_deref(),
+                *mode,
+                &expanded,
+                changed_only,
+                &request.cancel,
+            )?;
             Ok(Completed::Edited {
+                changed_only,
                 document: updated,
                 rows,
                 folder,

@@ -437,7 +437,7 @@ fn the_first_visible_row_takes_a_drop_while_the_list_can_scroll_up() {
         .map(|index| format!("Dir-{index:02}"))
         .filter_map(|name| {
             painted_text_rect(&output, &name)
-                .filter(|(_, cell)| cell.height() >= 24.5)
+                .filter(|(_, cell)| cell.height() >= METRICS.list_row - 0.5)
                 .map(|(text, _)| (name, text.center()))
         })
         .min_by(|a, b| a.1.y.total_cmp(&b.1.y))

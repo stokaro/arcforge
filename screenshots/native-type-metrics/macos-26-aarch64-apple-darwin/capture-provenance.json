@@ -1,0 +1,174 @@
+{
+  "target": "aarch64-apple-darwin",
+  "source_commit": "b7190b04186b547bfc8cf7a2b9afdc688a274369",
+  "github_actions_run": 46258370511,
+  "source_dirty": false,
+  "capture_run_sha256": "1bd8c49249680a66252059dad32a3e0a971eeef8d90b100437c2de9eca76e5a4",
+  "runtime": {
+    "architecture": "aarch64",
+    "environment": {
+      "ARCFORGE_CAPTURE_DISPLAY": "GitHub-hosted macOS 26 native desktop session",
+      "GITHUB_ACTIONS": "true",
+      "GITHUB_RUN_ATTEMPT": "1",
+      "GITHUB_RUN_ID": "46258370511",
+      "GITHUB_SHA": "b7190b04186b547bfc8cf7a2b9afdc688a274369",
+      "ImageOS": "macos26",
+      "ImageVersion": "20261123.0526.1",
+      "RUNNER_ARCH": "ARM64",
+      "RUNNER_OS": "macOS"
+    },
+    "os": "macos",
+    "os_version": "ProductName:\t\tmacOS\nProductVersion:\t\t26.7.2\nBuildVersion:\t\t25G332",
+    "renderer": "production Glow backend; no offscreen or alternate renderer",
+    "window": "actual native eframe window with shared platform::native_options"
+  },
+  "build": {
+    "command": [
+      "cargo",
+      "build",
+      "--locked",
+      "--target",
+      "aarch64-apple-darwin",
+      "-p",
+      "arcforge",
+      "--features",
+      "native-capture"
+    ],
+    "feature": "native-capture",
+    "profile": "debug",
+    "release_bundle": false
+  },
+  "binary_sha256": "84f2a63fdcea85c40eeff4dbb8bcdb651d1be6d8c9b4fde60e4185b699ea0806",
+  "fixture": {
+    "file": "workspace-demo.zip",
+    "generator": "scripts/generate_ui_fixture.py --images",
+    "generator_sha256": "f08427b3389702f953b7bbf84c14dc37dfe1a82b982864f3897ac7290a157aec",
+    "original_content": true,
+    "sha256": "eef9fd6de48a3e465ab99dae9cdb5df13353e25056fe9365584d9e722d0da70e",
+    "unchanged_after_capture": true
+  },
+  "scenes": [
+    {
+      "file": "01-text-preview.png",
+      "scene": "01-text-preview",
+      "capture_kind": "native window with OS chrome",
+      "metadata_sha256": "21f64108d9e1c06cd5690aac72082277b7f0c8caa1ac641a51443eeeac9b932f",
+      "sha256": "8cbb91d3d19d31b6c61398c29f953de3418a84480c1b0cabf38a64a1a0d963d4",
+      "pixel_dimensions": [
+        1280,
+        884
+      ],
+      "scale": 1.0,
+      "theme": "light",
+      "selected_entry_name": "Documents/Guide.txt",
+      "fonts": {
+        "monospace": {
+          "embedded": false,
+          "face_index": 0,
+          "font_name": ".SF NS Mono Light",
+          "source_path": "/System/Library/Fonts/SFNSMono.ttf",
+          "variation_coordinates": [
+            [
+              "wght",
+              400.0
+            ]
+          ],
+          "weight": 400.0
+        },
+        "regular": {
+          "embedded": false,
+          "face_index": 0,
+          "font_name": "System Font",
+          "source_path": "/System/Library/Fonts/SFNS.ttf",
+          "variation_coordinates": [
+            [
+              "wght",
+              400.0
+            ],
+            [
+              "opsz",
+              17.0
+            ]
+          ],
+          "weight": 400.0
+        },
+        "semibold": {
+          "embedded": false,
+          "face_index": 0,
+          "font_name": "System Font",
+          "source_path": "/System/Library/Fonts/SFNS.ttf",
+          "variation_coordinates": [
+            [
+              "wght",
+              600.0
+            ],
+            [
+              "opsz",
+              17.0
+            ]
+          ],
+          "weight": 600.0
+        }
+      },
+      "viewport": {
+        "focused": true,
+        "inner_rect_points": [
+          160.0,
+          148.0,
+          1280.0,
+          832.0
+        ],
+        "minimized": false,
+        "native_pixels_per_point": 1.0,
+        "occluded": false,
+        "outer_rect_points": [
+          160.0,
+          96.0,
+          1280.0,
+          884.0
+        ]
+      },
+      "process_id": 6693,
+      "type_metrics": {
+        "body": 13.0,
+        "header": 11.0,
+        "heading": 15.0,
+        "indent": 13.0,
+        "list_icon": 16.0,
+        "list_row": 24.0,
+        "mono": 12.0,
+        "section": 13.0,
+        "sidebar_icon": 16.0,
+        "sidebar_row": 28.0,
+        "small": 11.0,
+        "title": 17.0
+      },
+      "text_subpixel_binning": false,
+      "pixels_per_point": 1.0,
+      "native_window": {
+        "capture_api": "/usr/sbin/screencapture -x -o -l",
+        "capture_kind": "native-window",
+        "capture_presentation": "window",
+        "native_window_chrome": true,
+        "pixel_dimensions": [
+          1280,
+          884
+        ],
+        "process_id": 6693,
+        "screen_recording_permission": "already granted; unchanged",
+        "selection": "explicit-owned-window-id",
+        "shadow_included": false,
+        "status": "captured",
+        "visibility_wait_seconds": 0.7569447083333216,
+        "visible_stable_bounds_seconds": 0.15,
+        "window_bounds": {
+          "Height": 884,
+          "Width": 1280,
+          "X": 160,
+          "Y": 96
+        },
+        "window_id": 32
+      }
+    }
+  ]
+}

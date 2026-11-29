@@ -49,6 +49,52 @@ or an unsafe platform bridge. Regression tests check the embedded weights and
 Cyrillic glyphs, reject malformed/wrong-weight inputs, and select a semibold face
 at a nonzero TTC index without copying the collection's bytes.
 
+## Sizes and list metrics
+
+egui font sizes are em sizes, as AppKit, Win32 and GTK sizes are, so
+`typography::METRICS` uses each platform's own values unchanged. Native capture
+metadata records them under `type_metrics`.
+
+| | macOS | Windows | Linux (GNOME) |
+| --- | --- | --- | --- |
+| Body: lists, labels, controls | 13 | 12 | 14.67 (11 pt) |
+| Small: hints, status bar | 11 | 11 | 12 (9 pt) |
+| Section heading, semibold | 13 | 12 | 14.67 |
+| Item name and sheet title, semibold | 15 | 15 | 18 |
+| Column headers (Name semibold) | 11 | 12 | 14.67 |
+| Text and hex previews, monospace | 12 SF Mono | 13 Consolas | 13.33 (10 pt) |
+| List row / icon | 24 / 16 | 24 / 16 | 28 / 16 |
+| Sidebar row / icon | 28 / 16 | 28 / 16 | 32 / 16 |
+| Outline indent per level | 13 | 16 | 16 |
+
+The macOS values were read from AppKit on macOS 26.7 (ARM64):
+`NSFont.systemFontSize` 13, `smallSystemFontSize` 11, the body and headline
+text styles 13 pt, title 3 15 pt, an `NSTableColumn` header 11 pt, an
+`NSTableView` row 24 pt in every row size style, `NSOutlineView` indentation
+13 pt and a medium source-list row 32 pt. Finder's list view shows 16-point
+icons. The sidebar uses 28-point rows, between the small (24) and medium (32)
+source-list sizes, so it is never taller than Finder's.
+
+Windows uses Segoe UI 9 pt, 12 px at 96 DPI, the size of the message font and
+Explorer's details view; rows follow Explorer's compact view. GNOME's interface
+font is 11 pt, which GTK draws at 14.67 px at 96 DPI; captions are 9 pt and
+libadwaita's title 4 is 18 px. Linux uses the GNOME defaults and does not read
+a changed font size from the desktop settings yet.
+
+Previews use the platform's monospace face. On macOS it is SF Mono (Menlo if
+it is missing) at 12 pt, the size of Xcode's default theme; AppKit's user
+fixed-pitch default is Menlo 11 and its monospaced system font defaults to the
+13-point body size. Windows uses Consolas at 13 px, close to Visual Studio's
+10-point editor default. Linux uses the first installed of Noto Sans Mono,
+DejaVu Sans Mono and Ubuntu Mono at 10 pt, GNOME's monospace default before
+GNOME 48 (11 pt since). egui's bundled Hack stays as the fallback for missing
+glyphs and when no system face is found. The fixed list columns (Modified, Size,
+Kind, Ratio) grow with the body size, so a date fits at 14.67 px on Linux.
+
+Text is laid out with `subpixel_binning` off, so each glyph starts on a whole
+pixel as native text does; egui's fractional positions made small text look
+soft next to native text. Hinting stays on.
+
 ## Native macOS titlebar
 
 `apps/arcforge/src/platform.rs` uses the pinned egui/eframe 0.37 viewport API:

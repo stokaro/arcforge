@@ -64,6 +64,7 @@ pub enum Scene {
     ExtractOptions,
     ExtractConflicts,
     StagedCopies,
+    StagedChanges,
     Empty,
     #[cfg(target_os = "macos")]
     OpenPanel,
@@ -107,6 +108,7 @@ impl Scene {
         Self::ExtractOptions,
         Self::ExtractConflicts,
         Self::StagedCopies,
+        Self::StagedChanges,
         Self::Empty,
         #[cfg(target_os = "macos")]
         Self::OpenPanel,
@@ -150,6 +152,7 @@ impl Scene {
             Self::ExtractOptions => "35-extract-options",
             Self::ExtractConflicts => "36-extract-conflicts",
             Self::StagedCopies => "37-staged-copies",
+            Self::StagedChanges => "38-staged-changes",
             Self::Empty => "03-empty-window",
             #[cfg(target_os = "macos")]
             Self::OpenPanel => "04-open-panel",
@@ -194,6 +197,7 @@ pub enum ReadyScene {
     NewFolder(ReadyNewFolder),
     Extraction(ReadyExtraction),
     Copies(ReadyCopies),
+    StagedChanges(ReadyStagedChanges),
     Listing {
         snapshot_id: String,
         scope: ListingScope,
@@ -258,6 +262,26 @@ pub struct ReadyCopies {
     pub dirty: bool,
     pub status: String,
     pub error: Option<String>,
+}
+
+/// The list with View > Only Staged Changes on: each visible row with its
+/// marker kind and text, or empty strings for a row without a marker.
+#[derive(Clone, Debug, Eq, PartialEq)]
+pub struct ReadyStagedChanges {
+    pub snapshot_id: String,
+    pub archive_name: String,
+    pub showing_changes: bool,
+    pub rows: Vec<ReadyChangeRow>,
+    pub dirty: bool,
+    pub status: String,
+    pub error: Option<String>,
+}
+
+#[derive(Clone, Debug, Eq, PartialEq)]
+pub struct ReadyChangeRow {
+    pub path: String,
+    pub mark: &'static str,
+    pub text: String,
 }
 
 /// The extraction sheet for an existing folder, with its options or with the
@@ -499,6 +523,7 @@ impl ArchiveWorkspace {
             }
             Scene::NewFolder => return self.prepare_new_folder_capture(context),
             Scene::StagedCopies => return self.prepare_copies_capture(context),
+            Scene::StagedChanges => return self.prepare_staged_changes_capture(context),
             Scene::ExtractOptions | Scene::ExtractConflicts => {
                 return self.prepare_extraction_capture(scene, context);
             }
@@ -1565,6 +1590,65 @@ impl ArchiveWorkspace {
             copies,
             selected: self.selected_staged.iter().cloned().collect(),
             marked_rows,
+            dirty: document.edits.is_dirty(),
+            status: self.status.clone(),
+            error: self.error.clone(),
+        })))
+    }
+
+    /// Scene 38 continues from 37 and turns on View > Only Staged Changes:
+    /// the list keeps the moved README, its copy, the new folder and the
+    /// folder that holds them, each changed row with its marker.
+    fn prepare_staged_changes_capture(
+        &mut self,
+        context: &egui::Context,
+    ) -> Result<Option<ReadyScene>, String> {
+        if let Some(error) = &self.error {
+            return Err(format!("{}: {error}", Scene::StagedChanges.name()));
+        }
+        if self.current.is_some() || self.transition.is_some() {
+            return Ok(None);
+        }
+        if !self.applied_show_changes {
+            if !self.show_changes {
+                if !self.toolbar_state().can_show_changes {
+                    return Err("staged-changes capture: the filter is unavailable".into());
+                }
+                self.dispatch_command(WorkspaceCommand::ToggleStagedChanges, context);
+            }
+            return Ok(None);
+        }
+        let document = self
+            .document
+            .clone()
+            .ok_or("staged-changes capture lost its archive")?;
+        let rows: Vec<ReadyChangeRow> = self
+            .rows
+            .iter()
+            .map(|row| {
+                let mark = super::row_mark(&document, *row, self.row_collapsed(&document, *row));
+                ReadyChangeRow {
+                    path: super::row_full_path(&document, *row),
+                    mark: mark.as_ref().map_or("", |mark| mark.kind.name()),
+                    text: mark.map(|mark| mark.text).unwrap_or_default(),
+                }
+            })
+            .collect();
+        // Wait until the filtered rows are drawn.
+        if self.capture_rows.len() != rows.len()
+            || self
+                .capture_rows
+                .iter()
+                .zip(&rows)
+                .any(|((drawn, _), row)| *drawn != row.path)
+        {
+            return Ok(None);
+        }
+        Ok(Some(ReadyScene::StagedChanges(ReadyStagedChanges {
+            snapshot_id: document.snapshot.id.clone(),
+            archive_name: super::archive_label(document.snapshot.path()),
+            showing_changes: self.toolbar_state().showing_changes,
+            rows,
             dirty: document.edits.is_dirty(),
             status: self.status.clone(),
             error: self.error.clone(),
