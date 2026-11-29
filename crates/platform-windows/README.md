@@ -31,6 +31,21 @@ Other modules deny unsafe code; other workspace crates continue to forbid it.
 - A failed call returns its `HRESULT` as `Answer::Unavailable`; the workspace
   logs it and keeps the document. An unknown button ID is reported as Cancel.
 
-The crate depends on `windows-sys` 0.61 (`Win32_Foundation`,
-`Win32_UI_Controls`, `Win32_UI_WindowsAndMessaging`). The desktop
+- Popup menus follow View > Appearance (#182). Windows gives dark menus
+  only to a process that asks for them, through two uxtheme exports that
+  have numbers but no names: 135, `SetPreferredAppMode`, and 136,
+  `FlushMenuThemes`. Explorer, Notepad, Windows Terminal and Notepad++ call
+  them; winit already calls the neighboring export 132 for the dark title
+  bar. Export 135 has this meaning only from Windows 10 build 18362, so the
+  module reads the build with `RtlGetVersion` first and leaves menus light
+  on older builds. It loads uxtheme from System32 only, resolves both
+  exports by number, and calls them with plain integers; neither keeps a
+  pointer. If Windows removes or renumbers the exports, `GetProcAddress`
+  returns null and menus stay light. System maps to `AllowDark`, which
+  follows the Windows app mode; Light and Dark force their mode.
+
+The crate depends on `windows-sys` 0.61 (`Wdk_System_SystemServices`,
+`Win32_Foundation`, `Win32_Graphics_Gdi`, `Win32_System_LibraryLoader`,
+`Win32_System_SystemInformation`, `Win32_UI_Controls`,
+`Win32_UI_WindowsAndMessaging`). The desktop
 executable's Common Controls v6 manifest provides `TaskDialogIndirect`.

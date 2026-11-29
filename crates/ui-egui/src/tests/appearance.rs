@@ -1,0 +1,182 @@
+//! The appearance follows the system unless the user picks one, and the
+//! pick reaches the native window and survives a restart (#173).
+
+use std::time::{Duration, Instant};
+
+use super::*;
+
+static NEXT_FOLDER: AtomicU64 = AtomicU64::new(0);
+
+struct Folder(PathBuf);
+
+impl Folder {
+    fn new() -> Self {
+        let path = std::env::temp_dir().join(format!(
+            "arcforge-appearance-{}-{}",
+            std::process::id(),
+            NEXT_FOLDER.fetch_add(1, Ordering::Relaxed)
+        ));
+        fs::create_dir(&path).unwrap();
+        Self(path)
+    }
+
+    fn settings(&self) -> PathBuf {
+        self.0.join("ArcForge").join("settings.json")
+    }
+}
+
+impl Drop for Folder {
+    fn drop(&mut self) {
+        let _ = fs::remove_dir_all(&self.0);
+    }
+}
+
+/// One frame with the system appearance `system`, as winit or the Linux
+/// portal reports it.
+fn frame(
+    context: &egui::Context,
+    workspace: &mut ArchiveWorkspace,
+    system: Option<egui::Theme>,
+) -> egui::FullOutput {
+    let mut output = context.run_ui(
+        egui::RawInput {
+            screen_rect: Some(egui::Rect::from_min_size(
+                egui::Pos2::ZERO,
+                egui::vec2(1100.0, 760.0),
+            )),
+            system_theme: system,
+            ..Default::default()
+        },
+        |ui| workspace.show(ui),
+    );
+    output.textures_delta.clear();
+    output
+}
+
+/// The appearance each frame asked the native window for.
+fn window_themes(output: &egui::FullOutput) -> Vec<egui::SystemTheme> {
+    output
+        .viewport_output
+        .values()
+        .flat_map(|viewport| viewport.commands.iter())
+        .filter_map(|command| match command {
+            egui::ViewportCommand::SetTheme(theme) => Some(*theme),
+            _ => None,
+        })
+        .collect()
+}
+
+fn wait_for_file(path: &Path, expected: &str) -> String {
+    let deadline = Instant::now() + Duration::from_secs(10);
+    loop {
+        if let Ok(text) = fs::read_to_string(path)
+            && text.contains(expected)
+        {
+            return text;
+        }
+        assert!(
+            Instant::now() < deadline,
+            "{} never contained {expected}",
+            path.display()
+        );
+        std::thread::sleep(Duration::from_millis(10));
+    }
+}
+
+#[test]
+fn a_new_workspace_follows_the_system_appearance_as_it_changes() {
+    let context = egui::Context::default();
+    let mut workspace = ArchiveWorkspace::default();
+    let output = frame(&context, &mut workspace, Some(egui::Theme::Dark));
+    assert_eq!(workspace.appearance(), Appearance::System);
+    assert_eq!(window_themes(&output), [egui::SystemTheme::SystemDefault]);
+    assert!(context.global_style().visuals.dark_mode);
+    // The system switches to light while ArcForge runs.
+    frame(&context, &mut workspace, Some(egui::Theme::Light));
+    assert!(!context.global_style().visuals.dark_mode);
+    // A system that reports nothing gets light.
+    frame(&context, &mut workspace, None);
+    assert!(!context.global_style().visuals.dark_mode);
+}
+
+#[test]
+fn a_chosen_appearance_reaches_the_window_and_survives_a_restart() {
+    let folder = Folder::new();
+    let context = egui::Context::default();
+    let mut workspace = ArchiveWorkspace::default();
+    workspace.load_settings(folder.settings(), &context);
+    frame(&context, &mut workspace, Some(egui::Theme::Light));
+
+    workspace.dispatch_command(WorkspaceCommand::Appearance(Appearance::Dark), &context);
+    let output = frame(&context, &mut workspace, Some(egui::Theme::Light));
+    assert!(
+        context.global_style().visuals.dark_mode,
+        "the light system no longer wins"
+    );
+    assert_eq!(window_themes(&output), [egui::SystemTheme::Dark]);
+    assert_eq!(workspace.toolbar_state().appearance, Appearance::Dark);
+    wait_for_file(&folder.settings(), "\"dark\"");
+
+    // The next launch reads it before its first frame.
+    let context = egui::Context::default();
+    let mut restarted = ArchiveWorkspace::default();
+    restarted.load_settings(folder.settings(), &context);
+    assert_eq!(restarted.appearance(), Appearance::Dark);
+    let output = frame(&context, &mut restarted, Some(egui::Theme::Light));
+    assert!(context.global_style().visuals.dark_mode);
+    assert_eq!(window_themes(&output), [egui::SystemTheme::Dark]);
+
+    // Back to the system's choice.
+    restarted.set_appearance(Appearance::System, &context);
+    let output = frame(&context, &mut restarted, Some(egui::Theme::Light));
+    assert!(!context.global_style().visuals.dark_mode);
+    assert_eq!(window_themes(&output), [egui::SystemTheme::SystemDefault]);
+    wait_for_file(&folder.settings(), "\"system\"");
+}
+
+#[test]
+fn an_unreadable_settings_file_is_reported_and_kept() {
+    let folder = Folder::new();
+    let path = folder.settings();
+    fs::create_dir_all(path.parent().unwrap()).unwrap();
+    fs::write(&path, b"{\"appearance\": ").unwrap();
+    let context = egui::Context::default();
+    let mut workspace = ArchiveWorkspace::default();
+    workspace.load_settings(path.clone(), &context);
+    assert_eq!(workspace.appearance(), Appearance::System);
+    assert!(
+        workspace.status.starts_with("Settings could not be read"),
+        "{}",
+        workspace.status
+    );
+
+    workspace.set_appearance(Appearance::Light, &context);
+    let deadline = Instant::now() + Duration::from_secs(10);
+    while !workspace
+        .status
+        .starts_with("The appearance could not be saved")
+    {
+        assert!(Instant::now() < deadline, "{}", workspace.status);
+        std::thread::sleep(Duration::from_millis(10));
+        frame(&context, &mut workspace, None);
+    }
+    // The choice still applies for this session; the file is unchanged.
+    assert!(!context.global_style().visuals.dark_mode);
+    assert_eq!(fs::read(&path).unwrap(), b"{\"appearance\": ");
+}
+
+#[test]
+fn the_view_menu_offers_each_appearance_in_the_platform_words() {
+    let labels: Vec<&str> = Appearance::ALL
+        .into_iter()
+        .map(crate::appearance::label)
+        .collect();
+    let system = if cfg!(windows) {
+        "Use system setting"
+    } else if cfg!(target_os = "macos") {
+        "System"
+    } else {
+        "Follow System Style"
+    };
+    assert_eq!(labels, [system, "Light", "Dark"]);
+}

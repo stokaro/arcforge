@@ -1,6 +1,7 @@
 //! The audited Win32 boundary: the `TaskDialogIndirect` call, the popup
-//! menu calls, the message-only window that starts a menu and the thread
-//! timer that closes it.
+//! menu calls, the message-only window that starts a menu, the thread
+//! timer that closes it, and the uxtheme calls that choose the menus'
+//! appearance.
 //!
 //! Every pointer in the configuration refers to a UTF-16 buffer or button
 //! array owned by this function's stack frame, which outlives the call.
@@ -26,9 +27,18 @@ use windows_sys::Win32::UI::WindowsAndMessaging::{
     TPM_RIGHTALIGN, TPM_RIGHTBUTTON, TrackPopupMenuEx, WM_APP, WNDCLASSEXW,
 };
 
+use windows_sys::Wdk::System::SystemServices::RtlGetVersion;
+use windows_sys::Win32::System::LibraryLoader::{
+    GetProcAddress, LOAD_LIBRARY_SEARCH_SYSTEM32, LoadLibraryExW,
+};
+use windows_sys::Win32::System::SystemInformation::OSVERSIONINFOW;
+use windows_sys::core::PCSTR;
+
 use std::cell::{Cell, RefCell};
 
-use super::{Alert, Answer, MenuItem, MenuRequest, OwnerWindow, menu_texts, radio_groups};
+use super::{
+    Alert, Answer, MenuAppearance, MenuItem, MenuRequest, OwnerWindow, menu_texts, radio_groups,
+};
 
 thread_local! {
     /// The menu waiting for the starter window's message.
@@ -205,6 +215,92 @@ unsafe extern "system" fn poll_menu(_: HWND, _: u32, _: usize, _: u32) {
             )
         };
     }
+}
+
+/// The first build where uxtheme's export 135 is `SetPreferredAppMode`
+/// (Windows 10 version 1903). Builds 17763 to 18361 export
+/// `AllowDarkModeForApp(BOOL)` under that number instead.
+const PREFERRED_APP_MODE_BUILD: u32 = 18362;
+/// uxtheme's unnamed exports: `SetPreferredAppMode(PreferredAppMode)` and
+/// `FlushMenuThemes()`.
+const SET_PREFERRED_APP_MODE: u16 = 135;
+const FLUSH_MENU_THEMES: u16 = 136;
+
+/// Values of uxtheme's `PreferredAppMode`.
+const ALLOW_DARK: i32 = 1;
+const FORCE_DARK: i32 = 2;
+const FORCE_LIGHT: i32 = 3;
+
+type SetPreferredAppMode = unsafe extern "system" fn(i32) -> i32;
+type FlushMenuThemes = unsafe extern "system" fn();
+
+/// The Windows 10 or 11 build number, which `GetVersionExW` would hide
+/// from an executable without a compatibility manifest.
+fn windows_build() -> Option<u32> {
+    let mut info = OSVERSIONINFOW {
+        dwOSVersionInfoSize: std::mem::size_of::<OSVERSIONINFOW>() as u32,
+        ..OSVERSIONINFOW::default()
+    };
+    // SAFETY: `info` is a local OSVERSIONINFOW with its size set, which
+    // RtlGetVersion fills in and does not keep.
+    let status = unsafe { RtlGetVersion(&mut info) };
+    (status >= 0 && info.dwMajorVersion == 10).then_some(info.dwBuildNumber)
+}
+
+pub(super) fn set_menu_appearance(appearance: MenuAppearance) -> bool {
+    if windows_build().is_none_or(|build| build < PREFERRED_APP_MODE_BUILD) {
+        return false;
+    }
+    let name = wide("uxtheme.dll");
+    // SAFETY: `name` is a NUL-terminated UTF-16 buffer that outlives the
+    // call; the search is limited to System32. comctl32 has loaded uxtheme
+    // already, so this takes another reference, which is kept for the
+    // functions below.
+    let module = unsafe {
+        LoadLibraryExW(
+            name.as_ptr(),
+            std::ptr::null_mut(),
+            LOAD_LIBRARY_SEARCH_SYSTEM32,
+        )
+    };
+    if module.is_null() {
+        return false;
+    }
+    // An export number passed in place of a name, as MAKEINTRESOURCEA does.
+    let by_number = |number: u16| number as usize as PCSTR;
+    // SAFETY: `module` is the loaded uxtheme; GetProcAddress takes export
+    // numbers below 0x10000 in the name argument.
+    let (Some(set_mode), Some(flush)) = (unsafe {
+        (
+            GetProcAddress(module, by_number(SET_PREFERRED_APP_MODE)),
+            GetProcAddress(module, by_number(FLUSH_MENU_THEMES)),
+        )
+    }) else {
+        return false;
+    };
+    // SAFETY: from build 18362 on, uxtheme's exports 135 and 136 have these
+    // signatures (see win32-darkmode, Windows Terminal and Notepad++); the
+    // build was checked above.
+    let (set_mode, flush) = unsafe {
+        (
+            std::mem::transmute::<unsafe extern "system" fn() -> isize, SetPreferredAppMode>(
+                set_mode,
+            ),
+            std::mem::transmute::<unsafe extern "system" fn() -> isize, FlushMenuThemes>(flush),
+        )
+    };
+    let mode = match appearance {
+        MenuAppearance::System => ALLOW_DARK,
+        MenuAppearance::Light => FORCE_LIGHT,
+        MenuAppearance::Dark => FORCE_DARK,
+    };
+    // SAFETY: both take plain values and keep nothing; FlushMenuThemes makes
+    // menus opened from now on use the new mode.
+    unsafe {
+        set_mode(mode);
+        flush();
+    }
+    true
 }
 
 /// Custom button IDs start above the predefined `IDOK`..`IDCONTINUE` range.

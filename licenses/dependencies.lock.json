@@ -2,18 +2,19 @@
   "schema": 1,
   "generator": "cargo-about 0.9.3",
   "scope": "active locked graph; all targets; workspace all-features; build/dev included",
-  "package_count": 359,
+  "package_count": 360,
   "files": {
     ".gitattributes": "e9ee26aeab4a774e13f7784e8512be901f1d1bf9189d9eed6776c6e8fb3978d9",
-    "Cargo.lock": "06e2a60c45cca2040f98b8602b1cd84e48b83e8655c9050bba0fff99e9562d15",
-    "Cargo.toml": "bb12ce14d8ff6a3fc40bbd02e3013c3191abd93d1458bd6a0248171f3d0e7bbb",
+    "Cargo.lock": "cdff80d340d8547b24548a03a8bcd939250f6603e02705c3730170891e5d2b2a",
+    "Cargo.toml": "e633862888071e11177d0d2f36110851f5ef9a8293a3176ea7a71ae5aa934de6",
     "LICENSE": "2ef7dd28b9197c6bd7d5beb6706c56ac863514d53908ae4675f59f61d3927739",
     "about.toml": "3c02b311cc5c646c23297e1a1650624442e82ee99857379679456cf1f9f1a1dc",
-    "apps/arcforge/Cargo.toml": "1638407b61e8a72bbdb8b6d37e977909cd843888c3ab90b37dc804055d0939f8",
+    "apps/arcforge/Cargo.toml": "bf13e4b547f0f7a1960cf97911c76294c6e7242ce8c4a538471e6b57aaf9e56c",
     "apps/arcforge-cli/Cargo.toml": "3bf33678602ca750c7ccb55c142441adfb30e0ec43394108e0c98dc05721c54a",
     "crates/core/Cargo.toml": "24e3d83fa6d692079ed94777db1f84c292de868a06079a28cb91046f6f863d2e",
+    "crates/platform-linux/Cargo.toml": "e358d018386f8e5286a26d7e1ff0bfb6419b283d37eda1627f31c94c8925bb20",
     "crates/platform-macos/Cargo.toml": "d6e57b48e2a42c45e2e3120ac74db2e35d0df164dd169e79bc3c2b26f15d5091",
-    "crates/platform-windows/Cargo.toml": "b5825991cba452408fb72e5c1b647eff340f8461c9fd67a0a86b3ca781556389",
+    "crates/platform-windows/Cargo.toml": "6fd85d4d144ea2e6cfdda24d6e898f8f00e5e19e0a7ead9f55777ac1b30b01d7",
     "crates/ui-egui/Cargo.toml": "bb25ede77f0bd6c736799a5d0026ef2dc1e1d47c0fa7bd6e84d4d14f15754dcc",
     "crates/ui-egui/assets/fonts/OpenSans-Regular.ttf": "e64e508b2aa2880f907e470c4550980ec4c0694d103a43f36150ac3f93189bee",
     "crates/ui-egui/assets/fonts/OpenSans-Semibold.ttf": "aa3b0ef53db12e3d45094030cac0e69d384e44cc5978643dd4390041cad546e2",
@@ -22,8 +23,8 @@
     "licenses/apollo-MIT.txt": "37fe5c19dc6b3904a11dc50b4ac4a2463625ace4d2aa3b8c417c58bd58cfb361",
     "licenses/artcraft-craft-anything-MIT.txt": "abcf121dcdf77d4230ea22b44a55b112cf21ce3d0c28dd39cf8d74baba95c7e1",
     "licenses/artcraft-photocraft-MIT.txt": "258e9f33c854efc431c33802c4aeb659ba701f0f4a727cc056e48798dd5335df",
-    "licenses/dependencies.md": "21e4c2bf4783e1b60546969187f86915cf0d93eaead85ac7b3bf2ba07e60cc77",
-    "licenses/dependency-source-notices.md": "31353bedca8b978321e133e899802c692e066dbdddeb0f7e8011b52f59f7e922",
+    "licenses/dependencies.md": "58e771012acafe493110f85090b8e9adc656e91afb702e00fffb1d0e49e76e4c",
+    "licenses/dependency-source-notices.md": "634771194704ab2121abcb314155b3ba8c23cd3deb83fe10e84325354b8d3be4",
     "licenses/fonts/Hack-Regular.txt": "47c0cccbeec7e8614548cc485588b28149e7874188df5f41b36efebcee285c87",
     "licenses/fonts/OFL.txt": "6a73f9541c2de74158c0e7cf6b0a58ef774f5a780bf191f2d7ec9cc53efe2bf2",
     "licenses/fonts/OpenSans-Apache-2.0.txt": "283ea6cc2997a1a70da0049e09adf9317bb60ca1b51279b65196b83a69e1996b",
@@ -62,6 +63,6 @@
     "rust-toolchain.toml": "a28f5dcc5cbeb3fe45425efaf10a4bb1a46cd22b50af04328f394b39a3fd1636",
     "scripts/dependency-licenses.md.in": "0f946b3c180b55c7052582f51edf3a1533bbbf4f6ad41f5453b5713ab06e07d0",
     "scripts/update_dependency_licenses.py": "0815a51a535a6e7d3318a4d7c73c7803999794b88141634a2e49f0c7933d44d0",
-    "xtask/Cargo.toml": "14ac93d6f77d98172a51285e550d9c0a670c436eed0b12a17bc32dc7da064635"
+    "xtask/Cargo.toml": "9f9c642f342a903cd3084de1fd8d01576bc61e624dff0dd573562d52dd089b79"
   }
 }

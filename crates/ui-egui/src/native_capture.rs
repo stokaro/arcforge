@@ -10,8 +10,8 @@ mod filename_workflow;
 
 use super::lifecycle::{Decision, Transition};
 use super::{
-    ArchiveWorkspace, EntryId, FilenameEncoding, ListingFormat, ListingScope, NameCandidateId,
-    NameProvenance, NameState, NativePickerPurpose, ViewMode, WorkspaceCommand,
+    Appearance, ArchiveWorkspace, EntryId, FilenameEncoding, ListingFormat, ListingScope,
+    NameCandidateId, NameProvenance, NameState, NativePickerPurpose, ViewMode, WorkspaceCommand,
 };
 
 const REMOVED_ENTRY: &str = "Photos/Color-study.png";
@@ -67,6 +67,13 @@ pub enum Scene {
     StagedChanges,
     BackgroundMenu,
     UnselectedRowMenu,
+    /// The staged changes again in the dark appearance, with the moved
+    /// file selected and previewed.
+    DarkStagedChanges,
+    /// The native unsaved-changes alert in the dark appearance.
+    DarkDiscardPrompt,
+    /// The moved file's context menu in the dark appearance.
+    DarkRowMenu,
     Empty,
     #[cfg(target_os = "macos")]
     OpenPanel,
@@ -113,6 +120,9 @@ impl Scene {
         Self::StagedChanges,
         Self::BackgroundMenu,
         Self::UnselectedRowMenu,
+        Self::DarkStagedChanges,
+        Self::DarkDiscardPrompt,
+        Self::DarkRowMenu,
         Self::Empty,
         #[cfg(target_os = "macos")]
         Self::OpenPanel,
@@ -159,6 +169,9 @@ impl Scene {
             Self::StagedChanges => "38-staged-changes",
             Self::BackgroundMenu => "39-background-context-menu",
             Self::UnselectedRowMenu => "40-unselected-row-menu",
+            Self::DarkStagedChanges => "41-dark-staged-changes",
+            Self::DarkDiscardPrompt => "42-dark-discard-prompt",
+            Self::DarkRowMenu => "43-dark-row-menu",
             Self::Empty => "03-empty-window",
             #[cfg(target_os = "macos")]
             Self::OpenPanel => "04-open-panel",
@@ -176,7 +189,15 @@ impl Scene {
 
     /// A scene whose subject is the native document alert.
     pub fn is_alert(self) -> bool {
-        self == Self::DiscardPrompt
+        matches!(self, Self::DiscardPrompt | Self::DarkDiscardPrompt)
+    }
+
+    /// The scene shows the dark appearance; every other scene is light.
+    pub fn is_dark(self) -> bool {
+        matches!(
+            self,
+            Self::DarkStagedChanges | Self::DarkDiscardPrompt | Self::DarkRowMenu
+        )
     }
 
     pub fn is_panel(self) -> bool {
@@ -206,6 +227,7 @@ pub enum ReadyScene {
     StagedChanges(ReadyStagedChanges),
     BackgroundMenu(ReadyContextMenu),
     UnselectedRowMenu(ReadyContextMenu),
+    DarkRowMenu(ReadyContextMenu),
     Listing {
         snapshot_id: String,
         scope: ListingScope,
@@ -281,6 +303,11 @@ pub struct ReadyStagedChanges {
     pub showing_changes: bool,
     pub rows: Vec<ReadyChangeRow>,
     pub dirty: bool,
+    /// The selected row and whether its CRC-checked preview is shown.
+    pub selected_path: Option<String>,
+    pub previewed: bool,
+    /// The unsaved-changes alert is pending.
+    pub discard_prompt: bool,
     pub status: String,
     pub error: Option<String>,
 }
@@ -451,6 +478,20 @@ impl ArchiveWorkspace {
     pub fn capture_filename_preferences(&mut self, path: std::path::PathBuf) {
         self.filename_preferences_path = Some(path);
     }
+    /// The moved file's row for scene 43, once the dark appearance is
+    /// drawn and scene 42's alert is gone.
+    pub fn capture_dark_menu_position(&self, context: &egui::Context) -> Option<egui::Pos2> {
+        if self.appearance != Appearance::Dark
+            || !context.global_style().visuals.dark_mode
+            || self.transition.is_some()
+            || self.alert_on_screen()
+            || !self.capture_idle()
+        {
+            return None;
+        }
+        self.capture_row_center(&format!("{MOVE_TARGET}/{MOVED_ENTRY}"))
+    }
+
     pub fn capture_entry_menu_position(&self) -> Option<egui::Pos2> {
         self.capture_entry_menu.map(|(position, _)| position)
     }
@@ -518,6 +559,18 @@ impl ArchiveWorkspace {
         };
         self.select_row(index, egui::Modifiers::NONE);
         self.selection_count() == 1
+    }
+
+    /// The full paths of the selected rows, in list order.
+    fn capture_selected_paths(&self) -> Vec<String> {
+        let Some(document) = self.document.as_ref() else {
+            return Vec::new();
+        };
+        self.rows
+            .iter()
+            .filter(|row| self.row_selected(&super::row_key(document, **row)))
+            .map(|row| super::row_full_path(document, *row))
+            .collect()
     }
 
     fn capture_row_path(&self, key: &super::RowKey) -> Option<String> {
@@ -598,13 +651,7 @@ impl ArchiveWorkspace {
                 .find(|(_, rect)| rect.contains(anchor))
                 .map(|(path, _)| path.clone())
         });
-        let selected_paths = self
-            .rows
-            .iter()
-            .map(|row| (super::row_key(&document, *row), *row))
-            .filter(|(key, _)| self.row_selected(key))
-            .map(|(_, row)| super::row_full_path(&document, row))
-            .collect();
+        let selected_paths = self.capture_selected_paths();
         let menu = ReadyContextMenu {
             snapshot_id: document.snapshot.id.clone(),
             native,
@@ -619,10 +666,10 @@ impl ArchiveWorkspace {
             status: self.status.clone(),
             error: self.error.clone(),
         };
-        Ok(Some(if scene == Scene::UnselectedRowMenu {
-            ReadyScene::UnselectedRowMenu(menu)
-        } else {
-            ReadyScene::BackgroundMenu(menu)
+        Ok(Some(match scene {
+            Scene::UnselectedRowMenu => ReadyScene::UnselectedRowMenu(menu),
+            Scene::DarkRowMenu => ReadyScene::DarkRowMenu(menu),
+            _ => ReadyScene::BackgroundMenu(menu),
         }))
     }
 
@@ -730,6 +777,14 @@ impl ArchiveWorkspace {
             Scene::NewFolder => return self.prepare_new_folder_capture(context),
             Scene::StagedCopies => return self.prepare_copies_capture(context),
             Scene::StagedChanges => return self.prepare_staged_changes_capture(context),
+            Scene::DarkStagedChanges | Scene::DarkDiscardPrompt | Scene::DarkRowMenu => {
+                return self.prepare_dark_capture(scene, context);
+            }
+            // The dark scenes come just before; the rest are light.
+            Scene::Empty if self.appearance != Appearance::Light => {
+                self.show_appearance(Appearance::Light, context);
+                return Ok(None);
+            }
             Scene::BackgroundMenu | Scene::UnselectedRowMenu => {
                 return self.prepare_context_menu_capture(scene, context);
             }
@@ -1879,15 +1934,85 @@ impl ArchiveWorkspace {
         {
             return Ok(None);
         }
+        let selected_path = match self.capture_selected_paths().as_slice() {
+            [path] => Some(path.clone()),
+            _ => None,
+        };
+        let previewed = self.preview.as_ref().is_some_and(|preview| {
+            Some(preview.preview.entry_id) == self.selected
+                && preview.preview.crc32_verified
+                && preview.text_rows.is_some()
+        });
         Ok(Some(ReadyScene::StagedChanges(ReadyStagedChanges {
             snapshot_id: document.snapshot.id.clone(),
             archive_name: super::archive_label(document.snapshot.path()),
             showing_changes: self.toolbar_state().showing_changes,
             rows,
             dirty: document.edits.is_dirty(),
+            selected_path,
+            previewed,
+            discard_prompt: self.alert_pending(),
             status: self.status.clone(),
             error: self.error.clone(),
         })))
+    }
+
+    /// Scenes 41 and 42 show the state of scene 38 in the dark appearance,
+    /// chosen as from View > Appearance but not saved. Scene 41 selects the
+    /// moved README and previews it; scene 42 closes the archive, so the
+    /// shell asks about the staged changes and the observer cancels.
+    fn prepare_dark_capture(
+        &mut self,
+        scene: Scene,
+        context: &egui::Context,
+    ) -> Result<Option<ReadyScene>, String> {
+        if let Some(error) = &self.error {
+            return Err(format!("{}: {error}", scene.name()));
+        }
+        if self.appearance != Appearance::Dark {
+            self.show_appearance(Appearance::Dark, context);
+            return Ok(None);
+        }
+        if !context.global_style().visuals.dark_mode || self.current.is_some() {
+            return Ok(None);
+        }
+        match scene {
+            Scene::DarkStagedChanges => {
+                let moved = format!("{MOVE_TARGET}/{MOVED_ENTRY}");
+                if self.capture_selected_paths() != [moved.clone()] {
+                    if !self.capture_select_row_path(&moved) {
+                        return Err(format!("{}: {moved} is not listed", scene.name()));
+                    }
+                    self.preview_selected(context);
+                    return Ok(None);
+                }
+                if self.preview.is_none() {
+                    self.preview_selected(context);
+                    return Ok(None);
+                }
+                if !self.preview.as_ref().is_some_and(|preview| {
+                    Some(preview.preview.entry_id) == self.selected && preview.text_rows.is_some()
+                }) {
+                    return Ok(None);
+                }
+            }
+            Scene::DarkDiscardPrompt => {
+                if self.transition.is_none() {
+                    self.dispatch_command(WorkspaceCommand::CloseArchive, context);
+                    return Ok(None);
+                }
+                // The shell presents the alert after this frame; the
+                // capture controller observes it and cancels.
+                if !self.alert_on_screen() {
+                    return Ok(None);
+                }
+            }
+            // The controller right-clicks the moved file once scene 42's
+            // alert is cancelled; see capture_dark_menu_position.
+            Scene::DarkRowMenu => return self.prepare_context_menu_capture(scene, context),
+            _ => unreachable!("only the dark scenes come here"),
+        }
+        self.prepare_staged_changes_capture(context)
     }
 
     /// Scenes 35 and 36 continue from New Folder. Scene 35 ends the name

@@ -66,7 +66,12 @@ described below. The window and production Glow/WGL backend remain native;
 software OpenGL is recorded as part of the runtime evidence.
 
 Every completed capture contains these client scenes and the native listing
-Save dialog on all three OSes. The Open and ZIP Save As panel scenes remain
+Save dialog on all three OSes. The harness sets the light appearance whatever
+the runner's system uses; scenes 41 to 43 switch to dark, and each scene's
+metadata records the theme it was drawn in. A dark scene's client image, its
+native menu and, on macOS and Linux, its alert must have a mean luma below 100
+of 255, which a light capture cannot meet; the run records each value. The
+Windows task dialog has no dark style, so scene 42 records it as light. The Open and ZIP Save As panel scenes remain
 macOS-specific.
 
 | Scene | Actual selected entry | Required worker result |
@@ -79,7 +84,10 @@ macOS-specific.
 | `client/02-image-preview.png` | `Photos/Color-study.png` | Complete verified preview and decoded 960 × 640 PNG texture |
 | `client/39-background-context-menu.png` | None | Secondary-button input below the rows clears the selection and opens the folder menu: drawn on Linux; on macOS and Windows captured as `39-background-context-menu-native-menu.png` |
 | `client/40-unselected-row-menu.png` | None | One file selected, secondary-button input on another file: macOS keeps the selection and rings the clicked row; Windows and Linux select it. The menu acts on the clicked row; on macOS and Windows captured as `40-unselected-row-menu-native-menu.png` |
-| `client/03-empty-window.png` | None | Closed document, cleared selection/preview, no pending picker |
+| `client/41-dark-staged-changes.png` | `Documents/README.txt` | Scene 38's staged changes in the dark appearance, chosen as View > Appearance does but not saved, with the moved README selected and its CRC-checked text preview shown |
+| `42-dark-discard-prompt-native-window.png` (all OSes) | None | Close Archive with those changes presents the native unsaved-changes alert in the dark appearance; the harness answers Cancel |
+| `client/43-dark-row-menu.png` | `Documents/README.txt` | Secondary-button input on the selected README opens its row menu in the dark appearance: the AppKit and Win32 menus captured as `43-dark-row-menu-native-menu.png`, the drawn menu inside the client image on Linux |
+| `client/03-empty-window.png` | None | Closed document, cleared selection/preview, no pending picker, back in the light appearance |
 | `04-open-panel-native-window.png` (macOS) | None | Actual owned `NSOpenPanel`, active native picker and verified window identity |
 | `client/05-staged-delete.png` | None | Original document with a staged rename and image deletion |
 | `06-discard-prompt-native-window.png` (all OSes) | None | Close Archive with staged edits presents the native unsaved-changes alert. The harness captures the owned AppKit sheet, Windows TaskDialog or direct zenity child and answers Cancel; the next scene requires both edits to remain staged |

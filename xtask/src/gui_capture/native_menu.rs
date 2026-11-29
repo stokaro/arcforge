@@ -1,6 +1,6 @@
 //! The selected row's context menu (scene 11), the menu for the empty part
-//! of the list (scene 39) and the menu for a row outside the selection
-//! (scene 40). macOS and Windows show the platform's own
+//! of the list (scene 39), the menu for a row outside the selection
+//! (scene 40) and a row menu in the dark appearance (scene 43). macOS and Windows show the platform's own
 //! menu, a separate window the client image does not contain, so an OS
 //! observer captures it while the application keeps it open. Linux draws the
 //! menu inside the window.
@@ -11,7 +11,7 @@ use std::time::Duration;
 
 use serde_json::{Value, json};
 
-use super::{Result, file_sha256, logged_command, png_dimensions_at_least, read_json};
+use super::{Result, dark_luma, file_sha256, logged_command, png_dimensions_at_least, read_json};
 
 /// A context menu is far smaller than a window; the helpers reject menus
 /// under 80 by 40 pixels.
@@ -24,9 +24,11 @@ pub(super) struct MenuScene {
     key: &'static str,
     /// Items the menu must offer, in this order.
     required: &'static [&'static str],
+    /// The menu is shown in the dark appearance.
+    dark: bool,
 }
 
-const MENU_SCENES: [MenuScene; 3] = [
+const MENU_SCENES: [MenuScene; 4] = [
     MenuScene {
         scene: "11-entry-context-menu",
         key: "entry_context_menu",
@@ -37,6 +39,7 @@ const MENU_SCENES: [MenuScene; 3] = [
             "Copy",
             "Delete Selected",
         ],
+        dark: false,
     },
     MenuScene {
         scene: "39-background-context-menu",
@@ -49,6 +52,7 @@ const MENU_SCENES: [MenuScene; 3] = [
             "as Outline",
             "as List",
         ],
+        dark: false,
     },
     MenuScene {
         scene: "40-unselected-row-menu",
@@ -60,6 +64,13 @@ const MENU_SCENES: [MenuScene; 3] = [
             "Copy",
             "Delete Selected",
         ],
+        dark: false,
+    },
+    MenuScene {
+        scene: "43-dark-row-menu",
+        key: "dark_row_context_menu",
+        required: &["Rename…", "Copy", "Delete Selected"],
+        dark: true,
     },
 ];
 
@@ -250,6 +261,9 @@ pub(super) fn capture(
     let mut report = read_json(&directory.join(format!("{stem}.stdout.log")))?;
     let dimensions = png_dimensions_at_least(&png, MENU_MINIMUM)?;
     validate_report(&report, app_pid, os, &items, dimensions)?;
+    if scene.dark {
+        report["mean_luma"] = json!(dark_luma(&png, &format!("the {} menu", scene.scene))?);
+    }
     report["window_role"] = json!("context-menu");
     report["png"] = json!(format!("{stem}.png"));
     report["sha256"] = json!(file_sha256(&png)?);

@@ -188,11 +188,7 @@ fn filename_surfaces_paint_opaque_theme_backgrounds() {
         } else {
             egui::Theme::Light
         });
-        let expected = if dark {
-            egui::Color32::from_rgb(29, 30, 33)
-        } else {
-            egui::Color32::WHITE
-        };
+        let expected = Palette::of(dark).content;
         let mut workspace = ArchiveWorkspace {
             style_initialized: true,
             filename_preferences_path: None,
@@ -2031,7 +2027,8 @@ fn native_settings_opens_existing_controls_and_waits_for_picker_or_extraction() 
     workspace.dispatch_command(WorkspaceCommand::OpenSettings, &context);
     let text = frame(&mut workspace);
     assert!(text.contains("Settings"));
-    assert!(text.contains("Theme: Light"));
+    // The appearance moved to View > Appearance, a native menu on macOS.
+    assert!(!text.contains("Theme:"));
     assert!(text.contains("Archive filename fallback"));
     assert!(workspace.document.is_none());
     assert!(workspace.worker.is_none());
@@ -4923,11 +4920,14 @@ mod new_folder {
     }
 }
 
+mod appearance;
 mod context_menus;
 mod copying;
 mod drag_targets;
 mod extraction_sheet;
+mod inline_rename;
 mod native_paths;
+mod palette;
 mod staged_changes;
 
 /// A parent without native handles, as in a headless test.

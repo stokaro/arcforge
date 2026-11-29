@@ -79,8 +79,13 @@ fn main() -> ExitCode {
     match eframe::run_native(
         "ArcForge",
         options,
-        Box::new(move |_| {
+        Box::new(move |creation| {
             let mut workspace = ArchiveWorkspace::new(path);
+            // A few bytes, read once before the window first draws, so it
+            // opens in the saved appearance.
+            if let Some(settings) = arcforge_ui_egui::settings_path() {
+                workspace.load_settings(settings, &creation.egui_ctx);
+            }
             platform::install_alerts(&mut workspace);
             Ok(Box::new(DesktopApp {
                 workspace,

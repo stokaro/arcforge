@@ -39,6 +39,9 @@ pub struct NativeAlert {
     pub actions: Vec<AlertAction>,
     /// The choice loses changes, so the platform may show a warning icon.
     pub loses_data: bool,
+    /// The View > Appearance choice. AppKit sheets follow the window by
+    /// themselves; a helper process such as zenity needs to be told.
+    pub appearance: arcforge_core::settings::Appearance,
 }
 
 /// What the user chose in a [`NativeAlert`].
@@ -309,6 +312,7 @@ impl Prompt {
             actions,
             // Saving loses nothing; discarding and reverting do.
             loses_data: self != Self::SaveChanges,
+            appearance: arcforge_core::settings::Appearance::System,
         }
     }
 
@@ -618,8 +622,12 @@ impl ArchiveWorkspace {
             let future: Pin<Box<dyn Future<Output = Decision> + Send>> = if let Some(present) =
                 &mut self.native_alerts
             {
+                let alert = NativeAlert {
+                    appearance: self.appearance,
+                    ..prompt.native_alert(&name)
+                };
                 let answer = present(
-                    prompt.native_alert(&name),
+                    alert,
                     parent.window_handle().ok().map(|handle| handle.as_raw()),
                 );
                 Box::pin(async move {

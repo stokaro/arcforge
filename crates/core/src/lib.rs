@@ -1,6 +1,7 @@
 //! Shared application commands and truthful capabilities, independent of the UI.
 
 pub mod archive;
+pub mod settings;
 
 use std::fmt;
 

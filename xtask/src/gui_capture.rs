@@ -54,11 +54,33 @@ const SCENES: &[(&str, Option<&str>)] = &[
     ("38-staged-changes", None),
     ("39-background-context-menu", None),
     ("40-unselected-row-menu", None),
+    ("41-dark-staged-changes", None),
+    ("42-dark-discard-prompt", None),
+    ("43-dark-row-menu", None),
     ("03-empty-window", None),
     #[cfg(target_os = "macos")]
     ("04-open-panel", None),
 ];
-const PROCESS_DEADLINE: Duration = Duration::from_secs(210);
+const PROCESS_DEADLINE: Duration = Duration::from_secs(240);
+
+/// Scenes whose subject is the native unsaved-changes alert.
+pub(super) fn alert_scene(scene: &str) -> bool {
+    matches!(scene, "06-discard-prompt" | "42-dark-discard-prompt")
+}
+
+/// The appearance a scene is captured in: the dark scenes choose Dark as
+/// View > Appearance does, and the harness keeps every other scene light
+/// whatever the runner's system uses.
+pub(super) fn expected_theme(scene: &str) -> &'static str {
+    if matches!(
+        scene,
+        "41-dark-staged-changes" | "42-dark-discard-prompt" | "43-dark-row-menu"
+    ) {
+        "dark"
+    } else {
+        "light"
+    }
+}
 const MAX_FILE_BYTES: u64 = 64 * 1024 * 1024;
 const NEIGHBOR_TEMP_DIRECTORY: &str = "arcforge-open-capture-neighbor";
 const NEIGHBOR_TEMP_CONTENTS: &[u8] = b"Outside the ArcForge session";
@@ -300,7 +322,7 @@ fn capture(
                 "metadata": format!("client/{scene}.json"),
                 "metadata_sha256": file_sha256(&scene_json)?,
             });
-            if *scene == "06-discard-prompt" {
+            if alert_scene(scene) {
                 let mut alert = if cfg!(target_os = "macos") {
                     let alert_id = validate_alert_sheet(&observed, scene)?;
                     let report = capture_mac_window(
@@ -327,6 +349,18 @@ fn capture(
                     captured.push(recorded);
                     evidence["scenes"] = json!(captured);
                     return Err(format!("the actual native {scene} alert could not be captured; inspect its native-window logs").into());
+                }
+                if expected_theme(scene) == "dark" {
+                    if cfg!(windows) {
+                        // Windows draws task dialogs light in every mode.
+                        alert["appearance"] = json!("light: the task dialog has no dark style");
+                    } else {
+                        let png = alert["png"]
+                            .as_str()
+                            .map(|name| directory.join(name))
+                            .ok_or("the alert capture names no image")?;
+                        alert["mean_luma"] = json!(dark_luma(&png, &format!("the {scene} alert"))?);
+                    }
                 }
                 alert["window_role"] = json!("alert");
                 recorded["native_window"] = alert;
@@ -374,6 +408,10 @@ fn capture(
                 let png = clients.join(format!("{scene}.png"));
                 let dimensions = png_dimensions(&png)?;
                 validate_scene(&observed, scene, *entry, dimensions)?;
+                if expected_theme(scene) == "dark" {
+                    recorded["client_mean_luma"] =
+                        json!(dark_luma(&png, &format!("the {scene} client image"))?);
+                }
                 if matches!(*scene, "17-filename-conflict" | "18-filename-selected") {
                     let current_hash = file_sha256(&filename_fixture)?;
                     if current_hash != filename_fixture_hash {
@@ -817,6 +855,7 @@ fn validate_scene(
     dimensions: [u32; 2],
 ) -> Result<()> {
     if !valid_source(value, scene)
+        || value["theme"] != expected_theme(scene)
         || value["capture_kind"] != "native-client-area"
         || value["native_window_chrome"] != false
         || value["renderer"] != "eframe Glow"
@@ -899,8 +938,28 @@ fn validate_scene(
         validate_copies_state(value)?;
     } else if scene == "38-staged-changes" {
         validate_staged_changes_state(value)?;
+    } else if scene == "41-dark-staged-changes" {
+        validate_staged_changes_state(value)?;
+        if value["selected_path"] != "Documents/README.txt"
+            || value["preview_shown"] != true
+            || value["discard_prompt"] != false
+        {
+            return Err("the dark staged-changes capture does not preview the moved README".into());
+        }
     } else if scene == "40-unselected-row-menu" {
         validate_unselected_row_menu_state(value, std::env::consts::OS)?;
+    } else if scene == "43-dark-row-menu" {
+        // The moved README, selected in scene 41, is right-clicked; the
+        // menu acts on the selection. native_menu checks the menu itself.
+        if value["archive_open"] != true
+            || value["dark_row_context_menu"].is_null()
+            || value["selected_paths"] != json!(["Documents/README.txt"])
+            || value["menu_anchor_path"] != "Documents/README.txt"
+            || !value["menu_target_path"].is_null()
+            || !value["workspace_error"].is_null()
+        {
+            return Err("the dark row menu did not open on the selected README".into());
+        }
     } else if scene == "39-background-context-menu" {
         // A right-click on the empty part of the list clears the selection;
         // native_menu checks the menu itself.
@@ -1386,6 +1445,7 @@ fn validate_alert_sheet(value: &Value, scene: &str) -> Result<u32> {
         .as_u64()
         .and_then(|id| u32::try_from(id).ok());
     if !valid_source(value, scene)
+        || value["theme"] != expected_theme(scene)
         || value["os"] != "macos"
         || value["capture_kind"] != "native-alert-request"
         || value["native_shell_attached"] != true
@@ -1400,8 +1460,21 @@ fn validate_alert_sheet(value: &Value, scene: &str) -> Result<u32> {
             format!("native {scene} readiness did not identify an owned alert sheet").into(),
         );
     }
-    validate_edit_state(value, scene)?;
+    validate_alert_state(value, scene)?;
     Ok(window.expect("nonzero window ID validated"))
+}
+
+/// Scene 6 asks about the staged rename and deletion; scene 42 about the
+/// staged changes of scene 38, in the dark appearance.
+pub(super) fn validate_alert_state(value: &Value, scene: &str) -> Result<()> {
+    if scene != "42-dark-discard-prompt" {
+        return validate_edit_state(value, scene);
+    }
+    validate_staged_changes_state(value)?;
+    if value["discard_prompt"] != true {
+        return Err("the dark alert capture has no pending unsaved-changes alert".into());
+    }
+    Ok(())
 }
 
 fn validate_file_panel(value: &Value, scene: &str) -> Result<u32> {
@@ -1656,6 +1729,7 @@ fn capture_mac_window(
             scene,
             "04-open-panel"
                 | "06-discard-prompt"
+                | "42-dark-discard-prompt"
                 | "07-save-panel"
                 | "14-listing-save-panel"
                 | "26-filename-conversion-save-panel"
@@ -1766,6 +1840,60 @@ fn read_json(path: &Path) -> Result<Value> {
     Ok(serde_json::from_reader(file.take(1024 * 1024 + 1))?)
 }
 
+/// Captures in the dark appearance have a mean luma below this, out of
+/// 255; light ones are far above it.
+const DARK_LUMA_LIMIT: f64 = 100.0;
+
+/// The mean luma of a PNG's opaque pixels, out of 255. Transparent pixels,
+/// such as a window's rounded corners, are left out.
+fn mean_luma(path: &Path) -> Result<f64> {
+    let file = File::open(path)?;
+    if file.metadata()?.len() > MAX_FILE_BYTES {
+        return Err("native PNG exceeded 64 MiB".into());
+    }
+    let mut decoder = png::Decoder::new(std::io::BufReader::new(file));
+    decoder.set_transformations(png::Transformations::EXPAND | png::Transformations::STRIP_16);
+    let mut reader = decoder.read_info()?;
+    let size = reader
+        .output_buffer_size()
+        .filter(|size| *size as u64 <= MAX_FILE_BYTES * 4)
+        .ok_or("the PNG is too large to decode")?;
+    let mut buffer = vec![0; size];
+    let info = reader.next_frame(&mut buffer)?;
+    let samples = info.color_type.samples();
+    let (mut total, mut count) = (0.0, 0_u64);
+    for pixel in buffer[..info.buffer_size()].chunks_exact(samples) {
+        let (luma, alpha) = match pixel {
+            [gray] => (f64::from(*gray), 255),
+            [gray, alpha] => (f64::from(*gray), *alpha),
+            [r, g, b] => (luma_of(*r, *g, *b), 255),
+            [r, g, b, alpha] => (luma_of(*r, *g, *b), *alpha),
+            _ => return Err("the PNG has an unexpected pixel layout".into()),
+        };
+        if alpha >= 128 {
+            total += luma;
+            count += 1;
+        }
+    }
+    if count == 0 {
+        return Err("the PNG has no opaque pixels".into());
+    }
+    Ok(total / count as f64)
+}
+
+fn luma_of(r: u8, g: u8, b: u8) -> f64 {
+    0.2126 * f64::from(r) + 0.7152 * f64::from(g) + 0.0722 * f64::from(b)
+}
+
+/// The mean luma of a capture that must show the dark appearance.
+pub(super) fn dark_luma(path: &Path, what: &str) -> Result<f64> {
+    let luma = mean_luma(path)?;
+    if luma >= DARK_LUMA_LIMIT {
+        return Err(format!("{what} is not dark: its mean luma is {luma:.0} of 255").into());
+    }
+    Ok(luma.round())
+}
+
 fn png_dimensions(path: &Path) -> Result<[u32; 2]> {
     png_dimensions_at_least(path, [320, 240])
 }
@@ -1819,11 +1947,72 @@ mod tests {
             "renderer": "eframe Glow", "preview_crc32_verified": true,
             "rendered_frames_after_ready": 2, "os": std::env::consts::OS,
             "architecture": std::env::consts::ARCH, "pixel_dimensions": [1280, 800],
-            "pixels_per_point": 1.0, "snapshot_id": "opened-real-fixture",
+            "pixels_per_point": 1.0, "snapshot_id": "opened-real-fixture", "theme": "light",
             "metadata_revision": "ab".repeat(32), "preview_image_size": [960, 640],
             "native_shell_attached": cfg!(target_os = "macos"),
             "native_window_id": if cfg!(target_os = "macos") { Some(12) } else { None },
         })
+    }
+
+    fn write_png(name: &str, color: png::ColorType, pixels: &[u8], size: [u32; 2]) -> PathBuf {
+        let path = std::env::temp_dir().join(format!("arcforge-{name}-{}.png", std::process::id()));
+        let mut encoder = png::Encoder::new(File::create(&path).unwrap(), size[0], size[1]);
+        encoder.set_color(color);
+        encoder.set_depth(png::BitDepth::Eight);
+        encoder
+            .write_header()
+            .unwrap()
+            .write_image_data(pixels)
+            .unwrap();
+        path
+    }
+
+    #[test]
+    fn dark_captures_are_told_apart_by_their_mean_luma() {
+        // A dark menu with a little light text, and its light counterpart.
+        let mut dark = [43_u8, 43, 43].repeat(100);
+        dark[..30].fill(240);
+        let dark = write_png("dark", png::ColorType::Rgb, &dark, [10, 10]);
+        let light = write_png("light", png::ColorType::Rgb, &[238; 300], [10, 10]);
+        assert_eq!(dark_luma(&dark, "dark").unwrap(), 63.0);
+        let error = dark_luma(&light, "the light menu").unwrap_err().to_string();
+        assert!(error.contains("the light menu is not dark"), "{error}");
+        // Transparent corners of a window capture do not darken it.
+        let mut corners = [250_u8, 250, 250, 255].repeat(100);
+        corners[..80].fill(0);
+        let corners = write_png("corners", png::ColorType::Rgba, &corners, [10, 10]);
+        assert_eq!(mean_luma(&corners).unwrap().round(), 250.0);
+        for path in [dark, light, corners] {
+            fs::remove_file(path).unwrap();
+        }
+    }
+
+    #[test]
+    fn the_dark_row_menu_scene_requires_the_selected_readme_and_its_menu() {
+        let mut menu = scene();
+        menu["scene"] = json!("43-dark-row-menu");
+        menu["theme"] = json!("dark");
+        menu["archive_open"] = json!(true);
+        menu["snapshot_id"] = json!("demo");
+        menu["workspace_error"] = json!(null);
+        menu["selected_paths"] = json!(["Documents/README.txt"]);
+        menu["menu_anchor_path"] = json!("Documents/README.txt");
+        menu["menu_target_path"] = json!(null);
+        menu["dark_row_context_menu"] = json!({"presentation": "drawn", "items": []});
+        let valid =
+            |value: &Value| validate_scene(value, "43-dark-row-menu", None, [1280, 800]).is_ok();
+        assert!(valid(&menu));
+        for (key, value) in [
+            ("theme", json!("light")),
+            ("selected_paths", json!(["Documents/Guide.txt"])),
+            ("menu_target_path", json!("Documents/Guide.txt")),
+            ("dark_row_context_menu", json!(null)),
+        ] {
+            let mut invalid = menu.clone();
+            invalid[key] = value;
+            assert!(!valid(&invalid), "{key}");
+        }
+        assert!(native_menu::menu_scene("43-dark-row-menu").is_some());
     }
 
     #[test]
@@ -2321,6 +2510,43 @@ mod tests {
                 "{name}"
             );
         }
+
+        // Scene 41 is the same list in the dark appearance with the moved
+        // README previewed.
+        let mut dark = changes.clone();
+        dark["scene"] = json!("41-dark-staged-changes");
+        dark["theme"] = json!("dark");
+        dark["selected_path"] = json!("Documents/README.txt");
+        dark["preview_shown"] = json!(true);
+        dark["discard_prompt"] = json!(false);
+        assert!(validate_scene(&dark, "41-dark-staged-changes", None, [1280, 800]).is_ok());
+        for (key, value) in [
+            ("theme", json!("light")),
+            ("preview_shown", json!(false)),
+            ("selected_path", json!("Documents/Guide.txt")),
+        ] {
+            let mut invalid = dark.clone();
+            invalid[key] = value;
+            assert!(
+                validate_scene(&invalid, "41-dark-staged-changes", None, [1280, 800]).is_err(),
+                "{key}"
+            );
+        }
+        // Every other scene is light.
+        let mut dark_list = changes.clone();
+        dark_list["theme"] = json!("dark");
+        assert!(validate_scene(&dark_list, "38-staged-changes", None, [1280, 800]).is_err());
+
+        // Scene 42 asks about those changes.
+        let mut asking = dark.clone();
+        asking["scene"] = json!("42-dark-discard-prompt");
+        asking["discard_prompt"] = json!(true);
+        assert!(validate_alert_state(&asking, "42-dark-discard-prompt").is_ok());
+        asking["discard_prompt"] = json!(false);
+        assert!(validate_alert_state(&asking, "42-dark-discard-prompt").is_err());
+        assert!(alert_scene("42-dark-discard-prompt") && alert_scene("06-discard-prompt"));
+        assert_eq!(expected_theme("42-dark-discard-prompt"), "dark");
+        assert_eq!(expected_theme("06-discard-prompt"), "light");
     }
 
     #[test]

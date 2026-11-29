@@ -98,10 +98,19 @@ pub(crate) struct NativeShell {
     /// The choice in the last Win32 context menu, once it closed.
     #[cfg(windows)]
     menu_answer: std::rc::Rc<std::cell::Cell<Option<Option<usize>>>>,
+    /// The appearance last given to Win32 popup menus.
+    #[cfg(windows)]
+    menu_appearance: Option<arcforge_ui_egui::Appearance>,
     /// Makes the dismiss check for a native context menu as it opens; the
     /// menu closes as dismissed once that check returns true.
     #[cfg(feature = "native-capture")]
     menu_dismiss: Option<std::rc::Rc<MenuDismiss>>,
+    /// The desktop's color scheme from the Settings portal, which winit does
+    /// not report: 0 until it is read, then 1 for light and 2 for dark.
+    #[cfg(any(target_os = "linux", target_os = "freebsd"))]
+    color_scheme: std::sync::Arc<std::sync::atomic::AtomicU8>,
+    #[cfg(any(target_os = "linux", target_os = "freebsd"))]
+    watching_color_scheme: bool,
 }
 
 /// Builds the dismiss check for one menu.
@@ -165,6 +174,14 @@ impl NativeShell {
             events.push(back.map_or(Event::PointerGone, Event::PointerMoved));
             input.events.splice(0..0, events);
         }
+        // egui follows the system appearance from this value; winit leaves
+        // it empty on X11 and Wayland.
+        #[cfg(any(target_os = "linux", target_os = "freebsd"))]
+        match self.color_scheme.load(std::sync::atomic::Ordering::Relaxed) {
+            1 => input.system_theme = Some(eframe::egui::Theme::Light),
+            2 => input.system_theme = Some(eframe::egui::Theme::Dark),
+            _ => {}
+        }
         #[cfg(not(target_os = "macos"))]
         let _ = (context, input);
     }
@@ -214,6 +231,38 @@ impl NativeShell {
         #[cfg(windows)]
         if let Some(choice) = self.menu_answer.take() {
             workspace.answer_context_menu(choice, context);
+        }
+        #[cfg(windows)]
+        if self.menu_appearance != Some(workspace.appearance()) {
+            use arcforge_platform_windows::MenuAppearance;
+            use arcforge_ui_egui::Appearance;
+            let first = self.menu_appearance.is_none();
+            let appearance = workspace.appearance();
+            self.menu_appearance = Some(appearance);
+            let applied = arcforge_platform_windows::set_menu_appearance(match appearance {
+                Appearance::System => MenuAppearance::System,
+                Appearance::Light => MenuAppearance::Light,
+                Appearance::Dark => MenuAppearance::Dark,
+            });
+            if !applied && first {
+                eprintln!(
+                    "arcforge: context menus stay light: this Windows build cannot choose their appearance"
+                );
+            }
+        }
+        #[cfg(any(target_os = "linux", target_os = "freebsd"))]
+        if !self.watching_color_scheme {
+            self.watching_color_scheme = true;
+            let scheme = self.color_scheme.clone();
+            let repaint = context.clone();
+            let started = arcforge_platform_linux::watch_color_scheme(move |color_scheme| {
+                let value = if color_scheme.is_dark() { 2 } else { 1 };
+                scheme.store(value, std::sync::atomic::Ordering::Relaxed);
+                repaint.request_repaint();
+            });
+            if let Err(error) = started {
+                eprintln!("arcforge: cannot follow the desktop color scheme: {error}");
+            }
         }
         #[cfg(not(target_os = "macos"))]
         let _ = (workspace, context, frame);
@@ -546,6 +595,11 @@ fn workspace_command(
         Native::Copy => Workspace::Copy,
         Native::Paste => Workspace::Paste,
         Native::CancelOperation => Workspace::CancelOperation,
+        Native::Appearance(appearance) => Workspace::Appearance(match appearance {
+            arcforge_platform_macos::Appearance::System => arcforge_ui_egui::Appearance::System,
+            arcforge_platform_macos::Appearance::Light => arcforge_ui_egui::Appearance::Light,
+            arcforge_platform_macos::Appearance::Dark => arcforge_ui_egui::Appearance::Dark,
+        }),
     })
 }
 
@@ -584,6 +638,11 @@ fn native_state(state: arcforge_ui_egui::ToolbarState) -> arcforge_platform_maco
         can_show_changes: state.can_show_changes,
         showing_changes: state.showing_changes,
         search_query: state.search_query,
+        appearance: match state.appearance {
+            arcforge_ui_egui::Appearance::System => arcforge_platform_macos::Appearance::System,
+            arcforge_ui_egui::Appearance::Light => arcforge_platform_macos::Appearance::Light,
+            arcforge_ui_egui::Appearance::Dark => arcforge_platform_macos::Appearance::Dark,
+        },
     }
 }
 

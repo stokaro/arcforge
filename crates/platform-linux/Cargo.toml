@@ -1,0 +1,17 @@
+[package]
+name = "arcforge-platform-linux"
+description = "ArcForge freedesktop integration for Linux desktops"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+repository.workspace = true
+
+# The same zbus build that accesskit and rfd already use; no new crates.
+[target.'cfg(any(target_os = "linux", target_os = "freebsd"))'.dependencies]
+async-io.workspace = true
+futures-lite.workspace = true
+zbus.workspace = true
+
+[lints]
+workspace = true

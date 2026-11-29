@@ -226,6 +226,48 @@ The current arrangement, first derived from the BetterZip main-window image, is 
 
 Use shared styling tokens and native scale factors. Evaluate real text, long paths, non-ASCII names, smaller windows, and light/dark appearances. Keep archive search distinct from Favorites filtering. Treat fake folder counts, disabled controls that look enabled, and progress without a running job as quality defects.
 
+### Light and dark appearance — 2026-11-29
+
+**ArcForge decision (#173, #182):** ArcForge follows the system appearance by
+default and offers **System**, **Light** and **Dark** in **View > Appearance**,
+where Xcode, Mail and Safari's Reader keep the choice on macOS. The System item
+uses each platform's words: "System" on macOS, "Use system setting" on
+Windows, as Windows Terminal and Edge say, and "Follow System Style" on Linux,
+as GNOME applications say. The drawn **Theme** pop-up in the drawn Settings
+window is gone (#166); the native Settings window (#142) can add the same
+choice later. The choice is saved in the settings file and applied to the
+native window, so the macOS title bar, toolbar, menus and sheets and the
+Windows title bar and Win32 context menus match the content. On Linux the
+portal's `color-scheme` is the system appearance, and zenity's alert gets the
+appearance through its environment. Windows task dialogs have no dark style
+in any Windows version, so the unsaved-changes alert stays light there; the
+alternatives were a drawn alert, which the native-controls rule excludes, and
+a WinUI dialog, which needs the Windows App SDK.
+
+The dark palette uses the macOS dark system colors: window and sidebar
+backgrounds near (30, 30, 30) to (44, 44, 46), labels at (223, 223, 225),
+secondary labels at (160, 160, 165), and the system green (48, 209, 88) and
+orange (255, 159, 10) for the change markers. The light palette was checked
+against the same rule and changed where it failed WCAG AA: secondary text from
+(127, 128, 133) at 4.0:1 to (108, 109, 114), the moved marker from 2.85:1 to
+(201, 100, 0), and the added marker to (30, 140, 60). A test checks every
+text and marker pair in both appearances.
+
+### Ending an inline rename — 2026-11-29
+
+**ArcForge decision (#181):** a click elsewhere in the list keeps the typed
+name on macOS and Windows, as Finder and Explorer do, and the clicked row is
+selected once the name is staged. On Linux it cancels, as GNOME Files' rename
+popover does when it is dismissed. Return stages the name and Escape cancels
+on every platform. A name the archive refuses (a collision or an invalid
+name) brings the editor back with the typed text and the reason, so a click
+never loses what was typed; Finder shows an alert and keeps the editor in the
+same case. A right-click on another row with a changed name stages it and
+opens no menu, because the selection cannot follow the click while the name
+is staged and Windows' menu would act on the selection. A toolbar or menu bar
+command ends the editor the same way and runs once the name is staged, as
+Finder stages the name before acting.
+
 ## State inventory
 
 This table records intended behavior and the boundaries of the current extraction slice. A target is not a claim that its acceptance criteria are complete. The [native workspace gallery](../../screenshots/betterzip-native-workspace/README.md) contains inspected macOS 26 native windows/Open panel and Windows/Linux client scenes for PR head `2a231383216c71624d8706ff7247901fa9800730`, captured from the identical CI merge tree. It records actual dimensions, source/fixture hashes and remaining differences. The native chrome and picker replace the earlier rejected form; overall BetterZip 6 fidelity and full native interaction coverage remain open.
