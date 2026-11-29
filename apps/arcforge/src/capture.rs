@@ -642,6 +642,24 @@ impl Session {
     }
 }
 
+/// The platform type scale and list metrics the workspace uses.
+fn type_metrics() -> Value {
+    let metrics = arcforge_ui_egui::typography::METRICS;
+    json!({
+        "body": metrics.body,
+        "small": metrics.small,
+        "section": metrics.section,
+        "heading": metrics.heading,
+        "title": metrics.title,
+        "header": metrics.header,
+        "list_row": metrics.list_row,
+        "list_icon": metrics.list_icon,
+        "sidebar_row": metrics.sidebar_row,
+        "sidebar_icon": metrics.sidebar_icon,
+        "indent": metrics.indent,
+    })
+}
+
 fn scene_metadata(
     scene: Scene,
     ready: &ReadyScene,
@@ -691,6 +709,8 @@ fn scene_metadata(
         "theme": if context.global_style().visuals.dark_mode { "dark" } else { "light" },
         "viewport": viewport,
         "fonts": {"regular": font(fonts.regular), "semibold": font(fonts.semibold)},
+        "type_metrics": type_metrics(),
+        "text_subpixel_binning": context.global_style().visuals.text_options.subpixel_binning,
     });
     match ready {
         ReadyScene::Listing {

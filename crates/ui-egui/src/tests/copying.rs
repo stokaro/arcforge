@@ -453,12 +453,21 @@ fn pasted_copies_are_shown_marked_and_described() {
     );
 }
 
+/// The radius of the added-item marker on a list icon.
+fn mark_radius() -> f32 {
+    super::super::added_mark_radius(egui::Rect::from_min_size(
+        egui::Pos2::ZERO,
+        egui::vec2(METRICS.list_icon, METRICS.list_icon),
+    ))
+}
+
 /// The green circles of the added-item marker.
 fn added_marks(output: &egui::FullOutput) -> usize {
     fn count(shape: &egui::epaint::Shape) -> usize {
         match shape {
             egui::epaint::Shape::Circle(circle)
-                if circle.radius == 4.5 && circle.fill == egui::Color32::from_rgb(40, 167, 69) =>
+                if circle.radius == mark_radius()
+                    && circle.fill == egui::Color32::from_rgb(40, 167, 69) =>
             {
                 1
             }

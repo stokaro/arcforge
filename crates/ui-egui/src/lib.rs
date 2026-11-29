@@ -648,7 +648,7 @@ impl ArchiveWorkspace {
         self.favorites_content_width = self
             .favorites_rows
             .iter()
-            .map(|row| 130.0 + row.depth as f32 * 15.0)
+            .map(|row| 130.0 + row.depth as f32 * METRICS.indent)
             .fold(0.0, f32::max);
     }
 
@@ -2545,7 +2545,10 @@ impl ArchiveWorkspace {
             if self.current.is_some() {
                 ui.spinner();
                 ui.add_space(12.0);
-                ui.label(egui::RichText::new("Opening archive…").font(typography::semibold(20.0)));
+                ui.label(
+                    egui::RichText::new("Opening archive…")
+                        .font(typography::semibold(METRICS.title)),
+                );
                 return;
             }
             let size = ui.available_width().min(132.0);
@@ -2676,7 +2679,7 @@ impl ArchiveWorkspace {
                             caption.left_center() + egui::vec2(27.0, 0.0),
                             egui::Align2::LEFT_CENTER,
                             title.as_str(),
-                            typography::semibold(15.0),
+                            typography::semibold(METRICS.section),
                             ui.visuals().strong_text_color(),
                         );
                     if drag.drag_started() {
@@ -2792,7 +2795,7 @@ impl ArchiveWorkspace {
                                         .add(
                                             egui::TextEdit::singleline(&mut self.query)
                                                 .id(egui::Id::unique("archive_search"))
-                                                .font(typography::regular(14.0))
+                                                .font(typography::regular(METRICS.body))
                                                 .hint_text("Search archive")
                                                 .desired_width(170.0),
                                         )
@@ -3164,7 +3167,7 @@ impl ArchiveWorkspace {
                                 .add(
                                     egui::TextEdit::singleline(&mut self.favorites_query)
                                         .hint_text("Search Favorites")
-                                        .font(typography::regular(13.0))
+                                        .font(typography::regular(METRICS.body))
                                         .desired_width(available),
                                 )
                                 .changed()
@@ -3188,7 +3191,7 @@ impl ArchiveWorkspace {
                 ui.add_space(6.0);
                 ui.label(
                     egui::RichText::new("Favorites")
-                        .font(typography::semibold(13.0))
+                        .font(typography::semibold(METRICS.small))
                         .color(quiet_color(ui)),
                 );
                 ui.add_space(8.0);
@@ -3222,142 +3225,171 @@ impl ArchiveWorkspace {
                 egui::ScrollArea::both()
                     .id_salt("filesystem_favorites")
                     .auto_shrink([false, false])
-                    .show_rows(ui, 29.0, self.favorites_rows.len(), |ui, range| {
-                        ui.set_min_width(self.favorites_content_width.max(ui.available_width()));
-                        for index in range {
-                            let row = &self.favorites_rows[index];
-                            let (rect, response) = ui.allocate_exact_size(
-                                egui::vec2(ui.available_width(), 29.0),
-                                egui::Sense::click(),
+                    .show_rows(
+                        ui,
+                        METRICS.sidebar_row,
+                        self.favorites_rows.len(),
+                        |ui, range| {
+                            ui.set_min_width(
+                                self.favorites_content_width.max(ui.available_width()),
                             );
-                            let selected = match row.kind {
-                                FavoritesRowKind::Archive => current.as_ref() == Some(&row.path),
-                                FavoritesRowKind::Directory { .. } => {
-                                    self.selected_place.as_ref() == Some(&row.path)
-                                }
-                                FavoritesRowKind::Notice => false,
-                            };
-                            if selected {
-                                ui.painter()
-                                    .rect_filled(rect, 6, sidebar_selection_color(ui));
-                            }
-                            let left = rect.left() + row.depth as f32 * 15.0;
-                            // Deep folders may widen the scrollable content, but
-                            // counts belong to the visible row's trailing edge.
-                            let row_right = rect.right().min(ui.clip_rect().right()) - 6.0;
-                            let mut label_right = row_right;
-                            let enabled = !self.native_picker_pending()
-                                && (!matches!(row.kind, FavoritesRowKind::Archive) || can_open);
-                            let color = if matches!(row.kind, FavoritesRowKind::Notice) || !enabled
-                            {
-                                quiet_color(ui)
-                            } else {
-                                ui.visuals().text_color()
-                            };
-                            match row.kind {
-                                FavoritesRowKind::Directory { expanded, count } => {
-                                    paint_disclosure(
-                                        ui.painter(),
-                                        egui::Rect::from_min_size(
-                                            egui::pos2(left, rect.center().y - 9.0),
-                                            egui::vec2(18.0, 18.0),
-                                        ),
-                                        expanded,
-                                        color,
-                                    );
-                                    paint_folder_icon(
-                                        ui.painter(),
-                                        egui::Rect::from_min_size(
-                                            egui::pos2(left + 18.0, rect.center().y - 11.0),
-                                            egui::vec2(22.0, 22.0),
-                                        ),
-                                    );
-                                    if let Some(count) = count
-                                        && left + 44.0 < row_right - 33.0
-                                    {
-                                        let badge = egui::Rect::from_min_size(
-                                            egui::pos2(row_right - 33.0, rect.center().y - 9.0),
-                                            egui::vec2(33.0, 18.0),
-                                        );
-                                        ui.painter().rect_filled(
-                                            badge,
-                                            9,
-                                            egui::Color32::from_rgb(166, 184, 210),
-                                        );
-                                        ui.painter().text(
-                                            badge.center(),
-                                            egui::Align2::CENTER_CENTER,
-                                            count.to_string(),
-                                            typography::semibold(12.0),
-                                            egui::Color32::WHITE,
-                                        );
-                                        label_right = badge.left() - 3.0;
+                            for index in range {
+                                let row = &self.favorites_rows[index];
+                                let (rect, response) = ui.allocate_exact_size(
+                                    egui::vec2(ui.available_width(), METRICS.sidebar_row),
+                                    egui::Sense::click(),
+                                );
+                                let selected = match row.kind {
+                                    FavoritesRowKind::Archive => {
+                                        current.as_ref() == Some(&row.path)
                                     }
-                                }
-                                FavoritesRowKind::Archive => paint_archive_icon(
-                                    ui.painter(),
-                                    egui::Rect::from_min_size(
-                                        egui::pos2(left + 18.0, rect.center().y - 10.0),
-                                        egui::vec2(20.0, 20.0),
-                                    ),
-                                    false,
-                                ),
-                                FavoritesRowKind::Notice => {}
-                            }
-                            let label_left = left
-                                + if matches!(row.kind, FavoritesRowKind::Notice) {
-                                    18.0
-                                } else {
-                                    44.0
-                                };
-                            let text_rect = egui::Rect::from_min_max(
-                                egui::pos2(label_left, rect.top()),
-                                egui::pos2(label_right.max(label_left), rect.bottom()),
-                            );
-                            let label = match row.kind {
-                                FavoritesRowKind::Notice => bounded_display(&row.label),
-                                _ => native_path::bounded_label(&row.label),
-                            };
-                            paint_cell(ui, text_rect, &label, color, false);
-                            response.widget_info(|| {
-                                egui::WidgetInfo::selected(
-                                    egui::Role::ListBoxOption,
-                                    enabled,
-                                    selected,
-                                    label.as_str(),
-                                )
-                            });
-                            let tip = match row.kind {
-                                FavoritesRowKind::Directory {
-                                    count: Some(count), ..
-                                } => {
-                                    format!(
-                                        "{}\n{count} ZIP archives in this folder",
-                                        native_path::display(&row.path)
-                                    )
-                                }
-                                FavoritesRowKind::Notice => format!(
-                                    "{}\nClick to refresh this folder.",
-                                    escape_display(&row.label)
-                                ),
-                                _ => native_path::display(&row.path),
-                            };
-                            if response.on_hover_text(tip).clicked() && enabled {
-                                match row.kind {
                                     FavoritesRowKind::Directory { .. } => {
-                                        toggle = Some(row.path.clone())
+                                        self.selected_place.as_ref() == Some(&row.path)
                                     }
-                                    FavoritesRowKind::Archive
-                                        if current.as_ref() != Some(&row.path) =>
-                                    {
-                                        open = Some(row.path.clone())
+                                    FavoritesRowKind::Notice => false,
+                                };
+                                if selected {
+                                    ui.painter()
+                                        .rect_filled(rect, 6, sidebar_selection_color(ui));
+                                }
+                                let left = rect.left() + row.depth as f32 * METRICS.indent;
+                                let icon_size = METRICS.sidebar_icon;
+                                let icon_left = left + DISCLOSURE_WIDTH;
+                                // Deep folders may widen the scrollable content, but
+                                // counts belong to the visible row's trailing edge.
+                                let row_right = rect.right().min(ui.clip_rect().right()) - 6.0;
+                                let mut label_right = row_right;
+                                let enabled = !self.native_picker_pending()
+                                    && (!matches!(row.kind, FavoritesRowKind::Archive) || can_open);
+                                let color =
+                                    if matches!(row.kind, FavoritesRowKind::Notice) || !enabled {
+                                        quiet_color(ui)
+                                    } else {
+                                        ui.visuals().text_color()
+                                    };
+                                match row.kind {
+                                    FavoritesRowKind::Directory { expanded, count } => {
+                                        paint_disclosure(
+                                            ui.painter(),
+                                            egui::Rect::from_center_size(
+                                                egui::pos2(
+                                                    left + DISCLOSURE_WIDTH / 2.0,
+                                                    rect.center().y,
+                                                ),
+                                                egui::vec2(DISCLOSURE_WIDTH, DISCLOSURE_WIDTH),
+                                            ),
+                                            expanded,
+                                            color,
+                                        );
+                                        paint_folder_icon(
+                                            ui.painter(),
+                                            egui::Rect::from_min_size(
+                                                egui::pos2(
+                                                    icon_left,
+                                                    rect.center().y - icon_size / 2.0,
+                                                ),
+                                                egui::vec2(icon_size, icon_size),
+                                            ),
+                                        );
+                                        let badge_size = egui::vec2(
+                                            METRICS.small * 2.6,
+                                            (METRICS.small + 5.0).round(),
+                                        );
+                                        if let Some(count) = count
+                                            && icon_left + icon_size + LABEL_GAP
+                                                < row_right - badge_size.x
+                                        {
+                                            let badge = egui::Rect::from_min_size(
+                                                egui::pos2(
+                                                    row_right - badge_size.x,
+                                                    (rect.center().y - badge_size.y / 2.0).round(),
+                                                ),
+                                                badge_size,
+                                            );
+                                            ui.painter().rect_filled(
+                                                badge,
+                                                badge_size.y / 2.0,
+                                                egui::Color32::from_rgb(166, 184, 210),
+                                            );
+                                            ui.painter().text(
+                                                badge.center(),
+                                                egui::Align2::CENTER_CENTER,
+                                                count.to_string(),
+                                                typography::semibold(METRICS.small),
+                                                egui::Color32::WHITE,
+                                            );
+                                            label_right = badge.left() - 3.0;
+                                        }
                                     }
-                                    FavoritesRowKind::Notice => refresh = Some(row.path.clone()),
-                                    _ => {}
+                                    FavoritesRowKind::Archive => paint_archive_icon(
+                                        ui.painter(),
+                                        egui::Rect::from_min_size(
+                                            egui::pos2(
+                                                icon_left,
+                                                rect.center().y - icon_size / 2.0,
+                                            ),
+                                            egui::vec2(icon_size, icon_size),
+                                        ),
+                                        false,
+                                    ),
+                                    FavoritesRowKind::Notice => {}
+                                }
+                                let label_left = if matches!(row.kind, FavoritesRowKind::Notice) {
+                                    icon_left
+                                } else {
+                                    icon_left + icon_size
+                                };
+                                let text_rect = egui::Rect::from_min_max(
+                                    egui::pos2(label_left, rect.top()),
+                                    egui::pos2(label_right.max(label_left), rect.bottom()),
+                                );
+                                let label = match row.kind {
+                                    FavoritesRowKind::Notice => bounded_display(&row.label),
+                                    _ => native_path::bounded_label(&row.label),
+                                };
+                                paint_cell(ui, text_rect, &label, color, false);
+                                response.widget_info(|| {
+                                    egui::WidgetInfo::selected(
+                                        egui::Role::ListBoxOption,
+                                        enabled,
+                                        selected,
+                                        label.as_str(),
+                                    )
+                                });
+                                let tip = match row.kind {
+                                    FavoritesRowKind::Directory {
+                                        count: Some(count), ..
+                                    } => {
+                                        format!(
+                                            "{}\n{count} ZIP archives in this folder",
+                                            native_path::display(&row.path)
+                                        )
+                                    }
+                                    FavoritesRowKind::Notice => format!(
+                                        "{}\nClick to refresh this folder.",
+                                        escape_display(&row.label)
+                                    ),
+                                    _ => native_path::display(&row.path),
+                                };
+                                if response.on_hover_text(tip).clicked() && enabled {
+                                    match row.kind {
+                                        FavoritesRowKind::Directory { .. } => {
+                                            toggle = Some(row.path.clone())
+                                        }
+                                        FavoritesRowKind::Archive
+                                            if current.as_ref() != Some(&row.path) =>
+                                        {
+                                            open = Some(row.path.clone())
+                                        }
+                                        FavoritesRowKind::Notice => {
+                                            refresh = Some(row.path.clone())
+                                        }
+                                        _ => {}
+                                    }
                                 }
                             }
-                        }
-                    });
+                        },
+                    );
                 if let Some(path) = toggle {
                     self.toggle_place(path);
                 }
@@ -3489,11 +3521,11 @@ impl ArchiveWorkspace {
                     if let Some(index) = self.inline_rename.as_mut().and_then(|rename| rename.reveal.take())
                         && !self.visible_rows.contains(&index)
                     {
-                        scrolling = scrolling.vertical_scroll_offset(index.saturating_sub(3) as f32 * 25.0);
+                        scrolling = scrolling.vertical_scroll_offset(index.saturating_sub(3) as f32 * METRICS.list_row);
                     }
-                    let scrolling = scrolling.show_rows(ui, 25.0, self.rows.len(), |ui, range| {
+                    let scrolling = scrolling.show_rows(ui, METRICS.list_row, self.rows.len(), |ui, range| {
                             self.visible_rows = range.clone();
-                            content_origin_y = ui.max_rect().top() - range.start as f32 * 25.0;
+                            content_origin_y = ui.max_rect().top() - range.start as f32 * METRICS.list_row;
                             // A drag held at the top or bottom edge scrolls the
                             // list while there is more of it that way.
                             if egui::DragAndDrop::has_payload_of_type::<moving::MovePayload>(ui.ctx())
@@ -3505,7 +3537,7 @@ impl ArchiveWorkspace {
                                 let origin = ui.input(|input| input.pointer.press_origin()).map(|origin| origin.y);
                                 let delta = moving::edge_delta(pointer.y, origin, clip.top(), clip.bottom(), dt);
                                 let offset = clip.top() - content_origin_y;
-                                let max_offset = (self.rows.len() as f32 * 25.0 - clip.height()).max(0.0);
+                                let max_offset = (self.rows.len() as f32 * METRICS.list_row - clip.height()).max(0.0);
                                 let room = if delta > 0.0 { offset > 0.5 } else { offset < max_offset - 0.5 };
                                 if delta != 0.0 && room {
                                     // No animation, so scrolling stops as soon as the
@@ -3520,7 +3552,7 @@ impl ArchiveWorkspace {
                                 let selected = self.row_selected(&key);
                                 let name = row_display_name(&document, row, self.view_mode);
                                 let mark = staged_mark(&document, row);
-                                let (rect, response) = ui.allocate_exact_size(egui::vec2(width, 25.0), egui::Sense::click_and_drag());
+                                let (rect, response) = ui.allocate_exact_size(egui::vec2(width, METRICS.list_row), egui::Sense::click_and_drag());
                                 response.widget_info(|| {
                                     let label = mark.as_ref().map_or_else(|| name.clone(), |mark| format!("{name}, {mark}"));
                                     egui::WidgetInfo::selected(egui::Role::Row, ui.is_enabled(), selected, label)
@@ -3528,8 +3560,11 @@ impl ArchiveWorkspace {
                                 let fill = if selected { selection_color() } else if index % 2 == 1 { stripe_color(ui) } else { content_color(ui) };
                                 ui.painter().rect_filled(rect, 0, fill);
                                 let color = if selected { egui::Color32::WHITE } else { ui.visuals().text_color() };
-                                let indent = (row.depth.min(12) as f32) * 15.0;
-                                let disclosure_rect = egui::Rect::from_min_size(rect.left_top() + egui::vec2(4.0 + indent, 3.0), egui::vec2(18.0, 19.0));
+                                let indent = (row.depth.min(12) as f32) * METRICS.indent;
+                                let disclosure_rect = egui::Rect::from_center_size(
+                                    egui::pos2(rect.left() + 4.0 + indent + DISCLOSURE_WIDTH / 2.0, rect.center().y),
+                                    egui::vec2(DISCLOSURE_WIDTH, rect.height()),
+                                );
                                 let mut disclosure_clicked = false;
                                 if let Some(folder) = row.folder
                                     && self.view_mode == ViewMode::Outline
@@ -3541,7 +3576,10 @@ impl ArchiveWorkspace {
                                     disclosure.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Button, ui.is_enabled(), if expanded { "Collapse folder" } else { "Expand folder" }));
                                     disclosure_clicked = disclosure.clicked() && self.query.is_empty();
                                 }
-                                let icon_rect = egui::Rect::from_min_size(rect.left_top() + egui::vec2(24.0 + indent, 1.5), egui::vec2(22.0, 22.0));
+                                let icon_rect = egui::Rect::from_min_size(
+                                    egui::pos2(disclosure_rect.right() + 2.0, rect.center().y - METRICS.list_icon / 2.0),
+                                    egui::vec2(METRICS.list_icon, METRICS.list_icon),
+                                );
                                 let directory = row.folder.is_some() || row.entry.is_some_and(|entry| document.row_entry(entry).is_directory);
                                 if directory {
                                     paint_folder_icon(ui.painter(), icon_rect);
@@ -3552,7 +3590,7 @@ impl ArchiveWorkspace {
                                 if mark.is_some() {
                                     paint_added_mark(ui.painter(), icon_rect, fill, ui.visuals().dark_mode);
                                 }
-                                let name_rect = egui::Rect::from_min_max(egui::pos2(rect.left() + 48.0 + indent, rect.top()), egui::pos2(rect.left() + columns[0].1, rect.bottom()));
+                                let name_rect = egui::Rect::from_min_max(egui::pos2(icon_rect.right() + LABEL_GAP - 6.0, rect.top()), egui::pos2(rect.left() + columns[0].1, rect.bottom()));
                                 let editing_name = self.rename_cell(ui, &key, name_rect);
                                 if !editing_name {
                                     paint_cell(ui, name_rect, &name, color, false);
@@ -3767,7 +3805,7 @@ impl ArchiveWorkspace {
                         if self.preview.as_ref().is_some_and(|preview| preview.preview.entry_id == entry.id) {
                             self.preview_view(ui);
                         } else {
-                            ui.label(egui::RichText::new("Preview").font(typography::semibold(14.0)));
+                            ui.label(egui::RichText::new("Preview").font(typography::semibold(METRICS.section)));
                             ui.add_space(8.0);
                             ui.weak("Select a small file to preview its text, image, or bytes.");
                             ui.small("Stored/Deflate, up to 256 KiB; complete payload and CRC32 verification.");
@@ -4013,7 +4051,7 @@ impl ArchiveWorkspace {
             .filter(|entry| !entry.is_directory);
         ui.horizontal(|ui| {
             ui.add_enabled_ui(entry.is_some(), |ui| {
-                ui.menu_button(egui::RichText::new("CRC32").font(typography::regular(14.0)), |ui| {
+                ui.menu_button(egui::RichText::new("CRC32").font(typography::regular(METRICS.body)), |ui| {
                     ui.selectable_label(true, "CRC32").on_hover_text("Checksum recorded in the ZIP directory; verified when the complete preview is loaded.");
                     disabled_action(ui, "SHA-1");
                     disabled_action(ui, "SHA-256");
@@ -4645,24 +4683,35 @@ fn build_favorites_rows(
     rows
 }
 
+use typography::METRICS;
+
+/// The disclosure triangle's column in outline and sidebar rows.
+const DISCLOSURE_WIDTH: f32 = 16.0;
+/// Space between a row's icon and its label, including the label's inset.
+const LABEL_GAP: f32 = 6.0;
+
 fn configure_style(context: &egui::Context) {
     typography::install(context);
     context.set_theme(egui::ThemePreference::Light);
     context.all_styles_mut(|style| {
+        // Glyphs snap to whole pixels, as native text does; egui's
+        // fractional positions make small text look soft.
+        style.visuals.text_options.subpixel_binning = false;
         style.spacing.item_spacing = egui::vec2(7.0, 5.0);
         style.spacing.button_padding = egui::vec2(8.0, 4.0);
         style
             .text_styles
-            .insert(egui::TextStyle::Body, typography::regular(14.0));
+            .insert(egui::TextStyle::Body, typography::regular(METRICS.body));
         style
             .text_styles
-            .insert(egui::TextStyle::Button, typography::regular(14.0));
+            .insert(egui::TextStyle::Button, typography::regular(METRICS.body));
         style
             .text_styles
-            .insert(egui::TextStyle::Small, typography::regular(12.0));
-        style
-            .text_styles
-            .insert(egui::TextStyle::Heading, typography::semibold(18.0));
+            .insert(egui::TextStyle::Small, typography::regular(METRICS.small));
+        style.text_styles.insert(
+            egui::TextStyle::Heading,
+            typography::semibold(METRICS.heading),
+        );
         style.visuals.selection.bg_fill = selection_color();
         style.visuals.selection.stroke = egui::Stroke::new(1.0, egui::Color32::WHITE);
         style.visuals.widgets.inactive.corner_radius = egui::CornerRadius::same(5);
@@ -4915,7 +4964,8 @@ fn icon_button(
 fn paint_icon(painter: &egui::Painter, rect: egui::Rect, icon: LineIcon, color: egui::Color32) {
     let point =
         |x: f32, y: f32| rect.min + egui::vec2(rect.width() * x / 20.0, rect.height() * y / 20.0);
-    let stroke = egui::Stroke::new(1.35, color);
+    // Thinner lines keep a 16-point icon from looking heavy.
+    let stroke = egui::Stroke::new((1.35 * rect.width() / 20.0).clamp(1.0, 1.35), color);
     let line = |points: &[(f32, f32)]| {
         painter.add(egui::Shape::line(
             points.iter().map(|(x, y)| point(*x, *y)).collect(),
@@ -5129,24 +5179,30 @@ fn paint_icon(painter: &egui::Painter, rect: egui::Rect, icon: LineIcon, color: 
     }
 }
 
+/// Icon geometry is drawn on a 22-point grid and scaled to the icon's size.
+fn icon_scale(rect: egui::Rect) -> f32 {
+    rect.width() / 22.0
+}
+
 fn paint_folder_icon(painter: &egui::Painter, rect: egui::Rect) {
+    let s = icon_scale(rect);
     let body = egui::Rect::from_min_max(
-        rect.min + egui::vec2(1.0, 6.0),
-        rect.max - egui::vec2(1.0, 2.0),
+        rect.min + egui::vec2(s, 6.0 * s),
+        rect.max - egui::vec2(s, 2.0 * s),
     );
     painter.rect_filled(
         egui::Rect::from_min_size(
-            rect.min + egui::vec2(1.0, 3.0),
-            egui::vec2(rect.width() * 0.48, 7.0),
+            rect.min + egui::vec2(s, 3.0 * s),
+            egui::vec2(rect.width() * 0.48, 7.0 * s),
         ),
-        2,
+        2.0 * s,
         egui::Color32::from_rgb(113, 201, 237),
     );
-    painter.rect_filled(body, 2, egui::Color32::from_rgb(79, 179, 223));
+    painter.rect_filled(body, 2.0 * s, egui::Color32::from_rgb(79, 179, 223));
     painter.line_segment(
         [
-            body.left_top() + egui::vec2(2.0, 2.0),
-            body.right_top() + egui::vec2(-2.0, 2.0),
+            body.left_top() + egui::vec2(2.0 * s, 2.0 * s),
+            body.right_top() + egui::vec2(-2.0 * s, 2.0 * s),
         ],
         egui::Stroke::new(1.0, egui::Color32::from_rgb(157, 222, 245)),
     );
@@ -5159,7 +5215,12 @@ fn paint_folder_icon(painter: &egui::Painter, rect: egui::Rect) {
 }
 
 fn paint_archive_icon(painter: &egui::Painter, rect: egui::Rect, image_file: bool) {
-    painter.rect_filled(rect.shrink2(egui::vec2(4.0, 1.5)), 1, egui::Color32::WHITE);
+    let s = icon_scale(rect);
+    painter.rect_filled(
+        rect.shrink2(egui::vec2(4.0 * s, 1.5 * s)),
+        1,
+        egui::Color32::WHITE,
+    );
     paint_icon(
         painter,
         rect,
@@ -5167,8 +5228,8 @@ fn paint_archive_icon(painter: &egui::Painter, rect: egui::Rect, image_file: boo
         egui::Color32::from_rgb(170, 176, 183),
     );
     let badge = egui::Rect::from_center_size(
-        rect.center() + egui::vec2(0.0, 4.0),
-        egui::vec2(rect.width() * 0.58, 6.0),
+        rect.center() + egui::vec2(0.0, 4.0 * s),
+        egui::vec2(rect.width() * 0.58, 6.0 * s),
     );
     painter.rect_filled(
         badge,
@@ -5223,20 +5284,21 @@ fn table_stripes(ui: &egui::Ui, viewport: egui::Rect, origin_y: f32) -> egui::Sh
     if !viewport.is_positive() {
         return egui::Shape::Noop;
     }
-    let first = ((viewport.top() - origin_y) / 25.0).floor().max(0.0) as usize;
-    let count = (viewport.height() / 25.0).ceil().max(0.0) as usize + 1;
+    let row = METRICS.list_row;
+    let first = ((viewport.top() - origin_y) / row).floor().max(0.0) as usize;
+    let count = (viewport.height() / row).ceil().max(0.0) as usize + 1;
     egui::Shape::Vec(
         (first..first + count)
-            .map(|row| {
+            .map(|index| {
                 let band = egui::Rect::from_min_size(
-                    egui::pos2(viewport.left(), origin_y + row as f32 * 25.0),
-                    egui::vec2(viewport.width(), 25.0),
+                    egui::pos2(viewport.left(), origin_y + index as f32 * row),
+                    egui::vec2(viewport.width(), row),
                 )
                 .intersect(viewport);
                 egui::Shape::rect_filled(
                     band,
                     0,
-                    if row % 2 == 1 {
+                    if index % 2 == 1 {
                         stripe_color(ui)
                     } else {
                         content_color(ui)
@@ -5263,7 +5325,7 @@ fn paint_cell(ui: &egui::Ui, rect: egui::Rect, text: &str, color: egui::Color32,
                 egui::Align2::LEFT_CENTER
             },
             text,
-            typography::regular(14.0),
+            typography::regular(METRICS.body),
             color,
         );
 }
@@ -5278,9 +5340,9 @@ fn paint_header_cell(ui: &egui::Ui, rect: egui::Rect, text: &str) {
     let rect = rect.shrink2(egui::vec2(6.0, 0.0));
     let right = matches!(text, "Size" | "Ratio");
     let font = if text == "Name" {
-        typography::semibold(14.0)
+        typography::semibold(METRICS.header)
     } else {
-        typography::regular(14.0)
+        typography::regular(METRICS.header)
     };
     ui.painter()
         .with_clip_rect(rect.intersect(ui.clip_rect()))
@@ -5303,7 +5365,10 @@ fn paint_header_cell(ui: &egui::Ui, rect: egui::Rect, text: &str) {
 
 fn centered_heading(ui: &mut egui::Ui, text: &str) {
     ui.vertical_centered(|ui| {
-        ui.add(egui::Label::new(egui::RichText::new(text).font(typography::semibold(18.0))).wrap());
+        ui.add(
+            egui::Label::new(egui::RichText::new(text).font(typography::semibold(METRICS.heading)))
+                .wrap(),
+        );
     });
 }
 
@@ -5322,11 +5387,14 @@ fn inspector_property(ui: &mut egui::Ui, name: &str, value: &str) {
                 label.right_top(),
                 egui::Align2::RIGHT_TOP,
                 name,
-                typography::regular(14.0),
+                typography::regular(METRICS.body),
                 quiet_color(ui),
             );
             ui.add(
-                egui::Label::new(egui::RichText::new(value).font(typography::regular(14.0))).wrap(),
+                egui::Label::new(
+                    egui::RichText::new(value).font(typography::regular(METRICS.body)),
+                )
+                .wrap(),
             );
         },
     );
@@ -5519,22 +5587,30 @@ fn copy_source(document: &PreparedDocument, path: &str) -> String {
 /// The marker for an item the next save adds: a plus in a green circle at
 /// the icon's lower right, ringed in the row's fill so it stays distinct on
 /// a selected row. Further kinds of change get other shapes (#161).
+/// The added-item mark's radius at an icon size; legible at 16 points.
+fn added_mark_radius(icon: egui::Rect) -> f32 {
+    (4.5 * icon_scale(icon)).max(3.5)
+}
+
 fn paint_added_mark(painter: &egui::Painter, icon: egui::Rect, ring: egui::Color32, dark: bool) {
-    let center = icon.right_bottom() - egui::vec2(3.0, 3.5);
+    let s = icon_scale(icon);
+    let radius = added_mark_radius(icon);
+    let center = icon.right_bottom() - egui::vec2(3.0 * s, 3.5 * s);
     let green = if dark {
         egui::Color32::from_rgb(48, 209, 88)
     } else {
         egui::Color32::from_rgb(40, 167, 69)
     };
-    painter.circle_filled(center, 5.5, ring);
-    painter.circle_filled(center, 4.5, green);
+    painter.circle_filled(center, radius + 1.0, ring);
+    painter.circle_filled(center, radius, green);
     let stroke = egui::Stroke::new(1.25, egui::Color32::WHITE);
+    let arm = radius * 0.56;
     painter.line_segment(
-        [center - egui::vec2(2.5, 0.0), center + egui::vec2(2.5, 0.0)],
+        [center - egui::vec2(arm, 0.0), center + egui::vec2(arm, 0.0)],
         stroke,
     );
     painter.line_segment(
-        [center - egui::vec2(0.0, 2.5), center + egui::vec2(0.0, 2.5)],
+        [center - egui::vec2(0.0, arm), center + egui::vec2(0.0, arm)],
         stroke,
     );
 }
