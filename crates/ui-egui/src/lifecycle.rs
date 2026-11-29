@@ -245,6 +245,15 @@ impl ArchiveWorkspace {
         if self.transition.is_some() {
             return;
         }
+        // The alert could not be shown for these edits, and the user repeated
+        // the action after being told that it would discard them.
+        if self.alert_unavailable.take() == Some(self.generation) {
+            self.transition = Some(PendingTransition {
+                transition,
+                stage: Stage::Continue,
+            });
+            return;
+        }
         let source_changed = self.source_changed;
         let prompt = match transition {
             Transition::Revert => Prompt::Revert { source_changed },
@@ -294,8 +303,11 @@ impl ArchiveWorkspace {
         match decision {
             Decision::Cancel => {}
             Decision::Unavailable => {
+                // Without a way to ask, repeating the action is the explicit
+                // choice; otherwise the window could not be closed at all.
+                self.alert_unavailable = Some(self.generation);
                 self.error = Some(format!(
-                    "ArcForge could not ask whether to save your changes{}, so it {}.",
+                    "ArcForge could not ask whether to save your changes{}, so it {}. Save the archive, or repeat the action to discard the changes.",
                     if cfg!(any(target_os = "linux", target_os = "freebsd")) {
                         " (the question needs the zenity program)"
                     } else {

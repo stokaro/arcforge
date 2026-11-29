@@ -1127,7 +1127,38 @@ fn an_alert_that_cannot_be_shown_keeps_the_document_and_says_why() {
         error.starts_with("ArcForge could not ask whether to save your changes"),
         "{error}"
     );
-    assert!(error.ends_with("so it kept the archive open."), "{error}");
+    assert!(
+        error.ends_with(
+            "so it kept the archive open. Save the archive, or repeat the action to discard the changes."
+        ),
+        "{error}"
+    );
+    // Repeating the action without further edits discards them.
+    workspace.close(&context);
+    workspace.resume_transition(&context);
+    assert!(workspace.document.is_none());
+}
+
+#[test]
+fn a_new_edit_after_an_unavailable_alert_asks_again() {
+    let fixture = Fixture::new(b"unused.txt");
+    let context = egui::Context::default();
+    let mut workspace = workspace_with_staged_deletion(&fixture, &context);
+    workspace.close(&context);
+    workspace.answer_transition(Decision::Unavailable, &context);
+    workspace.dispatch_command(WorkspaceCommand::Undo, &context);
+    finish_job(&mut workspace);
+    workspace.dispatch_command(WorkspaceCommand::Redo, &context);
+    finish_job(&mut workspace);
+    // The edits changed since the message, so closing asks again.
+    workspace.close(&context);
+    assert!(
+        workspace
+            .transition
+            .as_ref()
+            .is_some_and(|pending| pending.prompt().is_some())
+    );
+    assert!(workspace.document.is_some());
 }
 
 #[test]

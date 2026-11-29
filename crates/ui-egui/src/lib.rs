@@ -256,6 +256,9 @@ pub struct ArchiveWorkspace {
     /// The ticket of a pending Revert reload and the source revision it
     /// replaces. The document stays until that reply succeeds.
     reverting: Option<(Ticket, String)>,
+    /// The generation at which the unsaved-changes alert could not be shown.
+    /// Repeating the transition at that generation discards the edits.
+    alert_unavailable: Option<u64>,
     /// A transition (Open, Close, Revert, Close Window) waiting for its
     /// decision or its save.
     transition: Option<PendingTransition>,
@@ -342,6 +345,7 @@ impl ArchiveWorkspace {
             edit_pending: false,
             revalidating: None,
             reverting: None,
+            alert_unavailable: None,
             transition: None,
             preview: None,
             preview_texture: None,

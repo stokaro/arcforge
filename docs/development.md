@@ -13,7 +13,7 @@ The desktop uses pinned `rfd` 0.18.0 with the `xdg-portal` backend. Open and ext
 - The `libdbus-1` runtime library, a session D-Bus, `xdg-desktop-portal`, and a desktop portal backend that implements **FileChooser**, such as the GTK, GNOME, or KDE backend.
 - The `zenity` executable on the application's `PATH`, which `rfd` uses when its portal request fails.
 
-The unsaved-changes question (Save, Don't Save or Cancel when leaving staged edits) always uses `zenity`: the portal has no message-dialog interface. Without `zenity` ArcForge cannot ask, keeps the archive or window open and says that the question needs `zenity`.
+The unsaved-changes question (Save, Don't Save or Cancel when leaving staged edits) always uses `zenity`: the portal has no message-dialog interface. Without `zenity` ArcForge cannot ask: it keeps the archive or window open and says that the question needs `zenity`. Repeating the same action (closing the window again, for example) then discards the staged edits; any new edit in between makes ArcForge try to ask again.
 
 Install/configure these through the distribution's desktop packages; the portable development archive does not supply a session bus, portal services, or `zenity`. A portal backend that only implements another interface, such as Secret, is insufficient. The [pinned upstream runtime requirements](https://docs.rs/rfd/0.18.0/rfd/#xdg-desktop-portal-backend) describe the backend choices.
 
