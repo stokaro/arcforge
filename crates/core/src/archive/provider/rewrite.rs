@@ -367,8 +367,10 @@ pub(super) fn rewrite(
                 name: &encoded.local_name,
                 extra: &extra,
             };
+            let started = std::time::Instant::now();
             let (data, written) =
                 added::write_file(&mut writer, directory_offset, &fields, input, cancel)?;
+            reader.exclude_time(started.elapsed());
             replaced_data[index] = Some((data, time, input.mode));
             new_offsets[index] = Some(classic_field(directory_offset)?);
             directory_offset += written;
@@ -402,8 +404,10 @@ pub(super) fn rewrite(
             extra: &extra,
         };
         let offset = classic_field(directory_offset)?;
+        let started = std::time::Instant::now();
         let (data, written) =
             added::write_file(&mut writer, directory_offset, &fields, input, cancel)?;
+        reader.exclude_time(started.elapsed());
         directory_offset += written;
         classic_field(directory_offset)?;
         added_records.push((offset, data, time));
@@ -431,6 +435,9 @@ pub(super) fn rewrite(
             central_extra = with_time(representation::replaced_extra(&central_extra)?, &time)?;
             central_flags &= UTF8_FLAG;
             header = file_central_header(data, &time, mode);
+            if central_flags & UTF8_FLAG == 0 {
+                keep_legacy_host(&mut header, &raw.header, mode);
+            }
         }
         header[42..46].copy_from_slice(&offset.to_le_bytes());
         set_name_fields(
@@ -816,6 +823,23 @@ fn file_central_header(data: WrittenData, time: &EntryTime, permissions: u32) ->
     header[24..28].copy_from_slice(&data.size.to_le_bytes());
     header[38..42].copy_from_slice(&external_attributes(permissions, false).to_le_bytes());
     header
+}
+
+/// Readers choose the code page of a name without the UTF-8 flag by the
+/// system that made the entry, so a replaced entry with such a name keeps
+/// the original "made by" field. Outside Unix hosts the mode bits mean
+/// nothing to readers: the original attributes stay, and only the read-only
+/// attribute follows the disk file.
+fn keep_legacy_host(header: &mut [u8; 46], original: &[u8; 46], permissions: u32) {
+    const UNIX: u8 = 3;
+    const DARWIN: u8 = 19;
+    header[4..6].copy_from_slice(&original[4..6]);
+    if !matches!(original[5], UNIX | DARWIN) {
+        let attributes =
+            u32::from_le_bytes([original[38], original[39], original[40], original[41]]);
+        let read_only = u32::from(permissions & 0o200 == 0);
+        header[38..42].copy_from_slice(&((attributes & !1) | read_only).to_le_bytes());
+    }
 }
 
 /// Whether a re-read entry holds the data that was written.

@@ -56,6 +56,12 @@ impl BudgetReader {
         Ok(())
     }
 
+    /// Leave `elapsed` out of the time budget: time spent on work that the
+    /// budget does not cover, such as reading files added from disk.
+    pub fn exclude_time(&mut self, elapsed: std::time::Duration) {
+        self.timeout = self.timeout.saturating_add(elapsed);
+    }
+
     pub fn remaining_time(&self) -> std::time::Duration {
         self.timeout.saturating_sub(self.started.elapsed())
     }

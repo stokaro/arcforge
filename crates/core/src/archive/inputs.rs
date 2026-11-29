@@ -17,7 +17,7 @@ use unicode_normalization::UnicodeNormalization;
 
 use super::editing::{effective_name, prefixes};
 use super::extraction::{portable_collision_key, validate_portable_path};
-use super::placement::{TIME_PRECISION, unix_seconds};
+use super::placement::{TIME_PRECISION, disk_is_newer, unix_seconds};
 use super::{
     ArchiveCapability, ArchiveEdits, ArchiveError, ArchiveSnapshot, CancellationToken, EntryId,
     EntryKind, ExtractionLimits, ModifiedTime, NameState, NewFolders,
@@ -265,7 +265,9 @@ pub enum InputAction {
 pub enum KeepReason {
     /// The disk copy is not newer. Times within two seconds count as equal.
     NotNewer,
-    /// The disk copy or the archive's copy has no usable time.
+    /// The disk copy or the archive's copy has no usable time, or the
+    /// archive has only an MS-DOS time, which records no time zone, within a
+    /// day of the disk time.
     TimeUnknown,
     /// Synchronize: the size and time match.
     Unchanged,
@@ -596,6 +598,18 @@ pub(super) fn plan_inputs_in(
             children.push((name.to_owned(), source.clone()));
         }
         planner.visit(&destination, children)?;
+    }
+    // A destination folder that does not exist is created only to hold
+    // something: with nothing else to change, the plan writes nothing.
+    let holds_change = planner.items.iter().any(|item| match item.action {
+        InputAction::Add | InputAction::Replace { .. } => item.source.is_some(),
+        InputAction::Delete { .. } => true,
+        _ => false,
+    });
+    if !holds_change {
+        planner
+            .items
+            .retain(|item| item.source.is_some() || !matches!(item.action, InputAction::Add));
     }
     let summary_bytes: u64 = planner
         .items
@@ -1121,16 +1135,24 @@ impl Planner<'_> {
         size: u64,
         input: &StagedInput,
     ) -> Option<KeepReason> {
-        let disk = input.modified.and_then(unix_seconds);
-        let archive = archive_seconds(time, self.zone);
         match self.mode {
             UpdateMode::AddReplace => None,
-            UpdateMode::UpdateNewer | UpdateMode::Freshen => match (disk, archive) {
-                (Some(disk), Some(archive)) if disk - archive > TIME_PRECISION => None,
-                (Some(_), Some(_)) => Some(KeepReason::NotNewer),
-                _ => Some(KeepReason::TimeUnknown),
-            },
-            UpdateMode::Synchronize => match (disk, archive) {
+            // An MS-DOS time has no zone, so an archive copy made elsewhere
+            // within a day of the disk time is kept rather than replaced by
+            // what may be an older file, as extraction's Keep Newer does.
+            UpdateMode::UpdateNewer | UpdateMode::Freshen => {
+                match disk_is_newer(time, input.modified) {
+                    Some(true) => None,
+                    Some(false) => Some(KeepReason::NotNewer),
+                    None => Some(KeepReason::TimeUnknown),
+                }
+            }
+            // Equal size and time in the local reading mark a copy this
+            // system wrote; a misreading only rewrites an unchanged file.
+            UpdateMode::Synchronize => match (
+                input.modified.and_then(unix_seconds),
+                archive_seconds(time, self.zone),
+            ) {
                 (Some(disk), Some(archive))
                     if size == input.size && (disk - archive).abs() <= TIME_PRECISION =>
                 {

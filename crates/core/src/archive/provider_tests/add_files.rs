@@ -374,6 +374,19 @@ fn a_file_swapped_for_a_link_or_another_file_after_it_was_added_stops_the_save()
         save_plan(&source, &plan, &destination),
         Err(ArchiveError::InputUnavailable { .. })
     ));
+
+    // A pipe is not opened, so the save does not wait for a writer.
+    fs::remove_file(&file).unwrap();
+    let made = std::process::Command::new("mkfifo")
+        .arg(&file)
+        .status()
+        .unwrap();
+    assert!(made.success());
+    let error = save_plan(&source, &plan, &destination).unwrap_err();
+    assert!(
+        matches!(&error, ArchiveError::InputUnavailable { reason, .. } if reason == "is no longer a file"),
+        "{error}"
+    );
     assert!(!destination.exists());
     assert_eq!(fs::read(&archive.path).unwrap(), fixture.bytes);
 }
@@ -388,6 +401,8 @@ fn update_replaces_only_older_copies_and_a_tie_keeps_the_archive_copy() {
             EntryFixture::stored(b"untimed.txt", b"archive"),
             // Only the MS-DOS fields: 2024-01-01 00:00 in the local zone.
             EntryFixture::stored(b"local.txt", b"archive"),
+            EntryFixture::stored(b"nearby.txt", b"archive"),
+            EntryFixture::stored(b"behind.txt", b"archive"),
         ],
         b"",
     );
@@ -406,6 +421,11 @@ fn update_replaces_only_older_copies_and_a_tie_keeps_the_archive_copy() {
     write_file(&disk.join("untimed.txt"), b"disk", Some(1_700_000_000));
     // A day after the archive's local time in any zone.
     write_file(&disk.join("local.txt"), b"disk", Some(1_704_200_000));
+    // 2024-01-01 06:00 UTC is before or after the archive's time, depending
+    // on the zone it was made in.
+    write_file(&disk.join("nearby.txt"), b"disk", Some(1_704_088_800));
+    // Older than the archive's local time in any zone.
+    write_file(&disk.join("behind.txt"), b"disk", Some(1_704_000_000));
     write_file(&disk.join("new.txt"), b"disk", Some(1_700_000_000));
     let sources = [
         "older.txt",
@@ -413,6 +433,8 @@ fn update_replaces_only_older_copies_and_a_tie_keeps_the_archive_copy() {
         "tie.txt",
         "untimed.txt",
         "local.txt",
+        "nearby.txt",
+        "behind.txt",
         "new.txt",
     ]
     .map(|name| disk.join(name));
@@ -426,6 +448,8 @@ fn update_replaces_only_older_copies_and_a_tie_keeps_the_archive_copy() {
             ("tie.txt", "keep:NotNewer"),
             ("untimed.txt", "keep:TimeUnknown"),
             ("local.txt", "replace"),
+            ("nearby.txt", "keep:TimeUnknown"),
+            ("behind.txt", "keep:NotNewer"),
             ("new.txt", "add"),
         ])
     );
@@ -438,12 +462,14 @@ fn update_replaces_only_older_copies_and_a_tie_keeps_the_archive_copy() {
             ("tie.txt", "keep:NotNewer"),
             ("untimed.txt", "keep:TimeUnknown"),
             ("local.txt", "replace"),
+            ("nearby.txt", "keep:TimeUnknown"),
+            ("behind.txt", "keep:NotNewer"),
             ("new.txt", "skip:NotInArchive"),
         ])
     );
     assert!(!freshen.problems().any(|_| true));
     let add = plan(&source, &sources, "", UpdateMode::AddReplace);
-    assert_eq!(add.summary().replaced, 5);
+    assert_eq!(add.summary().replaced, 7);
 
     let destination = archive.directory.join("updated.zip");
     let saved = save_plan(&source, &update, &destination).unwrap();
@@ -713,4 +739,90 @@ fn a_file_above_the_save_limit_is_skipped_as_a_problem() {
         "is larger than 1 GiB, the most one save adds as a file"
     );
     assert_eq!(InputLimits::default().max_file_bytes, 1 << 30);
+}
+
+#[test]
+fn a_replaced_entry_with_a_legacy_name_keeps_the_system_that_made_it() {
+    // A name in a DOS code page, made on FAT, with the archive attribute.
+    let mut fixture = zip_fixture(
+        &[EntryFixture::stored(
+            b"\x8f\xe0\xa8\xa2\xa5\xe2.txt",
+            b"old",
+        )],
+        b"",
+    );
+    let central = fixture.central_headers[0];
+    fixture.bytes[central + 4..central + 6].copy_from_slice(&0x0014_u16.to_le_bytes());
+    fixture.bytes[central + 38..central + 42].copy_from_slice(&0x20_u32.to_le_bytes());
+    let archive = TempArchive::new(&fixture.bytes);
+    let source = archive.open();
+    let entry = &source.entries[0];
+    let disk = archive.directory.join("disk");
+    let file = disk.join("new.txt");
+    write_file(&file, b"new content", Some(1_700_000_000));
+    let mut permissions = fs::metadata(&file).unwrap().permissions();
+    permissions.set_readonly(true);
+    fs::set_permissions(&file, permissions).unwrap();
+    let mut files = StagedFiles::new();
+    files.replaced.insert(
+        entry.id,
+        StagedInput::new(file.clone(), &fs::metadata(&file).unwrap()),
+    );
+    let destination = archive.directory.join("legacy.zip");
+    save_archive(
+        &source,
+        no_edits(&BTreeSet::new(), &files),
+        SaveTarget::NewFile(&destination),
+        &StreamLimits::default(),
+        &CancellationToken::new(),
+    )
+    .unwrap();
+    let mut permissions = fs::metadata(&file).unwrap().permissions();
+    #[allow(clippy::permissions_set_readonly_false)]
+    permissions.set_readonly(false);
+    fs::set_permissions(&file, permissions).unwrap();
+
+    let bytes = fs::read(&destination).unwrap();
+    let central = bytes
+        .windows(4)
+        .position(|window| window == b"PK\x01\x02")
+        .unwrap();
+    assert_eq!(&bytes[central + 4..central + 6], &0x0014_u16.to_le_bytes());
+    // The archive attribute stays and the read-only attribute is set.
+    assert_eq!(&bytes[central + 38..central + 42], &0x21_u32.to_le_bytes());
+    assert_eq!(
+        &bytes[central + 46..central + 56],
+        b"\x8f\xe0\xa8\xa2\xa5\xe2.txt"
+    );
+}
+
+#[test]
+fn a_new_destination_folder_is_not_planned_when_nothing_goes_into_it() {
+    let fixture = zip_fixture(&[EntryFixture::stored(b"a.txt", b"a")], b"");
+    let archive = TempArchive::new(&fixture.bytes);
+    let source = archive.open();
+    let missing = archive.directory.join("missing.txt");
+    let empty = plan(
+        &source,
+        std::slice::from_ref(&missing),
+        "new",
+        UpdateMode::AddReplace,
+    );
+    assert_eq!(
+        actions(&empty),
+        pairs(&[("new/missing.txt", "skip:Missing")])
+    );
+    assert!(!empty.changes_archive());
+
+    let present = archive.directory.join("present.txt");
+    write_file(&present, b"p", None);
+    let filled = plan(&source, &[missing, present], "new", UpdateMode::AddReplace);
+    assert_eq!(
+        actions(&filled),
+        pairs(&[
+            ("new/", "add"),
+            ("new/missing.txt", "skip:Missing"),
+            ("new/present.txt", "add")
+        ])
+    );
 }

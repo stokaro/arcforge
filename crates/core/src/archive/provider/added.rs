@@ -3,7 +3,9 @@
 //! Adding a file does not copy it. The save opens it again without following
 //! a link, and writes it only while it is the file that was staged, with the
 //! same length and modification time, before and after it is read. Anything
-//! else stops the save before it publishes.
+//! else stops the save before it publishes. On Unix the inode change time
+//! must also stay the same while the file is read, which catches a write
+//! that sets the modification time back.
 
 use std::fs::File;
 use std::io::{self, Read, Seek, SeekFrom, Write};
@@ -57,7 +59,7 @@ pub(super) fn write_file<W: Write + Seek>(
             input.source
         )));
     }
-    let mut file = open_input(input)?;
+    let (mut file, opened) = open_input(input)?;
     let mut local = [0_u8; 30];
     local[..4].copy_from_slice(b"PK\x03\x04");
     local[4..6].copy_from_slice(&20_u16.to_le_bytes());
@@ -106,7 +108,9 @@ pub(super) fn write_file<W: Write + Seek>(
             }
         }
     };
-    check_unchanged(&file, input)?;
+    if change_time(&check_unchanged(&file, input)?) != opened {
+        return Err(changed(input));
+    }
     let end = data_start + u64::from(data.compressed);
     writer.seek(SeekFrom::Start(offset + 8))?;
     writer.write_all(&data.method.to_le_bytes())?;
@@ -119,8 +123,8 @@ pub(super) fn write_file<W: Write + Seek>(
 }
 
 /// Open a staged file by its path without following a link, and check that
-/// it is still the staged version.
-fn open_input(input: &StagedInput) -> Result<File, ArchiveError> {
+/// it is still the staged version. Returns the file and its change time.
+fn open_input(input: &StagedInput) -> Result<(File, Option<(i64, i64)>), ArchiveError> {
     let path = &input.source;
     let (Some(parent), Some(leaf)) = (path.parent(), path.file_name()) else {
         return Err(unavailable(input, "is not a path to a file".into()));
@@ -135,17 +139,47 @@ fn open_input(input: &StagedInput) -> Result<File, ArchiveError> {
         _ => unreadable(input, &error),
     };
     let directory = Dir::open_ambient_dir(parent, ambient_authority()).map_err(open_error)?;
+    // Opening a device or a pipe can block or have effects of its own, so
+    // look before opening.
+    if !directory
+        .symlink_metadata(leaf)
+        .map_err(open_error)?
+        .is_file()
+    {
+        return Err(unavailable(input, "is no longer a file".into()));
+    }
     let mut options = OpenOptions::new();
     options.read(true).follow(FollowSymlinks::No);
+    // A pipe swapped in after the look must not block the open either.
+    #[cfg(unix)]
+    {
+        use cap_std::fs::OpenOptionsExt;
+        options.custom_flags(rustix::fs::OFlags::NONBLOCK.bits() as i32);
+    }
     let file = directory
         .open_with(leaf, &options)
         .map_err(open_error)?
         .into_std();
-    check_unchanged(&file, input)?;
-    Ok(file)
+    let opened = change_time(&check_unchanged(&file, input)?);
+    Ok((file, opened))
 }
 
-fn check_unchanged(file: &File, input: &StagedInput) -> Result<(), ArchiveError> {
+/// The inode change time, which every write and metadata change updates,
+/// even when the modification time is set back. It is compared only within
+/// one save: between adding and saving, an extended attribute that the
+/// system sets would make an unchanged file look changed.
+#[cfg(unix)]
+fn change_time(metadata: &std::fs::Metadata) -> Option<(i64, i64)> {
+    use std::os::unix::fs::MetadataExt;
+    Some((metadata.ctime(), metadata.ctime_nsec()))
+}
+
+#[cfg(not(unix))]
+fn change_time(_: &std::fs::Metadata) -> Option<(i64, i64)> {
+    None
+}
+
+fn check_unchanged(file: &File, input: &StagedInput) -> Result<std::fs::Metadata, ArchiveError> {
     let metadata = file.metadata().map_err(|error| unreadable(input, &error))?;
     if !metadata.is_file() {
         return Err(unavailable(input, "is no longer a file".into()));
@@ -159,7 +193,7 @@ fn check_unchanged(file: &File, input: &StagedInput) -> Result<(), ArchiveError>
     if !input.unchanged(&metadata) {
         return Err(changed(input));
     }
-    Ok(())
+    Ok(metadata)
 }
 
 /// Read the whole file into `sink` and return its CRC-32. The file must
