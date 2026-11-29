@@ -18,6 +18,7 @@ use std::time::Duration;
 
 use super::*;
 
+mod add_files;
 mod archive_comment;
 mod local_name_evidence;
 mod move_entries;
@@ -313,6 +314,7 @@ fn rename_rewrites_both_names_and_preserves_descriptors_comments_and_unedited_re
             utf8: &Utf8Conversions::new(),
             archive_comment: None,
             new_folders: &crate::archive::editing::NO_NEW_FOLDERS,
+            files: &crate::archive::NO_STAGED_FILES,
         },
         &destination,
         &StreamLimits::default(),
@@ -447,6 +449,7 @@ fn folder_rename_reserves_the_complete_destination_and_preserves_unrelated_dupli
             utf8: &Utf8Conversions::new(),
             archive_comment: None,
             new_folders: &crate::archive::editing::NO_NEW_FOLDERS,
+            files: &crate::archive::NO_STAGED_FILES,
         },
         &cancel,
     )

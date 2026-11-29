@@ -675,6 +675,7 @@ fn save_remaps_explicit_name_choices_and_rename_replaces_them_with_utf8_headers(
             utf8: &Utf8Conversions::new(),
             archive_comment: None,
             new_folders: &crate::archive::editing::NO_NEW_FOLDERS,
+            files: &crate::archive::NO_STAGED_FILES,
         },
         &file.directory.join("renamed.zip"),
         &StreamLimits::default(),

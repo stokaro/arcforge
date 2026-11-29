@@ -521,6 +521,7 @@ pub fn save_archive(
     }
     super::editing::validate_names(snapshot, edits, super::editing::Reserved::NONE, cancel)?;
     super::editing::check_new_folders(snapshot, edits, cancel)?;
+    super::editing::check_staged_files(snapshot, edits, cancel)?;
     let id = snapshot_id()?;
     if destination.as_os_str().is_empty() {
         return Err(ArchiveError::InvalidDestination(
@@ -635,6 +636,7 @@ pub fn save_without_entries(
             utf8: &Utf8Conversions::new(),
             archive_comment: None,
             new_folders: &super::NewFolders::new(),
+            files: &super::NO_STAGED_FILES,
         },
         destination,
         limits,

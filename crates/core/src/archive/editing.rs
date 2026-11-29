@@ -5,7 +5,7 @@ use super::extraction::{portable_collision_key, validate_portable_path};
 use super::{
     ArchiveCapability, ArchiveEntry, ArchiveError, ArchiveLimits, ArchiveSnapshot,
     CancellationToken, EntryId, EntryKind, ExtractionLimits, FilenameEncoding, NameProvenance,
-    NameResolution, NameState, Utf8Conversions,
+    NameResolution, NameState, StagedFiles, Utf8Conversions,
 };
 
 pub type Renames = BTreeMap<EntryId, Arc<str>>;
@@ -31,6 +31,8 @@ pub struct ArchiveEdits<'a> {
     /// `None` keeps the original bytes; an empty string removes the comment.
     pub archive_comment: Option<&'a str>,
     pub new_folders: &'a NewFolders,
+    /// Files and folders from disk to add, and file entries they replace.
+    pub files: &'a StagedFiles,
 }
 
 impl ArchiveEdits<'_> {
@@ -40,6 +42,7 @@ impl ArchiveEdits<'_> {
             && self.utf8.is_empty()
             && self.archive_comment.is_none()
             && self.new_folders.is_empty()
+            && self.files.is_empty()
     }
 
     /// `folder` (without a trailing slash) holds an entry, is a directory
@@ -51,6 +54,7 @@ impl ArchiveEdits<'_> {
         }) || self
             .new_folders
             .iter()
+            .chain(self.files.added.keys())
             .any(|path| path.starts_with(&prefix))
     }
 }
@@ -117,7 +121,7 @@ pub fn plan_new_folder(
 }
 
 /// The entry's path after the staged renames and conversions.
-fn effective_name<'a>(entry: &'a ArchiveEntry, edits: &ArchiveEdits<'a>) -> &'a str {
+pub(super) fn effective_name<'a>(entry: &'a ArchiveEntry, edits: &ArchiveEdits<'a>) -> &'a str {
     edits
         .renamed
         .get(&entry.id)
@@ -264,6 +268,134 @@ pub fn check_new_folders(
     }
 }
 
+/// Check files and folders staged from disk against the document before a
+/// save writes them. A replaced entry must be a file that stays; an added
+/// path must be portable, must not exist yet in any spelling, and every
+/// folder above it must be a folder spelled as the archive spells it.
+pub fn check_staged_files(
+    snapshot: &ArchiveSnapshot,
+    edits: ArchiveEdits<'_>,
+    cancel: &CancellationToken,
+) -> Result<(), ArchiveError> {
+    let files = edits.files;
+    if files.is_empty() {
+        return Ok(());
+    }
+    snapshot.require(ArchiveCapability::AddFiles)?;
+    for (&id, input) in &files.replaced {
+        let entry = usize::try_from(id)
+            .ok()
+            .and_then(|index| snapshot.entries.get(index))
+            .filter(|entry| entry.id == id)
+            .ok_or(ArchiveError::EntryNotFound(id))?;
+        if edits.removed.contains(&id)
+            || input.directory
+            || entry.is_directory
+            || entry.encrypted
+            || entry.kind != EntryKind::File
+        {
+            return Err(ArchiveError::Unsupported(format!(
+                "{} cannot be replaced by a file",
+                effective_name(entry, &edits)
+            )));
+        }
+    }
+    let exists = |path: &str| {
+        ArchiveError::Unsupported(format!(
+            "an item named {path} already exists in the archive"
+        ))
+    };
+    // Every path the document has without the added items, by portable key:
+    // its spellings, and whether it is a folder.
+    let mut taken = Taken::new();
+    for entry in &snapshot.entries {
+        cancel.check()?;
+        if edits.removed.contains(&entry.id) {
+            continue;
+        }
+        let name = effective_name(entry, &edits);
+        let path = name.strip_suffix('/').unwrap_or(name);
+        for (prefix, leaf) in prefixes(path) {
+            note(&mut taken, prefix, !leaf || entry.is_directory);
+        }
+    }
+    for folder in edits.new_folders {
+        let path = folder.strip_suffix('/').unwrap_or(folder);
+        for (prefix, _) in prefixes(path) {
+            note(&mut taken, prefix, true);
+        }
+    }
+    let limits = ExtractionLimits::default();
+    let mut added = BTreeMap::<String, (&str, bool)>::new();
+    for (path, input) in &files.added {
+        cancel.check()?;
+        let trimmed = match (input.directory, path.strip_suffix('/')) {
+            (true, Some(folder)) if !folder.is_empty() => folder,
+            (false, None) if !path.is_empty() => &**path,
+            _ => {
+                return Err(ArchiveError::Unsupported(format!(
+                    "{path} is not a {} path",
+                    if input.directory { "folder" } else { "file" }
+                )));
+            }
+        };
+        validate_portable_path(0, trimmed, &limits).map_err(|error| match error {
+            ArchiveError::UnsafeEntryPath { reason, .. } => {
+                ArchiveError::Unsupported(format!("the path {trimmed} cannot be used: {reason}"))
+            }
+            other => other,
+        })?;
+        let key = portable_collision_key(trimmed);
+        if taken.contains_key(&key) || added.insert(key, (trimmed, input.directory)).is_some() {
+            return Err(exists(trimmed));
+        }
+    }
+    for &(path, _) in added.values() {
+        cancel.check()?;
+        for (prefix, leaf) in prefixes(path) {
+            if leaf {
+                break;
+            }
+            let key = portable_collision_key(prefix);
+            let fits = match (taken.get(&key), added.get(&key)) {
+                (Some((spellings, folder)), _) => *folder && spellings.contains(prefix),
+                (None, Some(&(spelling, folder))) => folder && spelling == prefix,
+                (None, None) => true,
+            };
+            if !fits {
+                return Err(exists(prefix));
+            }
+        }
+    }
+    Ok(())
+}
+
+/// Files staged from disk keep their paths until they are saved, so a
+/// folder that holds one is not moved or renamed before that.
+fn refuse_moving_added(files: &StagedFiles, prefix: &str) -> Result<(), ArchiveError> {
+    let key = portable_collision_key(prefix);
+    if files
+        .added
+        .keys()
+        .any(|path| portable_collision_key(path).starts_with(&key))
+    {
+        return Err(ArchiveError::Unsupported(format!(
+            "{} holds files added from disk; save the archive before moving or renaming it",
+            prefix.trim_end_matches('/')
+        )));
+    }
+    Ok(())
+}
+
+/// Paths by portable key: their spellings, and whether any is a folder.
+type Taken<'a> = BTreeMap<String, (BTreeSet<&'a str>, bool)>;
+
+fn note<'a>(taken: &mut Taken<'a>, path: &'a str, folder: bool) {
+    let (spellings, is_folder) = taken.entry(portable_collision_key(path)).or_default();
+    *is_folder |= folder;
+    spellings.insert(path);
+}
+
 struct FolderNode<'a> {
     spelling: &'a str,
     /// A new folder ends here, not only passes through.
@@ -345,6 +477,7 @@ pub fn plan_rename(
             utf8: &Utf8Conversions::new(),
             archive_comment: None,
             new_folders: &NewFolders::new(),
+            files: &super::NO_STAGED_FILES,
         },
         target,
         basename,
@@ -426,6 +559,9 @@ pub fn plan_rename_with_edits(
         charge_names(&mut bytes, proposed.len())?;
         renamed.insert(entry.id, Arc::from(proposed));
     }
+    if directory {
+        refuse_moving_added(edits.files, &old_prefix)?;
+    }
     // New folders inside a renamed folder follow it.
     let mut relocated = NewFolders::new();
     let mut planned_folders = NewFolders::new();
@@ -459,6 +595,7 @@ pub fn plan_rename_with_edits(
         utf8: edits.utf8,
         archive_comment: edits.archive_comment,
         new_folders: &relocated,
+        files: edits.files,
     };
     validate_names(
         snapshot,
@@ -620,6 +757,9 @@ pub fn plan_move(
             "the folder {missing} no longer exists"
         )));
     }
+    for folder in &top_folders {
+        refuse_moving_added(edits.files, &format!("{folder}/"))?;
+    }
     // New folders inside a moved folder move with it.
     let mut relocated = NewFolders::new();
     let mut planned_folders = NewFolders::new();
@@ -673,6 +813,7 @@ pub fn plan_move(
         utf8: edits.utf8,
         archive_comment: edits.archive_comment,
         new_folders: &relocated,
+        files: edits.files,
     };
     if !renamed.is_empty() {
         validate_names(
@@ -931,7 +1072,7 @@ fn charge_names(bytes: &mut usize, added: usize) -> Result<(), ArchiveError> {
     Ok(())
 }
 
-fn prefixes(path: &str) -> impl Iterator<Item = (&str, bool)> {
+pub(super) fn prefixes(path: &str) -> impl Iterator<Item = (&str, bool)> {
     path.match_indices('/')
         .map(|(offset, _)| (&path[..offset], false))
         .chain(std::iter::once((path, true)))

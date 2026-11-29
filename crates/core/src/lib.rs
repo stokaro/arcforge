@@ -117,8 +117,8 @@ pub const COMMANDS: &[CommandDescriptor] = &[
     },
     CommandDescriptor {
         name: "update",
-        description: "Apply changes to an archive",
-        availability: Availability::Planned,
+        description: "Add or replace files from disk, or synchronize a folder, by saving a verified classic ZIP copy",
+        availability: Availability::Implemented,
     },
     CommandDescriptor {
         name: "convert",
@@ -172,7 +172,8 @@ impl ArchiveOperation {
             Self::Comment => Some(ArchiveCapability::EditComment),
             Self::Test => Some(ArchiveCapability::Test),
             Self::Hash => Some(ArchiveCapability::Hash),
-            Self::Create | Self::Update | Self::Convert => None,
+            Self::Update => Some(ArchiveCapability::AddFiles),
+            Self::Create | Self::Convert => None,
         }
     }
 
@@ -431,6 +432,7 @@ mod tests {
                 "new_folder",
                 "edit_comment",
                 "test",
+                "add_files",
                 "hash"
             ]
         );

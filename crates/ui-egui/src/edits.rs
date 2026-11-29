@@ -192,6 +192,8 @@ impl EditHistory {
             utf8: &self.utf8,
             archive_comment: self.archive_comment.as_deref(),
             new_folders: &self.new_folders,
+            // The desktop does not stage files from disk yet (#33).
+            files: &arcforge_core::archive::NO_STAGED_FILES,
         }
     }
 

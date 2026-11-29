@@ -12,6 +12,7 @@ fn edits(comment: Option<&str>) -> ArchiveEdits<'_> {
         utf8: &UTF8,
         archive_comment: comment,
         new_folders: &crate::archive::editing::NO_NEW_FOLDERS,
+        files: &crate::archive::NO_STAGED_FILES,
     }
 }
 
@@ -180,6 +181,7 @@ fn a_comment_with_a_deletion_and_a_rename_writes_all_three() {
             utf8: &Utf8Conversions::new(),
             archive_comment: Some("after"),
             new_folders: &crate::archive::editing::NO_NEW_FOLDERS,
+            files: &crate::archive::NO_STAGED_FILES,
         },
         SaveTarget::NewFile(&destination),
         &StreamLimits::default(),

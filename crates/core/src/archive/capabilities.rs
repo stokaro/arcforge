@@ -19,6 +19,8 @@ pub enum ArchiveCapability {
     EditComment,
     /// Stage an empty folder, written as an explicit directory record.
     NewFolder,
+    /// Stage files and folders from disk to add or to replace file entries.
+    AddFiles,
     ReinterpretNames,
     ConvertFilenames,
     SaveCopy,
@@ -39,6 +41,7 @@ impl ArchiveCapability {
             Self::Rename => "rename",
             Self::EditComment => "edit_comment",
             Self::NewFolder => "new_folder",
+            Self::AddFiles => "add_files",
             Self::ReinterpretNames => "reinterpret_names",
             Self::ConvertFilenames => "convert_filenames",
             Self::SaveCopy => "save_copy",
@@ -121,6 +124,7 @@ impl ArchiveCapabilities {
                                         | ArchiveCapability::Rename
                                         | ArchiveCapability::EditComment
                                         | ArchiveCapability::NewFolder
+                                        | ArchiveCapability::AddFiles
                                         | ArchiveCapability::ConvertFilenames
                                         | ArchiveCapability::ReplaceArchive
                                 ))

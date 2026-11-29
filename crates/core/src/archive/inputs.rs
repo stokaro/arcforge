@@ -1,0 +1,1252 @@
+//! Plan files and folders on disk for adding to an archive, and stage the
+//! plan as edits. Native Add, drops and the CLI all use this plan, so they
+//! share one set of rules for names, existing items and update modes.
+
+use std::collections::{BTreeMap, BTreeSet, btree_map::Entry};
+use std::ffi::OsString;
+use std::fs::{self, Metadata};
+use std::io;
+use std::path::{Path, PathBuf};
+use std::sync::Arc;
+use std::time::SystemTime;
+
+use jiff::Timestamp;
+use jiff::tz::TimeZone;
+use serde::{Serialize, Serializer};
+use unicode_normalization::UnicodeNormalization;
+
+use super::editing::{effective_name, prefixes};
+use super::extraction::{portable_collision_key, validate_portable_path};
+use super::placement::{TIME_PRECISION, unix_seconds};
+use super::{
+    ArchiveCapability, ArchiveEdits, ArchiveError, ArchiveSnapshot, CancellationToken, EntryId,
+    EntryKind, ExtractionLimits, ModifiedTime, NameState, NewFolders,
+};
+
+/// The largest file a classic ZIP entry holds. ZIP64 writing is #93.
+pub const MAX_CLASSIC_FILE_BYTES: u64 = u32::MAX as u64 - 1;
+/// The most entries the classic ZIP rewrite writes.
+const MAX_CLASSIC_ENTRIES: usize = u16::MAX as usize - 1;
+
+/// A file or folder on disk that the next save writes into the archive.
+///
+/// Staging does not copy the file. The save opens it again by its path,
+/// without following a link, and stops before publishing anything if the
+/// file is gone, is another file now, or has a different size or
+/// modification time than when it was staged, before or after it is read.
+#[derive(Clone, Debug, Eq, PartialEq)]
+pub struct StagedInput {
+    /// The native path, with the platform's own bytes.
+    pub source: PathBuf,
+    pub directory: bool,
+    /// The size when it was staged; 0 for a folder.
+    pub size: u64,
+    pub modified: Option<SystemTime>,
+    /// Unix permission bits for the archive entry, at most `0o777`.
+    pub mode: u32,
+    pub(crate) stamp: InputStamp,
+}
+
+/// What identifies the staged version of a file: its length and
+/// modification time, and its device and inode on Unix or its creation time
+/// on Windows.
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub(crate) struct InputStamp {
+    len: u64,
+    modified: Option<SystemTime>,
+    identity: (u64, u64),
+}
+
+impl InputStamp {
+    pub(crate) fn of(metadata: &Metadata) -> Self {
+        #[cfg(unix)]
+        let identity = {
+            use std::os::unix::fs::MetadataExt;
+            (metadata.dev(), metadata.ino())
+        };
+        #[cfg(windows)]
+        let identity = {
+            use std::os::windows::fs::MetadataExt;
+            (metadata.creation_time(), 0)
+        };
+        #[cfg(not(any(unix, windows)))]
+        let identity = (0, 0);
+        Self {
+            len: metadata.len(),
+            modified: metadata.modified().ok(),
+            identity,
+        }
+    }
+
+    pub(crate) fn same_file(&self, other: &Self) -> bool {
+        self.identity == other.identity
+    }
+}
+
+impl StagedInput {
+    pub(crate) fn new(source: PathBuf, metadata: &Metadata) -> Self {
+        let directory = metadata.is_dir();
+        Self {
+            source,
+            directory,
+            size: if directory { 0 } else { metadata.len() },
+            modified: metadata.modified().ok(),
+            mode: permission_bits(metadata, directory),
+            stamp: InputStamp::of(metadata),
+        }
+    }
+
+    /// Whether `metadata` describes the file that was staged, whatever its
+    /// content now.
+    pub(crate) fn same_file(&self, metadata: &Metadata) -> bool {
+        InputStamp::of(metadata).same_file(&self.stamp)
+    }
+
+    /// Whether `metadata` describes the staged version of the file.
+    pub(crate) fn unchanged(&self, metadata: &Metadata) -> bool {
+        InputStamp::of(metadata) == self.stamp
+    }
+}
+
+fn permission_bits(metadata: &Metadata, directory: bool) -> u32 {
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::PermissionsExt;
+        let _ = directory;
+        metadata.permissions().mode() & 0o777
+    }
+    #[cfg(not(unix))]
+    {
+        let base = if directory { 0o755 } else { 0o644 };
+        if metadata.permissions().readonly() {
+            base & !0o222
+        } else {
+            base
+        }
+    }
+}
+
+/// Files and folders from disk staged for the next save.
+#[derive(Clone, Debug, Default, Eq, PartialEq)]
+pub struct StagedFiles {
+    /// New items by archive path. A folder's path ends in `/`.
+    pub added: BTreeMap<Arc<str>, StagedInput>,
+    /// File entries whose content a disk file replaces. Each keeps its place
+    /// in the archive, its name and its comment, and takes the disk file's
+    /// time and permissions.
+    pub replaced: BTreeMap<EntryId, StagedInput>,
+}
+
+impl StagedFiles {
+    pub const fn new() -> Self {
+        Self {
+            added: BTreeMap::new(),
+            replaced: BTreeMap::new(),
+        }
+    }
+
+    pub fn is_empty(&self) -> bool {
+        self.added.is_empty() && self.replaced.is_empty()
+    }
+}
+
+/// No staged files, for edits that add nothing.
+pub static NO_STAGED_FILES: StagedFiles = StagedFiles::new();
+
+/// How a plan treats items that are already in the archive.
+#[derive(Clone, Copy, Debug, Default, Eq, PartialEq, Serialize)]
+#[serde(rename_all = "snake_case")]
+pub enum UpdateMode {
+    /// Add new items and replace files that exist.
+    #[default]
+    AddReplace,
+    /// Add new items, and replace a file only when the disk copy is newer.
+    UpdateNewer,
+    /// Replace files whose disk copy is newer, and add nothing new.
+    Freshen,
+    /// Make one archive folder match one disk folder: add new items,
+    /// replace changed files and delete what the disk folder does not have.
+    Synchronize,
+}
+
+impl UpdateMode {
+    pub const ALL: [Self; 4] = [
+        Self::AddReplace,
+        Self::UpdateNewer,
+        Self::Freshen,
+        Self::Synchronize,
+    ];
+
+    pub const fn name(self) -> &'static str {
+        match self {
+            Self::AddReplace => "add",
+            Self::UpdateNewer => "update",
+            Self::Freshen => "freshen",
+            Self::Synchronize => "sync",
+        }
+    }
+
+    pub fn from_name(name: &str) -> Option<Self> {
+        Self::ALL.into_iter().find(|mode| mode.name() == name)
+    }
+}
+
+#[derive(Clone, Debug)]
+pub struct InputLimits {
+    /// Files and folders the scan may visit, including those it skips.
+    pub max_items: usize,
+    /// The largest file to add or replace. A larger one is skipped.
+    pub max_file_bytes: u64,
+    /// Total size of the files to add or replace.
+    pub max_total_bytes: u64,
+}
+
+impl Default for InputLimits {
+    /// The save verifies every written entry by reading it back, within the
+    /// default stream limits, so a plan does not go past them.
+    fn default() -> Self {
+        let save = super::StreamLimits::default();
+        Self {
+            max_items: 100_000,
+            max_file_bytes: save.max_entry_bytes.min(MAX_CLASSIC_FILE_BYTES),
+            max_total_bytes: save.max_total_bytes,
+        }
+    }
+}
+
+pub struct InputRequest<'a> {
+    /// Files and folders to add. Synchronize takes exactly one folder.
+    pub sources: &'a [PathBuf],
+    /// The archive folder to add into, without a trailing `/`; empty for the
+    /// root. A folder that does not exist yet is created.
+    pub destination: &'a str,
+    pub mode: UpdateMode,
+}
+
+/// An item already in the document: an entry of the opened archive, or a
+/// file or folder staged earlier.
+#[derive(Clone, Debug, Eq, Ord, PartialEq, PartialOrd, Serialize)]
+#[serde(tag = "kind", content = "value", rename_all = "snake_case")]
+pub enum ArchiveItem {
+    Entry(EntryId),
+    Added(#[serde(serialize_with = "shared_str")] Arc<str>),
+    NewFolder(#[serde(serialize_with = "shared_str")] Arc<str>),
+}
+
+fn shared_str<S: serde::Serializer>(value: &Arc<str>, serializer: S) -> Result<S::Ok, S::Error> {
+    serializer.serialize_str(value)
+}
+
+#[derive(Clone, Debug, Eq, PartialEq, Serialize)]
+#[serde(tag = "action", rename_all = "snake_case")]
+pub enum InputAction {
+    Add,
+    /// The disk file replaces the content of this file.
+    Replace {
+        item: ArchiveItem,
+    },
+    /// The folder exists; the items inside it are planned one by one.
+    Merge,
+    /// The archive's copy stays.
+    Keep {
+        reason: KeepReason,
+    },
+    /// Synchronize removes this item, which the disk folder does not have.
+    Delete {
+        item: ArchiveItem,
+    },
+    Skip {
+        reason: InputSkip,
+    },
+}
+
+#[derive(Clone, Copy, Debug, Eq, PartialEq, Serialize)]
+#[serde(rename_all = "snake_case")]
+pub enum KeepReason {
+    /// The disk copy is not newer. Times within two seconds count as equal.
+    NotNewer,
+    /// The disk copy or the archive's copy has no usable time.
+    TimeUnknown,
+    /// Synchronize: the size and time match.
+    Unchanged,
+    /// Synchronize: the folder that would hold it on disk was not read, so
+    /// the item is not deleted.
+    NotCompared,
+}
+
+#[derive(Clone, Debug, Eq, PartialEq, Serialize)]
+#[serde(tag = "kind", rename_all = "snake_case")]
+pub enum InputSkip {
+    /// Links are not followed or stored.
+    Link,
+    /// A device, pipe or socket.
+    Special,
+    /// Freshen adds nothing new.
+    NotInArchive,
+    /// The input does not exist.
+    Missing,
+    Unreadable {
+        reason: String,
+    },
+    /// The disk name is not valid Unicode, so it has no portable ZIP name.
+    NameNotUnicode,
+    NotPortable {
+        reason: String,
+    },
+    /// An archive item has this name in another case.
+    DifferentSpelling {
+        existing: String,
+    },
+    /// A folder in the archive has the file's name.
+    FolderInTheWay,
+    /// A file in the archive has the folder's name.
+    NotAFolder,
+    /// Another input has the same archive name, or one that differs only in
+    /// case or Unicode form.
+    Duplicate,
+    /// Larger than one save adds as a file, in bytes; never above what a
+    /// classic ZIP entry holds.
+    TooLarge {
+        limit: u64,
+    },
+    /// The archive's copy is encrypted; replacing it would drop encryption.
+    Encrypted,
+    /// The archive item with this name is a link or a special file.
+    NotAFile,
+    /// The archive item's name needs a reading decision first.
+    NameUndecided,
+    /// The archive has several items with this name.
+    ArchiveDuplicate,
+}
+
+impl std::fmt::Display for KeepReason {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str(match self {
+            Self::NotNewer => "the archive's copy is as new or newer",
+            Self::TimeUnknown => "a modification time is missing, so the archive's copy stays",
+            Self::Unchanged => "same size and modification time",
+            Self::NotCompared => "its folder on disk was not read, so it is not deleted",
+        })
+    }
+}
+
+impl std::fmt::Display for InputSkip {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        match self {
+            Self::Link => f.write_str("is a link; links are not added"),
+            Self::Special => f.write_str("is a device, pipe or socket"),
+            Self::NotInArchive => f.write_str("is not in the archive, and Freshen only replaces"),
+            Self::Missing => f.write_str("does not exist"),
+            Self::Unreadable { reason } => write!(f, "could not be read ({reason})"),
+            Self::NameNotUnicode => f.write_str("has a name that is not valid Unicode"),
+            Self::NotPortable { reason } => write!(f, "cannot be an archive name: {reason}"),
+            Self::DifferentSpelling { existing } => write!(
+                f,
+                "the archive has {existing} spelled with other case or Unicode form"
+            ),
+            Self::FolderInTheWay => f.write_str("a folder in the archive has this name"),
+            Self::NotAFolder => f.write_str("a file in the archive has this name"),
+            Self::Duplicate => f.write_str("another input has the same archive name"),
+            Self::TooLarge { limit } => {
+                const GIB: u64 = 1 << 30;
+                if limit % GIB == 0 {
+                    write!(
+                        f,
+                        "is larger than {} GiB, the most one save adds as a file",
+                        limit / GIB
+                    )
+                } else {
+                    write!(
+                        f,
+                        "is larger than {limit} bytes, the most one save adds as a file"
+                    )
+                }
+            }
+            Self::Encrypted => f.write_str(
+                "the archive's copy is encrypted, and replacing it would remove the encryption",
+            ),
+            Self::NotAFile => {
+                f.write_str("the archive item with this name is a link or special file")
+            }
+            Self::NameUndecided => {
+                f.write_str("the archive item's name needs a reading decision first")
+            }
+            Self::ArchiveDuplicate => f.write_str("the archive has several items with this name"),
+        }
+    }
+}
+
+impl InputSkip {
+    /// A skip the user should see before adding: the input exists but
+    /// cannot be added as asked. Links, special files and Freshen's new
+    /// files are skipped by policy.
+    pub fn is_problem(&self) -> bool {
+        !matches!(self, Self::Link | Self::Special | Self::NotInArchive)
+    }
+}
+
+#[derive(Clone, Debug, Serialize)]
+pub struct PlannedInput {
+    /// The archive path; a folder's ends in `/`.
+    pub path: String,
+    /// The file or folder on disk. None for a folder the plan creates and
+    /// for an archive item Synchronize deletes or keeps.
+    #[serde(serialize_with = "lossy_path")]
+    pub source: Option<PathBuf>,
+    pub directory: bool,
+    pub size: u64,
+    #[serde(flatten)]
+    pub action: InputAction,
+    #[serde(skip)]
+    staged: Option<StagedInput>,
+}
+
+fn lossy_path<S: Serializer>(path: &Option<PathBuf>, serializer: S) -> Result<S::Ok, S::Error> {
+    match path {
+        Some(path) => serializer.serialize_some(&path.to_string_lossy()),
+        None => serializer.serialize_none(),
+    }
+}
+
+#[derive(Clone, Copy, Debug, Default, Eq, PartialEq, Serialize)]
+pub struct PlanSummary {
+    pub added: usize,
+    pub replaced: usize,
+    pub merged: usize,
+    pub kept: usize,
+    pub deleted: usize,
+    pub skipped: usize,
+    /// Skipped items that are problems rather than policy.
+    pub problems: usize,
+    /// Bytes of the files to add or replace.
+    pub bytes: u64,
+}
+
+#[derive(Clone, Debug, Serialize)]
+pub struct InputPlan {
+    pub mode: UpdateMode,
+    /// The archive folder the items go into, as the archive spells it.
+    pub destination: String,
+    /// Synchronize only: the archive folder that follows the disk folder,
+    /// with a trailing `/`, or empty for the whole archive. Nothing outside
+    /// it changes.
+    pub scope: Option<String>,
+    pub items: Vec<PlannedInput>,
+}
+
+impl InputPlan {
+    pub fn summary(&self) -> PlanSummary {
+        let mut summary = PlanSummary::default();
+        for item in &self.items {
+            match &item.action {
+                InputAction::Add => summary.added += 1,
+                InputAction::Replace { .. } => summary.replaced += 1,
+                InputAction::Merge => summary.merged += 1,
+                InputAction::Keep { .. } => summary.kept += 1,
+                InputAction::Delete { .. } => summary.deleted += 1,
+                InputAction::Skip { reason } => {
+                    summary.skipped += 1;
+                    summary.problems += usize::from(reason.is_problem());
+                }
+            }
+            if item.staged.as_ref().is_some_and(|input| !input.directory) {
+                summary.bytes += item.size;
+            }
+        }
+        summary
+    }
+
+    /// The plan adds, replaces or deletes something.
+    pub fn changes_archive(&self) -> bool {
+        self.items.iter().any(|item| {
+            matches!(
+                item.action,
+                InputAction::Add | InputAction::Replace { .. } | InputAction::Delete { .. }
+            )
+        })
+    }
+
+    /// Items that exist but cannot be added as asked.
+    pub fn problems(&self) -> impl Iterator<Item = &PlannedInput> {
+        self.items.iter().filter(
+            |item| matches!(&item.action, InputAction::Skip { reason } if reason.is_problem()),
+        )
+    }
+
+    /// Apply the plan to staged edits, as one change.
+    pub fn stage(
+        &self,
+        removed: &mut BTreeSet<EntryId>,
+        files: &mut StagedFiles,
+        new_folders: &mut NewFolders,
+    ) {
+        for item in &self.items {
+            match (&item.action, &item.staged) {
+                (InputAction::Add, Some(input)) => {
+                    files
+                        .added
+                        .insert(Arc::from(item.path.as_str()), input.clone());
+                }
+                // A destination folder that does not exist yet.
+                (InputAction::Add, None) => {
+                    new_folders.insert(Arc::from(item.path.as_str()));
+                }
+                (InputAction::Replace { item: target }, Some(input)) => match target {
+                    ArchiveItem::Entry(id) => {
+                        files.replaced.insert(*id, input.clone());
+                    }
+                    ArchiveItem::Added(path) => {
+                        files.added.insert(path.clone(), input.clone());
+                    }
+                    ArchiveItem::NewFolder(_) => {}
+                },
+                (InputAction::Delete { item: target }, _) => match target {
+                    ArchiveItem::Entry(id) => {
+                        removed.insert(*id);
+                        files.replaced.remove(id);
+                    }
+                    ArchiveItem::Added(path) => {
+                        files.added.remove(path);
+                    }
+                    ArchiveItem::NewFolder(path) => {
+                        new_folders.remove(path);
+                    }
+                },
+                _ => {}
+            }
+        }
+    }
+}
+
+/// Plan `request` against the document. Reads the disk but changes nothing.
+/// The plan lists every input with what will happen to it; Synchronize
+/// also lists the archive items it deletes, only inside its scope.
+pub fn plan_inputs(
+    snapshot: &ArchiveSnapshot,
+    edits: ArchiveEdits<'_>,
+    request: &InputRequest<'_>,
+    limits: &InputLimits,
+    cancel: &CancellationToken,
+) -> Result<InputPlan, ArchiveError> {
+    plan_inputs_in(
+        snapshot,
+        edits,
+        request,
+        limits,
+        &TimeZone::system(),
+        cancel,
+    )
+}
+
+pub(super) fn plan_inputs_in(
+    snapshot: &ArchiveSnapshot,
+    edits: ArchiveEdits<'_>,
+    request: &InputRequest<'_>,
+    limits: &InputLimits,
+    zone: &TimeZone,
+    cancel: &CancellationToken,
+) -> Result<InputPlan, ArchiveError> {
+    cancel.check()?;
+    snapshot.require(ArchiveCapability::AddFiles)?;
+    if request.sources.is_empty() {
+        return Err(ArchiveError::Unsupported(
+            "choose at least one file or folder to add".into(),
+        ));
+    }
+    let index = Index::build(snapshot, edits, cancel)?;
+    let mut planner = Planner {
+        index,
+        mode: request.mode,
+        zone,
+        limits,
+        path_limits: ExtractionLimits::default(),
+        cancel,
+        visited: 0,
+        items: Vec::new(),
+        found: BTreeSet::new(),
+        read: BTreeSet::new(),
+    };
+    let destination = planner.destination(request.destination)?;
+    if request.mode == UpdateMode::Synchronize {
+        let [source] = request.sources else {
+            return Err(ArchiveError::Unsupported(
+                "Synchronize takes exactly one folder".into(),
+            ));
+        };
+        let metadata = fs::symlink_metadata(source).map_err(|error| input_error(source, &error))?;
+        if !metadata.is_dir() {
+            return Err(ArchiveError::Unsupported(format!(
+                "Synchronize takes a folder, and {} is not one",
+                source.display()
+            )));
+        }
+        let children = read_children(source).map_err(|error| input_error(source, &error))?;
+        planner.read.insert(portable_collision_key(&destination));
+        planner.visit(&destination, children)?;
+        planner.delete_missing(snapshot, edits, &destination)?;
+    } else {
+        let mut children = Vec::with_capacity(request.sources.len());
+        for source in request.sources {
+            let name = source.file_name().ok_or_else(|| {
+                ArchiveError::Unsupported(format!(
+                    "{} has no file name; choose files or folders inside it",
+                    source.display()
+                ))
+            })?;
+            children.push((name.to_owned(), source.clone()));
+        }
+        planner.visit(&destination, children)?;
+    }
+    let summary_bytes: u64 = planner
+        .items
+        .iter()
+        .filter(|item| item.staged.as_ref().is_some_and(|input| !input.directory))
+        .map(|item| item.size)
+        .sum();
+    if summary_bytes > limits.max_total_bytes {
+        return Err(ArchiveError::LimitExceeded(
+            "total size of the files to add".into(),
+        ));
+    }
+    let plan = InputPlan {
+        mode: request.mode,
+        scope: (request.mode == UpdateMode::Synchronize).then(|| folder_prefix(&destination)),
+        destination,
+        items: planner.items,
+    };
+    check_entry_count(snapshot, edits, &plan)?;
+    Ok(plan)
+}
+
+fn check_entry_count(
+    snapshot: &ArchiveSnapshot,
+    edits: ArchiveEdits<'_>,
+    plan: &InputPlan,
+) -> Result<(), ArchiveError> {
+    let mut count = snapshot.entries.len() - edits.removed.len().min(snapshot.entries.len())
+        + edits.new_folders.len()
+        + edits.files.added.len();
+    for item in &plan.items {
+        match &item.action {
+            InputAction::Add => count += 1,
+            InputAction::Delete { .. } => count = count.saturating_sub(1),
+            _ => {}
+        }
+    }
+    if count > MAX_CLASSIC_ENTRIES {
+        return Err(ArchiveError::LimitExceeded(format!(
+            "the archive would have more than {MAX_CLASSIC_ENTRIES} entries, the classic ZIP limit"
+        )));
+    }
+    Ok(())
+}
+
+fn input_error(source: &Path, error: &io::Error) -> ArchiveError {
+    ArchiveError::InputUnavailable {
+        path: source.to_string_lossy().into_owned(),
+        reason: if error.kind() == io::ErrorKind::NotFound {
+            "does not exist".into()
+        } else {
+            format!("could not be read: {error}")
+        },
+    }
+}
+
+fn read_children(folder: &Path) -> io::Result<Vec<(OsString, PathBuf)>> {
+    let mut children = Vec::new();
+    for entry in fs::read_dir(folder)? {
+        let entry = entry?;
+        children.push((entry.file_name(), entry.path()));
+    }
+    children.sort();
+    Ok(children)
+}
+
+fn join(parent: &str, name: &str) -> String {
+    if parent.is_empty() {
+        name.to_owned()
+    } else {
+        format!("{parent}/{name}")
+    }
+}
+
+fn folder_prefix(folder: &str) -> String {
+    if folder.is_empty() {
+        String::new()
+    } else {
+        format!("{folder}/")
+    }
+}
+
+/// Names that differ only in Unicode form name the same item: macOS file
+/// systems may return the decomposed form of a name the archive stores
+/// composed, or the other way round.
+fn same_spelling(archive: &str, disk: &str) -> bool {
+    archive == disk || archive.nfc().eq(disk.nfc())
+}
+
+fn staged_time(time: Option<SystemTime>) -> ModifiedTime {
+    ModifiedTime {
+        utc_seconds: time.and_then(unix_seconds),
+        dos_seconds: None,
+    }
+}
+
+/// An archive time in seconds since the Unix epoch: the UTC time if the
+/// archive records one, otherwise the MS-DOS fields read in `zone`, as zip
+/// tools read them.
+fn archive_seconds(time: ModifiedTime, zone: &TimeZone) -> Option<i64> {
+    if let Some(seconds) = time.utc_seconds {
+        return Some(seconds);
+    }
+    let civil = TimeZone::UTC.to_datetime(Timestamp::from_second(time.dos_seconds?).ok()?);
+    zone.to_ambiguous_timestamp(civil)
+        .compatible()
+        .ok()
+        .map(Timestamp::as_second)
+}
+
+#[derive(Clone)]
+struct Existing {
+    /// The path as the archive spells it, without a trailing `/`.
+    spelling: String,
+    kind: ExistingKind,
+}
+
+#[derive(Clone)]
+enum ExistingKind {
+    Folder {
+        record: Option<ArchiveItem>,
+    },
+    File {
+        item: ArchiveItem,
+        size: u64,
+        time: ModifiedTime,
+        problem: Option<InputSkip>,
+    },
+}
+
+/// The document's paths and their parent folders, by portable key.
+struct Index(BTreeMap<String, Existing>);
+
+impl Index {
+    fn build(
+        snapshot: &ArchiveSnapshot,
+        edits: ArchiveEdits<'_>,
+        cancel: &CancellationToken,
+    ) -> Result<Self, ArchiveError> {
+        let mut index = Self(BTreeMap::new());
+        for entry in &snapshot.entries {
+            cancel.check()?;
+            if edits.removed.contains(&entry.id) {
+                continue;
+            }
+            let name = effective_name(entry, &edits);
+            let path = name.strip_suffix('/').unwrap_or(name);
+            if path.is_empty() {
+                continue;
+            }
+            let item = ArchiveItem::Entry(entry.id);
+            let kind = if entry.is_directory {
+                ExistingKind::Folder { record: Some(item) }
+            } else {
+                let named =
+                    edits.renamed.contains_key(&entry.id) || edits.utf8.contains_key(&entry.id);
+                let problem = if entry.kind != EntryKind::File {
+                    Some(InputSkip::NotAFile)
+                } else if entry.encrypted {
+                    Some(InputSkip::Encrypted)
+                } else if !named && entry.name.state != NameState::Resolved {
+                    Some(InputSkip::NameUndecided)
+                } else {
+                    None
+                };
+                let (size, time) = match edits.files.replaced.get(&entry.id) {
+                    Some(input) => (input.size, staged_time(input.modified)),
+                    None => (entry.size, entry.modified_time),
+                };
+                ExistingKind::File {
+                    item,
+                    size,
+                    time,
+                    problem,
+                }
+            };
+            index.insert(path, kind);
+        }
+        for folder in edits.new_folders {
+            index.insert(
+                folder.strip_suffix('/').unwrap_or(folder),
+                ExistingKind::Folder {
+                    record: Some(ArchiveItem::NewFolder(folder.clone())),
+                },
+            );
+        }
+        for (path, input) in &edits.files.added {
+            let item = ArchiveItem::Added(path.clone());
+            let kind = if input.directory {
+                ExistingKind::Folder { record: Some(item) }
+            } else {
+                ExistingKind::File {
+                    item,
+                    size: input.size,
+                    time: staged_time(input.modified),
+                    problem: None,
+                }
+            };
+            index.insert(path.strip_suffix('/').unwrap_or(path), kind);
+        }
+        Ok(index)
+    }
+
+    fn insert(&mut self, path: &str, kind: ExistingKind) {
+        for (prefix, leaf) in prefixes(path) {
+            let kind = if leaf {
+                kind.clone()
+            } else {
+                ExistingKind::Folder { record: None }
+            };
+            match self.0.entry(portable_collision_key(prefix)) {
+                Entry::Vacant(slot) => {
+                    slot.insert(Existing {
+                        spelling: prefix.to_owned(),
+                        kind,
+                    });
+                }
+                Entry::Occupied(mut found) => {
+                    let existing = &mut found.get_mut().kind;
+                    match (existing, kind) {
+                        (ExistingKind::Folder { record }, ExistingKind::Folder { record: new }) => {
+                            if record.is_none() {
+                                *record = new;
+                            }
+                        }
+                        (ExistingKind::File { problem, .. }, _) => {
+                            *problem = Some(InputSkip::ArchiveDuplicate);
+                        }
+                        (
+                            existing @ ExistingKind::Folder { .. },
+                            ExistingKind::File {
+                                item, size, time, ..
+                            },
+                        ) => {
+                            *existing = ExistingKind::File {
+                                item,
+                                size,
+                                time,
+                                problem: Some(InputSkip::ArchiveDuplicate),
+                            };
+                        }
+                    }
+                }
+            }
+        }
+    }
+
+    fn get(&self, path: &str) -> Option<&Existing> {
+        self.0.get(&portable_collision_key(path))
+    }
+}
+
+struct Planner<'a> {
+    index: Index,
+    mode: UpdateMode,
+    zone: &'a TimeZone,
+    limits: &'a InputLimits,
+    path_limits: ExtractionLimits,
+    cancel: &'a CancellationToken,
+    visited: usize,
+    items: Vec<PlannedInput>,
+    /// Portable keys of every disk item the scan found, planned or skipped.
+    found: BTreeSet<String>,
+    /// Portable keys of the folders whose contents the scan read.
+    read: BTreeSet<String>,
+}
+
+impl Planner<'_> {
+    /// The destination as the archive spells it. Folders on its path that
+    /// do not exist are planned as new folders.
+    fn destination(&mut self, requested: &str) -> Result<String, ArchiveError> {
+        let requested = requested.strip_suffix('/').unwrap_or(requested);
+        if requested.is_empty() {
+            return Ok(String::new());
+        }
+        if requested.starts_with('/') || requested.contains("//") {
+            return Err(ArchiveError::Unsupported(
+                "enter the destination as a folder path inside the archive".into(),
+            ));
+        }
+        validate_portable_path(0, requested, &self.path_limits).map_err(|error| {
+            ArchiveError::Unsupported(format!(
+                "the destination {requested} cannot be used: {}",
+                path_reason(error)
+            ))
+        })?;
+        let mut resolved = String::new();
+        let mut creating = false;
+        for component in requested.split('/') {
+            let candidate = join(&resolved, component);
+            match self.index.get(&candidate).filter(|_| !creating) {
+                Some(existing) if !same_spelling(&existing.spelling, &candidate) => {
+                    return Err(ArchiveError::Unsupported(format!(
+                        "the archive spells this folder {}",
+                        existing.spelling
+                    )));
+                }
+                Some(Existing {
+                    kind: ExistingKind::File { .. },
+                    spelling,
+                }) => {
+                    return Err(ArchiveError::Unsupported(format!(
+                        "{spelling} is a file in the archive, not a folder"
+                    )));
+                }
+                Some(existing) => resolved = existing.spelling.clone(),
+                None => {
+                    creating = true;
+                    resolved = candidate;
+                    if self.mode != UpdateMode::Freshen {
+                        self.items.push(PlannedInput {
+                            path: format!("{resolved}/"),
+                            source: None,
+                            directory: true,
+                            size: 0,
+                            action: InputAction::Add,
+                            staged: None,
+                        });
+                    }
+                }
+            }
+        }
+        Ok(resolved)
+    }
+
+    /// Plan the disk items `children` as the contents of the archive folder
+    /// `parent`, which is empty for the root.
+    fn visit(
+        &mut self,
+        parent: &str,
+        children: Vec<(OsString, PathBuf)>,
+    ) -> Result<(), ArchiveError> {
+        let mut named = Vec::with_capacity(children.len());
+        for (name, source) in children {
+            self.cancel.check()?;
+            self.visited += 1;
+            if self.visited > self.limits.max_items {
+                return Err(ArchiveError::LimitExceeded(
+                    "number of files and folders to add".into(),
+                ));
+            }
+            match name.to_str() {
+                Some(name) => named.push((join(parent, &name.nfc().collect::<String>()), source)),
+                None => {
+                    let path = join(parent, &name.to_string_lossy());
+                    self.skip(path, source, InputSkip::NameNotUnicode);
+                }
+            }
+        }
+        // Two disk items with one archive name both stay out, whatever
+        // order the file system lists them in.
+        let mut uses = BTreeMap::<String, usize>::new();
+        for (path, _) in &named {
+            *uses.entry(portable_collision_key(path)).or_default() += 1;
+        }
+        for (path, source) in named {
+            let key = portable_collision_key(&path);
+            let duplicate = uses[&key] > 1;
+            self.found.insert(key);
+            if duplicate {
+                self.skip(path, source, InputSkip::Duplicate);
+            } else {
+                self.visit_one(path, source)?;
+            }
+        }
+        Ok(())
+    }
+
+    fn visit_one(&mut self, path: String, source: PathBuf) -> Result<(), ArchiveError> {
+        let metadata = match fs::symlink_metadata(&source) {
+            Ok(metadata) => metadata,
+            Err(error) if error.kind() == io::ErrorKind::NotFound => {
+                self.skip(path, source, InputSkip::Missing);
+                return Ok(());
+            }
+            Err(error) => {
+                let reason = error.to_string();
+                self.skip(path, source, InputSkip::Unreadable { reason });
+                return Ok(());
+            }
+        };
+        let file_type = metadata.file_type();
+        if file_type.is_symlink() {
+            self.skip(path, source, InputSkip::Link);
+            return Ok(());
+        }
+        if let Err(error) = validate_portable_path(0, &path, &self.path_limits) {
+            let reason = path_reason(error);
+            self.skip_with(path, source, &metadata, InputSkip::NotPortable { reason });
+            return Ok(());
+        }
+        if file_type.is_dir() {
+            self.visit_folder(path, source, &metadata)
+        } else if file_type.is_file() {
+            self.visit_file(path, source, &metadata);
+            Ok(())
+        } else {
+            self.skip(path, source, InputSkip::Special);
+            Ok(())
+        }
+    }
+
+    fn visit_folder(
+        &mut self,
+        path: String,
+        source: PathBuf,
+        metadata: &Metadata,
+    ) -> Result<(), ArchiveError> {
+        let (path, action) = match self.index.get(&path) {
+            None if self.mode == UpdateMode::Freshen => {
+                self.skip_with(path, source, metadata, InputSkip::NotInArchive);
+                return Ok(());
+            }
+            None => (path, InputAction::Add),
+            Some(existing) if !same_spelling(&existing.spelling, &path) => {
+                let existing = existing.spelling.clone();
+                self.skip_with(
+                    path,
+                    source,
+                    metadata,
+                    InputSkip::DifferentSpelling { existing },
+                );
+                return Ok(());
+            }
+            Some(Existing {
+                kind: ExistingKind::File { .. },
+                ..
+            }) => {
+                self.skip_with(path, source, metadata, InputSkip::NotAFolder);
+                return Ok(());
+            }
+            Some(existing) => (existing.spelling.clone(), InputAction::Merge),
+        };
+        let children = match read_children(&source) {
+            Ok(children) => children,
+            Err(error) => {
+                let reason = error.to_string();
+                self.skip_with(path, source, metadata, InputSkip::Unreadable { reason });
+                return Ok(());
+            }
+        };
+        self.read.insert(portable_collision_key(&path));
+        let staged =
+            (action == InputAction::Add).then(|| StagedInput::new(source.clone(), metadata));
+        self.items.push(PlannedInput {
+            path: format!("{path}/"),
+            source: Some(source),
+            directory: true,
+            size: 0,
+            action,
+            staged,
+        });
+        self.visit(&path, children)
+    }
+
+    fn visit_file(&mut self, path: String, source: PathBuf, metadata: &Metadata) {
+        let input = StagedInput::new(source.clone(), metadata);
+        let limit = self.limits.max_file_bytes.min(MAX_CLASSIC_FILE_BYTES);
+        if input.size > limit {
+            self.skip_with(path, source, metadata, InputSkip::TooLarge { limit });
+            return;
+        }
+        let (path, action) = match self.index.get(&path) {
+            None if self.mode == UpdateMode::Freshen => {
+                self.skip_with(path, source, metadata, InputSkip::NotInArchive);
+                return;
+            }
+            None => (path, InputAction::Add),
+            Some(existing) if !same_spelling(&existing.spelling, &path) => {
+                let existing = existing.spelling.clone();
+                self.skip_with(
+                    path,
+                    source,
+                    metadata,
+                    InputSkip::DifferentSpelling { existing },
+                );
+                return;
+            }
+            Some(Existing {
+                kind: ExistingKind::Folder { .. },
+                ..
+            }) => {
+                self.skip_with(path, source, metadata, InputSkip::FolderInTheWay);
+                return;
+            }
+            Some(Existing {
+                spelling,
+                kind:
+                    ExistingKind::File {
+                        item,
+                        size,
+                        time,
+                        problem,
+                    },
+            }) => {
+                if let Some(problem) = problem.clone() {
+                    self.skip_with(path, source, metadata, problem);
+                    return;
+                }
+                let action = match self.keep_reason(*time, *size, &input) {
+                    Some(reason) => InputAction::Keep { reason },
+                    None => InputAction::Replace { item: item.clone() },
+                };
+                (spelling.clone(), action)
+            }
+        };
+        let staged =
+            matches!(action, InputAction::Add | InputAction::Replace { .. }).then_some(input);
+        self.items.push(PlannedInput {
+            path,
+            source: Some(source),
+            directory: false,
+            size: metadata.len(),
+            action,
+            staged,
+        });
+    }
+
+    /// Why the archive's copy stays, or `None` to replace it.
+    fn keep_reason(
+        &self,
+        time: ModifiedTime,
+        size: u64,
+        input: &StagedInput,
+    ) -> Option<KeepReason> {
+        let disk = input.modified.and_then(unix_seconds);
+        let archive = archive_seconds(time, self.zone);
+        match self.mode {
+            UpdateMode::AddReplace => None,
+            UpdateMode::UpdateNewer | UpdateMode::Freshen => match (disk, archive) {
+                (Some(disk), Some(archive)) if disk - archive > TIME_PRECISION => None,
+                (Some(_), Some(_)) => Some(KeepReason::NotNewer),
+                _ => Some(KeepReason::TimeUnknown),
+            },
+            UpdateMode::Synchronize => match (disk, archive) {
+                (Some(disk), Some(archive))
+                    if size == input.size && (disk - archive).abs() <= TIME_PRECISION =>
+                {
+                    Some(KeepReason::Unchanged)
+                }
+                _ => None,
+            },
+        }
+    }
+
+    /// Synchronize: plan the deletion of every document item inside
+    /// `folder` that the disk folder does not have. An item whose folder on
+    /// disk was not read stays.
+    fn delete_missing(
+        &mut self,
+        snapshot: &ArchiveSnapshot,
+        edits: ArchiveEdits<'_>,
+        folder: &str,
+    ) -> Result<(), ArchiveError> {
+        let depth = if folder.is_empty() {
+            0
+        } else {
+            folder.split('/').count()
+        };
+        let scope = folder_prefix(folder);
+        let mut planned = Vec::new();
+        let mut consider = |path: &str, directory: bool, size: u64, item: ArchiveItem| {
+            let trimmed = path.strip_suffix('/').unwrap_or(path);
+            if !trimmed.starts_with(&scope) || trimmed.len() == scope.len() {
+                return;
+            }
+            let mut parent = folder;
+            for (prefix, _) in prefixes(trimmed).skip(depth) {
+                if self.found.contains(&portable_collision_key(prefix)) {
+                    parent = prefix;
+                    continue;
+                }
+                let action = if self.read.contains(&portable_collision_key(parent)) {
+                    InputAction::Delete { item }
+                } else {
+                    InputAction::Keep {
+                        reason: KeepReason::NotCompared,
+                    }
+                };
+                planned.push(PlannedInput {
+                    path: path.to_owned(),
+                    source: None,
+                    directory,
+                    size,
+                    action,
+                    staged: None,
+                });
+                return;
+            }
+        };
+        for entry in &snapshot.entries {
+            self.cancel.check()?;
+            if edits.removed.contains(&entry.id) {
+                continue;
+            }
+            let size = edits
+                .files
+                .replaced
+                .get(&entry.id)
+                .map_or(entry.size, |input| input.size);
+            consider(
+                effective_name(entry, &edits),
+                entry.is_directory,
+                size,
+                ArchiveItem::Entry(entry.id),
+            );
+        }
+        for path in edits.new_folders {
+            consider(path, true, 0, ArchiveItem::NewFolder(path.clone()));
+        }
+        for (path, input) in &edits.files.added {
+            consider(
+                path,
+                input.directory,
+                input.size,
+                ArchiveItem::Added(path.clone()),
+            );
+        }
+        planned.sort_by(|a, b| a.path.cmp(&b.path));
+        self.items.extend(planned);
+        Ok(())
+    }
+
+    fn skip(&mut self, path: String, source: PathBuf, reason: InputSkip) {
+        let directory = fs::symlink_metadata(&source).is_ok_and(|metadata| metadata.is_dir());
+        self.items.push(PlannedInput {
+            path: if directory { format!("{path}/") } else { path },
+            source: Some(source),
+            directory,
+            size: 0,
+            action: InputAction::Skip { reason },
+            staged: None,
+        });
+    }
+
+    fn skip_with(&mut self, path: String, source: PathBuf, metadata: &Metadata, reason: InputSkip) {
+        let directory = metadata.is_dir();
+        self.items.push(PlannedInput {
+            path: if directory { format!("{path}/") } else { path },
+            source: Some(source),
+            directory,
+            size: if directory { 0 } else { metadata.len() },
+            action: InputAction::Skip { reason },
+            staged: None,
+        });
+    }
+}
+
+fn path_reason(error: ArchiveError) -> String {
+    match error {
+        ArchiveError::UnsafeEntryPath { reason, .. } => reason,
+        other => other.to_string(),
+    }
+}

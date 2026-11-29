@@ -10,6 +10,7 @@ fn edits<'a>(removed: &'a BTreeSet<EntryId>, renamed: &'a Renames) -> ArchiveEdi
         utf8: &UTF8,
         archive_comment: None,
         new_folders: &crate::archive::editing::NO_NEW_FOLDERS,
+        files: &crate::archive::NO_STAGED_FILES,
     }
 }
 

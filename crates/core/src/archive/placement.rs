@@ -197,7 +197,7 @@ pub(super) fn decide(
 
 /// File system and archive times closer than this are treated as equal: FAT
 /// and MS-DOS times count in steps of two seconds.
-const TIME_PRECISION: i64 = 2;
+pub(super) const TIME_PRECISION: i64 = 2;
 /// The range of real time-zone offsets, which an MS-DOS time does not record.
 const EAST_OF_UTC: i64 = 14 * 3_600;
 const WEST_OF_UTC: i64 = 12 * 3_600;
@@ -221,7 +221,7 @@ pub(super) fn archive_is_newer(time: ModifiedTime, existing: Option<SystemTime>)
     }
 }
 
-fn unix_seconds(time: SystemTime) -> Option<i64> {
+pub(super) fn unix_seconds(time: SystemTime) -> Option<i64> {
     match time.duration_since(UNIX_EPOCH) {
         Ok(after) => i64::try_from(after.as_secs()).ok(),
         Err(before) => i64::try_from(before.duration().as_secs())

@@ -6,6 +6,7 @@ mod editing;
 mod extraction;
 mod filename_decisions;
 mod filename_profiles;
+mod inputs;
 mod integrity;
 mod listing;
 mod names;
@@ -21,8 +22,8 @@ mod provider_tests;
 pub use capabilities::*;
 pub use editing::{
     ArchiveEdits, MAX_ARCHIVE_COMMENT_BYTES, NewFolders, PathPlan, RenameTarget, Renames,
-    check_new_folders, plan_move, plan_new_folder, plan_rename, plan_rename_with_edits,
-    project_names, validate_archive_comment,
+    check_new_folders, check_staged_files, plan_move, plan_new_folder, plan_rename,
+    plan_rename_with_edits, project_names, validate_archive_comment,
 };
 pub use editing::{
     ArchiveEdits as ZipEdits, RenameTarget as ZipRenameTarget, Renames as ZipRenames,
@@ -31,6 +32,11 @@ pub use editing::{
 pub use extraction::*;
 pub use filename_decisions::*;
 pub use filename_profiles::*;
+pub use inputs::{
+    ArchiveItem, InputAction, InputLimits, InputPlan, InputRequest, InputSkip, KeepReason,
+    MAX_CLASSIC_FILE_BYTES, NO_STAGED_FILES, PlanSummary, PlannedInput, StagedFiles, StagedInput,
+    UpdateMode, plan_inputs,
+};
 pub use integrity::{
     CheckedEntry, IntegrityFailure, IntegrityMode, IntegrityReport, inspect_archive,
 };
@@ -214,6 +220,12 @@ pub struct EditReport {
     pub folders_created: usize,
     /// The save replaced or removed the archive comment.
     pub archive_comment_changed: bool,
+    /// Files from disk written as new entries.
+    pub files_added: usize,
+    /// File entries whose content a disk file replaced.
+    pub files_replaced: usize,
+    /// Folders from disk written as directory records.
+    pub folders_added: usize,
     pub entries_retained: usize,
     pub bytes_written: u64,
     pub retained_crc32_verified: bool,
@@ -399,6 +411,12 @@ pub enum ArchiveError {
         reason: String,
         recovery_path: String,
     },
+    /// A file or folder to add is missing, unreadable, or not the version
+    /// that was staged. Nothing was published.
+    InputUnavailable {
+        path: String,
+        reason: String,
+    },
 }
 
 impl fmt::Display for ArchiveError {
@@ -460,6 +478,9 @@ impl fmt::Display for ArchiveError {
             }
             Self::DestinationNotWritable { path, reason } => {
                 write!(f, "cannot replace {path:?}: {reason}")
+            }
+            Self::InputUnavailable { path, reason } => {
+                write!(f, "{path:?} {reason}; nothing was saved")
             }
             Self::SaveNotPublished {
                 reason,

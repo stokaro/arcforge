@@ -448,7 +448,7 @@ fn replacing_saves_report_unchanged_outcomes_and_reject_ambiguous_targets() {
         (
             "list",
             vec!["--in-place"],
-            "delete, rename, move, new-folder, comment and convert-filenames options",
+            "delete, rename, move, new-folder, comment, convert-filenames and update options",
         ),
         ("delete", vec!["--entry", "0"], "or --in-place"),
         (
@@ -1362,7 +1362,7 @@ fn move_rejects_incomplete_or_impossible_requests_before_writing() {
         &["--entry", "0", "--name", "x", "--to", "/", "--in-place"],
     );
     assert_eq!(result.status.code(), Some(2));
-    assert!(String::from_utf8_lossy(&result.stderr).contains("--to is a move option"));
+    assert!(String::from_utf8_lossy(&result.stderr).contains("--to is a move and update option"));
     assert_eq!(fs::read(&source).unwrap(), original);
 }
 
@@ -1414,7 +1414,7 @@ fn new_folder_adds_an_empty_folder_record_or_explains_the_refusal() {
         (vec!["--name", "x"], "--in-place"),
         (
             vec!["--name", "x", "--to", "docs", "--output", never_path],
-            "--to is a move option",
+            "--to is a move and update option",
         ),
         (
             vec!["--name", "x", "--entry", "0", "--output", never_path],
@@ -1466,3 +1466,176 @@ fn new_folder_adds_an_empty_folder_record_or_explains_the_refusal() {
 
 #[path = "archive/extract_into.rs"]
 mod extract_into;
+
+/// `update ARGS... -- ARCHIVE PATHS...`
+fn update(archive: &Path, paths: &[&Path], args: &[&str]) -> Output {
+    Command::new(env!("CARGO_BIN_EXE_arcforge-cli"))
+        .arg("update")
+        .args(args)
+        .arg("--")
+        .arg(archive)
+        .args(paths)
+        .env_remove("DISPLAY")
+        .env_remove("WAYLAND_DISPLAY")
+        .output()
+        .expect("run independent CLI process")
+}
+
+#[test]
+fn update_plans_then_adds_and_replaces_files_from_disk() {
+    let fixture = Fixture::new();
+    let source = fixture.path();
+    fs::write(&source, empty_entries_zip(&["docs/", "docs/a.txt"])).unwrap();
+    let original = fs::read(&source).unwrap();
+    let disk = fixture.0.join("disk");
+    fs::create_dir(&disk).unwrap();
+    fs::write(disk.join("a.txt"), "replacement").unwrap();
+    fs::write(disk.join("new.txt"), "new").unwrap();
+    let paths = [disk.join("a.txt"), disk.join("new.txt")];
+    let paths = paths.iter().map(PathBuf::as_path).collect::<Vec<_>>();
+    let output = fixture.0.join("updated.zip");
+
+    let plan = success(update(
+        &source,
+        &paths,
+        &["--json", "--to", "docs", "--dry-run"],
+    ));
+    assert_eq!(plan["kind"], "update-plan");
+    assert_eq!(plan["data"]["summary"]["added"], 1);
+    assert_eq!(plan["data"]["summary"]["replaced"], 1);
+    assert_eq!(plan["data"]["plan"]["items"][0]["path"], "docs/a.txt");
+    assert_eq!(plan["data"]["plan"]["items"][0]["action"], "replace");
+    let text = update(&source, &paths, &["--to", "docs", "--dry-run"]);
+    assert!(text.status.success());
+    let text = String::from_utf8_lossy(&text.stdout);
+    assert!(text.contains("add      docs/new.txt"), "{text}");
+    assert!(text.contains("1 to add, 1 to replace"), "{text}");
+    assert_eq!(fs::read(&source).unwrap(), original);
+
+    let saved = success(update(
+        &source,
+        &paths,
+        &[
+            "--json",
+            "--to",
+            "/docs",
+            "--output",
+            output.to_str().unwrap(),
+        ],
+    ));
+    assert_eq!(saved["kind"], "update");
+    assert_eq!(saved["data"]["changed"], true);
+    assert_eq!(saved["data"]["report"]["files_added"], 1);
+    assert_eq!(saved["data"]["report"]["files_replaced"], 1);
+    let listed = success(cli("list", &output, &["--json"]));
+    let names = listed["data"]["entries"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|entry| entry["name"]["display"].as_str().unwrap().to_owned())
+        .collect::<Vec<_>>();
+    assert_eq!(names, ["docs/", "docs/a.txt", "docs/new.txt"]);
+    assert_eq!(fs::read(&source).unwrap(), original);
+}
+
+#[test]
+fn update_stops_at_paths_it_cannot_add_unless_told_to_skip_them() {
+    let fixture = Fixture::new();
+    let source = fixture.path();
+    fs::write(&source, empty_entries_zip(&["a.txt"])).unwrap();
+    let disk = fixture.0.join("disk");
+    fs::create_dir(&disk).unwrap();
+    fs::write(disk.join("b.txt"), "b").unwrap();
+    let missing = disk.join("missing.txt");
+    let present = disk.join("b.txt");
+    let paths = [present.as_path(), missing.as_path()];
+    let output = fixture.0.join("skipped.zip");
+    let output_path = output.to_str().unwrap();
+
+    let stopped = update(&source, &paths, &["--output", output_path]);
+    assert_eq!(stopped.status.code(), Some(4));
+    let stderr = String::from_utf8_lossy(&stopped.stderr);
+    assert!(stderr.contains("missing.txt (does not exist)"), "{stderr}");
+    assert!(stderr.contains("nothing was saved"), "{stderr}");
+    assert!(!output.exists());
+    let stopped = update(&source, &paths, &["--json", "--output", output_path]);
+    assert_eq!(stopped.status.code(), Some(4));
+    let error: Value = serde_json::from_slice(&stopped.stderr).unwrap();
+    assert_eq!(error["data"]["error"]["kind"], "input_problems");
+    assert!(!output.exists());
+
+    let saved = success(update(
+        &source,
+        &paths,
+        &["--json", "--skip-problems", "--output", output_path],
+    ));
+    assert_eq!(saved["data"]["report"]["files_added"], 1);
+    assert_eq!(saved["data"]["summary"]["problems"], 1);
+}
+
+#[test]
+fn update_with_nothing_to_change_writes_no_archive() {
+    let fixture = Fixture::new();
+    let source = fixture.path();
+    fs::write(&source, empty_entries_zip(&["a.txt"])).unwrap();
+    let new = fixture.0.join("new.txt");
+    fs::write(&new, "new").unwrap();
+    let output = fixture.0.join("unchanged.zip");
+    let result = update(
+        &source,
+        &[new.as_path()],
+        &["--mode", "freshen", "--output", output.to_str().unwrap()],
+    );
+    assert!(result.status.success());
+    let stdout = String::from_utf8_lossy(&result.stdout);
+    assert!(
+        stdout.starts_with("Nothing to change; no archive was written."),
+        "{stdout}"
+    );
+    assert!(!output.exists());
+}
+
+#[test]
+fn update_rejects_incomplete_or_conflicting_options() {
+    let fixture = Fixture::new();
+    let source = fixture.path();
+    let file = fixture.0.join("file.txt");
+    fs::write(&file, "x").unwrap();
+    let never = fixture.0.join("never.zip");
+    let never = never.to_str().unwrap();
+    for (paths, args, message) in [
+        (vec![], vec!["--output", never], "at least one PATH"),
+        (vec![file.as_path()], vec![], "--in-place or --dry-run"),
+        (
+            vec![file.as_path()],
+            vec!["--dry-run", "--output", never],
+            "--in-place or --dry-run",
+        ),
+        (
+            vec![file.as_path()],
+            vec!["--mode", "merge", "--dry-run"],
+            "--mode must be",
+        ),
+        (
+            vec![file.as_path()],
+            vec!["--entry", "0", "--dry-run"],
+            "--entry is supported",
+        ),
+    ] {
+        let result = update(&source, &paths, &args);
+        assert_eq!(result.status.code(), Some(2), "{args:?}");
+        let stderr = String::from_utf8_lossy(&result.stderr);
+        assert!(stderr.contains(message), "{args:?}: {stderr}");
+    }
+    let result = cli(
+        "move",
+        &source,
+        &["--entry", "0", "--to", "/", "--mode", "add", "--in-place"],
+    );
+    assert_eq!(result.status.code(), Some(2));
+    assert!(
+        String::from_utf8_lossy(&result.stderr)
+            .contains("--mode and --skip-problems are update options")
+    );
+    assert!(!Path::new(never).exists());
+}

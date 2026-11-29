@@ -2,6 +2,7 @@
 //! iterator. The small header reads retain original evidence and validate the
 //! allocation/range boundaries; the dependency owns ZIP metadata and decoding.
 
+mod added;
 mod file_metadata;
 mod headers;
 mod io;
@@ -54,6 +55,7 @@ const EDITING: &[ArchiveCapability] = &[
     ArchiveCapability::Rename,
     ArchiveCapability::EditComment,
     ArchiveCapability::NewFolder,
+    ArchiveCapability::AddFiles,
     ArchiveCapability::ConvertFilenames,
     ArchiveCapability::SaveCopy,
     ArchiveCapability::ReplaceArchive,

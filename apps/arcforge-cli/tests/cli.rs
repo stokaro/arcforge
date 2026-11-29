@@ -44,6 +44,7 @@ fn doctor_reports_supported_archive_operations() {
             "new_folder",
             "edit_comment",
             "test",
+            "add_files",
             "hash"
         ])
     );
