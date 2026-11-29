@@ -15,6 +15,9 @@ const DEFAULT_NAME: &str = "New folder";
 #[cfg(not(any(target_os = "macos", target_os = "windows")))]
 const DEFAULT_NAME: &str = "Untitled Folder";
 
+/// The inspector note for a selected folder that is staged but not saved.
+pub(super) const NEW_FOLDER_NOTE: &str = "Not saved yet. Save adds this folder to the archive.";
+
 fn numbered(number: usize) -> String {
     if cfg!(target_os = "windows") {
         format!("{DEFAULT_NAME} ({number})")

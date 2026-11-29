@@ -3441,9 +3441,13 @@ impl ArchiveWorkspace {
                 inspector_property(ui, "Items", &totals.entries.to_string());
             }
             ui.add_space(12.0);
-            ui.small(
-                "This folder is inferred from entry paths. Extraction includes its descendants.",
-            );
+            if document.edits.new_folders().contains(folder.as_str()) {
+                ui.small(new_folder::NEW_FOLDER_NOTE);
+            } else {
+                ui.small(
+                    "This folder is inferred from entry paths. Extraction includes its descendants.",
+                );
+            }
         } else {
             centered_heading(ui, "Archive info");
             ui.add_space(22.0);

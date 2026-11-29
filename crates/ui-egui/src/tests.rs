@@ -4693,6 +4693,34 @@ mod new_folder {
     }
 
     #[test]
+    fn the_inspector_says_a_new_folder_is_not_saved_yet() {
+        let fixture = Fixture::new(b"unused.txt");
+        let context = egui::Context::default();
+        let mut workspace = moving_workspace(&fixture, &context);
+        let size = egui::vec2(1400.0, 1100.0);
+        let inferred =
+            "This folder is inferred from entry paths. Extraction includes its descendants.";
+        workspace.selected_folder = Some("Docs/".into());
+        native_workspace_frame(&context, &mut workspace, size, 0, vec![]);
+        let output = native_workspace_frame(&context, &mut workspace, size, 1, vec![]);
+        assert!(painted_text_rect(&output, inferred).is_some());
+        assert!(painted_text_rect(&output, super::super::new_folder::NEW_FOLDER_NOTE).is_none());
+
+        workspace.selected_folders = BTreeSet::from(["Docs/".to_owned()]);
+        new_folder(&mut workspace, &context);
+        workspace.inline_rename = None;
+        let (first, _) = default_names();
+        assert_eq!(
+            workspace.selected_folder.as_deref(),
+            Some(format!("Docs/{first}/").as_str())
+        );
+        native_workspace_frame(&context, &mut workspace, size, 2, vec![]);
+        let output = native_workspace_frame(&context, &mut workspace, size, 3, vec![]);
+        assert!(painted_text_rect(&output, super::super::new_folder::NEW_FOLDER_NOTE).is_some());
+        assert!(painted_text_rect(&output, inferred).is_none());
+    }
+
+    #[test]
     fn new_folder_waits_while_the_source_has_changed() {
         let fixture = Fixture::new(b"unused.txt");
         let context = egui::Context::default();
