@@ -233,6 +233,9 @@ impl Session {
                             pressed: false,
                             modifiers: egui::Modifiers::NONE,
                         });
+                        // Leave the rows so no hover tooltip covers the result.
+                        self.pending_input
+                            .push_back(egui::Event::PointerMoved(egui::pos2(2.0, 2.0)));
                     }
                     if Scene::ALL[self.scene_index] == Scene::EntryMenu {
                         egui::Popup::close_all(context);
