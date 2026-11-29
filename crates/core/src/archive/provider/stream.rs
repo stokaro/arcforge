@@ -97,7 +97,7 @@ impl ZipStream<'_> {
                 .ok()
                 .and_then(|index| source.records.get(index))
                 .ok_or(ArchiveError::EntryNotFound(entry_id))?;
-            check_streamable(record)?;
+            check_streamable(record, false)?;
             let local = validate_local(
                 &mut self.reader,
                 record,
@@ -120,7 +120,9 @@ impl ZipStream<'_> {
 
     /// Copy a complete regular file, or verify an empty directory with a sink.
     /// Every error poisons the session. No later call can report success after a
-    /// failed CRC, cancellation, source conflict or sink write.
+    /// failed CRC, cancellation, source conflict or sink write, unless a test
+    /// clears an entry's own damage with `resume_after_entry_error`;
+    /// extraction never does.
     pub fn copy_entry(
         &mut self,
         entry_id: EntryId,
@@ -130,11 +132,48 @@ impl ZipStream<'_> {
         if let Some(error) = &self.failure {
             return Err(error.clone());
         }
-        let result = self.copy_entry_inner(entry_id, sink, progress);
+        let result = self.copy_entry_inner(entry_id, sink, progress, false);
         if let Err(error) = &result {
             self.failure = Some(error.clone());
         }
         result
+    }
+
+    /// Read an entry, or a link's target, to its end to check it. Errors
+    /// poison the session as in `copy_entry`.
+    pub fn verify_entry(
+        &mut self,
+        entry_id: EntryId,
+        sink: &mut dyn Write,
+        progress: &mut dyn FnMut(StreamProgress),
+    ) -> Result<StreamedEntry, ArchiveError> {
+        if let Some(error) = &self.failure {
+            return Err(error.clone());
+        }
+        let result = self.copy_entry_inner(entry_id, sink, progress, true);
+        if let Err(error) = &result {
+            self.failure = Some(error.clone());
+        }
+        result
+    }
+
+    /// Clear a failure that concerned only the failed entry's own data.
+    /// The next entry seeks to its own header, which is validated again
+    /// with the source identity before its data is read.
+    pub fn resume_after_entry_error(&mut self) -> bool {
+        match &self.failure {
+            None => true,
+            Some(ArchiveError::InvalidArchive(_) | ArchiveError::Unsupported(_)) => {
+                let failure = self.failure.take();
+                if self.check().is_ok() {
+                    true
+                } else {
+                    self.failure = failure;
+                    false
+                }
+            }
+            Some(_) => false,
+        }
     }
 
     /// Observed work, including bytes accepted by a sink before an error.
@@ -168,12 +207,13 @@ impl ZipStream<'_> {
         entry_id: EntryId,
         sink: &mut dyn Write,
         progress: &mut dyn FnMut(StreamProgress),
+        links: bool,
     ) -> Result<StreamedEntry, ArchiveError> {
         self.check()?;
         let source = self.source;
         let record = source.record(entry_id)?;
         let raw = &record.raw;
-        check_streamable(record)?;
+        check_streamable(record, links)?;
         if self.entries >= self.limits.max_entries {
             return Err(ArchiveError::LimitExceeded("streamed entry count".into()));
         }
@@ -344,6 +384,19 @@ impl EntryStream for ZipStream<'_> {
         self.copy_entry(entry, sink, progress)
     }
 
+    fn verify_entry(
+        &mut self,
+        entry: EntryId,
+        sink: &mut dyn Write,
+        progress: &mut dyn FnMut(StreamProgress),
+    ) -> Result<StreamedEntry, ArchiveError> {
+        self.verify_entry(entry, sink, progress)
+    }
+
+    fn resume_after_entry_error(&mut self) -> bool {
+        self.resume_after_entry_error()
+    }
+
     fn totals(&self) -> StreamTotals {
         self.totals()
     }
@@ -357,10 +410,13 @@ impl EntryStream for ZipStream<'_> {
     }
 }
 
-pub(super) fn check_streamable(record: &ProviderRecord) -> Result<(), ArchiveError> {
+/// Whether a stream can read the entry: a file, an empty directory, or,
+/// for a test with `links`, a symbolic link's target.
+pub(super) fn check_streamable(record: &ProviderRecord, links: bool) -> Result<(), ArchiveError> {
     let raw = &record.raw;
     match entry_kind(record) {
         EntryKind::File => {}
+        EntryKind::Symlink if links => {}
         EntryKind::Directory if raw.size == 0 => {}
         EntryKind::Directory => {
             return Err(ArchiveError::Unsupported(

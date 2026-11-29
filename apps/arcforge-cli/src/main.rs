@@ -125,16 +125,18 @@ and checks each retained payload before publishing the new ZIP.
 Test reads every selected entry to its end and checks its size and CRC32; it goes on
 past damaged entries. hash digests uncompressed file contents, not the ZIP file; use
 sha256sum on the ZIP itself for that. A digest identifies bytes, not who made them.
-test and hash print their report to stdout whatever the outcome.
+test and hash print their report to stdout whatever the outcome, except that a
+digest that differs from --expect exits 4 with a hash_mismatch error.
 
 Exit codes: 0 success, 1 output error, 2 invalid usage, 3 operation not implemented,
 4 archive operation failed or cancelled. A file that does not open exits with
 5 empty, 6 not an archive, 7 a format this build does not read, 8 incomplete
 (--scan-entries may list it) or 9 damaged (--scan-entries may list it).
-test and hash exit with 10 when an entry is damaged or a digest differs, 11 when
+test and hash exit with 10 when an entry is damaged or a listed digest differs, 11 when
 nothing is damaged but some entries could not be checked (encrypted, unsupported,
 missing from the archive, or a listing from --scan-entries, which no directory
-confirms), and 12 when a limit stopped them first.
+confirms) or hash had to leave a path out of its list, and 12 when a limit
+stopped them first.
 No interactive prompts or stdin reads.
 ";
 
@@ -1087,7 +1089,8 @@ fn conflict_choice(value: &str) -> Result<ConflictChoice, String> {
     })
 }
 
-/// Read a comment file without loading more than the end record can hold.
+/// Read a checksum list for `hash --check`, refusing one past the size
+/// limit before it is all in memory.
 fn read_checksum_file(path: &Path) -> Result<Vec<ListedChecksum>, String> {
     use std::io::Read;
     let mut bytes = Vec::new();
@@ -1098,6 +1101,7 @@ fn read_checksum_file(path: &Path) -> Result<Vec<ListedChecksum>, String> {
     parse_checksum_list(&text).map_err(|error| format!("--check {}: {error}", path.display()))
 }
 
+/// Read a comment file without loading more than the end record can hold.
 fn read_comment_file(path: &Path) -> Result<String, String> {
     use std::io::Read;
     let mut bytes = Vec::new();

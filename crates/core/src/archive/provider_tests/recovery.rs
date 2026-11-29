@@ -438,3 +438,163 @@ fn a_record_lookalike_inside_the_data_does_not_end_the_entry() {
     assert_eq!(preview(&snapshot, 0).bytes, data);
     assert_eq!(snapshot.entries[1].name.display, "next.txt");
 }
+
+/// A sink that takes longer than the time limit over its first write.
+struct SlowSink {
+    written: u64,
+    delay: Option<Duration>,
+}
+
+impl Write for SlowSink {
+    fn write(&mut self, bytes: &[u8]) -> std::io::Result<usize> {
+        if let Some(delay) = self.delay.take() {
+            std::thread::sleep(delay);
+        }
+        self.written += bytes.len() as u64;
+        Ok(bytes.len())
+    }
+
+    fn flush(&mut self) -> std::io::Result<()> {
+        Ok(())
+    }
+}
+
+#[test]
+fn reading_a_recovered_entry_stops_at_the_time_limit() {
+    let large = vec![b'r'; 200 * 1024];
+    let fixture = zip_fixture(
+        &[
+            EntryFixture::stored(b"small.txt", b"small"),
+            EntryFixture::stored(b"large.bin", &large),
+        ],
+        b"",
+    );
+    let file = TempArchive::new(&fixture.bytes[..fixture.central_offset]);
+    let snapshot = scan(&file.path).unwrap();
+
+    // A preview with no time left is a limit, not damage.
+    let limits = ArchiveLimits {
+        operation_timeout: Duration::ZERO,
+        ..ArchiveLimits::default()
+    };
+    assert_eq!(
+        preview_entry(&snapshot, 0, &limits, &CancellationToken::new()).unwrap_err(),
+        ArchiveError::LimitExceeded("preview time".into())
+    );
+
+    // Extraction checks the time between chunks: the first write outlasts
+    // the limit, so the rest of the entry is never read. The limit is long
+    // enough that a busy machine still reaches the first write in time.
+    let limits = StreamLimits {
+        operation_timeout: Duration::from_millis(500),
+        ..StreamLimits::default()
+    };
+    let mut stream = begin_stream(&snapshot, &limits, &CancellationToken::new()).unwrap();
+    let mut sink = SlowSink {
+        written: 0,
+        delay: Some(Duration::from_millis(700)),
+    };
+    assert_eq!(
+        stream.copy_entry(1, &mut sink, &mut |_| {}).unwrap_err(),
+        ArchiveError::LimitExceeded("extraction time".into())
+    );
+    assert!(
+        sink.written > 0 && sink.written < large.len() as u64,
+        "{} bytes written",
+        sink.written
+    );
+    // A limit is not an entry's own damage: the stream stays stopped.
+    assert!(!stream.resume_after_entry_error());
+    assert!(matches!(
+        stream.copy_entry(
+            0,
+            &mut SlowSink {
+                written: 0,
+                delay: None
+            },
+            &mut |_| {}
+        ),
+        Err(ArchiveError::LimitExceeded(_))
+    ));
+}
+
+#[test]
+fn a_recovered_entry_over_the_output_limits_is_refused_before_any_write() {
+    let fixture = zip_fixture(
+        &[
+            EntryFixture::stored(b"first.bin", &[b'1'; 3000]),
+            EntryFixture::stored(b"second.bin", &[b'2'; 3000]),
+        ],
+        b"",
+    );
+    let file = TempArchive::new(&fixture.bytes[..fixture.central_offset]);
+    let snapshot = scan(&file.path).unwrap();
+
+    // The total limit holds the first entry but not both: the second is
+    // refused by its declared size, with nothing written.
+    let limits = StreamLimits {
+        max_total_bytes: 5999,
+        ..StreamLimits::default()
+    };
+    let mut stream = begin_stream(&snapshot, &limits, &CancellationToken::new()).unwrap();
+    let mut first = SlowSink {
+        written: 0,
+        delay: None,
+    };
+    stream.copy_entry(0, &mut first, &mut |_| {}).unwrap();
+    assert_eq!(first.written, 3000);
+    let mut second = SlowSink {
+        written: 0,
+        delay: None,
+    };
+    assert_eq!(
+        stream.copy_entry(1, &mut second, &mut |_| {}).unwrap_err(),
+        ArchiveError::LimitExceeded("cumulative streamed output bytes".into())
+    );
+    assert_eq!(second.written, 0);
+    assert_eq!(stream.totals().bytes_written, 3000);
+
+    // The limit for one entry is checked the same way.
+    let limits = StreamLimits {
+        max_entry_bytes: 2999,
+        ..StreamLimits::default()
+    };
+    let mut stream = begin_stream(&snapshot, &limits, &CancellationToken::new()).unwrap();
+    let mut sink = SlowSink {
+        written: 0,
+        delay: None,
+    };
+    assert_eq!(
+        stream.copy_entry(0, &mut sink, &mut |_| {}).unwrap_err(),
+        ArchiveError::LimitExceeded("per-entry streamed output bytes".into())
+    );
+    assert_eq!(sink.written, 0);
+}
+
+/// A reader whose reads fail as the system's do.
+struct FailingRead;
+
+impl std::io::Read for FailingRead {
+    fn read(&mut self, _: &mut [u8]) -> std::io::Result<usize> {
+        Err(std::io::Error::from_raw_os_error(5))
+    }
+}
+
+#[test]
+fn a_failed_read_is_not_taken_for_damage() {
+    // The decoder's own complaint has no system error code; a failed read
+    // of the file has one. Only the first is damage in the entry.
+    let mut chunk = [0_u8; 16];
+    let decoder = std::io::Read::read(
+        &mut flate2::read::DeflateDecoder::new(&[0x07_u8, 0, 0][..]),
+        &mut chunk,
+    )
+    .unwrap_err();
+    assert_eq!(decoder.raw_os_error(), None);
+    let system = std::io::Read::read(
+        &mut flate2::read::DeflateDecoder::new(FailingRead),
+        &mut chunk,
+    )
+    .unwrap_err();
+    assert_eq!(system.raw_os_error(), Some(5));
+}

@@ -32,35 +32,35 @@ disclosure for it. The harness captured the window with its sheet by window
 ID and answered Cancel.
 
 On Windows the alert is a TaskDialog owned by the ArcForge window: the
-caption "ArcForge", the question as the main instruction, the explanation
+caption "ArcForge", the error icon (#191), the question as the main
+instruction, the explanation
 below it, Scan for entries and Open file location as buttons, Cancel, and
 the technical reason under See details. The harness read the buttons through
 UI Automation (control IDs 100, 101 and 2, the `IDCANCEL` button), captured
 the dialog with its frame from the desktop and pressed Cancel with
 `TDM_CLICK_BUTTON`.
 
-On Linux the alert is a zenity 4 question, a direct child process of
-ArcForge: the question is the heading, and the buttons read Cancel, Show in
-Folder and Scan for Entries from left to right, with the action at the
-trailing edge as the GNOME guidelines place it. zenity draws its own title
+On Linux the alert is a zenity 4 dialog, a direct child process of
+ArcForge, with zenity's error icon (#200): the question is the heading, and
+the buttons read Cancel, Show in Folder and Scan for Entries from left to
+right, with the action at the trailing edge as the GNOME guidelines place
+it. zenity draws its own title
 and buttons, so the image has no window manager frame. The harness closed it
 with `WM_DELETE_WINDOW`, which ArcForge reads as Cancel.
 
-Known differences from the platform guidelines: the Windows dialog in
-these captures has no icon (since #191 it shows the error icon, as the
-[test alert captures](../archive-test/README.md) show); zenity shows a
-question icon, gives no button the suggested
-style and opens away from the ArcForge window, since it has no transient
-parent (#172); on macOS and Linux the technical reason is in the error bar,
+Known differences from the platform guidelines: zenity gives no button the
+suggested style and opens away from the ArcForge window, since it has no
+transient parent (#172); on macOS and Linux the technical reason is in the error bar,
 not in the alert.
 
 ## Capture details
 
 The PNGs came from
-[native CI run 46301706067](https://github.com/stokaro/arcforge/actions/runs/46301706067),
-which built the PR #187 merge commit `d4af845`. Its tree, `03f8020`, is the
+[native CI run 46310420220](https://github.com/stokaro/arcforge/actions/runs/46310420220),
+which built the PR #202 merge commit `84e10ee`. Its tree, `3c01cae`, is the
 tree of PR head
-[`07e8ab5`](https://github.com/stokaro/arcforge/tree/07e8ab5af7d3d77e092f95f2d5f14350216483e9).
+[`67df744`](https://github.com/stokaro/arcforge/tree/67df7448598b52380ec321c4902f27bfc4a510e9).
+They replace the captures from #187, taken before the alerts had icons.
 The same run captured Windows ARM64, Linux ARM64 and macOS on x86_64 with
 the same layout. Each platform folder has a `capture-provenance.json` with
 the runner image, fixture hashes, window and process IDs, button evidence
@@ -69,7 +69,7 @@ and image hash.
 | Platform | Captured area | Renderer |
 | --- | --- | --- |
 | macOS 26.7.2, ARM64 | 1280 × 884 pixels, 1×, light. AppKit window with its toolbar, traffic lights and alert sheet | Glow with the native AppKit shell |
-| Windows x64 | 479 × 174 pixels, 96 DPI, light. The TaskDialog with its native frame, copied from the desktop | Glow; the dialog is comctl32 v6 |
+| Windows x64 | 479 × 189 pixels, 96 DPI, light. The TaskDialog with its native frame, copied from the desktop | Glow; the dialog is comctl32 v6 |
 | Linux x64 | 560 × 236 pixels, light. The zenity window, client-side decorated | Glow; the dialog is zenity 4 on Openbox under Xvfb |
 
 ## Reproduce

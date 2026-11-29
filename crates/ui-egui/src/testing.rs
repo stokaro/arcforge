@@ -2,7 +2,7 @@
 //! (#45, #190). The test runs on the archive worker like an extraction,
 //! writes nothing and can be cancelled. Its result belongs to the document
 //! generation it tested: opening, reverting or saving another version drops
-//! it, and so does a change to the file.
+//! it, and so do a staged edit and a change to the file.
 //!
 //! A test that finds nothing wrong only says so in the status bar. Damaged
 //! or unchecked entries, or a test that stopped early, are reported in a
@@ -296,6 +296,13 @@ impl ArchiveWorkspace {
         if !self.toolbar_state().can_test {
             return;
         }
+        // One test alert at a time. zenity's window does not block the
+        // ArcForge window, so the command stays available and says what it
+        // waits for; a second alert would orphan the first.
+        if self.testing.alert.is_some() {
+            self.status = "Close the alert about the last test to test again.".into();
+            return;
+        }
         let Some(document) = self.document.clone() else {
             return;
         };
@@ -399,6 +406,16 @@ impl ArchiveWorkspace {
         }
     }
 
+    /// What the waiting alert reports and would select.
+    #[cfg(test)]
+    pub(super) fn test_finding(&self) -> Option<Finding> {
+        match self.testing.alert.as_ref()? {
+            AlertStage::Ask(finding) | AlertStage::Asking { finding, .. } => {
+                Some((**finding).clone())
+            }
+        }
+    }
+
     /// The test alert has been presented and has not closed yet.
     #[cfg(feature = "native-capture")]
     pub(super) fn test_alert_on_screen(&self) -> bool {
@@ -450,7 +467,8 @@ impl ArchiveWorkspace {
     /// outline so they show.
     pub(super) fn select_tested(&mut self, finding: &Finding, context: &egui::Context) {
         if finding.generation != self.generation || self.document.is_none() {
-            self.status = "The test result is out of date: the archive was opened again.".into();
+            self.status =
+                "The test result no longer applies: the archive was edited or opened again.".into();
             return;
         }
         if !self.workspace_idle() {

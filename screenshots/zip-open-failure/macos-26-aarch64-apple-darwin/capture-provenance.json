@@ -1,17 +1,17 @@
 {
   "target": "aarch64-apple-darwin",
-  "source_commit": "d4af845162531c93a06594b9dee03fb1dbfd12e0",
-  "github_actions_run": 46301706067,
+  "source_commit": "84e10eeb71d8ed0d54c67a0282cc6e1b2740010d",
+  "github_actions_run": 46310420220,
   "source_dirty": false,
-  "capture_run_sha256": "d3811e3619123e81ada9daedfe68e63c8cdd224b9e29593cdbf313bd5566ef2e",
+  "capture_run_sha256": "283e8471d0a5d082a35efad8cef958ee99040f45a83c0e649c1fef1826baf6a9",
   "runtime": {
     "architecture": "aarch64",
     "environment": {
       "ARCFORGE_CAPTURE_DISPLAY": "GitHub-hosted macOS 26 native desktop session",
       "GITHUB_ACTIONS": "true",
       "GITHUB_RUN_ATTEMPT": "1",
-      "GITHUB_RUN_ID": "46301706067",
-      "GITHUB_SHA": "d4af845162531c93a06594b9dee03fb1dbfd12e0",
+      "GITHUB_RUN_ID": "46310420220",
+      "GITHUB_SHA": "84e10eeb71d8ed0d54c67a0282cc6e1b2740010d",
       "ImageOS": "macos26",
       "ImageVersion": "20261123.0526.1",
       "RUNNER_ARCH": "ARM64",
@@ -38,7 +38,7 @@
     "profile": "debug",
     "release_bundle": false
   },
-  "binary_sha256": "2d470cff73e8ac4d7bc4d6792e75998ad80ddab8352f4ce9070a4d839da0de0d",
+  "binary_sha256": "d0acb9d4d232a86952c59789e7fd76314bccd16f790d7fe740eb78e3d6c18980",
   "fixture": {
     "file": "workspace-demo.zip",
     "generator": "scripts/generate_ui_fixture.py --images",
@@ -57,9 +57,9 @@
     {
       "file": "01-incomplete-download-alert.png",
       "scene": "45-open-failure-alert",
-      "metadata_sha256": "14fbc82a58bb793c8a0a34b9ab80ba6b88e867aa3320078b4a7d0d0601d617e0",
+      "metadata_sha256": "0780495a32ca74f58b7fcc352887ab1d6b38b0b2e606fc4eb81e4292097c5098",
       "sha256": "6ff7f25c8692910cb1090a707a0bc82b10cb2a287a46a2e9885c04cb4ccc0a35",
-      "process_id": 2393,
+      "process_id": 3192,
       "capture_api": "/usr/sbin/screencapture -x -o -l",
       "capture_kind": "native-window",
       "native_window_chrome": true,

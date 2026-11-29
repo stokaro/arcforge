@@ -1814,14 +1814,14 @@ fn entry_hash_is_withheld_if_source_changes_after_reading_the_payload() {
     let file = TempArchive::new(&fixture.bytes);
     let snapshot = file.open();
     let modified = fs::metadata(&file.path).unwrap().modified().unwrap();
-    let result = inspect_archive(
+    let result = test_archive(
         &snapshot,
         &BTreeSet::from([0]),
         IntegrityMode::Sha256,
         &StreamLimits::default(),
         &CancellationToken::new(),
         &mut |progress| {
-            if progress.entry_bytes_written == 4 {
+            if progress.bytes_done == 4 && progress.entries_done == 0 {
                 let mut writer = File::options().write(true).open(&file.path).unwrap();
                 writer.seek(SeekFrom::End(-1)).unwrap();
                 writer.write_all(b"X").unwrap();
@@ -1831,10 +1831,8 @@ fn entry_hash_is_withheld_if_source_changes_after_reading_the_payload() {
             }
         },
     );
-    let failure = result.unwrap_err();
-    assert_eq!(failure.entries_completed, 1);
-    assert_eq!(failure.entry_id, None);
-    assert_eq!(failure.error, ArchiveError::SourceChanged);
+    // No digest is released for a file that changed while it was read.
+    assert_eq!(result.unwrap_err(), ArchiveError::SourceChanged);
 }
 
 #[test]

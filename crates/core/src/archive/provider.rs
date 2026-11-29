@@ -453,7 +453,7 @@ impl ArchiveSession for SourceState {
         let record = self.record(id)?;
         match access {
             EntryAccess::Preview => check_previewable(record),
-            EntryAccess::Extract => stream::check_streamable(record),
+            EntryAccess::Extract => stream::check_streamable(record, false),
         }
     }
 
@@ -515,7 +515,7 @@ impl ArchiveSession for SourceState {
             ));
         }
         let record = self.record(id)?;
-        stream::check_streamable(record).map_err(|error| entry_edit_error(id, error))?;
+        stream::check_streamable(record, false).map_err(|error| entry_edit_error(id, error))?;
         if record.raw.flags() & !(0x0800 | 0x000e) != 0 {
             return Err(ArchiveError::Unsupported(format!(
                 "entry {id} uses ZIP flags that cannot be saved",
@@ -544,7 +544,7 @@ impl ArchiveSession for SourceState {
             ));
         }
         let record = self.record(id)?;
-        stream::check_streamable(record).map_err(|error| entry_edit_error(id, error))?;
+        stream::check_streamable(record, false).map_err(|error| entry_edit_error(id, error))?;
         if record.raw.flags() & !(0x0800 | 0x000e) != 0 {
             return Err(ArchiveError::Unsupported(format!(
                 "entry {id} uses ZIP flags that cannot be saved",

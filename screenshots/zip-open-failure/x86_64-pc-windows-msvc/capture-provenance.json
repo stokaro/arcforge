@@ -1,9 +1,9 @@
 {
   "target": "x86_64-pc-windows-msvc",
-  "source_commit": "d4af845162531c93a06594b9dee03fb1dbfd12e0",
-  "github_actions_run": 46301706067,
+  "source_commit": "84e10eeb71d8ed0d54c67a0282cc6e1b2740010d",
+  "github_actions_run": 46310420220,
   "source_dirty": false,
-  "capture_run_sha256": "b3455e819ecfb9b24ee62787e48478ae7aa3b42e971efb83137df5870c3eb132",
+  "capture_run_sha256": "b02b5b13b3d9a16ba8ccab7f90fe88c90fc2776fcf1fc5d5809dd918d99eae23",
   "runtime": {
     "architecture": "x86_64",
     "environment": {
@@ -16,8 +16,8 @@
       "ARCFORGE_CAPTURE_GL_SOURCE_COMMIT": "73f7cfb6d2ec725d1c036c33eba62f420f87818e",
       "GITHUB_ACTIONS": "true",
       "GITHUB_RUN_ATTEMPT": "1",
-      "GITHUB_RUN_ID": "46301706067",
-      "GITHUB_SHA": "d4af845162531c93a06594b9dee03fb1dbfd12e0",
+      "GITHUB_RUN_ID": "46310420220",
+      "GITHUB_SHA": "84e10eeb71d8ed0d54c67a0282cc6e1b2740010d",
       "ImageOS": "win25-vs2026",
       "ImageVersion": "20261123.321.1",
       "RUNNER_ARCH": "X64",
@@ -44,7 +44,7 @@
     "profile": "debug",
     "release_bundle": false
   },
-  "binary_sha256": "f8db83d86e2577d6c19c205225fe7afd78b4bde09a8675012c6f8fea7e42c5de",
+  "binary_sha256": "d73804e298db66cd07481518651af27308743438b8b547fdc8f1ce9ac85e49c1",
   "fixture": {
     "file": "workspace-demo.zip",
     "generator": "scripts/generate_ui_fixture.py --images",
@@ -63,9 +63,9 @@
     {
       "file": "01-incomplete-download-alert.png",
       "scene": "45-open-failure-alert",
-      "metadata_sha256": "489c01e339e5e9f311aa6d93d6091f8f9fff9c01ba00401ce437baf6883245f0",
-      "sha256": "7cc277f6dd87fe7d9f27663fb2a061110f599b086bf06a6eab7ef23fd8c18d8d",
-      "process_id": 8532,
+      "metadata_sha256": "df3d546e9c59cd82087d23bacc3b35a7ad8b6f4b31d58510eaa1ac64e387db5b",
+      "sha256": "fb7fb433594766b71b0f85862e8c96ed5148b6368d1619f3e3bb5b3903a2f840",
+      "process_id": 2856,
       "capture_api": "System.Drawing.Graphics.CopyFromScreen (SRCCOPY)",
       "capture_kind": "native-window",
       "native_window_chrome": true,
@@ -90,7 +90,7 @@
       },
       "pixel_dimensions": [
         479,
-        174
+        189
       ],
       "archive_open": false,
       "archive_name": "Download.zip",

@@ -1,0 +1,88 @@
+{
+  "target": "aarch64-apple-darwin",
+  "source_commit": "84e10eeb71d8ed0d54c67a0282cc6e1b2740010d",
+  "github_actions_run": 46310420220,
+  "source_dirty": false,
+  "capture_run_sha256": "283e8471d0a5d082a35efad8cef958ee99040f45a83c0e649c1fef1826baf6a9",
+  "runtime": {
+    "architecture": "aarch64",
+    "environment": {
+      "ARCFORGE_CAPTURE_DISPLAY": "GitHub-hosted macOS 26 native desktop session",
+      "GITHUB_ACTIONS": "true",
+      "GITHUB_RUN_ATTEMPT": "1",
+      "GITHUB_RUN_ID": "46310420220",
+      "GITHUB_SHA": "84e10eeb71d8ed0d54c67a0282cc6e1b2740010d",
+      "ImageOS": "macos26",
+      "ImageVersion": "20261123.0526.1",
+      "RUNNER_ARCH": "ARM64",
+      "RUNNER_OS": "macOS"
+    },
+    "os": "macos",
+    "os_version": "ProductName:\t\tmacOS\nProductVersion:\t\t26.7.2\nBuildVersion:\t\t25G332",
+    "renderer": "production Glow backend; no offscreen or alternate renderer",
+    "window": "actual native eframe window with shared platform::native_options"
+  },
+  "build": {
+    "command": [
+      "cargo",
+      "build",
+      "--locked",
+      "--target",
+      "aarch64-apple-darwin",
+      "-p",
+      "arcforge",
+      "--features",
+      "native-capture"
+    ],
+    "feature": "native-capture",
+    "profile": "debug",
+    "release_bundle": false
+  },
+  "binary_sha256": "d0acb9d4d232a86952c59789e7fd76314bccd16f790d7fe740eb78e3d6c18980",
+  "fixture": {
+    "file": "workspace-demo.zip",
+    "generator": "scripts/generate_ui_fixture.py --images",
+    "generator_sha256": "f08427b3389702f953b7bbf84c14dc37dfe1a82b982864f3897ac7290a157aec",
+    "original_content": true,
+    "sha256": "eef9fd6de48a3e465ab99dae9cdb5df13353e25056fe9365584d9e722d0da70e",
+    "unchanged_after_capture": true
+  },
+  "damaged_fixture": {
+    "damaged_entry": "Documents/Guide.txt",
+    "derived_from": "workspace-demo.zip",
+    "file": "Damaged.zip",
+    "inverted_byte_offset": 153,
+    "sha256": "64896cb8554546ebb52cf5eeea9ad63835190b4d4f93312977c87a35773713fa"
+  },
+  "scenes": [
+    {
+      "file": "01-damaged-entry-alert.png",
+      "scene": "46-test-damaged-alert",
+      "metadata_sha256": "6440e46796a08e70dd8345dbc0281ba13fbdddab457452fef1b1551ad3771f1d",
+      "sha256": "12991c0161a288d19a3556038291945d56c3d64cd15ec069d50f68b035facd8b",
+      "process_id": 3192,
+      "capture_api": "/usr/sbin/screencapture -x -o -l",
+      "capture_kind": "native-window",
+      "native_window_chrome": true,
+      "window_role": "alert",
+      "pixel_dimensions": [
+        1280,
+        884
+      ],
+      "archive_open": true,
+      "archive_name": "Damaged.zip",
+      "test_failure": {
+        "actions": [
+          "Select Damaged Entries"
+        ],
+        "detail": "13 other entries are intact. A file extracted from a damaged entry is incomplete or wrong.",
+        "details": "Documents/Guide.txt: File is larger than its declared uncompressed size",
+        "dismiss": "OK",
+        "kind": "error",
+        "question": "“Damaged.zip” has a damaged entry."
+      },
+      "workspace_status": "Tested “Damaged.zip”: 1 damaged entry · 13 intact",
+      "theme": "light"
+    }
+  ]
+}

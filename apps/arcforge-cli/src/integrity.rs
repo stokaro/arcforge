@@ -12,7 +12,7 @@ use std::io::{self, Write};
 use arcforge_core::archive::{
     ArchiveError, ArchiveSnapshot, CancellationToken, ChecksumResult, EntryId, EntryVerdict,
     IntegrityMode, ListedChecksum, TestOutcome, TestReport, checksum_list, escape_display,
-    test_archive, test_limits, verify_checksums,
+    list_line, test_archive, test_limits, verify_checksums,
 };
 
 use crate::{Output, archive_error};
@@ -173,8 +173,18 @@ pub(crate) fn report(
         );
     }
     let mut code = exit_code(report.outcome);
-    let (list, ambiguous) = checksum_list(&report);
-    if mode == IntegrityMode::Sha256 && !ambiguous.is_empty() && code == 0 {
+    let (mut list, mut left_out) = checksum_list(snapshot, &report);
+    if expected_sha256.is_some() {
+        // --expect asks about one entry's digest, not for a list to check
+        // later: its line is printed whatever its path is.
+        left_out.clear();
+        list = report
+            .entries
+            .first()
+            .and_then(|entry| Some(list_line(&entry.name, entry.sha256.as_deref()?)))
+            .unwrap_or_default();
+    }
+    if mode == IntegrityMode::Sha256 && !left_out.is_empty() && code == 0 {
         code = UNVERIFIED;
     }
     if json {
@@ -189,8 +199,22 @@ pub(crate) fn report(
                 data["algorithm"] = "sha256".into();
                 data["byte_domain"] = "uncompressed_entry".into();
                 if let Some(expected) = expected_sha256 {
+                    // The digest's own comparison: a recovered listing can
+                    // match and still exit with 11.
+                    let actual = report
+                        .entries
+                        .first()
+                        .and_then(|entry| entry.sha256.as_deref());
                     data["expected_sha256"] = expected.into();
-                    data["matches_expected"] = (code == 0).into();
+                    data["matches_expected"] = (actual == Some(expected)).into();
+                }
+                if !left_out.is_empty() {
+                    // Why the exit code is 11 although every entry read
+                    // was verified: these have no line a list could carry.
+                    data["left_out"] = left_out
+                        .iter()
+                        .map(|(path, reason)| serde_json::json!({"path": path, "reason": reason}))
+                        .collect();
                 }
                 "hash"
             }
@@ -214,10 +238,7 @@ pub(crate) fn report(
             emit(stdout, &text, code, String::new())
         }
         IntegrityMode::Sha256 => {
-            let mut list = list;
-            if expected_sha256.is_some() && code == 0 {
-                list.push_str("SHA-256 matches the expected digest.\n");
-            }
+            // A match is exit 0; stdout stays a list sha256sum can read.
             let mut notes = String::new();
             for entry in report.problems() {
                 let _ = writeln!(
@@ -228,14 +249,25 @@ pub(crate) fn report(
                     escape_display(&entry.verdict.reason().unwrap_or_default()),
                 );
             }
-            for path in &ambiguous {
+            for (path, reason) in &left_out {
                 let _ = writeln!(
                     notes,
-                    "arcforge-cli: not in the list: {}: more than one file has this path",
+                    "arcforge-cli: not in the list: {}: {}",
                     escape_display(path),
+                    escape_display(reason),
                 );
             }
-            if code != 0 {
+            if report.recovered && code != 0 {
+                let _ = writeln!(notes, "arcforge-cli: {SCAN_NOTE}");
+            }
+            if code != 0 && report.outcome == TestOutcome::Verified {
+                // Only the paths left out keep this from exit 0.
+                let _ = writeln!(
+                    notes,
+                    "arcforge-cli: every entry read was verified, but the list leaves out {} of them.",
+                    left_out.len()
+                );
+            } else if code != 0 {
                 let _ = writeln!(notes, "arcforge-cli: {}", summary(&report));
             }
             emit(stdout, &list, code, notes)
@@ -301,6 +333,9 @@ pub(crate) fn check(
     }
     if let Some(stopped) = &report.stopped {
         let _ = writeln!(notes, "arcforge-cli: the check stopped: {stopped}");
+    }
+    if report.recovered {
+        let _ = writeln!(notes, "arcforge-cli: {SCAN_NOTE}");
     }
     emit(
         stdout,
