@@ -41,6 +41,7 @@ fn doctor_reports_supported_archive_operations() {
             "extract",
             "delete",
             "rename",
+            "edit_comment",
             "test",
             "hash"
         ])
@@ -82,7 +83,13 @@ fn doctor_distinguishes_zip_and_zip64_operations() {
                 .any(|value| value == operation)
         }));
     }
-    for operation in ["delete", "rename", "save_copy", "convert_filenames"] {
+    for operation in [
+        "delete",
+        "rename",
+        "edit_comment",
+        "save_copy",
+        "convert_filenames",
+    ] {
         assert!(
             variants[0]["operations"]
                 .as_array()

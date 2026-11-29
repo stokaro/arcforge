@@ -18,6 +18,7 @@ use std::time::Duration;
 
 use super::*;
 
+mod archive_comment;
 mod local_name_evidence;
 mod replacement;
 
@@ -308,6 +309,7 @@ fn rename_rewrites_both_names_and_preserves_descriptors_comments_and_unedited_re
             removed: &removed,
             renamed: &renamed,
             utf8: &Utf8Conversions::new(),
+            archive_comment: None,
         },
         &destination,
         &StreamLimits::default(),
@@ -440,6 +442,7 @@ fn folder_rename_reserves_the_complete_destination_and_preserves_unrelated_dupli
             removed: &removed,
             renamed: &renamed,
             utf8: &Utf8Conversions::new(),
+            archive_comment: None,
         },
         &cancel,
     )

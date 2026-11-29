@@ -1101,6 +1101,76 @@ fn revert_keeps_the_document_until_the_reload_succeeds() {
     );
 }
 
+fn opened_workspace(fixture: &Fixture, context: &egui::Context) -> ArchiveWorkspace {
+    let mut workspace = ArchiveWorkspace::default();
+    workspace.open(fixture.path.clone(), context);
+    finish_job(&mut workspace);
+    workspace
+}
+
+#[test]
+fn an_archive_comment_is_one_undo_step_and_is_written_by_save() {
+    let fixture = Fixture::new(b"unused.txt");
+    let context = egui::Context::default();
+    let mut workspace = opened_workspace(&fixture, &context);
+    assert!(workspace.toolbar_state().can_edit_comment);
+    workspace.edit(EditAction::Comment("Prüfung\nline 2".into()), &context);
+    finish_job(&mut workspace);
+    let document = workspace.document.as_ref().unwrap();
+    assert_eq!(document.edits.archive_comment(), Some("Prüfung\nline 2"));
+    assert!(workspace.has_staged_edits());
+    assert!(workspace.portable_window_title().starts_with('*'));
+
+    workspace.dispatch_command(WorkspaceCommand::Undo, &context);
+    finish_job(&mut workspace);
+    assert!(!workspace.has_staged_edits());
+    workspace.dispatch_command(WorkspaceCommand::Redo, &context);
+    finish_job(&mut workspace);
+    assert!(workspace.has_staged_edits());
+
+    workspace.dispatch_command(WorkspaceCommand::Save, &context);
+    finish_job(&mut workspace);
+    let document = workspace.document.as_ref().unwrap();
+    assert!(!document.edits.is_dirty());
+    assert_eq!(
+        document.properties.comment.text.as_deref(),
+        Some("Prüfung\nline 2")
+    );
+    assert!(
+        workspace.status.ends_with(" · archive comment changed"),
+        "{}",
+        workspace.status
+    );
+}
+
+#[test]
+fn the_original_comment_text_is_not_a_staged_change() {
+    let fixture = Fixture::new(b"unused.txt");
+    let context = egui::Context::default();
+    let mut workspace = opened_workspace(&fixture, &context);
+    workspace.edit(EditAction::Comment("new".into()), &context);
+    finish_job(&mut workspace);
+    // Typing the original (empty) comment back clears the change as a new
+    // undo step instead of staging an identical comment.
+    workspace.edit(EditAction::Comment(String::new()), &context);
+    finish_job(&mut workspace);
+    let document = workspace.document.as_ref().unwrap();
+    assert!(!document.edits.is_dirty());
+    assert!(document.edits.can_undo());
+}
+
+#[test]
+fn a_refused_comment_stages_nothing_and_reports_why() {
+    let fixture = Fixture::new(b"unused.txt");
+    let context = egui::Context::default();
+    let mut workspace = opened_workspace(&fixture, &context);
+    workspace.edit(EditAction::Comment("end PK\u{5}\u{6}".into()), &context);
+    finish_job(&mut workspace);
+    assert!(!workspace.has_staged_edits());
+    let error = workspace.error.as_deref().unwrap_or_default();
+    assert!(error.contains("end-record signature"), "{error}");
+}
+
 #[test]
 fn closing_the_window_during_a_revert_does_not_ask_again() {
     let fixture = Fixture::new(b"unused.txt");

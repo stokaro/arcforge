@@ -448,7 +448,7 @@ fn replacing_saves_report_unchanged_outcomes_and_reject_ambiguous_targets() {
         (
             "list",
             vec!["--in-place"],
-            "delete, rename and convert-filenames options",
+            "delete, rename, comment and convert-filenames options",
         ),
         ("delete", vec!["--entry", "0"], "or --in-place"),
         (
@@ -499,6 +499,114 @@ fn rename_changes_a_folder_prefix_and_preserves_each_payload_and_the_source() {
     let preview = success(cli("preview", &output, &["--entry", "1", "--json"]));
     assert_eq!(preview["data"]["preview"]["text"], "Привет из ZIP.\n");
     assert_eq!(fs::read(source).unwrap(), original);
+}
+
+#[test]
+fn comment_replaces_and_removes_the_archive_comment_in_new_copies() {
+    let fixture = Fixture::new();
+    let source = fixture.path();
+    let original = fs::read(&source).unwrap();
+    let commented = fixture.0.join("commented.zip");
+    let changed = success(cli(
+        "comment",
+        &source,
+        &[
+            "--json",
+            "--text",
+            "Архив\nsecond line",
+            "--output",
+            commented.to_str().unwrap(),
+        ],
+    ));
+    assert_eq!(changed["kind"], "comment");
+    assert_eq!(changed["data"]["archive_comment_changed"], true);
+    let info = success(cli("info", &commented, &["--json"]));
+    let comment = &info["data"]["properties"]["comment"];
+    assert_eq!(comment["text"], "Архив\nsecond line");
+    assert_eq!(comment["encoding"], "utf-8");
+    assert!(
+        info["data"]["capabilities"]["operations"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .any(|operation| operation == "edit_comment")
+    );
+
+    // A file supplies multi-line text; --clear removes the comment again.
+    let text_file = fixture.0.join("comment.txt");
+    fs::write(&text_file, "from a file\n").unwrap();
+    let from_file = fixture.0.join("from-file.zip");
+    let output = cli(
+        "comment",
+        &commented,
+        &[
+            "--text-file",
+            text_file.to_str().unwrap(),
+            "--output",
+            from_file.to_str().unwrap(),
+        ],
+    );
+    assert_eq!(output.status.code(), Some(0));
+    assert!(String::from_utf8_lossy(&output.stdout).contains("(archive comment replaced)"));
+    let cleared = fixture.0.join("cleared.zip");
+    let output = cli(
+        "comment",
+        &from_file,
+        &["--clear", "--output", cleared.to_str().unwrap()],
+    );
+    assert!(String::from_utf8_lossy(&output.stdout).contains("(archive comment removed)"));
+    let info = success(cli("info", &cleared, &["--json"]));
+    assert_eq!(info["data"]["comment_hex"], "");
+    let listed = success(cli("list", &cleared, &["--json"]));
+    assert_eq!(listed["data"]["entries"].as_array().unwrap().len(), 2);
+    assert_eq!(fs::read(&source).unwrap(), original);
+}
+
+#[test]
+fn comment_rejects_missing_conflicting_or_invalid_text_before_writing() {
+    let fixture = Fixture::new();
+    let source = fixture.path();
+    let output = fixture.0.join("never.zip");
+    let output_path = output.to_str().unwrap();
+    let not_utf8 = fixture.0.join("latin1.txt");
+    fs::write(&not_utf8, b"caf\xe9").unwrap();
+    for (args, message) in [
+        (
+            vec!["--output", output_path],
+            "comment requires one of --text",
+        ),
+        (
+            vec!["--text", "a", "--clear", "--output", output_path],
+            "comment requires one of --text",
+        ),
+        (vec!["--text", "a"], "--in-place"),
+        (
+            vec!["--text", "a", "--entry", "0", "--output", output_path],
+            "--entry",
+        ),
+        (
+            vec![
+                "--text-file",
+                not_utf8.to_str().unwrap(),
+                "--output",
+                output_path,
+            ],
+            "--text-file must contain UTF-8 text",
+        ),
+        (
+            vec!["--text", "end PK\u{5}\u{6}", "--output", output_path],
+            "end-record signature",
+        ),
+    ] {
+        let result = cli("comment", &source, &args);
+        assert_ne!(result.status.code(), Some(0), "{args:?}");
+        let stderr = String::from_utf8_lossy(&result.stderr);
+        assert!(stderr.contains(message), "{args:?}: {stderr}");
+        assert!(!output.exists());
+    }
+    let result = cli("list", &source, &["--clear"]);
+    assert_eq!(result.status.code(), Some(2));
+    assert!(String::from_utf8_lossy(&result.stderr).contains("are comment options"));
 }
 
 #[test]

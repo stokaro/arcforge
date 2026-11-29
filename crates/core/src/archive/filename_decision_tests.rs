@@ -16,6 +16,7 @@ impl Edits {
             removed: &self.removed,
             renamed: &self.renamed,
             utf8: &self.utf8,
+            archive_comment: None,
         }
     }
 }

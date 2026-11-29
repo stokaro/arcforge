@@ -12,6 +12,7 @@ use arcforge_core::archive::{
     ListingLimits, ListingReport, ListingRequest, RenameTarget, SaveTarget, StreamLimits,
     archive_properties, export_listing, extract_archive, open_archive, plan_rename_with_edits,
     preview_entry, project_names, reinterpret, revalidate_archive, save_archive,
+    validate_archive_comment,
 };
 
 use super::RowKey;
@@ -911,6 +912,14 @@ fn execute(
                     )?;
                     let folder = folder.map(|path| FolderRelocation::new(path, name));
                     edits.rename(names, &document.source, folder)?
+                }
+                EditAction::Comment(comment) => {
+                    validate_archive_comment(&document.snapshot, comment)?;
+                    edits.set_archive_comment(
+                        comment.clone(),
+                        document.properties.comment.text.as_deref(),
+                    );
+                    None
                 }
                 EditAction::Undo => edits.undo(),
                 EditAction::Redo => edits.redo(),

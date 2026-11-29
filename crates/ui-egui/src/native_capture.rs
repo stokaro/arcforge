@@ -20,6 +20,7 @@ const RENAMED_ENTRY: &str = "Documents/Handbook.txt";
 /// Copy of the demo archive that the in-place scenes replace.
 const IN_PLACE_FIXTURE: &str = "workspace-save.zip";
 const DEMO_FIXTURE: &str = "workspace-demo.zip";
+const COMMENT_DRAFT: &str = "Spring release\nBuilt from the workspace demo sources.";
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub enum Scene {
@@ -55,6 +56,7 @@ pub enum Scene {
     FilenameCollision,
     SavedInPlace,
     SourceChanged,
+    ArchiveComment,
     Empty,
     #[cfg(target_os = "macos")]
     OpenPanel,
@@ -92,6 +94,7 @@ impl Scene {
         Self::FilenameCollision,
         Self::SavedInPlace,
         Self::SourceChanged,
+        Self::ArchiveComment,
         Self::Empty,
         #[cfg(target_os = "macos")]
         Self::OpenPanel,
@@ -129,6 +132,7 @@ impl Scene {
             Self::FilenameCollision => "28-filename-collision",
             Self::SavedInPlace => "29-saved-in-place",
             Self::SourceChanged => "30-source-changed",
+            Self::ArchiveComment => "31-archive-comment",
             Self::Empty => "03-empty-window",
             #[cfg(target_os = "macos")]
             Self::OpenPanel => "04-open-panel",
@@ -171,6 +175,7 @@ pub enum ReadyScene {
     Editing(ReadyEdit),
     Filename(ReadyFilename),
     FilenameWorkflow(ReadyFilenameWorkflow),
+    Comment(ReadyComment),
     Listing {
         snapshot_id: String,
         scope: ListingScope,
@@ -183,6 +188,18 @@ pub enum ReadyScene {
     Empty,
     #[cfg(target_os = "macos")]
     OpenPanelRequested,
+}
+
+/// The inspector's archive comment editor with an unsaved draft.
+#[derive(Clone, Debug, Eq, PartialEq)]
+pub struct ReadyComment {
+    pub snapshot_id: String,
+    pub archive_name: String,
+    pub draft: String,
+    pub editor_enabled: bool,
+    pub selection_count: usize,
+    pub dirty: bool,
+    pub error: Option<String>,
 }
 
 #[derive(Clone, Debug, Eq, PartialEq)]
@@ -365,6 +382,9 @@ impl ArchiveWorkspace {
             }
             Scene::SavedInPlace | Scene::SourceChanged => {
                 return self.prepare_in_place_capture(scene, context, saved_copy);
+            }
+            Scene::ArchiveComment => {
+                return self.prepare_comment_capture(context, saved_copy);
             }
             Scene::Cp850Fallback => {
                 return self.prepare_cp850_capture(
@@ -985,6 +1005,54 @@ impl ArchiveWorkspace {
 
     /// Save over a copy of the demo archive, then show the conflict when
     /// another application rewrites that file before the next Save.
+    /// Open the original demo fixture and show a draft archive comment in
+    /// the inspector, with nothing selected.
+    fn prepare_comment_capture(
+        &mut self,
+        context: &egui::Context,
+        saved_copy: &Path,
+    ) -> Result<Option<ReadyScene>, String> {
+        if self.current.is_some() {
+            return Ok(None);
+        }
+        let target = saved_copy.with_file_name(DEMO_FIXTURE);
+        let Some(document) = self
+            .document
+            .clone()
+            .filter(|document| document.snapshot.path() == target)
+        else {
+            self.open(target.clone(), context);
+            // The previous scene leaves a staged deletion: Don't Save,
+            // before the shell presents the alert.
+            if self.transition.as_ref().is_some_and(|pending| {
+                pending.transition == Transition::Open(target) && pending.prompt().is_some()
+            }) {
+                self.answer_transition(Decision::Proceed, context);
+            }
+            return Ok(None);
+        };
+        if self.comment_draft.is_none() {
+            self.comment_draft = Some(super::comment::CommentDraft::new(
+                self.generation,
+                COMMENT_DRAFT.into(),
+            ));
+            return Ok(None);
+        }
+        Ok(Some(ReadyScene::Comment(ReadyComment {
+            snapshot_id: document.snapshot.id.clone(),
+            archive_name: super::archive_label(document.snapshot.path()),
+            draft: self
+                .comment_draft
+                .as_ref()
+                .map(|draft| draft.text().to_owned())
+                .unwrap_or_default(),
+            editor_enabled: self.toolbar_state().can_edit_comment,
+            selection_count: self.selection_count(),
+            dirty: document.edits.is_dirty(),
+            error: self.error.clone(),
+        })))
+    }
+
     fn prepare_in_place_capture(
         &mut self,
         scene: Scene,

@@ -19,7 +19,8 @@ mod provider_tests;
 
 pub use capabilities::*;
 pub use editing::{
-    ArchiveEdits, RenameTarget, Renames, plan_rename, plan_rename_with_edits, project_names,
+    ArchiveEdits, MAX_ARCHIVE_COMMENT_BYTES, RenameTarget, Renames, plan_rename,
+    plan_rename_with_edits, project_names, validate_archive_comment,
 };
 pub use editing::{
     ArchiveEdits as ZipEdits, RenameTarget as ZipRenameTarget, Renames as ZipRenames,
@@ -191,6 +192,8 @@ pub struct EditReport {
     pub entries_removed: usize,
     pub entries_renamed: usize,
     pub entries_converted: usize,
+    /// The save replaced or removed the archive comment.
+    pub archive_comment_changed: bool,
     pub entries_retained: usize,
     pub bytes_written: u64,
     pub retained_crc32_verified: bool,

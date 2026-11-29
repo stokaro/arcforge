@@ -49,6 +49,7 @@ const CODECS: &[(u16, &str)] = &[(0, "stored"), (8, "deflate")];
 const EDITING: &[ArchiveCapability] = &[
     ArchiveCapability::Delete,
     ArchiveCapability::Rename,
+    ArchiveCapability::EditComment,
     ArchiveCapability::ConvertFilenames,
     ArchiveCapability::SaveCopy,
     ArchiveCapability::ReplaceArchive,
@@ -409,6 +410,11 @@ impl ArchiveSession for SourceState {
             Some("utf-8")
         } else if bytes.is_ascii() {
             Some("ascii")
+        } else if entry.is_none() && std::str::from_utf8(bytes).is_ok() {
+            // The end record has no encoding flag. ArcForge writes edited
+            // archive comments as UTF-8, as most current tools do, and reads
+            // strictly valid UTF-8 back the same way.
+            Some("utf-8")
         } else {
             None
         };
