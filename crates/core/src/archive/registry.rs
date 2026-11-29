@@ -165,6 +165,18 @@ pub trait ArchiveSession: fmt::Debug + Send + Sync {
         Err(unavailable(ArchiveCapability::Rename))
     }
 
+    /// Check that a copy of `entry` named `name` can be saved: its data can be
+    /// copied as it is, and its metadata written under the new name, with the
+    /// comment of a staged UTF-8 conversion when there is one.
+    fn check_copy(
+        &self,
+        _entry: EntryId,
+        _name: &str,
+        _conversion: Option<&super::Utf8Conversion>,
+    ) -> Result<(), ArchiveError> {
+        Err(unavailable(ArchiveCapability::CopyEntries))
+    }
+
     /// Validate and preview one explicit UTF-8 name/comment representation using
     /// retained source bytes. This does not create output or alter reading policy.
     fn prepare_utf8_entry(

@@ -162,8 +162,14 @@ impl StagedFiles {
 
     /// The staged new items under the folder `prefix` (ending in `/`), and the
     /// folder's own records, moved to `to` (also ending in `/`).
-    pub(crate) fn relocate(&mut self, prefix: &str, to: &str) {
-        fn moved<V>(map: &mut BTreeMap<Arc<str>, V>, prefix: &str, to: &str) {
+    /// An item already at a new path is never replaced: the move is refused,
+    /// and the caller discards the partly moved files.
+    pub(crate) fn relocate(&mut self, prefix: &str, to: &str) -> Result<(), ArchiveError> {
+        fn moved<V>(
+            map: &mut BTreeMap<Arc<str>, V>,
+            prefix: &str,
+            to: &str,
+        ) -> Result<(), ArchiveError> {
             let inside = map
                 .keys()
                 .filter(|path| path.starts_with(prefix))
@@ -178,10 +184,18 @@ impl StagedFiles {
                     ));
                 }
             }
-            map.extend(values);
+            for (path, value) in values {
+                if map.contains_key(&path) {
+                    return Err(ArchiveError::Unsupported(format!(
+                        "an item named {path} already exists in the archive"
+                    )));
+                }
+                map.insert(path, value);
+            }
+            Ok(())
         }
-        moved(&mut self.added, prefix, to);
-        moved(&mut self.copied, prefix, to);
+        moved(&mut self.added, prefix, to)?;
+        moved(&mut self.copied, prefix, to)
     }
 }
 

@@ -231,3 +231,200 @@ fn a_copy_survives_deleting_its_source_and_encrypted_entries_are_refused() {
     assert_eq!(names(&saved.snapshot), [copy.as_str()]);
     assert_eq!(independent_contents(&destination), [(copy, b"a".to_vec())]);
 }
+
+#[test]
+fn staged_files_never_replace_each_other_when_moved_or_renamed() {
+    let fixture = zip_fixture(
+        &[
+            EntryFixture::stored(b"d1/", b""),
+            EntryFixture::stored(b"d1/a.txt", b"one"),
+            EntryFixture::stored(b"d2/", b""),
+            EntryFixture::stored(b"d2/a.txt", b"two"),
+            EntryFixture::stored(b"e/", b""),
+        ],
+        b"",
+    );
+    let archive = TempArchive::new(&fixture.bytes);
+    let source = archive.open();
+    let removed = BTreeSet::new();
+    let cancel = CancellationToken::new();
+    let mut files = StagedFiles::new();
+    files.copied.insert(Arc::from("d1/b.txt"), 1);
+    files.copied.insert(Arc::from("d1/c.txt"), 3);
+    files.copied.insert(Arc::from("d2/b.txt"), 3);
+    let exists = |result: &Result<PathPlan, ArchiveError>| matches!(result, Err(ArchiveError::Unsupported(message)) if message.contains("already exists"));
+
+    // Onto another staged file with the same path.
+    let renamed = plan_rename_with_edits(
+        &source,
+        no_edits(&removed, &files),
+        RenameTarget::Staged("d1/b.txt"),
+        "c.txt",
+        &cancel,
+    );
+    assert!(exists(&renamed), "{renamed:?}");
+    // Two staged files into one folder under one name.
+    let moved = plan_move(
+        &source,
+        no_edits(&removed, &files),
+        &[
+            RenameTarget::Staged("d1/b.txt"),
+            RenameTarget::Staged("d2/b.txt"),
+        ],
+        "e",
+        &cancel,
+    );
+    assert!(exists(&moved), "{moved:?}");
+    // A folder onto a folder that exists only through staged files.
+    let mut only_staged = StagedFiles::new();
+    only_staged.copied.insert(Arc::from("x copy/p.txt"), 1);
+    only_staged.copied.insert(Arc::from("y copy/q.txt"), 3);
+    let merged = plan_rename_with_edits(
+        &source,
+        no_edits(&removed, &only_staged),
+        RenameTarget::Folder("x copy"),
+        "y copy",
+        &cancel,
+    );
+    assert!(
+        matches!(&merged, Err(ArchiveError::Unsupported(message)) if message.contains("folder named y copy")),
+        "{merged:?}"
+    );
+    let merged = plan_move(
+        &source,
+        no_edits(&removed, &only_staged),
+        &[RenameTarget::Folder("d1")],
+        "y copy",
+        &cancel,
+    );
+    assert!(
+        merged.is_ok(),
+        "moving into a staged-only folder is allowed: {merged:?}"
+    );
+
+    // Copies follow their folder like added files.
+    let plan = plan_rename_with_edits(
+        &source,
+        no_edits(&removed, &files),
+        RenameTarget::Folder("d1"),
+        "f",
+        &cancel,
+    )
+    .unwrap();
+    assert_eq!(
+        plan.files
+            .copied
+            .keys()
+            .map(|path| &**path)
+            .collect::<Vec<_>>(),
+        ["d2/b.txt", "f/b.txt", "f/c.txt"]
+    );
+}
+
+#[test]
+fn a_copy_of_a_replaced_entry_copies_the_replacement() {
+    let fixture = zip_fixture(&[EntryFixture::stored(b"a.txt", b"old")], b"");
+    let archive = TempArchive::new(&fixture.bytes);
+    let source = archive.open();
+    let disk = archive.directory.join("new.txt");
+    write_file(&disk, b"new content", None);
+    let mut files = StagedFiles::new();
+    files.replaced.insert(
+        0,
+        StagedInput::new(disk.clone(), &fs::metadata(&disk).unwrap()),
+    );
+    let removed = BTreeSet::new();
+    let plan = copy_plan(
+        &source,
+        no_edits(&removed, &files),
+        &[RenameTarget::Entry(0)],
+        "",
+    )
+    .unwrap();
+    let copy = copy_name("a.txt", 1, false);
+    assert!(plan.copied.is_empty());
+    assert_eq!(
+        plan.added.keys().map(|path| &**path).collect::<Vec<_>>(),
+        [copy.as_str()]
+    );
+    let files = merged(&files, &plan);
+    let destination = archive.directory.join("replaced.zip");
+    save(&source, no_edits(&removed, &files), &destination);
+    assert_eq!(
+        independent_contents(&destination),
+        [
+            ("a.txt".to_owned(), b"new content".to_vec()),
+            (copy, b"new content".to_vec()),
+        ]
+    );
+}
+
+#[test]
+fn copies_that_cannot_be_saved_are_refused_when_planned() {
+    let mut flagged = EntryFixture::stored(b"docs/flagged.txt", b"f");
+    flagged.flags = 0x0010;
+    let fixture = zip_fixture(
+        &[
+            EntryFixture::stored(b"docs/", b""),
+            EntryFixture::stored(b"docs/a.txt", b"a"),
+            flagged,
+        ],
+        b"",
+    );
+    let archive = TempArchive::new(&fixture.bytes);
+    let source = archive.open();
+    let removed = BTreeSet::new();
+    let files = StagedFiles::new();
+    for targets in [
+        &[RenameTarget::Entry(2)][..],
+        &[RenameTarget::Folder("docs")][..],
+    ] {
+        let refused = copy_plan(&source, no_edits(&removed, &files), targets, "");
+        assert!(
+            matches!(&refused, Err(ArchiveError::Unsupported(message)) if message.contains("flags")),
+            "{refused:?}"
+        );
+    }
+}
+
+#[test]
+fn copies_take_the_effective_name_and_avoid_case_and_unicode_variants() {
+    let utf8 = |name: &str, data: &[u8]| {
+        let mut entry = EntryFixture::stored(name.as_bytes(), data);
+        entry.flags = 0x0800;
+        entry
+    };
+    let fixture = zip_fixture(
+        &[
+            EntryFixture::stored(b"a.txt", b"a"),
+            EntryFixture::stored(b"dest/", b""),
+            EntryFixture::stored(b"dest/B.TXT", b"x"),
+            utf8("dest/caf\u{e9}.txt", b"y"),
+            utf8("cafe\u{301}.txt", b"z"),
+        ],
+        b"",
+    );
+    let archive = TempArchive::new(&fixture.bytes);
+    let source = archive.open();
+    let removed = BTreeSet::new();
+    let files = StagedFiles::new();
+    let renamed = Renames::from([(0, Arc::<str>::from("b.txt"))]);
+    let edits = ArchiveEdits {
+        renamed: &renamed,
+        ..no_edits(&removed, &files)
+    };
+    let plan = copy_plan(
+        &source,
+        edits,
+        &[RenameTarget::Entry(0), RenameTarget::Entry(4)],
+        "dest",
+    )
+    .unwrap();
+    assert_eq!(
+        plan.top,
+        [
+            Arc::<str>::from(format!("dest/{}", copy_name("b.txt", 1, false)).as_str()),
+            Arc::<str>::from(format!("dest/{}", copy_name("cafe\u{301}.txt", 1, false)).as_str()),
+        ]
+    );
+}

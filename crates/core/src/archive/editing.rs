@@ -138,11 +138,13 @@ pub(super) fn effective_name<'a>(entry: &'a ArchiveEntry, edits: &ArchiveEdits<'
 }
 
 /// Refuse a plan whose moved or renamed folders would merge with a folder
-/// outside it: no entry and no staged new folder outside the plan may lie in
-/// a reserved folder.
+/// outside it: no entry, staged new folder or staged file outside the plan
+/// may lie in a reserved folder. A staged file is outside the plan when it
+/// keeps its path from `before`.
 fn check_reserved_outside(
     snapshot: &ArchiveSnapshot,
     edits: ArchiveEdits<'_>,
+    before: &StagedFiles,
     reserved: &[&str],
     planned: &Renames,
     planned_folders: &NewFolders,
@@ -168,6 +170,24 @@ fn check_reserved_outside(
     for folder in edits.new_folders.difference(planned_folders) {
         cancel.check()?;
         if let Some(error) = occupied(folder) {
+            return Err(error);
+        }
+    }
+    let unmoved = edits
+        .files
+        .added
+        .keys()
+        .filter(|path| before.added.contains_key(*path))
+        .chain(
+            edits
+                .files
+                .copied
+                .keys()
+                .filter(|path| before.copied.contains_key(*path)),
+        );
+    for path in unmoved {
+        cancel.check()?;
+        if let Some(error) = occupied(path) {
             return Err(error);
         }
     }
@@ -507,13 +527,19 @@ fn staged_file<'a>(edits: &ArchiveEdits<'a>, path: &str) -> Result<&'a str, Arch
         .ok_or_else(|| ArchiveError::Unsupported(format!("{path} is no longer staged")))
 }
 
-/// Move the staged new file `from` to `to`.
-fn move_staged(files: &mut StagedFiles, from: &str, to: &str) {
+/// Move the staged new file `from` to `to`, which no staged item may hold.
+fn move_staged(files: &mut StagedFiles, from: &str, to: &str) -> Result<(), ArchiveError> {
+    if from != to && files.contains_path(to) {
+        return Err(ArchiveError::Unsupported(format!(
+            "an item named {to} already exists in the archive"
+        )));
+    }
     if let Some(input) = files.added.remove(from) {
         files.added.insert(Arc::from(to), input);
     } else if let Some(id) = files.copied.remove(from) {
         files.copied.insert(Arc::from(to), id);
     }
+    Ok(())
 }
 
 /// Plan a basename change against the effective document. A folder move
@@ -620,9 +646,9 @@ pub fn plan_rename_with_edits(
     // Staged files inside a renamed folder follow it.
     let mut files = edits.files.clone();
     if directory {
-        files.relocate(&old_prefix, &format!("{destination}/"));
+        files.relocate(&old_prefix, &format!("{destination}/"))?;
     } else if staged_target {
-        move_staged(&mut files, old_path, &destination);
+        move_staged(&mut files, old_path, &destination)?;
     }
     let files_moved = files != *edits.files;
     // New folders inside a renamed folder follow it.
@@ -675,6 +701,7 @@ pub fn plan_rename_with_edits(
         check_reserved_outside(
             snapshot,
             after,
+            edits.files,
             reserved,
             &renamed,
             &planned_folders,
@@ -840,13 +867,13 @@ pub fn plan_move(
     for &folder in &top_folders {
         let moved = moved_path(folder);
         if moved != folder {
-            staged_files.relocate(&format!("{folder}/"), &format!("{moved}/"));
+            staged_files.relocate(&format!("{folder}/"), &format!("{moved}/"))?;
         }
     }
     for &path in &staged {
         let moved = moved_path(path);
         if moved != path {
-            move_staged(&mut staged_files, path, &moved);
+            move_staged(&mut staged_files, path, &moved)?;
         }
     }
     // New folders inside a moved folder move with it.
@@ -919,6 +946,7 @@ pub fn plan_move(
     check_reserved_outside(
         snapshot,
         after,
+        edits.files,
         &reserved,
         &renamed,
         &planned_folders,
@@ -1255,11 +1283,27 @@ pub fn plan_copy(
     let limits = ExtractionLimits::default();
     let mut plan = CopyPlan::default();
     let mut bytes = 0_usize;
+    // A copy of an entry with a staged replacement copies the replacement,
+    // as the document shows it; any other copy is checked as the save
+    // writes it.
+    let stage = |plan: &mut CopyPlan, path: Arc<str>, id: EntryId| -> Result<(), ArchiveError> {
+        if let Some(input) = edits.files.replaced.get(&id) {
+            plan.added.insert(path, input.clone());
+        } else {
+            snapshot
+                .session
+                .check_copy(id, &path, edits.utf8.get(&id))?;
+            plan.copied.insert(path, id);
+        }
+        Ok(())
+    };
     let parent = if destination.is_empty() {
         String::new()
     } else {
         format!("{destination}/")
     };
+    // Each selected folder's new prefix, by its old path without the slash.
+    let mut copied_folders = BTreeMap::<&str, (String, bool)>::new();
     for (path, directory, id) in sources {
         cancel.check()?;
         let basename = path.rsplit_once('/').map_or(path, |(_, name)| name);
@@ -1274,62 +1318,70 @@ pub fn plan_copy(
             })?;
         validate_portable_path(id.unwrap_or_default(), &new, &limits)?;
         taken.insert(portable_collision_key(&new));
-        if !directory {
-            charge_names(&mut bytes, new.len())?;
-            let new: Arc<str> = Arc::from(new);
-            if let Some(id) = id.or_else(|| edits.files.copied.get(path).copied()) {
-                plan.copied.insert(new.clone(), id);
-            } else if let Some(input) = edits.files.added.get(path) {
-                plan.added.insert(new.clone(), input.clone());
-            }
-            plan.top.push(new);
+        if directory {
+            let new_prefix = format!("{new}/");
+            plan.top.push(Arc::from(new_prefix.as_str()));
+            copied_folders.insert(path, (new_prefix, false));
             continue;
         }
-        let old_prefix = format!("{path}/");
-        let new_prefix = format!("{new}/");
-        let mut found = false;
+        charge_names(&mut bytes, new.len())?;
+        let new: Arc<str> = Arc::from(new);
+        if let Some(id) = id.or_else(|| edits.files.copied.get(path).copied()) {
+            stage(&mut plan, new.clone(), id)?;
+        } else if let Some(input) = edits.files.added.get(path) {
+            plan.added.insert(new.clone(), input.clone());
+        }
+        plan.top.push(new);
+    }
+    // The copy of `path` inside a selected folder, if it is in one. Selected
+    // folders do not nest, so at most one holds it. The folder's own record
+    // has an empty remainder.
+    let any_folders = !copied_folders.is_empty();
+    let mut inside = |path: &str| -> Option<String> {
+        let trimmed = path.strip_suffix('/').unwrap_or(path);
+        path.match_indices('/')
+            .map(|(offset, _)| &path[..offset])
+            .chain(std::iter::once(trimmed))
+            .find_map(|prefix| {
+                let (new_prefix, found) = copied_folders.get_mut(prefix)?;
+                *found = true;
+                let rest = path.get(prefix.len() + 1..).unwrap_or("");
+                Some(format!("{new_prefix}{rest}"))
+            })
+    };
+    if any_folders {
         for entry in &snapshot.entries {
             cancel.check()?;
             if edits.removed.contains(&entry.id) {
                 continue;
             }
-            // The folder's own record has an empty remainder.
-            let Some(rest) = effective_name(entry, &edits).strip_prefix(&old_prefix) else {
+            let Some(copy) = inside(effective_name(entry, &edits)) else {
                 continue;
             };
             require_copyable(entry)?;
-            let copy = format!("{new_prefix}{rest}");
             charge_names(&mut bytes, copy.len())?;
-            plan.copied.insert(Arc::from(copy), entry.id);
-            found = true;
+            stage(&mut plan, Arc::from(copy), entry.id)?;
         }
         for folder in edits.new_folders {
-            if let Some(rest) = folder.strip_prefix(&old_prefix) {
-                plan.new_folders
-                    .insert(Arc::from(format!("{new_prefix}{rest}")));
-                found = true;
+            if let Some(copy) = inside(folder) {
+                plan.new_folders.insert(Arc::from(copy));
             }
         }
         for (staged, input) in &edits.files.added {
-            if let Some(rest) = staged.strip_prefix(&old_prefix) {
-                plan.added
-                    .insert(Arc::from(format!("{new_prefix}{rest}")), input.clone());
-                found = true;
+            if let Some(copy) = inside(staged) {
+                plan.added.insert(Arc::from(copy), input.clone());
             }
         }
         for (staged, &id) in &edits.files.copied {
-            if let Some(rest) = staged.strip_prefix(&old_prefix) {
-                plan.copied
-                    .insert(Arc::from(format!("{new_prefix}{rest}")), id);
-                found = true;
+            if let Some(copy) = inside(staged) {
+                stage(&mut plan, Arc::from(copy), id)?;
             }
         }
-        if !found {
-            return Err(ArchiveError::Unsupported(format!(
-                "the folder {path} no longer exists"
-            )));
-        }
-        plan.top.push(Arc::from(new_prefix));
+    }
+    if let Some((path, _)) = copied_folders.iter().find(|(_, (_, found))| !found) {
+        return Err(ArchiveError::Unsupported(format!(
+            "the folder {path} no longer exists"
+        )));
     }
     let mut files = edits.files.clone();
     files.copied.extend(plan.copied.clone());

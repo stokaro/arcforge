@@ -1,5 +1,6 @@
 //! Publish a classic ZIP copy with staged deletions, names and representations.
 
+use std::collections::BTreeMap;
 #[cfg(test)]
 use std::collections::BTreeSet;
 use std::io::{self, BufWriter, Read, Write};
@@ -209,7 +210,9 @@ pub(super) fn rewrite(
     // Copies of entries, written after the added files in path order. A copy
     // of an entry that the save deletes is still written.
     let mut copies = Vec::with_capacity(files.copied.len());
-    let mut copied_sources = std::collections::BTreeSet::new();
+    // The copy paths of each copied entry, so that each record is matched
+    // with its copies once.
+    let mut copies_by_source = BTreeMap::<usize, Vec<&str>>::new();
     for (path, &id) in &files.copied {
         let record = source.record(id)?;
         if path.is_empty()
@@ -222,7 +225,10 @@ pub(super) fn rewrite(
             )));
         }
         copies.push((&**path, id as usize));
-        copied_sources.insert(id as usize);
+        copies_by_source
+            .entry(id as usize)
+            .or_default()
+            .push(&**path);
     }
     let source_revision = hex(&source.metadata_revision);
     if source.footer.count > limits.max_entries {
@@ -269,7 +275,8 @@ pub(super) fn rewrite(
             ));
         }
         let kept = !removed.contains(&(index as u64));
-        let copied = copied_sources.contains(&index);
+        let copies_of = copies_by_source.get(&index).map_or(&[][..], Vec::as_slice);
+        let copied = !copies_of.is_empty();
         // Raw-copy validation uses record identity and byte extents, never a
         // user-visible path. A qualified raw candidate lets conflicting names
         // remain byte-for-byte intact without forcing a display decision.
@@ -290,23 +297,26 @@ pub(super) fn rewrite(
             )?
         };
         if kept || copied {
-            // A replaced entry's old data is not read again.
-            let size = match files.replaced.get(&(index as u64)) {
-                Some(input) if kept => input.size,
-                _ => {
-                    check_streamable(record)?;
-                    raw.size
-                }
-            };
+            // A replaced entry's old data is not read again, but its copies
+            // stream and verify the original data.
+            let replacement = files.replaced.get(&(index as u64)).filter(|_| kept);
+            if replacement.is_none() || copied {
+                check_streamable(record)?;
+            }
+            let size = replacement.map_or(raw.size, |input| input.size);
             // Each copy is read back and verified like a retained entry.
-            let copies_of = copies.iter().filter(|(_, id)| *id == index).count() as u64;
-            let verified = size.checked_mul(u64::from(kept) + copies_of);
+            let verified = raw
+                .size
+                .checked_mul(copies_of.len() as u64)
+                .and_then(|copies| copies.checked_add(if kept { size } else { 0 }));
             retained_bytes = verified
                 .and_then(|bytes| retained_bytes.checked_add(bytes))
                 .ok_or_else(|| {
                     ArchiveError::LimitExceeded("total size of retained ZIP entries".into())
                 })?;
-            if size > limits.max_entry_bytes || retained_bytes > limits.max_total_bytes {
+            if size.max(if copied { raw.size } else { 0 }) > limits.max_entry_bytes
+                || retained_bytes > limits.max_total_bytes
+            {
                 return Err(ArchiveError::LimitExceeded(
                     "uncompressed size of retained ZIP entries".into(),
                 ));
@@ -315,7 +325,7 @@ pub(super) fn rewrite(
             if kept {
                 serialized_entry(record, index as u64, &source_revision, edits)?;
             }
-            for &(path, _) in copies.iter().filter(|(_, id)| *id == index) {
+            for &path in copies_of {
                 serialized_copy(record, index as u64, &source_revision, edits, path)?;
             }
             if raw.flags() & !(0x0800 | 0x000e) != 0 {
