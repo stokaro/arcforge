@@ -373,6 +373,33 @@ fn evidence_requires_the_actual_native_command_contract() -> Result<()> {
         )
         .is_err()
     );
+    let tested = json!({"kind":"test","data":{"report":{
+        "outcome":"verified","whole_archive":true,"verified":2,
+        "bytes_verified":SMOKE_EXTRACT_BYTES,
+        "entries":[
+            {"entry_id":0,"name":"hello.txt","result":"verified","bytes":21},
+            {"entry_id":1,"name":"привет.txt","result":"verified","bytes":26}
+        ]
+    }}});
+    validate_smoke_output(12, &serde_json::to_vec(&tested)?)?;
+    for (pointer, value) in [
+        ("/data/report/outcome", json!("damaged")),
+        ("/data/report/entries/1/result", json!("damaged")),
+    ] {
+        let mut failed = tested.clone();
+        *failed.pointer_mut(pointer).unwrap() = value;
+        assert!(validate_smoke_output(12, &serde_json::to_vec(&failed)?).is_err());
+    }
+    let hashed = json!({"kind":"hash","data":{
+        "algorithm":"sha256","byte_domain":"uncompressed_entry","matches_expected":true,
+        "report":{"entries":[
+            {"entry_id":0,"name":"hello.txt","result":"verified","bytes":21,"sha256":SMOKE_SHA256}
+        ]}
+    }});
+    validate_smoke_output(13, &serde_json::to_vec(&hashed)?)?;
+    let mut unread = hashed.clone();
+    unread["data"]["report"]["entries"][0]["result"] = json!("encrypted");
+    assert!(validate_smoke_output(13, &serde_json::to_vec(&unread)?).is_err());
     assert!(
         validate_smoke_output(13, br#"{"kind":"hash","data":{"matches_expected":true}}"#).is_err()
     );
