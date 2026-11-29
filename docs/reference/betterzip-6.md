@@ -66,7 +66,7 @@ The AppleScript image supplies source-level API examples, including commented ex
 
 ### BetterZip 6.1 Settings, menus and toolbar
 
-On 2026-11-29 the owner installed BetterZip 6.1 and supplied screenshots of the toolbar and its customization, every Settings tab, every menu, the Favorites sidebar and an open-failure alert. Screenshots that showed the owner's own files are summarized without their contents. They are not stored in this repository. The application binary's strings (`moveArchive:`, `populateMoveArchiveMenu:`, "Move Items", "You can't move an item into one of its subfolders!") were read locally to separate moving the archive file from moving items inside it. The table records each idea and where ArcForge tracks it; the direction is ArcForge's own, so an idea may be improved or declined.
+On 2026-11-29 the owner installed BetterZip 6.1 (build 261028.1, from its About window) and supplied screenshots of the toolbar and its customization, every Settings tab, every menu, the Favorites sidebar and an open-failure alert. Screenshots that showed the owner's own files are summarized without their contents. They are not stored in this repository. The application binary's strings (`moveArchive:`, `populateMoveArchiveMenu:`, "Move Items", "You can't move an item into one of its subfolders!") were read locally to separate moving the archive file from moving items inside it. The table records each idea and where ArcForge tracks it; the direction is ArcForge's own, so an idea may be improved or declined.
 
 | Area | Observed in BetterZip 6.1 | ArcForge direction | Issue |
 | --- | --- | --- | --- |
@@ -88,6 +88,7 @@ On 2026-11-29 the owner installed BetterZip 6.1 and supplied screenshots of the 
 | Preview | Full-size preview of the selected file, including rendered PDFs, also for ordinary files in Favorites; wrap lines, preview font size, slideshow | Platform preview service on a bounded copy for broad formats; Favorites file preview kept as a low-priority idea | #52 |
 | Window and Help | Transcript (operation log), Drop Bar and queue, Welcome Screen; Help has release notes, contact, support and settings folders | An Activity window with copyable reports; Help with release notes, issue reporting and diagnostics without personal data | #147, #103, #148 |
 | Open failure | "An error occurred opening (null)" with Cancel Opening, Open Anyway, Test Archive for a non-archive the sidebar listed | Say what the file is and offer only steps that work, including a read-only scan of a damaged ZIP | #150 |
+| About | Version with build number, author, acknowledgments of bundled engines | Version, build date and source commit with a copy action; acknowledgments open the bundled notices | #148 |
 
 ## Quality dimensions from the 2026-11-28 comparison
 
