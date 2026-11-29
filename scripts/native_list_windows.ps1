@@ -3,7 +3,10 @@ A native Win32 list that `cargo xtask type-capture` measures ArcForge's list
 text against. It shows three folder names in a ListView (SysListView32) in
 report view with Explorer's theme and font (Segoe UI 9 pt, the message box
 font), copies its client area from the interactive desktop and reports where
-the first name is drawn, in the image's pixels.
+the first name is drawn, in the image's pixels. When another process's window
+covers the list (a hosted runner can show a system surface on top), it asks
+DWM for the window's own content with PrintWindow(PW_RENDERFULLCONTENT) and
+records which window covered it, as capture_windows_menu.ps1 does.
 Usage: pwsh -NoProfile -File native_list_windows.ps1 -Output 'C:\type\native-light.png' -Appearance light
 Win32 contracts: learn.microsoft.com/windows/win32/controls/list-view-controls-overview
 learn.microsoft.com/windows/win32/api/uxtheme/nf-uxtheme-setwindowtheme
@@ -32,7 +35,7 @@ try {
     }
     Add-Type -AssemblyName System.Windows.Forms
     Add-Type -AssemblyName System.Drawing
-    Add-Type -Namespace ArcForge.TypeCapture -Name Native -MemberDefinition @'
+    Add-Type -Namespace ArcForge.TypeCapture -Name Native -UsingNamespace System.Text -MemberDefinition @'
 [DllImport("user32.dll")]
 public static extern IntPtr SetThreadDpiAwarenessContext(IntPtr context);
 [DllImport("user32.dll")]
@@ -43,6 +46,14 @@ public static extern int SetWindowTheme(IntPtr window, string application, strin
 public static extern int DwmSetWindowAttribute(IntPtr window, int attribute, ref int value, int size);
 [DllImport("user32.dll")]
 public static extern IntPtr SendMessage(IntPtr window, int message, IntPtr wParam, IntPtr lParam);
+// POINT is passed by value in one 64-bit register on x64 and ARM64: x in
+// the low half, y in the high half.
+[DllImport("user32.dll")]
+public static extern IntPtr WindowFromPoint(long point);
+[DllImport("user32.dll", CharSet = CharSet.Unicode)]
+public static extern int GetClassName(IntPtr window, StringBuilder name, int capacity);
+[DllImport("user32.dll")]
+public static extern bool PrintWindow(IntPtr window, IntPtr deviceContext, uint flags);
 '@
 
     $Dark = $Appearance -eq 'dark'
@@ -96,9 +107,30 @@ public static extern IntPtr SendMessage(IntPtr window, int message, IntPtr wPara
     $Origin = $List.PointToScreen([Drawing.Point]::Empty)
     $Size = $List.ClientSize
     $Bitmap = [Drawing.Bitmap]::new($Size.Width, $Size.Height, [Drawing.Imaging.PixelFormat]::Format32bppArgb)
+    $Center = $List.PointToScreen([Drawing.Point]::new([int]($Size.Width / 2), [int]($Size.Height / 2)))
+    $Packed = ([long]$Center.Y -shl 32) -bor ([long]$Center.X -band 0xFFFFFFFFL)
+    $OnTop = [ArcForge.TypeCapture.Native]::WindowFromPoint($Packed)
+    $CoveredBy = $null
+    if ($OnTop -ne $List.Handle) {
+        $Class = [Text.StringBuilder]::new(256)
+        [void][ArcForge.TypeCapture.Native]::GetClassName($OnTop, $Class, $Class.Capacity)
+        $CoveredBy = $Class.ToString()
+    }
     $Graphics = [Drawing.Graphics]::FromImage($Bitmap)
     try {
-        $Graphics.CopyFromScreen($Origin.X, $Origin.Y, 0, 0, $Size, [Drawing.CopyPixelOperation]::SourceCopy)
+        if ($null -eq $CoveredBy) {
+            $Graphics.CopyFromScreen($Origin.X, $Origin.Y, 0, 0, $Size, [Drawing.CopyPixelOperation]::SourceCopy)
+        } else {
+            # The list fills the form's client area. PW_CLIENTONLY | PW_RENDERFULLCONTENT.
+            $DeviceContext = $Graphics.GetHdc()
+            try {
+                if (-not [ArcForge.TypeCapture.Native]::PrintWindow($Form.Handle, $DeviceContext, 3)) {
+                    throw "PrintWindow failed while $CoveredBy covered the list."
+                }
+            } finally {
+                $Graphics.ReleaseHdc($DeviceContext)
+            }
+        }
     } finally {
         $Graphics.Dispose()
     }
@@ -125,7 +157,12 @@ public static extern IntPtr SendMessage(IntPtr window, int message, IntPtr wPara
             type = [int][Windows.Forms.SystemInformation]::FontSmoothingType
             contrast = [Windows.Forms.SystemInformation]::FontSmoothingContrast
         }
-        capture_api = 'System.Drawing.Graphics.CopyFromScreen (SRCCOPY) of the list client area'
+        capture_api = $(if ($null -eq $CoveredBy) {
+            'System.Drawing.Graphics.CopyFromScreen (SRCCOPY) of the list client area'
+        } else {
+            'PrintWindow (PW_CLIENTONLY | PW_RENDERFULLCONTENT) of the form'
+        })
+        covered_by = $CoveredBy
         process_id = $PID
     }
     $Form.Close()
