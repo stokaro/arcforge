@@ -16,14 +16,15 @@ use windows_sys::core::BOOL;
 use windows_sys::Win32::Foundation::POINT;
 use windows_sys::Win32::Graphics::Gdi::ClientToScreen;
 use windows_sys::Win32::UI::WindowsAndMessaging::{
-    AppendMenuW, CreatePopupMenu, DestroyMenu, EndMenu, KillTimer, MF_CHECKED, MF_GRAYED,
-    MF_SEPARATOR, MF_STRING, SetTimer, TPM_NONOTIFY, TPM_RETURNCMD, TPM_RIGHTBUTTON,
-    TrackPopupMenuEx,
+    AppendMenuW, CheckMenuRadioItem, CreatePopupMenu, DestroyMenu, EndMenu, GetSystemMetrics,
+    KillTimer, MF_BYCOMMAND, MF_CHECKED, MF_GRAYED, MF_SEPARATOR, MF_STRING, SM_MENUDROPALIGNMENT,
+    SetMenuDefaultItem, SetTimer, TPM_LEFTALIGN, TPM_NONOTIFY, TPM_RETURNCMD, TPM_RIGHTALIGN,
+    TPM_RIGHTBUTTON, TrackPopupMenuEx,
 };
 
 use std::cell::RefCell;
 
-use super::{Alert, Answer, MenuItem, MenuRequest, OwnerWindow, menu_texts};
+use super::{Alert, Answer, MenuItem, MenuRequest, OwnerWindow, menu_texts, radio_groups};
 
 thread_local! {
     /// The menu waiting for its start timer.
@@ -37,9 +38,10 @@ const DISMISS_POLL_MS: u32 = 50;
 
 pub(super) fn open_menu(request: MenuRequest) {
     let replaced = PENDING_MENU.with(|pending| pending.borrow_mut().replace(request));
-    if let Some(replaced) = replaced {
-        // Its timer is still due and opens the newer request.
-        (replaced.done)(None);
+    if replaced.is_some() {
+        // Its timer is still due and opens the newer request. The replaced
+        // request gets no answer: the caller keeps one answer slot, and a
+        // None for the old menu would be taken as the new menu's dismissal.
         return;
     }
     // SAFETY: A thread timer: no window, a new ID chosen by the system, and
@@ -197,11 +199,16 @@ fn show_menu(owner: OwnerWindow, items: &[MenuItem], point: (i32, i32)) -> Optio
     if menu.is_null() {
         return None;
     }
+    let mut default = None;
     for (index, (item, text)) in items.iter().zip(&texts).enumerate() {
         let (flags, text) = match (item, text) {
             (
                 MenuItem::Item {
-                    enabled, checked, ..
+                    enabled,
+                    checked,
+                    radio,
+                    default: is_default,
+                    ..
                 },
                 Some(text),
             ) => {
@@ -209,8 +216,12 @@ fn show_menu(owner: OwnerWindow, items: &[MenuItem], point: (i32, i32)) -> Optio
                 if !enabled {
                     flags |= MF_GRAYED;
                 }
-                if *checked {
+                // Radio items are checked below, as a group.
+                if *checked && !radio {
                     flags |= MF_CHECKED;
+                }
+                if *is_default {
+                    default = Some(index + 1);
                 }
                 (flags, text.as_ptr())
             }
@@ -221,6 +232,22 @@ fn show_menu(owner: OwnerWindow, items: &[MenuItem], point: (i32, i32)) -> Optio
         // the call. AppendMenuW copies the string.
         unsafe { AppendMenuW(menu, flags, index + 1, text) };
     }
+    for (first, last, chosen) in radio_groups(items) {
+        // SAFETY: `menu` is live and the IDs are items appended above.
+        // CheckMenuRadioItem gives the chosen item a radio dot and clears
+        // the others in the run.
+        unsafe { CheckMenuRadioItem(menu, first, last, chosen, MF_BYCOMMAND) };
+    }
+    if let Some(id) = default.and_then(|id| u32::try_from(id).ok()) {
+        // SAFETY: `menu` is live and `id` is an item appended above.
+        unsafe { SetMenuDefaultItem(menu, id, 0) };
+    }
+    // SAFETY: GetSystemMetrics takes an index and has no other inputs.
+    let align = if unsafe { GetSystemMetrics(SM_MENUDROPALIGNMENT) } != 0 {
+        TPM_RIGHTALIGN
+    } else {
+        TPM_LEFTALIGN
+    };
     let mut screen = POINT {
         x: point.0,
         y: point.1,
@@ -233,7 +260,7 @@ fn show_menu(owner: OwnerWindow, items: &[MenuItem], point: (i32, i32)) -> Optio
     let chosen = unsafe {
         TrackPopupMenuEx(
             menu,
-            TPM_RETURNCMD | TPM_RIGHTBUTTON | TPM_NONOTIFY,
+            align | TPM_RETURNCMD | TPM_RIGHTBUTTON | TPM_NONOTIFY,
             screen.x,
             screen.y,
             hwnd,
