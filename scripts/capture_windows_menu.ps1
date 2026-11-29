@@ -5,7 +5,10 @@ Usage: pwsh -NoProfile -File capture_windows_menu.ps1 -AppProcessId 1234 `
 
 The helper waits for the one visible popup menu window (class #32768) of the
 application, copies its pixels from the interactive desktop, and reads its
-items through UI Automation. It sends no input: the application closes the
+items through UI Automation. When another process's window covers the menu
+(a hosted runner can show a system surface on top), it asks DWM for the
+menu's own content with PrintWindow(PW_RENDERFULLCONTENT) instead and
+records which window covered it. It sends no input: the application closes the
 menu itself once the capture driver acknowledges the scene.
 Win32 contracts: learn.microsoft.com/windows/win32/menurc/about-menus
 learn.microsoft.com/windows/win32/api/winuser/nf-winuser-setthreaddpiawarenesscontext
@@ -86,6 +89,8 @@ namespace ArcForge.Capture
         public uint Dpi;
         public string[] Items;
         public bool[] Enabled;
+        public string Mode;
+        public string Occluder;
     }
 
     public static class WindowsNativeMenu
@@ -135,6 +140,9 @@ namespace ArcForge.Capture
         private static extern uint GetDpiForWindow(IntPtr window);
         [DllImport("dwmapi.dll")]
         private static extern int DwmFlush();
+        [DllImport("user32.dll", SetLastError = true)]
+        private static extern bool PrintWindow(IntPtr window, IntPtr target, uint flags);
+        private const uint PW_RENDERFULLCONTENT = 2;
 
         private static string WindowClass(IntPtr window)
         {
@@ -227,6 +235,7 @@ namespace ArcForge.Capture
                     Rect bounds = new Rect();
                     int stable = 0;
                     string lastReason = "No visible popup menu of the application.";
+                    string occluder = null;
                     while (stable < 4)
                     {
                         if (deadline.ElapsedMilliseconds > 20000)
@@ -240,11 +249,10 @@ namespace ArcForge.Capture
                         {
                             if (menus.Count == 0) throw new InvalidOperationException(lastReason);
                             Rect current = Bounds(menus[0]);
-                            string obscured = Obscured(menus[0], current);
-                            if (obscured != null) throw new InvalidOperationException(obscured);
                             stable = menus[0] == menu && current.Same(bounds) ? stable + 1 : 1;
                             menu = menus[0];
                             bounds = current;
+                            occluder = Obscured(menu, current);
                         }
                         catch (InvalidOperationException error)
                         {
@@ -257,15 +265,31 @@ namespace ArcForge.Capture
                     string[] items;
                     bool[] enabled;
                     Items(menu, appProcessId, out items, out enabled);
-                    if (DwmFlush() != 0 || !IsWindow(menu) || !Bounds(menu).Same(bounds) || Obscured(menu, bounds) != null)
+                    if (DwmFlush() != 0 || !IsWindow(menu) || !Bounds(menu).Same(bounds))
                         throw new InvalidOperationException("The menu did not remain settled for capture.");
+                    occluder = Obscured(menu, bounds);
+                    bool fromScreen = occluder == null;
                     uint dpi = GetDpiForWindow(menu);
                     using (var bitmap = new Bitmap(bounds.Width, bounds.Height, PixelFormat.Format24bppRgb))
                     {
                         using (Graphics graphics = Graphics.FromImage(bitmap))
-                            graphics.CopyFromScreen(bounds.Left, bounds.Top, 0, 0,
-                                new Size(bounds.Width, bounds.Height), CopyPixelOperation.SourceCopy);
-                        if (!IsWindow(menu) || !Bounds(menu).Same(bounds) || Obscured(menu, bounds) != null)
+                        {
+                            if (fromScreen)
+                                graphics.CopyFromScreen(bounds.Left, bounds.Top, 0, 0,
+                                    new Size(bounds.Width, bounds.Height), CopyPixelOperation.SourceCopy);
+                            else
+                            {
+                                IntPtr target = graphics.GetHdc();
+                                try
+                                {
+                                    if (!PrintWindow(menu, target, PW_RENDERFULLCONTENT))
+                                        throw new Win32Exception(Marshal.GetLastWin32Error(), "PrintWindow could not render the menu.");
+                                }
+                                finally { graphics.ReleaseHdc(target); }
+                            }
+                        }
+                        if (!IsWindow(menu) || !Bounds(menu).Same(bounds) ||
+                            (fromScreen && Obscured(menu, bounds) != null))
                             throw new InvalidOperationException("The menu changed during capture.");
                         var colors = new HashSet<int>();
                         for (int y = 0; y < bounds.Height; y += Math.Max(1, bounds.Height / 48))
@@ -282,7 +306,8 @@ namespace ArcForge.Capture
                     return new MenuCaptureResult {
                         WindowId = unchecked((ulong)menu.ToInt64()), ProcessId = WindowProcess(menu),
                         X = bounds.Left, Y = bounds.Top, Width = bounds.Width, Height = bounds.Height,
-                        Dpi = dpi, Items = items, Enabled = enabled
+                        Dpi = dpi, Items = items, Enabled = enabled,
+                        Mode = fromScreen ? "desktop-copy" : "print-window", Occluder = occluder
                     };
                 }
             }
@@ -297,10 +322,14 @@ namespace ArcForge.Capture
         status = 'captured'
         os = 'windows'
         capture_kind = 'native-window'
-        capture_mode = 'desktop-copy'
-        capture_api = 'System.Drawing.Graphics.CopyFromScreen (SRCCOPY)'
+        capture_mode = $Captured.Mode
+        capture_api = $(if ($Captured.Mode -eq 'desktop-copy') {
+            'System.Drawing.Graphics.CopyFromScreen (SRCCOPY)'
+        } else {
+            'PrintWindow (PW_RENDERFULLCONTENT)'
+        })
         bounds_api = 'GetWindowRect'
-        occlusion_check = 'verified-nine-points'
+        occlusion_check = $(if ($null -eq $Captured.Occluder) { 'verified-nine-points' } else { $Captured.Occluder })
         window_role = 'context-menu'
         window_class = '#32768'
         menu_backend = 'TrackPopupMenuEx'

@@ -278,9 +278,12 @@ opens the menu once that frame ends. `xtask` then captures the menu window:
   topmost window there. `xtask` requires the image to match those bounds at a
   whole-number scale.
 - Windows: `capture_windows_menu.ps1 -AppProcessId PID -Output PNG` waits for
-  the process's one visible `#32768` menu window with stable, unobscured
-  bounds, copies it from the desktop and reads its items through UI
-  Automation. `xtask` requires the same item titles, in order, as the
+  the process's one visible `#32768` menu window with stable bounds and reads
+  its items through UI Automation. It copies the menu from the desktop when
+  nine sampled points show the menu itself. When another window covers it, as
+  a system surface does on the hosted ARM64 runner, it renders the menu's own
+  content with `PrintWindow(PW_RENDERFULLCONTENT)` and records the covering
+  window's class in `occlusion_check`. `xtask` requires the same item titles, in order, as the
   application's ready record.
 
 Neither helper sends input. The application closes the menu itself: its shell

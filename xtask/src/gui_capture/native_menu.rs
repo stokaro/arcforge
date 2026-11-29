@@ -10,7 +10,11 @@ use std::time::Duration;
 
 use serde_json::{Value, json};
 
-use super::{Result, file_sha256, logged_command, png_dimensions, read_json};
+use super::{Result, file_sha256, logged_command, png_dimensions_at_least, read_json};
+
+/// A context menu is far smaller than a window; the helpers reject menus
+/// under 80 by 40 pixels.
+const MENU_MINIMUM: [u32; 2] = [80, 40];
 
 /// A capture scene that opens a context menu.
 pub(super) struct MenuScene {
@@ -160,6 +164,10 @@ pub(super) fn validate_report(
                 .and_then(|names| names.iter().map(Value::as_str).collect());
             if report["window_class"] != "#32768"
                 || report["ownership_verified"] != true
+                || !matches!(
+                    report["capture_mode"].as_str(),
+                    Some("desktop-copy" | "print-window")
+                )
                 || reported.as_deref() != Some(expected.as_slice())
             {
                 return Err(format!(
@@ -217,7 +225,7 @@ pub(super) fn capture(
     command.current_dir(root);
     logged_command(&mut command, directory, &stem, Duration::from_secs(35))?;
     let mut report = read_json(&directory.join(format!("{stem}.stdout.log")))?;
-    let dimensions = png_dimensions(&png)?;
+    let dimensions = png_dimensions_at_least(&png, MENU_MINIMUM)?;
     validate_report(&report, app_pid, os, &items, dimensions)?;
     report["window_role"] = json!("context-menu");
     report["png"] = json!(format!("{stem}.png"));
@@ -330,7 +338,7 @@ mod tests {
         let names: Vec<String> = items().into_iter().filter(|item| item != "-").collect();
         let report = json!({
             "status": "captured", "process_id": 7, "window_class": "#32768",
-            "ownership_verified": true, "menu_items": names,
+            "ownership_verified": true, "menu_items": names, "capture_mode": "desktop-copy",
         });
         validate_report(&report, 7, "windows", &items(), [200, 300]).unwrap();
         assert!(validate_report(&report, 8, "windows", &items(), [200, 300]).is_err());
@@ -341,6 +349,12 @@ mod tests {
         let mut dialog = report.clone();
         dialog["window_class"] = json!("#32770");
         assert!(validate_report(&dialog, 7, "windows", &items(), [200, 300]).is_err());
+        let mut printed = report.clone();
+        printed["capture_mode"] = json!("print-window");
+        validate_report(&printed, 7, "windows", &items(), [200, 300]).unwrap();
+        let mut unknown = report.clone();
+        unknown["capture_mode"] = json!("client-area");
+        assert!(validate_report(&unknown, 7, "windows", &items(), [200, 300]).is_err());
     }
 
     #[test]
