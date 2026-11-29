@@ -250,3 +250,111 @@ fn a_file_that_is_not_a_zip_has_no_entries_to_scan() {
         OpenFailure::UnsupportedFormat { format: "RAR" }
     );
 }
+
+/// A local header with both sizes deferred to a ZIP64 field holding
+/// `zip64`, then `data`.
+fn zip64_local(name: &[u8], method: u16, sizes: [u32; 2], zip64: &[u64], data: &[u8]) -> Vec<u8> {
+    let crc = crc32fast::hash(data);
+    let mut bytes = Vec::new();
+    bytes.extend_from_slice(b"PK\x03\x04");
+    bytes.extend_from_slice(&45_u16.to_le_bytes());
+    bytes.extend_from_slice(&0_u16.to_le_bytes());
+    bytes.extend_from_slice(&method.to_le_bytes());
+    bytes.extend_from_slice(&[0; 4]);
+    bytes.extend_from_slice(&crc.to_le_bytes());
+    bytes.extend_from_slice(&sizes[0].to_le_bytes());
+    bytes.extend_from_slice(&sizes[1].to_le_bytes());
+    bytes.extend_from_slice(&(name.len() as u16).to_le_bytes());
+    bytes.extend_from_slice(&((4 + 8 * zip64.len()) as u16).to_le_bytes());
+    bytes.extend_from_slice(name);
+    bytes.extend_from_slice(&1_u16.to_le_bytes());
+    bytes.extend_from_slice(&((8 * zip64.len()) as u16).to_le_bytes());
+    for value in zip64 {
+        bytes.extend_from_slice(&value.to_le_bytes());
+    }
+    bytes.extend_from_slice(data);
+    bytes
+}
+
+#[test]
+fn sizes_that_cannot_add_up_end_the_scan_instead_of_overflowing() {
+    // Two entries that each claim 2^63 bytes: their total passes u64::MAX.
+    let huge = 1_u64 << 63;
+    let mut bytes = zip64_local(b"a.txt", 0, [u32::MAX; 2], &[huge, 3], b"one");
+    bytes.extend(zip64_local(b"b.txt", 0, [u32::MAX; 2], &[huge, 3], b"two"));
+    let file = TempArchive::new(&bytes);
+    let snapshot = scan(&file.path).expect("the first entry is listed");
+    assert_eq!(snapshot.entries.len(), 1);
+    assert!(
+        snapshot.warnings[1].contains("an entry's sizes cannot be right at byte"),
+        "{:?}",
+        snapshot.warnings
+    );
+    // It claims more than it holds, so reading it is refused.
+    assert_eq!(snapshot.entries[0].size, huge);
+    assert!(
+        preview_entry(
+            &snapshot,
+            0,
+            &ArchiveLimits::default(),
+            &CancellationToken::new()
+        )
+        .is_err()
+    );
+}
+
+#[test]
+fn a_local_zip64_field_gives_the_uncompressed_size_first() {
+    let data = b"repeated text ".repeat(40);
+    let mut encoder =
+        flate2::write::DeflateEncoder::new(Vec::new(), flate2::Compression::default());
+    encoder.write_all(&data).unwrap();
+    let packed = encoder.finish().unwrap();
+    // Only the compressed size defers to the ZIP64 field, which still holds
+    // both values, the uncompressed size first.
+    let mut bytes = zip64_local(
+        b"packed.txt",
+        8,
+        [u32::MAX, data.len() as u32],
+        &[data.len() as u64, packed.len() as u64],
+        &packed,
+    );
+    // The CRC is of the uncompressed data.
+    bytes[14..18].copy_from_slice(&crc32fast::hash(&data).to_le_bytes());
+    bytes.extend(zip64_local(b"next.txt", 0, [4, 4], &[4, 4], b"next"));
+    let file = TempArchive::new(&bytes);
+    let snapshot = scan(&file.path).unwrap();
+    let names: Vec<_> = snapshot
+        .entries
+        .iter()
+        .map(|entry| entry.name.display.as_str())
+        .collect();
+    assert_eq!(names, ["packed.txt", "next.txt"]);
+    assert_eq!(snapshot.entries[0].compressed_size, packed.len() as u64);
+    assert_eq!(preview(&snapshot, 0).bytes, data);
+    assert_eq!(preview(&snapshot, 1).bytes, b"next");
+}
+
+#[test]
+fn the_metadata_limit_ends_the_scan_with_the_entries_found_so_far() {
+    let fixture = three_entries();
+    let file = TempArchive::new(&fixture.bytes[..fixture.central_offset]);
+    // The first two headers and names take 35 and 44 bytes.
+    let limits = ArchiveLimits {
+        max_metadata_bytes: 80,
+        ..ArchiveLimits::default()
+    };
+    let snapshot = scan_entries(
+        &file.path,
+        &FilenamePolicy::default(),
+        &limits,
+        &CancellationToken::new(),
+    )
+    .unwrap();
+    assert_eq!(snapshot.entries.len(), 2);
+    assert!(
+        snapshot.warnings[1].contains("the metadata limit was reached at byte"),
+        "{:?}",
+        snapshot.warnings
+    );
+}

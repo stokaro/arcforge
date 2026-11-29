@@ -32,7 +32,7 @@ impl Applications for FakeApplications {
         self.list.clone().unwrap_or_else(|| Ok(Vec::new()))
     }
 
-    fn open(&self, path: &Path, application: &Application) -> Result<(), String> {
+    fn open(&self, path: &Path, _: &str, application: &Application) -> Result<(), String> {
         let bytes = fs::read(path).map_err(|error| error.to_string())?;
         self.opened
             .lock()

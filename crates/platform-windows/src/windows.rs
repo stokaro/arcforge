@@ -716,7 +716,9 @@ fn handlers(extension: &str) -> Result<Vec<(Com, String, String)>, String> {
     }
     .map_err(|result| format!("The shell listed no applications ({result:#010x})"))?;
     let mut found = Vec::new();
-    loop {
+    // A misbehaving handler list ends after 64 items, named or not, rather
+    // than never.
+    for _ in 0..64 {
         let mut fetched = 0;
         // SAFETY: `list` is an IEnumAssocHandlers. Next asked for one item
         // returns S_OK only when it wrote that IAssocHandler reference, and
@@ -747,10 +749,6 @@ fn handlers(extension: &str) -> Result<Vec<(Com, String, String)>, String> {
         };
         if let (Some(name), Some(shown)) = (name, shown) {
             found.push((handler, name, shown));
-        }
-        // A misbehaving handler list ends here rather than never.
-        if found.len() >= 64 {
-            break;
         }
     }
     Ok(found)
@@ -805,9 +803,14 @@ pub(super) fn applications_for(name: &str) -> Result<Vec<Application>, String> {
         .collect())
 }
 
-pub(super) fn open_with(file: &std::path::Path, application: &str) -> Result<(), String> {
-    let name = file.to_string_lossy();
-    let extension = extension(&name).ok_or("The file has no extension")?;
+pub(super) fn open_with(
+    file: &std::path::Path,
+    listed_for: &str,
+    application: &str,
+) -> Result<(), String> {
+    // The handler is found among those of the type it was listed for,
+    // which is not the file's own type when it is opened by content.
+    let extension = extension(listed_for).ok_or("The file has no extension")?;
     let _apartment = ComApartment::enter()?;
     let (handler, _, _) = handlers(&extension)?
         .into_iter()

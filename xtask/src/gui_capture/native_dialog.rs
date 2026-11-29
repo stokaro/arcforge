@@ -35,6 +35,7 @@ fn capture_checked(
 ) -> Result<Value> {
     let title = validate_request(observed, scene, app_pid)?;
     let alert = super::alert_scene(scene);
+    let buttons = alert_buttons(observed);
     let kind = if alert { "message-box" } else { "save-panel" };
     let role = if alert { "alert" } else { "save-panel" };
     let stem = format!("{scene}-native-window");
@@ -57,6 +58,8 @@ fn capture_checked(
             .arg(title)
             .arg("-Kind")
             .arg(kind)
+            .arg("-Buttons")
+            .arg(buttons.join("|"))
             .arg("-Output")
             .arg(&png);
         command
@@ -90,6 +93,7 @@ fn capture_checked(
         dimensions,
         std::env::consts::OS,
         role,
+        &buttons,
     )?;
     report["png"] = json!(format!("{stem}.png"));
     report["sha256"] = json!(file_sha256(&png)?);
@@ -147,6 +151,20 @@ fn validate_request<'a>(value: &'a Value, scene: &str, app_pid: u32) -> Result<&
     Ok(title.expect("bounded title validated"))
 }
 
+/// The buttons the scene's alert shows, left to right: the open-failure
+/// alert's actions, or the unsaved-changes alert's choices, then Cancel.
+fn alert_buttons(observed: &Value) -> Vec<String> {
+    match observed["open_failure"]["actions"].as_array() {
+        Some(actions) => actions
+            .iter()
+            .filter_map(Value::as_str)
+            .chain(["Cancel"])
+            .map(str::to_owned)
+            .collect(),
+        None => ["Save", "Don't Save", "Cancel"].map(str::to_owned).to_vec(),
+    }
+}
+
 /// Windows captions the task dialog "ArcForge". zenity 4 makes the question
 /// its heading and window title; older zenity versions use "ArcForge".
 fn alert_title(value: &Value, title: &str) -> bool {
@@ -164,7 +182,13 @@ fn validate_report(
     dimensions: [u32; 2],
     os: &str,
     role: &str,
+    buttons: &[String],
 ) -> Result<()> {
+    // TaskDialog numbers custom buttons from 100; Cancel is IDCANCEL.
+    let ids: Vec<u64> = (100..)
+        .take(buttons.len().saturating_sub(1))
+        .chain([2])
+        .collect();
     let window = value["window_id"].as_u64().filter(|id| *id != 0);
     let parent = value["parent_window_id"].as_u64().filter(|id| *id != 0);
     let process = value["process_id"]
@@ -205,8 +229,8 @@ fn validate_report(
                 && value["native_controls_verified"] == true
                 && (role != "alert"
                     || (value["dialog_backend"] == "TaskDialogIndirect"
-                        && value["button_labels"] == json!(["Save", "Don't Save", "Cancel"])
-                        && value["button_ids"] == json!([100, 101, 2]))) =>
+                        && value["button_labels"] == json!(buttons)
+                        && value["button_ids"] == json!(ids))) =>
         {
             Ok(())
         }
@@ -280,6 +304,7 @@ mod tests {
                     [800, 600],
                     os,
                     "save-panel",
+                    &[],
                 )
             };
             assert!(validate(&original).is_ok());
@@ -331,10 +356,15 @@ mod tests {
             alert["button_ids"] = json!([100, 101, 2]);
             alert["parent_process_verified"] = json!(true);
             alert["transient_for_verified"] = json!(false);
-            let validate =
-                |value: &Value| validate_report(value, 41, "ArcForge", [800, 600], os, "alert");
+            let save = alert_buttons(&json!({}));
+            let validate = |value: &Value| {
+                validate_report(value, 41, "ArcForge", [800, 600], os, "alert", &save)
+            };
             assert!(validate(&alert).is_ok());
-            assert!(validate_report(&alert, 41, "ArcForge", [800, 600], os, "save-panel").is_err());
+            assert!(
+                validate_report(&alert, 41, "ArcForge", [800, 600], os, "save-panel", &save)
+                    .is_err()
+            );
             for (key, value) in [
                 ("dialog_backend", json!("unrelated-dialog")),
                 ("parent_process_id", json!(43)),
@@ -352,6 +382,39 @@ mod tests {
             }
             assert!(validate(&alert).is_err());
         }
+    }
+
+    #[test]
+    fn the_open_failure_alert_must_show_its_own_actions_then_cancel() {
+        let observed =
+            json!({"open_failure": {"actions": ["Scan for entries", "Open file location"]}});
+        let buttons = alert_buttons(&observed);
+        assert_eq!(
+            buttons,
+            ["Scan for entries", "Open file location", "Cancel"]
+        );
+        let mut alert = report("windows");
+        alert["title"] = json!("ArcForge");
+        alert["window_role"] = json!("alert");
+        alert["dialog_backend"] = json!("TaskDialogIndirect");
+        alert["button_labels"] = json!(buttons);
+        alert["button_ids"] = json!([100, 101, 2]);
+        let validate = |value: &Value, buttons: &[String]| {
+            validate_report(
+                value,
+                41,
+                "ArcForge",
+                [800, 600],
+                "windows",
+                "alert",
+                buttons,
+            )
+        };
+        assert!(validate(&alert, &buttons).is_ok());
+        // The unsaved-changes buttons are not accepted for this alert.
+        assert!(validate(&alert, &alert_buttons(&json!({}))).is_err());
+        alert["button_ids"] = json!([100, 2, 101]);
+        assert!(validate(&alert, &buttons).is_err());
     }
 
     #[cfg(not(target_os = "macos"))]
@@ -415,7 +478,8 @@ mod tests {
                 title,
                 [800, 600],
                 std::env::consts::OS,
-                "save-panel"
+                "save-panel",
+                &[],
             )
             .is_err()
         );

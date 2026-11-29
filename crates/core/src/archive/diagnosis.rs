@@ -71,8 +71,11 @@ impl OpenFailure {
     pub fn explanation(&self) -> String {
         match self {
             Self::Empty => "The file has no content. It may not have finished downloading or copying.".into(),
-            Self::NotArchive { content: Some(_) } => {
+            Self::NotArchive { content: Some(_) } if self.type_example().is_some() => {
                 "Open it in the application for this kind of file instead.".into()
+            }
+            Self::NotArchive { content: Some(_) } => {
+                "ArcForge opens ZIP archives, and this file is not one.".into()
             }
             Self::NotArchive { content: None } => {
                 "ArcForge found no archive format it knows in this file.".into()
@@ -94,12 +97,51 @@ impl OpenFailure {
         matches!(self, Self::Incomplete | Self::Damaged { .. })
     }
 
-    /// Another application may open the file.
-    pub fn may_open_elsewhere(&self) -> bool {
-        matches!(
-            self,
-            Self::NotArchive { .. } | Self::UnsupportedFormat { .. }
-        )
+    /// A file name whose extension the platforms map to the usual
+    /// application for what the file contains, such as "document.pdf", so
+    /// the file can be opened by its content rather than by its own name: a
+    /// PDF named "report.zip" goes to the PDF viewer, not back to an
+    /// archiver. None for programs and installers, which must not be run
+    /// from here, and for kinds without one safe application (databases,
+    /// web pages, older Office files, which share their format with
+    /// installers, and disk images).
+    pub fn type_example(&self) -> Option<&'static str> {
+        match self {
+            Self::NotArchive {
+                content: Some(content),
+            } => match *content {
+                "a PDF document" => Some("document.pdf"),
+                "a PNG image" => Some("image.png"),
+                "a JPEG image" => Some("image.jpg"),
+                "a GIF image" => Some("image.gif"),
+                "a TIFF image" => Some("image.tiff"),
+                "a WebP image" => Some("image.webp"),
+                "an MP3 audio file" => Some("audio.mp3"),
+                "a FLAC audio file" => Some("audio.flac"),
+                "a WAV audio file" => Some("audio.wav"),
+                "an Ogg media file" => Some("media.ogg"),
+                "an RTF document" => Some("document.rtf"),
+                "a text file" => Some("notes.txt"),
+                _ => None,
+            },
+            Self::UnsupportedFormat { format } => match *format {
+                "7-Zip" => Some("archive.7z"),
+                "RAR" => Some("archive.rar"),
+                "gzip" => Some("archive.gz"),
+                "bzip2" => Some("archive.bz2"),
+                "xz" => Some("archive.xz"),
+                "Zstandard" => Some("archive.zst"),
+                "Microsoft Cabinet" => Some("archive.cab"),
+                "ARJ" => Some("archive.arj"),
+                "lzip" => Some("archive.lz"),
+                "tar" => Some("archive.tar"),
+                "LHA" => Some("archive.lzh"),
+                // XAR is also the macOS installer package, RPM a Linux
+                // package, ar a Debian package, ISO a disk image.
+                _ => None,
+            },
+            _ => None,
+        }
     }
 
     /// The CLI's exit code: each case its own, after the general archive
@@ -414,7 +456,9 @@ mod tests {
     fn each_case_has_its_own_exit_code_and_actions() {
         let cases = [
             OpenFailure::Empty,
-            OpenFailure::NotArchive { content: None },
+            OpenFailure::NotArchive {
+                content: Some("a PDF document"),
+            },
             OpenFailure::UnsupportedFormat { format: "RAR" },
             OpenFailure::Incomplete,
             OpenFailure::Damaged {
@@ -425,8 +469,26 @@ mod tests {
         assert_eq!(codes, [5, 6, 7, 8, 9]);
         let scan: Vec<_> = cases.iter().map(OpenFailure::can_scan).collect();
         assert_eq!(scan, [false, false, false, true, true]);
-        let elsewhere: Vec<_> = cases.iter().map(OpenFailure::may_open_elsewhere).collect();
-        assert_eq!(elsewhere, [false, true, true, false, false]);
+        let elsewhere: Vec<_> = cases.iter().map(OpenFailure::type_example).collect();
+        assert_eq!(
+            elsewhere,
+            [None, Some("document.pdf"), Some("archive.rar"), None, None]
+        );
+        // Programs and installers are never handed to an application.
+        for content in ["a Windows program", "a Linux program", "a macOS program"] {
+            let program = OpenFailure::NotArchive {
+                content: Some(content),
+            };
+            assert_eq!(program.type_example(), None, "{content}");
+            assert!(!program.explanation().contains("application"));
+        }
+        for format in ["XAR", "RPM", "ar", "ISO disk image"] {
+            assert_eq!(
+                OpenFailure::UnsupportedFormat { format }.type_example(),
+                None,
+                "{format}"
+            );
+        }
         for case in &cases {
             let summary = case.summary("file.bin");
             assert!(summary.contains("“file.bin”"), "{summary}");

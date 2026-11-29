@@ -32,7 +32,11 @@ impl Handoff {
         match self {
             Self::DefaultApp => handoff(path).map(|()| None),
             Self::Application(applications, application) => applications
-                .open(path, application)
+                .open(
+                    path,
+                    &path.file_name().unwrap_or_default().to_string_lossy(),
+                    application,
+                )
                 .map(|()| Some(Some(application.name.clone())))
                 .map_err(|error| ArchiveError::Io(format!("{}: {error}", application.name))),
             Self::Chooser(chooser) => chooser(path)

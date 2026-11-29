@@ -77,17 +77,21 @@ pub fn applications_for(name: &str) -> Result<Vec<Application>, String> {
     }
 }
 
-/// Open `file` with the handler `application` (an [`Application::id`]),
-/// as Explorer's Open with does. Off the event loop, like
-/// [`applications_for`].
-pub fn open_with(file: &std::path::Path, application: &str) -> Result<(), String> {
+/// Open `file` with the handler `application` (an [`Application::id`]
+/// from `applications_for(listed_for)`), as Explorer's Open with does.
+/// Off the event loop, like [`applications_for`].
+pub fn open_with(
+    file: &std::path::Path,
+    listed_for: &str,
+    application: &str,
+) -> Result<(), String> {
     #[cfg(windows)]
     {
-        windows::open_with(file, application)
+        windows::open_with(file, listed_for, application)
     }
     #[cfg(not(windows))]
     {
-        let _ = (file, application);
+        let _ = (file, listed_for, application);
         Err("Open with is only on Windows".into())
     }
 }

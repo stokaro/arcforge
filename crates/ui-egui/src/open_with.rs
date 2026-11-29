@@ -42,8 +42,13 @@ pub trait Applications: Send + Sync {
     /// portal".
     fn list(&self, name: &str) -> Result<Vec<Application>, String>;
 
-    /// Open the file at `path` with `application`.
-    fn open(&self, path: &Path, application: &Application) -> Result<(), String>;
+    /// Open the file at `path` with `application`, which `list` returned
+    /// for the name `listed_for`. That is usually the file's own name; it
+    /// differs when a file is opened by its content, such as a PDF named
+    /// "report.zip" opened with the application listed for "document.pdf".
+    /// Windows finds the application again among the handlers of that
+    /// name's extension.
+    fn open(&self, path: &Path, listed_for: &str, application: &Application) -> Result<(), String>;
 
     /// The platform's own chooser for the window `parent`, prepared on the
     /// UI thread. None where the platform has no chooser to offer here; on

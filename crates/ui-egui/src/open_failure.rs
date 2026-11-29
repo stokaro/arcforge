@@ -15,6 +15,7 @@ use rfd::{MessageButtons, MessageDialogResult, MessageLevel};
 
 use super::jobs::Task;
 use super::lifecycle::{AlertAction, NativeAlert, NativeAlertAnswer};
+use super::open_with::Applications;
 use super::{ArchiveWorkspace, PickerRepaint, archive_label};
 
 /// A file that did not open, and why.
@@ -22,6 +23,9 @@ use super::{ArchiveWorkspace, PickerRepaint, archive_label};
 pub(super) struct OpenFailed {
     pub path: PathBuf,
     pub diagnosis: OpenDiagnosis,
+    /// The document generation the failure belongs to. Opening or
+    /// reverting anything since makes the alert's Scan for Entries stale.
+    pub generation: u64,
 }
 
 impl OpenFailed {
@@ -31,6 +35,7 @@ impl OpenFailed {
         Self {
             path: path.to_owned(),
             diagnosis: diagnose_open(path, error),
+            generation: 0,
         }
     }
 
@@ -39,13 +44,15 @@ impl OpenFailed {
     }
 
     /// The steps that can work for this file, the most useful first.
-    pub(super) fn actions(&self, can_reveal: bool) -> Vec<FailureAction> {
+    /// Open in Default App needs the platform's application lists, since it
+    /// goes by what the file contains, not by its name.
+    pub(super) fn actions(&self, can_reveal: bool, can_list: bool) -> Vec<FailureAction> {
         let failure = &self.diagnosis.failure;
         let mut actions = Vec::new();
         if failure.can_scan() {
             actions.push(FailureAction::ScanEntries);
         }
-        if failure.may_open_elsewhere() {
+        if can_list && failure.type_example().is_some() {
             actions.push(FailureAction::OpenInDefaultApp);
         }
         if can_reveal {
@@ -75,7 +82,9 @@ impl OpenFailed {
 pub(super) enum FailureAction {
     /// List the entries from their local headers, read-only.
     ScanEntries,
-    /// Hand the file to the application the system opens it with.
+    /// Hand the file to the usual application for what it contains: a PDF
+    /// named "report.zip" goes to the PDF viewer, not to the archiver its
+    /// name points at.
     OpenInDefaultApp,
     /// Show the file in Finder, Explorer or the file manager.
     Reveal,
@@ -112,6 +121,28 @@ impl FailureAction {
 }
 
 const CANCEL: &str = "Cancel";
+
+/// Open `path` with the usual application for files like `example`
+/// ("document.pdf"), whatever the file's own name says, so a PDF named
+/// "report.zip" does not go back to an archiver. ArcForge itself is never
+/// chosen. Blocking; called off the event loop.
+pub(super) fn open_by_content(
+    applications: &dyn Applications,
+    path: &Path,
+    example: &str,
+) -> Result<(), String> {
+    let listed: Vec<_> = applications
+        .list(example)?
+        .into_iter()
+        .filter(|application| application.name != "ArcForge")
+        .collect();
+    let chosen = listed
+        .iter()
+        .find(|application| application.default)
+        .or_else(|| listed.first())
+        .ok_or("no application on this computer opens this kind of file")?;
+    applications.open(path, example, chosen)
+}
 
 /// The rfd buttons for `actions`, for a shell without a native presenter.
 /// AppKit puts the first button at the right as the default and the third
@@ -164,7 +195,10 @@ pub(super) enum Pending {
 
 impl ArchiveWorkspace {
     /// The file did not open: say why in the window and ask what to do next.
-    pub(super) fn report_open_failure(&mut self, failed: OpenFailed) {
+    /// An alert already on screen stays; the window then explains the newer
+    /// failure without a second alert.
+    pub(super) fn report_open_failure(&mut self, mut failed: OpenFailed) {
+        failed.generation = self.generation;
         let failure = &failed.diagnosis.failure;
         self.status = failure.summary(&failed.name());
         self.error = Some(format!(
@@ -172,8 +206,19 @@ impl ArchiveWorkspace {
             failure.explanation(),
             failed.diagnosis.technical
         ));
-        if !failed.actions(self.help.desktop.is_some()).is_empty() {
+        if !self.failure_actions(&failed).is_empty()
+            && !matches!(self.open_failure, Some(Pending::Asking { .. }))
+        {
             self.open_failure = Some(Pending::Ask(Box::new(failed)));
+        }
+    }
+
+    /// Another document is being opened: an alert not yet shown is no
+    /// longer wanted. One on screen stays until answered, and its Scan for
+    /// Entries is then ignored as stale.
+    pub(super) fn forget_open_failure(&mut self) {
+        if matches!(self.open_failure, Some(Pending::Ask(_))) {
+            self.open_failure = None;
         }
     }
 
@@ -183,7 +228,7 @@ impl ArchiveWorkspace {
         let failed = match self.open_failure.as_ref()? {
             Pending::Ask(failed) | Pending::Asking { failed, .. } => failed,
         };
-        let actions = failed.actions(self.help.desktop.is_some());
+        let actions = self.failure_actions(failed);
         Some(failed.native_alert(&actions, self.appearance))
     }
 
@@ -203,7 +248,7 @@ impl ArchiveWorkspace {
         if matches!(self.open_failure, Some(Pending::Ask(_)))
             && let Some(Pending::Ask(failed)) = self.open_failure.take()
         {
-            let actions = failed.actions(self.help.desktop.is_some());
+            let actions = self.failure_actions(&failed);
             let waker = Waker::from(Arc::new(PickerRepaint(context.clone())));
             let future: Answer = if let Some(present) = &mut self.native_alerts {
                 let answer = present(
@@ -269,7 +314,19 @@ impl ArchiveWorkspace {
         match action {
             None => {}
             Some(FailureAction::ScanEntries) => {
-                if !self.workspace_idle() || !self.next_generation() {
+                // Scanning replaces the document. Only the failed open's own
+                // empty window may be replaced, never an archive opened
+                // while the alert was up.
+                if failed.generation != self.generation || self.document.is_some() {
+                    self.status = format!("“{name}” was not scanned: another archive was opened.");
+                    return;
+                }
+                if !self.workspace_idle() {
+                    self.status =
+                        format!("“{name}” was not scanned: wait for the current task to finish.");
+                    return;
+                }
+                if !self.next_generation() {
                     return;
                 }
                 self.document = None;
@@ -288,9 +345,15 @@ impl ArchiveWorkspace {
                 );
             }
             Some(FailureAction::OpenInDefaultApp) => {
+                let (Some(example), Some(open_with)) =
+                    (failed.diagnosis.failure.type_example(), &self.open_with)
+                else {
+                    return;
+                };
+                let applications = Arc::clone(&open_with.provider);
                 let path = failed.path.clone();
                 self.on_helper_thread("arcforge-open", context, move || {
-                    super::open_file::open_location(path.as_os_str())
+                    open_by_content(&*applications, &path, example)
                         .map_err(|error| format!("“{name}” could not be opened: {error}"))
                 });
             }
@@ -306,6 +369,10 @@ impl ArchiveWorkspace {
                 });
             }
         }
+    }
+
+    fn failure_actions(&self, failed: &OpenFailed) -> Vec<FailureAction> {
+        failed.actions(self.help.desktop.is_some(), self.open_with.is_some())
     }
 
     /// Run a desktop hand-off off the event loop; its error, if any, comes

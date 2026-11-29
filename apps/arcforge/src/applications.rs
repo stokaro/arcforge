@@ -48,8 +48,10 @@ impl arcforge_ui_egui::Applications for Platform {
     fn open(
         &self,
         path: &std::path::Path,
+        listed_for: &str,
         application: &arcforge_ui_egui::Application,
     ) -> Result<(), String> {
+        let _ = listed_for;
         arcforge_platform_macos::open_with(path, std::path::Path::new(&application.id))
     }
 
@@ -93,9 +95,10 @@ impl arcforge_ui_egui::Applications for Platform {
     fn open(
         &self,
         path: &std::path::Path,
+        listed_for: &str,
         application: &arcforge_ui_egui::Application,
     ) -> Result<(), String> {
-        arcforge_platform_windows::open_with(path, &application.id)
+        arcforge_platform_windows::open_with(path, listed_for, &application.id)
     }
 
     fn chooser(
@@ -138,8 +141,10 @@ impl arcforge_ui_egui::Applications for Platform {
     fn open(
         &self,
         path: &std::path::Path,
+        listed_for: &str,
         application: &arcforge_ui_egui::Application,
     ) -> Result<(), String> {
+        let _ = listed_for;
         arcforge_platform_linux::open_with(path, std::path::Path::new(&application.id))
     }
 

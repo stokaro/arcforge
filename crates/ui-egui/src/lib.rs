@@ -1948,6 +1948,7 @@ impl ArchiveWorkspace {
         if !self.next_generation() {
             return;
         }
+        self.forget_open_failure();
         self.native_picker_request = None;
         self.document = None;
         self.rows.clear();

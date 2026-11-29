@@ -121,7 +121,10 @@ reports the incomplete entry. Delete uses exact entry IDs, including for directo
 and checks each retained payload before publishing the new ZIP.
 
 Exit codes: 0 success, 1 output error, 2 invalid usage, 3 operation not implemented,
-4 archive operation failed or cancelled. No interactive prompts or stdin reads.
+4 archive operation failed or cancelled. A file that does not open exits with
+5 empty, 6 not an archive, 7 a format this build does not read, 8 incomplete
+(--scan-entries may list it) or 9 damaged (--scan-entries may list it).
+No interactive prompts or stdin reads.
 ";
 
 fn filename_encoding_names(allow_auto: bool) -> String {

@@ -68,6 +68,10 @@ struct Scan {
     /// Why the scan ended before the central directory, if it did.
     stopped: Option<String>,
     revision: [u8; 32],
+    compressed_size: u64,
+    uncompressed_size: u64,
+    /// When the scan, and the listing built from it, must end.
+    deadline: Instant,
 }
 
 /// The file as it was scanned, to notice a change before reading it again.
@@ -88,7 +92,8 @@ impl Stamp {
 }
 
 /// List the entries of the ZIP at `path` from its local headers. Never
-/// writes; reads at most `limits.max_read_bytes` and stops at
+/// writes; reads at most `limits.max_read_bytes`, keeps at most
+/// `limits.max_metadata_bytes` of headers, names and extras, and stops at
 /// `limits.max_entries` or the time limit, saying so in a warning.
 pub fn scan_entries(
     path: &Path,
@@ -107,13 +112,12 @@ pub fn scan_entries(
             None => "no entries were found".into(),
         }));
     }
-    let entries = entries(&scan.records, policy);
-    let compressed_size = scan
-        .records
-        .iter()
-        .map(|record| record.compressed_size)
-        .sum();
-    let uncompressed_size = scan.records.iter().map(|record| record.size).sum();
+    let entries = entries(&scan.records, policy, cancel, scan.deadline)?;
+    let Scan {
+        compressed_size,
+        uncompressed_size,
+        ..
+    } = scan;
     let mut warnings = vec![format!(
         "{} recovered from local headers. The archive's directory is missing or damaged, so names, sizes and dates come from each entry's own header; extraction checks each entry's CRC.",
         counted(scan.records.len())
@@ -185,16 +189,18 @@ fn scan(
     limits: &ArchiveLimits,
     cancel: &CancellationToken,
 ) -> Result<Scan, ArchiveError> {
+    let deadline = Instant::now() + limits.operation_timeout;
     let mut reader = ScanReader {
         file,
         length,
         budget: limits.max_read_bytes,
-        deadline: Instant::now() + limits.operation_timeout,
+        deadline,
         cancel,
     };
     let mut revision = Sha256::new();
     revision.update(length.to_le_bytes());
     let mut records = Vec::new();
+    let mut kept = Kept::default();
     let mut offset = 0_u64;
     let stopped = loop {
         if records.len() as u64 >= limits.max_entries {
@@ -203,27 +209,67 @@ fn scan(
                 limits.max_entries
             ));
         }
-        match next_entry(&mut reader, offset, &mut revision) {
-            Ok(Step::Entry(record, next)) => {
-                records.push(*record);
-                offset = next;
-            }
-            Ok(Step::Stop(record, reason)) => {
-                records.extend(record.map(|record| *record));
-                break reason;
-            }
+        let (record, next) = match next_entry(&mut reader, offset, &mut revision) {
+            Ok(Step::Entry(record, next)) => (record, Ok(next)),
+            Ok(Step::Stop(None, reason)) => break reason,
+            Ok(Step::Stop(Some(record), reason)) => (record, Err(reason)),
             // A limit ends the scan with what was found so far.
             Err(ArchiveError::LimitExceeded(limit)) => {
                 break Some(format!("the {limit} limit was reached at byte {offset}"));
             }
             Err(error) => return Err(error),
+        };
+        if let Err(reason) = kept.add(&record, limits) {
+            break Some(format!("{reason} at byte {offset}"));
+        }
+        records.push(*record);
+        match next {
+            Ok(next) => offset = next,
+            Err(reason) => break reason,
         }
     };
     Ok(Scan {
         records,
         stopped,
         revision: revision.finalize().into(),
+        compressed_size: kept.compressed_size,
+        uncompressed_size: kept.uncompressed_size,
+        deadline,
     })
+}
+
+/// What the listed entries add up to.
+#[derive(Default)]
+struct Kept {
+    metadata_bytes: u64,
+    compressed_size: u64,
+    uncompressed_size: u64,
+}
+
+impl Kept {
+    /// Count `record`, or say why it cannot be listed: its header, name
+    /// and extra would pass the metadata limit, or its sizes, which a
+    /// damaged header may set to anything, cannot be added to the others'.
+    fn add(&mut self, record: &Recovered, limits: &ArchiveLimits) -> Result<(), &'static str> {
+        let metadata_bytes = self
+            .metadata_bytes
+            .saturating_add(30 + (record.name.len() + record.extra.len()) as u64);
+        if metadata_bytes > limits.max_metadata_bytes {
+            return Err("the metadata limit was reached");
+        }
+        let (Some(compressed_size), Some(uncompressed_size)) = (
+            self.compressed_size.checked_add(record.compressed_size),
+            self.uncompressed_size.checked_add(record.size),
+        ) else {
+            return Err("an entry's sizes cannot be right");
+        };
+        *self = Self {
+            metadata_bytes,
+            compressed_size,
+            uncompressed_size,
+        };
+        Ok(())
+    }
 }
 
 /// The scanned file with the limits every read counts against.
@@ -350,7 +396,10 @@ fn next_entry(
 }
 
 /// Read the ZIP64 sizes from the extra field when the header defers to it.
-/// Returns whether the entry uses ZIP64.
+/// Returns whether the entry uses ZIP64. A local header's ZIP64 field holds
+/// both sizes, the uncompressed one first (APPNOTE 4.5.3); a writer that
+/// stores only the size it needs gives one value, which belongs to the
+/// first size that asks for it.
 fn apply_zip64(record: &mut Recovered) -> bool {
     let wants_size = record.size == u64::from(u32::MAX);
     let wants_compressed = record.compressed_size == u64::from(u32::MAX);
@@ -361,17 +410,27 @@ fn apply_zip64(record: &mut Recovered) -> bool {
             break;
         };
         if id == 1 {
-            let mut values = data
+            let values: Vec<u64> = data
                 .as_chunks::<8>()
                 .0
                 .iter()
                 .copied()
-                .map(u64::from_le_bytes);
-            if wants_size && let Some(size) = values.next() {
-                record.size = size;
-            }
-            if wants_compressed && let Some(size) = values.next() {
-                record.compressed_size = size;
+                .map(u64::from_le_bytes)
+                .take(2)
+                .collect();
+            if let [size, compressed_size] = values[..] {
+                if wants_size {
+                    record.size = size;
+                }
+                if wants_compressed {
+                    record.compressed_size = compressed_size;
+                }
+            } else if let [value] = values[..] {
+                if wants_size {
+                    record.size = value;
+                } else if wants_compressed {
+                    record.compressed_size = value;
+                }
             }
             return true;
         }
@@ -467,18 +526,30 @@ fn hex(bytes: &[u8]) -> String {
     bytes.iter().map(|byte| format!("{byte:02x}")).collect()
 }
 
-fn entries(records: &[Recovered], policy: &FilenamePolicy) -> Vec<ArchiveEntry> {
+/// The listing of the scanned records, within the scan's time limit.
+fn entries(
+    records: &[Recovered],
+    policy: &FilenamePolicy,
+    cancel: &CancellationToken,
+    deadline: Instant,
+) -> Result<Vec<ArchiveEntry>, ArchiveError> {
     records
         .iter()
         .enumerate()
         .map(|(index, record)| {
+            cancel.check()?;
+            if Instant::now() >= deadline {
+                return Err(ArchiveError::LimitExceeded(
+                    "filename interpretation time budget".into(),
+                ));
+            }
             let id = index as EntryId;
             let mut warnings = vec![RECOVERED.to_owned()];
             if let Some(problem) = &record.problem {
                 warnings.push(format!("It cannot be read: {problem}."));
             }
             let directory = record.directory();
-            ArchiveEntry {
+            Ok(ArchiveEntry {
                 id,
                 name: resolve_names(
                     HeaderNameEvidence {
@@ -517,7 +588,7 @@ fn entries(records: &[Recovered], policy: &FilenamePolicy) -> Vec<ArchiveEntry> 
                     dos_seconds: dos_seconds(record.dos_date, record.dos_time),
                 },
                 warnings,
-            }
+            })
         })
         .collect()
 }
@@ -597,13 +668,17 @@ impl RecoveredSession {
         Ok(record)
     }
 
-    /// Decode one entry into `sink`, checking its size and CRC.
+    /// Decode one entry into `sink`, checking its size and CRC. The caller
+    /// has refused an entry whose declared size passes `max_bytes`; output
+    /// past the declared size is damage. `deadline` names its limit.
+    #[expect(clippy::too_many_arguments, reason = "one private decoder")]
     fn decode(
         &self,
         record: &Recovered,
         sink: &mut dyn Write,
         max_bytes: u64,
         budget: &mut u64,
+        (deadline, time_limit): (Instant, &str),
         cancel: &CancellationToken,
         progress: &mut dyn FnMut(u64),
     ) -> Result<u64, ArchiveError> {
@@ -624,6 +699,9 @@ impl RecoveredSession {
         let mut chunk = vec![0; CHUNK];
         loop {
             cancel.check()?;
+            if Instant::now() >= deadline {
+                return Err(ArchiveError::LimitExceeded(time_limit.into()));
+            }
             let count = reader.read(&mut chunk).map_err(|error| {
                 ArchiveError::InvalidArchive(format!("the entry's data is damaged: {error}"))
             })?;
@@ -631,10 +709,13 @@ impl RecoveredSession {
                 break;
             }
             written += count as u64;
-            if written > record.size || written > max_bytes {
-                return Err(ArchiveError::LimitExceeded(
+            if written > record.size {
+                return Err(ArchiveError::InvalidArchive(
                     "the entry is larger than its header says".into(),
                 ));
+            }
+            if written > max_bytes {
+                return Err(ArchiveError::LimitExceeded("entry output bytes".into()));
             }
             hasher.update(&chunk[..count]);
             sink.write_all(&chunk[..count])?;
@@ -687,6 +768,7 @@ impl ArchiveSession for RecoveredSession {
             &mut bytes,
             limits.max_preview_bytes,
             &mut budget,
+            (Instant::now() + limits.operation_timeout, "preview time"),
             cancel,
             &mut |_| {},
         )?;
@@ -783,18 +865,37 @@ impl EntryStream for RecoveredStream<'_> {
         let result = (|| {
             self.check()?;
             let record = self.session.readable(EntryAccess::Extract, entry)?;
-            let remaining = self
-                .limits
-                .max_total_bytes
-                .saturating_sub(self.totals.bytes_written);
+            if self.totals.entries >= self.limits.max_entries {
+                return Err(ArchiveError::LimitExceeded("streamed entry count".into()));
+            }
+            // Refuse by the declared size before writing anything.
+            if record.size > self.limits.max_entry_bytes {
+                return Err(ArchiveError::LimitExceeded(
+                    "per-entry streamed output bytes".into(),
+                ));
+            }
+            if self
+                .totals
+                .bytes_written
+                .checked_add(record.size)
+                .is_none_or(|total| total > self.limits.max_total_bytes)
+            {
+                return Err(ArchiveError::LimitExceeded(
+                    "cumulative streamed output bytes".into(),
+                ));
+            }
             let before = self.totals.bytes_written;
             let size = record.size;
             let mut budget = self.budget;
             let written = self.session.decode(
                 record,
                 sink,
-                self.limits.max_entry_bytes.min(remaining),
+                size,
                 &mut budget,
+                (
+                    self.started + self.limits.operation_timeout,
+                    "extraction time",
+                ),
                 &self.cancel,
                 &mut |written| {
                     progress(StreamProgress {

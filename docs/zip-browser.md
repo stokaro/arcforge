@@ -69,11 +69,13 @@ When a file does not open, ArcForge reads its first and last bytes to say why, w
 | Case | Example question | Offered |
 | --- | --- | --- |
 | Empty file | “notes.zip” is empty. | Show in Finder |
-| Not an archive, with the kind found when known (PDF, PNG, JPEG, SQLite, an executable, text and others) | “report.zip” is a PDF document, not an archive. | Open in Default App, Show in Finder |
+| Not an archive, with the kind found when known (PDF, PNG, JPEG, SQLite, a program, text and others) | “report.zip” is a PDF document, not an archive. | Open in Default App, Show in Finder |
 | A ZIP whose end record is missing: an unfinished download or copy | “Download.zip” is incomplete. | Scan for Entries, Show in Finder |
 | A known archive format that this build does not read (7-Zip, RAR, gzip, bzip2, xz, Zstandard, tar, ISO, CAB and others) | “photos.zip” is a RAR archive, which ArcForge cannot open yet. | Open in Default App, Show in Finder |
 | A ZIP whose directory cannot be used | “backup.zip” is damaged. | Scan for Entries, Show in Finder |
 | A file that cannot be read, such as one without permission | “secret.zip” could not be read. | Show in Finder |
+
+**Open in Default App** goes by what the file contains, not by its name. A PDF named “report.zip” would otherwise go back to the archiver its extension points at, possibly ArcForge itself. ArcForge asks the platform for the applications of the detected type (Launch Services on macOS, the shell's handlers on Windows, the XDG MIME database on Linux, as Open With does), passes over ArcForge, and opens the file with the default one. It is offered for documents, images, audio, text and the archive formats ArcForge does not read, and never for programs, installer packages (XAR, RPM, Debian), disk images, databases, web pages or older Office files, which share their format with installers.
 
 Show in Finder is **Open file location** on Windows and **Show in Folder** on Linux; Windows writes the other buttons in sentence case. Every alert ends with Cancel. When nothing but Cancel would be left, for example in a build without a file manager hand-off, there is no alert, and the window says the same. The status bar repeats the question, and the error bar keeps the technical reason for a bug report; on Windows it is also under the task dialog's **See details**. A helper for more formats (#144) and Test (#45) are not offered yet.
 
