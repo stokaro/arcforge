@@ -336,13 +336,13 @@ separately from a file chooser:
   child windows. The helper reads them through UI Automation and requires
   exactly **Save**, **Don't Save** and **Cancel**, left to right, whose
   automation IDs carry the control IDs 100, 101 and 2: the custom buttons of
-  `arcforge-platform-windows` and the system Cancel button (`IDCANCEL`). The dialog must have a `DirectUIHWND` child, the buttons must
-  belong to the ArcForge process, and each automation ID must be
-  `CommandButton_` followed by the control ID. A failed check lists every
-  button UI Automation reported. The helper records labels, automation IDs and
-  control IDs, and sends `TDM_CLICK_BUTTON` for the verified Cancel control
-  (ID 2) only. Standard Save dialogs retain their
-  existing checks.
+  `arcforge-platform-windows` and the system Cancel button (`IDCANCEL`). The
+  dialog must have a `DirectUIHWND` child, the buttons must belong to the
+  ArcForge process, and each automation ID must be `CommandButton_` followed
+  by the control ID. A failed check lists every button UI Automation
+  reported. The helper records labels, automation IDs and control IDs, and
+  sends `TDM_CLICK_BUTTON` for the verified Cancel control (ID 2) only.
+  Standard Save dialogs retain their existing checks.
 - Linux requires a `zenity --question` process whose `/proc` parent is the
   launched ArcForge process, the exact title and a single visible ArcForge
   owner window. It retains process start times to detect reused PIDs. Zenity
