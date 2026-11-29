@@ -19,6 +19,8 @@ mod row_menu;
 pub mod typography;
 pub mod zenity;
 
+pub use row_menu::{ContextMenu, MenuCommand, MenuEntry};
+
 pub use lifecycle::{
     AlertAction, NativeAlert, NativeAlertAnswer, NativeAlertFuture, NativeAlertPresenter,
     answer_on_thread,

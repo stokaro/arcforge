@@ -12,6 +12,7 @@ use sha2::{Digest, Sha256};
 use crate::{Options, Result};
 
 mod native_dialog;
+mod native_menu;
 
 const SCENES: &[(&str, Option<&str>)] = &[
     ("01-text-preview", Some("Documents/Guide.txt")),
@@ -468,6 +469,12 @@ fn capture(
                     .and_then(|id| u32::try_from(id).ok());
                 recorded["native_window"] =
                     capture_mac_window(&mac_helper, directory, scene, child.0.id(), window_id);
+                if *scene == native_menu::SCENE
+                    && let Some(menu) =
+                        native_menu::capture(root, &mac_helper, directory, child.0.id(), &observed)?
+                {
+                    recorded["native_menu"] = menu;
+                }
             }
             captured.push(recorded);
             // The application advances only after the exact scene's native

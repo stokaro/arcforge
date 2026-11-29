@@ -159,6 +159,31 @@ platform's own save prompt rather than one shared layout.
   ArcForge window; those parts of #172 need a GTK helper.
 - macOS keeps rfd's AppKit sheet, which already follows the HIG.
 
+### Context menus — 2026-11-29
+
+**ArcForge decision (#162, #166):** the row menu and the menu for the empty
+part of the list are the platform's own menus where the platform has them:
+an `NSMenu` on macOS and a Win32 pop-up menu on Windows. Linux keeps a menu
+drawn in the window, since a winit window has no toolkit menu.
+
+- One description of the menu (items, enabled state, check marks) comes from
+  the workspace; each shell turns it into its native menu. Items are enabled
+  from the same state as the toolbar and menu bar.
+- Shortcuts appear only where the platform's file manager shows them. The
+  macOS Human Interface Guidelines and the Windows desktop guidelines both say
+  context menus should not repeat keyboard shortcuts, because the menu bar
+  lists them and the context menu is already a shortcut; Finder and Explorer
+  follow that. GNOME Files shows them in its pop-over menus, so the Linux
+  menu does. #162 asked for shortcuts everywhere; the platform guidelines win.
+- Windows menu items get access keys, as Windows menus give every item one:
+  the first letter of the title that no earlier item uses.
+- The empty-area menu clears the selection first, as Finder and Explorer do,
+  and acts on the open folder. Shift+F10 opens the row menu for the selection
+  on Windows and Linux; macOS has no such key.
+- Both shells open the menu after the current frame, from the platform's run
+  loop rather than from inside the window's event handler, so the window
+  keeps drawing while the menu is open.
+
 The current arrangement, first derived from the BetterZip main-window image, is ArcForge's baseline. Change it only through a recorded design decision:
 
 - Use a quiet, compact title/toolbar area with the archive filename, rounded groups of line-icon actions, and archive search at the upper right. Keep native OS window controls rather than drawing macOS controls on every platform.

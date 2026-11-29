@@ -29,7 +29,9 @@ pub enum MenuEntry {
         /// Drawn with a check mark, as the current view is.
         checked: bool,
         /// The shortcut the menu bar uses for the same command on this
-        /// platform, shown at the item's trailing edge.
+        /// platform. GNOME Files shows it at the item's trailing edge; the
+        /// macOS and Windows guidelines leave shortcuts out of context menus,
+        /// since the menu is already the shortcut.
         shortcut: Option<egui::KeyboardShortcut>,
         command: MenuCommand,
     },
@@ -51,6 +53,10 @@ pub(super) struct PendingMenu {
     pub generation: u64,
     pub shown: bool,
 }
+
+/// Context menus show shortcuts only where the platform's own file manager
+/// does.
+const SHOW_SHORTCUTS: bool = !cfg!(any(target_os = "macos", windows));
 
 fn shortcut(
     modifiers: egui::Modifiers,
@@ -461,7 +467,9 @@ impl ArchiveWorkspace {
                                 ..
                             } => {
                                 let mut button = egui::Button::new(*title).selected(*checked);
-                                if let Some(shortcut) = shortcut {
+                                if let Some(shortcut) = shortcut
+                                    && SHOW_SHORTCUTS
+                                {
                                     button =
                                         button.shortcut_text(context.format_shortcut(shortcut));
                                 }

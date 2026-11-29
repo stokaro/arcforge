@@ -7,7 +7,11 @@ use arcforge_ui_egui::ArchiveWorkspace;
 /// sheet.
 pub(crate) fn install_alerts(workspace: &mut ArchiveWorkspace) {
     #[cfg(windows)]
-    workspace.set_native_alerts(Box::new(windows_alerts::present));
+    {
+        workspace.set_native_alerts(Box::new(windows_alerts::present));
+        // Context menus are Win32 popup menus, shown in `after_frame`.
+        workspace.set_native_context_menus(true);
+    }
     #[cfg(any(target_os = "linux", target_os = "freebsd"))]
     workspace.set_native_alerts(arcforge_ui_egui::zenity::presenter());
     #[cfg(not(any(windows, target_os = "linux", target_os = "freebsd")))]
@@ -87,9 +91,31 @@ pub(crate) struct NativeShell {
     /// The last title sent to the Windows or Linux window.
     #[cfg(not(target_os = "macos"))]
     title: String,
+    /// The choice in the last Win32 context menu, once it closed.
+    #[cfg(windows)]
+    menu_answer: std::rc::Rc<std::cell::Cell<Option<Option<usize>>>>,
+    /// Closes an open native context menu as dismissed once it returns true.
+    #[cfg(feature = "native-capture")]
+    menu_dismiss: Option<std::rc::Rc<dyn Fn() -> bool>>,
 }
 
 impl NativeShell {
+    #[cfg(feature = "native-capture")]
+    pub(crate) fn set_context_menu_dismiss(&mut self, dismiss: std::rc::Rc<dyn Fn() -> bool>) {
+        self.menu_dismiss = Some(dismiss);
+    }
+
+    /// The dismiss check for the next native context menu.
+    #[cfg(any(target_os = "macos", windows))]
+    fn menu_dismiss(&self) -> Option<Box<dyn Fn() -> bool>> {
+        #[cfg(feature = "native-capture")]
+        if let Some(dismiss) = &self.menu_dismiss {
+            let dismiss = dismiss.clone();
+            return Some(Box::new(move || dismiss()));
+        }
+        None
+    }
+
     /// Install once, then deliver native intents before rendering the workspace.
     pub(crate) fn before_frame(
         &mut self,
@@ -108,6 +134,7 @@ impl NativeShell {
                     Ok(shell) => {
                         self.inner = Some(shell);
                         workspace.set_native_toolbar_attached(true);
+                        workspace.set_native_context_menus(true);
                     }
                     Err(error) => {
                         eprintln!("arcforge: native macOS shell unavailable: {error}");
@@ -116,14 +143,24 @@ impl NativeShell {
             }
             if let Some(shell) = &self.inner {
                 for command in shell.drain_commands() {
-                    if command == arcforge_platform_macos::Command::FocusSearch {
-                        shell.focus_search();
-                    } else {
-                        workspace.dispatch_command(workspace_command(command), context);
+                    match command {
+                        arcforge_platform_macos::Command::FocusSearch => shell.focus_search(),
+                        arcforge_platform_macos::Command::ContextMenuChoice(choice) => {
+                            workspace.answer_context_menu(choice, context);
+                        }
+                        command => {
+                            if let Some(command) = workspace_command(command) {
+                                workspace.dispatch_command(command, context);
+                            }
+                        }
                     }
                 }
                 shell.update(&native_state(workspace.toolbar_state()));
             }
+        }
+        #[cfg(windows)]
+        if let Some(choice) = self.menu_answer.take() {
+            workspace.answer_context_menu(choice, context);
         }
         #[cfg(not(target_os = "macos"))]
         let _ = (workspace, context, frame);
@@ -132,16 +169,59 @@ impl NativeShell {
     /// Jobs and the portable content may have changed capabilities this frame.
     pub(crate) fn after_frame(
         &mut self,
-        workspace: &ArchiveWorkspace,
+        workspace: &mut ArchiveWorkspace,
         context: &eframe::egui::Context,
+        frame: &eframe::Frame,
     ) {
         #[cfg(target_os = "macos")]
         {
-            let _ = context;
+            let _ = (context, frame);
             if let Some(shell) = &self.inner {
                 shell.update(&native_state(workspace.toolbar_state()));
+                if let Some(menu) = workspace.take_context_menu() {
+                    shell.show_context_menu(
+                        &mac_menu(&menu.entries),
+                        (f64::from(menu.anchor.x), f64::from(menu.anchor.y)),
+                        self.menu_dismiss(),
+                    );
+                }
             }
         }
+        #[cfg(windows)]
+        if let Some(menu) = workspace.take_context_menu() {
+            use raw_window_handle::{HasWindowHandle, RawWindowHandle};
+            let owner = frame
+                .window_handle()
+                .ok()
+                .and_then(|handle| match handle.as_raw() {
+                    RawWindowHandle::Win32(handle) => Some(handle.hwnd.get()),
+                    _ => None,
+                });
+            match owner {
+                Some(owner) => {
+                    // Client pixels: egui points times the window's scale.
+                    let scale = context.pixels_per_point();
+                    let answer = self.menu_answer.clone();
+                    let repaint = context.clone();
+                    arcforge_platform_windows::open_menu(arcforge_platform_windows::MenuRequest {
+                        owner,
+                        items: windows_menu(&menu.entries),
+                        point: (
+                            (menu.anchor.x * scale).round() as i32,
+                            (menu.anchor.y * scale).round() as i32,
+                        ),
+                        dismiss: self.menu_dismiss(),
+                        done: Box::new(move |choice| {
+                            answer.set(Some(choice));
+                            repaint.request_repaint();
+                        }),
+                    });
+                }
+                None => workspace.answer_context_menu(None, context),
+            }
+        }
+        #[cfg(not(any(target_os = "macos", windows)))]
+        let _ = frame;
         // The title bar names the document and marks staged edits.
         #[cfg(not(target_os = "macos"))]
         {
@@ -255,13 +335,64 @@ pub(crate) struct AlertSheetInfo {
 }
 
 #[cfg(target_os = "macos")]
+/// The context menu as AppKit items.
+#[cfg(target_os = "macos")]
+fn mac_menu(entries: &[arcforge_ui_egui::MenuEntry]) -> Vec<arcforge_platform_macos::MenuItem> {
+    use arcforge_platform_macos::MenuItem;
+    use arcforge_ui_egui::MenuEntry;
+    entries
+        .iter()
+        .map(|entry| match entry {
+            MenuEntry::Separator => MenuItem::Separator,
+            MenuEntry::Item {
+                title,
+                enabled,
+                checked,
+                ..
+            } => MenuItem::Item {
+                title: (*title).to_owned(),
+                enabled: *enabled,
+                checked: *checked,
+            },
+        })
+        .collect()
+}
+
+/// The context menu as Win32 items.
+#[cfg(windows)]
+fn windows_menu(
+    entries: &[arcforge_ui_egui::MenuEntry],
+) -> Vec<arcforge_platform_windows::MenuItem> {
+    use arcforge_platform_windows::MenuItem;
+    use arcforge_ui_egui::MenuEntry;
+    entries
+        .iter()
+        .map(|entry| match entry {
+            MenuEntry::Separator => MenuItem::Separator,
+            MenuEntry::Item {
+                title,
+                enabled,
+                checked,
+                ..
+            } => MenuItem::Item {
+                title: (*title).to_owned(),
+                enabled: *enabled,
+                checked: *checked,
+            },
+        })
+        .collect()
+}
+
+/// The workspace command for a menu or toolbar intent; None for intents the
+/// shell handles itself.
 fn workspace_command(
     command: arcforge_platform_macos::Command,
-) -> arcforge_ui_egui::WorkspaceCommand {
+) -> Option<arcforge_ui_egui::WorkspaceCommand> {
     use arcforge_core::archive::{ListingFormat, ListingScope};
     use arcforge_platform_macos::Command as Native;
     use arcforge_ui_egui::WorkspaceCommand as Workspace;
-    match command {
+    Some(match command {
+        Native::ContextMenuChoice(_) => return None,
         Native::OpenArchive => Workspace::OpenArchive,
         Native::OpenByPath => Workspace::OpenByPath,
         Native::OpenSettings => Workspace::OpenSettings,
@@ -319,7 +450,7 @@ fn workspace_command(
         Native::Copy => Workspace::Copy,
         Native::Paste => Workspace::Paste,
         Native::CancelOperation => Workspace::CancelOperation,
-    }
+    })
 }
 
 #[cfg(target_os = "macos")]

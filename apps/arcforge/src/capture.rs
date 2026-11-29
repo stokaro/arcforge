@@ -48,14 +48,23 @@ pub(crate) fn run(options: Options) -> ExitCode {
                 .directory
                 .join("filename-preferences")
                 .join("filename-decisions.json");
+            // The observer has captured the native row menu once it
+            // acknowledges that scene; the menu then closes as dismissed.
+            let menu_captured = options
+                .directory
+                .join(format!("{}.continue", Scene::EntryMenu.name()));
+            let mut native_shell = crate::platform::NativeShell::default();
+            native_shell.set_context_menu_dismiss(std::rc::Rc::new(move || {
+                menu_captured.try_exists().unwrap_or(false)
+            }));
             let capture = Session::new(options.directory, context.egui_ctx.clone(), app_outcome)?;
             let mut workspace = arcforge_ui_egui::ArchiveWorkspace::new(Some(options.archive));
             crate::platform::install_alerts(&mut workspace);
             workspace.capture_filename_preferences(preferences);
             Ok(Box::new(super::DesktopApp {
                 workspace,
+                native_shell,
                 capture: Some(capture),
-                ..Default::default()
             }))
         }),
     );
@@ -766,6 +775,10 @@ fn scene_metadata(
             value["preview_image_size"] = json!(preview.image_size);
             if preview.entry_menu_open {
                 value["entry_context_menu_open"] = json!(true);
+                value["entry_context_menu"] = json!({
+                    "presentation": if preview.entry_menu_native { "native" } else { "drawn" },
+                    "items": preview.entry_menu_items,
+                });
             }
             if let Some(bytes) = preview.opened_copy_bytes {
                 value["opened_copy_bytes"] = json!(bytes);

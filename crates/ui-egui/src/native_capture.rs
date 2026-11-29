@@ -410,6 +410,10 @@ pub struct ReadyPreview {
     pub image_size: Option<[usize; 2]>,
     pub opened_copy_bytes: Option<usize>,
     pub entry_menu_open: bool,
+    /// The open row menu was handed to the platform instead of drawn.
+    pub entry_menu_native: bool,
+    /// The open row menu's item titles, with "-" for each separator.
+    pub entry_menu_items: Vec<String>,
 }
 
 impl ArchiveWorkspace {
@@ -679,7 +683,13 @@ impl ArchiveWorkspace {
             let visible_since =
                 egui::AreaState::load(context, id).and_then(|area| area.last_became_visible_at);
             let now = context.input(|input| input.time);
-            if !self.drawn_menu_open()
+            if self.native_context_menus {
+                // The shell opens the menu after this frame; the observer
+                // waits for the platform's menu window itself.
+                if !self.context_menu.as_ref().is_some_and(|menu| menu.shown) {
+                    return Ok(None);
+                }
+            } else if !self.drawn_menu_open()
                 || visible_since.is_none_or(|time| {
                     now - time < f64::from(context.global_style().animation_time)
                 })
@@ -687,6 +697,24 @@ impl ArchiveWorkspace {
                 return Ok(None);
             }
         }
+        let open_menu = if self.native_context_menus {
+            self.context_menu.as_ref()
+        } else {
+            self.drawn_menu.as_ref()
+        };
+        let entry_menu_items = open_menu
+            .filter(|_| entry_menu_open)
+            .map(|menu| {
+                menu.menu
+                    .entries
+                    .iter()
+                    .map(|entry| match entry {
+                        super::MenuEntry::Item { title, .. } => (*title).to_owned(),
+                        super::MenuEntry::Separator => "-".to_owned(),
+                    })
+                    .collect()
+            })
+            .unwrap_or_default();
         let opened_copy_bytes = if scene == Scene::OpenFile {
             // Repeated opens must create independent copies that survive until
             // application exit. The capture parent observes both on disk.
@@ -719,6 +747,8 @@ impl ArchiveWorkspace {
             image_size,
             opened_copy_bytes,
             entry_menu_open,
+            entry_menu_native: entry_menu_open && self.native_context_menus,
+            entry_menu_items,
         })))
     }
 
