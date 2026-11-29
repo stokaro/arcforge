@@ -499,12 +499,23 @@ fn cancellation_during_streaming_reports_actual_partial_bytes() {
 
 #[test]
 fn extraction_deadline_includes_time_spent_before_streaming() {
-    use std::time::Duration;
+    use std::time::{Duration, Instant};
+    // The deadline counts from the start of the operation. Preflight takes
+    // PREFLIGHT, then the first write is reported, and the callback waits
+    // until just past the deadline measured from the start. A deadline that
+    // restarted after preflight would still have PREFLIGHT left then, so the
+    // rest of the file would be written and the test fails. How long the
+    // machine takes to reach the first write only matters if it takes longer
+    // than DEADLINE - PREFLIGHT.
+    const DEADLINE: Duration = Duration::from_secs(3);
+    const PREFLIGHT: Duration = Duration::from_millis(1500);
+    const PAST: Duration = Duration::from_millis(300);
     let contents = vec![b'x'; 100_000];
     let fixture = Fixture::new(&[Entry::file("large", &contents)]);
     let mut limits = ExtractionLimits::default();
-    limits.stream.operation_timeout = Duration::from_secs(2);
+    limits.stream.operation_timeout = DEADLINE;
     let mut delayed_after_write = false;
+    let started = Instant::now();
     let report = extract_archive(
         &fixture.snapshot(),
         &ExtractionSelection::All,
@@ -513,10 +524,11 @@ fn extraction_deadline_includes_time_spent_before_streaming() {
         &CancellationToken::new(),
         &mut |value| {
             if value.phase == ExtractionPhase::Checking {
-                std::thread::sleep(Duration::from_secs(1));
+                std::thread::sleep(PREFLIGHT);
             } else if value.bytes_written > 0 && !delayed_after_write {
                 delayed_after_write = true;
-                std::thread::sleep(Duration::from_millis(1200));
+                let past = (started + DEADLINE + PAST).saturating_duration_since(Instant::now());
+                std::thread::sleep(past);
             }
         },
     )

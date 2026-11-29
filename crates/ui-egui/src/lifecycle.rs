@@ -13,7 +13,7 @@ use arcforge_core::archive::{ArchiveCapability, FilenamePolicy};
 use raw_window_handle::{HasDisplayHandle, HasWindowHandle, RawWindowHandle};
 use rfd::{MessageButtons, MessageDialogResult, MessageLevel};
 
-use super::jobs::{PreparedDocument, SaveDestination, Task, ViewMode, ViewRow};
+use super::jobs::{PreparedDocument, SaveDestination, Task, ViewRow};
 use super::{ArchiveWorkspace, PickerRepaint, archive_label};
 
 /// A button of a [`NativeAlert`] with the letter a platform may underline as
@@ -638,6 +638,7 @@ impl ArchiveWorkspace {
                 policy: FilenamePolicy::default(),
                 preferences: self.filename_preferences_path.clone(),
                 how: super::jobs::OpenAs::Revert,
+                mode: self.preferred_view,
             },
             true,
             "Reverting to the version on disk…",
@@ -658,7 +659,8 @@ impl ArchiveWorkspace {
         let changed = document.snapshot.metadata_revision != revision;
         let name = archive_label(document.snapshot.path());
         self.reset_document_view();
-        self.install_document(document, rows, String::new(), ViewMode::Outline);
+        let mode = self.view_mode;
+        self.install_document(document, rows, String::new(), mode);
         self.status = if changed {
             format!(
                 "Reverted to the current version of {name}, which changed on disk after it was opened."

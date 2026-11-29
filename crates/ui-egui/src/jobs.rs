@@ -805,6 +805,8 @@ pub(super) enum Task {
         policy: FilenamePolicy,
         preferences: Option<PathBuf>,
         how: OpenAs,
+        /// The view the first rows are built for.
+        mode: ViewMode,
     },
     Reinterpret {
         document: Arc<PreparedDocument>,
@@ -845,6 +847,8 @@ pub(super) enum Task {
         /// A comment typed in the inspector but not yet staged; the save
         /// writes it so pressing Save does not lose the text.
         comment: Option<String>,
+        /// The view the saved copy's rows are built for.
+        mode: ViewMode,
     },
     Extract {
         document: Arc<PreparedDocument>,
@@ -1148,6 +1152,7 @@ fn execute(
             policy,
             preferences,
             how,
+            mode,
         } => {
             let opened = if *how == OpenAs::Scan {
                 arcforge_core::archive::scan_entries(path, policy, &limits, &request.cancel)
@@ -1172,18 +1177,12 @@ fn execute(
                 preferences.as_deref(),
                 &request.cancel,
             )?);
-            let rows = document.view_rows(
-                "",
-                None,
-                ViewMode::Outline,
-                &BTreeSet::new(),
-                &request.cancel,
-            )?;
+            let rows = document.view_rows("", None, *mode, &BTreeSet::new(), &request.cancel)?;
             Ok(Completed::Document {
                 document,
                 rows,
                 query: String::new(),
-                mode: ViewMode::Outline,
+                mode: *mode,
             })
         }
         Task::Reinterpret {
@@ -1442,6 +1441,7 @@ fn execute(
             document,
             destination,
             comment,
+            mode,
         } => {
             let target = match destination {
                 SaveDestination::ReplaceSource => SaveTarget::ReplaceSource,
@@ -1482,8 +1482,7 @@ fn execute(
             let view = (|| {
                 let cancel = CancellationToken::new();
                 let updated = Arc::new(PreparedDocument::new(saved.snapshot, &cancel)?);
-                let rows =
-                    updated.view_rows("", None, ViewMode::Outline, &BTreeSet::new(), &cancel)?;
+                let rows = updated.view_rows("", None, *mode, &BTreeSet::new(), &cancel)?;
                 Ok((updated, rows))
             })();
             return Ok(Completed::Saved {
@@ -1625,6 +1624,7 @@ mod tests {
                 policy: FilenamePolicy::default(),
                 preferences: None,
                 how: OpenAs::Document,
+                mode: ViewMode::Outline,
             },
         }
     }

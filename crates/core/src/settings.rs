@@ -16,6 +16,57 @@ pub const MAX_SETTINGS_BYTES: u64 = 64 * 1024;
 
 const APPEARANCE: &str = "appearance";
 const SHOW_HIDDEN_FILES: &str = "show_hidden_files";
+const FAVORITES_VISIBLE: &str = "favorites_visible";
+const INSPECTOR_VISIBLE: &str = "inspector_visible";
+const LIST_VIEW: &str = "list_view";
+const WINDOW: &str = "window";
+
+/// How the archive list shows entries.
+#[derive(Clone, Copy, Debug, Default, Eq, PartialEq)]
+pub enum ListView {
+    /// Folders with disclosure triangles, as Finder's list view.
+    #[default]
+    Outline,
+    /// Every entry in one list with its path.
+    List,
+}
+
+impl ListView {
+    pub const ALL: [Self; 2] = [Self::Outline, Self::List];
+
+    /// The value stored in the settings file.
+    pub fn key(self) -> &'static str {
+        match self {
+            Self::Outline => "outline",
+            Self::List => "list",
+        }
+    }
+
+    pub fn from_key(key: &str) -> Option<Self> {
+        Self::ALL.into_iter().find(|view| view.key() == key)
+    }
+}
+
+/// The main window's size in logical points and whether it was maximized.
+/// Its place is left to the window manager: a saved position can be off
+/// every screen once a display is gone.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct WindowSize {
+    pub width: f32,
+    pub height: f32,
+    pub maximized: bool,
+}
+
+impl WindowSize {
+    /// Sizes outside this range are not restored.
+    pub const MIN: [f32; 2] = [200.0, 150.0];
+    pub const MAX: f32 = 16_384.0;
+
+    fn valid(self) -> bool {
+        let fits = |value: f32, min: f32| value.is_finite() && (min..=Self::MAX).contains(&value);
+        fits(self.width, Self::MIN[0]) && fits(self.height, Self::MIN[1])
+    }
+}
 
 /// Light or dark interface, or the system's choice.
 #[derive(Clone, Copy, Debug, Default, Eq, PartialEq)]
@@ -77,6 +128,74 @@ impl Settings {
     pub fn set_show_hidden_files(&mut self, show: bool) {
         self.values
             .insert(SHOW_HIDDEN_FILES.into(), Value::from(show));
+    }
+
+    /// Whether the Favorites pane is shown. Shown by default.
+    pub fn favorites_visible(&self) -> bool {
+        self.flag(FAVORITES_VISIBLE, true)
+    }
+
+    pub fn set_favorites_visible(&mut self, visible: bool) {
+        self.values
+            .insert(FAVORITES_VISIBLE.into(), Value::from(visible));
+    }
+
+    /// Whether the Inspector pane is shown. Shown by default.
+    pub fn inspector_visible(&self) -> bool {
+        self.flag(INSPECTOR_VISIBLE, true)
+    }
+
+    pub fn set_inspector_visible(&mut self, visible: bool) {
+        self.values
+            .insert(INSPECTOR_VISIBLE.into(), Value::from(visible));
+    }
+
+    /// The list view a newly opened archive starts in.
+    pub fn list_view(&self) -> ListView {
+        self.values
+            .get(LIST_VIEW)
+            .and_then(Value::as_str)
+            .and_then(ListView::from_key)
+            .unwrap_or_default()
+    }
+
+    pub fn set_list_view(&mut self, view: ListView) {
+        self.values
+            .insert(LIST_VIEW.into(), Value::from(view.key()));
+    }
+
+    /// The saved main window size, when there is a usable one.
+    pub fn window_size(&self) -> Option<WindowSize> {
+        let window = self.values.get(WINDOW)?.as_object()?;
+        let number = |key: &str| window.get(key)?.as_f64().map(|value| value as f32);
+        let size = WindowSize {
+            width: number("width")?,
+            height: number("height")?,
+            maximized: window
+                .get("maximized")
+                .and_then(Value::as_bool)
+                .unwrap_or(false),
+        };
+        size.valid().then_some(size)
+    }
+
+    /// Save `size`; a size that could not be restored is not saved.
+    pub fn set_window_size(&mut self, size: WindowSize) {
+        if !size.valid() {
+            return;
+        }
+        let mut window = Map::new();
+        window.insert("width".into(), Value::from(size.width.round() as f64));
+        window.insert("height".into(), Value::from(size.height.round() as f64));
+        window.insert("maximized".into(), Value::from(size.maximized));
+        self.values.insert(WINDOW.into(), Value::Object(window));
+    }
+
+    fn flag(&self, key: &str, default: bool) -> bool {
+        self.values
+            .get(key)
+            .and_then(Value::as_bool)
+            .unwrap_or(default)
     }
 
     /// Read the settings at `path`. A missing file gives the defaults.
@@ -272,6 +391,79 @@ mod tests {
         assert_eq!(settings.appearance(), Appearance::System);
         fs::write(&path, br#"{"show_hidden_files": "yes"}"#).unwrap();
         assert!(!Settings::load(&path).unwrap().show_hidden_files());
+    }
+
+    #[test]
+    fn panes_list_view_and_window_size_are_read_back_with_defaults() {
+        let folder = Folder::new();
+        let path = folder.0.join("settings.json");
+        let settings = Settings::load(&path).unwrap();
+        assert!(settings.favorites_visible());
+        assert!(settings.inspector_visible());
+        assert_eq!(settings.list_view(), ListView::Outline);
+        assert_eq!(settings.window_size(), None);
+        let size = WindowSize {
+            width: 1100.4,
+            height: 700.6,
+            maximized: true,
+        };
+        update(&path, |settings| {
+            settings.set_favorites_visible(false);
+            settings.set_inspector_visible(false);
+            settings.set_list_view(ListView::List);
+            settings.set_window_size(size);
+        })
+        .unwrap();
+        let settings = Settings::load(&path).unwrap();
+        assert!(!settings.favorites_visible());
+        assert!(!settings.inspector_visible());
+        assert_eq!(settings.list_view(), ListView::List);
+        assert_eq!(
+            settings.window_size(),
+            Some(WindowSize {
+                width: 1100.0,
+                height: 701.0,
+                maximized: true
+            })
+        );
+    }
+
+    #[test]
+    fn a_window_size_that_cannot_be_restored_is_ignored() {
+        let folder = Folder::new();
+        let path = folder.0.join("settings.json");
+        for window in [
+            r#"{"width": 10, "height": 700}"#,
+            r#"{"width": 1000, "height": 100000}"#,
+            r#"{"width": "wide", "height": 700}"#,
+            r#"{"height": 700}"#,
+            r#"[1000, 700]"#,
+        ] {
+            fs::write(
+                &path,
+                format!(r#"{{"window": {window}, "list_view": "icons"}}"#),
+            )
+            .unwrap();
+            let settings = Settings::load(&path).unwrap();
+            assert_eq!(settings.window_size(), None, "{window}");
+            assert_eq!(settings.list_view(), ListView::Outline);
+        }
+        let mut settings = Settings::default();
+        settings.set_window_size(WindowSize {
+            width: f32::NAN,
+            height: 700.0,
+            maximized: false,
+        });
+        assert_eq!(settings.window_size(), None);
+        // A window saved without the maximized flag is not maximized.
+        fs::write(&path, br#"{"window": {"width": 1000, "height": 700}}"#).unwrap();
+        assert!(
+            !Settings::load(&path)
+                .unwrap()
+                .window_size()
+                .unwrap()
+                .maximized
+        );
     }
 
     #[test]

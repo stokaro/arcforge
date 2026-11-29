@@ -7,7 +7,7 @@ use arcforge_core::archive::{
     PathPlan, Renames, StagedFiles, StagedInput, Utf8Conversion, Utf8Conversions,
 };
 
-use super::jobs::{PreparedDocument, SaveDestination, Task, ViewMode, ViewRow};
+use super::jobs::{PreparedDocument, SaveDestination, Task, ViewRow};
 use super::lifecycle::Transition;
 use super::{ArchiveWorkspace, NativePickerPurpose, RowKey, archive_label};
 
@@ -823,6 +823,7 @@ impl ArchiveWorkspace {
                 document,
                 destination,
                 comment,
+                mode: self.view_mode,
             },
             true,
             status,
@@ -912,7 +913,9 @@ impl ArchiveWorkspace {
                 self.selection_anchor = None;
                 self.clear_preview();
                 self.extraction = super::ExtractionDialog::default();
-                self.install_document(document, rows, String::new(), ViewMode::Outline);
+                // The rows were built for the view the save started in.
+                let mode = self.view_mode;
+                self.install_document(document, rows, String::new(), mode);
                 self.status = saved_status(&name, &report);
                 self.error = (!report.post_commit_warnings.is_empty())
                     .then(|| super::escape_display(&report.post_commit_warnings.join(" ")));

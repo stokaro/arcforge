@@ -40,7 +40,7 @@ pub(crate) fn run(options: Options) -> ExitCode {
     arcforge_ui_egui::typography::prepare();
     let result = eframe::run_native(
         "ArcForge",
-        super::platform::native_options(),
+        super::platform::native_options(None),
         Box::new(move |context| {
             let mut workspace = ArchiveWorkspace::new(Some(options.archive));
             workspace.show_appearance(Appearance::Light, &context.egui_ctx);
