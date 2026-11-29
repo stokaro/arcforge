@@ -388,8 +388,7 @@
               "Y": 94
             },
             "window_id": 24
-          },
-          "planned_image_path": null
+          }
         },
         {
           "scene": "20-filename-cancelled",
@@ -432,8 +431,7 @@
               "Y": 94
             },
             "window_id": 24
-          },
-          "planned_image_path": null
+          }
         },
         {
           "scene": "21-filename-remembered",
@@ -476,8 +474,7 @@
               "Y": 94
             },
             "window_id": 24
-          },
-          "planned_image_path": null
+          }
         },
         {
           "scene": "22-filename-reset",
@@ -520,8 +517,7 @@
               "Y": 94
             },
             "window_id": 24
-          },
-          "planned_image_path": null
+          }
         },
         {
           "scene": "23-filename-restored",
@@ -564,8 +560,7 @@
               "Y": 94
             },
             "window_id": 24
-          },
-          "planned_image_path": null
+          }
         },
         {
           "scene": "24-filename-conversion-preview",
@@ -608,8 +603,7 @@
               "Y": 94
             },
             "window_id": 24
-          },
-          "planned_image_path": null
+          }
         },
         {
           "scene": "25-filename-conversion-staged",
@@ -652,8 +646,7 @@
               "Y": 94
             },
             "window_id": 24
-          },
-          "planned_image_path": null
+          }
         },
         {
           "scene": "26-filename-conversion-save-panel",
@@ -697,8 +690,7 @@
             },
             "window_id": 51,
             "window_role": "save-panel"
-          },
-          "planned_image_path": null
+          }
         },
         {
           "scene": "27-filename-conversion-saved",
@@ -741,8 +733,7 @@
               "Y": 94
             },
             "window_id": 24
-          },
-          "planned_image_path": null
+          }
         },
         {
           "scene": "28-filename-collision",
@@ -785,8 +776,7 @@
               "Y": 94
             },
             "window_id": 24
-          },
-          "planned_image_path": null
+          }
         }
       ]
     },
@@ -915,8 +905,7 @@
           "native_window": {
             "reason": "OS window capture is implemented only for macOS; native client pixels are captured on every OS",
             "status": "unavailable"
-          },
-          "planned_image_path": null
+          }
         },
         {
           "scene": "20-filename-cancelled",
@@ -937,8 +926,7 @@
           "native_window": {
             "reason": "OS window capture is implemented only for macOS; native client pixels are captured on every OS",
             "status": "unavailable"
-          },
-          "planned_image_path": null
+          }
         },
         {
           "scene": "21-filename-remembered",
@@ -959,8 +947,7 @@
           "native_window": {
             "reason": "OS window capture is implemented only for macOS; native client pixels are captured on every OS",
             "status": "unavailable"
-          },
-          "planned_image_path": null
+          }
         },
         {
           "scene": "22-filename-reset",
@@ -981,8 +968,7 @@
           "native_window": {
             "reason": "OS window capture is implemented only for macOS; native client pixels are captured on every OS",
             "status": "unavailable"
-          },
-          "planned_image_path": null
+          }
         },
         {
           "scene": "23-filename-restored",
@@ -1003,8 +989,7 @@
           "native_window": {
             "reason": "OS window capture is implemented only for macOS; native client pixels are captured on every OS",
             "status": "unavailable"
-          },
-          "planned_image_path": null
+          }
         },
         {
           "scene": "24-filename-conversion-preview",
@@ -1025,8 +1010,7 @@
           "native_window": {
             "reason": "OS window capture is implemented only for macOS; native client pixels are captured on every OS",
             "status": "unavailable"
-          },
-          "planned_image_path": null
+          }
         },
         {
           "scene": "25-filename-conversion-staged",
@@ -1047,8 +1031,7 @@
           "native_window": {
             "reason": "OS window capture is implemented only for macOS; native client pixels are captured on every OS",
             "status": "unavailable"
-          },
-          "planned_image_path": null
+          }
         },
         {
           "scene": "26-filename-conversion-save-panel",
@@ -1136,8 +1119,7 @@
             "window_class": "#32770",
             "window_id": 197500,
             "window_role": "save-panel"
-          },
-          "planned_image_path": null
+          }
         },
         {
           "scene": "27-filename-conversion-saved",
@@ -1158,8 +1140,7 @@
           "native_window": {
             "reason": "OS window capture is implemented only for macOS; native client pixels are captured on every OS",
             "status": "unavailable"
-          },
-          "planned_image_path": null
+          }
         },
         {
           "scene": "28-filename-collision",
@@ -1180,8 +1161,7 @@
           "native_window": {
             "reason": "OS window capture is implemented only for macOS; native client pixels are captured on every OS",
             "status": "unavailable"
-          },
-          "planned_image_path": null
+          }
         }
       ]
     },
@@ -1306,8 +1286,7 @@
           "native_window": {
             "reason": "OS window capture is implemented only for macOS; native client pixels are captured on every OS",
             "status": "unavailable"
-          },
-          "planned_image_path": null
+          }
         },
         {
           "scene": "20-filename-cancelled",
@@ -1328,8 +1307,7 @@
           "native_window": {
             "reason": "OS window capture is implemented only for macOS; native client pixels are captured on every OS",
             "status": "unavailable"
-          },
-          "planned_image_path": null
+          }
         },
         {
           "scene": "21-filename-remembered",
@@ -1350,8 +1328,7 @@
           "native_window": {
             "reason": "OS window capture is implemented only for macOS; native client pixels are captured on every OS",
             "status": "unavailable"
-          },
-          "planned_image_path": null
+          }
         },
         {
           "scene": "22-filename-reset",
@@ -1372,8 +1349,7 @@
           "native_window": {
             "reason": "OS window capture is implemented only for macOS; native client pixels are captured on every OS",
             "status": "unavailable"
-          },
-          "planned_image_path": null
+          }
         },
         {
           "scene": "23-filename-restored",
@@ -1394,8 +1370,7 @@
           "native_window": {
             "reason": "OS window capture is implemented only for macOS; native client pixels are captured on every OS",
             "status": "unavailable"
-          },
-          "planned_image_path": null
+          }
         },
         {
           "scene": "24-filename-conversion-preview",
@@ -1416,8 +1391,7 @@
           "native_window": {
             "reason": "OS window capture is implemented only for macOS; native client pixels are captured on every OS",
             "status": "unavailable"
-          },
-          "planned_image_path": null
+          }
         },
         {
           "scene": "25-filename-conversion-staged",
@@ -1438,8 +1412,7 @@
           "native_window": {
             "reason": "OS window capture is implemented only for macOS; native client pixels are captured on every OS",
             "status": "unavailable"
-          },
-          "planned_image_path": null
+          }
         },
         {
           "scene": "26-filename-conversion-save-panel",
@@ -1507,8 +1480,7 @@
             "window_class": "xdg-desktop-portal-gtk / Xdg-desktop-portal-gtk",
             "window_id": 10486656,
             "window_role": "save-panel"
-          },
-          "planned_image_path": null
+          }
         },
         {
           "scene": "27-filename-conversion-saved",
@@ -1529,8 +1501,7 @@
           "native_window": {
             "reason": "OS window capture is implemented only for macOS; native client pixels are captured on every OS",
             "status": "unavailable"
-          },
-          "planned_image_path": null
+          }
         },
         {
           "scene": "28-filename-collision",
@@ -1551,8 +1522,7 @@
           "native_window": {
             "reason": "OS window capture is implemented only for macOS; native client pixels are captured on every OS",
             "status": "unavailable"
-          },
-          "planned_image_path": null
+          }
         }
       ]
     },
@@ -1908,8 +1878,7 @@
               "Y": 96
             },
             "window_id": 31
-          },
-          "planned_image_path": "19-filename-group-preview-native-window.png"
+          }
         },
         {
           "scene": "20-filename-cancelled",
@@ -1952,8 +1921,7 @@
               "Y": 96
             },
             "window_id": 31
-          },
-          "planned_image_path": "20-filename-cancelled-native-window.png"
+          }
         },
         {
           "scene": "21-filename-remembered",
@@ -1996,8 +1964,7 @@
               "Y": 96
             },
             "window_id": 31
-          },
-          "planned_image_path": "21-filename-remembered-native-window.png"
+          }
         },
         {
           "scene": "22-filename-reset",
@@ -2040,8 +2007,7 @@
               "Y": 96
             },
             "window_id": 31
-          },
-          "planned_image_path": "22-filename-reset-native-window.png"
+          }
         },
         {
           "scene": "23-filename-restored",
@@ -2084,8 +2050,7 @@
               "Y": 96
             },
             "window_id": 31
-          },
-          "planned_image_path": "23-filename-restored-native-window.png"
+          }
         },
         {
           "scene": "24-filename-conversion-preview",
@@ -2128,8 +2093,7 @@
               "Y": 96
             },
             "window_id": 31
-          },
-          "planned_image_path": "24-filename-conversion-preview-native-window.png"
+          }
         },
         {
           "scene": "25-filename-conversion-staged",
@@ -2172,8 +2136,7 @@
               "Y": 96
             },
             "window_id": 31
-          },
-          "planned_image_path": "25-filename-conversion-staged-native-window.png"
+          }
         },
         {
           "scene": "26-filename-conversion-save-panel",
@@ -2217,8 +2180,7 @@
             },
             "window_id": 77,
             "window_role": "save-panel"
-          },
-          "planned_image_path": "26-filename-conversion-save-panel-native-window.png"
+          }
         },
         {
           "scene": "27-filename-conversion-saved",
@@ -2261,8 +2223,7 @@
               "Y": 96
             },
             "window_id": 31
-          },
-          "planned_image_path": "27-filename-conversion-saved-native-window.png"
+          }
         },
         {
           "scene": "28-filename-collision",
@@ -2305,8 +2266,7 @@
               "Y": 96
             },
             "window_id": 31
-          },
-          "planned_image_path": "28-filename-collision-native-window.png"
+          }
         }
       ]
     },
@@ -2567,8 +2527,7 @@
               "Y": 61
             },
             "window_id": 25
-          },
-          "planned_image_path": null
+          }
         },
         {
           "scene": "20-filename-cancelled",
@@ -2611,8 +2570,7 @@
               "Y": 61
             },
             "window_id": 25
-          },
-          "planned_image_path": null
+          }
         },
         {
           "scene": "21-filename-remembered",
@@ -2655,8 +2613,7 @@
               "Y": 61
             },
             "window_id": 25
-          },
-          "planned_image_path": null
+          }
         },
         {
           "scene": "22-filename-reset",
@@ -2699,8 +2656,7 @@
               "Y": 61
             },
             "window_id": 25
-          },
-          "planned_image_path": null
+          }
         },
         {
           "scene": "23-filename-restored",
@@ -2743,8 +2699,7 @@
               "Y": 61
             },
             "window_id": 25
-          },
-          "planned_image_path": null
+          }
         },
         {
           "scene": "24-filename-conversion-preview",
@@ -2787,8 +2742,7 @@
               "Y": 61
             },
             "window_id": 25
-          },
-          "planned_image_path": null
+          }
         },
         {
           "scene": "25-filename-conversion-staged",
@@ -2831,8 +2785,7 @@
               "Y": 61
             },
             "window_id": 25
-          },
-          "planned_image_path": null
+          }
         },
         {
           "scene": "26-filename-conversion-save-panel",
@@ -2876,8 +2829,7 @@
             },
             "window_id": 53,
             "window_role": "save-panel"
-          },
-          "planned_image_path": null
+          }
         },
         {
           "scene": "27-filename-conversion-saved",
@@ -2920,8 +2872,7 @@
               "Y": 61
             },
             "window_id": 25
-          },
-          "planned_image_path": null
+          }
         },
         {
           "scene": "28-filename-collision",
@@ -2964,8 +2915,7 @@
               "Y": 61
             },
             "window_id": 25
-          },
-          "planned_image_path": null
+          }
         }
       ]
     },
@@ -3096,8 +3046,7 @@
           "native_window": {
             "reason": "OS window capture is implemented only for macOS; native client pixels are captured on every OS",
             "status": "unavailable"
-          },
-          "planned_image_path": "client/19-filename-group-preview.png"
+          }
         },
         {
           "scene": "20-filename-cancelled",
@@ -3118,8 +3067,7 @@
           "native_window": {
             "reason": "OS window capture is implemented only for macOS; native client pixels are captured on every OS",
             "status": "unavailable"
-          },
-          "planned_image_path": "client/20-filename-cancelled.png"
+          }
         },
         {
           "scene": "21-filename-remembered",
@@ -3140,8 +3088,7 @@
           "native_window": {
             "reason": "OS window capture is implemented only for macOS; native client pixels are captured on every OS",
             "status": "unavailable"
-          },
-          "planned_image_path": "client/21-filename-remembered.png"
+          }
         },
         {
           "scene": "22-filename-reset",
@@ -3162,8 +3109,7 @@
           "native_window": {
             "reason": "OS window capture is implemented only for macOS; native client pixels are captured on every OS",
             "status": "unavailable"
-          },
-          "planned_image_path": "client/22-filename-reset.png"
+          }
         },
         {
           "scene": "23-filename-restored",
@@ -3184,8 +3130,7 @@
           "native_window": {
             "reason": "OS window capture is implemented only for macOS; native client pixels are captured on every OS",
             "status": "unavailable"
-          },
-          "planned_image_path": "client/23-filename-restored.png"
+          }
         },
         {
           "scene": "24-filename-conversion-preview",
@@ -3206,8 +3151,7 @@
           "native_window": {
             "reason": "OS window capture is implemented only for macOS; native client pixels are captured on every OS",
             "status": "unavailable"
-          },
-          "planned_image_path": "client/24-filename-conversion-preview.png"
+          }
         },
         {
           "scene": "25-filename-conversion-staged",
@@ -3228,8 +3172,7 @@
           "native_window": {
             "reason": "OS window capture is implemented only for macOS; native client pixels are captured on every OS",
             "status": "unavailable"
-          },
-          "planned_image_path": "client/25-filename-conversion-staged.png"
+          }
         },
         {
           "scene": "26-filename-conversion-save-panel",
@@ -3318,8 +3261,7 @@
             "window_class": "#32770",
             "window_id": 131754,
             "window_role": "save-panel"
-          },
-          "planned_image_path": "26-filename-conversion-save-panel-native-window.png"
+          }
         },
         {
           "scene": "27-filename-conversion-saved",
@@ -3340,8 +3282,7 @@
           "native_window": {
             "reason": "OS window capture is implemented only for macOS; native client pixels are captured on every OS",
             "status": "unavailable"
-          },
-          "planned_image_path": "client/27-filename-conversion-saved.png"
+          }
         },
         {
           "scene": "28-filename-collision",
@@ -3362,8 +3303,7 @@
           "native_window": {
             "reason": "OS window capture is implemented only for macOS; native client pixels are captured on every OS",
             "status": "unavailable"
-          },
-          "planned_image_path": "client/28-filename-collision.png"
+          }
         }
       ]
     },
@@ -3490,8 +3430,7 @@
           "native_window": {
             "reason": "OS window capture is implemented only for macOS; native client pixels are captured on every OS",
             "status": "unavailable"
-          },
-          "planned_image_path": "client/19-filename-group-preview.png"
+          }
         },
         {
           "scene": "20-filename-cancelled",
@@ -3512,8 +3451,7 @@
           "native_window": {
             "reason": "OS window capture is implemented only for macOS; native client pixels are captured on every OS",
             "status": "unavailable"
-          },
-          "planned_image_path": "client/20-filename-cancelled.png"
+          }
         },
         {
           "scene": "21-filename-remembered",
@@ -3534,8 +3472,7 @@
           "native_window": {
             "reason": "OS window capture is implemented only for macOS; native client pixels are captured on every OS",
             "status": "unavailable"
-          },
-          "planned_image_path": "client/21-filename-remembered.png"
+          }
         },
         {
           "scene": "22-filename-reset",
@@ -3556,8 +3493,7 @@
           "native_window": {
             "reason": "OS window capture is implemented only for macOS; native client pixels are captured on every OS",
             "status": "unavailable"
-          },
-          "planned_image_path": "client/22-filename-reset.png"
+          }
         },
         {
           "scene": "23-filename-restored",
@@ -3578,8 +3514,7 @@
           "native_window": {
             "reason": "OS window capture is implemented only for macOS; native client pixels are captured on every OS",
             "status": "unavailable"
-          },
-          "planned_image_path": "client/23-filename-restored.png"
+          }
         },
         {
           "scene": "24-filename-conversion-preview",
@@ -3600,8 +3535,7 @@
           "native_window": {
             "reason": "OS window capture is implemented only for macOS; native client pixels are captured on every OS",
             "status": "unavailable"
-          },
-          "planned_image_path": "client/24-filename-conversion-preview.png"
+          }
         },
         {
           "scene": "25-filename-conversion-staged",
@@ -3622,8 +3556,7 @@
           "native_window": {
             "reason": "OS window capture is implemented only for macOS; native client pixels are captured on every OS",
             "status": "unavailable"
-          },
-          "planned_image_path": "client/25-filename-conversion-staged.png"
+          }
         },
         {
           "scene": "26-filename-conversion-save-panel",
@@ -3691,8 +3624,7 @@
             "window_class": "xdg-desktop-portal-gtk / Xdg-desktop-portal-gtk",
             "window_id": 8389496,
             "window_role": "save-panel"
-          },
-          "planned_image_path": "26-filename-conversion-save-panel-native-window.png"
+          }
         },
         {
           "scene": "27-filename-conversion-saved",
@@ -3713,8 +3645,7 @@
           "native_window": {
             "reason": "OS window capture is implemented only for macOS; native client pixels are captured on every OS",
             "status": "unavailable"
-          },
-          "planned_image_path": "client/27-filename-conversion-saved.png"
+          }
         },
         {
           "scene": "28-filename-collision",
@@ -3735,18 +3666,19 @@
           "native_window": {
             "reason": "OS window capture is implemented only for macOS; native client pixels are captured on every OS",
             "status": "unavailable"
-          },
-          "planned_image_path": "client/28-filename-collision.png"
+          }
         }
       ]
     }
   ],
   "publication": {
-    "status": "pending_explicit_image_publication_approval",
-    "committed_pngs": 0,
-    "reviewed_pngs_in_ci_artifacts": 30,
-    "planned_directory": "screenshots/zip-filename-workflow",
+    "status": "committed",
+    "committed_pngs": 30,
+    "reviewed_pngs": 30,
+    "directory": "screenshots/zip-filename-workflow",
     "repository": "stokaro/arcforge",
-    "pull_request": 131
+    "pull_request": 132,
+    "implementation_pull_request": 131,
+    "publication_commit": "ab592701ba2c82adf6516c169c842df655b04db3"
   }
 }
