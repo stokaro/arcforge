@@ -157,16 +157,21 @@ fn opens_as_program(path: &Path) -> bool {
 }
 
 pub(super) fn handoff(path: &Path) -> Result<(), ArchiveError> {
-    dispatch(path).map_err(|error| ArchiveError::Io(format!("default app: {error}")))
+    dispatch(path.as_os_str()).map_err(|error| ArchiveError::Io(format!("default app: {error}")))
+}
+
+/// Open a file or a web page in its default application.
+pub(super) fn open_location(target: &std::ffi::OsStr) -> std::io::Result<()> {
+    dispatch(target)
 }
 
 #[cfg(target_os = "windows")]
-fn dispatch(path: &Path) -> std::io::Result<()> {
+fn dispatch(path: &std::ffi::OsStr) -> std::io::Result<()> {
     open::that_detached(path)
 }
 
 #[cfg(not(target_os = "windows"))]
-fn dispatch(path: &Path) -> std::io::Result<()> {
+fn dispatch(path: &std::ffi::OsStr) -> std::io::Result<()> {
     use std::io;
     use std::process::{Command, Stdio};
 

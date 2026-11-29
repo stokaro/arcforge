@@ -1,13 +1,24 @@
 //! The platform's applications for Open With (#163): Launch Services on
 //! macOS, the shell's association handlers on Windows, and the freedesktop
-//! databases with the OpenURI portal's chooser on Linux.
+//! databases with the OpenURI portal's chooser on Linux. Also the file
+//! manager and the system's name for the Help menu (#148).
 
 use arcforge_ui_egui::ArchiveWorkspace;
 
 pub(crate) fn install(workspace: &mut ArchiveWorkspace) {
-    #[cfg(any(target_os = "macos", windows, target_os = "linux", target_os = "freebsd"))]
+    #[cfg(any(
+        target_os = "macos",
+        windows,
+        target_os = "linux",
+        target_os = "freebsd"
+    ))]
     workspace.set_applications(std::sync::Arc::new(Platform::new()));
-    #[cfg(not(any(target_os = "macos", windows, target_os = "linux", target_os = "freebsd")))]
+    #[cfg(not(any(
+        target_os = "macos",
+        windows,
+        target_os = "linux",
+        target_os = "freebsd"
+    )))]
     let _ = workspace;
 }
 
@@ -157,5 +168,83 @@ impl arcforge_ui_egui::Applications for Platform {
 
     fn has_chooser(&self) -> bool {
         arcforge_platform_linux::has_session_bus()
+    }
+}
+
+/// The desktop's file manager and the system's name for the Help menu.
+pub(crate) fn install_desktop(workspace: &mut ArchiveWorkspace) {
+    #[cfg(any(
+        target_os = "macos",
+        windows,
+        target_os = "linux",
+        target_os = "freebsd"
+    ))]
+    workspace.set_desktop(std::sync::Arc::new(Desktop));
+    #[cfg(not(any(
+        target_os = "macos",
+        windows,
+        target_os = "linux",
+        target_os = "freebsd"
+    )))]
+    let _ = workspace;
+}
+
+#[cfg(any(
+    target_os = "macos",
+    windows,
+    target_os = "linux",
+    target_os = "freebsd"
+))]
+struct Desktop;
+
+#[cfg(any(
+    target_os = "macos",
+    windows,
+    target_os = "linux",
+    target_os = "freebsd"
+))]
+impl arcforge_ui_egui::Desktop for Desktop {
+    fn reveal(&self, path: &std::path::Path) -> Result<(), String> {
+        #[cfg(target_os = "macos")]
+        return arcforge_platform_macos::reveal(path);
+        #[cfg(windows)]
+        return arcforge_platform_windows::reveal(path);
+        #[cfg(any(target_os = "linux", target_os = "freebsd"))]
+        return arcforge_platform_linux::reveal(path);
+    }
+
+    fn system(&self) -> String {
+        #[cfg(target_os = "macos")]
+        return arcforge_platform_macos::system_name();
+        #[cfg(windows)]
+        return arcforge_platform_windows::system_name();
+        #[cfg(any(target_os = "linux", target_os = "freebsd"))]
+        return arcforge_platform_linux::system_name();
+    }
+
+    fn trash(
+        &self,
+        parent: Option<raw_window_handle::RawWindowHandle>,
+    ) -> arcforge_ui_egui::TrashFile {
+        #[cfg(target_os = "macos")]
+        {
+            let _ = parent;
+            Box::new(arcforge_platform_macos::trash)
+        }
+        #[cfg(windows)]
+        {
+            // Windows asks before deleting a file from a volume without a
+            // Recycle Bin; the question belongs to this window.
+            let owner = match parent {
+                Some(raw_window_handle::RawWindowHandle::Win32(handle)) => Some(handle.hwnd.get()),
+                _ => None,
+            };
+            Box::new(move |path: &std::path::Path| arcforge_platform_windows::recycle(path, owner))
+        }
+        #[cfg(any(target_os = "linux", target_os = "freebsd"))]
+        {
+            let _ = parent;
+            Box::new(arcforge_platform_linux::trash)
+        }
     }
 }

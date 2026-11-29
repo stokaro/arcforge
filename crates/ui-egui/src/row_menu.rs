@@ -200,8 +200,7 @@ impl ArchiveWorkspace {
         let mut menu = None;
         if !pending.shown {
             self.refresh_open_with(&mut pending.menu);
-            if !self.open_with_looking(&pending.menu)
-                || super::open_with::wait_over(pending.opened)
+            if !self.open_with_looking(&pending.menu) || super::open_with::wait_over(pending.opened)
             {
                 pending.shown = true;
                 menu = Some(pending.menu.clone());
@@ -244,13 +243,7 @@ impl ArchiveWorkspace {
     /// The Open With submenu's lines for `entry`, asking for its list when
     /// it is not known. None without the platform's applications.
     pub(super) fn open_with_entries(&mut self, entry: EntryId) -> Option<Vec<MenuEntry>> {
-        let name = self
-            .document
-            .as_ref()?
-            .entry(entry)?
-            .name
-            .display
-            .clone();
+        let name = self.document.as_ref()?.entry(entry)?.name.display.clone();
         let context = self.open_with_context.clone()?;
         let open_with = self.open_with.as_mut()?;
         let listing = open_with.listing(&name, &context);
@@ -845,9 +838,15 @@ impl ArchiveWorkspace {
         let mut hovered = None;
         let layout_rows = drawn_rows(&menu, None)
             .into_iter()
-            .chain(menu.entries.iter().enumerate().filter_map(|(index, entry)| {
-                matches!(entry, MenuEntry::Submenu { .. }).then_some(index)
-            }).flat_map(|index| drawn_rows(&menu, Some(index))))
+            .chain(
+                menu.entries
+                    .iter()
+                    .enumerate()
+                    .filter_map(|(index, entry)| {
+                        matches!(entry, MenuEntry::Submenu { .. }).then_some(index)
+                    })
+                    .flat_map(|index| drawn_rows(&menu, Some(index))),
+            )
             .collect::<Vec<_>>();
         let area = egui::Area::new(drawn_menu_id())
             .kind(egui::UiKind::Menu)
@@ -891,7 +890,9 @@ impl ArchiveWorkspace {
         }
         let mut chosen = None;
         match activated.map(|index| &rows[index]) {
-            Some(DrawnRow::Entry(MenuEntry::Item { command, .. })) => chosen = Some(command.clone()),
+            Some(DrawnRow::Entry(MenuEntry::Item { command, .. })) => {
+                chosen = Some(command.clone())
+            }
             Some(DrawnRow::Submenu { index, .. }) => {
                 if let Some(pending) = &mut self.drawn_menu {
                     let opened = drawn_rows(&menu, Some(*index));
@@ -952,7 +953,10 @@ fn selectable(entry: &MenuEntry) -> bool {
 enum DrawnRow<'a> {
     Entry(&'a MenuEntry),
     /// Opens the submenu at `index` in the menu.
-    Submenu { entry: &'a MenuEntry, index: usize },
+    Submenu {
+        entry: &'a MenuEntry,
+        index: usize,
+    },
     /// Goes back to the menu from the submenu with this title.
     Back(&'a str),
     Separator,
@@ -1144,11 +1148,17 @@ impl DrawnLayout {
             let stroke = egui::Stroke::new(1.5, color);
             let (tip, tail) = if back { (-2.5, 2.5) } else { (2.5, -2.5) };
             ui.painter().line_segment(
-                [egui::pos2(x + tail, center - 4.5), egui::pos2(x + tip, center)],
+                [
+                    egui::pos2(x + tail, center - 4.5),
+                    egui::pos2(x + tip, center),
+                ],
                 stroke,
             );
             ui.painter().line_segment(
-                [egui::pos2(x + tip, center), egui::pos2(x + tail, center + 4.5)],
+                [
+                    egui::pos2(x + tip, center),
+                    egui::pos2(x + tail, center + 4.5),
+                ],
                 stroke,
             );
         };

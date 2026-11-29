@@ -225,12 +225,12 @@ pub(super) const OTHER: &str = if cfg!(target_os = "macos") {
 /// without a mark.
 const MARKS_DEFAULT: bool = !cfg!(windows);
 
+/// The dimmed line of a type no application opens, on a desktop without a
+/// chooser, as GTK's application chooser says it.
+pub(super) const NONE_FOUND: &str = "No Applications Found";
+
 /// The submenu's lines for `entry` with the list as it stands.
-pub(super) fn entries(
-    entry: EntryId,
-    listing: &Listing,
-    chooser: bool,
-) -> Vec<MenuEntry> {
+pub(super) fn entries(entry: EntryId, listing: &Listing, chooser: bool) -> Vec<MenuEntry> {
     let line = |title: String, enabled: bool, command: MenuCommand| MenuEntry::Item {
         title,
         enabled,
@@ -246,9 +246,11 @@ pub(super) fn entries(
             false,
             MenuCommand::OpenWithOther(entry),
         )),
-        Listing::Unavailable(reason) => {
-            lines.push(line(reason.clone(), false, MenuCommand::OpenWithOther(entry)))
-        }
+        Listing::Unavailable(reason) => lines.push(line(
+            reason.clone(),
+            false,
+            MenuCommand::OpenWithOther(entry),
+        )),
         Listing::Found(applications) => {
             let mut previous_default = false;
             for application in applications {
@@ -277,6 +279,13 @@ pub(super) fn entries(
             lines.push(MenuEntry::Separator);
         }
         lines.push(line(OTHER.into(), true, MenuCommand::OpenWithOther(entry)));
+    } else if lines.is_empty() {
+        // A submenu is never empty: say why there is nothing to choose.
+        lines.push(line(
+            NONE_FOUND.into(),
+            false,
+            MenuCommand::OpenWithOther(entry),
+        ));
     }
     lines
 }
@@ -360,9 +369,10 @@ impl super::ArchiveWorkspace {
         path: &Path,
         context: &egui::Context,
     ) {
-        let name = path
-            .file_stem()
-            .map_or_else(|| path.display().to_string(), |stem| stem.to_string_lossy().into_owned());
+        let name = path.file_stem().map_or_else(
+            || path.display().to_string(),
+            |stem| stem.to_string_lossy().into_owned(),
+        );
         let application = Application {
             id: path.to_string_lossy().into_owned(),
             name,
@@ -444,7 +454,11 @@ mod tests {
     #[test]
     fn an_unavailable_list_shows_its_reason_dimmed_and_never_invents_apps() {
         let entry: EntryId = 1;
-        let lines = entries(entry, &Listing::Unavailable("No desktop portal".into()), false);
+        let lines = entries(
+            entry,
+            &Listing::Unavailable("No desktop portal".into()),
+            false,
+        );
         assert_eq!(lines.len(), 1);
         assert!(matches!(
             &lines[0],
@@ -454,5 +468,11 @@ mod tests {
             &entries(entry, &Listing::Found(Vec::new()), true)[..],
             [MenuEntry::Item { title, enabled: true, .. }] if title == OTHER
         ));
+        let none = entries(entry, &Listing::Found(Vec::new()), false);
+        assert!(matches!(
+            &none[..],
+            [MenuEntry::Item { title, enabled: false, .. }] if title == NONE_FOUND
+        ));
+        assert_eq!(submenu_entry(&none), Some(entry));
     }
 }

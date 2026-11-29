@@ -14,7 +14,7 @@ native-capture = []
 [target.'cfg(target_os = "macos")'.dependencies]
 objc2 = "=0.6.5"
 objc2-app-kit = { version = "=0.3.2", default-features = false, features = ["std", "NSApplication", "NSCell", "NSControl", "NSEvent", "NSImage", "NSMenu", "NSMenuItem", "NSMenuToolbarItem", "NSOpenPanel", "NSPanel", "NSResponder", "NSSavePanel", "NSSearchField", "NSSearchToolbarItem", "NSTextField", "NSToolbar", "NSToolbarItem", "NSToolbarItemGroup", "NSView", "NSWindow", "NSWorkspace", "objc2-core-foundation", "objc2-uniform-type-identifiers"] }
-objc2-foundation = { version = "=0.3.2", default-features = false, features = ["std", "NSArray", "NSAutoreleasePool", "NSDate", "NSEnumerator", "NSFileManager", "NSObjCRuntime", "NSObject", "NSRunLoop", "NSString", "NSTimer", "NSURL"] }
+objc2-foundation = { version = "=0.3.2", default-features = false, features = ["std", "NSArray", "NSAutoreleasePool", "NSDate", "NSEnumerator", "NSError", "NSFileManager", "NSObjCRuntime", "NSObject", "NSRunLoop", "NSString", "NSTimer", "NSURL"] }
 objc2-uniform-type-identifiers = { version = "=0.3.2", default-features = false, features = ["std", "UTType"] }
 raw-window-handle.workspace = true
 

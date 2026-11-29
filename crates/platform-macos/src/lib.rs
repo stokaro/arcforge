@@ -61,6 +61,39 @@ pub fn open_with(file: &std::path::Path, application: &std::path::Path) -> Resul
     }
 }
 
+/// Move `path` to the Trash, as Finder's Move to Trash does, so Put Back
+/// can restore it. Usable from any thread.
+pub fn trash(path: &std::path::Path) -> Result<(), String> {
+    #[cfg(target_os = "macos")]
+    {
+        macos::trash(path)
+    }
+    #[cfg(not(target_os = "macos"))]
+    {
+        let _ = path;
+        Err("The Trash is only on macOS".into())
+    }
+}
+
+/// Show `path` selected in a Finder window, as Show in Finder does.
+pub fn reveal(path: &std::path::Path) -> Result<(), String> {
+    use std::process::{Command, Stdio};
+    let status = Command::new("/usr/bin/open")
+        .arg("-R")
+        .arg("--")
+        .arg(path)
+        .stdin(Stdio::null())
+        .stdout(Stdio::null())
+        .stderr(Stdio::null())
+        .status()
+        .map_err(|error| format!("/usr/bin/open: {error}"))?;
+    if status.success() {
+        Ok(())
+    } else {
+        Err(format!("/usr/bin/open returned {status}"))
+    }
+}
+
 /// Intent from an actual AppKit menu, toolbar control, or search field.
 #[derive(Clone, Debug, Eq, PartialEq)]
 pub enum Command {
@@ -112,6 +145,56 @@ pub enum Command {
     /// View > Show Hidden Files (Shift-Command-Period, as in Finder and
     /// the Open panel).
     ToggleHiddenFiles,
+    /// An item of the Help menu.
+    Help(HelpItem),
+    /// Move the archive file: the toolbar's Move menu, File > Rename… and
+    /// File > Move To….
+    MoveArchive(MoveItem),
+}
+
+/// An item of the Help menu, which AppKit gives its search field.
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub enum HelpItem {
+    /// ArcForge Help (Command-?).
+    Documentation,
+    ReleaseNotes,
+    Notices,
+    ReportIssue,
+    CopyDiagnostics,
+    RevealSettings,
+}
+
+/// Where the toolbar's Move menu and the File menu move the archive file.
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub enum MoveItem {
+    Trash,
+    Documents,
+    Desktop,
+    Downloads,
+    /// Other Folder… and File > Move To….
+    OtherFolder,
+    /// File > Rename….
+    Rename,
+}
+
+/// The macOS version, such as "macOS 26.1", from the system's version
+/// file.
+pub fn system_name() -> String {
+    use std::io::Read;
+    let mut text = String::new();
+    let read = std::fs::File::open("/System/Library/CoreServices/SystemVersion.plist")
+        .and_then(|file| file.take(64 * 1024).read_to_string(&mut text));
+    let version = read.ok().and_then(|_| {
+        let key = text.find("<key>ProductVersion</key>")?;
+        let rest = &text[key..];
+        let start = rest.find("<string>")? + "<string>".len();
+        let end = rest[start..].find("</string>")?;
+        Some(rest[start..start + end].trim().to_owned())
+    });
+    match version {
+        Some(version) if !version.is_empty() => format!("macOS {version}"),
+        _ => "macOS".to_owned(),
+    }
 }
 
 /// Follow the system appearance, or stay light or dark.
@@ -185,6 +268,12 @@ pub struct State {
     pub search_query: String,
     pub appearance: Appearance,
     pub hidden_files_visible: bool,
+    /// Help > Show Settings File in Finder has a file manager and a
+    /// settings path to show.
+    pub can_reveal_settings: bool,
+    /// The archive file can be moved or renamed.
+    pub can_move_archive: bool,
+    pub can_trash_archive: bool,
 }
 
 impl Default for State {
@@ -224,6 +313,9 @@ impl Default for State {
             search_query: String::new(),
             appearance: Appearance::System,
             hidden_files_visible: false,
+            can_reveal_settings: false,
+            can_move_archive: false,
+            can_trash_archive: false,
         }
     }
 }
@@ -287,7 +379,11 @@ mod tests {
             "{applications:?}"
         );
         assert!(
-            applications.iter().filter(|application| application.default).count() <= 1,
+            applications
+                .iter()
+                .filter(|application| application.default)
+                .count()
+                <= 1,
             "{applications:?}"
         );
         // A name without an extension is plain data.

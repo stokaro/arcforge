@@ -4925,10 +4925,12 @@ mod context_menus;
 mod copying;
 mod drag_targets;
 mod extraction_sheet;
+mod help;
 mod inline_rename;
 mod native_paths;
 mod open_with;
 mod palette;
+mod relocation;
 mod staged_changes;
 
 /// A parent without native handles, as in a headless test.

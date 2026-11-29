@@ -23,9 +23,9 @@ use windows_sys::Win32::UI::WindowsAndMessaging::{
     AppendMenuW, CheckMenuRadioItem, CreatePopupMenu, CreateWindowExW, DefWindowProcW, DestroyMenu,
     EndMenu, GWLP_HINSTANCE, GetSystemMetrics, GetWindowLongPtrW, HMENU, HWND_MESSAGE, KillTimer,
     MF_BYCOMMAND, MF_CHECKED, MF_GRAYED, MF_POPUP, MF_SEPARATOR, MF_STRING, PostMessageW,
-    RegisterClassExW,
-    SM_MENUDROPALIGNMENT, SetMenuDefaultItem, SetTimer, TPM_LEFTALIGN, TPM_NONOTIFY, TPM_RETURNCMD,
-    TPM_RIGHTALIGN, TPM_RIGHTBUTTON, TrackPopupMenuEx, WM_APP, WNDCLASSEXW,
+    RegisterClassExW, SM_MENUDROPALIGNMENT, SetMenuDefaultItem, SetTimer, TPM_LEFTALIGN,
+    TPM_NONOTIFY, TPM_RETURNCMD, TPM_RIGHTALIGN, TPM_RIGHTBUTTON, TrackPopupMenuEx, WM_APP,
+    WNDCLASSEXW,
 };
 
 use windows_sys::Wdk::System::SystemServices::RtlGetVersion;
@@ -246,6 +246,16 @@ fn windows_build() -> Option<u32> {
     // RtlGetVersion fills in and does not keep.
     let status = unsafe { RtlGetVersion(&mut info) };
     (status >= 0 && info.dwMajorVersion == 10).then_some(info.dwBuildNumber)
+}
+
+/// The Windows version as Settings > System > About names it.
+pub(super) fn system_name() -> String {
+    match windows_build() {
+        // Windows 11 keeps major version 10; its builds start at 22000.
+        Some(build) if build >= 22000 => format!("Windows 11 (build {build})"),
+        Some(build) => format!("Windows 10 (build {build})"),
+        None => "Windows".to_owned(),
+    }
 }
 
 pub(super) fn set_menu_appearance(appearance: MenuAppearance) -> bool {
@@ -485,12 +495,7 @@ fn build_menu(items: &[MenuItem], first: usize) -> Option<HMENU> {
                 }
                 (flags, id, text.as_ptr())
             }
-            (
-                MenuItem::Submenu {
-                    enabled, items, ..
-                },
-                Some(text),
-            ) => {
+            (MenuItem::Submenu { enabled, items, .. }, Some(text)) => {
                 let Some(submenu) = build_menu(items, id) else {
                     // SAFETY: `menu` was created above and is not attached.
                     unsafe { DestroyMenu(menu) };
@@ -535,9 +540,13 @@ use windows_sys::Win32::System::Com::{
 };
 use windows_sys::Win32::UI::Shell::{
     ASSOC_FILTER_RECOMMENDED, ASSOCF_INIT_IGNOREUNKNOWN, ASSOCF_NOTRUNCATE,
-    ASSOCSTR_FRIENDLYAPPNAME, AssocQueryStringW, BHID_DataObject, OAIF_ALLOW_REGISTRATION,
-    OAIF_EXEC, OAIF_REGISTER_EXT, OPENASINFO, SHAssocEnumHandlers, SHCreateItemFromParsingName,
-    SHOpenWithDialog,
+    ASSOCSTR_FRIENDLYAPPNAME, AssocQueryStringW, BHID_DataObject, ILCreateFromPathW, ILFree,
+    OAIF_ALLOW_REGISTRATION, OAIF_EXEC, OAIF_REGISTER_EXT, OPENASINFO, SHAssocEnumHandlers,
+    SHCreateItemFromParsingName, SHOpenFolderAndSelectItems, SHOpenWithDialog,
+};
+use windows_sys::Win32::UI::Shell::{
+    FO_DELETE, FOF_ALLOWUNDO, FOF_NOCONFIRMATION, FOF_NOERRORUI, FOF_SILENT, FOF_WANTNUKEWARNING,
+    SHFILEOPSTRUCTW, SHFileOperationW,
 };
 use windows_sys::core::{GUID, HRESULT, PWSTR};
 
@@ -647,7 +656,9 @@ unsafe fn take_string(text: PWSTR) -> Option<String> {
         return None;
     }
     // SAFETY: The caller passes a NUL-terminated string.
-    let length = (0..).take_while(|index| unsafe { *text.add(*index) } != 0).count();
+    let length = (0..)
+        .take_while(|index| unsafe { *text.add(*index) } != 0)
+        .count();
     // SAFETY: `length` units precede the terminator found above.
     let value = String::from_utf16_lossy(unsafe { std::slice::from_raw_parts(text, length) });
     // SAFETY: The caller owns the allocation, which is not used again.
@@ -730,7 +741,10 @@ fn default_name(extension: &str) -> Option<String> {
     if result != 0 {
         return None;
     }
-    let end = buffer.iter().position(|unit| *unit == 0).unwrap_or(buffer.len());
+    let end = buffer
+        .iter()
+        .position(|unit| *unit == 0)
+        .unwrap_or(buffer.len());
     Some(String::from_utf16_lossy(&buffer[..end])).filter(|name| !name.is_empty())
 }
 
@@ -763,7 +777,12 @@ pub(super) fn open_with(file: &std::path::Path, application: &str) -> Result<(),
     // SAFETY: `path` is NUL-terminated; `item` receives an IShellItem
     // reference, which `Com` releases.
     let result = unsafe {
-        SHCreateItemFromParsingName(path.as_ptr(), std::ptr::null_mut(), &IID_ISHELLITEM, &mut item)
+        SHCreateItemFromParsingName(
+            path.as_ptr(),
+            std::ptr::null_mut(),
+            &IID_ISHELLITEM,
+            &mut item,
+        )
     };
     if result != 0 || item.is_null() {
         return Err(format!("The file could not be found ({result:#010x})"));
@@ -782,7 +801,9 @@ pub(super) fn open_with(file: &std::path::Path, application: &str) -> Result<(),
         )
     };
     if result != 0 || data.is_null() {
-        return Err(format!("The file could not be handed over ({result:#010x})"));
+        return Err(format!(
+            "The file could not be handed over ({result:#010x})"
+        ));
     }
     let data = Com(data);
     // SAFETY: `handler` is an IAssocHandler and `data` a live IDataObject
@@ -792,6 +813,63 @@ pub(super) fn open_with(file: &std::path::Path, application: &str) -> Result<(),
         return Err(format!("The application did not start ({result:#010x})"));
     }
     Ok(())
+}
+
+/// Open an Explorer window on the folder of `path` with `path` selected,
+/// as Explorer's Open file location does.
+pub(super) fn reveal(path: &std::path::Path) -> Result<(), String> {
+    use std::os::windows::ffi::OsStrExt;
+    let _apartment = ComApartment::enter()?;
+    let wide: Vec<u16> = path.as_os_str().encode_wide().chain(Some(0)).collect();
+    // SAFETY: `wide` is NUL-terminated and outlives the call. The returned
+    // ID list is owned here and freed once below.
+    let item = unsafe { ILCreateFromPathW(wide.as_ptr()) };
+    if item.is_null() {
+        return Err("The file is not there".into());
+    }
+    // SAFETY: With no child items, the shell opens the parent of the full
+    // ID list `item` and selects it; `item` stays valid during the call.
+    let result = unsafe { SHOpenFolderAndSelectItems(item, 0, std::ptr::null(), 0) };
+    // SAFETY: `item` came from ILCreateFromPathW and is freed once.
+    unsafe { ILFree(item) };
+    match result {
+        0 => Ok(()),
+        error => Err(format!("Explorer could not show it ({error:#010x})")),
+    }
+}
+
+/// Move `path` to the Recycle Bin, as Explorer's Delete does. Where the
+/// volume has no Recycle Bin, Windows asks before deleting for good.
+pub(super) fn recycle(path: &std::path::Path, owner: Option<OwnerWindow>) -> Result<(), String> {
+    use std::os::windows::ffi::OsStrExt;
+    // A list of paths, each NUL-terminated, ending with an empty one.
+    let from: Vec<u16> = path.as_os_str().encode_wide().chain([0, 0]).collect();
+    let mut operation = SHFILEOPSTRUCTW {
+        hwnd: owner.map_or(std::ptr::null_mut(), |owner| owner as HWND),
+        wFunc: FO_DELETE,
+        pFrom: from.as_ptr(),
+        // Undo keeps the file in the Recycle Bin; the nuke warning asks
+        // before a volume without one would delete it, overriding
+        // NOCONFIRMATION for that case only.
+        fFlags: (FOF_ALLOWUNDO
+            | FOF_NOCONFIRMATION
+            | FOF_WANTNUKEWARNING
+            | FOF_SILENT
+            | FOF_NOERRORUI) as u16,
+        ..SHFILEOPSTRUCTW::default()
+    };
+    // SAFETY: `operation` and the double-NUL-terminated `from` live until
+    // the call returns; `hwnd` is the app's own window or null.
+    let result = unsafe { SHFileOperationW(&mut operation) };
+    if operation.fAnyOperationsAborted != 0 {
+        Err("The file was not moved to the Recycle Bin".into())
+    } else if result != 0 {
+        Err(format!(
+            "The file could not be moved to the Recycle Bin ({result:#x})"
+        ))
+    } else {
+        Ok(())
+    }
 }
 
 pub(super) fn choose_application(

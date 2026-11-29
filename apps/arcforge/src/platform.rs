@@ -7,6 +7,7 @@ use arcforge_ui_egui::ArchiveWorkspace;
 /// sheet. Open With lists the platform's applications.
 pub(crate) fn install_alerts(workspace: &mut ArchiveWorkspace) {
     crate::applications::install(workspace);
+    crate::applications::install_desktop(workspace);
     #[cfg(windows)]
     {
         workspace.set_native_alerts(Box::new(windows_alerts::present));
@@ -559,7 +560,7 @@ fn workspace_command(
 ) -> Option<arcforge_ui_egui::WorkspaceCommand> {
     use arcforge_core::archive::{ListingFormat, ListingScope};
     use arcforge_platform_macos::Command as Native;
-    use arcforge_ui_egui::WorkspaceCommand as Workspace;
+    use arcforge_ui_egui::{HelpItem, WorkspaceCommand as Workspace};
     Some(match command {
         Native::ContextMenuChoice(_) => return None,
         Native::OpenArchive => Workspace::OpenArchive,
@@ -625,6 +626,26 @@ fn workspace_command(
             arcforge_platform_macos::Appearance::Dark => arcforge_ui_egui::Appearance::Dark,
         }),
         Native::ToggleHiddenFiles => Workspace::ToggleHiddenFiles,
+        Native::Help(item) => Workspace::Help(match item {
+            arcforge_platform_macos::HelpItem::Documentation => HelpItem::Documentation,
+            arcforge_platform_macos::HelpItem::ReleaseNotes => HelpItem::ReleaseNotes,
+            arcforge_platform_macos::HelpItem::Notices => HelpItem::Notices,
+            arcforge_platform_macos::HelpItem::ReportIssue => HelpItem::ReportIssue,
+            arcforge_platform_macos::HelpItem::CopyDiagnostics => HelpItem::CopyDiagnostics,
+            arcforge_platform_macos::HelpItem::RevealSettings => HelpItem::RevealSettings,
+        }),
+        Native::MoveArchive(item) => {
+            use arcforge_platform_macos::MoveItem;
+            use arcforge_ui_egui::{MoveTarget, Place};
+            Workspace::MoveArchive(match item {
+                MoveItem::Trash => MoveTarget::Trash,
+                MoveItem::Documents => MoveTarget::Place(Place::Documents),
+                MoveItem::Desktop => MoveTarget::Place(Place::Desktop),
+                MoveItem::Downloads => MoveTarget::Place(Place::Downloads),
+                MoveItem::OtherFolder => MoveTarget::ChooseFolder,
+                MoveItem::Rename => MoveTarget::Rename,
+            })
+        }
     })
 }
 
@@ -669,6 +690,9 @@ fn native_state(state: arcforge_ui_egui::ToolbarState) -> arcforge_platform_maco
             arcforge_ui_egui::Appearance::Dark => arcforge_platform_macos::Appearance::Dark,
         },
         hidden_files_visible: state.hidden_files_visible,
+        can_reveal_settings: state.can_reveal_settings,
+        can_move_archive: state.can_move_archive,
+        can_trash_archive: state.can_trash_archive,
     }
 }
 

@@ -1,0 +1,381 @@
+//! Moving, renaming and trashing the opened archive file (#141), from the
+//! toolbar's Move menu and File > Rename… and Move To…. Entries inside the
+//! archive move with drag and drop instead.
+//!
+//! Staged edits are asked about first through the document lifecycle. The
+//! file moves on a thread of its own; the window then shows the archive at
+//! its new path, or the empty document after Move to Trash. A failure keeps
+//! the file, the document and its edits as they were.
+
+use std::path::{Path, PathBuf};
+use std::sync::mpsc;
+
+use arcforge_core::archive::{ArchiveError, CancellationToken, MovedFile, move_file};
+use raw_window_handle::RawWindowHandle;
+
+use super::lifecycle::Transition;
+use super::row_menu::{MenuCommand, MenuEntry};
+use super::{ArchiveWorkspace, NativePickerPurpose, WorkspaceCommand, archive_label};
+
+/// A folder the Move menu offers, as BetterZip's default places are.
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub enum Place {
+    Documents,
+    Desktop,
+    Downloads,
+}
+
+impl Place {
+    pub const ALL: [Self; 3] = [Self::Documents, Self::Desktop, Self::Downloads];
+
+    pub fn title(self) -> &'static str {
+        match self {
+            Self::Documents => "Documents",
+            Self::Desktop => "Desktop",
+            Self::Downloads => "Downloads",
+        }
+    }
+
+    pub fn path(self) -> Option<PathBuf> {
+        match self {
+            Self::Documents => dirs::document_dir(),
+            Self::Desktop => dirs::desktop_dir(),
+            Self::Downloads => dirs::download_dir(),
+        }
+        .filter(|path| path.is_dir())
+    }
+}
+
+/// Where the archive file goes.
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub enum MoveTarget {
+    /// The system Trash, or the Recycle Bin on Windows.
+    Trash,
+    Place(Place),
+    /// Other Folder… and File > Move To…: the native folder panel.
+    ChooseFolder,
+    /// File > Rename…: the native save panel in the archive's folder.
+    Rename,
+}
+
+/// The Trash in the platform's words, for the menu item.
+pub const MOVE_TO_TRASH: &str = if cfg!(windows) {
+    "Move to Recycle Bin"
+} else {
+    "Move to Trash"
+};
+
+/// Choose a folder from the Move menu, in the platform's capitalization.
+const OTHER_FOLDER: &str = if cfg!(windows) {
+    "Other folder…"
+} else {
+    "Other Folder…"
+};
+
+/// The archive menu's items for the file itself, beside Close.
+pub(super) const ARCHIVE_FILE_ITEMS: [(&str, MoveTarget); 2] = if cfg!(windows) {
+    [
+        ("Rename archive…", MoveTarget::Rename),
+        ("Move archive to…", MoveTarget::ChooseFolder),
+    ]
+} else {
+    [
+        ("Rename Archive…", MoveTarget::Rename),
+        ("Move Archive To…", MoveTarget::ChooseFolder),
+    ]
+};
+
+pub(super) const TRASH_NAME: &str = if cfg!(windows) {
+    "the Recycle Bin"
+} else {
+    "the Trash"
+};
+
+enum Outcome {
+    Moved(MovedFile),
+    Trashed,
+}
+
+/// A move or trash running on its own thread.
+pub(super) struct Relocating {
+    source: PathBuf,
+    cancel: CancellationToken,
+    result: mpsc::Receiver<Result<Outcome, String>>,
+}
+
+impl ArchiveWorkspace {
+    /// The archive file can be moved: it is open, it is a file on disk, and
+    /// nothing else is working on it.
+    pub fn can_move_archive(&self) -> bool {
+        self.relocating.is_none()
+            && self.trash_request.is_none()
+            && self.workspace_idle()
+            && self.transition.is_none()
+            && self
+                .document
+                .as_ref()
+                .is_some_and(|document| document.snapshot.path().is_file())
+    }
+
+    /// Move to Trash needs the platform's Trash.
+    pub fn can_trash_archive(&self) -> bool {
+        self.can_move_archive() && self.help.desktop.is_some()
+    }
+
+    /// The toolbar's Move menu on Windows and Linux, as macOS builds it
+    /// natively: the Trash, the usual folders that exist here, and a folder
+    /// from the panel.
+    pub(super) fn move_menu(&self) -> Vec<MenuEntry> {
+        let movable = self.can_move_archive();
+        let item = |title: &str, enabled: bool, target: MoveTarget| MenuEntry::Item {
+            title: title.to_owned(),
+            enabled,
+            checked: false,
+            radio: false,
+            shortcut: None,
+            command: MenuCommand::Workspace(WorkspaceCommand::MoveArchive(target)),
+        };
+        let mut entries = vec![
+            item(MOVE_TO_TRASH, self.can_trash_archive(), MoveTarget::Trash),
+            MenuEntry::Separator,
+        ];
+        entries.extend(
+            Place::ALL
+                .into_iter()
+                .filter(|place| place.path().is_some())
+                .map(|place| item(place.title(), movable, MoveTarget::Place(place))),
+        );
+        entries.push(MenuEntry::Separator);
+        entries.push(item(OTHER_FOLDER, movable, MoveTarget::ChooseFolder));
+        entries
+    }
+
+    pub(super) fn request_move(&mut self, target: MoveTarget, context: &egui::Context) {
+        let allowed = match target {
+            MoveTarget::Trash => self.can_trash_archive(),
+            _ => self.can_move_archive(),
+        };
+        if allowed {
+            // Staged edits are asked about first: Save, Don't Save, Cancel.
+            self.request_transition(Transition::Move(target), context);
+        }
+    }
+
+    /// Run a move once the edits are saved or the user chose not to save.
+    pub(super) fn start_move(&mut self, target: MoveTarget, context: &egui::Context) {
+        let Some(source) = self
+            .document
+            .as_ref()
+            .map(|document| document.snapshot.path().to_owned())
+        else {
+            return;
+        };
+        match target {
+            MoveTarget::Trash => {
+                // Prepared with the window on the next frame, so a system
+                // confirmation belongs to it.
+                self.status = format!("Moving {} to {TRASH_NAME}…", archive_label(&source));
+                self.trash_request = Some(source);
+                context.request_repaint();
+            }
+            MoveTarget::Place(place) => match place.path() {
+                Some(folder) => self.move_into(folder, context),
+                None => {
+                    self.error = Some(format!("The {} folder is not there.", place.title()));
+                }
+            },
+            MoveTarget::ChooseFolder => {
+                self.native_picker_request = Some(NativePickerPurpose::MoveFolder);
+            }
+            MoveTarget::Rename => {
+                self.move_panel_folder = source.parent().map(Path::to_owned);
+                self.native_picker_request = Some(NativePickerPurpose::MoveAs);
+            }
+        }
+    }
+
+    /// Move the archive into `folder` under its own name. A file of that
+    /// name there opens the save panel, which asks before replacing it.
+    pub(super) fn move_into(&mut self, folder: PathBuf, context: &egui::Context) {
+        let Some(source) = self
+            .document
+            .as_ref()
+            .map(|document| document.snapshot.path().to_owned())
+        else {
+            return;
+        };
+        let Some(name) = source.file_name() else {
+            return;
+        };
+        let destination = folder.join(name);
+        if source.parent() == Some(folder.as_path()) {
+            self.status = format!(
+                "{} is already in {}.",
+                archive_label(&source),
+                archive_label(&folder)
+            );
+            return;
+        }
+        if std::fs::symlink_metadata(&destination).is_ok() {
+            self.move_panel_folder = Some(folder);
+            self.native_picker_request = Some(NativePickerPurpose::MoveAs);
+            return;
+        }
+        self.spawn_move(source, destination, false, context);
+    }
+
+    /// The save panel chose `destination`; it asked before replacing a file.
+    pub(super) fn move_as(&mut self, destination: PathBuf, context: &egui::Context) {
+        let Some(source) = self
+            .document
+            .as_ref()
+            .map(|document| document.snapshot.path().to_owned())
+        else {
+            return;
+        };
+        if destination == source {
+            return;
+        }
+        self.spawn_move(source, destination, true, context);
+    }
+
+    fn spawn_move(
+        &mut self,
+        source: PathBuf,
+        destination: PathBuf,
+        replace: bool,
+        context: &egui::Context,
+    ) {
+        self.status = format!("Moving {}…", archive_label(&source));
+        self.spawn_relocation(source, context, move |source, cancel| {
+            move_file(source, &destination, replace, cancel)
+                .map(Outcome::Moved)
+                .map_err(|error| move_error(&error))
+        });
+    }
+
+    /// Move the requested archive to the Trash, with the window a system
+    /// confirmation belongs to.
+    pub(super) fn service_trash(
+        &mut self,
+        parent: Option<RawWindowHandle>,
+        context: &egui::Context,
+    ) {
+        let Some(source) = self.trash_request.take() else {
+            return;
+        };
+        let Some(desktop) = self.help.desktop.clone() else {
+            self.error = Some("This desktop has no Trash.".into());
+            return;
+        };
+        let trash = desktop.trash(parent);
+        self.spawn_relocation(source, context, move |source, _| {
+            trash(source).map(|()| Outcome::Trashed)
+        });
+    }
+
+    fn spawn_relocation(
+        &mut self,
+        source: PathBuf,
+        context: &egui::Context,
+        work: impl FnOnce(&Path, &CancellationToken) -> Result<Outcome, String> + Send + 'static,
+    ) {
+        let (sender, result) = mpsc::channel();
+        let cancel = CancellationToken::new();
+        let work_cancel = cancel.clone();
+        let work_source = source.clone();
+        let repaint = context.clone();
+        let spawned = std::thread::Builder::new()
+            .name("arcforge-move".into())
+            .spawn(move || {
+                let _ = sender.send(work(&work_source, &work_cancel));
+                repaint.request_repaint();
+            });
+        match spawned {
+            Ok(_) => {
+                self.relocating = Some(Relocating {
+                    source,
+                    cancel,
+                    result,
+                });
+            }
+            Err(error) => {
+                self.error = Some(format!(
+                    "{} could not be moved: {error}",
+                    archive_label(&source)
+                ));
+            }
+        }
+    }
+
+    /// Stop a move that is still copying; a rename or a Trash cannot be
+    /// stopped once started.
+    pub(super) fn cancel_relocation(&mut self) {
+        if let Some(relocating) = &self.relocating {
+            relocating.cancel.cancel();
+        }
+    }
+
+    pub(super) fn poll_relocation(&mut self, context: &egui::Context) {
+        let Some(relocating) = &self.relocating else {
+            return;
+        };
+        let outcome = match relocating.result.try_recv() {
+            Ok(outcome) => outcome,
+            Err(mpsc::TryRecvError::Empty) => return,
+            Err(mpsc::TryRecvError::Disconnected) => Err("the move stopped".into()),
+        };
+        let Some(relocating) = self.relocating.take() else {
+            return;
+        };
+        let label = archive_label(&relocating.source);
+        match outcome {
+            Ok(Outcome::Moved(moved)) => {
+                for recent in &mut self.recent_archives {
+                    if *recent == relocating.source {
+                        *recent = moved.path.clone();
+                    }
+                }
+                let folder = moved.path.parent().map(archive_label).unwrap_or_default();
+                let new_label = archive_label(&moved.path);
+                self.relocated_status = Some(if new_label == label {
+                    format!("Moved {label} to {folder}.")
+                } else if moved.path.parent() == relocating.source.parent() {
+                    format!("Renamed {label} to {new_label}.")
+                } else {
+                    format!("Moved {label} to {folder} as {new_label}.")
+                });
+                if let Some(reason) = moved.source_kept {
+                    self.error = Some(format!(
+                        "The archive was copied to {folder} and checked, but the original could not be removed: {reason}"
+                    ));
+                }
+                // The window shows the archive at its new path; edits the
+                // user chose not to save are gone with the old document.
+                self.open_document(moved.path, context);
+            }
+            Ok(Outcome::Trashed) => {
+                self.recent_archives
+                    .retain(|recent| *recent != relocating.source);
+                self.close_document();
+                self.status = format!("Moved {label} to {TRASH_NAME}.");
+            }
+            Err(reason) => {
+                self.error = Some(format!(
+                    "{label} could not be moved: {reason}. It is where it was."
+                ));
+                self.status = format!("{label} was not moved.");
+            }
+        }
+    }
+}
+
+fn move_error(error: &ArchiveError) -> String {
+    match error {
+        ArchiveError::DestinationExists(path) => format!("{path} already exists"),
+        ArchiveError::SourceChanged => "the archive changed while it was copied".into(),
+        ArchiveError::Cancelled => "the move was cancelled".into(),
+        ArchiveError::Io(message) | ArchiveError::InvalidDestination(message) => message.clone(),
+        other => other.to_string(),
+    }
+}

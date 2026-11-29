@@ -90,6 +90,46 @@ pub fn open_with(file: &std::path::Path, application: &str) -> Result<(), String
     }
 }
 
+/// The Windows version, such as "Windows 11 (build 26100)".
+pub fn system_name() -> String {
+    #[cfg(windows)]
+    {
+        windows::system_name()
+    }
+    #[cfg(not(windows))]
+    {
+        "Windows".to_owned()
+    }
+}
+
+/// Move `path` to the Recycle Bin, as Explorer's Delete does. Off the event
+/// loop.
+pub fn recycle(path: &std::path::Path, owner: Option<OwnerWindow>) -> Result<(), String> {
+    #[cfg(windows)]
+    {
+        windows::recycle(path, owner)
+    }
+    #[cfg(not(windows))]
+    {
+        let _ = (path, owner);
+        Err("The Recycle Bin is only on Windows".into())
+    }
+}
+
+/// Show `path` selected in an Explorer window, as Open file location does.
+/// Off the event loop: Explorer may take a moment to start.
+pub fn reveal(path: &std::path::Path) -> Result<(), String> {
+    #[cfg(windows)]
+    {
+        windows::reveal(path)
+    }
+    #[cfg(not(windows))]
+    {
+        let _ = path;
+        Err("Explorer is only on Windows".into())
+    }
+}
+
 /// Show Windows' "How do you want to open this file?" chooser for `file`,
 /// as Explorer's Choose another app does, and open the file with the
 /// application picked there. Choosing nothing is not an error. Blocks until
@@ -441,7 +481,11 @@ mod tests {
             "{applications:?}"
         );
         assert!(
-            applications.iter().filter(|application| application.default).count() <= 1,
+            applications
+                .iter()
+                .filter(|application| application.default)
+                .count()
+                <= 1,
             "{applications:?}"
         );
         assert_eq!(applications_for("Makefile"), Ok(Vec::new()));
@@ -455,7 +499,12 @@ mod tests {
                 title: "Open with".into(),
                 enabled: true,
                 access_key: Some('h'),
-                items: vec![item("Notepad"), item("Paint"), MenuItem::Separator, item("Choose another app")],
+                items: vec![
+                    item("Notepad"),
+                    item("Paint"),
+                    MenuItem::Separator,
+                    item("Choose another app"),
+                ],
             },
             MenuItem::Separator,
             item("Properties"),

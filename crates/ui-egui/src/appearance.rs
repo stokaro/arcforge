@@ -55,5 +55,4 @@ impl ArchiveWorkspace {
         self.appearance = appearance;
         apply(context, appearance);
     }
-
 }

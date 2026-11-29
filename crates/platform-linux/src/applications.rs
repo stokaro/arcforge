@@ -66,9 +66,12 @@ impl Environment {
                 .filter(|path| path.is_absolute())
                 .or_else(|| home.as_ref().map(|home| home.join(relative)))
         };
-        let mut config_dirs: Vec<PathBuf> = home_dir("XDG_CONFIG_HOME", ".config").into_iter().collect();
+        let mut config_dirs: Vec<PathBuf> =
+            home_dir("XDG_CONFIG_HOME", ".config").into_iter().collect();
         config_dirs.extend(list(var("XDG_CONFIG_DIRS"), "/etc/xdg"));
-        let mut data_dirs: Vec<PathBuf> = home_dir("XDG_DATA_HOME", ".local/share").into_iter().collect();
+        let mut data_dirs: Vec<PathBuf> = home_dir("XDG_DATA_HOME", ".local/share")
+            .into_iter()
+            .collect();
         data_dirs.extend(list(var("XDG_DATA_DIRS"), "/usr/local/share:/usr/share"));
         let desktops = var("XDG_CURRENT_DESKTOP")
             .map(|value| {
@@ -124,7 +127,11 @@ pub fn mime_type(name: &str, environment: &Environment) -> Option<String> {
             continue;
         };
         for glob in text.lines().filter_map(parse_glob) {
-            let subject = if glob.case_sensitive { base } else { lower.as_str() };
+            let subject = if glob.case_sensitive {
+                base
+            } else {
+                lower.as_str()
+            };
             let pattern = if glob.case_sensitive {
                 glob.pattern.clone()
             } else {
@@ -304,7 +311,10 @@ fn key_file(text: &str) -> BTreeMap<String, Section> {
         if line.starts_with('#') || line.is_empty() {
             continue;
         }
-        if let Some(name) = line.strip_prefix('[').and_then(|line| line.strip_suffix(']')) {
+        if let Some(name) = line
+            .strip_prefix('[')
+            .and_then(|line| line.strip_suffix(']'))
+        {
             current = Some(name.to_owned());
             sections.entry(name.to_owned()).or_default();
             continue;
@@ -320,7 +330,10 @@ fn key_file(text: &str) -> BTreeMap<String, Section> {
 }
 
 fn list_value(value: &str) -> impl Iterator<Item = &str> {
-    value.split(';').map(str::trim).filter(|item| !item.is_empty())
+    value
+        .split(';')
+        .map(str::trim)
+        .filter(|item| !item.is_empty())
 }
 
 /// A desktop entry that can open files.
@@ -351,11 +364,18 @@ fn desktop_entries(environment: &Environment) -> HashMap<String, Option<Entry>> 
     entries
 }
 
-fn collect_desktop_files(root: &Path, folder: &Path, depth: usize, files: &mut Vec<(String, PathBuf)>) {
+fn collect_desktop_files(
+    root: &Path,
+    folder: &Path,
+    depth: usize,
+    files: &mut Vec<(String, PathBuf)>,
+) {
     let Ok(listing) = fs::read_dir(folder) else {
         return;
     };
-    let mut paths: Vec<PathBuf> = listing.filter_map(|entry| Some(entry.ok()?.path())).collect();
+    let mut paths: Vec<PathBuf> = listing
+        .filter_map(|entry| Some(entry.ok()?.path()))
+        .collect();
     paths.sort();
     for path in paths {
         if files.len() >= MAX_DESKTOP_FILES {
@@ -365,7 +385,9 @@ fn collect_desktop_files(root: &Path, folder: &Path, depth: usize, files: &mut V
             if depth < MAX_DEPTH {
                 collect_desktop_files(root, &path, depth + 1, files);
             }
-        } else if path.extension().is_some_and(|extension| extension == "desktop")
+        } else if path
+            .extension()
+            .is_some_and(|extension| extension == "desktop")
             && let Ok(relative) = path.strip_prefix(root)
         {
             // A subfolder's entry has its folders joined with '-' in its ID.
@@ -441,7 +463,10 @@ fn localized(section: &Section, key: &str, locale: Option<&str>) -> Option<Strin
             Some((rest, modifier)) => (rest, Some(modifier)),
             None => (locale, None),
         };
-        let without_encoding = without_modifier.split('.').next().unwrap_or(without_modifier);
+        let without_encoding = without_modifier
+            .split('.')
+            .next()
+            .unwrap_or(without_modifier);
         let (language, country) = match without_encoding.split_once('_') {
             Some((language, country)) => (language, Some(country)),
             None => (without_encoding, None),
@@ -638,7 +663,10 @@ mod tests {
         };
         let mime = |name: &str| mime_type(name, &environment);
         assert_eq!(mime("Notes.TXT").as_deref(), Some("text/plain"));
-        assert_eq!(mime("backup.tar.gz").as_deref(), Some("application/x-compressed-tar"));
+        assert_eq!(
+            mime("backup.tar.gz").as_deref(),
+            Some("application/x-compressed-tar")
+        );
         assert_eq!(mime("data.gz").as_deref(), Some("application/gzip"));
         assert_eq!(mime("Makefile").as_deref(), Some("text/x-makefile"));
         assert_eq!(mime("README.first").as_deref(), Some("text/x-readme"));
@@ -652,14 +680,26 @@ mod tests {
     fn the_default_comes_first_then_associations_then_claims_then_parent_types() {
         let (home, system, config) = (Folder::new(), Folder::new(), Folder::new());
         system.write("mime/globs2", "50:application/json:*.json\n");
-        system.write("mime/subclasses", "application/json application/javascript\n");
+        system.write(
+            "mime/subclasses",
+            "application/json application/javascript\n",
+        );
         system.write(
             "applications/org.gnome.TextEditor.desktop",
             &desktop("Text Editor", "text/plain;", "Name[de]=Texteditor\n"),
         );
-        system.write("applications/jq-viewer.desktop", &desktop("JSON Viewer", "application/json;", ""));
-        system.write("applications/firefox.desktop", &desktop("Firefox", "application/json;", ""));
-        system.write("applications/node.desktop", &desktop("Node", "application/javascript;", ""));
+        system.write(
+            "applications/jq-viewer.desktop",
+            &desktop("JSON Viewer", "application/json;", ""),
+        );
+        system.write(
+            "applications/firefox.desktop",
+            &desktop("Firefox", "application/json;", ""),
+        );
+        system.write(
+            "applications/node.desktop",
+            &desktop("Node", "application/javascript;", ""),
+        );
         system.write(
             "applications/helper.desktop",
             &desktop("Helper", "application/json;", "NoDisplay=true\n"),
@@ -673,7 +713,10 @@ mod tests {
             "applications/firefox.desktop",
             &desktop("Firefox (Nightly)", "application/json;", ""),
         );
-        system.write("applications/kde/okular.desktop", &desktop("Okular", "text/plain;", ""));
+        system.write(
+            "applications/kde/okular.desktop",
+            &desktop("Okular", "text/plain;", ""),
+        );
         config.write(
             "gnome-mimeapps.list",
             "[Default Applications]\napplication/json=missing.desktop;firefox.desktop;\n",
@@ -698,7 +741,10 @@ mod tests {
             ],
             "jq-viewer is removed, Helper has NoDisplay, Kate is for KDE only"
         );
-        assert_eq!(applications[0].desktop_file, home.0.join("applications/firefox.desktop"));
+        assert_eq!(
+            applications[0].desktop_file,
+            home.0.join("applications/firefox.desktop")
+        );
         // Text types reach text/plain, whose claimants include a subfolder entry.
         system.write("mime/globs2", "50:text/markdown:*.md\n");
         let names: Vec<String> = applications_for("notes.md", &environment)
@@ -707,7 +753,10 @@ mod tests {
             .map(|application| application.name)
             .collect();
         assert_eq!(names, ["Okular", "Texteditor"]);
-        assert_eq!(applications_for("unknown.bin", &environment), Ok(Vec::new()));
+        assert_eq!(
+            applications_for("unknown.bin", &environment),
+            Ok(Vec::new())
+        );
     }
 
     #[test]

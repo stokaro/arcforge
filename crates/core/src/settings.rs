@@ -75,7 +75,8 @@ impl Settings {
     }
 
     pub fn set_show_hidden_files(&mut self, show: bool) {
-        self.values.insert(SHOW_HIDDEN_FILES.into(), Value::from(show));
+        self.values
+            .insert(SHOW_HIDDEN_FILES.into(), Value::from(show));
     }
 
     /// Read the settings at `path`. A missing file gives the defaults.

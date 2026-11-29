@@ -18,6 +18,8 @@ pub(crate) mod type_capture;
 const SCENES: &[(&str, Option<&str>)] = &[
     ("01-text-preview", Some("Documents/Guide.txt")),
     ("11-entry-context-menu", Some("Documents/Guide.txt")),
+    #[cfg(not(any(target_os = "macos", windows)))]
+    ("44-open-with-submenu", None),
     ("12-rename-editor", None),
     ("13-staged-rename", None),
     ("10-open-in-default-app", Some("Documents/Handbook.txt")),
@@ -1030,6 +1032,8 @@ fn validate_scene(
         }
     } else if scene == "15-listing-exported" {
         validate_listing_state(value, true)?;
+    } else if scene == "44-open-with-submenu" {
+        validate_open_with_state(value)?;
     } else if scene != "03-empty-window"
         || value["archive_open"] != false
         || value["native_picker_pending"] != false
@@ -1066,6 +1070,58 @@ fn validate_scene(
             || value["opened_copy_bytes"] != value["preview_bytes"])
     {
         return Err("file-open scene lacks a verified copy and a successful system handoff".into());
+    }
+    Ok(())
+}
+
+/// Scene 44: the drawn Open With submenu the keyboard opened from scene 11's
+/// menu, filled with what the desktop lists for Guide.txt, never with
+/// invented applications.
+fn validate_open_with_state(value: &Value) -> Result<()> {
+    const OTHER: &str = "Other Application…";
+    const NONE_FOUND: &str = "No Applications Found";
+    let submenu = &value["open_with_submenu"];
+    let items: Vec<&str> = submenu["items"]
+        .as_array()
+        .map(|items| items.iter().filter_map(Value::as_str).collect())
+        .unwrap_or_default();
+    let applications = submenu["applications"].as_u64().unwrap_or(u64::MAX);
+    let listed = items
+        .iter()
+        .filter(|item| !matches!(**item, "-" | OTHER | NONE_FOUND))
+        .count() as u64;
+    let shape = match submenu["listing"].as_str() {
+        // Each application once, then the chooser where the desktop has
+        // one, or the dimmed line when there is nothing to choose.
+        Some("found") => {
+            listed == applications
+                && (items.last() == Some(&OTHER) || (applications == 0 && items == [NONE_FOUND]))
+        }
+        // The reason, dimmed, and the chooser where there is one.
+        Some("unavailable") => applications == 0 && listed == 1,
+        _ => false,
+    };
+    let first_enabled = if applications > 0 {
+        items.first().copied()
+    } else {
+        items.iter().copied().find(|item| *item == OTHER)
+    };
+    if value["archive_open"] != true
+        || !value["workspace_error"].is_null()
+        || submenu["presentation"] != "drawn"
+        || submenu["title"] != "Open With"
+        || items.is_empty()
+        || items.first() == Some(&"-")
+        || items.last() == Some(&"-")
+        || items.windows(2).any(|pair| pair == ["-", "-"])
+        || items.iter().any(|item| item.starts_with("Looking"))
+        || !shape
+        || submenu["focused"].as_str() != first_enabled
+    {
+        return Err(format!(
+            "the Open With submenu is not the desktop's list with the keyboard on its first line: {submenu}"
+        )
+        .into());
     }
     Ok(())
 }
@@ -2030,6 +2086,40 @@ fn write_json(path: &Path, value: &Value) -> Result<()> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn the_open_with_submenu_is_the_desktops_list_with_the_keyboard_on_top() {
+        let submenu = |items: &[&str], listing: &str, applications: u64, focused: Option<&str>| {
+            json!({
+                "archive_open": true, "workspace_error": null,
+                "open_with_submenu": {
+                    "presentation": "drawn", "title": "Open With", "items": items,
+                    "listing": listing, "applications": applications, "focused": focused,
+                },
+            })
+        };
+        let other = "Other Application…";
+        let found = ["Text Editor (default)", "-", "Vim", "-", other];
+        validate_open_with_state(&submenu(&found, "found", 2, Some("Text Editor (default)")))
+            .unwrap();
+        validate_open_with_state(&submenu(&[other], "found", 0, Some(other))).unwrap();
+        validate_open_with_state(&submenu(&["No Applications Found"], "found", 0, None)).unwrap();
+        validate_open_with_state(&submenu(&["No desktop portal"], "unavailable", 0, None)).unwrap();
+        // An invented application, a list still being looked up, the
+        // keyboard elsewhere, a stray separator and the wrong title fail.
+        assert!(validate_open_with_state(&submenu(&found, "found", 1, Some("Vim"))).is_err());
+        assert!(
+            validate_open_with_state(&submenu(&["Looking for Applications…"], "found", 0, None))
+                .is_err()
+        );
+        assert!(validate_open_with_state(&submenu(&found, "found", 2, Some(other))).is_err());
+        assert!(
+            validate_open_with_state(&submenu(&["-", other], "found", 0, Some(other))).is_err()
+        );
+        let mut retitled = submenu(&found, "found", 2, Some("Text Editor (default)"));
+        retitled["open_with_submenu"]["title"] = json!("Open with");
+        assert!(validate_open_with_state(&retitled).is_err());
+    }
 
     fn scene() -> Value {
         json!({

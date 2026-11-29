@@ -221,11 +221,9 @@ fn a_file_with_a_provisional_name_can_be_opened_as_a_double_click_can() {
         .row_menu(&document, &row)
         .into_iter()
         .find_map(|entry| match entry {
-            MenuEntry::Item {
-                title,
-                enabled,
-                ..
-            } if title == "Open in Default App" => Some(enabled),
+            MenuEntry::Item { title, enabled, .. } if title == "Open in Default App" => {
+                Some(enabled)
+            }
             _ => None,
         });
     assert_eq!(open, Some(true));
@@ -959,7 +957,16 @@ fn a_menu_numbers_a_submenus_lines_right_after_it() {
         .collect();
     assert_eq!(
         titles,
-        ["New Folder", "View", "as Outline", "-", "as List", "-", "Select All", "none"]
+        [
+            "New Folder",
+            "View",
+            "as Outline",
+            "-",
+            "as List",
+            "-",
+            "Select All",
+            "none"
+        ]
     );
 }
 
@@ -1012,7 +1019,11 @@ fn a_drawn_submenu_slides_in_and_the_arrow_keys_go_in_and_back() {
     // highlight on its first item.
     assert_eq!(state(&workspace), (Some(1), Some(2)));
     press(&mut workspace, egui::Key::ArrowDown);
-    assert_eq!(state(&workspace), (Some(1), Some(4)), "the separator is skipped");
+    assert_eq!(
+        state(&workspace),
+        (Some(1), Some(4)),
+        "the separator is skipped"
+    );
     press(&mut workspace, egui::Key::ArrowLeft);
     assert_eq!(state(&workspace), (None, Some(1)), "back on View");
     press(&mut workspace, egui::Key::Enter);

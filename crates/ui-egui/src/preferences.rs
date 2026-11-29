@@ -62,7 +62,8 @@ impl SettingsSaver {
                     })
                     .map(drop)
                     .map_err(|error| {
-                        let mut names: Vec<&str> = batch.iter().map(|change| change.name()).collect();
+                        let mut names: Vec<&str> =
+                            batch.iter().map(|change| change.name()).collect();
                         names.dedup();
                         format!("The {} could not be saved: {error}", names.join(" and "))
                     });

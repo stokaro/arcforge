@@ -50,6 +50,30 @@ Each open gets its own copy. Edits made in the external app are local to that co
 
 Open, indexing, search, reinterpretation, and preview use one worker with bounded request/result channels and at most one latest pending request. Each result carries a document generation and request identity; the UI applies it only if both are current. Superseded/cancelled work cannot replace a newer view or preview. Preview and filename/search preparation run off the UI thread. Extract All/Selected uses the same worker, progress, and core validation as the CLI. Extraction and Save As keep their operation ticket through the terminal result.
 
+### Move, rename or trash the archive file
+
+The toolbar's **Move** button moves the opened archive file itself; entries inside the archive move by drag and drop or Cut and Paste. Its menu has **Move to Trash** (**Move to Recycle Bin** on Windows), the Documents, Desktop and Downloads folders that exist on the computer, and **Other Folder…**, which opens the platform's folder panel. Clicking the button itself on macOS opens the same panel. The macOS File menu adds the document commands **Rename…** and **Move To…**; on Windows and Linux the toolbar's menu has **Rename Archive…** and **Move Archive To…**. Rename opens the save panel in the archive's folder with its current name.
+
+On macOS the Move menu is an AppKit toolbar menu, and on Windows a Win32 pop-up menu. Linux draws it as it draws the list's context menus, since there is no system menu to show there.
+
+When the archive has staged edits, ArcForge first asks Save, Don't Save or Cancel, as it does before closing. Save writes the archive in place and moves the saved file. Don't Save keeps the edits until the file has moved, so a failed move loses nothing.
+
+A move on one volume is a rename. Across volumes the file is copied to a hidden name beside the destination, compared with the original by SHA-256, given its modification time, and then put in place; only then is the original removed. If the original changed during the copy, or anything fails or is cancelled (**Stop**) before that point, the copy is removed and the original stays where it was. If the copy is in place but the original cannot be removed, the status bar says so and the archive opens from the new place. A file of the same name in a chosen folder opens the save panel there, which asks before replacing it; a folder is never replaced.
+
+After a move the window opens the archive from its new path, and Open Recent points there. After Move to Trash the window closes the archive and Open Recent forgets it. The Trash is the system's: macOS `NSFileManager.trashItemAtURL`, so Finder's Put Back works; on Windows the shell's Recycle Bin with Undo, which asks before deleting for good on a volume without one; on Linux `gio trash`, which follows the freedesktop Trash specification and fails rather than delete on a volume without a Trash. The move runs on its own thread, and the rest of the window waits for it. Editing which places the menu offers (BetterZip's Edit Places…) follows with the shared places model in #67.
+
+### Help
+
+The Help menu is in the macOS menu bar, where AppKit adds its search field, and at the end of the toolbar's menu on Windows and Linux:
+
+- **ArcForge Help** (Command-? on macOS, **View help** or **Help** with F1 on Windows and Linux) opens this guide online, at the commit a release bundle was built from, or at `main` for a development build.
+- **Release Notes** and **License and Notices** open [release-notes.md](release-notes.md) and `THIRD_PARTY_NOTICES.md` from the installed bundle, so they work offline. A build without a bundle opens them online.
+- **Report an Issue…** opens the project's new-issue form with the ArcForge version, the operating system and the architecture filled in. Nothing else is sent; the user adds what they choose.
+- **Copy Diagnostics** puts on the clipboard the version, the build's commit, the operating system, the renderer and display scale, the menu presentation, the providers with their formats, and the settings changed from their defaults. It never contains a path, a file or archive name, or a user or computer name; a test opens an archive with a sentinel name and checks the report.
+- **Show Settings File in Finder** (**Open settings file location** on Windows, **Show Settings File** on Linux) selects `settings.json` in Finder, Explorer, or the file manager that answers the `org.freedesktop.FileManager1` D-Bus interface, falling back to opening its folder. Before any setting is saved it shows the settings folder, or says there is nothing to show yet.
+
+On Windows and Linux the toolbar's menu is still drawn by ArcForge until the native menu bar work in #166 and #146 lands; the Help items there are the same commands. The activity log of #147 does not exist yet, so Help offers no log folder.
+
 ## CLI use
 
 ```sh

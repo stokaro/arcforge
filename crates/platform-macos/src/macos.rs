@@ -23,7 +23,7 @@ use raw_window_handle::{HasWindowHandle, RawWindowHandle};
 
 #[cfg(feature = "native-capture")]
 use crate::{AlertSheetInfo, FilePanelInfo};
-use crate::{Appearance, AttachError, Command, MenuItem, State};
+use crate::{Appearance, AttachError, Command, HelpItem, MenuItem, MoveItem, State};
 
 const SIDEBAR: &str = "org.stokaro.arcforge.sidebar";
 const ARCHIVE_GROUP: &str = "org.stokaro.arcforge.archive";
@@ -81,6 +81,18 @@ enum Action {
     AppearanceLight,
     AppearanceDark,
     HiddenFiles,
+    HelpDocumentation,
+    HelpReleaseNotes,
+    HelpNotices,
+    HelpReportIssue,
+    HelpDiagnostics,
+    HelpSettings,
+    MoveTrash,
+    MoveDocuments,
+    MoveDesktop,
+    MoveDownloads,
+    MoveOther,
+    RenameArchive,
 }
 
 impl Action {
@@ -131,6 +143,18 @@ impl Action {
             42 => Self::AppearanceLight,
             43 => Self::AppearanceDark,
             44 => Self::HiddenFiles,
+            45 => Self::HelpDocumentation,
+            46 => Self::HelpReleaseNotes,
+            47 => Self::HelpNotices,
+            48 => Self::HelpReportIssue,
+            49 => Self::HelpDiagnostics,
+            50 => Self::HelpSettings,
+            51 => Self::MoveTrash,
+            52 => Self::MoveDocuments,
+            53 => Self::MoveDesktop,
+            54 => Self::MoveDownloads,
+            55 => Self::MoveOther,
+            56 => Self::RenameArchive,
             _ => return None,
         })
     }
@@ -182,7 +206,19 @@ impl Action {
             | Self::AppearanceSystem
             | Self::AppearanceLight
             | Self::AppearanceDark
-            | Self::HiddenFiles => true,
+            | Self::HiddenFiles
+            | Self::HelpDocumentation
+            | Self::HelpReleaseNotes
+            | Self::HelpNotices
+            | Self::HelpReportIssue
+            | Self::HelpDiagnostics => true,
+            Self::HelpSettings => state.can_reveal_settings,
+            Self::MoveTrash => state.can_trash_archive,
+            Self::MoveDocuments
+            | Self::MoveDesktop
+            | Self::MoveDownloads
+            | Self::MoveOther
+            | Self::RenameArchive => state.can_move_archive,
         }
     }
 
@@ -230,6 +266,18 @@ impl Action {
             Self::AppearanceLight => Command::Appearance(Appearance::Light),
             Self::AppearanceDark => Command::Appearance(Appearance::Dark),
             Self::HiddenFiles => Command::ToggleHiddenFiles,
+            Self::HelpDocumentation => Command::Help(HelpItem::Documentation),
+            Self::HelpReleaseNotes => Command::Help(HelpItem::ReleaseNotes),
+            Self::HelpNotices => Command::Help(HelpItem::Notices),
+            Self::HelpReportIssue => Command::Help(HelpItem::ReportIssue),
+            Self::HelpDiagnostics => Command::Help(HelpItem::CopyDiagnostics),
+            Self::HelpSettings => Command::Help(HelpItem::RevealSettings),
+            Self::MoveTrash => Command::MoveArchive(MoveItem::Trash),
+            Self::MoveDocuments => Command::MoveArchive(MoveItem::Documents),
+            Self::MoveDesktop => Command::MoveArchive(MoveItem::Desktop),
+            Self::MoveDownloads => Command::MoveArchive(MoveItem::Downloads),
+            Self::MoveOther => Command::MoveArchive(MoveItem::OtherFolder),
+            Self::RenameArchive => Command::MoveArchive(MoveItem::Rename),
             Self::Unavailable | Self::IconsOnly | Self::IconsAndLabels => return None,
         })
     }
@@ -488,7 +536,7 @@ impl ShellTarget {
                     self.extract_item(),
                     self.button("save", "Save", "doc.zipper", Action::Save),
                     self.button("test", "Test", "checkmark.square", Action::Test),
-                    self.button("move", "Move", "arrow.right.square", Action::Unavailable),
+                    self.move_item(),
                 ],
             ),
             EDIT_GROUP => self.group(
@@ -598,6 +646,32 @@ impl ShellTarget {
             let preset = self.add_menu_item(&menu, preset, "", Action::Unavailable);
             preset.setToolTip(Some(&NSString::from_str("Extraction presets are planned")));
         }
+        item.setMenu(&menu);
+        item.into_super()
+    }
+
+    /// Move the archive file, as BetterZip's Move menu does: the Trash,
+    /// the usual folders, or a folder from the Open panel. Clicking the
+    /// button itself opens the panel.
+    fn move_item(&self) -> Retained<NSToolbarItem> {
+        let item = NSMenuToolbarItem::initWithItemIdentifier(
+            NSMenuToolbarItem::alloc(self.mtm()),
+            &NSString::from_str("move"),
+        );
+        configure_item(&item, "Move", "arrow.right.square", Action::MoveOther);
+        item.setShowsIndicator(true);
+        let menu = new_menu(self.mtm(), "Move");
+        self.add_menu_item(&menu, "Move to Trash", "", Action::MoveTrash);
+        menu.addItem(&NSMenuItem::separatorItem(self.mtm()));
+        for (title, action) in [
+            ("Documents", Action::MoveDocuments),
+            ("Desktop", Action::MoveDesktop),
+            ("Downloads", Action::MoveDownloads),
+        ] {
+            self.add_menu_item(&menu, title, "", action);
+        }
+        menu.addItem(&NSMenuItem::separatorItem(self.mtm()));
+        self.add_menu_item(&menu, "Other Folder…", "", Action::MoveOther);
         item.setMenu(&menu);
         item.into_super()
     }
@@ -742,7 +816,7 @@ fn add_standard(
     item
 }
 
-fn build_menus(target: &ShellTarget) -> (Retained<NSMenu>, Retained<NSMenu>) {
+fn build_menus(target: &ShellTarget) -> (Retained<NSMenu>, Retained<NSMenu>, Retained<NSMenu>) {
     let mtm = target.mtm();
     let main = new_menu(mtm, "ArcForge");
     let application = new_menu(mtm, "ArcForge");
@@ -790,6 +864,10 @@ fn build_menus(target: &ShellTarget) -> (Retained<NSMenu>, Retained<NSMenu>) {
     let save_as = target.add_menu_item(&file, "Save As…", "s", Action::SaveAs);
     save_as
         .setKeyEquivalentModifierMask(NSEventModifierFlags::Command | NSEventModifierFlags::Shift);
+    // The document Rename… and Move To… of the macOS File menu, for the
+    // archive file; Edit > Rename… renames entries.
+    target.add_menu_item(&file, "Rename…", "", Action::RenameArchive);
+    target.add_menu_item(&file, "Move To…", "", Action::MoveOther);
     target.add_menu_item(&file, "Revert to Saved", "", Action::Reopen);
     file.addItem(&NSMenuItem::separatorItem(mtm));
     let new_folder = target.add_menu_item(&file, "New Folder", "n", Action::NewFolder);
@@ -860,7 +938,8 @@ fn build_menus(target: &ShellTarget) -> (Retained<NSMenu>, Retained<NSMenu>) {
     // Finder and the Open panel toggle hidden files with Shift-Command-
     // Period; a menu item makes the shortcut discoverable.
     let hidden = target.add_menu_item(&view, "Show Hidden Files", ".", Action::HiddenFiles);
-    hidden.setKeyEquivalentModifierMask(NSEventModifierFlags::Command | NSEventModifierFlags::Shift);
+    hidden
+        .setKeyEquivalentModifierMask(NSEventModifierFlags::Command | NSEventModifierFlags::Shift);
     view.addItem(&NSMenuItem::separatorItem(mtm));
     target.add_menu_item(&view, "Toolbar Icons Only", "", Action::IconsOnly);
     target.add_menu_item(&view, "Toolbar Icons and Text", "", Action::IconsAndLabels);
@@ -892,10 +971,25 @@ fn build_menus(target: &ShellTarget) -> (Retained<NSMenu>, Retained<NSMenu>) {
     );
     add_submenu(&main, "Window", &window, mtm);
 
+    // AppKit puts its search field at the top of the menu it is given as
+    // the Help menu.
     let help = new_menu(mtm, "Help");
-    target.add_menu_item(&help, "ArcForge Help", "", Action::Unavailable);
+    target.add_menu_item(&help, "ArcForge Help", "?", Action::HelpDocumentation);
+    help.addItem(&NSMenuItem::separatorItem(mtm));
+    target.add_menu_item(&help, "Release Notes", "", Action::HelpReleaseNotes);
+    target.add_menu_item(&help, "License and Notices", "", Action::HelpNotices);
+    help.addItem(&NSMenuItem::separatorItem(mtm));
+    target.add_menu_item(&help, "Report an Issue…", "", Action::HelpReportIssue);
+    target.add_menu_item(&help, "Copy Diagnostics", "", Action::HelpDiagnostics);
+    help.addItem(&NSMenuItem::separatorItem(mtm));
+    target.add_menu_item(
+        &help,
+        "Show Settings File in Finder",
+        "",
+        Action::HelpSettings,
+    );
     add_submenu(&main, "Help", &help, mtm);
-    (main, window)
+    (main, window, help)
 }
 
 fn update_toolbar_item(item: &NSToolbarItem, state: &State) {
@@ -906,7 +1000,9 @@ fn update_toolbar_item(item: &NSToolbarItem, state: &State) {
         return;
     }
     if let Some(action) = Action::from_tag(item.tag()) {
-        let enabled = if item.downcast_ref::<NSMenuToolbarItem>().is_some() {
+        let enabled = if matches!(action, Action::ExtractAll)
+            && item.downcast_ref::<NSMenuToolbarItem>().is_some()
+        {
             state.can_extract_all || state.can_extract_selected
         } else {
             action.enabled(state)
@@ -933,6 +1029,7 @@ pub struct NativeShell {
     main_menu: Retained<NSMenu>,
     previous_menu: Option<Retained<NSMenu>>,
     previous_windows_menu: Option<Retained<NSMenu>>,
+    previous_help_menu: Option<Retained<NSMenu>>,
     previous_toolbar: Option<Retained<NSToolbar>>,
     previous_toolbar_style: NSWindowToolbarStyle,
     previous_title_visibility: NSWindowTitleVisibility,
@@ -967,6 +1064,7 @@ impl NativeShell {
             .ok_or(AttachError::WindowNotFound)?;
         let previous_menu = app.mainMenu();
         let previous_windows_menu = app.windowsMenu();
+        let previous_help_menu = app.helpMenu();
         let previous_toolbar = window.toolbar();
         let previous_toolbar_style = window.toolbarStyle();
         let previous_title_visibility = window.titleVisibility();
@@ -988,9 +1086,10 @@ impl NativeShell {
         window.setToolbar(Some(&toolbar));
         toolbar.setVisible(true);
 
-        let (main_menu, windows_menu) = build_menus(&target);
+        let (main_menu, windows_menu, help_menu) = build_menus(&target);
         app.setMainMenu(Some(&main_menu));
         app.setWindowsMenu(Some(&windows_menu));
+        app.setHelpMenu(Some(&help_menu));
         let shell = Self {
             window,
             toolbar,
@@ -998,6 +1097,7 @@ impl NativeShell {
             main_menu,
             previous_menu,
             previous_windows_menu,
+            previous_help_menu,
             previous_toolbar,
             previous_toolbar_style,
             previous_title_visibility,
@@ -1384,8 +1484,20 @@ impl Drop for NativeShell {
         {
             app.setMainMenu(self.previous_menu.as_deref());
             app.setWindowsMenu(self.previous_windows_menu.as_deref());
+            app.setHelpMenu(self.previous_help_menu.as_deref());
         }
     }
+}
+
+/// See [`crate::trash`].
+pub(crate) fn trash(path: &std::path::Path) -> Result<(), String> {
+    use objc2_foundation::{NSFileManager, NSURL};
+    objc2::rc::autoreleasepool(|_| {
+        let url = NSURL::from_file_path(path).ok_or("The path is not a file URL")?;
+        NSFileManager::defaultManager()
+            .trashItemAtURL_resultingItemURL_error(&url, None)
+            .map_err(|error| error.localizedDescription().to_string())
+    })
 }
 
 /// See [`crate::applications_for`].

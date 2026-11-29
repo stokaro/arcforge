@@ -75,6 +75,19 @@ pub(super) async fn open_file(file: &std::fs::File, parent: &str) -> zbus::Resul
     Ok(())
 }
 
+/// Ask the file manager to show `uri` selected in its folder.
+pub(super) async fn show_items(uri: &str) -> zbus::Result<()> {
+    let connection = Connection::session().await?;
+    let proxy = Proxy::new(
+        &connection,
+        "org.freedesktop.FileManager1",
+        "/org/freedesktop/FileManager1",
+        "org.freedesktop.FileManager1",
+    )
+    .await?;
+    proxy.call::<_, _, ()>("ShowItems", &(vec![uri], "")).await
+}
+
 fn scheme(value: &Value<'_>) -> Option<ColorScheme> {
     match value {
         Value::U32(value) => Some(ColorScheme::from_portal(*value)),

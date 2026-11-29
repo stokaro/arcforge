@@ -604,7 +604,9 @@ fn visibility(entry: &fs::DirEntry, hidden_names: &BTreeSet<OsString>) -> Visibi
         let _ = hidden_names;
         // A directory entry's metadata comes from the directory listing on
         // Windows, without another call per entry.
-        let attributes = entry.metadata().map_or(0, |metadata| metadata.file_attributes());
+        let attributes = entry
+            .metadata()
+            .map_or(0, |metadata| metadata.file_attributes());
         if attributes & (HIDDEN | SYSTEM) == HIDDEN | SYSTEM {
             Visibility::Protected
         } else if attributes & HIDDEN != 0 {

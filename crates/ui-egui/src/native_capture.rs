@@ -29,6 +29,10 @@ const MOVE_TARGET: &str = "Documents";
 pub enum Scene {
     Text,
     EntryMenu,
+    /// Scene 11's menu with its Open With submenu opened by the keyboard.
+    /// Only Linux draws it; macOS and Windows show their own cascading menu.
+    #[cfg(not(any(target_os = "macos", windows)))]
+    OpenWithSubmenu,
     OpenFile,
     RenameEditor,
     StagedRename,
@@ -83,6 +87,8 @@ impl Scene {
     pub const ALL: &'static [Self] = &[
         Self::Text,
         Self::EntryMenu,
+        #[cfg(not(any(target_os = "macos", windows)))]
+        Self::OpenWithSubmenu,
         Self::RenameEditor,
         Self::StagedRename,
         Self::OpenFile,
@@ -132,6 +138,8 @@ impl Scene {
         match self {
             Self::Text => "01-text-preview",
             Self::EntryMenu => "11-entry-context-menu",
+            #[cfg(not(any(target_os = "macos", windows)))]
+            Self::OpenWithSubmenu => "44-open-with-submenu",
             Self::OpenFile => "10-open-in-default-app",
             Self::RenameEditor => "12-rename-editor",
             Self::StagedRename => "13-staged-rename",
@@ -187,6 +195,15 @@ impl Scene {
         }
     }
 
+    /// The scene continues from the previous scene's open menu, which
+    /// therefore stays open.
+    pub fn continues_menu(self) -> bool {
+        #[cfg(not(any(target_os = "macos", windows)))]
+        return self == Self::OpenWithSubmenu;
+        #[cfg(any(target_os = "macos", windows))]
+        return false;
+    }
+
     /// A scene whose subject is the native document alert.
     pub fn is_alert(self) -> bool {
         matches!(self, Self::DiscardPrompt | Self::DarkDiscardPrompt)
@@ -228,6 +245,7 @@ pub enum ReadyScene {
     BackgroundMenu(ReadyContextMenu),
     UnselectedRowMenu(ReadyContextMenu),
     DarkRowMenu(ReadyContextMenu),
+    OpenWith(ReadyOpenWith),
     Listing {
         snapshot_id: String,
         scope: ListingScope,
@@ -326,6 +344,24 @@ pub struct ReadyContextMenu {
     pub anchor_path: Option<String>,
     /// The row the menu acts on without having selected it (macOS).
     pub target_path: Option<String>,
+    pub status: String,
+    pub error: Option<String>,
+}
+
+/// The drawn Open With submenu, as the platform's list filled it.
+#[derive(Clone, Debug, Eq, PartialEq)]
+pub struct ReadyOpenWith {
+    pub snapshot_id: String,
+    /// The title on the row that goes back.
+    pub title: String,
+    /// The submenu's lines, "-" for each separator.
+    pub items: Vec<String>,
+    /// "found" or "unavailable".
+    pub listing: &'static str,
+    /// The applications the platform listed.
+    pub applications: usize,
+    /// The line the keyboard highlighted when the submenu slid in.
+    pub focused: Option<String>,
     pub status: String,
     pub error: Option<String>,
 }
@@ -614,15 +650,16 @@ impl ArchiveWorkspace {
         } else {
             (false, self.drawn_menu.as_ref()?)
         };
-        let items = menu
-            .menu
-            .entries
-            .iter()
-            .map(|entry| match entry {
-                super::MenuEntry::Item { title, .. } | super::MenuEntry::Submenu { title, .. } => title.clone(),
-                super::MenuEntry::Separator => "-".to_owned(),
-            })
-            .collect();
+        let items =
+            menu.menu
+                .entries
+                .iter()
+                .map(|entry| match entry {
+                    super::MenuEntry::Item { title, .. }
+                    | super::MenuEntry::Submenu { title, .. } => title.clone(),
+                    super::MenuEntry::Separator => "-".to_owned(),
+                })
+                .collect();
         Some((native, items))
     }
 
@@ -685,6 +722,100 @@ impl ArchiveWorkspace {
             Scene::DarkRowMenu => ReadyScene::DarkRowMenu(menu),
             _ => ReadyScene::BackgroundMenu(menu),
         }))
+    }
+
+    /// The key scene 44 presses next in scene 11's drawn menu: Down until
+    /// Open With is highlighted, then Right, which slides its list in.
+    pub fn capture_menu_key(&self, scene: Scene) -> Option<egui::Key> {
+        if !scene.continues_menu() {
+            return None;
+        }
+        let pending = self.drawn_menu.as_ref()?;
+        if pending.submenu.is_some() {
+            return None;
+        }
+        let index = open_with_index(&pending.menu)?;
+        Some(if pending.focus == Some(index) {
+            egui::Key::ArrowRight
+        } else {
+            egui::Key::ArrowDown
+        })
+    }
+
+    /// Scene 44: the submenu the keyboard opened, once the platform's list
+    /// has arrived and the page has slid in.
+    #[cfg(not(any(target_os = "macos", windows)))]
+    fn prepare_open_with_capture(
+        &mut self,
+        context: &egui::Context,
+    ) -> Result<Option<ReadyScene>, String> {
+        use super::MenuEntry;
+        if let Some(error) = &self.error {
+            return Err(format!("44-open-with-submenu: {error}"));
+        }
+        let document = self
+            .document
+            .clone()
+            .ok_or("the Open With capture lost its archive")?;
+        let pending = self
+            .drawn_menu
+            .as_ref()
+            .ok_or("the Open With capture lost scene 11's menu")?;
+        let index = open_with_index(&pending.menu).ok_or("the row menu has no Open With")?;
+        match pending.submenu {
+            None => return Ok(None),
+            Some(open) if open != index => {
+                return Err("the keyboard opened another submenu".into());
+            }
+            Some(_) => {}
+        }
+        let Some(MenuEntry::Submenu { title, entries, .. }) = pending.menu.entries.get(index)
+        else {
+            return Err("the Open With row is not a submenu".into());
+        };
+        let entry = super::open_with::submenu_entry(entries)
+            .ok_or("the Open With submenu names no file")?;
+        let name = document
+            .entry(entry)
+            .ok_or("the Open With file left the archive")?
+            .name
+            .display
+            .clone();
+        let open_with = self
+            .open_with
+            .as_mut()
+            .ok_or("the platform's applications are not installed")?;
+        let (listing, applications) = match open_with.listing(&name, context) {
+            super::open_with::Listing::Looking => return Ok(None),
+            super::open_with::Listing::Found(applications) => ("found", applications.len()),
+            super::open_with::Listing::Unavailable(_) => ("unavailable", 0),
+        };
+        let items = entries
+            .iter()
+            .map(|line| match line {
+                MenuEntry::Item { title, .. } | MenuEntry::Submenu { title, .. } => title.clone(),
+                MenuEntry::Separator => "-".to_owned(),
+            })
+            .collect::<Vec<_>>();
+        if items.iter().any(|item| item.starts_with("Looking")) {
+            // The menu takes the list on its next frame.
+            return Ok(None);
+        }
+        // The page's rows are the back row, a separator, then the lines.
+        let focused = pending
+            .focus
+            .and_then(|row| row.checked_sub(2))
+            .and_then(|line| items.get(line).cloned());
+        Ok(Some(ReadyScene::OpenWith(ReadyOpenWith {
+            snapshot_id: document.snapshot.id.clone(),
+            title: title.clone(),
+            items,
+            listing,
+            applications,
+            focused,
+            status: self.status.clone(),
+            error: self.error.clone(),
+        })))
     }
 
     pub fn capture_rename_active(&self) -> bool {
@@ -802,6 +933,8 @@ impl ArchiveWorkspace {
             Scene::BackgroundMenu | Scene::UnselectedRowMenu => {
                 return self.prepare_context_menu_capture(scene, context);
             }
+            #[cfg(not(any(target_os = "macos", windows)))]
+            Scene::OpenWithSubmenu => return self.prepare_open_with_capture(context),
             Scene::ExtractOptions | Scene::ExtractConflicts => {
                 return self.prepare_extraction_capture(scene, context);
             }
@@ -978,7 +1111,8 @@ impl ArchiveWorkspace {
                     .entries
                     .iter()
                     .map(|entry| match entry {
-                        super::MenuEntry::Item { title, .. } | super::MenuEntry::Submenu { title, .. } => title.clone(),
+                        super::MenuEntry::Item { title, .. }
+                        | super::MenuEntry::Submenu { title, .. } => title.clone(),
                         super::MenuEntry::Separator => "-".to_owned(),
                     })
                     .collect()
@@ -2246,4 +2380,11 @@ fn extraction_capture_untouched(folder: &Path) -> bool {
         && EXTRACTION_CAPTURE_FILES.iter().all(|(path, contents)| {
             std::fs::read(folder.join(path)).is_ok_and(|read| read == *contents)
         })
+}
+
+/// The index of the Open With submenu in a row menu.
+fn open_with_index(menu: &super::ContextMenu) -> Option<usize> {
+    menu.entries
+        .iter()
+        .position(|entry| matches!(entry, super::MenuEntry::Submenu { .. }))
 }

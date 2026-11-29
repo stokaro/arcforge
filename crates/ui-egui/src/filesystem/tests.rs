@@ -489,7 +489,15 @@ fn hidden_entries_are_left_out_until_shown() {
         &["Projects", "flagged", "visible.zip"]
     };
     assert_eq!(labels(&default), expected);
-    assert_eq!(default.supported_archive_count(), Some(expected.iter().filter(|name| name.ends_with(".zip")).count()));
+    assert_eq!(
+        default.supported_archive_count(),
+        Some(
+            expected
+                .iter()
+                .filter(|name| name.ends_with(".zip"))
+                .count()
+        )
+    );
     assert_eq!(shown.entries.len(), 8, "{:?}", labels(&shown));
     assert_eq!(shown.supported_archive_count(), Some(2));
 }

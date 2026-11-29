@@ -140,6 +140,9 @@ pub(super) enum Transition {
     /// Reload the archive from disk. The document and its undo history stay
     /// until the reload succeeds.
     Revert,
+    /// Move, rename or trash the archive file. The document and its edits
+    /// stay until the file has moved.
+    Move(super::relocation::MoveTarget),
 }
 
 /// The answer to a transition's alert.
@@ -161,6 +164,7 @@ impl Transition {
             Self::Open(_) => "did not open the other archive",
             Self::CloseArchive | Self::Revert => "kept the archive open",
             Self::CloseWindow => "kept the window open",
+            Self::Move(_) => "did not move the archive",
         }
     }
 }
@@ -442,6 +446,7 @@ impl ArchiveWorkspace {
                 context.send_viewport_cmd(egui::ViewportCommand::Close);
             }
             Transition::Revert => self.revert_document(context),
+            Transition::Move(target) => self.start_move(target, context),
         }
     }
 

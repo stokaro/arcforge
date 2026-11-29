@@ -14,6 +14,7 @@ mod placement;
 mod preview_model;
 mod provider;
 mod registry;
+mod relocation;
 mod utf8;
 
 #[cfg(test)]
@@ -49,6 +50,7 @@ pub use registry::*;
 pub use registry::{
     save_archive_copy as save_zip_edits, save_without_entries as save_zip_without_entries,
 };
+pub use relocation::{MovedFile, move_file};
 pub use utf8::*;
 
 use std::fmt;

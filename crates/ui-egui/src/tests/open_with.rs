@@ -59,7 +59,12 @@ impl Applications for FakeApplications {
 
 fn editor(default: bool) -> Application {
     Application {
-        id: if default { "/apps/TextEdit" } else { "/apps/Zed" }.into(),
+        id: if default {
+            "/apps/TextEdit"
+        } else {
+            "/apps/Zed"
+        }
+        .into(),
         name: if default { "TextEdit" } else { "Zed" }.into(),
         default,
     }
@@ -165,7 +170,10 @@ fn open_with_lists_the_default_first_below_open_and_opens_the_temporary_copy() {
     open_row_menu(&mut workspace);
     let menu = take_menu(&mut workspace, &context);
     let top = titles(&menu.entries);
-    let open = top.iter().position(|title| *title == "Open in Default App").unwrap();
+    let open = top
+        .iter()
+        .position(|title| *title == "Open in Default App")
+        .unwrap();
     assert_eq!(top[open + 1], TITLE, "Open With follows Open");
     let default = if cfg!(windows) {
         "TextEdit"
@@ -213,7 +221,10 @@ fn a_native_menu_waits_briefly_for_a_list_and_then_opens_without_it() {
     });
     let mut workspace = workspace_with(&fixture, &context, Some(applications));
     open_row_menu(&mut workspace);
-    assert!(workspace.take_context_menu().is_none(), "it waits for the list");
+    assert!(
+        workspace.take_context_menu().is_none(),
+        "it waits for the list"
+    );
     let menu = take_menu(&mut workspace, &context);
     // macOS always has its Open panel of applications for Other….
     let looking: &[&str] = if cfg!(target_os = "macos") {
@@ -240,8 +251,17 @@ fn a_native_menu_waits_briefly_for_a_list_and_then_opens_without_it() {
         std::thread::sleep(Duration::from_millis(2));
     }
     open_row_menu(&mut workspace);
-    let menu = workspace.take_context_menu().expect("no wait for a known list");
-    assert_eq!(titles(submenu(&menu))[0], if cfg!(windows) { "TextEdit" } else { "TextEdit (default)" });
+    let menu = workspace
+        .take_context_menu()
+        .expect("no wait for a known list");
+    assert_eq!(
+        titles(submenu(&menu))[0],
+        if cfg!(windows) {
+            "TextEdit"
+        } else {
+            "TextEdit (default)"
+        }
+    );
 }
 
 #[test]
