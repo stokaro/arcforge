@@ -34,7 +34,8 @@
       "All 30 representative original PNGs inspected at native dimensions; no blocking defects in the recorded scenes.",
       "Saved-result footer retains generic plural wording for a single UTF-8 conversion.",
       "Full evidence tooltip hover was not exercised."
-    ]
+    ],
+    "committed_pngs": 30
   },
   "platforms": [
     {
@@ -1871,7 +1872,7 @@
           "metadata_path": "client/19-filename-group-preview.json",
           "metadata_sha256": "964c96bf4ffd5470a50f1bae0a7dd5f5b44e16213e3dc0d32f07706ac7111b1e",
           "original_image_path": "19-filename-group-preview-native-window.png",
-          "committed_image_path": null,
+          "committed_image_path": "19-filename-group-preview-native-window.png",
           "image_kind": "native-window",
           "image_sha256": "820df0d7f0bedd58c180640c21108c68037e5d6fb1be3baae0d8d7455a83ba54",
           "pixel_dimensions": [
@@ -1915,7 +1916,7 @@
           "metadata_path": "client/20-filename-cancelled.json",
           "metadata_sha256": "09576ddb3d76fc66403fa5535b12e295b17cbb0825466ab67a24f34dabf4486d",
           "original_image_path": "20-filename-cancelled-native-window.png",
-          "committed_image_path": null,
+          "committed_image_path": "20-filename-cancelled-native-window.png",
           "image_kind": "native-window",
           "image_sha256": "388661621e751de26244117cd083099faecbb70a41a3188adc0636494086d1af",
           "pixel_dimensions": [
@@ -1959,7 +1960,7 @@
           "metadata_path": "client/21-filename-remembered.json",
           "metadata_sha256": "ff872dad051ae2f3ad6c7156d8e2cbffa0de1432a7d965afbdcf5ee9f10e78de",
           "original_image_path": "21-filename-remembered-native-window.png",
-          "committed_image_path": null,
+          "committed_image_path": "21-filename-remembered-native-window.png",
           "image_kind": "native-window",
           "image_sha256": "197664a43096057e71c684878812732f272ce83af1e1c24545ba836f63f6b01f",
           "pixel_dimensions": [
@@ -2003,7 +2004,7 @@
           "metadata_path": "client/22-filename-reset.json",
           "metadata_sha256": "00946e624ba4ca61698dd031d6954005029e3c80938d7da332e1d5c67b38f627",
           "original_image_path": "22-filename-reset-native-window.png",
-          "committed_image_path": null,
+          "committed_image_path": "22-filename-reset-native-window.png",
           "image_kind": "native-window",
           "image_sha256": "92a6e4948c7ea86fd5f4147651d936b5c6a86c7b7888cdbb3b6e4023e59a04c9",
           "pixel_dimensions": [
@@ -2047,7 +2048,7 @@
           "metadata_path": "client/23-filename-restored.json",
           "metadata_sha256": "5843b7c8cd64551e45b4d994c7a634b034c49efbba25f9557d2ae27fcd23952a",
           "original_image_path": "23-filename-restored-native-window.png",
-          "committed_image_path": null,
+          "committed_image_path": "23-filename-restored-native-window.png",
           "image_kind": "native-window",
           "image_sha256": "87030a40ecbbc8407bf8a181ba4f868382947b03e9c93bd61cec02884bdaf890",
           "pixel_dimensions": [
@@ -2091,7 +2092,7 @@
           "metadata_path": "client/24-filename-conversion-preview.json",
           "metadata_sha256": "cae3a37a5ac158830c622ea01e5abaa160233123d108e57c6901dd666f5261d5",
           "original_image_path": "24-filename-conversion-preview-native-window.png",
-          "committed_image_path": null,
+          "committed_image_path": "24-filename-conversion-preview-native-window.png",
           "image_kind": "native-window",
           "image_sha256": "2a4042f71fa8316a3307b06d40b21c13a373017b878303e9260e728a276ab1e2",
           "pixel_dimensions": [
@@ -2135,7 +2136,7 @@
           "metadata_path": "client/25-filename-conversion-staged.json",
           "metadata_sha256": "f98e3968d1c0b93ef71f9f3e149c1176dbf745377dce0b220271e533fff24422",
           "original_image_path": "25-filename-conversion-staged-native-window.png",
-          "committed_image_path": null,
+          "committed_image_path": "25-filename-conversion-staged-native-window.png",
           "image_kind": "native-window",
           "image_sha256": "0b27c88abb1036592ff4f347eebb7f79c892c4de5e4b043a2a3bfed0b132a260",
           "pixel_dimensions": [
@@ -2179,7 +2180,7 @@
           "metadata_path": "client/26-filename-conversion-save-panel.json",
           "metadata_sha256": "0d6d1fa257c74e2aa11a5bba31ed4ea5ee98830e918adbd0adee9686d1060f10",
           "original_image_path": "26-filename-conversion-save-panel-native-window.png",
-          "committed_image_path": null,
+          "committed_image_path": "26-filename-conversion-save-panel-native-window.png",
           "image_kind": "native-window",
           "image_sha256": "dd613c88902a387988ac7eda03c83423db9c14c3671e5e3c0d142af29dfc3404",
           "pixel_dimensions": [
@@ -2224,7 +2225,7 @@
           "metadata_path": "client/27-filename-conversion-saved.json",
           "metadata_sha256": "5adc82b112ebe48770bd64ed3d47077ea8cae804f877ed5d588d44b8b6c2a680",
           "original_image_path": "27-filename-conversion-saved-native-window.png",
-          "committed_image_path": null,
+          "committed_image_path": "27-filename-conversion-saved-native-window.png",
           "image_kind": "native-window",
           "image_sha256": "1ec3b41d01a6e6d719d6cc10ad56b8687eeb0e8dd332fc9863711ee559c715b1",
           "pixel_dimensions": [
@@ -2268,7 +2269,7 @@
           "metadata_path": "client/28-filename-collision.json",
           "metadata_sha256": "a99507ee3eacac557167c41f05ed42e8ae3d7ce1da74b385171890195c82f949",
           "original_image_path": "28-filename-collision-native-window.png",
-          "committed_image_path": null,
+          "committed_image_path": "28-filename-collision-native-window.png",
           "image_kind": "native-window",
           "image_sha256": "40d36b5649b3bb1e75f492c45a7ffbc0a17d559a5bf55bc5669f739fd325001d",
           "pixel_dimensions": [
@@ -3081,7 +3082,7 @@
           "metadata_path": "client/19-filename-group-preview.json",
           "metadata_sha256": "671b862b2cba66393cb296d82e444f6f99833a045ccb3d2edb915cb1836144f7",
           "original_image_path": "client/19-filename-group-preview.png",
-          "committed_image_path": null,
+          "committed_image_path": "client/19-filename-group-preview.png",
           "image_kind": "native-client-area",
           "image_sha256": "04c5aa312d321c92bf1a6e4ca4729f0caccf3df996aae3583915be063514fcc2",
           "pixel_dimensions": [
@@ -3103,7 +3104,7 @@
           "metadata_path": "client/20-filename-cancelled.json",
           "metadata_sha256": "01f4443106e183fb202b25a4fe26905c0389bb52c62207f08d613b71648f2aad",
           "original_image_path": "client/20-filename-cancelled.png",
-          "committed_image_path": null,
+          "committed_image_path": "client/20-filename-cancelled.png",
           "image_kind": "native-client-area",
           "image_sha256": "95b8f7ebe9392236d4d1e1d1837d0aa8e4f0e0813cfed1ba66a6084efda847aa",
           "pixel_dimensions": [
@@ -3125,7 +3126,7 @@
           "metadata_path": "client/21-filename-remembered.json",
           "metadata_sha256": "b3416567f8168e0809971087eff0ad5ba6aa4f74ec9ce0e07381f4e5aad557c4",
           "original_image_path": "client/21-filename-remembered.png",
-          "committed_image_path": null,
+          "committed_image_path": "client/21-filename-remembered.png",
           "image_kind": "native-client-area",
           "image_sha256": "524c08853785d9e878b3e36e2e5bf398bce642139a1fcfca66f6e6e7e0f0c1f1",
           "pixel_dimensions": [
@@ -3147,7 +3148,7 @@
           "metadata_path": "client/22-filename-reset.json",
           "metadata_sha256": "9071fab62ace7d71276b93ebb2c696cc21a7779a626f799dc1617c5cd7de9bd7",
           "original_image_path": "client/22-filename-reset.png",
-          "committed_image_path": null,
+          "committed_image_path": "client/22-filename-reset.png",
           "image_kind": "native-client-area",
           "image_sha256": "ec9bff2c745f401fc5e1b851c88682c3c93cbe074a2f4af5eedc6a9e17cd362d",
           "pixel_dimensions": [
@@ -3169,7 +3170,7 @@
           "metadata_path": "client/23-filename-restored.json",
           "metadata_sha256": "7ca177b45622e0420eba70d0ddb7c5d38a771a6ce32f1be068ad404d24f234bf",
           "original_image_path": "client/23-filename-restored.png",
-          "committed_image_path": null,
+          "committed_image_path": "client/23-filename-restored.png",
           "image_kind": "native-client-area",
           "image_sha256": "f128c1b34156a0c30267b8c6a60f8f12805cfa2f0e331572ce351368fc3eb2ca",
           "pixel_dimensions": [
@@ -3191,7 +3192,7 @@
           "metadata_path": "client/24-filename-conversion-preview.json",
           "metadata_sha256": "5b2f5f3d10bfa82743847ee04275a21099ee63e3c5abd40ad70198919bd25267",
           "original_image_path": "client/24-filename-conversion-preview.png",
-          "committed_image_path": null,
+          "committed_image_path": "client/24-filename-conversion-preview.png",
           "image_kind": "native-client-area",
           "image_sha256": "8c807b13570d4cf710286e2cf508706283cb3d2d526ec04f3904927046a7db67",
           "pixel_dimensions": [
@@ -3213,7 +3214,7 @@
           "metadata_path": "client/25-filename-conversion-staged.json",
           "metadata_sha256": "c6cefb865a95c3e51ec82f9f8089770e0bf51f701e05175ce14fa907cc5cb8b7",
           "original_image_path": "client/25-filename-conversion-staged.png",
-          "committed_image_path": null,
+          "committed_image_path": "client/25-filename-conversion-staged.png",
           "image_kind": "native-client-area",
           "image_sha256": "e7bee9c3c1e3b01c318c7e7d14ac032d3db78ee974df4fe18b16f65486b1389f",
           "pixel_dimensions": [
@@ -3235,7 +3236,7 @@
           "metadata_path": "client/26-filename-conversion-save-panel.json",
           "metadata_sha256": "9cc4de90c6f75df04a32ee589ee9325a26fbdabfffb2c3185c39afe8bc9983ac",
           "original_image_path": "26-filename-conversion-save-panel-native-window.png",
-          "committed_image_path": null,
+          "committed_image_path": "26-filename-conversion-save-panel-native-window.png",
           "image_kind": "native-window",
           "image_sha256": "ffe94e01e68f146226895783645c263b80a61a7db142b1a0f68cdceb9993fc8b",
           "pixel_dimensions": [
@@ -3325,7 +3326,7 @@
           "metadata_path": "client/27-filename-conversion-saved.json",
           "metadata_sha256": "49a4ffab057be1767e6c28c68c2adc2b2995780d41b1168a80dbcb147682589f",
           "original_image_path": "client/27-filename-conversion-saved.png",
-          "committed_image_path": null,
+          "committed_image_path": "client/27-filename-conversion-saved.png",
           "image_kind": "native-client-area",
           "image_sha256": "3a01617ce4d9a79000a2172291d8d4aaafcc59c12b8f8cba90ef9c96eb4886c1",
           "pixel_dimensions": [
@@ -3347,7 +3348,7 @@
           "metadata_path": "client/28-filename-collision.json",
           "metadata_sha256": "97b1b09217d0fca4c47998e3dba67dade9d09091c2856099561495ef615b1698",
           "original_image_path": "client/28-filename-collision.png",
-          "committed_image_path": null,
+          "committed_image_path": "client/28-filename-collision.png",
           "image_kind": "native-client-area",
           "image_sha256": "6d447b3c49e00d46ece424d4af657a29a43e439ce45891e82bccd72047277395",
           "pixel_dimensions": [
@@ -3475,7 +3476,7 @@
           "metadata_path": "client/19-filename-group-preview.json",
           "metadata_sha256": "7635b1dd6743c76c987b7feb06e86d02c6ed0749f8e3a218f270dd0afb6bd4c4",
           "original_image_path": "client/19-filename-group-preview.png",
-          "committed_image_path": null,
+          "committed_image_path": "client/19-filename-group-preview.png",
           "image_kind": "native-client-area",
           "image_sha256": "eedb6db27b1393dc327ddf6f8164b8657eab6ea42f21cb45e610748aceb6bebc",
           "pixel_dimensions": [
@@ -3497,7 +3498,7 @@
           "metadata_path": "client/20-filename-cancelled.json",
           "metadata_sha256": "fff32051c6f5a4dc145e8685bbe537cfa125c3de34c762bc3859a1deaafe6d72",
           "original_image_path": "client/20-filename-cancelled.png",
-          "committed_image_path": null,
+          "committed_image_path": "client/20-filename-cancelled.png",
           "image_kind": "native-client-area",
           "image_sha256": "a7953ac8784fc1e2b3a0d42901ba0c0dfe183b73e56413a208fb8d73110cd06e",
           "pixel_dimensions": [
@@ -3519,7 +3520,7 @@
           "metadata_path": "client/21-filename-remembered.json",
           "metadata_sha256": "9a0e9b5d9d34cb5be30e2213f976cda0ee27d97fdf08f30bd14a897340947a47",
           "original_image_path": "client/21-filename-remembered.png",
-          "committed_image_path": null,
+          "committed_image_path": "client/21-filename-remembered.png",
           "image_kind": "native-client-area",
           "image_sha256": "200eed79259beee4317dfa91b8c07ea05cbdbe5d5d9d6bd17a674cdc34c93f0f",
           "pixel_dimensions": [
@@ -3541,7 +3542,7 @@
           "metadata_path": "client/22-filename-reset.json",
           "metadata_sha256": "460f66c9bc6356dfc1dd275c444857d4b8f4af2a43dcdea0ef06dd8242d80ce2",
           "original_image_path": "client/22-filename-reset.png",
-          "committed_image_path": null,
+          "committed_image_path": "client/22-filename-reset.png",
           "image_kind": "native-client-area",
           "image_sha256": "3a89fe90a7228e88a42000a2779122b83546cff10b7e1ee5624e12f7780ccc44",
           "pixel_dimensions": [
@@ -3563,7 +3564,7 @@
           "metadata_path": "client/23-filename-restored.json",
           "metadata_sha256": "e576fae2730488c3d4cee1f47ef81bbf051034ac28b123c812220a9935d03ec7",
           "original_image_path": "client/23-filename-restored.png",
-          "committed_image_path": null,
+          "committed_image_path": "client/23-filename-restored.png",
           "image_kind": "native-client-area",
           "image_sha256": "46c4742697479eedcb594c127fd3c6af20be9088fc9a1c86cc095ba014367626",
           "pixel_dimensions": [
@@ -3585,7 +3586,7 @@
           "metadata_path": "client/24-filename-conversion-preview.json",
           "metadata_sha256": "77935150c4c6be174ee7292fc4ef975ef5fed4931c8a6c2b19e2199cd7702a73",
           "original_image_path": "client/24-filename-conversion-preview.png",
-          "committed_image_path": null,
+          "committed_image_path": "client/24-filename-conversion-preview.png",
           "image_kind": "native-client-area",
           "image_sha256": "c6fda2e44eee787e08fa880b71ee4b3ea10593bd6f6557a0a01d3e8f9d10621e",
           "pixel_dimensions": [
@@ -3607,7 +3608,7 @@
           "metadata_path": "client/25-filename-conversion-staged.json",
           "metadata_sha256": "182a5ef53507cc89590634e1bc282b065991143a5f975047e986ff78632cc7ac",
           "original_image_path": "client/25-filename-conversion-staged.png",
-          "committed_image_path": null,
+          "committed_image_path": "client/25-filename-conversion-staged.png",
           "image_kind": "native-client-area",
           "image_sha256": "110f05c30aa24726002c3a2d547d2eca2343feb3cb906141758abc7277e8965f",
           "pixel_dimensions": [
@@ -3629,7 +3630,7 @@
           "metadata_path": "client/26-filename-conversion-save-panel.json",
           "metadata_sha256": "16ba6ba4fb8bda39f50c58daa4d7290b6cdc349cf24c3abfa9bedf6301aa2d89",
           "original_image_path": "26-filename-conversion-save-panel-native-window.png",
-          "committed_image_path": null,
+          "committed_image_path": "26-filename-conversion-save-panel-native-window.png",
           "image_kind": "native-window",
           "image_sha256": "a339f17cc5d243fc50466f22c873b5fcb7f129528c0a5a369cdd181f8e0a955e",
           "pixel_dimensions": [
@@ -3698,7 +3699,7 @@
           "metadata_path": "client/27-filename-conversion-saved.json",
           "metadata_sha256": "6c5cf7fa4edca4dff0b83ef0fa0401f060bde398c6b82e1101163c5e15308aad",
           "original_image_path": "client/27-filename-conversion-saved.png",
-          "committed_image_path": null,
+          "committed_image_path": "client/27-filename-conversion-saved.png",
           "image_kind": "native-client-area",
           "image_sha256": "e6f7e81b0a03b4ee3a1c7f0104f48dfe3175c064c14587b51282ae0c3cbc2652",
           "pixel_dimensions": [
@@ -3720,7 +3721,7 @@
           "metadata_path": "client/28-filename-collision.json",
           "metadata_sha256": "952dadee114fa280f62ccfdc5c5285bafe6188a318734fb7f9dcc53986d50bf3",
           "original_image_path": "client/28-filename-collision.png",
-          "committed_image_path": null,
+          "committed_image_path": "client/28-filename-collision.png",
           "image_kind": "native-client-area",
           "image_sha256": "7e1303602aff187dc55d53dd1ccfb57420fe336132618cfc8d18c4f89ae11f3d",
           "pixel_dimensions": [

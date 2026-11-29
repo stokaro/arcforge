@@ -8,7 +8,7 @@ The [verification matrix](verification-matrix.json) records all seven native var
 
 ## Image publication status
 
-The exact source PNGs have been checked and visually reviewed. Publishing the 30 PNGs in this public repository is pending explicit image-publication approval. This topic currently commits the original JSON evidence and hash matrix; the original images remain in the linked CI artifacts. No blocked image is substituted, redrawn or encoded into another repository file.
+The 30 representative PNGs (scenes 19–28 on macOS 26 ARM64, Windows x64 and Linux x64) are committed beside their original scene JSON. They were downloaded again from the linked CI artifacts, and each file's SHA-256, byte length and PNG IHDR dimensions were checked against the [verification matrix](verification-matrix.json) before publication. The bytes are unmodified: no image was generated, composited, cropped or re-encoded. The other four native variants keep metadata only; their PNGs remain in the linked CI artifacts.
 
 ## Actual native Save As panels
 
@@ -16,19 +16,19 @@ Scene 26 opens and captures the operating system's Save As panel and verifies it
 
 ### macOS 26 ARM64
 
-[Actual macOS 26 ARM64 Save As — original CI artifact](https://github.com/stokaro/arcforge/actions/runs/46199105830/artifacts/15285116070)
+![Actual macOS 26 ARM64 Save As panel](macos-26-aarch64-apple-darwin/26-filename-conversion-save-panel-native-window.png)\n\n[Original CI artifact](https://github.com/stokaro/arcforge/actions/runs/46199105830/artifacts/15285116070)
 
 1280 × 884 pixels; `/usr/sbin/screencapture -x -o -l`. Original PNG SHA-256: `dd613c88902a387988ac7eda03c83423db9c14c3671e5e3c0d142af29dfc3404`. See the [original capture manifest](macos-26-aarch64-apple-darwin/capture-run.json) for ownership, bounds and cancellation.
 
 ### Windows x64
 
-[Actual Windows x64 Save As — original CI artifact](https://github.com/stokaro/arcforge/actions/runs/46199105830/artifacts/15285505975)
+![Actual Windows x64 Save As panel](x86_64-pc-windows-msvc/26-filename-conversion-save-panel-native-window.png)\n\n[Original CI artifact](https://github.com/stokaro/arcforge/actions/runs/46199105830/artifacts/15285505975)
 
 611 × 473 pixels; `System.Drawing.Graphics.CopyFromScreen (SRCCOPY)`; desktop-copy. Original PNG SHA-256: `ffe94e01e68f146226895783645c263b80a61a7db142b1a0f68cdceb9993fc8b`. See the [original capture manifest](x86_64-pc-windows-msvc/capture-run.json) for ownership, bounds and cancellation.
 
 ### Linux x64
 
-[Actual Linux x64 Save As — original CI artifact](https://github.com/stokaro/arcforge/actions/runs/46199105830/artifacts/15284504359)
+![Actual Linux x64 Save As panel](x86_64-unknown-linux-gnu/26-filename-conversion-save-panel-native-window.png)\n\n[Original CI artifact](https://github.com/stokaro/arcforge/actions/runs/46199105830/artifacts/15284504359)
 
 1098 × 847 pixels; `X11 XGetImage of visible Openbox frame bounds; Pillow PNG encoding`. Original PNG SHA-256: `a339f17cc5d243fc50466f22c873b5fcb7f129528c0a5a369cdd181f8e0a955e`. See the [original capture manifest](x86_64-unknown-linux-gnu/capture-run.json) for ownership, bounds and cancellation.
 
@@ -36,16 +36,16 @@ Scene 26 opens and captures the operating system's Save As panel and verifies it
 
 | Scene | Action and checked result | macOS 26 | Windows x64 | Linux x64 |
 | --- | --- | --- | --- | --- |
-| 19 — Group preview | CP850 proposed for the selected group; declared Unicode and outside entries retain their policy. | [CI artifact](https://github.com/stokaro/arcforge/actions/runs/46199105830/artifacts/15285116070) | [CI artifact](https://github.com/stokaro/arcforge/actions/runs/46199105830/artifacts/15285505975) | [CI artifact](https://github.com/stokaro/arcforge/actions/runs/46199105830/artifacts/15284504359) |
-| 20 — Cancel | Escape restores the original policy, clean document and selected IDs. | [CI artifact](https://github.com/stokaro/arcforge/actions/runs/46199105830/artifacts/15285116070) | [CI artifact](https://github.com/stokaro/arcforge/actions/runs/46199105830/artifacts/15285505975) | [CI artifact](https://github.com/stokaro/arcforge/actions/runs/46199105830/artifacts/15284504359) |
-| 21 — Remember | Pointer enables Remember; Command/Ctrl+Enter applies the explicit choice without dirtying the archive. | [CI artifact](https://github.com/stokaro/arcforge/actions/runs/46199105830/artifacts/15285116070) | [CI artifact](https://github.com/stokaro/arcforge/actions/runs/46199105830/artifacts/15285505975) | [CI artifact](https://github.com/stokaro/arcforge/actions/runs/46199105830/artifacts/15284504359) |
-| 22 — Reset | Reset and Apply return to Automatic for browsing; unresolved placement remains blocked. | [CI artifact](https://github.com/stokaro/arcforge/actions/runs/46199105830/artifacts/15285116070) | [CI artifact](https://github.com/stokaro/arcforge/actions/runs/46199105830/artifacts/15285505975) | [CI artifact](https://github.com/stokaro/arcforge/actions/runs/46199105830/artifacts/15284504359) |
-| 23 — Restore | Reopen restores the verified saved profile. Fresh-process behavior is tested separately in core/CLI. | [CI artifact](https://github.com/stokaro/arcforge/actions/runs/46199105830/artifacts/15285116070) | [CI artifact](https://github.com/stokaro/arcforge/actions/runs/46199105830/artifacts/15285505975) | [CI artifact](https://github.com/stokaro/arcforge/actions/runs/46199105830/artifacts/15284504359) |
-| 24 — Conversion preview | Name/comment/flag/Unicode-extra effects are visible before staging. | [CI artifact](https://github.com/stokaro/arcforge/actions/runs/46199105830/artifacts/15285116070) | [CI artifact](https://github.com/stokaro/arcforge/actions/runs/46199105830/artifacts/15285505975) | [CI artifact](https://github.com/stokaro/arcforge/actions/runs/46199105830/artifacts/15284504359) |
-| 25 — Undo/Redo | One staged conversion is undone and redone; selected IDs and source bytes remain stable. | [CI artifact](https://github.com/stokaro/arcforge/actions/runs/46199105830/artifacts/15285116070) | [CI artifact](https://github.com/stokaro/arcforge/actions/runs/46199105830/artifacts/15285505975) | [CI artifact](https://github.com/stokaro/arcforge/actions/runs/46199105830/artifacts/15284504359) |
-| 26 — Native Save As | Actual operating-system Save panel is captured with ownership checks and then cancelled. | [CI artifact](https://github.com/stokaro/arcforge/actions/runs/46199105830/artifacts/15285116070) | [CI artifact](https://github.com/stokaro/arcforge/actions/runs/46199105830/artifacts/15285505975) | [CI artifact](https://github.com/stokaro/arcforge/actions/runs/46199105830/artifacts/15284504359) |
-| 27 — Saved copy | The normal Save As worker publishes the fixture copy; the reopened document is clean and Python verifies the output. | [CI artifact](https://github.com/stokaro/arcforge/actions/runs/46199105830/artifacts/15285116070) | [CI artifact](https://github.com/stokaro/arcforge/actions/runs/46199105830/artifacts/15285505975) | [CI artifact](https://github.com/stokaro/arcforge/actions/runs/46199105830/artifacts/15284504359) |
-| 28 — Collision | Case-conflicting paths are visible and Apply is disabled. | [CI artifact](https://github.com/stokaro/arcforge/actions/runs/46199105830/artifacts/15285116070) | [CI artifact](https://github.com/stokaro/arcforge/actions/runs/46199105830/artifacts/15285505975) | [CI artifact](https://github.com/stokaro/arcforge/actions/runs/46199105830/artifacts/15284504359) |
+| 19 — Group preview | CP850 proposed for the selected group; declared Unicode and outside entries retain their policy. | [PNG](macos-26-aarch64-apple-darwin/19-filename-group-preview-native-window.png) | [PNG](x86_64-pc-windows-msvc/client/19-filename-group-preview.png) | [PNG](x86_64-unknown-linux-gnu/client/19-filename-group-preview.png) |
+| 20 — Cancel | Escape restores the original policy, clean document and selected IDs. | [PNG](macos-26-aarch64-apple-darwin/20-filename-cancelled-native-window.png) | [PNG](x86_64-pc-windows-msvc/client/20-filename-cancelled.png) | [PNG](x86_64-unknown-linux-gnu/client/20-filename-cancelled.png) |
+| 21 — Remember | Pointer enables Remember; Command/Ctrl+Enter applies the explicit choice without dirtying the archive. | [PNG](macos-26-aarch64-apple-darwin/21-filename-remembered-native-window.png) | [PNG](x86_64-pc-windows-msvc/client/21-filename-remembered.png) | [PNG](x86_64-unknown-linux-gnu/client/21-filename-remembered.png) |
+| 22 — Reset | Reset and Apply return to Automatic for browsing; unresolved placement remains blocked. | [PNG](macos-26-aarch64-apple-darwin/22-filename-reset-native-window.png) | [PNG](x86_64-pc-windows-msvc/client/22-filename-reset.png) | [PNG](x86_64-unknown-linux-gnu/client/22-filename-reset.png) |
+| 23 — Restore | Reopen restores the verified saved profile. Fresh-process behavior is tested separately in core/CLI. | [PNG](macos-26-aarch64-apple-darwin/23-filename-restored-native-window.png) | [PNG](x86_64-pc-windows-msvc/client/23-filename-restored.png) | [PNG](x86_64-unknown-linux-gnu/client/23-filename-restored.png) |
+| 24 — Conversion preview | Name/comment/flag/Unicode-extra effects are visible before staging. | [PNG](macos-26-aarch64-apple-darwin/24-filename-conversion-preview-native-window.png) | [PNG](x86_64-pc-windows-msvc/client/24-filename-conversion-preview.png) | [PNG](x86_64-unknown-linux-gnu/client/24-filename-conversion-preview.png) |
+| 25 — Undo/Redo | One staged conversion is undone and redone; selected IDs and source bytes remain stable. | [PNG](macos-26-aarch64-apple-darwin/25-filename-conversion-staged-native-window.png) | [PNG](x86_64-pc-windows-msvc/client/25-filename-conversion-staged.png) | [PNG](x86_64-unknown-linux-gnu/client/25-filename-conversion-staged.png) |
+| 26 — Native Save As | Actual operating-system Save panel is captured with ownership checks and then cancelled. | [PNG](macos-26-aarch64-apple-darwin/26-filename-conversion-save-panel-native-window.png) | [PNG](x86_64-pc-windows-msvc/26-filename-conversion-save-panel-native-window.png) | [PNG](x86_64-unknown-linux-gnu/26-filename-conversion-save-panel-native-window.png) |
+| 27 — Saved copy | The normal Save As worker publishes the fixture copy; the reopened document is clean and Python verifies the output. | [PNG](macos-26-aarch64-apple-darwin/27-filename-conversion-saved-native-window.png) | [PNG](x86_64-pc-windows-msvc/client/27-filename-conversion-saved.png) | [PNG](x86_64-unknown-linux-gnu/client/27-filename-conversion-saved.png) |
+| 28 — Collision | Case-conflicting paths are visible and Apply is disabled. | [PNG](macos-26-aarch64-apple-darwin/28-filename-collision-native-window.png) | [PNG](x86_64-pc-windows-msvc/client/28-filename-collision.png) | [PNG](x86_64-unknown-linux-gnu/client/28-filename-collision.png) |
 
 On macOS, Undo/Redo invokes the installed AppKit Edit-menu item through its normal callback and checks the queued command and resulting document history. Windows/Linux use application keyboard events. This establishes the recorded input path; it does not claim physical keyboard delivery to macOS. Tooltip hover is not part of the native sequence.
 
