@@ -534,6 +534,7 @@ fn validate_smoke_output(index: usize, stdout: &[u8]) -> Result<()> {
                 "extract",
                 "delete",
                 "rename",
+                "move",
                 "comment",
                 "test",
                 "hash",

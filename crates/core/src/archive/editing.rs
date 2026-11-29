@@ -182,6 +182,7 @@ pub fn plan_rename_with_edits(
     }
     let mut combined = edits.renamed.clone();
     combined.extend(renamed.clone());
+    let reserved = [destination.as_str()];
     validate_names(
         snapshot,
         ArchiveEdits {
@@ -190,7 +191,148 @@ pub fn plan_rename_with_edits(
             utf8: edits.utf8,
             archive_comment: edits.archive_comment,
         },
-        directory.then_some(destination.as_str()),
+        &reserved[..usize::from(directory)],
+        cancel,
+    )?;
+    Ok(renamed)
+}
+
+/// Plan moving entries and folders into `destination`, an interpreted folder
+/// path (empty for the archive root). A folder moves with its directory
+/// records and every child. Items already in `destination` stay unchanged;
+/// a selection inside another selected folder moves with that folder.
+pub fn plan_move(
+    snapshot: &ArchiveSnapshot,
+    edits: ArchiveEdits<'_>,
+    targets: &[RenameTarget<'_>],
+    destination: &str,
+    cancel: &CancellationToken,
+) -> Result<Renames, ArchiveError> {
+    cancel.check()?;
+    snapshot.require(ArchiveCapability::Rename)?;
+    let removed = edits.removed;
+    let destination = destination.strip_suffix('/').unwrap_or(destination);
+    if destination.starts_with('/') || destination.contains("//") {
+        return Err(ArchiveError::Unsupported(
+            "enter the destination as a folder path inside the archive".into(),
+        ));
+    }
+    if !destination.is_empty() {
+        let prefix = format!("{destination}/");
+        let exists = snapshot.entries.iter().any(|entry| {
+            !removed.contains(&entry.id)
+                && (entry.name.display.starts_with(&prefix)
+                    || (entry.is_directory && entry.name.display == destination))
+        });
+        if !exists {
+            return Err(ArchiveError::Unsupported(format!(
+                "the destination folder {destination} does not exist"
+            )));
+        }
+    }
+    let mut sources = Vec::<(&str, bool, Option<EntryId>)>::new();
+    for target in targets {
+        cancel.check()?;
+        let (path, directory, id) = match *target {
+            RenameTarget::Entry(id) => {
+                let entry = entry_by_id(snapshot, id)?;
+                if removed.contains(&id) {
+                    return Err(ArchiveError::EntryNotFound(id));
+                }
+                require_renamable(entry)?;
+                (&*entry.name.display, entry.is_directory, Some(id))
+            }
+            RenameTarget::Folder(path) => (path, true, None),
+        };
+        let path = if directory {
+            path.strip_suffix('/').unwrap_or(path)
+        } else {
+            path
+        };
+        if path.is_empty() {
+            return Err(ArchiveError::Unsupported(
+                "select an archive entry or a named folder".into(),
+            ));
+        }
+        if directory && (destination == path || destination.starts_with(&format!("{path}/"))) {
+            return Err(ArchiveError::Unsupported(format!(
+                "the folder {path} cannot be moved into itself"
+            )));
+        }
+        sources.push((path, directory, id));
+    }
+    // A selection inside another selected folder already moves with it.
+    let nested = |path: &str| {
+        sources.iter().any(|(folder, directory, _)| {
+            *directory && path.len() > folder.len() && path.starts_with(&format!("{folder}/"))
+        })
+    };
+    let mut renamed = Renames::new();
+    let mut reserved = Vec::new();
+    let mut bytes = 0_usize;
+    for &(path, directory, id) in &sources {
+        if nested(path) {
+            continue;
+        }
+        let basename = path.rsplit_once('/').map_or(path, |(_, name)| name);
+        let moved = if destination.is_empty() {
+            basename.to_owned()
+        } else {
+            format!("{destination}/{basename}")
+        };
+        let old_prefix = format!("{path}/");
+        let mut found = false;
+        for entry in &snapshot.entries {
+            cancel.check()?;
+            if removed.contains(&entry.id) {
+                continue;
+            }
+            let name = &entry.name.display;
+            let proposed = if directory {
+                if entry.is_directory && name.strip_suffix('/').unwrap_or(name) == path {
+                    format!("{moved}/")
+                } else if let Some(remainder) = name.strip_prefix(&old_prefix) {
+                    format!("{moved}/{remainder}")
+                } else {
+                    continue;
+                }
+            } else if id == Some(entry.id) {
+                moved.clone()
+            } else {
+                continue;
+            };
+            found = true;
+            if moved == path {
+                continue;
+            }
+            require_renamable(entry)?;
+            charge_names(&mut bytes, proposed.len())?;
+            renamed.insert(entry.id, Arc::from(proposed));
+        }
+        if !found {
+            return Err(ArchiveError::Unsupported(format!(
+                "the folder {path} no longer exists"
+            )));
+        }
+        if directory && moved != path {
+            reserved.push(moved);
+        }
+    }
+    if renamed.is_empty() {
+        return Ok(renamed);
+    }
+    let mut combined = edits.renamed.clone();
+    combined.extend(renamed.clone());
+    let reserved = reserved.iter().map(String::as_str).collect::<Vec<_>>();
+    validate_names(
+        snapshot,
+        ArchiveEdits {
+            removed,
+            renamed: &combined,
+            utf8: edits.utf8,
+            archive_comment: edits.archive_comment,
+        },
+        &reserved,
         cancel,
     )?;
     Ok(renamed)
@@ -212,7 +354,7 @@ pub fn project_names(
     if !edits.utf8.is_empty() {
         snapshot.require(ArchiveCapability::ConvertFilenames)?;
     }
-    validate_names(snapshot, edits, None, cancel)?;
+    validate_names(snapshot, edits, &[], cancel)?;
     let mut projected = (**snapshot).clone();
     for entry in &mut projected.entries {
         cancel.check()?;
@@ -244,11 +386,15 @@ pub fn project_names(
 pub(super) fn validate_names(
     snapshot: &ArchiveSnapshot,
     edits: ArchiveEdits<'_>,
-    reserved_folder: Option<&str>,
+    reserved_folders: &[&str],
     cancel: &CancellationToken,
 ) -> Result<(), ArchiveError> {
     let limits = ExtractionLimits::default();
-    let reserved = reserved_folder.map(portable_collision_key);
+    // A renamed or moved folder must not merge into an existing one.
+    let reserved = reserved_folders
+        .iter()
+        .map(|folder| portable_collision_key(folder))
+        .collect::<BTreeSet<_>>();
     let mut new_nodes = BTreeMap::<String, NewNode<'_>>::new();
     let mut names_bytes = 0_usize;
     let mut node_bytes = 0_usize;
@@ -333,8 +479,7 @@ pub(super) fn validate_names(
             let Some(node) = new_nodes.get(&key) else {
                 break;
             };
-            if reserved.as_ref() == Some(&key)
-                || collides(node, prefix, entry.is_directory || !leaf, leaf)
+            if reserved.contains(&key) || collides(node, prefix, entry.is_directory || !leaf, leaf)
             {
                 return Err(collision(prefix, node.owner, entry.id));
             }

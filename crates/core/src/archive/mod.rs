@@ -19,7 +19,7 @@ mod provider_tests;
 
 pub use capabilities::*;
 pub use editing::{
-    ArchiveEdits, MAX_ARCHIVE_COMMENT_BYTES, RenameTarget, Renames, plan_rename,
+    ArchiveEdits, MAX_ARCHIVE_COMMENT_BYTES, RenameTarget, Renames, plan_move, plan_rename,
     plan_rename_with_edits, project_names, validate_archive_comment,
 };
 pub use editing::{

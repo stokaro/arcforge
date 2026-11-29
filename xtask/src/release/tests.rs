@@ -293,7 +293,7 @@ fn evidence_requires_the_actual_native_command_contract() -> Result<()> {
     assert!(validate_smoke_output(1, br#"{"kind":"commands","data":[]}"#).is_err());
     let command_rows: Vec<_> = [
         "version", "commands", "doctor", "list", "info", "preview", "create", "extract", "test",
-        "update", "convert", "hash", "delete", "rename", "comment", "export-listing",
+        "update", "convert", "hash", "delete", "rename", "move", "comment", "export-listing",
         "filename-preview", "filename-profile", "convert-filenames",
     ]
     .iter()
