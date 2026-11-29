@@ -1,0 +1,118 @@
+{
+  "target": "x86_64-pc-windows-msvc",
+  "source_commit": "d99260f3f6ce78dd1914c16bd83f1a049b3c9b41",
+  "github_actions_run": 46229767093,
+  "source_dirty": false,
+  "capture_run_sha256": "503e0ffac789a04cb09bbae1e3cac1ddc4bc852a4797f1a68465e8a59ee02c04",
+  "runtime": {
+    "architecture": "x86_64",
+    "environment": {
+      "ARCFORGE_CAPTURE_DISPLAY": "GitHub-hosted native desktop session",
+      "ARCFORGE_CAPTURE_GL_DRIVER": "Mesa 26.3.1 llvmpipe; software OpenGL; CI-only WGL driver",
+      "ARCFORGE_CAPTURE_GL_LIBRARY_PATH": "D:\\a\\arcforge\\arcforge\\target\\x86_64-pc-windows-msvc\\debug\\opengl32.dll",
+      "ARCFORGE_CAPTURE_GL_LIBRARY_SHA256": "7b3235a70bf390d6b15cd3877fa63d3bd303117f162a329ce48f7af5068a4b3b",
+      "ARCFORGE_CAPTURE_GL_LICENSES": "Mesa component licenses (mostly MIT); LLVM Apache-2.0 WITH LLVM-exception",
+      "ARCFORGE_CAPTURE_GL_PACKAGE_SHA256": "08145a3717e0c1be0d97b74b53070f14eb39cb2f7de22f84fe20d1a581299c12",
+      "ARCFORGE_CAPTURE_GL_SOURCE_COMMIT": "73f7cfb6d2ec725d1c036c33eba62f420f87818e",
+      "GITHUB_ACTIONS": "true",
+      "GITHUB_RUN_ATTEMPT": "1",
+      "GITHUB_RUN_ID": "46229767093",
+      "GITHUB_SHA": "d99260f3f6ce78dd1914c16bd83f1a049b3c9b41",
+      "ImageOS": "win25-vs2026",
+      "ImageVersion": "20261123.321.1",
+      "RUNNER_ARCH": "X64",
+      "RUNNER_OS": "Windows"
+    },
+    "os": "windows",
+    "os_version": "Microsoft Windows [Version 10.0.26100.33828]",
+    "renderer": "production Glow backend; no offscreen or alternate renderer",
+    "window": "actual native eframe window with shared platform::native_options"
+  },
+  "build": {
+    "command": [
+      "cargo",
+      "build",
+      "--locked",
+      "--target",
+      "x86_64-pc-windows-msvc",
+      "-p",
+      "arcforge",
+      "--features",
+      "native-capture"
+    ],
+    "feature": "native-capture",
+    "profile": "debug",
+    "release_bundle": false
+  },
+  "binary_sha256": "5243313072c2a8de5d582efa031f18e4b0274391d7f359fad988f6b052370a1b",
+  "fixture": {
+    "file": "workspace-demo.zip",
+    "generator": "scripts/generate_ui_fixture.py --images",
+    "generator_sha256": "f08427b3389702f953b7bbf84c14dc37dfe1a82b982864f3897ac7290a157aec",
+    "original_content": true,
+    "sha256": "eef9fd6de48a3e465ab99dae9cdb5df13353e25056fe9365584d9e722d0da70e",
+    "unchanged_after_capture": true
+  },
+  "scenes": [
+    {
+      "file": "01-new-folder-name-editor.png",
+      "scene": "34-new-folder",
+      "capture_kind": "native application client area",
+      "metadata_sha256": "4c22b0faf816d85a620ed72c5be60130523f86f149e94c6ed3816b8c8fe008d6",
+      "sha256": "ea2f51d1a547102a4e410e51855573968b0978637beed839a011f7bda723c142",
+      "pixel_dimensions": [
+        1024,
+        768
+      ],
+      "scale": 1.0,
+      "theme": "light",
+      "viewport": {
+        "focused": true,
+        "inner_rect_points": [
+          112.0,
+          135.0,
+          1024.0,
+          768.0
+        ],
+        "minimized": false,
+        "native_pixels_per_point": 1.0,
+        "occluded": null,
+        "outer_rect_points": [
+          104.0,
+          104.0,
+          1040.0,
+          807.0
+        ]
+      },
+      "process_id": 7664,
+      "archive_name": "workspace-demo.zip",
+      "new_folder": "Documents/New folder/",
+      "rename_editor_text": "New folder",
+      "new_folders": 1,
+      "pending_renames": 1,
+      "document_dirty": true,
+      "workspace_status": "9 visible rows · 14 archive entries",
+      "window_title": "*workspace-demo.zip - ArcForge",
+      "workspace_error": null,
+      "native_shell_attached": false,
+      "fonts": {
+        "regular": {
+          "embedded": false,
+          "face_index": 0,
+          "font_name": "Segoe UI",
+          "source_path": "C:\\Windows\\Fonts\\segoeui.ttf",
+          "variation_coordinates": [],
+          "weight": 400.0
+        },
+        "semibold": {
+          "embedded": false,
+          "face_index": 0,
+          "font_name": "Segoe UI Semibold",
+          "source_path": "C:\\Windows\\Fonts\\seguisb.ttf",
+          "variation_coordinates": [],
+          "weight": 600.0
+        }
+      }
+    }
+  ]
+}
