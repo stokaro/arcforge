@@ -1,9 +1,9 @@
 {
   "target": "x86_64-unknown-linux-gnu",
-  "source_commit": "d4af845162531c93a06594b9dee03fb1dbfd12e0",
-  "github_actions_run": 46301706067,
+  "source_commit": "84e10eeb71d8ed0d54c67a0282cc6e1b2740010d",
+  "github_actions_run": 46310420220,
   "source_dirty": false,
-  "capture_run_sha256": "483b5c64183cf0349dc6731e3a71c170e539db85ad127288c9f48c87bfc644a0",
+  "capture_run_sha256": "493a1f7b55b657720aeae5d644b4cd2f09a6eb674dd52ad42861d697266eb067",
   "runtime": {
     "architecture": "x86_64",
     "environment": {
@@ -11,8 +11,8 @@
       "DISPLAY": ":99",
       "GITHUB_ACTIONS": "true",
       "GITHUB_RUN_ATTEMPT": "1",
-      "GITHUB_RUN_ID": "46301706067",
-      "GITHUB_SHA": "d4af845162531c93a06594b9dee03fb1dbfd12e0",
+      "GITHUB_RUN_ID": "46310420220",
+      "GITHUB_SHA": "84e10eeb71d8ed0d54c67a0282cc6e1b2740010d",
       "ImageOS": "ubuntu24",
       "ImageVersion": "20261122.23.1",
       "LIBGL_ALWAYS_SOFTWARE": "1",
@@ -40,7 +40,7 @@
     "profile": "debug",
     "release_bundle": false
   },
-  "binary_sha256": "b70965b8e7bb88eaf9044fb4199d34c2a653411e1b5e8221e4b30f167520b0a2",
+  "binary_sha256": "d5d5b77c75682f136d1a7f6747928c2065e45c84bbdc0a443e0be24c9034ea16",
   "fixture": {
     "file": "workspace-demo.zip",
     "generator": "scripts/generate_ui_fixture.py --images",
@@ -59,9 +59,9 @@
     {
       "file": "01-incomplete-download-alert.png",
       "scene": "45-open-failure-alert",
-      "metadata_sha256": "99561e25800350646a66b1ca7a45f4fe426838af08596f145b6e7dfcd9c4e607",
-      "sha256": "89e3845cad862a632591e583558c5608eb0f90006ff4cbba7d0d3d9f34db4ad7",
-      "process_id": 6544,
+      "metadata_sha256": "f51ebe6b525f635f3b355c2fa9a51f39c573cd5c665d26d39c95c458f014c306",
+      "sha256": "55aac557641b94c5bc317724e9e7c3fee64a2f4d048abd20d93a2074d42fad70",
+      "process_id": 6644,
       "capture_api": "X11 XGetImage of visible Openbox frame bounds; Pillow PNG encoding",
       "capture_kind": "native-window",
       "native_window_chrome": true,

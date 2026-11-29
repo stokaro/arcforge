@@ -1,0 +1,110 @@
+{
+  "target": "x86_64-pc-windows-msvc",
+  "source_commit": "84e10eeb71d8ed0d54c67a0282cc6e1b2740010d",
+  "github_actions_run": 46310420220,
+  "source_dirty": false,
+  "capture_run_sha256": "b02b5b13b3d9a16ba8ccab7f90fe88c90fc2776fcf1fc5d5809dd918d99eae23",
+  "runtime": {
+    "architecture": "x86_64",
+    "environment": {
+      "ARCFORGE_CAPTURE_DISPLAY": "GitHub-hosted native desktop session",
+      "ARCFORGE_CAPTURE_GL_DRIVER": "Mesa 26.3.1 llvmpipe; software OpenGL; CI-only WGL driver",
+      "ARCFORGE_CAPTURE_GL_LIBRARY_PATH": "D:\\a\\arcforge\\arcforge\\target\\x86_64-pc-windows-msvc\\debug\\opengl32.dll",
+      "ARCFORGE_CAPTURE_GL_LIBRARY_SHA256": "7b3235a70bf390d6b15cd3877fa63d3bd303117f162a329ce48f7af5068a4b3b",
+      "ARCFORGE_CAPTURE_GL_LICENSES": "Mesa component licenses (mostly MIT); LLVM Apache-2.0 WITH LLVM-exception",
+      "ARCFORGE_CAPTURE_GL_PACKAGE_SHA256": "08145a3717e0c1be0d97b74b53070f14eb39cb2f7de22f84fe20d1a581299c12",
+      "ARCFORGE_CAPTURE_GL_SOURCE_COMMIT": "73f7cfb6d2ec725d1c036c33eba62f420f87818e",
+      "GITHUB_ACTIONS": "true",
+      "GITHUB_RUN_ATTEMPT": "1",
+      "GITHUB_RUN_ID": "46310420220",
+      "GITHUB_SHA": "84e10eeb71d8ed0d54c67a0282cc6e1b2740010d",
+      "ImageOS": "win25-vs2026",
+      "ImageVersion": "20261123.321.1",
+      "RUNNER_ARCH": "X64",
+      "RUNNER_OS": "Windows"
+    },
+    "os": "windows",
+    "os_version": "Microsoft Windows [Version 10.0.26100.33828]",
+    "renderer": "production Glow backend; no offscreen or alternate renderer",
+    "window": "actual native eframe window with shared platform::native_options"
+  },
+  "build": {
+    "command": [
+      "cargo",
+      "build",
+      "--locked",
+      "--target",
+      "x86_64-pc-windows-msvc",
+      "-p",
+      "arcforge",
+      "--features",
+      "native-capture"
+    ],
+    "feature": "native-capture",
+    "profile": "debug",
+    "release_bundle": false
+  },
+  "binary_sha256": "d73804e298db66cd07481518651af27308743438b8b547fdc8f1ce9ac85e49c1",
+  "fixture": {
+    "file": "workspace-demo.zip",
+    "generator": "scripts/generate_ui_fixture.py --images",
+    "generator_sha256": "f08427b3389702f953b7bbf84c14dc37dfe1a82b982864f3897ac7290a157aec",
+    "original_content": true,
+    "sha256": "eef9fd6de48a3e465ab99dae9cdb5df13353e25056fe9365584d9e722d0da70e",
+    "unchanged_after_capture": true
+  },
+  "damaged_fixture": {
+    "damaged_entry": "Documents/Guide.txt",
+    "derived_from": "workspace-demo.zip",
+    "file": "Damaged.zip",
+    "inverted_byte_offset": 153,
+    "sha256": "64896cb8554546ebb52cf5eeea9ad63835190b4d4f93312977c87a35773713fa"
+  },
+  "scenes": [
+    {
+      "file": "01-damaged-entry-alert.png",
+      "scene": "46-test-damaged-alert",
+      "metadata_sha256": "edbac3a6bcfe070237d2337450b6d372ca37e73ee2c0d65f0cdf34dcb8ee7183",
+      "sha256": "27a620070c551c51302f66004764dcdd90948b2921e1f569862d93206e3a43fb",
+      "process_id": 2856,
+      "capture_api": "System.Drawing.Graphics.CopyFromScreen (SRCCOPY)",
+      "capture_kind": "native-window",
+      "native_window_chrome": true,
+      "window_role": "alert",
+      "dialog_backend": "TaskDialogIndirect",
+      "button_labels": [
+        "Select damaged entries",
+        "OK"
+      ],
+      "button_ids": [
+        100,
+        2
+      ],
+      "title": "ArcForge",
+      "window_class": "#32770",
+      "ownership_verified": true,
+      "cancellation": {
+        "method": "TDM_CLICK_BUTTON (verified Cancel button 2)",
+        "window_closed": true
+      },
+      "pixel_dimensions": [
+        367,
+        174
+      ],
+      "archive_open": true,
+      "archive_name": "Damaged.zip",
+      "test_failure": {
+        "actions": [
+          "Select damaged entries"
+        ],
+        "detail": "13 other entries are intact. A file extracted from a damaged entry is incomplete or wrong.",
+        "details": "Documents/Guide.txt: File is larger than its declared uncompressed size",
+        "dismiss": "OK",
+        "kind": "error",
+        "question": "“Damaged.zip” has a damaged entry."
+      },
+      "workspace_status": "Tested “Damaged.zip”: 1 damaged entry · 13 intact",
+      "theme": "light"
+    }
+  ]
+}
