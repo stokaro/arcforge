@@ -23,7 +23,10 @@ pub enum Command {
     RenameSelected,
     Undo,
     Redo,
+    Save,
     SaveAs,
+    /// Open the current archive from disk again.
+    ReopenArchive,
     FilenameEncoding,
     ConvertFilenamesToUtf8,
     ExportArchiveCsv,
@@ -60,7 +63,11 @@ pub struct State {
     pub can_rename: bool,
     pub can_undo: bool,
     pub can_redo: bool,
+    /// Save over the opened archive without a panel.
+    pub can_save: bool,
     pub can_save_as: bool,
+    /// Reopen the current archive from disk (asks before discarding edits).
+    pub can_reopen: bool,
     pub can_filename_encoding: bool,
     pub can_convert_filenames: bool,
     pub can_export_listing: bool,
@@ -92,7 +99,9 @@ impl Default for State {
             can_rename: false,
             can_undo: false,
             can_redo: false,
+            can_save: false,
             can_save_as: false,
+            can_reopen: false,
             can_filename_encoding: false,
             can_convert_filenames: false,
             can_export_listing: false,

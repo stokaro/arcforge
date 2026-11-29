@@ -4,7 +4,7 @@ use std::sync::atomic::{AtomicU64, Ordering};
 
 use arcforge_core::archive::{ArchiveLimits, EntryPreview, open_archive, reinterpret};
 
-use super::jobs::FolderTotals;
+use super::jobs::{FolderTotals, SaveDestination};
 use super::*;
 
 static NEXT_FIXTURE: AtomicU64 = AtomicU64::new(1);
@@ -620,7 +620,7 @@ fn zip64_workspace_exposes_reads_and_keeps_edit_commands_disabled() {
     workspace.select_row(0, egui::Modifiers::NONE);
     let state = workspace.toolbar_state();
     assert!(state.can_preview && state.can_extract_all && state.can_extract_selected);
-    assert!(!state.can_delete && !state.can_rename && !state.can_save_as);
+    assert!(!state.can_delete && !state.can_rename && !state.can_save_as && !state.can_save);
     workspace.dispatch_command(WorkspaceCommand::DeleteSelected, &context);
     workspace.dispatch_command(WorkspaceCommand::RenameSelected, &context);
     workspace.dispatch_command(WorkspaceCommand::SaveAs, &context);
@@ -690,7 +690,8 @@ fn editing_keeps_source_ids_and_guards_old_contents_until_save_as_succeeds() {
 
     let existing = fixture.directory.join("existing.zip");
     fs::write(&existing, b"other file").unwrap();
-    workspace.start_save_as(existing.clone(), &context);
+    // A file created after the native panel returned a free name is refused.
+    workspace.start_save(SaveDestination::NewFile(existing.clone()), &context);
     assert!(!workspace.toolbar_state().can_open);
     finish_job(&mut workspace);
     assert!(workspace.toolbar_state().dirty);
@@ -712,6 +713,132 @@ fn editing_keeps_source_ids_and_guards_old_contents_until_save_as_succeeds() {
     assert!(!workspace.toolbar_state().dirty);
     assert!(!workspace.toolbar_state().can_undo);
     assert_eq!(fs::read(&fixture.path).unwrap(), original);
+}
+
+/// Opens a two-entry archive and stages the deletion of `folder/drop.txt`.
+fn workspace_with_staged_deletion(fixture: &Fixture, context: &egui::Context) -> ArchiveWorkspace {
+    fs::write(
+        &fixture.path,
+        stored_zip_entries(&[(b"proof.txt", b"keep"), (b"drop.txt", b"drop")]),
+    )
+    .unwrap();
+    let mut workspace = ArchiveWorkspace::default();
+    workspace.open(fixture.path.clone(), context);
+    finish_job(&mut workspace);
+    let row = workspace
+        .rows
+        .iter()
+        .position(|row| row.entry == Some(1))
+        .unwrap();
+    workspace.select_row(row, egui::Modifiers::NONE);
+    workspace.dispatch_command(WorkspaceCommand::DeleteSelected, context);
+    finish_job(&mut workspace);
+    assert!(workspace.toolbar_state().dirty);
+    workspace
+}
+
+#[test]
+fn save_replaces_the_opened_archive_and_starts_a_clean_generation() {
+    let fixture = Fixture::new(b"unused.txt");
+    let context = egui::Context::default();
+    let mut workspace = workspace_with_staged_deletion(&fixture, &context);
+    let before = workspace.document.as_ref().unwrap().snapshot.id.clone();
+    let state = workspace.toolbar_state();
+    assert!(state.can_save && state.can_save_as);
+
+    workspace.dispatch_command(WorkspaceCommand::Save, &context);
+    assert!(
+        workspace.native_picker_request.is_none(),
+        "Save needs no panel"
+    );
+    // The save owns the document generation until its terminal result: no
+    // newer edit can start, so the clean state belongs to the saved edits.
+    let state = workspace.toolbar_state();
+    assert!(!state.can_open && !state.can_delete && !state.can_undo && !state.can_save);
+    workspace.dispatch_command(WorkspaceCommand::Undo, &context);
+    workspace.dispatch_command(WorkspaceCommand::Save, &context);
+    finish_job(&mut workspace);
+    assert!(workspace.error.is_none(), "{:?}", workspace.error);
+    let document = workspace.document.as_ref().unwrap();
+    assert_eq!(document.snapshot.path(), fixture.path);
+    assert_ne!(document.snapshot.id, before);
+    assert_eq!(document.snapshot.entries.len(), 1);
+    assert_eq!(document.snapshot.entries[0].name.display, "proof.txt");
+    let state = workspace.toolbar_state();
+    assert!(!state.dirty && !state.can_undo && !state.can_save);
+    assert_eq!(workspace.status, "Saved fixture.zip · 1 removed");
+
+    // The replacement is an ordinary archive that reopens with the same entry.
+    let reopened = fixture.document();
+    assert_eq!(reopened.snapshot.entries.len(), 1);
+    let staged: Vec<_> = fs::read_dir(&fixture.directory)
+        .unwrap()
+        .map(|entry| entry.unwrap().file_name())
+        .collect();
+    assert_eq!(staged, [std::ffi::OsString::from("fixture.zip")]);
+}
+
+#[test]
+fn save_as_replaces_a_name_the_native_panel_confirmed() {
+    let fixture = Fixture::new(b"unused.txt");
+    let context = egui::Context::default();
+    let mut workspace = workspace_with_staged_deletion(&fixture, &context);
+    let original = fs::read(&fixture.path).unwrap();
+    let existing = fixture.directory.join("existing.zip");
+    fs::write(&existing, b"older file").unwrap();
+
+    workspace.start_save_as(existing.clone(), &context);
+    finish_job(&mut workspace);
+    assert!(workspace.error.is_none(), "{:?}", workspace.error);
+    assert_eq!(
+        workspace.document.as_ref().unwrap().snapshot.path(),
+        existing
+    );
+    assert!(!workspace.toolbar_state().dirty);
+    assert_eq!(fs::read(&fixture.path).unwrap(), original);
+    assert_ne!(fs::read(&existing).unwrap(), b"older file");
+}
+
+#[test]
+fn a_source_changed_by_another_application_is_kept_and_edits_stay_staged() {
+    let fixture = Fixture::new(b"unused.txt");
+    let context = egui::Context::default();
+    let mut workspace = workspace_with_staged_deletion(&fixture, &context);
+    let other = stored_zip_entries(&[(b"other-application.txt", b"newer bytes")]);
+    fs::write(&fixture.path, &other).unwrap();
+
+    workspace.dispatch_command(WorkspaceCommand::Save, &context);
+    finish_job(&mut workspace);
+    assert!(workspace.source_changed);
+    assert_eq!(fs::read(&fixture.path).unwrap(), other);
+    let document = workspace.document.as_ref().unwrap();
+    assert_eq!(
+        document.edits.removed.len(),
+        1,
+        "staged edits are not discarded"
+    );
+    let state = workspace.toolbar_state();
+    assert!(state.dirty && !state.can_save && !state.can_save_as);
+
+    // Reopen asks before discarding the staged deletion, then reads the new file.
+    workspace.dispatch_command(WorkspaceCommand::ReopenArchive, &context);
+    assert!(matches!(
+        workspace.discard.take(),
+        Some(DiscardAction::Open(path)) if path == fixture.path
+    ));
+    workspace.open_document(fixture.path.clone(), &context);
+    finish_job(&mut workspace);
+    assert!(!workspace.source_changed);
+    let document = workspace.document.as_ref().unwrap();
+    assert_eq!(
+        document.snapshot.entries[0].name.display,
+        "other-application.txt"
+    );
+    let staged: Vec<_> = fs::read_dir(&fixture.directory)
+        .unwrap()
+        .map(|entry| entry.unwrap().file_name())
+        .collect();
+    assert_eq!(staged, [std::ffi::OsString::from("fixture.zip")]);
 }
 
 #[test]

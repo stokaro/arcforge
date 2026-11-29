@@ -89,7 +89,27 @@ Save and extraction have additional effects: bind each operation to its source s
 
 Current headless tests cover stale read/preview completions, newer requests, cancellation, close, interpretation/search state, exclusive extraction, and retained terminal reports. Extend this coverage to edit/undo and provider replacement when those operations are implemented. Assert that current state and unrelated files remain intact, including when completion and invalidation race.
 
-A staged edit uses original entry IDs and rebuilds the active view off-thread. A rename projects the effective name onto the view while retaining the source snapshot for verification and streaming. Undo and Redo move bounded rename or deletion batches between history stacks. Folder renames remap the selected folder, expanded paths and navigation history. Extraction expands the selection against the edited view and passes exact IDs to the core. Save As reserves the exclusive worker ticket through publication and reports its terminal result before the workspace adopts the clean saved snapshot. The writer shares the destination capability checks and CRC stream verifier with extraction. Its publication boundary and format limits are described in [the ZIP contract](zip-browser.md#staged-editing-and-save-as).
+A staged edit uses original entry IDs and rebuilds the active view off-thread. A rename projects the effective name onto the view while retaining the source snapshot for verification and streaming. Undo and Redo move bounded rename or deletion batches between history stacks. Folder renames remap the selected folder, expanded paths and navigation history. Extraction expands the selection against the edited view and passes exact IDs to the core. Save and Save As reserve the exclusive worker ticket through publication and report their terminal result before the workspace adopts the clean saved snapshot. The writer shares the destination capability checks and CRC stream verifier with extraction. Its publication boundary and format limits are described in [the ZIP contract](zip-browser.md#staged-editing-and-save-as).
+
+### Save transaction
+
+`save_archive` takes a `SaveTarget`: a new file, the opened source, or an existing file that the user confirmed. Every target uses the same staged, verified archive. A new file is published with an exclusive hard link. A replacement is published with one rename over the target, after checks for file type, link count, writability, ownership and an unchanged identity and stamp. The provider declares replacement as the separate `replace_archive` capability, so a provider that can only write copies keeps Save As and answers Save with the Save panel.
+
+```mermaid
+flowchart LR
+  A[Staged edits] --> B[Write private staging archive]
+  B --> C[Reopen and verify CRC]
+  C --> D{Source and target unchanged?}
+  D -- no --> E[Refuse; remove staging]
+  D -- yes --> F{Target}
+  F -- new file --> G[Exclusive hard link]
+  F -- replace --> H[Atomic rename over target]
+  H -- fails --> I[Keep verified output; report its path]
+  G --> J[Flush parent directory; warn on failure]
+  H --> J
+```
+
+The desktop passes a path from the native Save panel as a confirmed name: the panel already asked about an existing file. The CLI replaces a file only with `--overwrite` or `--in-place`. Before the staged archive is flushed, the transaction copies the replaced file's group, permission bits and extended attributes, and every save keeps the download mark (macOS quarantine, Windows `Zone.Identifier`) of the file it replaces or copies. A source changed by another application stops Save before the commit; the workspace keeps the staged edits, disables saving and offers Reopen. Reopen goes through the ordinary discard decision.
 
 Desktop opening takes an exact visible entry ID, plans it through the core extraction checks and streams it into a private temporary directory. The same exclusive worker ticket spans extraction and OS dispatch, keeping the temp directory alive through the terminal result. Before dispatch, errors and cancellation drop the temporary copy. After a successful dispatch, the application retains the copy beyond the lifetime of the document. macOS uses `/usr/bin/open`, Windows uses `ShellExecuteExW` through the `open` dependency, and Linux uses `gio open`. The launcher receives the absolute file path as a native argument.
 

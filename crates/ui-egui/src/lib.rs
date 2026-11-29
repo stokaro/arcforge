@@ -71,7 +71,10 @@ pub enum WorkspaceCommand {
     RenameSelected,
     Undo,
     Redo,
+    Save,
     SaveAs,
+    /// Reopen the current archive from disk; staged edits need a discard decision.
+    ReopenArchive,
     FilenameEncoding,
     ConvertFilenamesToUtf8,
     ExportListing {
@@ -106,7 +109,9 @@ pub struct ToolbarState {
     pub can_rename: bool,
     pub can_undo: bool,
     pub can_redo: bool,
+    pub can_save: bool,
     pub can_save_as: bool,
+    pub can_reopen: bool,
     pub can_filename_encoding: bool,
     pub can_convert_filenames: bool,
     pub can_export_listing: bool,
@@ -381,7 +386,12 @@ impl ArchiveWorkspace {
                     .document
                     .as_ref()
                     .is_some_and(|doc| doc.edits.can_redo()),
+            can_save: ready
+                && dirty
+                && supports(ArchiveCapability::SaveCopy)
+                && supports(ArchiveCapability::ReplaceArchive),
             can_save_as: ready && dirty && supports(ArchiveCapability::SaveCopy),
+            can_reopen: has_archive && idle,
             can_filename_encoding: ready && supports(ArchiveCapability::ReinterpretNames),
             can_convert_filenames: ready && supports(ArchiveCapability::ConvertFilenames),
             can_export_listing: ready && supports(ArchiveCapability::Info),
@@ -578,7 +588,9 @@ impl ArchiveWorkspace {
             WorkspaceCommand::Redo if self.toolbar_state().can_redo => {
                 self.edit(EditAction::Redo, context)
             }
+            WorkspaceCommand::Save => self.save(context),
             WorkspaceCommand::SaveAs => self.request_save_as(),
+            WorkspaceCommand::ReopenArchive => self.reopen(context),
             WorkspaceCommand::FilenameEncoding if self.toolbar_state().can_filename_encoding => {
                 self.begin_filename_review(
                     filename_review::ReviewPurpose::Interpretation,
@@ -918,8 +930,13 @@ impl ArchiveWorkspace {
         }
         if self.workspace_idle() && !self.native_toolbar_attached {
             let command_shift = egui::Modifiers::COMMAND | egui::Modifiers::SHIFT;
+            // Shift is matched first: a plain Command pattern also accepts Shift.
             if ui.input_mut(|input| input.consume_key(command_shift, egui::Key::S)) {
                 self.request_save_as();
+            } else if ui
+                .input_mut(|input| input.consume_key(egui::Modifiers::COMMAND, egui::Key::S))
+            {
+                self.save(ui.ctx());
             }
             if !ui.ctx().text_edit_focused() && !self.show_open_path && !self.extraction.open {
                 for (modifiers, key, action) in [
@@ -1163,17 +1180,19 @@ impl ArchiveWorkspace {
                 if error == ArchiveError::SourceChanged {
                     self.source_changed = true;
                 }
-                let cancelled = error == ArchiveError::Cancelled;
-                self.status = if cancelled {
-                    "Save cancelled. Your changes are still staged."
-                } else {
-                    "ZIP copy was not saved. Your changes are still staged."
+                self.status = match error {
+                    ArchiveError::Cancelled => "Save cancelled. Your changes are still staged.",
+                    ArchiveError::SaveNotPublished { .. } => {
+                        "The archive was not replaced. Your changes are still staged."
+                    }
+                    _ => "The archive was not saved. Your changes are still staged.",
                 }
                 .into();
                 self.error = match error {
-                    ArchiveError::Cancelled => None,
+                    // The source-changed banner explains the conflict and offers Reopen.
+                    ArchiveError::Cancelled | ArchiveError::SourceChanged => None,
                     ArchiveError::DestinationExists(_) => Some(
-                        "A file already exists at the selected destination. Choose a new filename."
+                        "A file already exists at the selected name. It appeared after the name was chosen; choose it again to replace it."
                             .into(),
                     ),
                     error => Some(error.to_string()),
@@ -2144,16 +2163,21 @@ impl ArchiveWorkspace {
                         toolbar_menu(ui, LineIcon::Extract, "Extract", ready, |ui| {
                             self.extract_menu(ui)
                         });
+                        let state = self.toolbar_state();
                         if toolbar_icon(
                             ui,
                             LineIcon::Save,
-                            "Save as a new ZIP",
-                            self.toolbar_state().can_save_as,
+                            if state.can_save {
+                                "Save changes to this archive"
+                            } else {
+                                "Save changes to a new ZIP"
+                            },
+                            state.can_save || state.can_save_as,
                             false,
                         )
                         .clicked()
                         {
-                            self.request_save_as();
+                            self.dispatch_command(WorkspaceCommand::Save, ui.ctx());
                         }
                         toolbar_icon(ui, LineIcon::Check, "Test — planned", false, false);
                         if wide {
@@ -2343,14 +2367,12 @@ impl ArchiveWorkspace {
         });
         if ui
             .add_enabled(
-                self.document.is_some() && idle,
-                egui::Button::new("Reopen source"),
+                self.toolbar_state().can_reopen,
+                egui::Button::new("Reopen Archive"),
             )
             .clicked()
         {
-            if let Some(document) = &self.document {
-                self.open(document.snapshot.path().to_path_buf(), ui.ctx());
-            }
+            self.dispatch_command(WorkspaceCommand::ReopenArchive, ui.ctx());
             ui.close();
         }
         if ui
@@ -2384,8 +2406,26 @@ impl ArchiveWorkspace {
                 ui.close();
             }
         }
+        let save_shortcut = if cfg!(target_os = "macos") {
+            ("⌘S", "⇧⌘S")
+        } else {
+            ("Ctrl+S", "Ctrl+Shift+S")
+        };
         if ui
-            .add_enabled(state.can_save_as, egui::Button::new("Save As…"))
+            .add_enabled(
+                state.can_save,
+                egui::Button::new("Save").shortcut_text(save_shortcut.0),
+            )
+            .clicked()
+        {
+            self.dispatch_command(WorkspaceCommand::Save, ui.ctx());
+            ui.close();
+        }
+        if ui
+            .add_enabled(
+                state.can_save_as,
+                egui::Button::new("Save As…").shortcut_text(save_shortcut.1),
+            )
             .clicked()
         {
             self.dispatch_command(WorkspaceCommand::SaveAs, ui.ctx());
@@ -2485,7 +2525,23 @@ impl ArchiveWorkspace {
                     ui.colored_label(ui.visuals().error_fg_color, escape_display(error));
                 }
                 if self.source_changed {
-                    ui.label("The source archive changed. Reopen it from the Archive menu.");
+                    ui.horizontal(|ui| {
+                        ui.label(
+                            "The archive changed on disk after it was opened. ArcForge did not overwrite it.",
+                        );
+                        if ui
+                            .add_enabled(
+                                self.toolbar_state().can_reopen,
+                                egui::Button::new("Reopen").small(),
+                            )
+                            .on_hover_text(
+                                "Open the current file from disk. Staged changes need a discard decision.",
+                            )
+                            .clicked()
+                        {
+                            self.dispatch_command(WorkspaceCommand::ReopenArchive, ui.ctx());
+                        }
+                    });
                 }
                 ui.horizontal(|ui| {
                     if self.current.is_some() {

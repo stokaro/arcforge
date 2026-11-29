@@ -9,9 +9,9 @@ use arcforge_core::archive::{
     ArchiveCapability, ArchiveEntry, ArchiveError, ArchiveLimits, ArchiveProperties,
     ArchiveSnapshot, CancellationToken, EditReport, EntryId, EntryPreview, ExtractionLimits,
     ExtractionProgress, ExtractionReport, ExtractionSelection, FilenamePolicy, ListingFormat,
-    ListingLimits, ListingReport, ListingRequest, RenameTarget, StreamLimits, archive_properties,
-    export_listing, extract_archive, open_archive, plan_rename_with_edits, preview_entry,
-    project_names, reinterpret, save_archive_copy,
+    ListingLimits, ListingReport, ListingRequest, RenameTarget, SaveTarget, StreamLimits,
+    archive_properties, export_listing, extract_archive, open_archive, plan_rename_with_edits,
+    preview_entry, project_names, reinterpret, save_archive,
 };
 
 use super::RowKey;
@@ -477,6 +477,18 @@ impl PreparedPreview {
     }
 }
 
+/// Where a background save publishes the verified archive.
+#[derive(Clone, Debug, Eq, PartialEq)]
+pub(super) enum SaveDestination {
+    /// Save over the opened archive.
+    ReplaceSource,
+    /// A path returned by the native Save panel. The panel asked before
+    /// returning an existing name, so an existing file is replaced.
+    Chosen(PathBuf),
+    /// A name that must not exist yet.
+    NewFile(PathBuf),
+}
+
 pub(super) enum Task {
     Filenames(super::filename_review::FilenameTask),
     ListingDetails {
@@ -529,7 +541,7 @@ pub(super) enum Task {
     },
     Save {
         document: Arc<PreparedDocument>,
-        destination: PathBuf,
+        destination: SaveDestination,
     },
     Extract {
         document: Arc<PreparedDocument>,
@@ -933,10 +945,23 @@ fn execute(
             document,
             destination,
         } => {
-            let saved = save_archive_copy(
+            let target = match destination {
+                SaveDestination::ReplaceSource => SaveTarget::ReplaceSource,
+                SaveDestination::NewFile(path) => SaveTarget::NewFile(path),
+                // The native Save panel asked before returning an existing
+                // name. Existence is checked here, when the save starts.
+                SaveDestination::Chosen(path) => match std::fs::symlink_metadata(path) {
+                    Ok(_) => SaveTarget::ReplaceExisting(path),
+                    Err(error) if error.kind() == std::io::ErrorKind::NotFound => {
+                        SaveTarget::NewFile(path)
+                    }
+                    Err(error) => return Err(error.into()),
+                },
+            };
+            let saved = save_archive(
                 &document.source,
                 document.edits.changes(),
-                destination,
+                target,
                 &StreamLimits::default(),
                 &request.cancel,
             )?;

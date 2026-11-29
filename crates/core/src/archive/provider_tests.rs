@@ -19,6 +19,7 @@ use std::time::Duration;
 use super::*;
 
 mod local_name_evidence;
+mod replacement;
 
 static NEXT_TEMP: AtomicU64 = AtomicU64::new(0);
 

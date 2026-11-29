@@ -7,11 +7,11 @@ use std::time::{SystemTime, UNIX_EPOCH};
 use arcforge_core::archive::{
     ArchiveEdits, ArchiveError, ArchiveSnapshot, CancellationToken, FilenameDecisionLimits,
     FilenameDecisionScope, FilenameEncoding, FilenameProfile, FilenameProfileError, NameState,
-    StreamLimits, escape_display, plan_utf8_conversion, preview_filename_policy, save_archive_copy,
+    StreamLimits, escape_display, plan_utf8_conversion, preview_filename_policy, save_archive,
     write_filename_profile,
 };
 
-use super::{ArchiveOptions, Output, archive_error, json_output};
+use super::{ArchiveOptions, Output, archive_error, json_output, save_error, saved_text};
 
 pub(super) fn preview(
     snapshot: ArchiveSnapshot,
@@ -201,17 +201,14 @@ pub(super) fn convert(
         text.push_str("No output was created. Reuse the same policy and metadata revision with --output to save a UTF-8 copy.\n");
         return Output { code: 0, text };
     }
-    let result = save_archive_copy(
+    let result = save_archive(
         snapshot,
         ArchiveEdits {
             removed: &removed,
             renamed: &renamed,
             utf8: &plan.conversions,
         },
-        options
-            .output
-            .as_deref()
-            .expect("validated UTF-8 copy output"),
+        options.save_target(),
         &StreamLimits::default(),
         cancel,
     );
@@ -221,15 +218,40 @@ pub(super) fn convert(
         })),
         Ok(saved) => Output {
             code: 0,
-            text: format!(
-                "Saved {} ({} filename representations converted, {} records retained). CRC32 verified for retained payloads.\n",
-                escape_display(&saved.report.destination),
-                saved.report.entries_converted,
-                saved.report.entries_retained
+            text: saved_text(
+                format!(
+                    "Saved {} ({} filename representations converted, {} records retained). CRC32 verified for retained payloads.",
+                    escape_display(&saved.report.destination),
+                    saved.report.entries_converted,
+                    saved.report.entries_retained
+                ),
+                &saved.report,
             ),
         },
-        Err(error) => operation_error(snapshot, error, options.json),
+        Err(error) => save_operation_error(snapshot, error, options.json),
     }
+}
+
+/// A save command's error. Filename decisions keep their structured options;
+/// every JSON error states whether anything was published.
+pub(super) fn save_operation_error(
+    snapshot: &ArchiveSnapshot,
+    error: ArchiveError,
+    json: bool,
+) -> Output {
+    if !matches!(error, ArchiveError::FilenameEncodingRequired(_)) {
+        return save_error(error, json);
+    }
+    let mut output = operation_error(snapshot, error, json);
+    if !json {
+        output
+            .text
+            .push_str("arcforge-cli: no archive was replaced or created.\n");
+    } else if let Ok(mut value) = serde_json::from_str::<serde_json::Value>(&output.text) {
+        value["data"]["outcome"] = serde_json::json!("unchanged");
+        output.text = format!("{value}\n");
+    }
+    output
 }
 
 pub(super) fn profile_error(error: FilenameProfileError, json: bool) -> Output {

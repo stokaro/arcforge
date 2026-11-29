@@ -14,11 +14,12 @@ use sha2::{Digest, Sha256};
 use super::super::destination::{DestinationParent, directory_identity, private_directory_builder};
 use super::super::{
     ArchiveEdits, ArchiveError, ArchiveLimits, CancellationToken, EditReport, FilenameChoice,
-    FilenameEncoding, FilenamePolicy, NameCandidateId, NameState, ProviderSource, StreamLimits,
-    WrittenArchive,
+    FilenameEncoding, FilenamePolicy, NameCandidateId, NameState, ProviderSource, Publication,
+    StreamLimits, WrittenArchive,
 };
 #[cfg(test)]
 use super::super::{EntryId, Renames, Utf8Conversions};
+use super::file_metadata;
 use super::headers::invalid;
 use super::representation::{self, CommentWrite, NameWrite, SerializedRepresentation};
 use super::stream::{begin_zip_stream, check_streamable};
@@ -76,17 +77,55 @@ pub(in crate::archive) fn rewrite_edits_for_test(
         policy,
         edits,
         destination,
+        Publication::NewFile,
         limits,
         cancel,
         before_publish,
     )
 }
 
+/// Run a replacing or new-file save with a hook immediately before commit.
+#[cfg(test)]
+pub(in crate::archive) fn rewrite_publication_for_test(
+    source: &Path,
+    removed: &BTreeSet<EntryId>,
+    destination: &Path,
+    publication: Publication,
+    limits: &StreamLimits,
+    cancel: &CancellationToken,
+    before_publish: impl FnOnce(),
+) -> Result<WrittenArchive, ArchiveError> {
+    let policy = FilenamePolicy::default();
+    let opened = read_zip(
+        ProviderSource::open(source)?,
+        &policy,
+        &ArchiveLimits::default(),
+        cancel,
+        None,
+    )?;
+    rewrite(
+        &opened.source,
+        &policy,
+        ArchiveEdits {
+            removed,
+            renamed: &Renames::new(),
+            utf8: &Utf8Conversions::new(),
+        },
+        destination,
+        publication,
+        limits,
+        cancel,
+        before_publish,
+    )
+}
+
+#[allow(clippy::too_many_arguments)] // One transaction; test builds add a hook.
 pub(super) fn rewrite(
     source: &SourceState,
     original_policy: &FilenamePolicy,
     edits: ArchiveEdits<'_>,
     destination: &Path,
+    publication: Publication,
     limits: &StreamLimits,
     cancel: &CancellationToken,
     #[cfg(test)] before_publish: impl FnOnce(),
@@ -121,13 +160,18 @@ pub(super) fn rewrite(
     }
     let target = DestinationParent::open(
         destination,
-        "choose a new ZIP filename under an existing parent",
+        "choose a ZIP filename under an existing parent",
     )?;
-    match target.parent.symlink_metadata(&target.leaf) {
-        Ok(_) => return Err(target.exists_error()),
-        Err(error) if error.kind() == io::ErrorKind::NotFound => {}
-        Err(error) => return Err(error.into()),
-    }
+    let existing = if publication == Publication::NewFile {
+        match target.parent.symlink_metadata(&target.leaf) {
+            Ok(_) => return Err(target.exists_error()),
+            Err(error) if error.kind() == io::ErrorKind::NotFound => {}
+            Err(error) => return Err(error.into()),
+        }
+        None
+    } else {
+        Some(ExistingTarget::inspect(&target, source, publication)?)
+    };
     let read_limits = ArchiveLimits {
         max_read_bytes: limits.max_read_bytes,
         operation_timeout: limits.operation_timeout,
@@ -200,7 +244,7 @@ pub(super) fn rewrite(
     }
     check_source_identity(&reader, &source.path, &source.identity, &source.stamp)?;
 
-    let staging = StagingZip::new(&target)?;
+    let mut staging = StagingZip::new(&target)?;
     let mut options = OpenOptions::new();
     options.read(true).write(true).create_new(true);
     #[cfg(unix)]
@@ -210,6 +254,9 @@ pub(super) fn rewrite(
     }
     let file = staging.directory.open_with(STAGED_FILE, &options)?;
     let identity = Handle::from_file(file.try_clone()?.into_std())?;
+    if let Some(existing) = &existing {
+        existing.check_owner(&file.try_clone()?.into_std().metadata()?, &target)?;
+    }
     let mut writer = BufWriter::new(file);
     let mut directory_offset = 0_u64;
     let mut new_offsets = vec![None; regions.len()];
@@ -305,6 +352,21 @@ pub(super) fn rewrite(
         &source.footer.comment,
     )?;
     writer.flush()?;
+    let staged_path = staging.path();
+    let metadata_warnings = match &existing {
+        Some(existing) => existing.preserve_metadata(writer.get_ref(), &staged_path, &target)?,
+        None => {
+            let staged = writer.get_ref().try_clone()?.into_std();
+            file_metadata::copy_download_mark(
+                source.identity.as_file(),
+                &source.path,
+                &staged,
+                &staged_path,
+            )
+            .map_err(|error| ArchiveError::Io(error.to_string()))?;
+            Vec::new()
+        }
+    };
     writer.get_ref().sync_all()?;
     let bytes_written = writer.get_ref().metadata()?.len();
     drop(writer);
@@ -369,9 +431,22 @@ pub(super) fn rewrite(
     if Handle::from_file(staged)? != identity || stamp != saved.source.stamp {
         return Err(ArchiveError::DestinationChanged);
     }
+    if let Some(existing) = &existing {
+        existing.verify_unchanged(&target)?;
+    }
     saved.source.path.clone_from(&target.path);
     reader.check()?;
-    staging.publish()?;
+    if existing.is_some() {
+        staging.replace(&identity)?;
+    } else {
+        staging.publish()?;
+    }
+    let mut post_commit_warnings = metadata_warnings;
+    if let Err(error) = target.sync_parent() {
+        post_commit_warnings.push(format!(
+            "the new archive is published, but flushing its folder entry failed: {error}"
+        ));
+    }
     // The file is published. A late cancel cannot undo the result.
     // Where possible, keep the verified identity through the published name.
     // A Windows handle opened through the staging link can delay its removal.
@@ -384,12 +459,17 @@ pub(super) fn rewrite(
     Ok(WrittenArchive {
         report: EditReport {
             destination: saved.source.path.to_string_lossy().into_owned(),
+            publication: match &existing {
+                Some(existing) if existing.is_source => Publication::ReplaceSource,
+                _ => publication,
+            },
             entries_removed: removed.len(),
             entries_renamed: renamed_count,
             entries_converted: converted_count,
             entries_retained: usize::from(count),
             bytes_written,
             retained_crc32_verified: true,
+            post_commit_warnings,
         },
         metadata_revision: hex(&saved.source.metadata_revision),
         contents: saved.contents,
@@ -508,6 +588,8 @@ fn write_footer(
 struct StagingZip<'a> {
     directory: Dir,
     identity: Handle,
+    // A verified output whose publication failed stays for recovery.
+    retained: bool,
     // Fields drop in declaration order. Windows denies directory removal
     // until both capability handles to this directory have closed.
     cleanup: StagingLocation<'a>,
@@ -534,6 +616,7 @@ impl<'a> StagingZip<'a> {
         Ok(Self {
             directory,
             identity,
+            retained: false,
             cleanup: StagingLocation {
                 target,
                 leaf,
@@ -570,10 +653,264 @@ impl<'a> StagingZip<'a> {
                 }
             })
     }
+
+    /// Atomically rename the verified output over the existing destination.
+    /// The previous file is never unlinked first. A failed rename keeps the
+    /// verified output and reports where it is.
+    fn replace(&mut self, staged: &Handle) -> Result<(), ArchiveError> {
+        let target = self.cleanup.target;
+        #[cfg(test)]
+        if let Some(error) = take_replace_failure() {
+            return Err(self.retain(&error));
+        }
+        let Err(error) = self
+            .directory
+            .rename(STAGED_FILE, &target.parent, &target.leaf)
+        else {
+            return Ok(());
+        };
+        // A network file system can report an error for a rename that took
+        // effect. Then the name already holds the verified archive.
+        let mut read = OpenOptions::new();
+        read.read(true).follow(FollowSymlinks::No);
+        if let Ok(file) = target.parent.open_with(&target.leaf, &read)
+            && Handle::from_file(file.into_std()).is_ok_and(|published| &published == staged)
+        {
+            return Ok(());
+        }
+        Err(self.retain(&error))
+    }
+
+    fn retain(&mut self, error: &io::Error) -> ArchiveError {
+        self.retained = true;
+        ArchiveError::SaveNotPublished {
+            reason: format!("replacing the destination failed: {error}"),
+            recovery_path: self.path().to_string_lossy().into_owned(),
+        }
+    }
+}
+
+#[cfg(test)]
+thread_local! {
+    static REPLACE_FAILURE: std::cell::Cell<Option<io::ErrorKind>> =
+        const { std::cell::Cell::new(None) };
+}
+
+/// Make the next replacement on this thread fail after full verification.
+#[cfg(test)]
+pub(in crate::archive) fn fail_next_replace(kind: io::ErrorKind) {
+    REPLACE_FAILURE.with(|failure| failure.set(Some(kind)));
+}
+
+#[cfg(test)]
+fn take_replace_failure() -> Option<io::Error> {
+    REPLACE_FAILURE
+        .with(std::cell::Cell::take)
+        .map(|kind| io::Error::new(kind, "injected replacement failure"))
+}
+
+/// The regular file a replacing save will atomically supersede.
+struct ExistingTarget {
+    identity: Handle,
+    stamp: SourceStamp,
+    #[cfg(unix)]
+    mode: u32,
+    #[cfg(unix)]
+    uid: u32,
+    #[cfg(unix)]
+    gid: u32,
+    is_source: bool,
+}
+
+impl ExistingTarget {
+    fn inspect(
+        target: &DestinationParent,
+        source: &SourceState,
+        publication: Publication,
+    ) -> Result<Self, ArchiveError> {
+        let display = || target.path.to_string_lossy().into_owned();
+        let not_writable = |reason: &str| ArchiveError::DestinationNotWritable {
+            path: display(),
+            reason: reason.into(),
+        };
+        let metadata = match target.parent.symlink_metadata(&target.leaf) {
+            Ok(metadata) => metadata,
+            Err(error) if error.kind() == io::ErrorKind::NotFound => {
+                return Err(if publication == Publication::ReplaceSource {
+                    ArchiveError::SourceChanged
+                } else {
+                    ArchiveError::InvalidDestination(
+                        "the file chosen for replacement no longer exists; choose the destination again"
+                            .into(),
+                    )
+                });
+            }
+            Err(error) => return Err(error.into()),
+        };
+        if metadata.file_type().is_symlink() {
+            return Err(ArchiveError::Unsupported(
+                "the destination is a symbolic link; ArcForge replaces only regular files, so save to the link's target or choose another name"
+                    .into(),
+            ));
+        }
+        if !metadata.is_file() {
+            return Err(ArchiveError::InvalidDestination(
+                "the destination exists but is not a regular file".into(),
+            ));
+        }
+        if metadata.permissions().readonly() {
+            return Err(not_writable("the file is marked read-only"));
+        }
+        // Opening for writing without truncation proves this user may change
+        // the file now. No byte of the existing file is written.
+        let mut options = OpenOptions::new();
+        options.write(true).follow(FollowSymlinks::No);
+        // A FIFO swapped in after the check above must not block the worker.
+        #[cfg(unix)]
+        {
+            use cap_std::fs::OpenOptionsExt;
+            options.custom_flags(rustix::fs::OFlags::NONBLOCK.bits() as i32);
+        }
+        let file = target
+            .parent
+            .open_with(&target.leaf, &options)
+            .map_err(|error| match error.kind() {
+                io::ErrorKind::PermissionDenied => {
+                    not_writable("you do not have permission to change the file")
+                }
+                io::ErrorKind::ReadOnlyFilesystem => not_writable("the volume is read-only"),
+                // ERROR_SHARING_VIOLATION and ERROR_LOCK_VIOLATION.
+                _ if cfg!(windows) && matches!(error.raw_os_error(), Some(32 | 33)) => {
+                    not_writable("another application has the file open")
+                }
+                _ => error.into(),
+            })?;
+        let opened = file.metadata()?;
+        if !opened.is_file() {
+            return Err(ArchiveError::InvalidDestination(
+                "the destination exists but is not a regular file".into(),
+            ));
+        }
+        let links = cap_fs_ext::MetadataExt::nlink(&opened);
+        if links > 1 {
+            return Err(not_writable(&format!(
+                "the file has {links} hard links, and replacing it would separate them; save a copy instead"
+            )));
+        }
+        let file = file.into_std();
+        let std_metadata = file.metadata()?;
+        let identity = Handle::from_file(file)?;
+        let is_source = identity == source.identity;
+        if publication == Publication::ReplaceSource && !is_source {
+            return Err(ArchiveError::SourceChanged);
+        }
+        Ok(Self {
+            identity,
+            #[cfg(unix)]
+            uid: std::os::unix::fs::MetadataExt::uid(&std_metadata),
+            #[cfg(unix)]
+            mode: std::os::unix::fs::MetadataExt::mode(&std_metadata),
+            #[cfg(unix)]
+            gid: std::os::unix::fs::MetadataExt::gid(&std_metadata),
+            stamp: SourceStamp::from_metadata(std_metadata)?,
+            is_source,
+        })
+    }
+
+    /// Replacement creates a new file owned by this process. Refuse instead of
+    /// silently transferring another user's file to the current user.
+    fn check_owner(
+        &self,
+        staged: &std::fs::Metadata,
+        target: &DestinationParent,
+    ) -> Result<(), ArchiveError> {
+        #[cfg(unix)]
+        if std::os::unix::fs::MetadataExt::uid(staged) != self.uid {
+            return Err(ArchiveError::DestinationNotWritable {
+                path: target.path.to_string_lossy().into_owned(),
+                reason: "the file belongs to another user, and replacing it would change its owner"
+                    .into(),
+            });
+        }
+        #[cfg(not(unix))]
+        let _ = (staged, target);
+        Ok(())
+    }
+
+    /// Carry the replaced file's group, read/write/execute bits, extended
+    /// attributes (POSIX ACLs on Linux) and download mark to the new file.
+    /// Returns what could not be kept; losing the download mark is an error.
+    fn preserve_metadata(
+        &self,
+        staged: &cap_std::fs::File,
+        staged_path: &Path,
+        target: &DestinationParent,
+    ) -> Result<Vec<String>, ArchiveError> {
+        let mut warnings = Vec::new();
+        let staged_std = staged.try_clone()?.into_std();
+        #[cfg(unix)]
+        {
+            use std::os::unix::fs::{MetadataExt, PermissionsExt};
+            if staged_std.metadata()?.gid() != self.gid
+                && let Err(error) = std::os::unix::fs::fchown(&staged_std, None, Some(self.gid))
+            {
+                warnings.push(format!(
+                    "the replaced file's group could not be kept ({error}); the file now has your default group"
+                ));
+            }
+            // After fchown, which may clear special bits.
+            staged_std.set_permissions(std::fs::Permissions::from_mode(self.mode & 0o777))?;
+        }
+        let not_kept = file_metadata::copy_from_replaced(
+            self.identity.as_file(),
+            &target.path,
+            &staged_std,
+            staged_path,
+        )
+        .map_err(|error| ArchiveError::DestinationNotWritable {
+            path: target.path.to_string_lossy().into_owned(),
+            reason: error.to_string(),
+        })?;
+        if !not_kept.is_empty() {
+            warnings.push(format!(
+                "these extended attributes of the replaced file were not kept: {}",
+                not_kept.join(", ")
+            ));
+        }
+        Ok(warnings)
+    }
+
+    /// Detect another application's write or replacement since planning.
+    fn verify_unchanged(&self, target: &DestinationParent) -> Result<(), ArchiveError> {
+        target.verify_parent()?;
+        let mut read = OpenOptions::new();
+        read.read(true).follow(FollowSymlinks::No);
+        let current = target
+            .parent
+            .open_with(&target.leaf, &read)
+            .map_err(|_| self.changed())?
+            .into_std();
+        let stamp = SourceStamp::from_metadata(current.metadata()?).map_err(|_| self.changed())?;
+        if stamp != self.stamp || Handle::from_file(current)? != self.identity {
+            return Err(self.changed());
+        }
+        Ok(())
+    }
+
+    fn changed(&self) -> ArchiveError {
+        if self.is_source {
+            ArchiveError::SourceChanged
+        } else {
+            ArchiveError::DestinationChanged
+        }
+    }
 }
 
 impl Drop for StagingZip<'_> {
     fn drop(&mut self) {
+        if self.retained {
+            return;
+        }
         let _ = self.directory.remove_file(STAGED_FILE);
         self.cleanup.remove_on_drop = self.verify().is_ok();
     }

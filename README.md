@@ -2,7 +2,7 @@
 
 A cross-platform archive-manager project written in Rust, with **BetterZip 6 look and feel as a mandatory target**. [OpenZip](https://github.com/burakgon/openzip-mac) supplies fallback UX/implementation references where BetterZip evidence is unclear; MIT-covered reuse retains attribution.
 
-ArcForge supports ZIP/ZIP64 browsing, bounded previews and extraction. Classic ZIP supports staged rename and deletion with Undo, Redo and Save As in the desktop. The desktop and headless CLI share filename interpretation, streaming extraction, and the verified ZIP copy writer. See the [ZIP contracts](docs/zip-browser.md) and [implementation epic](https://github.com/stokaro/arcforge/issues/1).
+ArcForge supports ZIP/ZIP64 browsing, bounded previews and extraction. Classic ZIP supports staged rename and deletion with Undo, Redo, Save and Save As in the desktop. The desktop and headless CLI share filename interpretation, streaming extraction, and the verified ZIP save transaction. See the [ZIP contracts](docs/zip-browser.md) and [implementation epic](https://github.com/stokaro/arcforge/issues/1).
 
 ## Run and build
 
@@ -35,7 +35,7 @@ cargo xtask package
 - Bounded text/hex previews of complete Stored/Deflate entries up to 256 KiB, with CRC32 verification. Archive reads, filename reinterpretation, search preparation, and previews run on one cancellable worker outside the UI thread.
 - Double-click a file to open a verified temporary copy in the system's default application. [ZIP file-opening behavior](docs/zip-browser.md#open-a-file-in-the-default-app)
 - Selected/all Stored/Deflate extraction into a new directory, with portable name/collision checks, bounded streaming, CRC verification, cancellation, and an explicit report of completed and partial output. Existing destinations are never merged or overwritten.
-- Rename or delete entries in classic ZIP, undo or redo staged changes, and use Save As to create a verified ZIP at a new filename.
+- Rename or delete entries in classic ZIP, undo or redo staged changes, then Save over the opened archive or use Save As for another name. Both verify the new ZIP before it replaces anything.
 - Filename evidence and manual archive/per-entry interpretation controls, including explicit recovery and strict CP850. GUI and CLI share an [explicit codec registry](docs/filename-codecs.md). Reinterpretation preserves source bytes and entry identity.
 - Shared archive/selection properties and explicit CSV or escaped-text [listing export](docs/archive-listings.md), with exact entry IDs, source validation and no overwrite of existing output.
 - A bounded, UI-independent [native preview hierarchy model](docs/native-preview-model.md), retaining duplicate records and accurate hidden-item totals. Quick Look and Explorer adapters remain separate work.
@@ -43,7 +43,7 @@ cargo xtask package
 - CLI command discovery, capability diagnostics, listing, previews, extraction, deletion, rename and scoped listing export. The CLI also checks entry integrity, computes and verifies entry SHA-256 digests, and streams a CSV listing. [CLI contracts](docs/zip-browser.md#cli-use)
 - Rust build orchestration, enforced dependency boundaries, portable packaging, and a six-target native CI matrix.
 
-`doctor --json` reports compiled capabilities per format variant. `info ARCHIVE --json` reports the provider and operations for that archive. ZIP64 supports browsing and extraction. Classic ZIP also supports staged delete, rename and Save As. Creating new archives, adding and replacing entries, and saving in place remain in the M1 roadmap. [Provider architecture](docs/architecture.md#shared-operations) · [Filename encoding roadmap](https://github.com/stokaro/arcforge/issues/7)
+`doctor --json` reports compiled capabilities per format variant. `info ARCHIVE --json` reports the provider and operations for that archive. ZIP64 supports browsing and extraction. Classic ZIP also supports staged delete, rename, Save and Save As (`replace_archive` and `save_copy`). Creating new archives and adding or replacing entries remain in the M1 roadmap. [Provider architecture](docs/architecture.md#shared-operations) · [Filename encoding roadmap](https://github.com/stokaro/arcforge/issues/7)
 
 ## Workspace
 

@@ -9,9 +9,9 @@ use arcforge_core::archive::{
     CancellationToken, CommentChoice, EntryId, ExtractionLimits, ExtractionReport,
     ExtractionSelection, ExtractionStatus, FilenameChoice, FilenameEncoding, FilenamePolicy,
     IntegrityFailure, IntegrityMode, ListingFormat, ListingLimits, ListingRequest, ListingScope,
-    NameCandidateId, NameState, RenameTarget, StreamLimits, archive_properties, entry_properties,
-    escape_display, export_listing, extract_archive, inspect_archive, open_archive, plan_rename,
-    preview_entry, save_archive_copy, save_without_entries, supports_zip_removal,
+    NameCandidateId, NameState, Publication, RenameTarget, SaveTarget, StreamLimits,
+    archive_properties, entry_properties, escape_display, export_listing, extract_archive,
+    inspect_archive, open_archive, plan_rename, preview_entry, save_archive, supports_zip_removal,
 };
 use arcforge_core::{
     ArchiveOperation, Availability, Command, CommandError, CommandResult, diagnostics, execute,
@@ -30,11 +30,11 @@ Usage: arcforge-cli <command> [arguments]
   preview ZIP --entry ID     Read a small Stored/Deflate entry and verify its CRC
   filename-preview ZIP [--entry ID]   Review a filename policy without applying edits
   filename-profile ZIP --output FILE  Export an explicit metadata-bound filename profile
-  convert-filenames ZIP --output ZIP [--entry ID]   Save an explicit UTF-8 copy
+  convert-filenames ZIP (--output ZIP | --in-place) [--entry ID]   Save explicit UTF-8 names
   convert-filenames ZIP --dry-run [--entry ID]      Review the complete conversion plan
   extract ZIP --output DIR   Extract all entries into a new directory
-  delete ZIP --entry ID --output ZIP   Save a new classic ZIP without selected records
-  rename ZIP (--entry ID | --folder PATH) --name BASENAME --output ZIP
+  delete ZIP --entry ID (--output ZIP | --in-place)   Save a classic ZIP without selected records
+  rename ZIP (--entry ID | --folder PATH) --name BASENAME (--output ZIP | --in-place)
   test ZIP [--entry ID]       Verify all or selected entries by fully reading their data
   hash ZIP --entry ID         Compute SHA-256 over an entry's uncompressed bytes
 
@@ -60,6 +60,9 @@ Options:
   --comment-recovery        Override comment declarations using --comment-encoding
   --dry-run                 Return conversion effects without creating a ZIP
   --output PATH              New extraction directory, ZIP copy or listing; parent must exist
+  --overwrite                With --output, replace that ZIP atomically if it exists, or
+                             create it (delete, rename, convert-filenames)
+  --in-place                 Atomically replace the source ZIP instead of writing --output
   --max-bytes BYTES          Preview limit: 1..1048576 (default 262144)
   --                         End options; use before an option-like archive path
 
@@ -216,6 +219,7 @@ struct ArchiveOptions {
     filename_profile: Option<PathBuf>,
     comment_choice: CommentChoice,
     dry_run: bool,
+    publication: Publication,
 }
 
 fn archive_options(
@@ -239,6 +243,8 @@ fn archive_options(
     let mut policy_supplied = false;
     let mut comment_choice = CommentChoice::default();
     let mut dry_run = false;
+    let mut in_place = false;
+    let mut overwrite = false;
     let mut seen = BTreeSet::new();
     let mut positional = false;
     let mut args = args.iter();
@@ -271,6 +277,14 @@ fn archive_options(
             }
             if option == "--dry-run" {
                 dry_run = true;
+                continue;
+            }
+            if option == "--in-place" {
+                in_place = true;
+                continue;
+            }
+            if option == "--overwrite" {
+                overwrite = true;
                 continue;
             }
             if matches!(
@@ -416,6 +430,32 @@ fn archive_options(
     let path = path
         .filter(|path| !path.as_os_str().is_empty())
         .ok_or("an archive path is required")?;
+    let saves = matches!(
+        operation,
+        ArchiveOperation::Delete | ArchiveOperation::Rename | ArchiveOperation::ConvertFilenames
+    );
+    if (in_place || overwrite) && !saves {
+        return Err(
+            "--in-place and --overwrite are delete, rename and convert-filenames options".into(),
+        );
+    }
+    if in_place && (output.is_some() || overwrite) {
+        return Err("--in-place replaces the source archive and cannot be combined with --output or --overwrite".into());
+    }
+    if overwrite && output.is_none() {
+        return Err("--overwrite requires --output".into());
+    }
+    if in_place && dry_run {
+        return Err("--dry-run creates no output and cannot be combined with --in-place".into());
+    }
+    let publication = if in_place {
+        Publication::ReplaceSource
+    } else if overwrite {
+        Publication::ReplaceExisting
+    } else {
+        Publication::NewFile
+    };
+    let save_target_given = output.is_some() || in_place;
     if csv && (json || operation != ArchiveOperation::List) {
         return Err("--csv is a list option and cannot be combined with --json".into());
     }
@@ -429,17 +469,18 @@ fn archive_options(
         ArchiveOperation::Extract if output.is_none() => {
             return Err("extract requires --output with a new directory path".into());
         }
-        ArchiveOperation::Delete if output.is_none() || entries.is_empty() => {
+        ArchiveOperation::Delete if !save_target_given || entries.is_empty() => {
             return Err(
-                "delete requires at least one --entry ID and --output with a new ZIP path".into(),
+                "delete requires at least one --entry ID and --output with a new ZIP path, or --in-place".into(),
             );
         }
         ArchiveOperation::FilenameProfile if output.is_none() => {
             return Err("filename-profile requires --output with a new file path".into());
         }
-        ArchiveOperation::ConvertFilenames if output.is_none() && !dry_run => {
+        ArchiveOperation::ConvertFilenames if !save_target_given && !dry_run => {
             return Err(
-                "convert-filenames requires --output with a new ZIP path, or --dry-run".into(),
+                "convert-filenames requires --output with a new ZIP path, --in-place, or --dry-run"
+                    .into(),
             );
         }
         ArchiveOperation::List | ArchiveOperation::FilenameProfile if !entries.is_empty() => {
@@ -459,10 +500,10 @@ fn archive_options(
             let single_folder =
                 entries.is_empty() && folder.as_ref().is_some_and(|path| !path.is_empty());
             if !(single_entry || single_folder)
-                || output.is_none()
+                || !save_target_given
                 || name.as_ref().is_none_or(String::is_empty)
             {
-                return Err("rename requires one --entry ID or --folder PATH, --name BASENAME and --output ZIP".into());
+                return Err("rename requires one --entry ID or --folder PATH, --name BASENAME and --output ZIP or --in-place".into());
             }
         }
         _ => {}
@@ -537,6 +578,7 @@ fn archive_options(
         filename_profile,
         comment_choice,
         dry_run,
+        publication,
     })
 }
 
@@ -801,28 +843,40 @@ fn archive_operation(
             )
         }
         ArchiveOperation::Delete => {
-            let removed = options.entries.into_iter().collect();
-            let path = options.output.as_deref().expect("validated ZIP output");
-            match save_without_entries(&snapshot, &removed, path, &StreamLimits::default(), &cancel)
-            {
+            let removed: BTreeSet<EntryId> = options.entries.iter().copied().collect();
+            let result = save_archive(
+                &snapshot,
+                ArchiveEdits {
+                    removed: &removed,
+                    renamed: &Default::default(),
+                    utf8: &Default::default(),
+                },
+                options.save_target(),
+                &StreamLimits::default(),
+                &cancel,
+            );
+            match result {
                 Ok(saved) if options.json => {
                     json_output(&serde_json::json!({"kind":"delete","data":saved.report}))
                 }
                 Ok(saved) => Output {
                     code: 0,
-                    text: format!(
-                        "Saved {} ({} removed, {} retained).{}\n",
-                        escape_display(&saved.report.destination),
-                        saved.report.entries_removed,
-                        saved.report.entries_retained,
-                        if saved.report.retained_crc32_verified {
-                            " CRC32 verified."
-                        } else {
-                            ""
-                        },
+                    text: saved_text(
+                        format!(
+                            "Saved {} ({} removed, {} retained).{}",
+                            escape_display(&saved.report.destination),
+                            saved.report.entries_removed,
+                            saved.report.entries_retained,
+                            if saved.report.retained_crc32_verified {
+                                " CRC32 verified."
+                            } else {
+                                ""
+                            },
+                        ),
+                        &saved.report,
                     ),
                 },
-                Err(error) => archive_error(error, options.json),
+                Err(error) => save_error(error, options.json),
             }
         }
         ArchiveOperation::Rename => {
@@ -839,14 +893,14 @@ fn archive_operation(
                 &cancel,
             )
             .and_then(|renamed| {
-                save_archive_copy(
+                save_archive(
                     &snapshot,
                     ArchiveEdits {
                         removed: &removed,
                         renamed: &renamed,
                         utf8: &Default::default(),
                     },
-                    options.output.as_deref().expect("validated ZIP output"),
+                    options.save_target(),
                     &StreamLimits::default(),
                     &cancel,
                 )
@@ -857,18 +911,23 @@ fn archive_operation(
                 }
                 Ok(saved) => Output {
                     code: 0,
-                    text: format!(
-                        "Saved {} ({} renamed).{}\n",
-                        escape_display(&saved.report.destination),
-                        saved.report.entries_renamed,
-                        if saved.report.retained_crc32_verified {
-                            " CRC32 verified."
-                        } else {
-                            ""
-                        },
+                    text: saved_text(
+                        format!(
+                            "Saved {} ({} renamed).{}",
+                            escape_display(&saved.report.destination),
+                            saved.report.entries_renamed,
+                            if saved.report.retained_crc32_verified {
+                                " CRC32 verified."
+                            } else {
+                                ""
+                            },
+                        ),
+                        &saved.report,
                     ),
                 },
-                Err(error) => filename_commands::operation_error(&snapshot, error, options.json),
+                Err(error) => {
+                    filename_commands::save_operation_error(&snapshot, error, options.json)
+                }
             }
         }
         _ => command_error(CommandError::NotImplemented(operation.name())),
@@ -1149,6 +1208,73 @@ fn json_output(value: &impl serde::Serialize) -> Output {
             code: 1,
             text: format!("arcforge-cli: serialization failed: {error}\n"),
         },
+    }
+}
+
+impl ArchiveOptions {
+    /// The validated destination of delete, rename and convert-filenames.
+    fn save_target(&self) -> SaveTarget<'_> {
+        match self.publication {
+            Publication::ReplaceSource => SaveTarget::ReplaceSource,
+            Publication::ReplaceExisting => {
+                let output = self.output.as_deref().expect("validated ZIP output");
+                // --overwrite creates a missing file, like a confirmed name
+                // from a Save panel. Exclusive creation still refuses a race.
+                match std::fs::symlink_metadata(output) {
+                    Err(error) if error.kind() == std::io::ErrorKind::NotFound => {
+                        SaveTarget::NewFile(output)
+                    }
+                    _ => SaveTarget::ReplaceExisting(output),
+                }
+            }
+            Publication::NewFile => {
+                SaveTarget::NewFile(self.output.as_deref().expect("validated ZIP output"))
+            }
+        }
+    }
+}
+
+/// Classify a save failure for scripts. Every error returned before the
+/// commit point leaves the source and any existing destination unchanged; a
+/// verified output that could not be published remains at `recovery_path`.
+fn save_outcome(error: &ArchiveError) -> &'static str {
+    match error {
+        ArchiveError::SaveNotPublished { .. } => "recoverable",
+        _ => "unchanged",
+    }
+}
+
+/// A successful save's text report, followed by any warning about the
+/// published file.
+pub(crate) fn saved_text(summary: String, report: &arcforge_core::archive::EditReport) -> String {
+    let mut text = summary;
+    text.push('\n');
+    for warning in &report.post_commit_warnings {
+        text.push_str(&format!("Warning: {}\n", escape_display(warning)));
+    }
+    text
+}
+
+fn save_error(error: ArchiveError, json: bool) -> Output {
+    if !json {
+        let mut output = archive_error(error.clone(), false);
+        if save_outcome(&error) == "unchanged" {
+            output
+                .text
+                .push_str("arcforge-cli: no archive was replaced or created.\n");
+        }
+        return output;
+    }
+    Output {
+        code: 4,
+        text: format!(
+            "{}\n",
+            serde_json::json!({"kind":"error","data":{
+                "exit_code":4,
+                "error":error,
+                "outcome":save_outcome(&error),
+            }})
+        ),
     }
 }
 

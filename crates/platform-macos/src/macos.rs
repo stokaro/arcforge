@@ -70,6 +70,8 @@ enum Action {
     ExportSelectionText,
     FilenameEncoding,
     ConvertFilenamesToUtf8,
+    Save,
+    Reopen,
 }
 
 impl Action {
@@ -112,6 +114,8 @@ impl Action {
             34 => Self::ExportSelectionText,
             35 => Self::FilenameEncoding,
             36 => Self::ConvertFilenamesToUtf8,
+            37 => Self::Save,
+            38 => Self::Reopen,
             _ => return None,
         })
     }
@@ -128,7 +132,10 @@ impl Action {
             Self::Rename => state.can_rename,
             Self::Undo => state.can_undo,
             Self::Redo => state.can_redo,
+            // A copy-only provider answers Save with the Save panel.
+            Self::Save => state.can_save || state.can_save_as,
             Self::SaveAs => state.can_save_as,
+            Self::Reopen => state.can_reopen,
             Self::FilenameEncoding => state.can_filename_encoding,
             Self::ConvertFilenamesToUtf8 => state.can_convert_filenames,
             Self::ExportArchiveCsv
@@ -168,7 +175,9 @@ impl Action {
             Self::Rename => Command::RenameSelected,
             Self::Undo => Command::Undo,
             Self::Redo => Command::Redo,
+            Self::Save => Command::Save,
             Self::SaveAs => Command::SaveAs,
+            Self::Reopen => Command::ReopenArchive,
             Self::FilenameEncoding => Command::FilenameEncoding,
             Self::ConvertFilenamesToUtf8 => Command::ConvertFilenamesToUtf8,
             Self::ExportArchiveCsv => Command::ExportArchiveCsv,
@@ -360,7 +369,7 @@ impl ShellTarget {
                 "Archive",
                 &[
                     self.extract_item(),
-                    self.button("save", "Save As", "doc.zipper", Action::SaveAs),
+                    self.button("save", "Save", "doc.zipper", Action::Save),
                     self.button("test", "Test", "checkmark.square", Action::Test),
                     self.button("move", "Move", "arrow.right.square", Action::Unavailable),
                 ],
@@ -660,10 +669,11 @@ fn build_menus(target: &ShellTarget) -> (Retained<NSMenu>, Retained<NSMenu>) {
     let selected = target.add_menu_item(&file, "Extract Selected…", "r", Action::ExtractSelected);
     selected
         .setKeyEquivalentModifierMask(NSEventModifierFlags::Command | NSEventModifierFlags::Shift);
-    target.add_menu_item(&file, "Save", "s", Action::Unavailable);
+    target.add_menu_item(&file, "Save", "s", Action::Save);
     let save_as = target.add_menu_item(&file, "Save As…", "s", Action::SaveAs);
     save_as
         .setKeyEquivalentModifierMask(NSEventModifierFlags::Command | NSEventModifierFlags::Shift);
+    target.add_menu_item(&file, "Reopen Archive", "", Action::Reopen);
     let listing = new_menu(mtm, "Export Listing");
     for (title, csv, text) in [
         (
