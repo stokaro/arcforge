@@ -1019,11 +1019,12 @@ impl ArchiveWorkspace {
             .clone()
             .filter(|document| document.snapshot.path() == target)
         else {
-            if self.error.is_some() || self.source_changed {
+            // The previous scene ends in a source conflict, so only an error
+            // from opening the fixture stops this one.
+            if let Some(error) = &self.error {
                 return Err(format!(
-                    "{}: could not open the demo fixture: {:?}",
-                    Scene::ArchiveComment.name(),
-                    self.error
+                    "{}: could not open the demo fixture: {error}",
+                    Scene::ArchiveComment.name()
                 ));
             }
             if self.transition.is_some() {
