@@ -51,20 +51,25 @@ pub(crate) fn run(options: Options) -> ExitCode {
             // The observer has captured a native menu once it acknowledges
             // the scene that opened it; the menu then closes as dismissed.
             // The check is bound to that scene, so an acknowledgement left
-            // from an earlier scene does not close a later menu.
+            // from an earlier scene does not close a later menu. It also
+            // closes the menu once the session moves on or finishes, so a
+            // failed run is not held open by AppKit's menu tracking.
             let current_scene = std::rc::Rc::new(std::cell::Cell::new(0));
             let mut native_shell = crate::platform::NativeShell::default();
             native_shell.set_context_menu_dismiss({
                 let current_scene = std::rc::Rc::clone(&current_scene);
                 let directory = options.directory.clone();
                 std::rc::Rc::new(move || -> Box<dyn Fn() -> bool> {
+                    let opened = current_scene.get();
                     let acknowledged = Scene::ALL
-                        .get(current_scene.get())
+                        .get(opened)
                         .map(|scene| directory.join(format!("{}.continue", scene.name())));
+                    let current_scene = std::rc::Rc::clone(&current_scene);
                     Box::new(move || {
-                        acknowledged
-                            .as_ref()
-                            .is_some_and(|path| path.try_exists().unwrap_or(false))
+                        current_scene.get() != opened
+                            || acknowledged
+                                .as_ref()
+                                .is_some_and(|path| path.try_exists().unwrap_or(false))
                     })
                 })
             });
@@ -138,6 +143,9 @@ pub(crate) struct Session {
     saved_copy: PathBuf,
     entry_menu_click_sent: bool,
     background_menu_click_sent: bool,
+    /// Scene 40: the file it right-clicks once the first file is selected,
+    /// and whether the click was sent.
+    unselected_menu_row: Option<(String, bool)>,
     rename_input_sent: bool,
     /// Where the move drag is held; the button is released there after the
     /// drag scene is saved.
@@ -196,6 +204,7 @@ impl Session {
             saved_copy,
             entry_menu_click_sent: false,
             background_menu_click_sent: false,
+            unselected_menu_row: None,
             rename_input_sent: false,
             move_drop_position: None,
             encoding_clicks: 0,
@@ -275,7 +284,7 @@ impl Session {
                     }
                     if matches!(
                         Scene::ALL[self.scene_index],
-                        Scene::EntryMenu | Scene::BackgroundMenu
+                        Scene::EntryMenu | Scene::BackgroundMenu | Scene::UnselectedRowMenu
                     ) {
                         // A native menu closes through the shell's dismiss
                         // check once the scene is acknowledged.
@@ -319,7 +328,19 @@ impl Session {
             context.request_repaint_after(Duration::from_millis(25));
             return;
         }
-        let ready = match workspace.prepare_native_capture(scene, context, &self.saved_copy) {
+        // A menu scene is ready only with the menu its own click opened: a
+        // native menu from the previous scene closes asynchronously.
+        let menu_clicked = match scene {
+            Scene::EntryMenu => self.entry_menu_click_sent,
+            Scene::BackgroundMenu => self.background_menu_click_sent,
+            Scene::UnselectedRowMenu => matches!(self.unselected_menu_row, Some((_, true))),
+            _ => true,
+        };
+        let prepared = match workspace.prepare_native_capture(scene, context, &self.saved_copy) {
+            Ok(Some(_)) if !menu_clicked => Ok(None),
+            prepared => prepared,
+        };
+        let ready = match prepared {
             Ok(Some(ready)) => ready,
             Ok(None) => {
                 if self.pending_input.is_empty()
@@ -368,6 +389,7 @@ impl Session {
                 }
                 if scene == Scene::EntryMenu
                     && !self.entry_menu_click_sent
+                    && !workspace.capture_menu_pending()
                     && let Some(pos) = workspace.capture_entry_menu_position()
                 {
                     self.entry_menu_click_sent = true;
@@ -376,10 +398,34 @@ impl Session {
                 if scene == Scene::BackgroundMenu
                     && !self.background_menu_click_sent
                     && workspace.capture_idle()
+                    && !workspace.capture_menu_pending()
                     && let Some(pos) = workspace.capture_background_menu_position()
                 {
                     self.background_menu_click_sent = true;
                     self.queue_click(pos, egui::PointerButton::Secondary);
+                }
+                if scene == Scene::UnselectedRowMenu
+                    && workspace.capture_idle()
+                    && !workspace.capture_menu_pending()
+                {
+                    match &mut self.unselected_menu_row {
+                        None => {
+                            if let Some((selected, clicked)) = workspace.capture_file_rows()
+                                && workspace.capture_select_row_path(&selected)
+                            {
+                                self.unselected_menu_row = Some((clicked, false));
+                            }
+                        }
+                        Some((clicked, sent)) if !*sent => {
+                            // After the selection's preview has settled, so
+                            // the rows take the click.
+                            if let Some(pos) = workspace.capture_row_center(clicked) {
+                                *sent = true;
+                                self.queue_click(pos, egui::PointerButton::Secondary);
+                            }
+                        }
+                        Some(_) => {}
+                    }
                 }
                 if scene == Scene::Cp850Fallback
                     && self.encoding_clicks < 2
@@ -620,6 +666,8 @@ impl Session {
             *outcome = Some(result);
         }
         self.phase = Phase::Finished;
+        // Closes a native menu that is still open.
+        self.current_scene.set(usize::MAX);
         self.panel_to_cancel = self.panel_window_id.take();
         self.alert_to_cancel = self.alert_window_id.take();
         context.send_viewport_cmd(egui::ViewportCommand::Close);
@@ -872,11 +920,19 @@ fn scene_metadata(
             value["workspace_status"] = json!(copies.status);
             value["workspace_error"] = json!(copies.error);
         }
-        ReadyScene::BackgroundMenu(menu) => {
+        ReadyScene::BackgroundMenu(menu) | ReadyScene::UnselectedRowMenu(menu) => {
+            let key = if matches!(ready, ReadyScene::BackgroundMenu(_)) {
+                "background_context_menu"
+            } else {
+                "unselected_row_context_menu"
+            };
             value["archive_open"] = json!(true);
             value["snapshot_id"] = json!(menu.snapshot_id);
             value["selection_count"] = json!(menu.selection_count);
-            value["background_context_menu"] = json!({
+            value["selected_paths"] = json!(menu.selected_paths);
+            value["menu_anchor_path"] = json!(menu.anchor_path);
+            value["menu_target_path"] = json!(menu.target_path);
+            value[key] = json!({
                 "presentation": if menu.native { "native" } else { "drawn" },
                 "items": menu.items,
             });

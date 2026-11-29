@@ -375,7 +375,7 @@ fn open_all(workspace: &mut ArchiveWorkspace, context: &egui::Context) {
     }
 }
 
-fn three_entry_workspace(
+pub(super) fn three_entry_workspace(
     fixture: &Fixture,
     context: &egui::Context,
     entries: &[(&[u8], &[u8])],

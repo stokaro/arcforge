@@ -1,10 +1,9 @@
 {
   "target": "x86_64-pc-windows-msvc",
-  "source_commit": "d44ba0cb1b652a0484af89b8009fa7e0cdf24eb7",
+  "source_commit": "33e56bc00f13e1e3e4daa804407fed39989dc972",
+  "github_actions_run": 46274737507,
   "source_dirty": false,
-  "github_actions_run": 46153692964,
-  "capture_run_sha256": "93802d66833086a5a00cd6fb87c5940df60957929889ae43cf748d4008c681eb",
-  "scene_metadata_sha256": "81c4e382784e4b2e27b1a790931e1dfb1acf787e682414b4fa5817b117d69c39",
+  "capture_run_sha256": "c085e17807f256919b4a7ec1304a57704d3f87d7cb294729cb01ba781f90be2f",
   "runtime": {
     "architecture": "x86_64",
     "environment": {
@@ -17,8 +16,8 @@
       "ARCFORGE_CAPTURE_GL_SOURCE_COMMIT": "73f7cfb6d2ec725d1c036c33eba62f420f87818e",
       "GITHUB_ACTIONS": "true",
       "GITHUB_RUN_ATTEMPT": "1",
-      "GITHUB_RUN_ID": "46153692964",
-      "GITHUB_SHA": "d44ba0cb1b652a0484af89b8009fa7e0cdf24eb7",
+      "GITHUB_RUN_ID": "46274737507",
+      "GITHUB_SHA": "33e56bc00f13e1e3e4daa804407fed39989dc972",
       "ImageOS": "win25-vs2026",
       "ImageVersion": "20261123.321.1",
       "RUNNER_ARCH": "X64",
@@ -45,7 +44,7 @@
     "profile": "debug",
     "release_bundle": false
   },
-  "binary_sha256": "eb962e1abdd89030e3f0c6aa49b0a3b4150e05841c67b09a1276dc112862fbc6",
+  "binary_sha256": "80b4f0a77a32012a4f4e8af5fd57e3b8936bf7589e127c5a6afed5f126118408",
   "fixture": {
     "file": "workspace-demo.zip",
     "generator": "scripts/generate_ui_fixture.py --images",
@@ -54,56 +53,625 @@
     "sha256": "eef9fd6de48a3e465ab99dae9cdb5df13353e25056fe9365584d9e722d0da70e",
     "unchanged_after_capture": true
   },
-  "scene": {
-    "file": "01-context-menu.png",
-    "source_scene": "11-entry-context-menu",
-    "capture_kind": "native application client area",
-    "sha256": "909c812158456ba228b076238ec8a4753e4261a067619f5c91d1f2de063e1917",
-    "pixel_dimensions": [
-      1024,
-      768
-    ],
-    "scale": 1.0,
-    "theme": "light",
-    "process_id": 8332,
-    "viewport": {
-      "focused": true,
-      "inner_rect_points": [
-        112.0,
-        135.0,
-        1024.0,
-        768.0
+  "scenes": [
+    {
+      "file": "01-row-menu-client.png",
+      "scene": "11-entry-context-menu",
+      "capture_kind": "native application client area",
+      "metadata_sha256": "97aeb8898ee85a873ff688dbc94755c2b0280f6489e8d315bc7b7a2dfcf72eef",
+      "sha256": "5d0320511c233175ae267c38f9e219b8af5565289e5282e122d208f59cd384f6",
+      "pixel_dimensions": [
+        1024,
+        768
       ],
-      "minimized": false,
-      "native_pixels_per_point": 1.0,
-      "occluded": null,
-      "outer_rect_points": [
-        104.0,
-        104.0,
-        1040.0,
-        807.0
-      ]
-    },
-    "fonts": {
-      "regular": {
-        "embedded": false,
-        "face_index": 0,
-        "font_name": "Segoe UI",
-        "source_path": "C:\\Windows\\Fonts\\segoeui.ttf",
-        "variation_coordinates": [],
-        "weight": 400.0
+      "scale": 1.0,
+      "theme": "light",
+      "selected_entry_name": "Documents/Guide.txt",
+      "window_title": "workspace-demo.zip - ArcForge",
+      "fonts": {
+        "monospace": {
+          "embedded": false,
+          "face_index": 0,
+          "font_name": "Consolas",
+          "source_path": "C:\\Windows\\Fonts\\consola.ttf",
+          "variation_coordinates": [],
+          "weight": 400.0
+        },
+        "regular": {
+          "embedded": false,
+          "face_index": 0,
+          "font_name": "Segoe UI",
+          "source_path": "C:\\Windows\\Fonts\\segoeui.ttf",
+          "variation_coordinates": [],
+          "weight": 400.0
+        },
+        "semibold": {
+          "embedded": false,
+          "face_index": 0,
+          "font_name": "Segoe UI Semibold",
+          "source_path": "C:\\Windows\\Fonts\\seguisb.ttf",
+          "variation_coordinates": [],
+          "weight": 600.0
+        }
       },
-      "semibold": {
-        "embedded": false,
-        "face_index": 0,
-        "font_name": "Segoe UI Semibold",
-        "source_path": "C:\\Windows\\Fonts\\seguisb.ttf",
-        "variation_coordinates": [],
-        "weight": 600.0
+      "viewport": {
+        "focused": true,
+        "inner_rect_points": [
+          112.0,
+          135.0,
+          1024.0,
+          768.0
+        ],
+        "minimized": false,
+        "native_pixels_per_point": 1.0,
+        "occluded": null,
+        "outer_rect_points": [
+          104.0,
+          104.0,
+          1040.0,
+          807.0
+        ]
+      },
+      "process_id": 2096,
+      "type_metrics": {
+        "body": 12.0,
+        "header": 12.0,
+        "heading": 15.0,
+        "indent": 16.0,
+        "list_icon": 16.0,
+        "list_row": 24.0,
+        "mono": 13.0,
+        "section": 12.0,
+        "sidebar_icon": 16.0,
+        "sidebar_row": 28.0,
+        "small": 11.0,
+        "title": 20.0
+      },
+      "text_subpixel_binning": false,
+      "pixels_per_point": 1.0
+    },
+    {
+      "file": "01-row-menu.png",
+      "scene": "11-entry-context-menu",
+      "capture_kind": "native context menu window",
+      "metadata_sha256": "97aeb8898ee85a873ff688dbc94755c2b0280f6489e8d315bc7b7a2dfcf72eef",
+      "sha256": "54f401da3689a27908aa2a15f1fcda70bfb1bfd8a7f5ff76c6a1e7470a2ba2ba",
+      "pixel_dimensions": [
+        211,
+        271
+      ],
+      "scale": 1.0,
+      "theme": "light",
+      "selected_entry_name": "Documents/Guide.txt",
+      "window_title": "workspace-demo.zip - ArcForge",
+      "fonts": {
+        "monospace": {
+          "embedded": false,
+          "face_index": 0,
+          "font_name": "Consolas",
+          "source_path": "C:\\Windows\\Fonts\\consola.ttf",
+          "variation_coordinates": [],
+          "weight": 400.0
+        },
+        "regular": {
+          "embedded": false,
+          "face_index": 0,
+          "font_name": "Segoe UI",
+          "source_path": "C:\\Windows\\Fonts\\segoeui.ttf",
+          "variation_coordinates": [],
+          "weight": 400.0
+        },
+        "semibold": {
+          "embedded": false,
+          "face_index": 0,
+          "font_name": "Segoe UI Semibold",
+          "source_path": "C:\\Windows\\Fonts\\seguisb.ttf",
+          "variation_coordinates": [],
+          "weight": 600.0
+        }
+      },
+      "viewport": {
+        "focused": true,
+        "inner_rect_points": [
+          112.0,
+          135.0,
+          1024.0,
+          768.0
+        ],
+        "minimized": false,
+        "native_pixels_per_point": 1.0,
+        "occluded": null,
+        "outer_rect_points": [
+          104.0,
+          104.0,
+          1040.0,
+          807.0
+        ]
+      },
+      "process_id": 2096,
+      "type_metrics": {
+        "body": 12.0,
+        "header": 12.0,
+        "heading": 15.0,
+        "indent": 16.0,
+        "list_icon": 16.0,
+        "list_row": 24.0,
+        "mono": 13.0,
+        "section": 12.0,
+        "sidebar_icon": 16.0,
+        "sidebar_row": 28.0,
+        "small": 11.0,
+        "title": 20.0
+      },
+      "text_subpixel_binning": false,
+      "pixels_per_point": 1.0,
+      "native_menu": {
+        "app_process_id": 2096,
+        "bounds": {
+          "height": 271,
+          "width": 211,
+          "x": 547,
+          "y": 347
+        },
+        "bounds_api": "GetWindowRect",
+        "capture_api": "System.Drawing.Graphics.CopyFromScreen (SRCCOPY)",
+        "capture_kind": "native-window",
+        "capture_mode": "desktop-copy",
+        "dismissal": "the application closes the menu with EndMenu after the scene is acknowledged",
+        "dpi": 96,
+        "dpi_awareness": "per-monitor-v2",
+        "helper": "scripts/capture_windows_menu.ps1",
+        "item_inspection": "UI Automation (ControlType.MenuItem Name, IsEnabled)",
+        "menu_backend": "TrackPopupMenuEx",
+        "menu_items": [
+          "Open in Default App",
+          "Preview",
+          "Extract Selected…",
+          "Rename…",
+          "New Folder",
+          "Cut",
+          "Copy",
+          "Paste",
+          "Delete Selected",
+          "Properties"
+        ],
+        "menu_items_enabled": [
+          true,
+          true,
+          true,
+          true,
+          true,
+          true,
+          true,
+          false,
+          true,
+          true
+        ],
+        "occlusion_check": "verified-nine-points",
+        "os": "windows",
+        "ownership_verified": true,
+        "pixel_dimensions": [
+          211,
+          271
+        ],
+        "process_id": 2096,
+        "status": "captured",
+        "window_class": "#32768",
+        "window_id": 196978,
+        "window_role": "context-menu"
       }
     },
-    "selected_entry": "Documents/Guide.txt",
-    "entry_context_menu_open": true,
-    "rendered_frames_after_ready": 2
-  }
+    {
+      "file": "02-folder-menu-client.png",
+      "scene": "39-background-context-menu",
+      "capture_kind": "native application client area",
+      "metadata_sha256": "deda7110182b16d34fe00b479110a9e2028638009a0c54c057a86163ba0671b3",
+      "sha256": "99efe16d90f6ad96cd665a426e901e0a0403bc865fa2957c981b12e497336c36",
+      "pixel_dimensions": [
+        1024,
+        768
+      ],
+      "scale": 1.0,
+      "theme": "light",
+      "workspace_status": "4 visible rows · 15 archive entries",
+      "window_title": "*workspace-demo.zip - ArcForge",
+      "workspace_error": null,
+      "fonts": {
+        "monospace": {
+          "embedded": false,
+          "face_index": 0,
+          "font_name": "Consolas",
+          "source_path": "C:\\Windows\\Fonts\\consola.ttf",
+          "variation_coordinates": [],
+          "weight": 400.0
+        },
+        "regular": {
+          "embedded": false,
+          "face_index": 0,
+          "font_name": "Segoe UI",
+          "source_path": "C:\\Windows\\Fonts\\segoeui.ttf",
+          "variation_coordinates": [],
+          "weight": 400.0
+        },
+        "semibold": {
+          "embedded": false,
+          "face_index": 0,
+          "font_name": "Segoe UI Semibold",
+          "source_path": "C:\\Windows\\Fonts\\seguisb.ttf",
+          "variation_coordinates": [],
+          "weight": 600.0
+        }
+      },
+      "viewport": {
+        "focused": true,
+        "inner_rect_points": [
+          112.0,
+          135.0,
+          1024.0,
+          768.0
+        ],
+        "minimized": false,
+        "native_pixels_per_point": 1.0,
+        "occluded": null,
+        "outer_rect_points": [
+          104.0,
+          104.0,
+          1040.0,
+          807.0
+        ]
+      },
+      "process_id": 2096,
+      "type_metrics": {
+        "body": 12.0,
+        "header": 12.0,
+        "heading": 15.0,
+        "indent": 16.0,
+        "list_icon": 16.0,
+        "list_row": 24.0,
+        "mono": 13.0,
+        "section": 12.0,
+        "sidebar_icon": 16.0,
+        "sidebar_row": 28.0,
+        "small": 11.0,
+        "title": 20.0
+      },
+      "text_subpixel_binning": false,
+      "pixels_per_point": 1.0
+    },
+    {
+      "file": "02-folder-menu.png",
+      "scene": "39-background-context-menu",
+      "capture_kind": "native context menu window",
+      "metadata_sha256": "deda7110182b16d34fe00b479110a9e2028638009a0c54c057a86163ba0671b3",
+      "sha256": "412e06f24e7693c1d575e137a7f9fc7a2633dc5bcb76119072b14c7d84a08458",
+      "pixel_dimensions": [
+        159,
+        187
+      ],
+      "scale": 1.0,
+      "theme": "light",
+      "workspace_status": "4 visible rows · 15 archive entries",
+      "window_title": "*workspace-demo.zip - ArcForge",
+      "workspace_error": null,
+      "fonts": {
+        "monospace": {
+          "embedded": false,
+          "face_index": 0,
+          "font_name": "Consolas",
+          "source_path": "C:\\Windows\\Fonts\\consola.ttf",
+          "variation_coordinates": [],
+          "weight": 400.0
+        },
+        "regular": {
+          "embedded": false,
+          "face_index": 0,
+          "font_name": "Segoe UI",
+          "source_path": "C:\\Windows\\Fonts\\segoeui.ttf",
+          "variation_coordinates": [],
+          "weight": 400.0
+        },
+        "semibold": {
+          "embedded": false,
+          "face_index": 0,
+          "font_name": "Segoe UI Semibold",
+          "source_path": "C:\\Windows\\Fonts\\seguisb.ttf",
+          "variation_coordinates": [],
+          "weight": 600.0
+        }
+      },
+      "viewport": {
+        "focused": true,
+        "inner_rect_points": [
+          112.0,
+          135.0,
+          1024.0,
+          768.0
+        ],
+        "minimized": false,
+        "native_pixels_per_point": 1.0,
+        "occluded": null,
+        "outer_rect_points": [
+          104.0,
+          104.0,
+          1040.0,
+          807.0
+        ]
+      },
+      "process_id": 2096,
+      "type_metrics": {
+        "body": 12.0,
+        "header": 12.0,
+        "heading": 15.0,
+        "indent": 16.0,
+        "list_icon": 16.0,
+        "list_row": 24.0,
+        "mono": 13.0,
+        "section": 12.0,
+        "sidebar_icon": 16.0,
+        "sidebar_row": 28.0,
+        "small": 11.0,
+        "title": 20.0
+      },
+      "text_subpixel_binning": false,
+      "pixels_per_point": 1.0,
+      "native_menu": {
+        "app_process_id": 2096,
+        "bounds": {
+          "height": 187,
+          "width": 159,
+          "x": 502,
+          "y": 431
+        },
+        "bounds_api": "GetWindowRect",
+        "capture_api": "System.Drawing.Graphics.CopyFromScreen (SRCCOPY)",
+        "capture_kind": "native-window",
+        "capture_mode": "desktop-copy",
+        "dismissal": "the application closes the menu with EndMenu after the scene is acknowledged",
+        "dpi": 96,
+        "dpi_awareness": "per-monitor-v2",
+        "helper": "scripts/capture_windows_menu.ps1",
+        "item_inspection": "UI Automation (ControlType.MenuItem Name, IsEnabled)",
+        "menu_backend": "TrackPopupMenuEx",
+        "menu_items": [
+          "New Folder",
+          "Paste",
+          "Extract All…",
+          "Select All",
+          "as Outline",
+          "as List",
+          "Properties"
+        ],
+        "menu_items_enabled": [
+          true,
+          true,
+          true,
+          true,
+          true,
+          true,
+          true
+        ],
+        "occlusion_check": "verified-nine-points",
+        "os": "windows",
+        "ownership_verified": true,
+        "pixel_dimensions": [
+          159,
+          187
+        ],
+        "process_id": 2096,
+        "status": "captured",
+        "window_class": "#32768",
+        "window_id": 393744,
+        "window_role": "context-menu"
+      }
+    },
+    {
+      "file": "03-unselected-row-client.png",
+      "scene": "40-unselected-row-menu",
+      "capture_kind": "native application client area",
+      "metadata_sha256": "554e228dc4db2c158a8eb07d3dcb4e070a6e2cca316f422f3cd432d7a998163f",
+      "sha256": "d53547047f0c371bddeb96cec63122c18dd0cc8bfc4bf9cf2991951e92de9e41",
+      "pixel_dimensions": [
+        1024,
+        768
+      ],
+      "scale": 1.0,
+      "theme": "light",
+      "workspace_status": "4 visible rows · 15 archive entries",
+      "window_title": "*workspace-demo.zip - ArcForge",
+      "workspace_error": null,
+      "fonts": {
+        "monospace": {
+          "embedded": false,
+          "face_index": 0,
+          "font_name": "Consolas",
+          "source_path": "C:\\Windows\\Fonts\\consola.ttf",
+          "variation_coordinates": [],
+          "weight": 400.0
+        },
+        "regular": {
+          "embedded": false,
+          "face_index": 0,
+          "font_name": "Segoe UI",
+          "source_path": "C:\\Windows\\Fonts\\segoeui.ttf",
+          "variation_coordinates": [],
+          "weight": 400.0
+        },
+        "semibold": {
+          "embedded": false,
+          "face_index": 0,
+          "font_name": "Segoe UI Semibold",
+          "source_path": "C:\\Windows\\Fonts\\seguisb.ttf",
+          "variation_coordinates": [],
+          "weight": 600.0
+        }
+      },
+      "viewport": {
+        "focused": true,
+        "inner_rect_points": [
+          112.0,
+          135.0,
+          1024.0,
+          768.0
+        ],
+        "minimized": false,
+        "native_pixels_per_point": 1.0,
+        "occluded": null,
+        "outer_rect_points": [
+          104.0,
+          104.0,
+          1040.0,
+          807.0
+        ]
+      },
+      "process_id": 2096,
+      "type_metrics": {
+        "body": 12.0,
+        "header": 12.0,
+        "heading": 15.0,
+        "indent": 16.0,
+        "list_icon": 16.0,
+        "list_row": 24.0,
+        "mono": 13.0,
+        "section": 12.0,
+        "sidebar_icon": 16.0,
+        "sidebar_row": 28.0,
+        "small": 11.0,
+        "title": 20.0
+      },
+      "text_subpixel_binning": false,
+      "pixels_per_point": 1.0
+    },
+    {
+      "file": "03-unselected-row-menu.png",
+      "scene": "40-unselected-row-menu",
+      "capture_kind": "native context menu window",
+      "metadata_sha256": "554e228dc4db2c158a8eb07d3dcb4e070a6e2cca316f422f3cd432d7a998163f",
+      "sha256": "02181dafcb648d0b98303cefe8f7d153e48d4c2b2b7e63126df600c48fef1ac6",
+      "pixel_dimensions": [
+        211,
+        271
+      ],
+      "scale": 1.0,
+      "theme": "light",
+      "workspace_status": "4 visible rows · 15 archive entries",
+      "window_title": "*workspace-demo.zip - ArcForge",
+      "workspace_error": null,
+      "fonts": {
+        "monospace": {
+          "embedded": false,
+          "face_index": 0,
+          "font_name": "Consolas",
+          "source_path": "C:\\Windows\\Fonts\\consola.ttf",
+          "variation_coordinates": [],
+          "weight": 400.0
+        },
+        "regular": {
+          "embedded": false,
+          "face_index": 0,
+          "font_name": "Segoe UI",
+          "source_path": "C:\\Windows\\Fonts\\segoeui.ttf",
+          "variation_coordinates": [],
+          "weight": 400.0
+        },
+        "semibold": {
+          "embedded": false,
+          "face_index": 0,
+          "font_name": "Segoe UI Semibold",
+          "source_path": "C:\\Windows\\Fonts\\seguisb.ttf",
+          "variation_coordinates": [],
+          "weight": 600.0
+        }
+      },
+      "viewport": {
+        "focused": true,
+        "inner_rect_points": [
+          112.0,
+          135.0,
+          1024.0,
+          768.0
+        ],
+        "minimized": false,
+        "native_pixels_per_point": 1.0,
+        "occluded": null,
+        "outer_rect_points": [
+          104.0,
+          104.0,
+          1040.0,
+          807.0
+        ]
+      },
+      "process_id": 2096,
+      "type_metrics": {
+        "body": 12.0,
+        "header": 12.0,
+        "heading": 15.0,
+        "indent": 16.0,
+        "list_icon": 16.0,
+        "list_row": 24.0,
+        "mono": 13.0,
+        "section": 12.0,
+        "sidebar_icon": 16.0,
+        "sidebar_row": 28.0,
+        "small": 11.0,
+        "title": 20.0
+      },
+      "text_subpixel_binning": false,
+      "pixels_per_point": 1.0,
+      "native_menu": {
+        "app_process_id": 2096,
+        "bounds": {
+          "height": 271,
+          "width": 211,
+          "x": 602,
+          "y": 371
+        },
+        "bounds_api": "GetWindowRect",
+        "capture_api": "System.Drawing.Graphics.CopyFromScreen (SRCCOPY)",
+        "capture_kind": "native-window",
+        "capture_mode": "desktop-copy",
+        "dismissal": "the application closes the menu with EndMenu after the scene is acknowledged",
+        "dpi": 96,
+        "dpi_awareness": "per-monitor-v2",
+        "helper": "scripts/capture_windows_menu.ps1",
+        "item_inspection": "UI Automation (ControlType.MenuItem Name, IsEnabled)",
+        "menu_backend": "TrackPopupMenuEx",
+        "menu_items": [
+          "Open in Default App",
+          "Preview",
+          "Extract Selected…",
+          "Rename…",
+          "New Folder",
+          "Cut",
+          "Copy",
+          "Paste",
+          "Delete Selected",
+          "Properties"
+        ],
+        "menu_items_enabled": [
+          true,
+          true,
+          true,
+          true,
+          true,
+          true,
+          true,
+          true,
+          true,
+          true
+        ],
+        "occlusion_check": "verified-nine-points",
+        "os": "windows",
+        "ownership_verified": true,
+        "pixel_dimensions": [
+          211,
+          271
+        ],
+        "process_id": 2096,
+        "status": "captured",
+        "window_class": "#32768",
+        "window_id": 459280,
+        "window_role": "context-menu"
+      }
+    }
+  ]
 }

@@ -88,6 +88,10 @@ pub(crate) struct NativeShell {
     attempted: bool,
     #[cfg(target_os = "macos")]
     inner: Option<arcforge_platform_macos::NativeShell>,
+    /// An AppKit menu opened on a button press; its tracking takes the
+    /// button's release, so winit never reports it.
+    #[cfg(target_os = "macos")]
+    menu_took_release: bool,
     /// The last title sent to the Windows or Linux window.
     #[cfg(not(target_os = "macos"))]
     title: String,
@@ -118,6 +122,51 @@ impl NativeShell {
             return Some(make());
         }
         None
+    }
+
+    /// Release, in the frame after an AppKit menu opens, any pointer button
+    /// egui still holds: the menu's tracking takes the real release. The
+    /// release happens away from the window, so it is no click, and the
+    /// pointer then returns to where it was. Without it egui would go on
+    /// treating the press as held, and a held press turns into a drag.
+    pub(crate) fn feed_input(
+        &mut self,
+        context: &eframe::egui::Context,
+        input: &mut eframe::egui::RawInput,
+    ) {
+        #[cfg(target_os = "macos")]
+        {
+            use eframe::egui::{Event, Modifiers, PointerButton, pos2};
+            if !std::mem::take(&mut self.menu_took_release) {
+                return;
+            }
+            let (held, back) = context.input(|state| {
+                let held: Vec<PointerButton> = [
+                    PointerButton::Primary,
+                    PointerButton::Secondary,
+                    PointerButton::Middle,
+                ]
+                .into_iter()
+                .filter(|button| state.pointer.button_down(*button))
+                .collect();
+                (held, state.pointer.latest_pos())
+            });
+            if held.is_empty() {
+                return;
+            }
+            let away = pos2(-10_000.0, -10_000.0);
+            let mut events = vec![Event::PointerMoved(away)];
+            events.extend(held.into_iter().map(|button| Event::PointerButton {
+                pos: away,
+                button,
+                pressed: false,
+                modifiers: Modifiers::NONE,
+            }));
+            events.push(back.map_or(Event::PointerGone, Event::PointerMoved));
+            input.events.splice(0..0, events);
+        }
+        #[cfg(not(target_os = "macos"))]
+        let _ = (context, input);
     }
 
     /// Install once, then deliver native intents before rendering the workspace.
@@ -179,7 +228,7 @@ impl NativeShell {
     ) {
         #[cfg(target_os = "macos")]
         {
-            let _ = (context, frame);
+            let _ = frame;
             if let Some(shell) = &self.inner {
                 shell.update(&native_state(workspace.toolbar_state()));
                 if let Some(menu) = workspace.take_context_menu() {
@@ -188,6 +237,8 @@ impl NativeShell {
                         (f64::from(menu.anchor.x), f64::from(menu.anchor.y)),
                         self.menu_dismiss(),
                     );
+                    self.menu_took_release = true;
+                    context.request_repaint();
                 }
             }
         }
@@ -207,6 +258,13 @@ impl NativeShell {
                     let scale = context.pixels_per_point();
                     let answer = self.menu_answer.clone();
                     let repaint = context.clone();
+                    #[cfg(feature = "native-capture")]
+                    let requested = (context.cumulative_pass_nr(), std::time::Instant::now());
+                    #[cfg(feature = "native-capture")]
+                    eprintln!(
+                        "arcforge native capture: menu requested pass={}",
+                        requested.0
+                    );
                     arcforge_platform_windows::open_menu(arcforge_platform_windows::MenuRequest {
                         owner,
                         items: windows_menu(&menu.entries),
@@ -215,7 +273,19 @@ impl NativeShell {
                             (menu.anchor.y * scale).round() as i32,
                         ),
                         dismiss: self.menu_dismiss(),
+                        wants_frame: Some({
+                            let context = context.clone();
+                            Box::new(move || context.has_requested_repaint())
+                        }),
                         done: Box::new(move |choice| {
+                            // Passes run while the menu was open show that
+                            // the window kept painting under it.
+                            #[cfg(feature = "native-capture")]
+                            eprintln!(
+                                "arcforge native capture: menu answered {choice:?} pass={} after={:?}",
+                                repaint.cumulative_pass_nr(),
+                                requested.1.elapsed()
+                            );
                             answer.set(Some(choice));
                             repaint.request_repaint();
                         }),
@@ -367,7 +437,7 @@ fn windows_menu(
     entries: &[arcforge_ui_egui::MenuEntry],
 ) -> Vec<arcforge_platform_windows::MenuItem> {
     use arcforge_platform_windows::MenuItem;
-    use arcforge_ui_egui::MenuEntry;
+    use arcforge_ui_egui::{MenuCommand, MenuEntry, WorkspaceCommand as Workspace};
     entries
         .iter()
         .map(|entry| match entry {
@@ -376,11 +446,33 @@ fn windows_menu(
                 title,
                 enabled,
                 checked,
+                radio,
+                command,
                 ..
             } => MenuItem::Item {
                 title: (*title).to_owned(),
                 enabled: *enabled,
                 checked: *checked,
+                radio: *radio,
+                // Open is what a double-click does.
+                default: matches!(
+                    command,
+                    MenuCommand::OpenItem(_) | MenuCommand::OpenFolder(_)
+                ),
+                // The letters Explorer uses for the same commands.
+                access_key: match command {
+                    MenuCommand::OpenItem(_) | MenuCommand::OpenFolder(_) => Some('o'),
+                    MenuCommand::Workspace(Workspace::PreviewSelected) => Some('v'),
+                    MenuCommand::Workspace(Workspace::RenameSelected) => Some('m'),
+                    MenuCommand::Workspace(Workspace::NewFolder) => Some('w'),
+                    MenuCommand::Workspace(Workspace::Cut) => Some('t'),
+                    MenuCommand::Workspace(Workspace::Copy) => Some('c'),
+                    MenuCommand::Workspace(Workspace::Paste) => Some('p'),
+                    MenuCommand::Workspace(Workspace::DeleteSelected) => Some('d'),
+                    MenuCommand::Workspace(Workspace::SelectAll) => Some('a'),
+                    MenuCommand::ShowInfo => Some('r'),
+                    _ => None,
+                },
             },
         })
         .collect()

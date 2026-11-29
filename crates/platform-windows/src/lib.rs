@@ -56,29 +56,73 @@ pub enum MenuItem {
         title: String,
         enabled: bool,
         checked: bool,
+        /// One of a run of adjacent choices that exclude each other; the
+        /// checked one gets a radio dot rather than a check mark.
+        radio: bool,
+        /// The bold default item, the action a double-click takes.
+        default: bool,
+        /// The standard access key for this command, as Explorer uses
+        /// (`t` for Cut, `c` for Copy). It is used when the title contains
+        /// it and no other item has it.
+        access_key: Option<char>,
     },
     Separator,
 }
 
-/// The menu text for each item: an `&` before the first letter of the title
-/// that no earlier item uses, as Windows menus give every item an access
-/// key. A literal `&` is doubled.
+/// The menu text for each item, with an `&` before its access key, as
+/// Windows menus give every item one. Standard keys are placed first; any
+/// other item gets the first letter of its title that no item uses. A
+/// literal `&` is doubled.
 pub fn menu_texts(items: &[MenuItem]) -> Vec<Option<String>> {
-    let mut used = Vec::new();
+    fn fold(letter: char) -> char {
+        letter.to_lowercase().next().unwrap_or(letter)
+    }
+    let mut keys: Vec<Option<usize>> = vec![None; items.len()];
+    let mut used: Vec<char> = Vec::new();
+    for (slot, item) in keys.iter_mut().zip(items) {
+        if let MenuItem::Item {
+            title,
+            access_key: Some(key),
+            ..
+        } = item
+        {
+            let key = fold(*key);
+            if !used.contains(&key)
+                && let Some((at, _)) = title
+                    .char_indices()
+                    .find(|(_, letter)| fold(*letter) == key)
+            {
+                *slot = Some(at);
+                used.push(key);
+            }
+        }
+    }
+    for (slot, item) in keys.iter_mut().zip(items) {
+        let MenuItem::Item { title, .. } = item else {
+            continue;
+        };
+        if slot.is_some() {
+            continue;
+        }
+        if let Some((at, letter)) = title
+            .char_indices()
+            .find(|(_, letter)| letter.is_alphanumeric() && !used.contains(&fold(*letter)))
+        {
+            *slot = Some(at);
+            used.push(fold(letter));
+        }
+    }
     items
         .iter()
-        .map(|item| {
+        .zip(keys)
+        .map(|(item, key)| {
             let MenuItem::Item { title, .. } = item else {
                 return None;
             };
-            let key = title.char_indices().find(|(_, letter)| {
-                letter.is_alphanumeric() && !used.contains(&letter.to_lowercase().to_string())
-            });
             let mut text = String::new();
             for (index, letter) in title.char_indices() {
-                if key.is_some_and(|(at, _)| at == index) {
+                if key == Some(index) {
                     text.push('&');
-                    used.push(letter.to_lowercase().to_string());
                 }
                 if letter == '&' {
                     text.push('&');
@@ -88,6 +132,35 @@ pub fn menu_texts(items: &[MenuItem]) -> Vec<Option<String>> {
             Some(text)
         })
         .collect()
+}
+
+/// Each run of adjacent radio items that has a checked one, as the menu
+/// IDs (index plus one) of its first and last item and of the checked one.
+pub fn radio_groups(items: &[MenuItem]) -> Vec<(u32, u32, u32)> {
+    let id = |index: usize| u32::try_from(index + 1).unwrap_or(u32::MAX);
+    let mut groups = Vec::new();
+    let mut index = 0;
+    while index < items.len() {
+        let start = index;
+        let mut chosen = None;
+        while let Some(MenuItem::Item {
+            radio: true,
+            checked,
+            ..
+        }) = items.get(index)
+        {
+            if *checked && chosen.is_none() {
+                chosen = Some(index);
+            }
+            index += 1;
+        }
+        if index == start {
+            index += 1;
+        } else if let Some(chosen) = chosen {
+            groups.push((id(start), id(index - 1), id(chosen)));
+        }
+    }
+    groups
 }
 
 /// A popup menu to open with [`open_menu`].
@@ -100,16 +173,23 @@ pub struct MenuRequest {
     /// dismissed once it returns true. The capture harness closes the menu
     /// this way after taking its picture.
     pub dismiss: Option<Box<dyn Fn() -> bool>>,
+    /// Polled about every 50 ms while the menu is open; when it returns
+    /// true, `owner` is painted at once. The menu's modal loop delivers
+    /// neither winit's redraw requests nor its wake-ups, so this keeps the
+    /// window drawing under the menu.
+    pub wants_frame: Option<Box<dyn Fn() -> bool>>,
     /// Receives the index of the chosen item, or None when the menu was
     /// dismissed or could not open.
     pub done: Box<dyn FnOnce(Option<usize>)>,
 }
 
-/// Open a popup menu once the window message being handled now returns. The
-/// menu runs its own modal loop; starting it from the thread's message loop
-/// keeps that loop out of the caller's event handler, which goes on
-/// receiving events while the menu is open. Call it on the thread that owns
-/// `owner`. A request that has not opened yet is replaced and told None.
+/// Open a popup menu once the window message being handled now returns: a
+/// message posted to a message-only window starts it from the thread's
+/// message loop. The menu runs its own modal loop; starting it there keeps
+/// that loop out of the caller's event handler, which goes on receiving
+/// events while the menu is open. Call it on the thread that owns
+/// `owner`. A request that has not opened yet is replaced and dropped
+/// without an answer, so its None cannot be taken for the newer menu's.
 pub fn open_menu(request: MenuRequest) {
     #[cfg(windows)]
     windows::open_menu(request);
@@ -144,10 +224,17 @@ mod tests {
     use super::*;
 
     fn item(title: &str) -> MenuItem {
+        keyed(title, None)
+    }
+
+    fn keyed(title: &str, access_key: Option<char>) -> MenuItem {
         MenuItem::Item {
             title: title.into(),
             enabled: true,
             checked: false,
+            radio: false,
+            default: false,
+            access_key,
         }
     }
 
@@ -170,6 +257,71 @@ mod tests {
                 Some("&Paste".into()),
             ]
         );
+    }
+
+    #[test]
+    fn adjacent_radio_items_form_one_group_with_their_checked_item() {
+        let radio = |title: &str, checked: bool| MenuItem::Item {
+            title: title.into(),
+            enabled: true,
+            checked,
+            radio: true,
+            default: false,
+            access_key: None,
+        };
+        let items = [
+            item("Select All"),
+            MenuItem::Separator,
+            radio("as Outline", false),
+            radio("as List", true),
+            MenuItem::Separator,
+            radio("Unchosen", false),
+            item("Properties"),
+        ];
+        // IDs are the index plus one; a run with nothing checked is left alone.
+        assert_eq!(radio_groups(&items), [(3, 4, 4)]);
+    }
+
+    #[test]
+    fn standard_access_keys_come_first_and_the_rest_take_free_letters() {
+        let texts = menu_texts(&[
+            keyed("Open in Default App", Some('o')),
+            keyed("Preview", Some('v')),
+            MenuItem::Separator,
+            item("Extract Selected…"),
+            keyed("Rename…", Some('m')),
+            keyed("New Folder", Some('w')),
+            keyed("Cut", Some('t')),
+            keyed("Copy", Some('c')),
+            keyed("Paste", Some('p')),
+            keyed("Delete Selected", Some('d')),
+            item("Properties"),
+            item("as Outline"),
+            keyed("Select All", Some('a')),
+        ]);
+        let texts: Vec<_> = texts.into_iter().flatten().collect();
+        assert_eq!(
+            texts,
+            [
+                "&Open in Default App",
+                "Pre&view",
+                "&Extract Selected…",
+                "Rena&me…",
+                "Ne&w Folder",
+                "Cu&t",
+                "&Copy",
+                "&Paste",
+                "&Delete Selected",
+                "P&roperties",
+                // A later item's standard key is reserved before fallbacks.
+                "a&s Outline",
+                "Select &All",
+            ]
+        );
+        // A standard key the title lacks, or that another item took, falls
+        // back to a free letter.
+        let texts = menu_texts(&[keyed("Copy", Some('c')), keyed("Cut", Some('c'))]);
+        assert_eq!(texts, [Some("&Copy".into()), Some("C&ut".into())]);
     }
 
     #[test]

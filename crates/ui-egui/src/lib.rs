@@ -1130,11 +1130,13 @@ impl ArchiveWorkspace {
             self.show_search = true;
             ui.memory_mut(|memory| memory.request_focus(egui::Id::unique("archive_search")));
         }
+        // A drawn menu takes the keyboard while it is open, as GTK's does.
         if self.inline_rename.is_none()
             && self.workspace_idle()
             && !ui.ctx().text_edit_focused()
             && !self.show_open_path
             && !self.extraction.open
+            && !self.drawn_menu_open()
         {
             let rename_key = if cfg!(target_os = "macos") {
                 egui::Key::Enter
@@ -1189,7 +1191,7 @@ impl ArchiveWorkspace {
                 }
             }
         }
-        if self.workspace_idle() && !self.native_toolbar_attached {
+        if self.workspace_idle() && !self.native_toolbar_attached && !self.drawn_menu_open() {
             let command_shift = egui::Modifiers::COMMAND | egui::Modifiers::SHIFT;
             // Shift is matched first: a plain Command pattern also accepts Shift.
             if ui.input_mut(|input| input.consume_key(command_shift, egui::Key::S)) {
@@ -3761,6 +3763,12 @@ impl ArchiveWorkspace {
                                 });
                                 let fill = if selected { selection_color() } else if index % 2 == 1 { stripe_color(ui) } else { content_color(ui) };
                                 ui.painter().rect_filled(rect, 0, fill);
+                                // The row a macOS context menu acts on without
+                                // selecting it, ringed as NSTableView rings its
+                                // clicked row.
+                                if self.menu_target() == Some(&key) {
+                                    ui.painter().rect_stroke(rect.shrink(1.0), 4, egui::Stroke::new(2.0, selection_color()), egui::StrokeKind::Inside);
+                                }
                                 let color = if selected { egui::Color32::WHITE } else { ui.visuals().text_color() };
                                 let indent = (row.depth.min(12) as f32) * METRICS.indent;
                                 let disclosure_rect = egui::Rect::from_center_size(
@@ -3812,17 +3820,28 @@ impl ArchiveWorkspace {
                                     paint_cell(ui, cell, value, color, column == 1 || column == 3);
                                     x += cell_width;
                                 }
-                                let response = response.on_hover_text(match &mark {
-                                    Some(mark) => format!("{}\n{}", row_full_path(&document, row), mark.text),
-                                    None => row_full_path(&document, row),
-                                });
+                                // No row tooltip under an open context menu, as
+                                // AppKit and Win32 menus suppress them; egui still
+                                // sees the pointer resting on the row.
+                                let menu_open = self.context_menu.is_some() || self.drawn_menu.is_some();
+                                let response = if menu_open {
+                                    response
+                                } else {
+                                    response.on_hover_text(match &mark {
+                                        Some(mark) => format!("{}\n{}", row_full_path(&document, row), mark.text),
+                                        None => row_full_path(&document, row),
+                                    })
+                                };
                                 #[cfg(feature = "native-capture")]
                                 self.capture_rows.push((row_full_path(&document, row), response.rect));
                                 row_paths.push((response.rect, row.folder.map_or_else(|| entry.map(|entry| entry.name.display.clone()).unwrap_or_default(), |folder| document.folders[folder].clone())));
                                 if editing_name {
                                     continue;
                                 }
-                                if response.drag_started()
+                                // Only the primary button drags rows; a secondary
+                                // press opens the context menu and may slide
+                                // onto one of its items.
+                                if response.drag_started_by(egui::PointerButton::Primary)
                                     && let Some(payload) = self.drag_payload(&key, index)
                                 {
                                     response.dnd_set_drag_payload(payload);

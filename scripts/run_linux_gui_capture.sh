@@ -49,7 +49,14 @@ if [[ -z "$session_directory" ]]; then
         # afterwards, including failures before the native application launched.
         mkdir -p -- "$capture_directory/linux-session" || result=1
         cp -a -- "$session_directory/logs/." "$capture_directory/linux-session/" || result=1
-        rm -rf -- "$session_directory"
+        # The document portal mounts a FUSE file system at runtime/doc and
+        # can leave it behind, unreachable, when the session bus ends. rm
+        # then fails on it. Detach it first; a leftover temporary directory
+        # does not change the capture's result.
+        fusermount3 -uz "$session_directory/runtime/doc" 2>/dev/null \
+            || fusermount -uz "$session_directory/runtime/doc" 2>/dev/null || true
+        rm -rf -- "$session_directory" \
+            || echo "warning: could not remove the capture session directory $session_directory" >&2
         exit "$result"
     }
     trap finish_session EXIT

@@ -3,7 +3,7 @@
 //! the platform's own menu (#166); where there is none, as on Linux, egui
 //! draws the same description.
 
-use arcforge_core::archive::{EntryAccess, EntryId, EntryKind, NameState};
+use arcforge_core::archive::{EntryAccess, EntryId, EntryKind};
 
 use super::{ArchiveWorkspace, RowKey, WorkspaceCommand, jobs::PreparedDocument};
 
@@ -26,8 +26,12 @@ pub enum MenuEntry {
     Item {
         title: &'static str,
         enabled: bool,
-        /// Drawn with a check mark, as the current view is.
+        /// Drawn with a check mark, or with a dot for a `radio` item.
         checked: bool,
+        /// One of a group of choices that exclude each other, as the views
+        /// do. Windows and GNOME mark the chosen one with a dot; macOS uses
+        /// a check mark for both kinds.
+        radio: bool,
         /// The shortcut the menu bar uses for the same command on this
         /// platform. GNOME Files shows it at the item's trailing edge; the
         /// macOS and Windows guidelines leave shortcuts out of context menus,
@@ -52,11 +56,43 @@ pub(super) struct PendingMenu {
     pub menu: ContextMenu,
     pub generation: u64,
     pub shown: bool,
+    /// The drawn menu's highlighted item, moved by the pointer and the
+    /// arrow keys.
+    pub focus: Option<usize>,
+    /// When (egui input time) the button press that opened the menu
+    /// happened, until its release.
+    pub press: Option<f64>,
+    /// The row a macOS right-click opened the menu for without selecting it,
+    /// as Finder does; it gets a ring, and a chosen command acts on it.
+    pub target: Option<RowKey>,
 }
+
+/// macOS and GTK open a context menu on the button press; Windows opens it
+/// on the release, with `WM_CONTEXTMENU`.
+const OPENS_ON_PRESS: bool = !cfg!(windows);
+
+/// Finder and `NSTableView` keep the selection when the user right-clicks
+/// a row outside it (`clickedRow`); Explorer and GNOME Files select the row.
+const KEEPS_SELECTION: bool = cfg!(target_os = "macos");
+
+/// How far the pointer must move from the opening press before a release
+/// over an item chooses it.
+/// GTK ignores the release of the press that opened a menu within this
+/// many seconds (`MENU_SHELL_TIMEOUT`), so a quick click leaves the menu
+/// open; a later release chooses the item under the pointer or closes it.
+const OPENING_RELEASE_IGNORED: f64 = 0.5;
 
 /// Context menus show shortcuts only where the platform's own file manager
 /// does.
 const SHOW_SHORTCUTS: bool = !cfg!(any(target_os = "macos", windows));
+
+/// The item that shows the inspector: named as the macOS menu bar names the
+/// same command, and as Explorer and GNOME Files name it elsewhere.
+pub(super) const INFO_TITLE: &str = if cfg!(target_os = "macos") {
+    "Show Inspector"
+} else {
+    "Properties"
+};
 
 fn shortcut(
     modifiers: egui::Modifiers,
@@ -82,6 +118,7 @@ fn item(
         title,
         enabled,
         checked: false,
+        radio: false,
         shortcut,
         command,
     }
@@ -120,6 +157,10 @@ impl ArchiveWorkspace {
             command,
             ..
         }) = index.and_then(|index| pending.menu.entries.get(index))
+            && pending
+                .target
+                .as_ref()
+                .is_none_or(|target| self.select_menu_target(target))
         {
             self.run_menu_command(command.clone(), context);
         }
@@ -134,14 +175,95 @@ impl ArchiveWorkspace {
                 menu,
                 generation: self.generation,
                 shown: false,
+                focus: None,
+                press: None,
+                target: None,
             });
         } else {
             self.drawn_menu = Some(PendingMenu {
                 menu,
                 generation: self.generation,
                 shown: false,
+                focus: None,
+                press: None,
+                target: None,
             });
         }
+    }
+
+    /// The menu just opened, native or drawn.
+    fn opened_menu(&mut self) -> Option<&mut PendingMenu> {
+        if self.native_context_menus {
+            self.context_menu.as_mut()
+        } else {
+            self.drawn_menu.as_mut()
+        }
+    }
+
+    /// The row an open menu acts on without having selected it.
+    pub(super) fn menu_target(&self) -> Option<&RowKey> {
+        self.context_menu
+            .as_ref()
+            .or(self.drawn_menu.as_ref())?
+            .target
+            .as_ref()
+    }
+
+    /// Select the row a menu was opened for, before its command runs. False
+    /// when the row is gone or cannot be selected now.
+    fn select_menu_target(&mut self, target: &RowKey) -> bool {
+        let Some(document) = self.document.clone() else {
+            return false;
+        };
+        let Some(index) = self
+            .rows
+            .iter()
+            .position(|row| super::row_key(&document, *row) == *target)
+        else {
+            return false;
+        };
+        self.select_row(index, egui::Modifiers::NONE);
+        self.row_selected(target) && self.selection_count() == 1
+    }
+
+    /// Build with the selection set to one row, then put the selection back
+    /// untouched: no preview, job or other side effect of selecting runs.
+    fn with_selection_of<R>(
+        &mut self,
+        document: &PreparedDocument,
+        index: usize,
+        build: impl FnOnce(&Self) -> R,
+    ) -> R {
+        let saved = (
+            std::mem::take(&mut self.selected_entries),
+            std::mem::take(&mut self.selected_folders),
+            std::mem::take(&mut self.selected_staged),
+            self.selected.take(),
+            self.selected_folder.take(),
+            self.selection_anchor.take(),
+        );
+        if let Some(row) = self.rows.get(index).copied() {
+            let key = super::row_key(document, row);
+            self.mark_row(&key, true);
+            match key {
+                RowKey::Entry(id) => self.selected = Some(id),
+                RowKey::Folder(path) => {
+                    self.selected_folder = Some(path);
+                    self.selected = row.entry.map(|entry| document.snapshot.entries[entry].id);
+                }
+                RowKey::Staged(_) => {}
+            }
+        }
+        let result = build(self);
+        (
+            self.selected_entries,
+            self.selected_folders,
+            self.selected_staged,
+            self.selected,
+            self.selected_folder,
+            self.selection_anchor,
+        ) = saved;
+        result
     }
 
     pub(super) fn run_menu_command(&mut self, command: MenuCommand, context: &egui::Context) {
@@ -155,8 +277,11 @@ impl ArchiveWorkspace {
         }
     }
 
-    /// Handle a secondary click on a row: select it unless it is already in
-    /// the selection, as Finder and Explorer do, and open the row menu.
+    /// Handle a secondary click (or a Control-click on macOS) on a row and
+    /// open the row menu: on the press on macOS and Linux, on the release on
+    /// Windows. A row outside the selection is selected first, as Explorer
+    /// and GNOME Files do; on macOS it keeps the selection and gets a ring,
+    /// as Finder does, and the menu acts on that row alone.
     pub(super) fn entry_context_menu(
         &mut self,
         response: &egui::Response,
@@ -167,12 +292,21 @@ impl ArchiveWorkspace {
         if !response.enabled() {
             return false;
         }
-        let context_click = response.container_secondary_clicked()
-            || (cfg!(target_os = "macos")
-                && response.container_contains_pointer()
-                && response
-                    .ctx
-                    .input(|input| input.modifiers.ctrl && input.pointer.primary_clicked()));
+        let over = response.container_contains_pointer();
+        let (secondary_press, control_press, control_click) = response.ctx.input(|input| {
+            let pointer = &input.pointer;
+            let control = cfg!(target_os = "macos") && input.modifiers.ctrl;
+            (
+                pointer.button_pressed(egui::PointerButton::Secondary),
+                control && pointer.button_pressed(egui::PointerButton::Primary),
+                control && pointer.primary_clicked(),
+            )
+        });
+        let context_click = if OPENS_ON_PRESS {
+            over && (secondary_press || control_press)
+        } else {
+            response.container_secondary_clicked()
+        };
         if self.row_selected(row) {
             self.selected_row_rect = Some(response.rect);
         }
@@ -183,26 +317,62 @@ impl ArchiveWorkspace {
             self.capture_entry_menu = Some((response.interact_rect.center(), drawn_menu_id()));
         }
         if !context_click {
-            return false;
+            // The release that ends a Control-click is not a selection click.
+            return over && control_click;
         }
-        if !self.row_selected(row) {
-            self.select_row(index, egui::Modifiers::NONE);
-        }
+        self.end_inline_rename(&response.ctx);
         let anchor = response
             .ctx
             .pointer_interact_pos()
             .unwrap_or(response.rect.left_bottom());
-        let entries = self.row_menu(document, row);
+        let target = (KEEPS_SELECTION && !self.row_selected(row)).then(|| row.clone());
+        let entries = if target.is_some() {
+            self.with_selection_of(document, index, |workspace| {
+                workspace.row_menu(document, row)
+            })
+        } else {
+            if !self.row_selected(row) {
+                self.select_row(index, egui::Modifiers::NONE);
+            }
+            self.row_menu(document, row)
+        };
         self.open_context_menu(entries, anchor);
+        let pressed_at = response.ctx.input(|input| input.time);
+        if let Some(pending) = self.opened_menu() {
+            pending.press = OPENS_ON_PRESS.then_some(pressed_at);
+            pending.target = target;
+        }
         true
+    }
+
+    /// A menu opened by the pointer ends an inline rename, as a click
+    /// elsewhere does. AppKit's menu takes the release, so on macOS no
+    /// click reaches the editor to end it.
+    fn end_inline_rename(&mut self, context: &egui::Context) {
+        if self.inline_rename.take().is_some() {
+            super::rename::release_editor_focus(context);
+        }
     }
 
     /// Handle a secondary click on the empty area below the rows: clear the
     /// selection, as Finder does, and open the menu for the open folder.
     pub(super) fn empty_area_context_menu(&mut self, response: &egui::Response) {
-        if !response.secondary_clicked() || !self.workspace_idle() || self.document.is_none() {
+        let context_click = if OPENS_ON_PRESS {
+            response.contains_pointer()
+                && response.ctx.input(|input| {
+                    let pointer = &input.pointer;
+                    pointer.button_pressed(egui::PointerButton::Secondary)
+                        || (cfg!(target_os = "macos")
+                            && input.modifiers.ctrl
+                            && pointer.button_pressed(egui::PointerButton::Primary))
+                })
+        } else {
+            response.secondary_clicked()
+        };
+        if !context_click || !self.workspace_idle() || self.document.is_none() {
             return;
         }
+        self.end_inline_rename(&response.ctx);
         self.clear_selection();
         let anchor = response
             .ctx
@@ -210,11 +380,19 @@ impl ArchiveWorkspace {
             .unwrap_or(response.rect.left_top());
         let entries = self.background_menu();
         self.open_context_menu(entries, anchor);
+        let pressed_at = response.ctx.input(|input| input.time);
+        if let Some(pending) = self.opened_menu() {
+            pending.press = OPENS_ON_PRESS.then_some(pressed_at);
+        }
     }
 
     /// Shift+F10 and the Menu key open the row menu for the selection, at
-    /// the selected row, on Windows and Linux.
+    /// the selected row, on Windows and Linux. A drawn menu opened this way
+    /// highlights its first item, so the arrow keys and Return work at once.
     pub(super) fn keyboard_context_menu(&mut self, context: &egui::Context) {
+        // The row rectangle is the last frame's, and only while the selected
+        // row was drawn; the rows record it again as they are drawn.
+        let selected_rect = self.selected_row_rect.take();
         if cfg!(target_os = "macos") || context.text_edit_focused() {
             return;
         }
@@ -223,29 +401,40 @@ impl ArchiveWorkspace {
             input.consume_key(egui::Modifiers::SHIFT, egui::Key::F10)
                 || input.consume_key(egui::Modifiers::NONE, egui::Key::Menu)
         });
-        if !pressed || !self.workspace_idle() {
+        if !pressed || !self.workspace_idle() || self.drawn_menu_open() {
             return;
         }
         let Some(document) = self.document.clone() else {
             return;
         };
+        let list = self.list_rect;
+        let list_corner = list.map_or(egui::pos2(24.0, 24.0), |rect| {
+            rect.left_top() + egui::vec2(24.0, 8.0)
+        });
         let selected = self
             .rows
             .iter()
             .map(|row| super::row_key(&document, *row))
             .find(|key| self.row_selected(key));
-        match (selected, self.selected_row_rect) {
-            (Some(row), Some(rect)) => {
-                let entries = self.row_menu(&document, &row);
-                self.open_context_menu(entries, rect.left_bottom() + egui::vec2(24.0, 0.0));
+        let (entries, anchor) = match selected {
+            Some(row) => {
+                // At the selected row while it is in view, otherwise at the
+                // top of the list.
+                let anchor = selected_rect
+                    .filter(|rect| list.is_none_or(|list| list.contains(rect.left_bottom())))
+                    .map_or(list_corner, |rect| {
+                        rect.left_bottom() + egui::vec2(24.0, 0.0)
+                    });
+                (self.row_menu(&document, &row), anchor)
             }
-            _ => {
-                let anchor = self.list_rect.map_or(egui::pos2(24.0, 24.0), |rect| {
-                    rect.left_top() + egui::vec2(24.0, 8.0)
-                });
-                let entries = self.background_menu();
-                self.open_context_menu(entries, anchor);
-            }
+            None => (self.background_menu(), list_corner),
+        };
+        let first = entries
+            .iter()
+            .position(|entry| matches!(entry, MenuEntry::Item { enabled: true, .. }));
+        self.open_context_menu(entries, anchor);
+        if let Some(pending) = &mut self.drawn_menu {
+            pending.focus = first;
         }
     }
 
@@ -278,9 +467,10 @@ impl ArchiveWorkspace {
                 ));
                 entries.push(MenuEntry::Separator);
             } else if let Some(entry) = file.filter(|entry| !entry.is_directory) {
+                // A provisional name goes through the filename review first,
+                // as a double-click does.
                 let can_open = state.can_extract_selected
                     && entry.kind == EntryKind::File
-                    && entry.name.state == NameState::Resolved
                     && document
                         .snapshot
                         .check_entry(EntryAccess::Extract, entry.id)
@@ -323,7 +513,9 @@ impl ArchiveWorkspace {
             shortcut(command_shift(), egui::Key::N, true),
             MenuCommand::Workspace(WorkspaceCommand::NewFolder),
         ));
-        if single && folder.is_some() {
+        // Add appears once the desktop can add files from disk (#33); a
+        // context menu leaves out what it cannot do rather than dimming it.
+        if single && folder.is_some() && self.can_add() {
             entries.push(item(
                 "Add Files…",
                 self.can_add(),
@@ -370,7 +562,7 @@ impl ArchiveWorkspace {
         ));
         entries.push(MenuEntry::Separator);
         entries.push(item(
-            "Show Info",
+            INFO_TITLE,
             true,
             shortcut(COMMAND, egui::Key::I, cfg!(target_os = "macos")),
             MenuCommand::ShowInfo,
@@ -382,15 +574,17 @@ impl ArchiveWorkspace {
     pub(super) fn background_menu(&self) -> Vec<MenuEntry> {
         let state = self.toolbar_state();
         let outline = state.outline_view;
-        vec![
-            item(
-                "New Folder",
-                state.can_new_folder,
-                shortcut(command_shift(), egui::Key::N, true),
-                MenuCommand::Workspace(WorkspaceCommand::NewFolder),
-            ),
-            item("Add Files…", self.can_add(), None, MenuCommand::AddFiles),
-            item("Add Folder…", self.can_add(), None, MenuCommand::AddFolder),
+        let mut entries = vec![item(
+            "New Folder",
+            state.can_new_folder,
+            shortcut(command_shift(), egui::Key::N, true),
+            MenuCommand::Workspace(WorkspaceCommand::NewFolder),
+        )];
+        if self.can_add() {
+            entries.push(item("Add Files…", true, None, MenuCommand::AddFiles));
+            entries.push(item("Add Folder…", true, None, MenuCommand::AddFolder));
+        }
+        entries.extend([
             item(
                 "Paste",
                 self.can_paste(),
@@ -415,6 +609,7 @@ impl ArchiveWorkspace {
                 title: "as Outline",
                 enabled: state.can_change_view,
                 checked: outline,
+                radio: true,
                 shortcut: shortcut(COMMAND, egui::Key::Num2, true),
                 command: MenuCommand::Workspace(WorkspaceCommand::ViewOutline),
             },
@@ -422,21 +617,25 @@ impl ArchiveWorkspace {
                 title: "as List",
                 enabled: state.can_change_view,
                 checked: !outline,
+                radio: true,
                 shortcut: shortcut(COMMAND, egui::Key::Num1, true),
                 command: MenuCommand::Workspace(WorkspaceCommand::ViewFlat),
             },
             MenuEntry::Separator,
             item(
-                "Show Info",
+                INFO_TITLE,
                 true,
                 shortcut(COMMAND, egui::Key::I, cfg!(target_os = "macos")),
                 MenuCommand::ShowInfo,
             ),
-        ]
+        ]);
+        entries
     }
 
     /// Draw a menu that no native shell shows, until the user picks an item
-    /// or dismisses it.
+    /// or dismisses it. Rows span the menu, with the shortcut at the
+    /// trailing edge, as GTK menus have them. The pointer and the arrow keys
+    /// move the highlight; Return or Space chooses it, Escape dismisses.
     pub(super) fn show_drawn_menu(&mut self, context: &egui::Context) {
         let Some(pending) = &mut self.drawn_menu else {
             return;
@@ -447,36 +646,78 @@ impl ArchiveWorkspace {
         }
         let first = !pending.shown;
         pending.shown = true;
+        let enabled: Vec<usize> = pending
+            .menu
+            .entries
+            .iter()
+            .enumerate()
+            .filter(|(_, entry)| matches!(entry, MenuEntry::Item { enabled: true, .. }))
+            .map(|(index, _)| index)
+            .collect();
+        let none = egui::Modifiers::NONE;
+        let (down, up, activate, escape) = context.input_mut(|input| {
+            (
+                input.consume_key(none, egui::Key::ArrowDown),
+                input.consume_key(none, egui::Key::ArrowUp),
+                input.consume_key(none, egui::Key::Enter)
+                    || input.consume_key(none, egui::Key::Space),
+                input.consume_key(none, egui::Key::Escape),
+            )
+        });
+        if down || up {
+            pending.focus = step_focus(pending.focus, &enabled, down);
+        }
+        // The release of the press that opened the menu, as GTK handles it:
+        // soon after the press it leaves the menu open; later it chooses the
+        // item under the pointer, or closes the menu anywhere else. It never
+        // counts as a click elsewhere.
+        let (now, released, pointer) = context.input(|input| {
+            (
+                input.time,
+                input.pointer.any_released(),
+                input.pointer.latest_pos(),
+            )
+        });
+        let holding = pending.press.is_some();
+        let opening_release = if released {
+            pending
+                .press
+                .take()
+                .map(|pressed| now - pressed > OPENING_RELEASE_IGNORED)
+        } else {
+            None
+        };
+        let mut chosen = if activate { pending.focus } else { None };
         let menu = pending.menu.clone();
-        let mut chosen = None;
+        let focus = pending.focus;
+        let mut hovered = None;
         let area = egui::Area::new(drawn_menu_id())
             .kind(egui::UiKind::Menu)
             .order(egui::Order::Foreground)
             .fixed_pos(menu.anchor)
             .constrain(true)
             .show(context, |ui| {
+                egui::containers::menu::menu_style(ui.style_mut());
                 egui::Frame::menu(ui.style()).show(ui, |ui| {
-                    ui.set_min_width(172.0);
+                    ui.spacing_mut().item_spacing.y = 0.0;
+                    let layout = DrawnLayout::measure(ui, &menu.entries);
                     for (index, entry) in menu.entries.iter().enumerate() {
                         match entry {
                             MenuEntry::Separator => {
-                                ui.separator();
+                                ui.add(egui::Separator::default().spacing(DRAWN_SEPARATOR));
                             }
-                            MenuEntry::Item {
-                                title,
-                                enabled,
-                                checked,
-                                shortcut,
-                                ..
-                            } => {
-                                let mut button = egui::Button::new(*title).selected(*checked);
-                                if let Some(shortcut) = shortcut
-                                    && SHOW_SHORTCUTS
-                                {
-                                    button =
-                                        button.shortcut_text(context.format_shortcut(shortcut));
+                            MenuEntry::Item { .. } => {
+                                let response = layout.row(ui, entry, focus == Some(index), context);
+                                // egui hovers no widget while a button is
+                                // held, but the press that opened the menu
+                                // highlights the item it is dragged over.
+                                let over = response.hovered()
+                                    || (holding
+                                        && pointer.is_some_and(|pos| response.rect.contains(pos)));
+                                if over && enabled.contains(&index) {
+                                    hovered = Some(index);
                                 }
-                                if ui.add_enabled(*enabled, button).clicked() {
+                                if response.clicked() {
                                     chosen = Some(index);
                                 }
                             }
@@ -484,9 +725,17 @@ impl ArchiveWorkspace {
                     }
                 });
             });
-        let dismissed = !first
-            && (context.input(|input| input.key_pressed(egui::Key::Escape))
-                || area.response.clicked_elsewhere());
+        if let Some(pending) = &mut self.drawn_menu
+            && hovered.is_some()
+        {
+            pending.focus = hovered;
+        }
+        if opening_release == Some(true) {
+            chosen = chosen.or(hovered);
+        }
+        let dismissed = escape
+            || (opening_release == Some(true) && hovered.is_none())
+            || (!first && opening_release.is_none() && area.response.clicked_elsewhere());
         if chosen.is_some() || dismissed {
             let pending = self.drawn_menu.take();
             if let (Some(index), Some(pending)) = (chosen, pending)
@@ -495,6 +744,10 @@ impl ArchiveWorkspace {
                     command,
                     ..
                 }) = pending.menu.entries.get(index)
+                && pending
+                    .target
+                    .as_ref()
+                    .is_none_or(|target| self.select_menu_target(target))
             {
                 self.run_menu_command(command.clone(), context);
             }
@@ -508,6 +761,165 @@ impl ArchiveWorkspace {
 
 pub(super) fn drawn_menu_id() -> egui::Id {
     egui::Id::unique("archive-context-menu")
+}
+
+/// The next enabled item after (or before) `focus`, wrapping around.
+fn step_focus(focus: Option<usize>, enabled: &[usize], down: bool) -> Option<usize> {
+    let position = focus.and_then(|focus| enabled.iter().position(|index| *index == focus));
+    let count = enabled.len();
+    if count == 0 {
+        return None;
+    }
+    let next = match (position, down) {
+        (None, true) => 0,
+        (None, false) => count - 1,
+        (Some(position), true) => (position + 1) % count,
+        (Some(position), false) => (position + count - 1) % count,
+    };
+    Some(enabled[next])
+}
+
+/// Space above and below a drawn separator.
+const DRAWN_SEPARATOR: f32 = 6.0;
+/// Horizontal padding inside a drawn row.
+const DRAWN_PADDING: f32 = 10.0;
+/// The column for check marks and radio dots, when a menu has them.
+const DRAWN_MARK: f32 = 16.0;
+/// Room between a title and its shortcut.
+const DRAWN_GAP: f32 = 24.0;
+
+/// The width and row height of a drawn menu, measured from its items.
+struct DrawnLayout {
+    width: f32,
+    height: f32,
+    mark: f32,
+}
+
+impl DrawnLayout {
+    fn measure(ui: &egui::Ui, entries: &[MenuEntry]) -> Self {
+        let font = egui::TextStyle::Button.resolve(ui.style());
+        let context = ui.ctx();
+        let text_width = |text: &str| {
+            ui.fonts_mut(|fonts| {
+                fonts
+                    .layout_no_wrap(text.to_owned(), font.clone(), egui::Color32::WHITE)
+                    .size()
+                    .x
+            })
+        };
+        let mark = if entries.iter().any(|entry| {
+            matches!(
+                entry,
+                MenuEntry::Item { radio: true, .. } | MenuEntry::Item { checked: true, .. }
+            )
+        }) {
+            DRAWN_MARK
+        } else {
+            0.0
+        };
+        let widest = entries
+            .iter()
+            .filter_map(|entry| match entry {
+                MenuEntry::Item {
+                    title, shortcut, ..
+                } => {
+                    let shortcut = shortcut.filter(|_| SHOW_SHORTCUTS).map_or(0.0, |shortcut| {
+                        DRAWN_GAP + text_width(&context.format_shortcut(&shortcut))
+                    });
+                    Some(text_width(title) + shortcut)
+                }
+                MenuEntry::Separator => None,
+            })
+            .fold(0.0_f32, f32::max);
+        Self {
+            width: (widest + mark + 2.0 * DRAWN_PADDING).max(160.0),
+            height: (ui.text_style_height(&egui::TextStyle::Button) + 12.0).round(),
+            mark,
+        }
+    }
+
+    fn row(
+        &self,
+        ui: &mut egui::Ui,
+        entry: &MenuEntry,
+        highlighted: bool,
+        context: &egui::Context,
+    ) -> egui::Response {
+        let MenuEntry::Item {
+            title,
+            enabled,
+            checked,
+            radio,
+            shortcut,
+            ..
+        } = entry
+        else {
+            return ui.allocate_response(egui::Vec2::ZERO, egui::Sense::hover());
+        };
+        let sense = if *enabled {
+            egui::Sense::click()
+        } else {
+            egui::Sense::hover()
+        };
+        let (rect, response) = ui.allocate_exact_size(egui::vec2(self.width, self.height), sense);
+        let visuals = ui.visuals();
+        if *enabled && (highlighted || response.hovered()) {
+            ui.painter().rect_filled(
+                rect,
+                visuals.widgets.hovered.corner_radius,
+                visuals.widgets.hovered.weak_bg_fill,
+            );
+        }
+        let color = if *enabled {
+            visuals.text_color()
+        } else {
+            visuals.weak_text_color()
+        };
+        let font = egui::TextStyle::Button.resolve(ui.style());
+        let left = rect.left() + DRAWN_PADDING;
+        let center = rect.center().y;
+        if *checked {
+            let mark = egui::pos2(left + DRAWN_MARK / 2.0 - 2.0, center);
+            if *radio {
+                ui.painter().circle_filled(mark, 3.0, color);
+            } else {
+                let stroke = egui::Stroke::new(1.5, color);
+                ui.painter().line_segment(
+                    [mark + egui::vec2(-4.0, 0.0), mark + egui::vec2(-1.0, 3.0)],
+                    stroke,
+                );
+                ui.painter().line_segment(
+                    [mark + egui::vec2(-1.0, 3.0), mark + egui::vec2(4.0, -3.5)],
+                    stroke,
+                );
+            }
+        }
+        ui.painter().text(
+            egui::pos2(left + self.mark, center),
+            egui::Align2::LEFT_CENTER,
+            *title,
+            font.clone(),
+            color,
+        );
+        if let Some(shortcut) = shortcut.filter(|_| SHOW_SHORTCUTS) {
+            ui.painter().text(
+                egui::pos2(rect.right() - DRAWN_PADDING, center),
+                egui::Align2::RIGHT_CENTER,
+                context.format_shortcut(&shortcut),
+                font,
+                visuals.weak_text_color(),
+            );
+        }
+        let kind = if *radio {
+            egui::Role::MenuItemRadio
+        } else if *checked {
+            egui::Role::MenuItemCheckBox
+        } else {
+            egui::Role::MenuItem
+        };
+        response.widget_info(|| egui::WidgetInfo::selected(kind, *enabled, *checked, *title));
+        response
+    }
 }
 
 impl ArchiveWorkspace {
