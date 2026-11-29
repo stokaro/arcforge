@@ -1613,6 +1613,7 @@ fn block_reason(reason: arcforge_core::archive::BlockReason) -> &'static str {
         R::Exists => "exists",
         R::FolderInTheWay => "a folder has this name",
         R::NotAFolder => "a file or link has this name",
+        R::SourceArchive => "it is the archive being extracted",
     }
 }
 

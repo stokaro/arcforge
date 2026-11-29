@@ -797,7 +797,13 @@ pub(super) fn extra_utc_seconds(extra: &[u8]) -> Option<i64> {
                 if let [flags, a, b, c, d, ..] = data
                     && flags & 1 == 1
                 {
-                    extended.get_or_insert(i64::from(u32::from_le_bytes([*a, *b, *c, *d])));
+                    // Writers disagree on whether this count is signed. With
+                    // the high bit set it is either before 1970 or after
+                    // January 2038, so it is not used.
+                    let seconds = u32::from_le_bytes([*a, *b, *c, *d]);
+                    if seconds < 0x8000_0000 {
+                        extended.get_or_insert(i64::from(seconds));
+                    }
                 }
             }
             _ => {}
@@ -821,26 +827,22 @@ fn ntfs_modified(data: &[u8]) -> Option<i64> {
     None
 }
 
-/// Seconds since 1970-01-01 00:00 for a civil date and time, without a zone.
+/// Seconds since 1970-01-01 00:00 for a civil date and time read as UTC.
+/// An impossible date, such as February 30, gives `None`.
 fn civil_seconds(year: u16, month: u8, day: u8, hour: u8, minute: u8, second: u8) -> Option<i64> {
-    if !(1..=12).contains(&month)
-        || !(1..=31).contains(&day)
-        || hour > 23
-        || minute > 59
-        || second > 59
-    {
-        return None;
-    }
-    // Days from the civil date (Howard Hinnant's algorithm).
-    let year = i64::from(year) - i64::from(month <= 2);
-    let era = year.div_euclid(400);
-    let year_of_era = year.rem_euclid(400);
-    let month = i64::from(month);
-    let day_of_year =
-        (153 * (if month > 2 { month - 3 } else { month + 9 }) + 2) / 5 + i64::from(day) - 1;
-    let day_of_era = year_of_era * 365 + year_of_era / 4 - year_of_era / 100 + day_of_year;
-    let days = era * 146_097 + day_of_era - 719_468;
-    Some(days * 86_400 + i64::from(hour) * 3_600 + i64::from(minute) * 60 + i64::from(second))
+    let small = |value: u8| i8::try_from(value).ok();
+    let civil = jiff::civil::DateTime::new(
+        i16::try_from(year).ok()?,
+        small(month)?,
+        small(day)?,
+        small(hour)?,
+        small(minute)?,
+        small(second)?,
+        0,
+    )
+    .ok()?;
+    let timestamp = jiff::tz::TimeZone::UTC.to_timestamp(civil).ok()?;
+    Some(timestamp.as_second())
 }
 
 fn add_collision_warnings(

@@ -141,6 +141,9 @@ pub enum BlockReason {
     FolderInTheWay,
     /// A file, link or special file exists where a folder goes.
     NotAFolder,
+    /// Replace or Keep Newer would take the name of the archive being
+    /// extracted, or of another name for the same file.
+    SourceArchive,
 }
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]

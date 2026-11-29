@@ -135,8 +135,8 @@ pub struct IncompleteExtractionEntry {
     pub entry_id: EntryId,
     pub path: String,
     pub bytes_written: u64,
-    /// The entry was replacing an existing file. Its partial copy was removed
-    /// and the existing file is unchanged.
+    /// The entry was replacing an existing file, which is unchanged. Its
+    /// partial copy was removed unless a warning says it could not be.
     pub replacing: bool,
 }
 
@@ -884,12 +884,15 @@ pub fn preview_extraction(
         }
         Placement::ExistingDirectory => {
             let existing = ExistingRoot::open(destination)?;
-            (existing.path, Some(existing.dir))
+            (
+                existing.path,
+                Some((existing.dir, source_identity(snapshot)?)),
+            )
         }
     };
     let walk = preflight(
         &plan,
-        root.as_ref(),
+        root.as_ref().map(|(dir, source)| (dir, source)),
         options,
         snapshot,
         limits,
@@ -1001,6 +1004,37 @@ impl ExistingRoot {
     }
 }
 
+/// The opened archive's identity. Replace and Keep Newer never take the name
+/// of the archive being read, which an Extract Here next to it could reach.
+fn source_identity(snapshot: &ArchiveSnapshot) -> Result<Handle, ArchiveError> {
+    Handle::from_path(snapshot.path()).map_err(|_| ArchiveError::SourceChanged)
+}
+
+/// Turn a replacement of the source archive, or of another name for it,
+/// into a block. A link is replaced itself, so it never counts.
+fn guard_source(
+    decision: Decision,
+    directory: &Dir,
+    name: &str,
+    source: &Handle,
+) -> Result<Decision, ArchiveError> {
+    if decision != Decision::Replace {
+        return Ok(decision);
+    }
+    let mut options = OpenOptions::new();
+    options.read(true).follow(FollowSymlinks::No);
+    let is_source = match directory.open_with(name, &options) {
+        Ok(file) => Handle::from_file(file.into_std())? == *source,
+        // A file this process cannot open is not the archive it is reading.
+        Err(_) => false,
+    };
+    Ok(if is_source {
+        Decision::Blocked(BlockReason::SourceArchive)
+    } else {
+        decision
+    })
+}
+
 /// The parent folder and the name of an output path.
 fn split_path(path: &str) -> (&str, &str) {
     path.rsplit_once('/').unwrap_or(("", path))
@@ -1048,7 +1082,7 @@ enum PlannedFolder {
 /// Check every output against the destination as it is now.
 fn preflight(
     plan: &ExtractionPlan,
-    root: Option<&Dir>,
+    root: Option<(&Dir, &Handle)>,
     options: &ExtractionOptions,
     snapshot: &ArchiveSnapshot,
     limits: &ExtractionLimits,
@@ -1076,7 +1110,7 @@ fn preflight(
             .collect(),
         blocked: 0,
     };
-    let Some(root) = root else {
+    let Some((root, source)) = root else {
         walk.created = plan.outputs.len() as u64;
         return Ok(walk);
     };
@@ -1140,7 +1174,8 @@ fn preflight(
                             .unwrap_or_default();
                         let choice = options.choice(&node.path, node.directory);
                         let found = Some(existing.kind);
-                        match decide(choice, node.directory, &existing, time) {
+                        let decision = decide(choice, node.directory, &existing, time);
+                        match guard_source(decision, directory, name, source)? {
                             Decision::Merge => {
                                 walk.items.push(item(found, OutputAction::Merge));
                                 PlannedFolder::Existing(join(&parent_actual, name))
@@ -1315,9 +1350,10 @@ fn extract_impl(
         Root::New(target)
     } else {
         let existing = existing.expect("an existing destination for this placement");
+        let source = source_identity(snapshot)?;
         let walk = preflight(
             &plan,
-            Some(&existing.dir),
+            Some((&existing.dir, &source)),
             options,
             snapshot,
             limits,
@@ -1359,7 +1395,14 @@ fn extract_impl(
         download_mark: DownloadMarkOutcome::Absent,
         warnings: Vec::new(),
     };
-    let mut placer = Placer::new(&plan, options);
+    let mut placer = Placer::new(
+        &plan,
+        options,
+        match &root {
+            Root::Existing(_) => Some(source_identity(snapshot)?),
+            Root::New(_) => None,
+        },
+    );
     let mut identity = None;
     let operation = (|| -> Result<(), ArchiveError> {
         let root_dir = root.open(&mut identity)?;
@@ -1431,7 +1474,7 @@ fn extract_impl(
                     FileTarget::Write { file, name, how } => (file, name, how),
                 };
             let on_disk = match &how {
-                WriteKind::Replace { temp } => join(&parent_actual, temp),
+                WriteKind::Replace { temp, .. } => join(&parent_actual, temp),
                 _ => join(&parent_actual, &written),
             };
             report.incomplete = Some(IncompleteExtractionEntry {
@@ -1453,23 +1496,33 @@ fn extract_impl(
                 Ok(verified)
             })();
             match how {
-                WriteKind::Replace { temp } => {
+                WriteKind::Replace { temp, choice, time } => {
                     let replaced = copied.and_then(|verified| {
                         #[cfg(test)]
                         if let Some(hook) = hook {
                             hook(TestStage::BeforeReplace(entry.entry_id));
                         }
-                        finish_replace(&directory, &temp, name, &entry.path)?;
-                        Ok(verified)
+                        let finished = finish_replace(
+                            &directory,
+                            &temp,
+                            name,
+                            &entry.path,
+                            choice,
+                            time,
+                            placer.source.as_ref(),
+                        )?;
+                        Ok((verified, finished))
                     });
-                    match replaced {
-                        Ok(verified) => {
+                    let skipped = match replaced {
+                        Ok((verified, None)) => {
                             crc32_verified &= verified;
                             report.replaced.push(ReplacedOutput {
                                 entry_id: entry.entry_id,
                                 path: join(&parent_actual, name),
                             });
+                            None
                         }
+                        Ok((_, Some(reason))) => Some(reason),
                         Err(error) => {
                             if let Err(warning) = remove_temporary(&directory, &temp, &file) {
                                 report.warnings.push(format!(
@@ -1479,6 +1532,31 @@ fn extract_impl(
                             }
                             return Err(error);
                         }
+                    };
+                    if let Some(reason) = skipped {
+                        // The existing file changed during the copy and is
+                        // now as new as the archive's: keep it.
+                        if let Err(warning) = remove_temporary(&directory, &temp, &file) {
+                            report.warnings.push(format!(
+                                "The unused copy {} could not be removed: {warning}",
+                                join(&parent_actual, &temp)
+                            ));
+                        }
+                        report.skipped.push(SkippedOutput {
+                            entry_id: Some(entry.entry_id),
+                            path: join(&parent_actual, name),
+                            reason,
+                        });
+                        report.completed_entries.push(entry.entry_id);
+                        report.incomplete = None;
+                        publish_progress(
+                            progress,
+                            &plan,
+                            &report,
+                            ExtractionPhase::Extracting,
+                            None,
+                        );
+                        continue;
                     }
                 }
                 WriteKind::KeepBoth => {
@@ -1527,6 +1605,8 @@ fn extract_impl(
 /// preview.
 struct Placer<'a> {
     options: &'a ExtractionOptions,
+    /// The source archive's identity when writing into an existing folder.
+    source: Option<Handle>,
     /// Explicit folder entries by output path.
     owners: HashMap<&'a str, EntryId>,
     /// Portable keys of every planned path and of every Keep Both name.
@@ -1551,13 +1631,22 @@ enum WriteKind {
     /// Written to `temp` in the same folder, then renamed over the name.
     Replace {
         temp: String,
+        /// The choice and archive time that chose Replace, decided again
+        /// just before the rename.
+        choice: ConflictChoice,
+        time: ModifiedTime,
     },
 }
 
 impl<'a> Placer<'a> {
-    fn new(plan: &'a ExtractionPlan, options: &'a ExtractionOptions) -> Self {
+    fn new(
+        plan: &'a ExtractionPlan,
+        options: &'a ExtractionOptions,
+        source: Option<Handle>,
+    ) -> Self {
         Self {
             options,
+            source,
             owners: plan
                 .outputs
                 .iter()
@@ -1704,14 +1793,18 @@ impl<'a> Placer<'a> {
                 }
             };
             let choice = self.options.choice(planned, false);
-            return match decide(choice, false, &existing, time) {
+            let mut decision = decide(choice, false, &existing, time);
+            if let Some(source) = &self.source {
+                decision = guard_source(decision, directory, name, source)?;
+            }
+            return match decision {
                 Decision::Skip(reason) => Ok(FileTarget::Skip(reason)),
                 Decision::Replace => {
                     let (temp, file) = create_temporary(directory)?;
                     Ok(FileTarget::Write {
                         file,
                         name: name.to_owned(),
-                        how: WriteKind::Replace { temp },
+                        how: WriteKind::Replace { temp, choice, time },
                     })
                 }
                 Decision::KeepBoth => {
@@ -1799,19 +1892,32 @@ fn create_temporary(directory: &Dir) -> Result<(String, File), ArchiveError> {
     ))
 }
 
-/// Rename the complete copy over `name`. A folder that appeared there is
-/// never replaced; a link is replaced itself, never followed.
+/// Rename the complete copy over `name`, after deciding again with what is
+/// there now: the file may have changed during the copy. Returns why the copy
+/// was not used when the decision is now Skip. A folder or the source archive
+/// is never replaced; a link is replaced itself, never followed.
 fn finish_replace(
     directory: &Dir,
     temp: &str,
     name: &str,
     planned: &str,
-) -> Result<(), ArchiveError> {
-    if probe(directory, name)?.is_some_and(|existing| existing.kind == ExistingKind::Directory) {
-        return Err(conflict_error(1, vec![planned.to_owned()]));
+    choice: ConflictChoice,
+    time: ModifiedTime,
+    source: Option<&Handle>,
+) -> Result<Option<SkipReason>, ArchiveError> {
+    if let Some(existing) = probe(directory, name)? {
+        let mut decision = decide(choice, false, &existing, time);
+        if let Some(source) = source {
+            decision = guard_source(decision, directory, name, source)?;
+        }
+        match decision {
+            Decision::Replace => {}
+            Decision::Skip(reason) => return Ok(Some(reason)),
+            _ => return Err(conflict_error(1, vec![planned.to_owned()])),
+        }
     }
     directory.rename(temp, directory, name)?;
-    Ok(())
+    Ok(None)
 }
 
 /// Remove a temporary copy, but only if the name still holds the file this

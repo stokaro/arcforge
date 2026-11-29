@@ -115,9 +115,10 @@ fn dos_fields(seconds: i64) -> [u16; 2] {
         month_index - 9
     };
     let year = year_of_era + era * 400 + i64::from(month <= 2);
-    let time =
-        (second_of_day / 3_600) << 11 | (second_of_day / 60 % 60) << 5 | second_of_day % 60 / 2;
-    let date = (year - 1980) << 9 | month << 5 | day;
+    let time = ((second_of_day / 3_600) << 11)
+        | ((second_of_day / 60 % 60) << 5)
+        | (second_of_day % 60 / 2);
+    let date = ((year - 1980) << 9) | (month << 5) | day;
     [time as u16, date as u16]
 }
 
@@ -710,4 +711,122 @@ fn a_junction_in_the_destination_is_never_entered() {
     // junction is replaced, but nothing is written through it.
     let _ = fixture.extract_with(&options(ConflictChoice::Replace, ConflictChoice::Skip));
     assert_eq!(fs::read_dir(&outside).unwrap().count(), 0);
+}
+
+#[test]
+fn the_archive_being_extracted_is_never_replaced() {
+    // Newer than the hard link's real modification time, so Keep Newer
+    // would replace it if it were not the source.
+    let fixture = Fixture::new(&[
+        Entry::file("source.zip", b"inner"),
+        Entry {
+            extra: extended_time(2_100_000_000),
+            ..Entry::file("alias.zip", b"inner")
+        },
+        Entry::file("z.txt", b"z"),
+    ]);
+    let source = fs::read(fixture.archive()).unwrap();
+    #[cfg(unix)]
+    fs::hard_link(fixture.archive(), fixture.0.join("alias.zip")).unwrap();
+    #[cfg(not(unix))]
+    fs::write(fixture.0.join("alias.zip"), b"not the source").unwrap();
+    let extract = |files| {
+        extract_archive_with(
+            &fixture.snapshot(),
+            &ExtractionSelection::All,
+            &fixture.0,
+            &options(files, ConflictChoice::Merge),
+            &ExtractionLimits::default(),
+            &CancellationToken::new(),
+            &mut |_| {},
+        )
+    };
+    let preview = preview_extraction(
+        &fixture.snapshot(),
+        &ExtractionSelection::All,
+        &fixture.0,
+        &options(ConflictChoice::KeepNewer, ConflictChoice::Merge),
+        &ExtractionLimits::default(),
+        &CancellationToken::new(),
+    )
+    .unwrap();
+    let blocked = OutputAction::Blocked {
+        reason: BlockReason::SourceArchive,
+    };
+    // Keep Newer falls back to the MS-DOS window for source.zip, whose time
+    // is unknown, so only the newer alias would be replaced.
+    assert_eq!(
+        action(&preview, "source.zip"),
+        OutputAction::Skip {
+            reason: SkipReason::TimeUnknown
+        }
+    );
+    if cfg!(unix) {
+        assert_eq!(action(&preview, "alias.zip"), blocked);
+    }
+    for files in [ConflictChoice::Replace, ConflictChoice::KeepNewer] {
+        let result = extract(files);
+        if files == ConflictChoice::Replace || cfg!(unix) {
+            assert!(
+                matches!(result, Err(ArchiveError::OutputConflicts { .. })),
+                "{files:?} {result:?}"
+            );
+            assert!(!fixture.0.join("z.txt").exists());
+        }
+        assert_eq!(fs::read(fixture.archive()).unwrap(), source);
+    }
+}
+
+#[test]
+fn keep_newer_keeps_a_file_that_became_newer_during_the_copy() {
+    let now: i64 = 1_790_000_000;
+    let fixture = Fixture::new(&[Entry {
+        extra: extended_time(now as u32),
+        ..Entry::file("a.txt", b"archive")
+    }]);
+    let existing = fixture.existing("a.txt", b"disk");
+    set_modified(&existing, now - 100);
+    let report = extract_impl(
+        &fixture.snapshot(),
+        &ExtractionSelection::All,
+        &fixture.output(),
+        &options(ConflictChoice::KeepNewer, ConflictChoice::Merge),
+        &ExtractionLimits::default(),
+        &CancellationToken::new(),
+        &mut |_| {},
+        Some(&|stage| {
+            if let TestStage::BeforeReplace(_) = stage {
+                fs::write(&existing, b"user edit").unwrap();
+                set_modified(&existing, now + 100);
+            }
+        }),
+    )
+    .unwrap();
+    let report = completed(report);
+    assert_eq!(fs::read(&existing).unwrap(), b"user edit");
+    assert!(report.replaced.is_empty());
+    assert_eq!(report.files_written, 0);
+    assert_eq!(report.skipped.len(), 1);
+    assert_eq!(report.skipped[0].reason, SkipReason::NotNewer);
+    assert_eq!(report.completed_entries, [0]);
+    assert_no_temporary_files(&fixture.output());
+}
+
+#[test]
+fn an_extended_timestamp_with_the_high_bit_set_is_not_trusted() {
+    let fixture = Fixture::new(&[Entry {
+        extra: extended_time(0xffff_ff00),
+        ..Entry::file("a.txt", b"archive")
+    }]);
+    let existing = fixture.existing("a.txt", b"disk");
+    set_modified(&existing, 1_790_000_000);
+    let newer = options(ConflictChoice::KeepNewer, ConflictChoice::Merge);
+    assert_eq!(
+        action(&fixture.preview(&newer), "a.txt"),
+        OutputAction::Skip {
+            reason: SkipReason::TimeUnknown
+        }
+    );
+    completed(fixture.extract_with(&newer).unwrap());
+    assert_eq!(fs::read(&existing).unwrap(), b"disk");
 }
