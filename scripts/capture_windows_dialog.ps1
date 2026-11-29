@@ -51,6 +51,16 @@ try {
     # assemblies; include the installed companions when compiling those types.
     [Console]::Error.WriteLine('Native capture stage: loading drawing assemblies')
     Add-Type -AssemblyName System.Drawing.Common
+    # TaskDialog draws its buttons with DirectUI, so UI Automation, not the
+    # HWND tree, names them.
+    Add-Type -AssemblyName UIAutomationClient
+    Add-Type -AssemblyName UIAutomationTypes
+    Add-Type -AssemblyName WindowsBase
+    $AutomationReferences = @(
+        [System.Windows.Automation.AutomationElement].Assembly.Location,
+        [System.Windows.Automation.ControlType].Assembly.Location,
+        [System.Windows.Rect].Assembly.Location
+    )
     $DrawingReferences = @([Drawing.Bitmap].Assembly.Location) + @(
         Get-ChildItem -LiteralPath ([IO.Path]::GetDirectoryName([Drawing.Bitmap].Assembly.Location)) `
             -Filter 'System.Private.Windows.*.dll' |
@@ -59,11 +69,15 @@ try {
     $DrawingReferenceNames = @(
         $DrawingReferences | ForEach-Object { [IO.Path]::GetFileName($_) }
     )
+    # A runtime assembly replaces the reference facade of the same name.
+    $ReplacedReferenceNames = $DrawingReferenceNames + @(
+        $AutomationReferences | ForEach-Object { [IO.Path]::GetFileName($_) }
+    )
     $CompilationReferences = @(
         Get-ChildItem -LiteralPath (Join-Path $PSHOME 'ref') -Filter '*.dll' |
-            Where-Object { $DrawingReferenceNames -notcontains $_.Name } |
+            Where-Object { $ReplacedReferenceNames -notcontains $_.Name } |
             ForEach-Object { $_.FullName }
-    ) + $DrawingReferences
+    ) + $DrawingReferences + $AutomationReferences
     $CompilationReferences = @($CompilationReferences | Sort-Object -Unique)
     $CaptureSource = @'
 using System;
@@ -76,6 +90,7 @@ using System.IO;
 using System.Runtime.InteropServices;
 using System.Text;
 using System.Threading;
+using System.Windows.Automation;
 
 namespace ArcForge.Capture
 {
@@ -94,6 +109,7 @@ namespace ArcForge.Capture
         public string DialogBackend, Cancellation;
         public string[] ButtonLabels;
         public int[] ButtonIds;
+        public string[] ButtonAutomationIds;
     }
 
     public static class WindowsNativeDialog
@@ -126,6 +142,52 @@ namespace ArcForge.Capture
             public bool TaskDialog;
             public string[] ButtonLabels;
             public int[] ButtonIds;
+            public string[] ButtonAutomationIds;
+        }
+
+        // rfd 0.18.0 creates the document alert with TaskDialogIndirect and
+        // these custom button IDs, left to right.
+        private static readonly string[] AlertLabels = { "Save", "Don't Save", "Cancel" };
+        private static readonly int[] AlertIds = { 1004, 1008, 1001 };
+
+        /// The alert's push buttons as UI Automation reports them, left to
+        /// right: the label, the automation ID and the button ID it contains.
+        private static void AlertButtons(IntPtr window, out string[] labels,
+            out string[] automationIds, out int[] ids)
+        {
+            var found = new List<KeyValuePair<double, AutomationElement>>();
+            var seen = new List<string>();
+            AutomationElementCollection buttons = AutomationElement.FromHandle(window).FindAll(
+                TreeScope.Descendants,
+                new PropertyCondition(AutomationElement.ControlTypeProperty, ControlType.Button));
+            foreach (AutomationElement button in buttons)
+            {
+                AutomationElement.AutomationElementInformation info = button.Current;
+                seen.Add(info.Name + "|" + info.AutomationId + "|" + info.ClassName +
+                    "|" + (info.IsEnabled ? "enabled" : "disabled"));
+                // The title bar's Close button is not one of the alert's choices.
+                if (info.IsEnabled && !info.IsOffscreen &&
+                    Array.IndexOf(AlertLabels, info.Name) >= 0)
+                    found.Add(new KeyValuePair<double, AutomationElement>(info.BoundingRectangle.X, button));
+            }
+            found.Sort((left, right) => left.Key.CompareTo(right.Key));
+            labels = found.ConvertAll(item => item.Value.Current.Name).ToArray();
+            automationIds = found.ConvertAll(item => item.Value.Current.AutomationId).ToArray();
+            if (String.Join("\n", labels) != String.Join("\n", AlertLabels))
+                throw new InvalidOperationException("The document alert does not expose Save, Don't Save and Cancel; " +
+                    "UI Automation buttons: " + String.Join("; ", seen));
+            ids = new int[automationIds.Length];
+            for (int index = 0; index < automationIds.Length; index++)
+            {
+                // Win32 and TaskDialog buttons report their control ID as the
+                // automation ID, possibly with a prefix.
+                string digits = new string(Array.FindAll(automationIds[index].ToCharArray(), Char.IsDigit));
+                int id;
+                if (!Int32.TryParse(digits, out id) || id != AlertIds[index])
+                    throw new InvalidOperationException("Alert button " + labels[index] +
+                        " has automation ID '" + automationIds[index] + "', not button " + AlertIds[index]);
+                ids[index] = id;
+            }
         }
 
         private delegate bool EnumWindowProc(IntPtr window, IntPtr parameter);
@@ -240,7 +302,6 @@ namespace ArcForge.Capture
             var classes = new HashSet<string>(StringComparer.Ordinal);
             var cancelButtons = new List<IntPtr>();
             bool saveButton = false;
-            var buttons = new Dictionary<int, KeyValuePair<IntPtr, string>>();
             bool foreignControl = false;
             int childCount = 0;
             EnumChildWindows(window, delegate(IntPtr child, IntPtr ignored) {
@@ -256,8 +317,6 @@ namespace ArcForge.Capture
                     GetAncestor(child, 2) == window)
                 {
                     int id = GetDlgCtrlID(child);
-                    if (IsWindowEnabled(child))
-                        buttons[id] = new KeyValuePair<IntPtr, string>(child, WindowText(child));
                     if (id == 1) saveButton = true;
                     if (id == 2 && IsWindowEnabled(child)) cancelButtons.Add(child);
                 }
@@ -266,28 +325,18 @@ namespace ArcForge.Capture
             bool taskDialog = false;
             int[] buttonIds = new int[0];
             string[] buttonLabels = new string[0];
+            string[] buttonAutomationIds = new string[0];
             if (childCount > 1024 || foreignControl)
                 throw new InvalidOperationException("Native dialog contains excessive or foreign controls.");
             if (alert)
             {
-                // rfd 0.18.0's TaskDialog uses custom IDs, not IDCANCEL, for
-                // these labels. Inspect all three before allowing cancellation.
-                taskDialog = buttons.ContainsKey(1001);
-                buttonIds = taskDialog ? new int[] { 1004, 1008, 1001 } : new int[] { 6, 7, 2 };
-                var labels = new List<string>();
-                foreach (int id in buttonIds)
-                {
-                    if (!buttons.ContainsKey(id))
-                        throw new InvalidOperationException("Native alert is missing expected button " + id);
-                    labels.Add(buttons[id].Value);
-                }
-                buttonLabels = labels.ToArray();
-                if (taskDialog && (buttonLabels[0] != "Save" || buttonLabels[1] != "Don't Save" || buttonLabels[2] != "Cancel"))
-                    throw new InvalidOperationException("The document alert does not expose Save, Don't Save and Cancel.");
-                if (!taskDialog && !classes.Contains("Static"))
-                    throw new InvalidOperationException("The native message box has no text controls.");
+                // Inspect all three choices before allowing cancellation. The
+                // Cancel request goes to the dialog by button ID, so no button
+                // handle is needed.
+                AlertButtons(window, out buttonLabels, out buttonAutomationIds, out buttonIds);
+                taskDialog = true;
                 cancelButtons.Clear();
-                cancelButtons.Add(buttons[buttonIds[2]].Key);
+                cancelButtons.Add(IntPtr.Zero);
             }
             else if (!classes.Contains("DirectUIHWND") ||
                 !(classes.Contains("DUIViewWndClassName") || classes.Contains("SHELLDLL_DefView")) ||
@@ -299,7 +348,8 @@ namespace ArcForge.Capture
                 Window = window, Owner = owner, CancelButton = cancelButtons[0],
                 ProcessId = processId, OwnerProcessId = WindowProcess(owner),
                 ThreadId = threadId, ControlClasses = sortedClasses.ToArray(),
-                TaskDialog = taskDialog, ButtonLabels = buttonLabels, ButtonIds = buttonIds
+                TaskDialog = taskDialog, ButtonLabels = buttonLabels, ButtonIds = buttonIds,
+                ButtonAutomationIds = buttonAutomationIds
             };
         }
 
@@ -565,8 +615,9 @@ namespace ArcForge.Capture
                         Width = bounds.Width, Height = bounds.Height, Dpi = dpi,
                         ControlClasses = dialog.ControlClasses, ScreenCopy = screenCopy,
                         ScreenCaptureUnavailableReason = screenCaptureUnavailableReason,
-                        DialogBackend = dialog.TaskDialog ? "TaskDialogIndirect" : alert ? "MessageBox" : "IFileSaveDialog",
+                        DialogBackend = dialog.TaskDialog ? "TaskDialogIndirect" : "IFileSaveDialog",
                         ButtonLabels = dialog.ButtonLabels, ButtonIds = dialog.ButtonIds,
+                        ButtonAutomationIds = dialog.ButtonAutomationIds,
                         Cancellation = dialog.TaskDialog ? "TDM_CLICK_BUTTON (verified custom Cancel button 1001)" : "WM_COMMAND/IDCANCEL (verified native Cancel button)"
                     };
                 }
@@ -598,6 +649,8 @@ namespace ArcForge.Capture
         dialog_backend = $Captured.DialogBackend
         button_labels = $Captured.ButtonLabels
         button_ids = $Captured.ButtonIds
+        button_automation_ids = $Captured.ButtonAutomationIds
+        button_inspection = if ($Kind -eq 'message-box') { 'UI Automation (Name, AutomationId, BoundingRectangle)' } else { $null }
         window_id = $Captured.WindowId
         process_id = $Captured.ProcessId
         parent_window_id = $Captured.ParentWindowId

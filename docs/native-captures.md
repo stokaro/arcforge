@@ -329,12 +329,14 @@ reuse the same pixel, bounds and cancellation checks but verify alert ownership
 separately from a file chooser:
 
 - Windows requires the application's `#32770` and its same-process owner chain.
-  The helper inspects the three real TaskDialog controls: **Save** (1004),
-  **Don't Save** (1008) and **Cancel** (1001), as used by pinned rfd 0.18.0.
-  It records their labels/IDs and uses `TDM_CLICK_BUTTON` only for the verified
-  Cancel control. The legacy MessageBox recognizer still uses `WM_COMMAND`
-  with `IDCANCEL`, but the scene gate requires the TaskDialog backend and the
-  explicit Save labels. Standard Save dialogs retain their existing checks.
+  TaskDialog draws its buttons inside `DirectUIHWND`, so they are not `Button`
+  child windows. The helper reads them through UI Automation and requires
+  exactly **Save**, **Don't Save** and **Cancel**, left to right, whose
+  automation IDs carry the control IDs 1004, 1008 and 1001 used by pinned
+  rfd 0.18.0. A failed check lists every button UI Automation reported. It
+  records labels, automation IDs and control IDs, and sends `TDM_CLICK_BUTTON`
+  for the verified Cancel control only. Standard Save dialogs retain their
+  existing checks.
 - Linux requires a `zenity --question` process whose `/proc` parent is the
   launched ArcForge process, the exact title and a single visible ArcForge
   owner window. It retains process start times to detect reused PIDs. Zenity

@@ -74,7 +74,8 @@ jobs:
         run: cargo xtask check --target "$TARGET"
       - name: Test Linux native alert ownership checks
         if: runner.os == 'Linux'
-        run: python3 -m unittest discover -s scripts -p test_capture_linux_dialog.py -v
+        # -B keeps the worktree clean: bundles and captures refuse a dirty source.
+        run: python3 -B -m unittest discover -s scripts -p test_capture_linux_dialog.py -v
       - name: Package unsigned development bundle
         run: cargo xtask package --target "$TARGET"
       - name: Verify and run the unpacked development bundle
