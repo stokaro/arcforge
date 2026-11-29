@@ -273,6 +273,10 @@ impl NativeShell {
                             (menu.anchor.y * scale).round() as i32,
                         ),
                         dismiss: self.menu_dismiss(),
+                        wants_frame: Some({
+                            let context = context.clone();
+                            Box::new(move || context.has_requested_repaint())
+                        }),
                         done: Box::new(move |choice| {
                             // Passes run while the menu was open show that
                             // the window kept painting under it.

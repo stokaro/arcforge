@@ -203,7 +203,11 @@ drawn in the window, since a winit window has no toolkit menu.
   ArcForge there (#178).
 - The Win32 menu starts from a message posted to a message-only window, so
   it opens on the next pass of the message loop even while the window
-  repaints; a thread timer ranked below `WM_PAINT`.
+  repaints; a thread timer ranked below `WM_PAINT`. The menu's modal loop
+  delivers neither winit's redraw requests nor egui's wake-ups, so while
+  it is open a 50 ms timer paints the window directly whenever egui wants
+  a frame. Progress and animations go on under the menu, as they do in
+  Explorer.
 - The empty-area menu clears the selection first, as Finder and Explorer do,
   and acts on the open folder. Shift+F10 and the keyboard's menu key open the
   row menu for the selection on Windows and Linux; macOS has no such key.

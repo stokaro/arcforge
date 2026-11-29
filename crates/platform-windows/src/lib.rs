@@ -173,6 +173,11 @@ pub struct MenuRequest {
     /// dismissed once it returns true. The capture harness closes the menu
     /// this way after taking its picture.
     pub dismiss: Option<Box<dyn Fn() -> bool>>,
+    /// Polled about every 50 ms while the menu is open; when it returns
+    /// true, `owner` is painted at once. The menu's modal loop delivers
+    /// neither winit's redraw requests nor its wake-ups, so this keeps the
+    /// window drawing under the menu.
+    pub wants_frame: Option<Box<dyn Fn() -> bool>>,
     /// Receives the index of the chosen item, or None when the menu was
     /// dismissed or could not open.
     pub done: Box<dyn FnOnce(Option<usize>)>,

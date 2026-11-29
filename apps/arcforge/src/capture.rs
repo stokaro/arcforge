@@ -59,29 +59,13 @@ pub(crate) fn run(options: Options) -> ExitCode {
             native_shell.set_context_menu_dismiss({
                 let current_scene = std::rc::Rc::clone(&current_scene);
                 let directory = options.directory.clone();
-                #[cfg(windows)]
-                let repaint = context.egui_ctx.clone();
                 std::rc::Rc::new(move || -> Box<dyn Fn() -> bool> {
                     let opened = current_scene.get();
                     let acknowledged = Scene::ALL
                         .get(opened)
                         .map(|scene| directory.join(format!("{}.continue", scene.name())));
                     let current_scene = std::rc::Rc::clone(&current_scene);
-                    #[cfg(windows)]
-                    let repaint = repaint.clone();
                     Box::new(move || {
-                        // A Win32 menu runs its own message loop, where
-                        // egui's delayed repaints never come due. The check
-                        // runs from the menu's timer, so ask for a frame and
-                        // the scene can finish while the menu is open.
-                        #[cfg(windows)]
-                        {
-                            repaint.request_repaint();
-                            eprintln!(
-                                "arcforge menu debug: dismiss check at pass {}",
-                                repaint.cumulative_pass_nr()
-                            );
-                        }
                         current_scene.get() != opened
                             || acknowledged
                                 .as_ref()

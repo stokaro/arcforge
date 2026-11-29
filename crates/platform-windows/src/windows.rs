@@ -15,7 +15,9 @@ use windows_sys::Win32::UI::WindowsAndMessaging::IDCANCEL;
 use windows_sys::core::BOOL;
 
 use windows_sys::Win32::Foundation::{HINSTANCE, LPARAM, LRESULT, POINT, SetLastError, WPARAM};
-use windows_sys::Win32::Graphics::Gdi::ClientToScreen;
+use windows_sys::Win32::Graphics::Gdi::{
+    ClientToScreen, RDW_INTERNALPAINT, RDW_UPDATENOW, RedrawWindow,
+};
 use windows_sys::Win32::UI::WindowsAndMessaging::{
     AppendMenuW, CheckMenuRadioItem, CreatePopupMenu, CreateWindowExW, DefWindowProcW, DestroyMenu,
     EndMenu, GWLP_HINSTANCE, GetSystemMetrics, GetWindowLongPtrW, HWND_MESSAGE, KillTimer,
@@ -33,14 +35,19 @@ thread_local! {
     static PENDING_MENU: RefCell<Option<MenuRequest>> = const { RefCell::new(None) };
     /// This thread's message-only window that starts menus, once created.
     static STARTER: Cell<HWND> = const { Cell::new(std::ptr::null_mut()) };
-    /// The open menu's dismiss check.
-    static DISMISS_MENU: RefCell<Option<Box<dyn Fn() -> bool>>> = const { RefCell::new(None) };
-    /// Debug trace: the window of the open menu.
-    static TRACE_OWNER: Cell<HWND> = const { Cell::new(std::ptr::null_mut()) };
+    /// The open menu's window, dismiss check and frame check.
+    static OPEN_MENU: RefCell<Option<OpenMenu>> = const { RefCell::new(None) };
 }
 
 /// How often an open menu's dismiss check runs, in milliseconds.
-const DISMISS_POLL_MS: u32 = 50;
+const MENU_POLL_MS: u32 = 50;
+
+/// What the poll timer checks while a menu is open.
+struct OpenMenu {
+    owner: HWND,
+    dismiss: Option<Box<dyn Fn() -> bool>>,
+    wants_frame: Option<Box<dyn Fn() -> bool>>,
+}
 
 /// Asks the starter window to open the pending menu.
 const WM_OPEN_MENU: u32 = WM_APP + 1;
@@ -125,12 +132,6 @@ unsafe extern "system" fn starter_procedure(
     lparam: LPARAM,
 ) -> LRESULT {
     if message == WM_OPEN_MENU {
-        if cfg!(debug_assertions) {
-            eprintln!(
-                "arcforge menu debug: start message dispatched from\n{}",
-                std::backtrace::Backtrace::force_capture()
-            );
-        }
         open_pending_menu();
         return 0;
     }
@@ -139,76 +140,70 @@ unsafe extern "system" fn starter_procedure(
     unsafe { DefWindowProcW(window, message, wparam, lparam) }
 }
 
-/// Track the pending menu, with its dismiss check polled by a thread timer.
+/// Track the pending menu, with its checks polled by a thread timer.
 fn open_pending_menu() {
     let Some(request) = PENDING_MENU.with(|pending| pending.borrow_mut().take()) else {
         return;
     };
-    let poll = request.dismiss.map(|dismiss| {
-        DISMISS_MENU.with(|slot| *slot.borrow_mut() = Some(dismiss));
+    let polled = request.dismiss.is_some() || request.wants_frame.is_some();
+    let poll = polled.then(|| {
+        OPEN_MENU.with(|slot| {
+            *slot.borrow_mut() = Some(OpenMenu {
+                owner: request.owner as HWND,
+                dismiss: request.dismiss,
+                wants_frame: request.wants_frame,
+            });
+        });
         // SAFETY: A thread timer: no window, a new ID chosen by the system,
         // and the callback below. The menu's modal loop dispatches it.
-        unsafe {
-            SetTimer(
-                std::ptr::null_mut(),
-                0,
-                DISMISS_POLL_MS,
-                Some(poll_menu_dismiss),
-            )
-        }
+        unsafe { SetTimer(std::ptr::null_mut(), 0, MENU_POLL_MS, Some(poll_menu)) }
     });
-    if cfg!(debug_assertions) {
-        TRACE_OWNER.with(|owner| owner.set(request.owner as HWND));
-        eprintln!("arcforge menu debug: tracking, poll timer {poll:?}");
-    }
     let choice = show_menu(request.owner, &request.items, request.point);
-    if cfg!(debug_assertions) {
-        eprintln!("arcforge menu debug: tracked {choice:?}");
-    }
     if let Some(poll) = poll {
         if poll != 0 {
-            // SAFETY: `poll` is the dismiss timer created above.
+            // SAFETY: `poll` is the timer created above.
             unsafe { KillTimer(std::ptr::null_mut(), poll) };
         }
-        DISMISS_MENU.with(|slot| slot.borrow_mut().take());
+        OPEN_MENU.with(|slot| slot.borrow_mut().take());
     }
     (request.done)(choice);
 }
 
-/// The dismiss timer: closes the open menu once its check says so.
-unsafe extern "system" fn poll_menu_dismiss(_: HWND, _: u32, _: usize, _: u32) {
-    let close = DISMISS_MENU.with(|slot| slot.borrow().as_ref().is_some_and(|dismiss| dismiss()));
-    if cfg!(debug_assertions) {
-        thread_local! {
-            static TICKS: Cell<u64> = const { Cell::new(0) };
-        }
-        let tick = TICKS.with(|ticks| {
-            ticks.set(ticks.get() + 1);
-            ticks.get()
-        });
-        if tick <= 3 || tick.is_multiple_of(40) || close {
-            eprintln!("arcforge menu debug: poll tick {tick} close={close}");
-        }
-        if tick == 5 {
-            let owner = TRACE_OWNER.with(Cell::get);
-            eprintln!("arcforge menu debug: painting the owner synchronously");
-            // SAFETY: debug trace; `owner` is the open menu's window.
-            unsafe {
-                windows_sys::Win32::Graphics::Gdi::RedrawWindow(
-                    owner,
-                    std::ptr::null(),
-                    std::ptr::null_mut(),
-                    windows_sys::Win32::Graphics::Gdi::RDW_INTERNALPAINT
-                        | windows_sys::Win32::Graphics::Gdi::RDW_UPDATENOW,
-                )
-            };
-            eprintln!("arcforge menu debug: synchronous paint returned");
-        }
-    }
+/// The poll timer: closes the open menu once its dismiss check says so,
+/// and otherwise paints the owner when the app wants a frame. The menu's
+/// loop dispatches this timer but not the internal paint request winit
+/// makes for a redraw, so only a paint sent from here reaches the window.
+unsafe extern "system" fn poll_menu(_: HWND, _: u32, _: usize, _: u32) {
+    let (close, paint) = OPEN_MENU.with(|slot| {
+        let slot = slot.borrow();
+        let Some(menu) = slot.as_ref() else {
+            return (false, None);
+        };
+        let close = menu.dismiss.as_ref().is_some_and(|dismiss| dismiss());
+        let paint = menu
+            .wants_frame
+            .as_ref()
+            .is_some_and(|wants| wants())
+            .then_some(menu.owner);
+        (close, paint)
+    });
     if close {
         // SAFETY: EndMenu closes the calling thread's active menu, the one
         // `show_menu` tracks; it takes no arguments.
         unsafe { EndMenu() };
+    } else if let Some(owner) = paint {
+        // SAFETY: `owner` is the app's window on this thread. With
+        // RDW_UPDATENOW the window procedure paints before this returns;
+        // the borrow of OPEN_MENU above has ended, so the frame it draws
+        // may use this module again.
+        unsafe {
+            RedrawWindow(
+                owner,
+                std::ptr::null(),
+                std::ptr::null_mut(),
+                RDW_INTERNALPAINT | RDW_UPDATENOW,
+            )
+        };
     }
 }
 
