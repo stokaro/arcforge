@@ -41,6 +41,8 @@ pub enum ColorScheme {
 pub struct Request {
     pub heading: String,
     pub body: String,
+    /// Technical text under Details, collapsed at first.
+    pub details: Option<String>,
     /// In the order the buttons are laid out, start to end.
     pub responses: Vec<Response>,
     /// The response Enter chooses.
@@ -51,7 +53,7 @@ pub struct Request {
     pub color_scheme: ColorScheme,
 }
 
-pub const USAGE: &str = "usage: arcforge-alert-gtk --heading=TEXT --body=TEXT \
+pub const USAGE: &str = "usage: arcforge-alert-gtk --heading=TEXT --body=TEXT [--details=TEXT] \
 --response=ID:default|suggested|destructive:LABEL... --close=ID [--default=ID] \
 [--parent=x11:HEX|wayland:HANDLE] [--color-scheme=light|dark]";
 
@@ -103,11 +105,21 @@ fn parent(value: &str) -> Result<Parent, String> {
     }
 }
 
+/// About how many lines `text` takes when wrapped at `width` characters.
+/// Only the Linux dialog uses it; it is here to be tested everywhere.
+#[cfg_attr(not(target_os = "linux"), allow(dead_code))]
+pub fn wrapped_lines(text: &str, width: usize) -> usize {
+    text.lines()
+        .map(|line| line.chars().count().div_ceil(width.max(1)).max(1))
+        .sum()
+}
+
 /// Read the options. Every option is `--name=value`, so no value can be
 /// taken for an option.
 pub fn parse(arguments: impl IntoIterator<Item = String>) -> Result<Request, String> {
     let mut heading = None;
     let mut body = None;
+    let mut details = None;
     let mut responses: Vec<Response> = Vec::new();
     let mut default = None;
     let mut close = None;
@@ -120,6 +132,7 @@ pub fn parse(arguments: impl IntoIterator<Item = String>) -> Result<Request, Str
         match name {
             "--heading" => heading = Some(value.to_owned()),
             "--body" => body = Some(value.to_owned()),
+            "--details" => details = Some(value.to_owned()).filter(|text| !text.is_empty()),
             "--response" => {
                 let response = response(value)?;
                 if responses.iter().any(|known| known.id == response.id) {
@@ -156,6 +169,7 @@ pub fn parse(arguments: impl IntoIterator<Item = String>) -> Result<Request, Str
     Ok(Request {
         heading,
         body,
+        details,
         responses,
         default,
         close,
@@ -184,9 +198,14 @@ mod tests {
             "--close=cancel",
             "--parent=x11:1a00007",
             "--color-scheme=dark",
+            "--details=Guide.txt: the CRC32 does not match\nand 2 more",
         ]))
         .unwrap();
         assert_eq!(request.heading, "Save changes to “a:b=c.zip”?");
+        assert_eq!(
+            request.details.as_deref(),
+            Some("Guide.txt: the CRC32 does not match\nand 2 more")
+        );
         let ids: Vec<_> = request
             .responses
             .iter()
@@ -219,7 +238,18 @@ mod tests {
         .unwrap();
         assert_eq!(request.parent, Some(Parent::Wayland("9f2c-handle".into())));
         assert_eq!(request.default, None);
+        assert_eq!(request.details, None);
         assert_eq!(request.color_scheme, ColorScheme::System);
+    }
+
+    #[test]
+    fn wrapped_lines_counts_each_line_and_its_wraps() {
+        assert_eq!(wrapped_lines("", 10), 0);
+        assert_eq!(wrapped_lines("short", 10), 1);
+        assert_eq!(wrapped_lines("exactly10!", 10), 1);
+        assert_eq!(wrapped_lines("eleven char", 10), 2);
+        assert_eq!(wrapped_lines("a\n\nb", 10), 3);
+        assert_eq!(wrapped_lines("“ü”", 3), 1);
     }
 
     #[test]

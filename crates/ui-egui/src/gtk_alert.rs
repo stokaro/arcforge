@@ -12,6 +12,9 @@
 //! choice loses data, or OK after a report; Escape always chooses Cancel or
 //! OK.
 //!
+//! Under KDE Plasma, an alert that kdialog can ask exactly is asked with
+//! kdialog instead, in the Plasma style (see [`super::kdialog`]).
+//!
 //! When the helper is not installed or cannot start (no GTK 4 or libadwaita
 //! on the system), the alert falls back to zenity, which asks the same
 //! question without the styles and without belonging to the window.
@@ -25,7 +28,7 @@ use arcforge_core::settings::Appearance;
 use super::lifecycle::{
     AlertParent, NativeAlert, NativeAlertAnswer, NativeAlertPresenter, answer_on_thread,
 };
-use super::zenity;
+use super::{kdialog, zenity};
 
 /// The helper's file name, next to the ArcForge executable.
 pub const HELPER: &str = "arcforge-alert-gtk";
@@ -57,11 +60,14 @@ fn invocation(alert: &NativeAlert, parent: Option<&str>) -> Invocation {
     let mut arguments = vec![
         format!("--heading={}", alert.question),
         format!("--body={}", alert.detail),
-        format!(
-            "--response={DISMISS}:default:_{}",
-            alert.dismiss.label().replace('_', "__")
-        ),
     ];
+    if let Some(details) = alert.details.as_deref().filter(|text| !text.is_empty()) {
+        arguments.push(format!("--details={details}"));
+    }
+    arguments.push(format!(
+        "--response={DISMISS}:default:_{}",
+        alert.dismiss.label().replace('_', "__")
+    ));
     let mut responses = vec![(DISMISS.to_owned(), None)];
     for (index, action) in alert.actions.iter().enumerate().rev() {
         let appearance = if alert.destructive == Some(index) {
@@ -126,11 +132,26 @@ fn answer(
 /// The helper to run: the one named in the environment, or the one
 /// installed next to this executable.
 pub fn helper() -> Option<PathBuf> {
-    if let Some(path) = std::env::var_os(HELPER_VARIABLE) {
-        return Some(PathBuf::from(path)).filter(|path| path.is_file());
+    let named = std::env::var_os(HELPER_VARIABLE)
+        .map(PathBuf::from)
+        .filter(|path| path.is_file());
+    named.or_else(|| {
+        let installed = std::env::current_exe().ok()?.with_file_name(HELPER);
+        installed.is_file().then_some(installed)
+    })
+}
+
+/// The GDK backend that can attach to `parent`: an X11 window ID means
+/// nothing to GTK on Wayland, which it would pick under XWayland.
+fn backend(parent: Option<&str>) -> Option<&'static str> {
+    let parent = parent?;
+    if parent.starts_with("x11:") {
+        Some("x11")
+    } else if parent.starts_with("wayland:") {
+        Some("wayland")
+    } else {
+        None
     }
-    let installed = std::env::current_exe().ok()?.with_file_name(HELPER);
-    installed.is_file().then_some(installed)
 }
 
 fn ask(
@@ -139,40 +160,46 @@ fn ask(
     parent: Option<&str>,
 ) -> Result<NativeAlertAnswer, String> {
     let invocation = invocation(alert, parent);
-    let output = Command::new(helper)
-        .args(&invocation.arguments)
-        .stdin(Stdio::null())
+    let mut command = Command::new(helper);
+    command.args(&invocation.arguments).stdin(Stdio::null());
+    if let Some(backend) = backend(parent) {
+        command.env("GDK_BACKEND", backend);
+    }
+    let output = command
         .output()
         .map_err(|error| format!("could not run the alert helper: {error}"))?;
     answer(&output, &invocation.responses)
 }
 
-/// Show document alerts with the GTK helper, on a thread of their own, and
-/// with zenity when the helper cannot. `parent` names the ArcForge window
-/// for the helper; it runs on the event loop, before the thread starts.
+/// Show document alerts with kdialog under Plasma where it can ask them,
+/// otherwise with the GTK helper, on a thread of their own, and with zenity
+/// when the helper cannot. `parent` names the ArcForge window for them; it
+/// runs on the event loop, before the thread starts.
 pub fn presenter(parent: impl Fn(AlertParent) -> Option<Parent> + 'static) -> NativeAlertPresenter {
     zenity::warm_up();
+    kdialog::warm_up();
     Box::new(move |alert, window| {
         let helper = helper();
-        let parent = helper.as_ref().and_then(|_| parent(window));
+        // Named on the event loop; kept until the alert is answered, so a
+        // Wayland handle stays valid for whichever dialog asks.
+        let parent = parent(window);
         answer_on_thread(move || {
-            let asked = helper.as_deref().map(|helper| {
-                ask(
-                    helper,
-                    &alert,
-                    parent.as_ref().map(|parent| parent.identifier.as_str()),
-                )
-            });
-            // The window's identifier is no longer needed once the helper
-            // has exited.
-            drop(parent);
-            match asked {
+            let identifier = parent.as_ref().map(|parent| parent.identifier.as_str());
+            match kdialog::ask(&alert, identifier) {
+                Some(Ok(answer)) => return answer,
+                Some(Err(reason)) => eprintln!("arcforge: {reason}; asking with the GTK alert"),
+                None => {}
+            }
+            match helper
+                .as_deref()
+                .map(|helper| ask(helper, &alert, identifier))
+            {
                 Some(Ok(answer)) => answer,
                 Some(Err(reason)) => {
                     eprintln!("arcforge: {reason}; asking with zenity");
-                    zenity::ask(&alert)
+                    zenity::ask(&alert, identifier)
                 }
-                None => zenity::ask(&alert),
+                None => zenity::ask(&alert, identifier),
             }
         })
     })
@@ -259,7 +286,7 @@ mod tests {
         let alert = NativeAlert {
             question: "“a.zip” has a damaged entry.".into(),
             detail: "2 other entries are intact.".into(),
-            details: None,
+            details: Some("Guide.txt: the CRC32 does not match".into()),
             actions: vec![AlertAction {
                 label: "Select Damaged Entries",
                 access_key: 'S',
@@ -274,6 +301,7 @@ mod tests {
         assert_eq!(
             &invocation.arguments[2..],
             [
+                "--details=Guide.txt: the CRC32 does not match",
                 "--response=dismiss:default:_OK",
                 "--response=action-0:default:_Select Damaged Entries",
                 "--default=dismiss",
@@ -281,6 +309,13 @@ mod tests {
                 "--parent=x11:1a00007",
             ]
         );
+    }
+
+    #[test]
+    fn gtk_uses_the_display_system_of_the_window_it_attaches_to() {
+        assert_eq!(backend(Some("x11:1a00007")), Some("x11"));
+        assert_eq!(backend(Some("wayland:9f2c")), Some("wayland"));
+        assert_eq!(backend(None), None);
     }
 
     #[test]

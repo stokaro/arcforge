@@ -117,6 +117,7 @@ pub fn verify_package(root: &Path, options: &Options) -> Result<()> {
     let expected_build = build_info(&manifest, target, commit.as_deref(), dirty);
     let (directory, digest) = inspect_package(root, &dist, target, &expected_build)?;
     let checks = smoke(&directory.0, target)?;
+    check_helpers(&directory.0, target)?;
     let evidence = json!({
         "schema_version": 1,
         "evidence_class": EVIDENCE_CLASS,
@@ -421,6 +422,26 @@ fn smoke_commands(target: &Target) -> Vec<(&str, Vec<&'static str>)> {
         ),
         (&target.cli, vec!["list", "arcforge-smoke.zip", "--csv"]),
     ]
+}
+
+/// Run each bundled helper without a request: it must load its libraries
+/// and refuse the request with its usage (exit 2), not fail to start.
+fn check_helpers(directory: &Path, target: &Target) -> Result<()> {
+    for helper in target.helpers() {
+        let output = Command::new(directory.join(helper))
+            .current_dir(directory)
+            .stdin(Stdio::null())
+            .output()?;
+        let stderr = String::from_utf8_lossy(&output.stderr);
+        if output.status.code() != Some(2) || !stderr.starts_with(&format!("{helper}: ")) {
+            return Err(format!(
+                "the bundled {helper} did not start: {}; {stderr}",
+                output.status
+            )
+            .into());
+        }
+    }
+    Ok(())
 }
 
 fn smoke(directory: &Path, target: &Target) -> Result<Vec<Value>> {

@@ -10,6 +10,7 @@ mod filesystem;
 pub mod gtk_alert;
 mod help;
 mod jobs;
+mod kdialog;
 mod lifecycle;
 mod listing;
 mod moving;

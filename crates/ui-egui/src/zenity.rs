@@ -174,14 +174,25 @@ pub(crate) fn warm_up() {
         .spawn(heading_from_title);
 }
 
+/// The options that make zenity 3 modal to the ArcForge window, an X11
+/// window ID in `parent`. zenity 4 has no transient parent: its GTK 4
+/// rewrite dropped `--attach`, so nothing is passed to it.
+fn attach(parent: Option<&str>, modern: bool) -> Vec<String> {
+    match parent.and_then(super::kdialog::x11_window) {
+        Some(window) if !modern => vec!["--modal".to_owned(), format!("--attach={window}")],
+        _ => Vec::new(),
+    }
+}
+
 /// Ask with zenity and wait for the answer. Blocking; call it off the
-/// event loop.
-pub(crate) fn ask(alert: &NativeAlert) -> NativeAlertAnswer {
+/// event loop. `parent` names the ArcForge window, as for the GTK helper.
+pub(crate) fn ask(alert: &NativeAlert, parent: Option<&str>) -> NativeAlertAnswer {
     let modern = heading_from_title();
     let invocation = invocation(alert, modern);
     let theme_set = std::env::var_os("GTK_THEME").is_some();
     match Command::new("zenity")
         .args(&invocation.arguments)
+        .args(attach(parent, modern))
         .envs(appearance_environment(alert.appearance, modern, theme_set))
         .stdin(Stdio::null())
         .output()
@@ -194,7 +205,23 @@ pub(crate) fn ask(alert: &NativeAlert) -> NativeAlertAnswer {
 /// Show document alerts with zenity, on a thread of their own.
 pub fn presenter() -> NativeAlertPresenter {
     warm_up();
-    Box::new(|alert, _parent| answer_on_thread(move || ask(&alert)))
+    Box::new(|alert, _parent| answer_on_thread(move || ask(&alert, None)))
+}
+
+#[cfg(test)]
+mod attach_tests {
+    use super::attach;
+
+    #[test]
+    fn only_zenity_3_attaches_and_only_to_an_x11_window() {
+        assert_eq!(
+            attach(Some("x11:1a00007"), false),
+            ["--modal", "--attach=27262983"]
+        );
+        assert!(attach(Some("x11:1a00007"), true).is_empty());
+        assert!(attach(Some("wayland:9f2c"), false).is_empty());
+        assert!(attach(None, false).is_empty());
+    }
 }
 
 #[cfg(test)]

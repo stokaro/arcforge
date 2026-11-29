@@ -41,6 +41,9 @@ pub fn export_window(
     {
         async_io::block_on(ashpd::WindowIdentifier::from_raw_handle(window, display))
             .map(|identifier| WindowExport { identifier })
+            // A compositor that sent no handle leaves "wayland:" alone,
+            // which names no window.
+            .filter(|export| !export.identifier().ends_with(':'))
     }
     #[cfg(not(any(target_os = "linux", target_os = "freebsd")))]
     {

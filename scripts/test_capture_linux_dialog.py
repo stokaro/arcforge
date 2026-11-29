@@ -73,6 +73,7 @@ class ZenityCancellationTests(unittest.TestCase):
         self.session.atom = {
             "_NET_WM_WINDOW_TYPE_DIALOG": 1, "WM_DELETE_WINDOW": 2, "WM_PROTOCOLS": 3,
             "_NET_WM_WINDOW_TYPE_NORMAL": 5, "_NET_WM_WINDOW_TYPE_UTILITY": 7,
+            "_NET_WM_STATE_MODAL": 9,
         }.__getitem__
         self.session.property = Mock(return_value=[1])
         self.parent = Mock(id=99)
@@ -123,8 +124,9 @@ class ZenityCancellationTests(unittest.TestCase):
             with self.assertRaises(FileNotFoundError):
                 self.session.cancel(self.window, {})
 
-    def verify_with_type(self, window_type):
-        self.session.property = Mock(return_value=[window_type])
+    def verify_with_type(self, window_type, state=(9,)):
+        self.session.property = lambda window, name, *_: (
+            list(state) if name == "_NET_WM_STATE" else [window_type])
         with patch.object(capture, "process_identity", return_value=self.session.app), \
                 patch.object(capture, "alert_identity", return_value=self.session.backend):
             return self.session.verify_owner(self.window)
@@ -144,6 +146,8 @@ class ZenityCancellationTests(unittest.TestCase):
         self.assertIs(self.verify_with_type(1), self.parent)
         with self.assertRaisesRegex(capture.CaptureError, "not identified as a native dialog"):
             self.verify_with_type(5)
+        with self.assertRaisesRegex(capture.CaptureError, "not modal"):
+            self.verify_with_type(1, state=())
 
     def test_other_window_types_are_rejected(self):
         with self.assertRaisesRegex(capture.CaptureError, "not identified as a native dialog"):

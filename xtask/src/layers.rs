@@ -50,6 +50,8 @@ fn is_ui(name: &str) -> bool {
         name,
         "egui" | "eframe" | "winit" | "rfd" | "gtk4" | "libadwaita"
     ) || name.starts_with("egui_")
+        || name.starts_with("gdk4")
+        || name.starts_with("gtk4")
         || matches!(
             name,
             "arcforge-ui-egui"

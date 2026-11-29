@@ -172,7 +172,23 @@ platform's own save prompt rather than one shared layout.
   helper attaches to the exported handle. The X11 path is verified in CI
   under Openbox; **the Wayland path is not verified**. Without GTK 4 and
   libadwaita the helper cannot start and ArcForge asks with zenity as
-  before.
+  before; zenity 3 is attached to the window with `--attach`, zenity 4
+  cannot be. A report's details are under a collapsed Details expander.
+- Linux under KDE Plasma (the third option #172 listed): libadwaita
+  ignores the desktop's theme, so under Plasma the unsaved-changes
+  question is asked with `kdialog`, Qt's message box in the Plasma style,
+  attached with `--attach`. Save is first and the default, as in KDE
+  applications' own save prompts, and the box carries the warning icon
+  they use. kdialog cannot express every alert: its Continue/Cancel box
+  makes Continue the default, so Discard and Revert, where Return must
+  choose Cancel, stay with the GTK helper, and so do reports with details
+  and extra buttons, and alerts under Wayland, where `--attach` takes only
+  an X11 window ID. Because kdialog exits 1 for "No" and for an unknown
+  option alike, ArcForge first checks that its `--help` lists every
+  option used; otherwise a refused request would read as Don't Save. The
+  title bar reads "ArcForge — KDialog", which Qt appends and kdialog
+  cannot change. Checked by hand with kdialog 22.12 under Openbox; no CI
+  job runs Plasma.
 - macOS keeps rfd's AppKit sheet, which already follows the HIG.
 
 ### Context menus — 2026-11-29

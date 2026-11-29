@@ -14,9 +14,10 @@ use crate::request::{Appearance, ColorScheme, Parent, Request};
 /// Show the dialog and return the chosen response's ID. An error means the
 /// dialog was never shown.
 pub fn ask(request: &Request) -> Result<String, String> {
-    // The window class on X11 and the application ID on Wayland, which
-    // window managers and screen readers use to name the process.
-    glib::set_prgname(Some("arcforge-alert-gtk"));
+    // The window class on X11 and the application ID on Wayland: the
+    // ArcForge window's own, so a dialog the window manager could not
+    // attach still groups with ArcForge and shows its icon.
+    glib::set_prgname(Some("org.stokaro.arcforge"));
     glib::set_application_name("ArcForge");
     adw::init().map_err(|error| format!("GTK could not start: {error}"))?;
     match request.color_scheme {
@@ -43,6 +44,9 @@ pub fn ask(request: &Request) -> Result<String, String> {
                 Appearance::Destructive => adw::ResponseAppearance::Destructive,
             },
         );
+    }
+    if let Some(details) = &request.details {
+        dialog.set_extra_child(Some(&details_expander(details)));
     }
     dialog.set_default_response(request.default.as_deref());
     dialog.set_close_response(&request.close);
@@ -78,6 +82,47 @@ pub fn ask(request: &Request) -> Result<String, String> {
         .take()
         .ok_or_else(|| "the dialog closed without a response".to_owned())
 }
+
+/// The technical text under a collapsed Details expander, as the Windows
+/// task dialog keeps it under See details. The text can be selected and
+/// copied. A GTK 4 window grows only to its minimum size when the expander
+/// opens, so a short text is the label itself, and a long one scrolls in a
+/// box of a fixed height instead of growing the dialog off the screen.
+fn details_expander(details: &str) -> gtk::Expander {
+    let text = gtk::Label::builder()
+        .label(details)
+        .selectable(true)
+        .wrap(true)
+        .wrap_mode(gtk::pango::WrapMode::WordChar)
+        // Without a width the dialog sizes itself for the narrowest wrap.
+        .width_chars(36)
+        .xalign(0.0)
+        .yalign(0.0)
+        .build();
+    let expander = gtk::Expander::builder()
+        .label("_Details")
+        .use_underline(true)
+        .build();
+    if crate::request::wrapped_lines(details, DETAILS_WIDTH) <= DETAILS_LINES {
+        expander.set_child(Some(&text));
+    } else {
+        let scrolled = gtk::ScrolledWindow::builder()
+            .child(&text)
+            .hscrollbar_policy(gtk::PolicyType::Never)
+            .min_content_height(DETAILS_HEIGHT)
+            .max_content_height(DETAILS_HEIGHT)
+            .build();
+        expander.set_child(Some(&scrolled));
+    }
+    expander
+}
+
+/// Characters on a line of the details, about the dialog's width.
+const DETAILS_WIDTH: usize = 56;
+/// The most lines shown without scrolling.
+const DETAILS_LINES: usize = 8;
+/// The scrolling box's height in pixels, about eight lines.
+const DETAILS_HEIGHT: i32 = 160;
 
 /// Make the dialog transient for the ArcForge window.
 fn attach(dialog: &adw::MessageDialog, parent: &Parent) -> Result<(), String> {

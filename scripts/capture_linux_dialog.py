@@ -252,6 +252,10 @@ class X11Capture:
             allowed.append("_NET_WM_WINDOW_TYPE_NORMAL")
         if types is None or not any(self.atom(name) in types for name in allowed):
             raise CaptureError("window is not identified as a native dialog")
+        if self.kind == "message-box" and is_helper(backend):
+            state = self.property(window, "_NET_WM_STATE", self.Xatom.ATOM)
+            if state is None or self.atom("_NET_WM_STATE_MODAL") not in state:
+                raise CaptureError("the GTK alert is not modal")
         if self.atom("WM_DELETE_WINDOW") not in (window.get_wm_protocols() or []):
             raise CaptureError("native dialog does not support targeted close/cancel")
         if parent.get_attributes().map_state != self.X.IsViewable:
