@@ -188,7 +188,7 @@ fn reading_is_opt_in_and_reopen_copy_rename_restore_the_same_explicit_policy() {
     ] {
         assert!(
             !text.contains(secret),
-            "stored more than decision metadata: {secret}"
+            "stored more than decision metadata"
         );
     }
 }

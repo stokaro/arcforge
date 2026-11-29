@@ -25,7 +25,7 @@ All native release targets ran `cargo xtask check --target TARGET` with Rust 1.1
 | Native aarch64-unknown-linux-gnu | [Success](https://github.com/stokaro/arcforge/actions/runs/46199105830/job/141147226157) |
 | Complete release bundle set | [Success](https://github.com/stokaro/arcforge/actions/runs/46199105830/job/141148408667) |
 
-The subsequent evidence-publication commit contains original captures, verification documentation and removal of the temporary read-only artifact-transfer jobs. Application, core, CLI, native shell, capture helpers, dependencies and toolchain remain the captured source. Final publication-head CI is linked from the PR; the immutable run above is the source of this gallery.
+The subsequent evidence-publication commit contains original captures, verification documentation and removal of the temporary read-only artifact-transfer jobs. Production application, core, CLI, native shell, capture helpers, dependencies and toolchain remain the captured source. A subsequent test-only correction removes value interpolation from the profile-privacy assertion's failure diagnostic; its denylist and privacy conditions are unchanged. Final publication-head CI is linked from the PR; the immutable run above is the source of this gallery.
 
 ## Archive and independent-reader checks
 
@@ -50,6 +50,10 @@ This sequence does not automate typing into the native Save dialog and clicking 
 - Native screenshots exposed transparent/black filename surfaces. Opaque, padded theme backgrounds were added and the existing light/dark paint regression checks background coverage and unclipped labels.
 - macOS capture now invokes the installed Edit-menu action and checks the expected queued command; it does not claim that a synthetic key-equivalent succeeded. The conversion Save As scene is explicitly captured as an AppKit sheet, preserving ownership/window checks.
 - Linux's embedded font did not contain the new arrow glyph. Plain transition words, corrected singular/count labels and compact evidence with complete per-candidate tooltip details address the inspected presentation defects while preserving virtual rows and full paths. The background regression's expected banner text was updated to the corrected wording; its assertions remain intact.
+
+## Aggregate CodeQL result
+
+Successful analysis jobs only establish that results were produced and uploaded. The separate aggregate CodeQL check reported `Cleartext logging of sensitive information` in the profile-privacy test: its panic message included the current synthetic denylist value. The diagnostic is now constant, while every denylist entry and condition remains checked. No production credential or profile contents were logged by this test, and the finding was not suppressed or dismissed. Final verification must include the aggregate `CodeQL` check, not only the three `Analyze` jobs; the PR links that result for its final head.
 
 ## Remaining scope
 
