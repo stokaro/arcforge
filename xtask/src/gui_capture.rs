@@ -1614,6 +1614,10 @@ fn read_json(path: &Path) -> Result<Value> {
 }
 
 fn png_dimensions(path: &Path) -> Result<[u32; 2]> {
+    png_dimensions_with_minimum(path, [320, 240])
+}
+
+fn png_dimensions_with_minimum(path: &Path, minimum: [u32; 2]) -> Result<[u32; 2]> {
     let mut file = File::open(path)?;
     if file.metadata()?.len() > MAX_FILE_BYTES {
         return Err("native PNG exceeded 64 MiB".into());
@@ -1630,8 +1634,8 @@ fn png_dimensions(path: &Path) -> Result<[u32; 2]> {
         u32::from_be_bytes(header[16..20].try_into()?),
         u32::from_be_bytes(header[20..24].try_into()?),
     ];
-    if dimensions[0] < 320
-        || dimensions[1] < 240
+    if dimensions[0] < minimum[0]
+        || dimensions[1] < minimum[1]
         || u64::from(dimensions[0]) * u64::from(dimensions[1]) > 16 * 1024 * 1024
     {
         return Err("native screenshot has invalid or excessive dimensions".into());

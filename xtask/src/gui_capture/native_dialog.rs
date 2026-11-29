@@ -11,8 +11,8 @@ use std::time::Duration;
 use serde_json::{Value, json};
 
 use super::{
-    Result, file_sha256, logged_command, png_dimensions, read_json, valid_source,
-    validate_edit_state, validate_filename_workflow, validate_listing_state,
+    Result, file_sha256, logged_command, png_dimensions, png_dimensions_with_minimum, read_json,
+    valid_source, validate_edit_state, validate_filename_workflow, validate_listing_state,
 };
 
 pub(super) fn capture(
@@ -78,7 +78,7 @@ fn capture_checked(
     command.current_dir(root);
     logged_command(&mut command, directory, &stem, Duration::from_secs(35))?;
     let mut report = read_json(&directory.join(format!("{stem}.stdout.log")))?;
-    let dimensions = png_dimensions(&png)?;
+    let dimensions = native_png_dimensions(&png, role)?;
     validate_report(
         &report,
         app_pid,
@@ -92,6 +92,16 @@ fn capture_checked(
     report["helper"] = json!(helper);
     report["helper_sha256"] = json!(file_sha256(&root.join(helper))?);
     Ok(report)
+}
+
+fn native_png_dimensions(path: &Path, role: &str) -> Result<[u32; 2]> {
+    // A complete native document alert can be shorter than a file panel.
+    // Match the observer's lower bounds only for the verified alert scene.
+    if role == "alert" {
+        png_dimensions_with_minimum(path, [240, 100])
+    } else {
+        png_dimensions(path)
+    }
 }
 
 fn validate_request<'a>(value: &'a Value, scene: &str, app_pid: u32) -> Result<&'a str> {
@@ -240,6 +250,61 @@ fn valid_windows_alert_buttons(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    struct PngHeader(std::path::PathBuf);
+
+    impl PngHeader {
+        fn new(dimensions: [u32; 2]) -> Result<Self> {
+            use std::io::Write;
+            use std::time::{SystemTime, UNIX_EPOCH};
+
+            let nonce = SystemTime::now().duration_since(UNIX_EPOCH)?.as_nanos();
+            let path = std::env::temp_dir().join(format!(
+                "arcforge-native-png-test-{}-{nonce}.png",
+                std::process::id()
+            ));
+            let mut file = std::fs::OpenOptions::new()
+                .write(true)
+                .create_new(true)
+                .open(&path)?;
+            let fixture = Self(path);
+            file.write_all(b"\x89PNG\r\n\x1a\n")?;
+            file.write_all(&13u32.to_be_bytes())?;
+            file.write_all(b"IHDR")?;
+            for dimension in dimensions {
+                file.write_all(&dimension.to_be_bytes())?;
+            }
+            Ok(fixture)
+        }
+    }
+
+    impl Drop for PngHeader {
+        fn drop(&mut self) {
+            let _ = std::fs::remove_file(&self.0);
+        }
+    }
+
+    #[test]
+    fn compact_native_alert_preserves_panel_minimum_and_pixel_limit() -> Result<()> {
+        // Actual Windows TaskDialog from workflow run 46250694922.
+        let alert = PngHeader::new([446, 148])?;
+        assert_eq!(native_png_dimensions(&alert.0, "alert")?, [446, 148]);
+        assert!(native_png_dimensions(&alert.0, "save-panel").is_err());
+        assert!(png_dimensions(&alert.0).is_err());
+
+        let smallest_alert = PngHeader::new([240, 100])?;
+        assert_eq!(
+            native_png_dimensions(&smallest_alert.0, "alert")?,
+            [240, 100]
+        );
+        for dimensions in [[239, 148], [446, 99], [4096, 4097]] {
+            let invalid = PngHeader::new(dimensions)?;
+            assert!(native_png_dimensions(&invalid.0, "alert").is_err());
+        }
+        let panel = PngHeader::new([320, 240])?;
+        assert_eq!(native_png_dimensions(&panel.0, "save-panel")?, [320, 240]);
+        Ok(())
+    }
 
     fn report(os: &str) -> Value {
         json!({

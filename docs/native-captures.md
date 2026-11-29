@@ -345,9 +345,16 @@ separately from a file chooser:
   `NORMAL`; only that already-verified direct question child without a
   transient parent may use exactly this type. Portal Save dialogs and
   parented alerts still require `DIALOG`. The observed type is recorded and
-  revalidated with the other window properties. Cancellation uses
-  `WM_DELETE_WINDOW` on that verified question only. The helper confirms
-  ArcForge remains running afterwards.
+  revalidated with the other window properties. Adwaita's question draws its
+  own window surface and can have zero server-frame and shadow extents. Only
+  the same owned, unparented `NORMAL` question may use this representation:
+  `_MOTIF_WM_HINTS` must explicitly disable server decorations, the reported
+  frame extents must be zero, and the observed client/frame bounds must agree.
+  The metadata preserves this decoration mode, the actual hints and both
+  bounds. The image contains the complete native GTK window; no border or
+  padding is added. Focus, visibility and unobscured bounds remain required.
+  Cancellation uses `WM_DELETE_WINDOW` on that verified question only. The
+  helper confirms ArcForge remains running afterwards.
 
 The Windows app and UI-test executables embed a Common Controls v6 dependency;
 both supported Windows targets use MSVC. The GTK capture session installs
@@ -359,7 +366,14 @@ Primary contracts: [rfd 0.18.0 TaskDialog implementation](https://github.com/Pol
 [rfd zenity question](https://github.com/PolyMeilex/rfd/blob/1668843402402c0b0942e900f6a1720b7b73e845/src/backend/linux/zenity.rs),
 [Windows `BM_CLICK`](https://learn.microsoft.com/en-us/windows/win32/controls/bm-click),
 [zenity 4.0.1 question definition](https://github.com/GNOME/zenity/blob/34366d85f2d408e5f74cb688a392fd85cd22548c/src/zenity.ui),
-and [GTK 4 X11 top-level and transient window types](https://github.com/GNOME/gtk/blob/4.14.5/gdk/x11/gdksurface-x11.c).
+[Adwaita's client-side question surface](https://github.com/GNOME/libadwaita/blob/1.5.0/src/adw-message-dialog.ui),
+[GTK's custom-titlebar decoration rules](https://github.com/GNOME/gtk/blob/4.14.5/gtk/gtkwindow.c),
+and [GTK 4 X11 window types and decoration hints](https://github.com/GNOME/gtk/blob/4.14.5/gdk/x11/gdksurface-x11.c).
+
+External scene 06 alerts have a 240 × 100 minimum PNG size. The existing
+320 × 240 minimum remains for client frames and Save panels. The small alert
+threshold is separate from the ownership, controls, cancellation, file-size
+and pixel-count checks; a small or arbitrary image cannot establish a dialog.
 
 ### macOS CI display size
 

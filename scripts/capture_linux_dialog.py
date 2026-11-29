@@ -253,6 +253,7 @@ class X11Capture:
         if frame.id == window.id or frame.get_attributes().map_state != self.X.IsViewable:
             raise CaptureError("native dialog lacks its visible window-manager frame")
         bounds = self.bounds(frame)
+        client_bounds = self.bounds(window)
         width, height = bounds["width"], bounds["height"]
         min_height = 100 if self.kind == "message-box" else 200
         if (width < 240 or height < min_height or width * height > MAX_PIXELS
@@ -262,24 +263,56 @@ class X11Capture:
             raise CaptureError("native dialog frame is too small, excessive, or clipped by the display")
         wm_extents = self.property(window, "_NET_FRAME_EXTENTS", self.Xatom.CARDINAL)
         gtk_extents = self.property(window, "_GTK_FRAME_EXTENTS", self.Xatom.CARDINAL)
+        motif_hints = self.property(window, "_MOTIF_WM_HINTS", self.atom("_MOTIF_WM_HINTS"))
         extents = [int(v) for v in wm_extents] if wm_extents is not None else []
         gtk_extents = [int(v) for v in gtk_extents] if gtk_extents is not None else []
+        motif_hints = [int(v) for v in motif_hints] if motif_hints is not None else []
+        window_types = list(self.property(window, "_NET_WM_WINDOW_TYPE", self.Xatom.ATOM) or [])
+        window_class = window.get_wm_class()
+        decoration_mode = "reported-extents"
         if not ((len(extents) == 4 and any(extents))
                 or (len(gtk_extents) == 4 and any(gtk_extents))):
-            raise CaptureError("native decoration extents have not been established")
+            # AdwMessageDialog installs an invisible custom titlebar (CSD),
+            # so GTK requests no server decorations through Motif hints.
+            # Without client shadows GTK need not set _GTK_FRAME_EXTENTS:
+            # https://github.com/GNOME/libadwaita/blob/1.5.0/src/adw-message-dialog.ui
+            # https://github.com/GNOME/gtk/blob/4.14.5/gtk/gtkwindow.c
+            # https://github.com/GNOME/gtk/blob/4.14.5/gdk/x11/gdksurface-x11.c
+            # Accept only the already-owned unparented question, with explicit
+            # zero WM extents and actual client/frame geometry agreeing. Read
+            # those measured frame pixels unchanged; never add a fake border.
+            if (self.kind == "message-box" and window.get_wm_transient_for() is None
+                    and window_types == [self.atom("_NET_WM_WINDOW_TYPE_NORMAL")]
+                    and extents == [0, 0, 0, 0]
+                    and gtk_extents in ([], [0, 0, 0, 0])
+                    and len(motif_hints) == 5 and motif_hints[0] & 2
+                    and motif_hints[2] == 0 and client_bounds == bounds):
+                decoration_mode = "client-side-zero-extents"
+            else:
+                diagnostic = {
+                    "window_id": window.id, "frame_window_id": frame.id,
+                    "bounds": bounds, "client_bounds": client_bounds,
+                    "frame_extents": extents[:8], "gtk_frame_extents": gtk_extents[:8],
+                    "motif_wm_hints": motif_hints[:8], "window_types": window_types[:8],
+                    "window_class": [str(value)[:128] for value in (window_class or ())[:2]],
+                }
+                raise CaptureError("native decoration extents have not been established: "
+                                   + json.dumps(diagnostic, sort_keys=True))
         if not self.unobscured(frame, bounds):
             raise CaptureError("another visible window overlaps the native dialog frame")
         if not self.focused(window):
             raise CaptureError("native dialog does not have verified input focus")
-        window_class = window.get_wm_class()
         if not window_class:
             raise CaptureError("native dialog has no observed window class")
         return {
             "window_id": window.id, "parent_window_id": parent.id,
             "frame_window_id": frame.id, "bounds": bounds,
+            "client_bounds": client_bounds, "decoration_mode": decoration_mode,
+            "server_decoration_visible": len(extents) == 4 and any(extents),
+            "motif_wm_hints": motif_hints,
             "window_class": " / ".join(window_class), "frame_extents": extents,
             "window_types": [self.display.get_atom_name(int(atom)) for atom in
-                             self.property(window, "_NET_WM_WINDOW_TYPE", self.Xatom.ATOM)],
+                             window_types],
             "gtk_frame_extents": gtk_extents,
             "transient_for_verified": window.get_wm_transient_for() is not None,
         }
