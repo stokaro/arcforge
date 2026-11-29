@@ -220,7 +220,8 @@ pub enum TestOutcome {
     Verified,
     /// At least one entry is damaged or unreadable.
     Damaged,
-    /// Nothing is damaged, but some entries could not be checked.
+    /// Nothing is damaged, but some entries could not be checked, or the
+    /// listing was recovered and no directory confirms the archive.
     Unverified,
     /// A limit stopped the test before every entry was read.
     Incomplete,
@@ -374,11 +375,14 @@ pub fn test_archive(
     let damaged = count(EntryVerdict::damaged);
     let not_tested = count(|verdict| *verdict == EntryVerdict::NotTested);
     let unverified = entries.len() - verified - damaged - not_tested;
+    let recovered = snapshot.capabilities().format.id == super::recovery::RECOVERED_FORMAT;
     let outcome = if damaged > 0 {
         TestOutcome::Damaged
     } else if stopped.is_some() {
         TestOutcome::Incomplete
-    } else if unverified > 0 {
+    } else if unverified > 0 || recovered {
+        // No directory confirms a recovered listing, so its archive is
+        // never verified, however its entries read.
         TestOutcome::Unverified
     } else {
         TestOutcome::Verified
@@ -386,7 +390,7 @@ pub fn test_archive(
     Ok(TestReport {
         outcome,
         whole_archive,
-        recovered: snapshot.capabilities().format.id == super::recovery::RECOVERED_FORMAT,
+        recovered,
         verified,
         damaged,
         unverified,

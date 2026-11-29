@@ -205,6 +205,22 @@ fn a_recovered_listing_can_be_tested_and_a_cut_entry_does_not_pass() {
         [("whole.txt", "verified"), ("cut.txt", "damaged")]
     );
     assert_eq!(report.outcome, TestOutcome::Damaged);
+
+    // Even when every entry tested reads well, a recovered archive is not
+    // verified.
+    let whole = test_archive(
+        &snapshot,
+        &BTreeSet::from([0]),
+        IntegrityMode::Test,
+        &test_limits(1 << 20),
+        &CancellationToken::new(),
+        &mut |_| {},
+    )
+    .unwrap();
+    assert_eq!(
+        (whole.verified, whole.outcome),
+        (1, TestOutcome::Unverified)
+    );
 }
 
 #[test]

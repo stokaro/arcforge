@@ -1,0 +1,195 @@
+//! sha256sum lists of entry contents, checking them, and testing a listing
+//! recovered by --scan-entries (#45, #190).
+
+use super::*;
+
+/// Digests from `shasum -a 256` of the sample's two files.
+const HELLO: &str = "10bc4978287c4ed20b57480eeaa7353c4fa765b6236da396e2d77280c58f642d";
+const PRIVET: &str = "e59405aebeef69ac1991beab31ab49f335f318524e5cd48e3dfebbed5f183ec6";
+
+fn check(archive: &Path, list: &Path, args: &[&str]) -> Output {
+    let mut all = vec!["--check", list.to_str().unwrap()];
+    all.extend_from_slice(args);
+    cli("hash", archive, &all)
+}
+
+#[test]
+fn hash_prints_a_sha256sum_list_that_checks_clean_against_the_archive() {
+    let fixture = Fixture::new();
+    let path = fixture.path();
+    let output = cli("hash", &path, &[]);
+    assert!(
+        output.status.success(),
+        "{}",
+        String::from_utf8_lossy(&output.stderr)
+    );
+    assert!(output.stderr.is_empty());
+    let list = String::from_utf8(output.stdout).unwrap();
+    assert_eq!(
+        list,
+        format!("{HELLO}  hello.txt\n{PRIVET}  folder/Привет.txt\n")
+    );
+
+    let file = fixture.0.join("SHA256SUMS");
+    fs::write(&file, &list).unwrap();
+    let checked = check(&path, &file, &[]);
+    assert!(checked.status.success());
+    assert_eq!(
+        String::from_utf8(checked.stdout).unwrap(),
+        "hello.txt: OK\nfolder/Привет.txt: OK\n"
+    );
+    let json = success(check(&path, &file, &["--json"]));
+    assert_eq!(json["kind"], "hash_check");
+    assert_eq!(json["data"]["byte_domain"], "uncompressed_entry");
+    assert_eq!(json["data"]["report"]["outcome"], "verified");
+    assert_eq!(json["data"]["report"]["matches"], 2);
+}
+
+#[test]
+fn a_different_or_missing_file_fails_the_check_with_its_own_exit_code() {
+    let fixture = Fixture::new();
+    let path = fixture.path();
+    let file = fixture.0.join("SHA256SUMS");
+    let other = "0".repeat(64);
+    fs::write(
+        &file,
+        format!("{HELLO}  hello.txt\n{other}  folder/Привет.txt\n"),
+    )
+    .unwrap();
+    let output = check(&path, &file, &[]);
+    assert_eq!(output.status.code(), Some(10));
+    assert_eq!(
+        String::from_utf8(output.stdout).unwrap(),
+        "hello.txt: OK\nfolder/Привет.txt: FAILED\n"
+    );
+    let notes = String::from_utf8(output.stderr).unwrap();
+    assert!(
+        notes.contains("1 of 2 listed files did not match"),
+        "{notes}"
+    );
+
+    fs::write(&file, format!("{HELLO}  hello.txt\n{HELLO}  gone.txt\n")).unwrap();
+    let output = check(&path, &file, &["--json"]);
+    assert_eq!(output.status.code(), Some(11));
+    let report: Value = serde_json::from_slice(&output.stdout).unwrap();
+    assert_eq!(report["data"]["report"]["checks"][1]["result"], "missing");
+    assert_eq!(report["data"]["report"]["not_listed"], 1);
+}
+
+#[test]
+fn a_list_with_an_unsafe_or_repeated_path_is_refused_before_reading() {
+    let fixture = Fixture::new();
+    let path = fixture.path();
+    let file = fixture.0.join("SHA256SUMS");
+    for (list, reason) in [
+        (format!("{HELLO}  ../hello.txt\n"), ". or .."),
+        (format!("{HELLO}  /hello.txt\n"), "not a relative path"),
+        (
+            format!("{HELLO}  hello.txt\n{HELLO}  hello.txt\n"),
+            "listed twice",
+        ),
+        ("hello.txt\n".to_owned(), "64-digit"),
+    ] {
+        fs::write(&file, &list).unwrap();
+        let output = check(&path, &file, &[]);
+        assert_eq!(output.status.code(), Some(2), "{list}");
+        let error = String::from_utf8(output.stderr).unwrap();
+        assert!(error.contains(reason), "{list}: {error}");
+    }
+    let output = cli(
+        "hash",
+        &path,
+        &["--check", file.to_str().unwrap(), "--entry", "0"],
+    );
+    assert_eq!(output.status.code(), Some(2));
+}
+
+#[test]
+fn names_with_line_breaks_are_escaped_as_sha256sum_escapes_them() {
+    let fixture = Fixture::new();
+    let path = fixture.path();
+    let mut bytes = fs::read(&path).unwrap();
+    // The same length as hello.txt, in both headers.
+    let odd = b"a\nb\\c\rd.t";
+    let offsets: Vec<_> = bytes
+        .windows(9)
+        .enumerate()
+        .filter_map(|(offset, window)| (window == b"hello.txt").then_some(offset))
+        .collect();
+    assert_eq!(offsets.len(), 2);
+    for offset in offsets {
+        bytes[offset..offset + 9].copy_from_slice(odd);
+    }
+    fs::write(&path, &bytes).unwrap();
+    let output = cli("hash", &path, &[]);
+    assert!(
+        output.status.success(),
+        "{}",
+        String::from_utf8_lossy(&output.stderr)
+    );
+    let list = String::from_utf8(output.stdout).unwrap();
+    assert_eq!(
+        list.lines().next(),
+        Some(&*format!("\\{HELLO}  a\\nb\\\\c\\rd.t"))
+    );
+
+    let file = fixture.0.join("SHA256SUMS");
+    fs::write(&file, &list).unwrap();
+    let checked = success(check(&path, &file, &["--json"]));
+    assert_eq!(
+        checked["data"]["report"]["checks"][0]["path"],
+        "a\nb\\c\rd.t"
+    );
+    assert_eq!(checked["data"]["report"]["checks"][0]["result"], "matches");
+}
+
+#[test]
+fn a_recovered_listing_is_tested_but_never_verified() {
+    let fixture = Fixture::new();
+    let bytes = fs::read(fixture.path()).unwrap();
+    let directory = bytes
+        .windows(4)
+        .position(|window| window == b"PK\x01\x02")
+        .unwrap();
+    let path = fixture.0.join("download.zip");
+    fs::write(&path, &bytes[..directory]).unwrap();
+
+    let output = cli("test", &path, &["--scan-entries", "--json"]);
+    assert_eq!(
+        output.status.code(),
+        Some(11),
+        "{}",
+        String::from_utf8_lossy(&output.stderr)
+    );
+    let report: Value = serde_json::from_slice(&output.stdout).unwrap();
+    let report = &report["data"]["report"];
+    assert_eq!(report["recovered"], true);
+    assert_eq!(report["verified"], 2);
+    assert_eq!(report["outcome"], "unverified");
+
+    let text = String::from_utf8(cli("test", &path, &["--scan-entries"]).stdout).unwrap();
+    assert!(text.contains("The archive is not verified"), "{text}");
+    assert!(!text.contains("Verified archive"), "{text}");
+
+    // A file cut inside the second entry: that entry does not pass.
+    let second = bytes
+        .windows(4)
+        .enumerate()
+        .filter(|(_, window)| *window == b"PK\x03\x04")
+        .nth(1)
+        .unwrap()
+        .0;
+    // Its header (30 bytes and a 23-byte name) and 7 bytes of data.
+    fs::write(&path, &bytes[..second + 60]).unwrap();
+    let output = cli("hash", &path, &["--scan-entries"]);
+    assert_eq!(output.status.code(), Some(10));
+    assert_eq!(
+        String::from_utf8(output.stdout).unwrap(),
+        format!("{HELLO}  hello.txt\n")
+    );
+    let notes = String::from_utf8(output.stderr).unwrap();
+    assert!(
+        notes.contains("not in the list: folder/Привет.txt"),
+        "{notes}"
+    );
+}

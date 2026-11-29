@@ -26,7 +26,8 @@ mod provider_tests;
 pub use capabilities::*;
 pub use checksums::{
     ChecksumCheck, ChecksumListError, ChecksumReport, ChecksumResult, ListedChecksum,
-    checksum_list, list_line, parse_checksum_list, verify_checksums,
+    MAX_LIST_BYTES, MAX_LIST_LINES, checksum_list, list_line, parse_checksum_list,
+    verify_checksums,
 };
 pub use diagnosis::{OpenDiagnosis, OpenFailure, diagnose_open};
 pub use editing::{
