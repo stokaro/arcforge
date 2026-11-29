@@ -18,6 +18,7 @@ const REGULAR_FONT: &str = "Open Sans Regular";
 const SEMIBOLD_FONT: &str = "Open Sans Semibold";
 const SYSTEM_REGULAR: &str = "ArcForge System Regular";
 const SYSTEM_SEMIBOLD: &str = "ArcForge System Semibold";
+const SYSTEM_MONOSPACE: &str = "ArcForge System Monospace";
 const MAX_FONT_BYTES: u64 = 32 * 1024 * 1024;
 const MAX_FACES: usize = 64;
 const MAX_NAMED_INSTANCES: usize = 256;
@@ -31,6 +32,8 @@ static PREPARED: OnceLock<PreparedFonts> = OnceLock::new();
 pub struct FontSelection {
     pub regular: FaceSelection,
     pub semibold: FaceSelection,
+    /// The system monospace face for previews; `None` keeps egui's Hack.
+    pub monospace: Option<FaceSelection>,
 }
 
 #[derive(Clone, Debug)]
@@ -51,14 +54,21 @@ struct PreparedFonts {
     selection: FontSelection,
 }
 
+/// The platform's monospace face, read like the proportional pair.
+struct SystemFace {
+    font: FontData,
+    path: PathBuf,
+}
+
 /// Read the bounded platform candidates once, before starting the UI event loop.
 /// Missing or unusable system fonts leave the licensed embedded pair in place.
 pub fn prepare() {
     PREPARED.get_or_init(|| {
         let pair = system_pair();
+        let monospace = system_monospace();
         PreparedFonts {
-            selection: describe_selection(pair.as_ref()),
-            definitions: definitions(pair),
+            selection: describe_selection(pair.as_ref(), monospace.as_ref()),
+            definitions: definitions(pair, monospace),
         }
     });
 }
@@ -70,7 +80,7 @@ pub fn install(context: &egui::Context) {
         PREPARED
             .get()
             .map(|prepared| prepared.definitions.clone())
-            .unwrap_or_else(|| definitions(None)),
+            .unwrap_or_else(|| definitions(None, None)),
     );
 }
 
@@ -79,8 +89,97 @@ pub fn selection() -> FontSelection {
     PREPARED
         .get()
         .map(|prepared| prepared.selection.clone())
-        .unwrap_or_else(|| describe_selection(None))
+        .unwrap_or_else(|| describe_selection(None, None))
 }
+
+/// Text sizes and list metrics of the platform's own interface, in points.
+///
+/// egui font sizes are em sizes, as AppKit, Win32 and GTK sizes are, so the
+/// platform values apply unchanged. See `docs/reference/typography.md`.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Metrics {
+    /// Lists, labels and controls.
+    pub body: f32,
+    /// Secondary text: hints, captions, the status bar.
+    pub small: f32,
+    /// Semibold group headings in the inspector and sheets.
+    pub section: f32,
+    /// The semibold item name in the inspector and sheet titles.
+    pub heading: f32,
+    /// The rare large line, such as the opening placeholder.
+    pub title: f32,
+    /// Text and hex previews in the platform's monospace face.
+    pub mono: f32,
+    /// Column headers of the contents list.
+    pub header: f32,
+    /// Contents list rows and their icons.
+    pub list_row: f32,
+    pub list_icon: f32,
+    /// Sidebar rows and their icons.
+    pub sidebar_row: f32,
+    pub sidebar_icon: f32,
+    /// Outline indentation per level.
+    pub indent: f32,
+}
+
+/// macOS 26: the system font is 13 pt and the small system font 11 pt;
+/// headline is 13 pt semibold and title 3 is 15 pt. Table headers are 11 pt.
+/// NSTableView rows are
+/// 24 pt with 16 pt icons in Finder's list, NSOutlineView indents 13 pt per
+/// level, and a medium source-list row is 32 pt.
+#[cfg(target_os = "macos")]
+pub const METRICS: Metrics = Metrics {
+    body: 13.0,
+    small: 11.0,
+    section: 13.0,
+    heading: 15.0,
+    title: 17.0,
+    mono: 12.0,
+    header: 11.0,
+    list_row: 24.0,
+    list_icon: 16.0,
+    sidebar_row: 28.0,
+    sidebar_icon: 16.0,
+    indent: 13.0,
+};
+
+/// Windows: Segoe UI 9 pt, 12 px at 96 DPI, as Explorer's details view and
+/// the message font use. Explorer's compact rows are about 24 px with 16 px
+/// icons.
+#[cfg(target_os = "windows")]
+pub const METRICS: Metrics = Metrics {
+    body: 12.0,
+    small: 11.0,
+    section: 12.0,
+    heading: 15.0,
+    title: 20.0,
+    mono: 13.0,
+    header: 12.0,
+    list_row: 24.0,
+    list_icon: 16.0,
+    sidebar_row: 28.0,
+    sidebar_icon: 16.0,
+    indent: 16.0,
+};
+
+/// GNOME: the interface font is 11 pt, 14.67 px at 96 DPI; captions are 9 pt
+/// (12 px) and libadwaita's title 4 is 18 px. GNOME Files rows are taller
+/// than these.
+#[cfg(not(any(target_os = "macos", target_os = "windows")))]
+pub const METRICS: Metrics = Metrics {
+    body: 11.0 * 96.0 / 72.0,
+    small: 12.0,
+    section: 11.0 * 96.0 / 72.0,
+    heading: 18.0,
+    title: 20.0,
+    mono: 10.0 * 96.0 / 72.0,
+    header: 11.0 * 96.0 / 72.0,
+    list_row: 28.0,
+    list_icon: 16.0,
+    sidebar_row: 32.0,
+    sidebar_icon: 16.0,
+    indent: 16.0,
+};
 
 pub fn regular(size: f32) -> FontId {
     FontId::proportional(size)
@@ -97,7 +196,7 @@ struct FontPair {
     semibold_path: PathBuf,
 }
 
-fn describe_selection(system: Option<&FontPair>) -> FontSelection {
+fn describe_selection(system: Option<&FontPair>, monospace: Option<&SystemFace>) -> FontSelection {
     let describe = |font: &FontData, path: PathBuf, embedded, weight| FaceSelection {
         source_path: path,
         embedded,
@@ -118,13 +217,16 @@ fn describe_selection(system: Option<&FontPair>) -> FontSelection {
             .map(|(tag, value)| (tag.to_string(), *value))
             .collect(),
     };
+    let monospace = monospace.map(|face| describe(&face.font, face.path.clone(), false, 400.0));
     if let Some(pair) = system {
         FontSelection {
             regular: describe(&pair.regular, pair.regular_path.clone(), false, 400.0),
             semibold: describe(&pair.semibold, pair.semibold_path.clone(), false, 600.0),
+            monospace,
         }
     } else {
         FontSelection {
+            monospace,
             regular: describe(
                 &FontData::from_static(REGULAR_BYTES),
                 "crates/ui-egui/assets/fonts/OpenSans-Regular.ttf".into(),
@@ -141,7 +243,7 @@ fn describe_selection(system: Option<&FontPair>) -> FontSelection {
     }
 }
 
-fn definitions(system: Option<FontPair>) -> FontDefinitions {
+fn definitions(system: Option<FontPair>, monospace: Option<SystemFace>) -> FontDefinitions {
     let mut fonts = FontDefinitions::default();
     fonts.font_data.insert(
         REGULAR_FONT.into(),
@@ -174,7 +276,56 @@ fn definitions(system: Option<FontPair>) -> FontDefinitions {
     fonts
         .families
         .insert(FontFamily::Name(SEMIBOLD_FAMILY.into()), semibold);
+    // Previews use the platform's monospace face, with egui's Hack after it
+    // for glyphs the system face lacks.
+    if let Some(face) = monospace {
+        fonts
+            .font_data
+            .insert(SYSTEM_MONOSPACE.into(), Arc::new(face.font));
+        fonts
+            .families
+            .entry(FontFamily::Monospace)
+            .or_default()
+            .insert(0, SYSTEM_MONOSPACE.into());
+    }
     fonts
+}
+
+/// The first readable regular face of the platform's monospace font.
+fn system_monospace() -> Option<SystemFace> {
+    monospace_candidates().into_iter().find_map(|path| {
+        let font = select_face(read_font(&path)?, 400.0)?;
+        Some(SystemFace { font, path })
+    })
+}
+
+#[cfg(target_os = "macos")]
+fn monospace_candidates() -> Vec<PathBuf> {
+    [
+        "/System/Library/Fonts/SFNSMono.ttf",
+        "/System/Library/Fonts/Menlo.ttc",
+    ]
+    .map(PathBuf::from)
+    .to_vec()
+}
+
+#[cfg(target_os = "windows")]
+fn monospace_candidates() -> Vec<PathBuf> {
+    let windows = std::env::var_os("WINDIR")
+        .map(PathBuf::from)
+        .unwrap_or_else(|| PathBuf::from(r"C:\Windows"));
+    vec![windows.join("Fonts").join("consola.ttf")]
+}
+
+#[cfg(not(any(target_os = "macos", target_os = "windows")))]
+fn monospace_candidates() -> Vec<PathBuf> {
+    [
+        "/usr/share/fonts/truetype/noto/NotoSansMono-Regular.ttf",
+        "/usr/share/fonts/truetype/dejavu/DejaVuSansMono.ttf",
+        "/usr/share/fonts/truetype/ubuntu/UbuntuMono-R.ttf",
+    ]
+    .map(PathBuf::from)
+    .to_vec()
 }
 
 fn system_pair() -> Option<FontPair> {
@@ -342,7 +493,7 @@ mod tests {
 
     #[test]
     fn embedded_faces_have_distinct_genuine_weights_and_cyrillic_glyphs() {
-        let fonts = definitions(None);
+        let fonts = definitions(None, None);
         for (family, expected_name, weight) in [
             (FontFamily::Proportional, REGULAR_FONT, 400.0),
             (

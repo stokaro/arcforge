@@ -53,6 +53,8 @@ pub(super) struct ReviewView {
     folder: Option<String>,
     mode: ViewMode,
     expanded: BTreeSet<String>,
+    /// View > Only Staged Changes was on.
+    changed_only: bool,
     selection: FilenameSelection,
 }
 
@@ -149,6 +151,8 @@ pub(super) enum FilenameCompleted {
         expanded: BTreeSet<String>,
         selected: BTreeSet<EntryId>,
         converted: bool,
+        /// The rows are the staged-changes list.
+        changed_only: bool,
     },
     Forgot(Arc<PreparedDocument>),
     Placement {
@@ -323,11 +327,13 @@ impl FilenameTask {
                 }
                 let mut expanded = view.expanded.clone();
                 expanded.retain(|path| updated.folders.binary_search(path).is_ok());
-                let rows = updated.view_rows(
+                let changed_only = view.changed_only && updated.has_row_changes();
+                let rows = updated.view_rows_with(
                     &view.query,
                     folder.as_deref(),
                     view.mode,
                     &expanded,
+                    changed_only,
                     cancel,
                 )?;
                 check_cancel(cancel)?;
@@ -349,6 +355,7 @@ impl FilenameTask {
                     expanded,
                     selected,
                     converted,
+                    changed_only,
                 })
             }
             Self::Forget { document, path } => {
@@ -568,6 +575,7 @@ impl ArchiveWorkspace {
             folder: self.folder.clone(),
             mode: self.view_mode,
             expanded: self.expanded_folders.clone(),
+            changed_only: self.applied_show_changes,
             selection: FilenameSelection {
                 ids: self.selected_entries.clone(),
                 folders: self.selected_folders.clone(),
@@ -627,8 +635,11 @@ impl ArchiveWorkspace {
                 expanded,
                 selected,
                 converted,
+                changed_only,
             } => {
                 let placement = self.filename_review.placement.take();
+                self.show_changes = changed_only;
+                self.applied_show_changes = changed_only;
                 self.policy = document.snapshot.policy.clone();
                 self.clear_preview();
                 self.apply_edit(document, rows, folder, expanded, None);

@@ -13,6 +13,7 @@ fn edits<'a>(removed: &'a BTreeSet<EntryId>, utf8: &'a Utf8Conversions) -> Archi
         utf8,
         archive_comment: None,
         new_folders: &crate::archive::editing::NO_NEW_FOLDERS,
+        files: &crate::archive::NO_STAGED_FILES,
     }
 }
 
@@ -478,6 +479,7 @@ fn policy_reset_keeps_explicit_conversions_and_renames_bound_to_the_same_entry()
             utf8: &plan.conversions,
             archive_comment: None,
             new_folders: &crate::archive::editing::NO_NEW_FOLDERS,
+            files: &crate::archive::NO_STAGED_FILES,
         },
         &cancel,
     )
@@ -509,6 +511,7 @@ fn policy_reset_keeps_explicit_conversions_and_renames_bound_to_the_same_entry()
             utf8: &plan.conversions,
             archive_comment: None,
             new_folders: &crate::archive::editing::NO_NEW_FOLDERS,
+            files: &crate::archive::NO_STAGED_FILES,
         },
         &file.directory.join("both.zip"),
         &StreamLimits::default(),
@@ -547,6 +550,7 @@ fn policy_reset_keeps_plain_staged_renames_without_requiring_original_name_resol
             utf8: &Utf8Conversions::new(),
             archive_comment: None,
             new_folders: &crate::archive::editing::NO_NEW_FOLDERS,
+            files: &crate::archive::NO_STAGED_FILES,
         },
         &cancel,
     )
@@ -1033,6 +1037,7 @@ fn conversion_bounds_existing_edit_maps_and_retained_strings_before_cloning_them
         assert!(matches!(plan_utf8_conversion(&source, ArchiveEdits {
             removed: &removed, renamed: &renamed, utf8: &utf8, archive_comment: None,
             new_folders: &crate::archive::editing::NO_NEW_FOLDERS,
+            files: &crate::archive::NO_STAGED_FILES,
         }, &BTreeSet::new(), CommentChoice::default(), &cancel),
             Err(ArchiveError::LimitExceeded(reason)) if reason == "UTF-8 conversion entries"));
     }

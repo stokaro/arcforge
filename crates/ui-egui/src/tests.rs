@@ -269,6 +269,7 @@ fn filename_review_preserves_active_policy_selection_and_edits_until_apply() {
         EditAction::Delete {
             ids: BTreeSet::from([3]),
             folders: BTreeSet::new(),
+            staged: BTreeSet::new(),
         },
         &context,
     );
@@ -2864,14 +2865,23 @@ fn unrelated_outline_disclosure_preserves_primary_selection_and_prepared_preview
                     folder,
                     mode,
                     expanded,
+                    changed_only,
                 } => Completed::Filter {
                     rows: document
-                        .view_rows(query, folder.as_deref(), *mode, expanded, &request.cancel)
+                        .view_rows_with(
+                            query,
+                            folder.as_deref(),
+                            *mode,
+                            expanded,
+                            *changed_only,
+                            &request.cancel,
+                        )
                         .expect("updated outline rows"),
                     query: query.clone(),
                     folder: folder.clone(),
                     mode: *mode,
                     expanded: expanded.clone(),
+                    changed_only: *changed_only,
                 },
                 _ => panic!("an outline disclosure must only update the prepared view"),
             };
@@ -2990,6 +3000,7 @@ fn status_distinguishes_visible_outline_rows_from_archive_records() {
             folder: None,
             mode: ViewMode::Outline,
             expanded,
+            changed_only: false,
         }),
     });
     assert!(workspace.status.contains("3 visible rows"));
@@ -3126,6 +3137,29 @@ fn native_workspace_frame(
     frame_index: u32,
     events: Vec<egui::Event>,
 ) -> egui::FullOutput {
+    native_workspace_frame_with(
+        context,
+        workspace,
+        size,
+        frame_index,
+        events,
+        egui::Modifiers::NONE,
+    )
+}
+
+/// A frame with `modifiers` held. egui keeps the held keys from the last
+/// `ModifiersChanged` event, as the windowing layer reports them.
+fn native_workspace_frame_with(
+    context: &egui::Context,
+    workspace: &mut ArchiveWorkspace,
+    size: egui::Vec2,
+    frame_index: u32,
+    events: Vec<egui::Event>,
+    modifiers: egui::Modifiers,
+) -> egui::FullOutput {
+    let events = std::iter::once(egui::Event::ModifiersChanged(modifiers))
+        .chain(events)
+        .collect();
     let mut output = context.run_ui(
         egui::RawInput {
             screen_rect: Some(egui::Rect::from_min_size(egui::Pos2::ZERO, size)),
@@ -3361,7 +3395,7 @@ fn right_click_on_a_selected_folder_keeps_the_group_for_delete() {
         4,
     );
     let Task::Edit {
-        action: EditAction::Delete { ids, folders },
+        action: EditAction::Delete { ids, folders, .. },
         ..
     } = incoming.try_recv().expect("staged delete selection").task
     else {
@@ -4152,6 +4186,7 @@ fn listing_scopes_use_shared_properties_and_preserve_staged_names() {
         super::edits::EditAction::Delete {
             ids: BTreeSet::from([3]),
             folders: BTreeSet::new(),
+            staged: BTreeSet::new(),
         },
         &context,
     );
@@ -4491,7 +4526,7 @@ fn cut_and_paste_move_the_selection_into_the_selected_folder() {
     workspace.selected_entries = BTreeSet::from([0]);
     workspace.selected = Some(0);
     workspace.dispatch_command(WorkspaceCommand::Cut, &context);
-    assert!(workspace.has_cut_items());
+    assert!(workspace.has_clipboard_items());
     assert!(
         workspace.status.starts_with("Cut 1 item."),
         "{}",
@@ -4505,7 +4540,7 @@ fn cut_and_paste_move_the_selection_into_the_selected_folder() {
     workspace.dispatch_command(WorkspaceCommand::Paste, &context);
     finish_job(&mut workspace);
     assert_eq!(entry_name(&workspace, 0), "Archive/notes.txt");
-    assert!(!workspace.has_cut_items());
+    assert!(!workspace.has_clipboard_items());
     // Without a cut, Paste is left to text fields.
     assert!(!workspace.paste_items(&context));
 }
@@ -4592,7 +4627,7 @@ fn cut_items_follow_a_rename_and_wait_while_moving_is_unavailable() {
     workspace.source_changed = true;
     assert!(workspace.paste_items(&context));
     assert!(
-        workspace.has_cut_items(),
+        workspace.has_clipboard_items(),
         "a refused Paste keeps the cut items"
     );
     assert!(workspace.status.starts_with("Paste is not available"));
@@ -4885,9 +4920,11 @@ mod new_folder {
     }
 }
 
+mod copying;
 mod drag_targets;
 mod extraction_sheet;
 mod native_paths;
+mod staged_changes;
 
 /// A parent without native handles, as in a headless test.
 struct NoNativeParent;

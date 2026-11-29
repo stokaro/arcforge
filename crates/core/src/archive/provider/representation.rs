@@ -183,6 +183,19 @@ fn filtered_extra(bytes: &[u8], name: bool, comment: bool) -> Result<Vec<u8>, Ar
     Ok(kept)
 }
 
+/// The extra fields a replaced entry keeps: the Unicode name and comment
+/// fields, which still describe its name and comment. Times, ownership and
+/// sizes described the old content.
+pub(super) fn replaced_extra(bytes: &[u8]) -> Result<Vec<u8>, ArchiveError> {
+    let mut kept = Vec::with_capacity(bytes.len());
+    for field in extra_fields(bytes)? {
+        if matches!(u16_at(field, 0), 0x7075 | 0x6375) {
+            kept.extend_from_slice(field);
+        }
+    }
+    Ok(kept)
+}
+
 fn removed_unicode_fields(bytes: &[u8]) -> Result<Vec<u16>, ArchiveError> {
     Ok(extra_fields(bytes)?
         .into_iter()

@@ -1,5 +1,6 @@
 //! Publish a classic ZIP copy with staged deletions, names and representations.
 
+use std::collections::BTreeMap;
 #[cfg(test)]
 use std::collections::BTreeSet;
 use std::io::{self, BufWriter, Read, Write};
@@ -18,13 +19,14 @@ use super::super::destination::{DestinationParent, directory_identity, private_d
 use super::super::{
     ArchiveEdits, ArchiveError, ArchiveLimits, CancellationToken, EditReport, FilenameChoice,
     FilenameEncoding, FilenamePolicy, NameCandidateId, NameState, NewFolders, ProviderSource,
-    Publication, StreamLimits, WrittenArchive,
+    Publication, StagedInput, StreamLimits, WrittenArchive,
 };
 #[cfg(test)]
-use super::super::{EntryId, Renames, Utf8Conversions};
+use super::super::{EntryId, NO_STAGED_FILES, Renames, Utf8Conversions};
+use super::added::{self, LocalFields, WrittenData};
 use super::file_metadata;
 use super::headers::invalid;
-use super::representation::{self, CommentWrite, NameWrite, SerializedRepresentation};
+use super::representation::{self, CommentWrite, NameWrite, SerializedRepresentation, UTF8_FLAG};
 use super::stream::{begin_zip_stream, check_streamable};
 use super::{
     ProviderRecord, SourceStamp, SourceState, check_source_identity, entry_edit_error, hex,
@@ -52,6 +54,7 @@ pub(in crate::archive) fn rewrite_for_test(
             utf8: &Utf8Conversions::new(),
             archive_comment: None,
             new_folders: &NewFolders::new(),
+            files: &NO_STAGED_FILES,
         },
         destination,
         limits,
@@ -117,6 +120,7 @@ pub(in crate::archive) fn rewrite_publication_for_test(
             utf8: &Utf8Conversions::new(),
             archive_comment: None,
             new_folders: &NewFolders::new(),
+            files: &NO_STAGED_FILES,
         },
         destination,
         publication,
@@ -144,6 +148,7 @@ pub(super) fn rewrite(
         utf8,
         archive_comment,
         new_folders,
+        files,
     } = edits;
     if !source.can_save_copy() {
         return Err(ArchiveError::Unsupported(
@@ -165,7 +170,66 @@ pub(super) fn rewrite(
         super::super::editing::check_archive_comment(comment)?;
     }
     let footer_comment = archive_comment.map_or(source.footer.comment.as_slice(), str::as_bytes);
-    let directories = new_directories(new_folders, SystemTime::now(), &TimeZone::system())?;
+    for (&id, input) in &files.replaced {
+        if removed.contains(&id) || input.directory || super::is_directory(source.record(id)?) {
+            return Err(ArchiveError::Unsupported(
+                "only a file entry that stays in the archive can be replaced by a file".into(),
+            ));
+        }
+    }
+    let now = SystemTime::now();
+    let zone = TimeZone::system();
+    let mut directories = new_directories(new_folders, now, &zone)?;
+    let mut added_files = Vec::new();
+    for (path, input) in &files.added {
+        if input.directory {
+            directories.push(NewDirectory::from_disk(path, input, now, &zone)?);
+        } else {
+            if path.is_empty()
+                || path.ends_with('/')
+                || path.contains('\0')
+                || path.len() > usize::from(u16::MAX)
+            {
+                return Err(ArchiveError::Unsupported(format!(
+                    "{path} is not a file path"
+                )));
+            }
+            added_files.push((path.as_bytes(), input));
+        }
+    }
+    directories.sort_unstable_by(|a, b| a.name.cmp(&b.name));
+    if directories
+        .windows(2)
+        .any(|pair| pair[0].name == pair[1].name)
+    {
+        return Err(ArchiveError::Unsupported(
+            "the same folder is staged twice".into(),
+        ));
+    }
+    let folders_added = files.added.values().filter(|input| input.directory).count();
+    // Copies of entries, written after the added files in path order. A copy
+    // of an entry that the save deletes is still written.
+    let mut copies = Vec::with_capacity(files.copied.len());
+    // The copy paths of each copied entry, so that each record is matched
+    // with its copies once.
+    let mut copies_by_source = BTreeMap::<usize, Vec<&str>>::new();
+    for (path, &id) in &files.copied {
+        let record = source.record(id)?;
+        if path.is_empty()
+            || path.contains('\0')
+            || path.len() > usize::from(u16::MAX)
+            || path.ends_with('/') != super::is_directory(record)
+        {
+            return Err(ArchiveError::Unsupported(format!(
+                "{path} cannot be a copy of entry {id}"
+            )));
+        }
+        copies.push((&**path, id as usize));
+        copies_by_source
+            .entry(id as usize)
+            .or_default()
+            .push(&**path);
+    }
     let source_revision = hex(&source.metadata_revision);
     if source.footer.count > limits.max_entries {
         return Err(ArchiveError::LimitExceeded(
@@ -211,6 +275,8 @@ pub(super) fn rewrite(
             ));
         }
         let kept = !removed.contains(&(index as u64));
+        let copies_of = copies_by_source.get(&index).map_or(&[][..], Vec::as_slice);
+        let copied = !copies_of.is_empty();
         // Raw-copy validation uses record identity and byte extents, never a
         // user-visible path. A qualified raw candidate lets conflicting names
         // remain byte-for-byte intact without forcing a display decision.
@@ -230,18 +296,38 @@ pub(super) fn rewrite(
                 source.footer.directory_offset,
             )?
         };
-        if kept {
-            check_streamable(record)?;
-            retained_bytes = retained_bytes.checked_add(raw.size).ok_or_else(|| {
-                ArchiveError::LimitExceeded("total size of retained ZIP entries".into())
-            })?;
-            if raw.size > limits.max_entry_bytes || retained_bytes > limits.max_total_bytes {
+        if kept || copied {
+            // A replaced entry's old data is not read again, but its copies
+            // stream and verify the original data.
+            let replacement = files.replaced.get(&(index as u64)).filter(|_| kept);
+            if replacement.is_none() || copied {
+                check_streamable(record)?;
+            }
+            let size = replacement.map_or(raw.size, |input| input.size);
+            // Each copy is read back and verified like a retained entry.
+            let verified = raw
+                .size
+                .checked_mul(copies_of.len() as u64)
+                .and_then(|copies| copies.checked_add(if kept { size } else { 0 }));
+            retained_bytes = verified
+                .and_then(|bytes| retained_bytes.checked_add(bytes))
+                .ok_or_else(|| {
+                    ArchiveError::LimitExceeded("total size of retained ZIP entries".into())
+                })?;
+            if size.max(if copied { raw.size } else { 0 }) > limits.max_entry_bytes
+                || retained_bytes > limits.max_total_bytes
+            {
                 return Err(ArchiveError::LimitExceeded(
                     "uncompressed size of retained ZIP entries".into(),
                 ));
             }
             // Validate every output representation before creating any output.
-            serialized_entry(record, index as u64, &source_revision, edits)?;
+            if kept {
+                serialized_entry(record, index as u64, &source_revision, edits)?;
+            }
+            for &path in copies_of {
+                serialized_copy(record, index as u64, &source_revision, edits, path)?;
+            }
             if raw.flags() & !(0x0800 | 0x000e) != 0 {
                 return Err(ArchiveError::Unsupported(
                     "retained entry uses ZIP flags that cannot be saved".into(),
@@ -254,6 +340,24 @@ pub(super) fn rewrite(
     if expected_start != source.footer.directory_offset {
         return Err(ArchiveError::Unsupported(
             "unrecognized data before ZIP central directory".into(),
+        ));
+    }
+    for (_, input) in &added_files {
+        retained_bytes = retained_bytes.checked_add(input.size).ok_or_else(|| {
+            ArchiveError::LimitExceeded("total size of the edited archive's entries".into())
+        })?;
+        if input.size > limits.max_entry_bytes || retained_bytes > limits.max_total_bytes {
+            return Err(ArchiveError::LimitExceeded(
+                "uncompressed size of files to add".into(),
+            ));
+        }
+    }
+    let entries = source.footer.count - removed.len() as u64;
+    if entries + (directories.len() + added_files.len() + copies.len()) as u64
+        >= u64::from(u16::MAX)
+    {
+        return Err(ArchiveError::LimitExceeded(
+            "edited archive exceeds the classic ZIP entry count".into(),
         ));
     }
     check_source_identity(&reader, &source.path, &source.identity, &source.stamp)?;
@@ -274,11 +378,16 @@ pub(super) fn rewrite(
     let mut writer = BufWriter::new(file);
     let mut directory_offset = 0_u64;
     let mut new_offsets = vec![None; regions.len()];
+    let mut replaced_data = vec![None; regions.len()];
     let mut local_header = Vec::new();
-    for index in physical {
+    for &index in &physical {
         let Some((data_start, fingerprint, end)) = regions[index] else {
             continue;
         };
+        if removed.contains(&(index as u64)) {
+            // Read only for its copies.
+            continue;
+        }
         let start = source.records[index].raw.local_offset;
         let header_len = (data_start - start) as usize; // 30 fixed bytes and two u16 lengths
         local_header.resize(header_len, 0);
@@ -293,6 +402,26 @@ pub(super) fn rewrite(
             &source_revision,
             edits,
         )?;
+        if let Some(input) = files.replaced.get(&(index as u64)) {
+            let time = EntryTime::of(input.modified.unwrap_or(now), &zone);
+            let extra = with_time(representation::replaced_extra(&encoded.local_extra)?, &time)?;
+            let fields = LocalFields {
+                flags: encoded.local_flags & UTF8_FLAG,
+                dos_time: time.dos_time,
+                dos_date: time.dos_date,
+                name: &encoded.local_name,
+                extra: &extra,
+            };
+            let started = std::time::Instant::now();
+            let (data, written) =
+                added::write_file(&mut writer, directory_offset, &fields, input, cancel)?;
+            reader.exclude_time(started.elapsed());
+            replaced_data[index] = Some((data, time, input.mode));
+            new_offsets[index] = Some(classic_field(directory_offset)?);
+            directory_offset += written;
+            classic_field(directory_offset)?;
+            continue;
+        }
         let written_header = write_local(&mut writer, &mut local_header, &encoded)?;
         let remaining = end - data_start;
         if io::copy(&mut (&mut reader).take(remaining), &mut writer)? != remaining {
@@ -306,6 +435,55 @@ pub(super) fn rewrite(
     for directory in &directories {
         directory_offsets.push(classic_field(directory_offset)?);
         directory_offset += directory.write_local(&mut writer)? as u64;
+        classic_field(directory_offset)?;
+    }
+    let mut added_records = Vec::with_capacity(added_files.len());
+    for &(name, input) in &added_files {
+        let time = EntryTime::of(input.modified.unwrap_or(now), &zone);
+        let extra = time.extra();
+        let fields = LocalFields {
+            flags: UTF8_FLAG,
+            dos_time: time.dos_time,
+            dos_date: time.dos_date,
+            name,
+            extra: &extra,
+        };
+        let offset = classic_field(directory_offset)?;
+        let started = std::time::Instant::now();
+        let (data, written) =
+            added::write_file(&mut writer, directory_offset, &fields, input, cancel)?;
+        reader.exclude_time(started.elapsed());
+        directory_offset += written;
+        classic_field(directory_offset)?;
+        added_records.push((offset, data, time));
+    }
+    let mut copy_records = Vec::with_capacity(copies.len());
+    for &(path, index) in &copies {
+        reader.check()?;
+        let (data_start, fingerprint, end) =
+            regions[index].ok_or(ArchiveError::EntryNotFound(index as u64))?;
+        let start = source.records[index].raw.local_offset;
+        local_header.resize((data_start - start) as usize, 0);
+        reader.read_at(start, &mut local_header)?;
+        let actual: [u8; 32] = Sha256::digest(&local_header).into();
+        if actual != fingerprint {
+            return Err(ArchiveError::SourceChanged);
+        }
+        let encoded = serialized_copy(
+            &source.records[index],
+            index as u64,
+            &source_revision,
+            edits,
+            path,
+        )?;
+        let written_header = write_local(&mut writer, &mut local_header, &encoded)?;
+        // The compressed data and any data descriptor, unchanged.
+        let remaining = end - data_start;
+        if io::copy(&mut (&mut reader).take(remaining), &mut writer)? != remaining {
+            return Err(ArchiveError::SourceChanged);
+        }
+        copy_records.push((classic_field(directory_offset)?, encoded));
+        directory_offset += remaining + written_header as u64;
         classic_field(directory_offset)?;
     }
     let mut directory_size = 0_u64;
@@ -325,14 +503,24 @@ pub(super) fn rewrite(
             edits,
         )?;
         let mut header = raw.header;
+        let mut central_extra = encoded.central_extra.clone();
+        let mut central_flags = encoded.central_flags;
+        if let Some((data, time, mode)) = replaced_data[index] {
+            central_extra = with_time(representation::replaced_extra(&central_extra)?, &time)?;
+            central_flags &= UTF8_FLAG;
+            header = file_central_header(data, &time, mode);
+            if central_flags & UTF8_FLAG == 0 {
+                keep_legacy_host(&mut header, &raw.header, mode);
+            }
+        }
         header[42..46].copy_from_slice(&offset.to_le_bytes());
         set_name_fields(
             &mut header,
             8,
             28,
-            encoded.central_flags,
+            central_flags,
             &encoded.central_name,
-            &encoded.central_extra,
+            &central_extra,
         );
         header[32..34].copy_from_slice(&(encoded.comment.len() as u16).to_le_bytes());
         let renamed_entry = renamed.contains_key(&(index as u64));
@@ -355,7 +543,7 @@ pub(super) fn rewrite(
         for bytes in [
             &header[..],
             &encoded.central_name,
-            &encoded.central_extra,
+            &central_extra,
             &encoded.comment,
         ] {
             writer.write_all(bytes)?;
@@ -371,6 +559,67 @@ pub(super) fn rewrite(
                 .insert(u64::from(count), FilenameChoice::default());
         }
         directory_size += directory.write_central(&mut writer, offset)? as u64;
+        count = count
+            .checked_add(1)
+            .filter(|&count| count < u16::MAX)
+            .ok_or_else(|| {
+                ArchiveError::LimitExceeded(
+                    "edited archive exceeds the classic ZIP entry count".into(),
+                )
+            })?;
+    }
+    for (&(name, input), &(offset, data, time)) in added_files.iter().zip(&added_records) {
+        reader.check()?;
+        if policy.archive.recovery {
+            policy
+                .entries
+                .insert(u64::from(count), FilenameChoice::default());
+        }
+        let mut header = file_central_header(data, &time, input.mode);
+        let extra = time.extra();
+        header[42..46].copy_from_slice(&offset.to_le_bytes());
+        set_name_fields(&mut header, 8, 28, UTF8_FLAG, name, &extra);
+        for bytes in [&header[..], name, &extra] {
+            writer.write_all(bytes)?;
+            directory_size += bytes.len() as u64;
+        }
+        count = count
+            .checked_add(1)
+            .filter(|&count| count < u16::MAX)
+            .ok_or_else(|| {
+                ArchiveError::LimitExceeded(
+                    "edited archive exceeds the classic ZIP entry count".into(),
+                )
+            })?;
+    }
+    for (&(_, index), (offset, encoded)) in copies.iter().zip(&copy_records) {
+        reader.check()?;
+        if policy.archive.recovery {
+            policy
+                .entries
+                .insert(u64::from(count), FilenameChoice::default());
+        }
+        // The source's central record with the copy's name fields.
+        let mut header = source.records[index].raw.header;
+        header[42..46].copy_from_slice(&offset.to_le_bytes());
+        set_name_fields(
+            &mut header,
+            8,
+            28,
+            encoded.central_flags,
+            &encoded.central_name,
+            &encoded.central_extra,
+        );
+        header[32..34].copy_from_slice(&(encoded.comment.len() as u16).to_le_bytes());
+        for bytes in [
+            &header[..],
+            &encoded.central_name,
+            &encoded.central_extra,
+            &encoded.comment,
+        ] {
+            writer.write_all(bytes)?;
+            directory_size += bytes.len() as u64;
+        }
         count = count
             .checked_add(1)
             .filter(|&count| count < u16::MAX)
@@ -407,6 +656,11 @@ pub(super) fn rewrite(
         footer_comment,
     )?;
     writer.flush()?;
+    // A file stored after a larger compressed attempt can leave bytes past
+    // the end record.
+    writer
+        .get_ref()
+        .set_len(directory_offset + directory_size + 22 + footer_comment.len() as u64)?;
     let staged_path = staging.path();
     let mut metadata_warnings = match &existing {
         Some(existing) => existing.preserve_metadata(writer.get_ref(), &staged_path, &target)?,
@@ -462,13 +716,48 @@ pub(super) fn rewrite(
     if saved.source.footer.comment != footer_comment {
         return invalid("written ZIP comment differs from the planned comment");
     }
-    let retained = saved.contents.entries.len() - directories.len();
-    for (directory, entry) in directories.iter().zip(&saved.contents.entries[retained..]) {
+    let retained =
+        saved.contents.entries.len() - directories.len() - added_records.len() - copy_records.len();
+    let added_start = retained + directories.len();
+    let copies_start = added_start + added_records.len();
+    for (&(path, index), entry) in copies.iter().zip(&saved.contents.entries[copies_start..]) {
+        let original = source
+            .records
+            .get(index)
+            .map(|record| &record.raw)
+            .ok_or(ArchiveError::EntryNotFound(index as u64))?;
+        if entry.name.state != NameState::Resolved
+            || entry.name.display != path
+            || entry.is_directory != path.ends_with('/')
+            || entry.size != original.size
+            || entry.compressed_size != original.compressed_size
+            || entry.crc32 != original.crc32()
+            || entry.compression_method != original.method()
+        {
+            return invalid("written ZIP copy differs from the entry it copies");
+        }
+    }
+    for (directory, entry) in directories
+        .iter()
+        .zip(&saved.contents.entries[retained..added_start])
+    {
         if !entry.is_directory
             || entry.name.state != NameState::Resolved
             || entry.name.display.as_bytes() != directory.name
         {
             return invalid("written ZIP folder differs from the planned new folder");
+        }
+    }
+    let written = added_files.iter().zip(&added_records);
+    for (((name, _), (_, data, _)), entry) in
+        written.zip(&saved.contents.entries[added_start..copies_start])
+    {
+        if entry.is_directory
+            || entry.name.state != NameState::Resolved
+            || entry.name.display.as_bytes() != *name
+            || !written_matches(entry, data)
+        {
+            return invalid("written ZIP file differs from the planned added file");
         }
     }
     let retained_ids = (0..source.footer.count).filter(|id| !removed.contains(id));
@@ -482,6 +771,11 @@ pub(super) fn rewrite(
             && (entry.name.state != NameState::Resolved || entry.name.display != expected)
         {
             return invalid("written ZIP name differs from the planned representation");
+        }
+        if let Some((data, _, _)) = &replaced_data[original as usize]
+            && !written_matches(entry, data)
+        {
+            return invalid("written ZIP entry differs from the planned replacement");
         }
     }
     let verify_limits = StreamLimits {
@@ -553,10 +847,18 @@ pub(super) fn rewrite(
             entries_removed: removed.len(),
             entries_renamed: renamed_count,
             entries_converted: converted_count,
-            folders_created: directories.len(),
+            folders_created: directories.len() - folders_added,
             archive_comment_changed: archive_comment
                 .is_some_and(|comment| comment.as_bytes() != source.footer.comment.as_slice()),
-            entries_retained: usize::from(count) - directories.len(),
+            files_added: added_records.len(),
+            files_replaced: files.replaced.len(),
+            folders_added,
+            entries_copied: copy_records.len(),
+            entries_retained: usize::from(count)
+                - directories.len()
+                - added_records.len()
+                - copy_records.len()
+                - files.replaced.len(),
             bytes_written,
             retained_crc32_verified: true,
             source_revalidated: false,
@@ -570,58 +872,40 @@ pub(super) fn rewrite(
     })
 }
 
-/// An explicit directory record for a staged new folder: Stored, empty,
-/// UTF-8 name, Unix directory mode, the local save time in the MS-DOS fields
-/// and, while it fits, the UTC time in an extended timestamp.
-struct NewDirectory {
-    name: Vec<u8>,
+/// The modification time of a written entry: the local time in the MS-DOS
+/// fields, as every ZIP tool writes them, and, while it fits, the UTC time
+/// in an extended timestamp.
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+struct EntryTime {
     dos_time: u16,
     dos_date: u16,
     unix_time: Option<u32>,
 }
 
-const NEW_DIRECTORY_MODE: u32 = 0o40755;
+impl EntryTime {
+    fn of(time: SystemTime, zone: &TimeZone) -> Self {
+        let timestamp = Timestamp::try_from(time).unwrap_or(Timestamp::UNIX_EPOCH);
+        let local = zone.to_datetime(timestamp);
+        let (dos_time, dos_date) = dos_fields(
+            i64::from(local.year()),
+            i64::from(local.month()),
+            i64::from(local.day()),
+            i64::from(local.hour()),
+            i64::from(local.minute()),
+            i64::from(local.second()),
+        );
+        // Many readers take the extended timestamp as a signed 32-bit count, so
+        // a time outside 1970-2038 is left to the MS-DOS fields.
+        let unix_time = i32::try_from(timestamp.as_second())
+            .ok()
+            .and_then(|seconds| u32::try_from(seconds).ok());
+        Self {
+            dos_time,
+            dos_date,
+            unix_time,
+        }
+    }
 
-fn new_directories(
-    folders: &NewFolders,
-    now: SystemTime,
-    zone: &TimeZone,
-) -> Result<Vec<NewDirectory>, ArchiveError> {
-    let timestamp = Timestamp::try_from(now).unwrap_or(Timestamp::UNIX_EPOCH);
-    // Readers take MS-DOS times as local times, as every ZIP tool writes them.
-    let local = zone.to_datetime(timestamp);
-    let (dos_time, dos_date) = dos_fields(
-        i64::from(local.year()),
-        i64::from(local.month()),
-        i64::from(local.day()),
-        i64::from(local.hour()),
-        i64::from(local.minute()),
-        i64::from(local.second()),
-    );
-    // Many readers take the extended timestamp as a signed 32-bit count, so
-    // a time outside 1970-2038 is left to the MS-DOS fields.
-    let unix_time = i32::try_from(timestamp.as_second())
-        .ok()
-        .and_then(|seconds| u32::try_from(seconds).ok());
-    folders
-        .iter()
-        .map(|folder| {
-            if !folder.ends_with('/') || folder.len() < 2 || folder.len() > usize::from(u16::MAX) {
-                return Err(ArchiveError::Unsupported(format!(
-                    "{folder} is not a folder path"
-                )));
-            }
-            Ok(NewDirectory {
-                name: folder.as_bytes().to_vec(),
-                dos_time,
-                dos_date,
-                unix_time,
-            })
-        })
-        .collect()
-}
-
-impl NewDirectory {
     /// The 0x5455 extra field with only the modification time, if any.
     fn extra(&self) -> Vec<u8> {
         let Some(unix_time) = self.unix_time else {
@@ -634,16 +918,130 @@ impl NewDirectory {
         extra.extend_from_slice(&unix_time.to_le_bytes());
         extra
     }
+}
+
+/// `fields` followed by the extended timestamp of `time`.
+fn with_time(mut fields: Vec<u8>, time: &EntryTime) -> Result<Vec<u8>, ArchiveError> {
+    fields.extend_from_slice(&time.extra());
+    if fields.len() > usize::from(u16::MAX) {
+        return Err(ArchiveError::LimitExceeded("ZIP extra-field bytes".into()));
+    }
+    Ok(fields)
+}
+
+/// External attributes for an entry written from disk or created: the Unix
+/// type and permission bits in the high half, as zip writes them on Unix,
+/// and the MS-DOS directory and read-only attributes in the low half.
+fn external_attributes(permissions: u32, directory: bool) -> u32 {
+    let kind = if directory { 0o040000 } else { 0o100000 };
+    let mut dos = if directory { 0x10 } else { 0 };
+    if permissions & 0o200 == 0 {
+        dos |= 0x01;
+    }
+    ((kind | (permissions & 0o7777)) << 16) | dos
+}
+
+/// A central header for a file written from disk, without the name, extra,
+/// comment and offset fields.
+fn file_central_header(data: WrittenData, time: &EntryTime, permissions: u32) -> [u8; 46] {
+    let mut header = [0_u8; 46];
+    header[..4].copy_from_slice(b"PK\x01\x02");
+    // Made by Unix, ZIP 3.0, so readers apply the mode bits.
+    header[4..6].copy_from_slice(&0x031e_u16.to_le_bytes());
+    header[6..8].copy_from_slice(&20_u16.to_le_bytes());
+    header[10..12].copy_from_slice(&data.method.to_le_bytes());
+    header[12..14].copy_from_slice(&time.dos_time.to_le_bytes());
+    header[14..16].copy_from_slice(&time.dos_date.to_le_bytes());
+    header[16..20].copy_from_slice(&data.crc32.to_le_bytes());
+    header[20..24].copy_from_slice(&data.compressed.to_le_bytes());
+    header[24..28].copy_from_slice(&data.size.to_le_bytes());
+    header[38..42].copy_from_slice(&external_attributes(permissions, false).to_le_bytes());
+    header
+}
+
+/// Readers choose the code page of a name without the UTF-8 flag by the
+/// system that made the entry, so a replaced entry with such a name keeps
+/// the original "made by" field. Outside Unix hosts the mode bits mean
+/// nothing to readers: the original attributes stay, and only the read-only
+/// attribute follows the disk file.
+fn keep_legacy_host(header: &mut [u8; 46], original: &[u8; 46], permissions: u32) {
+    const UNIX: u8 = 3;
+    const DARWIN: u8 = 19;
+    header[4..6].copy_from_slice(&original[4..6]);
+    if !matches!(original[5], UNIX | DARWIN) {
+        let attributes =
+            u32::from_le_bytes([original[38], original[39], original[40], original[41]]);
+        let read_only = u32::from(permissions & 0o200 == 0);
+        header[38..42].copy_from_slice(&((attributes & !1) | read_only).to_le_bytes());
+    }
+}
+
+/// Whether a re-read entry holds the data that was written.
+fn written_matches(entry: &super::super::ArchiveEntry, data: &WrittenData) -> bool {
+    entry.size == u64::from(data.size)
+        && entry.compressed_size == u64::from(data.compressed)
+        && entry.crc32 == data.crc32
+        && entry.compression_method == data.method
+}
+
+/// An explicit directory record: a staged new folder, or a folder from disk.
+/// Stored, empty, with a UTF-8 name and Unix directory mode.
+struct NewDirectory {
+    name: Vec<u8>,
+    time: EntryTime,
+    /// Unix permission bits.
+    permissions: u32,
+}
+
+const NEW_DIRECTORY_PERMISSIONS: u32 = 0o755;
+
+/// Records for staged new folders, dated at the save.
+fn new_directories(
+    folders: &NewFolders,
+    now: SystemTime,
+    zone: &TimeZone,
+) -> Result<Vec<NewDirectory>, ArchiveError> {
+    let time = EntryTime::of(now, zone);
+    folders
+        .iter()
+        .map(|folder| NewDirectory::new(folder, time, NEW_DIRECTORY_PERMISSIONS))
+        .collect()
+}
+
+impl NewDirectory {
+    fn new(folder: &str, time: EntryTime, permissions: u32) -> Result<Self, ArchiveError> {
+        if !folder.ends_with('/') || folder.len() < 2 || folder.len() > usize::from(u16::MAX) {
+            return Err(ArchiveError::Unsupported(format!(
+                "{folder} is not a folder path"
+            )));
+        }
+        Ok(Self {
+            name: folder.as_bytes().to_vec(),
+            time,
+            permissions,
+        })
+    }
+
+    /// A folder added from disk keeps its modification time and permissions.
+    fn from_disk(
+        folder: &str,
+        input: &StagedInput,
+        now: SystemTime,
+        zone: &TimeZone,
+    ) -> Result<Self, ArchiveError> {
+        let time = EntryTime::of(input.modified.unwrap_or(now), zone);
+        Self::new(folder, time, input.mode)
+    }
 
     fn write_local(&self, writer: &mut impl Write) -> io::Result<usize> {
         let mut header = [0_u8; 30];
         header[..4].copy_from_slice(b"PK\x03\x04");
         header[4..6].copy_from_slice(&20_u16.to_le_bytes());
-        header[6..8].copy_from_slice(&0x0800_u16.to_le_bytes());
-        header[10..12].copy_from_slice(&self.dos_time.to_le_bytes());
-        header[12..14].copy_from_slice(&self.dos_date.to_le_bytes());
+        header[6..8].copy_from_slice(&UTF8_FLAG.to_le_bytes());
+        header[10..12].copy_from_slice(&self.time.dos_time.to_le_bytes());
+        header[12..14].copy_from_slice(&self.time.dos_date.to_le_bytes());
         header[26..28].copy_from_slice(&(self.name.len() as u16).to_le_bytes());
-        let extra = self.extra();
+        let extra = self.time.extra();
         header[28..30].copy_from_slice(&(extra.len() as u16).to_le_bytes());
         writer.write_all(&header)?;
         writer.write_all(&self.name)?;
@@ -657,14 +1055,13 @@ impl NewDirectory {
         // Made by Unix, ZIP 3.0, so readers apply the mode bits.
         header[4..6].copy_from_slice(&0x031e_u16.to_le_bytes());
         header[6..8].copy_from_slice(&20_u16.to_le_bytes());
-        header[8..10].copy_from_slice(&0x0800_u16.to_le_bytes());
-        header[12..14].copy_from_slice(&self.dos_time.to_le_bytes());
-        header[14..16].copy_from_slice(&self.dos_date.to_le_bytes());
+        header[8..10].copy_from_slice(&UTF8_FLAG.to_le_bytes());
+        header[12..14].copy_from_slice(&self.time.dos_time.to_le_bytes());
+        header[14..16].copy_from_slice(&self.time.dos_date.to_le_bytes());
         header[28..30].copy_from_slice(&(self.name.len() as u16).to_le_bytes());
-        let extra = self.extra();
+        let extra = self.time.extra();
         header[30..32].copy_from_slice(&(extra.len() as u16).to_le_bytes());
-        // Unix mode in the high half, MS-DOS directory attribute in the low.
-        header[38..42].copy_from_slice(&((NEW_DIRECTORY_MODE << 16) | 0x10).to_le_bytes());
+        header[38..42].copy_from_slice(&external_attributes(self.permissions, true).to_le_bytes());
         header[42..46].copy_from_slice(&offset.to_le_bytes());
         writer.write_all(&header)?;
         writer.write_all(&self.name)?;
@@ -733,6 +1130,31 @@ fn serialized_entry(
     representation::serialize(
         record.representation(),
         name.map_or(NameWrite::Preserve, NameWrite::Utf8),
+        conversion.map_or(CommentWrite::Preserve, |value| {
+            CommentWrite::Utf8(value.comment())
+        }),
+    )
+    .map_err(|error| entry_edit_error(id, error))
+}
+
+/// The representation of a copy of `record` named `name`: a UTF-8 name, as a
+/// rename writes it, and the entry's comment as the save keeps it.
+fn serialized_copy(
+    record: &ProviderRecord,
+    id: u64,
+    revision: &str,
+    edits: ArchiveEdits<'_>,
+    name: &str,
+) -> Result<SerializedRepresentation, ArchiveError> {
+    let conversion = edits.utf8.get(&id);
+    if let Some(conversion) = conversion
+        && !conversion.matches_record(id, revision)
+    {
+        return Err(ArchiveError::SourceChanged);
+    }
+    representation::serialize(
+        record.representation(),
+        NameWrite::Utf8(name),
         conversion.map_or(CommentWrite::Preserve, |value| {
             CommentWrite::Utf8(value.comment())
         }),
@@ -919,14 +1341,14 @@ mod new_directory_tests {
         let west = TimeZone::fixed(offset(-5));
         let folder = record(1_796_000_400, &west);
         assert_eq!(
-            (folder.dos_time, folder.dos_date),
+            (folder.time.dos_time, folder.time.dos_date),
             (20 << 11, (46 << 9) | (11 << 5) | 29)
         );
-        assert_eq!(folder.unix_time, Some(1_796_000_400));
+        assert_eq!(folder.time.unix_time, Some(1_796_000_400));
         // The leap day 2024-02-29 12:00:00 UTC, odd seconds rounded down.
         let folder = record(1_709_208_001, &TimeZone::UTC);
         assert_eq!(
-            (folder.dos_time, folder.dos_date),
+            (folder.time.dos_time, folder.time.dos_date),
             (12 << 11, (44 << 9) | (2 << 5) | 29)
         );
         assert_eq!(dos_fields(1979, 12, 31, 23, 59, 59), (0, (1 << 5) | 1));
@@ -939,12 +1361,12 @@ mod new_directory_tests {
     #[test]
     fn the_extended_timestamp_is_left_out_after_2038() {
         let folder = record(2_200_000_000, &TimeZone::UTC);
-        assert_eq!(folder.unix_time, None);
-        assert!(folder.extra().is_empty());
+        assert_eq!(folder.time.unix_time, None);
+        assert!(folder.time.extra().is_empty());
         let mut central = Vec::new();
         assert_eq!(folder.write_central(&mut central, 0).unwrap(), 46 + 2);
         assert_eq!(&central[30..32], &[0, 0]);
-        assert_eq!(record(1_000, &TimeZone::UTC).extra().len(), 9);
+        assert_eq!(record(1_000, &TimeZone::UTC).time.extra().len(), 9);
     }
 }
 

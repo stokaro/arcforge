@@ -41,9 +41,11 @@ fn doctor_reports_supported_archive_operations() {
             "extract",
             "delete",
             "rename",
+            "copy_entries",
             "new_folder",
             "edit_comment",
             "test",
+            "add_files",
             "hash"
         ])
     );

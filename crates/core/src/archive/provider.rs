@@ -2,6 +2,7 @@
 //! iterator. The small header reads retain original evidence and validate the
 //! allocation/range boundaries; the dependency owns ZIP metadata and decoding.
 
+mod added;
 mod file_metadata;
 mod headers;
 mod io;
@@ -54,6 +55,8 @@ const EDITING: &[ArchiveCapability] = &[
     ArchiveCapability::Rename,
     ArchiveCapability::EditComment,
     ArchiveCapability::NewFolder,
+    ArchiveCapability::AddFiles,
+    ArchiveCapability::CopyEntries,
     ArchiveCapability::ConvertFilenames,
     ArchiveCapability::SaveCopy,
     ArchiveCapability::ReplaceArchive,
@@ -495,6 +498,35 @@ impl ArchiveSession for SourceState {
             self.record(id)?.representation(),
             representation::NameWrite::Utf8(name),
             representation::CommentWrite::Preserve,
+        )
+        .map(|_| ())
+        .map_err(|error| entry_edit_error(id, error))
+    }
+
+    fn check_copy(
+        &self,
+        id: EntryId,
+        name: &str,
+        conversion: Option<&super::Utf8Conversion>,
+    ) -> Result<(), ArchiveError> {
+        if !self.can_save_copy() {
+            return Err(ArchiveError::Unsupported(
+                "copying entries currently supports classic ZIP only".into(),
+            ));
+        }
+        let record = self.record(id)?;
+        stream::check_streamable(record).map_err(|error| entry_edit_error(id, error))?;
+        if record.raw.flags() & !(0x0800 | 0x000e) != 0 {
+            return Err(ArchiveError::Unsupported(format!(
+                "entry {id} uses ZIP flags that cannot be saved",
+            )));
+        }
+        representation::serialize(
+            record.representation(),
+            representation::NameWrite::Utf8(name),
+            conversion.map_or(representation::CommentWrite::Preserve, |value| {
+                representation::CommentWrite::Utf8(value.comment())
+            }),
         )
         .map(|_| ())
         .map_err(|error| entry_edit_error(id, error))

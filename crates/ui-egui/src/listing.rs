@@ -62,7 +62,11 @@ impl PreparedListing {
             if cancel.is_cancelled() {
                 return Err(ArchiveError::Cancelled);
             }
-            if let Some(index) = row.entry {
+            // A staged copy has no entry in the archive until it is saved,
+            // so the listing, which reads archive entries, leaves it out.
+            if let Some(index) = row.entry
+                && document.staged_path(index).is_none()
+            {
                 current.push(document.snapshot.entries[index].id);
             }
         }

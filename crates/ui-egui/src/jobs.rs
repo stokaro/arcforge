@@ -10,10 +10,10 @@ use arcforge_core::archive::{
     ArchiveSnapshot, CancellationToken, EditReport, EntryId, EntryPreview, ExtractionLimits,
     ExtractionOptions, ExtractionPreview, ExtractionProgress, ExtractionReport,
     ExtractionSelection, FilenamePolicy, ListingFormat, ListingLimits, ListingReport,
-    ListingRequest, NewFolders, RenameTarget, SaveTarget, StreamLimits, archive_properties,
-    export_listing, extract_archive_with, open_archive, plan_move, plan_new_folder,
-    plan_rename_with_edits, preview_entry, preview_extraction, project_names, reinterpret,
-    revalidate_archive, save_archive, validate_archive_comment,
+    ListingRequest, NewFolders, RenameTarget, SaveTarget, StagedFiles, StreamLimits,
+    archive_properties, export_listing, extract_archive_with, open_archive, plan_copy, plan_move,
+    plan_new_folder, plan_rename_with_edits, preview_entry, preview_extraction, project_names,
+    reinterpret, revalidate_archive, save_archive, validate_archive_comment,
 };
 
 use super::RowKey;
@@ -79,6 +79,13 @@ pub(super) struct PreparedDocument {
     pub folders: Vec<String>,
     pub folder_totals: Vec<FolderTotals>,
     pub folders_limited: bool,
+    /// Rows for staged copies, after the snapshot's entries: a row's entry
+    /// index past the snapshot indexes this list. Each is the copied entry
+    /// under its new path. Core operations never see these rows.
+    pub staged: Vec<ArchiveEntry>,
+    /// The rows staged renames and moves change, and the folders holding
+    /// any staged change.
+    pub changes: super::changes::Changes,
     search_keys: Vec<String>,
     outline: Vec<ViewRow>,
 }
@@ -142,8 +149,50 @@ impl PreparedDocument {
                 folders.insert(folder.to_owned());
             }
         }
-        // Staged new folders and their parents have rows even when empty.
-        'new_folders: for folder in edits.new_folders() {
+        // Staged copies: files get rows of their own, copied folder records
+        // give their folders rows. Files from disk get rows with the desktop
+        // Add command (#33).
+        let mut staged = Vec::new();
+        let mut staged_folders = Vec::new();
+        for (path, &id) in &edits.files().copied {
+            check_cancel(cancel)?;
+            if path.ends_with('/') {
+                staged_folders.push(path.clone());
+                continue;
+            }
+            let Some(original) = snapshot.entry(id) else {
+                continue;
+            };
+            let mut entry = original.clone();
+            entry.name.display = path.to_string();
+            let key = entry.name.display.to_lowercase();
+            key_bytes = key_bytes.checked_add(key.len()).ok_or_else(view_limit)?;
+            if key_bytes > MAX_VIEW_BYTES {
+                return Err(view_limit());
+            }
+            search_keys.push(key);
+            totals.add(FolderTotals {
+                entries: 1,
+                size: entry.size,
+                compressed_size: entry.compressed_size,
+            })?;
+            staged.push(entry);
+        }
+        // Staged new folders, copied folders and the parents of staged items
+        // have rows even when empty.
+        let staged_paths = staged
+            .iter()
+            .map(|entry| entry.name.display.as_str())
+            .map(|path| &path[..path.rfind('/').map_or(0, |end| end + 1)])
+            .filter(|parent| !parent.is_empty())
+            .collect::<Vec<_>>();
+        'new_folders: for folder in edits
+            .new_folders()
+            .iter()
+            .map(|folder| &**folder)
+            .chain(staged_folders.iter().map(|folder| &**folder))
+            .chain(staged_paths)
+        {
             for (offset, _) in folder.match_indices('/') {
                 let folder = &folder[..=offset];
                 if folders.contains(folder) {
@@ -167,6 +216,16 @@ impl PreparedDocument {
                 && !entry.is_directory
                 && let Some(folder) = nearest_folder(&folders, &entry.name.display, cancel)?
             {
+                folder_totals[folder].add(FolderTotals {
+                    size: entry.size,
+                    compressed_size: entry.compressed_size,
+                    entries: 1,
+                })?;
+            }
+        }
+        for entry in &staged {
+            check_cancel(cancel)?;
+            if let Some(folder) = nearest_folder(&folders, &entry.name.display, cancel)? {
                 folder_totals[folder].add(FolderTotals {
                     size: entry.size,
                     compressed_size: entry.compressed_size,
@@ -224,21 +283,43 @@ impl PreparedDocument {
                     .count(),
             });
         }
+        let base = snapshot.entries.len();
+        for (offset, entry) in staged.iter().enumerate() {
+            outline.push(ViewRow {
+                entry: Some(base + offset),
+                folder: None,
+                depth: entry
+                    .name
+                    .display
+                    .bytes()
+                    .filter(|byte| *byte == b'/')
+                    .count(),
+            });
+        }
         outline.sort_by(|left, right| {
             let path = |row: &ViewRow| match row.folder {
                 Some(folder) => folders[folder].as_str(),
-                None => snapshot.entries[row.entry.expect("entry row")]
-                    .name
-                    .display
-                    .as_str(),
+                None => {
+                    let index = row.entry.expect("entry row");
+                    snapshot
+                        .entries
+                        .get(index)
+                        .unwrap_or_else(|| &staged[index - base])
+                        .name
+                        .display
+                        .as_str()
+                }
             };
             path(left)
                 .cmp(path(right))
                 .then_with(|| right.folder.is_some().cmp(&left.folder.is_some()))
         });
         let properties = archive_properties(&snapshot, &edits.removed, &BTreeSet::new(), cancel)?;
+        let changes =
+            super::changes::Changes::compute(&source, &snapshot, &edits, &staged, cancel)?;
         Ok(Self {
             properties,
+            changes,
             source,
             snapshot,
             edits,
@@ -249,9 +330,52 @@ impl PreparedDocument {
             folders,
             folder_totals,
             folders_limited,
+            staged,
             search_keys,
             outline,
         })
+    }
+
+    /// The entry a row shows: an archive entry, or a staged copy.
+    pub fn row_entry(&self, index: usize) -> &ArchiveEntry {
+        self.snapshot
+            .entries
+            .get(index)
+            .unwrap_or_else(|| &self.staged[index - self.snapshot.entries.len()])
+    }
+
+    /// The path of a staged copy's row, or `None` for an archive entry.
+    pub fn staged_path(&self, index: usize) -> Option<&str> {
+        index
+            .checked_sub(self.snapshot.entries.len())
+            .map(|offset| self.staged[offset].name.display.as_str())
+    }
+
+    /// The staged files that a deletion of `ids`, `folders` and the staged
+    /// rows `paths` keeps: a staged item inside a deleted folder goes with it.
+    pub(super) fn files_outside(
+        &self,
+        ids: &BTreeSet<EntryId>,
+        folders: &BTreeSet<String>,
+        paths: &BTreeSet<String>,
+    ) -> StagedFiles {
+        let mut deleted = folders.clone();
+        deleted.extend(
+            ids.iter()
+                .filter_map(|id| self.entry(*id))
+                .filter(|entry| entry.is_directory)
+                .map(|entry| format!("{}/", entry.name.display.trim_end_matches('/'))),
+        );
+        let kept = |path: &str| {
+            !paths.contains(path)
+                && !path
+                    .match_indices('/')
+                    .any(|(offset, _)| deleted.contains(&path[..=offset]))
+        };
+        let mut files = self.edits.files().clone();
+        files.copied.retain(|path, _| kept(path));
+        files.added.retain(|path, _| kept(path));
+        files
     }
 
     pub fn entry(&self, id: EntryId) -> Option<&ArchiveEntry> {
@@ -276,6 +400,15 @@ impl PreparedDocument {
                 && self.search_keys[index].contains(&query)
             {
                 rows.push(index);
+            }
+        }
+        let base = self.snapshot.entries.len();
+        for (offset, entry) in self.staged.iter().enumerate() {
+            check_cancel(cancel)?;
+            if folder.is_none_or(|prefix| entry.name.display.starts_with(prefix))
+                && self.search_keys[base + offset].contains(&query)
+            {
+                rows.push(base + offset);
             }
         }
         Ok(rows)
@@ -345,14 +478,71 @@ impl PreparedDocument {
         expanded: &BTreeSet<String>,
         cancel: &CancellationToken,
     ) -> Result<Vec<ViewRow>, ArchiveError> {
-        let matches = self.filter(query, folder, cancel)?;
-        // A staged new folder has no entry to match, so it shows when its own
-        // path matches; in the outline its parents show with it.
+        self.view_rows_with(query, folder, mode, expanded, false, cancel)
+    }
+
+    /// Whether any row shows a staged change: a rename, move, copy or new
+    /// folder.
+    pub fn has_row_changes(&self) -> bool {
+        !self.changes.entries.is_empty()
+            || !self.changes.folders.is_empty()
+            || !self.edits.new_folders().is_empty()
+            || !self.edits.files().is_empty()
+    }
+
+    /// Whether the next save changes this row's item: a staged copy, or an
+    /// entry the user renamed or moved.
+    pub fn row_changed(&self, index: usize) -> bool {
+        self.snapshot
+            .entries
+            .get(index)
+            .is_none_or(|entry| self.changes.entries.contains_key(&entry.id))
+    }
+
+    /// The rows for a query and folder. With `changed_only`, only rows the
+    /// next save changes and the folders above them, all expanded.
+    pub fn view_rows_with(
+        &self,
+        query: &str,
+        folder: Option<&str>,
+        mode: ViewMode,
+        expanded: &BTreeSet<String>,
+        changed_only: bool,
+        cancel: &CancellationToken,
+    ) -> Result<Vec<ViewRow>, ArchiveError> {
+        let mut matches = self.filter(query, folder, cancel)?;
+        if changed_only {
+            matches.retain(|&index| self.row_changed(index));
+        }
+        // A staged new folder or a copied folder record has no entry to
+        // match, so it shows when its own path matches; in the outline its
+        // parents show with it. So does a moved or renamed folder when only
+        // changed rows are shown.
         let lowered = query.to_lowercase();
         let mut new_folders = Vec::new();
-        for new_folder in self.edits.new_folders() {
+        let copied_folders = self
+            .edits
+            .files()
+            .copied
+            .keys()
+            .filter(|path| path.ends_with('/'))
+            .map(|path| &**path);
+        let moved_folders = self
+            .changes
+            .folders
+            .keys()
+            .filter(|_| changed_only)
+            .map(String::as_str);
+        for new_folder in self
+            .edits
+            .new_folders()
+            .iter()
+            .map(|path| &**path)
+            .chain(copied_folders)
+            .chain(moved_folders)
+        {
             check_cancel(cancel)?;
-            if folder.is_none_or(|prefix| new_folder.starts_with(prefix) && **new_folder != *prefix)
+            if folder.is_none_or(|prefix| new_folder.starts_with(prefix) && new_folder != prefix)
                 && new_folder.to_lowercase().contains(&lowered)
                 && let Ok(index) = self
                     .folders
@@ -376,7 +566,7 @@ impl PreparedDocument {
                 }))
                 .collect());
         }
-        let mut entries = vec![false; self.snapshot.entries.len()];
+        let mut entries = vec![false; self.snapshot.entries.len() + self.staged.len()];
         let mut folders = vec![false; self.folders.len()];
         for (new_folder, _) in new_folders {
             for (offset, _) in new_folder.match_indices('/') {
@@ -390,7 +580,7 @@ impl PreparedDocument {
         }
         for index in matches {
             entries[index] = true;
-            let name = &self.snapshot.entries[index].name.display;
+            let name = &self.row_entry(index).name.display;
             for (offset, character) in name.char_indices() {
                 if character == '/'
                     && let Ok(folder) = self
@@ -408,17 +598,18 @@ impl PreparedDocument {
             let path = match row.folder {
                 Some(index) if folders[index] => self.folders[index].as_str(),
                 Some(_) => continue,
-                None if row.entry.is_some_and(|entry| entries[entry]) => self.snapshot.entries
-                    [row.entry.expect("entry row")]
-                .name
-                .display
-                .as_str(),
+                None if row.entry.is_some_and(|entry| entries[entry]) => self
+                    .row_entry(row.entry.expect("entry row"))
+                    .name
+                    .display
+                    .as_str(),
                 None => continue,
             };
             if folder.is_some_and(|prefix| !path.starts_with(prefix) || path == prefix) {
                 continue;
             }
             let collapsed = query.is_empty()
+                && !changed_only
                 && path.char_indices().any(|(offset, character)| {
                     if character != '/' || offset + 1 == path.len() {
                         return false;
@@ -441,6 +632,34 @@ impl PreparedDocument {
         }
         Ok(visible)
     }
+}
+
+/// Rows as core targets, with the folders among them.
+fn targets<'a>(
+    document: &'a PreparedDocument,
+    keys: &'a [RowKey],
+) -> Result<(Vec<RenameTarget<'a>>, Vec<&'a str>), ArchiveError> {
+    let mut folders = Vec::new();
+    let targets = keys
+        .iter()
+        .map(|key| match key {
+            RowKey::Entry(id) => {
+                let entry = document
+                    .entry(*id)
+                    .ok_or(ArchiveError::EntryNotFound(*id))?;
+                if entry.is_directory {
+                    folders.push(entry.name.display.as_str());
+                }
+                Ok(RenameTarget::Entry(*id))
+            }
+            RowKey::Folder(path) => {
+                folders.push(path.as_str());
+                Ok(RenameTarget::Folder(path))
+            }
+            RowKey::Staged(path) => Ok(RenameTarget::Staged(path)),
+        })
+        .collect::<Result<Vec<_>, ArchiveError>>()?;
+    Ok((targets, folders))
 }
 
 fn nearest_folder(
@@ -597,6 +816,8 @@ pub(super) enum Task {
         folder: Option<String>,
         mode: ViewMode,
         expanded: BTreeSet<String>,
+        /// Show only the rows the next save changes.
+        changed_only: bool,
     },
     Preview {
         document: Arc<PreparedDocument>,
@@ -613,6 +834,7 @@ pub(super) enum Task {
         folder: Option<String>,
         mode: ViewMode,
         expanded: BTreeSet<String>,
+        changed_only: bool,
     },
     Save {
         document: Arc<PreparedDocument>,
@@ -661,6 +883,7 @@ pub(super) enum Completed {
         folder: Option<String>,
         mode: ViewMode,
         expanded: BTreeSet<String>,
+        changed_only: bool,
     },
     Preview(PreparedPreview),
     OpenedFile(super::open_file::OpenCopy),
@@ -674,6 +897,12 @@ pub(super) enum Completed {
         relocation: Option<FolderRelocation>,
         /// The folder a New Folder step added, to select and name.
         created: Option<String>,
+        /// The rows a paste or drop of copies added, to select.
+        copies: Vec<RowKey>,
+        /// New paths of staged rows that the edit moved or renamed.
+        staged_moves: Vec<(String, String)>,
+        /// Whether the rows show only changes; off once nothing is left.
+        changed_only: bool,
     },
     Saved {
         report: EditReport,
@@ -937,10 +1166,19 @@ fn execute(
             folder,
             mode,
             expanded,
+            changed_only,
         } => {
-            let rows =
-                document.view_rows(query, folder.as_deref(), *mode, expanded, &request.cancel)?;
+            let changed_only = *changed_only && document.has_row_changes();
+            let rows = document.view_rows_with(
+                query,
+                folder.as_deref(),
+                *mode,
+                expanded,
+                changed_only,
+                &request.cancel,
+            )?;
             Ok(Completed::Filter {
+                changed_only,
                 rows,
                 query: query.clone(),
                 folder: folder.clone(),
@@ -970,17 +1208,26 @@ fn execute(
             folder,
             mode,
             expanded,
+            changed_only,
         } => {
             let mut edits = document.edits.clone();
             let mut source = document.source.clone();
             let mut created = None;
+            let mut copies = Vec::new();
+            let mut staged_moves = Vec::new();
             let relocation = match action {
-                EditAction::Delete { ids, folders } => {
+                EditAction::Delete {
+                    ids,
+                    folders,
+                    staged,
+                } => {
                     document.snapshot.require(ArchiveCapability::Delete)?;
                     let kept = document.new_folders_outside(ids, folders);
+                    let files = document.files_outside(ids, folders, staged);
                     edits.delete(
                         document.expand_selection(ids.clone(), folders.clone(), &request.cancel)?,
                         kept,
+                        files,
                     );
                     None
                 }
@@ -996,6 +1243,11 @@ fn execute(
                             )
                         }
                         RowKey::Folder(path) => (RenameTarget::Folder(path), Some(path.as_str())),
+                        RowKey::Staged(path) => {
+                            let parent = &path[..path.rfind('/').map_or(0, |end| end + 1)];
+                            staged_moves.push((path.clone(), format!("{parent}{name}")));
+                            (RenameTarget::Staged(path), None)
+                        }
                     };
                     let plan = plan_rename_with_edits(
                         &document.snapshot,
@@ -1008,25 +1260,20 @@ fn execute(
                     edits.rename(plan, &document.source, folder)?
                 }
                 EditAction::Move { keys, destination } => {
-                    let mut folders = Vec::new();
-                    let targets = keys
-                        .iter()
-                        .map(|key| match key {
-                            RowKey::Entry(id) => {
-                                let entry = document
-                                    .entry(*id)
-                                    .ok_or(ArchiveError::EntryNotFound(*id))?;
-                                if entry.is_directory {
-                                    folders.push(entry.name.display.as_str());
-                                }
-                                Ok(RenameTarget::Entry(*id))
-                            }
-                            RowKey::Folder(path) => {
-                                folders.push(path.as_str());
-                                Ok(RenameTarget::Folder(path))
-                            }
-                        })
-                        .collect::<Result<Vec<_>, ArchiveError>>()?;
+                    let (targets, folders) = targets(document, keys)?;
+                    for key in keys {
+                        if let RowKey::Staged(path) = key {
+                            let name = path
+                                .rsplit_once('/')
+                                .map_or(path.as_str(), |(_, name)| name);
+                            let moved = if destination.is_empty() {
+                                name.to_owned()
+                            } else {
+                                format!("{}/{name}", destination.trim_end_matches('/'))
+                            };
+                            staged_moves.push((path.clone(), moved));
+                        }
+                    }
                     let plan = plan_move(
                         &document.snapshot,
                         edits.changes(),
@@ -1036,6 +1283,26 @@ fn execute(
                     )?;
                     let folders = FolderRelocation::moved(folders, destination);
                     edits.rename(plan, &document.source, Some(folders))?
+                }
+                EditAction::Copy { keys, destination } => {
+                    let (targets, _) = targets(document, keys)?;
+                    let plan = plan_copy(
+                        &document.snapshot,
+                        edits.changes(),
+                        &targets,
+                        destination,
+                        &request.cancel,
+                    )?;
+                    copies = plan
+                        .top
+                        .iter()
+                        .map(|path| match path.strip_suffix('/') {
+                            Some(_) => RowKey::Folder(path.to_string()),
+                            None => RowKey::Staged(path.to_string()),
+                        })
+                        .collect();
+                    edits.copy(plan)?;
+                    None
                 }
                 EditAction::NewFolder { parent, name } => {
                     let folder = plan_new_folder(
@@ -1083,6 +1350,19 @@ fn execute(
             {
                 expanded.insert(parent.clone());
             }
+            // Open the destination and its parents, so the copies, which
+            // become the selection, are visible.
+            if let EditAction::Copy { destination, .. } = action
+                && !copies.is_empty()
+            {
+                let destination = destination.trim_end_matches('/');
+                for (end, _) in destination.match_indices('/') {
+                    expanded.insert(format!("{}/", &destination[..end]));
+                }
+                if !destination.is_empty() {
+                    expanded.insert(format!("{destination}/"));
+                }
+            }
             while let Some(current) = &folder {
                 if updated.folders.binary_search(current).is_ok() {
                     break;
@@ -1092,15 +1372,25 @@ fn execute(
                     .rfind('/')
                     .map(|end| current[..=end].into());
             }
-            let rows =
-                updated.view_rows(query, folder.as_deref(), *mode, &expanded, &request.cancel)?;
+            let changed_only = *changed_only && updated.has_row_changes();
+            let rows = updated.view_rows_with(
+                query,
+                folder.as_deref(),
+                *mode,
+                &expanded,
+                changed_only,
+                &request.cancel,
+            )?;
             Ok(Completed::Edited {
+                changed_only,
                 document: updated,
                 rows,
                 folder,
                 expanded,
                 relocation,
                 created,
+                copies,
+                staged_moves,
             })
         }
         Task::Save {

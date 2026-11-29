@@ -304,6 +304,7 @@ fn workspace_command(
         Native::PreviewSelected => Workspace::PreviewSelected,
         Native::ViewOutline => Workspace::ViewOutline,
         Native::ViewFlat => Workspace::ViewFlat,
+        Native::ToggleStagedChanges => Workspace::ToggleStagedChanges,
         Native::GoBack => Workspace::GoBack,
         Native::GoForward => Workspace::GoForward,
         Native::ToggleFavorites => Workspace::ToggleFavorites,
@@ -350,6 +351,8 @@ fn native_state(state: arcforge_ui_egui::ToolbarState) -> arcforge_platform_maco
         favorites_visible: state.favorites_visible,
         inspector_visible: state.inspector_visible,
         outline_view: state.outline_view,
+        can_show_changes: state.can_show_changes,
+        showing_changes: state.showing_changes,
         search_query: state.search_query,
     }
 }

@@ -1,0 +1,122 @@
+{
+  "target": "x86_64-pc-windows-msvc",
+  "source_commit": "3c4585b46c7ab4cb972e2597ec57e3efa98174b1",
+  "github_actions_run": 46256034306,
+  "source_dirty": false,
+  "capture_run_sha256": "174ec6ffc7eba70f9b11fece55f457f61f26d5e201944ddcde6ef89b990d52be",
+  "runtime": {
+    "architecture": "x86_64",
+    "environment": {
+      "ARCFORGE_CAPTURE_DISPLAY": "GitHub-hosted native desktop session",
+      "ARCFORGE_CAPTURE_GL_DRIVER": "Mesa 26.3.1 llvmpipe; software OpenGL; CI-only WGL driver",
+      "ARCFORGE_CAPTURE_GL_LIBRARY_PATH": "D:\\a\\arcforge\\arcforge\\target\\x86_64-pc-windows-msvc\\debug\\opengl32.dll",
+      "ARCFORGE_CAPTURE_GL_LIBRARY_SHA256": "7b3235a70bf390d6b15cd3877fa63d3bd303117f162a329ce48f7af5068a4b3b",
+      "ARCFORGE_CAPTURE_GL_LICENSES": "Mesa component licenses (mostly MIT); LLVM Apache-2.0 WITH LLVM-exception",
+      "ARCFORGE_CAPTURE_GL_PACKAGE_SHA256": "08145a3717e0c1be0d97b74b53070f14eb39cb2f7de22f84fe20d1a581299c12",
+      "ARCFORGE_CAPTURE_GL_SOURCE_COMMIT": "73f7cfb6d2ec725d1c036c33eba62f420f87818e",
+      "GITHUB_ACTIONS": "true",
+      "GITHUB_RUN_ATTEMPT": "1",
+      "GITHUB_RUN_ID": "46256034306",
+      "GITHUB_SHA": "3c4585b46c7ab4cb972e2597ec57e3efa98174b1",
+      "ImageOS": "win25-vs2026",
+      "ImageVersion": "20261123.321.1",
+      "RUNNER_ARCH": "X64",
+      "RUNNER_OS": "Windows"
+    },
+    "os": "windows",
+    "os_version": "Microsoft Windows [Version 10.0.26100.33828]",
+    "renderer": "production Glow backend; no offscreen or alternate renderer",
+    "window": "actual native eframe window with shared platform::native_options"
+  },
+  "build": {
+    "command": [
+      "cargo",
+      "build",
+      "--locked",
+      "--target",
+      "x86_64-pc-windows-msvc",
+      "-p",
+      "arcforge",
+      "--features",
+      "native-capture"
+    ],
+    "feature": "native-capture",
+    "profile": "debug",
+    "release_bundle": false
+  },
+  "binary_sha256": "289c0c04305f08906fd16464fb772f08507b6a558de39ee367b2b620c41fb11b",
+  "fixture": {
+    "file": "workspace-demo.zip",
+    "generator": "scripts/generate_ui_fixture.py --images",
+    "generator_sha256": "f08427b3389702f953b7bbf84c14dc37dfe1a82b982864f3897ac7290a157aec",
+    "original_content": true,
+    "sha256": "eef9fd6de48a3e465ab99dae9cdb5df13353e25056fe9365584d9e722d0da70e",
+    "unchanged_after_capture": true
+  },
+  "scenes": [
+    {
+      "file": "01-staged-copy-marked.png",
+      "scene": "37-staged-copies",
+      "capture_kind": "native application client area",
+      "metadata_sha256": "094a772c328f4e4271c285a9036c63cb1fd5ecb160c8df6372dc3b4dc502b5c2",
+      "sha256": "22beaac383e8b88b510171857999ae2d9702d7d88f97661d8b454d20a5d82fc4",
+      "pixel_dimensions": [
+        1024,
+        768
+      ],
+      "scale": 1.0,
+      "theme": "light",
+      "archive_name": "workspace-demo.zip",
+      "staged_copies": [
+        "Documents/README - Copy.txt"
+      ],
+      "selected_staged": [
+        "Documents/README - Copy.txt"
+      ],
+      "marked_rows": [
+        "Documents/README - Copy.txt"
+      ],
+      "workspace_status": "10 visible rows · 15 archive entries",
+      "window_title": "*workspace-demo.zip - ArcForge",
+      "workspace_error": null,
+      "document_dirty": true,
+      "fonts": {
+        "regular": {
+          "embedded": false,
+          "face_index": 0,
+          "font_name": "Segoe UI",
+          "source_path": "C:\\Windows\\Fonts\\segoeui.ttf",
+          "variation_coordinates": [],
+          "weight": 400.0
+        },
+        "semibold": {
+          "embedded": false,
+          "face_index": 0,
+          "font_name": "Segoe UI Semibold",
+          "source_path": "C:\\Windows\\Fonts\\seguisb.ttf",
+          "variation_coordinates": [],
+          "weight": 600.0
+        }
+      },
+      "viewport": {
+        "focused": true,
+        "inner_rect_points": [
+          86.0,
+          109.0,
+          1024.0,
+          768.0
+        ],
+        "minimized": false,
+        "native_pixels_per_point": 1.0,
+        "occluded": null,
+        "outer_rect_points": [
+          78.0,
+          78.0,
+          1040.0,
+          807.0
+        ]
+      },
+      "process_id": 8372
+    }
+  ]
+}

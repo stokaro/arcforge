@@ -49,6 +49,8 @@ const SCENES: &[(&str, Option<&str>)] = &[
     ("34-new-folder", None),
     ("35-extract-options", None),
     ("36-extract-conflicts", None),
+    ("37-staged-copies", None),
+    ("38-staged-changes", None),
     ("03-empty-window", None),
     #[cfg(target_os = "macos")]
     ("04-open-panel", None),
@@ -585,6 +587,93 @@ fn validate_new_folder_state(value: &Value) -> Result<()> {
     }
 }
 
+/// The platform file manager's name for the first copy of `README.txt`.
+fn first_copy_name(os: &str) -> &'static str {
+    match os {
+        "macos" => "README copy.txt",
+        "windows" => "README - Copy.txt",
+        _ => "README (copy).txt",
+    }
+}
+
+/// Copy and Paste of the moved README into `Documents`, which holds it: the
+/// one staged copy takes the copy name, is selected and drawn with its
+/// marker.
+fn validate_copies_state(value: &Value) -> Result<()> {
+    let copy = format!(
+        "Documents/{}",
+        first_copy_name(value["os"].as_str().unwrap_or_default())
+    );
+    let one = json!([copy]);
+    if value["archive_open"] == true
+        && value["archive_name"] == "workspace-demo.zip"
+        && value["snapshot_id"]
+            .as_str()
+            .is_some_and(|id| !id.is_empty())
+        && value["staged_copies"] == one
+        && value["selected_staged"] == one
+        && value["marked_rows"] == one
+        && value["document_dirty"] == true
+        && value["workspace_error"].is_null()
+    {
+        Ok(())
+    } else {
+        Err("copy capture lacks the selected, marked copy of README.txt in Documents".into())
+    }
+}
+
+/// View > Only Staged Changes after scene 37: exactly the moved README, its
+/// copy, the new folder, and `Documents` above them without a marker. Each
+/// changed row carries the marker of its kind.
+fn validate_staged_changes_state(value: &Value) -> Result<()> {
+    let os = value["os"].as_str().unwrap_or_default();
+    let pair = |path: String, mark: &str| (path, mark.to_owned());
+    let mut expected = vec![
+        pair("Documents/".into(), ""),
+        pair("Documents/README.txt".into(), "moved"),
+        pair(format!("Documents/{}", first_copy_name(os)), "added"),
+        pair(format!("Documents/{}/", default_folder_name(os)), "added"),
+    ];
+    let mut observed: Vec<(String, String)> = value["change_rows"]
+        .as_array()
+        .map(|rows| {
+            rows.iter()
+                .map(|row| {
+                    pair(
+                        row["path"].as_str().unwrap_or_default().to_owned(),
+                        row["mark"].as_str().unwrap_or_default(),
+                    )
+                })
+                .collect()
+        })
+        .unwrap_or_default();
+    expected.sort();
+    observed.sort();
+    let moved_text = value["change_rows"].as_array().and_then(|rows| {
+        rows.iter()
+            .find(|row| row["path"] == "Documents/README.txt")
+            .and_then(|row| row["text"].as_str())
+    });
+    if value["archive_open"] == true
+        && value["archive_name"] == "workspace-demo.zip"
+        && value["snapshot_id"]
+            .as_str()
+            .is_some_and(|id| !id.is_empty())
+        && value["showing_changes"] == true
+        && observed == expected
+        && moved_text == Some("Moved from the top level")
+        && value["document_dirty"] == true
+        && value["workspace_error"].is_null()
+    {
+        Ok(())
+    } else {
+        Err(
+            "staged-changes capture does not list exactly the changed rows with their markers"
+                .into(),
+        )
+    }
+}
+
 /// The extraction scenes extract `Documents` directly into a folder named
 /// `Projects` that holds older copies of two of its files. Scene 35 shows
 /// the options; scene 36 lists the two files with Keep Both chosen for one.
@@ -758,6 +847,10 @@ fn validate_scene(
         validate_new_folder_state(value)?;
     } else if matches!(scene, "35-extract-options" | "36-extract-conflicts") {
         validate_extraction_state(value, scene == "36-extract-conflicts")?;
+    } else if scene == "37-staged-copies" {
+        validate_copies_state(value)?;
+    } else if scene == "38-staged-changes" {
+        validate_staged_changes_state(value)?;
     } else if scene == "15-listing-exported" {
         validate_listing_state(value, true)?;
     } else if scene != "03-empty-window"
@@ -2040,6 +2133,80 @@ mod tests {
             assert!(
                 validate_scene(&invalid, "34-new-folder", None, [1280, 800]).is_err(),
                 "{key}"
+            );
+        }
+    }
+
+    #[test]
+    fn copies_capture_requires_the_selected_marked_copy_in_documents() {
+        let mut copies = scene();
+        copies["scene"] = json!("37-staged-copies");
+        copies["archive_open"] = json!(true);
+        copies["archive_name"] = json!("workspace-demo.zip");
+        copies["snapshot_id"] = json!("demo");
+        copies["workspace_error"] = json!(null);
+        let copy = format!("Documents/{}", first_copy_name(std::env::consts::OS));
+        for key in ["staged_copies", "selected_staged", "marked_rows"] {
+            copies[key] = json!([copy]);
+        }
+        copies["document_dirty"] = json!(true);
+        assert!(validate_scene(&copies, "37-staged-copies", None, [1280, 800]).is_ok());
+        assert!(validate_scene(&copies, "34-new-folder", None, [1280, 800]).is_err());
+        for (key, value) in [
+            ("staged_copies", json!(["Documents/README.txt"])),
+            ("selected_staged", json!([])),
+            ("marked_rows", json!([])),
+            ("document_dirty", json!(false)),
+            ("workspace_error", json!("refused")),
+        ] {
+            let mut invalid = copies.clone();
+            invalid[key] = value;
+            assert!(
+                validate_scene(&invalid, "37-staged-copies", None, [1280, 800]).is_err(),
+                "{key}"
+            );
+        }
+    }
+
+    #[test]
+    fn staged_changes_capture_requires_exactly_the_marked_changed_rows() {
+        let os = std::env::consts::OS;
+        let mut changes = scene();
+        changes["scene"] = json!("38-staged-changes");
+        changes["archive_open"] = json!(true);
+        changes["archive_name"] = json!("workspace-demo.zip");
+        changes["snapshot_id"] = json!("demo");
+        changes["workspace_error"] = json!(null);
+        changes["showing_changes"] = json!(true);
+        changes["document_dirty"] = json!(true);
+        changes["change_rows"] = json!([
+            {"path": "Documents/", "mark": "", "text": ""},
+            {"path": format!("Documents/{}", first_copy_name(os)), "mark": "added", "text": "Copy of Documents/README.txt, written when you save"},
+            {"path": "Documents/README.txt", "mark": "moved", "text": "Moved from the top level"},
+            {"path": format!("Documents/{}/", default_folder_name(os)), "mark": "added", "text": "New folder, written when you save"},
+        ]);
+        assert!(validate_scene(&changes, "38-staged-changes", None, [1280, 800]).is_ok());
+        assert!(validate_scene(&changes, "37-staged-copies", None, [1280, 800]).is_err());
+        let mut unfiltered = changes.clone();
+        unfiltered["change_rows"]
+            .as_array_mut()
+            .unwrap()
+            .push(json!({"path": "Data/", "mark": "", "text": ""}));
+        let mut unmarked = changes.clone();
+        unmarked["change_rows"][2]["mark"] = json!("");
+        let mut wrong_origin = changes.clone();
+        wrong_origin["change_rows"][2]["text"] = json!("Renamed from README.txt");
+        let mut off = changes.clone();
+        off["showing_changes"] = json!(false);
+        for (name, invalid) in [
+            ("unfiltered", unfiltered),
+            ("unmarked", unmarked),
+            ("wrong origin", wrong_origin),
+            ("off", off),
+        ] {
+            assert!(
+                validate_scene(&invalid, "38-staged-changes", None, [1280, 800]).is_err(),
+                "{name}"
             );
         }
     }

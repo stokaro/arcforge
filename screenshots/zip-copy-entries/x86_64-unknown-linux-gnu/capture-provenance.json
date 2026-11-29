@@ -1,0 +1,118 @@
+{
+  "target": "x86_64-unknown-linux-gnu",
+  "source_commit": "3c4585b46c7ab4cb972e2597ec57e3efa98174b1",
+  "github_actions_run": 46256034306,
+  "source_dirty": false,
+  "capture_run_sha256": "2c241acb6efb6554adadbb89ea6efb5176aff48dc50a1cc629b0884bf14118a0",
+  "runtime": {
+    "architecture": "x86_64",
+    "environment": {
+      "ARCFORGE_CAPTURE_DISPLAY": "Xvfb X11; Openbox; isolated D-Bus; GTK XDG FileChooser portal; Mesa software OpenGL",
+      "DISPLAY": ":99",
+      "GITHUB_ACTIONS": "true",
+      "GITHUB_RUN_ATTEMPT": "1",
+      "GITHUB_RUN_ID": "46256034306",
+      "GITHUB_SHA": "3c4585b46c7ab4cb972e2597ec57e3efa98174b1",
+      "ImageOS": "ubuntu24",
+      "ImageVersion": "20261122.23.1",
+      "LIBGL_ALWAYS_SOFTWARE": "1",
+      "RUNNER_ARCH": "X64",
+      "RUNNER_OS": "Linux"
+    },
+    "os": "linux",
+    "os_version": "Linux runnervm0j63q 7.0.0-1020-azure #21~24.04.2-Ubuntu SMP PREEMPT Tue Nov 10 01:36:36 UTC 2026 x86_64 x86_64 x86_64 GNU/Linux",
+    "renderer": "production Glow backend; no offscreen or alternate renderer",
+    "window": "actual native eframe window with shared platform::native_options"
+  },
+  "build": {
+    "command": [
+      "cargo",
+      "build",
+      "--locked",
+      "--target",
+      "x86_64-unknown-linux-gnu",
+      "-p",
+      "arcforge",
+      "--features",
+      "native-capture"
+    ],
+    "feature": "native-capture",
+    "profile": "debug",
+    "release_bundle": false
+  },
+  "binary_sha256": "21a1df936aa2524961e98d5370564e2c82aede68aea2021a5ce25b545ff55e43",
+  "fixture": {
+    "file": "workspace-demo.zip",
+    "generator": "scripts/generate_ui_fixture.py --images",
+    "generator_sha256": "f08427b3389702f953b7bbf84c14dc37dfe1a82b982864f3897ac7290a157aec",
+    "original_content": true,
+    "sha256": "eef9fd6de48a3e465ab99dae9cdb5df13353e25056fe9365584d9e722d0da70e",
+    "unchanged_after_capture": true
+  },
+  "scenes": [
+    {
+      "file": "01-staged-copy-marked.png",
+      "scene": "37-staged-copies",
+      "capture_kind": "native application client area",
+      "metadata_sha256": "f190568cc320260d58619330fd9c5d645296f3f3e810633d954f642f4d303428",
+      "sha256": "09286856ee29e606a1a6440788b714e2a4fd1613bcaf9eac86b8b8ed8be3e557",
+      "pixel_dimensions": [
+        1280,
+        800
+      ],
+      "scale": 1.0,
+      "theme": "light",
+      "archive_name": "workspace-demo.zip",
+      "staged_copies": [
+        "Documents/README (copy).txt"
+      ],
+      "selected_staged": [
+        "Documents/README (copy).txt"
+      ],
+      "marked_rows": [
+        "Documents/README (copy).txt"
+      ],
+      "workspace_status": "10 visible rows · 15 archive entries",
+      "window_title": "*workspace-demo.zip — ArcForge",
+      "workspace_error": null,
+      "document_dirty": true,
+      "fonts": {
+        "regular": {
+          "embedded": true,
+          "face_index": 0,
+          "font_name": "Open Sans",
+          "source_path": "crates/ui-egui/assets/fonts/OpenSans-Regular.ttf",
+          "variation_coordinates": [],
+          "weight": 400.0
+        },
+        "semibold": {
+          "embedded": true,
+          "face_index": 0,
+          "font_name": "Open Sans Semibold",
+          "source_path": "crates/ui-egui/assets/fonts/OpenSans-Semibold.ttf",
+          "variation_coordinates": [],
+          "weight": 600.0
+        }
+      },
+      "viewport": {
+        "focused": true,
+        "inner_rect_points": [
+          160.0,
+          107.0,
+          1280.0,
+          800.0
+        ],
+        "minimized": false,
+        "native_pixels_per_point": 1.0,
+        "occluded": false,
+        "outer_rect_points": [
+          159.0,
+          87.0,
+          1282.0,
+          825.0
+        ]
+      },
+      "process_id": 6413
+    }
+  ]
+}

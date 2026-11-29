@@ -195,6 +195,13 @@ starts the extraction, which stops at the two files; the sheet checks the folder
 again and lists them, and the capture chooses Keep both for the README. The
 validators require exactly those rows and choice, and the folder unchanged.
 
+Scene 37 cancels that conflict list, selects the moved `Documents/README.txt`,
+chooses Copy, selects `Documents` and chooses Paste. `Documents` already holds
+the README, so the copy takes the platform's copy name ("README copy.txt" on
+macOS, "README - Copy.txt" on Windows, "README (copy).txt" on Linux). The
+validator requires that one staged copy, selected and drawn in the list with
+the added-item marker.
+
 ## Filename review, persistence and conversion scenes
 
 Scenes **19–28** extend the same bounded native process with the original generated mixed-codec fixture from `scripts/generate_filename_workflow_fixture.py`. They cover group preview, Escape Cancel, Apply with Remember, Reset, reopen, UTF-8 conversion preview, staged conversion with native-menu Undo/Redo on macOS and keyboard Undo/Redo on Windows/Linux, actual native conversion Save As, saved-copy validation and a blocked case-collision preview. The [filename acceptance manifest](filename-workflow-verification.md#native-interaction-evidence) defines each interaction and its scope. Existing scenes 16 and 18 now also confirm their reviewed choice with Command/Ctrl+Enter.
