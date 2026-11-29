@@ -254,9 +254,29 @@ guard let window = selectedWindow,
     ])
     exit(0)
 }
+var captureArguments = ["-x", "-o", "-l", windowID.stringValue, CommandLine.arguments[2]]
+var captureAPI = "/usr/sbin/screencapture -x -o -l"
+var captureRegion: Any = NSNull()
+if captureMenu {
+    // On macOS 26 `screencapture -l` with the menu's window number returns
+    // the document window's image rather than the menu's. The menu is the
+    // topmost window inside its own bounds, so capture exactly that region.
+    guard let bounds = window[kCGWindowBounds as String] as? [String: NSNumber],
+          let x = bounds["X"], let y = bounds["Y"],
+          let width = bounds["Width"], let height = bounds["Height"] else {
+        output(["status": "unavailable", "reason": "the menu window has no bounds", "process_id": pid])
+        exit(0)
+    }
+    let region = [x, y, width, height].map { Int($0.doubleValue.rounded()) }
+    captureRegion = region
+    captureArguments = [
+        "-x", "-R", region.map(String.init).joined(separator: ","), CommandLine.arguments[2],
+    ]
+    captureAPI = "/usr/sbin/screencapture -x -R"
+}
 let capture = Process()
 capture.executableURL = URL(fileURLWithPath: "/usr/sbin/screencapture")
-capture.arguments = ["-x", "-o", "-l", windowID.stringValue, CommandLine.arguments[2]]
+capture.arguments = captureArguments
 do {
     try capture.run()
     let deadline = Date().addingTimeInterval(10)
@@ -285,7 +305,8 @@ do {
         "capture_kind": "native-window",
         "native_window_chrome": true,
         "shadow_included": false,
-        "capture_api": "/usr/sbin/screencapture -x -o -l",
+        "capture_api": captureAPI,
+        "capture_region": captureRegion,
         "process_id": pid,
         "window_id": windowID,
         "selection": captureMenu ? "single-owned-pop-up-menu-window"

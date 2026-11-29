@@ -125,8 +125,28 @@ pub(super) fn validate_report(
         "macos" => {
             if report["capture_presentation"] != "menu"
                 || report["window_layer"].as_u64() != Some(MAC_MENU_LAYER)
+                || report["capture_api"] != "/usr/sbin/screencapture -x -R"
             {
                 return Err("the macOS capture is not a pop-up menu window".into());
+            }
+            // The image covers the menu window's bounds and nothing else, at
+            // the display's whole-number scale.
+            let region: Option<Vec<u64>> = report["capture_region"]
+                .as_array()
+                .and_then(|values| values.iter().map(Value::as_u64).collect());
+            let fits = region.is_some_and(|region| {
+                region.len() == 4
+                    && (1..=3).any(|scale| {
+                        u64::from(dimensions[0]) == region[2] * scale
+                            && u64::from(dimensions[1]) == region[3] * scale
+                    })
+            });
+            if !fits {
+                return Err(format!(
+                    "the macOS menu image {dimensions:?} does not match the menu bounds {}",
+                    report["capture_region"]
+                )
+                .into());
             }
         }
         "windows" => {
@@ -327,15 +347,22 @@ mod tests {
     fn a_macos_report_must_be_a_pop_up_menu_window() {
         let report = json!({
             "status": "captured", "process_id": 7, "capture_presentation": "menu",
-            "window_layer": 101,
+            "window_layer": 101, "capture_api": "/usr/sbin/screencapture -x -R",
+            "capture_region": [704, 279, 155, 305],
         });
-        validate_report(&report, 7, "macos", &items(), [200, 300]).unwrap();
+        validate_report(&report, 7, "macos", &items(), [155, 305]).unwrap();
+        validate_report(&report, 7, "macos", &items(), [310, 610]).unwrap();
+        // The whole document window is not the menu.
+        assert!(validate_report(&report, 7, "macos", &items(), [1280, 884]).is_err());
+        let mut by_window = report.clone();
+        by_window["capture_api"] = json!("/usr/sbin/screencapture -x -o -l");
+        assert!(validate_report(&by_window, 7, "macos", &items(), [155, 305]).is_err());
         let mut window = report.clone();
         window["window_layer"] = json!(0);
-        assert!(validate_report(&window, 7, "macos", &items(), [200, 300]).is_err());
+        assert!(validate_report(&window, 7, "macos", &items(), [155, 305]).is_err());
         let mut sheet = report.clone();
         sheet["capture_presentation"] = json!("sheet");
-        assert!(validate_report(&sheet, 7, "macos", &items(), [200, 300]).is_err());
-        assert!(validate_report(&report, 7, "linux", &items(), [200, 300]).is_err());
+        assert!(validate_report(&sheet, 7, "macos", &items(), [155, 305]).is_err());
+        assert!(validate_report(&report, 7, "linux", &items(), [155, 305]).is_err());
     }
 }

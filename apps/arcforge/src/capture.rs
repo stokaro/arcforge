@@ -1187,8 +1187,13 @@ mod tests {
                 .join("filename-decisions.json"),
         );
         let outcome = Outcome::default();
-        let mut session =
-            Session::new(directory.join("client"), context.clone(), outcome.clone()).unwrap();
+        let mut session = Session::new(
+            directory.join("client"),
+            context.clone(),
+            outcome.clone(),
+            std::rc::Rc::default(),
+        )
+        .unwrap();
         session.scene_index = Scene::ALL
             .iter()
             .position(|scene| *scene == Scene::FilenameConflict)

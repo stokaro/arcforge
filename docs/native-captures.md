@@ -271,8 +271,12 @@ ready record in the frame that hands the menu to the shell, and the shell
 opens the menu once that frame ends. `xtask` then captures the menu window:
 
 - macOS: `capture_macos_window.swift PID PNG --menu` selects the process's one
-  on-screen window at the pop-up menu level (`kCGPopUpMenuWindowLevel`, 101),
-  waits for stable bounds and captures it with `screencapture -l`.
+  on-screen window at the pop-up menu level (`kCGPopUpMenuWindowLevel`, 101)
+  and waits for stable bounds. On macOS 26, `screencapture -l` with that
+  window's number returns the document window's image, so the helper captures
+  the menu's own screen region with `screencapture -R`; the menu is the
+  topmost window there. `xtask` requires the image to match those bounds at a
+  whole-number scale.
 - Windows: `capture_windows_menu.ps1 -AppProcessId PID -Output PNG` waits for
   the process's one visible `#32768` menu window with stable, unobscured
   bounds, copies it from the desktop and reads its items through UI
