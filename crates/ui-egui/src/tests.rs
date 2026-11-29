@@ -1915,7 +1915,9 @@ fn native_extraction_parent_cancellation_preserves_the_previous_result_and_requi
         selected: Some(0),
         selected_entries: BTreeSet::from([0]),
         extraction: ExtractionDialog {
-            state: ExtractionState::Finished(Ok(extraction_report(ExtractionStatus::Completed))),
+            state: ExtractionState::Finished(Ok(Box::new(extraction_report(
+                ExtractionStatus::Completed,
+            )))),
             ..Default::default()
         },
         ..Default::default()
@@ -2471,11 +2473,8 @@ fn extraction_waits_for_its_terminal_result_and_cannot_be_superseded() {
     });
     assert!(workspace.current.is_none());
     assert!(matches!(
-        workspace.extraction.state,
-        ExtractionState::Finished(Ok(ExtractionReport {
-            status: ExtractionStatus::Completed,
-            ..
-        }))
+        &workspace.extraction.state,
+        ExtractionState::Finished(Ok(report)) if report.status == ExtractionStatus::Completed
     ));
     assert!(
         workspace.status.starts_with("Extracted"),
@@ -3766,7 +3765,7 @@ fn extraction_form_and_retained_output_report_render_without_filesystem_work() {
         bytes_written: 8,
         replacing: false,
     });
-    workspace.extraction.state = ExtractionState::Finished(Ok(report));
+    workspace.extraction.state = ExtractionState::Finished(Ok(Box::new(report)));
     let text = frame(&mut workspace);
     assert!(text.contains("Extraction failed"));
     assert!(text.contains("1 file · 1 directory"));
@@ -3836,7 +3835,7 @@ fn extraction_dialog_height_tracks_its_content_instead_of_the_viewport() {
     );
 
     workspace.extraction.state =
-        ExtractionState::Finished(Ok(extraction_report(ExtractionStatus::Completed)));
+        ExtractionState::Finished(Ok(Box::new(extraction_report(ExtractionStatus::Completed))));
     let finished_tall = settled_rect(&context, &mut workspace, 1200.0);
     assert!(
         finished_tall.height() < 280.0,
