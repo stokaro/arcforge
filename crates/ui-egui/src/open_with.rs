@@ -69,13 +69,16 @@ pub(super) enum Listing {
     Unavailable(String),
 }
 
+/// A type's key and the platform's answer for it.
+type Reply = (String, Result<Vec<Application>, String>);
+
 /// The lists, and the thread that looks them up.
 pub(super) struct OpenWith {
     pub provider: Arc<dyn Applications>,
     lists: HashMap<String, Listing>,
     recent: VecDeque<String>,
     requests: Option<mpsc::Sender<(String, String)>>,
-    replies: Option<mpsc::Receiver<(String, Result<Vec<Application>, String>)>>,
+    replies: Option<mpsc::Receiver<Reply>>,
 }
 
 /// The key a file's list is kept under: its lowercase extension, or its
@@ -294,6 +297,85 @@ pub(super) fn wait_over(opened: Instant) -> bool {
     opened.elapsed() >= MENU_WAIT
 }
 
+impl super::ArchiveWorkspace {
+    /// Offer Open With with the platform's applications.
+    pub fn set_applications(&mut self, applications: Arc<dyn Applications>) {
+        self.open_with = Some(OpenWith::new(applications));
+    }
+
+    /// Take the lists that arrived, and ask early for the list of a single
+    /// selected file, so its menu rarely has to wait.
+    pub(super) fn poll_open_with(&mut self, context: &egui::Context) {
+        if self.open_with.is_none() {
+            return;
+        }
+        if self.open_with_context.is_none() {
+            self.open_with_context = Some(context.clone());
+        }
+        let arrived = self.open_with.as_mut().is_some_and(OpenWith::poll);
+        if arrived {
+            context.request_repaint();
+        }
+        let selected = self
+            .selected
+            .filter(|_| self.selection_count() == 1)
+            .and_then(|id| self.document.as_ref()?.entry(id))
+            .filter(|entry| !entry.is_directory)
+            .map(|entry| entry.name.display.clone());
+        if let (Some(name), Some(open_with)) = (selected, &mut self.open_with) {
+            open_with.listing(&name, context);
+        }
+    }
+
+    /// Prepare the platform's chooser for Other… with the window, then
+    /// extract the copy and show it.
+    pub(super) fn service_open_with_chooser(
+        &mut self,
+        parent: Option<RawWindowHandle>,
+        context: &egui::Context,
+    ) {
+        let Some(entry) = self.open_with_chooser.take() else {
+            return;
+        };
+        let (Some(document), Some(open_with)) = (self.document.clone(), &self.open_with) else {
+            return;
+        };
+        let Some(chooser) = open_with.provider.chooser(parent) else {
+            self.error = Some("This desktop offers no application chooser.".into());
+            return;
+        };
+        self.submit_open_file(
+            document,
+            entry,
+            super::open_file::Handoff::Chooser(chooser),
+            "Preparing a temporary copy for the application chooser…",
+            context,
+        );
+    }
+
+    /// macOS Other…: the application picked in the Open panel.
+    pub(super) fn open_with_picked(
+        &mut self,
+        entry: EntryId,
+        path: &Path,
+        context: &egui::Context,
+    ) {
+        let name = path
+            .file_stem()
+            .map_or_else(|| path.display().to_string(), |stem| stem.to_string_lossy().into_owned());
+        let application = Application {
+            id: path.to_string_lossy().into_owned(),
+            name,
+            default: false,
+        };
+        self.open_file_in(
+            entry,
+            super::open_file::OpenTarget::Application(application),
+            context,
+        );
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -372,84 +454,5 @@ mod tests {
             &entries(entry, &Listing::Found(Vec::new()), true)[..],
             [MenuEntry::Item { title, enabled: true, .. }] if title == OTHER
         ));
-    }
-}
-
-impl super::ArchiveWorkspace {
-    /// Offer Open With with the platform's applications.
-    pub fn set_applications(&mut self, applications: Arc<dyn Applications>) {
-        self.open_with = Some(OpenWith::new(applications));
-    }
-
-    /// Take the lists that arrived, and ask early for the list of a single
-    /// selected file, so its menu rarely has to wait.
-    pub(super) fn poll_open_with(&mut self, context: &egui::Context) {
-        if self.open_with.is_none() {
-            return;
-        }
-        if self.open_with_context.is_none() {
-            self.open_with_context = Some(context.clone());
-        }
-        let arrived = self.open_with.as_mut().is_some_and(OpenWith::poll);
-        if arrived {
-            context.request_repaint();
-        }
-        let selected = self
-            .selected
-            .filter(|_| self.selection_count() == 1)
-            .and_then(|id| self.document.as_ref()?.entry(id))
-            .filter(|entry| !entry.is_directory)
-            .map(|entry| entry.name.display.clone());
-        if let (Some(name), Some(open_with)) = (selected, &mut self.open_with) {
-            open_with.listing(&name, context);
-        }
-    }
-
-    /// Prepare the platform's chooser for Other… with the window, then
-    /// extract the copy and show it.
-    pub(super) fn service_open_with_chooser(
-        &mut self,
-        parent: Option<RawWindowHandle>,
-        context: &egui::Context,
-    ) {
-        let Some(entry) = self.open_with_chooser.take() else {
-            return;
-        };
-        let (Some(document), Some(open_with)) = (self.document.clone(), &self.open_with) else {
-            return;
-        };
-        let Some(chooser) = open_with.provider.chooser(parent) else {
-            self.error = Some("This desktop offers no application chooser.".into());
-            return;
-        };
-        self.submit_open_file(
-            document,
-            entry,
-            super::open_file::Handoff::Chooser(chooser),
-            "Preparing a temporary copy for the application chooser…",
-            context,
-        );
-    }
-
-    /// macOS Other…: the application picked in the Open panel.
-    pub(super) fn open_with_picked(
-        &mut self,
-        entry: EntryId,
-        path: &Path,
-        context: &egui::Context,
-    ) {
-        let name = path
-            .file_stem()
-            .map_or_else(|| path.display().to_string(), |stem| stem.to_string_lossy().into_owned());
-        let application = Application {
-            id: path.to_string_lossy().into_owned(),
-            name,
-            default: false,
-        };
-        self.open_file_in(
-            entry,
-            super::open_file::OpenTarget::Application(application),
-            context,
-        );
     }
 }

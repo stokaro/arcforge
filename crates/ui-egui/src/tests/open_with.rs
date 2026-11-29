@@ -9,6 +9,9 @@ use super::*;
 use crate::open_with::{Application, Applications, Chooser, OTHER, TITLE};
 use crate::row_menu::{MenuCommand, MenuEntry};
 
+/// An application's id and the bytes it was handed.
+type Opened = (String, Vec<u8>);
+
 /// Applications as a platform would report them, recording what it was
 /// asked to open.
 #[derive(Default)]
@@ -16,7 +19,7 @@ struct FakeApplications {
     list: Option<Result<Vec<Application>, String>>,
     /// Holds back a list until the test lets it through.
     gate: Mutex<Option<mpsc::Receiver<()>>>,
-    opened: Arc<Mutex<Vec<(String, Vec<u8>)>>>,
+    opened: Arc<Mutex<Vec<Opened>>>,
     chosen: Arc<Mutex<Vec<Vec<u8>>>>,
     chooser: bool,
 }

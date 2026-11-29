@@ -46,6 +46,69 @@ pub enum Answer {
 /// The owner window, as the `HWND` value of a raw window handle.
 pub type OwnerWindow = isize;
 
+/// An application Windows offers for a file type, as Explorer's Open with
+/// submenu lists it.
+#[derive(Clone, Debug, Eq, PartialEq)]
+pub struct Application {
+    /// The handler's name (`IAssocHandler::GetName`): a program's path, or
+    /// a packaged app's identity.
+    pub id: String,
+    /// The name Explorer shows (`GetUIName`).
+    pub name: String,
+    /// Windows opens the type with it by default.
+    pub default: bool,
+}
+
+/// The applications Windows recommends for a file named `name`, from
+/// `SHAssocEnumHandlers`, and which one is the default. A name without an
+/// extension has none. Blocks while the shell reads its associations, so
+/// call it off the event loop.
+pub fn applications_for(name: &str) -> Result<Vec<Application>, String> {
+    #[cfg(windows)]
+    {
+        windows::applications_for(name)
+    }
+    #[cfg(not(windows))]
+    {
+        let _ = name;
+        Err("Open with is only on Windows".into())
+    }
+}
+
+/// Open `file` with the handler `application` (an [`Application::id`]),
+/// as Explorer's Open with does. Off the event loop, like
+/// [`applications_for`].
+pub fn open_with(file: &std::path::Path, application: &str) -> Result<(), String> {
+    #[cfg(windows)]
+    {
+        windows::open_with(file, application)
+    }
+    #[cfg(not(windows))]
+    {
+        let _ = (file, application);
+        Err("Open with is only on Windows".into())
+    }
+}
+
+/// Show Windows' "How do you want to open this file?" chooser for `file`,
+/// as Explorer's Choose another app does, and open the file with the
+/// application picked there. Choosing nothing is not an error. Blocks until
+/// the chooser closes, so call it off the event loop.
+pub fn choose_application(
+    file: &std::path::Path,
+    owner: Option<OwnerWindow>,
+) -> Result<(), String> {
+    #[cfg(windows)]
+    {
+        windows::choose_application(file, owner)
+    }
+    #[cfg(not(windows))]
+    {
+        let _ = (file, owner);
+        Err("Open with is only on Windows".into())
+    }
+}
+
 /// A line of a popup menu.
 #[derive(Clone, Debug, Eq, PartialEq)]
 pub enum MenuItem {
@@ -361,6 +424,27 @@ mod tests {
         ];
         // IDs are the index plus one; a run with nothing checked is left alone.
         assert_eq!(radio_groups(&items), [(3, 4, 4)]);
+    }
+
+    #[cfg(windows)]
+    #[test]
+    fn the_shell_recommends_applications_for_text_from_a_worker_thread() {
+        let applications = std::thread::spawn(|| applications_for("notes.txt"))
+            .join()
+            .unwrap()
+            .expect("the shell's handlers for .txt");
+        assert!(!applications.is_empty(), "Notepad opens text");
+        assert!(
+            applications
+                .iter()
+                .all(|application| !application.id.is_empty() && !application.name.is_empty()),
+            "{applications:?}"
+        );
+        assert!(
+            applications.iter().filter(|application| application.default).count() <= 1,
+            "{applications:?}"
+        );
+        assert_eq!(applications_for("Makefile"), Ok(Vec::new()));
     }
 
     #[test]

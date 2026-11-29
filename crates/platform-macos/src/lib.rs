@@ -11,6 +11,56 @@ mod macos;
 #[cfg(target_os = "macos")]
 pub use macos::NativeShell;
 
+/// An application Launch Services offers for a file type, as Finder's
+/// Open With lists it.
+#[derive(Clone, Debug, Eq, PartialEq)]
+pub struct Application {
+    /// The application bundle.
+    pub path: std::path::PathBuf,
+    /// Its name as Finder shows it.
+    pub name: String,
+    /// Launch Services opens the type with it by default.
+    pub default: bool,
+}
+
+/// The applications that open a file named `name`, from Launch Services:
+/// those that claim its type, and which one is the default. The type comes
+/// from the name's extension, as for a file that is not yet on disk. It
+/// needs macOS 12 or later, and may be called from any thread; it touches
+/// no window or other main-thread object.
+pub fn applications_for(name: &str) -> Result<Vec<Application>, String> {
+    #[cfg(target_os = "macos")]
+    {
+        macos::applications_for(name)
+    }
+    #[cfg(not(target_os = "macos"))]
+    {
+        let _ = name;
+        Err("Launch Services is only on macOS".into())
+    }
+}
+
+/// Open `file` with the application bundle at `application`, as
+/// `open -a` does. The file keeps its own quarantine mark.
+pub fn open_with(file: &std::path::Path, application: &std::path::Path) -> Result<(), String> {
+    use std::process::{Command, Stdio};
+    let status = Command::new("/usr/bin/open")
+        .arg("-a")
+        .arg(application)
+        .arg("--")
+        .arg(file)
+        .stdin(Stdio::null())
+        .stdout(Stdio::null())
+        .stderr(Stdio::null())
+        .status()
+        .map_err(|error| format!("/usr/bin/open: {error}"))?;
+    if status.success() {
+        Ok(())
+    } else {
+        Err(format!("/usr/bin/open returned {status}"))
+    }
+}
+
 /// Intent from an actual AppKit menu, toolbar control, or search field.
 #[derive(Clone, Debug, Eq, PartialEq)]
 pub enum Command {
@@ -217,4 +267,30 @@ pub struct FilePanelInfo {
     pub window_id: u32,
     pub parent_window_id: u32,
     pub is_open: bool,
+}
+
+#[cfg(all(test, target_os = "macos"))]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn launch_services_lists_textedit_for_text_from_a_worker_thread() {
+        let applications = std::thread::spawn(|| applications_for("notes.txt"))
+            .join()
+            .unwrap()
+            .expect("a list on macOS 12 and later");
+        assert!(
+            applications
+                .iter()
+                .any(|application| application.path.ends_with("TextEdit.app")
+                    && application.name == "TextEdit"),
+            "{applications:?}"
+        );
+        assert!(
+            applications.iter().filter(|application| application.default).count() <= 1,
+            "{applications:?}"
+        );
+        // A name without an extension is plain data.
+        assert!(applications_for("Makefile").is_ok());
+    }
 }

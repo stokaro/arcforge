@@ -7,6 +7,7 @@ use arcforge_ui_egui::ArchiveWorkspace;
 
 #[cfg(feature = "native-capture")]
 mod capture;
+mod applications;
 mod platform;
 #[cfg(feature = "native-capture")]
 mod type_capture;

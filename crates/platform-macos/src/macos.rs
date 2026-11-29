@@ -1387,3 +1387,49 @@ impl Drop for NativeShell {
         }
     }
 }
+
+/// See [`crate::applications_for`].
+pub(crate) fn applications_for(name: &str) -> Result<Vec<crate::Application>, String> {
+    use objc2_app_kit::NSWorkspace;
+    use objc2_foundation::NSFileManager;
+    use objc2_uniform_type_identifiers::UTType;
+
+    if !objc2::available!(macos = 12.0) {
+        return Err("Needs macOS 12 or later".into());
+    }
+    // A worker thread has no autorelease pool of its own.
+    objc2::rc::autoreleasepool(|_| {
+        let extension = std::path::Path::new(name)
+            .extension()
+            .and_then(std::ffi::OsStr::to_str)
+            .filter(|extension| !extension.is_empty());
+        // A name without an extension is plain data to Launch Services.
+        let content_type = extension
+            .and_then(|extension| UTType::typeWithFilenameExtension(&NSString::from_str(extension)))
+            .or_else(|| UTType::typeWithIdentifier(&NSString::from_str("public.data")))
+            .ok_or("The file type is unknown")?;
+        let workspace = NSWorkspace::sharedWorkspace();
+        let default = workspace
+            .URLForApplicationToOpenContentType(&content_type)
+            .and_then(|url| url.path())
+            .map(|path| path.to_string());
+        let manager = NSFileManager::defaultManager();
+        let applications = workspace
+            .URLsForApplicationsToOpenContentType(&content_type)
+            .iter()
+            .filter_map(|url| {
+                let path = url.path()?;
+                // Finder's name: localized, without .app.
+                let shown = manager.displayNameAtPath(&path).to_string();
+                let name = shown.strip_suffix(".app").unwrap_or(&shown).to_owned();
+                let path = path.to_string();
+                Some(crate::Application {
+                    default: default.as_deref() == Some(path.as_str()),
+                    path: path.into(),
+                    name,
+                })
+            })
+            .collect();
+        Ok(applications)
+    })
+}

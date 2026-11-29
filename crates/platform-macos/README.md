@@ -53,7 +53,13 @@ explicit declarations of Objective-C callback ABI and target-action selectors.
   input outside the application.
 
 The adapter does no archive processing or filesystem I/O, replaces no native
-content view, and creates no background AppKit objects. `NativeShell` is neither
+content view, and creates no background AppKit windows or views. Open With
+(#163) asks Launch Services for the applications of a type on a worker
+thread: `UTType` from the name's extension, then `NSWorkspace`'s
+`URLsForApplicationsToOpenContentType:` and
+`URLForApplicationToOpenContentType:` (macOS 12 and later), and
+`NSFileManager`'s display name, inside an autorelease pool. objc2 marks
+these classes usable from any thread. Opening uses `open -a`. `NativeShell` is neither
 `Send` nor `Sync`. It must live for the desktop window's lifetime and be dropped on
 the main thread. The modern shell is installed only on macOS 11 and later; the
 portable frontend remains available if attachment is unavailable.

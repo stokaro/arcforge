@@ -4,8 +4,9 @@ use arcforge_ui_egui::ArchiveWorkspace;
 
 /// Ask document questions with ArcForge's own platform dialog: the Windows
 /// task dialog, or zenity laid out as a GNOME alert. macOS keeps rfd's AppKit
-/// sheet.
+/// sheet. Open With lists the platform's applications.
 pub(crate) fn install_alerts(workspace: &mut ArchiveWorkspace) {
+    crate::applications::install(workspace);
     #[cfg(windows)]
     {
         workspace.set_native_alerts(Box::new(windows_alerts::present));

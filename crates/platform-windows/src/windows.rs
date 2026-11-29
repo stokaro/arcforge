@@ -1,7 +1,7 @@
 //! The audited Win32 boundary: the `TaskDialogIndirect` call, the popup
 //! menu calls, the message-only window that starts a menu, the thread
-//! timer that closes it, and the uxtheme calls that choose the menus'
-//! appearance.
+//! timer that closes it, the uxtheme calls that choose the menus'
+//! appearance, and the shell's association handlers for Open with.
 //!
 //! Every pointer in the configuration refers to a UTF-16 buffer or button
 //! array owned by this function's stack frame, which outlives the call.
@@ -38,8 +38,8 @@ use windows_sys::core::PCSTR;
 use std::cell::{Cell, RefCell};
 
 use super::{
-    Alert, Answer, MenuAppearance, MenuItem, MenuRequest, OwnerWindow, lines, menu_texts, positions,
-    radio_groups_at,
+    Alert, Answer, Application, MenuAppearance, MenuItem, MenuRequest, OwnerWindow, lines,
+    menu_texts, positions, radio_groups_at,
 };
 
 thread_local! {
@@ -399,9 +399,7 @@ pub(super) fn show_alert(alert: &Alert, owner: Option<OwnerWindow>) -> Answer {
 /// means that nothing was chosen.
 fn show_menu(owner: OwnerWindow, items: &[MenuItem], point: (i32, i32)) -> Option<usize> {
     let hwnd = owner as HWND;
-    let Some(menu) = build_menu(items, 0) else {
-        return None;
-    };
+    let menu = build_menu(items, 0)?;
     // SAFETY: GetSystemMetrics takes an index and has no other inputs.
     let align = if unsafe { GetSystemMetrics(SM_MENUDROPALIGNMENT) } != 0 {
         TPM_RIGHTALIGN
@@ -524,4 +522,297 @@ fn build_menu(items: &[MenuItem], first: usize) -> Option<HMENU> {
         unsafe { SetMenuDefaultItem(menu, id, 0) };
     }
     Some(menu)
+}
+
+// Open with: the shell's association handlers. windows-sys declares the
+// functions but not the COM interfaces, so the three interfaces used here
+// are declared by hand, in vtable order from shobjidl_core.h. Only the
+// methods called are typed; each vtable stops after the last of them.
+
+use std::ffi::c_void;
+use windows_sys::Win32::System::Com::{
+    COINIT_APARTMENTTHREADED, CoInitializeEx, CoTaskMemFree, CoUninitialize,
+};
+use windows_sys::Win32::UI::Shell::{
+    ASSOC_FILTER_RECOMMENDED, ASSOCF_INIT_IGNOREUNKNOWN, ASSOCF_NOTRUNCATE,
+    ASSOCSTR_FRIENDLYAPPNAME, AssocQueryStringW, BHID_DataObject, OAIF_ALLOW_REGISTRATION,
+    OAIF_EXEC, OAIF_REGISTER_EXT, OPENASINFO, SHAssocEnumHandlers, SHCreateItemFromParsingName,
+    SHOpenWithDialog,
+};
+use windows_sys::core::{GUID, HRESULT, PWSTR};
+
+const IID_ISHELLITEM: GUID = GUID::from_u128(0x43826d1e_e718_42ee_bc55_a1e261c37bfe);
+const IID_IDATAOBJECT: GUID = GUID::from_u128(0x0000010e_0000_0000_c000_000000000046);
+/// HRESULT_FROM_WIN32(ERROR_CANCELLED), the chooser closed without a choice.
+const CANCELLED: HRESULT = 0x8007_04C7_u32 as HRESULT;
+/// COM was already initialized on this thread in another mode.
+const RPC_E_CHANGED_MODE: HRESULT = 0x8001_0106_u32 as HRESULT;
+
+#[repr(C)]
+struct IUnknownVtbl {
+    query_interface:
+        unsafe extern "system" fn(*mut c_void, *const GUID, *mut *mut c_void) -> HRESULT,
+    add_ref: unsafe extern "system" fn(*mut c_void) -> u32,
+    release: unsafe extern "system" fn(*mut c_void) -> u32,
+}
+
+#[repr(C)]
+struct IEnumAssocHandlersVtbl {
+    unknown: IUnknownVtbl,
+    next: unsafe extern "system" fn(*mut c_void, u32, *mut *mut c_void, *mut u32) -> HRESULT,
+}
+
+#[repr(C)]
+struct IAssocHandlerVtbl {
+    unknown: IUnknownVtbl,
+    get_name: unsafe extern "system" fn(*mut c_void, *mut PWSTR) -> HRESULT,
+    get_ui_name: unsafe extern "system" fn(*mut c_void, *mut PWSTR) -> HRESULT,
+    get_icon_location: unsafe extern "system" fn(*mut c_void, *mut PWSTR, *mut i32) -> HRESULT,
+    is_recommended: unsafe extern "system" fn(*mut c_void) -> HRESULT,
+    make_default: unsafe extern "system" fn(*mut c_void, *const u16) -> HRESULT,
+    invoke: unsafe extern "system" fn(*mut c_void, *mut c_void) -> HRESULT,
+}
+
+#[repr(C)]
+struct IShellItemVtbl {
+    unknown: IUnknownVtbl,
+    bind_to_handler: unsafe extern "system" fn(
+        *mut c_void,
+        *mut c_void,
+        *const GUID,
+        *const GUID,
+        *mut *mut c_void,
+    ) -> HRESULT,
+}
+
+/// One reference to a COM object, released on drop.
+struct Com(*mut c_void);
+
+impl Com {
+    /// The object's vtable, read as `V`.
+    ///
+    /// # Safety
+    /// The object must implement an interface whose vtable starts with `V`.
+    unsafe fn vtable<V>(&self) -> &V {
+        // SAFETY: A COM object pointer points at its vtable pointer, and
+        // the caller names an interface the object implements. The vtable
+        // outlives every reference to the object.
+        unsafe { &**(self.0 as *const *const V) }
+    }
+}
+
+impl Drop for Com {
+    fn drop(&mut self) {
+        // SAFETY: Every COM interface starts with IUnknown; this releases
+        // the one reference `Com` owns.
+        unsafe { (self.vtable::<IUnknownVtbl>().release)(self.0) };
+    }
+}
+
+/// COM for this thread, single-threaded as the shell's handlers expect,
+/// for as long as the value lives.
+struct ComApartment(bool);
+
+impl ComApartment {
+    fn enter() -> Result<Self, String> {
+        // SAFETY: The reserved pointer must be null; balanced in Drop when
+        // the call succeeded (S_OK or S_FALSE).
+        let result = unsafe { CoInitializeEx(std::ptr::null(), COINIT_APARTMENTTHREADED as u32) };
+        match result {
+            0 | 1 => Ok(Self(true)),
+            // Another library chose the mode; COM is usable as it is.
+            RPC_E_CHANGED_MODE => Ok(Self(false)),
+            error => Err(format!("COM could not start ({error:#010x})")),
+        }
+    }
+}
+
+impl Drop for ComApartment {
+    fn drop(&mut self) {
+        if self.0 {
+            // SAFETY: Balances the successful CoInitializeEx above, on the
+            // same thread.
+            unsafe { CoUninitialize() };
+        }
+    }
+}
+
+/// Take a string the shell allocated with CoTaskMemAlloc.
+///
+/// # Safety
+/// `text` is null or a NUL-terminated UTF-16 string from CoTaskMemAlloc,
+/// owned by the caller.
+unsafe fn take_string(text: PWSTR) -> Option<String> {
+    if text.is_null() {
+        return None;
+    }
+    // SAFETY: The caller passes a NUL-terminated string.
+    let length = (0..).take_while(|index| unsafe { *text.add(*index) } != 0).count();
+    // SAFETY: `length` units precede the terminator found above.
+    let value = String::from_utf16_lossy(unsafe { std::slice::from_raw_parts(text, length) });
+    // SAFETY: The caller owns the allocation, which is not used again.
+    unsafe { CoTaskMemFree(text as *const c_void) };
+    Some(value)
+}
+
+/// The handlers for `extension` (".txt"), each with its name and shown name.
+fn handlers(extension: &str) -> Result<Vec<(Com, String, String)>, String> {
+    let extension = wide(extension);
+    let mut list = std::ptr::null_mut();
+    // SAFETY: `extension` is NUL-terminated and outlives the call; `list`
+    // receives an IEnumAssocHandlers reference, which `Com` releases.
+    let result =
+        unsafe { SHAssocEnumHandlers(extension.as_ptr(), ASSOC_FILTER_RECOMMENDED, &mut list) };
+    if result != 0 || list.is_null() {
+        return Err(format!("The shell listed no applications ({result:#010x})"));
+    }
+    let list = Com(list);
+    let mut found = Vec::new();
+    loop {
+        let mut handler = std::ptr::null_mut();
+        let mut fetched = 0;
+        // SAFETY: `list` is an IEnumAssocHandlers; Next writes at most one
+        // IAssocHandler reference, which `Com` releases.
+        let result = unsafe {
+            (list.vtable::<IEnumAssocHandlersVtbl>().next)(list.0, 1, &mut handler, &mut fetched)
+        };
+        if result != 0 || fetched != 1 || handler.is_null() {
+            break;
+        }
+        let handler = Com(handler);
+        // SAFETY: `handler` is an IAssocHandler. Each getter hands back a
+        // CoTaskMemAlloc string that take_string frees.
+        let (name, shown) = unsafe {
+            let vtable = handler.vtable::<IAssocHandlerVtbl>();
+            let mut name = std::ptr::null_mut();
+            let mut shown = std::ptr::null_mut();
+            let named = (vtable.get_name)(handler.0, &mut name);
+            let showed = (vtable.get_ui_name)(handler.0, &mut shown);
+            (
+                take_string(name).filter(|_| named == 0),
+                take_string(shown).filter(|_| showed == 0),
+            )
+        };
+        if let (Some(name), Some(shown)) = (name, shown) {
+            found.push((handler, name, shown));
+        }
+        // A misbehaving handler list ends here rather than never.
+        if found.len() >= 64 {
+            break;
+        }
+    }
+    Ok(found)
+}
+
+fn extension(name: &str) -> Option<String> {
+    let base = name.rsplit(['/', '\\']).next().unwrap_or(name);
+    let (stem, extension) = base.rsplit_once('.')?;
+    (!stem.is_empty() && !extension.is_empty()).then(|| format!(".{extension}"))
+}
+
+/// The friendly name of the type's default application.
+fn default_name(extension: &str) -> Option<String> {
+    let extension = wide(extension);
+    let mut buffer = vec![0u16; 512];
+    let mut length = buffer.len() as u32;
+    // SAFETY: `extension` is NUL-terminated; `buffer` holds `length` units
+    // and AssocQueryStringW writes at most that many, terminator included.
+    let result = unsafe {
+        AssocQueryStringW(
+            ASSOCF_INIT_IGNOREUNKNOWN | ASSOCF_NOTRUNCATE,
+            ASSOCSTR_FRIENDLYAPPNAME,
+            extension.as_ptr(),
+            std::ptr::null(),
+            buffer.as_mut_ptr(),
+            &mut length,
+        )
+    };
+    if result != 0 {
+        return None;
+    }
+    let end = buffer.iter().position(|unit| *unit == 0).unwrap_or(buffer.len());
+    Some(String::from_utf16_lossy(&buffer[..end])).filter(|name| !name.is_empty())
+}
+
+pub(super) fn applications_for(name: &str) -> Result<Vec<Application>, String> {
+    let Some(extension) = extension(name) else {
+        return Ok(Vec::new());
+    };
+    let _apartment = ComApartment::enter()?;
+    let default = default_name(&extension);
+    Ok(handlers(&extension)?
+        .into_iter()
+        .map(|(_, id, name)| Application {
+            default: default.as_deref() == Some(name.as_str()),
+            id,
+            name,
+        })
+        .collect())
+}
+
+pub(super) fn open_with(file: &std::path::Path, application: &str) -> Result<(), String> {
+    let name = file.to_string_lossy();
+    let extension = extension(&name).ok_or("The file has no extension")?;
+    let _apartment = ComApartment::enter()?;
+    let (handler, _, _) = handlers(&extension)?
+        .into_iter()
+        .find(|(_, id, _)| id == application)
+        .ok_or("The application no longer opens this type")?;
+    let path = wide(&file.to_string_lossy());
+    let mut item = std::ptr::null_mut();
+    // SAFETY: `path` is NUL-terminated; `item` receives an IShellItem
+    // reference, which `Com` releases.
+    let result = unsafe {
+        SHCreateItemFromParsingName(path.as_ptr(), std::ptr::null_mut(), &IID_ISHELLITEM, &mut item)
+    };
+    if result != 0 || item.is_null() {
+        return Err(format!("The file could not be found ({result:#010x})"));
+    }
+    let item = Com(item);
+    let mut data = std::ptr::null_mut();
+    // SAFETY: `item` is an IShellItem; BindToHandler writes an IDataObject
+    // reference for it, which `Com` releases.
+    let result = unsafe {
+        (item.vtable::<IShellItemVtbl>().bind_to_handler)(
+            item.0,
+            std::ptr::null_mut(),
+            &BHID_DataObject,
+            &IID_IDATAOBJECT,
+            &mut data,
+        )
+    };
+    if result != 0 || data.is_null() {
+        return Err(format!("The file could not be handed over ({result:#010x})"));
+    }
+    let data = Com(data);
+    // SAFETY: `handler` is an IAssocHandler and `data` a live IDataObject
+    // for the file; Invoke borrows it for the call.
+    let result = unsafe { (handler.vtable::<IAssocHandlerVtbl>().invoke)(handler.0, data.0) };
+    if result != 0 {
+        return Err(format!("The application did not start ({result:#010x})"));
+    }
+    Ok(())
+}
+
+pub(super) fn choose_application(
+    file: &std::path::Path,
+    owner: Option<OwnerWindow>,
+) -> Result<(), String> {
+    let _apartment = ComApartment::enter()?;
+    let path = wide(&file.to_string_lossy());
+    let info = OPENASINFO {
+        pcszFile: path.as_ptr(),
+        pcszClass: std::ptr::null(),
+        // Explorer's Choose another app: open the file with the choice, and
+        // let the user make it the default with the dialog's own checkbox.
+        oaifInFlags: OAIF_ALLOW_REGISTRATION | OAIF_REGISTER_EXT | OAIF_EXEC,
+    };
+    let owner = owner.map_or(std::ptr::null_mut(), |owner| owner as HWND);
+    // SAFETY: `info` and `path` live until the call returns; `owner` is the
+    // app's own window or null, which Windows does not dereference here.
+    let result = unsafe { SHOpenWithDialog(owner, &info) };
+    match result {
+        0 | CANCELLED => Ok(()),
+        error => Err(format!("The chooser could not open ({error:#010x})")),
+    }
 }

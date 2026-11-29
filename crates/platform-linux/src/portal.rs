@@ -1,4 +1,5 @@
-//! The XDG Settings portal's `color-scheme`, read once and then watched.
+//! The XDG Settings portal's `color-scheme`, read once and then watched,
+//! and the OpenURI portal's application chooser.
 
 use futures_lite::StreamExt;
 use zbus::zvariant::{OwnedValue, Value};
@@ -47,6 +48,31 @@ async fn read(proxy: &Proxy<'_>) -> Option<ColorScheme> {
     }
     let value: OwnedValue = proxy.call("Read", &(NAMESPACE, KEY)).await.ok()?;
     scheme(&value)
+}
+
+/// Ask the OpenURI portal to open `file`, letting the user choose the
+/// application (`ask`). The portal answers with a request handle at once;
+/// the chooser and the launch follow in the desktop's own process.
+pub(super) async fn open_file(file: &std::fs::File, parent: &str) -> zbus::Result<()> {
+    use std::collections::HashMap;
+    let connection = Connection::session().await?;
+    let proxy = Proxy::new(
+        &connection,
+        DESTINATION,
+        PATH,
+        "org.freedesktop.portal.OpenURI",
+    )
+    .await?;
+    let mut options: HashMap<&str, Value<'_>> = HashMap::new();
+    options.insert("ask", Value::from(true));
+    options.insert("writable", Value::from(false));
+    let _request: zbus::zvariant::OwnedObjectPath = proxy
+        .call(
+            "OpenFile",
+            &(parent, zbus::zvariant::Fd::from(file), options),
+        )
+        .await?;
+    Ok(())
 }
 
 fn scheme(value: &Value<'_>) -> Option<ColorScheme> {
