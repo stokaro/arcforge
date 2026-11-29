@@ -134,4 +134,14 @@ fn a_window_size_is_saved_for_the_next_launch() {
         Settings::load(&folder.settings()).unwrap().window_size(),
         Some(size)
     );
+
+    // A file that cannot be read keeps the error that says so.
+    fs::write(folder.settings(), b"{\"window\": ").unwrap();
+    let mut workspace = ArchiveWorkspace::default();
+    workspace.load_settings(folder.settings(), &context);
+    let status = workspace.status.clone();
+    workspace.save_window_size(size, &context);
+    frame(&context, &mut workspace);
+    assert_eq!(workspace.status, status);
+    assert!(workspace.settings_saver.is_none());
 }

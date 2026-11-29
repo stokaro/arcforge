@@ -162,6 +162,7 @@ impl ArchiveWorkspace {
                 }
             }
             Err(error) => {
+                self.settings_unreadable = true;
                 self.status = format!(
                     "Settings could not be read ({error}). ArcForge uses its defaults and leaves the file as it is."
                 );
@@ -216,8 +217,18 @@ impl ArchiveWorkspace {
 
     /// Save the main window's size, for platforms where ArcForge restores
     /// it itself. macOS keeps the frame with AppKit.
+    ///
+    /// Not when the file could not be read: the save would be refused, and
+    /// its error would replace the one that says why.
     pub fn save_window_size(&mut self, size: WindowSize, context: &egui::Context) {
-        self.save_setting(Change::Window(size), context);
+        if !self.settings_unreadable {
+            self.save_setting(Change::Window(size), context);
+        }
+    }
+
+    /// Save layout changes not saved yet, before quitting.
+    pub fn save_layout(&mut self, context: &egui::Context) {
+        self.save_pane_changes(context);
     }
 
     pub(super) fn poll_settings(&mut self) {

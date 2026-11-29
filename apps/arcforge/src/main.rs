@@ -158,8 +158,10 @@ impl eframe::App for DesktopApp {
     }
 
     fn on_exit(&mut self, _gl: Option<&eframe::glow::Context>) {
+        let context = eframe::egui::Context::default();
+        // A pane toggled in the last frame has not been saved yet.
+        self.workspace.save_layout(&context);
         if let Some(size) = self.window_size.flush() {
-            let context = eframe::egui::Context::default();
             self.workspace.save_window_size(size, &context);
         }
     }
@@ -195,6 +197,13 @@ impl eframe::App for DesktopApp {
         #[cfg(not(target_os = "macos"))]
         {
             let observation = window_size::Observation::of(ui.ctx());
+            if let Some([width, height]) = self.window_size.fit(observation) {
+                let zoom = ui.ctx().zoom_factor();
+                ui.ctx()
+                    .send_viewport_cmd(eframe::egui::ViewportCommand::InnerSize(
+                        eframe::egui::vec2(width / zoom, height / zoom),
+                    ));
+            }
             let (save, again) = self
                 .window_size
                 .observe(observation, std::time::Instant::now());

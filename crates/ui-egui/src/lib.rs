@@ -405,6 +405,8 @@ pub struct ArchiveWorkspace {
     show_sidebar: bool,
     /// Favorites and Inspector visibility as last saved.
     saved_panes: (bool, bool),
+    /// The settings file exists but could not be read.
+    settings_unreadable: bool,
     /// The view a newly opened archive starts in.
     preferred_view: ViewMode,
     sidebar_width: f32,
@@ -564,6 +566,7 @@ impl ArchiveWorkspace {
             favorites_content_width: 0.0,
             show_sidebar: true,
             saved_panes: (true, true),
+            settings_unreadable: false,
             preferred_view: ViewMode::Outline,
             sidebar_width: 0.0,
             show_search: false,

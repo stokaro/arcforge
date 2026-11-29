@@ -315,6 +315,10 @@ struct TargetIvars {
     wake: Box<dyn Fn()>,
     toolbar: OnceCell<Retained<NSToolbar>>,
     menu_items: RefCell<Vec<(Action, Retained<NSMenuItem>)>>,
+    /// Whether new menu items are kept in `menu_items` for state updates.
+    /// Items built for the customization sheet's palette are not: the sheet
+    /// builds a fresh set each time it opens.
+    register_items: Cell<bool>,
     /// A context menu waiting to open outside winit's event handler, with
     /// its location in the view.
     pending_menu: RefCell<Option<PendingMenu>>,
@@ -346,9 +350,12 @@ define_class!(
             &self,
             _toolbar: &NSToolbar,
             identifier: &NSToolbarItemIdentifier,
-            _inserted: bool,
+            inserted: bool,
         ) -> Option<Retained<NSToolbarItem>> {
-            self.make_item(&identifier.to_string())
+            self.ivars().register_items.set(inserted);
+            let item = self.make_item(&identifier.to_string());
+            self.ivars().register_items.set(true);
+            item
         }
 
         #[unsafe(method_id(toolbarDefaultItemIdentifiers:))]
@@ -489,6 +496,7 @@ impl ShellTarget {
             wake: Box::new(wake),
             toolbar: OnceCell::new(),
             menu_items: RefCell::new(Vec::new()),
+            register_items: Cell::new(true),
             pending_menu: RefCell::new(None),
             menu_open: Cell::new(false),
             menu_choice: Cell::new(None),
@@ -755,10 +763,12 @@ impl ShellTarget {
         );
         // SAFETY: The retained ShellTarget implements this item's exact action.
         unsafe { item.setTarget(Some(self)) };
-        self.ivars()
-            .menu_items
-            .borrow_mut()
-            .push((action, item.clone()));
+        if self.ivars().register_items.get() {
+            self.ivars()
+                .menu_items
+                .borrow_mut()
+                .push((action, item.clone()));
+        }
         item
     }
 }
@@ -1113,15 +1123,6 @@ impl NativeShell {
                 })
             })
             .ok_or(AttachError::WindowNotFound)?;
-        // AppKit keeps the window's size and place between launches and moves
-        // a saved frame back onto an attached screen. Captures keep the size
-        // eframe gave the window.
-        #[cfg(not(feature = "native-capture"))]
-        {
-            let name = NSString::from_str("ArcForge Main Window");
-            window.setFrameUsingName(&name);
-            window.setFrameAutosaveName(&name);
-        }
         let previous_menu = app.mainMenu();
         let previous_windows_menu = app.windowsMenu();
         let previous_help_menu = app.helpMenu();
@@ -1148,7 +1149,21 @@ impl NativeShell {
         window.setTitlebarAppearsTransparent(false);
         window.setToolbarStyle(NSWindowToolbarStyle::Unified);
         window.setToolbar(Some(&toolbar));
+        // Autosave restores whether the toolbar is shown; captures always
+        // show it.
+        #[cfg(feature = "native-capture")]
         toolbar.setVisible(true);
+        // AppKit keeps the window's size and place between launches and moves
+        // a saved frame back onto an attached screen. The saved frame includes
+        // the toolbar, so it is restored only once the toolbar is attached;
+        // otherwise each launch would add the toolbar's height again.
+        // Captures keep the size eframe gave the window.
+        #[cfg(not(feature = "native-capture"))]
+        {
+            let name = NSString::from_str("ArcForge Main Window");
+            window.setFrameUsingName(&name);
+            window.setFrameAutosaveName(&name);
+        }
 
         let (main_menu, windows_menu, help_menu) = build_menus(&target);
         app.setMainMenu(Some(&main_menu));
@@ -1299,7 +1314,11 @@ impl NativeShell {
         for (action, item) in items {
             // Keep native text editing available in an Open sheet even while
             // the archive workspace itself cannot change its selection.
-            item.setEnabled(action.edit_selector().is_some() || action.enabled(state));
+            let customizing = matches!(action, Action::CustomizeToolbar | Action::ToggleToolbar)
+                && self.toolbar.customizationPaletteIsRunning();
+            item.setEnabled(
+                !customizing && (action.edit_selector().is_some() || action.enabled(state)),
+            );
             let checked = match action {
                 Action::Outline => state.outline_view,
                 Action::Flat => !state.outline_view,

@@ -18,25 +18,32 @@ const SETTLE: Duration = Duration::from_secs(1);
 /// The smallest window ArcForge opens, as in `platform::native_options`.
 pub(crate) const MIN_INNER_SIZE: [f32; 2] = [900.0, 440.0];
 
-/// What one frame says about the window.
+/// What one frame says about the window, in logical points: egui's
+/// points times its zoom factor, so Ctrl+= does not change the saved size.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub(crate) struct Observation {
     pub inner: Option<[f32; 2]>,
     pub maximized: bool,
     /// Minimized or full screen: neither size is one to restore.
     pub transient: bool,
+    /// The size of the monitor the window is on.
+    pub monitor: Option<[f32; 2]>,
 }
 
 impl Observation {
     pub(crate) fn of(context: &eframe::egui::Context) -> Self {
+        let zoom = context.zoom_factor();
         context.input(|input| {
             let viewport = input.viewport();
             Self {
                 inner: viewport
                     .inner_rect
-                    .map(|rect| [rect.width(), rect.height()]),
+                    .map(|rect| [rect.width() * zoom, rect.height() * zoom]),
                 maximized: viewport.maximized.unwrap_or(false),
                 transient: viewport.minimized == Some(true) || viewport.fullscreen == Some(true),
+                monitor: viewport
+                    .monitor_size
+                    .map(|size| [size.x * zoom, size.y * zoom]),
             }
         })
     }
@@ -49,6 +56,8 @@ pub(crate) struct WindowSizeKeeper {
     /// The last size of the window while it was not maximized.
     normal: Option<[f32; 2]>,
     pending: Option<(WindowSize, Instant)>,
+    /// Whether the window was checked against its monitor.
+    fitted: bool,
 }
 
 impl WindowSizeKeeper {
@@ -58,7 +67,33 @@ impl WindowSizeKeeper {
             saved: restored,
             normal: restored.map(|size| [size.width, size.height]),
             pending: None,
+            fitted: false,
         }
+    }
+
+    /// Once, when the monitor is known: a size to shrink the window to when
+    /// a saved size is larger than the monitor it opened on, such as one
+    /// saved on a larger display. eframe only limits it to the largest
+    /// monitor.
+    pub(crate) fn fit(&mut self, observation: Observation) -> Option<[f32; 2]> {
+        if self.fitted || observation.transient {
+            return None;
+        }
+        let (Some([width, height]), Some([monitor_width, monitor_height])) =
+            (observation.inner, observation.monitor)
+        else {
+            return None;
+        };
+        self.fitted = true;
+        if observation.maximized || (width <= monitor_width && height <= monitor_height) {
+            return None;
+        }
+        // Leave room for the frame, a taskbar or a panel.
+        let largest = [monitor_width * 0.9, monitor_height * 0.9];
+        Some([
+            width.min(largest[0]).max(MIN_INNER_SIZE[0]).round(),
+            height.min(largest[1]).max(MIN_INNER_SIZE[1]).round(),
+        ])
     }
 
     /// Take one frame's observation. Returns a size to save now, and when
@@ -75,7 +110,9 @@ impl WindowSizeKeeper {
             return (None, None);
         };
         if !observation.maximized {
-            self.normal = Some(inner);
+            // Whole points, as saved, so fractional scaling does not make a
+            // size that never matches the saved one.
+            self.normal = Some(inner.map(f32::round));
         }
         let Some([width, height]) = self.normal else {
             return (None, None);
@@ -134,6 +171,7 @@ mod tests {
             inner: Some([width, height]),
             maximized,
             transient: false,
+            monitor: None,
         }
     }
 
@@ -184,6 +222,7 @@ mod tests {
             inner: Some([3840.0, 2160.0]),
             maximized: false,
             transient: true,
+            monitor: None,
         };
         assert_eq!(
             keeper.observe(full_screen, start + SETTLE * 3),
@@ -202,6 +241,46 @@ mod tests {
         );
         keeper.observe(seen(1100.0, 720.0, false), start);
         assert_eq!(keeper.flush(), Some(size(1100.0, 720.0, false)));
+    }
+
+    #[test]
+    fn a_fractional_size_matches_the_saved_whole_one() {
+        let start = Instant::now();
+        let mut keeper = WindowSizeKeeper::new(Some(size(1280.0, 800.0, false)));
+        assert_eq!(
+            keeper.observe(seen(1280.4, 799.6, false), start),
+            (None, None)
+        );
+    }
+
+    #[test]
+    fn a_window_larger_than_its_monitor_is_shrunk_once() {
+        let mut keeper = WindowSizeKeeper::new(Some(size(3000.0, 1800.0, false)));
+        let on = |monitor: Option<[f32; 2]>| Observation {
+            monitor,
+            ..seen(3000.0, 1800.0, false)
+        };
+        // Not known yet: try again on a later frame.
+        assert_eq!(keeper.fit(on(None)), None);
+        assert_eq!(keeper.fit(on(Some([1366.0, 768.0]))), Some([1229.0, 691.0]));
+        assert_eq!(keeper.fit(on(Some([1366.0, 768.0]))), None);
+        // A window that fits, or a maximized one, is left alone.
+        let mut fits = WindowSizeKeeper::new(None);
+        assert_eq!(
+            fits.fit(Observation {
+                monitor: Some([3840.0, 2160.0]),
+                ..seen(1280.0, 800.0, false)
+            }),
+            None
+        );
+        let mut maximized = WindowSizeKeeper::new(None);
+        assert_eq!(
+            maximized.fit(Observation {
+                monitor: Some([1366.0, 768.0]),
+                ..seen(1366.0, 740.0, true)
+            }),
+            None
+        );
     }
 
     #[test]
