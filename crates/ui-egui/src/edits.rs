@@ -24,6 +24,9 @@ pub(super) enum EditAction {
     },
     Undo,
     Redo,
+    /// Rebind the staged edits to the file on disk when its metadata revision
+    /// is unchanged (only its date or identity changed).
+    Revalidate,
 }
 
 #[derive(Clone, Default)]
@@ -296,6 +299,9 @@ impl EditHistory {
 /// One status line naming every change kind in the committed save.
 fn saved_status(name: &str, report: &EditReport) -> String {
     let mut status = format!("Saved {name}");
+    if report.source_revalidated {
+        status.push_str(" after rechecking it on disk");
+    }
     for (count, singular, plural) in [
         (
             report.entries_converted,
@@ -488,14 +494,38 @@ impl ArchiveWorkspace {
         }
     }
 
-    /// Open the current document's file again. Staged edits ask first.
+    /// Open the current document's file again. After a source conflict with
+    /// staged edits, first try to keep them on a file whose entries and
+    /// headers are unchanged. Otherwise opening asks before discarding edits.
     pub(super) fn reopen(&mut self, context: &egui::Context) {
-        if let Some(path) = self
+        if self.source_changed
+            && self.has_staged_edits()
+            && self.discard.is_none()
+            && !self.edit_pending
+        {
+            self.edit(EditAction::Revalidate, context);
+            if self.edit_pending {
+                self.revalidating = self.current;
+                self.status = "Checking whether the archive's contents changed…".into();
+            }
+        } else if let Some(path) = self
             .document
             .as_ref()
             .map(|document| document.snapshot.path().to_path_buf())
         {
             self.open(path, context);
+        }
+    }
+
+    /// The revalidation reply: keep the edits, or ask before discarding them.
+    pub(super) fn finish_revalidation(&mut self, kept: bool) {
+        if kept {
+            self.source_changed = false;
+            self.error = None;
+            self.status = "The archive on disk still has the same entries and headers. Your staged changes still apply.".into();
+        } else if let Some(document) = &self.document {
+            self.status = "The archive's contents changed on disk.".into();
+            self.discard = Some(DiscardAction::Open(document.snapshot.path().to_path_buf()));
         }
     }
 

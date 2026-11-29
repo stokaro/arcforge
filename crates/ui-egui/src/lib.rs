@@ -246,6 +246,9 @@ pub struct ArchiveWorkspace {
     opening_file: Option<bool>,
     opened_files: Vec<open_file::OpenCopy>,
     edit_pending: bool,
+    /// The ticket of a pending Reopen revalidation. Only its own reply may
+    /// clear the source conflict.
+    revalidating: Option<Ticket>,
     discard: Option<DiscardAction>,
     preview: Option<PreparedPreview>,
     preview_texture: Option<egui::TextureHandle>,
@@ -328,6 +331,7 @@ impl ArchiveWorkspace {
             opening_file: None,
             opened_files: Vec::new(),
             edit_pending: false,
+            revalidating: None,
             discard: None,
             preview: None,
             preview_texture: None,
@@ -1026,6 +1030,7 @@ impl ArchiveWorkspace {
                     self.status = "The worker stopped before reporting the file open.".into();
                 }
                 self.edit_pending = false;
+                self.revalidating = None;
                 self.filename_review.preparing = false;
                 self.filename_review.applying = false;
                 self.listing = listing::ListingExportState::default();
@@ -1057,6 +1062,7 @@ impl ArchiveWorkspace {
         let preparing_listing = std::mem::take(&mut self.listing.preparing);
         let preparing_filenames = std::mem::take(&mut self.filename_review.preparing);
         let applying_filenames = std::mem::take(&mut self.filename_review.applying);
+        let revalidating = self.revalidating.take() == Some(reply.ticket);
         self.edit_pending = false;
         self.current = None;
         self.blocks_selection = false;
@@ -1091,7 +1097,16 @@ impl ArchiveWorkspace {
                 folder,
                 expanded,
                 relocation,
-            }) => self.apply_edit(document, rows, folder, expanded, relocation),
+            }) => {
+                self.apply_edit(document, rows, folder, expanded, relocation);
+                if revalidating {
+                    self.finish_revalidation(true);
+                }
+            }
+            Err(ArchiveError::SourceChanged) if revalidating => {
+                self.restore_filter();
+                self.finish_revalidation(false);
+            }
             Ok(Completed::Saved { report, view }) => self.apply_save(report, view),
             Ok(Completed::Filter {
                 rows,
@@ -1446,6 +1461,7 @@ impl ArchiveWorkspace {
         }
         self.current = None;
         self.edit_pending = false;
+        self.revalidating = None;
         self.blocks_selection = false;
         self.filename_review.preparing = false;
         self.filename_review.check_placement = false;
@@ -2535,7 +2551,7 @@ impl ArchiveWorkspace {
                                 egui::Button::new("Reopen").small(),
                             )
                             .on_hover_text(
-                                "Open the current file from disk. Staged changes need a discard decision.",
+                                "Keep staged changes if the archive's entries are unchanged; otherwise open the current file after a discard decision.",
                             )
                             .clicked()
                         {

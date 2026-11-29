@@ -11,7 +11,7 @@ use arcforge_core::archive::{
     ExtractionProgress, ExtractionReport, ExtractionSelection, FilenamePolicy, ListingFormat,
     ListingLimits, ListingReport, ListingRequest, RenameTarget, SaveTarget, StreamLimits,
     archive_properties, export_listing, extract_archive, open_archive, plan_rename_with_edits,
-    preview_entry, project_names, reinterpret, save_archive,
+    preview_entry, project_names, reinterpret, revalidate_archive, save_archive,
 };
 
 use super::RowKey;
@@ -876,6 +876,7 @@ fn execute(
             expanded,
         } => {
             let mut edits = document.edits.clone();
+            let mut source = document.source.clone();
             let relocation = match action {
                 EditAction::Delete { ids, folders } => {
                     document.snapshot.require(ArchiveCapability::Delete)?;
@@ -911,9 +912,16 @@ fn execute(
                 }
                 EditAction::Undo => edits.undo(),
                 EditAction::Redo => edits.redo(),
+                EditAction::Revalidate => {
+                    source = Arc::new(revalidate_archive(
+                        &document.source,
+                        &ArchiveLimits::default(),
+                        &request.cancel,
+                    )?);
+                    None
+                }
             };
-            let mut updated =
-                PreparedDocument::with_edits(document.source.clone(), edits, &request.cancel)?;
+            let mut updated = PreparedDocument::with_edits(source, edits, &request.cancel)?;
             updated.filename_preferences = document.filename_preferences.clone();
             let updated = Arc::new(updated);
             let mut folder = folder.clone();
