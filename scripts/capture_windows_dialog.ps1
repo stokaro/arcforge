@@ -94,6 +94,8 @@ namespace ArcForge.Capture
         public string DialogBackend, Cancellation;
         public string[] ButtonLabels;
         public int[] ButtonIds;
+        public ulong[] ButtonWindowIds;
+        public uint[] ButtonProcessIds;
     }
 
     public static class WindowsNativeDialog
@@ -118,6 +120,14 @@ namespace ArcForge.Capture
             public NativePoint(int x, int y) { X = x; Y = y; }
         }
 
+        [StructLayout(LayoutKind.Sequential)]
+        private struct GuiThreadInfo
+        {
+            public uint Size, Flags;
+            public IntPtr Active, Focus, Capture, MenuOwner, MoveSize, Caret;
+            public Rect CaretBounds;
+        }
+
         private sealed class Dialog
         {
             public IntPtr Window, Owner, CancelButton;
@@ -126,6 +136,8 @@ namespace ArcForge.Capture
             public bool TaskDialog;
             public string[] ButtonLabels;
             public int[] ButtonIds;
+            public IntPtr[] ButtonWindows;
+            public uint[] ButtonProcessIds;
         }
 
         private delegate bool EnumWindowProc(IntPtr window, IntPtr parameter);
@@ -161,6 +173,8 @@ namespace ArcForge.Capture
         private static extern bool SetForegroundWindow(IntPtr window);
         [DllImport("user32.dll")]
         private static extern IntPtr GetForegroundWindow();
+        [DllImport("user32.dll", SetLastError = true)]
+        private static extern bool GetGUIThreadInfo(uint threadId, ref GuiThreadInfo information);
         [DllImport("user32.dll", SetLastError = true)]
         private static extern bool GetWindowRect(IntPtr window, out Rect bounds);
         [DllImport("user32.dll")]
@@ -240,7 +254,7 @@ namespace ArcForge.Capture
             var classes = new HashSet<string>(StringComparer.Ordinal);
             var cancelButtons = new List<IntPtr>();
             bool saveButton = false;
-            var buttons = new Dictionary<int, KeyValuePair<IntPtr, string>>();
+            var buttons = new List<KeyValuePair<IntPtr, string>>();
             bool foreignControl = false;
             int childCount = 0;
             var observedControls = new List<string>();
@@ -266,7 +280,7 @@ namespace ArcForge.Capture
                 {
                     int id = GetDlgCtrlID(child);
                     if (IsWindowEnabled(child))
-                        buttons[id] = new KeyValuePair<IntPtr, string>(child, WindowText(child));
+                        buttons.Add(new KeyValuePair<IntPtr, string>(child, WindowText(child)));
                     if (id == 1) saveButton = true;
                     if (id == 2 && IsWindowEnabled(child)) cancelButtons.Add(child);
                 }
@@ -275,30 +289,33 @@ namespace ArcForge.Capture
             bool taskDialog = false;
             int[] buttonIds = new int[0];
             string[] buttonLabels = new string[0];
+            IntPtr[] buttonWindows = new IntPtr[0];
             if (childCount > 1024 || foreignControl)
                 throw new InvalidOperationException("Native dialog contains excessive or foreign controls.");
             if (alert)
             {
-                // rfd 0.18.0's TaskDialog uses custom IDs, not IDCANCEL, for
-                // these labels. Inspect all three before allowing cancellation.
-                taskDialog = buttons.ContainsKey(1001);
-                buttonIds = taskDialog ? new int[] { 1004, 1008, 1001 } : new int[] { 6, 7, 2 };
-                var labels = new List<string>();
-                foreach (int id in buttonIds)
+                // TaskDialog's DirectUI routes custom buttons through
+                // CtrlNotifySink. Their HWND control IDs can all be zero, even
+                // though rfd supplied distinct logical TaskDialog IDs. Identify
+                // the actual owned, visible, enabled buttons by exact text.
+                buttonLabels = new string[] { "Save", "Don't Save", "Cancel" };
+                buttonWindows = new IntPtr[buttonLabels.Length];
+                buttonIds = new int[buttonLabels.Length];
+                if (!classes.Contains("DirectUIHWND"))
+                    throw new InvalidOperationException("Native document alert has no TaskDialog DirectUI host; classes=" + String.Join(",", classes));
+                for (int index = 0; index < buttonLabels.Length; index++)
                 {
-                    if (!buttons.ContainsKey(id))
-                        throw new InvalidOperationException("Native alert is missing expected button " + id +
+                    var matches = buttons.FindAll(button => String.Equals(button.Value, buttonLabels[index], StringComparison.Ordinal));
+                    if (matches.Count != 1)
+                        throw new InvalidOperationException("Native alert requires one enabled visible button named " + buttonLabels[index] +
                             "; dialog HWND=" + HandleValue(window) + "; classes=" + String.Join(",", classes) +
                             "; observed controls=" + String.Join("; ", observedControls));
-                    labels.Add(buttons[id].Value);
+                    buttonWindows[index] = matches[0].Key;
+                    buttonIds[index] = GetDlgCtrlID(buttonWindows[index]);
                 }
-                buttonLabels = labels.ToArray();
-                if (taskDialog && (buttonLabels[0] != "Save" || buttonLabels[1] != "Don't Save" || buttonLabels[2] != "Cancel"))
-                    throw new InvalidOperationException("The document alert does not expose Save, Don't Save and Cancel.");
-                if (!taskDialog && !classes.Contains("Static"))
-                    throw new InvalidOperationException("The native message box has no text controls.");
+                taskDialog = true;
                 cancelButtons.Clear();
-                cancelButtons.Add(buttons[buttonIds[2]].Key);
+                cancelButtons.Add(buttonWindows[2]);
             }
             else if (!classes.Contains("DirectUIHWND") ||
                 !(classes.Contains("DUIViewWndClassName") || classes.Contains("SHELLDLL_DefView")) ||
@@ -310,7 +327,9 @@ namespace ArcForge.Capture
                 Window = window, Owner = owner, CancelButton = cancelButtons[0],
                 ProcessId = processId, OwnerProcessId = WindowProcess(owner),
                 ThreadId = threadId, ControlClasses = sortedClasses.ToArray(),
-                TaskDialog = taskDialog, ButtonLabels = buttonLabels, ButtonIds = buttonIds
+                TaskDialog = taskDialog, ButtonLabels = buttonLabels, ButtonIds = buttonIds,
+                ButtonWindows = buttonWindows,
+                ButtonProcessIds = Array.ConvertAll(buttonWindows, WindowProcess)
             };
         }
 
@@ -463,8 +482,14 @@ namespace ArcForge.Capture
         {
             Dialog current = Inspect(expected.Window, appProcessId, title, alert);
             if (current.Owner != expected.Owner || current.CancelButton != expected.CancelButton ||
-                current.ThreadId != expected.ThreadId || current.ProcessId != expected.ProcessId)
+                current.ThreadId != expected.ThreadId || current.ProcessId != expected.ProcessId ||
+                current.TaskDialog != expected.TaskDialog || current.ButtonWindows.Length != expected.ButtonWindows.Length)
                 throw new InvalidOperationException("Native dialog handles or ownership changed during capture.");
+            for (int index = 0; index < current.ButtonWindows.Length; index++)
+                if (current.ButtonWindows[index] != expected.ButtonWindows[index] ||
+                    current.ButtonIds[index] != expected.ButtonIds[index] ||
+                    current.ButtonProcessIds[index] != expected.ButtonProcessIds[index])
+                    throw new InvalidOperationException("Native document alert buttons changed during capture.");
         }
 
         public static DialogCaptureResult Capture(uint appProcessId, string title, string output, bool alert)
@@ -547,14 +572,26 @@ namespace ArcForge.Capture
                     if (application.HasExited)
                         throw new InvalidOperationException("The application exited during native window capture.");
                     Revalidate(dialog, appProcessId, title, alert);
-                    // Custom TaskDialog controls use the documented
-                    // TDM_CLICK_BUTTON. Other dialogs use WM_COMMAND/IDCANCEL.
-                    // Neither sends global input or targets another window.
+                    // Click the actual verified native Cancel HWND. TaskDialog
+                    // routes its Button notification through CtrlNotifySink;
+                    // do not confuse its HWND ID with rfd's logical button ID.
+                    // File choosers retain their WM_COMMAND/IDCANCEL path.
                     Console.Error.WriteLine("Native capture stage: native Cancel request");
-                    uint cancelMessage = dialog.TaskDialog ? 0x0400u + 102u : 0x0111u;
-                    uint cancelId = dialog.TaskDialog ? 1001u : 2u;
-                    if (!PostMessageW(dialog.Window, cancelMessage, new UIntPtr(cancelId),
-                        dialog.TaskDialog ? IntPtr.Zero : dialog.CancelButton))
+                    if (dialog.TaskDialog)
+                    {
+                        if (GetForegroundWindow() != dialog.Window) SetForegroundWindow(dialog.Window);
+                        // BM_CLICK requires an active dialog. A native-render
+                        // capture need not be global foreground, so verify the
+                        // active window of the dialog's own UI thread instead.
+                        var information = new GuiThreadInfo { Size = (uint)Marshal.SizeOf<GuiThreadInfo>() };
+                        if (!GetGUIThreadInfo(dialog.ThreadId, ref information) || information.Active != dialog.Window)
+                            throw new InvalidOperationException("The verified alert is not active in its owning UI thread for BM_CLICK.");
+                        Revalidate(dialog, appProcessId, title, alert);
+                    }
+                    bool cancelSent = dialog.TaskDialog
+                        ? PostMessageW(dialog.CancelButton, 0x00F5, UIntPtr.Zero, IntPtr.Zero)
+                        : PostMessageW(dialog.Window, 0x0111, new UIntPtr(2), dialog.CancelButton);
+                    if (!cancelSent)
                         throw new Win32Exception(Marshal.GetLastWin32Error(), "Could not request native dialog cancellation.");
                     var closing = Stopwatch.StartNew();
                     while (IsWindow(dialog.Window) && closing.ElapsedMilliseconds < 5000)
@@ -578,7 +615,9 @@ namespace ArcForge.Capture
                         ScreenCaptureUnavailableReason = screenCaptureUnavailableReason,
                         DialogBackend = dialog.TaskDialog ? "TaskDialogIndirect" : alert ? "MessageBox" : "IFileSaveDialog",
                         ButtonLabels = dialog.ButtonLabels, ButtonIds = dialog.ButtonIds,
-                        Cancellation = dialog.TaskDialog ? "TDM_CLICK_BUTTON (verified custom Cancel button 1001)" : "WM_COMMAND/IDCANCEL (verified native Cancel button)"
+                        ButtonWindowIds = Array.ConvertAll(dialog.ButtonWindows, HandleValue),
+                        ButtonProcessIds = dialog.ButtonProcessIds,
+                        Cancellation = dialog.TaskDialog ? "BM_CLICK (verified native Cancel button HWND)" : "WM_COMMAND/IDCANCEL (verified native Cancel button)"
                     };
                 }
             }
@@ -609,6 +648,10 @@ namespace ArcForge.Capture
         dialog_backend = $Captured.DialogBackend
         button_labels = $Captured.ButtonLabels
         button_ids = $Captured.ButtonIds
+        button_window_ids = $Captured.ButtonWindowIds
+        button_process_ids = $Captured.ButtonProcessIds
+        button_lookup = if ($Kind -eq 'message-box') { 'unique-owned-visible-enabled-Button-HWND-by-exact-label' } else { 'Common-Item-Dialog-control-IDs' }
+        cancel_active_window_verified = ($Kind -eq 'message-box')
         window_id = $Captured.WindowId
         process_id = $Captured.ProcessId
         parent_window_id = $Captured.ParentWindowId

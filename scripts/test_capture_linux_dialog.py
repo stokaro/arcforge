@@ -40,7 +40,7 @@ class ZenityOwnershipTests(unittest.TestCase):
             self.inspect(self.child, b"zenity\0--question\0" + b"x" * 8192)
 
 
-class ZenityCancellationTests(unittest.TestCase):
+class ZenityWindowTests(unittest.TestCase):
     def setUp(self):
         # Native X11/process APIs are the boundaries; use the real ownership
         # validator and cancellation loop with an already-observed dialog.
@@ -57,7 +57,8 @@ class ZenityCancellationTests(unittest.TestCase):
         self.session.display = Mock()
         self.session.revalidate = Mock()
         self.session.window_title = Mock(return_value="ArcForge")
-        self.session.atom = {"_NET_WM_WINDOW_TYPE_DIALOG": 1, "WM_DELETE_WINDOW": 2, "WM_PROTOCOLS": 3}.__getitem__
+        self.session.atom = {"_NET_WM_WINDOW_TYPE_DIALOG": 1, "WM_DELETE_WINDOW": 2,
+                             "WM_PROTOCOLS": 3, "_NET_WM_WINDOW_TYPE_NORMAL": 4}.__getitem__
         self.session.property = Mock(return_value=[1])
         self.parent = Mock(id=99)
         self.parent.get_attributes.return_value = SimpleNamespace(map_state=2)
@@ -66,6 +67,49 @@ class ZenityCancellationTests(unittest.TestCase):
         self.window.get_wm_protocols.return_value = [2]
         self.session.managed_windows = Mock(return_value=[self.parent])
         self.session.number = lambda window, *_: 42 if window.id == 100 else 41
+
+    def verify_window(self, types):
+        self.session.property.return_value = types
+        with patch.object(capture, "process_identity", side_effect=lambda pid: (
+                self.session.app if pid == 41 else self.session.backend)), \
+                patch.object(capture, "zenity_identity", return_value=self.session.backend):
+            return self.session.verify_owner(self.window)
+
+    def test_unparented_owned_gtk4_question_accepts_exact_normal_type(self):
+        self.assertEqual(self.verify_window([4]), self.parent)
+
+    def test_dialog_type_still_accepts_a_verified_parent(self):
+        self.window.get_wm_transient_for.return_value = self.parent
+        self.assertEqual(self.verify_window([1]), self.parent)
+
+    def test_parented_normal_window_is_not_a_dialog(self):
+        self.window.get_wm_transient_for.return_value = self.parent
+        with self.assertRaisesRegex(capture.CaptureError, "native dialog"):
+            self.verify_window([4])
+
+    def test_missing_unknown_and_mixed_normal_types_are_rejected(self):
+        for types in (None, [], [99], [4, 99], [99, 4], [4, 4], [4, 1], [1, 4]):
+            with self.subTest(types=types), self.assertRaisesRegex(capture.CaptureError, "native dialog"):
+                self.verify_window(types)
+
+    def test_normal_portal_save_panel_is_not_accepted_as_a_zenity_question(self):
+        self.session.kind = "save-panel"
+        self.session.portal = self.session.backend
+        self.window.get_wm_transient_for.return_value = self.parent
+        with self.assertRaisesRegex(capture.CaptureError, "native dialog"):
+            self.verify_window([4])
+
+    def test_normal_question_still_requires_verified_process_ownership(self):
+        self.session.property.return_value = [4]
+        with patch.object(capture, "process_identity", return_value=self.session.app), \
+                patch.object(capture, "zenity_identity", side_effect=capture.CaptureError("unrelated question")):
+            with self.assertRaisesRegex(capture.CaptureError, "unrelated question"):
+                self.session.verify_owner(self.window)
+
+    def test_normal_question_still_requires_one_visible_app_window(self):
+        self.session.managed_windows.return_value = []
+        with self.assertRaisesRegex(capture.CaptureError, "one visible owner window"):
+            self.verify_window([4])
 
     def cancel_after_exit(self):
         with patch.object(capture, "process_identity", return_value=self.session.app), \

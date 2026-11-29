@@ -329,18 +329,25 @@ reuse the same pixel, bounds and cancellation checks but verify alert ownership
 separately from a file chooser:
 
 - Windows requires the application's `#32770` and its same-process owner chain.
-  The helper inspects the three real TaskDialog controls: **Save** (1004),
-  **Don't Save** (1008) and **Cancel** (1001), as used by pinned rfd 0.18.0.
-  It records their labels/IDs and uses `TDM_CLICK_BUTTON` only for the verified
-  Cancel control. The legacy MessageBox recognizer still uses `WM_COMMAND`
-  with `IDCANCEL`, but the scene gate requires the TaskDialog backend and the
-  explicit Save labels. Standard Save dialogs retain their existing checks.
+  The helper identifies exactly one visible, enabled, owned `Button` window
+  for each exact label: **Save**, **Don't Save** and **Cancel**. Their window
+  handles must be distinct. The observed Win32 control IDs can all be zero;
+  rfd's logical TaskDialog response IDs are not those child-window IDs. The
+  helper records both actual IDs and handles, revalidates the three controls
+  and sends `BM_CLICK` only to the verified Cancel button in the active
+  dialog. The scene gate requires the TaskDialog backend, exact labels and
+  distinct button handles. Standard Save dialogs retain their existing checks.
 - Linux requires a `zenity --question` process whose `/proc` parent is the
   launched ArcForge process, the exact title and a single visible ArcForge
   owner window. It retains process start times to detect reused PIDs. Zenity
   need not publish `WM_TRANSIENT_FOR`; an existing transient parent must still
-  belong to ArcForge. Cancellation uses `WM_DELETE_WINDOW` on that verified
-  question only. The helper confirms ArcForge remains running afterwards.
+  belong to ArcForge. GTK 4's unparented zenity question uses X11 window type
+  `NORMAL`; only that already-verified direct question child without a
+  transient parent may use exactly this type. Portal Save dialogs and
+  parented alerts still require `DIALOG`. The observed type is recorded and
+  revalidated with the other window properties. Cancellation uses
+  `WM_DELETE_WINDOW` on that verified question only. The helper confirms
+  ArcForge remains running afterwards.
 
 The Windows app and UI-test executables embed a Common Controls v6 dependency;
 both supported Windows targets use MSVC. The GTK capture session installs
@@ -350,7 +357,9 @@ executed it; each capture record remains authoritative for the tested OS build.
 
 Primary contracts: [rfd 0.18.0 TaskDialog implementation](https://github.com/PolyMeilex/rfd/blob/1668843402402c0b0942e900f6a1720b7b73e845/src/backend/win_cid/message_dialog.rs),
 [rfd zenity question](https://github.com/PolyMeilex/rfd/blob/1668843402402c0b0942e900f6a1720b7b73e845/src/backend/linux/zenity.rs),
-and [Windows `TDM_CLICK_BUTTON`](https://learn.microsoft.com/en-us/windows/win32/controls/tdm-click-button).
+[Windows `BM_CLICK`](https://learn.microsoft.com/en-us/windows/win32/controls/bm-click),
+[zenity 4.0.1 question definition](https://github.com/GNOME/zenity/blob/34366d85f2d408e5f74cb688a392fd85cd22548c/src/zenity.ui),
+and [GTK 4 X11 top-level and transient window types](https://github.com/GNOME/gtk/blob/4.14.5/gdk/x11/gdksurface-x11.c).
 
 ### macOS CI display size
 

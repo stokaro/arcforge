@@ -188,8 +188,7 @@ fn validate_report(
                 && value["native_controls_verified"] == true
                 && (role != "alert"
                     || (value["dialog_backend"] == "TaskDialogIndirect"
-                        && value["button_labels"] == json!(["Save", "Don't Save", "Cancel"])
-                        && value["button_ids"] == json!([1004, 1008, 1001]))) =>
+                        && valid_windows_alert_buttons(value, app_pid, window, parent))) =>
         {
             Ok(())
         }
@@ -206,6 +205,36 @@ fn validate_report(
         }
         _ => Err("native dialog capture did not prove the platform dialog's ownership".into()),
     }
+}
+
+fn valid_windows_alert_buttons(
+    value: &Value,
+    app_pid: u32,
+    window: Option<u64>,
+    parent: Option<u64>,
+) -> bool {
+    let unique_native_handles = value["button_window_ids"]
+        .as_array()
+        .is_some_and(|handles| {
+            handles.len() == 3
+                && handles.iter().all(|handle| {
+                    handle
+                        .as_u64()
+                        .is_some_and(|id| id != 0 && Some(id) != window && Some(id) != parent)
+                })
+                && handles[0] != handles[1]
+                && handles[0] != handles[2]
+                && handles[1] != handles[2]
+        });
+    unique_native_handles
+        && value["button_labels"] == json!(["Save", "Don't Save", "Cancel"])
+        && value["button_process_ids"] == json!([app_pid, app_pid, app_pid])
+        && value["button_ids"]
+            .as_array()
+            .is_some_and(|ids| ids.len() == 3 && ids.iter().all(|id| id.as_i64().is_some()))
+        && value["button_lookup"] == "unique-owned-visible-enabled-Button-HWND-by-exact-label"
+        && value["cancel_active_window_verified"] == true
+        && value["cancellation"]["method"] == "BM_CLICK (verified native Cancel button HWND)"
 }
 
 #[cfg(test)]
@@ -290,7 +319,16 @@ mod tests {
                 "zenity"
             });
             alert["button_labels"] = json!(["Save", "Don't Save", "Cancel"]);
-            alert["button_ids"] = json!([1004, 1008, 1001]);
+            // Observed TaskDialog HWNDs in run 46249790058 expose zero control
+            // IDs. Distinct logical rfd IDs are not these native HWND IDs.
+            alert["button_ids"] = json!([0, 0, 0]);
+            alert["button_window_ids"] = json!([101, 102, 103]);
+            alert["button_process_ids"] = json!([41, 41, 41]);
+            alert["button_lookup"] =
+                json!("unique-owned-visible-enabled-Button-HWND-by-exact-label");
+            alert["cancel_active_window_verified"] = json!(true);
+            alert["cancellation"]["method"] =
+                json!("BM_CLICK (verified native Cancel button HWND)");
             alert["parent_process_verified"] = json!(true);
             alert["transient_for_verified"] = json!(false);
             let validate =
@@ -308,6 +346,27 @@ mod tests {
                 assert!(validate(&invalid).is_err(), "{os}: {key}");
             }
             if os == "windows" {
+                for (key, value) in [
+                    ("button_window_ids", json!([])),
+                    ("button_window_ids", json!([101, 102])),
+                    ("button_window_ids", json!([101, 101, 103])),
+                    ("button_window_ids", json!([101, 102, 0])),
+                    ("button_window_ids", json!([101, 102, 100])),
+                    ("button_window_ids", json!([101, 102, 99])),
+                    ("button_process_ids", json!([41, 42, 41])),
+                    ("button_ids", json!([0, 0, null])),
+                    ("button_lookup", json!("guessed-logical-IDs")),
+                    ("cancel_active_window_verified", json!(false)),
+                    ("button_labels", json!(["Save", "Cancel", "Cancel"])),
+                    (
+                        "cancellation",
+                        json!({"method": "global click", "window_closed": true}),
+                    ),
+                ] {
+                    let mut invalid = alert.clone();
+                    invalid[key] = value;
+                    assert!(validate(&invalid).is_err(), "Windows alert: {key}");
+                }
                 alert["button_labels"] = json!(["Yes", "No", "Cancel"]);
             } else {
                 alert["parent_process_verified"] = json!(false);

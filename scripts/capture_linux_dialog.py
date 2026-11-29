@@ -188,6 +188,7 @@ class X11Capture:
             raise CaptureError("application process identity changed")
         pid = self.number(window, "_NET_WM_PID", self.Xatom.CARDINAL)
         parent = window.get_wm_transient_for()
+        transient_parent = parent
         if self.kind == "message-box":
             if pid is None or pid <= 0:
                 raise CaptureError("native alert has no process identity")
@@ -221,7 +222,18 @@ class X11Capture:
         if self.number(parent, "_NET_WM_PID", self.Xatom.CARDINAL) != self.app["pid"]:
             raise CaptureError("dialog parent does not belong to the requested application")
         types = self.property(window, "_NET_WM_WINDOW_TYPE", self.Xatom.ATOM)
-        if types is None or self.atom("_NET_WM_WINDOW_TYPE_DIALOG") not in types:
+        types = list(types) if types is not None else []
+        # Zenity 4.0.1 uses an AdwMessageDialog without a transient parent.
+        # GTK 4's X11 backend assigns NORMAL until a parent is set, then DIALOG:
+        # https://github.com/GNOME/zenity/blob/34366d85f2d408e5f74cb688a392fd85cd22548c/src/zenity.ui
+        # https://github.com/GNOME/gtk/blob/4.14.5/gdk/x11/gdksurface-x11.c
+        # This exception follows the direct-child/executable/--question and
+        # unique visible owner checks above; it does not admit other windows.
+        owned_unparented_question = (
+            self.kind == "message-box" and transient_parent is None
+            and types == [self.atom("_NET_WM_WINDOW_TYPE_NORMAL")]
+        )
+        if types != [self.atom("_NET_WM_WINDOW_TYPE_DIALOG")] and not owned_unparented_question:
             raise CaptureError("window is not identified as a native dialog")
         if self.atom("WM_DELETE_WINDOW") not in (window.get_wm_protocols() or []):
             raise CaptureError("native dialog does not support targeted close/cancel")
@@ -266,6 +278,8 @@ class X11Capture:
             "window_id": window.id, "parent_window_id": parent.id,
             "frame_window_id": frame.id, "bounds": bounds,
             "window_class": " / ".join(window_class), "frame_extents": extents,
+            "window_types": [self.display.get_atom_name(int(atom)) for atom in
+                             self.property(window, "_NET_WM_WINDOW_TYPE", self.Xatom.ATOM)],
             "gtk_frame_extents": gtk_extents,
             "transient_for_verified": window.get_wm_transient_for() is not None,
         }
