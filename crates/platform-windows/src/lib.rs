@@ -7,8 +7,18 @@
 #[allow(unsafe_code)]
 mod windows;
 
+/// The task dialog's main icon. The Windows guidelines give a question no
+/// icon, a warning the warning icon and an error the error icon.
+#[derive(Clone, Copy, Debug, Default, Eq, PartialEq)]
+pub enum AlertIcon {
+    #[default]
+    None,
+    Warning,
+    Error,
+}
+
 /// A task dialog that asks one question, as Windows apps ask before closing
-/// a document with unsaved changes.
+/// a document with unsaved changes, or reports a problem.
 #[derive(Clone, Debug, Eq, PartialEq)]
 pub struct Alert {
     /// The window caption, such as "ArcForge".
@@ -28,8 +38,7 @@ pub struct Alert {
     /// The index in `buttons` that Enter activates; None makes Cancel the
     /// default, for a choice that loses data.
     pub default_button: Option<usize>,
-    /// A warning icon, kept for choices that lose data.
-    pub warning: bool,
+    pub icon: AlertIcon,
     /// Technical text under See details, collapsed at first.
     pub details: Option<String>,
 }
@@ -594,7 +603,7 @@ mod tests {
             buttons: vec!["&Save".into(), "Do&n't Save".into()],
             cancel: "Cancel".into(),
             default_button: Some(2),
-            warning: false,
+            icon: AlertIcon::None,
             details: None,
         };
         assert!(matches!(show_alert(&alert, None), Answer::Unavailable(_)));

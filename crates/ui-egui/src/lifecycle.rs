@@ -24,9 +24,41 @@ pub struct AlertAction {
     pub access_key: char,
 }
 
+/// What an alert is, which decides its icon where the platform shows one
+/// (#191). The Windows task dialog shows none for a question, as Notepad's
+/// save prompt does, and its warning or error icon otherwise. AppKit keeps
+/// the application icon, and zenity draws its own.
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub enum AlertKind {
+    Question,
+    /// A choice that loses data, or a result that leaves something
+    /// unchecked.
+    Warning,
+    /// Something went wrong: a file did not open, or entries are damaged.
+    Error,
+}
+
+/// The button every alert ends with. Escape chooses it.
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub enum Dismiss {
+    /// A question: Cancel keeps things as they are.
+    Cancel,
+    /// A report: OK closes it, and is the default.
+    Ok,
+}
+
+impl Dismiss {
+    pub fn label(self) -> &'static str {
+        match self {
+            Self::Cancel => CANCEL,
+            Self::Ok => "OK",
+        }
+    }
+}
+
 /// A document alert described without a toolkit, for a shell that shows it
-/// with the platform's own dialog. Every alert also has Cancel, which the
-/// shell adds in the platform's place; Escape chooses it.
+/// with the platform's own dialog. Every alert ends with Cancel or OK, which
+/// the shell adds in the platform's place; Escape chooses it.
 #[derive(Clone, Debug, Eq, PartialEq)]
 pub struct NativeAlert {
     /// The question, such as "Do you want to save the changes you made to
@@ -37,11 +69,14 @@ pub struct NativeAlert {
     /// Technical text for a bug report, behind the platform's disclosure
     /// where it has one: the Windows task dialog's See details.
     pub details: Option<String>,
-    /// The buttons before Cancel. The first is the default, unless the
-    /// choice loses data: then Cancel is, so Return keeps the document.
+    /// The buttons before Cancel or OK. The first is the default, unless
+    /// the choice loses data: then Cancel is, so Return keeps the document.
+    /// After a report OK is the default.
     pub actions: Vec<AlertAction>,
-    /// The choice loses changes, so the platform may show a warning icon.
+    /// The choice loses changes, so Return must not choose it.
     pub loses_data: bool,
+    pub kind: AlertKind,
+    pub dismiss: Dismiss,
     /// The View > Appearance choice. AppKit sheets follow the window by
     /// themselves; a helper process such as zenity needs to be told.
     pub appearance: arcforge_core::settings::Appearance,
@@ -320,6 +355,12 @@ impl Prompt {
             actions,
             // Saving loses nothing; discarding and reverting do.
             loses_data: self != Self::SaveChanges,
+            kind: if self == Self::SaveChanges {
+                AlertKind::Question
+            } else {
+                AlertKind::Warning
+            },
+            dismiss: Dismiss::Cancel,
             appearance: arcforge_core::settings::Appearance::System,
         }
     }
@@ -694,9 +735,172 @@ impl ArchiveWorkspace {
     }
 }
 
+impl NativeAlert {
+    /// The index of the first action Return chooses, or None when it
+    /// chooses Cancel or OK.
+    pub fn default_action(&self) -> Option<usize> {
+        (!self.loses_data && self.dismiss == Dismiss::Cancel && !self.actions.is_empty())
+            .then_some(0)
+    }
+}
+
+/// The rfd buttons for `alert`, for a shell without a presenter of its own:
+/// AppKit on macOS. AppKit puts the first button at the right as the
+/// default and the third at the left, so Cancel goes second, next to the
+/// default; OK, the default of a report, goes first.
+pub(super) fn rfd_buttons(alert: &NativeAlert) -> Option<MessageButtons> {
+    let dismiss = alert.dismiss.label().to_owned();
+    let labels: Vec<String> = alert
+        .actions
+        .iter()
+        .map(|action| action.label.to_owned())
+        .collect();
+    match (alert.dismiss, labels.as_slice()) {
+        (Dismiss::Cancel, []) => None,
+        (Dismiss::Ok, []) => Some(MessageButtons::OkCustom(dismiss)),
+        (Dismiss::Ok, [only]) => Some(MessageButtons::OkCancelCustom(dismiss, only.clone())),
+        (Dismiss::Cancel, [only]) => Some(MessageButtons::OkCancelCustom(only.clone(), dismiss)),
+        (_, [first, second, ..]) if cfg!(target_os = "macos") => Some(
+            MessageButtons::YesNoCancelCustom(first.clone(), dismiss, second.clone()),
+        ),
+        (_, [first, second, ..]) => Some(MessageButtons::YesNoCancelCustom(
+            first.clone(),
+            second.clone(),
+            dismiss,
+        )),
+    }
+}
+
+/// The answer an rfd result stands for. Anything unexpected is Cancel.
+pub(super) fn rfd_answer(alert: &NativeAlert, result: &MessageDialogResult) -> NativeAlertAnswer {
+    match result {
+        MessageDialogResult::Custom(label) => alert
+            .actions
+            .iter()
+            .position(|action| action.label == label)
+            .map_or(NativeAlertAnswer::Cancel, NativeAlertAnswer::Action),
+        MessageDialogResult::Ok | MessageDialogResult::Yes
+            if alert.dismiss == Dismiss::Cancel && !alert.actions.is_empty() =>
+        {
+            NativeAlertAnswer::Action(0)
+        }
+        _ => NativeAlertAnswer::Cancel,
+    }
+}
+
+/// Show `alert` with the shell's presenter, attached to the window where
+/// the platform supports it, or else with rfd. None when there is nothing
+/// to ask.
+pub(super) fn present_alert<W: HasWindowHandle + HasDisplayHandle + ?Sized>(
+    presenter: &mut Option<NativeAlertPresenter>,
+    alert: NativeAlert,
+    parent: &W,
+) -> Option<NativeAlertFuture> {
+    if let Some(present) = presenter {
+        return Some(present(
+            alert,
+            parent.window_handle().ok().map(|handle| handle.as_raw()),
+        ));
+    }
+    let buttons = rfd_buttons(&alert)?;
+    // AppKit shows the title in bold and the description below; its alert
+    // styles all show the application icon.
+    let dialog = rfd::AsyncMessageDialog::new()
+        .set_level(match alert.kind {
+            AlertKind::Question => MessageLevel::Info,
+            AlertKind::Warning | AlertKind::Error => MessageLevel::Warning,
+        })
+        .set_buttons(buttons)
+        .set_title(alert.question.clone())
+        .set_description(alert.detail.clone());
+    let dialog = if parent.window_handle().is_ok() && parent.display_handle().is_ok() {
+        dialog.set_parent(parent)
+    } else {
+        dialog
+    };
+    let shown = dialog.show();
+    Some(Box::pin(async move { rfd_answer(&alert, &shown.await) }))
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    fn alert(labels: &[&'static str], dismiss: Dismiss) -> NativeAlert {
+        NativeAlert {
+            question: String::new(),
+            detail: String::new(),
+            details: None,
+            actions: labels
+                .iter()
+                .map(|label| AlertAction {
+                    label,
+                    access_key: 'x',
+                })
+                .collect(),
+            loses_data: false,
+            kind: AlertKind::Error,
+            dismiss,
+            appearance: arcforge_core::settings::Appearance::System,
+        }
+    }
+
+    #[test]
+    fn rfd_buttons_put_cancel_or_ok_where_each_platform_expects_it() {
+        let question = alert(&["Scan for Entries", "Show in Finder"], Dismiss::Cancel);
+        let Some(MessageButtons::YesNoCancelCustom(first, second, third)) = rfd_buttons(&question)
+        else {
+            panic!("two actions and Cancel");
+        };
+        assert_eq!(first, "Scan for Entries");
+        if cfg!(target_os = "macos") {
+            assert_eq!(
+                (second.as_str(), third.as_str()),
+                (CANCEL, "Show in Finder")
+            );
+        } else {
+            assert_eq!(
+                (second.as_str(), third.as_str()),
+                ("Show in Finder", CANCEL)
+            );
+        }
+        assert!(rfd_buttons(&alert(&[], Dismiss::Cancel)).is_none());
+        let custom = |label: &str| MessageDialogResult::Custom(label.into());
+        assert_eq!(
+            rfd_answer(&question, &custom("Show in Finder")),
+            NativeAlertAnswer::Action(1)
+        );
+        assert_eq!(
+            rfd_answer(&question, &custom(CANCEL)),
+            NativeAlertAnswer::Cancel
+        );
+        assert_eq!(question.default_action(), Some(0));
+
+        // A report: OK is the default, at the right in AppKit.
+        let report = alert(&["Select Damaged Entries"], Dismiss::Ok);
+        assert!(matches!(
+            rfd_buttons(&report),
+            Some(MessageButtons::OkCancelCustom(ok, select))
+                if ok == "OK" && select == "Select Damaged Entries"
+        ));
+        assert_eq!(
+            rfd_answer(&report, &MessageDialogResult::Ok),
+            NativeAlertAnswer::Cancel
+        );
+        assert_eq!(
+            rfd_answer(&report, &custom("OK")),
+            NativeAlertAnswer::Cancel
+        );
+        assert_eq!(
+            rfd_answer(&report, &custom("Select Damaged Entries")),
+            NativeAlertAnswer::Action(0)
+        );
+        assert_eq!(report.default_action(), None);
+        assert!(matches!(
+            rfd_buttons(&alert(&[], Dismiss::Ok)),
+            Some(MessageButtons::OkCustom(ok)) if ok == "OK"
+        ));
+    }
 
     #[test]
     fn alert_results_map_to_decisions() {

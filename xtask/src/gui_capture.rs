@@ -62,17 +62,21 @@ const SCENES: &[(&str, Option<&str>)] = &[
     ("43-dark-row-menu", None),
     ("03-empty-window", None),
     ("45-open-failure-alert", None),
+    ("46-test-damaged-alert", None),
     #[cfg(target_os = "macos")]
     ("04-open-panel", None),
 ];
 const PROCESS_DEADLINE: Duration = Duration::from_secs(240);
 
-/// Scenes whose subject is a native alert: unsaved changes, or a file
-/// that did not open.
+/// Scenes whose subject is a native alert: unsaved changes, a file that
+/// did not open, or a test that found damage.
 pub(super) fn alert_scene(scene: &str) -> bool {
     matches!(
         scene,
-        "06-discard-prompt" | "42-dark-discard-prompt" | "45-open-failure-alert"
+        "06-discard-prompt"
+            | "42-dark-discard-prompt"
+            | "45-open-failure-alert"
+            | "46-test-damaged-alert"
     )
 }
 
@@ -97,6 +101,10 @@ const CP850_FIXTURE: &str = "workspace-cp850.zip";
 /// The demo archive cut off before its central directory, as an interrupted
 /// download leaves it, for the open-failure alert of scene 45.
 const INCOMPLETE_FIXTURE: &str = "Download.zip";
+/// The demo archive with one byte of a file's data changed, for the test
+/// alert of scene 46.
+const DAMAGED_FIXTURE: &str = "Damaged.zip";
+const DAMAGED_ENTRY: &str = "Documents/Guide.txt";
 /// Copy of the demo archive that the in-place Save scenes replace.
 const IN_PLACE_FIXTURE: &str = "workspace-save.zip";
 
@@ -309,6 +317,17 @@ fn capture(
         "derived_from": "workspace-demo.zip",
         "truncated_at_central_directory": cut,
         "sha256": file_sha256(&incomplete_fixture)?,
+    });
+    let damaged_fixture = directory.join(DAMAGED_FIXTURE);
+    let mut damaged = demo.clone();
+    let changed_byte = damage_entry(&mut damaged, DAMAGED_ENTRY.as_bytes())?;
+    fs::write(&damaged_fixture, &damaged)?;
+    evidence["damaged_fixture"] = json!({
+        "file": DAMAGED_FIXTURE,
+        "derived_from": "workspace-demo.zip",
+        "damaged_entry": DAMAGED_ENTRY,
+        "inverted_byte_offset": changed_byte,
+        "sha256": file_sha256(&damaged_fixture)?,
     });
     let filename_fixture = directory.join("filename-evidence.zip");
     let mut generate = Command::new(if cfg!(windows) { "python" } else { "python3" });
@@ -1605,6 +1624,9 @@ pub(super) fn validate_alert_state(value: &Value, scene: &str) -> Result<()> {
     if scene == "45-open-failure-alert" {
         return validate_open_failure_state(value);
     }
+    if scene == "46-test-damaged-alert" {
+        return validate_test_failure_state(value);
+    }
     if scene != "42-dark-discard-prompt" {
         return validate_edit_state(value, scene);
     }
@@ -1643,6 +1665,67 @@ fn validate_open_failure_state(value: &Value) -> Result<()> {
     } else {
         Err("the open-failure alert does not describe the cut-off download".into())
     }
+}
+
+/// Scene 46 tests the demo archive with one damaged file: the alert names
+/// it, carries the error icon, offers to select it and ends with OK.
+fn validate_test_failure_state(value: &Value) -> Result<()> {
+    let select = if value["os"] == "windows" {
+        "Select damaged entries"
+    } else {
+        "Select Damaged Entries"
+    };
+    let failure = &value["test_failure"];
+    if value["archive_open"] == true
+        && value["archive_name"] == DAMAGED_FIXTURE
+        && failure["question"] == format!("“{DAMAGED_FIXTURE}” has a damaged entry.").as_str()
+        && failure["detail"]
+            .as_str()
+            .is_some_and(|detail| detail.contains("incomplete or wrong"))
+        && failure["details"]
+            .as_str()
+            .is_some_and(|details| details.starts_with(&format!("{DAMAGED_ENTRY}: ")))
+        && failure["actions"] == json!([select])
+        && failure["kind"] == "error"
+        && failure["dismiss"] == "OK"
+        && value["workspace_status"]
+            .as_str()
+            .is_some_and(|status| status.contains("1 damaged entry"))
+    {
+        Ok(())
+    } else {
+        Err("the test alert does not report the damaged demo entry".into())
+    }
+}
+
+/// Invert one byte in the middle of `name`'s data, so its CRC no longer
+/// matches. Returns the byte's offset.
+fn damage_entry(bytes: &mut [u8], name: &[u8]) -> Result<usize> {
+    let header = (0..bytes.len().saturating_sub(30))
+        .find(|&offset| {
+            bytes[offset..].starts_with(b"PK\x03\x04")
+                && usize::from(u16::from_le_bytes([bytes[offset + 26], bytes[offset + 27]]))
+                    == name.len()
+                && bytes[offset + 30..].starts_with(name)
+        })
+        .ok_or("the demo fixture has no local header for the damaged entry")?;
+    let field = |at: usize| u16::from_le_bytes([bytes[header + at], bytes[header + at + 1]]);
+    let compressed = u32::from_le_bytes([
+        bytes[header + 18],
+        bytes[header + 19],
+        bytes[header + 20],
+        bytes[header + 21],
+    ]) as usize;
+    if compressed < 2 {
+        return Err("the damaged entry has no data to change".into());
+    }
+    let data = header + 30 + usize::from(field(26)) + usize::from(field(28));
+    let offset = data + compressed / 2;
+    let byte = bytes
+        .get_mut(offset)
+        .ok_or("the damaged entry's data is outside the fixture")?;
+    *byte ^= 0xff;
+    Ok(offset)
 }
 
 fn validate_file_panel(value: &Value, scene: &str) -> Result<u32> {
@@ -1899,6 +1982,7 @@ fn capture_mac_window(
                 | "06-discard-prompt"
                 | "42-dark-discard-prompt"
                 | "45-open-failure-alert"
+                | "46-test-damaged-alert"
                 | "07-save-panel"
                 | "14-listing-save-panel"
                 | "26-filename-conversion-save-panel"
@@ -2824,6 +2908,73 @@ mod tests {
                 "{pointer}"
             );
         }
+    }
+
+    #[test]
+    fn the_test_alert_must_report_the_damaged_entry_with_the_error_icon() {
+        let mut tested = scene();
+        tested["scene"] = json!("46-test-damaged-alert");
+        tested["archive_open"] = json!(true);
+        tested["archive_name"] = json!(DAMAGED_FIXTURE);
+        let select = if tested["os"] == "windows" {
+            "Select damaged entries"
+        } else {
+            "Select Damaged Entries"
+        };
+        tested["test_failure"] = json!({
+            "question": "“Damaged.zip” has a damaged entry.",
+            "detail": "9 other entries are intact. A file extracted from a damaged entry is incomplete or wrong.",
+            "actions": [select],
+            "details": "Documents/Guide.txt: the CRC32 does not match",
+            "kind": "error",
+            "dismiss": "OK",
+        });
+        tested["workspace_status"] = json!("Tested “Damaged.zip”: 1 damaged entry · 9 intact");
+        assert!(alert_scene("46-test-damaged-alert"));
+        assert!(validate_alert_state(&tested, "46-test-damaged-alert").is_ok());
+        for (pointer, value) in [
+            ("/test_failure/kind", json!("warning")),
+            ("/test_failure/dismiss", json!("Cancel")),
+            ("/test_failure/actions", json!([])),
+            ("/test_failure/details", json!("README.txt: damaged")),
+            (
+                "/workspace_status",
+                json!("Tested “Damaged.zip”: all 10 entries are intact."),
+            ),
+        ] {
+            let mut invalid = tested.clone();
+            *invalid.pointer_mut(pointer).unwrap() = value;
+            assert!(
+                validate_alert_state(&invalid, "46-test-damaged-alert").is_err(),
+                "{pointer}"
+            );
+        }
+    }
+
+    #[test]
+    fn the_damaged_fixture_changes_one_byte_of_the_named_entry() {
+        let mut zip = Vec::new();
+        for (name, data) in [
+            (&b"a.txt"[..], &b"alpha"[..]),
+            (b"Documents/Guide.txt", b"guide text"),
+        ] {
+            zip.extend_from_slice(b"PK\x03\x04");
+            zip.extend_from_slice(&[0; 14]);
+            zip.extend_from_slice(&(data.len() as u32).to_le_bytes());
+            zip.extend_from_slice(&(data.len() as u32).to_le_bytes());
+            zip.extend_from_slice(&(name.len() as u16).to_le_bytes());
+            zip.extend_from_slice(&0u16.to_le_bytes());
+            zip.extend_from_slice(name);
+            zip.extend_from_slice(data);
+        }
+        let original = zip.clone();
+        let offset = damage_entry(&mut zip, DAMAGED_ENTRY.as_bytes()).unwrap();
+        let differing: Vec<_> = (0..zip.len())
+            .filter(|&at| zip[at] != original[at])
+            .collect();
+        assert_eq!(differing, [offset]);
+        assert_eq!(original[offset], b"guide text"[5]);
+        assert!(damage_entry(&mut zip, b"missing.txt").is_err());
     }
 
     #[test]

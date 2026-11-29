@@ -22,6 +22,7 @@ mod preview_image;
 mod relocation;
 mod rename;
 mod row_menu;
+mod testing;
 pub mod typography;
 pub mod zenity;
 
@@ -33,8 +34,8 @@ pub use relocation::{MOVE_TO_TRASH, MoveTarget, Place};
 pub use row_menu::{ContextMenu, MenuCommand, MenuEntry};
 
 pub use lifecycle::{
-    AlertAction, NativeAlert, NativeAlertAnswer, NativeAlertFuture, NativeAlertPresenter,
-    answer_on_thread,
+    AlertAction, AlertKind, Dismiss, NativeAlert, NativeAlertAnswer, NativeAlertFuture,
+    NativeAlertPresenter, answer_on_thread,
 };
 
 #[cfg(feature = "native-capture")]
@@ -408,9 +409,14 @@ pub struct ArchiveWorkspace {
     native_alerts: Option<lifecycle::NativeAlertPresenter>,
     /// The alert about a file that did not open (#150).
     open_failure: Option<open_failure::Pending>,
+    /// File > Test Archive: the running test and the last result.
+    testing: testing::TestState,
     /// Scene 45 has opened its cut-off fixture.
     #[cfg(feature = "native-capture")]
     capture_open_failure_requested: bool,
+    /// Scene 46 has started its test.
+    #[cfg(feature = "native-capture")]
+    capture_test_requested: bool,
     style_initialized: bool,
     extraction: ExtractionDialog,
     extraction_defaults: extract_into::ExtractionDefaults,
@@ -557,8 +563,11 @@ impl ArchiveWorkspace {
             native_toolbar_attached: false,
             native_alerts: None,
             open_failure: None,
+            testing: testing::TestState::default(),
             #[cfg(feature = "native-capture")]
             capture_open_failure_requested: false,
+            #[cfg(feature = "native-capture")]
+            capture_test_requested: false,
             style_initialized: false,
             extraction: ExtractionDialog::default(),
             extraction_defaults: extract_into::ExtractionDefaults::default(),
@@ -683,7 +692,7 @@ impl ArchiveWorkspace {
                     .as_ref()
                     .is_some_and(|doc| doc.totals.entries != 0 || !dirty),
             can_extract_selected: can_extract && self.archive_selection_count() > 0,
-            can_test: false,
+            can_test: self.can_test(ready),
             can_preview: ready
                 && supports(ArchiveCapability::Preview)
                 && self
@@ -696,6 +705,7 @@ impl ArchiveWorkspace {
                     && !self.native_picker_pending()
                     && self.saving != Some(true)
                     && self.opening_file != Some(true)
+                    && self.testing.running != Some(true)
                     && !matches!(
                         self.extraction.state,
                         ExtractionState::Running {
@@ -935,9 +945,7 @@ impl ArchiveWorkspace {
             }
             WorkspaceCommand::ExtractAll => self.open_extraction(ExtractionScope::All),
             WorkspaceCommand::ExtractSelected => self.open_extraction(ExtractionScope::Selected),
-            WorkspaceCommand::TestArchive => {
-                self.error = Some("Archive testing is not available yet.".into());
-            }
+            WorkspaceCommand::TestArchive => self.start_test(context),
             WorkspaceCommand::PreviewSelected if self.toolbar_state().can_preview => {
                 self.show_inspector = true;
                 self.preview_selected(context);
@@ -1045,6 +1053,7 @@ impl ArchiveWorkspace {
     ) {
         self.service_transition_alert(parent, context);
         self.service_open_failure_alert(parent, context);
+        self.service_test_alert(parent, context);
         self.present_native_picker(parent, context);
         if self.open_with_chooser.is_some() {
             let window = parent.window_handle().ok().map(|handle| handle.as_raw());
@@ -1501,6 +1510,9 @@ impl ArchiveWorkspace {
                 if self.opening_file.take().is_some() {
                     self.status = "The worker stopped before reporting the file open.".into();
                 }
+                if self.testing.running.take().is_some() {
+                    self.status = "The worker stopped before the test finished.".into();
+                }
                 self.edit_pending = false;
                 self.rename_in_flight = None;
                 self.select_after_rename = None;
@@ -1535,6 +1547,7 @@ impl ArchiveWorkspace {
         let saving = self.saving.take().is_some();
         let opening_file = self.opening_file.take().is_some();
         let exporting_listing = self.exporting_listing.take().is_some();
+        let testing = self.testing.running.take().is_some();
         let preparing_listing = std::mem::take(&mut self.listing.preparing);
         let preparing_filenames = std::mem::take(&mut self.filename_review.preparing);
         let applying_filenames = std::mem::take(&mut self.filename_review.applying);
@@ -1721,6 +1734,8 @@ impl ArchiveWorkspace {
                 self.error =
                     (error != ArchiveError::Cancelled).then(|| native_path::archive_error(&error));
             }
+            Ok(Completed::Tested(report)) => self.finish_test(*report),
+            Err(error) if testing => self.test_failed(&error),
             Err(error) if exporting_listing => {
                 self.source_changed |= error == ArchiveError::SourceChanged;
                 self.status =
@@ -2067,6 +2082,9 @@ impl ArchiveWorkspace {
     }
 
     fn cancel(&mut self) {
+        if self.request_test_cancel() {
+            return;
+        }
         if self.filename_review.applying {
             if let Some(worker) = &mut self.worker {
                 worker.cancel();
@@ -2367,6 +2385,7 @@ impl ArchiveWorkspace {
             || self.filename_review.applying
             || self.relocating.is_some()
             || self.trash_request.is_some()
+            || self.testing.running.is_some()
     }
 
     fn workspace_idle(&self) -> bool {
@@ -2402,6 +2421,9 @@ impl ArchiveWorkspace {
             true
         } else if self.opening_file.is_some() {
             self.error = Some("Wait for the file open result, or request cancellation.".into());
+            true
+        } else if self.testing.running.is_some() {
+            self.error = Some("Wait for the test result, or request cancellation.".into());
             true
         } else {
             false
@@ -2701,6 +2723,14 @@ impl ArchiveWorkspace {
 
     fn apply_progress(&mut self, reply: ProgressReply) {
         if self.current != Some(reply.ticket) {
+            return;
+        }
+        if self.testing.running.is_some() {
+            self.show_test_progress(arcforge_core::archive::TestProgress {
+                entries_done: reply.progress.completed_entries as usize,
+                entries_total: reply.progress.total_entries as usize,
+                bytes_done: reply.progress.bytes_written,
+            });
             return;
         }
         if let ExtractionState::Running {
@@ -3446,6 +3476,19 @@ impl ArchiveWorkspace {
                 self.dispatch_command(WorkspaceCommand::MoveArchive(target), ui.ctx());
                 ui.close();
             }
+        }
+        ui.separator();
+        let test = if cfg!(windows) {
+            "Test archive"
+        } else {
+            "Test Archive"
+        };
+        if ui
+            .add_enabled(self.toolbar_state().can_test, egui::Button::new(test))
+            .clicked()
+        {
+            self.dispatch_command(WorkspaceCommand::TestArchive, ui.ctx());
+            ui.close();
         }
         ui.separator();
         ui.menu_button("View", |ui| self.view_menu(ui));
@@ -4463,6 +4506,11 @@ impl ArchiveWorkspace {
             inspector_property(ui, "Ratio", &size_ratio(size, packed));
             if let Some(totals) = totals {
                 inspector_property(ui, "Items", &totals.entries.to_string());
+            }
+            if totals.is_none()
+                && let Some(verdict) = self.test_verdict(entry.id)
+            {
+                inspector_property(ui, "Test", &testing::verdict_text(verdict));
             }
             ui.add_space(10.0);
             let issue = matches!(

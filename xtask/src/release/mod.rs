@@ -670,12 +670,14 @@ fn validate_smoke_output(index: usize, stdout: &[u8]) -> Result<()> {
             let entries = &report["entries"];
             if value["kind"] != "test"
                 || report["whole_archive"] != true
+                || report["outcome"] != "verified"
+                || report["verified"] != 2
                 || report["bytes_verified"] != SMOKE_EXTRACT_BYTES
                 || entries.as_array().map(Vec::len) != Some(2)
                 || entries[0]["entry_id"] != 0
                 || entries[1]["entry_id"] != 1
-                || entries[0]["crc32_verified"] != true
-                || entries[1]["crc32_verified"] != true
+                || entries[0]["result"] != "verified"
+                || entries[1]["result"] != "verified"
             {
                 return Err("unpacked CLI did not verify both fixture entries".into());
             }
@@ -689,7 +691,7 @@ fn validate_smoke_output(index: usize, stdout: &[u8]) -> Result<()> {
                 || entries.as_array().map(Vec::len) != Some(1)
                 || entries[0]["entry_id"] != 0
                 || entries[0]["sha256"] != SMOKE_SHA256
-                || entries[0]["crc32_verified"] != true
+                || entries[0]["result"] != "verified"
             {
                 return Err("unpacked CLI did not hash and verify the Stored entry".into());
             }

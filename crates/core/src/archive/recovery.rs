@@ -12,7 +12,7 @@ use std::fs::File;
 use std::io::{Read, Seek, SeekFrom, Write};
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex, PoisonError};
-use std::time::{Instant, SystemTime};
+use std::time::{Duration, Instant, SystemTime};
 
 use flate2::read::DeflateDecoder;
 use sha2::{Digest, Sha256};
@@ -29,8 +29,17 @@ use super::{
 const LOCAL: &[u8; 4] = b"PK\x03\x04";
 const DESCRIPTOR: &[u8; 4] = b"PK\x07\x08";
 const CHUNK: usize = 64 * 1024;
+/// The first window the descriptor search reads; it doubles up to
+/// [`CHUNK`], so a small entry costs a small read.
+const FIRST_WINDOW: usize = 512;
+/// The slowest rate a scan is given time for, as a slow disk or network
+/// share reads.
+const SCAN_BYTES_PER_SECOND: u64 = 32 * 1024 * 1024;
 
 /// The warning every recovered entry carries.
+/// The format ID of a listing recovered by Scan for Entries.
+pub const RECOVERED_FORMAT: &str = "zip-recovered";
+
 pub const RECOVERED: &str =
     "Recovered from its local header; the archive's directory does not confirm it.";
 
@@ -92,9 +101,15 @@ impl Stamp {
 }
 
 /// List the entries of the ZIP at `path` from its local headers. Never
-/// writes; reads at most `limits.max_read_bytes`, keeps at most
-/// `limits.max_metadata_bytes` of headers, names and extras, and stops at
-/// `limits.max_entries` or the time limit, saying so in a warning.
+/// writes; keeps at most `limits.max_metadata_bytes` of headers, names and
+/// extras, and stops at `limits.max_entries` or a read or time limit,
+/// saying so in a warning.
+///
+/// An entry that records its sizes after its data is found by reading that
+/// data, so a scan may read the whole file, where opening reads only the
+/// directory. Its read limit is `limits.max_read_bytes` plus twice the
+/// file's length, and its time limit `limits.operation_timeout` plus one
+/// second for every 32 MiB.
 pub fn scan_entries(
     path: &Path,
     policy: &FilenamePolicy,
@@ -158,14 +173,14 @@ fn counted(count: usize) -> String {
     }
 }
 
-/// A read-only format: list, inspect, preview and extract.
+/// A read-only format: list, inspect, preview, extract, test and hash.
 fn descriptor() -> ProviderDescriptor {
     let codecs = vec!["stored".to_owned(), "deflate".to_owned()];
     ProviderDescriptor {
         id: "zip-scan".into(),
         version: env!("CARGO_PKG_VERSION").into(),
         variants: vec![FormatCapabilities {
-            id: "zip-recovered".into(),
+            id: RECOVERED_FORMAT.into(),
             label: "ZIP (recovered entries)".into(),
             extension: "zip".into(),
             operations: vec![
@@ -173,6 +188,8 @@ fn descriptor() -> ProviderDescriptor {
                 ArchiveCapability::Info,
                 ArchiveCapability::Preview,
                 ArchiveCapability::Extract,
+                ArchiveCapability::Test,
+                ArchiveCapability::Hash,
             ],
             preview_compression: codecs.clone(),
             extraction_compression: codecs,
@@ -189,11 +206,15 @@ fn scan(
     limits: &ArchiveLimits,
     cancel: &CancellationToken,
 ) -> Result<Scan, ArchiveError> {
-    let deadline = Instant::now() + limits.operation_timeout;
+    let deadline = Instant::now()
+        + limits.operation_timeout
+        + Duration::from_secs(length / SCAN_BYTES_PER_SECOND);
     let mut reader = ScanReader {
         file,
         length,
-        budget: limits.max_read_bytes,
+        budget: limits
+            .max_read_bytes
+            .saturating_add(length.saturating_mul(2)),
         deadline,
         cancel,
     };
@@ -457,43 +478,157 @@ fn descriptor_length_at(
     Ok(4 + sizes)
 }
 
-/// Find the data descriptor of an entry whose header leaves its sizes to it:
-/// a descriptor signature whose compressed size matches its distance from
-/// the data. Returns the compressed size, size and CRC.
+/// Find the data descriptor of an entry whose header leaves its sizes to it,
+/// and return its compressed size, size and CRC. A signed descriptor is a
+/// `PK\x07\x08` record whose compressed size matches its distance from the
+/// data. APPNOTE 4.3.9 also allows the record without its signature; one
+/// counts only when the next ZIP record or the end of the file follows it
+/// and the data it closes decodes to its size and CRC, since nothing else
+/// marks it.
 fn find_descriptor(
     reader: &mut ScanReader<'_>,
     record: &Recovered,
     zip64: bool,
 ) -> Result<Option<(u64, u64, u32)>, ArchiveError> {
     let length = reader.length;
-    let record_length: u64 = if zip64 { 24 } else { 16 };
+    let sizes: usize = if zip64 { 16 } else { 8 };
+    // An unsigned record and the signature after it are as long as a
+    // signed record.
+    let unsigned = 4 + sizes;
+    let record_length = 4 + unsigned;
+    let fields = |bytes: &[u8]| -> (u64, u64, u32) {
+        let crc32 = u32_at(bytes, 0);
+        if zip64 {
+            (u64_at(bytes, 4), u64_at(bytes, 12), crc32)
+        } else {
+            (
+                u64::from(u32_at(bytes, 4)),
+                u64::from(u32_at(bytes, 8)),
+                crc32,
+            )
+        }
+    };
     let mut position = record.data_start;
-    let mut window = vec![0; CHUNK + 24];
-    while position + record_length <= length {
-        let available =
-            usize::try_from((length - position).min(window.len() as u64)).unwrap_or(window.len());
+    let mut window = vec![0; CHUNK + record_length];
+    let mut size = FIRST_WINDOW;
+    while position + unsigned as u64 <= length {
+        let span = size + record_length;
+        let available = usize::try_from((length - position).min(span as u64)).unwrap_or(span);
         reader.read(position, &mut window[..available])?;
+        let at_end = position + available as u64 == length;
         let mut index = 0;
-        while index + record_length as usize <= available {
-            if &window[index..index + 4] == DESCRIPTOR {
-                let at = position + index as u64;
-                let fields = &window[index + 4..];
-                let crc32 = u32_at(fields, 0);
-                let (compressed, size) = if zip64 {
-                    (u64_at(fields, 4), u64_at(fields, 12))
-                } else {
-                    (u64::from(u32_at(fields, 4)), u64::from(u32_at(fields, 8)))
-                };
-                if at - record.data_start == compressed {
+        while index + unsigned <= available {
+            let at = position + index as u64;
+            let distance = at - record.data_start;
+            let rest = &window[index..available];
+            if rest.len() >= record_length && &rest[..4] == DESCRIPTOR {
+                let (compressed, size, crc32) = fields(&rest[4..]);
+                if compressed == distance {
                     return Ok(Some((compressed, size, crc32)));
                 }
             }
+            let (compressed, size, crc32) = fields(rest);
+            let follows = if rest.len() >= record_length {
+                ZIP_RECORDS.contains(&&rest[unsigned..record_length])
+            } else {
+                at_end && rest.len() == unsigned
+            };
+            if compressed == distance && follows && data_matches(reader, record, at, size, crc32)? {
+                return Ok(Some((compressed, size, crc32)));
+            }
             index += 1;
         }
+        if at_end {
+            break;
+        }
         // Step back so a record across the boundary is seen whole.
-        position += (available as u64).saturating_sub(record_length).max(1);
+        position += (available as u64)
+            .saturating_sub(record_length as u64)
+            .max(1);
+        size = (size * 2).min(CHUNK);
     }
     Ok(None)
+}
+
+/// The records that may follow an entry: another entry, the central
+/// directory, or the ZIP64 or classic end of the directory.
+const ZIP_RECORDS: [&[u8]; 4] = [b"PK\x03\x04", b"PK\x01\x02", b"PK\x06\x06", b"PK\x05\x06"];
+
+/// Whether the entry's data up to `end` decodes to `size` bytes with
+/// `crc32`. An entry ArcForge cannot decode (encrypted, or another method)
+/// cannot vouch for its record, which is then taken as it is; reading the
+/// entry checks it again.
+fn data_matches(
+    reader: &mut ScanReader<'_>,
+    record: &Recovered,
+    end: u64,
+    size: u64,
+    crc32: u32,
+) -> Result<bool, ArchiveError> {
+    if record.encrypted() || !matches!(record.method, 0 | 8) {
+        return Ok(true);
+    }
+    let mut range = RangeReader {
+        reader,
+        position: record.data_start,
+        end,
+        error: None,
+    };
+    let decoded = if record.method == 8 {
+        hash_until(&mut DeflateDecoder::new(&mut range), size)
+    } else {
+        hash_until(&mut range, size)
+    };
+    if let Some(error) = range.error {
+        return Err(error);
+    }
+    Ok(decoded == Some((size, crc32)))
+}
+
+/// The length and CRC of what `input` yields, or None when it is damaged or
+/// longer than `limit`.
+fn hash_until(input: &mut dyn Read, limit: u64) -> Option<(u64, u32)> {
+    let mut hasher = crc32fast::Hasher::new();
+    let mut length = 0_u64;
+    let mut chunk = vec![0; CHUNK];
+    loop {
+        let count = input.read(&mut chunk).ok()?;
+        if count == 0 {
+            return Some((length, hasher.finalize()));
+        }
+        length += count as u64;
+        if length > limit {
+            return None;
+        }
+        hasher.update(&chunk[..count]);
+    }
+}
+
+/// A byte range of the scanned file, read through the scan's limits. The
+/// first limit or read error is kept for the caller.
+struct RangeReader<'a, 'b> {
+    reader: &'a mut ScanReader<'b>,
+    position: u64,
+    end: u64,
+    error: Option<ArchiveError>,
+}
+
+impl Read for RangeReader<'_, '_> {
+    fn read(&mut self, buffer: &mut [u8]) -> std::io::Result<usize> {
+        let count = usize::try_from(self.end - self.position)
+            .unwrap_or(usize::MAX)
+            .min(buffer.len())
+            .min(CHUNK);
+        if count == 0 {
+            return Ok(0);
+        }
+        if let Err(error) = self.reader.read(self.position, &mut buffer[..count]) {
+            self.error = Some(error);
+            return Err(std::io::Error::other("the scan stopped"));
+        }
+        self.position += count as u64;
+        Ok(count)
+    }
 }
 
 fn read_at(

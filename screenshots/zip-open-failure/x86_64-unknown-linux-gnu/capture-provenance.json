@@ -1,0 +1,99 @@
+{
+  "target": "x86_64-unknown-linux-gnu",
+  "source_commit": "d4af845162531c93a06594b9dee03fb1dbfd12e0",
+  "github_actions_run": 46301706067,
+  "source_dirty": false,
+  "capture_run_sha256": "483b5c64183cf0349dc6731e3a71c170e539db85ad127288c9f48c87bfc644a0",
+  "runtime": {
+    "architecture": "x86_64",
+    "environment": {
+      "ARCFORGE_CAPTURE_DISPLAY": "Xvfb X11; Openbox; isolated D-Bus; GTK XDG FileChooser portal; Mesa software OpenGL",
+      "DISPLAY": ":99",
+      "GITHUB_ACTIONS": "true",
+      "GITHUB_RUN_ATTEMPT": "1",
+      "GITHUB_RUN_ID": "46301706067",
+      "GITHUB_SHA": "d4af845162531c93a06594b9dee03fb1dbfd12e0",
+      "ImageOS": "ubuntu24",
+      "ImageVersion": "20261122.23.1",
+      "LIBGL_ALWAYS_SOFTWARE": "1",
+      "RUNNER_ARCH": "X64",
+      "RUNNER_OS": "Linux"
+    },
+    "os": "linux",
+    "os_version": "Linux runnervm0j63q 7.0.0-1020-azure #21~24.04.2-Ubuntu SMP PREEMPT Tue Nov 10 01:36:36 UTC 2026 x86_64 x86_64 x86_64 GNU/Linux",
+    "renderer": "production Glow backend; no offscreen or alternate renderer",
+    "window": "actual native eframe window with shared platform::native_options"
+  },
+  "build": {
+    "command": [
+      "cargo",
+      "build",
+      "--locked",
+      "--target",
+      "x86_64-unknown-linux-gnu",
+      "-p",
+      "arcforge",
+      "--features",
+      "native-capture"
+    ],
+    "feature": "native-capture",
+    "profile": "debug",
+    "release_bundle": false
+  },
+  "binary_sha256": "b70965b8e7bb88eaf9044fb4199d34c2a653411e1b5e8221e4b30f167520b0a2",
+  "fixture": {
+    "file": "workspace-demo.zip",
+    "generator": "scripts/generate_ui_fixture.py --images",
+    "generator_sha256": "f08427b3389702f953b7bbf84c14dc37dfe1a82b982864f3897ac7290a157aec",
+    "original_content": true,
+    "sha256": "eef9fd6de48a3e465ab99dae9cdb5df13353e25056fe9365584d9e722d0da70e",
+    "unchanged_after_capture": true
+  },
+  "incomplete_fixture": {
+    "derived_from": "workspace-demo.zip",
+    "file": "Download.zip",
+    "sha256": "753e8c692f4cb3a1cd19726fd30ee32f978d1fe7a685121246a16a09a5f54b1a",
+    "truncated_at_central_directory": 3134
+  },
+  "scenes": [
+    {
+      "file": "01-incomplete-download-alert.png",
+      "scene": "45-open-failure-alert",
+      "metadata_sha256": "99561e25800350646a66b1ca7a45f4fe426838af08596f145b6e7dfcd9c4e607",
+      "sha256": "89e3845cad862a632591e583558c5608eb0f90006ff4cbba7d0d3d9f34db4ad7",
+      "process_id": 6544,
+      "capture_api": "X11 XGetImage of visible Openbox frame bounds; Pillow PNG encoding",
+      "capture_kind": "native-window",
+      "native_window_chrome": true,
+      "window_role": "alert",
+      "dialog_backend": "zenity",
+      "title": "“Download.zip” is incomplete.",
+      "window_class": "zenity / zenity",
+      "ownership_verified": true,
+      "parent_process_verified": true,
+      "cancellation": {
+        "closure_observation": "destroyed",
+        "method": "WM_DELETE_WINDOW",
+        "window_closed": true
+      },
+      "pixel_dimensions": [
+        560,
+        236
+      ],
+      "archive_open": false,
+      "archive_name": "Download.zip",
+      "open_failure": {
+        "actions": [
+          "Scan for Entries",
+          "Show in Folder"
+        ],
+        "detail": "The end of this ZIP archive is missing, which usually means its download or copy did not finish. Download or copy it again, or scan it for the entries that are there.",
+        "details": true,
+        "question": "“Download.zip” is incomplete."
+      },
+      "workspace_status": "“Download.zip” is incomplete.",
+      "workspace_error": "The end of this ZIP archive is missing, which usually means its download or copy did not finish. Download or copy it again, or scan it for the entries that are there. Technical detail: unsupported archive operation: requires a ZIP EOCD ending at EOF; trailing data is not supported",
+      "theme": "light"
+    }
+  ]
+}

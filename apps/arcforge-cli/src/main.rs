@@ -9,13 +9,13 @@ use arcforge_core::archive::{
     CancellationToken, CommentChoice, ConflictChoice, EntryId, ExtractionLimits, ExtractionOptions,
     ExtractionPreview, ExtractionReport, ExtractionSelection, ExtractionStatus, FilenameChoice,
     FilenameEncoding, FilenamePolicy, InputAction, InputLimits, InputPlan, InputRequest,
-    IntegrityFailure, IntegrityMode, ListingFormat, ListingLimits, ListingRequest, ListingScope,
-    MAX_ARCHIVE_COMMENT_BYTES, NameCandidateId, NameState, NewFolders, OutputAction, Placement,
-    PlanSummary, Publication, RenameTarget, SaveTarget, StagedFiles, StreamLimits, UpdateMode,
-    archive_properties, diagnose_open, entry_properties, escape_display, export_listing,
-    extract_archive_with, inspect_archive, open_archive, plan_copy, plan_inputs, plan_move,
-    plan_new_folder, plan_rename, preview_entry, preview_extraction, save_archive, scan_entries,
-    supports_zip_removal,
+    IntegrityMode, ListedChecksum, ListingFormat, ListingLimits, ListingRequest, ListingScope,
+    MAX_ARCHIVE_COMMENT_BYTES, MAX_LIST_BYTES, NameCandidateId, NameState, NewFolders,
+    OutputAction, Placement, PlanSummary, Publication, RenameTarget, SaveTarget, StagedFiles,
+    StreamLimits, UpdateMode, archive_properties, diagnose_open, entry_properties, escape_display,
+    export_listing, extract_archive_with, open_archive, parse_checksum_list, plan_copy,
+    plan_inputs, plan_move, plan_new_folder, plan_rename, preview_entry, preview_extraction,
+    save_archive, scan_entries, supports_zip_removal,
 };
 use arcforge_core::{
     ArchiveOperation, Availability, Command, CommandError, CommandResult, diagnostics, execute,
@@ -48,8 +48,9 @@ Usage: arcforge-cli <command> [arguments]
   comment ZIP (--text TEXT | --text-file FILE | --clear) (--output ZIP | --in-place)
   update ZIP PATH... [--to FOLDER] [--mode MODE] (--output ZIP | --in-place | --dry-run)
                              Add or replace files and folders from disk, or synchronize
-  test ZIP [--entry ID]       Verify all or selected entries by fully reading their data
-  hash ZIP --entry ID         Compute SHA-256 over an entry's uncompressed bytes
+  test ZIP [--entry ID]...   Read all or selected entries and report each one
+  hash ZIP [--entry ID]...   Print a sha256sum list of all or selected files' contents
+  hash ZIP --check FILE      Check a sha256sum list against the archive's files
 
 Options:
   -h, --help                 Show this help
@@ -66,6 +67,7 @@ Options:
   --entry ID                 Select a record; repeat for info, export-listing,
                              filename-preview, convert-filenames, extract, delete, test or hash
   --expect SHA256            Verify the expected digest (hash of one entry)
+  --check FILE               sha256sum list to check against the archive (hash)
   --folder PATH              Rename, move or copy this folder and all its descendants;
                              repeat for move and copy
   --name BASENAME            New file or folder name within its current parent,
@@ -97,7 +99,8 @@ Options:
   --in-place                 Atomically replace the source ZIP instead of writing --output
   --max-bytes BYTES          Preview limit: 1..1048576 (default 262144)
   --scan-entries             Read entries from their local headers when the ZIP's end or
-                             directory is missing or damaged (list, info, preview, extract)
+                             directory is missing or damaged (list, info, preview, extract,
+                             test, hash)
   --                         End options; use before an option-like archive path
 
 Entry IDs are central-directory ordinals scoped to a snapshot, never filenames.
@@ -119,11 +122,19 @@ copy before it takes the old name. Keep newer compares modification times and
 skips when the archive time zone is unknown. Failure retains created files and
 reports the incomplete entry. Delete uses exact entry IDs, including for directory records,
 and checks each retained payload before publishing the new ZIP.
+Test reads every selected entry to its end and checks its size and CRC32; it goes on
+past damaged entries. hash digests uncompressed file contents, not the ZIP file; use
+sha256sum on the ZIP itself for that. A digest identifies bytes, not who made them.
+test and hash print their report to stdout whatever the outcome.
 
 Exit codes: 0 success, 1 output error, 2 invalid usage, 3 operation not implemented,
 4 archive operation failed or cancelled. A file that does not open exits with
 5 empty, 6 not an archive, 7 a format this build does not read, 8 incomplete
 (--scan-entries may list it) or 9 damaged (--scan-entries may list it).
+test and hash exit with 10 when an entry is damaged or a digest differs, 11 when
+nothing is damaged but some entries could not be checked (encrypted, unsupported,
+missing from the archive, or a listing from --scan-entries, which no directory
+confirms), and 12 when a limit stopped them first.
 No interactive prompts or stdin reads.
 ";
 
@@ -259,6 +270,8 @@ struct ArchiveOptions {
     limits: ArchiveLimits,
     format: ListingFormat,
     expected_sha256: Option<String>,
+    /// The sha256sum list `hash --check` verifies.
+    checksums: Option<Vec<ListedChecksum>>,
     filename_profile: Option<PathBuf>,
     comment_choice: CommentChoice,
     dry_run: bool,
@@ -299,6 +312,7 @@ fn archive_options(
     let mut dry_run = false;
     let mut archive_comment = None;
     let mut comment_file = None;
+    let mut checksum_file = None;
     let mut in_place = false;
     let mut overwrite = false;
     let mut extraction = ExtractionOptions::default();
@@ -404,6 +418,7 @@ fn archive_options(
                     | "--comment-encoding"
                     | "--text"
                     | "--text-file"
+                    | "--check"
                     | "--into"
                     | "--if-exists"
                     | "--folders"
@@ -424,6 +439,13 @@ fn archive_options(
                 // Read after every argument is validated, so a misplaced
                 // option never waits on a terminal or a pipe.
                 comment_file = Some(PathBuf::from(value));
+                continue;
+            }
+            if option == "--check" {
+                if value.is_empty() {
+                    return Err("--check path must not be empty".into());
+                }
+                checksum_file = Some(PathBuf::from(value));
                 continue;
             }
             if matches!(option, "--output" | "--filename-profile" | "--into") {
@@ -635,6 +657,9 @@ fn archive_options(
     if expected_sha256.is_some() && (operation != ArchiveOperation::Hash || entries.len() != 1) {
         return Err("--expect requires hash with exactly one --entry ID".into());
     }
+    if checksum_file.is_some() && (operation != ArchiveOperation::Hash || !entries.is_empty()) {
+        return Err("--check requires hash without --entry or --expect".into());
+    }
     match operation {
         ArchiveOperation::Preview if entries.len() != 1 => {
             return Err("preview requires exactly one --entry ID".into());
@@ -679,9 +704,6 @@ fn archive_options(
         }
         ArchiveOperation::ExportListing if output.is_none() => {
             return Err("export-listing requires --output with a new file path".into());
-        }
-        ArchiveOperation::Hash if entries.is_empty() => {
-            return Err("hash requires at least one --entry ID".into());
         }
         ArchiveOperation::Rename => {
             let single_entry = entries.len() == 1 && folders.is_empty();
@@ -777,9 +799,13 @@ fn archive_options(
                 | ArchiveOperation::Info
                 | ArchiveOperation::Preview
                 | ArchiveOperation::Extract
+                | ArchiveOperation::Test
+                | ArchiveOperation::Hash
         )
     {
-        return Err("--scan-entries is a list, info, preview and extract option".into());
+        return Err(
+            "--scan-entries is a list, info, preview, extract, test and hash option".into(),
+        );
     }
     if seen.contains("--parent") && operation != ArchiveOperation::NewFolder {
         return Err("--parent is a new-folder option".into());
@@ -849,6 +875,9 @@ fn archive_options(
     if let Some(file) = comment_file {
         archive_comment = Some(read_comment_file(&file)?);
     }
+    let checksums = checksum_file
+        .map(|file| read_checksum_file(&file))
+        .transpose()?;
     Ok(ArchiveOptions {
         path,
         json,
@@ -863,6 +892,7 @@ fn archive_options(
         limits,
         format,
         expected_sha256,
+        checksums,
         filename_profile,
         comment_choice,
         dry_run,
@@ -1058,6 +1088,16 @@ fn conflict_choice(value: &str) -> Result<ConflictChoice, String> {
 }
 
 /// Read a comment file without loading more than the end record can hold.
+fn read_checksum_file(path: &Path) -> Result<Vec<ListedChecksum>, String> {
+    use std::io::Read;
+    let mut bytes = Vec::new();
+    std::fs::File::open(path)
+        .and_then(|file| file.take(MAX_LIST_BYTES as u64 + 1).read_to_end(&mut bytes))
+        .map_err(|error| format!("could not read --check: {error}"))?;
+    let text = String::from_utf8(bytes).map_err(|_| "--check must be a UTF-8 text file")?;
+    parse_checksum_list(&text).map_err(|error| format!("--check {}: {error}", path.display()))
+}
+
 fn read_comment_file(path: &Path) -> Result<String, String> {
     use std::io::Read;
     let mut bytes = Vec::new();
@@ -1309,21 +1349,26 @@ fn archive_operation(
             &cancel,
             options.json,
         ),
-        ArchiveOperation::Test | ArchiveOperation::Hash => {
-            let mode = if operation == ArchiveOperation::Test {
+        ArchiveOperation::Hash if options.checksums.is_some() => integrity::check(
+            &snapshot,
+            options.checksums.as_deref().unwrap_or_default(),
+            &cancel,
+            options.json,
+            stdout,
+        ),
+        ArchiveOperation::Test | ArchiveOperation::Hash => integrity::report(
+            &snapshot,
+            &options.entries.into_iter().collect(),
+            if operation == ArchiveOperation::Test {
                 IntegrityMode::Test
             } else {
                 IntegrityMode::Sha256
-            };
-            integrity_output(
-                &snapshot,
-                &options.entries.into_iter().collect(),
-                mode,
-                options.expected_sha256.as_deref(),
-                &cancel,
-                options.json,
-            )
-        }
+            },
+            options.expected_sha256.as_deref(),
+            &cancel,
+            options.json,
+            stdout,
+        ),
         ArchiveOperation::Extract => {
             let selection = if options.entries.is_empty() {
                 ExtractionSelection::All
@@ -1624,130 +1669,6 @@ fn archive_operation(
             }
         }
         _ => command_error(CommandError::NotImplemented(operation.name())),
-    }
-}
-
-fn integrity_output(
-    snapshot: &ArchiveSnapshot,
-    selected: &BTreeSet<EntryId>,
-    mode: IntegrityMode,
-    expected_sha256: Option<&str>,
-    cancel: &CancellationToken,
-    json: bool,
-) -> Output {
-    let report = match inspect_archive(
-        snapshot,
-        selected,
-        mode,
-        &StreamLimits::default(),
-        cancel,
-        &mut |_| {},
-    ) {
-        Ok(report) => report,
-        Err(failure) => return integrity_failure(snapshot, failure, json),
-    };
-    if let Some(expected) = expected_sha256 {
-        let entry = &report.entries[0];
-        let actual = entry
-            .sha256
-            .as_deref()
-            .expect("selected entry has a digest");
-        if actual != expected {
-            return integrity_failure(
-                snapshot,
-                IntegrityFailure {
-                    entry_id: Some(entry.entry_id),
-                    entries_completed: report.entries.len(),
-                    error: ArchiveError::HashMismatch {
-                        entry_id: entry.entry_id,
-                        expected_sha256: expected.into(),
-                        actual_sha256: actual.into(),
-                    },
-                },
-                json,
-            );
-        }
-    }
-    if json {
-        let mut data = serde_json::json!({
-            "snapshot_id": snapshot.id,
-            "metadata_revision": snapshot.metadata_revision,
-            "report": report,
-        });
-        let kind = match mode {
-            IntegrityMode::Test => "test",
-            IntegrityMode::Sha256 => {
-                data["algorithm"] = "sha256".into();
-                data["byte_domain"] = "uncompressed_entry".into();
-                if let Some(expected) = expected_sha256 {
-                    data["expected_sha256"] = expected.into();
-                    data["matches_expected"] = true.into();
-                }
-                "hash"
-            }
-        };
-        return json_output(&serde_json::json!({"kind": kind, "data": data}));
-    }
-    let mut text = format!(
-        "Snapshot: {}\nMetadata revision: {}\n",
-        snapshot.id, snapshot.metadata_revision,
-    );
-    use std::fmt::Write as _;
-    match mode {
-        IntegrityMode::Test => {
-            let scope = if report.whole_archive {
-                "archive"
-            } else {
-                "selection"
-            };
-            let _ = writeln!(
-                text,
-                "Verified {scope} ({} entries, {} bytes).",
-                report.entries.len(),
-                report.bytes_verified
-            );
-        }
-        IntegrityMode::Sha256 => {
-            text.push_str("SHA-256 (uncompressed entry bytes)\tEntry ID\n");
-            for entry in report.entries {
-                let digest = entry.sha256.expect("checked entry has a digest");
-                let _ = writeln!(text, "{digest}\t{}", entry.entry_id);
-            }
-            if expected_sha256.is_some() {
-                text.push_str("SHA-256 matches the expected digest.\n");
-            }
-        }
-    }
-    Output { code: 0, text }
-}
-
-fn integrity_failure(snapshot: &ArchiveSnapshot, failure: IntegrityFailure, json: bool) -> Output {
-    if json {
-        return Output {
-            code: 4,
-            text: format!(
-                "{}\n",
-                serde_json::json!({"kind":"error","data":{
-                    "exit_code":4,
-                    "error":failure.error,
-                    "entry_id":failure.entry_id,
-                    "entries_completed":failure.entries_completed,
-                    "snapshot_id":snapshot.id,
-                    "metadata_revision":snapshot.metadata_revision,
-                }})
-            ),
-        };
-    }
-    let location = failure
-        .entry_id
-        .map_or_else(String::new, |id| format!(" at entry {id}"));
-    Output {
-        code: 4,
-        text: format!(
-            "arcforge-cli: check failed{location} after reading {} entries. {}\n",
-            failure.entries_completed,
-            escape_display(&failure.error.to_string()),
-        ),
     }
 }
 
@@ -2295,6 +2216,7 @@ mod tests {
     }
 }
 mod filename_commands;
+mod integrity;
 mod listing_csv;
 
 /// `copy`: stage copies of the selected files and folders in `--to` and save.

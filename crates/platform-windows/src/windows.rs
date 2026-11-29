@@ -9,8 +9,9 @@
 
 use windows_sys::Win32::Foundation::HWND;
 use windows_sys::Win32::UI::Controls::{
-    TASKDIALOG_BUTTON, TASKDIALOGCONFIG, TASKDIALOGCONFIG_0, TASKDIALOGCONFIG_1, TD_WARNING_ICON,
-    TDF_ALLOW_DIALOG_CANCELLATION, TDF_POSITION_RELATIVE_TO_WINDOW, TaskDialogIndirect,
+    TASKDIALOG_BUTTON, TASKDIALOGCONFIG, TASKDIALOGCONFIG_0, TASKDIALOGCONFIG_1, TD_ERROR_ICON,
+    TD_WARNING_ICON, TDF_ALLOW_DIALOG_CANCELLATION, TDF_POSITION_RELATIVE_TO_WINDOW,
+    TaskDialogIndirect,
 };
 use windows_sys::Win32::UI::WindowsAndMessaging::IDCANCEL;
 use windows_sys::core::BOOL;
@@ -38,8 +39,8 @@ use windows_sys::core::PCSTR;
 use std::cell::{Cell, RefCell};
 
 use super::{
-    Alert, Answer, Application, MenuAppearance, MenuItem, MenuRequest, OwnerWindow, lines,
-    menu_texts, positions, radio_groups_at,
+    Alert, AlertIcon, Answer, Application, MenuAppearance, MenuItem, MenuRequest, OwnerWindow,
+    lines, menu_texts, positions, radio_groups_at,
 };
 
 thread_local! {
@@ -359,10 +360,10 @@ pub(super) fn show_alert(alert: &Alert, owner: Option<OwnerWindow>) -> Answer {
         dwCommonButtons: 0,
         pszWindowTitle: caption.as_ptr(),
         Anonymous1: TASKDIALOGCONFIG_0 {
-            pszMainIcon: if alert.warning {
-                TD_WARNING_ICON
-            } else {
-                std::ptr::null()
+            pszMainIcon: match alert.icon {
+                AlertIcon::None => std::ptr::null(),
+                AlertIcon::Warning => TD_WARNING_ICON,
+                AlertIcon::Error => TD_ERROR_ICON,
             },
         },
         pszMainInstruction: instruction.as_ptr(),

@@ -77,9 +77,27 @@ When a file does not open, ArcForge reads its first and last bytes to say why, w
 
 **Open in Default App** goes by what the file contains, not by its name. A PDF named “report.zip” would otherwise go back to the archiver its extension points at, possibly ArcForge itself. ArcForge asks the platform for the applications of the detected type (Launch Services on macOS, the shell's handlers on Windows, the XDG MIME database on Linux, as Open With does), passes over ArcForge, and opens the file with the default one. It is offered for documents, images, audio, text and the archive formats ArcForge does not read, and never for programs, installer packages (XAR, RPM, Debian), disk images, databases, web pages or older Office files, which share their format with installers.
 
-Show in Finder is **Open file location** on Windows and **Show in Folder** on Linux; Windows writes the other buttons in sentence case. Every alert ends with Cancel. When nothing but Cancel would be left, for example in a build without a file manager hand-off, there is no alert, and the window says the same. The status bar repeats the question, and the error bar keeps the technical reason for a bug report; on Windows it is also under the task dialog's **See details**. A helper for more formats (#144) and Test (#45) are not offered yet.
+Show in Finder is **Open file location** on Windows and **Show in Folder** on Linux; Windows writes the other buttons in sentence case. Every alert ends with Cancel. When nothing but Cancel would be left, for example in a build without a file manager hand-off, there is no alert, and the window says the same. The status bar repeats the question, and the error bar keeps the technical reason for a bug report; on Windows it is also under the task dialog's **See details**. A helper for more formats (#144) is not offered yet.
 
-**Scan for Entries** reads the entries from the local header in front of each one, starting at the beginning of the file. It stops at the central directory, at the first byte that is not a header, or at a limit, and the window says where. It never writes to the file. The listing is read-only: it can be browsed, previewed and extracted, but not edited or saved. Every entry carries the warning that it was recovered from its local header and that the archive's directory does not confirm it. Stored and Deflate entries that are not encrypted are read, and each is checked against its size and CRC as it is read; an entry cut off by the end of the file is listed but cannot be read. Names, sizes and dates come from the local headers, sizes stored after the data come from the entry's data descriptor, and links and Unix permissions, which only the directory records, are not restored. The scan uses the same entry, read and time limits as opening an archive, and the reads stop if the file changes.
+**Scan for Entries** reads the entries from the local header in front of each one, starting at the beginning of the file. It stops at the central directory, at the first byte that is not a header, or at a limit, and the window says where. It never writes to the file. The listing is read-only: it can be browsed, previewed, tested and extracted, but not edited or saved. Every entry carries the warning that it was recovered from its local header and that the archive's directory does not confirm it. Stored and Deflate entries that are not encrypted are read, and each is checked against its size and CRC as it is read; an entry cut off by the end of the file is listed but cannot be read. Names, sizes and dates come from the local headers, sizes stored after the data come from the entry's data descriptor (with its signature, or without one when the next ZIP record or the end of the file follows and the data matches the descriptor's size and CRC), and links and Unix permissions, which only the directory records, are not restored. The scan uses the same entry and metadata limits as opening an archive. Finding an entry whose sizes are written after its data means reading that data, as Finder and many other writers record every entry, so the scan may read the whole file: its read limit is the usual one plus twice the file's length, and its time limit the usual 15 seconds plus one second for every 32 MiB. The search for each entry's end starts with a 512-byte read and doubles, so small entries cost small reads. The scan can be cancelled, and the reads stop if the file changes.
+
+### Test an archive
+
+**Test Archive** (the toolbar's Test button and File > Test Archive on macOS, the Archive menu on Windows and Linux) reads every entry of the file on disk to its end and checks its size and CRC32, without writing anything. It runs in the background like an extraction: the status bar counts the entries, and Cancel Operation (Command-period or Escape) stops it. Staged edits are not part of the file yet, so the test covers the archive as saved.
+
+A test that finds nothing wrong says so in the status bar, for example “Tested “report.zip”: all 12 entries are intact.” Damaged entries, entries that could not be checked, or a test that stopped at a limit are reported in the platform's alert:
+
+| Case | Alert | Icon on Windows | Action |
+| --- | --- | --- | --- |
+| A damaged or unreadable entry | “report.zip” has a damaged entry. | Error | Select Damaged Entries |
+| Encrypted entries, or a method ArcForge does not read | Some entries in “report.zip” could not be checked. | Warning | Select Unchecked Entries |
+| A limit stopped the test | The test of “report.zip” stopped before the end. | Warning | None |
+
+The alert ends with OK, its default. The Windows task dialog lists the entries and their reasons under **See details**. The action selects the entries in the list and opens the folders they are in, and the inspector shows each entry's result, such as “Damaged: the CRC32 does not match”. A result belongs to the version of the file it tested: opening the archive again, Revert to Saved, a save or a change to the file on disk drops it.
+
+A listing from Scan for Entries can be tested too. Its entries are checked against their own headers, and even when all of them are intact the result says the archive is still damaged, because its directory is missing.
+
+Windows shows the error or warning icon in alerts that report a problem, and none in a question such as the unsaved-changes alert, following the Windows guidelines. macOS alerts keep the application icon, which is what AppKit shows for every alert that does not risk data loss, and zenity keeps its own.
 
 ### Help
 
@@ -101,7 +119,8 @@ arcforge-cli list archive.zip --csv > listing.csv
 arcforge-cli info archive.zip --json
 arcforge-cli test archive.zip --json
 arcforge-cli test archive.zip --entry 0 --entry 3 --json
-arcforge-cli hash archive.zip --entry 0 --json
+arcforge-cli hash archive.zip > SHA256SUMS
+arcforge-cli hash archive.zip --check SHA256SUMS
 arcforge-cli hash archive.zip --entry 0 --expect SHA256 --json
 arcforge-cli preview archive.zip --entry 0 --json
 arcforge-cli extract archive.zip --output new-output --json
@@ -143,7 +162,7 @@ arcforge-cli list mixed.zip --metadata-revision REVISION --entry-name 3=local-un
 
 `--entry-encoding` sets a fallback for that ordinal; `--recover-entry` overrides declarations explicitly. `--entry-name ID=CANDIDATE` selects one validated representation from that entry’s `name.candidates` list, preserving its provenance. All three require `--metadata-revision`. A changed revision fails without success output. A representation choice cannot be combined with an entry encoding/recovery choice for the same ID. Repeated conflicting options, unknown codecs, invalid IDs, and recovery without a concrete codec are errors. A syntactically valid but absent/invalid candidate remains unresolved; it never silently falls back. `--metadata-revision` may also guard list, info, preview, extract, delete, rename, move, new-folder, test, hash and export-listing requests. IDs without a revision select the archive as opened by the current invocation.
 
-When an archive does not open, the CLI reports the same case as the desktop alert with its own exit code, and JSON errors add `data.open_failure` with `kind` (`empty`, `not_archive`, `incomplete`, `unsupported_format`, `damaged`, `unreadable` or `other`), the detected `content` or `format` where known, and the `technical` reason. `--scan-entries` makes `list`, `info`, `preview` and `extract` read the entries from their local headers, as Scan for Entries does; its snapshot reports the format `zip-recovered` and supports nothing else.
+When an archive does not open, the CLI reports the same case as the desktop alert with its own exit code, and JSON errors add `data.open_failure` with `kind` (`empty`, `not_archive`, `incomplete`, `unsupported_format`, `damaged`, `unreadable` or `other`), the detected `content` or `format` where known, and the `technical` reason. `--scan-entries` makes `list`, `info`, `preview`, `extract`, `test` and `hash` read the entries from their local headers, as Scan for Entries does; its snapshot reports the format `zip-recovered` and supports nothing else.
 
 ```sh
 arcforge-cli list Download.zip
@@ -152,7 +171,7 @@ arcforge-cli list Download.zip
 arcforge-cli extract Download.zip --scan-entries --output recovered
 ```
 
-JSON uses `{ "kind": "list|info|preview|extract|extract_preview|delete|rename|move|new_folder|comment|test|hash|export_listing", "data": ... }`. Extraction success data contains `snapshot_id`, `metadata_revision`, and `report`. A failed or cancelled extraction after destination creation includes the complete report in `data.extraction` on stderr with exit code 4; preflight errors have no extraction report. Archive failures produce `{ "kind": "error", "data": { "exit_code": 4, "error": ... } }` on stderr with empty stdout. Usage errors are text on stderr. `extract --dry-run` returns `extract_preview` with exit code 0, also when outputs are blocked.
+JSON uses `{ "kind": "list|info|preview|extract|extract_preview|delete|rename|move|new_folder|comment|test|hash|hash_check|export_listing", "data": ... }`. Extraction success data contains `snapshot_id`, `metadata_revision`, and `report`. A failed or cancelled extraction after destination creation includes the complete report in `data.extraction` on stderr with exit code 4; preflight errors have no extraction report. Archive failures produce `{ "kind": "error", "data": { "exit_code": 4, "error": ... } }` on stderr with empty stdout. Usage errors are text on stderr. `extract --dry-run` returns `extract_preview` with exit code 0, also when outputs are blocked.
 
 | Exit code | Meaning |
 | --- | --- |
@@ -171,11 +190,29 @@ Codes 5 to 9 are given only when the archive does not open; a file that cannot b
 
 ### Integrity and entry hashes
 
-`test` verifies every record when invoked without `--entry`. Repeat `--entry ID` for an exact selection, verified in directory order. Both modes check local metadata and fully decode the selected Stored or Deflate payloads with CRC32 verification. Empty directory records are checked as part of the requested set. Encrypted entries, links, special entries and unsupported compression produce an error for the first affected ID. A failed scan reports how many entries it completed before stopping.
+`test` reads every record when invoked without `--entry`. Repeat `--entry ID` for an exact selection, read in directory order. Each entry is read to its end through the provider's stream, which checks its local metadata, its size and its CRC32. A damaged entry does not stop the test: the provider's stream ends at its first error, so the test starts a new one for the rest with what is left of the limits. Each entry gets one result:
 
-`hash` requires one or more regular file IDs and reports SHA-256 of their uncompressed entry bytes. `--expect` compares exactly one entry to a 64-digit hexadecimal digest. A mismatch returns exit 4 and a `hash_mismatch` error with the expected and actual digest. The hash report includes the algorithm, byte domain, entry ID, archived metadata revision, and CRC verification result.
+| Result | Meaning |
+| --- | --- |
+| `verified` | Read to the end; size and CRC32 match. |
+| `damaged` | The data does not decode to the declared size and CRC32, or ends early. |
+| `unreadable` | The file could not be read at this entry. |
+| `encrypted` | Encrypted; ArcForge cannot read encrypted entries yet. |
+| `unsupported` | A compression method or entry kind ArcForge does not read, or an entry without a CRC. |
+| `skipped` | Larger than the limit for one entry. |
+| `not_tested` | Not reached, because a limit for the whole test stopped it. |
 
-Both commands stream data through the provider's bounded reader and revalidate the source before releasing a success report. The ZIP provider uses the stream defaults of 1 GiB per entry, 4 GiB of cumulative decoded bytes, 8 GiB of physical reads, and a 300-second cooperative deadline. A source change or read, integrity, or limit failure suppresses the success report. These are headless CLI commands.
+A link is checked through the preview reader, with the same CRC check. The report's `outcome` is `verified` only when every selected entry was verified; `damaged` when one is damaged or unreadable; `incomplete` when a limit stopped the test; and `unverified` otherwise, which includes a listing from `--scan-entries`: no directory confirms that archive, however its entries read. The exit code follows the outcome: 0, 10 damaged, 11 unverified, 12 incomplete. The report goes to stdout for every outcome, as JSON with `--json` and otherwise as one line per entry that did not pass and a closing line. A cancellation or a changed source fails the whole test with exit 4.
+
+With `--json` every entry has `entry_id`, `name` and `result` from the table. A verified entry adds `bytes`, the bytes checked; `damaged`, `unreadable`, `unsupported` and `skipped` add a `reason`. These fields replace the earlier `crc32_verified` and `bytes_verified` of each entry, so a script should test `result == "verified"`, or the report's `outcome`.
+
+`hash` reads the regular files (all of them, or the `--entry` selection) the same way and prints SHA-256 of their uncompressed bytes as a `sha256sum` list: the digest, two spaces and the path. A path with a backslash, a line feed or a carriage return is escaped as GNU `sha256sum` escapes it: the line starts with a backslash and those characters become `\\`, `\n` and `\r`. `sha256sum --check` can read the list against an extracted copy. A path two files share is left out, since a line could not say which it means. Files left out, and why, are reported on stderr, so stdout stays a list; the exit code is then 10 or 11. With `--json` the report lists every entry with `entry_id`, `name`, `result` and `sha256`, and names the algorithm (`sha256`) and the byte domain (`uncompressed_entry`). These digests cover entry contents, not the ZIP file; use `sha256sum archive.zip` for that.
+
+`hash --check FILE` reads a `sha256sum` list (UTF-8, at most 64 MiB and 100,000 lines) and checks each line against the archive's file of that path, reading only those files. A line may use either separator `sha256sum` writes (two spaces, or a space and an asterisk) and the escaped form. The list is refused before the archive is read when a path is absolute, has a drive, an empty, `.` or `..` part or a NUL character, or is listed twice. Each line reports `OK`, `FAILED`, `MISSING` (no such file), `AMBIGUOUS` (more than one file has that path) or `NOT READ` with the reason; `--json` gives `hash_check` with the same per-line results and the number of archive files the list does not mention. Exit codes are 10 when a digest differs or a listed file is damaged, 11 when a listed file is missing or could not be read, and 12 when a limit stopped the check.
+
+`--expect` compares exactly one entry to a 64-digit hexadecimal digest. A mismatch returns exit 4 and a `hash_mismatch` error with the expected and actual digest.
+
+Nothing is written, so a test has no limit on decoded bytes beyond each entry's declared size, which the provider enforces. Physical reads are limited to four times the archive's length plus 8 GiB, and the time to one hour; a test can always be cancelled. The source is revalidated through a final stream before the report is released. CRC32 detects accidental damage; a SHA-256 digest identifies bytes. Neither says who made the archive.
 
 ### CSV listing
 

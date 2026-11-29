@@ -167,26 +167,60 @@ fn the_scan_stops_at_its_entry_limit_and_says_so() {
 }
 
 #[test]
-fn the_read_limit_ends_the_scan_with_the_entries_found_so_far() {
-    let fixture = three_entries();
+fn the_scan_may_read_the_whole_file_whatever_the_open_read_limit() {
+    // Many small entries that record their sizes after their data, as
+    // Finder writes them, and one larger than the open read limit.
+    let mut entries: Vec<_> = (0..20)
+        .map(|index| {
+            let mut entry = EntryFixture::stored(format!("small-{index}.txt").as_bytes(), b"tiny");
+            entry.descriptor = Some(true);
+            entry
+        })
+        .collect();
+    let large = b"0123456789abcdef".repeat(4096);
+    let mut described = EntryFixture::stored(b"large.bin", &large);
+    described.descriptor = Some(true);
+    entries.push(described);
+    let fixture = zip_fixture(&entries, b"");
     let file = TempArchive::new(&fixture.bytes[..fixture.central_offset]);
-    // Room for the first two headers and names, not the third header.
+    // Less than the file itself: opening's limit alone would stop early.
     let limits = ArchiveLimits {
-        max_read_bytes: 100,
+        max_read_bytes: 32 * 1024,
         ..ArchiveLimits::default()
     };
+    assert!(fixture.central_offset as u64 > limits.max_read_bytes);
     let snapshot = scan_entries(
         &file.path,
         &FilenamePolicy::default(),
         &limits,
         &CancellationToken::new(),
     )
-    .expect("a limit is not a failure");
-    assert_eq!(snapshot.entries.len(), 2);
+    .unwrap();
+    assert_eq!(snapshot.entries.len(), 21, "{:?}", snapshot.warnings);
+    assert_eq!(snapshot.warnings.len(), 1, "{:?}", snapshot.warnings);
+    assert_eq!(snapshot.entries[20].size, large.len() as u64);
+}
+
+#[test]
+fn the_time_limit_ends_the_scan_and_says_where() {
+    let fixture = three_entries();
+    let file = TempArchive::new(&fixture.bytes[..fixture.central_offset]);
+    let limits = ArchiveLimits {
+        operation_timeout: Duration::ZERO,
+        ..ArchiveLimits::default()
+    };
+    let error = scan_entries(
+        &file.path,
+        &FilenamePolicy::default(),
+        &limits,
+        &CancellationToken::new(),
+    )
+    .expect_err("nothing was read in time");
     assert!(
-        snapshot.warnings[1].contains("the read limit was reached at byte"),
-        "{:?}",
-        snapshot.warnings
+        error
+            .to_string()
+            .contains("the time limit was reached at byte 0"),
+        "{error}"
     );
 }
 
@@ -357,4 +391,50 @@ fn the_metadata_limit_ends_the_scan_with_the_entries_found_so_far() {
         "{:?}",
         snapshot.warnings
     );
+}
+
+#[test]
+fn unsigned_data_descriptors_are_found_and_checked() {
+    let mut deflated = EntryFixture::deflated(b"deflated.txt", &b"unsigned ".repeat(300));
+    deflated.descriptor = Some(false);
+    let mut stored = EntryFixture::stored(b"stored.txt", b"stored without a signature");
+    stored.descriptor = Some(false);
+    let fixture = zip_fixture(
+        &[deflated, stored, EntryFixture::stored(b"last.txt", b"last")],
+        b"",
+    );
+    let file = TempArchive::new(&fixture.bytes[..fixture.central_offset]);
+    let snapshot = scan(&file.path).unwrap();
+    let names: Vec<_> = snapshot
+        .entries
+        .iter()
+        .map(|entry| entry.name.display.as_str())
+        .collect();
+    assert_eq!(names, ["deflated.txt", "stored.txt", "last.txt"]);
+    assert_eq!(snapshot.warnings.len(), 1, "{:?}", snapshot.warnings);
+    assert_eq!(preview(&snapshot, 0).bytes, b"unsigned ".repeat(300));
+    assert_eq!(preview(&snapshot, 1).bytes, b"stored without a signature");
+    assert_eq!(preview(&snapshot, 2).bytes, b"last");
+}
+
+#[test]
+fn a_record_lookalike_inside_the_data_does_not_end_the_entry() {
+    // Inside the data: a record whose compressed size is its distance from
+    // the data start, followed by a local header signature, with a CRC that
+    // does not match the bytes before it.
+    let mut data = b"prefix--".to_vec();
+    let distance = data.len() as u32;
+    data.extend_from_slice(&0_u32.to_le_bytes());
+    data.extend_from_slice(&distance.to_le_bytes());
+    data.extend_from_slice(&distance.to_le_bytes());
+    data.extend_from_slice(b"PK\x03\x04 and the rest of the data");
+    let mut entry = EntryFixture::stored(b"tricky.bin", &data);
+    entry.descriptor = Some(false);
+    let fixture = zip_fixture(&[entry, EntryFixture::stored(b"next.txt", b"next")], b"");
+    let file = TempArchive::new(&fixture.bytes[..fixture.central_offset]);
+    let snapshot = scan(&file.path).unwrap();
+    assert_eq!(snapshot.entries.len(), 2, "{:?}", snapshot.warnings);
+    assert_eq!(snapshot.entries[0].size, data.len() as u64);
+    assert_eq!(preview(&snapshot, 0).bytes, data);
+    assert_eq!(snapshot.entries[1].name.display, "next.txt");
 }

@@ -20,8 +20,6 @@ use arcforge_core::settings::Appearance;
 
 use super::lifecycle::{NativeAlert, NativeAlertAnswer, NativeAlertPresenter, answer_on_thread};
 
-const CANCEL: &str = "_Cancel";
-
 /// The arguments for one alert and the labels zenity prints back, with the
 /// index in `NativeAlert::actions` each label stands for (None for Cancel).
 #[derive(Debug, Eq, PartialEq)]
@@ -76,7 +74,9 @@ fn title(alert: &NativeAlert, modern: bool) -> String {
 }
 
 fn invocation(alert: &NativeAlert, modern: bool) -> Invocation {
-    let mut labels = vec![(CANCEL.to_owned(), None)];
+    // Cancel or OK, with its mnemonic.
+    let dismiss = format!("_{}", alert.dismiss.label());
+    let mut labels = vec![(dismiss, None)];
     labels.extend(
         alert
             .actions
@@ -239,6 +239,32 @@ mod tests {
             &"--text=Do you want to save the changes you made to “a_b.zip”?\n\nYour changes will be lost if you don't save them."
                 .to_owned()
         ));
+    }
+
+    #[test]
+    fn a_report_ends_with_ok() {
+        let alert = crate::NativeAlert {
+            question: "“a.zip” has a damaged entry.".into(),
+            detail: "2 other entries are intact.".into(),
+            details: None,
+            actions: vec![crate::AlertAction {
+                label: "Select Damaged Entries",
+                access_key: 'S',
+            }],
+            loses_data: false,
+            kind: crate::AlertKind::Error,
+            dismiss: crate::Dismiss::Ok,
+            appearance: Appearance::System,
+        };
+        let invocation = invocation(&alert, true);
+        assert!(invocation.arguments.ends_with(&[
+            "--extra-button=_OK".to_owned(),
+            "--extra-button=_Select Damaged Entries".to_owned(),
+        ]));
+        assert_eq!(
+            answer(&output(1, "_OK\n"), &invocation.labels),
+            NativeAlertAnswer::Cancel
+        );
     }
 
     #[test]

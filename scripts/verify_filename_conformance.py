@@ -159,7 +159,8 @@ def main():
         tested = run("test", source)
         require(tested["report"]["whole_archive"], "whole archive Test scope")
         require([item["entry_id"] for item in tested["report"]["entries"]] == [0, 1], "whole archive Test addresses unresolved IDs")
-        require(all(item["crc32_verified"] for item in tested["report"]["entries"]), "whole archive CRC verification")
+        require(tested["report"]["outcome"] == "verified", "whole archive Test outcome")
+        require(all(item["result"] == "verified" for item in tested["report"]["entries"]), "whole archive CRC verification")
 
         profile = directory / f"{codec}.json"
         run("filename-profile", source, "--filename-encoding", codec, "--output", profile)

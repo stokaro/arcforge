@@ -28,6 +28,12 @@ No version has been released yet. Development bundles contain the following.
 - Extract selected items or the whole archive into a new or an existing folder, with a list of existing items and a choice for each.
 - Extraction rejects unsafe paths, links, special files and encrypted content, and carries the download mark to extracted files.
 
+### Testing and checksums
+
+- Test Archive reads every entry and reports each damaged, unreadable, encrypted or unsupported one without stopping at the first. Problems come up in a native alert that can select the entries, and the inspector shows each entry's result. A listing from Scan for Entries can be tested too, and is never called verified.
+- `arcforge-cli test` reports every entry with its own exit codes for damaged, unchecked and incomplete results, `hash` prints a `sha256sum` list of the files' contents, and `hash --check` checks such a list against the archive without extracting it.
+- Windows alerts that report a problem show the warning or error icon.
+
 ### Desktop
 
 - Native menus, toolbars, context menus, alerts and file panels on macOS; Win32 context menus and task dialogs on Windows; zenity alerts and portal file panels on Linux.

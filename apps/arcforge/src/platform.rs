@@ -22,8 +22,10 @@ pub(crate) fn install_alerts(workspace: &mut ArchiveWorkspace) {
 
 #[cfg(windows)]
 mod windows_alerts {
-    use arcforge_platform_windows::{Alert, Answer, show_alert};
-    use arcforge_ui_egui::{NativeAlert, NativeAlertAnswer, NativeAlertFuture, answer_on_thread};
+    use arcforge_platform_windows::{Alert, AlertIcon, Answer, show_alert};
+    use arcforge_ui_egui::{
+        AlertKind, NativeAlert, NativeAlertAnswer, NativeAlertFuture, answer_on_thread,
+    };
     use raw_window_handle::RawWindowHandle;
 
     /// Mark the access key with `&` and keep any literal `&`.
@@ -43,6 +45,7 @@ mod windows_alerts {
             Some(RawWindowHandle::Win32(handle)) => Some(handle.hwnd.get()),
             _ => None,
         };
+        let default_button = alert.default_action();
         let request = Alert {
             // Notepad captions its save prompt with the application name and
             // asks about the document in the dialog itself.
@@ -55,11 +58,16 @@ mod windows_alerts {
                 .iter()
                 .map(|action| with_access_key(action.label, action.access_key))
                 .collect(),
-            cancel: "Cancel".into(),
+            cancel: alert.dismiss.label().into(),
             // Return must not lose data: Discard and Revert default to
-            // Cancel, as zenity does on Linux.
-            default_button: (!alert.loses_data).then_some(0),
-            warning: alert.loses_data,
+            // Cancel, as zenity does on Linux. After a report OK is the
+            // default.
+            default_button,
+            icon: match alert.kind {
+                AlertKind::Question => AlertIcon::None,
+                AlertKind::Warning => AlertIcon::Warning,
+                AlertKind::Error => AlertIcon::Error,
+            },
         };
         // TaskDialogIndirect runs its own modal loop until the user answers.
         answer_on_thread(move || match show_alert(&request, owner) {
