@@ -7,7 +7,11 @@ Save as the default button, Don't Save and Cancel.
 
 | Scene | macOS 26 ARM64 | Windows x64 | Linux x64 |
 | --- | --- | --- | --- |
-| Close Archive with staged edits | [PNG](macos-26-aarch64-apple-darwin/06-discard-prompt-native-window.png) | Not captured (#138) | Not captured (#138) |
+| Close Archive with staged edits | [PNG](macos-26-aarch64-apple-darwin/06-discard-prompt-native-window.png) | [Later PNG](../native-alerts-and-paths/x86_64-pc-windows-msvc/06-discard-prompt-native-window.png) | [Later PNG](../native-alerts-and-paths/x86_64-unknown-linux-gnu/06-discard-prompt-native-window.png) |
+
+This page retains the original macOS capture. The later Windows and Linux
+images have their own source revisions, platform details and cancellation
+evidence in the [native alerts and paths gallery](../native-alerts-and-paths/README.md).
 
 ![The unsaved-changes alert sheet on macOS 26](macos-26-aarch64-apple-darwin/06-discard-prompt-native-window.png)
 
@@ -22,7 +26,7 @@ The harness captured the window together with its attached sheet by the
 sheet's window ID, then answered Cancel through the sheet. The document kept
 both edits.
 
-## Capture details
+## Original macOS capture details
 
 The PNG came from [native CI run 46218125561](https://github.com/stokaro/arcforge/actions/runs/46218125561),
 which built the pull request merge commit `b8bb86d6179f`. Its tree,
@@ -35,10 +39,11 @@ records the runner image, OS build, fixture hash, window IDs and image hash.
 | --- | --- | --- |
 | macOS 26.7.2, ARM64 | 1280 × 884, 1×, light. AppKit window with its toolbar, traffic lights and alert sheet | Glow with the native AppKit shell |
 
-Windows shows a message box owned by the window and Linux a zenity question.
-The CI helpers do not yet identify either window, so neither platform is
-verified by a capture; #138 tracks both captures and Save / Don't Save labels
-on Windows, which currently shows Yes / No / Cancel.
+At this historical revision, Windows used Yes / No / Cancel and neither
+Windows nor Linux had native-alert capture evidence. PR #168 added explicit
+Windows TaskDialog labels and the external observers. The later gallery
+records the actual **Save / Don't Save / Cancel** TaskDialog and the native
+zenity question, their targeted cancellation and the retained staged edits.
 
 ## Reproduce
 

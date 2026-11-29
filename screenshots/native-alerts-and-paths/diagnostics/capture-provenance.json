@@ -1,0 +1,43 @@
+{
+  "schema_version": 1,
+  "purpose": "Small original failure logs retained after the CI artifacts expire. Logs are copied byte for byte; full artifact ZIPs are not committed.",
+  "records": [
+    {
+      "target": "x86_64-pc-windows-msvc",
+      "source_commit": "10f4916787c900dac1e249d759d7058e7b97bd05",
+      "source_dirty": false,
+      "run_url": "https://github.com/stokaro/arcforge/actions/runs/46249790058",
+      "run_attempt": 1,
+      "job_url": "https://github.com/stokaro/arcforge/actions/runs/46249790058/job/141305280391",
+      "artifact_id": 15306090145,
+      "downloaded_artifact_sha256": "4ee916bc074742b154f684b047cc2576353af429fe8d80cbb8d6ebd59533eb3e",
+      "source_manifest_sha256": "b84f9934718d3e8350eaabe1a4656d849acba29930efcefc18c2a6be32b436c3",
+      "producer_status": "failed",
+      "producer_error": "the actual native 06-discard-prompt alert could not be captured; inspect its native-window logs",
+      "os_version": "Microsoft Windows [Version 10.0.26100.33828]",
+      "original_member": "06-discard-prompt-native-window.stderr.log",
+      "published_file": "windows-x86_64-scene06.stderr.log",
+      "published_sha256": "6f6684b7372b9c85348d7a8bc4d291f6ee4d3bf8a8fd33b93a0705c64420e695",
+      "size_bytes": 1671,
+      "observation": "Visible, enabled Save, Don't Save and Cancel Button controls have ID 0; capture expected a nonzero API button ID."
+    },
+    {
+      "target": "x86_64-unknown-linux-gnu",
+      "source_commit": "10f4916787c900dac1e249d759d7058e7b97bd05",
+      "source_dirty": false,
+      "run_url": "https://github.com/stokaro/arcforge/actions/runs/46249790058",
+      "run_attempt": 1,
+      "artifact_id": 15305229049,
+      "artifact_reported_sha256": "f30620e2aec2d8d8f130349191e17a0cac24b0c49762480f85d7488035bd2568",
+      "source_manifest_sha256": "9ccc16e88e0866f56a60716fb9351f070cc7662283dd5b3705da3f9729c9ac02",
+      "producer_status": "failed",
+      "producer_error": "the actual native 06-discard-prompt alert could not be captured; inspect its native-window logs",
+      "os_version": "Linux runnervm0j63q 7.0.0-1020-azure #21~24.04.2-Ubuntu SMP PREEMPT Tue Nov 10 01:36:36 UTC 2026 x86_64 x86_64 x86_64 GNU/Linux",
+      "original_member": "06-discard-prompt-native-window.stderr.log",
+      "published_file": "linux-x86_64-scene06.stderr.log",
+      "published_sha256": "7ca38134d7c8b35c1839b4dc19a361b1b888b3d102dfed6ed2b69d88aa8c8320",
+      "size_bytes": 120,
+      "observation": "The helper refused the window because its native-dialog type check did not pass; this stderr does not itself list the actual EWMH type."
+    }
+  ]
+}

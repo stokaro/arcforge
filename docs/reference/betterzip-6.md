@@ -131,6 +131,9 @@ without an application-painted replacement or a new confirmation step.
 The [capture contract](../native-captures.md#windows-and-linux-native-dialog-observers)
 describes owned-window observation and targeted cancellation; native evidence
 records the tested OS rather than inferring platform behavior from compilation.
+The [native alerts and paths gallery](../../screenshots/native-alerts-and-paths/README.md)
+publishes the inspected AppKit sheet, Windows TaskDialog and GTK question,
+with source-bound cancellation evidence and the actual native images.
 
 The current arrangement, first derived from the BetterZip main-window image, is ArcForge's baseline. Change it only through a recorded design decision:
 
@@ -180,7 +183,7 @@ The [ZIP extraction scenes](../../screenshots/zip-extraction/README.md) record f
 
 ## Recording a design decision
 
-**Filesystem path labels (#159).** The owner identified doubled Windows separators in the extraction captures. ArcForge now displays native path separators directly instead of treating an OS path as an archive entry name. The shared formatter keeps controls, bidirectional overrides and invalid native units visible as escapes; Unix literal backslashes still need escaping because they are filename characters. This retains readable Windows paths without weakening archive-name presentation. The change covers existing controls and does not introduce a custom dialog. Native visual evidence follows the source-bound capture workflow; unit and rendered-text checks do not establish appearance on an unrun OS.
+**Filesystem path labels (#159).** The owner identified doubled Windows separators in the extraction captures. ArcForge now displays native path separators directly instead of treating an OS path as an archive entry name. The shared formatter keeps controls, bidirectional overrides and invalid native units visible as escapes; Unix literal backslashes still need escaping because they are filename characters. This retains readable Windows paths without weakening archive-name presentation. The change covers existing controls and does not introduce a custom dialog. The [source-bound gallery](../../screenshots/native-alerts-and-paths/README.md) includes the actual Windows extraction view with single separators in the visible destination suffix, alongside macOS and Linux views. Each image establishes only its recorded platform and source; unit and rendered-text checks do not establish appearance on an unrun OS.
 
 Record the question, the tools and documents consulted, the options seen, the chosen behavior and why. Prefer a convention users already know unless another approach is clearly better for them, and keep ArcForge's staged editing model: do not import immediate destructive editing, silent overwrite or source deletion because a reference application uses it.
 

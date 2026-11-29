@@ -1,0 +1,147 @@
+{
+  "schema_version": 1,
+  "ci_run": "https://github.com/stokaro/arcforge/actions/runs/46251841962",
+  "ci_run_attempt": 1,
+  "job_url": "https://github.com/stokaro/arcforge/actions/runs/46251841962/job/141311682340",
+  "artifact_id": 15306606375,
+  "artifact_reported_sha256": "91083ce134c3adbe4ad1ad172f28947ff46a855877a934af3ca4fb873fcc652c",
+  "artifact_digest_verified_before_extraction": true,
+  "source_commit": "88678df1984f164bbde5ee792e536d5b86fe2f67",
+  "source_tree": "a7846fd3e5da7aedc86b0f0725ba6f08c6246c8b",
+  "source_dirty": false,
+  "target": "x86_64-unknown-linux-gnu",
+  "runtime": {
+    "architecture": "x86_64",
+    "environment": {
+      "ARCFORGE_CAPTURE_DISPLAY": "Xvfb X11; Openbox; isolated D-Bus; GTK XDG FileChooser portal; Mesa software OpenGL",
+      "DISPLAY": ":99",
+      "GITHUB_ACTIONS": "true",
+      "GITHUB_RUN_ATTEMPT": "1",
+      "GITHUB_RUN_ID": "46251841962",
+      "GITHUB_SHA": "88678df1984f164bbde5ee792e536d5b86fe2f67",
+      "ImageOS": "ubuntu24",
+      "ImageVersion": "20261122.23.1",
+      "LIBGL_ALWAYS_SOFTWARE": "1",
+      "RUNNER_ARCH": "X64",
+      "RUNNER_OS": "Linux"
+    },
+    "os": "linux",
+    "os_version": "Linux runnervm0j63q 7.0.0-1020-azure #21~24.04.2-Ubuntu SMP PREEMPT Tue Nov 10 01:36:36 UTC 2026 x86_64 x86_64 x86_64 GNU/Linux",
+    "renderer": "production Glow backend; no offscreen or alternate renderer",
+    "window": "actual native eframe window with shared platform::native_options"
+  },
+  "build": {
+    "command": [
+      "cargo",
+      "build",
+      "--locked",
+      "--target",
+      "x86_64-unknown-linux-gnu",
+      "-p",
+      "arcforge",
+      "--features",
+      "native-capture"
+    ],
+    "feature": "native-capture",
+    "profile": "debug",
+    "release_bundle": false
+  },
+  "binary_sha256": "40b75f8e3ad76b0e79027f2e5b4731f58a9a99a71054106a5228314ad0ef90c3",
+  "binary_sha256_after_capture": "40b75f8e3ad76b0e79027f2e5b4731f58a9a99a71054106a5228314ad0ef90c3",
+  "fixture": {
+    "file": "workspace-demo.zip",
+    "generator": "scripts/generate_ui_fixture.py --images",
+    "generator_sha256": "f08427b3389702f953b7bbf84c14dc37dfe1a82b982864f3897ac7290a157aec",
+    "original_content": true,
+    "sha256": "eef9fd6de48a3e465ab99dae9cdb5df13353e25056fe9365584d9e722d0da70e",
+    "unchanged_after_capture": true
+  },
+  "fixture_sha256_checked_against_downloaded_bytes": true,
+  "source_manifest": "capture-run.json",
+  "source_manifest_sha256": "0c5cb109194f3d7ebd6ceaebe54b91236d556da99cff59184b0b67542195ee73",
+  "publication": "Selected original PNGs and metadata copied byte for byte from the completed artifact. The original manifest describes additional scenes retained only in the full CI artifact.",
+  "published_scenes": [
+    {
+      "scene": "06-discard-prompt",
+      "image": "06-discard-prompt-native-window.png",
+      "image_sha256": "276903873f76e50b3370c0f68d50724fdc4461814a5d915321ea2da76cc4f8f4",
+      "pixel_dimensions": [
+        560,
+        253
+      ],
+      "metadata": "client/06-discard-prompt.json",
+      "metadata_sha256": "47a89b4bc6f73f0c27a5b4b770e4515fdaa7f6ffc34ccc2dea1fa27f8fa89d07",
+      "theme": "light",
+      "pixels_per_point": 1.0,
+      "capture_kind": "native-window",
+      "native_window_chrome": true,
+      "decoration_mode": "client-side-zero-extents",
+      "server_decoration_visible": false,
+      "window_types": [
+        "_NET_WM_WINDOW_TYPE_NORMAL"
+      ],
+      "frame_extents": [
+        0,
+        0,
+        0,
+        0
+      ],
+      "gtk_frame_extents": [],
+      "motif_wm_hints": [
+        3,
+        1,
+        0,
+        0,
+        0
+      ],
+      "bounds": {
+        "height": 253,
+        "width": 560,
+        "x": 0,
+        "y": 747
+      },
+      "client_bounds": {
+        "height": 253,
+        "width": 560,
+        "x": 0,
+        "y": 747
+      },
+      "cancellation": {
+        "closure_observation": "destroyed",
+        "method": "WM_DELETE_WINDOW",
+        "window_closed": true
+      }
+    },
+    {
+      "scene": "35-extract-options",
+      "image": "client/35-extract-options.png",
+      "image_sha256": "f3f07d566942e4470205a2a21b0336dc06d4bc4f9ff280f026cf0d2f5dc625ec",
+      "pixel_dimensions": [
+        1280,
+        800
+      ],
+      "metadata": "client/35-extract-options.json",
+      "metadata_sha256": "0c4bc529ad9bd7b05d264504546d02bbfea483cbac8061b58755bb75997ad294",
+      "theme": "light",
+      "pixels_per_point": 1.0,
+      "capture_kind": "native-client-area",
+      "native_window_chrome": false
+    }
+  ],
+  "post_cancel_scene": {
+    "scene": "08-save-collision",
+    "metadata": "client/08-save-collision.json",
+    "metadata_sha256": "5c4d00fa508d421cd634a5d20f648ff77bfccb7a6a2f3ee775850b2dd8b3cc73",
+    "snapshot_id": "17e7-18ec7cfc1b686527-0",
+    "discard_prompt": false,
+    "pending_deletions": 1,
+    "pending_renames": 1,
+    "source_changed": false,
+    "workspace_error": "A file already exists at the selected name. It appeared after the name was chosen; choose it again to replace it.",
+    "workspace_status": "The archive was not saved. Your changes are still staged."
+  },
+  "visual_review": {
+    "images_inspected_at_native_size": true,
+    "result": "Native GTK question and Cancel/Save/Don't Save actions are legible without clipping; the window has client-side decoration and no server frame. Extraction options show a readable destination and Directly in placement in a client-only frame."
+  }
+}

@@ -1,0 +1,69 @@
+{
+  "architecture": "x86_64",
+  "archive_name": "workspace-demo.zip",
+  "archive_open": true,
+  "capture_api": "egui::Context::request_screenshot",
+  "capture_kind": "native-client-area",
+  "discard_prompt": false,
+  "fonts": {
+    "regular": {
+      "embedded": true,
+      "face_index": 0,
+      "font_name": "Open Sans",
+      "source_path": "crates/ui-egui/assets/fonts/OpenSans-Regular.ttf",
+      "variation_coordinates": [],
+      "weight": 400.0
+    },
+    "semibold": {
+      "embedded": true,
+      "face_index": 0,
+      "font_name": "Open Sans Semibold",
+      "source_path": "crates/ui-egui/assets/fonts/OpenSans-Semibold.ttf",
+      "variation_coordinates": [],
+      "weight": 600.0
+    }
+  },
+  "native_picker_pending": false,
+  "native_shell_attached": false,
+  "native_window_chrome": false,
+  "native_window_id": null,
+  "os": "linux",
+  "pending_deletions": 1,
+  "pending_renames": 1,
+  "pixel_dimensions": [
+    1280,
+    800
+  ],
+  "pixels_per_point": 1.0,
+  "process_id": 6119,
+  "rendered_frames_after_ready": 2,
+  "renderer": "eframe Glow",
+  "scene": "08-save-collision",
+  "schema_version": 2,
+  "snapshot_id": "17e7-18ec7cfc1b686527-0",
+  "source_changed": false,
+  "theme": "light",
+  "unix_timestamp_seconds": 1795947778,
+  "viewport": {
+    "focused": true,
+    "inner_rect_points": [
+      160.0,
+      107.0,
+      1280.0,
+      800.0
+    ],
+    "minimized": false,
+    "native_pixels_per_point": 1.0,
+    "occluded": false,
+    "outer_rect_points": [
+      159.0,
+      87.0,
+      1282.0,
+      825.0
+    ]
+  },
+  "visible_entry_count": 13,
+  "window_title": "*workspace-demo.zip — ArcForge",
+  "workspace_error": "A file already exists at the selected name. It appeared after the name was chosen; choose it again to replace it.",
+  "workspace_status": "The archive was not saved. Your changes are still staged."
+}

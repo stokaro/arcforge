@@ -40,9 +40,12 @@ Extract stopped at the two files: the list names them, says what is there,
 and counts one of two choices; Extract stays unavailable until both have
 one. The validators require exactly these rows and the folder unchanged.
 
-Known differences: on Windows the Where path shows doubled backslashes, as
-every path on disk in the desktop does today (#159). The narrower Windows
-window lets the sheet cover part of the contents table and inspector.
+These historical Windows images show doubled backslashes in the Where path
+(#159). PR #168 corrected native-path display; the
+[later native alerts and paths gallery](../native-alerts-and-paths/README.md)
+shows single backslashes in the visible Windows destination suffix. The
+narrower Windows window still lets the sheet cover part of the contents
+table and inspector.
 
 ## Reproduce
 

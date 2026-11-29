@@ -1,0 +1,154 @@
+{
+  "schema_version": 1,
+  "ci_run": "https://github.com/stokaro/arcforge/actions/runs/46251841962",
+  "ci_run_attempt": 1,
+  "job_url": "https://github.com/stokaro/arcforge/actions/runs/46251841962/job/141311682313",
+  "artifact_id": 15306074835,
+  "artifact_size_bytes": 4879355,
+  "artifact_reported_sha256": "37e306aaab91a1faa326a61580e4d70c2b470bd378d00bc9b38daa3b630d4c7c",
+  "artifact_digest_verified_before_extraction": true,
+  "source_commit": "88678df1984f164bbde5ee792e536d5b86fe2f67",
+  "source_tree": "a7846fd3e5da7aedc86b0f0725ba6f08c6246c8b",
+  "source_dirty": false,
+  "target": "x86_64-pc-windows-msvc",
+  "runtime": {
+    "architecture": "x86_64",
+    "environment": {
+      "ARCFORGE_CAPTURE_DISPLAY": "GitHub-hosted native desktop session",
+      "ARCFORGE_CAPTURE_GL_DRIVER": "Mesa 26.3.1 llvmpipe; software OpenGL; CI-only WGL driver",
+      "ARCFORGE_CAPTURE_GL_LIBRARY_PATH": "D:\\a\\arcforge\\arcforge\\target\\x86_64-pc-windows-msvc\\debug\\opengl32.dll",
+      "ARCFORGE_CAPTURE_GL_LIBRARY_SHA256": "7b3235a70bf390d6b15cd3877fa63d3bd303117f162a329ce48f7af5068a4b3b",
+      "ARCFORGE_CAPTURE_GL_LICENSES": "Mesa component licenses (mostly MIT); LLVM Apache-2.0 WITH LLVM-exception",
+      "ARCFORGE_CAPTURE_GL_PACKAGE_SHA256": "08145a3717e0c1be0d97b74b53070f14eb39cb2f7de22f84fe20d1a581299c12",
+      "ARCFORGE_CAPTURE_GL_SOURCE_COMMIT": "73f7cfb6d2ec725d1c036c33eba62f420f87818e",
+      "GITHUB_ACTIONS": "true",
+      "GITHUB_RUN_ATTEMPT": "1",
+      "GITHUB_RUN_ID": "46251841962",
+      "GITHUB_SHA": "88678df1984f164bbde5ee792e536d5b86fe2f67",
+      "ImageOS": "win25-vs2026",
+      "ImageVersion": "20261123.321.1",
+      "RUNNER_ARCH": "X64",
+      "RUNNER_OS": "Windows"
+    },
+    "os": "windows",
+    "os_version": "Microsoft Windows [Version 10.0.26100.33828]",
+    "renderer": "production Glow backend; no offscreen or alternate renderer",
+    "window": "actual native eframe window with shared platform::native_options"
+  },
+  "build": {
+    "command": [
+      "cargo",
+      "build",
+      "--locked",
+      "--target",
+      "x86_64-pc-windows-msvc",
+      "-p",
+      "arcforge",
+      "--features",
+      "native-capture"
+    ],
+    "feature": "native-capture",
+    "profile": "debug",
+    "release_bundle": false
+  },
+  "binary_sha256": "9c48cb308ed399c418c6b7fba5f982b74a0d90792d8f95d7bd1e13beaa93ffda",
+  "binary_sha256_after_capture": "9c48cb308ed399c418c6b7fba5f982b74a0d90792d8f95d7bd1e13beaa93ffda",
+  "fixture": {
+    "file": "workspace-demo.zip",
+    "generator": "scripts/generate_ui_fixture.py --images",
+    "generator_sha256": "f08427b3389702f953b7bbf84c14dc37dfe1a82b982864f3897ac7290a157aec",
+    "original_content": true,
+    "sha256": "eef9fd6de48a3e465ab99dae9cdb5df13353e25056fe9365584d9e722d0da70e",
+    "unchanged_after_capture": true
+  },
+  "fixture_sha256_checked_against_downloaded_bytes": true,
+  "source_manifest": "capture-run.json",
+  "source_manifest_sha256": "e128f8e8db044feb175ee3c85bb5a7e25140775a885bf12c023647037d7b6201",
+  "publication": "Selected original PNGs and metadata copied byte for byte from the completed artifact. The original manifest describes additional scenes retained only in the full CI artifact.",
+  "published_scenes": [
+    {
+      "scene": "06-discard-prompt",
+      "image": "06-discard-prompt-native-window.png",
+      "image_sha256": "003c85b4b3d2c147e5563b47cb1e89922251a291c357cabaf812cd5b19d7ec0f",
+      "pixel_dimensions": [
+        446,
+        148
+      ],
+      "metadata": "client/06-discard-prompt.json",
+      "metadata_sha256": "d3bfcac99a854458c08806a7fa82cdc0874d4fe21f3f8e5e156017ed6104c4d0",
+      "theme": "light",
+      "pixels_per_point": 1.0,
+      "capture_kind": "native-window",
+      "native_window_chrome": true,
+      "dialog_backend": "TaskDialogIndirect",
+      "capture_api": "System.Drawing.Graphics.CopyFromScreen (SRCCOPY)",
+      "capture_mode": "desktop-copy",
+      "pixel_source": "interactive desktop",
+      "bounds": {
+        "height": 148,
+        "width": 446,
+        "x": 281,
+        "y": 251
+      },
+      "button_labels": [
+        "Save",
+        "Don't Save",
+        "Cancel"
+      ],
+      "button_ids": [
+        0,
+        0,
+        0
+      ],
+      "button_window_ids": [
+        66172,
+        66176,
+        66180
+      ],
+      "button_process_ids": [
+        7244,
+        7244,
+        7244
+      ],
+      "button_lookup": "unique-owned-visible-enabled-Button-HWND-by-exact-label",
+      "cancel_active_window_verified": true,
+      "cancellation": {
+        "method": "BM_CLICK (verified native Cancel button HWND)",
+        "window_closed": true
+      },
+      "dpi": 96,
+      "dpi_awareness": "per-monitor-v2"
+    },
+    {
+      "scene": "35-extract-options",
+      "image": "client/35-extract-options.png",
+      "image_sha256": "4f68b63e6a2314e86acc8dba3161ef140044e6fbe8739454c7a7fef99ccca192",
+      "pixel_dimensions": [
+        1024,
+        768
+      ],
+      "metadata": "client/35-extract-options.json",
+      "metadata_sha256": "752bb4d183e0178b4e0c0c86db81fc482f21147fefb0b1247de3fd84e990eb69",
+      "theme": "light",
+      "pixels_per_point": 1.0,
+      "capture_kind": "native-client-area",
+      "native_window_chrome": false
+    }
+  ],
+  "post_cancel_scene": {
+    "scene": "08-save-collision",
+    "metadata": "client/08-save-collision.json",
+    "metadata_sha256": "b8ee78e858d5032900ceea0557a0d7fbdad8517feff328a0ee55f98e82b2fc2a",
+    "snapshot_id": "1c4c-18ec7d13ef561a14-0",
+    "discard_prompt": false,
+    "pending_deletions": 1,
+    "pending_renames": 1,
+    "source_changed": false,
+    "workspace_error": "A file already exists at the selected name. It appeared after the name was chosen; choose it again to replace it.",
+    "workspace_status": "The archive was not saved. Your changes are still staged."
+  },
+  "visual_review": {
+    "images_inspected_at_native_size": true,
+    "result": "The actual native alert and Save/Don't Save/Cancel controls are legible without clipping. The client-only extraction frame shows Directly in and single backslashes in the visible native suffix \\extract-into\\Projects; an earlier CI-generated path prefix includes forward separators and is not claimed to be normalized."
+  }
+}

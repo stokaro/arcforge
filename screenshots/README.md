@@ -7,7 +7,8 @@ Real ArcForge application captures are grouped by feature. This organization fol
 | [Archive listings and CP850](archive-usability/README.md) | Actual macOS listing Save sheet, completed exports and CP850 selection on macOS, Windows and Linux; explicit native-control coverage limits |
 | [BetterZip native workspace](betterzip-native-workspace/README.md) | Actual macOS 26 window/Open panel and Windows/Linux client scenes; source hashes and remaining fidelity differences |
 | [Staged ZIP deletion and Save As](zip-editing/README.md) | Native macOS 26 window and Save As sheet, plus Windows and Linux staging, collision and success scenes |
-| [Unsaved changes when leaving a document](zip-document-lifecycle/README.md) | The native Save, Don't Save, Cancel alert sheet on macOS 26; Windows and Linux captures are pending (#138) |
+| [Unsaved changes when leaving a document](zip-document-lifecycle/README.md) | The original macOS 26 Save, Don't Save, Cancel sheet, with links to the later Windows and Linux evidence |
+| [Native save alerts and destination paths](native-alerts-and-paths/README.md) | Actual macOS, Windows and Linux alerts and extraction views, including single Windows path separators; source revisions, original pixels and hashes |
 | [Open an archive file](zip-file-open/README.md) | ArcForge after handing a verified temporary copy to the default application on macOS 26, Windows and Linux |
 | [Archive context menu](archive-context-menu/README.md) | Right-click menu on a file row in the macOS 26, Windows and Linux application |
 | [ZIP rename](zip-rename/README.md) | Inline filename editing and the staged result on macOS 26, Windows and Linux |

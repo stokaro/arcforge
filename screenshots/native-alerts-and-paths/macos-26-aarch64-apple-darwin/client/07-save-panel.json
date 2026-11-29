@@ -1,0 +1,87 @@
+{
+  "architecture": "aarch64",
+  "archive_name": "workspace-demo.zip",
+  "archive_open": true,
+  "capture_api": "AppKit sheet observation; external native window capture required",
+  "capture_kind": "native-panel-request",
+  "discard_prompt": false,
+  "fonts": {
+    "regular": {
+      "embedded": false,
+      "face_index": 0,
+      "font_name": "System Font",
+      "source_path": "/System/Library/Fonts/SFNS.ttf",
+      "variation_coordinates": [
+        [
+          "wght",
+          400.0
+        ],
+        [
+          "opsz",
+          17.0
+        ]
+      ],
+      "weight": 400.0
+    },
+    "semibold": {
+      "embedded": false,
+      "face_index": 0,
+      "font_name": "System Font",
+      "source_path": "/System/Library/Fonts/SFNS.ttf",
+      "variation_coordinates": [
+        [
+          "wght",
+          600.0
+        ],
+        [
+          "opsz",
+          17.0
+        ]
+      ],
+      "weight": 600.0
+    }
+  },
+  "native_panel": {
+    "class": "NSSavePanel",
+    "parent_window_id": 32,
+    "window_id": 59
+  },
+  "native_picker_pending": true,
+  "native_shell_attached": true,
+  "native_window_chrome": false,
+  "native_window_id": 32,
+  "os": "macos",
+  "pending_deletions": 1,
+  "pending_renames": 1,
+  "pixels_per_point": 1.0,
+  "process_id": 6930,
+  "rendered_frames_after_ready": 0,
+  "renderer": "eframe Glow",
+  "scene": "07-save-panel",
+  "schema_version": 2,
+  "snapshot_id": "1b12-18ec7adc8cd724e8-0",
+  "source_changed": false,
+  "theme": "light",
+  "unix_timestamp_seconds": 1795945467,
+  "viewport": {
+    "focused": false,
+    "inner_rect_points": [
+      160.0,
+      148.0,
+      1280.0,
+      832.0
+    ],
+    "minimized": false,
+    "native_pixels_per_point": 1.0,
+    "occluded": false,
+    "outer_rect_points": [
+      160.0,
+      96.0,
+      1280.0,
+      884.0
+    ]
+  },
+  "visible_entry_count": 13,
+  "workspace_error": null,
+  "workspace_status": "8 visible rows · 13 archive entries"
+}

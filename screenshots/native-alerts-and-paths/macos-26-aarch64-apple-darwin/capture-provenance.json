@@ -1,0 +1,119 @@
+{
+  "schema_version": 1,
+  "ci_run": "https://github.com/stokaro/arcforge/actions/runs/46248758164",
+  "ci_run_attempt": 1,
+  "artifact_name": "native-gui-macos-26-aarch64-apple-darwin",
+  "source_commit": "9fa371bc1c14a06f9dee37c7cf949d01d1826344",
+  "source_dirty": false,
+  "target": "aarch64-apple-darwin",
+  "runtime": {
+    "architecture": "aarch64",
+    "environment": {
+      "ARCFORGE_CAPTURE_DISPLAY": "GitHub-hosted macOS 26 native desktop session",
+      "GITHUB_ACTIONS": "true",
+      "GITHUB_RUN_ATTEMPT": "1",
+      "GITHUB_RUN_ID": "46248758164",
+      "GITHUB_SHA": "9fa371bc1c14a06f9dee37c7cf949d01d1826344",
+      "ImageOS": "macos26",
+      "ImageVersion": "20261123.0526.1",
+      "RUNNER_ARCH": "ARM64",
+      "RUNNER_OS": "macOS"
+    },
+    "os": "macos",
+    "os_version": "ProductName:\t\tmacOS\nProductVersion:\t\t26.7.2\nBuildVersion:\t\t25G332",
+    "renderer": "production Glow backend; no offscreen or alternate renderer",
+    "window": "actual native eframe window with shared platform::native_options"
+  },
+  "build": {
+    "command": [
+      "cargo",
+      "build",
+      "--locked",
+      "--target",
+      "aarch64-apple-darwin",
+      "-p",
+      "arcforge",
+      "--features",
+      "native-capture"
+    ],
+    "feature": "native-capture",
+    "profile": "debug",
+    "release_bundle": false
+  },
+  "binary_sha256": "5548b4479aa5d76c396ba2b8cc6d9d1ac8fba81c89d89eb7206fad25771a716c",
+  "binary_sha256_after_capture": "5548b4479aa5d76c396ba2b8cc6d9d1ac8fba81c89d89eb7206fad25771a716c",
+  "fixture": {
+    "file": "workspace-demo.zip",
+    "generator": "scripts/generate_ui_fixture.py --images",
+    "generator_sha256": "f08427b3389702f953b7bbf84c14dc37dfe1a82b982864f3897ac7290a157aec",
+    "original_content": true,
+    "sha256": "eef9fd6de48a3e465ab99dae9cdb5df13353e25056fe9365584d9e722d0da70e",
+    "unchanged_after_capture": true
+  },
+  "fixture_sha256_checked_against_downloaded_bytes": true,
+  "source_manifest": "capture-run.json",
+  "source_manifest_sha256": "0ab9912bdd9c52f82108c1094da08cec15d6977648cb6f047658a1ba14d6898b",
+  "publication": "Selected original PNGs and metadata copied byte for byte from the completed artifact. The original manifest describes additional scenes retained only in the full CI artifact.",
+  "display_configuration": {
+    "mode": {
+      "height": 1200,
+      "mode_id": 9,
+      "pixel_height": 1200,
+      "pixel_width": 1600,
+      "refresh_hz": 60,
+      "usable_for_desktop": true,
+      "width": 1600
+    },
+    "bounds": [
+      0,
+      0,
+      1600,
+      1200
+    ]
+  },
+  "published_scenes": [
+    {
+      "scene": "06-discard-prompt",
+      "image": "06-discard-prompt-native-window.png",
+      "image_sha256": "1c535e4a803aaf4be1379daa5bc3567a76a8139170a7164248ccd7457bc53685",
+      "pixel_dimensions": [
+        1280,
+        884
+      ],
+      "metadata": "client/06-discard-prompt.json",
+      "metadata_sha256": "832f6cbe5d0035c9043c9bbf24f607377e8f724a9dc28f779842a99564f6bbf2",
+      "theme": "light",
+      "pixels_per_point": 1.0,
+      "native_window_chrome": true,
+      "capture_presentation": "sheet"
+    },
+    {
+      "scene": "35-extract-options",
+      "image": "35-extract-options-native-window.png",
+      "image_sha256": "a120e8ea0a5f8e8feeb7ebcae8c1b3d8634b461e0fa9ecd1dc3120902c8eaf6c",
+      "pixel_dimensions": [
+        1280,
+        884
+      ],
+      "metadata": "client/35-extract-options.json",
+      "metadata_sha256": "c736563daf7a8b3caeb144671f724921ffe6d8816497101d0d19e42d256b1785",
+      "theme": "light",
+      "pixels_per_point": 1.0,
+      "native_window_chrome": true,
+      "capture_presentation": "window"
+    }
+  ],
+  "post_cancel_scene": {
+    "scene": "07-save-panel",
+    "metadata": "client/07-save-panel.json",
+    "metadata_sha256": "4f2483ada9ec4cf36be65a249b6af02bab3f292328ce81cd007bd1a97ce3d660",
+    "pending_deletions": 1,
+    "pending_renames": 1,
+    "source_changed": false,
+    "workspace_error": null
+  },
+  "visual_review": {
+    "images_inspected_at_native_size": true,
+    "result": "Alert text and all three actions are legible; extraction options, destination row and placement selection are visible; native window bounds and controls are retained."
+  }
+}
