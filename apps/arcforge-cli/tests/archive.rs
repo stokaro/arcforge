@@ -448,7 +448,7 @@ fn replacing_saves_report_unchanged_outcomes_and_reject_ambiguous_targets() {
         (
             "list",
             vec!["--in-place"],
-            "delete, rename, move, new-folder, comment, convert-filenames and update options",
+            "delete, rename, move, copy, new-folder, comment, convert-filenames and update options",
         ),
         ("delete", vec!["--entry", "0"], "or --in-place"),
         (
@@ -1362,7 +1362,9 @@ fn move_rejects_incomplete_or_impossible_requests_before_writing() {
         &["--entry", "0", "--name", "x", "--to", "/", "--in-place"],
     );
     assert_eq!(result.status.code(), Some(2));
-    assert!(String::from_utf8_lossy(&result.stderr).contains("--to is a move and update option"));
+    assert!(
+        String::from_utf8_lossy(&result.stderr).contains("--to is a move, copy and update option")
+    );
     assert_eq!(fs::read(&source).unwrap(), original);
 }
 
@@ -1414,7 +1416,7 @@ fn new_folder_adds_an_empty_folder_record_or_explains_the_refusal() {
         (vec!["--name", "x"], "--in-place"),
         (
             vec!["--name", "x", "--to", "docs", "--output", never_path],
-            "--to is a move and update option",
+            "--to is a move, copy and update option",
         ),
         (
             vec!["--name", "x", "--entry", "0", "--output", never_path],
@@ -1638,4 +1640,74 @@ fn update_rejects_incomplete_or_conflicting_options() {
             .contains("--mode and --skip-problems are update options")
     );
     assert!(!Path::new(never).exists());
+}
+
+#[test]
+fn copy_duplicates_entries_and_folders_and_names_copies_like_the_file_manager() {
+    let fixture = Fixture::new();
+    let source = fixture.path();
+    fs::write(
+        &source,
+        empty_entries_zip(&["docs/", "docs/a.txt", "other/"]),
+    )
+    .unwrap();
+    let original = fs::read(&source).unwrap();
+    let output = fixture.0.join("copied.zip");
+    let copied = success(cli(
+        "copy",
+        &source,
+        &[
+            "--json",
+            "--entry",
+            "1",
+            "--folder",
+            "docs",
+            "--to",
+            "other",
+            "--output",
+            output.to_str().unwrap(),
+        ],
+    ));
+    assert_eq!(copied["kind"], "copy");
+    // The file inside the copied folder is copied with it.
+    assert_eq!(copied["data"]["copies"], serde_json::json!(["other/docs/"]));
+    assert_eq!(copied["data"]["report"]["entries_copied"], 2);
+    assert_eq!(fs::read(&source).unwrap(), original);
+
+    let same = fixture.0.join("same.zip");
+    let result = cli(
+        "copy",
+        &source,
+        &[
+            "--entry",
+            "1",
+            "--to",
+            "docs",
+            "--output",
+            same.to_str().unwrap(),
+        ],
+    );
+    assert!(result.status.success());
+    let text = String::from_utf8_lossy(&result.stdout);
+    let expected = arcforge_core::archive::copy_name("a.txt", 1, false);
+    assert!(text.contains(&format!("Copy: docs/{expected}")), "{text}");
+    let listed = success(cli("list", &same, &["--json"]));
+    let names = listed["data"]["entries"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|entry| entry["name"]["display"].as_str().unwrap().to_owned())
+        .collect::<Vec<_>>();
+    assert_eq!(
+        names,
+        ["docs/", "docs/a.txt", "other/", &format!("docs/{expected}")]
+    );
+
+    let result = cli(
+        "copy",
+        &source,
+        &["--entry", "1", "--output", same.to_str().unwrap()],
+    );
+    assert_eq!(result.status.code(), Some(2));
+    assert!(String::from_utf8_lossy(&result.stderr).contains("copy requires"));
 }
