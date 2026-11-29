@@ -125,6 +125,16 @@ class ZenityCancellationTests(unittest.TestCase):
         with self.assertRaisesRegex(capture.CaptureError, "not identified as a native dialog"):
             self.verify_with_type(7)
 
+    def test_only_a_request_for_no_decorations_counts_as_client_side(self):
+        for hints, expected in [
+            ([2, 0, 0, 0, 0], True),  # decorations flag set, none wanted
+            ([2, 0, 1, 0, 0], False),  # decorations wanted
+            ([0, 0, 0, 0, 0], False),  # decorations field not in use
+            (None, False),
+        ]:
+            self.session.property = Mock(return_value=hints)
+            self.assertEqual(self.session.undecorated(self.window), expected, hints)
+
     def test_missing_backend_is_rejected_outside_cancellation(self):
         with patch.object(capture, "process_identity", return_value=self.session.app), \
                 patch.object(capture, "zenity_identity", side_effect=FileNotFoundError("zenity exited")):
