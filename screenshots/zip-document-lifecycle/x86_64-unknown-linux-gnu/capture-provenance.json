@@ -1,0 +1,159 @@
+{
+  "target": "x86_64-unknown-linux-gnu",
+  "source_commit": "1c7cefcebe35d896ce17c3e060e1c3b0852af976",
+  "github_actions_run": 46252069113,
+  "source_dirty": false,
+  "capture_run_sha256": "96beec2df1e979329c4afe18c7a58ce7883461099e90b19c0c36739ab9c0f481",
+  "runtime": {
+    "architecture": "x86_64",
+    "environment": {
+      "ARCFORGE_CAPTURE_DISPLAY": "Xvfb X11; Openbox; isolated D-Bus; GTK XDG FileChooser portal; Mesa software OpenGL",
+      "DISPLAY": ":99",
+      "GITHUB_ACTIONS": "true",
+      "GITHUB_RUN_ATTEMPT": "1",
+      "GITHUB_RUN_ID": "46252069113",
+      "GITHUB_SHA": "1c7cefcebe35d896ce17c3e060e1c3b0852af976",
+      "ImageOS": "ubuntu24",
+      "ImageVersion": "20261122.23.1",
+      "LIBGL_ALWAYS_SOFTWARE": "1",
+      "RUNNER_ARCH": "X64",
+      "RUNNER_OS": "Linux"
+    },
+    "os": "linux",
+    "os_version": "Linux runnervm0j63q 7.0.0-1020-azure #21~24.04.2-Ubuntu SMP PREEMPT Tue Nov 10 01:36:36 UTC 2026 x86_64 x86_64 x86_64 GNU/Linux",
+    "renderer": "production Glow backend; no offscreen or alternate renderer",
+    "window": "actual native eframe window with shared platform::native_options"
+  },
+  "build": {
+    "command": [
+      "cargo",
+      "build",
+      "--locked",
+      "--target",
+      "x86_64-unknown-linux-gnu",
+      "-p",
+      "arcforge",
+      "--features",
+      "native-capture"
+    ],
+    "feature": "native-capture",
+    "profile": "debug",
+    "release_bundle": false
+  },
+  "binary_sha256": "40b75f8e3ad76b0e79027f2e5b4731f58a9a99a71054106a5228314ad0ef90c3",
+  "fixture": {
+    "file": "workspace-demo.zip",
+    "generator": "scripts/generate_ui_fixture.py --images",
+    "generator_sha256": "f08427b3389702f953b7bbf84c14dc37dfe1a82b982864f3897ac7290a157aec",
+    "original_content": true,
+    "sha256": "eef9fd6de48a3e465ab99dae9cdb5df13353e25056fe9365584d9e722d0da70e",
+    "unchanged_after_capture": true
+  },
+  "scenes": [
+    {
+      "file": "06-discard-prompt-native-window.png",
+      "scene": "06-discard-prompt",
+      "capture_kind": "native window with OS chrome",
+      "metadata_sha256": "6cf66a542a907b385a3e7ac16156db51d6ef8c0a0a2a1127c3ae62b3acb32137",
+      "sha256": "276903873f76e50b3370c0f68d50724fdc4461814a5d915321ea2da76cc4f8f4",
+      "pixel_dimensions": [
+        560,
+        253
+      ],
+      "scale": 1.0,
+      "theme": "light",
+      "archive_name": "workspace-demo.zip",
+      "workspace_status": "8 visible rows · 13 archive entries",
+      "workspace_error": null,
+      "pending_renames": 1,
+      "pending_deletions": 1,
+      "fonts": {
+        "regular": {
+          "embedded": true,
+          "face_index": 0,
+          "font_name": "Open Sans",
+          "source_path": "crates/ui-egui/assets/fonts/OpenSans-Regular.ttf",
+          "variation_coordinates": [],
+          "weight": 400.0
+        },
+        "semibold": {
+          "embedded": true,
+          "face_index": 0,
+          "font_name": "Open Sans Semibold",
+          "source_path": "crates/ui-egui/assets/fonts/OpenSans-Semibold.ttf",
+          "variation_coordinates": [],
+          "weight": 600.0
+        }
+      },
+      "viewport": {
+        "focused": true,
+        "inner_rect_points": [
+          160.0,
+          107.0,
+          1280.0,
+          800.0
+        ],
+        "minimized": false,
+        "native_pixels_per_point": 1.0,
+        "occluded": false,
+        "outer_rect_points": [
+          159.0,
+          87.0,
+          1282.0,
+          825.0
+        ]
+      },
+      "process_id": 6134,
+      "native_window": {
+        "app_executable": "/home/runner/work/arcforge/arcforge/target/x86_64-unknown-linux-gnu/debug/arcforge",
+        "app_process_id": 6134,
+        "backend_executable": "/usr/bin/zenity",
+        "bounds": {
+          "height": 253,
+          "width": 560,
+          "x": 0,
+          "y": 747
+        },
+        "bounds_stable_ms": 400,
+        "cancellation": {
+          "closure_observation": "destroyed",
+          "method": "WM_DELETE_WINDOW",
+          "window_closed": true
+        },
+        "capture_api": "X11 XGetImage of visible Openbox frame bounds; Pillow PNG encoding",
+        "capture_kind": "native-window",
+        "decorations": "client-side",
+        "dialog_backend": "zenity",
+        "display": ":99",
+        "focused": true,
+        "frame_extents": [
+          0,
+          0,
+          0,
+          0
+        ],
+        "frame_window_id": 2097701,
+        "gtk_frame_extents": [],
+        "helper": "scripts/capture_linux_dialog.py",
+        "native_window_chrome": true,
+        "os": "linux",
+        "ownership_verified": true,
+        "parent_process_id": 6134,
+        "parent_process_verified": true,
+        "parent_window_id": 6291459,
+        "pixel_dimensions": [
+          560,
+          253
+        ],
+        "portal_bus_name": null,
+        "process_id": 6172,
+        "status": "captured",
+        "title": "ArcForge",
+        "transient_for_verified": false,
+        "window_class": "zenity / zenity",
+        "window_id": 8388612,
+        "window_role": "alert"
+      }
+    }
+  ]
+}
