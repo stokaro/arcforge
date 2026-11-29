@@ -22,6 +22,8 @@ pub(super) enum EditAction {
         key: RowKey,
         name: String,
     },
+    /// Stage a replacement archive comment; an empty string removes it.
+    Comment(String),
     Undo,
     Redo,
     /// Rebind the staged edits to the file on disk when its metadata revision
@@ -34,6 +36,8 @@ pub(super) struct EditHistory {
     pub removed: BTreeSet<EntryId>,
     renamed: Renames,
     utf8: Utf8Conversions,
+    /// The staged archive comment; `None` keeps the original bytes.
+    archive_comment: Option<Arc<str>>,
     undo: VecDeque<EditBatch>,
     redo: Vec<EditBatch>,
     undo_bytes: usize,
@@ -52,6 +56,10 @@ enum ChangeBatch {
     Rename {
         names: Arc<[RenamedEntry]>,
         folder: Option<FolderRelocation>,
+    },
+    Comment {
+        before: Option<Arc<str>>,
+        after: Option<Arc<str>>,
     },
 }
 
@@ -105,11 +113,37 @@ impl EditHistory {
             removed: &self.removed,
             renamed: &self.renamed,
             utf8: &self.utf8,
+            archive_comment: self.archive_comment.as_deref(),
         }
     }
 
     pub fn is_dirty(&self) -> bool {
-        !self.removed.is_empty() || !self.renamed.is_empty() || !self.utf8.is_empty()
+        !self.removed.is_empty()
+            || !self.renamed.is_empty()
+            || !self.utf8.is_empty()
+            || self.archive_comment.is_some()
+    }
+
+    /// The staged archive comment, if it differs from the original.
+    pub fn archive_comment(&self) -> Option<&str> {
+        self.archive_comment.as_deref()
+    }
+
+    /// Stage a comment as one undo step. Text equal to the original decoded
+    /// comment clears the staged change instead.
+    pub fn set_archive_comment(&mut self, comment: String, original: Option<&str>) {
+        let after = (original != Some(comment.as_str())).then(|| Arc::from(comment));
+        let before = self.archive_comment.clone();
+        if before == after {
+            return;
+        }
+        let bytes = size_of::<ChangeBatch>()
+            + before.as_deref().map_or(0, str::len)
+            + after.as_deref().map_or(0, str::len);
+        self.record(EditBatch {
+            change: ChangeBatch::Comment { before, after },
+            bytes,
+        });
     }
 
     pub fn can_undo(&self) -> bool {
@@ -276,6 +310,10 @@ impl EditHistory {
                     }
                 })
             }
+            ChangeBatch::Comment { before, after } => {
+                self.archive_comment = if forward { after } else { before }.clone();
+                None
+            }
         }
     }
 
@@ -316,6 +354,9 @@ fn saved_status(name: &str, report: &EditReport) -> String {
             status.push_str(&format!(" · {count} {label}"));
         }
     }
+    if report.archive_comment_changed {
+        status.push_str(" · archive comment changed");
+    }
     status
 }
 
@@ -324,6 +365,12 @@ impl ArchiveWorkspace {
         self.document
             .as_ref()
             .is_some_and(|doc| doc.edits.is_dirty())
+    }
+
+    /// Staged edits, or a comment typed but not yet staged. Save writes
+    /// both, and leaving the document asks first.
+    pub(super) fn has_unsaved_changes(&self) -> bool {
+        self.has_staged_edits() || self.pending_comment_draft().is_some()
     }
 
     pub(super) fn delete_selection(&mut self, context: &egui::Context) {
@@ -466,8 +513,13 @@ impl ArchiveWorkspace {
         let Some(document) = self.document.clone() else {
             return;
         };
+        let comment = self.pending_comment_draft();
         if !self.next_generation() {
             return;
+        }
+        // A failed save keeps the typed comment for another attempt.
+        if comment.is_some() {
+            self.keep_comment_draft();
         }
         let status = if destination == SaveDestination::ReplaceSource {
             "Writing, verifying and replacing the archive…"
@@ -478,6 +530,7 @@ impl ArchiveWorkspace {
             Task::Save {
                 document,
                 destination,
+                comment,
             },
             true,
             status,
@@ -544,7 +597,7 @@ impl ArchiveWorkspace {
         if self.reverting.is_some() {
             return false;
         }
-        if self.has_staged_edits() {
+        if self.has_unsaved_changes() {
             self.ask_transition(Transition::CloseWindow);
             return true;
         }
@@ -556,6 +609,8 @@ impl ArchiveWorkspace {
         report: EditReport,
         view: Result<(Arc<PreparedDocument>, Vec<ViewRow>), arcforge_core::archive::ArchiveError>,
     ) {
+        // The save wrote any typed comment; the editor was disabled meanwhile.
+        self.comment_draft = None;
         match view {
             Ok((document, rows)) => {
                 let name = archive_label(document.snapshot.path());

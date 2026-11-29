@@ -44,6 +44,7 @@ const SCENES: &[(&str, Option<&str>)] = &[
     ("28-filename-collision", None),
     ("29-saved-in-place", None),
     ("30-source-changed", None),
+    ("31-archive-comment", None),
     ("03-empty-window", None),
     #[cfg(target_os = "macos")]
     ("04-open-panel", None),
@@ -602,6 +603,18 @@ fn validate_scene(
         validate_edit_state(value, scene)?;
     } else if matches!(scene, "29-saved-in-place" | "30-source-changed") {
         validate_in_place_state(value, scene)?;
+    } else if scene == "31-archive-comment" {
+        if value["archive_open"] != true
+            || value["archive_name"] != "workspace-demo.zip"
+            || value["snapshot_id"].as_str().is_none_or(str::is_empty)
+            || value["comment_draft"].as_str().is_none_or(str::is_empty)
+            || value["comment_editor_enabled"] != true
+            || value["selection_count"] != 0
+            || value["document_dirty"] != false
+            || !value["workspace_error"].is_null()
+        {
+            return Err("comment capture lacks the editable draft in the archive inspector".into());
+        }
     } else if scene == "15-listing-exported" {
         validate_listing_state(value, true)?;
     } else if scene != "03-empty-window"

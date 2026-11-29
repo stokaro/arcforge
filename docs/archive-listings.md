@@ -39,7 +39,8 @@ passwords have been verified.
 For ZIP, opened sources are single-volume. Entry comments are decoded strictly
 when EFS declares UTF-8, or as ASCII when every byte is ASCII. An unmarked legacy
 comment remains undecoded, with its byte length retained. EOCD archive comments
-have no EFS declaration and use only the ASCII case. Unicode Comment extra-field
+have no EFS declaration. They are decoded as ASCII, or as UTF-8 when the bytes
+are strictly valid UTF-8, which is how ArcForge writes an edited comment. Unicode Comment extra-field
 reconciliation and an explicit legacy-comment conversion remain separate work.
 The inspector retains original comment/name/extra bytes under deliberate
 disclosure. A listing exports only known comment text, its encoding and byte

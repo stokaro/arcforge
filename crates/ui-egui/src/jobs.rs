@@ -12,6 +12,7 @@ use arcforge_core::archive::{
     ListingLimits, ListingReport, ListingRequest, RenameTarget, SaveTarget, StreamLimits,
     archive_properties, export_listing, extract_archive, open_archive, plan_rename_with_edits,
     preview_entry, project_names, reinterpret, revalidate_archive, save_archive,
+    validate_archive_comment,
 };
 
 use super::RowKey;
@@ -544,6 +545,9 @@ pub(super) enum Task {
     Save {
         document: Arc<PreparedDocument>,
         destination: SaveDestination,
+        /// A comment typed in the inspector but not yet staged; the save
+        /// writes it so pressing Save does not lose the text.
+        comment: Option<String>,
     },
     Extract {
         document: Arc<PreparedDocument>,
@@ -912,6 +916,14 @@ fn execute(
                     let folder = folder.map(|path| FolderRelocation::new(path, name));
                     edits.rename(names, &document.source, folder)?
                 }
+                EditAction::Comment(comment) => {
+                    validate_archive_comment(&document.snapshot, comment)?;
+                    edits.set_archive_comment(
+                        comment.clone(),
+                        document.properties.comment.text.as_deref(),
+                    );
+                    None
+                }
                 EditAction::Undo => edits.undo(),
                 EditAction::Redo => edits.redo(),
                 EditAction::Revalidate => {
@@ -954,6 +966,7 @@ fn execute(
         Task::Save {
             document,
             destination,
+            comment,
         } => {
             let target = match destination {
                 SaveDestination::ReplaceSource => SaveTarget::ReplaceSource,
@@ -968,9 +981,22 @@ fn execute(
                     Err(error) => return Err(error.into()),
                 },
             };
+            let mut with_comment;
+            let edits = match comment {
+                Some(comment) => {
+                    validate_archive_comment(&document.snapshot, comment)?;
+                    with_comment = document.edits.clone();
+                    with_comment.set_archive_comment(
+                        comment.clone(),
+                        document.properties.comment.text.as_deref(),
+                    );
+                    with_comment.changes()
+                }
+                None => document.edits.changes(),
+            };
             let saved = save_archive(
                 &document.source,
-                document.edits.changes(),
+                edits,
                 target,
                 &StreamLimits::default(),
                 &request.cancel,

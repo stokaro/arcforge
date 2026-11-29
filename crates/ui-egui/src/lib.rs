@@ -1,5 +1,6 @@
 //! Desktop presentation over shared archive operations.
 
+mod comment;
 mod edits;
 mod filename_review;
 mod filesystem;
@@ -111,6 +112,7 @@ pub struct ToolbarState {
     pub dirty: bool,
     pub can_delete: bool,
     pub can_rename: bool,
+    pub can_edit_comment: bool,
     pub can_undo: bool,
     pub can_redo: bool,
     pub can_save: bool,
@@ -212,6 +214,7 @@ pub struct ArchiveWorkspace {
     selected_folders: BTreeSet<String>,
     selection_anchor: Option<RowKey>,
     inline_rename: Option<rename::InlineRename>,
+    comment_draft: Option<comment::CommentDraft>,
     visible_rows: std::ops::Range<usize>,
     #[cfg(feature = "native-capture")]
     capture_entry_menu: Option<(egui::Pos2, egui::Id)>,
@@ -305,6 +308,7 @@ impl ArchiveWorkspace {
             selected_folders: BTreeSet::new(),
             selection_anchor: None,
             inline_rename: None,
+            comment_draft: None,
             visible_rows: 0..0,
             #[cfg(feature = "native-capture")]
             capture_entry_menu: None,
@@ -382,7 +386,7 @@ impl ArchiveWorkspace {
             None => "ArcForge".into(),
             Some(document) => format!(
                 "{}{}{separator}ArcForge",
-                if self.has_staged_edits() { "*" } else { "" },
+                if self.has_unsaved_changes() { "*" } else { "" },
                 archive_label(document.snapshot.path())
             ),
         }
@@ -399,7 +403,7 @@ impl ArchiveWorkspace {
                 .is_some_and(|doc| doc.snapshot.capabilities().supports(capability))
         };
         let can_extract = ready && supports(ArchiveCapability::Extract);
-        let dirty = self.has_staged_edits();
+        let dirty = self.has_unsaved_changes();
         ToolbarState {
             title: self.document.as_ref().map_or_else(
                 || "Untitled".into(),
@@ -410,6 +414,7 @@ impl ArchiveWorkspace {
             can_rename: ready
                 && supports(ArchiveCapability::Rename)
                 && self.rename_selection_available(),
+            can_edit_comment: ready && supports(ArchiveCapability::EditComment),
             can_undo: can_history
                 && self
                     .document
@@ -2666,6 +2671,10 @@ impl ArchiveWorkspace {
                                 ui.separator();
                             }
                         }
+                        if document.edits.archive_comment().is_some() {
+                            ui.small("Comment changed");
+                            ui.separator();
+                        }
                     }
                     let selection = self.selection_count();
                     if selection > 0 {
@@ -3344,6 +3353,8 @@ impl ArchiveWorkspace {
             );
             ui.add_space(16.0);
             ui.weak("Select an item to see its properties and preview.");
+            self.archive_comment_editor(ui, document);
+            ui.add_space(8.0);
             ui.collapsing("Archive metadata", |ui| {
                 inspector_property(
                     ui,
@@ -3393,11 +3404,6 @@ impl ArchiveWorkspace {
                     },
                 );
                 ui.small("Payload integrity has not been verified.");
-                if let Some(comment) = &document.properties.comment.text {
-                    ui.label(format!("Comment: {}", bounded_display(comment)));
-                } else if document.properties.comment.byte_length != 0 {
-                    ui.weak("Archive comment encoding is unknown.");
-                }
                 show_diagnostics(ui, &document.snapshot.warnings);
                 show_hex(ui, "archive_comment", &document.snapshot.comment_hex);
             });

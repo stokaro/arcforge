@@ -9,9 +9,10 @@ use arcforge_core::archive::{
     CancellationToken, CommentChoice, EntryId, ExtractionLimits, ExtractionReport,
     ExtractionSelection, ExtractionStatus, FilenameChoice, FilenameEncoding, FilenamePolicy,
     IntegrityFailure, IntegrityMode, ListingFormat, ListingLimits, ListingRequest, ListingScope,
-    NameCandidateId, NameState, Publication, RenameTarget, SaveTarget, StreamLimits,
-    archive_properties, entry_properties, escape_display, export_listing, extract_archive,
-    inspect_archive, open_archive, plan_rename, preview_entry, save_archive, supports_zip_removal,
+    MAX_ARCHIVE_COMMENT_BYTES, NameCandidateId, NameState, Publication, RenameTarget, SaveTarget,
+    StreamLimits, archive_properties, entry_properties, escape_display, export_listing,
+    extract_archive, inspect_archive, open_archive, plan_rename, preview_entry, save_archive,
+    supports_zip_removal,
 };
 use arcforge_core::{
     ArchiveOperation, Availability, Command, CommandError, CommandResult, diagnostics, execute,
@@ -35,6 +36,7 @@ Usage: arcforge-cli <command> [arguments]
   extract ZIP --output DIR   Extract all entries into a new directory
   delete ZIP --entry ID (--output ZIP | --in-place)   Save a classic ZIP without selected records
   rename ZIP (--entry ID | --folder PATH) --name BASENAME (--output ZIP | --in-place)
+  comment ZIP (--text TEXT | --text-file FILE | --clear) (--output ZIP | --in-place)
   test ZIP [--entry ID]       Verify all or selected entries by fully reading their data
   hash ZIP --entry ID         Compute SHA-256 over an entry's uncompressed bytes
 
@@ -55,13 +57,16 @@ Options:
   --expect SHA256            Verify the expected digest (hash of one entry)
   --folder PATH               Rename this folder and all its descendants
   --name BASENAME             New file or folder name within its current parent
+  --text TEXT                New archive comment, saved as UTF-8 (comment)
+  --text-file FILE           Read the new archive comment from a UTF-8 text file
+  --clear                    Remove the archive comment
   --format FORMAT            Listing format: csv (default) or text (escaped TSV)
   --comment-encoding NAME    Explicit entry-comment codec for UTF-8 conversion
   --comment-recovery        Override comment declarations using --comment-encoding
   --dry-run                 Return conversion effects without creating a ZIP
   --output PATH              New extraction directory, ZIP copy or listing; parent must exist
   --overwrite                With --output, replace that ZIP atomically if it exists, or
-                             create it (delete, rename, convert-filenames)
+                             create it (delete, rename, comment, convert-filenames)
   --in-place                 Atomically replace the source ZIP instead of writing --output
   --max-bytes BYTES          Preview limit: 1..1048576 (default 262144)
   --                         End options; use before an option-like archive path
@@ -220,6 +225,8 @@ struct ArchiveOptions {
     comment_choice: CommentChoice,
     dry_run: bool,
     publication: Publication,
+    /// The replacement archive comment for `comment`; empty removes it.
+    archive_comment: Option<String>,
 }
 
 fn archive_options(
@@ -243,6 +250,8 @@ fn archive_options(
     let mut policy_supplied = false;
     let mut comment_choice = CommentChoice::default();
     let mut dry_run = false;
+    let mut archive_comment = None;
+    let mut comment_file = None;
     let mut in_place = false;
     let mut overwrite = false;
     let mut seen = BTreeSet::new();
@@ -277,6 +286,10 @@ fn archive_options(
             }
             if option == "--dry-run" {
                 dry_run = true;
+                continue;
+            }
+            if option == "--clear" {
+                archive_comment = Some(String::new());
                 continue;
             }
             if option == "--in-place" {
@@ -314,6 +327,8 @@ fn archive_options(
                     | "--expect"
                     | "--filename-profile"
                     | "--comment-encoding"
+                    | "--text"
+                    | "--text-file"
             ) {
                 return Err(format!(
                     "unrecognized argument {option:?}; use -- before an option-like archive path"
@@ -322,6 +337,15 @@ fn archive_options(
             let value = args
                 .next()
                 .ok_or_else(|| format!("{option} requires a value"))?;
+            if option == "--text-file" {
+                if value.is_empty() {
+                    return Err("--text-file path must not be empty".into());
+                }
+                // Read after every argument is validated, so a misplaced
+                // option never waits on a terminal or a pipe.
+                comment_file = Some(PathBuf::from(value));
+                continue;
+            }
             if matches!(option, "--output" | "--filename-profile") {
                 if value.is_empty() {
                     return Err(format!("{option} path must not be empty"));
@@ -397,6 +421,7 @@ fn archive_options(
                     };
                 }
                 "--folder" => folder = Some(value.to_owned()),
+                "--text" => archive_comment = Some(value.to_owned()),
                 "--name" => name = Some(value.to_owned()),
                 "--metadata-revision" => {
                     if value.len() != 64 || !value.bytes().all(|byte| byte.is_ascii_hexdigit()) {
@@ -432,12 +457,23 @@ fn archive_options(
         .ok_or("an archive path is required")?;
     let saves = matches!(
         operation,
-        ArchiveOperation::Delete | ArchiveOperation::Rename | ArchiveOperation::ConvertFilenames
+        ArchiveOperation::Delete
+            | ArchiveOperation::Rename
+            | ArchiveOperation::Comment
+            | ArchiveOperation::ConvertFilenames
     );
     if (in_place || overwrite) && !saves {
         return Err(
-            "--in-place and --overwrite are delete, rename and convert-filenames options".into(),
+            "--in-place and --overwrite are delete, rename, comment and convert-filenames options"
+                .into(),
         );
+    }
+    let comment_sources = ["--text", "--text-file", "--clear"]
+        .iter()
+        .filter(|option| seen.contains(**option))
+        .count();
+    if comment_sources != 0 && operation != ArchiveOperation::Comment {
+        return Err("--text, --text-file and --clear are comment options".into());
     }
     if in_place && (output.is_some() || overwrite) {
         return Err("--in-place replaces the source archive and cannot be combined with --output or --overwrite".into());
@@ -483,7 +519,15 @@ fn archive_options(
                     .into(),
             );
         }
-        ArchiveOperation::List | ArchiveOperation::FilenameProfile if !entries.is_empty() => {
+        ArchiveOperation::Comment if comment_sources != 1 || !save_target_given => {
+            return Err(
+                "comment requires one of --text TEXT, --text-file FILE or --clear, and --output with a new ZIP path or --in-place"
+                    .into(),
+            );
+        }
+        ArchiveOperation::List | ArchiveOperation::FilenameProfile | ArchiveOperation::Comment
+            if !entries.is_empty() =>
+        {
             return Err(
                 "--entry is supported by info, export-listing, preview, filename-preview, convert-filenames, extract, delete, rename, test and hash"
                     .into(),
@@ -514,12 +558,13 @@ fn archive_options(
             ArchiveOperation::Extract
                 | ArchiveOperation::Delete
                 | ArchiveOperation::Rename
+                | ArchiveOperation::Comment
                 | ArchiveOperation::ExportListing
                 | ArchiveOperation::FilenameProfile
                 | ArchiveOperation::ConvertFilenames
         )
     {
-        return Err("--output is an extract, delete, rename, export-listing, filename-profile or convert-filenames option".into());
+        return Err("--output is an extract, delete, rename, comment, export-listing, filename-profile or convert-filenames option".into());
     }
     if (folder.is_some() || name.is_some()) && operation != ArchiveOperation::Rename {
         return Err("--folder and --name are rename options".into());
@@ -562,6 +607,9 @@ fn archive_options(
             "per-entry filename overrides require --metadata-revision from list/info".into(),
         );
     }
+    if let Some(file) = comment_file {
+        archive_comment = Some(read_comment_file(&file)?);
+    }
     Ok(ArchiveOptions {
         path,
         json,
@@ -579,7 +627,26 @@ fn archive_options(
         comment_choice,
         dry_run,
         publication,
+        archive_comment,
     })
+}
+
+/// Read a comment file without loading more than the end record can hold.
+fn read_comment_file(path: &Path) -> Result<String, String> {
+    use std::io::Read;
+    let mut bytes = Vec::new();
+    std::fs::File::open(path)
+        .and_then(|file| {
+            file.take(MAX_ARCHIVE_COMMENT_BYTES as u64 + 1)
+                .read_to_end(&mut bytes)
+        })
+        .map_err(|error| format!("could not read --text-file: {error}"))?;
+    if bytes.len() > MAX_ARCHIVE_COMMENT_BYTES {
+        return Err(format!(
+            "--text-file is longer than the {MAX_ARCHIVE_COMMENT_BYTES} bytes an archive comment can hold"
+        ));
+    }
+    String::from_utf8(bytes).map_err(|_| "--text-file must contain UTF-8 text".into())
 }
 
 fn encoding(label: &str, allow_auto: bool) -> Result<Option<FilenameEncoding>, String> {
@@ -850,6 +917,7 @@ fn archive_operation(
                     removed: &removed,
                     renamed: &Default::default(),
                     utf8: &Default::default(),
+                    archive_comment: None,
                 },
                 options.save_target(),
                 &StreamLimits::default(),
@@ -899,6 +967,7 @@ fn archive_operation(
                         removed: &removed,
                         renamed: &renamed,
                         utf8: &Default::default(),
+                        archive_comment: None,
                     },
                     options.save_target(),
                     &StreamLimits::default(),
@@ -916,6 +985,54 @@ fn archive_operation(
                             "Saved {} ({} renamed).{}",
                             escape_display(&saved.report.destination),
                             saved.report.entries_renamed,
+                            if saved.report.retained_crc32_verified {
+                                " CRC32 verified."
+                            } else {
+                                ""
+                            },
+                        ),
+                        &saved.report,
+                    ),
+                },
+                Err(error) => {
+                    filename_commands::save_operation_error(&snapshot, error, options.json)
+                }
+            }
+        }
+        ArchiveOperation::Comment => {
+            let comment = options
+                .archive_comment
+                .as_deref()
+                .expect("validated comment");
+            let result = save_archive(
+                &snapshot,
+                ArchiveEdits {
+                    removed: &BTreeSet::new(),
+                    renamed: &Default::default(),
+                    utf8: &Default::default(),
+                    archive_comment: Some(comment),
+                },
+                options.save_target(),
+                &StreamLimits::default(),
+                &cancel,
+            );
+            match result {
+                Ok(saved) if options.json => {
+                    json_output(&serde_json::json!({"kind":"comment","data":saved.report}))
+                }
+                Ok(saved) => Output {
+                    code: 0,
+                    text: saved_text(
+                        format!(
+                            "Saved {} (archive comment {}).{}",
+                            escape_display(&saved.report.destination),
+                            if !saved.report.archive_comment_changed {
+                                "unchanged"
+                            } else if comment.is_empty() {
+                                "removed"
+                            } else {
+                                "replaced"
+                            },
                             if saved.report.retained_crc32_verified {
                                 " CRC32 verified."
                             } else {

@@ -673,6 +673,7 @@ fn save_remaps_explicit_name_choices_and_rename_replaces_them_with_utf8_headers(
             removed: &removed,
             renamed: &renames,
             utf8: &Utf8Conversions::new(),
+            archive_comment: None,
         },
         &file.directory.join("renamed.zip"),
         &StreamLimits::default(),

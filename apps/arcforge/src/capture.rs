@@ -684,6 +684,16 @@ fn scene_metadata(
                 value["system_open_succeeded"] = json!(true);
             }
         }
+        ReadyScene::Comment(comment) => {
+            value["archive_open"] = json!(true);
+            value["snapshot_id"] = json!(comment.snapshot_id);
+            value["archive_name"] = json!(comment.archive_name);
+            value["comment_draft"] = json!(comment.draft);
+            value["comment_editor_enabled"] = json!(comment.editor_enabled);
+            value["selection_count"] = json!(comment.selection_count);
+            value["document_dirty"] = json!(comment.dirty);
+            value["workspace_error"] = json!(comment.error);
+        }
         ReadyScene::Empty => {
             value["archive_open"] = json!(false);
             value["native_picker_pending"] = json!(false);

@@ -96,6 +96,11 @@ pub const COMMANDS: &[CommandDescriptor] = &[
         availability: Availability::Implemented,
     },
     CommandDescriptor {
+        name: "comment",
+        description: "Set or remove the archive comment by saving a verified classic ZIP copy",
+        availability: Availability::Implemented,
+    },
+    CommandDescriptor {
         name: "test",
         description: "Verify streamed ZIP entries in the CLI",
         availability: Availability::Implemented,
@@ -130,6 +135,7 @@ pub enum ArchiveOperation {
     Extract,
     Delete,
     Rename,
+    Comment,
     Test,
     Update,
     Convert,
@@ -149,6 +155,7 @@ impl ArchiveOperation {
             Self::Extract => Some(ArchiveCapability::Extract),
             Self::Delete => Some(ArchiveCapability::Delete),
             Self::Rename => Some(ArchiveCapability::Rename),
+            Self::Comment => Some(ArchiveCapability::EditComment),
             Self::Test => Some(ArchiveCapability::Test),
             Self::Hash => Some(ArchiveCapability::Hash),
             Self::Create | Self::Update | Self::Convert => None,
@@ -168,6 +175,7 @@ impl ArchiveOperation {
             Self::Extract => "extract",
             Self::Delete => "delete",
             Self::Rename => "rename",
+            Self::Comment => "comment",
             Self::Test => "test",
             Self::Update => "update",
             Self::Convert => "convert",
@@ -201,6 +209,7 @@ impl Command {
             "extract" => Ok(Self::Archive(ArchiveOperation::Extract)),
             "delete" => Ok(Self::Archive(ArchiveOperation::Delete)),
             "rename" => Ok(Self::Archive(ArchiveOperation::Rename)),
+            "comment" => Ok(Self::Archive(ArchiveOperation::Comment)),
             "test" => Ok(Self::Archive(ArchiveOperation::Test)),
             "update" => Ok(Self::Archive(ArchiveOperation::Update)),
             "convert" => Ok(Self::Archive(ArchiveOperation::Convert)),
@@ -401,6 +410,7 @@ mod tests {
                 "extract",
                 "delete",
                 "rename",
+                "edit_comment",
                 "test",
                 "hash"
             ]

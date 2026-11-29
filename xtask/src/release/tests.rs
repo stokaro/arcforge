@@ -293,7 +293,7 @@ fn evidence_requires_the_actual_native_command_contract() -> Result<()> {
     assert!(validate_smoke_output(1, br#"{"kind":"commands","data":[]}"#).is_err());
     let command_rows: Vec<_> = [
         "version", "commands", "doctor", "list", "info", "preview", "create", "extract", "test",
-        "update", "convert", "hash", "delete", "rename", "export-listing",
+        "update", "convert", "hash", "delete", "rename", "comment", "export-listing",
         "filename-preview", "filename-profile", "convert-filenames",
     ]
     .iter()
@@ -388,7 +388,7 @@ fn packaged_doctor_requires_filename_operations_and_preserves_write_limitations(
         "supported_archive_formats":["zip","zip64"],
         "providers":[{
             "operations":["list","info","preview","reinterpret_names","convert_filenames",
-                "extract","delete","rename","test","hash"],
+                "extract","delete","rename","edit_comment","test","hash"],
             "extraction_compression":["stored","deflate"],
             "write":false,
             "encrypted_content":false,

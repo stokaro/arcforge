@@ -47,6 +47,7 @@ pub(in crate::archive) fn rewrite_for_test(
             removed,
             renamed: &Renames::new(),
             utf8: &Utf8Conversions::new(),
+            archive_comment: None,
         },
         destination,
         limits,
@@ -110,6 +111,7 @@ pub(in crate::archive) fn rewrite_publication_for_test(
             removed,
             renamed: &Renames::new(),
             utf8: &Utf8Conversions::new(),
+            archive_comment: None,
         },
         destination,
         publication,
@@ -135,13 +137,14 @@ pub(super) fn rewrite(
         removed,
         renamed,
         utf8,
+        archive_comment,
     } = edits;
     if !source.can_save_copy() {
         return Err(ArchiveError::Unsupported(
             "Save As currently supports classic ZIP only".into(),
         ));
     }
-    if removed.is_empty() && renamed.is_empty() && utf8.is_empty() {
+    if edits.is_empty() {
         return Err(ArchiveError::Unsupported(
             "make at least one change to the ZIP before saving a copy".into(),
         ));
@@ -152,6 +155,10 @@ pub(super) fn rewrite(
     for &id in renamed.keys().chain(utf8.keys()) {
         source.record(id)?;
     }
+    if let Some(comment) = archive_comment {
+        super::super::editing::check_archive_comment(comment)?;
+    }
+    let footer_comment = archive_comment.map_or(source.footer.comment.as_slice(), str::as_bytes);
     let source_revision = hex(&source.metadata_revision);
     if source.footer.count > limits.max_entries {
         return Err(ArchiveError::LimitExceeded(
@@ -343,13 +350,31 @@ pub(super) fn rewrite(
         }
         count += 1; // Bounded by the classic ZIP count validated on open.
     }
-    classic_field(directory_offset + directory_size + 22 + source.footer.comment.len() as u64)?;
+    classic_field(directory_offset + directory_size + 22 + footer_comment.len() as u64)?;
+    if archive_comment.is_some_and(|comment| !comment.is_empty()) {
+        // With the final offsets known, refuse a new comment that would put
+        // a second end-record signature after the real one.
+        let mut footer = Vec::with_capacity(22 + footer_comment.len());
+        write_footer(
+            &mut footer,
+            directory_offset,
+            directory_size,
+            count,
+            footer_comment,
+        )?;
+        if super::super::editing::contains_end_signature(&footer[1..]) {
+            return Err(ArchiveError::Unsupported(
+                "with this length, the comment would form a second ZIP end-record signature; change its length"
+                    .into(),
+            ));
+        }
+    }
     write_footer(
         &mut writer,
         directory_offset,
         directory_size,
         count,
-        &source.footer.comment,
+        footer_comment,
     )?;
     writer.flush()?;
     let staged_path = staging.path();
@@ -403,6 +428,9 @@ pub(super) fn rewrite(
     .map_err(staged_changed)?;
     if saved.source.identity != identity || saved.contents.entries.len() != usize::from(count) {
         return Err(ArchiveError::DestinationChanged);
+    }
+    if saved.source.footer.comment != footer_comment {
+        return invalid("written ZIP comment differs from the planned comment");
     }
     let retained_ids = (0..source.footer.count).filter(|id| !removed.contains(id));
     for (original, entry) in retained_ids.zip(&saved.contents.entries) {
@@ -486,6 +514,8 @@ pub(super) fn rewrite(
             entries_removed: removed.len(),
             entries_renamed: renamed_count,
             entries_converted: converted_count,
+            archive_comment_changed: archive_comment
+                .is_some_and(|comment| comment.as_bytes() != source.footer.comment.as_slice()),
             entries_retained: usize::from(count),
             bytes_written,
             retained_crc32_verified: true,

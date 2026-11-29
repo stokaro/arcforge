@@ -508,6 +508,9 @@ pub fn save_archive(
     if !edits.utf8.is_empty() {
         snapshot.require(ArchiveCapability::ConvertFilenames)?;
     }
+    if let Some(comment) = edits.archive_comment {
+        super::editing::validate_archive_comment(snapshot, comment)?;
+    }
     super::editing::validate_names(snapshot, edits, None, cancel)?;
     let id = snapshot_id()?;
     if destination.as_os_str().is_empty() {
@@ -621,6 +624,7 @@ pub fn save_without_entries(
             removed,
             renamed: &Renames::new(),
             utf8: &Utf8Conversions::new(),
+            archive_comment: None,
         },
         destination,
         limits,

@@ -15,6 +15,8 @@ pub enum ArchiveCapability {
     Hash,
     Delete,
     Rename,
+    /// Stage a replacement archive comment for the next save.
+    EditComment,
     ReinterpretNames,
     ConvertFilenames,
     SaveCopy,
@@ -33,6 +35,7 @@ impl ArchiveCapability {
             Self::Hash => "hash",
             Self::Delete => "delete",
             Self::Rename => "rename",
+            Self::EditComment => "edit_comment",
             Self::ReinterpretNames => "reinterpret_names",
             Self::ConvertFilenames => "convert_filenames",
             Self::SaveCopy => "save_copy",
@@ -113,6 +116,7 @@ impl ArchiveCapabilities {
                                     capability,
                                     ArchiveCapability::Delete
                                         | ArchiveCapability::Rename
+                                        | ArchiveCapability::EditComment
                                         | ArchiveCapability::ConvertFilenames
                                         | ArchiveCapability::ReplaceArchive
                                 ))

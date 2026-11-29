@@ -11,6 +11,7 @@ fn edits<'a>(removed: &'a BTreeSet<EntryId>, utf8: &'a Utf8Conversions) -> Archi
         removed,
         renamed: RENAMES.get_or_init(Renames::new),
         utf8,
+        archive_comment: None,
     }
 }
 
@@ -473,6 +474,7 @@ fn policy_reset_keeps_explicit_conversions_and_renames_bound_to_the_same_entry()
             removed: &removed,
             renamed: &rename,
             utf8: &plan.conversions,
+            archive_comment: None,
         },
         &cancel,
     )
@@ -502,6 +504,7 @@ fn policy_reset_keeps_explicit_conversions_and_renames_bound_to_the_same_entry()
             removed: &removed,
             renamed: &rename,
             utf8: &plan.conversions,
+            archive_comment: None,
         },
         &file.directory.join("both.zip"),
         &StreamLimits::default(),
@@ -538,6 +541,7 @@ fn policy_reset_keeps_plain_staged_renames_without_requiring_original_name_resol
             removed: &removed,
             renamed: &rename,
             utf8: &Utf8Conversions::new(),
+            archive_comment: None,
         },
         &cancel,
     )
@@ -1022,7 +1026,7 @@ fn conversion_bounds_existing_edit_maps_and_retained_strings_before_cloning_them
             }
         }
         assert!(matches!(plan_utf8_conversion(&source, ArchiveEdits {
-            removed: &removed, renamed: &renamed, utf8: &utf8,
+            removed: &removed, renamed: &renamed, utf8: &utf8, archive_comment: None,
         }, &BTreeSet::new(), CommentChoice::default(), &cancel),
             Err(ArchiveError::LimitExceeded(reason)) if reason == "UTF-8 conversion entries"));
     }

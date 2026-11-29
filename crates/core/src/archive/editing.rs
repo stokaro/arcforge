@@ -10,12 +10,63 @@ use super::{
 
 pub type Renames = BTreeMap<EntryId, Arc<str>>;
 
+/// The longest comment a classic ZIP end record can hold.
+pub const MAX_ARCHIVE_COMMENT_BYTES: usize = u16::MAX as usize;
+
 #[derive(Clone, Copy)]
 pub struct ArchiveEdits<'a> {
     pub removed: &'a BTreeSet<EntryId>,
     pub renamed: &'a Renames,
     /// Explicit representation changes; independent from display-only choices.
     pub utf8: &'a Utf8Conversions,
+    /// A replacement archive comment, written as UTF-8 in the end record.
+    /// `None` keeps the original bytes; an empty string removes the comment.
+    pub archive_comment: Option<&'a str>,
+}
+
+impl ArchiveEdits<'_> {
+    pub fn is_empty(&self) -> bool {
+        self.removed.is_empty()
+            && self.renamed.is_empty()
+            && self.utf8.is_empty()
+            && self.archive_comment.is_none()
+    }
+}
+
+/// Check a replacement archive comment before it is staged.
+pub fn validate_archive_comment(
+    snapshot: &ArchiveSnapshot,
+    comment: &str,
+) -> Result<(), ArchiveError> {
+    snapshot.require(ArchiveCapability::EditComment)?;
+    check_archive_comment(comment)
+}
+
+/// The format rules for an archive comment, shared with the writer.
+pub(crate) fn check_archive_comment(comment: &str) -> Result<(), ArchiveError> {
+    if comment.len() > MAX_ARCHIVE_COMMENT_BYTES {
+        return Err(ArchiveError::LimitExceeded(format!(
+            "archive comment longer than {MAX_ARCHIVE_COMMENT_BYTES} bytes of UTF-8"
+        )));
+    }
+    // Readers find the end record by scanning back for its signature, so a
+    // comment that contains one could be mistaken for the end of the archive.
+    // The length field just before the comment can complete one too.
+    let mut framed = (comment.len() as u16).to_le_bytes().to_vec();
+    framed.extend_from_slice(comment.as_bytes());
+    if contains_end_signature(&framed) {
+        return Err(ArchiveError::Unsupported(
+            "the comment contains a ZIP end-record signature".into(),
+        ));
+    }
+    Ok(())
+}
+
+/// True if `bytes` contains an end-record or ZIP64 end-record signature.
+pub(crate) fn contains_end_signature(bytes: &[u8]) -> bool {
+    [b"PK\x05\x06", b"PK\x06\x06", b"PK\x06\x07"]
+        .iter()
+        .any(|signature| bytes.windows(4).any(|window| window == *signature))
 }
 
 #[derive(Clone, Copy)]
@@ -40,6 +91,7 @@ pub fn plan_rename(
             removed,
             renamed: &Renames::new(),
             utf8: &Utf8Conversions::new(),
+            archive_comment: None,
         },
         target,
         basename,
@@ -136,6 +188,7 @@ pub fn plan_rename_with_edits(
             removed,
             renamed: &combined,
             utf8: edits.utf8,
+            archive_comment: edits.archive_comment,
         },
         directory.then_some(destination.as_str()),
         cancel,
