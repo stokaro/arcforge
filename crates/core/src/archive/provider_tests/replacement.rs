@@ -598,6 +598,7 @@ fn save_in_place_keeps_the_windows_download_mark() {
             utf8: &Utf8Conversions::new(),
             archive_comment: None,
             new_folders: &crate::archive::editing::NO_NEW_FOLDERS,
+            files: &crate::archive::NO_STAGED_FILES,
         },
         SaveTarget::ReplaceSource,
         &StreamLimits::default(),
