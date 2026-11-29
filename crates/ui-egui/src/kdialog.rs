@@ -47,10 +47,23 @@ pub(crate) fn on_plasma() -> bool {
 
 /// Whether `help`, kdialog's `--help` output, lists every option used.
 fn lists_options(help: &str) -> bool {
-    OPTIONS.iter().all(|option| {
-        help.split_whitespace()
-            .any(|word| word == *option || word.strip_prefix(option) == Some(","))
-    })
+    // Only the option that starts a line counts, after an optional short
+    // form ("-v, --version"); a name inside a description does not.
+    let listed: Vec<&str> = help
+        .lines()
+        .filter_map(|line| {
+            let mut words = line.split_whitespace();
+            let first = words.next()?;
+            if first.starts_with("--") {
+                Some(first)
+            } else if first.starts_with('-') && first.ends_with(',') {
+                words.next()
+            } else {
+                None
+            }
+        })
+        .collect();
+    OPTIONS.iter().all(|option| listed.contains(option))
 }
 
 /// Whether kdialog is installed and knows every option used. Asked once.
@@ -96,6 +109,7 @@ fn text(alert: &NativeAlert) -> String {
         text.replace('&', "&amp;")
             .replace('<', "&lt;")
             .replace('>', "&gt;")
+            .replace('\n', "<br>")
     };
     if alert.detail.is_empty() {
         format!("<qt>{}</qt>", escape(&alert.question))
@@ -187,8 +201,24 @@ pub(crate) fn x11_window(parent: &str) -> Option<u32> {
         .filter(|&window| window != 0)
 }
 
+/// What Qt and kdialog print when they exit 1 without an answer: a broken
+/// X connection (the dialog's client killed, as xkill does) or a refused
+/// command line. A real "No" prints none of them, though Qt may print other
+/// warnings then.
+const FAILURES: [&str; 5] = [
+    "connection broke",
+    "could not connect",
+    "Unknown option",
+    "Missing value",
+    "Could not load the Qt platform plugin",
+];
+
 fn answer(output: &Output, answers: &[NativeAlertAnswer; 3]) -> Result<NativeAlertAnswer, String> {
+    let stderr = String::from_utf8_lossy(&output.stderr);
     match output.status.code() {
+        Some(1) if FAILURES.iter().any(|failure| stderr.contains(failure)) => {
+            Err(format!("kdialog failed: {}", stderr.trim()))
+        }
         Some(code @ 0..=2) => Ok(answers[code as usize].clone()),
         code => Err(format!(
             "kdialog exited with {code:?}: {}",
@@ -215,6 +245,9 @@ pub(crate) fn ask(
     Some(
         Command::new("kdialog")
             .args(&invocation.arguments)
+            // --attach takes an X11 window ID, which Qt's Wayland backend
+            // cannot use under Plasma Wayland with ArcForge on XWayland.
+            .env("QT_QPA_PLATFORM", "xcb")
             .stdin(Stdio::null())
             .output()
             .map_err(|error| format!("could not run kdialog: {error}"))
@@ -229,6 +262,10 @@ mod tests {
     use arcforge_core::settings::Appearance;
 
     fn output(code: i32) -> Output {
+        output_with(code, "")
+    }
+
+    fn output_with(code: i32, stderr: &str) -> Output {
         #[cfg(unix)]
         let status = std::os::unix::process::ExitStatusExt::from_raw(code << 8);
         #[cfg(windows)]
@@ -236,7 +273,7 @@ mod tests {
         Output {
             status,
             stdout: Vec::new(),
-            stderr: Vec::new(),
+            stderr: stderr.as_bytes().to_vec(),
         }
     }
 
@@ -256,6 +293,13 @@ mod tests {
             --no-label <text>\n  --cancel-label <text>\n";
         assert!(lists_options(help));
         assert!(!lists_options(&help.replace("--cancel-label", "--cancel")));
+        // A name in another option's description is not listed.
+        let described = help.replace(
+            "  --cancel-label <text>\n",
+            "  --no-label <text>  not --cancel-label\n",
+        );
+        assert!(!lists_options(&described));
+        assert!(lists_options(&format!("  -h, --help\n{help}")));
         // A prefix of another option does not count.
         assert!(!lists_options(
             &help.replace("--warningyesno ", "--warningyesnox ")
@@ -380,6 +424,25 @@ mod tests {
         let answers = invocation(&alert, 7).unwrap().answers;
         for code in [3, 127, 139, 255] {
             assert!(answer(&output(code), &answers).is_err(), "{code}");
+        }
+        // Exit 1 is Don't Save only when nothing says kdialog failed; Qt's
+        // ordinary warnings come with a real answer too.
+        assert_eq!(
+            answer(
+                &output_with(1, "QStandardPaths: XDG_RUNTIME_DIR not set\n"),
+                &answers
+            ),
+            Ok(NativeAlertAnswer::Action(1))
+        );
+        for failure in [
+            "The X11 connection broke (error 1). Did the X11 server die?",
+            "kdialog: Unknown option 'warningyesnocancel'.",
+            "qt.qpa.xcb: could not connect to display :0",
+        ] {
+            assert!(
+                answer(&output_with(1, failure), &answers).is_err(),
+                "{failure}"
+            );
         }
         assert_eq!(x11_window("x11:1a00007"), Some(0x1a0_0007));
         assert_eq!(x11_window("x11:0"), None);
