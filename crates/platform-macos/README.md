@@ -5,7 +5,7 @@ This crate installs a real AppKit `NSToolbar`, `NSSearchToolbarItem`, and applic
 controls, native toolbar materials, grouped controls, search field, menus and
 overflow. The renderer draws the archive workspace below that chrome. This is a
 native shell adapter, not a claim that the remaining egui table and inspector are
-native AppKit controls or that visual parity has passed.
+native AppKit controls or that the design review is complete.
 
 The safe public interface passes owned `Command` values and a `State` snapshot.
 The crate does not import egui, the archive provider or the worker controller.

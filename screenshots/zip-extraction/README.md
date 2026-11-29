@@ -66,7 +66,7 @@ All five PNGs were inspected individually and received a focused independent vis
 
 The visible structure follows the official BetterZip 6 image: integrated filename/actions/search, Favorites on the left, central Outline, navigation above the table, Name/Modified/Size/Kind/Ratio, and Info/Preview on the right. Folder totals in Outline are descendant totals; Ratio is compressed/original size.
 
-Native Linux window chrome, some text toolbar menus, the extra status footer, session-only Favorites, and the portable destination form are current adaptations. Filesystem Favorites browsing, native destination pickers, Columns/Icons, broader previews, persistent preferences, archive editing and Save remain planned. The official reference image is beta-labelled; final BetterZip runtime geometry, fonts and all secondary interactions have not been established. See the [parity inventory](../../docs/reference/betterzip-6.md#state-and-parity-inventory).
+Native Linux window chrome, some text toolbar menus, the extra status footer, session-only Favorites, and the portable destination form are current adaptations. Filesystem Favorites browsing, native destination pickers, Columns/Icons, broader previews, persistent preferences, archive editing and Save remain planned. The official reference image is beta-labelled; final BetterZip runtime geometry, fonts and all secondary interactions have not been established. See the [parity inventory](../../docs/reference/betterzip-6.md#state-inventory).
 
 ## Images
 

@@ -1,6 +1,6 @@
 # ArcForge
 
-A cross-platform archive-manager project written in Rust, with **BetterZip 6 look and feel as a mandatory target**. [OpenZip](https://github.com/burakgon/openzip-mac) supplies fallback UX/implementation references where BetterZip evidence is unclear; MIT-covered reuse retains attribution.
+A cross-platform archive manager written in Rust. Its goal is to be the reference archive manager to use: its own interface, native on every OS, with the best ideas taken from BetterZip 6, [OpenZip](https://github.com/burakgon/openzip-mac) and other current tools. MIT-covered reuse retains attribution.
 
 ArcForge supports ZIP/ZIP64 browsing, bounded previews and extraction. Classic ZIP supports staged rename and deletion with Undo, Redo, Save and Save As in the desktop. The desktop and headless CLI share filename interpretation, streaming extraction, and the verified ZIP save transaction. See the [ZIP contracts](docs/zip-browser.md) and [implementation epic](https://github.com/stokaro/arcforge/issues/1).
 
@@ -59,7 +59,7 @@ The core and CLI cannot depend on UI/windowing libraries. `cargo xtask layers` c
 
 ## Product goal
 
-Browse an archive like a folder, preview its contents, extract selected items, edit files in another application, and save changes back into the archive. The design must follow BetterZip 6: filesystem Favorites, a central archive outline, detailed file table, preview and information inspector, compact toolbar, and familiar desktop workflows. The [design/UX skill](.agents/skills/arcforge-design-ux/SKILL.md) requires source-backed decisions and native screenshot evidence. Full visual and interaction parity remains work in progress.
+Browse an archive like a folder, preview its contents, extract selected items, edit files in another application, and save changes back into the archive. The workspace has filesystem Favorites, a central archive outline, a detailed file table, a preview and information inspector, a compact toolbar and familiar desktop workflows. The [design/UX skill](.agents/skills/arcforge-design-ux/SKILL.md) sets the quality bar and requires recorded design decisions and native screenshot evidence. Open design gaps are tracked in the [design reference](docs/reference/betterzip-6.md).
 
 ## Planned capabilities
 
