@@ -19,7 +19,8 @@ use arcforge_core::archive::{
 use super::jobs::PreparedDocument;
 
 /// The options the sheet remembers while the application runs. Placement is
-/// proposed again for every extraction from what it contains.
+/// proposed again for every extraction from what it contains, and Replace
+/// applies only to the extraction it was chosen for.
 #[derive(Clone, Debug)]
 pub(super) struct ExtractionDefaults {
     pub files: ConflictChoice,
@@ -41,6 +42,18 @@ impl Default for ExtractionDefaults {
 }
 
 impl ExtractionDefaults {
+    /// Start a new extraction at Ask instead of Replace or Replace if newer.
+    /// With the proposed Directly in, a remembered Replace would replace the
+    /// user's files in another folder, or for another archive, without a list.
+    pub(super) fn forget_replacing(&mut self) {
+        if matches!(
+            self.files,
+            ConflictChoice::Replace | ConflictChoice::KeepNewer
+        ) {
+            self.files = ConflictChoice::Stop;
+        }
+    }
+
     pub(super) fn options(&self, placement: Placement) -> ExtractionOptions {
         ExtractionOptions {
             placement,
@@ -61,17 +74,23 @@ impl ExtractionDefaults {
 pub(super) enum TopLevel {
     #[default]
     Nothing,
-    One(String),
+    /// One top-level item: a folder, or a single file.
+    One {
+        name: String,
+        folder: bool,
+    },
     Several,
 }
 
 impl TopLevel {
     /// Wrap several items in a new folder; put a single item directly in the
-    /// chosen folder, as Archive Utility does.
-    pub(super) fn placement(&self) -> Placement {
+    /// chosen folder, as Archive Utility does. Leaving out the archive's
+    /// folders spreads a single folder's files out, so then only a single
+    /// file goes directly in.
+    pub(super) fn placement(&self, flatten: bool) -> Placement {
         match self {
-            Self::One(_) => Placement::ExistingDirectory,
-            Self::Nothing | Self::Several => Placement::NewDirectory,
+            Self::One { folder, .. } if !(flatten && *folder) => Placement::ExistingDirectory,
+            _ => Placement::NewDirectory,
         }
     }
 }
@@ -83,16 +102,25 @@ pub(super) fn top_level<'a>(
     paths: impl IntoIterator<Item = &'a str>,
     all: bool,
 ) -> TopLevel {
-    let first = |path: &'a str| path.trim_start_matches('/').split('/').next();
     let mut found: Option<&str> = None;
-    let mut check = |name: Option<&'a str>| -> bool {
-        match (name.filter(|name| !name.is_empty()), found) {
-            (Some(name), None) => {
+    // A path with a slash after its first name, or a folder path, makes the
+    // top-level item a folder.
+    let mut folder = false;
+    let mut check = |path: &'a str| -> bool {
+        let path = path.trim_start_matches('/');
+        let (name, nested) = path
+            .split_once('/')
+            .map_or((path, false), |(name, _)| (name, true));
+        if name.is_empty() {
+            return true;
+        }
+        folder |= nested;
+        match found {
+            None => {
                 found = Some(name);
                 true
             }
-            (Some(name), Some(seen)) => name == seen,
-            (None, _) => true,
+            Some(seen) => name == seen,
         }
     };
     let single = if all {
@@ -101,12 +129,15 @@ pub(super) fn top_level<'a>(
             .entries
             .iter()
             .filter(|entry| !document.edits.removed.contains(&entry.id))
-            .all(|entry| check(first(&entry.name.display)))
+            .all(|entry| check(&entry.name.display))
     } else {
-        paths.into_iter().all(|path| check(first(path)))
+        paths.into_iter().all(&mut check)
     };
     match (single, found) {
-        (true, Some(name)) => TopLevel::One(name.to_owned()),
+        (true, Some(name)) => TopLevel::One {
+            name: name.to_owned(),
+            folder,
+        },
         (true, None) => TopLevel::Nothing,
         (false, _) => TopLevel::Several,
     }
@@ -117,7 +148,10 @@ pub(super) struct Conflicts {
     pub preview: ExtractionPreview,
     /// Indices into `preview.items` of the blocked items.
     pub rows: Vec<usize>,
-    pub choices: BTreeMap<String, ConflictChoice>,
+    choices: BTreeMap<String, ConflictChoice>,
+    /// The rows with a choice that fits, kept so a long list is not counted
+    /// on every frame.
+    chosen: usize,
 }
 
 impl Conflicts {
@@ -136,7 +170,26 @@ impl Conflicts {
             preview,
             rows,
             choices: BTreeMap::new(),
+            chosen: 0,
         }
+    }
+
+    /// Choose for one row; a choice that does not fit the row is ignored.
+    pub(super) fn set(&mut self, row: usize, choice: ConflictChoice) {
+        let item = self.item(row);
+        if !allowed(item).contains(&choice) {
+            return;
+        }
+        let path = item.path.clone();
+        if self.choice(row).is_none() {
+            self.chosen += 1;
+        }
+        self.choices.insert(path, choice);
+    }
+
+    #[cfg(feature = "native-capture")]
+    pub(super) fn has_choices(&self) -> bool {
+        !self.choices.is_empty()
     }
 
     pub(super) fn item(&self, row: usize) -> &PreviewItem {
@@ -153,9 +206,7 @@ impl Conflicts {
     }
 
     pub(super) fn chosen(&self) -> usize {
-        (0..self.rows.len())
-            .filter(|row| self.choice(*row).is_some())
-            .count()
+        self.chosen
     }
 
     pub(super) fn complete(&self) -> bool {
@@ -170,6 +221,9 @@ impl Conflicts {
                 self.choices.insert(item.path.clone(), choice);
             }
         }
+        self.chosen = (0..self.rows.len())
+            .filter(|row| self.choice(*row).is_some())
+            .count();
     }
 
     /// Whether any blocked row allows `choice`, which decides if its
@@ -234,10 +288,14 @@ pub(super) fn allowed(item: &PreviewItem) -> &'static [ConflictChoice] {
     let OutputAction::Blocked { reason } = item.action else {
         return &[];
     };
+    let folder_there = item.existing == Some(ExistingKind::Directory);
     match reason {
         BlockReason::FolderInTheWay | BlockReason::NotAFolder | BlockReason::SourceArchive => {
             &[C::KeepBoth, C::Skip]
         }
+        // The core names the kind mismatch; this also covers an item whose
+        // kind does not match the output.
+        BlockReason::Exists if item.directory != folder_there => &[C::KeepBoth, C::Skip],
         BlockReason::Exists if item.directory => &[C::Merge, C::KeepBoth, C::Skip],
         BlockReason::Exists if item.existing == Some(ExistingKind::File) => {
             &[C::Replace, C::KeepNewer, C::KeepBoth, C::Skip]
@@ -267,6 +325,22 @@ pub(super) const FILE_CHOICES: [ConflictChoice; 5] = [
     ConflictChoice::KeepBoth,
     ConflictChoice::Skip,
 ];
+
+/// What a flat extraction into a new folder does with two files of the same
+/// name. Nothing exists there yet, so there is no list to ask with.
+pub(super) const DUPLICATE_CHOICES: [ConflictChoice; 3] = [
+    ConflictChoice::Stop,
+    ConflictChoice::KeepBoth,
+    ConflictChoice::Skip,
+];
+
+pub(super) fn duplicate_label(choice: ConflictChoice) -> &'static str {
+    match choice {
+        ConflictChoice::Stop => "Stop",
+        ConflictChoice::Skip => "Skip the later file",
+        other => choice_label(other),
+    }
+}
 
 pub(super) const FOLDER_CHOICES: [ConflictChoice; 4] = [
     ConflictChoice::Merge,
@@ -323,16 +397,72 @@ pub(super) fn choice_picker(
     choices: &[ConflictChoice],
     width: f32,
 ) -> bool {
+    labeled_picker(ui, id, current, choices, width, choice_label)
+}
+
+pub(super) fn labeled_picker(
+    ui: &mut egui::Ui,
+    id: impl std::hash::Hash + std::fmt::Debug,
+    current: &mut Option<ConflictChoice>,
+    choices: &[ConflictChoice],
+    width: f32,
+    label: fn(ConflictChoice) -> &'static str,
+) -> bool {
     let previous = *current;
     egui::ComboBox::from_id_salt(id)
         .width(width)
-        .selected_text(current.map_or("Choose…", choice_label))
+        .selected_text(current.map_or("Choose…", label))
         .show_ui(ui, |ui| {
             for choice in choices {
-                ui.selectable_value(current, Some(*choice), choice_label(*choice));
+                ui.selectable_value(current, Some(*choice), label(*choice));
             }
         });
     *current != previous
+}
+
+/// `text` in the body font, cut at its start with "…" to fit `width`. A
+/// path keeps its last folder names, which tell folders apart.
+pub(super) fn tail_to_fit(ui: &egui::Ui, text: &str, width: f32) -> String {
+    let font = egui::TextStyle::Body.resolve(ui.style());
+    let color = ui.visuals().text_color();
+    let fits = |shown: &str| {
+        ui.ctx().fonts_mut(|fonts| {
+            fonts
+                .layout_no_wrap(shown.to_owned(), font.clone(), color)
+                .size()
+                .x
+        }) <= width
+    };
+    if fits(text) {
+        return text.to_owned();
+    }
+    let starts: Vec<usize> = text.char_indices().map(|(start, _)| start).collect();
+    // The first start whose tail fits; shorter tails fit too.
+    let (mut low, mut high) = (1, starts.len());
+    while low < high {
+        let middle = (low + high) / 2;
+        if fits(&format!("…{}", &text[starts[middle]..])) {
+            high = middle;
+        } else {
+            low = middle + 1;
+        }
+    }
+    starts
+        .get(low)
+        .map_or_else(|| "…".to_owned(), |start| format!("…{}", &text[*start..]))
+}
+
+/// A label that starts at the left of a cell of `width`, cut at its end.
+fn cell_label(ui: &mut egui::Ui, width: f32, height: f32, text: &str) -> egui::Response {
+    ui.allocate_ui_with_layout(
+        egui::vec2(width, height),
+        egui::Layout::left_to_right(egui::Align::Center),
+        |ui| {
+            ui.set_min_width(width);
+            ui.add(egui::Label::new(text).truncate())
+        },
+    )
+    .inner
 }
 
 /// What the conflict list asks the sheet to do next.
@@ -356,8 +486,13 @@ pub(super) fn folder_name(path: &str) -> String {
 }
 
 /// The list of items that need a choice, with a choice per row and buttons
-/// that apply one choice to every row.
-pub(super) fn conflicts_ui(ui: &mut egui::Ui, conflicts: &mut Conflicts) -> ConflictStep {
+/// that apply one choice to every row. `can_extract` is false while another
+/// task of the workspace runs.
+pub(super) fn conflicts_ui(
+    ui: &mut egui::Ui,
+    conflicts: &mut Conflicts,
+    can_extract: bool,
+) -> ConflictStep {
     let folder = folder_name(&conflicts.preview.destination);
     let count = conflicts.rows.len();
     ui.heading(match count {
@@ -397,19 +532,15 @@ pub(super) fn conflicts_ui(ui: &mut egui::Ui, conflicts: &mut Conflicts) -> Conf
                 .show_rows(ui, row_height, count, |ui, rows| {
                     for row in rows {
                         let item = conflicts.item(row);
-                        let path = item.path.clone();
                         let shown = escape_display(&item.path);
                         let kind = existing_label(item);
                         let choices = allowed(item);
                         let mut choice = conflicts.choice(row);
                         ui.horizontal(|ui| {
                             let width = (ui.available_width() - 250.0).max(80.0);
-                            ui.add_sized(
-                                [width, row_height],
-                                egui::Label::new(super::bounded_display(&shown)).truncate(),
-                            )
-                            .on_hover_text(shown.as_str());
-                            ui.add_sized([90.0, row_height], egui::Label::new(kind));
+                            cell_label(ui, width, row_height, &super::bounded_display(&shown))
+                                .on_hover_text(shown.as_str());
+                            cell_label(ui, 90.0, row_height, kind);
                             if choice_picker(
                                 ui,
                                 ("extraction_conflict", row),
@@ -418,7 +549,7 @@ pub(super) fn conflicts_ui(ui: &mut egui::Ui, conflicts: &mut Conflicts) -> Conf
                                 140.0,
                             ) && let Some(choice) = choice
                             {
-                                conflicts.choices.insert(path, choice);
+                                conflicts.set(row, choice);
                             }
                         });
                     }
@@ -427,6 +558,8 @@ pub(super) fn conflicts_ui(ui: &mut egui::Ui, conflicts: &mut Conflicts) -> Conf
         let chosen = conflicts.chosen();
         if chosen < count {
             ui.small(format!("{chosen} of {count} items have a choice."));
+        } else if !can_extract {
+            ui.small("Extract is available when the current task finishes.");
         }
     }
     ui.add_space(10.0);
@@ -436,7 +569,10 @@ pub(super) fn conflicts_ui(ui: &mut egui::Ui, conflicts: &mut Conflicts) -> Conf
         }
         ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
             if ui
-                .add_enabled(conflicts.complete(), egui::Button::new("Extract"))
+                .add_enabled(
+                    can_extract && conflicts.complete(),
+                    egui::Button::new("Extract"),
+                )
                 .clicked()
             {
                 step = ConflictStep::Extract;

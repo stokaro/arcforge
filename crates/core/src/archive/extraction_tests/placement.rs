@@ -753,6 +753,21 @@ fn the_archive_being_extracted_is_never_replaced() {
     let blocked = OutputAction::Blocked {
         reason: BlockReason::SourceArchive,
     };
+    // With Stop the archive is reported as itself, not as a file that
+    // Replace could resolve.
+    let asking = preview_extraction(
+        &fixture.snapshot(),
+        &ExtractionSelection::All,
+        &fixture.0,
+        &options(ConflictChoice::Stop, ConflictChoice::Merge),
+        &ExtractionLimits::default(),
+        &CancellationToken::new(),
+    )
+    .unwrap();
+    assert_eq!(action(&asking, "source.zip"), blocked);
+    if cfg!(unix) {
+        assert_eq!(action(&asking, "alias.zip"), blocked);
+    }
     // Keep Newer falls back to the MS-DOS window for source.zip, whose time
     // is unknown, so only the newer alias would be replaced.
     assert_eq!(

@@ -1018,7 +1018,12 @@ fn guard_source(
     name: &str,
     source: &Handle,
 ) -> Result<Decision, ArchiveError> {
-    if decision != Decision::Replace {
+    // A file that only asks for a choice is checked too, so the choices
+    // offered for it never include Replace.
+    if !matches!(
+        decision,
+        Decision::Replace | Decision::Blocked(BlockReason::Exists)
+    ) {
         return Ok(decision);
     }
     let mut options = OpenOptions::new();

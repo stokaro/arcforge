@@ -1500,15 +1500,12 @@ impl ArchiveWorkspace {
                     return Ok(None);
                 }
                 ExtractionState::Editing | ExtractionState::Running { .. } => return Ok(None),
-                ExtractionState::Conflicts(conflicts) if conflicts.choices.is_empty() => {
+                ExtractionState::Conflicts(conflicts) if !conflicts.has_choices() => {
                     let moved = format!("{MOVE_TARGET}/{MOVED_ENTRY}");
                     let row = (0..conflicts.rows.len())
                         .find(|row| conflicts.item(*row).path == moved)
                         .ok_or("extraction capture: README.txt is not listed")?;
-                    let path = conflicts.item(row).path.clone();
-                    conflicts
-                        .choices
-                        .insert(path, arcforge_core::archive::ConflictChoice::KeepBoth);
+                    conflicts.set(row, arcforge_core::archive::ConflictChoice::KeepBoth);
                     return Ok(None);
                 }
                 ExtractionState::Conflicts(_) => {}
@@ -1517,11 +1514,17 @@ impl ArchiveWorkspace {
                 }
             }
         }
-        if !context.memory(|memory| {
-            memory
-                .area_rect(egui::Id::unique("extraction_sheet"))
-                .is_some()
-        }) {
+        // Wait until the sheet has faded in; a frame during the fade shows
+        // the table through it.
+        let sheet = egui::Id::unique("extraction_sheet");
+        let visible_since =
+            egui::AreaState::load(context, sheet).and_then(|area| area.last_became_visible_at);
+        let now = context.input(|input| input.time);
+        if !context.memory(|memory| memory.area_rect(sheet).is_some())
+            || visible_since
+                .is_none_or(|time| now - time < f64::from(context.global_style().animation_time))
+        {
+            context.request_repaint();
             return Ok(None);
         }
         let (state, conflicts, chosen) = match &self.extraction.state {
@@ -1552,7 +1555,7 @@ impl ArchiveWorkspace {
                 &self.extraction.parent().to_string_lossy(),
             ),
             top_level: match &self.extraction.top_level {
-                super::extract_into::TopLevel::One(name) => Some(name.clone()),
+                super::extract_into::TopLevel::One { name, .. } => Some(name.clone()),
                 _ => None,
             },
             files: defaults.files.name(),
