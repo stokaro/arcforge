@@ -42,8 +42,9 @@ with `*` and the macOS close button shows the edited dot.
 
 Known differences: the status bar names the staged move "1 pending rename",
 because a move is stored as a new path for each entry; it should say
-"move". In the 1024-pixel-wide Windows window the contents table clips the
-Kind column, a layout that predates this change.
+"move". The New Folder change renames the count to "1 pending rename or
+move"; these images predate it. In the 1024-pixel-wide Windows window the
+contents table clips the Kind column, a layout that predates this change.
 
 ## Reproduce
 

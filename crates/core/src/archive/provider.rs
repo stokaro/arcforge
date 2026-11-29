@@ -53,6 +53,7 @@ const EDITING: &[ArchiveCapability] = &[
     ArchiveCapability::Delete,
     ArchiveCapability::Rename,
     ArchiveCapability::EditComment,
+    ArchiveCapability::NewFolder,
     ArchiveCapability::ConvertFilenames,
     ArchiveCapability::SaveCopy,
     ArchiveCapability::ReplaceArchive,

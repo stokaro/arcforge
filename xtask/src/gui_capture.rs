@@ -47,11 +47,12 @@ const SCENES: &[(&str, Option<&str>)] = &[
     ("31-archive-comment", None),
     ("32-move-drag", None),
     ("33-moved-entries", None),
+    ("34-new-folder", None),
     ("03-empty-window", None),
     #[cfg(target_os = "macos")]
     ("04-open-panel", None),
 ];
-const PROCESS_DEADLINE: Duration = Duration::from_secs(150);
+const PROCESS_DEADLINE: Duration = Duration::from_secs(210);
 const MAX_FILE_BYTES: u64 = 64 * 1024 * 1024;
 const NEIGHBOR_TEMP_DIRECTORY: &str = "arcforge-open-capture-neighbor";
 const NEIGHBOR_TEMP_CONTENTS: &[u8] = b"Outside the ArcForge session";
@@ -270,7 +271,7 @@ fn capture(
     loop {
         if started.elapsed() > PROCESS_DEADLINE {
             return Err(
-                "native GUI did not finish within 150 seconds; inspect app.stderr.log".into(),
+                "native GUI did not finish within 210 seconds; inspect app.stderr.log".into(),
             );
         }
         for path in [&stdout, &stderr] {
@@ -538,6 +539,37 @@ fn valid_source(value: &Value, scene: &str) -> bool {
         && value["architecture"] == std::env::consts::ARCH
 }
 
+/// The platform file manager's name for a new folder, which New Folder uses.
+fn default_folder_name(os: &str) -> &'static str {
+    match os {
+        "macos" => "untitled folder",
+        "windows" => "New folder",
+        _ => "Untitled Folder",
+    }
+}
+
+/// New Folder inside `Documents` after the staged move: the new row has its
+/// name editor open with the platform's default name.
+fn validate_new_folder_state(value: &Value) -> Result<()> {
+    let name = default_folder_name(value["os"].as_str().unwrap_or_default());
+    if value["archive_open"] == true
+        && value["archive_name"] == "workspace-demo.zip"
+        && value["snapshot_id"]
+            .as_str()
+            .is_some_and(|id| !id.is_empty())
+        && value["new_folder"] == format!("Documents/{name}/").as_str()
+        && value["rename_editor_text"] == name
+        && value["new_folders"] == 1
+        && value["pending_renames"] == 1
+        && value["document_dirty"] == true
+        && value["workspace_error"].is_null()
+    {
+        Ok(())
+    } else {
+        Err("new-folder capture lacks the named new folder inside Documents".into())
+    }
+}
+
 /// The drag scene holds one dragged row over `Documents` with nothing staged
 /// yet; the next scene shows `README.txt` staged inside `Documents`.
 fn validate_move_state(value: &Value, dragging: bool) -> Result<()> {
@@ -650,6 +682,8 @@ fn validate_scene(
         }
     } else if matches!(scene, "32-move-drag" | "33-moved-entries") {
         validate_move_state(value, scene == "32-move-drag")?;
+    } else if scene == "34-new-folder" {
+        validate_new_folder_state(value)?;
     } else if scene == "15-listing-exported" {
         validate_listing_state(value, true)?;
     } else if scene != "03-empty-window"
@@ -1863,6 +1897,39 @@ mod tests {
             invalid[key] = value;
             assert!(
                 validate_scene(&invalid, "33-moved-entries", None, [1280, 800]).is_err(),
+                "{key}"
+            );
+        }
+    }
+
+    #[test]
+    fn new_folder_capture_requires_the_named_folder_inside_documents() {
+        let mut created = scene();
+        created["scene"] = json!("34-new-folder");
+        created["archive_open"] = json!(true);
+        created["archive_name"] = json!("workspace-demo.zip");
+        created["snapshot_id"] = json!("demo");
+        created["workspace_error"] = json!(null);
+        let name = default_folder_name(std::env::consts::OS);
+        created["new_folder"] = json!(format!("Documents/{name}/"));
+        created["rename_editor_text"] = json!(name);
+        created["new_folders"] = json!(1);
+        created["pending_renames"] = json!(1);
+        created["document_dirty"] = json!(true);
+        assert!(validate_scene(&created, "34-new-folder", None, [1280, 800]).is_ok());
+        assert!(validate_scene(&created, "33-moved-entries", None, [1280, 800]).is_err());
+        for (key, value) in [
+            ("new_folder", json!(format!("{name}/"))),
+            ("rename_editor_text", json!("Reports")),
+            ("new_folders", json!(0)),
+            ("pending_renames", json!(0)),
+            ("document_dirty", json!(false)),
+            ("workspace_error", json!("refused")),
+        ] {
+            let mut invalid = created.clone();
+            invalid[key] = value;
+            assert!(
+                validate_scene(&invalid, "34-new-folder", None, [1280, 800]).is_err(),
                 "{key}"
             );
         }

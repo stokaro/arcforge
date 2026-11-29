@@ -62,6 +62,7 @@ pub enum Scene {
     ArchiveComment,
     MoveDrag,
     MovedEntries,
+    NewFolder,
     Empty,
     #[cfg(target_os = "macos")]
     OpenPanel,
@@ -102,6 +103,7 @@ impl Scene {
         Self::ArchiveComment,
         Self::MoveDrag,
         Self::MovedEntries,
+        Self::NewFolder,
         Self::Empty,
         #[cfg(target_os = "macos")]
         Self::OpenPanel,
@@ -142,6 +144,7 @@ impl Scene {
             Self::ArchiveComment => "31-archive-comment",
             Self::MoveDrag => "32-move-drag",
             Self::MovedEntries => "33-moved-entries",
+            Self::NewFolder => "34-new-folder",
             Self::Empty => "03-empty-window",
             #[cfg(target_os = "macos")]
             Self::OpenPanel => "04-open-panel",
@@ -186,6 +189,7 @@ pub enum ReadyScene {
     FilenameWorkflow(ReadyFilenameWorkflow),
     Comment(ReadyComment),
     Move(ReadyMove),
+    NewFolder(ReadyNewFolder),
     Listing {
         snapshot_id: String,
         scope: ListingScope,
@@ -211,6 +215,21 @@ pub struct ReadyMove {
     pub drop_target: Option<String>,
     /// The moved entry's new path once the move is staged.
     pub moved_entry: Option<String>,
+    pub pending_renames: usize,
+    pub dirty: bool,
+    pub status: String,
+    pub error: Option<String>,
+}
+
+/// A staged new folder, selected, with its name editor focused.
+#[derive(Clone, Debug, Eq, PartialEq)]
+pub struct ReadyNewFolder {
+    pub snapshot_id: String,
+    pub archive_name: String,
+    /// The new folder's path, ending in a slash.
+    pub folder: String,
+    pub editor_text: String,
+    pub new_folders: usize,
     pub pending_renames: usize,
     pub dirty: bool,
     pub status: String,
@@ -428,6 +447,7 @@ impl ArchiveWorkspace {
             Scene::MoveDrag | Scene::MovedEntries => {
                 return self.prepare_move_capture(scene, context);
             }
+            Scene::NewFolder => return self.prepare_new_folder_capture(context),
             Scene::Cp850Fallback => {
                 return self.prepare_cp850_capture(
                     context,
@@ -1314,6 +1334,76 @@ impl ArchiveWorkspace {
             dragged,
             drop_target,
             moved_entry,
+            pending_renames: document.renamed_count,
+            dirty: document.edits.is_dirty(),
+            status: self.status.clone(),
+            error: self.error.clone(),
+        })))
+    }
+
+    /// Scene 34 continues from the staged move: it selects the
+    /// `MOVE_TARGET` folder row, runs New Folder and waits until the new row
+    /// is drawn with its name editor focused.
+    fn prepare_new_folder_capture(
+        &mut self,
+        context: &egui::Context,
+    ) -> Result<Option<ReadyScene>, String> {
+        if let Some(error) = &self.error {
+            return Err(format!("{}: {error}", Scene::NewFolder.name()));
+        }
+        if self.current.is_some() || self.transition.is_some() {
+            return Ok(None);
+        }
+        let document = self
+            .document
+            .clone()
+            .ok_or("new folder capture lost its archive")?;
+        let parent = format!("{MOVE_TARGET}/");
+        let Some(folder) = document
+            .edits
+            .new_folders()
+            .first()
+            .map(|folder| folder.to_string())
+        else {
+            if self.created_folder.is_some() {
+                return Ok(None);
+            }
+            let key = super::RowKey::Folder(parent.clone());
+            if self.selected_folders.iter().ne([&parent]) {
+                let index = self
+                    .rows
+                    .iter()
+                    .position(|row| super::row_key(&document, *row) == key)
+                    .ok_or("new folder capture cannot find the Documents row")?;
+                self.select_row(index, egui::Modifiers::NONE);
+                return Ok(None);
+            }
+            if !self.toolbar_state().can_new_folder {
+                return Err("new folder capture: New Folder is unavailable".into());
+            }
+            self.dispatch_command(WorkspaceCommand::NewFolder, context);
+            return Ok(None);
+        };
+        if !folder.starts_with(&parent) {
+            return Err(format!(
+                "new folder capture staged {folder} outside {parent}"
+            ));
+        }
+        let Some(editor) = &self.inline_rename else {
+            return Ok(None);
+        };
+        if editor.key != super::RowKey::Folder(folder.clone())
+            || !context.memory(|memory| memory.has_focus(super::rename::editor_id()))
+            || !self.capture_rows.iter().any(|(row, _)| *row == folder)
+        {
+            return Ok(None);
+        }
+        Ok(Some(ReadyScene::NewFolder(ReadyNewFolder {
+            snapshot_id: document.snapshot.id.clone(),
+            archive_name: super::archive_label(document.snapshot.path()),
+            folder,
+            editor_text: editor.text.clone(),
+            new_folders: document.edits.new_folders().len(),
             pending_renames: document.renamed_count,
             dirty: document.edits.is_dirty(),
             status: self.status.clone(),

@@ -41,6 +41,7 @@ fn doctor_reports_supported_archive_operations() {
             "extract",
             "delete",
             "rename",
+            "new_folder",
             "edit_comment",
             "test",
             "hash"
@@ -86,6 +87,7 @@ fn doctor_distinguishes_zip_and_zip64_operations() {
     for operation in [
         "delete",
         "rename",
+        "new_folder",
         "edit_comment",
         "save_copy",
         "convert_filenames",

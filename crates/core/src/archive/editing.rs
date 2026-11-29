@@ -10,6 +10,14 @@ use super::{
 
 pub type Renames = BTreeMap<EntryId, Arc<str>>;
 
+/// Folders staged by New Folder, as interpreted paths ending in `/`. The
+/// next save writes each one as an explicit directory record.
+pub type NewFolders = BTreeSet<Arc<str>>;
+
+/// An empty set for tests that build edits without new folders.
+#[cfg(test)]
+pub(crate) static NO_NEW_FOLDERS: NewFolders = NewFolders::new();
+
 /// The longest comment a classic ZIP end record can hold.
 pub const MAX_ARCHIVE_COMMENT_BYTES: usize = u16::MAX as usize;
 
@@ -22,6 +30,7 @@ pub struct ArchiveEdits<'a> {
     /// A replacement archive comment, written as UTF-8 in the end record.
     /// `None` keeps the original bytes; an empty string removes the comment.
     pub archive_comment: Option<&'a str>,
+    pub new_folders: &'a NewFolders,
 }
 
 impl ArchiveEdits<'_> {
@@ -30,7 +39,239 @@ impl ArchiveEdits<'_> {
             && self.renamed.is_empty()
             && self.utf8.is_empty()
             && self.archive_comment.is_none()
+            && self.new_folders.is_empty()
     }
+
+    /// `folder` (without a trailing slash) holds an entry, is a directory
+    /// record, or is or contains a staged new folder.
+    fn folder_exists(&self, snapshot: &ArchiveSnapshot, folder: &str) -> bool {
+        let prefix = format!("{folder}/");
+        snapshot.entries.iter().any(|entry| {
+            !self.removed.contains(&entry.id) && effective_name(entry, self).starts_with(&prefix)
+        }) || self
+            .new_folders
+            .iter()
+            .any(|path| path.starts_with(&prefix))
+    }
+}
+
+/// Plan an empty folder `name` inside `parent`, an interpreted folder path
+/// (empty for the archive root). Returns the new folder's path ending in `/`.
+/// The name must be portable and must not match an existing file or folder
+/// under portable case and Unicode rules.
+pub fn plan_new_folder(
+    snapshot: &ArchiveSnapshot,
+    edits: ArchiveEdits<'_>,
+    parent: &str,
+    name: &str,
+    cancel: &CancellationToken,
+) -> Result<Arc<str>, ArchiveError> {
+    cancel.check()?;
+    snapshot.require(ArchiveCapability::NewFolder)?;
+    let parent = parent.strip_suffix('/').unwrap_or(parent);
+    if parent.starts_with('/') || parent.contains("//") {
+        return Err(ArchiveError::Unsupported(
+            "enter the parent as a folder path inside the archive".into(),
+        ));
+    }
+    if name.is_empty() || name.contains('/') {
+        return Err(ArchiveError::Unsupported(
+            "enter a folder name without a folder separator".into(),
+        ));
+    }
+    let path = if parent.is_empty() {
+        name.to_owned()
+    } else {
+        format!("{parent}/{name}")
+    };
+    validate_portable_path(0, &path, &ExtractionLimits::default()).map_err(
+        |error| match error {
+            ArchiveError::UnsafeEntryPath { reason, .. } => {
+                ArchiveError::Unsupported(format!("this folder name cannot be used: {reason}"))
+            }
+            other => other,
+        },
+    )?;
+    if !parent.is_empty() && !edits.folder_exists(snapshot, parent) {
+        return Err(ArchiveError::Unsupported(format!(
+            "the folder {parent} does not exist"
+        )));
+    }
+    if edits.folder_exists(snapshot, &path) {
+        return Err(ArchiveError::Unsupported(format!(
+            "a folder named {path} already exists in the archive"
+        )));
+    }
+    let mut new_folders = edits.new_folders.clone();
+    let folder: Arc<str> = Arc::from(format!("{path}/"));
+    new_folders.insert(folder.clone());
+    check_new_folders(
+        snapshot,
+        ArchiveEdits {
+            new_folders: &new_folders,
+            ..edits
+        },
+        cancel,
+    )?;
+    Ok(folder)
+}
+
+/// The entry's path after the staged renames and conversions.
+fn effective_name<'a>(entry: &'a ArchiveEntry, edits: &ArchiveEdits<'a>) -> &'a str {
+    edits
+        .renamed
+        .get(&entry.id)
+        .map(|name| &**name)
+        .or_else(|| {
+            edits
+                .utf8
+                .get(&entry.id)
+                .map(|conversion| conversion.name())
+        })
+        .unwrap_or(&entry.name.display)
+}
+
+/// Refuse a plan whose moved or renamed folders would merge with a folder
+/// outside it: no entry and no staged new folder outside the plan may lie in
+/// a reserved folder.
+fn check_reserved_outside(
+    snapshot: &ArchiveSnapshot,
+    edits: ArchiveEdits<'_>,
+    reserved: &[&str],
+    planned: &Renames,
+    planned_folders: &NewFolders,
+    cancel: &CancellationToken,
+) -> Result<(), ArchiveError> {
+    if reserved.is_empty() {
+        return Ok(());
+    }
+    let keys = reserved
+        .iter()
+        .map(|folder| portable_collision_key(folder))
+        .collect::<BTreeSet<_>>();
+    let occupied = |path: &str| {
+        prefixes(path.strip_suffix('/').unwrap_or(path))
+            .map(|(prefix, _)| prefix)
+            .find(|prefix| keys.contains(&portable_collision_key(prefix)))
+            .map(|prefix| {
+                ArchiveError::Unsupported(format!(
+                    "a folder named {prefix} already exists in the archive"
+                ))
+            })
+    };
+    for folder in edits.new_folders.difference(planned_folders) {
+        cancel.check()?;
+        if let Some(error) = occupied(folder) {
+            return Err(error);
+        }
+    }
+    for entry in &snapshot.entries {
+        cancel.check()?;
+        if edits.removed.contains(&entry.id) || planned.contains_key(&entry.id) {
+            continue;
+        }
+        if let Some(error) = occupied(effective_name(entry, &edits)) {
+            return Err(error);
+        }
+    }
+    Ok(())
+}
+
+/// Check staged new folders against each other and against the effective
+/// entry paths: a new folder must not share a path with a file or another
+/// folder record, and must not differ only in case or Unicode form from a
+/// folder that already exists.
+pub fn check_new_folders(
+    snapshot: &ArchiveSnapshot,
+    edits: ArchiveEdits<'_>,
+    cancel: &CancellationToken,
+) -> Result<(), ArchiveError> {
+    let exists = |path: &str| {
+        ArchiveError::Unsupported(format!(
+            "an item named {path} already exists in the archive"
+        ))
+    };
+    let limits = ExtractionLimits::default();
+    // Every new folder and its parents, by portable key.
+    let mut nodes = BTreeMap::<String, FolderNode<'_>>::new();
+    for folder in edits.new_folders {
+        cancel.check()?;
+        // A move or rename builds the path anew, so check it every time.
+        let path = folder
+            .strip_suffix('/')
+            .filter(|path| !path.is_empty())
+            .ok_or_else(|| ArchiveError::Unsupported(format!("{folder} is not a folder path")))?;
+        validate_portable_path(0, path, &limits).map_err(|error| match error {
+            ArchiveError::UnsafeEntryPath { reason, .. } => ArchiveError::Unsupported(format!(
+                "the folder path {path} cannot be used: {reason}"
+            )),
+            other => other,
+        })?;
+        for (prefix, leaf) in prefixes(path) {
+            match nodes.entry(portable_collision_key(prefix)) {
+                Entry::Occupied(mut found) => {
+                    let node = found.get_mut();
+                    if node.spelling != prefix || (node.explicit && leaf) {
+                        return Err(exists(prefix));
+                    }
+                    node.explicit |= leaf;
+                }
+                Entry::Vacant(slot) => {
+                    slot.insert(FolderNode {
+                        spelling: prefix,
+                        explicit: leaf,
+                        same_spelling: false,
+                        other_spelling: false,
+                    });
+                }
+            }
+        }
+    }
+    if nodes.is_empty() {
+        return Ok(());
+    }
+    for entry in &snapshot.entries {
+        cancel.check()?;
+        if edits.removed.contains(&entry.id) {
+            continue;
+        }
+        let name = effective_name(entry, &edits);
+        let path = name.strip_suffix('/').unwrap_or(name);
+        for (prefix, leaf) in prefixes(path) {
+            let Some(node) = nodes.get_mut(&portable_collision_key(prefix)) else {
+                break;
+            };
+            // A file where a folder goes, or a second record for a new folder.
+            if (leaf && !entry.is_directory) || (leaf && node.explicit) {
+                return Err(exists(prefix));
+            }
+            if node.spelling == prefix {
+                node.same_spelling = true;
+            } else {
+                node.other_spelling = true;
+            }
+        }
+    }
+    // A folder spelled only another way would become a second folder that
+    // differs in case or Unicode form. An archive that already has both
+    // spellings keeps them.
+    match nodes
+        .values()
+        .find(|node| node.other_spelling && !node.same_spelling)
+    {
+        Some(node) => Err(exists(node.spelling)),
+        None => Ok(()),
+    }
+}
+
+struct FolderNode<'a> {
+    spelling: &'a str,
+    /// A new folder ends here, not only passes through.
+    explicit: bool,
+    /// Some entry outside the new folders has this exact spelling.
+    same_spelling: bool,
+    /// Some entry outside the new folders spells this path another way.
+    other_spelling: bool,
 }
 
 /// Check a replacement archive comment before it is staged.
@@ -69,6 +310,17 @@ pub(crate) fn contains_end_signature(bytes: &[u8]) -> bool {
         .any(|signature| bytes.windows(4).any(|window| window == *signature))
 }
 
+/// New paths from a rename or move plan.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct PathPlan {
+    /// New names for the entries the plan changes, to merge into the staged
+    /// renames.
+    pub renamed: Renames,
+    /// Every staged new folder after the plan; a new folder inside a moved or
+    /// renamed folder follows it.
+    pub new_folders: NewFolders,
+}
+
 #[derive(Clone, Copy)]
 pub enum RenameTarget<'a> {
     Entry(EntryId),
@@ -92,11 +344,13 @@ pub fn plan_rename(
             renamed: &Renames::new(),
             utf8: &Utf8Conversions::new(),
             archive_comment: None,
+            new_folders: &NewFolders::new(),
         },
         target,
         basename,
         cancel,
     )
+    .map(|plan| plan.renamed)
 }
 
 /// Plan against the effective snapshot while retaining earlier representation
@@ -107,7 +361,7 @@ pub fn plan_rename_with_edits(
     target: RenameTarget<'_>,
     basename: &str,
     cancel: &CancellationToken,
-) -> Result<Renames, ArchiveError> {
+) -> Result<PathPlan, ArchiveError> {
     cancel.check()?;
     snapshot.require(ArchiveCapability::Rename)?;
     let removed = edits.removed;
@@ -172,32 +426,62 @@ pub fn plan_rename_with_edits(
         charge_names(&mut bytes, proposed.len())?;
         renamed.insert(entry.id, Arc::from(proposed));
     }
-    if renamed.is_empty() {
+    // New folders inside a renamed folder follow it.
+    let mut relocated = NewFolders::new();
+    let mut planned_folders = NewFolders::new();
+    for folder in edits.new_folders {
+        if directory && let Some(rest) = folder.strip_prefix(&old_prefix) {
+            let moved: Arc<str> = Arc::from(format!("{destination}/{rest}"));
+            planned_folders.insert(moved.clone());
+            relocated.insert(moved);
+        } else {
+            relocated.insert(folder.clone());
+        }
+    }
+    if renamed.is_empty() && planned_folders.is_empty() {
         return Err(ArchiveError::Unsupported(
             "selected folder no longer exists".into(),
         ));
     }
     if destination == old_path {
-        return Ok(Renames::new());
+        return Ok(PathPlan {
+            renamed: Renames::new(),
+            new_folders: edits.new_folders.clone(),
+        });
     }
     let mut combined = edits.renamed.clone();
     combined.extend(renamed.clone());
     let reserved = [destination.as_str()];
+    let reserved = &reserved[..usize::from(directory)];
+    let after = ArchiveEdits {
+        removed,
+        renamed: &combined,
+        utf8: edits.utf8,
+        archive_comment: edits.archive_comment,
+        new_folders: &relocated,
+    };
     validate_names(
         snapshot,
-        ArchiveEdits {
-            removed,
-            renamed: &combined,
-            utf8: edits.utf8,
-            archive_comment: edits.archive_comment,
-        },
+        after,
         Reserved {
-            folders: &reserved[..usize::from(directory)],
+            folders: reserved,
             planned: &renamed,
         },
         cancel,
     )?;
-    Ok(renamed)
+    check_reserved_outside(
+        snapshot,
+        after,
+        reserved,
+        &renamed,
+        &planned_folders,
+        cancel,
+    )?;
+    check_new_folders(snapshot, after, cancel)?;
+    Ok(PathPlan {
+        renamed,
+        new_folders: relocated,
+    })
 }
 
 /// Plan moving entries and folders into `destination`, an interpreted folder
@@ -210,7 +494,7 @@ pub fn plan_move(
     targets: &[RenameTarget<'_>],
     destination: &str,
     cancel: &CancellationToken,
-) -> Result<Renames, ArchiveError> {
+) -> Result<PathPlan, ArchiveError> {
     cancel.check()?;
     snapshot.require(ArchiveCapability::Rename)?;
     let removed = edits.removed;
@@ -220,18 +504,10 @@ pub fn plan_move(
             "enter the destination as a folder path inside the archive".into(),
         ));
     }
-    if !destination.is_empty() {
-        let prefix = format!("{destination}/");
-        let exists = snapshot.entries.iter().any(|entry| {
-            !removed.contains(&entry.id)
-                && (entry.name.display.starts_with(&prefix)
-                    || (entry.is_directory && entry.name.display == destination))
-        });
-        if !exists {
-            return Err(ArchiveError::Unsupported(format!(
-                "the destination folder {destination} does not exist"
-            )));
-        }
+    if !destination.is_empty() && !edits.folder_exists(snapshot, destination) {
+        return Err(ArchiveError::Unsupported(format!(
+            "the destination folder {destination} does not exist"
+        )));
     }
     // Folder sources by path and file sources by ID, so one pass over the
     // entries finds what moves however large the selection is.
@@ -328,27 +604,62 @@ pub fn plan_move(
         charge_names(&mut bytes, proposed.len())?;
         renamed.insert(entry.id, Arc::from(proposed));
     }
+    // A selected folder may exist only as a staged new folder.
+    let staged_inside = |folder: &str| {
+        let prefix = format!("{folder}/");
+        edits
+            .new_folders
+            .iter()
+            .any(|path| path.starts_with(&prefix))
+    };
     if let Some(missing) = top_folders
         .iter()
-        .find(|folder| !found.contains_key(*folder))
+        .find(|folder| !found.contains_key(*folder) && !staged_inside(folder))
     {
         return Err(ArchiveError::Unsupported(format!(
             "the folder {missing} no longer exists"
         )));
     }
-    if renamed.is_empty() {
-        return Ok(renamed);
+    // New folders inside a moved folder move with it.
+    let mut relocated = NewFolders::new();
+    let mut planned_folders = NewFolders::new();
+    for folder in edits.new_folders {
+        let path = folder.strip_suffix('/').unwrap_or(folder);
+        let top = path
+            .match_indices('/')
+            .map(|(offset, _)| &path[..offset])
+            .chain(std::iter::once(path))
+            .find(|prefix| top_folders.contains(prefix));
+        if let Some(top) = top {
+            let moved: Arc<str> = Arc::from(format!("{}{}", moved_path(top), &folder[top.len()..]));
+            planned_folders.insert(moved.clone());
+            relocated.insert(moved);
+        } else {
+            relocated.insert(folder.clone());
+        }
+    }
+    if renamed.is_empty() && relocated == *edits.new_folders {
+        return Ok(PathPlan {
+            renamed,
+            new_folders: relocated,
+        });
     }
     // Two moved folders with the same name would merge into one.
     let mut reserved = Vec::new();
-    let mut owners = BTreeMap::<String, EntryId>::new();
-    for (&folder, &owner) in &found {
+    let mut owners = BTreeMap::<String, Option<EntryId>>::new();
+    for &folder in &top_folders {
         let moved = moved_path(folder);
         if moved == folder {
             continue;
         }
+        let owner = found.get(folder).copied();
         if let Some(&first) = owners.get(&portable_collision_key(&moved)) {
-            return Err(collision(&moved, first, owner));
+            return Err(match (first, owner) {
+                (Some(first), Some(owner)) => collision(&moved, first, owner),
+                _ => ArchiveError::Unsupported(format!(
+                    "two selected folders would both become {moved}"
+                )),
+            });
         }
         owners.insert(portable_collision_key(&moved), owner);
         reserved.push(moved);
@@ -356,21 +667,37 @@ pub fn plan_move(
     let mut combined = edits.renamed.clone();
     combined.extend(renamed.clone());
     let reserved = reserved.iter().map(String::as_str).collect::<Vec<_>>();
-    validate_names(
+    let after = ArchiveEdits {
+        removed,
+        renamed: &combined,
+        utf8: edits.utf8,
+        archive_comment: edits.archive_comment,
+        new_folders: &relocated,
+    };
+    if !renamed.is_empty() {
+        validate_names(
+            snapshot,
+            after,
+            Reserved {
+                folders: &reserved,
+                planned: &renamed,
+            },
+            cancel,
+        )?;
+    }
+    check_reserved_outside(
         snapshot,
-        ArchiveEdits {
-            removed,
-            renamed: &combined,
-            utf8: edits.utf8,
-            archive_comment: edits.archive_comment,
-        },
-        Reserved {
-            folders: &reserved,
-            planned: &renamed,
-        },
+        after,
+        &reserved,
+        &renamed,
+        &planned_folders,
         cancel,
     )?;
-    Ok(renamed)
+    check_new_folders(snapshot, after, cancel)?;
+    Ok(PathPlan {
+        renamed,
+        new_folders: relocated,
+    })
 }
 
 /// Project only display and extraction names. The ordinal, original evidence,

@@ -21,6 +21,7 @@ pub enum Command {
     CloseWindow,
     DeleteSelected,
     RenameSelected,
+    NewFolder,
     Undo,
     Redo,
     Save,
@@ -61,6 +62,7 @@ pub struct State {
     pub dirty: bool,
     pub can_delete: bool,
     pub can_rename: bool,
+    pub can_new_folder: bool,
     pub can_undo: bool,
     pub can_redo: bool,
     /// Save over the opened archive without a panel.
@@ -97,6 +99,7 @@ impl Default for State {
             dirty: false,
             can_delete: false,
             can_rename: false,
+            can_new_folder: false,
             can_undo: false,
             can_redo: false,
             can_save: false,

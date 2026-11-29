@@ -20,7 +20,7 @@ use serde_json::{Value, json};
 
 use super::platform::{AlertSheetInfo, FilePanelInfo};
 
-const DEADLINE: Duration = Duration::from_secs(120);
+const DEADLINE: Duration = Duration::from_secs(180);
 const ACK_DEADLINE: Duration = Duration::from_secs(45);
 const MAX_PIXELS: usize = 16 * 1024 * 1024;
 
@@ -202,7 +202,7 @@ impl Session {
             return;
         }
         if self.started.elapsed() > DEADLINE {
-            self.finish(Err("native capture exceeded 120 seconds".into()), context);
+            self.finish(Err("native capture exceeded 180 seconds".into()), context);
             return;
         }
         while let Ok(event) = self.events.try_recv() {
@@ -744,6 +744,18 @@ fn scene_metadata(
             value["document_dirty"] = json!(moved.dirty);
             value["workspace_status"] = json!(moved.status);
             value["workspace_error"] = json!(moved.error);
+        }
+        ReadyScene::NewFolder(created) => {
+            value["archive_open"] = json!(true);
+            value["snapshot_id"] = json!(created.snapshot_id);
+            value["archive_name"] = json!(created.archive_name);
+            value["new_folder"] = json!(created.folder);
+            value["rename_editor_text"] = json!(created.editor_text);
+            value["new_folders"] = json!(created.new_folders);
+            value["pending_renames"] = json!(created.pending_renames);
+            value["document_dirty"] = json!(created.dirty);
+            value["workspace_status"] = json!(created.status);
+            value["workspace_error"] = json!(created.error);
         }
         ReadyScene::Empty => {
             value["archive_open"] = json!(false);

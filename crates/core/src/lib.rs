@@ -101,6 +101,11 @@ pub const COMMANDS: &[CommandDescriptor] = &[
         availability: Availability::Implemented,
     },
     CommandDescriptor {
+        name: "new-folder",
+        description: "Add an empty folder by saving a verified classic ZIP copy",
+        availability: Availability::Implemented,
+    },
+    CommandDescriptor {
         name: "comment",
         description: "Set or remove the archive comment by saving a verified classic ZIP copy",
         availability: Availability::Implemented,
@@ -141,6 +146,7 @@ pub enum ArchiveOperation {
     Delete,
     Rename,
     Move,
+    NewFolder,
     Comment,
     Test,
     Update,
@@ -162,6 +168,7 @@ impl ArchiveOperation {
             Self::Delete => Some(ArchiveCapability::Delete),
             // A move changes entry paths through the rename writer.
             Self::Rename | Self::Move => Some(ArchiveCapability::Rename),
+            Self::NewFolder => Some(ArchiveCapability::NewFolder),
             Self::Comment => Some(ArchiveCapability::EditComment),
             Self::Test => Some(ArchiveCapability::Test),
             Self::Hash => Some(ArchiveCapability::Hash),
@@ -183,6 +190,7 @@ impl ArchiveOperation {
             Self::Delete => "delete",
             Self::Rename => "rename",
             Self::Move => "move",
+            Self::NewFolder => "new-folder",
             Self::Comment => "comment",
             Self::Test => "test",
             Self::Update => "update",
@@ -218,6 +226,7 @@ impl Command {
             "delete" => Ok(Self::Archive(ArchiveOperation::Delete)),
             "rename" => Ok(Self::Archive(ArchiveOperation::Rename)),
             "move" => Ok(Self::Archive(ArchiveOperation::Move)),
+            "new-folder" => Ok(Self::Archive(ArchiveOperation::NewFolder)),
             "comment" => Ok(Self::Archive(ArchiveOperation::Comment)),
             "test" => Ok(Self::Archive(ArchiveOperation::Test)),
             "update" => Ok(Self::Archive(ArchiveOperation::Update)),
@@ -419,6 +428,7 @@ mod tests {
                 "extract",
                 "delete",
                 "rename",
+                "new_folder",
                 "edit_comment",
                 "test",
                 "hash"

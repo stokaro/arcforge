@@ -297,8 +297,17 @@ pub fn plan_utf8_conversion(
             renamed: edits.renamed,
             utf8: &combined,
             archive_comment: edits.archive_comment,
+            new_folders: edits.new_folders,
         },
         super::editing::Reserved::NONE,
+        cancel,
+    )?;
+    super::editing::check_new_folders(
+        snapshot,
+        ArchiveEdits {
+            utf8: &combined,
+            ..edits
+        },
         cancel,
     )?;
     check()?;

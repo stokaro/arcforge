@@ -9,6 +9,7 @@ fn edits<'a>(removed: &'a BTreeSet<EntryId>, renamed: &'a Renames) -> ArchiveEdi
         renamed,
         utf8: &UTF8,
         archive_comment: None,
+        new_folders: &crate::archive::editing::NO_NEW_FOLDERS,
     }
 }
 
@@ -25,6 +26,7 @@ fn plan(
         destination,
         &CancellationToken::new(),
     )
+    .map(|plan| plan.renamed)
 }
 
 fn tree() -> ZipFixture {
@@ -242,7 +244,8 @@ fn a_move_after_a_staged_rename_uses_the_effective_names() {
         "docs",
         &cancel,
     )
-    .unwrap();
+    .unwrap()
+    .renamed;
     assert_eq!(moved.get(&3).map(|name| &**name), Some("docs/todo.txt"));
 }
 
@@ -313,7 +316,8 @@ fn moved_folders_never_merge_with_each_other_or_with_earlier_edits() {
         "",
         &cancel,
     )
-    .unwrap();
+    .unwrap()
+    .renamed;
     assert_eq!(moved.get(&0).map(|name| &**name), Some("shared/a.txt"));
 }
 

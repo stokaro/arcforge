@@ -35,6 +35,8 @@ getrandom = "=0.4.3"
 caseless = "=0.2.2"
 unicode-normalization = "=0.1.26"
 skrifa = { version = "=0.44.0", default-features = false, features = ["std"] }
+# The system time zone for MS-DOS times, which are local times.
+jiff = { version = "=1.0.3", default-features = false, features = ["std", "tz-system", "tz-fat", "tzdb-bundle-platform", "tzdb-zoneinfo"] }
 
 [workspace.lints.rust]
 unsafe_code = "forbid"

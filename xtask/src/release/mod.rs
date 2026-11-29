@@ -535,6 +535,7 @@ fn validate_smoke_output(index: usize, stdout: &[u8]) -> Result<()> {
                 "delete",
                 "rename",
                 "move",
+                "new-folder",
                 "comment",
                 "test",
                 "hash",
@@ -588,6 +589,7 @@ fn validate_smoke_output(index: usize, stdout: &[u8]) -> Result<()> {
                         "extract",
                         "delete",
                         "rename",
+                        "new_folder",
                         "edit_comment",
                         "test",
                         "hash"

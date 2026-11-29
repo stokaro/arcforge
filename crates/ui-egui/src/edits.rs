@@ -3,8 +3,8 @@ use std::path::PathBuf;
 use std::sync::Arc;
 
 use arcforge_core::archive::{
-    ArchiveEdits, ArchiveError, ArchiveSnapshot, EditReport, EntryId, Renames, Utf8Conversion,
-    Utf8Conversions,
+    ArchiveEdits, ArchiveError, ArchiveSnapshot, EditReport, EntryId, NewFolders, PathPlan,
+    Renames, Utf8Conversion, Utf8Conversions,
 };
 
 use super::jobs::{PreparedDocument, SaveDestination, Task, ViewMode, ViewRow};
@@ -27,6 +27,12 @@ pub(super) enum EditAction {
         keys: Vec<RowKey>,
         destination: String,
     },
+    /// Stage an empty folder `name` inside `parent` (empty for the root,
+    /// otherwise ending in a slash).
+    NewFolder {
+        parent: String,
+        name: String,
+    },
     /// Stage a replacement archive comment; an empty string removes it.
     Comment(String),
     Undo,
@@ -43,6 +49,8 @@ pub(super) struct EditHistory {
     utf8: Utf8Conversions,
     /// The staged archive comment; `None` keeps the original bytes.
     archive_comment: Option<Arc<str>>,
+    /// Empty folders the next save adds, as paths ending in a slash.
+    new_folders: NewFolders,
     undo: VecDeque<EditBatch>,
     redo: Vec<EditBatch>,
     undo_bytes: usize,
@@ -51,7 +59,17 @@ pub(super) struct EditHistory {
 #[derive(Clone)]
 struct EditBatch {
     change: ChangeBatch,
+    /// The staged new folders this step removes and adds, when it changes
+    /// them. Only the difference is kept, so a step's size does not grow
+    /// with the number of staged folders.
+    folders: Option<FolderChange>,
     bytes: usize,
+}
+
+#[derive(Clone)]
+struct FolderChange {
+    removed: Arc<[Arc<str>]>,
+    added: Arc<[Arc<str>]>,
 }
 
 #[derive(Clone)]
@@ -66,6 +84,8 @@ enum ChangeBatch {
         before: Option<Arc<str>>,
         after: Option<Arc<str>>,
     },
+    /// Only the staged new folders change.
+    Folders,
 }
 
 struct RenamedEntry {
@@ -171,6 +191,7 @@ impl EditHistory {
             renamed: &self.renamed,
             utf8: &self.utf8,
             archive_comment: self.archive_comment.as_deref(),
+            new_folders: &self.new_folders,
         }
     }
 
@@ -179,6 +200,41 @@ impl EditHistory {
             || !self.renamed.is_empty()
             || !self.utf8.is_empty()
             || self.archive_comment.is_some()
+            || !self.new_folders.is_empty()
+    }
+
+    pub fn new_folders(&self) -> &NewFolders {
+        &self.new_folders
+    }
+
+    /// Stage one new folder as its own undo step.
+    pub fn add_folder(&mut self, folder: Arc<str>) {
+        let mut after = self.new_folders.clone();
+        if after.insert(folder)
+            && let Some((folders, bytes)) = self.folder_change(after)
+        {
+            self.record(EditBatch {
+                change: ChangeBatch::Folders,
+                folders: Some(folders),
+                bytes,
+            });
+        }
+    }
+
+    /// The step that replaces the staged new folders with `after`, and its
+    /// retained size.
+    fn folder_change(&self, after: NewFolders) -> Option<(FolderChange, usize)> {
+        let removed: Arc<[Arc<str>]> = self.new_folders.difference(&after).cloned().collect();
+        let added: Arc<[Arc<str>]> = after.difference(&self.new_folders).cloned().collect();
+        if removed.is_empty() && added.is_empty() {
+            return None;
+        }
+        let bytes = removed
+            .iter()
+            .chain(added.iter())
+            .map(|folder| size_of::<Arc<str>>() + folder.len())
+            .sum();
+        Some((FolderChange { removed, added }, bytes))
     }
 
     /// The staged archive comment, if it differs from the original.
@@ -199,6 +255,7 @@ impl EditHistory {
             + after.as_deref().map_or(0, str::len);
         self.record(EditBatch {
             change: ChangeBatch::Comment { before, after },
+            folders: None,
             bytes,
         });
     }
@@ -239,6 +296,7 @@ impl EditHistory {
         if !changes.is_empty() {
             self.record(EditBatch {
                 change: ChangeBatch::Convert(changes.into()),
+                folders: None,
                 bytes,
             });
         }
@@ -249,16 +307,21 @@ impl EditHistory {
         !self.redo.is_empty()
     }
 
-    pub fn delete(&mut self, ids: BTreeSet<EntryId>) {
+    /// Delete entries and keep only `new_folders` of the staged new folders,
+    /// as one undo step.
+    pub fn delete(&mut self, ids: BTreeSet<EntryId>, new_folders: NewFolders) {
         let added: Arc<[EntryId]> = ids
             .difference(&self.removed)
             .copied()
             .collect::<Vec<_>>()
             .into();
-        if !added.is_empty() {
-            let bytes = added.len() * size_of::<EntryId>();
+        let folders = self.folder_change(new_folders);
+        if !added.is_empty() || folders.is_some() {
+            let bytes = added.len() * size_of::<EntryId>()
+                + folders.as_ref().map_or(0, |(_, bytes)| *bytes);
             self.record(EditBatch {
                 change: ChangeBatch::Delete(added),
+                folders: folders.map(|(folders, _)| folders),
                 bytes,
             });
         }
@@ -266,13 +329,13 @@ impl EditHistory {
 
     pub fn rename(
         &mut self,
-        names: Renames,
+        plan: PathPlan,
         source: &ArchiveSnapshot,
         folder: Option<FolderRelocation>,
     ) -> Result<Option<FolderRelocation>, ArchiveError> {
         let mut deltas = Vec::new();
         let mut bytes = 0_usize;
-        for (id, name) in names {
+        for (id, name) in plan.renamed {
             let original = &source.entries[id as usize].name;
             let before = self.renamed.get(&id).cloned();
             let unchanged = self.utf8.get(&id).map_or_else(
@@ -295,14 +358,22 @@ impl EditHistory {
                 deltas.push(RenamedEntry { id, before, after });
             }
         }
-        if deltas.is_empty() {
+        let folders = self.folder_change(plan.new_folders);
+        if deltas.is_empty() && folders.is_none() {
             return Ok(None);
+        }
+        bytes += folders.as_ref().map_or(0, |(_, bytes)| *bytes);
+        if bytes > MAX_HISTORY_BYTES {
+            return Err(ArchiveError::LimitExceeded(
+                "this rename exceeds the undo history limit".into(),
+            ));
         }
         self.record(EditBatch {
             change: ChangeBatch::Rename {
                 names: deltas.into(),
                 folder: folder.clone(),
             },
+            folders: folders.map(|(folders, _)| folders),
             bytes,
         });
         Ok(folder)
@@ -311,11 +382,10 @@ impl EditHistory {
     fn record(&mut self, batch: EditBatch) {
         self.apply(&batch, true);
         self.redo.clear();
-        while self.undo_bytes + batch.bytes > MAX_HISTORY_BYTES {
-            let oldest = self
-                .undo
-                .pop_front()
-                .expect("new edit fits the history budget");
+        // A single step larger than the budget stays as the only one.
+        while self.undo_bytes + batch.bytes > MAX_HISTORY_BYTES
+            && let Some(oldest) = self.undo.pop_front()
+        {
             self.undo_bytes -= oldest.bytes;
         }
         self.undo_bytes += batch.bytes;
@@ -323,6 +393,17 @@ impl EditHistory {
     }
 
     fn apply(&mut self, batch: &EditBatch, forward: bool) -> Option<FolderRelocation> {
+        if let Some(change) = &batch.folders {
+            let (removed, added) = if forward {
+                (&change.removed, &change.added)
+            } else {
+                (&change.added, &change.removed)
+            };
+            for folder in removed.iter() {
+                self.new_folders.remove(folder);
+            }
+            self.new_folders.extend(added.iter().cloned());
+        }
         match &batch.change {
             ChangeBatch::Convert(changes) => {
                 for change in changes.iter() {
@@ -371,6 +452,7 @@ impl EditHistory {
                 self.archive_comment = if forward { after } else { before }.clone();
                 None
             }
+            ChangeBatch::Folders => None,
         }
     }
 
@@ -403,8 +485,13 @@ fn saved_status(name: &str, report: &EditReport) -> String {
             "UTF-8 conversion",
             "UTF-8 conversions",
         ),
-        (report.entries_renamed, "renamed", "renamed"),
+        (
+            report.entries_renamed,
+            "renamed or moved",
+            "renamed or moved",
+        ),
         (report.entries_removed, "removed", "removed"),
+        (report.folders_created, "new folder", "new folders"),
     ] {
         if count != 0 {
             let label = if count == 1 { singular } else { plural };

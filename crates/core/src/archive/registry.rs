@@ -516,7 +516,11 @@ pub fn save_archive(
     if let Some(comment) = edits.archive_comment {
         super::editing::validate_archive_comment(snapshot, comment)?;
     }
+    if !edits.new_folders.is_empty() {
+        snapshot.require(ArchiveCapability::NewFolder)?;
+    }
     super::editing::validate_names(snapshot, edits, super::editing::Reserved::NONE, cancel)?;
+    super::editing::check_new_folders(snapshot, edits, cancel)?;
     let id = snapshot_id()?;
     if destination.as_os_str().is_empty() {
         return Err(ArchiveError::InvalidDestination(
@@ -630,6 +634,7 @@ pub fn save_without_entries(
             renamed: &Renames::new(),
             utf8: &Utf8Conversions::new(),
             archive_comment: None,
+            new_folders: &super::NewFolders::new(),
         },
         destination,
         limits,

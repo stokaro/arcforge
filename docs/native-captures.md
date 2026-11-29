@@ -176,8 +176,9 @@ The harness then waits for two actual renderer screenshot callbacks with the
 same ready state; it discards the first frame and saves the second. A UI layout
 pass alone does not count as a painted frame. There is no guessed loading sleep.
 PNG encoding and acknowledgement waits run on a separate writer thread. The
-application deadline is 120 seconds, the external process deadline is 150 seconds,
-and each scene acknowledgement is bounded to 45 seconds.
+application deadline is 180 seconds, the external process deadline is 210 seconds,
+and each scene acknowledgement is bounded to 45 seconds. The Intel macOS runner
+needed more than 120 seconds once scene 34 was added.
 
 ## Filename review, persistence and conversion scenes
 

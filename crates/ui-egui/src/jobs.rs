@@ -9,10 +9,10 @@ use arcforge_core::archive::{
     ArchiveCapability, ArchiveEntry, ArchiveError, ArchiveLimits, ArchiveProperties,
     ArchiveSnapshot, CancellationToken, EditReport, EntryId, EntryPreview, ExtractionLimits,
     ExtractionProgress, ExtractionReport, ExtractionSelection, FilenamePolicy, ListingFormat,
-    ListingLimits, ListingReport, ListingRequest, RenameTarget, SaveTarget, StreamLimits,
-    archive_properties, export_listing, extract_archive, open_archive, plan_move,
-    plan_rename_with_edits, preview_entry, project_names, reinterpret, revalidate_archive,
-    save_archive, validate_archive_comment,
+    ListingLimits, ListingReport, ListingRequest, NewFolders, RenameTarget, SaveTarget,
+    StreamLimits, archive_properties, export_listing, extract_archive, open_archive, plan_move,
+    plan_new_folder, plan_rename_with_edits, preview_entry, project_names, reinterpret,
+    revalidate_archive, save_archive, validate_archive_comment,
 };
 
 use super::RowKey;
@@ -136,6 +136,21 @@ impl PreparedDocument {
                 if folders.len() == MAX_FOLDERS || folder.len() > MAX_FOLDER_BYTES - folder_bytes {
                     folders_limited = true;
                     break;
+                }
+                folder_bytes += folder.len();
+                folders.insert(folder.to_owned());
+            }
+        }
+        // Staged new folders and their parents have rows even when empty.
+        'new_folders: for folder in edits.new_folders() {
+            for (offset, _) in folder.match_indices('/') {
+                let folder = &folder[..=offset];
+                if folders.contains(folder) {
+                    continue;
+                }
+                if folders.len() == MAX_FOLDERS || folder.len() > MAX_FOLDER_BYTES - folder_bytes {
+                    folders_limited = true;
+                    break 'new_folders;
                 }
                 folder_bytes += folder.len();
                 folders.insert(folder.to_owned());
@@ -295,6 +310,32 @@ impl PreparedDocument {
         Ok(ids)
     }
 
+    /// The staged new folders that a deletion of `ids` and `folders` keeps:
+    /// a new folder inside, or equal to, a deleted folder goes with it.
+    pub(super) fn new_folders_outside(
+        &self,
+        ids: &BTreeSet<EntryId>,
+        folders: &BTreeSet<String>,
+    ) -> NewFolders {
+        let mut deleted = folders.clone();
+        deleted.extend(
+            ids.iter()
+                .filter_map(|id| self.entry(*id))
+                .filter(|entry| entry.is_directory)
+                .map(|entry| format!("{}/", entry.name.display.trim_end_matches('/'))),
+        );
+        self.edits
+            .new_folders()
+            .iter()
+            .filter(|folder| {
+                !folder
+                    .match_indices('/')
+                    .any(|(offset, _)| deleted.contains(&folder[..=offset]))
+            })
+            .cloned()
+            .collect()
+    }
+
     pub fn view_rows(
         &self,
         query: &str,
@@ -304,6 +345,21 @@ impl PreparedDocument {
         cancel: &CancellationToken,
     ) -> Result<Vec<ViewRow>, ArchiveError> {
         let matches = self.filter(query, folder, cancel)?;
+        // A staged new folder has no entry to match, so it shows when its own
+        // path matches; in the outline its parents show with it.
+        let lowered = query.to_lowercase();
+        let mut new_folders = Vec::new();
+        for new_folder in self.edits.new_folders() {
+            check_cancel(cancel)?;
+            if folder.is_none_or(|prefix| new_folder.starts_with(prefix) && **new_folder != *prefix)
+                && new_folder.to_lowercase().contains(&lowered)
+                && let Ok(index) = self
+                    .folders
+                    .binary_search_by(|candidate| candidate.as_str().cmp(new_folder))
+            {
+                new_folders.push((new_folder, index));
+            }
+        }
         if mode == ViewMode::Flat {
             return Ok(matches
                 .into_iter()
@@ -312,10 +368,25 @@ impl PreparedDocument {
                     folder: None,
                     depth: 0,
                 })
+                .chain(new_folders.into_iter().map(|(_, index)| ViewRow {
+                    entry: None,
+                    folder: Some(index),
+                    depth: 0,
+                }))
                 .collect());
         }
         let mut entries = vec![false; self.snapshot.entries.len()];
         let mut folders = vec![false; self.folders.len()];
+        for (new_folder, _) in new_folders {
+            for (offset, _) in new_folder.match_indices('/') {
+                if let Ok(index) = self
+                    .folders
+                    .binary_search_by(|candidate| candidate.as_str().cmp(&new_folder[..=offset]))
+                {
+                    folders[index] = true;
+                }
+            }
+        }
         for index in matches {
             entries[index] = true;
             let name = &self.snapshot.entries[index].name.display;
@@ -589,6 +660,8 @@ pub(super) enum Completed {
         folder: Option<String>,
         expanded: BTreeSet<String>,
         relocation: Option<FolderRelocation>,
+        /// The folder a New Folder step added, to select and name.
+        created: Option<String>,
     },
     Saved {
         report: EditReport,
@@ -883,14 +956,15 @@ fn execute(
         } => {
             let mut edits = document.edits.clone();
             let mut source = document.source.clone();
+            let mut created = None;
             let relocation = match action {
                 EditAction::Delete { ids, folders } => {
                     document.snapshot.require(ArchiveCapability::Delete)?;
-                    edits.delete(document.expand_selection(
-                        ids.clone(),
-                        folders.clone(),
-                        &request.cancel,
-                    )?);
+                    let kept = document.new_folders_outside(ids, folders);
+                    edits.delete(
+                        document.expand_selection(ids.clone(), folders.clone(), &request.cancel)?,
+                        kept,
+                    );
                     None
                 }
                 EditAction::Rename { key, name } => {
@@ -906,7 +980,7 @@ fn execute(
                         }
                         RowKey::Folder(path) => (RenameTarget::Folder(path), Some(path.as_str())),
                     };
-                    let names = plan_rename_with_edits(
+                    let plan = plan_rename_with_edits(
                         &document.snapshot,
                         edits.changes(),
                         target,
@@ -914,7 +988,7 @@ fn execute(
                         &request.cancel,
                     )?;
                     let folder = folder.map(|path| FolderRelocation::new(path, name));
-                    edits.rename(names, &document.source, folder)?
+                    edits.rename(plan, &document.source, folder)?
                 }
                 EditAction::Move { keys, destination } => {
                     let mut folders = Vec::new();
@@ -936,7 +1010,7 @@ fn execute(
                             }
                         })
                         .collect::<Result<Vec<_>, ArchiveError>>()?;
-                    let names = plan_move(
+                    let plan = plan_move(
                         &document.snapshot,
                         edits.changes(),
                         &targets,
@@ -944,7 +1018,19 @@ fn execute(
                         &request.cancel,
                     )?;
                     let folders = FolderRelocation::moved(folders, destination);
-                    edits.rename(names, &document.source, Some(folders))?
+                    edits.rename(plan, &document.source, Some(folders))?
+                }
+                EditAction::NewFolder { parent, name } => {
+                    let folder = plan_new_folder(
+                        &document.snapshot,
+                        edits.changes(),
+                        parent,
+                        name,
+                        &request.cancel,
+                    )?;
+                    edits.add_folder(folder.clone());
+                    created = Some(folder.to_string());
+                    None
                 }
                 EditAction::Comment(comment) => {
                     validate_archive_comment(&document.snapshot, comment)?;
@@ -974,6 +1060,12 @@ fn execute(
                 folder = folder.map(|path| relocation.remap(&path));
                 expanded = expanded.iter().map(|path| relocation.remap(path)).collect();
             }
+            // Open the parent so the new folder's row is visible.
+            if let EditAction::NewFolder { parent, .. } = action
+                && !parent.is_empty()
+            {
+                expanded.insert(parent.clone());
+            }
             while let Some(current) = &folder {
                 if updated.folders.binary_search(current).is_ok() {
                     break;
@@ -991,6 +1083,7 @@ fn execute(
                 folder,
                 expanded,
                 relocation,
+                created,
             })
         }
         Task::Save {

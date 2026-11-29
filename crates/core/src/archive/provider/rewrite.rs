@@ -5,17 +5,20 @@ use std::collections::BTreeSet;
 use std::io::{self, BufWriter, Read, Write};
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
+use std::time::SystemTime;
 
 use cap_fs_ext::{DirExt, FollowSymlinks, OpenOptionsFollowExt};
 use cap_std::fs::{Dir, OpenOptions};
+use jiff::Timestamp;
+use jiff::tz::TimeZone;
 use same_file::Handle;
 use sha2::{Digest, Sha256};
 
 use super::super::destination::{DestinationParent, directory_identity, private_directory_builder};
 use super::super::{
     ArchiveEdits, ArchiveError, ArchiveLimits, CancellationToken, EditReport, FilenameChoice,
-    FilenameEncoding, FilenamePolicy, NameCandidateId, NameState, ProviderSource, Publication,
-    StreamLimits, WrittenArchive,
+    FilenameEncoding, FilenamePolicy, NameCandidateId, NameState, NewFolders, ProviderSource,
+    Publication, StreamLimits, WrittenArchive,
 };
 #[cfg(test)]
 use super::super::{EntryId, Renames, Utf8Conversions};
@@ -48,6 +51,7 @@ pub(in crate::archive) fn rewrite_for_test(
             renamed: &Renames::new(),
             utf8: &Utf8Conversions::new(),
             archive_comment: None,
+            new_folders: &NewFolders::new(),
         },
         destination,
         limits,
@@ -112,6 +116,7 @@ pub(in crate::archive) fn rewrite_publication_for_test(
             renamed: &Renames::new(),
             utf8: &Utf8Conversions::new(),
             archive_comment: None,
+            new_folders: &NewFolders::new(),
         },
         destination,
         publication,
@@ -138,6 +143,7 @@ pub(super) fn rewrite(
         renamed,
         utf8,
         archive_comment,
+        new_folders,
     } = edits;
     if !source.can_save_copy() {
         return Err(ArchiveError::Unsupported(
@@ -159,6 +165,7 @@ pub(super) fn rewrite(
         super::super::editing::check_archive_comment(comment)?;
     }
     let footer_comment = archive_comment.map_or(source.footer.comment.as_slice(), str::as_bytes);
+    let directories = new_directories(new_folders, SystemTime::now(), &TimeZone::system())?;
     let source_revision = hex(&source.metadata_revision);
     if source.footer.count > limits.max_entries {
         return Err(ArchiveError::LimitExceeded(
@@ -295,6 +302,12 @@ pub(super) fn rewrite(
         directory_offset += remaining + written_header as u64;
         classic_field(directory_offset)?;
     }
+    let mut directory_offsets = Vec::with_capacity(directories.len());
+    for directory in &directories {
+        directory_offsets.push(classic_field(directory_offset)?);
+        directory_offset += directory.write_local(&mut writer)? as u64;
+        classic_field(directory_offset)?;
+    }
     let mut directory_size = 0_u64;
     let mut count = 0_u16;
     let mut renamed_count = 0;
@@ -349,6 +362,23 @@ pub(super) fn rewrite(
             directory_size += bytes.len() as u64;
         }
         count += 1; // Bounded by the classic ZIP count validated on open.
+    }
+    for (directory, offset) in directories.iter().zip(directory_offsets) {
+        reader.check()?;
+        if policy.archive.recovery {
+            policy
+                .entries
+                .insert(u64::from(count), FilenameChoice::default());
+        }
+        directory_size += directory.write_central(&mut writer, offset)? as u64;
+        count = count
+            .checked_add(1)
+            .filter(|&count| count < u16::MAX)
+            .ok_or_else(|| {
+                ArchiveError::LimitExceeded(
+                    "edited archive exceeds the classic ZIP entry count".into(),
+                )
+            })?;
     }
     classic_field(directory_offset + directory_size + 22 + footer_comment.len() as u64)?;
     if archive_comment.is_some_and(|comment| !comment.is_empty()) {
@@ -432,8 +462,17 @@ pub(super) fn rewrite(
     if saved.source.footer.comment != footer_comment {
         return invalid("written ZIP comment differs from the planned comment");
     }
+    let retained = saved.contents.entries.len() - directories.len();
+    for (directory, entry) in directories.iter().zip(&saved.contents.entries[retained..]) {
+        if !entry.is_directory
+            || entry.name.state != NameState::Resolved
+            || entry.name.display.as_bytes() != directory.name
+        {
+            return invalid("written ZIP folder differs from the planned new folder");
+        }
+    }
     let retained_ids = (0..source.footer.count).filter(|id| !removed.contains(id));
-    for (original, entry) in retained_ids.zip(&saved.contents.entries) {
+    for (original, entry) in retained_ids.zip(&saved.contents.entries[..retained]) {
         cancel.check()?;
         let expected = renamed
             .get(&original)
@@ -514,9 +553,10 @@ pub(super) fn rewrite(
             entries_removed: removed.len(),
             entries_renamed: renamed_count,
             entries_converted: converted_count,
+            folders_created: directories.len(),
             archive_comment_changed: archive_comment
                 .is_some_and(|comment| comment.as_bytes() != source.footer.comment.as_slice()),
-            entries_retained: usize::from(count),
+            entries_retained: usize::from(count) - directories.len(),
             bytes_written,
             retained_crc32_verified: true,
             source_revalidated: false,
@@ -528,6 +568,123 @@ pub(super) fn rewrite(
         disabled: Vec::new(), // The checked output uses the classic ZIP layout.
         session: Arc::new(saved.source),
     })
+}
+
+/// An explicit directory record for a staged new folder: Stored, empty,
+/// UTF-8 name, Unix directory mode, the local save time in the MS-DOS fields
+/// and, while it fits, the UTC time in an extended timestamp.
+struct NewDirectory {
+    name: Vec<u8>,
+    dos_time: u16,
+    dos_date: u16,
+    unix_time: Option<u32>,
+}
+
+const NEW_DIRECTORY_MODE: u32 = 0o40755;
+
+fn new_directories(
+    folders: &NewFolders,
+    now: SystemTime,
+    zone: &TimeZone,
+) -> Result<Vec<NewDirectory>, ArchiveError> {
+    let timestamp = Timestamp::try_from(now).unwrap_or(Timestamp::UNIX_EPOCH);
+    // Readers take MS-DOS times as local times, as every ZIP tool writes them.
+    let local = zone.to_datetime(timestamp);
+    let (dos_time, dos_date) = dos_fields(
+        i64::from(local.year()),
+        i64::from(local.month()),
+        i64::from(local.day()),
+        i64::from(local.hour()),
+        i64::from(local.minute()),
+        i64::from(local.second()),
+    );
+    // Many readers take the extended timestamp as a signed 32-bit count, so
+    // a time outside 1970-2038 is left to the MS-DOS fields.
+    let unix_time = i32::try_from(timestamp.as_second())
+        .ok()
+        .and_then(|seconds| u32::try_from(seconds).ok());
+    folders
+        .iter()
+        .map(|folder| {
+            if !folder.ends_with('/') || folder.len() < 2 || folder.len() > usize::from(u16::MAX) {
+                return Err(ArchiveError::Unsupported(format!(
+                    "{folder} is not a folder path"
+                )));
+            }
+            Ok(NewDirectory {
+                name: folder.as_bytes().to_vec(),
+                dos_time,
+                dos_date,
+                unix_time,
+            })
+        })
+        .collect()
+}
+
+impl NewDirectory {
+    /// The 0x5455 extra field with only the modification time, if any.
+    fn extra(&self) -> Vec<u8> {
+        let Some(unix_time) = self.unix_time else {
+            return Vec::new();
+        };
+        let mut extra = Vec::with_capacity(9);
+        extra.extend_from_slice(&0x5455_u16.to_le_bytes());
+        extra.extend_from_slice(&5_u16.to_le_bytes());
+        extra.push(1);
+        extra.extend_from_slice(&unix_time.to_le_bytes());
+        extra
+    }
+
+    fn write_local(&self, writer: &mut impl Write) -> io::Result<usize> {
+        let mut header = [0_u8; 30];
+        header[..4].copy_from_slice(b"PK\x03\x04");
+        header[4..6].copy_from_slice(&20_u16.to_le_bytes());
+        header[6..8].copy_from_slice(&0x0800_u16.to_le_bytes());
+        header[10..12].copy_from_slice(&self.dos_time.to_le_bytes());
+        header[12..14].copy_from_slice(&self.dos_date.to_le_bytes());
+        header[26..28].copy_from_slice(&(self.name.len() as u16).to_le_bytes());
+        let extra = self.extra();
+        header[28..30].copy_from_slice(&(extra.len() as u16).to_le_bytes());
+        writer.write_all(&header)?;
+        writer.write_all(&self.name)?;
+        writer.write_all(&extra)?;
+        Ok(header.len() + self.name.len() + extra.len())
+    }
+
+    fn write_central(&self, writer: &mut impl Write, offset: u32) -> io::Result<usize> {
+        let mut header = [0_u8; 46];
+        header[..4].copy_from_slice(b"PK\x01\x02");
+        // Made by Unix, ZIP 3.0, so readers apply the mode bits.
+        header[4..6].copy_from_slice(&0x031e_u16.to_le_bytes());
+        header[6..8].copy_from_slice(&20_u16.to_le_bytes());
+        header[8..10].copy_from_slice(&0x0800_u16.to_le_bytes());
+        header[12..14].copy_from_slice(&self.dos_time.to_le_bytes());
+        header[14..16].copy_from_slice(&self.dos_date.to_le_bytes());
+        header[28..30].copy_from_slice(&(self.name.len() as u16).to_le_bytes());
+        let extra = self.extra();
+        header[30..32].copy_from_slice(&(extra.len() as u16).to_le_bytes());
+        // Unix mode in the high half, MS-DOS directory attribute in the low.
+        header[38..42].copy_from_slice(&((NEW_DIRECTORY_MODE << 16) | 0x10).to_le_bytes());
+        header[42..46].copy_from_slice(&offset.to_le_bytes());
+        writer.write_all(&header)?;
+        writer.write_all(&self.name)?;
+        writer.write_all(&extra)?;
+        Ok(header.len() + self.name.len() + extra.len())
+    }
+}
+
+/// MS-DOS time and date fields for a civil date and time, limited to the
+/// years 1980-2107 that the fields can hold.
+fn dos_fields(year: i64, month: i64, day: i64, hour: i64, minute: i64, second: i64) -> (u16, u16) {
+    if year < 1980 {
+        return (0, (1 << 5) | 1);
+    }
+    if year > 2107 {
+        return ((23 << 11) | (59 << 5) | 29, (127 << 9) | (12 << 5) | 31);
+    }
+    let time = (hour << 11) | (minute << 5) | (second / 2);
+    let date = ((year - 1980) << 9) | (month << 5) | day;
+    (time as u16, date as u16)
 }
 
 fn classic_field(value: u64) -> Result<u32, ArchiveError> {
@@ -738,6 +895,56 @@ impl<'a> StagingZip<'a> {
             reason: format!("replacing the destination failed: {error}"),
             recovery_path: self.path().to_string_lossy().into_owned(),
         }
+    }
+}
+
+#[cfg(test)]
+mod new_directory_tests {
+    use super::*;
+    use jiff::tz::{TimeZone, offset};
+
+    fn at(seconds: u64) -> SystemTime {
+        SystemTime::UNIX_EPOCH + std::time::Duration::from_secs(seconds)
+    }
+
+    fn record(seconds: u64, zone: &TimeZone) -> NewDirectory {
+        new_directories(&NewFolders::from([Arc::from("x/")]), at(seconds), zone)
+            .unwrap()
+            .remove(0)
+    }
+
+    #[test]
+    fn dos_fields_hold_the_local_time_and_clamp_to_their_range() {
+        // 2026-11-30 01:00 UTC is 2026-11-29 20:00 five hours west of UTC.
+        let west = TimeZone::fixed(offset(-5));
+        let folder = record(1_796_000_400, &west);
+        assert_eq!(
+            (folder.dos_time, folder.dos_date),
+            (20 << 11, (46 << 9) | (11 << 5) | 29)
+        );
+        assert_eq!(folder.unix_time, Some(1_796_000_400));
+        // The leap day 2024-02-29 12:00:00 UTC, odd seconds rounded down.
+        let folder = record(1_709_208_001, &TimeZone::UTC);
+        assert_eq!(
+            (folder.dos_time, folder.dos_date),
+            (12 << 11, (44 << 9) | (2 << 5) | 29)
+        );
+        assert_eq!(dos_fields(1979, 12, 31, 23, 59, 59), (0, (1 << 5) | 1));
+        assert_eq!(
+            dos_fields(2108, 1, 1, 0, 0, 0),
+            ((23 << 11) | (59 << 5) | 29, (127 << 9) | (12 << 5) | 31)
+        );
+    }
+
+    #[test]
+    fn the_extended_timestamp_is_left_out_after_2038() {
+        let folder = record(2_200_000_000, &TimeZone::UTC);
+        assert_eq!(folder.unix_time, None);
+        assert!(folder.extra().is_empty());
+        let mut central = Vec::new();
+        assert_eq!(folder.write_central(&mut central, 0).unwrap(), 46 + 2);
+        assert_eq!(&central[30..32], &[0, 0]);
+        assert_eq!(record(1_000, &TimeZone::UTC).extra().len(), 9);
     }
 }
 

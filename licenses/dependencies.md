@@ -1,6 +1,6 @@
 # Rust dependency licenses
 
-Generated with **cargo-about 0.9.3** for 352 packages in the active
+Generated with **cargo-about 0.9.3** for 358 packages in the active
 locked workspace graph, including all targets, activated workspace features,
 and build/development dependencies. Inactive optional entries that exist only
 in Cargo.lock are not a claim of code included in the binaries.
@@ -4705,7 +4705,7 @@ OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.
 
 ## 113. MIT License (MIT)
 
-Applies to: `adler2@2.0.1`, `ambient-authority@0.0.2`, `async-channel@2.5.0`, `async-executor@1.14.1`, `async-io@2.6.0`, `async-lock@3.5.0`, `async-process@2.5.0`, `async-signal@0.2.14`, `async-task@4.7.1`, `async-trait@0.1.92`, `atomic-waker@1.1.2`, `blocking@1.7.0`, `cap-fs-ext@4.0.3`, `cap-primitives@4.0.3`, `cap-std@4.0.3`, `concurrent-queue@2.5.0`, `endi@1.1.1`, `event-listener-strategy@0.5.4`, `event-listener@5.4.2`, `fastrand@2.5.0`, `fs-set-times@0.20.3`, `futures-lite@2.6.1`, `hermit-abi@0.5.3`, `io-extras@0.19.0`, `io-lifetimes@2.0.4`, `io-lifetimes@3.0.1`, `itoa@1.0.19`, `linux-raw-sys@0.12.1`, `linux-raw-sys@0.4.15`, `num_enum@0.7.6`, `num_enum_derive@0.7.6`, `once_cell@1.21.4`, `ordered-stream@0.2.0`, `parking@2.2.1`, `pin-project-internal@1.2.0`, `pin-project-lite@0.2.18`, `pin-project@1.2.0`, `piper@0.2.5`, `polling@3.11.0`, `proc-macro-crate@3.5.0`, `proc-macro2@1.0.107`, `quote@1.0.47`, `rustix-linux-procfs@0.1.1`, `rustix@0.38.44`, `rustix@1.1.6`, `rustversion@1.0.23`, `semver@1.0.28`, `send_wrapper@0.6.0`, `serde@1.0.229`, `serde_core@1.0.229`, `serde_derive@1.0.229`, `serde_json@1.0.154`, `serde_repr@0.1.21`, `simd_cesu8@1.2.0`, `smol_str@0.2.2`, `syn@2.0.119`, `syn@3.0.10`, `thiserror-impl@1.0.69`, `thiserror-impl@2.0.21`, `thiserror@1.0.69`, `thiserror@2.0.21`, `typed-path@0.13.0`, `unicode-ident@1.0.27`, `x11-dl@2.21.0`, `zbus-lockstep-macros@0.5.2`, `zbus-lockstep@0.5.2`, `zmij@1.0.23`, `zvariant_utils@4.2.0`.
+Applies to: `adler2@2.0.1`, `ambient-authority@0.0.2`, `async-channel@2.5.0`, `async-executor@1.14.1`, `async-io@2.6.0`, `async-lock@3.5.0`, `async-process@2.5.0`, `async-signal@0.2.14`, `async-task@4.7.1`, `async-trait@0.1.92`, `atomic-waker@1.1.2`, `blocking@1.7.0`, `cap-fs-ext@4.0.3`, `cap-primitives@4.0.3`, `cap-std@4.0.3`, `concurrent-queue@2.5.0`, `endi@1.1.1`, `event-listener-strategy@0.5.4`, `event-listener@5.4.2`, `fastrand@2.5.0`, `fs-set-times@0.20.3`, `futures-lite@2.6.1`, `hermit-abi@0.5.3`, `io-extras@0.19.0`, `io-lifetimes@2.0.4`, `io-lifetimes@3.0.1`, `itoa@1.0.19`, `linux-raw-sys@0.12.1`, `linux-raw-sys@0.4.15`, `num_enum@0.7.6`, `num_enum_derive@0.7.6`, `once_cell@1.21.4`, `ordered-stream@0.2.0`, `parking@2.2.1`, `pin-project-internal@1.2.0`, `pin-project-lite@0.2.18`, `pin-project@1.2.0`, `piper@0.2.5`, `polling@3.11.0`, `portable-atomic-util@0.2.8`, `portable-atomic@1.15.0`, `proc-macro-crate@3.5.0`, `proc-macro2@1.0.107`, `quote@1.0.47`, `rustix-linux-procfs@0.1.1`, `rustix@0.38.44`, `rustix@1.1.6`, `rustversion@1.0.23`, `semver@1.0.28`, `send_wrapper@0.6.0`, `serde@1.0.229`, `serde_core@1.0.229`, `serde_derive@1.0.229`, `serde_json@1.0.154`, `serde_repr@0.1.21`, `simd_cesu8@1.2.0`, `smol_str@0.2.2`, `syn@2.0.119`, `syn@3.0.10`, `thiserror-impl@1.0.69`, `thiserror-impl@2.0.21`, `thiserror@1.0.69`, `thiserror@2.0.21`, `typed-path@0.13.0`, `unicode-ident@1.0.27`, `x11-dl@2.21.0`, `zbus-lockstep-macros@0.5.2`, `zbus-lockstep@0.5.2`, `zmij@1.0.23`, `zvariant_utils@4.2.0`.
 
 ````text
 Permission is hereby granted, free of charge, to any
@@ -4937,7 +4937,7 @@ CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.
 
 ## 122. MIT License (MIT)
 
-Applies to: `byteorder-lite@0.1.0`, `memchr@2.8.3`, `walkdir@2.5.1`.
+Applies to: `byteorder-lite@0.1.0`, `jiff-core@1.0.2`, `jiff-tzdb-platform@1.0.0`, `jiff-tzdb@1.0.0`, `jiff@1.0.3`, `memchr@2.8.3`, `walkdir@2.5.1`.
 
 ````text
 The MIT License (MIT)

@@ -72,6 +72,7 @@ enum Action {
     ConvertFilenamesToUtf8,
     Save,
     Reopen,
+    NewFolder,
 }
 
 impl Action {
@@ -116,6 +117,7 @@ impl Action {
             36 => Self::ConvertFilenamesToUtf8,
             37 => Self::Save,
             38 => Self::Reopen,
+            39 => Self::NewFolder,
             _ => return None,
         })
     }
@@ -130,6 +132,7 @@ impl Action {
             Self::Test => state.can_test,
             Self::Delete => state.can_delete,
             Self::Rename => state.can_rename,
+            Self::NewFolder => state.can_new_folder,
             Self::Undo => state.can_undo,
             Self::Redo => state.can_redo,
             // A copy-only provider answers Save with the Save panel.
@@ -173,6 +176,7 @@ impl Action {
             Self::Close => Command::CloseArchive,
             Self::Delete => Command::DeleteSelected,
             Self::Rename => Command::RenameSelected,
+            Self::NewFolder => Command::NewFolder,
             Self::Undo => Command::Undo,
             Self::Redo => Command::Redo,
             Self::Save => Command::Save,
@@ -385,7 +389,7 @@ impl ShellTarget {
                         "new-folder",
                         "New Folder",
                         "folder.badge.plus",
-                        Action::Unavailable,
+                        Action::NewFolder,
                     ),
                 ],
             ),
@@ -674,6 +678,10 @@ fn build_menus(target: &ShellTarget) -> (Retained<NSMenu>, Retained<NSMenu>) {
     save_as
         .setKeyEquivalentModifierMask(NSEventModifierFlags::Command | NSEventModifierFlags::Shift);
     target.add_menu_item(&file, "Revert to Saved", "", Action::Reopen);
+    file.addItem(&NSMenuItem::separatorItem(mtm));
+    let new_folder = target.add_menu_item(&file, "New Folder", "n", Action::NewFolder);
+    new_folder
+        .setKeyEquivalentModifierMask(NSEventModifierFlags::Command | NSEventModifierFlags::Shift);
     let listing = new_menu(mtm, "Export Listing");
     for (title, csv, text) in [
         (

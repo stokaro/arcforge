@@ -1,0 +1,129 @@
+{
+  "target": "aarch64-apple-darwin",
+  "source_commit": "d99260f3f6ce78dd1914c16bd83f1a049b3c9b41",
+  "github_actions_run": 46229767093,
+  "source_dirty": false,
+  "capture_run_sha256": "8f4afc77eb081127f24c53614879deb8e6efdd04bf978127433fe29692baae2a",
+  "runtime": {
+    "architecture": "aarch64",
+    "environment": {
+      "ARCFORGE_CAPTURE_DISPLAY": "GitHub-hosted macOS 26 native desktop session",
+      "GITHUB_ACTIONS": "true",
+      "GITHUB_RUN_ATTEMPT": "1",
+      "GITHUB_RUN_ID": "46229767093",
+      "GITHUB_SHA": "d99260f3f6ce78dd1914c16bd83f1a049b3c9b41",
+      "ImageOS": "macos26",
+      "ImageVersion": "20261123.0526.1",
+      "RUNNER_ARCH": "ARM64",
+      "RUNNER_OS": "macOS"
+    },
+    "os": "macos",
+    "os_version": "ProductName:\t\tmacOS\nProductVersion:\t\t26.7.2\nBuildVersion:\t\t25G332",
+    "renderer": "production Glow backend; no offscreen or alternate renderer",
+    "window": "actual native eframe window with shared platform::native_options"
+  },
+  "build": {
+    "command": [
+      "cargo",
+      "build",
+      "--locked",
+      "--target",
+      "aarch64-apple-darwin",
+      "-p",
+      "arcforge",
+      "--features",
+      "native-capture"
+    ],
+    "feature": "native-capture",
+    "profile": "debug",
+    "release_bundle": false
+  },
+  "binary_sha256": "ad23bfaa830538b775b35e5d2ad43c63125d4fbc06193c4d50aa3f06ce9f6453",
+  "fixture": {
+    "file": "workspace-demo.zip",
+    "generator": "scripts/generate_ui_fixture.py --images",
+    "generator_sha256": "f08427b3389702f953b7bbf84c14dc37dfe1a82b982864f3897ac7290a157aec",
+    "original_content": true,
+    "sha256": "eef9fd6de48a3e465ab99dae9cdb5df13353e25056fe9365584d9e722d0da70e",
+    "unchanged_after_capture": true
+  },
+  "scenes": [
+    {
+      "file": "01-new-folder-name-editor.png",
+      "scene": "34-new-folder",
+      "capture_kind": "native window including AppKit chrome",
+      "metadata_sha256": "637cc50262b6d0e3392b60f37214f8745c48e3de1e3e2714e6985b8ca4ac7bb4",
+      "sha256": "365557d5b4f7cbf65ac09be754fc236df1e20ffb686905484db864c1e92b33db",
+      "pixel_dimensions": [
+        1280,
+        884
+      ],
+      "scale": 1.0,
+      "theme": "light",
+      "viewport": {
+        "focused": false,
+        "inner_rect_points": [
+          160.0,
+          148.0,
+          1280.0,
+          832.0
+        ],
+        "minimized": false,
+        "native_pixels_per_point": 1.0,
+        "occluded": false,
+        "outer_rect_points": [
+          160.0,
+          96.0,
+          1280.0,
+          884.0
+        ]
+      },
+      "process_id": 2886,
+      "archive_name": "workspace-demo.zip",
+      "new_folder": "Documents/untitled folder/",
+      "rename_editor_text": "untitled folder",
+      "new_folders": 1,
+      "pending_renames": 1,
+      "document_dirty": true,
+      "workspace_status": "9 visible rows · 14 archive entries",
+      "workspace_error": null,
+      "native_shell_attached": true,
+      "fonts": {
+        "regular": {
+          "embedded": false,
+          "face_index": 0,
+          "font_name": "System Font",
+          "source_path": "/System/Library/Fonts/SFNS.ttf",
+          "variation_coordinates": [
+            [
+              "wght",
+              400.0
+            ],
+            [
+              "opsz",
+              17.0
+            ]
+          ],
+          "weight": 400.0
+        },
+        "semibold": {
+          "embedded": false,
+          "face_index": 0,
+          "font_name": "System Font",
+          "source_path": "/System/Library/Fonts/SFNS.ttf",
+          "variation_coordinates": [
+            [
+              "wght",
+              600.0
+            ],
+            [
+              "opsz",
+              17.0
+            ]
+          ],
+          "weight": 600.0
+        }
+      }
+    }
+  ]
+}

@@ -628,8 +628,10 @@ fn zip64_workspace_exposes_reads_and_keeps_edit_commands_disabled() {
     let state = workspace.toolbar_state();
     assert!(state.can_preview && state.can_extract_all && state.can_extract_selected);
     assert!(!state.can_delete && !state.can_rename && !state.can_save_as && !state.can_save);
+    assert!(!state.can_new_folder);
     workspace.dispatch_command(WorkspaceCommand::DeleteSelected, &context);
     workspace.dispatch_command(WorkspaceCommand::RenameSelected, &context);
+    workspace.dispatch_command(WorkspaceCommand::NewFolder, &context);
     workspace.dispatch_command(WorkspaceCommand::SaveAs, &context);
     assert!(workspace.current.is_none());
     assert!(workspace.inline_rename.is_none());
@@ -4509,4 +4511,269 @@ fn a_folder_moved_into_itself_stages_nothing_and_says_why() {
     assert!(!workspace.has_staged_edits());
     let error = workspace.error.as_deref().unwrap_or_default();
     assert!(error.contains("into itself"), "{error}");
+}
+
+mod new_folder {
+    use super::*;
+
+    /// The platform file manager's names for a first and a second new folder.
+    fn default_names() -> (&'static str, &'static str) {
+        if cfg!(target_os = "macos") {
+            ("untitled folder", "untitled folder 2")
+        } else if cfg!(target_os = "windows") {
+            ("New folder", "New folder (2)")
+        } else {
+            ("Untitled Folder", "Untitled Folder 2")
+        }
+    }
+
+    fn staged(workspace: &ArchiveWorkspace) -> Vec<String> {
+        workspace
+            .document
+            .as_ref()
+            .unwrap()
+            .edits
+            .new_folders()
+            .iter()
+            .map(|folder| folder.to_string())
+            .collect()
+    }
+
+    /// Run New Folder and the frame after it, which opens the name editor.
+    fn new_folder(workspace: &mut ArchiveWorkspace, context: &egui::Context) {
+        workspace.dispatch_command(WorkspaceCommand::NewFolder, context);
+        finish_job(workspace);
+        assert!(workspace.error.is_none(), "{:?}", workspace.error);
+        let folder = workspace.created_folder.take().expect("a created folder");
+        workspace.name_created_folder(&folder, context);
+    }
+
+    fn row_paths(workspace: &ArchiveWorkspace) -> Vec<String> {
+        let document = workspace.document.as_ref().unwrap();
+        workspace
+            .rows
+            .iter()
+            .map(|row| row_full_path(document, *row))
+            .collect()
+    }
+
+    #[test]
+    fn new_folder_is_selected_named_undone_and_saved() {
+        let fixture = Fixture::new(b"unused.txt");
+        let context = egui::Context::default();
+        let mut workspace = moving_workspace(&fixture, &context);
+        let (first, _) = default_names();
+        assert!(workspace.toolbar_state().can_new_folder);
+        workspace.selected_folders = BTreeSet::from(["Docs/".to_owned()]);
+        new_folder(&mut workspace, &context);
+
+        let created = format!("Docs/{first}/");
+        assert_eq!(staged(&workspace), std::slice::from_ref(&created));
+        assert!(workspace.expanded_folders.contains("Docs/"));
+        assert!(row_paths(&workspace).contains(&created));
+        assert_eq!(
+            workspace.selected_folders,
+            BTreeSet::from([created.clone()])
+        );
+        let editor = workspace.inline_rename.as_ref().expect("name editor");
+        assert_eq!(editor.key, RowKey::Folder(created.clone()));
+        assert_eq!(editor.text, first);
+        assert!(workspace.toolbar_state().dirty);
+
+        workspace.inline_rename = None;
+        workspace.edit(
+            super::super::edits::EditAction::Rename {
+                key: RowKey::Folder(created),
+                name: "Reports".into(),
+            },
+            &context,
+        );
+        finish_job(&mut workspace);
+        assert!(workspace.error.is_none(), "{:?}", workspace.error);
+        assert_eq!(staged(&workspace), ["Docs/Reports/"]);
+        assert_eq!(
+            workspace.selected_folders,
+            BTreeSet::from(["Docs/Reports/".to_owned()])
+        );
+
+        // Undo removes the name, then the folder; Redo brings both back.
+        for expected in [vec![format!("Docs/{first}/")], vec![]] {
+            workspace.dispatch_command(WorkspaceCommand::Undo, &context);
+            finish_job(&mut workspace);
+            assert_eq!(staged(&workspace), expected);
+        }
+        assert!(!workspace.has_staged_edits());
+        for _ in 0..2 {
+            workspace.dispatch_command(WorkspaceCommand::Redo, &context);
+            finish_job(&mut workspace);
+        }
+        assert_eq!(staged(&workspace), ["Docs/Reports/"]);
+
+        workspace.dispatch_command(WorkspaceCommand::Save, &context);
+        finish_job(&mut workspace);
+        assert!(workspace.error.is_none(), "{:?}", workspace.error);
+        assert_eq!(workspace.status, "Saved fixture.zip · 1 new folder");
+        let saved = fixture.document();
+        let folder = saved.snapshot.entries.last().unwrap();
+        assert_eq!(folder.name.display, "Docs/Reports/");
+        assert!(folder.is_directory);
+        assert!(!workspace.has_staged_edits());
+    }
+
+    #[test]
+    fn a_second_new_folder_takes_the_next_default_name_and_shows_in_flat_view() {
+        let fixture = Fixture::new(b"unused.txt");
+        let context = egui::Context::default();
+        let mut workspace = moving_workspace(&fixture, &context);
+        let (first, second) = default_names();
+        new_folder(&mut workspace, &context);
+        workspace.inline_rename = None;
+        workspace.selected_folders.clear();
+        new_folder(&mut workspace, &context);
+        assert_eq!(
+            staged(&workspace).into_iter().collect::<BTreeSet<_>>(),
+            BTreeSet::from([format!("{first}/"), format!("{second}/")])
+        );
+        assert_eq!(
+            workspace
+                .inline_rename
+                .as_ref()
+                .map(|editor| editor.text.as_str()),
+            Some(second)
+        );
+        workspace.inline_rename = None;
+        workspace.dispatch_command(WorkspaceCommand::ViewFlat, &context);
+        finish_job(&mut workspace);
+        let rows = row_paths(&workspace);
+        assert!(rows.contains(&format!("{second}/")), "{rows:?}");
+        // A search that matches only the new folder still lists it.
+        workspace.dispatch_command(WorkspaceCommand::SearchQuery(second.into()), &context);
+        finish_job(&mut workspace);
+        assert_eq!(row_paths(&workspace), [format!("{second}/")]);
+    }
+
+    #[test]
+    fn deleting_or_moving_a_folder_takes_its_new_folders_along() {
+        let fixture = Fixture::new(b"unused.txt");
+        let context = egui::Context::default();
+        let mut workspace = moving_workspace(&fixture, &context);
+        let (first, _) = default_names();
+        workspace.selected_folders = BTreeSet::from(["Docs/".to_owned()]);
+        new_folder(&mut workspace, &context);
+        workspace.inline_rename = None;
+
+        workspace.move_items(
+            vec![RowKey::Folder("Docs/".into())],
+            "Archive".into(),
+            &context,
+        );
+        finish_job(&mut workspace);
+        assert!(workspace.error.is_none(), "{:?}", workspace.error);
+        assert_eq!(staged(&workspace), [format!("Archive/Docs/{first}/")]);
+
+        workspace.selected_entries.clear();
+        workspace.selected_folders = BTreeSet::from(["Archive/Docs/".to_owned()]);
+        workspace.delete_selection(&context);
+        finish_job(&mut workspace);
+        assert!(staged(&workspace).is_empty());
+        assert_eq!(workspace.document.as_ref().unwrap().edits.removed.len(), 2);
+        // One Undo restores the entries and the new folder together.
+        workspace.dispatch_command(WorkspaceCommand::Undo, &context);
+        finish_job(&mut workspace);
+        assert_eq!(staged(&workspace), [format!("Archive/Docs/{first}/")]);
+        assert!(
+            workspace
+                .document
+                .as_ref()
+                .unwrap()
+                .edits
+                .removed
+                .is_empty()
+        );
+    }
+
+    #[test]
+    fn the_inspector_says_a_new_folder_is_not_saved_yet() {
+        let fixture = Fixture::new(b"unused.txt");
+        let context = egui::Context::default();
+        let mut workspace = moving_workspace(&fixture, &context);
+        let size = egui::vec2(1400.0, 1100.0);
+        let inferred =
+            "This folder is inferred from entry paths. Extraction includes its descendants.";
+        workspace.selected_folder = Some("Docs/".into());
+        native_workspace_frame(&context, &mut workspace, size, 0, vec![]);
+        let output = native_workspace_frame(&context, &mut workspace, size, 1, vec![]);
+        assert!(painted_text_rect(&output, inferred).is_some());
+        assert!(painted_text_rect(&output, super::super::new_folder::NEW_FOLDER_NOTE).is_none());
+
+        workspace.selected_folders = BTreeSet::from(["Docs/".to_owned()]);
+        new_folder(&mut workspace, &context);
+        workspace.inline_rename = None;
+        let (first, _) = default_names();
+        assert_eq!(
+            workspace.selected_folder.as_deref(),
+            Some(format!("Docs/{first}/").as_str())
+        );
+        native_workspace_frame(&context, &mut workspace, size, 2, vec![]);
+        let output = native_workspace_frame(&context, &mut workspace, size, 3, vec![]);
+        assert!(painted_text_rect(&output, super::super::new_folder::NEW_FOLDER_NOTE).is_some());
+        assert!(painted_text_rect(&output, inferred).is_none());
+    }
+
+    #[test]
+    fn new_folder_waits_while_the_source_has_changed() {
+        let fixture = Fixture::new(b"unused.txt");
+        let context = egui::Context::default();
+        let mut workspace = moving_workspace(&fixture, &context);
+        workspace.source_changed = true;
+        assert!(!workspace.toolbar_state().can_new_folder);
+        workspace.dispatch_command(WorkspaceCommand::NewFolder, &context);
+        assert!(workspace.current.is_none());
+        assert!(!workspace.has_staged_edits());
+    }
+
+    #[test]
+    fn a_search_that_hides_the_new_folder_is_cleared_to_name_it() {
+        let fixture = Fixture::new(b"unused.txt");
+        let context = egui::Context::default();
+        let mut workspace = moving_workspace(&fixture, &context);
+        let (first, _) = default_names();
+        workspace.dispatch_command(WorkspaceCommand::SearchQuery("readme".into()), &context);
+        finish_job(&mut workspace);
+        workspace.dispatch_command(WorkspaceCommand::NewFolder, &context);
+        finish_job(&mut workspace);
+        let folder = workspace.created_folder.take().expect("a created folder");
+        workspace.name_created_folder(&folder, &context);
+        // The search is cleared and the rows are rebuilt before naming.
+        assert!(workspace.query.is_empty());
+        assert!(workspace.inline_rename.is_none());
+        finish_job(&mut workspace);
+        let folder = workspace.created_folder.take().expect("naming retried");
+        workspace.name_created_folder(&folder, &context);
+        let editor = workspace.inline_rename.as_ref().expect("name editor");
+        assert_eq!(editor.key, RowKey::Folder(format!("{first}/")));
+    }
+
+    #[test]
+    fn undo_keeps_only_the_folders_a_step_changed() {
+        let fixture = Fixture::new(b"unused.txt");
+        let context = egui::Context::default();
+        let mut workspace = moving_workspace(&fixture, &context);
+        let (first, second) = default_names();
+        new_folder(&mut workspace, &context);
+        workspace.inline_rename = None;
+        workspace.selected_folders.clear();
+        new_folder(&mut workspace, &context);
+        workspace.inline_rename = None;
+        // Undo removes only the second folder, Redo adds it back.
+        workspace.dispatch_command(WorkspaceCommand::Undo, &context);
+        finish_job(&mut workspace);
+        assert_eq!(staged(&workspace), [format!("{first}/")]);
+        workspace.dispatch_command(WorkspaceCommand::Redo, &context);
+        finish_job(&mut workspace);
+        assert_eq!(
+            staged(&workspace).into_iter().collect::<BTreeSet<_>>(),
+            BTreeSet::from([format!("{first}/"), format!("{second}/")])
+        );
+    }
 }
