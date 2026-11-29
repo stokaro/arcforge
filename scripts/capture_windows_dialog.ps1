@@ -243,10 +243,19 @@ namespace ArcForge.Capture
             var buttons = new Dictionary<int, KeyValuePair<IntPtr, string>>();
             bool foreignControl = false;
             int childCount = 0;
+            var observedControls = new List<string>();
             EnumChildWindows(window, delegate(IntPtr child, IntPtr ignored) {
                 if (++childCount > 1024) return false;
                 string childClass = WindowClass(child);
                 classes.Add(childClass);
+                if (alert && observedControls.Count < 32)
+                {
+                    string text = WindowText(child).Replace('\r', ' ').Replace('\n', ' ');
+                    observedControls.Add(childClass + "(id=" + GetDlgCtrlID(child) +
+                        ", visible=" + IsWindowVisible(child) + ", enabled=" + IsWindowEnabled(child) +
+                        ", root=" + HandleValue(GetAncestor(child, 2)) + ", text=" +
+                        text.Substring(0, Math.Min(text.Length, 100)) + ")");
+                }
                 if (childClass == "DirectUIHWND" || childClass == "DUIViewWndClassName" ||
                     childClass == "SHELLDLL_DefView" || childClass == "Button")
                 {
@@ -278,7 +287,9 @@ namespace ArcForge.Capture
                 foreach (int id in buttonIds)
                 {
                     if (!buttons.ContainsKey(id))
-                        throw new InvalidOperationException("Native alert is missing expected button " + id);
+                        throw new InvalidOperationException("Native alert is missing expected button " + id +
+                            "; dialog HWND=" + HandleValue(window) + "; classes=" + String.Join(",", classes) +
+                            "; observed controls=" + String.Join("; ", observedControls));
                     labels.Add(buttons[id].Value);
                 }
                 buttonLabels = labels.ToArray();
