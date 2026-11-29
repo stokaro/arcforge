@@ -5056,6 +5056,8 @@ fn configure_style(context: &egui::Context) {
         // Glyphs snap to whole pixels, as native text does; egui's
         // fractional positions make small text look soft.
         style.visuals.text_options.subpixel_binning = false;
+        style.visuals.text_options.color_transfer_function =
+            typography::color_transfer(style.visuals.dark_mode);
         style.spacing.item_spacing = egui::vec2(7.0, 5.0);
         style.spacing.button_padding = egui::vec2(8.0, 4.0);
         style

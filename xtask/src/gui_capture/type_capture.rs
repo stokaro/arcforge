@@ -32,9 +32,10 @@ const CAP_TOLERANCE_RATIO: f64 = 0.08;
 /// ArcForge's stem edge may take at most this many more transitional
 /// pixels than the native one.
 const EDGE_TOLERANCE_PX: f64 = 0.75;
-/// ArcForge's stems may be at most this much weaker than the native ones,
-/// as a fraction of full ink.
-const STEM_TOLERANCE: f64 = 0.2;
+/// ArcForge's stems may be at most this much weaker or heavier than the
+/// native ones, as a fraction of full ink. Heavier counts too: egui's dark
+/// text curve once drew Linux stems 0.2 heavier than GTK's.
+const STEM_TOLERANCE: f64 = 0.15;
 /// Coverage, as a fraction of the glyph's strongest pixel, from which a
 /// pixel counts as ink.
 const INK: f64 = 0.5;
@@ -517,7 +518,7 @@ pub(super) fn compare(app: &Glyph, native: &Glyph) -> Option<String> {
             app.edge, native.edge
         ));
     }
-    if app.stem < native.stem - STEM_TOLERANCE {
+    if (app.stem - native.stem).abs() > STEM_TOLERANCE {
         reasons.push(format!(
             "stem strength {:.2} against {:.2}",
             app.stem, native.stem
@@ -687,6 +688,22 @@ mod tests {
         assert_eq!(compare(&crisp, &crisp), None);
         // The crisp glyph is never held to a softer native one's edges.
         assert_eq!(compare(&crisp, &soft), None);
+    }
+
+    #[test]
+    fn a_stem_much_weaker_or_heavier_than_the_native_one_fails() {
+        let crisp = measure(&specimen(10, false, false), RECT).unwrap();
+        let with_stem = |stem| Glyph {
+            stem,
+            ..crisp.clone()
+        };
+        let native = with_stem(0.7);
+        for stem in [0.5, 0.9] {
+            let failure = compare(&with_stem(stem), &native).unwrap();
+            assert!(failure.contains("stem strength"), "{failure}");
+        }
+        assert_eq!(compare(&with_stem(0.6), &native), None);
+        assert_eq!(compare(&with_stem(0.8), &native), None);
     }
 
     #[test]

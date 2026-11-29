@@ -501,7 +501,7 @@ screenshot's pixels. A helper draws the same name in the platform's list:
 | Platform | Reference list | Pixels |
 | --- | --- | --- |
 | macOS | `scripts/native_list_macos.swift`: `NSTableView`, 13 pt system font, 24 pt rows | `screencapture -l` of its window |
-| Windows | `scripts/native_list_windows.ps1`: `SysListView32` in report view with the Explorer theme (`DarkMode_Explorer` when dark), message font | `CopyFromScreen` of the list |
+| Windows | `scripts/native_list_windows.ps1`: `SysListView32` in report view with the Explorer theme (`DarkMode_Explorer` when dark), message font, focus cues hidden as Explorer hides them until the keyboard is used | `CopyFromScreen` of the list; `PrintWindow` with `PW_RENDERFULLCONTENT` when another process's window covers it, with that window's class recorded |
 | Linux | `scripts/native_list_gtk.py`: GTK 4 `ColumnView`, the widget GNOME Files uses, with ArcForge's face and pixel size | `XGetImage` of its window |
 
 Both images are measured alike on the first glyph, the "D", inside the
@@ -512,7 +512,10 @@ the number of pixels between 10% and 90% of the stem's peak coverage on the
 way into the stem, averaged over the middle half of its rows; the stem
 strength is that peak coverage. ArcForge matches when its cap height is within one pixel (or
 8% of the native height, if larger), its edge at most 0.75 px wider and its
-stem at most 0.2 weaker. Any other result fails the command; each run keeps
+stem within 0.15 of the native one, weaker or heavier. The first glyph ends
+at the lightest column between 0.6 and 1.4 cap heights from its left edge,
+because at 1x the "D" and the "o" share anti-aliased pixels. Any other result
+fails the command; each run keeps
 both images, `compare-light.png` and `compare-dark.png` (the two words side by
 side, enlarged without smoothing) and `comparison.json`.
 

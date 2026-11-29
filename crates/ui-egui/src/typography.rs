@@ -181,6 +181,23 @@ pub const METRICS: Metrics = Metrics {
     indent: 16.0,
 };
 
+/// How glyph coverage becomes opacity in `dark` or light text, per
+/// platform. `cargo xtask type-capture` measured the stem of the first
+/// capital against the platform's own list at 1x (docs/native-captures.md):
+/// CoreText darkens stems in both appearances (native 0.91 light, 1.0
+/// dark, against 0.83 for raw coverage), DirectWrite's dark text is a
+/// little heavier than its light text, as egui's defaults are, and GTK
+/// draws both alike (0.72), where egui's dark curve drew 0.92.
+pub fn color_transfer(dark: bool) -> egui::epaint::FontColorTransferFunction {
+    use egui::epaint::FontColorTransferFunction as Transfer;
+    match (cfg!(target_os = "macos"), cfg!(windows), dark) {
+        (true, _, false) => Transfer::Gamma(0.5),
+        (true, _, true) | (_, true, true) => Transfer::DARK_MODE_DEFAULT,
+        (_, true, false) => Transfer::LIGHT_MODE_DEFAULT,
+        (false, false, _) => Transfer::Off,
+    }
+}
+
 pub fn regular(size: f32) -> FontId {
     FontId::proportional(size)
 }

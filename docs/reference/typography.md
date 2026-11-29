@@ -95,9 +95,25 @@ Text is laid out with `subpixel_binning` off, so each glyph starts on a whole
 pixel as native text does; egui's fractional positions made small text look
 soft next to native text. Hinting stays on.
 
+egui turns glyph coverage into opacity through a transfer function, chosen
+here per platform and appearance from the type comparison below
+(`typography::color_transfer`). The first capital's stem strength at 1x, out
+of 1, before the choice:
+
+| Platform | Native light | egui raw coverage | Native dark | egui dark curve | Chosen light / dark |
+| --- | --- | --- | --- | --- | --- |
+| macOS 15 and 26 | 0.91 | 0.83 | 1.0 | 0.97 | gamma 0.5 / dark curve |
+| Windows Server 2025 | 0.90 | 0.89 | 0.93 | 0.98 | raw / dark curve |
+| Linux, GTK 4.8 | 0.72 | 0.72 | 0.72 | 0.92 | raw / raw |
+
+CoreText darkens stems in both appearances, so raw coverage left ArcForge's
+light text visibly lighter than Finder's; GTK draws dark text no heavier than
+light text, so egui's dark curve made it bolder than GNOME's. The dark curve
+is `2c - c²`; gamma 0.5 gives the same weight with softer edges.
+
 `cargo xtask type-capture` compares the list text with an AppKit, Win32 or
 GTK 4 list on the same display and fails when the cap height, the width of a
-stem's edge or the stem's strength differ beyond set tolerances, in the light
+stem's edge or the stem's strength (weaker or heavier) differ beyond set tolerances, in the light
 and dark appearances and, on Linux, at 1x and 2x. The method is in
 [Native GUI captures](../native-captures.md#type-comparison-with-the-native-list).
 
