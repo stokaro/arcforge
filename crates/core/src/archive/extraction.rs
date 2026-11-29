@@ -1,26 +1,37 @@
-//! Validated, capability-scoped extraction into a new directory.
+//! Validated, capability-scoped extraction into a new or an existing
+//! directory.
 //!
-//! Files are created exclusively and written in place. A failed or cancelled job
-//! retains its new directory and reports the incomplete entry; it is not a
-//! transaction and never recursively removes a path that another process may own.
+//! New files are created exclusively and written in place. A replaced file is
+//! written to a temporary file in the same folder and renamed over the old one,
+//! so the old file stays intact until the new copy is complete. A failed or
+//! cancelled job keeps what it wrote and reports the incomplete entry; it is not
+//! a transaction and never recursively removes a path that another process may
+//! own.
 
-use std::collections::{BTreeMap, BTreeSet};
+use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
 use std::io;
-use std::path::Path;
+use std::path::{Path, PathBuf};
+use std::sync::atomic::{AtomicU64, Ordering};
 use std::time::Instant;
 
-use cap_fs_ext::DirExt;
-use cap_std::fs::{Dir, OpenOptions};
+use cap_fs_ext::{DirExt, FollowSymlinks, OpenOptionsFollowExt};
+use cap_std::ambient_authority;
+use cap_std::fs::{Dir, File, OpenOptions};
 use caseless::Caseless;
+use same_file::Handle;
 use serde::Serialize;
 use unicode_normalization::UnicodeNormalization;
 
 use super::destination::{DestinationParent, directory_identity, private_directory_builder};
+use super::placement::{
+    BlockReason, ConflictChoice, Decision, ExistingKind, MAX_KEEP_BOTH, SkipReason, decide,
+    keep_both_candidate, keep_both_name, probe,
+};
 use super::provider::EXTRACTED_MARK_NOT_KEPT;
 use super::{
     ArchiveCapability, ArchiveEntry, ArchiveError, ArchiveSnapshot, CancellationToken,
-    DownloadMark, EntryAccess, EntryId, EntryKind, NameState, StreamLimits, StreamProgress,
-    begin_stream,
+    DownloadMark, EntryAccess, EntryId, EntryKind, ModifiedTime, NameState, StreamLimits,
+    StreamProgress, begin_stream,
 };
 
 #[derive(Clone, Debug, Eq, PartialEq)]
@@ -72,6 +83,25 @@ pub struct ExtractionPlan {
     pub total_bytes: u64,
     pub total_files: u64,
     pub output_paths: u64,
+    /// Selected entries the layout leaves out: folders in a flat extraction,
+    /// empty folders, and flat duplicates that Skip keeps out.
+    pub skipped: Vec<SkippedOutput>,
+    /// The only file or folder at the top of the output, when there is
+    /// exactly one. A host can then extract into the parent folder without
+    /// a wrapper folder, as Archive Utility and Explorer do.
+    pub single_top_level: Option<String>,
+    /// Every output path, files and folders, parents before children.
+    #[serde(skip)]
+    outputs: Vec<OutputNode>,
+}
+
+/// One file or folder that extraction writes, implicit parents included.
+#[derive(Clone, Debug)]
+struct OutputNode {
+    path: String,
+    directory: bool,
+    /// The archive entry, or `None` for a folder that is only a parent.
+    entry: Option<EntryId>,
 }
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq, Serialize)]
@@ -105,6 +135,9 @@ pub struct IncompleteExtractionEntry {
     pub entry_id: EntryId,
     pub path: String,
     pub bytes_written: u64,
+    /// The entry was replacing an existing file, which is unchanged. Its
+    /// partial copy was removed unless a warning says it could not be.
+    pub replacing: bool,
 }
 
 /// Whether the files created by an extraction carry the source archive's
@@ -129,18 +162,164 @@ pub struct ExtractionReport {
     pub destination_created: bool,
     pub status: ExtractionStatus,
     pub entries_planned: u64,
+    /// Planned entries that are done: written, or skipped because of what
+    /// exists. Entries that the layout leaves out are only in `skipped`.
     pub completed_entries: Vec<EntryId>,
+    /// Files written, including replacements and Keep Both copies.
     pub files_written: u64,
     /// Directories below the destination root, including implicit parents.
     pub directories_created: u64,
+    /// Existing directories that extraction wrote into.
+    pub directories_merged: u64,
+    /// Existing files that were replaced.
+    pub replaced: Vec<ReplacedOutput>,
+    /// Outputs written under another name because their path existed.
+    pub kept_both: Vec<RenamedOutput>,
+    /// Outputs that were not written, and why.
+    pub skipped: Vec<SkippedOutput>,
     pub bytes_written: u64,
-    /// True when the complete operation verified CRC32 for every selected entry.
+    /// True when the complete operation verified CRC32 for every entry it
+    /// wrote. Skipped entries are not read.
     pub crc32_verified: bool,
     pub incomplete: Option<IncompleteExtractionEntry>,
     pub error: Option<ArchiveError>,
     pub download_mark: DownloadMarkOutcome,
     /// Problems that did not stop the extraction, as sentences.
     pub warnings: Vec<String>,
+}
+
+/// Where extraction writes.
+#[derive(Clone, Copy, Debug, Default, Eq, PartialEq, Serialize)]
+#[serde(rename_all = "snake_case")]
+pub enum Placement {
+    /// Create the destination directory. It must not exist yet.
+    #[default]
+    NewDirectory,
+    /// Write into the destination, an existing directory.
+    ExistingDirectory,
+}
+
+/// How extraction lays out its output and treats paths that already exist.
+#[derive(Clone, Debug, Eq, PartialEq)]
+pub struct ExtractionOptions {
+    pub placement: Placement,
+    /// Write every file directly into the destination, without the archive's
+    /// folders.
+    pub flatten: bool,
+    /// Leave out folders that would stay empty.
+    pub skip_empty_folders: bool,
+    /// For a file whose path exists. `Merge` does not apply to files. In a
+    /// flat extraction, Skip and Keep Both also resolve two entries with the
+    /// same name.
+    pub files: ConflictChoice,
+    /// For a folder whose path exists. `Replace` and `KeepNewer` do not apply
+    /// to folders.
+    pub folders: ConflictChoice,
+    /// Choices for single output paths, as the preview lists them. They
+    /// override `files` and `folders`.
+    pub choices: BTreeMap<String, ConflictChoice>,
+}
+
+impl Default for ExtractionOptions {
+    fn default() -> Self {
+        Self {
+            placement: Placement::NewDirectory,
+            flatten: false,
+            skip_empty_folders: false,
+            files: ConflictChoice::Stop,
+            folders: ConflictChoice::Merge,
+            choices: BTreeMap::new(),
+        }
+    }
+}
+
+impl ExtractionOptions {
+    fn choice(&self, path: &str, directory: bool) -> ConflictChoice {
+        self.choices
+            .get(path)
+            .copied()
+            .unwrap_or(if directory { self.folders } else { self.files })
+    }
+}
+
+/// An output that was not written.
+#[derive(Clone, Debug, Eq, PartialEq, Serialize)]
+pub struct SkippedOutput {
+    /// The archive entry, or `None` for a folder that is only a parent.
+    pub entry_id: Option<EntryId>,
+    pub path: String,
+    pub reason: SkipReason,
+}
+
+/// An output written under another name because its path existed.
+#[derive(Clone, Debug, Eq, PartialEq, Serialize)]
+pub struct RenamedOutput {
+    /// The archive entry, or `None` for a folder that is only a parent.
+    pub entry_id: Option<EntryId>,
+    /// The path that existed.
+    pub path: String,
+    /// The path written instead.
+    pub written: String,
+}
+
+/// An existing file that extraction replaced.
+#[derive(Clone, Debug, Eq, PartialEq, Serialize)]
+pub struct ReplacedOutput {
+    pub entry_id: EntryId,
+    pub path: String,
+}
+
+/// What extraction will do with an output whose path exists, or that the
+/// layout leaves out.
+#[derive(Clone, Debug, Eq, PartialEq, Serialize)]
+#[serde(tag = "action", rename_all = "snake_case")]
+pub enum OutputAction {
+    Merge,
+    Replace,
+    KeepBoth {
+        written: String,
+    },
+    Skip {
+        reason: SkipReason,
+    },
+    /// Stops the extraction until the path gets another choice.
+    Blocked {
+        reason: BlockReason,
+    },
+}
+
+#[derive(Clone, Debug, Eq, PartialEq, Serialize)]
+pub struct PreviewItem {
+    /// The archive entry, or `None` for a folder that is only a parent.
+    pub entry_id: Option<EntryId>,
+    /// The output path, the key for a choice in `ExtractionOptions`.
+    pub path: String,
+    pub directory: bool,
+    /// The item at `path` now, or `None` when the action comes from the
+    /// layout or from a folder above.
+    pub existing: Option<ExistingKind>,
+    #[serde(flatten)]
+    pub action: OutputAction,
+}
+
+/// What an extraction would do, checked against the destination as it is now.
+/// The extraction checks every path again as it writes.
+#[derive(Clone, Debug, Serialize)]
+pub struct ExtractionPreview {
+    pub snapshot_id: String,
+    pub metadata_revision: String,
+    pub destination: String,
+    pub placement: Placement,
+    /// Files and folders that do not exist yet and will be created.
+    pub created: u64,
+    /// Every other output: existing paths, outputs under a skipped folder,
+    /// and outputs the layout leaves out.
+    pub items: Vec<PreviewItem>,
+    /// Items that stop the extraction until they get another choice.
+    pub blocked: u64,
+    pub total_bytes: u64,
+    /// See [`ExtractionPlan::single_top_level`].
+    pub single_top_level: Option<String>,
 }
 
 /// Validate the complete selection without touching the destination filesystem.
@@ -152,7 +331,14 @@ pub fn plan_extraction(
     cancel: &CancellationToken,
 ) -> Result<ExtractionPlan, ArchiveError> {
     let started = Instant::now();
-    let plan = prepare_plan(snapshot, selection, limits, cancel, started)?;
+    let plan = prepare_plan(
+        snapshot,
+        selection,
+        limits,
+        cancel,
+        started,
+        Layout::default(),
+    )?;
     let mut stream_limits = limits.stream.clone();
     stream_limits.operation_timeout = stream_limits
         .operation_timeout
@@ -255,12 +441,33 @@ struct PathNode {
     explicit: bool,
 }
 
+/// The layout options that change the planned paths.
+#[derive(Clone, Copy, Default)]
+struct Layout {
+    flatten: bool,
+    skip_empty_folders: bool,
+    /// Resolves two entries with the same flat name: Skip keeps the first,
+    /// Keep Both renames the later ones, anything else refuses.
+    duplicates: ConflictChoice,
+}
+
+impl From<&ExtractionOptions> for Layout {
+    fn from(options: &ExtractionOptions) -> Self {
+        Self {
+            flatten: options.flatten,
+            skip_empty_folders: options.skip_empty_folders,
+            duplicates: options.files,
+        }
+    }
+}
+
 fn prepare_plan(
     snapshot: &ArchiveSnapshot,
     selection: &ExtractionSelection,
     limits: &ExtractionLimits,
     cancel: &CancellationToken,
     started: Instant,
+    layout: Layout,
 ) -> Result<ExtractionPlan, ArchiveError> {
     check_job(started, limits, cancel)?;
     snapshot.require(ArchiveCapability::Extract)?;
@@ -282,6 +489,9 @@ fn prepare_plan(
         total_bytes: 0,
         total_files: 0,
         output_paths: 0,
+        skipped: Vec::new(),
+        single_top_level: None,
+        outputs: Vec::new(),
     };
     let mut nodes = BTreeMap::<String, PathNode>::new();
     let mut plan_bytes = 0usize;
@@ -304,6 +514,47 @@ fn prepare_plan(
                 "entry {id} output bytes"
             )));
         }
+        let mut path = validated_path(entry, limits)?;
+        if layout.flatten {
+            if entry.kind == EntryKind::Directory {
+                plan.skipped.push(SkippedOutput {
+                    entry_id: Some(id),
+                    path,
+                    reason: SkipReason::Layout,
+                });
+                continue;
+            }
+            if let Some((_, name)) = path.rsplit_once('/') {
+                path = name.to_owned();
+            }
+            if nodes.contains_key(&portable_collision_key(&path)) {
+                match layout.duplicates {
+                    ConflictChoice::Skip => {
+                        plan.skipped.push(SkippedOutput {
+                            entry_id: Some(id),
+                            path,
+                            reason: SkipReason::Duplicate,
+                        });
+                        continue;
+                    }
+                    ConflictChoice::KeepBoth => {
+                        path = (2..=MAX_KEEP_BOTH)
+                            .map(|number| keep_both_name(&path, number, false))
+                            .take_while(|candidate| candidate.len() <= 255)
+                            .find(|candidate| {
+                                !nodes.contains_key(&portable_collision_key(candidate))
+                            })
+                            .ok_or_else(|| {
+                                ArchiveError::Unsupported(format!(
+                                    "no free name to keep both copies of {path}"
+                                ))
+                            })?;
+                    }
+                    // The collision check below refuses the duplicate.
+                    _ => {}
+                }
+            }
+        }
         plan.total_bytes = plan
             .total_bytes
             .checked_add(entry.size)
@@ -313,7 +564,6 @@ fn prepare_plan(
                 "total extraction output bytes".into(),
             ));
         }
-        let path = validated_path(entry, limits)?;
         charge_plan(&mut plan_bytes, path.len(), limits)?;
         let components: Vec<_> = path.split('/').collect();
         let mut prefix = String::new();
@@ -337,7 +587,10 @@ fn prepare_plan(
                         entries: vec![node.owner, id],
                     });
                 }
-                node.explicit |= last;
+                if last {
+                    node.explicit = true;
+                    node.owner = id;
+                }
             } else {
                 if nodes.len() >= limits.max_output_paths {
                     return Err(ArchiveError::LimitExceeded("output path count".into()));
@@ -364,8 +617,73 @@ fn prepare_plan(
             size: entry.size,
         });
     }
+    if layout.skip_empty_folders && !layout.flatten {
+        drop_empty_folders(&mut plan, &mut nodes, started, limits, cancel)?;
+    }
     plan.output_paths = nodes.len() as u64;
+    plan.outputs = nodes
+        .into_values()
+        .map(|node| OutputNode {
+            entry: node.explicit.then_some(node.owner),
+            path: node.spelling,
+            directory: node.directory,
+        })
+        .collect();
+    // Parents before children: compare paths component by component.
+    plan.outputs
+        .sort_by(|left, right| left.path.split('/').cmp(right.path.split('/')));
+    let mut top = plan.outputs.iter().filter(|node| !node.path.contains('/'));
+    if let (Some(only), None) = (top.next(), top.next()) {
+        plan.single_top_level = Some(only.path.clone());
+    }
     Ok(plan)
+}
+
+/// Leave out the folders, explicit or implicit, that hold no planned file.
+fn drop_empty_folders(
+    plan: &mut ExtractionPlan,
+    nodes: &mut BTreeMap<String, PathNode>,
+    started: Instant,
+    limits: &ExtractionLimits,
+    cancel: &CancellationToken,
+) -> Result<(), ArchiveError> {
+    let files: BTreeSet<&str> = nodes
+        .values()
+        .filter(|node| !node.directory)
+        .map(|node| node.spelling.as_str())
+        .collect();
+    let mut empty = BTreeSet::new();
+    for (key, node) in nodes.iter() {
+        check_job(started, limits, cancel)?;
+        if !node.directory {
+            continue;
+        }
+        let prefix = format!("{}/", node.spelling);
+        let holds_a_file = files
+            .range(prefix.as_str()..)
+            .next()
+            .is_some_and(|file| file.starts_with(&prefix));
+        if !holds_a_file {
+            empty.insert((key.clone(), node.spelling.clone()));
+        }
+    }
+    let empty_paths: HashSet<&str> = empty.iter().map(|(_, path)| path.as_str()).collect();
+    plan.entries.retain(|entry| {
+        let keep =
+            !(entry.kind == EntryKind::Directory && empty_paths.contains(entry.path.as_str()));
+        if !keep {
+            plan.skipped.push(SkippedOutput {
+                entry_id: Some(entry.entry_id),
+                path: entry.path.clone(),
+                reason: SkipReason::Layout,
+            });
+        }
+        keep
+    });
+    for (key, _) in &empty {
+        nodes.remove(key);
+    }
+    Ok(())
 }
 
 fn charge_plan(
@@ -462,13 +780,37 @@ pub(super) fn validate_portable_path(
     Ok(())
 }
 
-/// Extract into one new directory. `Err` means no destination was created by
-/// this invocation. Once creation succeeds, every normal outcome is a report,
-/// including failure/cancellation with retained completed and partial files.
+/// Extract into one new directory with the default layout. `Err` means no
+/// destination was created by this invocation. Once creation succeeds, every
+/// normal outcome is a report, including failure/cancellation with retained
+/// completed and partial files.
 pub fn extract_archive(
     snapshot: &ArchiveSnapshot,
     selection: &ExtractionSelection,
     destination: &Path,
+    limits: &ExtractionLimits,
+    cancel: &CancellationToken,
+    progress: &mut dyn FnMut(ExtractionProgress),
+) -> Result<ExtractionReport, ArchiveError> {
+    extract_archive_with(
+        snapshot,
+        selection,
+        destination,
+        &ExtractionOptions::default(),
+        limits,
+        cancel,
+        progress,
+    )
+}
+
+/// Extract with explicit placement, layout and conflict choices. `Err` means
+/// nothing was written: for a new directory, it was not created; for an
+/// existing one, a blocked output or a failed check stopped the job first.
+pub fn extract_archive_with(
+    snapshot: &ArchiveSnapshot,
+    selection: &ExtractionSelection,
+    destination: &Path,
+    options: &ExtractionOptions,
     limits: &ExtractionLimits,
     cancel: &CancellationToken,
     progress: &mut dyn FnMut(ExtractionProgress),
@@ -479,6 +821,7 @@ pub fn extract_archive(
             snapshot,
             selection,
             destination,
+            options,
             limits,
             cancel,
             progress,
@@ -487,8 +830,398 @@ pub fn extract_archive(
     }
     #[cfg(not(test))]
     {
-        extract_impl(snapshot, selection, destination, limits, cancel, progress)
+        extract_impl(
+            snapshot,
+            selection,
+            destination,
+            options,
+            limits,
+            cancel,
+            progress,
+        )
     }
+}
+
+/// Plan an extraction and check it against the destination without writing.
+pub fn preview_extraction(
+    snapshot: &ArchiveSnapshot,
+    selection: &ExtractionSelection,
+    destination: &Path,
+    options: &ExtractionOptions,
+    limits: &ExtractionLimits,
+    cancel: &CancellationToken,
+) -> Result<ExtractionPreview, ArchiveError> {
+    let started = Instant::now();
+    check_options(options)?;
+    let plan = prepare_plan(
+        snapshot,
+        selection,
+        limits,
+        cancel,
+        started,
+        Layout::from(options),
+    )?;
+    check_choices(&plan, options)?;
+    let mut stream_limits = limits.stream.clone();
+    stream_limits.operation_timeout = stream_limits
+        .operation_timeout
+        .saturating_sub(started.elapsed());
+    let mut stream = begin_stream(snapshot, &stream_limits, cancel)?;
+    stream.preflight_entries(&mut plan.entries.iter().map(|entry| entry.entry_id))?;
+    stream.finish()?;
+    let (path, root) = match options.placement {
+        Placement::NewDirectory => {
+            let target = DestinationParent::open(
+                destination,
+                "choose a new directory under an existing parent",
+            )?;
+            match target.parent.symlink_metadata(&target.leaf) {
+                Ok(_) => return Err(target.exists_error()),
+                Err(error) if error.kind() == io::ErrorKind::NotFound => {}
+                Err(error) => return Err(error.into()),
+            }
+            (target.path, None)
+        }
+        Placement::ExistingDirectory => {
+            let existing = ExistingRoot::open(destination)?;
+            (
+                existing.path,
+                Some((existing.dir, source_identity(snapshot)?)),
+            )
+        }
+    };
+    let walk = preflight(
+        &plan,
+        root.as_ref().map(|(dir, source)| (dir, source)),
+        options,
+        snapshot,
+        limits,
+        cancel,
+        started,
+    )?;
+    Ok(ExtractionPreview {
+        snapshot_id: plan.snapshot_id,
+        metadata_revision: plan.metadata_revision,
+        destination: path.to_string_lossy().into_owned(),
+        placement: options.placement,
+        created: walk.created,
+        items: walk.items,
+        blocked: walk.blocked,
+        total_bytes: plan.total_bytes,
+        single_top_level: plan.single_top_level,
+    })
+}
+
+fn check_options(options: &ExtractionOptions) -> Result<(), ArchiveError> {
+    if !options.files.applies_to_files() {
+        return Err(ArchiveError::Unsupported(
+            "merge applies to folders; choose stop, skip, replace, keep-both or keep-newer for files"
+                .into(),
+        ));
+    }
+    if !options.folders.applies_to_folders() {
+        return Err(ArchiveError::Unsupported(
+            "replace and keep-newer apply to files; choose merge, skip, keep-both or stop for folders"
+                .into(),
+        ));
+    }
+    Ok(())
+}
+
+fn check_choices(plan: &ExtractionPlan, options: &ExtractionOptions) -> Result<(), ArchiveError> {
+    if options.choices.is_empty() {
+        return Ok(());
+    }
+    let kinds: HashMap<&str, bool> = plan
+        .outputs
+        .iter()
+        .map(|node| (node.path.as_str(), node.directory))
+        .collect();
+    for (path, choice) in &options.choices {
+        match kinds.get(path.as_str()) {
+            None => {
+                return Err(ArchiveError::Unsupported(format!(
+                    "{path} is not an output of this extraction"
+                )));
+            }
+            Some(true) if !choice.applies_to_folders() => {
+                return Err(ArchiveError::Unsupported(format!(
+                    "{path} is a folder; choose merge, skip, keep-both or stop"
+                )));
+            }
+            Some(false) if !choice.applies_to_files() => {
+                return Err(ArchiveError::Unsupported(format!(
+                    "{path} is a file; choose stop, skip, replace, keep-both or keep-newer"
+                )));
+            }
+            _ => {}
+        }
+    }
+    Ok(())
+}
+
+/// An existing destination directory and the identity it had when opened.
+struct ExistingRoot {
+    path: PathBuf,
+    dir: Dir,
+    identity: Handle,
+}
+
+impl ExistingRoot {
+    fn open(destination: &Path) -> Result<Self, ArchiveError> {
+        let invalid = || ArchiveError::InvalidDestination("choose an existing folder".into());
+        if destination.as_os_str().is_empty() {
+            return Err(invalid());
+        }
+        let path = if destination.is_absolute() {
+            destination.to_owned()
+        } else {
+            std::env::current_dir()?.join(destination)
+        };
+        // The chosen folder itself may be reached through a link, as the
+        // user picked it; nothing below it is followed.
+        let dir = Dir::open_ambient_dir(&path, ambient_authority()).map_err(|error| match error
+            .kind()
+        {
+            io::ErrorKind::NotFound | io::ErrorKind::NotADirectory => invalid(),
+            _ => error.into(),
+        })?;
+        let identity = directory_identity(&dir)?;
+        Ok(Self {
+            path,
+            dir,
+            identity,
+        })
+    }
+
+    fn verify(&self) -> Result<(), ArchiveError> {
+        let current = Dir::open_ambient_dir(&self.path, ambient_authority())
+            .map_err(|_| ArchiveError::DestinationChanged)?;
+        if directory_identity(&current)? != self.identity {
+            return Err(ArchiveError::DestinationChanged);
+        }
+        Ok(())
+    }
+}
+
+/// The opened archive's identity. Replace and Keep Newer never take the name
+/// of the archive being read, which an Extract Here next to it could reach.
+fn source_identity(snapshot: &ArchiveSnapshot) -> Result<Handle, ArchiveError> {
+    Handle::from_path(snapshot.path()).map_err(|_| ArchiveError::SourceChanged)
+}
+
+/// Turn a replacement of the source archive, or of another name for it,
+/// into a block. A link is replaced itself, so it never counts.
+fn guard_source(
+    decision: Decision,
+    directory: &Dir,
+    name: &str,
+    source: &Handle,
+) -> Result<Decision, ArchiveError> {
+    if decision != Decision::Replace {
+        return Ok(decision);
+    }
+    let mut options = OpenOptions::new();
+    options.read(true).follow(FollowSymlinks::No);
+    let is_source = match directory.open_with(name, &options) {
+        Ok(file) => Handle::from_file(file.into_std())? == *source,
+        // A file this process cannot open is not the archive it is reading.
+        Err(_) => false,
+    };
+    Ok(if is_source {
+        Decision::Blocked(BlockReason::SourceArchive)
+    } else {
+        decision
+    })
+}
+
+/// The parent folder and the name of an output path.
+fn split_path(path: &str) -> (&str, &str) {
+    path.rsplit_once('/').unwrap_or(("", path))
+}
+
+fn join(parent: &str, name: &str) -> String {
+    if parent.is_empty() {
+        name.to_owned()
+    } else {
+        format!("{parent}/{name}")
+    }
+}
+
+/// Open the folder at `path` below `root` without following links.
+fn open_path(root: &Dir, path: &str) -> Result<Dir, ArchiveError> {
+    let mut directory = root.try_clone()?;
+    for component in path.split('/').filter(|component| !component.is_empty()) {
+        directory = directory.open_dir_nofollow(component)?;
+    }
+    Ok(directory)
+}
+
+fn conflict_error(count: u64, paths: Vec<String>) -> ArchiveError {
+    ArchiveError::OutputConflicts { count, paths }
+}
+
+/// The paths a blocked-conflict error names before it says "and N more".
+const NAMED_CONFLICTS: usize = 10;
+
+struct Walk {
+    created: u64,
+    items: Vec<PreviewItem>,
+    blocked: u64,
+}
+
+#[derive(Clone)]
+enum PlannedFolder {
+    /// An existing folder at this actual path, written into.
+    Existing(String),
+    /// A folder the extraction creates; nothing below it can exist yet.
+    New,
+    Skipped,
+}
+
+/// Check every output against the destination as it is now.
+fn preflight(
+    plan: &ExtractionPlan,
+    root: Option<(&Dir, &Handle)>,
+    options: &ExtractionOptions,
+    snapshot: &ArchiveSnapshot,
+    limits: &ExtractionLimits,
+    cancel: &CancellationToken,
+    started: Instant,
+) -> Result<Walk, ArchiveError> {
+    let mut walk = Walk {
+        created: 0,
+        items: plan
+            .skipped
+            .iter()
+            .map(|skipped| PreviewItem {
+                entry_id: skipped.entry_id,
+                path: skipped.path.clone(),
+                directory: skipped.entry_id.is_none_or(|id| {
+                    snapshot
+                        .entry(id)
+                        .is_some_and(|entry| entry.kind == EntryKind::Directory)
+                }),
+                existing: None,
+                action: OutputAction::Skip {
+                    reason: skipped.reason,
+                },
+            })
+            .collect(),
+        blocked: 0,
+    };
+    let Some((root, source)) = root else {
+        walk.created = plan.outputs.len() as u64;
+        return Ok(walk);
+    };
+    let mut reserved: HashSet<String> = plan
+        .outputs
+        .iter()
+        .map(|node| portable_collision_key(&node.path))
+        .collect();
+    let mut folders = HashMap::<&str, PlannedFolder>::new();
+    let mut opened: Option<(String, Dir)> = None;
+    for node in &plan.outputs {
+        check_job(started, limits, cancel)?;
+        let (parent, name) = split_path(&node.path);
+        let parent_state = if parent.is_empty() {
+            PlannedFolder::Existing(String::new())
+        } else {
+            folders
+                .get(parent)
+                .cloned()
+                .expect("outputs list parents before children")
+        };
+        let item = |existing, action| PreviewItem {
+            entry_id: node.entry,
+            path: node.path.clone(),
+            directory: node.directory,
+            existing,
+            action,
+        };
+        let state = match parent_state {
+            PlannedFolder::Skipped => {
+                walk.items.push(item(
+                    None,
+                    OutputAction::Skip {
+                        reason: SkipReason::InSkippedFolder,
+                    },
+                ));
+                PlannedFolder::Skipped
+            }
+            PlannedFolder::New => {
+                walk.created += 1;
+                PlannedFolder::New
+            }
+            PlannedFolder::Existing(parent_actual) => {
+                if opened
+                    .as_ref()
+                    .is_none_or(|(path, _)| *path != parent_actual)
+                {
+                    opened = Some((parent_actual.clone(), open_path(root, &parent_actual)?));
+                }
+                let directory = &opened.as_ref().expect("opened above").1;
+                match probe(directory, name)? {
+                    None => {
+                        walk.created += 1;
+                        PlannedFolder::New
+                    }
+                    Some(existing) => {
+                        let time = node
+                            .entry
+                            .and_then(|id| snapshot.entry(id))
+                            .map(|entry| entry.modified_time)
+                            .unwrap_or_default();
+                        let choice = options.choice(&node.path, node.directory);
+                        let found = Some(existing.kind);
+                        let decision = decide(choice, node.directory, &existing, time);
+                        match guard_source(decision, directory, name, source)? {
+                            Decision::Merge => {
+                                walk.items.push(item(found, OutputAction::Merge));
+                                PlannedFolder::Existing(join(&parent_actual, name))
+                            }
+                            Decision::Replace => {
+                                walk.items.push(item(found, OutputAction::Replace));
+                                PlannedFolder::Skipped
+                            }
+                            Decision::KeepBoth => {
+                                let candidate = keep_both_candidate(
+                                    directory,
+                                    name,
+                                    node.directory,
+                                    |candidate| {
+                                        !reserved.contains(&portable_collision_key(&join(
+                                            &parent_actual,
+                                            candidate,
+                                        )))
+                                    },
+                                )?;
+                                let written = join(&parent_actual, &candidate);
+                                reserved.insert(portable_collision_key(&written));
+                                walk.items
+                                    .push(item(found, OutputAction::KeepBoth { written }));
+                                PlannedFolder::New
+                            }
+                            Decision::Skip(reason) => {
+                                walk.items.push(item(found, OutputAction::Skip { reason }));
+                                PlannedFolder::Skipped
+                            }
+                            Decision::Blocked(reason) => {
+                                walk.blocked += 1;
+                                walk.items
+                                    .push(item(found, OutputAction::Blocked { reason }));
+                                PlannedFolder::Skipped
+                            }
+                        }
+                    }
+                }
+            }
+        };
+        if node.directory {
+            folders.insert(&node.path, state);
+        }
+    }
+    Ok(walk)
 }
 
 #[cfg(test)]
@@ -497,14 +1230,57 @@ enum TestStage {
     ParentOpened,
     DestinationOpened,
     BeforeEntry(EntryId),
+    /// A replacement's new copy is complete, just before the rename.
+    BeforeReplace(EntryId),
 }
 #[cfg(test)]
 type TestHook<'a> = &'a dyn Fn(TestStage);
 
+/// The destination being written: a directory this job creates, or an
+/// existing one.
+enum Root {
+    New(DestinationParent),
+    Existing(ExistingRoot),
+}
+
+impl Root {
+    fn path(&self) -> &Path {
+        match self {
+            Self::New(target) => &target.path,
+            Self::Existing(existing) => &existing.path,
+        }
+    }
+
+    /// Open the destination. `identity` is the created directory's identity,
+    /// recorded here for a new directory.
+    fn open(&self, identity: &mut Option<Handle>) -> Result<Dir, ArchiveError> {
+        match self {
+            Self::New(target) => {
+                let dir = target.parent.open_dir_nofollow(&target.leaf)?;
+                *identity = Some(directory_identity(&dir)?);
+                Ok(dir)
+            }
+            Self::Existing(existing) => Ok(existing.dir.try_clone()?),
+        }
+    }
+
+    fn verify(&self, identity: Option<&Handle>) -> Result<(), ArchiveError> {
+        match (self, identity) {
+            (Self::New(target), Some(identity)) => {
+                target.verify_directory(Path::new(&target.leaf), identity)
+            }
+            (Self::New(_), None) => Err(ArchiveError::DestinationChanged),
+            (Self::Existing(existing), _) => existing.verify(),
+        }
+    }
+}
+
+#[allow(clippy::too_many_arguments)]
 fn extract_impl(
     snapshot: &ArchiveSnapshot,
     selection: &ExtractionSelection,
     destination: &Path,
+    options: &ExtractionOptions,
     limits: &ExtractionLimits,
     cancel: &CancellationToken,
     progress: &mut dyn FnMut(ExtractionProgress),
@@ -519,11 +1295,27 @@ fn extract_impl(
         total_bytes: 0,
         current_entry: None,
     });
-    let plan = prepare_plan(snapshot, selection, limits, cancel, started)?;
-    let target = DestinationParent::open(
-        destination,
-        "choose a new directory under an existing parent",
+    check_options(options)?;
+    let plan = prepare_plan(
+        snapshot,
+        selection,
+        limits,
+        cancel,
+        started,
+        Layout::from(options),
     )?;
+    check_choices(&plan, options)?;
+    let new_target = match options.placement {
+        Placement::NewDirectory => Some(DestinationParent::open(
+            destination,
+            "choose a new directory under an existing parent",
+        )?),
+        Placement::ExistingDirectory => None,
+    };
+    let existing = match options.placement {
+        Placement::ExistingDirectory => Some(ExistingRoot::open(destination)?),
+        Placement::NewDirectory => None,
+    };
     // A changed archive fails before destination creation, even for an empty ZIP.
     // Planning and destination validation already consumed part of this job's
     // deadline. Do not give a single long entry a second full timeout window.
@@ -543,25 +1335,59 @@ fn extract_impl(
     if let Some(hook) = hook {
         hook(TestStage::ParentOpened);
     }
-    target.verify_parent()?;
-    target
-        .parent
-        .create_dir_with(&target.leaf, &private_directory_builder())
-        .map_err(|error| {
-            if error.kind() == io::ErrorKind::AlreadyExists {
-                target.exists_error()
-            } else {
-                ArchiveError::from(error)
-            }
-        })?;
+    let root = if let Some(target) = new_target {
+        target.verify_parent()?;
+        target
+            .parent
+            .create_dir_with(&target.leaf, &private_directory_builder())
+            .map_err(|error| {
+                if error.kind() == io::ErrorKind::AlreadyExists {
+                    target.exists_error()
+                } else {
+                    ArchiveError::from(error)
+                }
+            })?;
+        Root::New(target)
+    } else {
+        let existing = existing.expect("an existing destination for this placement");
+        let source = source_identity(snapshot)?;
+        let walk = preflight(
+            &plan,
+            Some((&existing.dir, &source)),
+            options,
+            snapshot,
+            limits,
+            cancel,
+            started,
+        )?;
+        if walk.blocked > 0 {
+            let paths = walk
+                .items
+                .iter()
+                .filter(|item| matches!(item.action, OutputAction::Blocked { .. }))
+                .take(NAMED_CONFLICTS)
+                .map(|item| item.path.clone())
+                .collect();
+            return Err(conflict_error(walk.blocked, paths));
+        }
+        existing.verify()?;
+        Root::Existing(existing)
+    };
+    // From here on every outcome is a report: a new directory exists, or the
+    // existing one may be written to.
+    let display_root = root.path().to_owned();
     let mut report = ExtractionReport {
-        destination: target.path.to_string_lossy().into_owned(),
-        destination_created: true,
+        destination: display_root.to_string_lossy().into_owned(),
+        destination_created: matches!(root, Root::New(_)),
         status: ExtractionStatus::Completed,
         entries_planned: plan.entries.len() as u64,
         completed_entries: Vec::new(),
         files_written: 0,
         directories_created: 0,
+        directories_merged: 0,
+        replaced: Vec::new(),
+        kept_both: Vec::new(),
+        skipped: plan.skipped.clone(),
         bytes_written: 0,
         crc32_verified: false,
         incomplete: None,
@@ -569,10 +1395,20 @@ fn extract_impl(
         download_mark: DownloadMarkOutcome::Absent,
         warnings: Vec::new(),
     };
+    let mut placer = Placer::new(
+        &plan,
+        options,
+        match &root {
+            Root::Existing(_) => Some(source_identity(snapshot)?),
+            Root::New(_) => None,
+        },
+    );
+    let mut identity = None;
     let operation = (|| -> Result<(), ArchiveError> {
-        let root = target.parent.open_dir_nofollow(&target.leaf)?;
-        let root_identity = directory_identity(&root)?;
-        marker.directory(&root)?;
+        let root_dir = root.open(&mut identity)?;
+        if matches!(root, Root::New(_)) {
+            marker.directory(&root_dir)?;
+        }
         let mut crc32_verified = true;
         #[cfg(test)]
         if let Some(hook) = hook {
@@ -580,7 +1416,7 @@ fn extract_impl(
         }
         for entry in &plan.entries {
             check_job(started, limits, cancel)?;
-            target.verify_directory(Path::new(&target.leaf), &root_identity)?;
+            root.verify(identity.as_ref())?;
             #[cfg(test)]
             if let Some(hook) = hook {
                 hook(TestStage::BeforeEntry(entry.entry_id));
@@ -594,7 +1430,8 @@ fn extract_impl(
             );
             check_job(started, limits, cancel)?;
             if entry.kind == EntryKind::Directory {
-                {
+                let placed = placer.directory(&root_dir, &entry.path, &mut report, &mut marker)?;
+                if placed.is_some() {
                     let mut update = |value: StreamProgress| {
                         update_progress(progress, &plan, &mut report, value)
                     };
@@ -602,50 +1439,137 @@ fn extract_impl(
                         .copy_entry(entry.entry_id, &mut io::sink(), &mut update)?
                         .crc32_verified;
                 }
-                open_directories(
-                    &root,
-                    entry.path.split('/'),
-                    &mut report.directories_created,
-                    &mut marker,
-                )?;
-            } else {
-                let (parent, name) = entry
-                    .path
-                    .rsplit_once('/')
-                    .unwrap_or(("", entry.path.as_str()));
-                let directory = open_directories(
-                    &root,
-                    parent.split('/').filter(|p| !p.is_empty()),
-                    &mut report.directories_created,
-                    &mut marker,
-                )?;
-                let mut options = OpenOptions::new();
-                options.write(true).create_new(true);
-                #[cfg(unix)]
-                {
-                    use cap_std::fs::OpenOptionsExt;
-                    options.mode(0o600);
-                }
-                let mut file = directory.open_with(name, &options)?;
-                report.incomplete = Some(IncompleteExtractionEntry {
-                    entry_id: entry.entry_id,
+                report.completed_entries.push(entry.entry_id);
+                publish_progress(progress, &plan, &report, ExtractionPhase::Extracting, None);
+                continue;
+            }
+            let (parent, name) = split_path(&entry.path);
+            let Some(parent_actual) =
+                placer.directory(&root_dir, parent, &mut report, &mut marker)?
+            else {
+                report.skipped.push(SkippedOutput {
+                    entry_id: Some(entry.entry_id),
                     path: entry.path.clone(),
-                    bytes_written: 0,
+                    reason: SkipReason::InSkippedFolder,
                 });
+                report.completed_entries.push(entry.entry_id);
+                continue;
+            };
+            let directory = open_path(&root_dir, &parent_actual)?;
+            let time = snapshot
+                .entry(entry.entry_id)
+                .map(|archived| archived.modified_time)
+                .unwrap_or_default();
+            let (mut file, written, how) =
+                match placer.open_file(&directory, &parent_actual, name, &entry.path, time)? {
+                    FileTarget::Skip(reason) => {
+                        report.skipped.push(SkippedOutput {
+                            entry_id: Some(entry.entry_id),
+                            path: join(&parent_actual, name),
+                            reason,
+                        });
+                        report.completed_entries.push(entry.entry_id);
+                        continue;
+                    }
+                    FileTarget::Write { file, name, how } => (file, name, how),
+                };
+            let on_disk = match &how {
+                WriteKind::Replace { temp, .. } => join(&parent_actual, temp),
+                _ => join(&parent_actual, &written),
+            };
+            report.incomplete = Some(IncompleteExtractionEntry {
+                entry_id: entry.entry_id,
+                path: join(&parent_actual, &written),
+                bytes_written: 0,
+                replacing: matches!(how, WriteKind::Replace { .. }),
+            });
+            let copied = (|| -> Result<bool, ArchiveError> {
                 // Marked before any byte is written, so a payload never
                 // exists without the mark when the destination can store it.
-                marker.file(&file, &target.path, &entry.path)?;
-                {
-                    let mut update = |value: StreamProgress| {
-                        update_progress(progress, &plan, &mut report, value)
-                    };
-                    crc32_verified &= stream
-                        .copy_entry(entry.entry_id, &mut file, &mut update)?
-                        .crc32_verified;
-                }
+                marker.file(&file, &display_root, &on_disk)?;
+                let mut update =
+                    |value: StreamProgress| update_progress(progress, &plan, &mut report, value);
+                let verified = stream
+                    .copy_entry(entry.entry_id, &mut file, &mut update)?
+                    .crc32_verified;
                 file.sync_all()?;
-                report.files_written += 1;
+                Ok(verified)
+            })();
+            match how {
+                WriteKind::Replace { temp, choice, time } => {
+                    let replaced = copied.and_then(|verified| {
+                        #[cfg(test)]
+                        if let Some(hook) = hook {
+                            hook(TestStage::BeforeReplace(entry.entry_id));
+                        }
+                        let finished = finish_replace(
+                            &directory,
+                            &temp,
+                            name,
+                            &entry.path,
+                            choice,
+                            time,
+                            placer.source.as_ref(),
+                        )?;
+                        Ok((verified, finished))
+                    });
+                    let skipped = match replaced {
+                        Ok((verified, None)) => {
+                            crc32_verified &= verified;
+                            report.replaced.push(ReplacedOutput {
+                                entry_id: entry.entry_id,
+                                path: join(&parent_actual, name),
+                            });
+                            None
+                        }
+                        Ok((_, Some(reason))) => Some(reason),
+                        Err(error) => {
+                            if let Err(warning) = remove_temporary(&directory, &temp, &file) {
+                                report.warnings.push(format!(
+                                    "The partial copy {} could not be removed: {warning}",
+                                    join(&parent_actual, &temp)
+                                ));
+                            }
+                            return Err(error);
+                        }
+                    };
+                    if let Some(reason) = skipped {
+                        // The existing file changed during the copy and is
+                        // now as new as the archive's: keep it.
+                        if let Err(warning) = remove_temporary(&directory, &temp, &file) {
+                            report.warnings.push(format!(
+                                "The unused copy {} could not be removed: {warning}",
+                                join(&parent_actual, &temp)
+                            ));
+                        }
+                        report.skipped.push(SkippedOutput {
+                            entry_id: Some(entry.entry_id),
+                            path: join(&parent_actual, name),
+                            reason,
+                        });
+                        report.completed_entries.push(entry.entry_id);
+                        report.incomplete = None;
+                        publish_progress(
+                            progress,
+                            &plan,
+                            &report,
+                            ExtractionPhase::Extracting,
+                            None,
+                        );
+                        continue;
+                    }
+                }
+                WriteKind::KeepBoth => {
+                    crc32_verified &= copied?;
+                    report.kept_both.push(RenamedOutput {
+                        entry_id: Some(entry.entry_id),
+                        path: join(&parent_actual, name),
+                        written: join(&parent_actual, &written),
+                    });
+                }
+                WriteKind::New => crc32_verified &= copied?,
             }
+            report.files_written += 1;
             report.completed_entries.push(entry.entry_id);
             report.incomplete = None;
             publish_progress(progress, &plan, &report, ExtractionPhase::Extracting, None);
@@ -653,7 +1577,7 @@ fn extract_impl(
         check_job(started, limits, cancel)?;
         publish_progress(progress, &plan, &report, ExtractionPhase::Finalizing, None);
         stream.finish()?;
-        target.verify_directory(Path::new(&target.leaf), &root_identity)?;
+        root.verify(identity.as_ref())?;
         report.crc32_verified = crc32_verified;
         Ok(())
     })();
@@ -674,6 +1598,340 @@ fn extract_impl(
         report.error = Some(error);
     }
     Ok(report)
+}
+
+/// Places folders and files as the extraction writes, deciding again for
+/// every path that exists: the destination may have changed since the
+/// preview.
+struct Placer<'a> {
+    options: &'a ExtractionOptions,
+    /// The source archive's identity when writing into an existing folder.
+    source: Option<Handle>,
+    /// Explicit folder entries by output path.
+    owners: HashMap<&'a str, EntryId>,
+    /// Portable keys of every planned path and of every Keep Both name.
+    reserved: HashSet<String>,
+    /// Folders already placed: the actual path, or `None` when skipped.
+    folders: HashMap<String, Option<String>>,
+}
+
+enum FileTarget {
+    Skip(SkipReason),
+    Write {
+        file: File,
+        /// The name written, or for a replacement the name it replaces.
+        name: String,
+        how: WriteKind,
+    },
+}
+
+enum WriteKind {
+    New,
+    KeepBoth,
+    /// Written to `temp` in the same folder, then renamed over the name.
+    Replace {
+        temp: String,
+        /// The choice and archive time that chose Replace, decided again
+        /// just before the rename.
+        choice: ConflictChoice,
+        time: ModifiedTime,
+    },
+}
+
+impl<'a> Placer<'a> {
+    fn new(
+        plan: &'a ExtractionPlan,
+        options: &'a ExtractionOptions,
+        source: Option<Handle>,
+    ) -> Self {
+        Self {
+            options,
+            source,
+            owners: plan
+                .outputs
+                .iter()
+                .filter(|node| node.directory)
+                .filter_map(|node| Some((node.path.as_str(), node.entry?)))
+                .collect(),
+            reserved: plan
+                .outputs
+                .iter()
+                .map(|node| portable_collision_key(&node.path))
+                .collect(),
+            folders: HashMap::new(),
+        }
+    }
+
+    /// The actual path of the planned folder, created or merged as needed,
+    /// or `None` when it or a folder above it is skipped.
+    fn directory(
+        &mut self,
+        root: &Dir,
+        planned: &str,
+        report: &mut ExtractionReport,
+        marker: &mut Marker<'_>,
+    ) -> Result<Option<String>, ArchiveError> {
+        if planned.is_empty() {
+            return Ok(Some(String::new()));
+        }
+        if let Some(placed) = self.folders.get(planned) {
+            return Ok(placed.clone());
+        }
+        let (parent, name) = split_path(planned);
+        let entry_id = self.owners.get(planned).copied();
+        let placed = match self.directory(root, parent, report, marker)? {
+            None => {
+                report.skipped.push(SkippedOutput {
+                    entry_id,
+                    path: planned.to_owned(),
+                    reason: SkipReason::InSkippedFolder,
+                });
+                None
+            }
+            Some(parent_actual) => {
+                let directory = open_path(root, &parent_actual)?;
+                self.place_directory(
+                    &directory,
+                    &parent_actual,
+                    name,
+                    planned,
+                    entry_id,
+                    report,
+                    marker,
+                )?
+            }
+        };
+        self.folders.insert(planned.to_owned(), placed.clone());
+        Ok(placed)
+    }
+
+    #[allow(clippy::too_many_arguments)]
+    fn place_directory(
+        &mut self,
+        directory: &Dir,
+        parent_actual: &str,
+        name: &str,
+        planned: &str,
+        entry_id: Option<EntryId>,
+        report: &mut ExtractionReport,
+        marker: &mut Marker<'_>,
+    ) -> Result<Option<String>, ArchiveError> {
+        for _ in 0..3 {
+            let Some(existing) = probe(directory, name)? else {
+                match directory.create_dir_with(name, &private_directory_builder()) {
+                    Ok(()) => {
+                        report.directories_created += 1;
+                        marker.directory(&directory.open_dir_nofollow(name)?)?;
+                        return Ok(Some(join(parent_actual, name)));
+                    }
+                    // Created by someone else since the check: decide again.
+                    Err(error) if error.kind() == io::ErrorKind::AlreadyExists => continue,
+                    Err(error) => return Err(error.into()),
+                }
+            };
+            let choice = self.options.choice(planned, true);
+            return match decide(choice, true, &existing, ModifiedTime::default()) {
+                Decision::Merge => {
+                    // Opening without following proves it is still a folder.
+                    directory
+                        .open_dir_nofollow(name)
+                        .map_err(|_| ArchiveError::DestinationChanged)?;
+                    report.directories_merged += 1;
+                    Ok(Some(join(parent_actual, name)))
+                }
+                Decision::KeepBoth => {
+                    let written = self.keep_both(parent_actual, name, true, |candidate| {
+                        directory.create_dir_with(candidate, &private_directory_builder())
+                    })?;
+                    report.directories_created += 1;
+                    marker.directory(&directory.open_dir_nofollow(&written.0)?)?;
+                    let actual = join(parent_actual, &written.0);
+                    report.kept_both.push(RenamedOutput {
+                        entry_id,
+                        path: join(parent_actual, name),
+                        written: actual.clone(),
+                    });
+                    Ok(Some(actual))
+                }
+                Decision::Skip(reason) => {
+                    report.skipped.push(SkippedOutput {
+                        entry_id,
+                        path: join(parent_actual, name),
+                        reason,
+                    });
+                    Ok(None)
+                }
+                Decision::Blocked(_) | Decision::Replace => {
+                    Err(conflict_error(1, vec![planned.to_owned()]))
+                }
+            };
+        }
+        Err(ArchiveError::DestinationChanged)
+    }
+
+    fn open_file(
+        &mut self,
+        directory: &Dir,
+        parent_actual: &str,
+        name: &str,
+        planned: &str,
+        time: ModifiedTime,
+    ) -> Result<FileTarget, ArchiveError> {
+        for _ in 0..3 {
+            let Some(existing) = probe(directory, name)? else {
+                match create_file(directory, name) {
+                    Ok(file) => {
+                        return Ok(FileTarget::Write {
+                            file,
+                            name: name.to_owned(),
+                            how: WriteKind::New,
+                        });
+                    }
+                    // Created by someone else since the check: decide again.
+                    Err(error) if error.kind() == io::ErrorKind::AlreadyExists => continue,
+                    Err(error) => return Err(error.into()),
+                }
+            };
+            let choice = self.options.choice(planned, false);
+            let mut decision = decide(choice, false, &existing, time);
+            if let Some(source) = &self.source {
+                decision = guard_source(decision, directory, name, source)?;
+            }
+            return match decision {
+                Decision::Skip(reason) => Ok(FileTarget::Skip(reason)),
+                Decision::Replace => {
+                    let (temp, file) = create_temporary(directory)?;
+                    Ok(FileTarget::Write {
+                        file,
+                        name: name.to_owned(),
+                        how: WriteKind::Replace { temp, choice, time },
+                    })
+                }
+                Decision::KeepBoth => {
+                    let (written, file) =
+                        self.keep_both(parent_actual, name, false, |candidate| {
+                            create_file(directory, candidate)
+                        })?;
+                    Ok(FileTarget::Write {
+                        file,
+                        name: written,
+                        how: WriteKind::KeepBoth,
+                    })
+                }
+                Decision::Merge | Decision::Blocked(_) => {
+                    Err(conflict_error(1, vec![planned.to_owned()]))
+                }
+            };
+        }
+        Err(ArchiveError::DestinationChanged)
+    }
+
+    /// Create the first free Keep Both name for `name` with `create`, which
+    /// must fail with `AlreadyExists` for a name that exists.
+    fn keep_both<T>(
+        &mut self,
+        parent_actual: &str,
+        name: &str,
+        is_directory: bool,
+        mut create: impl FnMut(&str) -> io::Result<T>,
+    ) -> Result<(String, T), ArchiveError> {
+        for number in 2..=MAX_KEEP_BOTH {
+            let candidate = keep_both_name(name, number, is_directory);
+            if candidate.len() > 255 {
+                break;
+            }
+            let key = portable_collision_key(&join(parent_actual, &candidate));
+            if self.reserved.contains(&key) {
+                continue;
+            }
+            match create(&candidate) {
+                Ok(created) => {
+                    self.reserved.insert(key);
+                    return Ok((candidate, created));
+                }
+                Err(error) if error.kind() == io::ErrorKind::AlreadyExists => continue,
+                Err(error) => return Err(error.into()),
+            }
+        }
+        Err(ArchiveError::Unsupported(format!(
+            "no free name to keep both copies of {}",
+            join(parent_actual, name)
+        )))
+    }
+}
+
+fn create_file(directory: &Dir, name: &str) -> io::Result<File> {
+    let mut options = OpenOptions::new();
+    options.write(true).create_new(true);
+    #[cfg(unix)]
+    {
+        use cap_std::fs::OpenOptionsExt;
+        options.mode(0o600);
+    }
+    directory.open_with(name, &options)
+}
+
+static TEMPORARY_SEQUENCE: AtomicU64 = AtomicU64::new(0);
+
+/// A new, exclusively created temporary file in `directory`.
+fn create_temporary(directory: &Dir) -> Result<(String, File), ArchiveError> {
+    for _ in 0..100 {
+        let name = format!(
+            ".arcforge-extract-{}-{}.part",
+            std::process::id(),
+            TEMPORARY_SEQUENCE.fetch_add(1, Ordering::Relaxed)
+        );
+        match create_file(directory, &name) {
+            Ok(file) => return Ok((name, file)),
+            Err(error) if error.kind() == io::ErrorKind::AlreadyExists => continue,
+            Err(error) => return Err(error.into()),
+        }
+    }
+    Err(ArchiveError::Io(
+        "no free temporary name for a replacement".into(),
+    ))
+}
+
+/// Rename the complete copy over `name`, after deciding again with what is
+/// there now: the file may have changed during the copy. Returns why the copy
+/// was not used when the decision is now Skip. A folder or the source archive
+/// is never replaced; a link is replaced itself, never followed.
+fn finish_replace(
+    directory: &Dir,
+    temp: &str,
+    name: &str,
+    planned: &str,
+    choice: ConflictChoice,
+    time: ModifiedTime,
+    source: Option<&Handle>,
+) -> Result<Option<SkipReason>, ArchiveError> {
+    if let Some(existing) = probe(directory, name)? {
+        let mut decision = decide(choice, false, &existing, time);
+        if let Some(source) = source {
+            decision = guard_source(decision, directory, name, source)?;
+        }
+        match decision {
+            Decision::Replace => {}
+            Decision::Skip(reason) => return Ok(Some(reason)),
+            _ => return Err(conflict_error(1, vec![planned.to_owned()])),
+        }
+    }
+    directory.rename(temp, directory, name)?;
+    Ok(None)
+}
+
+/// Remove a temporary copy, but only if the name still holds the file this
+/// job created.
+fn remove_temporary(directory: &Dir, temp: &str, file: &File) -> io::Result<()> {
+    let ours = Handle::from_file(file.try_clone()?.into_std())?;
+    let mut options = OpenOptions::new();
+    options.read(true).follow(FollowSymlinks::No);
+    let named = Handle::from_file(directory.open_with(temp, &options)?.into_std())?;
+    if named != ours {
+        return Err(io::Error::other("another file now has its name"));
+    }
+    drop(named);
+    directory.remove_file(temp)
 }
 
 fn update_progress(
@@ -742,28 +2000,6 @@ impl Marker<'_> {
         }
         Ok(())
     }
-}
-
-fn open_directories<'a>(
-    root: &Dir,
-    components: impl Iterator<Item = &'a str>,
-    created: &mut u64,
-    marker: &mut Marker<'_>,
-) -> Result<Dir, ArchiveError> {
-    let mut directory = root.try_clone()?;
-    for component in components {
-        match directory.open_dir_nofollow(component) {
-            Ok(child) => directory = child,
-            Err(error) if error.kind() == io::ErrorKind::NotFound => {
-                directory.create_dir_with(component, &private_directory_builder())?;
-                *created += 1;
-                directory = directory.open_dir_nofollow(component)?;
-                marker.directory(&directory)?;
-            }
-            Err(error) => return Err(error.into()),
-        }
-    }
-    Ok(directory)
 }
 
 #[cfg(test)]

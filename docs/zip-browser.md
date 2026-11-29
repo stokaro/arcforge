@@ -1,6 +1,6 @@
 # ZIP browsing, extraction, and staged editing
 
-ArcForge supports ZIP/ZIP64 browsing, reviewed filename interpretation, opt-in remembered choices, bounded previews, and extraction into a new directory. Classic ZIP also supports staged rename, moving between folders, deletion, archive comments and explicit UTF-8 filename conversion with Undo, Redo, Save and Save As. The [M1 epic](https://github.com/stokaro/arcforge/issues/1) and [filename-policy issue](https://github.com/stokaro/arcforge/issues/7) track the remaining work.
+ArcForge supports ZIP/ZIP64 browsing, reviewed filename interpretation, opt-in remembered choices, bounded previews, and extraction into a new or an existing folder. Classic ZIP also supports staged rename, moving between folders, deletion, archive comments and explicit UTF-8 filename conversion with Undo, Redo, Save and Save As. The [M1 epic](https://github.com/stokaro/arcforge/issues/1) and [filename-policy issue](https://github.com/stokaro/arcforge/issues/7) track the remaining work.
 
 ## Desktop use
 
@@ -41,6 +41,9 @@ arcforge-cli hash archive.zip --entry 0 --expect SHA256 --json
 arcforge-cli preview archive.zip --entry 0 --json
 arcforge-cli extract archive.zip --output new-output --json
 arcforge-cli extract archive.zip --output selected-output --entry 0 --entry 3 --json
+arcforge-cli extract archive.zip --into Downloads --dry-run
+arcforge-cli extract archive.zip --into Downloads --if-exists keep-newer --choice Docs/a.txt=replace --json
+arcforge-cli extract archive.zip --output photos --flat --if-exists keep-both
 arcforge-cli delete archive.zip --entry 1 --entry 2 --output edited.zip --json
 arcforge-cli delete archive.zip --entry 1 --in-place --json
 arcforge-cli rename archive.zip --folder Documents --name Manuals --output renamed.zip --json
@@ -71,7 +74,7 @@ arcforge-cli list mixed.zip --metadata-revision REVISION --entry-name 3=local-un
 
 `--entry-encoding` sets a fallback for that ordinal; `--recover-entry` overrides declarations explicitly. `--entry-name ID=CANDIDATE` selects one validated representation from that entry’s `name.candidates` list, preserving its provenance. All three require `--metadata-revision`. A changed revision fails without success output. A representation choice cannot be combined with an entry encoding/recovery choice for the same ID. Repeated conflicting options, unknown codecs, invalid IDs, and recovery without a concrete codec are errors. A syntactically valid but absent/invalid candidate remains unresolved; it never silently falls back. `--metadata-revision` may also guard list, info, preview, extract, delete, rename, move, new-folder, test, hash and export-listing requests. IDs without a revision select the archive as opened by the current invocation.
 
-JSON uses `{ "kind": "list|info|preview|extract|delete|rename|move|new_folder|comment|test|hash|export_listing", "data": ... }`. Extraction success data contains `snapshot_id`, `metadata_revision`, and `report`. A failed or cancelled extraction after destination creation includes the complete report in `data.extraction` on stderr with exit code 4; preflight errors have no extraction report. Archive failures produce `{ "kind": "error", "data": { "exit_code": 4, "error": ... } }` on stderr with empty stdout. Usage errors are text on stderr.
+JSON uses `{ "kind": "list|info|preview|extract|extract_preview|delete|rename|move|new_folder|comment|test|hash|export_listing", "data": ... }`. Extraction success data contains `snapshot_id`, `metadata_revision`, and `report`. A failed or cancelled extraction after destination creation includes the complete report in `data.extraction` on stderr with exit code 4; preflight errors have no extraction report. Archive failures produce `{ "kind": "error", "data": { "exit_code": 4, "error": ... } }` on stderr with empty stdout. Usage errors are text on stderr. `extract --dry-run` returns `extract_preview` with exit code 0, also when outputs are blocked.
 
 | Exit code | Meaning |
 | --- | --- |
@@ -240,17 +243,35 @@ Classic-ZIP, encryption, method, extra-field and size limits are the same as Sav
 
 ## Extraction
 
-`extract_archive` is shared by the GUI and CLI. It supports unencrypted Stored and Deflate files and empty directory records in the currently supported single-disk ZIP/ZIP64 layout. The source remains read-only. All entries are selected by default; repeated CLI `--entry ID` values select explicit ordinals, and a selected directory includes its interpreted descendants. The core deduplicates overlapping selections by ID; duplicate explicit CLI `--entry` options are rejected as usage errors. Archive-relative paths are preserved. The desktop expands synthetic outline folders on the worker, including their real descendant IDs.
+`extract_archive` and `extract_archive_with` are shared by the GUI and CLI. It supports unencrypted Stored and Deflate files and empty directory records in the currently supported single-disk ZIP/ZIP64 layout. The source remains read-only. All entries are selected by default; repeated CLI `--entry ID` values select explicit ordinals, and a selected directory includes its interpreted descendants. The core deduplicates overlapping selections by ID; duplicate explicit CLI `--entry` options are rejected as usage errors. Archive-relative paths are preserved. The desktop expands synthetic outline folders on the worker, including their real descendant IDs.
 
 ### Preflight and destination
 
 In the desktop, Extract All/Selected opens a native folder panel to choose the existing parent. A compact review then shows the selected scope, chosen parent and new folder name. Changing the parent preserves an unchanged native default name; entering a name accepts exactly one child component. Cancelling either panel starts no extraction.
 
-Select a **new directory under an existing parent**. The output itself must not exist: an existing file, directory, symlink, or other object causes failure rather than merge, rename, overwrite, or reuse. The CLI retains native OS bytes for both archive and `--output` paths. Display text is never reopened as a filesystem path.
+With `--output`, select a **new directory under an existing parent**. The output itself must not exist: an existing file, directory, symlink, or other object causes failure rather than merge, rename, overwrite, or reuse. The CLI retains native OS bytes for both archive and `--output` paths. Display text is never reopened as a filesystem path.
 
 Before creating output, validate the complete selected set. Require resolved filenames; an undeclared non-ASCII CP437 fallback remains provisional until the user chooses an encoding. The fallback, explicit representation, raw-recovery and optional metadata-revision rules apply. Source and selected local structural preflight complete before creating the output root. Reject unsupported/encrypted entries, links, special files, inconsistent file types, and directory records with data.
 
 Accept only portable relative archive paths. Reject absolute/drive/UNC syntax, backslashes, empty or dot/dot-dot components, controls, alternate-stream syntax, reserved Windows characters/device names, and trailing dots/spaces. Limit depth and lengths. Build collision keys using canonical decomposition and Unicode default case folding, then reject duplicates, case/canonical-normalization aliases, differing parent spellings, and file/directory-prefix conflicts. This deliberately conservative policy is the same on all OSes, including case-sensitive filesystems. It never silently renames or discards entries and does not normalize the spelling written to disk.
+
+### Existing folders and conflicts
+
+`extract --into DIR` writes into an existing folder (`Placement::ExistingDirectory` in the core). The folder must exist; a link to it is accepted because the user chose it, but nothing below it is followed. `--output` keeps the new-directory contract above.
+
+Each output path that already exists gets one action. Files take `--if-exists`: `stop` (the default), `skip`, `replace`, `keep-both` or `keep-newer`. Folders take `--folders`: `merge` (the default), `skip`, `keep-both` or `stop`. `--choice PATH=ACTION` sets the action for one output path, as `--dry-run` lists it, and overrides both; a path that is not an output of this extraction, or an action that does not fit a file or folder, is an error. Before writing anything, the extraction checks every output against the folder. If any output is blocked, it stops with `output_conflicts`, which names the first ten paths, and writes nothing. `--dry-run` (`preview_extraction` in the core) shows the same check without writing: each existing path, what is there and the action it gets, the number of new files and folders, and the blocked count.
+
+- **Merge** writes into an existing folder and keeps everything else in it. A link, junction or file where a folder should be is blocked; it is never entered.
+- **Replace** writes the new copy to a temporary `.arcforge-extract-*.part` file in the same folder, flushes it and renames it over the old name. The old file stays intact until the copy is complete and CRC-checked; on failure or Cancel the partial copy is removed and the report marks the entry as `replacing`. A link is replaced itself, never followed, so its target is not touched. A folder is never replaced by a file, and the archive being extracted is never replaced: an existing file that is the source archive, under its own name or another hard link, is blocked with the reason `source_archive`. The new file is created like any other extracted file, so the replaced file's permissions, owner, extended attributes and other hard links are not carried over.
+- **Keep both** writes under the next free name in the platform file manager's style: `report 2.txt` on macOS, `report (2).txt` elsewhere. For a folder, everything inside it goes into the renamed folder. The name is taken with an exclusive create, so a name that appears in the meantime is skipped.
+- **Keep newer** replaces a file only when the archive's modification time is later than the file's. An NTFS or extended-timestamp field gives UTC; an extended timestamp with the high bit set is not used, because writers disagree on whether it is signed. Times are compared with two seconds of tolerance, since MS-DOS times have that precision. With only an MS-DOS time, the archive's time zone is unknown, so the archive copy counts as newer only when it is newer in every zone from UTC-12 to UTC+14 and as older only when it is older in every zone. Anything in between, a missing time or a link is skipped with `time_unknown`, never replaced.
+- **Skip** leaves the existing item alone; a skipped folder skips everything inside it.
+
+The extraction decides again for every path while it writes, because the folder can change after the check. A path that appears in the meantime gets its action; with `stop` the extraction fails with `output_conflicts` and the racing file is left as it is. A replacement is decided once more after its copy is complete and just before the rename, so a file that became newer during the copy is kept under `keep-newer` and the unused copy is removed.
+
+On Windows the download mark is written through the file's path, which passes existing folders when extracting into one. The path is checked to name the file just created before the mark is written, and a mismatch fails with `destination_changed`. A folder swapped for a junction between that check and the write is not detected; the same window applies to the rename that finishes a replacement, which Windows performs by path.
+
+`--flat` writes every file directly into the destination without the archive's folders. Two files with the same name are refused unless `--if-exists` is `skip`, which keeps the first, or `keep-both`, which renames the later ones. `--skip-empty-folders` leaves out folders that would contain no file. Entries the layout leaves out are listed in `skipped` with the reason `layout` or `duplicate`. A plan also reports `single_top_level`, the only top-level output when there is one, so a host can extract an archive with one top-level folder without wrapping it in another.
 
 ### Streaming and placement
 
@@ -270,9 +291,9 @@ Opening an entry in the default app uses the same extraction, so the temporary c
 
 ### Outcomes and cancellation
 
-An error returned **before destination creation** means this invocation created no destination. Once creation succeeds, return an `ExtractionReport` for every normal outcome: `completed`, `failed`, or `cancelled`. It records the destination, planned/completed entry IDs, written files/directories/bytes, the error, any incomplete file's entry/path/actual accepted bytes, the download mark outcome and warnings. `incomplete` describes only a new file actually created by this job; a racing existing leaf is not claimed as our partial file.
+An error returned **before destination creation** means this invocation created no destination. Once creation succeeds, return an `ExtractionReport` for every normal outcome: `completed`, `failed`, or `cancelled`. It records the destination, planned/completed entry IDs, written files/directories/bytes, merged folders, replaced, kept-both and skipped outputs, the error, any incomplete file's entry/path/actual accepted bytes, the download mark outcome and warnings. `incomplete` describes only a new file actually created by this job; a racing existing leaf is not claimed as our partial file. For a replacement it has `replacing: true`: the existing file is unchanged, and the partial copy was removed unless a warning says it could not be.
 
-Completed and partial output remains in the new directory after cancellation, CRC/I/O error, or a detected source/destination change. No automatic recursive cleanup, overwrite, or whole-tree rollback is performed. A retry needs another new directory. The report is an observation of the job's work, not a guarantee that another process cannot subsequently alter the files. Abrupt process termination or power failure may prevent a report and requires inspection of the destination; whole-tree crash durability is not promised.
+Completed and partial output remains in the destination after cancellation, CRC/I/O error, or a detected source/destination change. Files replaced before the failure stay replaced; the file being replaced keeps its old content. No automatic recursive cleanup or whole-tree rollback is performed. A retry with `--output` needs another new directory; with `--into`, the outputs written so far are existing paths for the next run. The report is an observation of the job's work, not a guarantee that another process cannot subsequently alter the files. Abrupt process termination or power failure may prevent a report and requires inspection of the destination; whole-tree crash durability is not promised.
 
 The desktop offers cooperative Cancel, shows actual progress, and retains the exclusive extraction ticket until the final result. A late cancel does not relabel completed writes as cancellation. The core checks cancellation during reads/writes and between entries. The current CLI has no graceful Ctrl-C signal handler; process interruption can leave output without a terminal JSON report. OS-blocked filesystem calls cannot be forcibly interrupted by the cooperative token.
 
@@ -290,7 +311,7 @@ The desktop offers cooperative Cancel, shows actual progress, and retains the ex
 | Explicit and implicit output paths | 100,000 |
 | Stored plan paths and collision keys | 64 MiB, plus bounded record overhead |
 
-The core accepts explicit limit objects; this CLI slice uses the defaults. ZIP64 metadata support does not imply that the default extractor accepts a single file larger than 1 GiB. Existing-directory conflict policies, link extraction, archive writing, encrypted payloads, other compression methods, restoration of metadata, and independent queued jobs remain planned.
+The core accepts explicit limit objects; this CLI slice uses the defaults. ZIP64 metadata support does not imply that the default extractor accepts a single file larger than 1 GiB. Link extraction, archive writing, encrypted payloads, other compression methods, restoration of metadata, and independent queued jobs remain planned.
 
 ## Verification
 

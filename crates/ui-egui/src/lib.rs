@@ -180,7 +180,8 @@ enum ExtractionState {
         progress: Option<ExtractionProgress>,
         cancel_requested: bool,
     },
-    Finished(Result<ExtractionReport, ArchiveError>),
+    // Boxed: the report lists every replaced, kept and skipped output.
+    Finished(Result<Box<ExtractionReport>, ArchiveError>),
     Interrupted(String),
 }
 
@@ -1299,7 +1300,7 @@ impl ArchiveWorkspace {
                 };
                 self.error = (!report.warnings.is_empty()).then(|| sentences(&report.warnings));
                 self.extraction.open = true;
-                self.extraction.state = ExtractionState::Finished(Ok(report));
+                self.extraction.state = ExtractionState::Finished(Ok(Box::new(report)));
             }
             Err(error) if preparing_filenames || applying_filenames => {
                 self.source_changed |= error == ArchiveError::SourceChanged;

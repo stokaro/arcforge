@@ -5,7 +5,7 @@ description: "Review a coherent ArcForge code change or PR for correctness, regr
 
 # Review a coherent ArcForge change
 
-Read `AGENTS.md` and the affected requirements. Establish the review boundary with base/head commits or a working-tree diff. Include untracked files when they belong to the proposed change. Evaluate claims against current ZIP/ZIP64 metadata, bounded previews, new-directory extraction, shared CLI, and desktop worker. Existing-directory merge, archive editing, and full BetterZip 6 fidelity remain planned.
+Read `AGENTS.md` and the affected requirements. Establish the review boundary with base/head commits or a working-tree diff. Include untracked files when they belong to the proposed change. Evaluate claims against current ZIP/ZIP64 metadata, bounded previews, extraction into a new or existing directory with conflict choices, staged classic ZIP edits, shared CLI, and desktop worker. Full BetterZip 6 fidelity and the work tracked in open issues remain planned.
 
 ## Independent pass
 

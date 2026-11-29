@@ -2209,6 +2209,7 @@ impl ArchiveProvider for FixtureProvider {
                     encrypted: false,
                     local_header_offset: 0,
                     modified: None,
+                    modified_time: Default::default(),
                     warnings: Vec::new(),
                 }],
                 compressed_size: 4,

@@ -125,10 +125,20 @@ impl DownloadMark {
         {
             // The file was just created by this process, so a failure means
             // the volume (FAT, exFAT, some shares) has no streams.
-            let _ = file;
             let path = relative
                 .split('/')
                 .fold(root.to_path_buf(), |path, part| path.join(part));
+            // The stream is written through the path, which can pass existing
+            // folders when extracting into one. Check that the path still
+            // names the file this job created, so a folder swapped for a
+            // junction cannot send the write outside the destination. A swap
+            // between this check and the write is not detected.
+            let ours = same_file::Handle::from_file(file.try_clone()?.into_std())?;
+            if same_file::Handle::from_path(&path)? != ours {
+                return Err(io::Error::other(
+                    crate::archive::ArchiveError::DestinationChanged,
+                ));
+            }
             Ok(std::fs::write(zone_identifier(&path), &self.value).is_ok())
         }
         #[cfg(not(any(target_os = "macos", windows)))]

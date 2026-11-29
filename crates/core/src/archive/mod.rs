@@ -9,6 +9,7 @@ mod filename_profiles;
 mod integrity;
 mod listing;
 mod names;
+mod placement;
 mod preview_model;
 mod provider;
 mod registry;
@@ -35,6 +36,7 @@ pub use integrity::{
 };
 pub use listing::*;
 pub use names::*;
+pub use placement::{BlockReason, ConflictChoice, ExistingKind, SkipReason};
 pub use preview_model::*;
 pub use provider::DownloadMark;
 pub use registry::*;
@@ -86,7 +88,21 @@ pub struct ArchiveEntry {
     pub encrypted: bool,
     pub local_header_offset: u64,
     pub modified: Option<String>,
+    /// The modification time in a form that can be compared.
+    pub modified_time: ModifiedTime,
     pub warnings: Vec<String>,
+}
+
+/// An entry's modification time as the archive records it.
+#[derive(Clone, Copy, Debug, Default, Eq, PartialEq, Serialize)]
+pub struct ModifiedTime {
+    /// Seconds since the Unix epoch, from an NTFS (0x000a) or extended
+    /// (0x5455) timestamp, which are in UTC.
+    pub utc_seconds: Option<i64>,
+    /// The MS-DOS date and time read as if they were UTC: seconds since
+    /// 1970-01-01 00:00 in the creator's time zone, which the archive does
+    /// not record, in steps of two seconds.
+    pub dos_seconds: Option<i64>,
 }
 
 #[derive(Clone, Debug, Serialize)]
@@ -364,6 +380,13 @@ pub enum ArchiveError {
     InvalidDestination(String),
     DestinationExists(String),
     DestinationChanged,
+    /// Extraction into an existing folder stopped before writing because
+    /// these outputs exist and their choice is Stop, or does not apply to
+    /// what is there. `paths` names the first of them.
+    OutputConflicts {
+        count: u64,
+        paths: Vec<String>,
+    },
     /// The existing destination cannot be replaced by this user, for example a
     /// read-only, locked, in-use or foreign-owned file.
     DestinationNotWritable {
@@ -422,6 +445,19 @@ impl fmt::Display for ArchiveError {
                 write!(f, "destination already exists: {path:?}")
             }
             Self::DestinationChanged => f.write_str("destination changed during the operation"),
+            Self::OutputConflicts { count, paths } => {
+                let named = paths
+                    .iter()
+                    .map(|path| format!("{path:?}"))
+                    .collect::<Vec<_>>()
+                    .join(", ");
+                let more = count.saturating_sub(paths.len() as u64);
+                if more == 0 {
+                    write!(f, "{count} outputs already exist: {named}")
+                } else {
+                    write!(f, "{count} outputs already exist: {named} and {more} more")
+                }
+            }
             Self::DestinationNotWritable { path, reason } => {
                 write!(f, "cannot replace {path:?}: {reason}")
             }

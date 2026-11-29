@@ -34,7 +34,7 @@ cargo xtask package
 - A BetterZip 6-oriented workspace with filesystem Favorites, a virtualized Outline/Flat contents table, selection, search, and Info/Preview. Open one archive through a native picker, startup argument, or file drop. [Reference decisions and remaining gaps](docs/reference/betterzip-6.md) and [actual screenshots](screenshots/README.md) record the current fidelity.
 - Bounded text/hex previews of complete Stored/Deflate entries up to 256 KiB, with CRC32 verification. Archive reads, filename reinterpretation, search preparation, and previews run on one cancellable worker outside the UI thread.
 - Double-click a file to open a verified temporary copy in the system's default application. [ZIP file-opening behavior](docs/zip-browser.md#open-a-file-in-the-default-app)
-- Selected/all Stored/Deflate extraction into a new directory, with portable name/collision checks, bounded streaming, CRC verification, cancellation, and an explicit report of completed and partial output. Existing destinations are never merged or overwritten.
+- Selected/all Stored/Deflate extraction into a new directory, or from the CLI into an existing one with a dry run and explicit choices for existing files and folders (stop, skip, replace, keep both, keep newer, merge), flat layout and skipped empty folders. Portable name/collision checks, bounded streaming, CRC verification, cancellation, and an explicit report of completed, replaced, skipped and partial output. Replacement never truncates the old file and links are never followed.
 - Rename or delete entries in classic ZIP, undo or redo staged changes, then Save over the opened archive or use Save As for another name. Both verify the new ZIP before it replaces anything.
 - Filename evidence and manual archive/per-entry interpretation controls, including explicit recovery and strict CP850. GUI and CLI share an [explicit codec registry](docs/filename-codecs.md). Reinterpretation preserves source bytes and entry identity.
 - Shared archive/selection properties and explicit CSV or escaped-text [listing export](docs/archive-listings.md), with exact entry IDs, source validation and no overwrite of existing output.
@@ -66,7 +66,7 @@ Browse an archive like a folder, preview its contents, extract selected items, e
 - Additional view modes, expanded previews, and multiple windows.
 - Add, move and replace entries, and save changes in place.
 - External-editor round trips and explicit handling of nested archive changes.
-- Existing-directory extraction and conflict handling, ZIP/ZIP64 writing; 7z, TAR and compressed streams, plus verified providers for RAR and additional formats.
+- Conflict choices for extraction into an existing folder in the desktop app, ZIP64 writing; 7z, TAR and compressed streams, plus verified providers for RAR and additional formats.
 - Encryption, split-volume handling, presets, filters, conflict resolution, and independent batch jobs.
 - Further desktop and CLI operations through the shared Rust core.
 - Platform integrations and automated build, package, and release workflows.

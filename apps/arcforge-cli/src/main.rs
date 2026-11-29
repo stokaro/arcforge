@@ -6,13 +6,14 @@ use std::process::ExitCode;
 
 use arcforge_core::archive::{
     ArchiveCapability, ArchiveEdits, ArchiveError, ArchiveLimits, ArchiveSnapshot,
-    CancellationToken, CommentChoice, EntryId, ExtractionLimits, ExtractionReport,
-    ExtractionSelection, ExtractionStatus, FilenameChoice, FilenameEncoding, FilenamePolicy,
-    IntegrityFailure, IntegrityMode, ListingFormat, ListingLimits, ListingRequest, ListingScope,
-    MAX_ARCHIVE_COMMENT_BYTES, NameCandidateId, NameState, NewFolders, Publication, RenameTarget,
-    SaveTarget, StreamLimits, archive_properties, entry_properties, escape_display, export_listing,
-    extract_archive, inspect_archive, open_archive, plan_move, plan_new_folder, plan_rename,
-    preview_entry, save_archive, supports_zip_removal,
+    CancellationToken, CommentChoice, ConflictChoice, EntryId, ExtractionLimits, ExtractionOptions,
+    ExtractionPreview, ExtractionReport, ExtractionSelection, ExtractionStatus, FilenameChoice,
+    FilenameEncoding, FilenamePolicy, IntegrityFailure, IntegrityMode, ListingFormat,
+    ListingLimits, ListingRequest, ListingScope, MAX_ARCHIVE_COMMENT_BYTES, NameCandidateId,
+    NameState, NewFolders, OutputAction, Placement, Publication, RenameTarget, SaveTarget,
+    StreamLimits, archive_properties, entry_properties, escape_display, export_listing,
+    extract_archive_with, inspect_archive, open_archive, plan_move, plan_new_folder, plan_rename,
+    preview_entry, preview_extraction, save_archive, supports_zip_removal,
 };
 use arcforge_core::{
     ArchiveOperation, Availability, Command, CommandError, CommandResult, diagnostics, execute,
@@ -34,6 +35,8 @@ Usage: arcforge-cli <command> [arguments]
   convert-filenames ZIP (--output ZIP | --in-place) [--entry ID]   Save explicit UTF-8 names
   convert-filenames ZIP --dry-run [--entry ID]      Review the complete conversion plan
   extract ZIP --output DIR   Extract all entries into a new directory
+  extract ZIP --into DIR [--if-exists ACTION] [--folders ACTION] [--choice PATH=ACTION]...
+                             Extract into an existing directory
   delete ZIP --entry ID (--output ZIP | --in-place)   Save a classic ZIP without selected records
   rename ZIP (--entry ID | --folder PATH) --name BASENAME (--output ZIP | --in-place)
   move ZIP (--entry ID | --folder PATH)... --to FOLDER (--output ZIP | --in-place)
@@ -69,8 +72,15 @@ Options:
   --format FORMAT            Listing format: csv (default) or text (escaped TSV)
   --comment-encoding NAME    Explicit entry-comment codec for UTF-8 conversion
   --comment-recovery        Override comment declarations using --comment-encoding
-  --dry-run                 Return conversion effects without creating a ZIP
+  --dry-run                 Return conversion or extraction effects without writing
   --output PATH              New extraction directory, ZIP copy or listing; parent must exist
+  --into DIR                 Existing extraction directory (extract)
+  --if-exists ACTION         For files that exist: stop (default), skip, replace,
+                             keep-both or keep-newer (extract)
+  --folders ACTION           For folders that exist: merge (default), skip, keep-both or stop
+  --choice PATH=ACTION       Action for one output path from --dry-run; repeatable
+  --flat                     Extract files without their folders (extract)
+  --skip-empty-folders       Leave out folders that would stay empty (extract)
   --overwrite                With --output, replace that ZIP atomically if it exists, or
                              create it (delete, rename, move, comment, convert-filenames)
   --in-place                 Atomically replace the source ZIP instead of writing --output
@@ -90,8 +100,11 @@ do not change file contents or the archive. Preview is complete and CRC-checked;
 oversized entries, encrypted content and other compression methods are rejected.
 Extraction streams Stored/Deflate files with CRC verification. Names must be
 resolved; unsafe paths, collisions, symlinks and special files are rejected.
-The destination must not exist. Failure retains created files and reports the
-incomplete entry. Delete uses exact entry IDs, including for directory records,
+--output must not exist. --into checks every output first and writes nothing
+while one is blocked; links in it are never followed. Replace writes a complete
+copy before it takes the old name. Keep newer compares modification times and
+skips when the archive time zone is unknown. Failure retains created files and
+reports the incomplete entry. Delete uses exact entry IDs, including for directory records,
 and checks each retained payload before publishing the new ZIP.
 
 Exit codes: 0 success, 1 output error, 2 invalid usage, 3 operation not implemented,
@@ -236,6 +249,8 @@ struct ArchiveOptions {
     publication: Publication,
     /// The replacement archive comment for `comment`; empty removes it.
     archive_comment: Option<String>,
+    /// Placement, layout and conflict choices of `extract`.
+    extraction: ExtractionOptions,
 }
 
 fn archive_options(
@@ -264,6 +279,7 @@ fn archive_options(
     let mut comment_file = None;
     let mut in_place = false;
     let mut overwrite = false;
+    let mut extraction = ExtractionOptions::default();
     let mut seen = BTreeSet::new();
     let mut positional = false;
     let mut args = args.iter();
@@ -277,7 +293,12 @@ fn archive_options(
             let option = option.expect("checked UTF-8 option");
             if !matches!(
                 option,
-                "--entry-encoding" | "--recover-entry" | "--entry-name" | "--entry" | "--folder"
+                "--entry-encoding"
+                    | "--recover-entry"
+                    | "--entry-name"
+                    | "--entry"
+                    | "--folder"
+                    | "--choice"
             ) && !seen.insert(option)
             {
                 return Err(format!("{option} may be supplied only once"));
@@ -308,6 +329,14 @@ fn archive_options(
             }
             if option == "--overwrite" {
                 overwrite = true;
+                continue;
+            }
+            if option == "--flat" {
+                extraction.flatten = true;
+                continue;
+            }
+            if option == "--skip-empty-folders" {
+                extraction.skip_empty_folders = true;
                 continue;
             }
             if matches!(
@@ -341,6 +370,10 @@ fn archive_options(
                     | "--comment-encoding"
                     | "--text"
                     | "--text-file"
+                    | "--into"
+                    | "--if-exists"
+                    | "--folders"
+                    | "--choice"
             ) {
                 return Err(format!(
                     "unrecognized argument {option:?}; use -- before an option-like archive path"
@@ -358,14 +391,17 @@ fn archive_options(
                 comment_file = Some(PathBuf::from(value));
                 continue;
             }
-            if matches!(option, "--output" | "--filename-profile") {
+            if matches!(option, "--output" | "--filename-profile" | "--into") {
                 if value.is_empty() {
                     return Err(format!("{option} path must not be empty"));
                 }
-                if option == "--output" {
-                    output = Some(PathBuf::from(value));
-                } else {
+                if option == "--filename-profile" {
                     filename_profile = Some(PathBuf::from(value));
+                } else if output.replace(PathBuf::from(value)).is_some() {
+                    return Err("choose either --output or --into".into());
+                }
+                if option == "--into" {
+                    extraction.placement = Placement::ExistingDirectory;
                 }
                 continue;
             }
@@ -443,6 +479,34 @@ fn archive_options(
                         return Err("--to and --parent cannot be combined".into());
                     }
                     destination = Some(value.trim_start_matches('/').to_owned());
+                }
+                "--if-exists" => {
+                    extraction.files = conflict_choice(value)?;
+                    if !extraction.files.applies_to_files() {
+                        return Err(
+                            "--if-exists must be stop, skip, replace, keep-both or keep-newer"
+                                .into(),
+                        );
+                    }
+                }
+                "--folders" => {
+                    extraction.folders = conflict_choice(value)?;
+                    if !extraction.folders.applies_to_folders() {
+                        return Err("--folders must be merge, skip, keep-both or stop".into());
+                    }
+                }
+                "--choice" => {
+                    let (path, action) = value
+                        .rsplit_once('=')
+                        .ok_or("--choice must be PATH=ACTION")?;
+                    let path = path.trim_end_matches('/');
+                    if path.is_empty() {
+                        return Err("--choice needs an output path before =".into());
+                    }
+                    let choice = conflict_choice(action)?;
+                    if extraction.choices.insert(path.to_owned(), choice).is_some() {
+                        return Err(format!("--choice was given more than once for {path:?}"));
+                    }
                 }
                 "--text" => archive_comment = Some(value.to_owned()),
                 "--name" => name = Some(value.to_owned()),
@@ -528,7 +592,10 @@ fn archive_options(
             return Err("preview requires exactly one --entry ID".into());
         }
         ArchiveOperation::Extract if output.is_none() => {
-            return Err("extract requires --output with a new directory path".into());
+            return Err(
+                "extract requires --output with a new directory path or --into with an existing directory"
+                    .into(),
+            );
         }
         ArchiveOperation::Delete if !save_target_given || entries.is_empty() => {
             return Err(
@@ -639,13 +706,35 @@ fn archive_options(
     if filename_profile.is_some() && policy_supplied {
         return Err("--filename-profile cannot be combined with filename policy flags".into());
     }
-    if (dry_run || seen.contains("--comment-encoding") || comment_choice.recovery)
+    if dry_run
+        && !matches!(
+            operation,
+            ArchiveOperation::ConvertFilenames | ArchiveOperation::Extract
+        )
+    {
+        return Err("--dry-run is a convert-filenames and extract option".into());
+    }
+    if (seen.contains("--comment-encoding") || comment_choice.recovery)
         && operation != ArchiveOperation::ConvertFilenames
     {
         return Err(
-            "--dry-run, --comment-encoding and --comment-recovery are convert-filenames options"
-                .into(),
+            "--comment-encoding and --comment-recovery are convert-filenames options".into(),
         );
+    }
+    let extraction_options = [
+        "--into",
+        "--if-exists",
+        "--folders",
+        "--choice",
+        "--flat",
+        "--skip-empty-folders",
+    ];
+    if operation != ArchiveOperation::Extract
+        && let Some(option) = extraction_options
+            .iter()
+            .find(|option| seen.contains(**option))
+    {
+        return Err(format!("{option} is an extract option"));
     }
     comment_choice
         .validate()
@@ -690,6 +779,13 @@ fn archive_options(
         dry_run,
         publication,
         archive_comment,
+        extraction,
+    })
+}
+
+fn conflict_choice(value: &str) -> Result<ConflictChoice, String> {
+    ConflictChoice::parse(value).ok_or_else(|| {
+        format!("unknown action {value:?}; use stop, skip, replace, keep-both, keep-newer or merge")
     })
 }
 
@@ -960,16 +1056,29 @@ fn archive_operation(
             } else {
                 ExtractionSelection::Entries(options.entries)
             };
-            extraction_output(
-                &snapshot,
-                &selection,
-                options
-                    .output
-                    .as_deref()
-                    .expect("validated output directory"),
-                &cancel,
-                options.json,
-            )
+            let destination = options
+                .output
+                .as_deref()
+                .expect("validated output directory");
+            if options.dry_run {
+                extraction_preview_output(
+                    &snapshot,
+                    &selection,
+                    destination,
+                    &options.extraction,
+                    &cancel,
+                    options.json,
+                )
+            } else {
+                extraction_output(
+                    &snapshot,
+                    &selection,
+                    destination,
+                    &options.extraction,
+                    &cancel,
+                    options.json,
+                )
+            }
         }
         ArchiveOperation::Delete => {
             let removed: BTreeSet<EntryId> = options.entries.iter().copied().collect();
@@ -1400,13 +1509,15 @@ fn extraction_output(
     snapshot: &ArchiveSnapshot,
     selection: &ExtractionSelection,
     destination: &Path,
+    options: &ExtractionOptions,
     cancel: &CancellationToken,
     json: bool,
 ) -> Output {
-    match extract_archive(
+    match extract_archive_with(
         snapshot,
         selection,
         destination,
+        options,
         &ExtractionLimits::default(),
         cancel,
         &mut |_| {},
@@ -1415,6 +1526,94 @@ fn extraction_output(
             extraction_report_output(&snapshot.id, &snapshot.metadata_revision, report, json)
         }
         Err(error) => filename_commands::operation_error(snapshot, error, json),
+    }
+}
+
+fn extraction_preview_output(
+    snapshot: &ArchiveSnapshot,
+    selection: &ExtractionSelection,
+    destination: &Path,
+    options: &ExtractionOptions,
+    cancel: &CancellationToken,
+    json: bool,
+) -> Output {
+    let preview = match preview_extraction(
+        snapshot,
+        selection,
+        destination,
+        options,
+        &ExtractionLimits::default(),
+        cancel,
+    ) {
+        Ok(preview) => preview,
+        Err(error) => return filename_commands::operation_error(snapshot, error, json),
+    };
+    if json {
+        return json_output(&serde_json::json!({"kind":"extract_preview","data":preview}));
+    }
+    Output {
+        code: 0,
+        text: preview_text(&preview),
+    }
+}
+
+fn preview_text(preview: &ExtractionPreview) -> String {
+    use std::fmt::Write;
+    let mut text = format!(
+        "Snapshot: {}\nMetadata revision: {}\nDestination: {}\nNew files and folders: {}\n",
+        preview.snapshot_id,
+        preview.metadata_revision,
+        escape_display(&preview.destination),
+        preview.created,
+    );
+    for item in &preview.items {
+        let action = match &item.action {
+            OutputAction::Merge => "merge".to_owned(),
+            OutputAction::Replace => "replace".to_owned(),
+            OutputAction::KeepBoth { written } => {
+                format!("keep both as {}", escape_display(written))
+            }
+            OutputAction::Skip { reason } => format!("skip ({})", skip_reason(*reason)),
+            OutputAction::Blocked { reason } => format!("blocked ({})", block_reason(*reason)),
+        };
+        let _ = writeln!(
+            text,
+            "{}{}: {action}",
+            escape_display(&item.path),
+            if item.directory { "/" } else { "" },
+        );
+    }
+    if preview.blocked == 0 {
+        text.push_str("Nothing is blocked; extraction can run with these options.\n");
+    } else {
+        let _ = writeln!(
+            text,
+            "Blocked: {}. Choose another action for them with --if-exists, --folders or --choice PATH=ACTION.",
+            preview.blocked
+        );
+    }
+    text
+}
+
+fn skip_reason(reason: arcforge_core::archive::SkipReason) -> &'static str {
+    use arcforge_core::archive::SkipReason as R;
+    match reason {
+        R::Chosen => "chosen",
+        R::NotNewer => "existing file is as new",
+        R::TimeUnknown => "time cannot be compared",
+        R::InSkippedFolder => "folder skipped",
+        R::Layout => "layout",
+        R::Duplicate => "same name in a flat extraction",
+    }
+}
+
+fn block_reason(reason: arcforge_core::archive::BlockReason) -> &'static str {
+    use arcforge_core::archive::BlockReason as R;
+    match reason {
+        R::Exists => "exists",
+        R::FolderInTheWay => "a folder has this name",
+        R::NotAFolder => "a file or link has this name",
+        R::SourceArchive => "it is the archive being extracted",
     }
 }
 
@@ -1435,7 +1634,7 @@ fn extraction_report_output(
             Output {
                 code: 0,
                 text: format!(
-                    "Snapshot: {}\nMetadata revision: {}\nDestination: {}\nCompleted entries: {}\nFiles written: {}\nDirectories created: {}\nBytes written: {}\n{}\n{}",
+                    "Snapshot: {}\nMetadata revision: {}\nDestination: {}\nCompleted entries: {}\nFiles written: {}\nDirectories created: {}\nBytes written: {}\n{}{}\n{}",
                     snapshot_id,
                     metadata_revision,
                     escape_display(&report.destination),
@@ -1443,8 +1642,9 @@ fn extraction_report_output(
                     report.files_written,
                     report.directories_created,
                     report.bytes_written,
+                    placement_lines(&report),
                     if report.crc32_verified {
-                        "Extraction completed. CRC32 verified for every selected entry."
+                        "Extraction completed. CRC32 verified for every entry written."
                     } else {
                         "Extraction completed."
                     },
@@ -1488,19 +1688,59 @@ fn extraction_report_output(
         report.directories_created,
         report.bytes_written,
     );
-    if let Some(entry) = report.incomplete {
+    text.push_str(&placement_lines(&report));
+    if let Some(entry) = &report.incomplete {
         use std::fmt::Write;
-        let _ = writeln!(
-            text,
-            "Incomplete entry: {} {} ({} bytes; not verified)",
-            entry.entry_id,
-            escape_display(&entry.path),
-            entry.bytes_written,
-        );
+        if entry.replacing {
+            let _ = writeln!(
+                text,
+                "Incomplete entry: {} {} (the existing file was not replaced)",
+                entry.entry_id,
+                escape_display(&entry.path),
+            );
+        } else {
+            let _ = writeln!(
+                text,
+                "Incomplete entry: {} {} ({} bytes; not verified)",
+                entry.entry_id,
+                escape_display(&entry.path),
+                entry.bytes_written,
+            );
+        }
     }
     text.push_str(&warning_lines(&report.warnings));
     text.push_str("Created files remain in the destination; extraction did not complete.\n");
     Output { code: 4, text }
+}
+
+/// Lines for merged folders, replaced, renamed and skipped outputs, when
+/// there are any.
+fn placement_lines(report: &ExtractionReport) -> String {
+    use std::fmt::Write;
+    let mut text = String::new();
+    if report.directories_merged != 0 {
+        let _ = writeln!(text, "Folders merged: {}", report.directories_merged);
+    }
+    for replaced in &report.replaced {
+        let _ = writeln!(text, "Replaced: {}", escape_display(&replaced.path));
+    }
+    for renamed in &report.kept_both {
+        let _ = writeln!(
+            text,
+            "Kept both: {} as {}",
+            escape_display(&renamed.path),
+            escape_display(&renamed.written)
+        );
+    }
+    for skipped in &report.skipped {
+        let _ = writeln!(
+            text,
+            "Skipped: {} ({})",
+            escape_display(&skipped.path),
+            skip_reason(skipped.reason)
+        );
+    }
+    text
 }
 
 /// One `Warning:` line for each problem that did not stop an operation.
@@ -1674,12 +1914,17 @@ mod tests {
                 completed_entries: vec![0],
                 files_written: 1,
                 directories_created: 1,
+                directories_merged: 0,
+                replaced: Vec::new(),
+                kept_both: Vec::new(),
+                skipped: Vec::new(),
                 bytes_written: 23,
                 crc32_verified: false,
                 incomplete: Some(IncompleteExtractionEntry {
                     entry_id: 1,
                     path: "folder/pending.txt".into(),
                     bytes_written: 3,
+                    replacing: false,
                 }),
                 error: Some(error),
                 download_mark: DownloadMarkOutcome::NotStored,
@@ -1708,6 +1953,10 @@ mod tests {
             completed_entries: vec![0],
             files_written: 1,
             directories_created: 0,
+            directories_merged: 0,
+            replaced: Vec::new(),
+            kept_both: Vec::new(),
+            skipped: Vec::new(),
             bytes_written: 4,
             crc32_verified: true,
             incomplete: None,

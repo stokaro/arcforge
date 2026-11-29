@@ -39,8 +39,8 @@ use super::{
     ArchiveCapability, ArchiveContents, ArchiveEdits, ArchiveEntry, ArchiveError, ArchiveLimits,
     ArchiveSession, ArchiveStream, CancellationToken, CommentChoice, EntryAccess, EntryId,
     EntryKind, EntryPreview, FilenameChoice, FilenamePolicy, FormatCapabilities,
-    HeaderNameEvidence, NameState, OpenedArchive, ProviderDescriptor, ProviderSource, Publication,
-    StreamLimits, Utf8EntryMetadata, WrittenArchive, resolve_names,
+    HeaderNameEvidence, ModifiedTime, NameState, OpenedArchive, ProviderDescriptor, ProviderSource,
+    Publication, StreamLimits, Utf8EntryMetadata, WrittenArchive, resolve_names,
 };
 use headers::{
     CentralRecord, Footer, LocalRecord, checked_end, invalid, preflight, read_central, read_local,
@@ -745,6 +745,7 @@ fn build_entries(
             encrypted: encrypted(record),
             local_header_offset: raw.local_offset,
             modified: record.metadata.last_modified().map(|date| date.to_string()),
+            modified_time: modified_time(record),
             warnings,
         });
     }
@@ -756,6 +757,92 @@ fn build_entries(
         ));
     }
     Ok((entries, compressed, uncompressed))
+}
+
+fn modified_time(record: &ProviderRecord) -> ModifiedTime {
+    let dos_seconds = record.metadata.last_modified().and_then(|date| {
+        civil_seconds(
+            date.year(),
+            date.month(),
+            date.day(),
+            date.hour(),
+            date.minute(),
+            date.second(),
+        )
+    });
+    ModifiedTime {
+        utc_seconds: extra_utc_seconds(&record.raw.extra)
+            .or_else(|| extra_utc_seconds(&record.local.extra)),
+        dos_seconds,
+    }
+}
+
+/// The modification time from an NTFS (0x000a) or extended (0x5455) extra
+/// field, preferring NTFS. Malformed fields are ignored.
+pub(super) fn extra_utc_seconds(extra: &[u8]) -> Option<i64> {
+    let mut extended = None;
+    let mut rest = extra;
+    while let [a, b, c, d, tail @ ..] = rest {
+        let id = u16::from_le_bytes([*a, *b]);
+        let Some(data) = tail.get(..usize::from(u16::from_le_bytes([*c, *d]))) else {
+            break;
+        };
+        match id {
+            0x000a => {
+                if let Some(seconds) = ntfs_modified(data) {
+                    return Some(seconds);
+                }
+            }
+            0x5455 => {
+                if let [flags, a, b, c, d, ..] = data
+                    && flags & 1 == 1
+                {
+                    // Writers disagree on whether this count is signed. With
+                    // the high bit set it is either before 1970 or after
+                    // January 2038, so it is not used.
+                    let seconds = u32::from_le_bytes([*a, *b, *c, *d]);
+                    if seconds < 0x8000_0000 {
+                        extended.get_or_insert(i64::from(seconds));
+                    }
+                }
+            }
+            _ => {}
+        }
+        rest = &tail[data.len()..];
+    }
+    extended
+}
+
+fn ntfs_modified(data: &[u8]) -> Option<i64> {
+    let mut rest = data.get(4..)?;
+    while let [a, b, c, d, tail @ ..] = rest {
+        let value = tail.get(..usize::from(u16::from_le_bytes([*c, *d])))?;
+        if u16::from_le_bytes([*a, *b]) == 1 {
+            let ticks = u64::from_le_bytes(value.get(..8)?.try_into().ok()?);
+            // 100-nanosecond intervals since 1601-01-01 UTC.
+            return (ticks != 0).then(|| (ticks / 10_000_000) as i64 - 11_644_473_600);
+        }
+        rest = &tail[value.len()..];
+    }
+    None
+}
+
+/// Seconds since 1970-01-01 00:00 for a civil date and time read as UTC.
+/// An impossible date, such as February 30, gives `None`.
+fn civil_seconds(year: u16, month: u8, day: u8, hour: u8, minute: u8, second: u8) -> Option<i64> {
+    let small = |value: u8| i8::try_from(value).ok();
+    let civil = jiff::civil::DateTime::new(
+        i16::try_from(year).ok()?,
+        small(month)?,
+        small(day)?,
+        small(hour)?,
+        small(minute)?,
+        small(second)?,
+        0,
+    )
+    .ok()?;
+    let timestamp = jiff::tz::TimeZone::UTC.to_timestamp(civil).ok()?;
+    Some(timestamp.as_second())
 }
 
 fn add_collision_warnings(

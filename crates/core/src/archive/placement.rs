@@ -1,0 +1,392 @@
+//! Decisions for extraction outputs whose path already exists in the
+//! destination, and the names that Keep Both chooses.
+//!
+//! The functions here only look at a directory through a handle and never
+//! follow a link: a link is an existing item of its own, never the folder or
+//! file it points to.
+
+use std::io;
+use std::time::{SystemTime, UNIX_EPOCH};
+
+use cap_std::fs::Dir;
+use serde::Serialize;
+
+use super::{ArchiveError, ModifiedTime};
+
+/// What to do with an output whose path already exists.
+#[derive(Clone, Copy, Debug, Default, Eq, PartialEq, Serialize)]
+#[serde(rename_all = "snake_case")]
+pub enum ConflictChoice {
+    /// Refuse to start while the path exists.
+    #[default]
+    Stop,
+    /// Leave the existing item and do not write this output.
+    Skip,
+    /// Replace an existing file, link or special file. A folder is never
+    /// replaced.
+    Replace,
+    /// Write under a new name: "name 2.txt" on macOS, "name (2).txt" on
+    /// Windows and Linux.
+    KeepBoth,
+    /// Replace an existing file only when the archive's copy is newer.
+    KeepNewer,
+    /// Write into the existing folder.
+    Merge,
+}
+
+impl ConflictChoice {
+    /// The choices that make sense for a file output.
+    pub fn applies_to_files(self) -> bool {
+        self != Self::Merge
+    }
+
+    /// The choices that make sense for a folder output.
+    pub fn applies_to_folders(self) -> bool {
+        !matches!(self, Self::Replace | Self::KeepNewer)
+    }
+
+    pub fn name(self) -> &'static str {
+        match self {
+            Self::Stop => "stop",
+            Self::Skip => "skip",
+            Self::Replace => "replace",
+            Self::KeepBoth => "keep-both",
+            Self::KeepNewer => "keep-newer",
+            Self::Merge => "merge",
+        }
+    }
+
+    pub fn parse(value: &str) -> Option<Self> {
+        Some(match value {
+            "stop" => Self::Stop,
+            "skip" => Self::Skip,
+            "replace" => Self::Replace,
+            "keep-both" => Self::KeepBoth,
+            "keep-newer" => Self::KeepNewer,
+            "merge" => Self::Merge,
+            _ => return None,
+        })
+    }
+}
+
+/// The kind of item that already exists at an output path.
+#[derive(Clone, Copy, Debug, Eq, PartialEq, Serialize)]
+#[serde(rename_all = "snake_case")]
+pub enum ExistingKind {
+    File,
+    Directory,
+    /// A symbolic link, or on Windows a junction or other name-surrogate
+    /// reparse point. It is never followed.
+    Link,
+    /// A FIFO, socket or device node.
+    Other,
+}
+
+#[derive(Clone, Copy, Debug)]
+pub(super) struct Existing {
+    pub kind: ExistingKind,
+    pub modified: Option<SystemTime>,
+}
+
+/// The item named `name` in `directory`, without following a link.
+pub(super) fn probe(directory: &Dir, name: &str) -> io::Result<Option<Existing>> {
+    match directory.symlink_metadata(name) {
+        Ok(metadata) => {
+            let file_type = metadata.file_type();
+            let kind = if file_type.is_symlink() {
+                ExistingKind::Link
+            } else if file_type.is_dir() {
+                ExistingKind::Directory
+            } else if file_type.is_file() {
+                ExistingKind::File
+            } else {
+                ExistingKind::Other
+            };
+            Ok(Some(Existing {
+                kind,
+                modified: metadata.modified().ok().map(|time| time.into_std()),
+            }))
+        }
+        Err(error) if error.kind() == io::ErrorKind::NotFound => Ok(None),
+        Err(error) => Err(error),
+    }
+}
+
+/// Why an output was not written.
+#[derive(Clone, Copy, Debug, Eq, PartialEq, Serialize)]
+#[serde(rename_all = "snake_case")]
+pub enum SkipReason {
+    /// The policy or the choice for this path is Skip.
+    Chosen,
+    /// Keep Newer kept an existing file that is as new as the archive's copy
+    /// or newer.
+    NotNewer,
+    /// Keep Newer could not compare the times, so the existing item stays.
+    TimeUnknown,
+    /// A folder above this output was skipped or could not be used.
+    InSkippedFolder,
+    /// A flat extraction, or Skip Empty Folders, leaves out this folder.
+    Layout,
+    /// A flat extraction gives an earlier entry the same name.
+    Duplicate,
+}
+
+/// Why an output stops the extraction until it gets another choice.
+#[derive(Clone, Copy, Debug, Eq, PartialEq, Serialize)]
+#[serde(rename_all = "snake_case")]
+pub enum BlockReason {
+    /// The choice is Stop and the path exists.
+    Exists,
+    /// A folder exists where a file goes. Folders are never replaced.
+    FolderInTheWay,
+    /// A file, link or special file exists where a folder goes.
+    NotAFolder,
+    /// Replace or Keep Newer would take the name of the archive being
+    /// extracted, or of another name for the same file.
+    SourceArchive,
+}
+
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub(super) enum Decision {
+    Merge,
+    Replace,
+    KeepBoth,
+    Skip(SkipReason),
+    Blocked(BlockReason),
+}
+
+/// Apply `choice` to an output whose path holds `existing`.
+pub(super) fn decide(
+    choice: ConflictChoice,
+    directory: bool,
+    existing: &Existing,
+    archive_time: ModifiedTime,
+) -> Decision {
+    use ConflictChoice as C;
+    match choice {
+        C::Stop => return Decision::Blocked(BlockReason::Exists),
+        C::Skip => return Decision::Skip(SkipReason::Chosen),
+        C::KeepBoth => return Decision::KeepBoth,
+        _ => {}
+    }
+    if directory {
+        return match (existing.kind, choice) {
+            (ExistingKind::Directory, C::Merge) => Decision::Merge,
+            (ExistingKind::Directory, _) => Decision::Blocked(BlockReason::Exists),
+            _ => Decision::Blocked(BlockReason::NotAFolder),
+        };
+    }
+    match (existing.kind, choice) {
+        (ExistingKind::Directory, _) => Decision::Blocked(BlockReason::FolderInTheWay),
+        (_, C::Replace) => Decision::Replace,
+        (ExistingKind::File, C::KeepNewer) => {
+            match archive_is_newer(archive_time, existing.modified) {
+                Some(true) => Decision::Replace,
+                Some(false) => Decision::Skip(SkipReason::NotNewer),
+                None => Decision::Skip(SkipReason::TimeUnknown),
+            }
+        }
+        // A link's own time says nothing about the item it names.
+        (_, C::KeepNewer) => Decision::Skip(SkipReason::TimeUnknown),
+        _ => Decision::Blocked(BlockReason::Exists),
+    }
+}
+
+/// File system and archive times closer than this are treated as equal: FAT
+/// and MS-DOS times count in steps of two seconds.
+const TIME_PRECISION: i64 = 2;
+/// The range of real time-zone offsets, which an MS-DOS time does not record.
+const EAST_OF_UTC: i64 = 14 * 3_600;
+const WEST_OF_UTC: i64 = 12 * 3_600;
+
+/// Whether the archive's copy is newer than an existing file modified at
+/// `existing`. `None` means the times cannot be compared: one is missing, or
+/// the archive has only an MS-DOS time, which has no time zone, and the two
+/// times are within a day of each other.
+pub(super) fn archive_is_newer(time: ModifiedTime, existing: Option<SystemTime>) -> Option<bool> {
+    let existing = unix_seconds(existing?)?;
+    if let Some(archive) = time.utc_seconds {
+        return Some(archive - existing > TIME_PRECISION);
+    }
+    let local = time.dos_seconds?;
+    if local - EAST_OF_UTC - existing > TIME_PRECISION {
+        Some(true)
+    } else if local + WEST_OF_UTC - existing <= TIME_PRECISION {
+        Some(false)
+    } else {
+        None
+    }
+}
+
+fn unix_seconds(time: SystemTime) -> Option<i64> {
+    match time.duration_since(UNIX_EPOCH) {
+        Ok(after) => i64::try_from(after.as_secs()).ok(),
+        Err(before) => i64::try_from(before.duration().as_secs())
+            .ok()
+            .map(|seconds| -seconds),
+    }
+}
+
+/// The highest number Keep Both tries before it gives up.
+pub(super) const MAX_KEEP_BOTH: u32 = 9_999;
+
+/// The name Keep Both gives the `number`th copy of `name`, in the style of
+/// the platform file manager: "report 2.txt" in Finder, "report (2).txt" in
+/// Explorer and the Linux file managers. A folder name keeps its dots.
+pub(super) fn keep_both_name(name: &str, number: u32, directory: bool) -> String {
+    let (stem, extension) = match name.rfind('.') {
+        Some(dot) if !directory && dot > 0 => name.split_at(dot),
+        _ => (name, ""),
+    };
+    if cfg!(target_os = "macos") {
+        format!("{stem} {number}{extension}")
+    } else {
+        format!("{stem} ({number}){extension}")
+    }
+}
+
+/// The first Keep Both name for `name` in `directory` that `free` accepts
+/// and that does not exist. `free` rejects names that other outputs use.
+pub(super) fn keep_both_candidate(
+    directory: &Dir,
+    name: &str,
+    is_directory: bool,
+    mut free: impl FnMut(&str) -> bool,
+) -> Result<String, ArchiveError> {
+    for number in 2..=MAX_KEEP_BOTH {
+        let candidate = keep_both_name(name, number, is_directory);
+        if candidate.len() > 255 {
+            break;
+        }
+        if free(&candidate) && probe(directory, &candidate)?.is_none() {
+            return Ok(candidate);
+        }
+    }
+    Err(ArchiveError::Unsupported(format!(
+        "no free name to keep both copies of {name}"
+    )))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use std::time::Duration;
+
+    fn at(seconds: i64) -> SystemTime {
+        UNIX_EPOCH + Duration::from_secs(seconds as u64)
+    }
+
+    #[test]
+    fn keep_both_names_follow_the_platform_file_manager() {
+        let expected = if cfg!(target_os = "macos") {
+            ["report 2.txt", "archive.tar 3.gz", ".profile 2", "v1.2 2"]
+        } else {
+            [
+                "report (2).txt",
+                "archive.tar (3).gz",
+                ".profile (2)",
+                "v1.2 (2)",
+            ]
+        };
+        assert_eq!(keep_both_name("report.txt", 2, false), expected[0]);
+        assert_eq!(keep_both_name("archive.tar.gz", 3, false), expected[1]);
+        assert_eq!(keep_both_name(".profile", 2, false), expected[2]);
+        assert_eq!(keep_both_name("v1.2", 2, true), expected[3]);
+    }
+
+    #[test]
+    fn keep_newer_compares_utc_times_and_refuses_to_guess_a_time_zone() {
+        let day = 86_400;
+        let existing = Some(at(1_000 * day));
+        let utc = |seconds| ModifiedTime {
+            utc_seconds: Some(seconds),
+            dos_seconds: None,
+        };
+        let dos = |seconds| ModifiedTime {
+            utc_seconds: None,
+            dos_seconds: Some(seconds),
+        };
+        let now = 1_000 * day;
+        assert_eq!(archive_is_newer(utc(now + 3), existing), Some(true));
+        // Within the two-second precision the copies count as equally new.
+        assert_eq!(archive_is_newer(utc(now + 2), existing), Some(false));
+        assert_eq!(archive_is_newer(utc(now - 60), existing), Some(false));
+        // An MS-DOS time may be in any zone from UTC-12 to UTC+14.
+        assert_eq!(archive_is_newer(dos(now + day), existing), Some(true));
+        assert_eq!(archive_is_newer(dos(now - day), existing), Some(false));
+        assert_eq!(archive_is_newer(dos(now + 3_600), existing), None);
+        assert_eq!(archive_is_newer(dos(now - 3_600), existing), None);
+        assert_eq!(archive_is_newer(ModifiedTime::default(), existing), None);
+        assert_eq!(archive_is_newer(utc(now + day), None), None);
+    }
+
+    #[test]
+    fn decisions_never_replace_a_folder_or_follow_a_link() {
+        let item = |kind| Existing {
+            kind,
+            modified: Some(at(0)),
+        };
+        let newer = ModifiedTime {
+            utc_seconds: Some(1_000_000),
+            dos_seconds: None,
+        };
+        use ConflictChoice as C;
+        use ExistingKind as K;
+        let cases = [
+            (
+                C::Replace,
+                false,
+                K::Directory,
+                Decision::Blocked(BlockReason::FolderInTheWay),
+            ),
+            (
+                C::KeepNewer,
+                false,
+                K::Directory,
+                Decision::Blocked(BlockReason::FolderInTheWay),
+            ),
+            (C::Replace, false, K::Link, Decision::Replace),
+            (
+                C::KeepNewer,
+                false,
+                K::Link,
+                Decision::Skip(SkipReason::TimeUnknown),
+            ),
+            (C::KeepNewer, false, K::File, Decision::Replace),
+            (C::Merge, true, K::Directory, Decision::Merge),
+            (
+                C::Merge,
+                true,
+                K::Link,
+                Decision::Blocked(BlockReason::NotAFolder),
+            ),
+            (
+                C::Merge,
+                true,
+                K::File,
+                Decision::Blocked(BlockReason::NotAFolder),
+            ),
+            (
+                C::Stop,
+                true,
+                K::Directory,
+                Decision::Blocked(BlockReason::Exists),
+            ),
+            (
+                C::Stop,
+                false,
+                K::File,
+                Decision::Blocked(BlockReason::Exists),
+            ),
+            (C::Skip, true, K::File, Decision::Skip(SkipReason::Chosen)),
+            (C::KeepBoth, false, K::Directory, Decision::KeepBoth),
+        ];
+        for (choice, directory, kind, expected) in cases {
+            assert_eq!(
+                decide(choice, directory, &item(kind), newer),
+                expected,
+                "{choice:?} {directory} {kind:?}"
+            );
+        }
+    }
+}
