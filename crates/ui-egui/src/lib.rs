@@ -2,6 +2,7 @@
 
 mod comment;
 mod edits;
+mod extract_into;
 mod filename_review;
 mod filesystem;
 mod jobs;
@@ -31,10 +32,10 @@ use std::task::{Context as TaskContext, Poll, Wake, Waker};
 
 use arcforge_core::archive::{
     ArchiveCapability, ArchiveEntry, ArchiveError, CancellationToken, DownloadMarkOutcome,
-    EntryAccess, EntryId, EntryKind, ExtractionLimits, ExtractionPhase, ExtractionProgress,
-    ExtractionReport, ExtractionSelection, ExtractionStatus, FilenameChoice, FilenameEncoding,
-    FilenamePolicy, ListingFormat, ListingScope, NameCandidateId, NameProvenance, NameState,
-    escape_display,
+    EntryAccess, EntryId, EntryKind, ExtractionLimits, ExtractionOptions, ExtractionPhase,
+    ExtractionProgress, ExtractionReport, ExtractionSelection, ExtractionStatus, FilenameChoice,
+    FilenameEncoding, FilenamePolicy, ListingFormat, ListingScope, NameCandidateId, NameProvenance,
+    NameState, Placement, escape_display,
 };
 use arcforge_core::{Availability, COMMANDS, VERSION};
 use edits::EditAction;
@@ -180,6 +181,8 @@ enum ExtractionState {
         progress: Option<ExtractionProgress>,
         cancel_requested: bool,
     },
+    /// Items in an existing folder need a choice before anything is written.
+    Conflicts(Box<extract_into::Conflicts>),
     // Boxed: the report lists every replaced, kept and skipped output.
     Finished(Result<Box<ExtractionReport>, ArchiveError>),
     Interrupted(String),
@@ -189,9 +192,46 @@ enum ExtractionState {
 struct ExtractionDialog {
     open: bool,
     scope: ExtractionScope,
+    /// The new folder for `Placement::NewDirectory`; its parent is the folder
+    /// chosen in the panel.
     destination: PathBuf,
     name_input: String,
+    placement: Placement,
+    top_level: extract_into::TopLevel,
     state: ExtractionState,
+    /// The extraction being run, kept so that a recheck and the extraction
+    /// after the conflict list read the same entries.
+    request: Option<ExtractionRequest>,
+    /// The worker is checking the destination for the conflict list.
+    checking: bool,
+    /// A check to submit on the next frame, after the extraction found items
+    /// that need a choice.
+    recheck: bool,
+}
+
+impl ExtractionDialog {
+    /// The folder the chosen placement writes into.
+    fn target(&self) -> PathBuf {
+        match self.placement {
+            Placement::NewDirectory => self.destination.clone(),
+            Placement::ExistingDirectory => self.parent(),
+        }
+    }
+
+    fn parent(&self) -> PathBuf {
+        self.destination
+            .parent()
+            .unwrap_or(Path::new(""))
+            .to_path_buf()
+    }
+}
+
+#[derive(Clone)]
+struct ExtractionRequest {
+    selection: ExtractionSelection,
+    folders: BTreeSet<String>,
+    destination: PathBuf,
+    options: ExtractionOptions,
 }
 
 #[derive(Clone, Copy)]
@@ -265,6 +305,7 @@ pub struct ArchiveWorkspace {
     native_toolbar_attached: bool,
     style_initialized: bool,
     extraction: ExtractionDialog,
+    extraction_defaults: extract_into::ExtractionDefaults,
     saving: Option<bool>,
     exporting_listing: Option<bool>,
     listing: listing::ListingExportState,
@@ -365,6 +406,7 @@ impl ArchiveWorkspace {
             native_toolbar_attached: false,
             style_initialized: false,
             extraction: ExtractionDialog::default(),
+            extraction_defaults: extract_into::ExtractionDefaults::default(),
             saving: None,
             exporting_listing: None,
             listing: listing::ListingExportState::default(),
@@ -1295,12 +1337,27 @@ impl ArchiveWorkspace {
                         "Extracted {} · {} · Source archive unchanged",
                         counted(report.files_written, "file", "files"), format_bytes(report.bytes_written)
                     ),
-                    ExtractionStatus::Cancelled => "Extraction cancelled; the new directory retains completed and partial output.".into(),
-                    ExtractionStatus::Failed => "Extraction failed; inspect the retained output in the new directory.".into(),
+                    ExtractionStatus::Cancelled if report.destination_created => "Extraction cancelled; the new directory retains completed and partial output.".into(),
+                    ExtractionStatus::Cancelled => "Extraction cancelled; files written before it remain in the folder.".into(),
+                    ExtractionStatus::Failed if report.destination_created => "Extraction failed; inspect the retained output in the new directory.".into(),
+                    ExtractionStatus::Failed => "Extraction failed; files written before the failure remain in the folder.".into(),
                 };
                 self.error = (!report.warnings.is_empty()).then(|| sentences(&report.warnings));
                 self.extraction.open = true;
+                self.extraction.checking = false;
                 self.extraction.state = ExtractionState::Finished(Ok(Box::new(report)));
+            }
+            Ok(Completed::ExtractionPreview(preview)) => {
+                let conflicts = extract_into::Conflicts::new(*preview);
+                self.status = match conflicts.rows.len() {
+                    0 => "Nothing in the folder needs a choice now.".into(),
+                    1 => "1 item already exists. Choose what to do with it.".into(),
+                    count => format!("{count} items already exist. Choose what to do with each."),
+                };
+                self.error = None;
+                self.extraction.open = true;
+                self.extraction.checking = false;
+                self.extraction.state = ExtractionState::Conflicts(Box::new(conflicts));
             }
             Err(error) if preparing_filenames || applying_filenames => {
                 self.source_changed |= error == ArchiveError::SourceChanged;
@@ -1321,11 +1378,29 @@ impl ArchiveWorkspace {
                 self.status = "Listing preparation did not complete.".into();
                 self.error = Some(error.to_string());
             }
+            Err(ArchiveError::OutputConflicts { .. })
+                if extracting
+                    && !self.extraction.checking
+                    && self.extraction.placement == Placement::ExistingDirectory =>
+            {
+                // Nothing was written. List the items in the way on the next
+                // frame, where a check can be submitted.
+                self.status = "Checking which items already exist…".into();
+                self.error = None;
+                self.extraction.open = true;
+                self.extraction.state = ExtractionState::Editing;
+                self.extraction.recheck = true;
+            }
             Err(error) if extracting => {
                 if matches!(error, ArchiveError::SourceChanged) {
                     self.source_changed = true;
                 }
-                self.status = "Extraction did not create a destination directory.".into();
+                self.extraction.checking = false;
+                self.status = match self.extraction.placement {
+                    Placement::NewDirectory => "Extraction did not create a destination directory.",
+                    Placement::ExistingDirectory => "Extraction wrote nothing to the folder.",
+                }
+                .into();
                 self.extraction.open = true;
                 self.extraction.state = ExtractionState::Finished(Err(error));
                 self.error = None;
@@ -1956,24 +2031,53 @@ impl ArchiveWorkspace {
         .unwrap_or(OsStr::new("Archive-extracted"))
         .to_os_string();
         let destination = parent.join(&name);
+        let top_level = self.extraction_top_level(scope);
+        // Choosing another folder keeps a placement the user picked.
+        let placement = if keep_name {
+            self.extraction.placement
+        } else {
+            top_level.placement()
+        };
         self.extraction = ExtractionDialog {
             open: true,
             scope,
             name_input: name.to_string_lossy().into_owned(),
             destination,
+            placement,
+            top_level,
             state: ExtractionState::Editing,
+            ..Default::default()
         };
+    }
+
+    /// The top-level outputs of extracting `scope`, for the placement.
+    fn extraction_top_level(&self, scope: ExtractionScope) -> extract_into::TopLevel {
+        let Some(document) = &self.document else {
+            return extract_into::TopLevel::Nothing;
+        };
+        let entries = self
+            .selected_entries
+            .iter()
+            .filter_map(|id| document.entry(*id))
+            .map(|entry| entry.name.display.as_str());
+        let folders = self.selected_folders.iter().map(String::as_str);
+        extract_into::top_level(
+            document,
+            entries.chain(folders),
+            scope == ExtractionScope::All,
+        )
     }
 
     fn start_extraction(&mut self, context: &egui::Context) {
         if !self.workspace_idle() || self.blocks_selection || self.source_changed {
             return;
         }
-        let Some(document) = self.document.clone() else {
+        if self.document.is_none() {
             return;
-        };
+        }
         if self.extraction.destination.as_os_str().is_empty()
-            || !valid_new_folder_name(&self.extraction.name_input)
+            || (self.extraction.placement == Placement::NewDirectory
+                && !valid_new_folder_name(&self.extraction.name_input))
         {
             self.error = Some("Enter a name for the new folder.".into());
             return;
@@ -1988,23 +2092,98 @@ impl ArchiveWorkspace {
                 return;
             }
         };
+        self.extraction.request = Some(ExtractionRequest {
+            selection,
+            folders: self.selected_folders.clone(),
+            destination: self.extraction.target(),
+            options: self.extraction_defaults.options(self.extraction.placement),
+        });
+        self.run_extraction(false, context);
+    }
+
+    /// Submit the kept extraction request, or a check of its destination.
+    fn run_extraction(&mut self, check: bool, context: &egui::Context) {
+        let (Some(document), Some(request)) =
+            (self.document.clone(), self.extraction.request.clone())
+        else {
+            return;
+        };
         self.cancel_worker();
-        self.submit(
+        let task = if check {
+            Task::PreviewExtraction {
+                document,
+                selection: request.selection,
+                folders: request.folders,
+                destination: request.destination,
+                options: request.options,
+            }
+        } else {
             Task::Extract {
                 document,
-                selection,
-                folders: self.selected_folders.clone(),
-                destination: self.extraction.destination.clone(),
-            },
-            true,
-            "Checking extraction names and destination…",
-            context,
-        );
+                selection: request.selection,
+                folders: request.folders,
+                destination: request.destination,
+                options: request.options,
+            }
+        };
+        let status = if check {
+            "Checking which items already exist…"
+        } else {
+            "Checking extraction names and destination…"
+        };
+        self.submit(task, true, status, context);
         if self.current.is_some() {
+            self.extraction.checking = check;
             self.extraction.state = ExtractionState::Running {
                 progress: None,
                 cancel_requested: false,
             };
+        }
+    }
+
+    /// Act on a button of the conflict list. Back returns to the options,
+    /// whose changes can change the outputs, so the choices are dropped.
+    fn apply_conflict_step(&mut self, step: extract_into::ConflictStep, context: &egui::Context) {
+        if !matches!(self.extraction.state, ExtractionState::Conflicts(_)) {
+            return;
+        }
+        match step {
+            extract_into::ConflictStep::Stay => {}
+            extract_into::ConflictStep::Extract => self.extract_with_choices(context),
+            extract_into::ConflictStep::Back => {
+                self.extraction.state = ExtractionState::Editing;
+                self.extraction.request = None;
+            }
+            extract_into::ConflictStep::Dismiss => {
+                self.extraction.open = false;
+                self.extraction.state = ExtractionState::Editing;
+                self.extraction.request = None;
+            }
+        }
+    }
+
+    /// Extract with the choices made in the conflict list.
+    fn extract_with_choices(&mut self, context: &egui::Context) {
+        let ExtractionState::Conflicts(conflicts) = &self.extraction.state else {
+            return;
+        };
+        if !conflicts.complete() {
+            return;
+        }
+        let choices = conflicts.selected_choices();
+        let Some(request) = &mut self.extraction.request else {
+            return;
+        };
+        let kept = request.options.choices.clone();
+        request.options.choices.extend(choices);
+        let state = std::mem::take(&mut self.extraction.state);
+        self.run_extraction(false, context);
+        if !self.extraction_active() {
+            // Nothing was submitted: keep the list and its choices.
+            self.extraction.state = state;
+            if let Some(request) = &mut self.extraction.request {
+                request.options.choices = kept;
+            }
         }
     }
 
@@ -3692,6 +3871,9 @@ impl ArchiveWorkspace {
         if !self.extraction.open {
             return;
         }
+        if std::mem::take(&mut self.extraction.recheck) {
+            self.run_extraction(true, context);
+        }
         let running = self.extraction_active();
         let selected = self.selection_count();
         let total = self
@@ -3705,6 +3887,8 @@ impl ArchiveWorkspace {
         let mut edit = false;
         let mut dismiss = false;
         let mut change_parent = false;
+        let mut scope_changed = false;
+        let mut conflict_step = extract_into::ConflictStep::Stay;
         let mut window = egui::Window::new("Extract")
             .id(egui::Id::unique("extraction_sheet"))
             .anchor(egui::Align2::CENTER_TOP, [0.0, 100.0])
@@ -3720,7 +3904,12 @@ impl ArchiveWorkspace {
             if self.native_picker_pending() {
                 ui.disable();
             }
+            if let ExtractionState::Conflicts(conflicts) = &mut self.extraction.state {
+                conflict_step = extract_into::conflicts_ui(ui, conflicts);
+                return;
+            }
             match &self.extraction.state {
+                ExtractionState::Conflicts(_) => {}
                 ExtractionState::Editing => {
                     ui.heading(match self.extraction.scope {
                         ExtractionScope::Selected => format!("Extract {}", counted(selected as u64, "selected item", "selected items")),
@@ -3730,9 +3919,9 @@ impl ArchiveWorkspace {
                     ui.horizontal(|ui| {
                         ui.label("Scope");
                         ui.add_enabled_ui(selected > 0, |ui| {
-                            ui.radio_value(&mut self.extraction.scope, ExtractionScope::Selected, format!("Selected ({selected})"));
+                            scope_changed |= ui.radio_value(&mut self.extraction.scope, ExtractionScope::Selected, format!("Selected ({selected})")).changed();
                         });
-                        ui.radio_value(&mut self.extraction.scope, ExtractionScope::All, format!("All entries ({total})"));
+                        scope_changed |= ui.radio_value(&mut self.extraction.scope, ExtractionScope::All, format!("All entries ({total})")).changed();
                     });
                     ui.small("Selected folders include their descendants. Paths inside the archive are preserved.");
                     ui.add_space(12.0);
@@ -3745,22 +3934,63 @@ impl ArchiveWorkspace {
                         change_parent = ui.button("Choose…").clicked();
                     });
                     ui.add_space(6.0);
-                    ui.label("New folder");
-                    let field = ui.add(egui::TextEdit::singleline(&mut self.extraction.name_input)
-                        .desired_width(f32::INFINITY)
-                        .hint_text("Folder name"));
+                    let parent_name = extract_into::folder_name(&parent.to_string_lossy());
+                    ui.radio_value(&mut self.extraction.placement, Placement::ExistingDirectory, format!("Directly in “{parent_name}”"));
+                    let field = ui.horizontal(|ui| {
+                        ui.radio_value(&mut self.extraction.placement, Placement::NewDirectory, "In a new folder");
+                        let new_folder = self.extraction.placement == Placement::NewDirectory;
+                        ui.add_enabled(new_folder, egui::TextEdit::singleline(&mut self.extraction.name_input)
+                            .desired_width(f32::INFINITY)
+                            .hint_text("Folder name"))
+                    }).inner;
+                    let new_folder = self.extraction.placement == Placement::NewDirectory;
                     let name_valid = valid_new_folder_name(&self.extraction.name_input);
                     if field.changed() && name_valid {
                         self.extraction.destination = parent.join(&self.extraction.name_input);
                     }
-                    if !name_valid {
+                    if new_folder && !name_valid {
                         ui.colored_label(ui.visuals().error_fg_color, "Use one folder name without / or \\, other than . or ..");
-                    } else if self.extraction.destination.file_name().is_some_and(|name| name.to_str().is_none()) {
+                    } else if new_folder && self.extraction.destination.file_name().is_some_and(|name| name.to_str().is_none()) {
                         ui.small("Editing the name replaces characters that cannot be displayed.");
                     }
+                    if !self.extraction_defaults.flatten {
+                        match &self.extraction.top_level {
+                            extract_into::TopLevel::One(name) => {
+                                ui.small(format!("Everything is inside “{}”, so no extra folder is needed.", bounded_display(name)));
+                            }
+                            extract_into::TopLevel::Several => {
+                                ui.small("There are several top-level items; a new folder keeps them together.");
+                            }
+                            extract_into::TopLevel::Nothing => {}
+                        }
+                    }
+                    if !new_folder {
+                        ui.add_space(8.0);
+                        egui::Grid::new("extraction_conflict_choices").num_columns(2).show(ui, |ui| {
+                            let defaults = &mut self.extraction_defaults;
+                            ui.label("If a file exists");
+                            let mut files = Some(defaults.files);
+                            extract_into::choice_picker(ui, "extraction_files", &mut files, &extract_into::FILE_CHOICES, 160.0);
+                            defaults.files = files.unwrap_or(defaults.files);
+                            ui.end_row();
+                            ui.label("If a folder exists");
+                            let mut folders = Some(defaults.folders);
+                            extract_into::choice_picker(ui, "extraction_folders", &mut folders, &extract_into::FOLDER_CHOICES, 160.0);
+                            defaults.folders = folders.unwrap_or(defaults.folders);
+                            ui.end_row();
+                        });
+                    }
+                    ui.add_space(6.0);
+                    ui.checkbox(&mut self.extraction_defaults.flatten, "Leave out the archive's folders");
+                    ui.add_enabled_ui(!self.extraction_defaults.flatten, |ui| {
+                        ui.checkbox(&mut self.extraction_defaults.skip_empty_folders, "Leave out empty folders");
+                    });
                     ui.add_space(8.0);
-                    ui.label("The destination must not exist. Its parent must already exist.");
-                    ui.small("The source archive stays unchanged. If extraction fails or is cancelled, completed files and partial output remain in the new directory.");
+                    ui.small(if new_folder {
+                        "The new folder must not exist yet. The source archive stays unchanged. If extraction fails or is cancelled, completed files and partial output remain in the new folder."
+                    } else {
+                        "Nothing is written while an existing item has no action; with Ask, ArcForge lists those items first. The source archive is never replaced. If extraction fails or is cancelled, files written before it remain in the folder."
+                    });
                     let limits = ExtractionLimits::default();
                     ui.collapsing("Extraction limits", |ui| {
                         egui::Grid::new("extraction_limits").num_columns(2).show(ui, |ui| {
@@ -3775,19 +4005,25 @@ impl ArchiveWorkspace {
                         });
                     });
                     ui.add_space(10.0);
-                    let allowed = name_valid && !self.extraction.destination.as_os_str().is_empty()
+                    let allowed = (name_valid || !new_folder) && !self.extraction.destination.as_os_str().is_empty()
                         && (self.extraction.scope == ExtractionScope::All || selected > 0)
                         && !self.blocks_selection && !self.source_changed;
                     dialog_actions(ui, |ui| {
-                        start = ui.add_enabled(allowed, egui::Button::new("Extract Here")).clicked();
+                        start = ui.add_enabled(allowed, egui::Button::new("Extract")).clicked();
                         dismiss = ui.button("Cancel").clicked();
                     });
                     start |= allowed && field.lost_focus() && ui.input(|input| input.key_pressed(egui::Key::Enter));
                 }
                 ExtractionState::Running { progress, cancel_requested } => {
-                    ui.heading(if *cancel_requested { "Cancelling extraction…" } else { "Extracting…" });
+                    ui.heading(if *cancel_requested {
+                        "Cancelling extraction…"
+                    } else if self.extraction.checking {
+                        "Checking the folder…"
+                    } else {
+                        "Extracting…"
+                    });
                     ui.add_space(8.0);
-                    ui.label(bounded_display(&self.extraction.destination.to_string_lossy()));
+                    ui.label(bounded_display(&self.extraction.target().to_string_lossy()));
                     if let Some(progress) = progress {
                         ui.label(match progress.phase {
                             ExtractionPhase::Checking => "Checking filenames and destination",
@@ -3810,10 +4046,12 @@ impl ArchiveWorkspace {
                         });
                     }
                     ui.add_space(8.0);
-                    if *cancel_requested {
+                    if self.extraction.checking {
+                        ui.small("Nothing is written while the folder is checked.");
+                    } else if *cancel_requested {
                         ui.small("Waiting for the worker to report what was written. Completed and partial output will be retained.");
                     } else {
-                        ui.small("Cancelling retains output already written to this directory.");
+                        ui.small("Cancelling retains output already written to this folder.");
                     }
                     dialog_actions(ui, |ui| {
                         cancel = ui.add_enabled(!*cancel_requested, egui::Button::new("Cancel extraction")).clicked();
@@ -3829,10 +4067,15 @@ impl ArchiveWorkspace {
                     ui.label(escape_display(&report.destination));
                     ui.label(format!("{} · {} · {}", counted(report.files_written, "file", "files"), counted(report.directories_created, "directory", "directories"), format_bytes(report.bytes_written)));
                     ui.label(format!("{} of {} planned entries completed", report.completed_entries.len(), report.entries_planned));
+                    if let Some(counts) = extract_into::report_counts(report) {
+                        ui.label(counts);
+                    }
                     if report.status == ExtractionStatus::Completed {
                         ui.small("The source archive is unchanged.");
                     } else if report.destination_created {
                         ui.colored_label(ui.visuals().warn_fg_color, "The new directory is retained. It may contain completed files and incomplete output.");
+                    } else {
+                        ui.colored_label(ui.visuals().warn_fg_color, "Files written before the stop remain in the folder, and replaced files stay replaced. The file being replaced keeps its old content.");
                     }
                     for warning in &report.warnings {
                         ui.colored_label(ui.visuals().warn_fg_color, sentences(std::slice::from_ref(warning)));
@@ -3856,8 +4099,13 @@ impl ArchiveWorkspace {
                     ui.heading(if matches!(error, ArchiveError::Cancelled) { "Extraction cancelled" } else { "Could not extract" });
                     ui.add_space(8.0);
                     ui.colored_label(ui.visuals().error_fg_color, escape_display(&error.to_string()));
-                    ui.label("No destination directory was created by this operation.");
-                    ui.small("For a filename conflict or unresolved name, return to the archive and adjust Filename interpretation. Existing destinations require a new name.");
+                    if self.extraction.placement == Placement::NewDirectory {
+                        ui.label("No destination directory was created by this operation.");
+                        ui.small("For a filename conflict or unresolved name, return to the archive and adjust Filename interpretation. An existing folder needs a new name, or extract directly into it.");
+                    } else {
+                        ui.label("Nothing was written to the folder.");
+                        ui.small("For a filename conflict or unresolved name, return to the archive and adjust Filename interpretation.");
+                    }
                     ui.add_space(10.0);
                     dialog_actions(ui, |ui| {
                         dismiss = ui.button("Return to archive").clicked();
@@ -3881,6 +4129,11 @@ impl ArchiveWorkspace {
         if edit {
             self.extraction.state = ExtractionState::Editing;
         }
+        if scope_changed {
+            self.extraction.top_level = self.extraction_top_level(self.extraction.scope);
+            self.extraction.placement = self.extraction.top_level.placement();
+        }
+        self.apply_conflict_step(conflict_step, context);
         if change_parent {
             self.request_extraction_parent(self.extraction.scope, true);
         }
