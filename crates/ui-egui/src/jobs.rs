@@ -485,7 +485,9 @@ pub(super) enum SaveDestination {
     /// A path returned by the native Save panel. The panel asked before
     /// returning an existing name, so an existing file is replaced.
     Chosen(PathBuf),
-    /// A name that must not exist yet.
+    /// A name that must not exist yet. Only tests and the capture harness
+    /// request it; the desktop always goes through the Save panel.
+    #[cfg_attr(not(any(test, feature = "native-capture")), allow(dead_code))]
     NewFile(PathBuf),
 }
 

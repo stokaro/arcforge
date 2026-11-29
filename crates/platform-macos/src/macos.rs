@@ -19,7 +19,7 @@ use objc2_foundation::{MainThreadMarker, NSArray, NSObject, NSObjectProtocol, NS
 use raw_window_handle::{HasWindowHandle, RawWindowHandle};
 
 #[cfg(feature = "native-capture")]
-use crate::FilePanelInfo;
+use crate::{AlertSheetInfo, FilePanelInfo};
 use crate::{AttachError, Command, State};
 
 const SIDEBAR: &str = "org.stokaro.arcforge.sidebar";
@@ -673,7 +673,7 @@ fn build_menus(target: &ShellTarget) -> (Retained<NSMenu>, Retained<NSMenu>) {
     let save_as = target.add_menu_item(&file, "Save As…", "s", Action::SaveAs);
     save_as
         .setKeyEquivalentModifierMask(NSEventModifierFlags::Command | NSEventModifierFlags::Shift);
-    target.add_menu_item(&file, "Reopen Archive", "", Action::Reopen);
+    target.add_menu_item(&file, "Revert to Saved", "", Action::Reopen);
     let listing = new_menu(mtm, "Export Listing");
     for (title, csv, text) in [
         (
@@ -1043,6 +1043,51 @@ impl NativeShell {
             parent_window_id: self.window_id()?,
             is_open: panel.downcast_ref::<NSOpenPanel>().is_some(),
         })
+    }
+
+    /// A sheet attached to this exact window that is not a file panel: the
+    /// document alert that rfd presents with `beginSheetModalForWindow:`.
+    #[cfg(feature = "native-capture")]
+    fn owned_alert_sheet(&self) -> Option<Retained<NSWindow>> {
+        let sheet = self.window.attachedSheet()?;
+        if sheet.downcast_ref::<NSSavePanel>().is_some() {
+            return None;
+        }
+        let parent = sheet.sheetParent()?;
+        std::ptr::eq(&*parent, &*self.window).then_some(sheet)
+    }
+
+    #[cfg(feature = "native-capture")]
+    pub fn active_alert_sheet(&self) -> Option<AlertSheetInfo> {
+        let sheet = self.owned_alert_sheet()?;
+        let window_id = u32::try_from(sheet.windowNumber())
+            .ok()
+            .filter(|id| *id != 0)?;
+        Some(AlertSheetInfo {
+            window_id,
+            parent_window_id: self.window_id()?,
+        })
+    }
+
+    /// End the attached alert sheet as if its button at `index` (0 for the
+    /// first) was chosen. The alert's own completion handler receives that
+    /// response, as with a click.
+    #[cfg(feature = "native-capture")]
+    pub fn answer_alert_sheet(&self, expected_window_id: u32, index: isize) -> bool {
+        // NSAlertFirstButtonReturn; later buttons follow in order.
+        const FIRST_BUTTON: isize = 1000;
+        let Some(sheet) = self.owned_alert_sheet() else {
+            return false;
+        };
+        if expected_window_id == 0
+            || u32::try_from(sheet.windowNumber()).ok() != Some(expected_window_id)
+            || !(0..3).contains(&index)
+        {
+            return false;
+        }
+        self.window
+            .endSheet_returnCode(&sheet, FIRST_BUTTON + index);
+        true
     }
 
     #[cfg(feature = "native-capture")]

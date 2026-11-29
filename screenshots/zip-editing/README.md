@@ -2,15 +2,16 @@
 
 The test fixture opens with 14 archive entries. Delete stages the removal of
 `Photos/Color-study.png`. The file disappears from Outline, the status bar
-shows one pending deletion, and the archive inspector reports 13 entries. The
-close prompt asks whether to discard the staged change. Save As opens the
-system picker. A rejected destination leaves the edit staged. A successful
+shows one pending deletion, and the archive inspector reports 13 entries.
+Closing asks Save, Don't Save or Cancel in the native alert; its captures are
+in the [document lifecycle gallery](../zip-document-lifecycle/README.md). Save
+As opens the system picker. A rejected destination leaves the edit staged. A successful
 save opens the new ZIP with a clean document and 13 verified entries.
 
 | Scene | macOS 26 ARM64 | Windows x64 | Linux x64 |
 | --- | --- | --- | --- |
 | Staged deletion | [PNG](macos-26-aarch64-apple-darwin/05-staged-delete-native-window.png) | [PNG](x86_64-pc-windows-msvc/05-staged-delete.png) | [PNG](x86_64-unknown-linux-gnu/05-staged-delete.png) |
-| Close with unsaved changes | [PNG](macos-26-aarch64-apple-darwin/06-discard-prompt-native-window.png) | [PNG](x86_64-pc-windows-msvc/06-discard-prompt.png) | [PNG](x86_64-unknown-linux-gnu/06-discard-prompt.png) |
+| Close with unsaved changes | [Native alert](../zip-document-lifecycle/README.md) | Not captured (#138) | Not captured (#138) |
 | System Save As panel | [PNG](macos-26-aarch64-apple-darwin/07-save-panel-native-window.png) | — | — |
 | Existing destination rejected | [PNG](macos-26-aarch64-apple-darwin/08-save-collision-native-window.png) | [PNG](x86_64-pc-windows-msvc/08-save-collision.png) | [PNG](x86_64-unknown-linux-gnu/08-save-collision.png) |
 | Saved copy open | [PNG](macos-26-aarch64-apple-darwin/09-saved-copy-native-window.png) | [PNG](x86_64-pc-windows-msvc/09-saved-copy.png) | [PNG](x86_64-unknown-linux-gnu/09-saved-copy.png) |
@@ -30,7 +31,9 @@ folders include the native process, OS build, capture kind, scale and hashes.
 | Linux x64 | Actual 1280 × 800 X11 client area, 1×, light | Glow with Mesa in Xvfb |
 
 The macOS close button carries the native dirty indicator until the copy opens.
-The discard confirmation comes from the shared workspace. At these widths,
+The scene 06 images of this run showed the former egui discard dialog. They
+were removed when the native alert replaced it; the provenance files still list
+them as part of that run. At these widths,
 the macOS Modified column clips the final timestamp digit and the Windows
 contents table uses its horizontal scrollbar. Existing differences in column
 layout and toolbar grouping remain listed in the

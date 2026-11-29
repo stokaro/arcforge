@@ -8,7 +8,7 @@ use std::path::Path;
 
 mod filename_workflow;
 
-use super::edits::{DISCARD_MODAL_ID, DiscardAction};
+use super::lifecycle::{Decision, Transition};
 use super::{
     ArchiveWorkspace, EntryId, FilenameEncoding, ListingFormat, ListingScope, NameCandidateId,
     NameProvenance, NameState, NativePickerPurpose, ViewMode, WorkspaceCommand,
@@ -30,6 +30,9 @@ pub enum Scene {
     StagedRename,
     Image,
     StagedDelete,
+    /// The native document alert. Windows and Linux helpers do not yet
+    /// identify a message box or zenity window, so only macOS captures it.
+    #[cfg(target_os = "macos")]
     DiscardPrompt,
     #[cfg(target_os = "macos")]
     SavePanel,
@@ -66,6 +69,7 @@ impl Scene {
         Self::OpenFile,
         Self::Image,
         Self::StagedDelete,
+        #[cfg(target_os = "macos")]
         Self::DiscardPrompt,
         #[cfg(target_os = "macos")]
         Self::SavePanel,
@@ -102,6 +106,7 @@ impl Scene {
             Self::StagedRename => "13-staged-rename",
             Self::Image => "02-image-preview",
             Self::StagedDelete => "05-staged-delete",
+            #[cfg(target_os = "macos")]
             Self::DiscardPrompt => "06-discard-prompt",
             #[cfg(target_os = "macos")]
             Self::SavePanel => "07-save-panel",
@@ -137,6 +142,14 @@ impl Scene {
             Self::Image => REMOVED_ENTRY,
             _ => "",
         }
+    }
+
+    /// A scene whose subject is the native document alert sheet.
+    pub fn is_alert(self) -> bool {
+        #[cfg(target_os = "macos")]
+        return self == Self::DiscardPrompt;
+        #[cfg(not(target_os = "macos"))]
+        return false;
     }
 
     pub fn is_panel(self) -> bool {
@@ -359,14 +372,13 @@ impl ArchiveWorkspace {
                     &saved_copy.with_file_name("workspace-cp850.zip"),
                 );
             }
-            Scene::StagedDelete
-            | Scene::DiscardPrompt
-            | Scene::SaveCollision
-            | Scene::SavedCopy => {
+            Scene::StagedDelete | Scene::SaveCollision | Scene::SavedCopy => {
                 return self.prepare_edit_capture(scene, context, saved_copy);
             }
             #[cfg(target_os = "macos")]
-            Scene::SavePanel => return self.prepare_edit_capture(scene, context, saved_copy),
+            Scene::SavePanel | Scene::DiscardPrompt => {
+                return self.prepare_edit_capture(scene, context, saved_copy);
+            }
             _ => {}
         }
         if scene.entry_name().is_empty() {
@@ -374,14 +386,15 @@ impl ArchiveWorkspace {
                 self.show_settings = false;
                 return Ok(None);
             }
-            // The source-conflict scene leaves staged edits; choose Discard.
-            if matches!(self.discard, Some(DiscardAction::CloseArchive)) {
-                self.discard = None;
-                self.close_document();
-                return Ok(None);
-            }
             if self.document.is_some() || self.initial_path.is_some() {
-                self.close();
+                self.close(context);
+                // The source-conflict scene leaves staged edits. Answer Don't
+                // Save before the shell presents the alert.
+                if self.transition.as_ref().is_some_and(|pending| {
+                    pending.transition == Transition::CloseArchive && pending.prompt().is_some()
+                }) {
+                    self.answer_transition(Decision::Proceed, context);
+                }
                 return Ok(None);
             }
             if self.current.is_some() {
@@ -886,33 +899,25 @@ impl ArchiveWorkspace {
                 self.dispatch_command(WorkspaceCommand::DeleteSelected, context);
                 return Ok(None);
             }
-            Scene::DiscardPrompt if self.discard.is_none() => {
+            #[cfg(target_os = "macos")]
+            Scene::DiscardPrompt if self.transition.is_none() => {
                 self.dispatch_command(WorkspaceCommand::CloseArchive, context);
                 return Ok(None);
             }
-            Scene::DiscardPrompt => {
-                // The ordinary modal fades in. Wait for its actual visibility
-                // timestamp plus the configured duration before collecting pixels.
-                let visible_since =
-                    egui::AreaState::load(context, egui::Id::unique(DISCARD_MODAL_ID))
-                        .and_then(|area| area.last_became_visible_at);
-                let now = context.input(|input| input.time);
-                if visible_since.is_none_or(|time| {
-                    now - time < f64::from(context.global_style().animation_time)
-                }) {
-                    return Ok(None);
-                }
-            }
+            // The native alert is presented by the shell after this frame.
+            // The capture controller observes and dismisses it with Cancel.
             #[cfg(target_os = "macos")]
-            Scene::SavePanel if self.discard.take().is_some() => return Ok(None),
+            Scene::DiscardPrompt if !self.alert_on_screen() => return Ok(None),
+            #[cfg(target_os = "macos")]
+            Scene::DiscardPrompt => {}
+            #[cfg(target_os = "macos")]
+            Scene::SavePanel if self.transition.is_some() => return Ok(None),
             #[cfg(target_os = "macos")]
             Scene::SavePanel if !self.native_picker_pending() => {
                 self.dispatch_command(WorkspaceCommand::SaveAs, context);
                 return Ok(None);
             }
-            Scene::SaveCollision
-                if self.discard.take().is_some() || self.native_picker_pending() =>
-            {
+            Scene::SaveCollision if self.transition.is_some() || self.native_picker_pending() => {
                 return Ok(None);
             }
             Scene::SaveCollision if self.error.is_none() => {
@@ -970,7 +975,7 @@ impl ArchiveWorkspace {
             visible_entry_count: document.totals.entries,
             pending_deletions: document.edits.removed.len(),
             pending_renames: document.renamed_count,
-            discard_prompt: self.discard.is_some(),
+            discard_prompt: self.alert_pending(),
             picker_pending: self.native_picker_pending(),
             error: self.error.clone(),
             status: self.status.clone(),
@@ -1000,12 +1005,16 @@ impl ArchiveWorkspace {
                         self.error
                     ));
                 }
-                match self.discard.take() {
-                    Some(DiscardAction::Open(path)) if path == target => {
-                        self.open_document(path, context)
-                    }
-                    Some(_) => return Err("in-place capture found an unexpected prompt".into()),
-                    None => self.open(target, context),
+                if self.transition.is_some() {
+                    return Err("in-place capture found an unexpected prompt".into());
+                }
+                self.open(target.clone(), context);
+                // Leaving the previous scene's staged edits: Don't Save, before
+                // the shell presents the alert.
+                if self.transition.as_ref().is_some_and(|pending| {
+                    pending.transition == Transition::Open(target) && pending.prompt().is_some()
+                }) {
+                    self.answer_transition(Decision::Proceed, context);
                 }
                 return Ok(None);
             }
@@ -1090,7 +1099,7 @@ impl ArchiveWorkspace {
             visible_entry_count: document.totals.entries,
             pending_deletions: document.edits.removed.len(),
             pending_renames: document.renamed_count,
-            discard_prompt: self.discard.is_some(),
+            discard_prompt: self.alert_pending(),
             picker_pending: self.native_picker_pending(),
             error: self.error.clone(),
             status: self.status.clone(),

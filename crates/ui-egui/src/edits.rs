@@ -8,9 +8,9 @@ use arcforge_core::archive::{
 };
 
 use super::jobs::{PreparedDocument, SaveDestination, Task, ViewMode, ViewRow};
+use super::lifecycle::Transition;
 use super::{ArchiveWorkspace, NativePickerPurpose, RowKey, archive_label};
 
-pub(super) const DISCARD_MODAL_ID: &str = "discard-staged-edits";
 const MAX_HISTORY_BYTES: usize = 64 * 1024 * 1024;
 
 pub(super) enum EditAction {
@@ -319,12 +319,6 @@ fn saved_status(name: &str, report: &EditReport) -> String {
     status
 }
 
-pub(super) enum DiscardAction {
-    Open(PathBuf),
-    CloseArchive,
-    CloseWindow,
-}
-
 impl ArchiveWorkspace {
     pub(super) fn has_staged_edits(&self) -> bool {
         self.document
@@ -494,26 +488,25 @@ impl ArchiveWorkspace {
         }
     }
 
-    /// Open the current document's file again. After a source conflict with
-    /// staged edits, first try to keep them on a file whose entries and
-    /// headers are unchanged. Otherwise opening asks before discarding edits.
+    /// Revert to Saved, or Reopen after a source conflict. With staged edits
+    /// after a conflict, first try to keep them on a file whose entries and
+    /// headers are unchanged. Otherwise Revert asks before discarding edits.
     pub(super) fn reopen(&mut self, context: &egui::Context) {
-        if self.source_changed
-            && self.has_staged_edits()
-            && self.discard.is_none()
-            && !self.edit_pending
+        if self.edit_pending
+            || self.transition.is_some()
+            || self.document.is_none()
+            || self.reject_during_file_job()
         {
+            return;
+        }
+        if self.source_changed && self.has_staged_edits() {
             self.edit(EditAction::Revalidate, context);
             if self.edit_pending {
                 self.revalidating = self.current;
                 self.status = "Checking whether the archive's contents changed…".into();
             }
-        } else if let Some(path) = self
-            .document
-            .as_ref()
-            .map(|document| document.snapshot.path().to_path_buf())
-        {
-            self.open(path, context);
+        } else {
+            self.request_transition(Transition::Revert, context);
         }
     }
 
@@ -523,14 +516,19 @@ impl ArchiveWorkspace {
             self.source_changed = false;
             self.error = None;
             self.status = "The archive on disk still has the same entries and headers. Your staged changes still apply.".into();
-        } else if let Some(document) = &self.document {
+        } else if self.document.is_some() {
             self.status = "The archive's contents changed on disk.".into();
-            self.discard = Some(DiscardAction::Open(document.snapshot.path().to_path_buf()));
+            self.ask_transition(Transition::Revert);
         }
     }
 
     /// True if the viewport must remain open for a result or a user decision.
     pub(super) fn hold_window_close(&mut self) -> bool {
+        // A decision, or the save it chose, is pending. Repeated close events
+        // and Quit wait for it instead of asking again or cancelling the save.
+        if self.transition.is_some() {
+            return true;
+        }
         if self.file_job_active() {
             self.cancel();
             self.extraction.open |= self.extraction_active();
@@ -543,46 +541,10 @@ impl ArchiveWorkspace {
             self.cancel();
         }
         if self.has_staged_edits() {
-            self.discard = Some(DiscardAction::CloseWindow);
+            self.ask_transition(Transition::CloseWindow);
             return true;
         }
         false
-    }
-
-    pub(super) fn discard_window(&mut self, context: &egui::Context) {
-        if self.discard.is_none() {
-            return;
-        }
-        let name = self.document.as_ref().map_or_else(
-            || "the archive".into(),
-            |document| archive_label(document.snapshot.path()),
-        );
-        let decision = egui::Modal::new(egui::Id::unique(DISCARD_MODAL_ID)).show(context, |ui| {
-            ui.set_width(330.0);
-            ui.heading("Discard unsaved changes?");
-            ui.label(format!("Unsaved changes in {name} will be lost."));
-            ui.add_space(8.0);
-            let mut discard = false;
-            let mut cancel = false;
-            super::dialog_actions(ui, |ui| {
-                discard = ui.button("Discard Changes").clicked();
-                cancel = ui.button("Cancel").clicked();
-            });
-            (discard, cancel)
-        });
-        if decision.inner.0 {
-            match self.discard.take() {
-                Some(DiscardAction::Open(path)) => self.open_document(path, context),
-                Some(DiscardAction::CloseArchive) => self.close_document(),
-                Some(DiscardAction::CloseWindow) => {
-                    self.close_document();
-                    context.send_viewport_cmd(egui::ViewportCommand::Close);
-                }
-                None => {}
-            }
-        } else if decision.inner.1 || decision.should_close() {
-            self.discard = None;
-        }
     }
 
     pub(super) fn apply_save(
