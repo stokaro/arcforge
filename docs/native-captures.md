@@ -508,9 +508,9 @@ Both images are measured alike on the first glyph, the "D", inside the
 reported rectangle: the background is the median luma, the ink the luma
 furthest from it. The cap height is the sum of the glyph's rows, each counted
 by its strongest coverage relative to the strongest of all. The edge width is
-the number of pixels between 10% and 90% coverage on the way into the stem,
-averaged over the middle half of its rows; the stem strength is its peak
-coverage there. ArcForge matches when its cap height is within one pixel (or
+the number of pixels between 10% and 90% of the stem's peak coverage on the
+way into the stem, averaged over the middle half of its rows; the stem
+strength is that peak coverage. ArcForge matches when its cap height is within one pixel (or
 8% of the native height, if larger), its edge at most 0.75 px wider and its
 stem at most 0.2 weaker. Any other result fails the command; each run keeps
 both images, `compare-light.png` and `compare-dark.png` (the two words side by

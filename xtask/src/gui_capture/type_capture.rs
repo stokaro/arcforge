@@ -355,8 +355,8 @@ pub(super) struct Glyph {
     pub(super) cap_height: f64,
     /// Rows of the glyph with ink.
     pub(super) cap_rows: usize,
-    /// Mean count of edge pixels across the left side of the stem, over the
-    /// middle half of its rows.
+    /// Mean count of edge pixels, between 10% and 90% of the stem's peak in
+    /// their row, on the way into the stem, over the middle half of its rows.
     pub(super) edge: f64,
     /// Mean strongest coverage of the stem over those rows, out of 1.
     pub(super) stem: f64,
@@ -460,11 +460,16 @@ pub(super) fn measure(raster: &Raster, rect: [f64; 4]) -> Result<Glyph> {
             .clone()
             .map(|x| coverage(x, *y))
             .fold(0.0, f64::max);
+        if peak <= 0.0 {
+            continue;
+        }
         stem_total += peak;
-        // Walk in from the left of the glyph until the stem's ink.
+        // Walk in from the left of the glyph to the stem's peak in this
+        // row, which lies within the stem columns, so the walk never
+        // reaches the bowl.
         let mut edges = 0;
         for x in first.saturating_sub(2).max(left)..end {
-            let value = coverage(x, *y) / strongest;
+            let value = coverage(x, *y) / peak;
             if value >= EDGE_HIGH {
                 break;
             }

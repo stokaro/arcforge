@@ -15,7 +15,8 @@ use serde_json::{Value, json};
 
 const DEADLINE: Duration = Duration::from_secs(60);
 /// The folder row whose name is measured.
-const LABEL_ROW: &str = "Documents";
+/// Folder rows end in a slash.
+const LABEL_ROW: &str = "Documents/";
 const LABEL: &str = "Documents";
 /// Frames drawn in the final state before the screenshot, so fonts and the
 /// window's appearance have settled.
@@ -87,6 +88,8 @@ pub(crate) struct Session {
     phase: Phase,
     shot: Arc<Mutex<Option<Arc<egui::ColorImage>>>>,
     started: Instant,
+    /// What the last frame still waited for, reported on a timeout.
+    waiting: String,
 }
 
 impl Session {
@@ -100,6 +103,7 @@ impl Session {
             },
             shot: Arc::default(),
             started: Instant::now(),
+            waiting: "the first frame".into(),
         }
     }
 
@@ -116,10 +120,11 @@ impl Session {
             return;
         }
         if self.started.elapsed() > DEADLINE {
-            self.finish(
-                Err("the list did not reach a measurable state in time".into()),
-                context,
+            let error = format!(
+                "the list did not reach a measurable state in time; it waited for {}",
+                self.waiting
             );
+            self.finish(Err(error), context);
             return;
         }
         if let Some(error) = workspace.capture_error() {
@@ -138,11 +143,20 @@ impl Session {
                 let appearance = *appearance;
                 let dark = appearance == Appearance::Dark;
                 let label = workspace.capture_name_rect(LABEL_ROW);
-                let ready = workspace.capture_idle()
-                    && workspace.appearance() == appearance
-                    && context.global_style().visuals.dark_mode == dark
-                    && label.is_some();
-                if !ready {
+                let waiting = [
+                    (!workspace.capture_idle(), "the workspace to be idle"),
+                    (
+                        workspace.appearance() != appearance
+                            || context.global_style().visuals.dark_mode != dark,
+                        "the appearance",
+                    ),
+                    (label.is_none(), "the Documents row"),
+                ]
+                .into_iter()
+                .filter_map(|(missing, what)| missing.then_some(what))
+                .collect::<Vec<_>>();
+                if !waiting.is_empty() {
+                    self.waiting = waiting.join(", ");
                     *settled = 0;
                     return;
                 }
