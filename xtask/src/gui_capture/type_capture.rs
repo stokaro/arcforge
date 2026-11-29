@@ -421,14 +421,27 @@ pub(super) fn measure(raster: &Raster, rect: [f64; 4]) -> Result<Glyph> {
     let first = (left..right)
         .find(|x| column_peak(*x) >= INK)
         .ok_or("there is no ink in the label's rectangle")?;
-    // The glyph ends at the first column that is background again.
-    let end = (first..right)
-        .find(|x| column_peak(*x) < EDGE_LOW * 2.5)
-        .unwrap_or(right);
     let word_end = (first..right)
         .rev()
         .find(|x| column_peak(*x) >= INK)
-        .map_or(end, |x| x + 1);
+        .map_or(right, |x| x + 1);
+    // The word's ink rows estimate the cap height: "Documents" has no
+    // ascender above its capital and no descender.
+    let word_rows = (top..bottom)
+        .filter(|y| (first..word_end).any(|x| coverage(x, *y) >= INK))
+        .count();
+    // At small sizes the capital touches the next letter through
+    // anti-aliased pixels, so no column is background. It ends at the
+    // lightest column where a capital's gap lies, 0.6 to 1.4 cap heights
+    // from its left edge; its own lighter columns, between the stem and
+    // the bowl, lie before that.
+    let column_mass = |x: usize| (top..bottom).map(|y| coverage(x, y)).sum::<f64>();
+    let window = (first + word_rows * 3 / 5).min(word_end)
+        ..(first + (word_rows * 7).div_ceil(5) + 1).min(word_end);
+    let end = window
+        .clone()
+        .min_by(|a, b| column_mass(*a).total_cmp(&column_mass(*b)))
+        .unwrap_or(word_end);
     let row_peak = |y: usize| (first..end).map(|x| coverage(x, y)).fold(0.0, f64::max);
     let strongest = (top..bottom).map(row_peak).fold(0.0, f64::max);
     let ink_rows: Vec<usize> = (top..bottom)
@@ -440,11 +453,8 @@ pub(super) fn measure(raster: &Raster, rect: [f64; 4]) -> Result<Glyph> {
     };
     let cap_rows = glyph_bottom - glyph_top + 1;
     let width = end - first;
-    if width < 2 || width as f64 > 1.6 * cap_rows as f64 {
-        return Err(format!(
-            "the first glyph is not separate from the next one ({width} by {cap_rows} pixels)"
-        )
-        .into());
+    if width < 2 {
+        return Err(format!("the first glyph is {width} pixels wide").into());
     }
     let cap_height = (top..bottom)
         .map(|y| (row_peak(y) / strongest).min(1.0))
@@ -583,6 +593,13 @@ mod tests {
     /// rows tall from row 10, and an "o" after a gap. `soft` spreads every
     /// edge over one more pixel on each side.
     fn specimen(cap: usize, soft: bool, dark: bool) -> Raster {
+        specimen_with_gap(cap, soft, dark, None)
+    }
+
+    /// With `touching`, the "o" starts two columns after the "D" and a
+    /// column of that coverage joins them, as anti-aliasing does at small
+    /// sizes.
+    fn specimen_with_gap(cap: usize, soft: bool, dark: bool, touching: Option<f64>) -> Raster {
         let (width, height) = (60, cap + 20);
         let mut coverage = vec![0.0_f64; width * height];
         let mut ink = |x: usize, y: usize| coverage[y * width + x] = 1.0;
@@ -595,9 +612,19 @@ mod tests {
             ink(x, 10);
             ink(x, 10 + cap - 1);
         }
+        let o_left = if touching.is_some() {
+            12 + cap * 2 / 3
+        } else {
+            20 + cap
+        };
         for y in 10 + cap / 3..10 + cap {
-            ink(20 + cap, y);
-            ink(21 + cap, y);
+            ink(o_left, y);
+            ink(o_left + 1, y);
+        }
+        if let Some(joined) = touching {
+            for y in 10 + cap / 3..10 + cap {
+                coverage[y * width + 11 + cap * 2 / 3] = joined;
+            }
         }
         if soft {
             let sharp = coverage.clone();
@@ -640,6 +667,14 @@ mod tests {
             assert_eq!(glyph.word, [10, 32]);
             assert_eq!(dark, glyph.background < 128.0);
         }
+    }
+
+    #[test]
+    fn a_capital_joined_to_the_next_letter_ends_at_the_lightest_column() {
+        let glyph = measure(&specimen_with_gap(10, false, false, Some(0.3)), RECT).unwrap();
+        assert_eq!(glyph.glyph_box, [10, 10, 7, 10]);
+        assert_eq!(glyph.cap_rows, 10);
+        assert_eq!(glyph.word, [10, 20]);
     }
 
     #[test]
