@@ -72,11 +72,12 @@ macOS-specific.
 | Scene | Actual selected entry | Required worker result |
 | --- | --- | --- |
 | `client/01-text-preview.png` | `Documents/Guide.txt` | Complete UTF-8 text preview with verified CRC32 |
-| `client/11-entry-context-menu.png` | `Documents/Guide.txt` | Secondary-button input opens the selected row's popup |
+| `client/11-entry-context-menu.png` | `Documents/Guide.txt` | Secondary-button input opens the selected row's menu: drawn in the client image on Linux; on macOS and Windows the platform's own menu, captured as `11-entry-context-menu-native-menu.png` |
 | `client/12-rename-editor.png` | `Documents/Guide.txt` | The focused inline editor presents the original basename |
 | `client/13-staged-rename.png` | `Documents/Handbook.txt` | The renamed item retains its identity and the workspace reports one pending rename |
 | `client/10-open-in-default-app.png` | `Documents/Handbook.txt` | The file opens under its staged name with the original CRC-verified payload |
 | `client/02-image-preview.png` | `Photos/Color-study.png` | Complete verified preview and decoded 960 × 640 PNG texture |
+| `client/39-background-context-menu.png` | None | Secondary-button input below the rows clears the selection and opens the folder menu: drawn on Linux; on macOS and Windows captured as `39-background-context-menu-native-menu.png` |
 | `client/03-empty-window.png` | None | Closed document, cleared selection/preview, no pending picker |
 | `04-open-panel-native-window.png` (macOS) | None | Actual owned `NSOpenPanel`, active native picker and verified window identity |
 | `client/05-staged-delete.png` | None | Original document with a staged rename and image deletion |
@@ -261,6 +262,34 @@ remain authoritative. Missing permission, WindowServer visibility, or capture
 failure does not invalidate separately successful client-area pixels; the
 limitation stays explicit in the artifact.
 
+### Native context menu observers
+
+Scenes 11 and 39 open a context menu. Linux draws it in the window, so the
+client image shows it. On macOS and Windows the menu is the platform's own
+window, which the client image does not contain. The application writes the
+ready record in the frame that hands the menu to the shell, and the shell
+opens the menu once that frame ends. `xtask` then captures the menu window:
+
+- macOS: `capture_macos_window.swift PID PNG --menu` selects the process's one
+  on-screen window at the pop-up menu level (`kCGPopUpMenuWindowLevel`, 101)
+  and waits for stable bounds. On macOS 26, `screencapture -l` with that
+  window's number returns the document window's image, so the helper captures
+  the menu's own screen region with `screencapture -R`; the menu is the
+  topmost window there. `xtask` requires the image to match those bounds at a
+  whole-number scale.
+- Windows: `capture_windows_menu.ps1 -AppProcessId PID -Output PNG` waits for
+  the process's one visible `#32768` menu window with stable bounds and reads
+  its items through UI Automation. It copies the menu from the desktop when
+  nine sampled points show the menu itself. When another window covers it, as
+  a system surface does on the hosted ARM64 runner, it renders the menu's own
+  content with `PrintWindow(PW_RENDERFULLCONTENT)` and records the covering
+  window's class in `occlusion_check`. `xtask` requires the same item titles, in order, as the
+  application's ready record.
+
+Neither helper sends input. The application closes the menu itself: its shell
+polls for the scene's `.continue` file while the menu is open, then calls
+`cancelTracking` on macOS or `EndMenu` on Windows.
+
 ### Windows and Linux native dialog observers
 
 `xtask` invokes the platform helper with the launched ArcForge PID, the exact
@@ -343,7 +372,7 @@ separately from a file chooser:
   child windows. The helper reads them through UI Automation and requires
   exactly **Save**, **Don't Save** and **Cancel**, left to right, whose
   automation IDs carry the control IDs 100, 101 and 2: the custom buttons of
-  `arcforge-platform-windows` and the system Cancel button (`IDCANCEL`). The
+  `arcforge-platform-windows`, with Cancel last under the `IDCANCEL` ID. The
   dialog must have a `DirectUIHWND` child, the buttons must belong to the
   ArcForge process, and each automation ID must be `CommandButton_` followed
   by the control ID. A failed check lists every button UI Automation

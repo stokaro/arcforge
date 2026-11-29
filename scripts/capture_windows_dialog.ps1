@@ -146,8 +146,8 @@ namespace ArcForge.Capture
         }
 
         // arcforge-platform-windows creates the document alert with
-        // TaskDialogIndirect: custom buttons from ID 100, then the system
-        // Cancel button (IDCANCEL), left to right.
+        // TaskDialogIndirect: custom buttons from ID 100, then Cancel with
+        // the IDCANCEL ID, left to right.
         private static readonly string[] AlertLabels = { "Save", "Don't Save", "Cancel" };
         private static readonly int[] AlertIds = { 100, 101, 2 };
 
@@ -629,7 +629,7 @@ namespace ArcForge.Capture
                         DialogBackend = dialog.TaskDialog ? "TaskDialogIndirect" : "IFileSaveDialog",
                         ButtonLabels = dialog.ButtonLabels, ButtonIds = dialog.ButtonIds,
                         ButtonAutomationIds = dialog.ButtonAutomationIds,
-                        Cancellation = dialog.TaskDialog ? "TDM_CLICK_BUTTON (verified system Cancel button 2)" : "WM_COMMAND/IDCANCEL (verified native Cancel button)"
+                        Cancellation = dialog.TaskDialog ? "TDM_CLICK_BUTTON (verified Cancel button 2)" : "WM_COMMAND/IDCANCEL (verified native Cancel button)"
                     };
                 }
             }

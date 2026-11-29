@@ -1,26 +1,29 @@
 //! Audited AppKit ABI/target-action boundary. See ../README.md.
 
-use std::cell::{OnceCell, RefCell};
+use std::cell::{Cell, OnceCell, RefCell};
 use std::collections::VecDeque;
 
 use objc2::rc::Retained;
 use objc2::runtime::{AnyObject, ProtocolObject, Sel};
 use objc2::{DefinedClass, MainThreadOnly, define_class, msg_send, sel};
 use objc2_app_kit::{
-    NSApplication, NSEventModifierFlags, NSImage, NSMenu, NSMenuItem, NSMenuToolbarItem,
-    NSSearchField, NSSearchToolbarItem, NSToolbar, NSToolbarDelegate, NSToolbarDisplayMode,
-    NSToolbarFlexibleSpaceItemIdentifier, NSToolbarItem, NSToolbarItemGroup,
-    NSToolbarItemGroupControlRepresentation, NSToolbarItemIdentifier, NSWindow,
+    NSApplication, NSControlStateValueOn, NSEventModifierFlags, NSImage, NSMenu, NSMenuItem,
+    NSMenuToolbarItem, NSSearchField, NSSearchToolbarItem, NSToolbar, NSToolbarDelegate,
+    NSToolbarDisplayMode, NSToolbarFlexibleSpaceItemIdentifier, NSToolbarItem, NSToolbarItemGroup,
+    NSToolbarItemGroupControlRepresentation, NSToolbarItemIdentifier, NSView, NSWindow,
     NSWindowTitleVisibility, NSWindowToolbarStyle,
 };
 #[cfg(feature = "native-capture")]
 use objc2_app_kit::{NSOpenPanel, NSSavePanel};
-use objc2_foundation::{MainThreadMarker, NSArray, NSObject, NSObjectProtocol, NSString};
+use objc2_foundation::{
+    MainThreadMarker, NSArray, NSObject, NSObjectProtocol, NSPoint, NSRunLoop,
+    NSRunLoopCommonModes, NSString, NSTimer,
+};
 use raw_window_handle::{HasWindowHandle, RawWindowHandle};
 
 #[cfg(feature = "native-capture")]
 use crate::{AlertSheetInfo, FilePanelInfo};
-use crate::{AttachError, Command, State};
+use crate::{AttachError, Command, MenuItem, State};
 
 const SIDEBAR: &str = "org.stokaro.arcforge.sidebar";
 const ARCHIVE_GROUP: &str = "org.stokaro.arcforge.archive";
@@ -234,6 +237,16 @@ struct TargetIvars {
     wake: Box<dyn Fn()>,
     toolbar: OnceCell<Retained<NSToolbar>>,
     menu_items: RefCell<Vec<(Action, Retained<NSMenuItem>)>>,
+    /// A context menu waiting to open outside winit's event handler, with
+    /// its location in the view.
+    pending_menu: RefCell<Option<PendingMenu>>,
+    /// The context menu is tracking; its chosen item's tag.
+    menu_open: Cell<bool>,
+    menu_choice: Cell<Option<isize>>,
+    /// The tracking menu and its dismiss check, polled by a timer that runs
+    /// in the tracking run loop mode too.
+    tracking_menu: RefCell<Option<Retained<NSMenu>>>,
+    menu_dismiss: RefCell<Option<Box<dyn Fn() -> bool>>>,
 }
 
 define_class!(
@@ -305,6 +318,81 @@ define_class!(
             self.perform(action);
         }
 
+        // SAFETY: Installed only on the context menu items built in
+        // `show_context_menu`, whose sender is an NSMenuItem.
+        #[unsafe(method(runContextMenuItem:))]
+        fn context_menu_item(&self, sender: &NSMenuItem) {
+            let tag = sender.tag();
+            if self.ivars().menu_open.get() {
+                self.ivars().menu_choice.set(Some(tag));
+            } else {
+                self.enqueue(Command::ContextMenuChoice(usize::try_from(tag).ok()));
+            }
+        }
+
+        // SAFETY: Sent by performSelector:withObject:afterDelay: below with a
+        // nil object.
+        #[unsafe(method(showPendingContextMenu:))]
+        fn show_pending_context_menu(&self, _object: Option<&AnyObject>) {
+            let Some((menu, point, view)) = self.ivars().pending_menu.borrow_mut().take() else {
+                return;
+            };
+            self.ivars().menu_choice.set(None);
+            self.ivars().menu_open.set(true);
+            let poll = self.ivars().menu_dismiss.borrow().is_some().then(|| {
+                *self.ivars().tracking_menu.borrow_mut() = Some(menu.clone());
+                // SAFETY: pollContextMenuDismiss: is the one-object method
+                // below; the timer retains this target until invalidated.
+                let timer = unsafe {
+                    NSTimer::timerWithTimeInterval_target_selector_userInfo_repeats(
+                        0.05,
+                        self,
+                        sel!(pollContextMenuDismiss:),
+                        None,
+                        true,
+                    )
+                };
+                // SAFETY: The common modes include the event tracking mode
+                // the menu runs in; NSRunLoopCommonModes is a constant.
+                unsafe {
+                    NSRunLoop::currentRunLoop().addTimer_forMode(&timer, NSRunLoopCommonModes)
+                };
+                timer
+            });
+            // Tracking runs a nested run loop. It starts from the run loop,
+            // not from inside winit's event handler, so the window keeps
+            // drawing and winit's handler is never entered twice.
+            let selected = menu.popUpMenuPositioningItem_atLocation_inView(None, point, Some(&view));
+            if let Some(timer) = poll {
+                timer.invalidate();
+            }
+            self.ivars().tracking_menu.borrow_mut().take();
+            self.ivars().menu_dismiss.borrow_mut().take();
+            self.ivars().menu_open.set(false);
+            let choice = self.ivars().menu_choice.take();
+            // A selection whose action has not arrived yet reports itself.
+            if choice.is_some() || !selected {
+                self.enqueue(Command::ContextMenuChoice(
+                    choice.and_then(|tag| usize::try_from(tag).ok()),
+                ));
+            }
+        }
+
+        // SAFETY: Sent by the repeating NSTimer above with itself as the
+        // object.
+        #[unsafe(method(pollContextMenuDismiss:))]
+        fn poll_context_menu_dismiss(&self, _timer: Option<&AnyObject>) {
+            let close = self
+                .ivars()
+                .menu_dismiss
+                .borrow()
+                .as_ref()
+                .is_some_and(|dismiss| dismiss());
+            if close && let Some(menu) = self.ivars().tracking_menu.borrow().as_ref() {
+                menu.cancelTracking();
+            }
+        }
+
         // SAFETY: Installed only on our NSSearchField target-action below.
         #[unsafe(method(searchChanged:))]
         fn search_changed(&self, sender: &NSSearchField) {
@@ -323,6 +411,11 @@ impl ShellTarget {
             wake: Box::new(wake),
             toolbar: OnceCell::new(),
             menu_items: RefCell::new(Vec::new()),
+            pending_menu: RefCell::new(None),
+            menu_open: Cell::new(false),
+            menu_choice: Cell::new(None),
+            tracking_menu: RefCell::new(None),
+            menu_dismiss: RefCell::new(None),
         });
         // SAFETY: NSObject.init has this exact signature; ivars are initialized
         // before the superclass initializer can expose the object to AppKit.
@@ -800,6 +893,9 @@ fn update_toolbar_item(item: &NSToolbarItem, state: &State) {
     }
 }
 
+/// A context menu, the point it opens at, and the view the point is in.
+type PendingMenu = (Retained<NSMenu>, NSPoint, Retained<NSView>);
+
 /// Owns the exact desktop window's native presentation. Main-thread-only by its
 /// retained AppKit objects; construction never dereferences a raw handle.
 pub struct NativeShell {
@@ -881,6 +977,77 @@ impl NativeShell {
         };
         shell.update(&State::default());
         Ok(shell)
+    }
+
+    /// Open a context menu at `location`, in window content points from the
+    /// top left. The menu opens once the current event has been handled;
+    /// the choice arrives as `Command::ContextMenuChoice`. `dismiss` is
+    /// polled about every 50 ms while the menu is open and closes it as
+    /// dismissed once it returns true; the capture harness uses it.
+    pub fn show_context_menu(
+        &self,
+        items: &[MenuItem],
+        location: (f64, f64),
+        dismiss: Option<Box<dyn Fn() -> bool>>,
+    ) {
+        let mtm = self.target.mtm();
+        let Some(view) = self.window.contentView() else {
+            self.target.enqueue(Command::ContextMenuChoice(None));
+            return;
+        };
+        let menu = NSMenu::initWithTitle(NSMenu::alloc(mtm), &NSString::from_str(""));
+        // Items carry the workspace's state; AppKit must not re-validate
+        // them through the responder chain.
+        menu.setAutoenablesItems(false);
+        for (index, item) in items.iter().enumerate() {
+            match item {
+                MenuItem::Separator => menu.addItem(&NSMenuItem::separatorItem(mtm)),
+                MenuItem::Item {
+                    title,
+                    enabled,
+                    checked,
+                } => {
+                    // SAFETY: runContextMenuItem: is the ShellTarget method
+                    // above, taking this NSMenuItem as its sender.
+                    let native = unsafe {
+                        NSMenuItem::initWithTitle_action_keyEquivalent(
+                            NSMenuItem::alloc(mtm),
+                            &NSString::from_str(title),
+                            Some(sel!(runContextMenuItem:)),
+                            &NSString::from_str(""),
+                        )
+                    };
+                    native.setTag(isize::try_from(index).unwrap_or(isize::MAX));
+                    native.setEnabled(*enabled);
+                    if *checked {
+                        native.setState(NSControlStateValueOn);
+                    }
+                    // SAFETY: The retained ShellTarget implements the action.
+                    unsafe { native.setTarget(Some(&*self.target)) };
+                    menu.addItem(&native);
+                }
+            }
+        }
+        let bounds = view.bounds();
+        let y = if view.isFlipped() {
+            location.1
+        } else {
+            bounds.size.height - location.1
+        };
+        *self.target.ivars().pending_menu.borrow_mut() =
+            Some((menu, NSPoint::new(location.0, y), view));
+        *self.target.ivars().menu_dismiss.borrow_mut() = dismiss;
+        // SAFETY: performSelector:withObject:afterDelay: takes a selector of
+        // a one-object method, an optional object and a delay in seconds.
+        // ShellTarget implements showPendingContextMenu: above.
+        let _: () = unsafe {
+            msg_send![
+                &*self.target,
+                performSelector: sel!(showPendingContextMenu:),
+                withObject: std::ptr::null::<AnyObject>(),
+                afterDelay: 0.0f64
+            ]
+        };
     }
 
     pub fn drain_commands(&self) -> Vec<Command> {

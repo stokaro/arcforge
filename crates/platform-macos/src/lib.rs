@@ -54,6 +54,22 @@ pub enum Command {
     Copy,
     Paste,
     CancelOperation,
+    /// The item chosen in the menu from `NativeShell::show_context_menu`, by
+    /// its index, or None when the menu was dismissed.
+    ContextMenuChoice(Option<usize>),
+}
+
+/// A line of a context menu that AppKit shows.
+#[derive(Clone, Debug, Eq, PartialEq)]
+pub enum MenuItem {
+    /// Context menus carry no key equivalents: the menu bar lists the
+    /// shortcuts, as the Human Interface Guidelines ask.
+    Item {
+        title: String,
+        enabled: bool,
+        checked: bool,
+    },
+    Separator,
 }
 
 /// Presentation state obtained from the workspace, never inferred by AppKit.

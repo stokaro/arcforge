@@ -26,7 +26,7 @@ pub struct AlertAction {
 
 /// A document alert described without a toolkit, for a shell that shows it
 /// with the platform's own dialog. Every alert also has Cancel, which the
-/// shell adds in the platform's place and language; Escape chooses it.
+/// shell adds in the platform's place; Escape chooses it.
 #[derive(Clone, Debug, Eq, PartialEq)]
 pub struct NativeAlert {
     /// The question, such as "Do you want to save the changes you made to
@@ -34,7 +34,8 @@ pub struct NativeAlert {
     pub question: String,
     /// What happens otherwise.
     pub detail: &'static str,
-    /// The buttons before Cancel; the first is the default.
+    /// The buttons before Cancel. The first is the default, unless the
+    /// choice loses data: then Cancel is, so Return keeps the document.
     pub actions: Vec<AlertAction>,
     /// The choice loses changes, so the platform may show a warning icon.
     pub loses_data: bool,

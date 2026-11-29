@@ -65,6 +65,7 @@ pub enum Scene {
     ExtractConflicts,
     StagedCopies,
     StagedChanges,
+    BackgroundMenu,
     Empty,
     #[cfg(target_os = "macos")]
     OpenPanel,
@@ -109,6 +110,7 @@ impl Scene {
         Self::ExtractConflicts,
         Self::StagedCopies,
         Self::StagedChanges,
+        Self::BackgroundMenu,
         Self::Empty,
         #[cfg(target_os = "macos")]
         Self::OpenPanel,
@@ -153,6 +155,7 @@ impl Scene {
             Self::ExtractConflicts => "36-extract-conflicts",
             Self::StagedCopies => "37-staged-copies",
             Self::StagedChanges => "38-staged-changes",
+            Self::BackgroundMenu => "39-background-context-menu",
             Self::Empty => "03-empty-window",
             #[cfg(target_os = "macos")]
             Self::OpenPanel => "04-open-panel",
@@ -198,6 +201,7 @@ pub enum ReadyScene {
     Extraction(ReadyExtraction),
     Copies(ReadyCopies),
     StagedChanges(ReadyStagedChanges),
+    BackgroundMenu(ReadyContextMenu),
     Listing {
         snapshot_id: String,
         scope: ListingScope,
@@ -273,6 +277,18 @@ pub struct ReadyStagedChanges {
     pub showing_changes: bool,
     pub rows: Vec<ReadyChangeRow>,
     pub dirty: bool,
+    pub status: String,
+    pub error: Option<String>,
+}
+
+/// An open context menu: handed to the platform or drawn, with its item
+/// titles and "-" for each separator.
+#[derive(Clone, Debug, Eq, PartialEq)]
+pub struct ReadyContextMenu {
+    pub snapshot_id: String,
+    pub native: bool,
+    pub items: Vec<String>,
+    pub selection_count: usize,
     pub status: String,
     pub error: Option<String>,
 }
@@ -410,6 +426,10 @@ pub struct ReadyPreview {
     pub image_size: Option<[usize; 2]>,
     pub opened_copy_bytes: Option<usize>,
     pub entry_menu_open: bool,
+    /// The open row menu was handed to the platform instead of drawn.
+    pub entry_menu_native: bool,
+    /// The open row menu's item titles, with "-" for each separator.
+    pub entry_menu_items: Vec<String>,
 }
 
 impl ArchiveWorkspace {
@@ -423,6 +443,84 @@ impl ArchiveWorkspace {
     }
     pub fn capture_entry_menu_position(&self) -> Option<egui::Pos2> {
         self.capture_entry_menu.map(|(position, _)| position)
+    }
+
+    /// No job or edit is running, so input reaches the list.
+    pub fn capture_idle(&self) -> bool {
+        self.workspace_idle() && self.current.is_none()
+    }
+
+    /// A point in the empty part of the list, below the rows.
+    pub fn capture_background_menu_position(&self) -> Option<egui::Pos2> {
+        let list = self.list_rect?;
+        let point = list.left_bottom() + egui::vec2(list.width() / 3.0, -48.0);
+        let below_rows = self
+            .capture_rows
+            .last()
+            .is_none_or(|(_, row)| row.bottom() < point.y);
+        below_rows.then_some(point)
+    }
+
+    /// Close a drawn context menu after its scene; a native menu closes
+    /// through the shell's dismiss check.
+    pub fn capture_close_context_menu(&mut self) {
+        self.drawn_menu = None;
+    }
+
+    /// The open context menu's item titles, "-" for each separator, and
+    /// whether the platform shows it.
+    fn capture_open_menu(&self) -> Option<(bool, Vec<String>)> {
+        let (native, menu) = if self.native_context_menus {
+            (true, self.context_menu.as_ref().filter(|menu| menu.shown)?)
+        } else {
+            (false, self.drawn_menu.as_ref()?)
+        };
+        let items = menu
+            .menu
+            .entries
+            .iter()
+            .map(|entry| match entry {
+                super::MenuEntry::Item { title, .. } => (*title).to_owned(),
+                super::MenuEntry::Separator => "-".to_owned(),
+            })
+            .collect();
+        Some((native, items))
+    }
+
+    /// Scene 39 right-clicks the empty part of the list, which clears the
+    /// selection and opens the menu for the open folder.
+    fn prepare_background_menu_capture(
+        &mut self,
+        context: &egui::Context,
+    ) -> Result<Option<ReadyScene>, String> {
+        if let Some(error) = &self.error {
+            return Err(format!("{}: {error}", Scene::BackgroundMenu.name()));
+        }
+        let document = self
+            .document
+            .clone()
+            .ok_or("background menu capture lost its archive")?;
+        let Some((native, items)) = self.capture_open_menu() else {
+            return Ok(None);
+        };
+        if !native {
+            let visible_since = egui::AreaState::load(context, super::row_menu::drawn_menu_id())
+                .and_then(|area| area.last_became_visible_at);
+            let now = context.input(|input| input.time);
+            if visible_since
+                .is_none_or(|time| now - time < f64::from(context.global_style().animation_time))
+            {
+                return Ok(None);
+            }
+        }
+        Ok(Some(ReadyScene::BackgroundMenu(ReadyContextMenu {
+            snapshot_id: document.snapshot.id.clone(),
+            native,
+            items,
+            selection_count: self.selection_count(),
+            status: self.status.clone(),
+            error: self.error.clone(),
+        })))
     }
 
     pub fn capture_rename_active(&self) -> bool {
@@ -529,6 +627,7 @@ impl ArchiveWorkspace {
             Scene::NewFolder => return self.prepare_new_folder_capture(context),
             Scene::StagedCopies => return self.prepare_copies_capture(context),
             Scene::StagedChanges => return self.prepare_staged_changes_capture(context),
+            Scene::BackgroundMenu => return self.prepare_background_menu_capture(context),
             Scene::ExtractOptions | Scene::ExtractConflicts => {
                 return self.prepare_extraction_capture(scene, context);
             }
@@ -679,7 +778,13 @@ impl ArchiveWorkspace {
             let visible_since =
                 egui::AreaState::load(context, id).and_then(|area| area.last_became_visible_at);
             let now = context.input(|input| input.time);
-            if !egui::Popup::is_id_open(context, id)
+            if self.native_context_menus {
+                // The shell opens the menu after this frame; the observer
+                // waits for the platform's menu window itself.
+                if !self.context_menu.as_ref().is_some_and(|menu| menu.shown) {
+                    return Ok(None);
+                }
+            } else if !self.drawn_menu_open()
                 || visible_since.is_none_or(|time| {
                     now - time < f64::from(context.global_style().animation_time)
                 })
@@ -687,6 +792,24 @@ impl ArchiveWorkspace {
                 return Ok(None);
             }
         }
+        let open_menu = if self.native_context_menus {
+            self.context_menu.as_ref()
+        } else {
+            self.drawn_menu.as_ref()
+        };
+        let entry_menu_items = open_menu
+            .filter(|_| entry_menu_open)
+            .map(|menu| {
+                menu.menu
+                    .entries
+                    .iter()
+                    .map(|entry| match entry {
+                        super::MenuEntry::Item { title, .. } => (*title).to_owned(),
+                        super::MenuEntry::Separator => "-".to_owned(),
+                    })
+                    .collect()
+            })
+            .unwrap_or_default();
         let opened_copy_bytes = if scene == Scene::OpenFile {
             // Repeated opens must create independent copies that survive until
             // application exit. The capture parent observes both on disk.
@@ -719,6 +842,8 @@ impl ArchiveWorkspace {
             image_size,
             opened_copy_bytes,
             entry_menu_open,
+            entry_menu_native: entry_menu_open && self.native_context_menus,
+            entry_menu_items,
         })))
     }
 

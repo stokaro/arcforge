@@ -12,6 +12,7 @@ use sha2::{Digest, Sha256};
 use crate::{Options, Result};
 
 mod native_dialog;
+mod native_menu;
 
 const SCENES: &[(&str, Option<&str>)] = &[
     ("01-text-preview", Some("Documents/Guide.txt")),
@@ -51,6 +52,7 @@ const SCENES: &[(&str, Option<&str>)] = &[
     ("36-extract-conflicts", None),
     ("37-staged-copies", None),
     ("38-staged-changes", None),
+    ("39-background-context-menu", None),
     ("03-empty-window", None),
     #[cfg(target_os = "macos")]
     ("04-open-panel", None),
@@ -468,6 +470,18 @@ fn capture(
                     .and_then(|id| u32::try_from(id).ok());
                 recorded["native_window"] =
                     capture_mac_window(&mac_helper, directory, scene, child.0.id(), window_id);
+                if let Some(menu_scene) = native_menu::menu_scene(scene)
+                    && let Some(menu) = native_menu::capture(
+                        root,
+                        &mac_helper,
+                        directory,
+                        menu_scene,
+                        child.0.id(),
+                        &observed,
+                    )?
+                {
+                    recorded["native_menu"] = menu;
+                }
             }
             captured.push(recorded);
             // The application advances only after the exact scene's native
@@ -851,6 +865,16 @@ fn validate_scene(
         validate_copies_state(value)?;
     } else if scene == "38-staged-changes" {
         validate_staged_changes_state(value)?;
+    } else if scene == "39-background-context-menu" {
+        // A right-click on the empty part of the list clears the selection;
+        // native_menu checks the menu itself.
+        if value["archive_open"] != true
+            || value["selection_count"] != 0
+            || value["background_context_menu"].is_null()
+            || !value["workspace_error"].is_null()
+        {
+            return Err("the empty-area menu did not open on a cleared selection".into());
+        }
     } else if scene == "15-listing-exported" {
         validate_listing_state(value, true)?;
     } else if scene != "03-empty-window"
@@ -2165,6 +2189,31 @@ mod tests {
                 validate_scene(&invalid, "37-staged-copies", None, [1280, 800]).is_err(),
                 "{key}"
             );
+        }
+    }
+
+    #[test]
+    fn the_empty_area_menu_scene_requires_a_cleared_selection_and_its_menu() {
+        let mut menu = scene();
+        menu["scene"] = json!("39-background-context-menu");
+        menu["archive_open"] = json!(true);
+        menu["snapshot_id"] = json!("demo");
+        menu["selection_count"] = json!(0);
+        menu["workspace_error"] = json!(null);
+        menu["background_context_menu"] = json!({"presentation": "drawn", "items": ["New Folder"]});
+        let valid = |value: &Value| {
+            validate_scene(value, "39-background-context-menu", None, [1280, 800]).is_ok()
+        };
+        assert!(valid(&menu));
+        for (key, value) in [
+            ("selection_count", json!(1)),
+            ("archive_open", json!(false)),
+            ("background_context_menu", json!(null)),
+            ("workspace_error", json!("failed")),
+        ] {
+            let mut invalid = menu.clone();
+            invalid[key] = value;
+            assert!(!valid(&invalid), "{key}");
         }
     }
 

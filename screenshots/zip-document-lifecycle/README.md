@@ -30,7 +30,7 @@ On Windows the alert is a TaskDialog owned by the ArcForge window, laid out
 as Notepad asks about unsaved changes: the caption "ArcForge", the question
 as the main instruction, the consequence below it, no icon, and Save, Don't
 Save and Cancel with Save as the default. The harness read the three buttons
-through UI Automation (control IDs 100, 101 and the system Cancel button 2),
+through UI Automation (control IDs 100, 101 and 2, the `IDCANCEL` button),
 captured the dialog with its frame and pressed Cancel with
 `TDM_CLICK_BUTTON`.
 

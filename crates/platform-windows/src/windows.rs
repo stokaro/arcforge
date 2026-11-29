@@ -1,4 +1,5 @@
-//! The audited Win32 boundary: one `TaskDialogIndirect` call.
+//! The audited Win32 boundary: the `TaskDialogIndirect` call, the popup
+//! menu calls and the thread timers that start and close the menu.
 //!
 //! Every pointer in the configuration refers to a UTF-16 buffer or button
 //! array owned by this function's stack frame, which outlives the call.
@@ -7,13 +8,89 @@
 use windows_sys::Win32::Foundation::HWND;
 use windows_sys::Win32::UI::Controls::{
     TASKDIALOG_BUTTON, TASKDIALOGCONFIG, TASKDIALOGCONFIG_0, TASKDIALOGCONFIG_1, TD_WARNING_ICON,
-    TDCBF_CANCEL_BUTTON, TDF_ALLOW_DIALOG_CANCELLATION, TDF_POSITION_RELATIVE_TO_WINDOW,
-    TaskDialogIndirect,
+    TDF_ALLOW_DIALOG_CANCELLATION, TDF_POSITION_RELATIVE_TO_WINDOW, TaskDialogIndirect,
 };
 use windows_sys::Win32::UI::WindowsAndMessaging::IDCANCEL;
 use windows_sys::core::BOOL;
 
-use super::{Alert, Answer, OwnerWindow};
+use windows_sys::Win32::Foundation::POINT;
+use windows_sys::Win32::Graphics::Gdi::ClientToScreen;
+use windows_sys::Win32::UI::WindowsAndMessaging::{
+    AppendMenuW, CreatePopupMenu, DestroyMenu, EndMenu, KillTimer, MF_CHECKED, MF_GRAYED,
+    MF_SEPARATOR, MF_STRING, SetTimer, TPM_NONOTIFY, TPM_RETURNCMD, TPM_RIGHTBUTTON,
+    TrackPopupMenuEx,
+};
+
+use std::cell::RefCell;
+
+use super::{Alert, Answer, MenuItem, MenuRequest, OwnerWindow, menu_texts};
+
+thread_local! {
+    /// The menu waiting for its start timer.
+    static PENDING_MENU: RefCell<Option<MenuRequest>> = const { RefCell::new(None) };
+    /// The open menu's dismiss check.
+    static DISMISS_MENU: RefCell<Option<Box<dyn Fn() -> bool>>> = const { RefCell::new(None) };
+}
+
+/// How often an open menu's dismiss check runs, in milliseconds.
+const DISMISS_POLL_MS: u32 = 50;
+
+pub(super) fn open_menu(request: MenuRequest) {
+    let replaced = PENDING_MENU.with(|pending| pending.borrow_mut().replace(request));
+    if let Some(replaced) = replaced {
+        // Its timer is still due and opens the newer request.
+        (replaced.done)(None);
+        return;
+    }
+    // SAFETY: A thread timer: no window, a new ID chosen by the system, and
+    // a callback defined below. The thread's message loop dispatches it.
+    let timer = unsafe { SetTimer(std::ptr::null_mut(), 0, 0, Some(open_pending_menu)) };
+    if timer == 0
+        && let Some(request) = PENDING_MENU.with(|pending| pending.borrow_mut().take())
+    {
+        (request.done)(None);
+    }
+}
+
+/// The start timer: a one-shot that opens the pending menu.
+unsafe extern "system" fn open_pending_menu(_: HWND, _: u32, timer: usize, _: u32) {
+    // SAFETY: `timer` is this thread timer's own ID.
+    unsafe { KillTimer(std::ptr::null_mut(), timer) };
+    let Some(request) = PENDING_MENU.with(|pending| pending.borrow_mut().take()) else {
+        return;
+    };
+    let poll = request.dismiss.map(|dismiss| {
+        DISMISS_MENU.with(|slot| *slot.borrow_mut() = Some(dismiss));
+        // SAFETY: As in `open_menu`; the menu's modal loop dispatches it.
+        unsafe {
+            SetTimer(
+                std::ptr::null_mut(),
+                0,
+                DISMISS_POLL_MS,
+                Some(poll_menu_dismiss),
+            )
+        }
+    });
+    let choice = show_menu(request.owner, &request.items, request.point);
+    if let Some(poll) = poll {
+        if poll != 0 {
+            // SAFETY: `poll` is the dismiss timer created above.
+            unsafe { KillTimer(std::ptr::null_mut(), poll) };
+        }
+        DISMISS_MENU.with(|slot| slot.borrow_mut().take());
+    }
+    (request.done)(choice);
+}
+
+/// The dismiss timer: closes the open menu once its check says so.
+unsafe extern "system" fn poll_menu_dismiss(_: HWND, _: u32, _: usize, _: u32) {
+    let close = DISMISS_MENU.with(|slot| slot.borrow().as_ref().is_some_and(|dismiss| dismiss()));
+    if close {
+        // SAFETY: EndMenu closes the calling thread's active menu, the one
+        // `show_menu` tracks; it takes no arguments.
+        unsafe { EndMenu() };
+    }
+}
 
 /// Custom button IDs start above the predefined `IDOK`..`IDCONTINUE` range.
 const FIRST_BUTTON: i32 = 100;
@@ -27,19 +104,27 @@ pub(super) fn show_alert(alert: &Alert, owner: Option<OwnerWindow>) -> Answer {
     let instruction = wide(&alert.instruction);
     let content = wide(&alert.content);
     let labels: Vec<Vec<u16>> = alert.buttons.iter().map(|label| wide(label)).collect();
-    let Ok(count) = u32::try_from(labels.len()) else {
+    let cancel = wide(&alert.cancel);
+    let Ok(count) = u32::try_from(labels.len() + 1) else {
         return Answer::Unavailable("too many alert buttons".into());
     };
+    // Cancel is a custom button with the IDCANCEL ID, after the others as
+    // Windows places it, so its label is in the alert's language.
     let buttons: Vec<TASKDIALOG_BUTTON> = labels
         .iter()
         .zip(FIRST_BUTTON..)
+        .chain(std::iter::once((&cancel, IDCANCEL)))
         .map(|(label, id)| TASKDIALOG_BUTTON {
             nButtonID: id,
             pszButtonText: label.as_ptr(),
         })
         .collect();
-    let Ok(default) = i32::try_from(alert.default_button) else {
-        return Answer::Unavailable("invalid default button".into());
+    let default = match alert.default_button {
+        None => IDCANCEL,
+        Some(index) => match i32::try_from(index) {
+            Ok(index) => FIRST_BUTTON + index,
+            Err(_) => return Answer::Unavailable("invalid default button".into()),
+        },
     };
     let config = TASKDIALOGCONFIG {
         cbSize: std::mem::size_of::<TASKDIALOGCONFIG>() as u32,
@@ -48,9 +133,7 @@ pub(super) fn show_alert(alert: &Alert, owner: Option<OwnerWindow>) -> Answer {
         // Escape and the close box report IDCANCEL; the dialog is centered
         // on its owner rather than on the monitor.
         dwFlags: TDF_ALLOW_DIALOG_CANCELLATION | TDF_POSITION_RELATIVE_TO_WINDOW,
-        // The system Cancel button, labeled in the user's language and
-        // placed after the custom buttons, as Windows places it.
-        dwCommonButtons: TDCBF_CANCEL_BUTTON,
+        dwCommonButtons: 0,
         pszWindowTitle: caption.as_ptr(),
         Anonymous1: TASKDIALOGCONFIG_0 {
             pszMainIcon: if alert.warning {
@@ -63,7 +146,7 @@ pub(super) fn show_alert(alert: &Alert, owner: Option<OwnerWindow>) -> Answer {
         pszContent: content.as_ptr(),
         cButtons: count,
         pButtons: buttons.as_ptr(),
-        nDefaultButton: FIRST_BUTTON + default,
+        nDefaultButton: default,
         cRadioButtons: 0,
         pRadioButtons: std::ptr::null(),
         nDefaultRadioButton: 0,
@@ -98,4 +181,69 @@ pub(super) fn show_alert(alert: &Alert, owner: Option<OwnerWindow>) -> Answer {
             _ => Answer::Cancel,
         },
     }
+}
+
+/// Build a popup menu, track it, and destroy it. Item IDs are the index plus
+/// one, since 0 means that nothing was chosen.
+fn show_menu(owner: OwnerWindow, items: &[MenuItem], point: (i32, i32)) -> Option<usize> {
+    let hwnd = owner as HWND;
+    let texts: Vec<Option<Vec<u16>>> = menu_texts(items)
+        .into_iter()
+        .map(|text| text.map(|text| wide(&text)))
+        .collect();
+    // SAFETY: CreatePopupMenu takes no arguments and returns a menu handle,
+    // null on failure.
+    let menu = unsafe { CreatePopupMenu() };
+    if menu.is_null() {
+        return None;
+    }
+    for (index, (item, text)) in items.iter().zip(&texts).enumerate() {
+        let (flags, text) = match (item, text) {
+            (
+                MenuItem::Item {
+                    enabled, checked, ..
+                },
+                Some(text),
+            ) => {
+                let mut flags = MF_STRING;
+                if !enabled {
+                    flags |= MF_GRAYED;
+                }
+                if *checked {
+                    flags |= MF_CHECKED;
+                }
+                (flags, text.as_ptr())
+            }
+            _ => (MF_SEPARATOR, std::ptr::null()),
+        };
+        // SAFETY: `menu` is the live menu created above; `text` is null for
+        // a separator or a NUL-terminated buffer in `texts`, which outlives
+        // the call. AppendMenuW copies the string.
+        unsafe { AppendMenuW(menu, flags, index + 1, text) };
+    }
+    let mut screen = POINT {
+        x: point.0,
+        y: point.1,
+    };
+    // SAFETY: `hwnd` is the app's own window; `screen` is a local POINT.
+    unsafe { ClientToScreen(hwnd, &mut screen) };
+    // SAFETY: `menu` is live and owned here, `hwnd` is the calling thread's
+    // window, and TPMPARAMS is optional. With TPM_RETURNCMD the result is
+    // the chosen ID, or 0; TPM_NONOTIFY sends no WM_COMMAND to the window.
+    let chosen = unsafe {
+        TrackPopupMenuEx(
+            menu,
+            TPM_RETURNCMD | TPM_RIGHTBUTTON | TPM_NONOTIFY,
+            screen.x,
+            screen.y,
+            hwnd,
+            std::ptr::null(),
+        )
+    };
+    // SAFETY: The menu was created above and is not attached to a window.
+    unsafe { DestroyMenu(menu) };
+    usize::try_from(chosen)
+        .ok()
+        .and_then(|id| id.checked_sub(1))
+        .filter(|index| *index < items.len())
 }

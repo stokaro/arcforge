@@ -48,14 +48,39 @@ pub(crate) fn run(options: Options) -> ExitCode {
                 .directory
                 .join("filename-preferences")
                 .join("filename-decisions.json");
-            let capture = Session::new(options.directory, context.egui_ctx.clone(), app_outcome)?;
+            // The observer has captured a native menu once it acknowledges
+            // the scene that opened it; the menu then closes as dismissed.
+            // The check is bound to that scene, so an acknowledgement left
+            // from an earlier scene does not close a later menu.
+            let current_scene = std::rc::Rc::new(std::cell::Cell::new(0));
+            let mut native_shell = crate::platform::NativeShell::default();
+            native_shell.set_context_menu_dismiss({
+                let current_scene = std::rc::Rc::clone(&current_scene);
+                let directory = options.directory.clone();
+                std::rc::Rc::new(move || -> Box<dyn Fn() -> bool> {
+                    let acknowledged = Scene::ALL
+                        .get(current_scene.get())
+                        .map(|scene| directory.join(format!("{}.continue", scene.name())));
+                    Box::new(move || {
+                        acknowledged
+                            .as_ref()
+                            .is_some_and(|path| path.try_exists().unwrap_or(false))
+                    })
+                })
+            });
+            let capture = Session::new(
+                options.directory,
+                context.egui_ctx.clone(),
+                app_outcome,
+                current_scene,
+            )?;
             let mut workspace = arcforge_ui_egui::ArchiveWorkspace::new(Some(options.archive));
             crate::platform::install_alerts(&mut workspace);
             workspace.capture_filename_preferences(preferences);
             Ok(Box::new(super::DesktopApp {
                 workspace,
+                native_shell,
                 capture: Some(capture),
-                ..Default::default()
             }))
         }),
     );
@@ -99,6 +124,8 @@ enum Phase {
 pub(crate) struct Session {
     started: Instant,
     scene_index: usize,
+    /// The scene index shared with the native shell's menu dismiss check.
+    current_scene: std::rc::Rc<std::cell::Cell<usize>>,
     phase: Phase,
     events: Receiver<Event>,
     event_sender: SyncSender<Event>,
@@ -110,6 +137,7 @@ pub(crate) struct Session {
     alert_to_cancel: Option<u32>,
     saved_copy: PathBuf,
     entry_menu_click_sent: bool,
+    background_menu_click_sent: bool,
     rename_input_sent: bool,
     /// Where the move drag is held; the button is released there after the
     /// drag scene is saved.
@@ -121,7 +149,12 @@ pub(crate) struct Session {
 }
 
 impl Session {
-    fn new(directory: PathBuf, context: egui::Context, outcome: Outcome) -> std::io::Result<Self> {
+    fn new(
+        directory: PathBuf,
+        context: egui::Context,
+        outcome: Outcome,
+        current_scene: std::rc::Rc<std::cell::Cell<usize>>,
+    ) -> std::io::Result<Self> {
         // Keep the runner's initial pointer off the rows and their tooltips.
         context.send_viewport_cmd(egui::ViewportCommand::CursorPosition(egui::pos2(2.0, 2.0)));
         let saved_copy = directory
@@ -150,6 +183,7 @@ impl Session {
         Ok(Self {
             started: Instant::now(),
             scene_index: 0,
+            current_scene,
             phase: Phase::Preparing,
             events,
             event_sender,
@@ -161,6 +195,7 @@ impl Session {
             alert_to_cancel: None,
             saved_copy,
             entry_menu_click_sent: false,
+            background_menu_click_sent: false,
             rename_input_sent: false,
             move_drop_position: None,
             encoding_clicks: 0,
@@ -238,12 +273,18 @@ impl Session {
                         self.pending_input
                             .push_back(egui::Event::PointerMoved(egui::pos2(2.0, 2.0)));
                     }
-                    if Scene::ALL[self.scene_index] == Scene::EntryMenu {
-                        egui::Popup::close_all(context);
+                    if matches!(
+                        Scene::ALL[self.scene_index],
+                        Scene::EntryMenu | Scene::BackgroundMenu
+                    ) {
+                        // A native menu closes through the shell's dismiss
+                        // check once the scene is acknowledged.
+                        workspace.capture_close_context_menu();
                         self.pending_input
                             .push_back(egui::Event::PointerMoved(egui::pos2(2.0, 2.0)));
                     }
                     self.scene_index += 1;
+                    self.current_scene.set(self.scene_index);
                     if self.scene_index == Scene::ALL.len() {
                         self.finish(Ok(()), context);
                         return;
@@ -330,6 +371,14 @@ impl Session {
                     && let Some(pos) = workspace.capture_entry_menu_position()
                 {
                     self.entry_menu_click_sent = true;
+                    self.queue_click(pos, egui::PointerButton::Secondary);
+                }
+                if scene == Scene::BackgroundMenu
+                    && !self.background_menu_click_sent
+                    && workspace.capture_idle()
+                    && let Some(pos) = workspace.capture_background_menu_position()
+                {
+                    self.background_menu_click_sent = true;
                     self.queue_click(pos, egui::PointerButton::Secondary);
                 }
                 if scene == Scene::Cp850Fallback
@@ -766,6 +815,10 @@ fn scene_metadata(
             value["preview_image_size"] = json!(preview.image_size);
             if preview.entry_menu_open {
                 value["entry_context_menu_open"] = json!(true);
+                value["entry_context_menu"] = json!({
+                    "presentation": if preview.entry_menu_native { "native" } else { "drawn" },
+                    "items": preview.entry_menu_items,
+                });
             }
             if let Some(bytes) = preview.opened_copy_bytes {
                 value["opened_copy_bytes"] = json!(bytes);
@@ -818,6 +871,17 @@ fn scene_metadata(
             value["document_dirty"] = json!(copies.dirty);
             value["workspace_status"] = json!(copies.status);
             value["workspace_error"] = json!(copies.error);
+        }
+        ReadyScene::BackgroundMenu(menu) => {
+            value["archive_open"] = json!(true);
+            value["snapshot_id"] = json!(menu.snapshot_id);
+            value["selection_count"] = json!(menu.selection_count);
+            value["background_context_menu"] = json!({
+                "presentation": if menu.native { "native" } else { "drawn" },
+                "items": menu.items,
+            });
+            value["workspace_status"] = json!(menu.status);
+            value["workspace_error"] = json!(menu.error);
         }
         ReadyScene::StagedChanges(changes) => {
             value["archive_open"] = json!(true);
@@ -1035,6 +1099,7 @@ mod tests {
             PathBuf::from("unused-native-history-capture/shots"),
             context,
             Outcome::default(),
+            std::rc::Rc::default(),
         )
         .unwrap();
         for redo in [false, true] {
@@ -1122,8 +1187,13 @@ mod tests {
                 .join("filename-decisions.json"),
         );
         let outcome = Outcome::default();
-        let mut session =
-            Session::new(directory.join("client"), context.clone(), outcome.clone()).unwrap();
+        let mut session = Session::new(
+            directory.join("client"),
+            context.clone(),
+            outcome.clone(),
+            std::rc::Rc::default(),
+        )
+        .unwrap();
         session.scene_index = Scene::ALL
             .iter()
             .position(|scene| *scene == Scene::FilenameConflict)

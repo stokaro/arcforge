@@ -170,13 +170,17 @@ if CommandLine.arguments.count == 2 && CommandLine.arguments[1] == "--describe-d
 }
 
 let captureSheet = CommandLine.arguments.count == 5 && CommandLine.arguments[4] == "--sheet"
+// A context menu has no window number the app can report: AppKit owns the
+// menu window. Select the process's one window at the pop-up menu level.
+let captureMenu = CommandLine.arguments.count == 4 && CommandLine.arguments[3] == "--menu"
+let menuLevel = Int(CGWindowLevelForKey(.popUpMenuWindow))
 guard (3...4).contains(CommandLine.arguments.count) || captureSheet,
       let pid = Int32(CommandLine.arguments[1]) else {
-    output(["status": "unavailable", "reason": "expected PID, PNG path and optional window ID [--sheet]"])
+    output(["status": "unavailable", "reason": "expected PID, PNG path and optional window ID [--sheet], or --menu"])
     exit(2)
 }
 let requestedWindowID: UInt32?
-if CommandLine.arguments.count >= 4 {
+if CommandLine.arguments.count >= 4 && !captureMenu {
     guard let parsed = UInt32(CommandLine.arguments[3]), parsed != kCGNullWindowID else {
         output(["status": "unavailable", "reason": "invalid requested CoreGraphics window ID"])
         exit(2)
@@ -212,7 +216,8 @@ while ProcessInfo.processInfo.systemUptime < visibilityDeadline {
         if let requestedWindowID = requestedWindowID {
             return (window[kCGWindowNumber as String] as? NSNumber)?.uint32Value == requestedWindowID
         }
-        return (window[kCGWindowLayer as String] as? NSNumber)?.intValue == 0
+        let layer = (window[kCGWindowLayer as String] as? NSNumber)?.intValue
+        return layer == (captureMenu ? menuLevel : 0)
     }
     matchingWindows = candidates.count
     lastCandidateBounds = candidates.first?[kCGWindowBounds as String] ?? NSNull()
@@ -221,7 +226,7 @@ while ProcessInfo.processInfo.systemUptime < visibilityDeadline {
        let bounds = candidate[kCGWindowBounds as String] as? [String: NSNumber],
        let x = bounds["X"]?.doubleValue, let y = bounds["Y"]?.doubleValue,
        let width = bounds["Width"]?.doubleValue, let height = bounds["Height"]?.doubleValue,
-       (captureSheet ? width > 0 && height > 0 : width >= 320 && height >= 200),
+       (captureSheet || captureMenu ? width > 0 && height > 0 : width >= 320 && height >= 200),
        (candidate[kCGWindowAlpha as String] as? NSNumber)?.doubleValue ?? 0 >= 0.99 {
         let observed = [x, y, width, height]
         if observed != previousBounds {
@@ -249,9 +254,29 @@ guard let window = selectedWindow,
     ])
     exit(0)
 }
+var captureArguments = ["-x", "-o", "-l", windowID.stringValue, CommandLine.arguments[2]]
+var captureAPI = "/usr/sbin/screencapture -x -o -l"
+var captureRegion: Any = NSNull()
+if captureMenu {
+    // On macOS 26 `screencapture -l` with the menu's window number returns
+    // the document window's image rather than the menu's. The menu is the
+    // topmost window inside its own bounds, so capture exactly that region.
+    guard let bounds = window[kCGWindowBounds as String] as? [String: NSNumber],
+          let x = bounds["X"], let y = bounds["Y"],
+          let width = bounds["Width"], let height = bounds["Height"] else {
+        output(["status": "unavailable", "reason": "the menu window has no bounds", "process_id": pid])
+        exit(0)
+    }
+    let region = [x, y, width, height].map { Int($0.doubleValue.rounded()) }
+    captureRegion = region
+    captureArguments = [
+        "-x", "-R", region.map(String.init).joined(separator: ","), CommandLine.arguments[2],
+    ]
+    captureAPI = "/usr/sbin/screencapture -x -R"
+}
 let capture = Process()
 capture.executableURL = URL(fileURLWithPath: "/usr/sbin/screencapture")
-capture.arguments = ["-x", "-o", "-l", windowID.stringValue, CommandLine.arguments[2]]
+capture.arguments = captureArguments
 do {
     try capture.run()
     let deadline = Date().addingTimeInterval(10)
@@ -280,11 +305,14 @@ do {
         "capture_kind": "native-window",
         "native_window_chrome": true,
         "shadow_included": false,
-        "capture_api": "/usr/sbin/screencapture -x -o -l",
+        "capture_api": captureAPI,
+        "capture_region": captureRegion,
         "process_id": pid,
         "window_id": windowID,
-        "selection": requestedWindowID == nil ? "single-ordinary-window" : "explicit-owned-window-id",
-        "capture_presentation": captureSheet ? "sheet" : "window",
+        "selection": captureMenu ? "single-owned-pop-up-menu-window"
+            : requestedWindowID == nil ? "single-ordinary-window" : "explicit-owned-window-id",
+        "capture_presentation": captureMenu ? "menu" : captureSheet ? "sheet" : "window",
+        "window_layer": window[kCGWindowLayer as String] ?? NSNull(),
         "visible_stable_bounds_seconds": 0.15,
         "visibility_wait_seconds": ProcessInfo.processInfo.systemUptime - visibilityStarted,
         "window_bounds": window[kCGWindowBounds as String] ?? NSNull(),
