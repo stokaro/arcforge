@@ -614,3 +614,91 @@ fn save_through_a_symbolic_link_replaces_its_file_and_keeps_the_link() {
         fs::canonicalize(&file.path).unwrap()
     );
 }
+
+fn save_in_place(source: &ArchiveSnapshot) -> Result<SavedArchive, ArchiveError> {
+    save_archive(
+        source,
+        ArchiveEdits {
+            removed: &BTreeSet::from([1]),
+            renamed: &Renames::new(),
+            utf8: &Utf8Conversions::new(),
+        },
+        SaveTarget::ReplaceSource,
+        &StreamLimits::default(),
+        &CancellationToken::new(),
+    )
+}
+
+#[test]
+fn a_touched_source_with_unchanged_bytes_is_revalidated_and_saved() {
+    let file = TempArchive::new(&two_entries().bytes);
+    let source = file.open();
+    let later = std::time::SystemTime::now() + std::time::Duration::from_secs(120);
+    fs::File::options()
+        .write(true)
+        .open(&file.path)
+        .unwrap()
+        .set_modified(later)
+        .unwrap();
+    let saved = save_in_place(&source).unwrap();
+    assert!(saved.report.source_revalidated);
+    assert_eq!(names(&file.open()), ["keep.txt"]);
+}
+
+#[test]
+fn a_byte_identical_replacement_is_revalidated_and_saved() {
+    let fixture = two_entries();
+    let file = TempArchive::new(&fixture.bytes);
+    let source = file.open();
+    // Another application writes the same bytes to a new file and renames it
+    // over the archive, which changes the file's identity.
+    let copy = file.directory.join("sync-copy.tmp");
+    fs::write(&copy, &fixture.bytes).unwrap();
+    fs::rename(&copy, &file.path).unwrap();
+    let saved = save_in_place(&source).unwrap();
+    assert!(saved.report.source_revalidated);
+    assert_eq!(names(&file.open()), ["keep.txt"]);
+    assert_eq!(
+        directory_names(&file.directory),
+        BTreeSet::from(["fixture.zip".to_owned()])
+    );
+}
+
+#[test]
+fn a_header_change_by_another_application_is_still_refused() {
+    let fixture = two_entries();
+    let file = TempArchive::new(&fixture.bytes);
+    let source = file.open();
+    let mut changed = fixture.bytes.clone();
+    let comment = changed
+        .windows(b"archive comment".len())
+        .rposition(|window| window == b"archive comment")
+        .unwrap();
+    changed[comment] = b'A';
+    fs::write(&file.path, &changed).unwrap();
+    assert_eq!(
+        save_in_place(&source).unwrap_err(),
+        ArchiveError::SourceChanged
+    );
+    assert_eq!(fs::read(&file.path).unwrap(), changed);
+}
+
+#[test]
+fn a_payload_change_behind_unchanged_headers_fails_verification() {
+    let fixture = two_entries();
+    let file = TempArchive::new(&fixture.bytes);
+    let source = file.open();
+    let mut changed = fixture.bytes.clone();
+    let payload = changed
+        .windows(b"kept payload".len())
+        .position(|window| window == b"kept payload")
+        .unwrap();
+    changed[payload] = b'K';
+    fs::write(&file.path, &changed).unwrap();
+    assert!(save_in_place(&source).is_err());
+    assert_eq!(fs::read(&file.path).unwrap(), changed);
+    assert_eq!(
+        directory_names(&file.directory),
+        BTreeSet::from(["fixture.zip".to_owned()])
+    );
+}

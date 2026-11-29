@@ -194,6 +194,9 @@ pub struct EditReport {
     pub entries_retained: usize,
     pub bytes_written: u64,
     pub retained_crc32_verified: bool,
+    /// The source's date or identity changed after it was opened, but its
+    /// metadata revision did not, so the save ran against the current file.
+    pub source_revalidated: bool,
     /// Problems observed after the commit point. The new archive is published;
     /// these never mean the previous file was restored.
     pub post_commit_warnings: Vec<String>,

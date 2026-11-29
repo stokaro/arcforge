@@ -1249,6 +1249,9 @@ fn save_outcome(error: &ArchiveError) -> &'static str {
 pub(crate) fn saved_text(summary: String, report: &arcforge_core::archive::EditReport) -> String {
     let mut text = summary;
     text.push('\n');
+    if report.source_revalidated {
+        text.push_str("The archive changed on disk after it was opened, but its entries and headers did not, so it was saved.\n");
+    }
     for warning in &report.post_commit_warnings {
         text.push_str(&format!("Warning: {}\n", escape_display(warning)));
     }

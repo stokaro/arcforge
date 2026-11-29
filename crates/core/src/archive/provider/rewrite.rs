@@ -469,6 +469,7 @@ pub(super) fn rewrite(
             entries_retained: usize::from(count),
             bytes_written,
             retained_crc32_verified: true,
+            source_revalidated: false,
             post_commit_warnings,
         },
         metadata_revision: hex(&saved.source.metadata_revision),

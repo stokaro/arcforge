@@ -528,16 +528,29 @@ pub fn save_archive(
         destination =
             std::fs::canonicalize(&destination).map_err(|_| ArchiveError::SourceChanged)?;
     }
-    let saved = snapshot.session.save_copy(
-        &snapshot.policy,
-        edits,
-        &destination,
-        publication,
-        limits,
-        cancel,
-    )?;
+    let save = |snapshot: &ArchiveSnapshot| {
+        snapshot.session.save_copy(
+            &snapshot.policy,
+            edits,
+            &destination,
+            publication,
+            limits,
+            cancel,
+        )
+    };
+    // A touched or byte-identical file still matches the staged edits. Retry
+    // once against it; any other change keeps the refusal.
+    let (saved, revalidated) = match save(snapshot) {
+        Err(ArchiveError::SourceChanged) => {
+            let current = revalidate_archive(snapshot, &ArchiveLimits::default(), cancel)?;
+            (save(&current)?, true)
+        }
+        result => (result?, false),
+    };
+    let mut report = saved.report;
+    report.source_revalidated = revalidated;
     Ok(SavedArchive {
-        report: saved.report,
+        report,
         snapshot: ArchiveSnapshot::from_parts(
             id,
             destination,
@@ -548,6 +561,34 @@ pub fn save_archive(
             saved.session,
         ),
     })
+}
+
+/// Reopen the archive at the snapshot's path with the snapshot's filename
+/// policy. Returns the new snapshot only when its metadata revision (source
+/// length, central and local headers, footer) is unchanged, so entry IDs and
+/// staged edits still apply. Payload bytes are checked by CRC when they are
+/// read or saved. Any difference, or a file that cannot be opened, is
+/// `SourceChanged`.
+pub fn revalidate_archive(
+    snapshot: &ArchiveSnapshot,
+    limits: &ArchiveLimits,
+    cancel: &CancellationToken,
+) -> Result<ArchiveSnapshot, ArchiveError> {
+    let current =
+        open_archive(snapshot.path(), &snapshot.policy, limits, cancel).map_err(|error| {
+            if error == ArchiveError::Cancelled {
+                error
+            } else {
+                ArchiveError::SourceChanged
+            }
+        })?;
+    if current.metadata_revision != snapshot.metadata_revision
+        || current.entries.len() != snapshot.entries.len()
+        || current.capabilities() != snapshot.capabilities()
+    {
+        return Err(ArchiveError::SourceChanged);
+    }
+    Ok(current)
 }
 
 pub fn save_without_entries(

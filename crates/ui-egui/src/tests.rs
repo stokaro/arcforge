@@ -820,8 +820,11 @@ fn a_source_changed_by_another_application_is_kept_and_edits_stay_staged() {
     let state = workspace.toolbar_state();
     assert!(state.dirty && !state.can_save && !state.can_save_as);
 
-    // Reopen asks before discarding the staged deletion, then reads the new file.
+    // Reopen first checks whether the contents changed. They did, so it asks
+    // before discarding the staged deletion, then reads the new file.
     workspace.dispatch_command(WorkspaceCommand::ReopenArchive, &context);
+    finish_job(&mut workspace);
+    assert_eq!(workspace.document.as_ref().unwrap().edits.removed.len(), 1);
     assert!(matches!(
         workspace.discard.take(),
         Some(DiscardAction::Open(path)) if path == fixture.path
@@ -839,6 +842,68 @@ fn a_source_changed_by_another_application_is_kept_and_edits_stay_staged() {
         .map(|entry| entry.unwrap().file_name())
         .collect();
     assert_eq!(staged, [std::ffi::OsString::from("fixture.zip")]);
+}
+
+fn touch(path: &std::path::Path) {
+    let later = std::time::SystemTime::now() + std::time::Duration::from_secs(120);
+    fs::File::options()
+        .write(true)
+        .open(path)
+        .unwrap()
+        .set_modified(later)
+        .unwrap();
+}
+
+#[test]
+fn save_after_only_the_date_changed_still_replaces_the_archive() {
+    let fixture = Fixture::new(b"unused.txt");
+    let context = egui::Context::default();
+    let mut workspace = workspace_with_staged_deletion(&fixture, &context);
+    touch(&fixture.path);
+    workspace.dispatch_command(WorkspaceCommand::Save, &context);
+    finish_job(&mut workspace);
+    assert!(workspace.error.is_none(), "{:?}", workspace.error);
+    assert!(workspace.status.contains("after rechecking it on disk"));
+    assert!(!workspace.source_changed);
+    assert!(!workspace.toolbar_state().dirty);
+    assert_eq!(fixture.document().snapshot.entries.len(), 1);
+}
+
+#[test]
+fn reopen_keeps_staged_edits_when_only_the_date_changed() {
+    let fixture = Fixture::new(b"unused.txt");
+    let context = egui::Context::default();
+    let mut workspace = workspace_with_staged_deletion(&fixture, &context);
+    let before = workspace.document.as_ref().unwrap().source.id.clone();
+    touch(&fixture.path);
+    // A read that noticed the new date marks the document as changed.
+    workspace.source_changed = true;
+    assert!(!workspace.toolbar_state().can_save);
+
+    workspace.dispatch_command(WorkspaceCommand::ReopenArchive, &context);
+    finish_job(&mut workspace);
+    assert!(workspace.discard.is_none(), "no discard prompt is needed");
+    assert!(!workspace.source_changed);
+    let document = workspace.document.as_ref().unwrap();
+    assert_ne!(document.source.id, before, "bound to the current file");
+    assert_eq!(document.edits.removed.len(), 1);
+    assert!(workspace.toolbar_state().can_save);
+    workspace.dispatch_command(WorkspaceCommand::Save, &context);
+    finish_job(&mut workspace);
+    assert!(workspace.error.is_none(), "{:?}", workspace.error);
+    assert_eq!(fixture.document().snapshot.entries.len(), 1);
+}
+
+#[test]
+fn reopen_without_a_conflict_still_asks_before_discarding_staged_edits() {
+    let fixture = Fixture::new(b"unused.txt");
+    let context = egui::Context::default();
+    let mut workspace = workspace_with_staged_deletion(&fixture, &context);
+    workspace.dispatch_command(WorkspaceCommand::ReopenArchive, &context);
+    assert!(matches!(
+        workspace.discard.take(),
+        Some(DiscardAction::Open(path)) if path == fixture.path
+    ));
 }
 
 #[test]
