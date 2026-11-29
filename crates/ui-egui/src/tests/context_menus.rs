@@ -333,7 +333,7 @@ fn a_keyboard_menu_for_a_selected_row_out_of_view_opens_at_the_top_of_the_list()
         ..Default::default()
     });
     workspace.keyboard_context_menu(&context);
-    let _ = context.end_pass();
+    context.end_pass().textures_delta.clear();
     let menu = workspace.take_context_menu().expect("the row menu");
     assert!(titles(&menu.entries).contains(&"Delete Selected"));
     assert!(list.contains(menu.anchor), "{:?} in {list:?}", menu.anchor);
