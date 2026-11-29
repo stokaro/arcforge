@@ -197,6 +197,35 @@ pub fn open_menu(request: MenuRequest) {
     (request.done)(None);
 }
 
+/// The appearance of this process's popup menus. The caller resolves the
+/// system's choice itself: uxtheme's own "allow dark" mode applies only to
+/// windows that opt in through another unnamed export, which the window
+/// library does not call.
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub enum MenuAppearance {
+    Light,
+    Dark,
+}
+
+/// Give this process's popup menus `appearance`. Win32 menus are light
+/// unless the process asks for dark ones, which Windows allows only through
+/// two uxtheme functions it exports by number: `SetPreferredAppMode` and
+/// `FlushMenuThemes`, the calls Explorer and Notepad make. They exist from
+/// Windows 10 version 1903 (build 18362); on older builds, or where the
+/// exports are missing, menus stay light and this returns false. Menus
+/// opened afterwards take the new appearance.
+pub fn set_menu_appearance(appearance: MenuAppearance) -> bool {
+    #[cfg(windows)]
+    {
+        windows::set_menu_appearance(appearance)
+    }
+    #[cfg(not(windows))]
+    {
+        let _ = appearance;
+        false
+    }
+}
+
 /// Show `alert` modal to `owner` and wait for the answer. Blocks the calling
 /// thread, so run it off the event loop, as rfd does.
 pub fn show_alert(alert: &Alert, owner: Option<OwnerWindow>) -> Answer {

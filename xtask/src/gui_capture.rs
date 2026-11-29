@@ -13,6 +13,7 @@ use crate::{Options, Result};
 
 mod native_dialog;
 mod native_menu;
+pub(crate) mod type_capture;
 
 const SCENES: &[(&str, Option<&str>)] = &[
     ("01-text-preview", Some("Documents/Guide.txt")),
@@ -54,11 +55,33 @@ const SCENES: &[(&str, Option<&str>)] = &[
     ("38-staged-changes", None),
     ("39-background-context-menu", None),
     ("40-unselected-row-menu", None),
+    ("41-dark-staged-changes", None),
+    ("42-dark-discard-prompt", None),
+    ("43-dark-row-menu", None),
     ("03-empty-window", None),
     #[cfg(target_os = "macos")]
     ("04-open-panel", None),
 ];
-const PROCESS_DEADLINE: Duration = Duration::from_secs(210);
+const PROCESS_DEADLINE: Duration = Duration::from_secs(240);
+
+/// Scenes whose subject is the native unsaved-changes alert.
+pub(super) fn alert_scene(scene: &str) -> bool {
+    matches!(scene, "06-discard-prompt" | "42-dark-discard-prompt")
+}
+
+/// The appearance a scene is captured in: the dark scenes choose Dark as
+/// View > Appearance does, and the harness keeps every other scene light
+/// whatever the runner's system uses.
+pub(super) fn expected_theme(scene: &str) -> &'static str {
+    if matches!(
+        scene,
+        "41-dark-staged-changes" | "42-dark-discard-prompt" | "43-dark-row-menu"
+    ) {
+        "dark"
+    } else {
+        "light"
+    }
+}
 const MAX_FILE_BYTES: u64 = 64 * 1024 * 1024;
 const NEIGHBOR_TEMP_DIRECTORY: &str = "arcforge-open-capture-neighbor";
 const NEIGHBOR_TEMP_CONTENTS: &[u8] = b"Outside the ArcForge session";
@@ -68,43 +91,16 @@ const CP850_FIXTURE: &str = "workspace-cp850.zip";
 const IN_PLACE_FIXTURE: &str = "workspace-save.zip";
 
 pub(crate) fn run(root: &Path, options: &Options) -> Result<()> {
-    let host = crate::package::host_target(root)?;
-    let target = options.target.as_deref().unwrap_or(&host);
-    crate::release::Manifest::load(root)?.target(target)?;
-    if target != host {
-        return Err(
-            format!("gui-capture requires the native host {host}, received {target}").into(),
-        );
-    }
-    let metadata = crate::metadata(root, false)?;
-    let target_directory = PathBuf::from(
-        metadata["target_directory"]
-            .as_str()
-            .ok_or("Cargo metadata lacks target_directory")?,
-    );
-    let directory = options.directory.as_ref().map_or_else(
-        || target_directory.join("native-gui").join(target),
-        |path| root.join(path),
-    );
-    if let Some(parent) = directory.parent() {
-        fs::create_dir_all(parent)?;
-    }
-    fs::create_dir(&directory).map_err(|error| {
-        format!(
-            "native capture requires a new output directory {}: {error}",
-            directory.display()
-        )
-    })?;
-    let source = crate::release::source_state(root)?;
+    let output = Output::prepare(root, options, "gui-capture", "native-gui")?;
     let mut evidence = json!({
         "schema_version": 1,
         "status": "preparing",
-        "target": target,
-        "host_target": host,
-        "source_commit": source.0,
-        "source_dirty": source.1,
+        "target": output.target,
+        "host_target": output.target,
+        "source_commit": output.source.0,
+        "source_dirty": output.source.1,
         "build": {
-            "command": ["cargo", "build", "--locked", "--target", target, "-p", "arcforge", "--features", "native-capture"],
+            "command": ["cargo", "build", "--locked", "--target", output.target, "-p", "arcforge", "--features", "native-capture"],
             "profile": "debug",
             "feature": "native-capture",
             "release_bundle": false,
@@ -112,40 +108,113 @@ pub(crate) fn run(root: &Path, options: &Options) -> Result<()> {
         "runtime": runtime_provenance(),
         "scenes": [],
     });
-    write_json(&directory.join("capture-run.json"), &evidence)?;
-    let result = require_clean_source(&source)
-        .and_then(|()| capture(root, target, &target_directory, &directory, &mut evidence));
-    let source_after = crate::release::source_state(root);
-    let result = result.and_then(|()| {
-        if source_after? != source {
-            Err("source revision or worktree cleanliness changed during native capture".into())
-        } else {
-            Ok(())
-        }
-    });
-    match &result {
-        Ok(()) => evidence["status"] = json!("completed"),
-        Err(error) => {
-            evidence["status"] = json!("failed");
-            evidence["error"] = json!(error.to_string());
-        }
-    }
-    write_json(&directory.join("capture-run.json"), &evidence)?;
-    result?;
+    output.record(root, &mut evidence, |evidence| {
+        capture(
+            root,
+            &output.target,
+            &output.target_directory,
+            &output.directory,
+            evidence,
+        )
+    })?;
     println!(
-        "Captured native workspace and first-use scenes for {target}: {}",
-        directory.display()
+        "Captured native workspace and first-use scenes for {}: {}",
+        output.target,
+        output.directory.display()
     );
     Ok(())
 }
 
-fn capture(
-    root: &Path,
-    target: &str,
-    target_directory: &Path,
-    directory: &Path,
-    evidence: &mut Value,
-) -> Result<()> {
+/// A native capture's target and its new output directory.
+pub(super) struct Output {
+    pub(super) target: String,
+    pub(super) target_directory: PathBuf,
+    pub(super) directory: PathBuf,
+    source: (Option<String>, bool),
+}
+
+impl Output {
+    /// Check that `target` is the native host and create the new output
+    /// directory, by default `<target dir>/<default_folder>/<target>`.
+    pub(super) fn prepare(
+        root: &Path,
+        options: &Options,
+        command: &str,
+        default_folder: &str,
+    ) -> Result<Self> {
+        let host = crate::package::host_target(root)?;
+        let target = options.target.clone().unwrap_or_else(|| host.clone());
+        crate::release::Manifest::load(root)?.target(&target)?;
+        if target != host {
+            return Err(
+                format!("{command} requires the native host {host}, received {target}").into(),
+            );
+        }
+        let metadata = crate::metadata(root, false)?;
+        let target_directory = PathBuf::from(
+            metadata["target_directory"]
+                .as_str()
+                .ok_or("Cargo metadata lacks target_directory")?,
+        );
+        let directory = options.directory.as_ref().map_or_else(
+            || target_directory.join(default_folder).join(&target),
+            |path| root.join(path),
+        );
+        if let Some(parent) = directory.parent() {
+            fs::create_dir_all(parent)?;
+        }
+        fs::create_dir(&directory).map_err(|error| {
+            format!(
+                "native capture requires a new output directory {}: {error}",
+                directory.display()
+            )
+        })?;
+        let source = crate::release::source_state(root)?;
+        Ok(Self {
+            target,
+            target_directory,
+            directory,
+            source,
+        })
+    }
+
+    pub(super) fn source_commit(&self) -> Option<&str> {
+        self.source.0.as_deref()
+    }
+
+    /// Run `capture` on a clean checkout and record its outcome in
+    /// capture-run.json, also when it fails.
+    pub(super) fn record(
+        &self,
+        root: &Path,
+        evidence: &mut Value,
+        capture: impl FnOnce(&mut Value) -> Result<()>,
+    ) -> Result<()> {
+        let path = self.directory.join("capture-run.json");
+        write_json(&path, evidence)?;
+        let result = require_clean_source(&self.source).and_then(|()| capture(evidence));
+        let source_after = crate::release::source_state(root);
+        let result = result.and_then(|()| {
+            if source_after? != self.source {
+                Err("source revision or worktree cleanliness changed during native capture".into())
+            } else {
+                Ok(())
+            }
+        });
+        match &result {
+            Ok(()) => evidence["status"] = json!("completed"),
+            Err(error) => {
+                evidence["status"] = json!("failed");
+                evidence["error"] = json!(error.to_string());
+            }
+        }
+        write_json(&path, evidence)?;
+        result
+    }
+}
+
+/// Build the desktop app with the developer capture feature.
+fn build_capture_binary(root: &Path, target: &str, target_directory: &Path) -> Result<PathBuf> {
     let mut build = crate::cargo(root);
     build.args([
         "build",
@@ -164,6 +233,17 @@ fn capture(
         .join("debug")
         .join(format!("arcforge{suffix}"));
     crate::package::verify_binary(&binary, target)?;
+    Ok(binary)
+}
+
+fn capture(
+    root: &Path,
+    target: &str,
+    target_directory: &Path,
+    directory: &Path,
+    evidence: &mut Value,
+) -> Result<()> {
+    let binary = build_capture_binary(root, target, target_directory)?;
     evidence["binary_sha256"] = json!(bounded_sha256(&binary, 1024 * 1024 * 1024)?);
 
     let fixture = directory.join("workspace-demo.zip");
@@ -300,7 +380,7 @@ fn capture(
                 "metadata": format!("client/{scene}.json"),
                 "metadata_sha256": file_sha256(&scene_json)?,
             });
-            if *scene == "06-discard-prompt" {
+            if alert_scene(scene) {
                 let mut alert = if cfg!(target_os = "macos") {
                     let alert_id = validate_alert_sheet(&observed, scene)?;
                     let report = capture_mac_window(
@@ -327,6 +407,18 @@ fn capture(
                     captured.push(recorded);
                     evidence["scenes"] = json!(captured);
                     return Err(format!("the actual native {scene} alert could not be captured; inspect its native-window logs").into());
+                }
+                if expected_theme(scene) == "dark" {
+                    if cfg!(windows) {
+                        // Windows draws task dialogs light in every mode.
+                        alert["appearance"] = json!("light: the task dialog has no dark style");
+                    } else {
+                        let png = alert["png"]
+                            .as_str()
+                            .map(|name| directory.join(name))
+                            .ok_or("the alert capture names no image")?;
+                        alert["mean_luma"] = json!(dark_luma(&png, &format!("the {scene} alert"))?);
+                    }
                 }
                 alert["window_role"] = json!("alert");
                 recorded["native_window"] = alert;
@@ -374,6 +466,10 @@ fn capture(
                 let png = clients.join(format!("{scene}.png"));
                 let dimensions = png_dimensions(&png)?;
                 validate_scene(&observed, scene, *entry, dimensions)?;
+                if expected_theme(scene) == "dark" {
+                    recorded["client_mean_luma"] =
+                        json!(dark_luma(&png, &format!("the {scene} client image"))?);
+                }
                 if matches!(*scene, "17-filename-conflict" | "18-filename-selected") {
                     let current_hash = file_sha256(&filename_fixture)?;
                     if current_hash != filename_fixture_hash {
@@ -817,6 +913,7 @@ fn validate_scene(
     dimensions: [u32; 2],
 ) -> Result<()> {
     if !valid_source(value, scene)
+        || value["theme"] != expected_theme(scene)
         || value["capture_kind"] != "native-client-area"
         || value["native_window_chrome"] != false
         || value["renderer"] != "eframe Glow"
@@ -899,8 +996,28 @@ fn validate_scene(
         validate_copies_state(value)?;
     } else if scene == "38-staged-changes" {
         validate_staged_changes_state(value)?;
+    } else if scene == "41-dark-staged-changes" {
+        validate_staged_changes_state(value)?;
+        if value["selected_path"] != "Documents/README.txt"
+            || value["preview_shown"] != true
+            || value["discard_prompt"] != false
+        {
+            return Err("the dark staged-changes capture does not preview the moved README".into());
+        }
     } else if scene == "40-unselected-row-menu" {
         validate_unselected_row_menu_state(value, std::env::consts::OS)?;
+    } else if scene == "43-dark-row-menu" {
+        // The moved README, selected in scene 41, is right-clicked; the
+        // menu acts on the selection. native_menu checks the menu itself.
+        if value["archive_open"] != true
+            || value["dark_row_context_menu"].is_null()
+            || value["selected_paths"] != json!(["Documents/README.txt"])
+            || value["menu_anchor_path"] != "Documents/README.txt"
+            || !value["menu_target_path"].is_null()
+            || !value["workspace_error"].is_null()
+        {
+            return Err("the dark row menu did not open on the selected README".into());
+        }
     } else if scene == "39-background-context-menu" {
         // A right-click on the empty part of the list clears the selection;
         // native_menu checks the menu itself.
@@ -1386,6 +1503,7 @@ fn validate_alert_sheet(value: &Value, scene: &str) -> Result<u32> {
         .as_u64()
         .and_then(|id| u32::try_from(id).ok());
     if !valid_source(value, scene)
+        || value["theme"] != expected_theme(scene)
         || value["os"] != "macos"
         || value["capture_kind"] != "native-alert-request"
         || value["native_shell_attached"] != true
@@ -1400,8 +1518,21 @@ fn validate_alert_sheet(value: &Value, scene: &str) -> Result<u32> {
             format!("native {scene} readiness did not identify an owned alert sheet").into(),
         );
     }
-    validate_edit_state(value, scene)?;
+    validate_alert_state(value, scene)?;
     Ok(window.expect("nonzero window ID validated"))
+}
+
+/// Scene 6 asks about the staged rename and deletion; scene 42 about the
+/// staged changes of scene 38, in the dark appearance.
+pub(super) fn validate_alert_state(value: &Value, scene: &str) -> Result<()> {
+    if scene != "42-dark-discard-prompt" {
+        return validate_edit_state(value, scene);
+    }
+    validate_staged_changes_state(value)?;
+    if value["discard_prompt"] != true {
+        return Err("the dark alert capture has no pending unsaved-changes alert".into());
+    }
+    Ok(())
 }
 
 fn validate_file_panel(value: &Value, scene: &str) -> Result<u32> {
@@ -1656,6 +1787,7 @@ fn capture_mac_window(
             scene,
             "04-open-panel"
                 | "06-discard-prompt"
+                | "42-dark-discard-prompt"
                 | "07-save-panel"
                 | "14-listing-save-panel"
                 | "26-filename-conversion-save-panel"
@@ -1753,7 +1885,7 @@ fn bounded_sha256(path: &Path, limit: u64) -> Result<String> {
 
 fn require_clean_source(source: &(Option<String>, bool)) -> Result<()> {
     if source.0.is_none() || source.1 {
-        return Err("gui-capture requires a clean Git worktree at an actual commit; checkpoint the source before recording native evidence".into());
+        return Err("native capture requires a clean Git worktree at an actual commit; checkpoint the source before recording native evidence".into());
     }
     Ok(())
 }
@@ -1764,6 +1896,94 @@ fn read_json(path: &Path) -> Result<Value> {
         return Err("capture JSON exceeded 1 MiB".into());
     }
     Ok(serde_json::from_reader(file.take(1024 * 1024 + 1))?)
+}
+
+/// Captures in the dark appearance have a mean luma below this, out of
+/// 255; light ones are far above it.
+const DARK_LUMA_LIMIT: f64 = 100.0;
+
+/// A decoded PNG with 8-bit RGBA pixels.
+pub(super) struct Raster {
+    pub(super) width: usize,
+    pub(super) height: usize,
+    pub(super) rgba: Vec<u8>,
+}
+
+impl Raster {
+    pub(super) fn pixel(&self, x: usize, y: usize) -> [u8; 4] {
+        let index = (y * self.width + x) * 4;
+        self.rgba[index..index + 4]
+            .try_into()
+            .expect("four channels")
+    }
+
+    pub(super) fn luma(&self, x: usize, y: usize) -> f64 {
+        let [r, g, b, _] = self.pixel(x, y);
+        luma_of(r, g, b)
+    }
+}
+
+/// Decode a PNG of at most 64 MiB into RGBA pixels.
+pub(super) fn decode_png(path: &Path) -> Result<Raster> {
+    let file = File::open(path)?;
+    if file.metadata()?.len() > MAX_FILE_BYTES {
+        return Err("native PNG exceeded 64 MiB".into());
+    }
+    let mut decoder = png::Decoder::new(std::io::BufReader::new(file));
+    decoder.set_transformations(png::Transformations::EXPAND | png::Transformations::STRIP_16);
+    let mut reader = decoder.read_info()?;
+    let size = reader
+        .output_buffer_size()
+        .filter(|size| *size as u64 <= MAX_FILE_BYTES * 4)
+        .ok_or("the PNG is too large to decode")?;
+    let mut buffer = vec![0; size];
+    let info = reader.next_frame(&mut buffer)?;
+    let samples = info.color_type.samples();
+    let mut rgba = Vec::with_capacity(info.width as usize * info.height as usize * 4);
+    for pixel in buffer[..info.buffer_size()].chunks_exact(samples) {
+        rgba.extend_from_slice(&match pixel {
+            [gray] => [*gray, *gray, *gray, 255],
+            [gray, alpha] => [*gray, *gray, *gray, *alpha],
+            [r, g, b] => [*r, *g, *b, 255],
+            [r, g, b, alpha] => [*r, *g, *b, *alpha],
+            _ => return Err("the PNG has an unexpected pixel layout".into()),
+        });
+    }
+    Ok(Raster {
+        width: info.width as usize,
+        height: info.height as usize,
+        rgba,
+    })
+}
+
+/// The mean luma of a PNG's opaque pixels, out of 255. Transparent pixels,
+/// such as a window's rounded corners, are left out.
+fn mean_luma(path: &Path) -> Result<f64> {
+    let raster = decode_png(path)?;
+    let (mut total, mut count) = (0.0, 0_u64);
+    for [r, g, b, alpha] in raster.rgba.as_chunks::<4>().0 {
+        if *alpha >= 128 {
+            total += luma_of(*r, *g, *b);
+            count += 1;
+        }
+    }
+    if count == 0 {
+        return Err("the PNG has no opaque pixels".into());
+    }
+    Ok(total / count as f64)
+}
+
+fn luma_of(r: u8, g: u8, b: u8) -> f64 {
+    0.2126 * f64::from(r) + 0.7152 * f64::from(g) + 0.0722 * f64::from(b)
+}
+
+/// The mean luma of a capture that must show the dark appearance.
+pub(super) fn dark_luma(path: &Path, what: &str) -> Result<f64> {
+    let luma = mean_luma(path)?;
+    if luma >= DARK_LUMA_LIMIT {
+        return Err(format!("{what} is not dark: its mean luma is {luma:.0} of 255").into());
+    }
+    Ok(luma.round())
 }
 
 fn png_dimensions(path: &Path) -> Result<[u32; 2]> {
@@ -1819,11 +2039,72 @@ mod tests {
             "renderer": "eframe Glow", "preview_crc32_verified": true,
             "rendered_frames_after_ready": 2, "os": std::env::consts::OS,
             "architecture": std::env::consts::ARCH, "pixel_dimensions": [1280, 800],
-            "pixels_per_point": 1.0, "snapshot_id": "opened-real-fixture",
+            "pixels_per_point": 1.0, "snapshot_id": "opened-real-fixture", "theme": "light",
             "metadata_revision": "ab".repeat(32), "preview_image_size": [960, 640],
             "native_shell_attached": cfg!(target_os = "macos"),
             "native_window_id": if cfg!(target_os = "macos") { Some(12) } else { None },
         })
+    }
+
+    fn write_png(name: &str, color: png::ColorType, pixels: &[u8], size: [u32; 2]) -> PathBuf {
+        let path = std::env::temp_dir().join(format!("arcforge-{name}-{}.png", std::process::id()));
+        let mut encoder = png::Encoder::new(File::create(&path).unwrap(), size[0], size[1]);
+        encoder.set_color(color);
+        encoder.set_depth(png::BitDepth::Eight);
+        encoder
+            .write_header()
+            .unwrap()
+            .write_image_data(pixels)
+            .unwrap();
+        path
+    }
+
+    #[test]
+    fn dark_captures_are_told_apart_by_their_mean_luma() {
+        // A dark menu with a little light text, and its light counterpart.
+        let mut dark = [43_u8, 43, 43].repeat(100);
+        dark[..30].fill(240);
+        let dark = write_png("dark", png::ColorType::Rgb, &dark, [10, 10]);
+        let light = write_png("light", png::ColorType::Rgb, &[238; 300], [10, 10]);
+        assert_eq!(dark_luma(&dark, "dark").unwrap(), 63.0);
+        let error = dark_luma(&light, "the light menu").unwrap_err().to_string();
+        assert!(error.contains("the light menu is not dark"), "{error}");
+        // Transparent corners of a window capture do not darken it.
+        let mut corners = [250_u8, 250, 250, 255].repeat(100);
+        corners[..80].fill(0);
+        let corners = write_png("corners", png::ColorType::Rgba, &corners, [10, 10]);
+        assert_eq!(mean_luma(&corners).unwrap().round(), 250.0);
+        for path in [dark, light, corners] {
+            fs::remove_file(path).unwrap();
+        }
+    }
+
+    #[test]
+    fn the_dark_row_menu_scene_requires_the_selected_readme_and_its_menu() {
+        let mut menu = scene();
+        menu["scene"] = json!("43-dark-row-menu");
+        menu["theme"] = json!("dark");
+        menu["archive_open"] = json!(true);
+        menu["snapshot_id"] = json!("demo");
+        menu["workspace_error"] = json!(null);
+        menu["selected_paths"] = json!(["Documents/README.txt"]);
+        menu["menu_anchor_path"] = json!("Documents/README.txt");
+        menu["menu_target_path"] = json!(null);
+        menu["dark_row_context_menu"] = json!({"presentation": "drawn", "items": []});
+        let valid =
+            |value: &Value| validate_scene(value, "43-dark-row-menu", None, [1280, 800]).is_ok();
+        assert!(valid(&menu));
+        for (key, value) in [
+            ("theme", json!("light")),
+            ("selected_paths", json!(["Documents/Guide.txt"])),
+            ("menu_target_path", json!("Documents/Guide.txt")),
+            ("dark_row_context_menu", json!(null)),
+        ] {
+            let mut invalid = menu.clone();
+            invalid[key] = value;
+            assert!(!valid(&invalid), "{key}");
+        }
+        assert!(native_menu::menu_scene("43-dark-row-menu").is_some());
     }
 
     #[test]
@@ -2321,6 +2602,43 @@ mod tests {
                 "{name}"
             );
         }
+
+        // Scene 41 is the same list in the dark appearance with the moved
+        // README previewed.
+        let mut dark = changes.clone();
+        dark["scene"] = json!("41-dark-staged-changes");
+        dark["theme"] = json!("dark");
+        dark["selected_path"] = json!("Documents/README.txt");
+        dark["preview_shown"] = json!(true);
+        dark["discard_prompt"] = json!(false);
+        assert!(validate_scene(&dark, "41-dark-staged-changes", None, [1280, 800]).is_ok());
+        for (key, value) in [
+            ("theme", json!("light")),
+            ("preview_shown", json!(false)),
+            ("selected_path", json!("Documents/Guide.txt")),
+        ] {
+            let mut invalid = dark.clone();
+            invalid[key] = value;
+            assert!(
+                validate_scene(&invalid, "41-dark-staged-changes", None, [1280, 800]).is_err(),
+                "{key}"
+            );
+        }
+        // Every other scene is light.
+        let mut dark_list = changes.clone();
+        dark_list["theme"] = json!("dark");
+        assert!(validate_scene(&dark_list, "38-staged-changes", None, [1280, 800]).is_err());
+
+        // Scene 42 asks about those changes.
+        let mut asking = dark.clone();
+        asking["scene"] = json!("42-dark-discard-prompt");
+        asking["discard_prompt"] = json!(true);
+        assert!(validate_alert_state(&asking, "42-dark-discard-prompt").is_ok());
+        asking["discard_prompt"] = json!(false);
+        assert!(validate_alert_state(&asking, "42-dark-discard-prompt").is_err());
+        assert!(alert_scene("42-dark-discard-prompt") && alert_scene("06-discard-prompt"));
+        assert_eq!(expected_theme("42-dark-discard-prompt"), "dark");
+        assert_eq!(expected_theme("06-discard-prompt"), "light");
     }
 
     #[test]

@@ -66,7 +66,12 @@ described below. The window and production Glow/WGL backend remain native;
 software OpenGL is recorded as part of the runtime evidence.
 
 Every completed capture contains these client scenes and the native listing
-Save dialog on all three OSes. The Open and ZIP Save As panel scenes remain
+Save dialog on all three OSes. The harness sets the light appearance whatever
+the runner's system uses; scenes 41 to 43 switch to dark, and each scene's
+metadata records the theme it was drawn in. A dark scene's client image, its
+native menu and, on macOS and Linux, its alert must have a mean luma below 100
+of 255, which a light capture cannot meet; the run records each value. The
+Windows task dialog has no dark style, so scene 42 records it as light. The Open and ZIP Save As panel scenes remain
 macOS-specific.
 
 | Scene | Actual selected entry | Required worker result |
@@ -79,7 +84,10 @@ macOS-specific.
 | `client/02-image-preview.png` | `Photos/Color-study.png` | Complete verified preview and decoded 960 × 640 PNG texture |
 | `client/39-background-context-menu.png` | None | Secondary-button input below the rows clears the selection and opens the folder menu: drawn on Linux; on macOS and Windows captured as `39-background-context-menu-native-menu.png` |
 | `client/40-unselected-row-menu.png` | None | One file selected, secondary-button input on another file: macOS keeps the selection and rings the clicked row; Windows and Linux select it. The menu acts on the clicked row; on macOS and Windows captured as `40-unselected-row-menu-native-menu.png` |
-| `client/03-empty-window.png` | None | Closed document, cleared selection/preview, no pending picker |
+| `client/41-dark-staged-changes.png` | `Documents/README.txt` | Scene 38's staged changes in the dark appearance, chosen as View > Appearance does but not saved, with the moved README selected and its CRC-checked text preview shown |
+| `42-dark-discard-prompt-native-window.png` (all OSes) | None | Close Archive with those changes presents the native unsaved-changes alert in the dark appearance; the harness answers Cancel |
+| `client/43-dark-row-menu.png` | `Documents/README.txt` | Secondary-button input on the selected README opens its row menu in the dark appearance: the AppKit and Win32 menus captured as `43-dark-row-menu-native-menu.png`, the drawn menu inside the client image on Linux |
+| `client/03-empty-window.png` | None | Closed document, cleared selection/preview, no pending picker, back in the light appearance |
 | `04-open-panel-native-window.png` (macOS) | None | Actual owned `NSOpenPanel`, active native picker and verified window identity |
 | `client/05-staged-delete.png` | None | Original document with a staged rename and image deletion |
 | `06-discard-prompt-native-window.png` (all OSes) | None | Close Archive with staged edits presents the native unsaved-changes alert. The harness captures the owned AppKit sheet, Windows TaskDialog or direct zenity child and answers Cancel; the next scene requires both edits to remain staged |
@@ -480,6 +488,43 @@ is Apache 2.0 with LLVM exceptions and retains its additional component notices.
 These terms apply to the CI toolchain runtime, independently of ArcForge's MIT
 license. A future decision to distribute that runtime with the product requires
 its own complete source/notice inventory.
+
+## Type comparison with the native list
+
+`cargo xtask type-capture [--target TARGET] [--directory NEW_DIR]` checks that
+list text has the platform's size and is as crisp as the platform's own list
+at the same scale (#167). ArcForge opens the type fixture with
+`--capture-type`, shows the contents list in the light and then the dark
+appearance and reports where the name "Documents" is drawn, in the
+screenshot's pixels. A helper draws the same name in the platform's list:
+
+| Platform | Reference list | Pixels |
+| --- | --- | --- |
+| macOS | `scripts/native_list_macos.swift`: `NSTableView`, 13 pt system font, 24 pt rows | `screencapture -l` of its window |
+| Windows | `scripts/native_list_windows.ps1`: `SysListView32` in report view with the Explorer theme (`DarkMode_Explorer` when dark), message font, focus cues hidden as Explorer hides them until the keyboard is used | `CopyFromScreen` of the list; `PrintWindow` with `PW_RENDERFULLCONTENT` when another process's window covers it, with that window's class recorded |
+| Linux | `scripts/native_list_gtk.py`: GTK 4 `ColumnView`, the widget GNOME Files uses, with ArcForge's face and pixel size | `XGetImage` of its window |
+
+Both images are measured alike on the first glyph, the "D", inside the
+reported rectangle: the background is the median luma, the ink the luma
+furthest from it. The cap height is the sum of the glyph's rows, each counted
+by its strongest coverage relative to the strongest of all. The edge width is
+the number of pixels between 10% and 90% of the stem's peak coverage on the
+way into the stem, averaged over the middle half of its rows; the stem
+strength is that peak coverage. ArcForge matches when its cap height is within one pixel (or
+8% of the native height, if larger), its edge at most 0.75 px wider and its
+stem within 0.15 of the native one, weaker or heavier. The first glyph ends
+at the lightest column between 0.6 and 1.4 cap heights from its left edge,
+because at 1x the "D" and the "o" share anti-aliased pixels. Any other result
+fails the command; each run keeps
+both images, `compare-light.png` and `compare-dark.png` (the two words side by
+side, enlarged without smoothing) and `comparison.json`.
+
+Linux runs twice, at `WINIT_X11_SCALE_FACTOR`/`GDK_SCALE` 1 and 2, so the
+comparison includes 2x. On macOS CI the helper first asks CoreGraphics for a
+HiDPI mode, listed with `kCGDisplayShowDuplicateLowResolutionModes`, and
+records whether the runner offered one; Windows runs at the desktop's DPI.
+CI runs the comparison after the scene captures in every native job and keeps
+it in the same artifact under `type-capture/`.
 
 ## Provenance and validation
 

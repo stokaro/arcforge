@@ -32,6 +32,7 @@ fn layer(name: &str) -> Option<u8> {
         "arcforge-ui-egui"
         | "arcforge-platform-macos"
         | "arcforge-platform-windows"
+        | "arcforge-platform-linux"
         | "arcforge-cli" => Some(1),
         "arcforge" => Some(2),
         "xtask" => Some(3),
@@ -51,6 +52,7 @@ fn is_ui(name: &str) -> bool {
             "arcforge-ui-egui"
                 | "arcforge-platform-macos"
                 | "arcforge-platform-windows"
+                | "arcforge-platform-linux"
                 | "objc2-app-kit"
         )
 }

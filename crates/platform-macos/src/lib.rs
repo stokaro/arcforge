@@ -57,6 +57,17 @@ pub enum Command {
     /// The item chosen in the menu from `NativeShell::show_context_menu`, by
     /// its index, or None when the menu was dismissed.
     ContextMenuChoice(Option<usize>),
+    /// View > Appearance.
+    Appearance(Appearance),
+}
+
+/// Follow the system appearance, or stay light or dark.
+#[derive(Clone, Copy, Debug, Default, Eq, PartialEq)]
+pub enum Appearance {
+    #[default]
+    System,
+    Light,
+    Dark,
 }
 
 /// A line of a context menu that AppKit shows.
@@ -109,6 +120,7 @@ pub struct State {
     pub can_show_changes: bool,
     pub showing_changes: bool,
     pub search_query: String,
+    pub appearance: Appearance,
 }
 
 impl Default for State {
@@ -146,6 +158,7 @@ impl Default for State {
             can_show_changes: false,
             showing_changes: false,
             search_query: String::new(),
+            appearance: Appearance::System,
         }
     }
 }

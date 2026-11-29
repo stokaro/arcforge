@@ -1,0 +1,276 @@
+{
+  "binary_sha256": "467ef9c4b53b5db1c9d8896cb6a0c7f3de5cd8d049e9627275c5b413ab52582e",
+  "build": {
+    "command": [
+      "cargo",
+      "build",
+      "--locked",
+      "--target",
+      "x86_64-pc-windows-msvc",
+      "-p",
+      "arcforge",
+      "--features",
+      "native-capture"
+    ],
+    "feature": "native-capture",
+    "profile": "debug"
+  },
+  "display": {
+    "reason": "Windows runs at the desktop's DPI",
+    "status": "not-requested"
+  },
+  "fixture": {
+    "file": "type-demo.zip",
+    "generator": "scripts/generate_ui_fixture.py",
+    "sha256": "b84d5772719bbbd344671c87f786536b8ed6843aac1813baecb43e5f175adb57"
+  },
+  "kind": "type-comparison",
+  "runs": [
+    {
+      "comparison": {
+        "appearances": {
+          "dark": {
+            "arcforge": {
+              "glyph": {
+                "background_luma": 38.0,
+                "cap_height_px": 8.9,
+                "cap_rows": 9,
+                "edge_px": 0.0,
+                "glyph_box": [
+                  235,
+                  184,
+                  7,
+                  9
+                ],
+                "stem": 0.98,
+                "word_columns": [
+                  235,
+                  294
+                ]
+              },
+              "report": {
+                "appearance": "dark",
+                "architecture": "x86_64",
+                "capture_api": "egui::Context::request_screenshot",
+                "font": {
+                  "embedded": false,
+                  "name": "Segoe UI",
+                  "points": 12.0,
+                  "source_path": "C:\\Windows\\Fonts\\segoeui.ttf",
+                  "weight": 400.0
+                },
+                "icon_points": 16.0,
+                "label": "Documents",
+                "label_rect": [
+                  234.0,
+                  180.0,
+                  60.34375,
+                  16.0
+                ],
+                "native_pixels_per_point": 1.0,
+                "os": "windows",
+                "pixel_dimensions": [
+                  1024,
+                  768
+                ],
+                "png": "arcforge-dark.png",
+                "row_points": 24.0,
+                "scale": 1.0,
+                "schema_version": 1,
+                "toolkit": "ArcForge (egui)"
+              }
+            },
+            "failure": null,
+            "matched": true,
+            "native": {
+              "glyph": {
+                "background_luma": 25.0,
+                "cap_height_px": 8.54,
+                "cap_rows": 9,
+                "edge_px": 0.0,
+                "glyph_box": [
+                  7,
+                  5,
+                  7,
+                  9
+                ],
+                "stem": 0.93,
+                "word_columns": [
+                  7,
+                  67
+                ]
+              },
+              "report": {
+                "appearance": "dark",
+                "capture_api": "System.Drawing.Graphics.CopyFromScreen (SRCCOPY) of the list client area",
+                "covered_by": null,
+                "dpi": 96,
+                "font": {
+                  "name": "Segoe UI",
+                  "points": 9.0,
+                  "source": "SystemFonts.MessageBoxFont"
+                },
+                "font_smoothing": {
+                  "contrast": 1200,
+                  "enabled": true,
+                  "type": 2
+                },
+                "label": "Documents",
+                "label_rect": [
+                  4,
+                  0,
+                  336,
+                  19
+                ],
+                "process_id": 6996,
+                "scale": 1.0,
+                "status": "captured",
+                "theme": "DarkMode_Explorer",
+                "toolkit": "Win32 ListView (SysListView32), report view"
+              }
+            },
+            "side_by_side": "compare-dark.png"
+          },
+          "light": {
+            "arcforge": {
+              "glyph": {
+                "background_luma": 244.0,
+                "cap_height_px": 8.22,
+                "cap_rows": 9,
+                "edge_px": 0.0,
+                "glyph_box": [
+                  235,
+                  184,
+                  7,
+                  9
+                ],
+                "stem": 0.89,
+                "word_columns": [
+                  235,
+                  294
+                ]
+              },
+              "report": {
+                "appearance": "light",
+                "architecture": "x86_64",
+                "capture_api": "egui::Context::request_screenshot",
+                "font": {
+                  "embedded": false,
+                  "name": "Segoe UI",
+                  "points": 12.0,
+                  "source_path": "C:\\Windows\\Fonts\\segoeui.ttf",
+                  "weight": 400.0
+                },
+                "icon_points": 16.0,
+                "label": "Documents",
+                "label_rect": [
+                  234.0,
+                  180.0,
+                  60.34375,
+                  16.0
+                ],
+                "native_pixels_per_point": 1.0,
+                "os": "windows",
+                "pixel_dimensions": [
+                  1024,
+                  768
+                ],
+                "png": "arcforge-light.png",
+                "row_points": 24.0,
+                "scale": 1.0,
+                "schema_version": 1,
+                "toolkit": "ArcForge (egui)"
+              }
+            },
+            "failure": null,
+            "matched": true,
+            "native": {
+              "glyph": {
+                "background_luma": 255.0,
+                "cap_height_px": 8.37,
+                "cap_rows": 9,
+                "edge_px": 0.0,
+                "glyph_box": [
+                  7,
+                  5,
+                  7,
+                  9
+                ],
+                "stem": 0.9,
+                "word_columns": [
+                  7,
+                  66
+                ]
+              },
+              "report": {
+                "appearance": "light",
+                "capture_api": "System.Drawing.Graphics.CopyFromScreen (SRCCOPY) of the list client area",
+                "covered_by": null,
+                "dpi": 96,
+                "font": {
+                  "name": "Segoe UI",
+                  "points": 9.0,
+                  "source": "SystemFonts.MessageBoxFont"
+                },
+                "font_smoothing": {
+                  "contrast": 1200,
+                  "enabled": true,
+                  "type": 2
+                },
+                "label": "Documents",
+                "label_rect": [
+                  4,
+                  0,
+                  336,
+                  19
+                ],
+                "process_id": 6204,
+                "scale": 1.0,
+                "status": "captured",
+                "theme": "Explorer",
+                "toolkit": "Win32 ListView (SysListView32), report view"
+              }
+            },
+            "side_by_side": "compare-light.png"
+          }
+        },
+        "environment": null,
+        "requested_scale": null
+      },
+      "directory": "desktop"
+    }
+  ],
+  "runtime": {
+    "architecture": "x86_64",
+    "environment": {
+      "ARCFORGE_CAPTURE_DISPLAY": "GitHub-hosted native desktop session",
+      "ARCFORGE_CAPTURE_GL_DRIVER": "Mesa 26.3.1 llvmpipe; software OpenGL; CI-only WGL driver",
+      "ARCFORGE_CAPTURE_GL_LIBRARY_PATH": "D:\\a\\arcforge\\arcforge\\target\\x86_64-pc-windows-msvc\\debug\\opengl32.dll",
+      "ARCFORGE_CAPTURE_GL_LIBRARY_SHA256": "7b3235a70bf390d6b15cd3877fa63d3bd303117f162a329ce48f7af5068a4b3b",
+      "ARCFORGE_CAPTURE_GL_LICENSES": "Mesa component licenses (mostly MIT); LLVM Apache-2.0 WITH LLVM-exception",
+      "ARCFORGE_CAPTURE_GL_PACKAGE_SHA256": "08145a3717e0c1be0d97b74b53070f14eb39cb2f7de22f84fe20d1a581299c12",
+      "ARCFORGE_CAPTURE_GL_SOURCE_COMMIT": "73f7cfb6d2ec725d1c036c33eba62f420f87818e",
+      "GITHUB_ACTIONS": "true",
+      "GITHUB_RUN_ATTEMPT": "1",
+      "GITHUB_RUN_ID": "46288316596",
+      "GITHUB_SHA": "3f5836528003ef98b92a0f795905263d6c1f4b6a",
+      "ImageOS": "win25-vs2026",
+      "ImageVersion": "20261123.321.1",
+      "RUNNER_ARCH": "X64",
+      "RUNNER_OS": "Windows"
+    },
+    "os": "windows",
+    "os_version": "Microsoft Windows [Version 10.0.26100.33828]",
+    "renderer": "production Glow backend; no offscreen or alternate renderer",
+    "window": "actual native eframe window with shared platform::native_options"
+  },
+  "schema_version": 1,
+  "source_commit": "3f5836528003ef98b92a0f795905263d6c1f4b6a",
+  "status": "completed",
+  "target": "x86_64-pc-windows-msvc",
+  "tolerances": {
+    "cap_height_px": "max(1, 0.08 x native)",
+    "edge_px": 0.75,
+    "stem": 0.15
+  }
+}

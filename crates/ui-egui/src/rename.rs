@@ -10,6 +10,21 @@ pub(super) struct InlineRename {
     select: Option<usize>,
 }
 
+/// Whether a click elsewhere keeps the typed name. Finder and Explorer
+/// stage it, as Return does; GNOME Files closes its rename popover without
+/// renaming (#181). Escape cancels everywhere.
+pub(super) const CLICK_AWAY_COMMITS: bool = cfg!(any(target_os = "macos", windows));
+
+impl InlineRename {
+    /// The editor again after the archive refused its name, with the typed
+    /// text selected.
+    fn reopened(mut self, reveal: usize) -> Self {
+        self.select = Some(self.text.chars().count());
+        self.reveal = Some(reveal);
+        self
+    }
+}
+
 pub(super) fn editor_id() -> egui::Id {
     egui::Id::unique("archive-inline-rename")
 }
@@ -134,20 +149,59 @@ impl ArchiveWorkspace {
                 .return_key(None),
         );
         if submit {
-            let rename = self.inline_rename.take().expect("active filename editor");
-            release_editor_focus(ui.ctx());
-            if rename.text != rename.original {
-                self.edit(
-                    EditAction::Rename {
-                        key: rename.key,
-                        name: rename.text,
-                    },
-                    ui.ctx(),
-                );
-            }
+            self.finish_inline_rename(ui.ctx(), true);
         } else if response.lost_focus() {
-            self.inline_rename = None;
+            let escape = ui.input(|input| input.key_pressed(egui::Key::Escape));
+            self.finish_inline_rename(ui.ctx(), CLICK_AWAY_COMMITS && !escape);
         }
         true
+    }
+
+    /// End the editor. With `commit`, stage the typed name as Return does.
+    /// If it cannot be staged, the editor comes back with what was typed:
+    /// at once when the edit cannot start, or when the worker refuses the
+    /// name (see [`Self::reopen_rename`]).
+    pub(super) fn finish_inline_rename(&mut self, context: &egui::Context, commit: bool) {
+        let Some(rename) = self.inline_rename.take() else {
+            return;
+        };
+        release_editor_focus(context);
+        if !commit || rename.text == rename.original {
+            return;
+        }
+        self.edit(
+            EditAction::Rename {
+                key: rename.key.clone(),
+                name: rename.text.clone(),
+            },
+            context,
+        );
+        if self.edit_pending {
+            self.rename_in_flight = Some(rename);
+        } else {
+            self.reopen_rename(rename);
+        }
+    }
+
+    /// A click elsewhere in the list, or a command from a toolbar or menu,
+    /// ended the editor. True while the typed name is being staged: the
+    /// list is busy until it is, so the click or command waits.
+    pub(super) fn end_inline_rename_elsewhere(&mut self, context: &egui::Context) -> bool {
+        self.finish_inline_rename(context, CLICK_AWAY_COMMITS);
+        self.edit_pending && self.rename_in_flight.is_some()
+    }
+
+    /// Open the editor again on the row the refused name was for.
+    pub(super) fn reopen_rename(&mut self, rename: InlineRename) {
+        let Some(document) = self.document.as_ref() else {
+            return;
+        };
+        if let Some(index) = self
+            .rows
+            .iter()
+            .position(|row| row_key(document, *row) == rename.key)
+        {
+            self.inline_rename = Some(rename.reopened(index));
+        }
     }
 }

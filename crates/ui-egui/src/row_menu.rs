@@ -320,7 +320,12 @@ impl ArchiveWorkspace {
             // The release that ends a Control-click is not a selection click.
             return over && control_click;
         }
-        self.end_inline_rename(&response.ctx);
+        if self.end_inline_rename_elsewhere(&response.ctx) {
+            // This click staged the typed name and opens no menu: until the
+            // name is staged the selection cannot follow the click, and a
+            // menu would act on the renamed row.
+            return false;
+        }
         let anchor = response
             .ctx
             .pointer_interact_pos()
@@ -345,15 +350,6 @@ impl ArchiveWorkspace {
         true
     }
 
-    /// A menu opened by the pointer ends an inline rename, as a click
-    /// elsewhere does. AppKit's menu takes the release, so on macOS no
-    /// click reaches the editor to end it.
-    fn end_inline_rename(&mut self, context: &egui::Context) {
-        if self.inline_rename.take().is_some() {
-            super::rename::release_editor_focus(context);
-        }
-    }
-
     /// Handle a secondary click on the empty area below the rows: clear the
     /// selection, as Finder does, and open the menu for the open folder.
     pub(super) fn empty_area_context_menu(&mut self, response: &egui::Response) {
@@ -372,7 +368,9 @@ impl ArchiveWorkspace {
         if !context_click || !self.workspace_idle() || self.document.is_none() {
             return;
         }
-        self.end_inline_rename(&response.ctx);
+        if self.end_inline_rename_elsewhere(&response.ctx) {
+            return;
+        }
         self.clear_selection();
         let anchor = response
             .ctx

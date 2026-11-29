@@ -717,6 +717,12 @@ impl ArchiveWorkspace {
             if let Some(RowKey::Folder(path)) = &mut self.selection_anchor {
                 *path = relocation.remap(path);
             }
+            // A click inside the renamed folder waits for this edit.
+            if let Some((RowKey::Folder(path) | RowKey::Staged(path), _)) =
+                &mut self.select_after_rename
+            {
+                *path = relocation.remap(path);
+            }
             for path in self.navigation.iter_mut().flatten() {
                 *path = relocation.remap(path);
             }

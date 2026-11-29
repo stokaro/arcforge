@@ -12,8 +12,7 @@ use serde_json::{Value, json};
 
 use super::{
     ALERT_MINIMUM, Result, file_sha256, logged_command, png_dimensions, png_dimensions_at_least,
-    read_json, valid_source, validate_edit_state, validate_filename_workflow,
-    validate_listing_state,
+    read_json, valid_source, validate_filename_workflow, validate_listing_state,
 };
 
 pub(super) fn capture(
@@ -35,7 +34,7 @@ fn capture_checked(
     observed: &Value,
 ) -> Result<Value> {
     let title = validate_request(observed, scene, app_pid)?;
-    let alert = scene == "06-discard-prompt";
+    let alert = super::alert_scene(scene);
     let kind = if alert { "message-box" } else { "save-panel" };
     let role = if alert { "alert" } else { "save-panel" };
     let stem = format!("{scene}-native-window");
@@ -100,7 +99,7 @@ fn capture_checked(
 }
 
 fn validate_request<'a>(value: &'a Value, scene: &str, app_pid: u32) -> Result<&'a str> {
-    let alert = scene == "06-discard-prompt";
+    let alert = super::alert_scene(scene);
     let request = &value[if alert {
         "native_alert"
     } else {
@@ -114,10 +113,13 @@ fn validate_request<'a>(value: &'a Value, scene: &str, app_pid: u32) -> Result<&
     let title = title.as_str().filter(|title| {
         !title.is_empty() && title.len() <= 512 && !title.chars().any(char::is_control)
     });
-    if !matches!(
-        scene,
-        "06-discard-prompt" | "14-listing-save-panel" | "26-filename-conversion-save-panel"
-    ) || !matches!(std::env::consts::OS, "windows" | "linux")
+    if !(alert
+        || matches!(
+            scene,
+            "14-listing-save-panel" | "26-filename-conversion-save-panel"
+        ))
+        || value["theme"] != super::expected_theme(scene)
+        || !matches!(std::env::consts::OS, "windows" | "linux")
         || !valid_source(value, scene)
         || value["process_id"].as_u64() != Some(u64::from(app_pid))
         || value["capture_kind"]
@@ -136,7 +138,7 @@ fn validate_request<'a>(value: &'a Value, scene: &str, app_pid: u32) -> Result<&
         return Err("native dialog capture lacks a matching application request".into());
     }
     if alert {
-        validate_edit_state(value, scene)?;
+        super::validate_alert_state(value, scene)?;
     } else if scene == "26-filename-conversion-save-panel" {
         validate_filename_workflow(value, scene)?;
     } else {
@@ -363,6 +365,7 @@ mod tests {
             "archive_name": "workspace-demo.zip", "pending_deletions": 1,
             "pending_renames": 1, "visible_entry_count": 13, "discard_prompt": true,
             "native_picker_pending": false, "rendered_frames_after_ready": 0,
+            "theme": "light",
             "native_alert": {"observation": "external", "expected_title": "ArcForge"},
         });
         assert_eq!(
@@ -395,6 +398,7 @@ mod tests {
             "process_id": 41, "capture_kind": "native-panel-request",
             "archive_open": true, "snapshot_id": "actual-snapshot",
             "native_picker_pending": true, "rendered_frames_after_ready": 0,
+            "theme": "light",
             "native_picker_title": title,
             "native_panel": {"observation": "external", "expected_title": title},
             "listing_scope": "archive", "listing_format": "csv",

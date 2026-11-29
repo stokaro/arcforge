@@ -82,10 +82,14 @@ pub(crate) fn run(options: Options) -> ExitCode {
             let mut workspace = arcforge_ui_egui::ArchiveWorkspace::new(Some(options.archive));
             crate::platform::install_alerts(&mut workspace);
             workspace.capture_filename_preferences(preferences);
+            // Light whatever the runner's system uses; the dark scenes
+            // switch as View > Appearance does, without saving.
+            workspace.show_appearance(arcforge_ui_egui::Appearance::Light, &context.egui_ctx);
             Ok(Box::new(super::DesktopApp {
                 workspace,
                 native_shell,
                 capture: Some(capture),
+                type_capture: None,
             }))
         }),
     );
@@ -143,6 +147,7 @@ pub(crate) struct Session {
     saved_copy: PathBuf,
     entry_menu_click_sent: bool,
     background_menu_click_sent: bool,
+    dark_menu_click_sent: bool,
     /// Scene 40: the file it right-clicks once the first file is selected,
     /// and whether the click was sent.
     unselected_menu_row: Option<(String, bool)>,
@@ -204,6 +209,7 @@ impl Session {
             saved_copy,
             entry_menu_click_sent: false,
             background_menu_click_sent: false,
+            dark_menu_click_sent: false,
             unselected_menu_row: None,
             rename_input_sent: false,
             move_drop_position: None,
@@ -284,7 +290,10 @@ impl Session {
                     }
                     if matches!(
                         Scene::ALL[self.scene_index],
-                        Scene::EntryMenu | Scene::BackgroundMenu | Scene::UnselectedRowMenu
+                        Scene::EntryMenu
+                            | Scene::BackgroundMenu
+                            | Scene::UnselectedRowMenu
+                            | Scene::DarkRowMenu
                     ) {
                         // A native menu closes through the shell's dismiss
                         // check once the scene is acknowledged.
@@ -333,6 +342,7 @@ impl Session {
         let menu_clicked = match scene {
             Scene::EntryMenu => self.entry_menu_click_sent,
             Scene::BackgroundMenu => self.background_menu_click_sent,
+            Scene::DarkRowMenu => self.dark_menu_click_sent,
             Scene::UnselectedRowMenu => matches!(self.unselected_menu_row, Some((_, true))),
             _ => true,
         };
@@ -402,6 +412,14 @@ impl Session {
                     && let Some(pos) = workspace.capture_background_menu_position()
                 {
                     self.background_menu_click_sent = true;
+                    self.queue_click(pos, egui::PointerButton::Secondary);
+                }
+                if scene == Scene::DarkRowMenu
+                    && !self.dark_menu_click_sent
+                    && !workspace.capture_menu_pending()
+                    && let Some(pos) = workspace.capture_dark_menu_position(context)
+                {
+                    self.dark_menu_click_sent = true;
                     self.queue_click(pos, egui::PointerButton::Secondary);
                 }
                 if scene == Scene::UnselectedRowMenu
@@ -920,11 +938,13 @@ fn scene_metadata(
             value["workspace_status"] = json!(copies.status);
             value["workspace_error"] = json!(copies.error);
         }
-        ReadyScene::BackgroundMenu(menu) | ReadyScene::UnselectedRowMenu(menu) => {
-            let key = if matches!(ready, ReadyScene::BackgroundMenu(_)) {
-                "background_context_menu"
-            } else {
-                "unselected_row_context_menu"
+        ReadyScene::BackgroundMenu(menu)
+        | ReadyScene::UnselectedRowMenu(menu)
+        | ReadyScene::DarkRowMenu(menu) => {
+            let key = match ready {
+                ReadyScene::BackgroundMenu(_) => "background_context_menu",
+                ReadyScene::UnselectedRowMenu(_) => "unselected_row_context_menu",
+                _ => "dark_row_context_menu",
             };
             value["archive_open"] = json!(true);
             value["snapshot_id"] = json!(menu.snapshot_id);
@@ -952,6 +972,9 @@ fn scene_metadata(
                     .collect::<Vec<_>>()
             );
             value["document_dirty"] = json!(changes.dirty);
+            value["selected_path"] = json!(changes.selected_path);
+            value["preview_shown"] = json!(changes.previewed);
+            value["discard_prompt"] = json!(changes.discard_prompt);
             value["workspace_status"] = json!(changes.status);
             value["workspace_error"] = json!(changes.error);
         }
@@ -1129,7 +1152,7 @@ fn write_client_image(
     Ok([width, height])
 }
 
-fn write_png(path: &Path, width: u32, height: u32, bytes: &[u8]) -> Result<(), String> {
+pub(crate) fn write_png(path: &Path, width: u32, height: u32, bytes: &[u8]) -> Result<(), String> {
     let file: File = OpenOptions::new()
         .write(true)
         .create_new(true)

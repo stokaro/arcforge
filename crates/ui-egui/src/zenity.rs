@@ -16,6 +16,8 @@
 use std::process::{Command, Output, Stdio};
 use std::sync::OnceLock;
 
+use arcforge_core::settings::Appearance;
+
 use super::lifecycle::{NativeAlert, NativeAlertAnswer, NativeAlertPresenter, answer_on_thread};
 
 const CANCEL: &str = "_Cancel";
@@ -104,6 +106,26 @@ fn invocation(alert: &NativeAlert, modern: bool) -> Invocation {
     Invocation { arguments, labels }
 }
 
+/// The environment that shows zenity in the appearance the user chose in
+/// ArcForge; with System it follows the desktop by itself. libadwaita
+/// (zenity 4) reads `ADW_DEBUG_COLOR_SCHEME` in place of the desktop's
+/// preference. GTK 3 (zenity 3) takes the dark variant from `GTK_THEME`,
+/// which is left alone when the user set a theme there.
+fn appearance_environment(
+    appearance: Appearance,
+    modern: bool,
+    theme_set: bool,
+) -> Vec<(&'static str, &'static str)> {
+    match (appearance, modern) {
+        (Appearance::System, _) => vec![],
+        (Appearance::Dark, true) => vec![("ADW_DEBUG_COLOR_SCHEME", "prefer-dark")],
+        (Appearance::Light, true) => vec![("ADW_DEBUG_COLOR_SCHEME", "prefer-light")],
+        _ if theme_set => vec![],
+        (Appearance::Dark, false) => vec![("GTK_THEME", "Adwaita:dark")],
+        (Appearance::Light, false) => vec![("GTK_THEME", "Adwaita")],
+    }
+}
+
 /// Map zenity's result to an answer. A label it printed chooses that button;
 /// no label is Escape or the close button. Anything unexpected keeps the
 /// document.
@@ -137,9 +159,12 @@ pub fn presenter() -> NativeAlertPresenter {
         .spawn(heading_from_title);
     Box::new(|alert, _parent| {
         answer_on_thread(move || {
-            let invocation = invocation(&alert, heading_from_title());
+            let modern = heading_from_title();
+            let invocation = invocation(&alert, modern);
+            let theme_set = std::env::var_os("GTK_THEME").is_some();
             match Command::new("zenity")
                 .args(&invocation.arguments)
+                .envs(appearance_environment(alert.appearance, modern, theme_set))
                 .stdin(Stdio::null())
                 .output()
             {
@@ -171,6 +196,24 @@ mod tests {
 
     fn output(code: i32, stdout: &str) -> Output {
         output_with(code, stdout, "")
+    }
+
+    #[test]
+    fn a_chosen_appearance_reaches_zenity_and_system_leaves_it_alone() {
+        assert!(appearance_environment(Appearance::System, true, false).is_empty());
+        assert_eq!(
+            appearance_environment(Appearance::Dark, true, false),
+            [("ADW_DEBUG_COLOR_SCHEME", "prefer-dark")]
+        );
+        assert_eq!(
+            appearance_environment(Appearance::Light, true, true),
+            [("ADW_DEBUG_COLOR_SCHEME", "prefer-light")]
+        );
+        assert_eq!(
+            appearance_environment(Appearance::Dark, false, false),
+            [("GTK_THEME", "Adwaita:dark")]
+        );
+        assert!(appearance_environment(Appearance::Dark, false, true).is_empty());
     }
 
     #[test]

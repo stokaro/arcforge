@@ -1,5 +1,6 @@
 //! Desktop presentation over shared archive operations.
 
+mod appearance;
 mod changes;
 mod comment;
 mod edits;
@@ -19,6 +20,8 @@ mod row_menu;
 pub mod typography;
 pub mod zenity;
 
+pub use appearance::settings_path;
+pub use arcforge_core::settings::Appearance;
 pub use row_menu::{ContextMenu, MenuCommand, MenuEntry};
 
 pub use lifecycle::{
@@ -122,6 +125,8 @@ pub enum WorkspaceCommand {
     Paste,
     /// Stage an empty folder and start naming it.
     NewFolder,
+    /// View > Appearance: follow the system, or stay light or dark.
+    Appearance(Appearance),
 }
 
 /// Actual controller state for enabling native controls without duplicating logic.
@@ -166,6 +171,7 @@ pub struct ToolbarState {
     pub can_show_changes: bool,
     pub showing_changes: bool,
     pub search_query: String,
+    pub appearance: Appearance,
 }
 
 #[derive(Clone, Debug, Eq, Hash, Ord, PartialEq, PartialOrd)]
@@ -295,6 +301,15 @@ pub struct ArchiveWorkspace {
     selected_staged: BTreeSet<String>,
     selection_anchor: Option<RowKey>,
     inline_rename: Option<rename::InlineRename>,
+    /// The name an edit job is staging from the inline editor; the editor
+    /// opens again with it if the archive refuses it.
+    rename_in_flight: Option<rename::InlineRename>,
+    /// The row a click chose while ending the editor; selected once the
+    /// typed name is staged.
+    select_after_rename: Option<(RowKey, egui::Modifiers)>,
+    /// A command chosen while the inline editor was open; it runs once the
+    /// typed name is staged.
+    command_after_rename: Option<WorkspaceCommand>,
     /// A folder New Folder just added; the next frame selects it and opens
     /// its name editor.
     created_folder: Option<String>,
@@ -323,6 +338,9 @@ pub struct ArchiveWorkspace {
     /// Full paths and rectangles of the contents rows drawn this frame.
     #[cfg(feature = "native-capture")]
     capture_rows: Vec<(String, egui::Rect)>,
+    /// Full paths of those rows and where each name's text is drawn.
+    #[cfg(feature = "native-capture")]
+    capture_names: Vec<(String, egui::Rect)>,
     /// The folder that showed drop feedback this frame.
     #[cfg(feature = "native-capture")]
     capture_drop_target: Option<String>,
@@ -368,6 +386,10 @@ pub struct ArchiveWorkspace {
     listing: listing::ListingExportState,
     filename_review: filename_review::FilenameReview,
     filename_preferences_path: Option<PathBuf>,
+    /// The View > Appearance choice and where it is saved.
+    appearance: Appearance,
+    settings_path: Option<PathBuf>,
+    settings_saver: Option<appearance::SettingsSaver>,
     opening_file: Option<bool>,
     opened_files: Vec<open_file::OpenCopy>,
     edit_pending: bool,
@@ -429,6 +451,9 @@ impl ArchiveWorkspace {
             selected_staged: BTreeSet::new(),
             selection_anchor: None,
             inline_rename: None,
+            rename_in_flight: None,
+            select_after_rename: None,
+            command_after_rename: None,
             created_folder: None,
             comment_draft: None,
             clipboard: None,
@@ -444,6 +469,8 @@ impl ArchiveWorkspace {
             capture_entry_menu: None,
             #[cfg(feature = "native-capture")]
             capture_rows: Vec::new(),
+            #[cfg(feature = "native-capture")]
+            capture_names: Vec::new(),
             #[cfg(feature = "native-capture")]
             capture_drop_target: None,
             #[cfg(feature = "native-capture")]
@@ -484,6 +511,9 @@ impl ArchiveWorkspace {
             listing: listing::ListingExportState::default(),
             filename_review: filename_review::FilenameReview::default(),
             filename_preferences_path: None,
+            appearance: Appearance::System,
+            settings_path: None,
+            settings_saver: None,
             opening_file: None,
             opened_files: Vec::new(),
             edit_pending: false,
@@ -621,6 +651,7 @@ impl ArchiveWorkspace {
                     .is_some_and(|document| self.show_changes || document.has_row_changes()),
             showing_changes: self.show_changes,
             search_query: self.query.clone(),
+            appearance: self.appearance,
         }
     }
 
@@ -746,6 +777,24 @@ impl ArchiveWorkspace {
     }
 
     pub fn dispatch_command(&mut self, command: WorkspaceCommand, context: &egui::Context) {
+        if self.inline_rename.is_some() {
+            use WorkspaceCommand::{Copy, Cut, Paste, Redo, SelectAll, Undo};
+            let edits_text = context.text_edit_focused()
+                && matches!(command, Undo | Redo | SelectAll | Cut | Copy | Paste);
+            match command {
+                // These go to the name field itself.
+                _ if edits_text => {}
+                // Neither touches the list or the editor.
+                WorkspaceCommand::Appearance(_) | WorkspaceCommand::RenameSelected => {}
+                // A command ends the editor as a click elsewhere does, and
+                // runs once the typed name is staged.
+                _ if self.end_inline_rename_elsewhere(context) => {
+                    self.command_after_rename = Some(command);
+                    return;
+                }
+                _ => {}
+            }
+        }
         match command {
             WorkspaceCommand::OpenArchive => self.request_open_archive(),
             WorkspaceCommand::OpenByPath if self.toolbar_state().can_open => {
@@ -763,6 +812,7 @@ impl ArchiveWorkspace {
             WorkspaceCommand::DeleteSelected => self.delete_selection(context),
             WorkspaceCommand::RenameSelected => self.begin_inline_rename(context),
             WorkspaceCommand::NewFolder => self.new_folder(context),
+            WorkspaceCommand::Appearance(appearance) => self.set_appearance(appearance, context),
             WorkspaceCommand::Undo | WorkspaceCommand::Redo if context.text_edit_focused() => {
                 context.input_mut(|input| {
                     input.events.push(egui::Event::Key {
@@ -1093,9 +1143,25 @@ impl ArchiveWorkspace {
     pub fn show(&mut self, ui: &mut egui::Ui) {
         if !self.style_initialized {
             configure_style(ui.ctx());
+            appearance::apply(ui.ctx(), self.appearance);
             self.style_initialized = true;
         }
         self.poll();
+        self.poll_settings();
+        // The click that ended the inline editor selects its row once the
+        // typed name is staged.
+        if self.rename_in_flight.is_none()
+            && self.workspace_idle()
+            && let Some((key, modifiers)) = self.select_after_rename.take()
+        {
+            self.select_row_key(&key, modifiers, ui.ctx());
+        }
+        if self.rename_in_flight.is_none()
+            && self.workspace_idle()
+            && let Some(command) = self.command_after_rename.take()
+        {
+            self.dispatch_command(command, ui.ctx());
+        }
         if let Some(folder) = self.created_folder.take() {
             self.name_created_folder(&folder, ui.ctx());
         }
@@ -1194,12 +1260,13 @@ impl ArchiveWorkspace {
         if self.workspace_idle() && !self.native_toolbar_attached && !self.drawn_menu_open() {
             let command_shift = egui::Modifiers::COMMAND | egui::Modifiers::SHIFT;
             // Shift is matched first: a plain Command pattern also accepts Shift.
+            // As commands, so a name being typed is staged first.
             if ui.input_mut(|input| input.consume_key(command_shift, egui::Key::S)) {
-                self.request_save_as();
+                self.dispatch_command(WorkspaceCommand::SaveAs, ui.ctx());
             } else if ui
                 .input_mut(|input| input.consume_key(egui::Modifiers::COMMAND, egui::Key::S))
             {
-                self.save(ui.ctx());
+                self.dispatch_command(WorkspaceCommand::Save, ui.ctx());
             }
             if !ui.ctx().text_edit_focused() && !self.show_open_path && !self.extraction.open {
                 for (modifiers, key, action) in [
@@ -1296,6 +1363,9 @@ impl ArchiveWorkspace {
                     self.status = "The worker stopped before reporting the file open.".into();
                 }
                 self.edit_pending = false;
+                self.rename_in_flight = None;
+                self.select_after_rename = None;
+                self.command_after_rename = None;
                 self.revalidating = None;
                 self.reverting = None;
                 self.filename_review.preparing = false;
@@ -1336,6 +1406,11 @@ impl ArchiveWorkspace {
             .filter(|(ticket, _)| *ticket == reply.ticket)
             .map(|(_, revision)| revision);
         self.edit_pending = false;
+        let renamed = self.rename_in_flight.take();
+        if renamed.is_none() {
+            self.select_after_rename = None;
+            self.command_after_rename = None;
+        }
         self.current = None;
         self.blocks_selection = false;
         match reply.result {
@@ -1391,6 +1466,7 @@ impl ArchiveWorkspace {
                 if changed_only {
                     self.keep_visible_selection();
                 }
+
                 if revalidating {
                     self.finish_revalidation(true);
                 }
@@ -1578,6 +1654,11 @@ impl ArchiveWorkspace {
                 self.restore_filter();
                 self.status = "Operation did not complete.".into();
                 self.error = Some(native_path::archive_error(&error));
+                self.select_after_rename = None;
+                self.command_after_rename = None;
+                if let Some(rename) = renamed {
+                    self.reopen_rename(rename);
+                }
             }
         }
     }
@@ -1815,6 +1896,10 @@ impl ArchiveWorkspace {
         }
         self.current = None;
         self.edit_pending = false;
+        // A cancelled rename stages nothing, so nothing waits for it.
+        self.rename_in_flight = None;
+        self.select_after_rename = None;
+        self.command_after_rename = None;
         self.revalidating = None;
         self.reverting = None;
         self.blocks_selection = false;
@@ -2539,6 +2624,34 @@ impl ArchiveWorkspace {
         }
     }
 
+    /// Select the row with `key` as a click with `modifiers` would, if it is
+    /// listed, and preview it when it is a file.
+    fn select_row_key(
+        &mut self,
+        key: &RowKey,
+        modifiers: egui::Modifiers,
+        context: &egui::Context,
+    ) {
+        let Some(document) = self.document.clone() else {
+            return;
+        };
+        let Some(index) = self
+            .rows
+            .iter()
+            .position(|row| row_key(&document, *row) == *key)
+        else {
+            return;
+        };
+        self.select_row(index, modifiers);
+        if self
+            .selected
+            .and_then(|id| document.entry(id))
+            .is_some_and(|entry| !entry.is_directory)
+        {
+            self.preview_selected(context);
+        }
+    }
+
     fn select_row(&mut self, index: usize, modifiers: egui::Modifiers) {
         if self.blocks_selection || !self.workspace_idle() {
             return;
@@ -2878,8 +2991,7 @@ impl ArchiveWorkspace {
                         )
                         .clicked()
                         {
-                            self.show_inspector = true;
-                            self.preview_selected(ui.ctx());
+                            self.dispatch_command(WorkspaceCommand::PreviewSelected, ui.ctx());
                         }
                         if toolbar_icon(
                             ui,
@@ -2890,7 +3002,7 @@ impl ArchiveWorkspace {
                         )
                         .clicked()
                         {
-                            self.delete_selection(ui.ctx());
+                            self.dispatch_command(WorkspaceCommand::DeleteSelected, ui.ctx());
                         }
                         if wide
                             && toolbar_icon(
@@ -3012,6 +3124,18 @@ impl ArchiveWorkspace {
         ui.separator();
         disabled_action(ui, "Columns");
         disabled_action(ui, "Icons");
+        ui.separator();
+        ui.menu_button("Appearance", |ui| {
+            for choice in Appearance::ALL {
+                if ui
+                    .selectable_label(self.appearance == choice, appearance::label(choice))
+                    .clicked()
+                {
+                    self.set_appearance(choice, ui.ctx());
+                    ui.close();
+                }
+            }
+        });
     }
 
     fn extract_menu(&mut self, ui: &mut egui::Ui) {
@@ -3673,6 +3797,7 @@ impl ArchiveWorkspace {
         {
             self.capture_entry_menu = None;
             self.capture_rows.clear();
+            self.capture_names.clear();
             self.capture_drop_target = None;
             self.capture_drop_group.clear();
         }
@@ -3798,12 +3923,17 @@ impl ArchiveWorkspace {
                                     paint_archive_icon(ui.painter(), icon_rect, image_file);
                                 }
                                 if let Some(mark) = &mark {
-                                    paint_mark(ui.painter(), icon_rect, fill, ui.visuals().dark_mode, mark.kind);
+                                    // On a selected row the list's own background rings the
+                                    // marker, so it stands apart from the selection.
+                                    let ring = if selected { content_color(ui) } else { fill };
+                                    paint_mark(ui.painter(), icon_rect, ring, ui.visuals().dark_mode, mark.kind);
                                 }
                                 let name_rect = egui::Rect::from_min_max(egui::pos2(icon_rect.right() + LABEL_GAP - 6.0, rect.top()), egui::pos2(rect.left() + columns[0].1, rect.bottom()));
                                 let editing_name = self.rename_cell(ui, &key, name_rect);
                                 if !editing_name {
-                                    paint_cell(ui, name_rect, &name, color, false);
+                                    let _text = paint_cell(ui, name_rect, &name, color, false);
+                                    #[cfg(feature = "native-capture")]
+                                    self.capture_names.push((row_full_path(&document, row), _text));
                                 }
                                 let entry = row.entry.map(|entry| document.row_entry(entry));
                                 let totals = row.folder.map(|folder| document.folder_totals[folder]);
@@ -3951,9 +4081,14 @@ impl ArchiveWorkspace {
                 }
                 self.open_file(entry, ui.ctx());
             } else if let Some((index, modifiers)) = clicked {
-                self.select_row(index, modifiers);
-                if self.selected.and_then(|id| document.entry(id)).is_some_and(|entry| !entry.is_directory) {
-                    self.preview_selected(ui.ctx());
+                let key = self.rows.get(index).map(|row| row_key(&document, *row));
+                if self.end_inline_rename_elsewhere(ui.ctx()) {
+                    self.select_after_rename = key.map(|key| (key, modifiers));
+                } else {
+                    self.select_row(index, modifiers);
+                    if self.selected.and_then(|id| document.entry(id)).is_some_and(|entry| !entry.is_directory) {
+                        self.preview_selected(ui.ctx());
+                    }
                 }
             }
         });
@@ -4757,8 +4892,6 @@ impl ArchiveWorkspace {
             .default_width(390.0)
             .collapsible(false)
             .show(context, |ui| {
-                theme_picker(ui);
-                ui.separator();
                 ui.strong("Archive filename fallback");
                 ui.small("Automatic uses archive filename evidence. Choose a fallback for legacy names; explicit recovery can override conflicting metadata.");
                 let mut policy = self.policy.clone();
@@ -4915,11 +5048,16 @@ const LABEL_GAP: f32 = 6.0;
 
 fn configure_style(context: &egui::Context) {
     typography::install(context);
-    context.set_theme(egui::ThemePreference::Light);
+    // The theme follows `ArchiveWorkspace::appearance`. A system that
+    // reports no appearance (X11 without the Settings portal) gets light,
+    // as native applications there do.
+    context.options_mut(|options| options.fallback_theme = egui::Theme::Light);
     context.all_styles_mut(|style| {
         // Glyphs snap to whole pixels, as native text does; egui's
         // fractional positions make small text look soft.
         style.visuals.text_options.subpixel_binning = false;
+        style.visuals.text_options.color_transfer_function =
+            typography::color_transfer(style.visuals.dark_mode);
         style.spacing.item_spacing = egui::vec2(7.0, 5.0);
         style.spacing.button_padding = egui::vec2(8.0, 4.0);
         style
@@ -4945,13 +5083,13 @@ fn configure_style(context: &egui::Context) {
         style.visuals.widgets.hovered.corner_radius = egui::CornerRadius::same(5);
         style.visuals.widgets.active.corner_radius = egui::CornerRadius::same(5);
         style.visuals.window_corner_radius = egui::CornerRadius::same(9);
+        let palette = Palette::of(style.visuals.dark_mode);
+        style.visuals.widgets.noninteractive.fg_stroke.color = palette.text;
+        style.visuals.widgets.inactive.fg_stroke.color = palette.control_text;
+        style.visuals.panel_fill = palette.panel;
+        style.visuals.window_fill = palette.window;
         if !style.visuals.dark_mode {
-            style.visuals.widgets.noninteractive.fg_stroke.color =
-                egui::Color32::from_rgb(31, 34, 38);
-            style.visuals.widgets.inactive.fg_stroke.color = egui::Color32::from_rgb(40, 43, 47);
             style.visuals.weak_text_alpha = 0.74;
-            style.visuals.panel_fill = egui::Color32::from_rgb(249, 249, 250);
-            style.visuals.window_fill = egui::Color32::from_rgb(250, 250, 251);
             style.visuals.widgets.inactive.weak_bg_fill = egui::Color32::from_rgb(241, 242, 244);
             style.visuals.widgets.inactive.bg_stroke =
                 egui::Stroke::new(1.0, egui::Color32::from_rgb(210, 213, 217));
@@ -4959,56 +5097,107 @@ fn configure_style(context: &egui::Context) {
     });
 }
 
-fn chrome_color(ui: &egui::Ui) -> egui::Color32 {
-    if ui.visuals().dark_mode {
-        egui::Color32::from_rgb(42, 43, 46)
-    } else {
-        egui::Color32::from_rgb(250, 250, 251)
+/// Each appearance's colors. Text meets WCAG AA (4.5:1) and row markers
+/// 3:1 against what they sit on; `tests::palette` checks every pair.
+#[derive(Clone, Copy, Debug)]
+struct Palette {
+    text: egui::Color32,
+    control_text: egui::Color32,
+    /// Secondary labels: headings in the sidebar, inspector property names.
+    quiet: egui::Color32,
+    chrome: egui::Color32,
+    sidebar: egui::Color32,
+    content: egui::Color32,
+    stripe: egui::Color32,
+    sidebar_selection: egui::Color32,
+    panel: egui::Color32,
+    window: egui::Color32,
+    toolbar_group: egui::Color32,
+    toolbar_group_stroke: egui::Color32,
+    added: egui::Color32,
+    moved: egui::Color32,
+    contains: egui::Color32,
+    /// The plus or arrow drawn on a marker.
+    mark_glyph: egui::Color32,
+}
+
+impl Palette {
+    const LIGHT: Self = Self {
+        text: egui::Color32::from_rgb(31, 34, 38),
+        control_text: egui::Color32::from_rgb(40, 43, 47),
+        quiet: egui::Color32::from_rgb(108, 109, 114),
+        chrome: egui::Color32::from_rgb(250, 250, 251),
+        sidebar: egui::Color32::from_rgb(247, 247, 248),
+        content: egui::Color32::WHITE,
+        stripe: egui::Color32::from_rgb(244, 244, 245),
+        sidebar_selection: egui::Color32::from_rgb(222, 225, 230),
+        panel: egui::Color32::from_rgb(249, 249, 250),
+        window: egui::Color32::from_rgb(250, 250, 251),
+        toolbar_group: egui::Color32::from_rgb(249, 249, 250),
+        toolbar_group_stroke: egui::Color32::WHITE,
+        added: egui::Color32::from_rgb(30, 140, 60),
+        moved: egui::Color32::from_rgb(201, 100, 0),
+        contains: egui::Color32::from_rgb(128, 128, 133),
+        mark_glyph: egui::Color32::WHITE,
+    };
+
+    /// Neutral grays close to Finder's dark list and sidebar, with label
+    /// text near the system's 85% white.
+    const DARK: Self = Self {
+        text: egui::Color32::from_rgb(223, 223, 225),
+        control_text: egui::Color32::from_rgb(232, 232, 234),
+        quiet: egui::Color32::from_rgb(160, 160, 165),
+        chrome: egui::Color32::from_rgb(44, 44, 46),
+        sidebar: egui::Color32::from_rgb(40, 40, 42),
+        content: egui::Color32::from_rgb(30, 30, 30),
+        stripe: egui::Color32::from_rgb(38, 38, 39),
+        sidebar_selection: egui::Color32::from_rgb(66, 66, 70),
+        panel: egui::Color32::from_rgb(36, 36, 38),
+        window: egui::Color32::from_rgb(44, 44, 46),
+        toolbar_group: egui::Color32::from_rgb(52, 52, 55),
+        toolbar_group_stroke: egui::Color32::from_gray(72),
+        added: egui::Color32::from_rgb(48, 209, 88),
+        moved: egui::Color32::from_rgb(255, 159, 10),
+        contains: egui::Color32::from_rgb(152, 152, 157),
+        mark_glyph: egui::Color32::from_gray(24),
+    };
+
+    fn of(dark: bool) -> &'static Self {
+        if dark { &Self::DARK } else { &Self::LIGHT }
     }
+}
+
+fn palette(ui: &egui::Ui) -> &'static Palette {
+    Palette::of(ui.visuals().dark_mode)
+}
+
+fn chrome_color(ui: &egui::Ui) -> egui::Color32 {
+    palette(ui).chrome
 }
 
 fn sidebar_color(ui: &egui::Ui) -> egui::Color32 {
-    if ui.visuals().dark_mode {
-        egui::Color32::from_rgb(36, 38, 41)
-    } else {
-        egui::Color32::from_rgb(247, 247, 248)
-    }
+    palette(ui).sidebar
 }
 
 fn content_color(ui: &egui::Ui) -> egui::Color32 {
-    if ui.visuals().dark_mode {
-        egui::Color32::from_rgb(29, 30, 33)
-    } else {
-        egui::Color32::from_rgb(255, 255, 255)
-    }
+    palette(ui).content
 }
 
 fn stripe_color(ui: &egui::Ui) -> egui::Color32 {
-    if ui.visuals().dark_mode {
-        egui::Color32::from_rgb(34, 35, 38)
-    } else {
-        egui::Color32::from_rgb(244, 244, 245)
-    }
+    palette(ui).stripe
 }
 
+/// White row text on it meets WCAG AA in both appearances.
 fn selection_color() -> egui::Color32 {
     egui::Color32::from_rgb(24, 112, 232)
 }
 
 fn quiet_color(ui: &egui::Ui) -> egui::Color32 {
-    if ui.visuals().dark_mode {
-        egui::Color32::from_gray(170)
-    } else {
-        egui::Color32::from_rgb(127, 128, 133)
-    }
+    palette(ui).quiet
 }
 
 fn sidebar_selection_color(ui: &egui::Ui) -> egui::Color32 {
-    if ui.visuals().dark_mode {
-        egui::Color32::from_rgb(66, 72, 83)
-    } else {
-        egui::Color32::from_rgb(222, 225, 230)
-    }
+    palette(ui).sidebar_selection
 }
 
 #[derive(Clone, Copy)]
@@ -5038,19 +5227,8 @@ enum LineIcon {
 
 fn toolbar_group(ui: &mut egui::Ui, contents: impl FnOnce(&mut egui::Ui)) {
     egui::Frame::NONE
-        .fill(if ui.visuals().dark_mode {
-            egui::Color32::from_rgb(51, 52, 55)
-        } else {
-            egui::Color32::from_rgb(249, 249, 250)
-        })
-        .stroke(egui::Stroke::new(
-            1.0,
-            if ui.visuals().dark_mode {
-                egui::Color32::from_gray(72)
-            } else {
-                egui::Color32::WHITE
-            },
-        ))
+        .fill(palette(ui).toolbar_group)
+        .stroke(egui::Stroke::new(1.0, palette(ui).toolbar_group_stroke))
         .shadow(egui::epaint::Shadow {
             offset: [0, 3],
             blur: 12,
@@ -5542,7 +5720,14 @@ fn table_stripes(ui: &egui::Ui, viewport: egui::Rect, origin_y: f32) -> egui::Sh
     )
 }
 
-fn paint_cell(ui: &egui::Ui, rect: egui::Rect, text: &str, color: egui::Color32, right: bool) {
+/// Paint one cell's text and return where the text is drawn.
+fn paint_cell(
+    ui: &egui::Ui,
+    rect: egui::Rect,
+    text: &str,
+    color: egui::Color32,
+    right: bool,
+) -> egui::Rect {
     let rect = rect.shrink2(egui::vec2(6.0, 0.0));
     ui.painter()
         .with_clip_rect(rect.intersect(ui.clip_rect()))
@@ -5560,7 +5745,7 @@ fn paint_cell(ui: &egui::Ui, rect: egui::Rect, text: &str, color: egui::Color32,
             text,
             typography::regular(METRICS.body),
             color,
-        );
+        )
 }
 
 fn property(ui: &mut egui::Ui, name: &str, value: &str) {
@@ -5900,13 +6085,11 @@ fn paint_mark(
     let s = icon_scale(icon);
     let radius = added_mark_radius(icon);
     let center = icon.right_bottom() - egui::vec2(3.0 * s, 3.5 * s);
-    let color = match (kind, dark) {
-        (MarkKind::Added, false) => egui::Color32::from_rgb(40, 167, 69),
-        (MarkKind::Added, true) => egui::Color32::from_rgb(48, 209, 88),
-        (MarkKind::Renamed | MarkKind::Moved, false) => egui::Color32::from_rgb(230, 126, 0),
-        (MarkKind::Renamed | MarkKind::Moved, true) => egui::Color32::from_rgb(255, 159, 10),
-        (MarkKind::Contains, false) => egui::Color32::from_rgb(142, 142, 147),
-        (MarkKind::Contains, true) => egui::Color32::from_rgb(152, 152, 157),
+    let palette = Palette::of(dark);
+    let color = match kind {
+        MarkKind::Added => palette.added,
+        MarkKind::Renamed | MarkKind::Moved => palette.moved,
+        MarkKind::Contains => palette.contains,
     };
     if kind == MarkKind::Contains {
         let radius = radius * 0.7;
@@ -5916,7 +6099,7 @@ fn paint_mark(
     }
     painter.circle_filled(center, radius + 1.0, ring);
     painter.circle_filled(center, radius, color);
-    let stroke = egui::Stroke::new(1.25, egui::Color32::WHITE);
+    let stroke = egui::Stroke::new(1.25, palette.mark_glyph);
     let arm = radius * 0.56;
     match kind {
         MarkKind::Added => {
@@ -6035,27 +6218,6 @@ fn dialog_actions(ui: &mut egui::Ui, actions: impl FnOnce(&mut egui::Ui)) {
     ui.horizontal(|ui| {
         ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), actions);
     });
-}
-
-fn theme_picker(ui: &mut egui::Ui) {
-    let current = ui.ctx().options(|options| options.theme_preference);
-    let mut preference = current;
-    let label = match current {
-        egui::ThemePreference::Light => "Light",
-        egui::ThemePreference::Dark => "Dark",
-        egui::ThemePreference::System => "System",
-    };
-    egui::ComboBox::from_id_salt("theme_preference")
-        .selected_text(format!("Theme: {label}"))
-        .width(100.0)
-        .show_ui(ui, |ui| {
-            ui.selectable_value(&mut preference, egui::ThemePreference::Light, "Light");
-            ui.selectable_value(&mut preference, egui::ThemePreference::Dark, "Dark");
-            ui.selectable_value(&mut preference, egui::ThemePreference::System, "System");
-        });
-    if preference != current {
-        ui.ctx().set_theme(preference);
-    }
 }
 
 fn valid_new_folder_name(name: &str) -> bool {

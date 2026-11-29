@@ -1,0 +1,487 @@
+{
+  "binary_sha256": "70f5698bef9a7786b7db4549736942b18fa416045c8715cc851341d5e9606e28",
+  "build": {
+    "command": [
+      "cargo",
+      "build",
+      "--locked",
+      "--target",
+      "x86_64-unknown-linux-gnu",
+      "-p",
+      "arcforge",
+      "--features",
+      "native-capture"
+    ],
+    "feature": "native-capture",
+    "profile": "debug"
+  },
+  "display": {
+    "reason": "X11 scales are requested per run",
+    "status": "not-requested"
+  },
+  "fixture": {
+    "file": "type-demo.zip",
+    "generator": "scripts/generate_ui_fixture.py",
+    "sha256": "b84d5772719bbbd344671c87f786536b8ed6843aac1813baecb43e5f175adb57"
+  },
+  "kind": "type-comparison",
+  "runs": [
+    {
+      "comparison": {
+        "appearances": {
+          "dark": {
+            "arcforge": {
+              "glyph": {
+                "background_luma": 38.0,
+                "cap_height_px": 10.03,
+                "cap_rows": 11,
+                "edge_px": 1.0,
+                "glyph_box": [
+                  281,
+                  189,
+                  9,
+                  11
+                ],
+                "stem": 0.72,
+                "word_columns": [
+                  281,
+                  358
+                ]
+              },
+              "report": {
+                "appearance": "dark",
+                "architecture": "x86_64",
+                "capture_api": "egui::Context::request_screenshot",
+                "font": {
+                  "embedded": false,
+                  "name": "Open Sans",
+                  "points": 14.666666984558104,
+                  "source_path": "/usr/share/fonts/truetype/open-sans/OpenSans-Regular.ttf",
+                  "weight": 400.0
+                },
+                "icon_points": 16.0,
+                "label": "Documents",
+                "label_rect": [
+                  280.0,
+                  184.0,
+                  78.59375,
+                  20.0
+                ],
+                "native_pixels_per_point": 1.0,
+                "os": "linux",
+                "pixel_dimensions": [
+                  1280,
+                  800
+                ],
+                "png": "arcforge-dark.png",
+                "row_points": 28.0,
+                "scale": 1.0,
+                "schema_version": 1,
+                "toolkit": "ArcForge (egui)"
+              }
+            },
+            "failure": null,
+            "matched": true,
+            "native": {
+              "glyph": {
+                "background_luma": 45.0,
+                "cap_height_px": 10.19,
+                "cap_rows": 11,
+                "edge_px": 1.0,
+                "glyph_box": [
+                  7,
+                  38,
+                  9,
+                  11
+                ],
+                "stem": 0.72,
+                "word_columns": [
+                  7,
+                  84
+                ]
+              },
+              "report": {
+                "appearance": "dark",
+                "capture_api": "XGetImage of the GTK window (python3-xlib)",
+                "font": {
+                  "requested": "Open Sans 14.666666984558104px",
+                  "resolved": "Open Sans 11"
+                },
+                "label": "Documents",
+                "label_rect": [
+                  6.0,
+                  33.0,
+                  348,
+                  21
+                ],
+                "process_id": 6879,
+                "renderer": "GLRenderer",
+                "scale": 1,
+                "settings": {
+                  "gtk-xft-antialias": 1,
+                  "gtk-xft-dpi": 98304,
+                  "gtk-xft-hinting": 1,
+                  "gtk-xft-hintstyle": "hintmedium",
+                  "gtk-xft-rgba": null
+                },
+                "status": "captured",
+                "toolkit": "GTK 4.14.5 Gtk.ColumnView"
+              }
+            },
+            "side_by_side": "compare-dark.png"
+          },
+          "light": {
+            "arcforge": {
+              "glyph": {
+                "background_luma": 244.0,
+                "cap_height_px": 10.04,
+                "cap_rows": 11,
+                "edge_px": 1.0,
+                "glyph_box": [
+                  281,
+                  189,
+                  9,
+                  11
+                ],
+                "stem": 0.72,
+                "word_columns": [
+                  281,
+                  358
+                ]
+              },
+              "report": {
+                "appearance": "light",
+                "architecture": "x86_64",
+                "capture_api": "egui::Context::request_screenshot",
+                "font": {
+                  "embedded": false,
+                  "name": "Open Sans",
+                  "points": 14.666666984558104,
+                  "source_path": "/usr/share/fonts/truetype/open-sans/OpenSans-Regular.ttf",
+                  "weight": 400.0
+                },
+                "icon_points": 16.0,
+                "label": "Documents",
+                "label_rect": [
+                  280.0,
+                  184.0,
+                  78.59375,
+                  20.0
+                ],
+                "native_pixels_per_point": 1.0,
+                "os": "linux",
+                "pixel_dimensions": [
+                  1280,
+                  800
+                ],
+                "png": "arcforge-light.png",
+                "row_points": 28.0,
+                "scale": 1.0,
+                "schema_version": 1,
+                "toolkit": "ArcForge (egui)"
+              }
+            },
+            "failure": null,
+            "matched": true,
+            "native": {
+              "glyph": {
+                "background_luma": 255.0,
+                "cap_height_px": 10.19,
+                "cap_rows": 11,
+                "edge_px": 1.0,
+                "glyph_box": [
+                  7,
+                  38,
+                  9,
+                  11
+                ],
+                "stem": 0.72,
+                "word_columns": [
+                  7,
+                  84
+                ]
+              },
+              "report": {
+                "appearance": "light",
+                "capture_api": "XGetImage of the GTK window (python3-xlib)",
+                "font": {
+                  "requested": "Open Sans 14.666666984558104px",
+                  "resolved": "Open Sans 11"
+                },
+                "label": "Documents",
+                "label_rect": [
+                  6.0,
+                  33.0,
+                  348,
+                  21
+                ],
+                "process_id": 6861,
+                "renderer": "GLRenderer",
+                "scale": 1,
+                "settings": {
+                  "gtk-xft-antialias": 1,
+                  "gtk-xft-dpi": 98304,
+                  "gtk-xft-hinting": 1,
+                  "gtk-xft-hintstyle": "hintmedium",
+                  "gtk-xft-rgba": null
+                },
+                "status": "captured",
+                "toolkit": "GTK 4.14.5 Gtk.ColumnView"
+              }
+            },
+            "side_by_side": "compare-light.png"
+          }
+        },
+        "environment": {
+          "GDK_SCALE": "1",
+          "WINIT_X11_SCALE_FACTOR": "1"
+        },
+        "requested_scale": 1
+      },
+      "directory": "scale-1"
+    },
+    {
+      "comparison": {
+        "appearances": {
+          "dark": {
+            "arcforge": {
+              "glyph": {
+                "background_luma": 38.0,
+                "cap_height_px": 21.0,
+                "cap_rows": 21,
+                "edge_px": 1.0,
+                "glyph_box": [
+                  423,
+                  378,
+                  17,
+                  21
+                ],
+                "stem": 1.0,
+                "word_columns": [
+                  423,
+                  575
+                ]
+              },
+              "report": {
+                "appearance": "dark",
+                "architecture": "x86_64",
+                "capture_api": "egui::Context::request_screenshot",
+                "font": {
+                  "embedded": false,
+                  "name": "Open Sans",
+                  "points": 14.666666984558104,
+                  "source_path": "/usr/share/fonts/truetype/open-sans/OpenSans-Regular.ttf",
+                  "weight": 400.0
+                },
+                "icon_points": 16.0,
+                "label": "Documents",
+                "label_rect": [
+                  420.0,
+                  368.0,
+                  157.1875,
+                  40.0
+                ],
+                "native_pixels_per_point": 2.0,
+                "os": "linux",
+                "pixel_dimensions": [
+                  1800,
+                  1000
+                ],
+                "png": "arcforge-dark.png",
+                "row_points": 28.0,
+                "scale": 2.0,
+                "schema_version": 1,
+                "toolkit": "ArcForge (egui)"
+              }
+            },
+            "failure": null,
+            "matched": true,
+            "native": {
+              "glyph": {
+                "background_luma": 45.0,
+                "cap_height_px": 21.0,
+                "cap_rows": 22,
+                "edge_px": 1.0,
+                "glyph_box": [
+                  15,
+                  76,
+                  17,
+                  22
+                ],
+                "stem": 1.0,
+                "word_columns": [
+                  15,
+                  167
+                ]
+              },
+              "report": {
+                "appearance": "dark",
+                "capture_api": "XGetImage of the GTK window (python3-xlib)",
+                "font": {
+                  "requested": "Open Sans 14.666666984558104px",
+                  "resolved": "Open Sans 11"
+                },
+                "label": "Documents",
+                "label_rect": [
+                  12.0,
+                  66.0,
+                  696,
+                  40
+                ],
+                "process_id": 6937,
+                "renderer": "GLRenderer",
+                "scale": 2,
+                "settings": {
+                  "gtk-xft-antialias": 1,
+                  "gtk-xft-dpi": 98304,
+                  "gtk-xft-hinting": 1,
+                  "gtk-xft-hintstyle": "hintmedium",
+                  "gtk-xft-rgba": null
+                },
+                "status": "captured",
+                "toolkit": "GTK 4.14.5 Gtk.ColumnView"
+              }
+            },
+            "side_by_side": "compare-dark.png"
+          },
+          "light": {
+            "arcforge": {
+              "glyph": {
+                "background_luma": 244.0,
+                "cap_height_px": 21.0,
+                "cap_rows": 21,
+                "edge_px": 1.0,
+                "glyph_box": [
+                  423,
+                  378,
+                  17,
+                  21
+                ],
+                "stem": 1.0,
+                "word_columns": [
+                  423,
+                  575
+                ]
+              },
+              "report": {
+                "appearance": "light",
+                "architecture": "x86_64",
+                "capture_api": "egui::Context::request_screenshot",
+                "font": {
+                  "embedded": false,
+                  "name": "Open Sans",
+                  "points": 14.666666984558104,
+                  "source_path": "/usr/share/fonts/truetype/open-sans/OpenSans-Regular.ttf",
+                  "weight": 400.0
+                },
+                "icon_points": 16.0,
+                "label": "Documents",
+                "label_rect": [
+                  420.0,
+                  368.0,
+                  157.1875,
+                  40.0
+                ],
+                "native_pixels_per_point": 2.0,
+                "os": "linux",
+                "pixel_dimensions": [
+                  1800,
+                  1000
+                ],
+                "png": "arcforge-light.png",
+                "row_points": 28.0,
+                "scale": 2.0,
+                "schema_version": 1,
+                "toolkit": "ArcForge (egui)"
+              }
+            },
+            "failure": null,
+            "matched": true,
+            "native": {
+              "glyph": {
+                "background_luma": 255.0,
+                "cap_height_px": 21.0,
+                "cap_rows": 22,
+                "edge_px": 1.0,
+                "glyph_box": [
+                  15,
+                  76,
+                  17,
+                  22
+                ],
+                "stem": 1.0,
+                "word_columns": [
+                  15,
+                  167
+                ]
+              },
+              "report": {
+                "appearance": "light",
+                "capture_api": "XGetImage of the GTK window (python3-xlib)",
+                "font": {
+                  "requested": "Open Sans 14.666666984558104px",
+                  "resolved": "Open Sans 11"
+                },
+                "label": "Documents",
+                "label_rect": [
+                  12.0,
+                  66.0,
+                  696,
+                  40
+                ],
+                "process_id": 6920,
+                "renderer": "GLRenderer",
+                "scale": 2,
+                "settings": {
+                  "gtk-xft-antialias": 1,
+                  "gtk-xft-dpi": 98304,
+                  "gtk-xft-hinting": 1,
+                  "gtk-xft-hintstyle": "hintmedium",
+                  "gtk-xft-rgba": null
+                },
+                "status": "captured",
+                "toolkit": "GTK 4.14.5 Gtk.ColumnView"
+              }
+            },
+            "side_by_side": "compare-light.png"
+          }
+        },
+        "environment": {
+          "GDK_SCALE": "2",
+          "WINIT_X11_SCALE_FACTOR": "2"
+        },
+        "requested_scale": 2
+      },
+      "directory": "scale-2"
+    }
+  ],
+  "runtime": {
+    "architecture": "x86_64",
+    "environment": {
+      "ARCFORGE_CAPTURE_DISPLAY": "Xvfb X11; Openbox; isolated D-Bus; GTK XDG FileChooser portal; Mesa software OpenGL",
+      "DISPLAY": ":99",
+      "GITHUB_ACTIONS": "true",
+      "GITHUB_RUN_ATTEMPT": "1",
+      "GITHUB_RUN_ID": "46288316596",
+      "GITHUB_SHA": "3f5836528003ef98b92a0f795905263d6c1f4b6a",
+      "ImageOS": "ubuntu24",
+      "ImageVersion": "20261122.23.1",
+      "LIBGL_ALWAYS_SOFTWARE": "1",
+      "RUNNER_ARCH": "X64",
+      "RUNNER_OS": "Linux"
+    },
+    "os": "linux",
+    "os_version": "Linux runnervm0j63q 7.0.0-1020-azure #21~24.04.2-Ubuntu SMP PREEMPT Tue Nov 10 01:36:36 UTC 2026 x86_64 x86_64 x86_64 GNU/Linux",
+    "renderer": "production Glow backend; no offscreen or alternate renderer",
+    "window": "actual native eframe window with shared platform::native_options"
+  },
+  "schema_version": 1,
+  "source_commit": "3f5836528003ef98b92a0f795905263d6c1f4b6a",
+  "status": "completed",
+  "target": "x86_64-unknown-linux-gnu",
+  "tolerances": {
+    "cap_height_px": "max(1, 0.08 x native)",
+    "edge_px": 0.75,
+    "stem": 0.15
+  }
+}

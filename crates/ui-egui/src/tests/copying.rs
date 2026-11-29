@@ -468,8 +468,7 @@ fn added_marks(output: &egui::FullOutput) -> usize {
     fn count(shape: &egui::epaint::Shape) -> usize {
         match shape {
             egui::epaint::Shape::Circle(circle)
-                if circle.radius == mark_radius()
-                    && circle.fill == egui::Color32::from_rgb(40, 167, 69) =>
+                if circle.radius == mark_radius() && circle.fill == Palette::LIGHT.added =>
             {
                 1
             }

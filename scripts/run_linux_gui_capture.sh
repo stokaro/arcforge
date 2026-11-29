@@ -1,6 +1,7 @@
 #!/usr/bin/env bash
 # Run the real ArcForge capture in an isolated X11 desktop and session D-Bus.
 # Openbox supplies native window frames; the GTK portal supplies actual dialogs.
+# --type-capture runs `cargo xtask type-capture` there instead of gui-capture.
 set -euo pipefail
 
 session_directory=""
@@ -11,8 +12,17 @@ fi
 
 capture_target=""
 capture_directory=""
+xtask_command="gui-capture"
 while (( $# )); do
     case "$1" in
+        --type-capture)
+            xtask_command="type-capture"
+            shift
+            ;;
+        --gui-capture)
+            xtask_command="gui-capture"
+            shift
+            ;;
         --target)
             capture_target="${2:?missing target}"
             shift 2
@@ -22,7 +32,7 @@ while (( $# )); do
             shift 2
             ;;
         *)
-            echo "usage: bash scripts/run_linux_gui_capture.sh --target TARGET --directory NEW_DIRECTORY" >&2
+            echo "usage: bash scripts/run_linux_gui_capture.sh [--type-capture] --target TARGET --directory NEW_DIRECTORY" >&2
             exit 2
             ;;
     esac
@@ -62,7 +72,8 @@ if [[ -z "$session_directory" ]]; then
     trap finish_session EXIT
     xvfb-run -a -s "-screen 0 1600x1000x24 -nolisten tcp" \
         dbus-run-session -- bash "$repository_root/scripts/run_linux_gui_capture.sh" \
-        --session "$session_directory" --target "$capture_target" --directory "$capture_directory"
+        --session "$session_directory" "--$xtask_command" \
+        --target "$capture_target" --directory "$capture_directory"
     exit 0
 fi
 
@@ -89,6 +100,11 @@ dpkg-query -W -f='${binary:Package}\t${Version}\n' \
     xvfb xauth dbus-x11 xdg-desktop-portal xdg-desktop-portal-gtk \
     zenity openbox python3-xlib python3-pil libglib2.0-bin \
     > "$session_directory/logs/packages.txt"
+if [[ "$xtask_command" == "type-capture" ]]; then
+    dpkg-query -W -f='${binary:Package}\t${Version}\n' \
+        python3-gi gir1.2-gtk-4.0 fonts-open-sans \
+        >> "$session_directory/logs/packages.txt"
+fi
 # All directly started and D-Bus-activated services share this display and the
 # session-only portal configuration. No host login-session service is replaced.
 dbus-update-activation-environment \
@@ -154,4 +170,4 @@ gdbus call --session --timeout 5 --dest org.freedesktop.portal.Desktop \
     org.freedesktop.portal.FileChooser version \
     > "$session_directory/logs/file-chooser-version.txt"
 
-cargo xtask gui-capture --target "$capture_target" --directory "$capture_directory"
+cargo xtask "$xtask_command" --target "$capture_target" --directory "$capture_directory"

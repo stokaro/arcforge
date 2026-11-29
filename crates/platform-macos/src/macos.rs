@@ -23,7 +23,7 @@ use raw_window_handle::{HasWindowHandle, RawWindowHandle};
 
 #[cfg(feature = "native-capture")]
 use crate::{AlertSheetInfo, FilePanelInfo};
-use crate::{AttachError, Command, MenuItem, State};
+use crate::{Appearance, AttachError, Command, MenuItem, State};
 
 const SIDEBAR: &str = "org.stokaro.arcforge.sidebar";
 const ARCHIVE_GROUP: &str = "org.stokaro.arcforge.archive";
@@ -77,6 +77,9 @@ enum Action {
     Reopen,
     NewFolder,
     StagedChanges,
+    AppearanceSystem,
+    AppearanceLight,
+    AppearanceDark,
 }
 
 impl Action {
@@ -123,6 +126,9 @@ impl Action {
             38 => Self::Reopen,
             39 => Self::NewFolder,
             40 => Self::StagedChanges,
+            41 => Self::AppearanceSystem,
+            42 => Self::AppearanceLight,
+            43 => Self::AppearanceDark,
             _ => return None,
         })
     }
@@ -170,7 +176,10 @@ impl Action {
             | Self::Paste
             | Self::Quit
             | Self::IconsOnly
-            | Self::IconsAndLabels => true,
+            | Self::IconsAndLabels
+            | Self::AppearanceSystem
+            | Self::AppearanceLight
+            | Self::AppearanceDark => true,
         }
     }
 
@@ -214,6 +223,9 @@ impl Action {
             Self::Copy => Command::Copy,
             Self::Paste => Command::Paste,
             Self::Cancel => Command::CancelOperation,
+            Self::AppearanceSystem => Command::Appearance(Appearance::System),
+            Self::AppearanceLight => Command::Appearance(Appearance::Light),
+            Self::AppearanceDark => Command::Appearance(Appearance::Dark),
             Self::Unavailable | Self::IconsOnly | Self::IconsAndLabels => return None,
         })
     }
@@ -844,6 +856,14 @@ fn build_menus(target: &ShellTarget) -> (Retained<NSMenu>, Retained<NSMenu>) {
     view.addItem(&NSMenuItem::separatorItem(mtm));
     target.add_menu_item(&view, "Toolbar Icons Only", "", Action::IconsOnly);
     target.add_menu_item(&view, "Toolbar Icons and Text", "", Action::IconsAndLabels);
+    view.addItem(&NSMenuItem::separatorItem(mtm));
+    // Xcode words its appearance choice the same way. The menu bar itself
+    // always follows the system.
+    let appearance = new_menu(mtm, "Appearance");
+    target.add_menu_item(&appearance, "System", "", Action::AppearanceSystem);
+    target.add_menu_item(&appearance, "Light", "", Action::AppearanceLight);
+    target.add_menu_item(&appearance, "Dark", "", Action::AppearanceDark);
+    add_submenu(&view, "Appearance", &appearance, mtm);
     add_submenu(&main, "View", &view, mtm);
 
     let go = new_menu(mtm, "Go");
@@ -1087,6 +1107,9 @@ impl NativeShell {
                 Action::IconsAndLabels => {
                     self.toolbar.displayMode() == NSToolbarDisplayMode::IconAndLabel
                 }
+                Action::AppearanceSystem => state.appearance == Appearance::System,
+                Action::AppearanceLight => state.appearance == Appearance::Light,
+                Action::AppearanceDark => state.appearance == Appearance::Dark,
                 _ => false,
             };
             item.setState(if checked { 1 } else { 0 });
