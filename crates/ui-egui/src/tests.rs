@@ -895,6 +895,27 @@ fn reopen_keeps_staged_edits_when_only_the_date_changed() {
 }
 
 #[test]
+fn a_cancelled_revalidation_cannot_clear_the_conflict_later() {
+    let fixture = Fixture::new(b"unused.txt");
+    let context = egui::Context::default();
+    let mut workspace = workspace_with_staged_deletion(&fixture, &context);
+    touch(&fixture.path);
+    workspace.source_changed = true;
+    workspace.dispatch_command(WorkspaceCommand::ReopenArchive, &context);
+    assert!(workspace.revalidating.is_some());
+    workspace.cancel();
+    finish_job(&mut workspace);
+    assert!(workspace.revalidating.is_none());
+
+    // A later edit reply must not count as the revalidation.
+    workspace.dispatch_command(WorkspaceCommand::Undo, &context);
+    finish_job(&mut workspace);
+    assert!(workspace.source_changed);
+    assert!(!workspace.toolbar_state().can_save);
+    assert!(!workspace.status.contains("same entries"));
+}
+
+#[test]
 fn reopen_without_a_conflict_still_asks_before_discarding_staged_edits() {
     let fixture = Fixture::new(b"unused.txt");
     let context = egui::Context::default();

@@ -695,10 +695,55 @@ fn a_payload_change_behind_unchanged_headers_fails_verification() {
         .unwrap();
     changed[payload] = b'K';
     fs::write(&file.path, &changed).unwrap();
-    assert!(save_in_place(&source).is_err());
+    let error = save_in_place(&source).unwrap_err();
+    assert!(
+        matches!(&error, ArchiveError::InvalidArchive(reason) if reason.contains("checksum")),
+        "the payload must fail CRC verification, not a change check: {error:?}"
+    );
     assert_eq!(fs::read(&file.path).unwrap(), changed);
     assert_eq!(
         directory_names(&file.directory),
         BTreeSet::from(["fixture.zip".to_owned()])
+    );
+}
+
+#[cfg(unix)]
+#[test]
+fn an_unreadable_source_is_reported_as_it_is_not_as_a_change() {
+    use std::os::unix::fs::PermissionsExt;
+    let file = TempArchive::new(&two_entries().bytes);
+    let source = file.open();
+    fs::set_permissions(&file.path, fs::Permissions::from_mode(0o000)).unwrap();
+    let readable = fs::File::open(&file.path).is_ok();
+    let result = revalidate_archive(
+        &source,
+        &ArchiveLimits::default(),
+        &CancellationToken::new(),
+    );
+    fs::set_permissions(&file.path, fs::Permissions::from_mode(0o644)).unwrap();
+    if readable {
+        // Running with privileges that ignore file modes; nothing to check.
+        return;
+    }
+    assert!(
+        matches!(result, Err(ArchiveError::Io(_))),
+        "{:?}",
+        result.err()
+    );
+}
+
+#[test]
+fn revalidating_a_deleted_source_is_a_change() {
+    let file = TempArchive::new(&two_entries().bytes);
+    let source = file.open();
+    fs::remove_file(&file.path).unwrap();
+    assert_eq!(
+        revalidate_archive(
+            &source,
+            &ArchiveLimits::default(),
+            &CancellationToken::new()
+        )
+        .err(),
+        Some(ArchiveError::SourceChanged)
     );
 }

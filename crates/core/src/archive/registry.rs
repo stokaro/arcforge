@@ -542,7 +542,20 @@ pub fn save_archive(
     // once against it; any other change keeps the refusal.
     let (saved, revalidated) = match save(snapshot) {
         Err(ArchiveError::SourceChanged) => {
-            let current = revalidate_archive(snapshot, &ArchiveLimits::default(), cancel)?;
+            let defaults = ArchiveLimits::default();
+            let metadata_limits = ArchiveLimits {
+                operation_timeout: defaults.operation_timeout.min(limits.operation_timeout),
+                ..defaults
+            };
+            // Any failure to revalidate keeps the original refusal.
+            let current =
+                revalidate_archive(snapshot, &metadata_limits, cancel).map_err(|error| {
+                    if error == ArchiveError::Cancelled {
+                        error
+                    } else {
+                        ArchiveError::SourceChanged
+                    }
+                })?;
             (save(&current)?, true)
         }
         result => (result?, false),
@@ -567,21 +580,25 @@ pub fn save_archive(
 /// policy. Returns the new snapshot only when its metadata revision (source
 /// length, central and local headers, footer) is unchanged, so entry IDs and
 /// staged edits still apply. Payload bytes are checked by CRC when they are
-/// read or saved. Any difference, or a file that cannot be opened, is
-/// `SourceChanged`.
+/// read or saved. Any difference, a missing file, or one that no longer
+/// parses is `SourceChanged`. Other open failures (permissions, a sharing
+/// violation, limits) are returned as they are, because they do not show
+/// that the contents changed.
 pub fn revalidate_archive(
     snapshot: &ArchiveSnapshot,
     limits: &ArchiveLimits,
     cancel: &CancellationToken,
 ) -> Result<ArchiveSnapshot, ArchiveError> {
-    let current =
-        open_archive(snapshot.path(), &snapshot.policy, limits, cancel).map_err(|error| {
-            if error == ArchiveError::Cancelled {
-                error
-            } else {
-                ArchiveError::SourceChanged
-            }
-        })?;
+    let current = match open_archive(snapshot.path(), &snapshot.policy, limits, cancel) {
+        Ok(current) => current,
+        Err(ArchiveError::InvalidArchive(_) | ArchiveError::Unsupported(_)) => {
+            return Err(ArchiveError::SourceChanged);
+        }
+        Err(_) if matches!(snapshot.path().try_exists(), Ok(false)) => {
+            return Err(ArchiveError::SourceChanged);
+        }
+        Err(error) => return Err(error),
+    };
     if current.metadata_revision != snapshot.metadata_revision
         || current.entries.len() != snapshot.entries.len()
         || current.capabilities() != snapshot.capabilities()

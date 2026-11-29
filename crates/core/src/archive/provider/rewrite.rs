@@ -372,6 +372,12 @@ pub(super) fn rewrite(
     drop(writer);
 
     staging.verify()?;
+    // From here on the reads are of the staged output, so a change detected
+    // by them belongs to the destination, not to the opened source.
+    let staged_changed = |error: ArchiveError| match error {
+        ArchiveError::SourceChanged => ArchiveError::DestinationChanged,
+        error => error,
+    };
     let metadata_limits = ArchiveLimits {
         operation_timeout: reader.remaining_time(),
         ..ArchiveLimits::default()
@@ -383,7 +389,8 @@ pub(super) fn rewrite(
         cancel,
         #[cfg(test)]
         None,
-    )?;
+    )
+    .map_err(staged_changed)?;
     if saved.source.identity != identity || saved.contents.entries.len() != usize::from(count) {
         return Err(ArchiveError::DestinationChanged);
     }
@@ -412,11 +419,14 @@ pub(super) fn rewrite(
             .collect(),
         ..FilenamePolicy::default()
     };
-    let mut stream = begin_zip_stream(&saved.source, &verification_policy, &verify_limits, cancel)?;
+    let mut stream = begin_zip_stream(&saved.source, &verification_policy, &verify_limits, cancel)
+        .map_err(staged_changed)?;
     for entry in &saved.contents.entries {
-        stream.copy_entry(entry.id, &mut io::sink(), &mut |_| {})?;
+        stream
+            .copy_entry(entry.id, &mut io::sink(), &mut |_| {})
+            .map_err(staged_changed)?;
     }
-    stream.finish()?;
+    stream.finish().map_err(staged_changed)?;
 
     #[cfg(test)]
     before_publish();

@@ -494,7 +494,6 @@ impl ArchiveWorkspace {
         }
     }
 
-    /// Open the current document's file again. Staged edits ask first.
     /// Open the current document's file again. After a source conflict with
     /// staged edits, first try to keep them on a file whose entries and
     /// headers are unchanged. Otherwise opening asks before discarding edits.
@@ -505,8 +504,8 @@ impl ArchiveWorkspace {
             && !self.edit_pending
         {
             self.edit(EditAction::Revalidate, context);
-            self.revalidating = self.edit_pending;
-            if self.revalidating {
+            if self.edit_pending {
+                self.revalidating = self.current;
                 self.status = "Checking whether the archive's contents changed…".into();
             }
         } else if let Some(path) = self
