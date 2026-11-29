@@ -7,7 +7,7 @@ Real ArcForge application captures are grouped by feature. This organization fol
 | [Archive listings and CP850](archive-usability/README.md) | Actual macOS listing Save sheet, completed exports and CP850 selection on macOS, Windows and Linux; explicit native-control coverage limits |
 | [BetterZip native workspace](betterzip-native-workspace/README.md) | Actual macOS 26 window/Open panel and Windows/Linux client scenes; source hashes and remaining fidelity differences |
 | [Staged ZIP deletion and Save As](zip-editing/README.md) | Native macOS 26 window and Save As sheet, plus Windows and Linux staging, collision and success scenes |
-| [Unsaved changes when leaving a document](zip-document-lifecycle/README.md) | The native unsaved-changes alert: the AppKit sheet on macOS 26, the TaskDialog on Windows and the zenity question on Linux |
+| [Unsaved changes when leaving a document](zip-document-lifecycle/README.md) | The native unsaved-changes alert: the AppKit sheet on macOS 26, the TaskDialog on Windows and the libadwaita message dialog on Linux x64 and ARM64 |
 | [Open an archive file](zip-file-open/README.md) | ArcForge after handing a verified temporary copy to the default application on macOS 26, Windows and Linux |
 | [Archive context menus](archive-context-menu/README.md) | The AppKit and Win32 menus for a row, for the open folder and for a row outside the selection (the macOS ring), and the drawn Linux menu |
 | [ZIP rename](zip-rename/README.md) | Inline filename editing and the staged result on macOS 26, Windows and Linux |
@@ -22,8 +22,8 @@ Real ArcForge application captures are grouped by feature. This organization fol
 | [Drop targets while dragging](zip-drag-targets/README.md) | A collapsed folder opened under a held drag with its rows outlined, and the staged move, on macOS 26, Windows and Linux |
 | [New Folder](zip-new-folder/README.md) | A staged new folder with its name editor open and the platform default name on macOS 26, Windows and Linux |
 | [Extract into an existing folder](zip-extract-into/README.md) | The proposed Directly in placement and the list of existing items with a choice per row on macOS 26, Windows and Linux |
-| [Why a file did not open](zip-open-failure/README.md) | The native alert for an incomplete download with Scan for Entries: the AppKit sheet on macOS 26, the TaskDialog on Windows and the zenity alert on Linux |
-| [Test an archive](archive-test/README.md) | The native alert for a damaged entry after Test Archive, with OK as the default and Select Damaged Entries: the AppKit sheet on macOS 26, the TaskDialog with the error icon on Windows and the zenity alert with the error icon on Linux |
+| [Why a file did not open](zip-open-failure/README.md) | The native alert for an incomplete download with Scan for Entries: the AppKit sheet on macOS 26, the TaskDialog on Windows and the libadwaita message dialog with Details on Linux |
+| [Test an archive](archive-test/README.md) | The native alert for a damaged entry after Test Archive, with OK as the default and Select Damaged Entries: the AppKit sheet on macOS 26, the TaskDialog with the error icon on Windows and the libadwaita message dialog with Details on Linux |
 | [Copy items inside the archive](zip-copy-entries/README.md) | A staged copy with its marker, selected, with the platform copy name on macOS 26, Windows and Linux |
 | [ZIP extraction](zip-extraction/README.md) | Earlier Linux workspace and extraction states; known visual differences from BetterZip 6 |
 

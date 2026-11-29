@@ -5,15 +5,15 @@ to Saved ask before they drop staged edits. The question is the system's own
 alert. On macOS it is an AppKit sheet attached to the document window, with
 Save as the default button, Don't Save and Cancel.
 
-| Scene | macOS 26 ARM64 | Windows x64 | Linux x64 |
-| --- | --- | --- | --- |
-| Close Archive with staged edits | [PNG](macos-26-aarch64-apple-darwin/06-discard-prompt-native-window.png) | [PNG](x86_64-pc-windows-msvc/06-discard-prompt-native-window.png) | [PNG](x86_64-unknown-linux-gnu/06-discard-prompt-native-window.png) |
+| Scene | macOS 26 ARM64 | Windows x64 | Linux x64 | Linux ARM64 |
+| --- | --- | --- | --- | --- |
+| Close Archive with staged edits | [PNG](macos-26-aarch64-apple-darwin/06-discard-prompt-native-window.png) | [PNG](x86_64-pc-windows-msvc/06-discard-prompt-native-window.png) | [PNG](x86_64-unknown-linux-gnu/06-discard-prompt-native-window.png) | [PNG](aarch64-unknown-linux-gnu/06-discard-prompt-native-window.png) |
 
 ![The unsaved-changes alert sheet on macOS 26](macos-26-aarch64-apple-darwin/06-discard-prompt-native-window.png)
 
 ![The TaskDialog on Windows](x86_64-pc-windows-msvc/06-discard-prompt-native-window.png)
 
-![The zenity question on Linux](x86_64-unknown-linux-gnu/06-discard-prompt-native-window.png)
+![The GNOME message dialog on Linux](x86_64-unknown-linux-gnu/06-discard-prompt-native-window.png)
 
 ## What the image shows
 
@@ -34,17 +34,16 @@ through UI Automation (control IDs 100, 101 and 2, the `IDCANCEL` button),
 captured the dialog with its frame and pressed Cancel with
 `TDM_CLICK_BUTTON`.
 
-On Linux the alert is a zenity 4 question, a direct child process of
-ArcForge, shown as a libadwaita message dialog: the question is the heading
-and the buttons read Cancel, Don't Save, Save from left to right, so the
-action that keeps the work is at the trailing edge, as the GNOME guidelines
-place the affirmative action. zenity draws its own title and buttons, so the
-image has no Openbox frame. The harness closed it with `WM_DELETE_WINDOW`,
-which ArcForge reads as Cancel.
+On Linux the alert is the libadwaita message dialog of `arcforge-alert-gtk`, a direct child process of ArcForge installed next to it (#172). The window is transient for the ArcForge window and modal, with the dialog window type; the harness checked all three and that the helper sits in the application's directory. libadwaita draws its own title and buttons, so the image has no Openbox frame. The question is the heading and the buttons read Cancel,
+Don't Save in the destructive style and Save in the suggested style, from
+left to right, so the action that keeps the work is at the trailing edge, as
+the GNOME guidelines place the affirmative action. Return chooses Save. The
+harness closed it with `WM_DELETE_WINDOW`, which ArcForge reads as Cancel.
+Openbox centers the dialog on the ArcForge window, which a check by hand
+showed; the capture crops to the dialog.
 
-Known differences from the platform guidelines: zenity shows a question icon
-next to the consequence, gives no button the suggested style and opens away
-from the ArcForge window, because it has no transient parent (#172).
+Under KDE Plasma on X11 the same question is a kdialog box in the Plasma
+style (#206). No CI job runs Plasma, so there is no capture of it here.
 
 ## Capture details
 
@@ -59,14 +58,16 @@ records the runner image, OS build, fixture hash, window IDs and image hash.
 | --- | --- | --- |
 | macOS 26.7.2, ARM64 | 1280 × 884, 1×, light. AppKit window with its toolbar, traffic lights and alert sheet | Glow with the native AppKit shell |
 | Windows x64 | 352 × 170, 96 DPI, light. The TaskDialog with its native frame, copied from the desktop | Glow; the dialog is comctl32 v6 |
-| Linux x64 | 453 × 254, light. The zenity window, client-side decorated | Glow; the dialog is zenity 4 on Openbox under Xvfb |
+| Linux x64 and ARM64 | 385 × 201, light. The libadwaita dialog, client-side decorated | Glow; the dialog is libadwaita on Openbox under Xvfb |
 
-The Windows and Linux PNGs came from
+The Linux PNGs came from [native CI run 46318824240](https://github.com/stokaro/arcforge/actions/runs/46318824240), which built the PR #209 merge commit `b88c20f`. Its tree, `edb91ef`, is the tree of PR head [`5001a64`](https://github.com/stokaro/arcforge/tree/5001a64).
+
+The Windows PNG came from
 [native CI run 46259871075](https://github.com/stokaro/arcforge/actions/runs/46259871075),
 which built the PR #176 merge checkout `44fec49bdfe3`. Its tree,
 `9f3efbe4780e`, is the tree of PR head
 [`1f5cdb7997f9`](https://github.com/stokaro/arcforge/tree/1f5cdb7997f93d789ae47dcdf07cac8634c3ad29).
-The same run captured Windows ARM64 and Linux ARM64 with the same layout.
+The same run captured Windows ARM64 with the same layout.
 Each platform folder has a `capture-provenance.json` with the runner image,
 window and process IDs, button evidence and image hash.
 

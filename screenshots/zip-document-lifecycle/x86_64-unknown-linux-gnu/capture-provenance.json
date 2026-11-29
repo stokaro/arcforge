@@ -1,9 +1,9 @@
 {
   "target": "x86_64-unknown-linux-gnu",
-  "source_commit": "44fec49bdfe39dbb7276b65ef6445d69aeeeba54",
-  "github_actions_run": 46259871075,
+  "source_commit": "b88c20f3ff1365ddef685584fd8aad04441a16d5",
+  "github_actions_run": 46318824240,
   "source_dirty": false,
-  "capture_run_sha256": "2950ab9690f57577869f14e4b76b1d4f3c50ba488cfec4360ed4be47a7ecb23e",
+  "capture_run_sha256": "0f6e3182cc812aed70bcd8ec8b94aa91c16805b190534096c6195b5d16326c2b",
   "runtime": {
     "architecture": "x86_64",
     "environment": {
@@ -11,8 +11,8 @@
       "DISPLAY": ":99",
       "GITHUB_ACTIONS": "true",
       "GITHUB_RUN_ATTEMPT": "1",
-      "GITHUB_RUN_ID": "46259871075",
-      "GITHUB_SHA": "44fec49bdfe39dbb7276b65ef6445d69aeeeba54",
+      "GITHUB_RUN_ID": "46318824240",
+      "GITHUB_SHA": "b88c20f3ff1365ddef685584fd8aad04441a16d5",
       "ImageOS": "ubuntu24",
       "ImageVersion": "20261122.23.1",
       "LIBGL_ALWAYS_SOFTWARE": "1",
@@ -34,13 +34,15 @@
       "-p",
       "arcforge",
       "--features",
-      "native-capture"
+      "native-capture",
+      "-p",
+      "arcforge-alert-gtk"
     ],
     "feature": "native-capture",
     "profile": "debug",
     "release_bundle": false
   },
-  "binary_sha256": "7015db3ba1d858b9feffec4e192d759fe2253135fa5152230aa90da0bf63f00d",
+  "binary_sha256": "fc8c89b0edea495aa9e35ef4c0d1078b7fba4e7a8dcaa8478983b9376143f2be",
   "fixture": {
     "file": "workspace-demo.zip",
     "generator": "scripts/generate_ui_fixture.py --images",
@@ -53,12 +55,12 @@
     {
       "file": "06-discard-prompt-native-window.png",
       "scene": "06-discard-prompt",
-      "capture_kind": "native window with OS chrome",
-      "metadata_sha256": "6431d93704e546b21ca4a52d58685de0c4395e1b295f9336381205897b03add3",
-      "sha256": "93c4059fbae9208c811e6fae8f604f709138dcaa52e216e9581d739e18996de6",
+      "capture_kind": "native-window",
+      "metadata_sha256": "f62292a1a83190a320c3d003906c9620b6cdccfea87a8c5d723da57a6c5251f7",
+      "sha256": "d6cb115cbcad463e5fd133b493eae625f11d6a4eacc472e40fa00f6dd9c3463f",
       "pixel_dimensions": [
-        453,
-        254
+        385,
+        201
       ],
       "scale": 1.0,
       "theme": "light",
@@ -68,6 +70,14 @@
       "pending_renames": 1,
       "pending_deletions": 1,
       "fonts": {
+        "monospace": {
+          "embedded": false,
+          "face_index": 0,
+          "font_name": "Noto Sans Mono Regular",
+          "source_path": "/usr/share/fonts/truetype/noto/NotoSansMono-Regular.ttf",
+          "variation_coordinates": [],
+          "weight": 400.0
+        },
         "regular": {
           "embedded": true,
           "face_index": 0,
@@ -103,17 +113,17 @@
           825.0
         ]
       },
-      "process_id": 6498,
+      "process_id": 11477,
       "pixels_per_point": 1.0,
       "native_window": {
         "app_executable": "/home/runner/work/arcforge/arcforge/target/x86_64-unknown-linux-gnu/debug/arcforge",
-        "app_process_id": 6498,
-        "backend_executable": "/usr/bin/zenity",
+        "app_process_id": 11477,
+        "backend_executable": "/home/runner/work/arcforge/arcforge/target/x86_64-unknown-linux-gnu/debug/arcforge-alert-gtk",
         "bounds": {
-          "height": 254,
-          "width": 453,
-          "x": 0,
-          "y": 746
+          "height": 201,
+          "width": 385,
+          "x": 607,
+          "y": 399
         },
         "bounds_stable_ms": 400,
         "cancellation": {
@@ -124,7 +134,7 @@
         "capture_api": "X11 XGetImage of visible Openbox frame bounds; Pillow PNG encoding",
         "capture_kind": "native-window",
         "decorations": "client-side",
-        "dialog_backend": "zenity",
+        "dialog_backend": "arcforge-alert-gtk",
         "display": ":99",
         "focused": true,
         "frame_extents": [
@@ -133,25 +143,25 @@
           0,
           0
         ],
-        "frame_window_id": 4194853,
+        "frame_window_id": 2097701,
         "gtk_frame_extents": [],
         "helper": "scripts/capture_linux_dialog.py",
         "native_window_chrome": true,
         "os": "linux",
         "ownership_verified": true,
-        "parent_process_id": 6498,
+        "parent_process_id": 11477,
         "parent_process_verified": true,
         "parent_window_id": 6291459,
         "pixel_dimensions": [
-          453,
-          254
+          385,
+          201
         ],
         "portal_bus_name": null,
-        "process_id": 6540,
+        "process_id": 11520,
         "status": "captured",
-        "title": "Do you want to save the changes you made to “workspace-demo.zip”?",
-        "transient_for_verified": false,
-        "window_class": "zenity / zenity",
+        "title": "ArcForge",
+        "transient_for_verified": true,
+        "window_class": "org.stokaro.arcforge / org.stokaro.arcforge",
         "window_id": 8388612,
         "window_role": "alert"
       }

@@ -15,7 +15,7 @@ manager.
 
 ![The TaskDialog on Windows](x86_64-pc-windows-msvc/01-incomplete-download-alert.png)
 
-![The zenity question on Linux](x86_64-unknown-linux-gnu/01-incomplete-download-alert.png)
+![The GNOME message dialog on Linux](x86_64-unknown-linux-gnu/01-incomplete-download-alert.png)
 
 ## What the images show
 
@@ -40,18 +40,15 @@ UI Automation (control IDs 100, 101 and 2, the `IDCANCEL` button), captured
 the dialog with its frame from the desktop and pressed Cancel with
 `TDM_CLICK_BUTTON`.
 
-On Linux the alert is a zenity 4 dialog, a direct child process of
-ArcForge, with zenity's error icon (#200): the question is the heading, and
-the buttons read Cancel, Show in Folder and Scan for Entries from left to
-right, with the action at the trailing edge as the GNOME guidelines place
-it. zenity draws its own title
-and buttons, so the image has no window manager frame. The harness closed it
-with `WM_DELETE_WINDOW`, which ArcForge reads as Cancel.
+On Linux the alert is the libadwaita message dialog of `arcforge-alert-gtk`, a direct child process of ArcForge installed next to it (#172). The window is transient for the ArcForge window and modal, with the dialog window type; the harness checked all three and that the helper sits in the application's directory. libadwaita draws its own title and buttons, so the image has no Openbox frame. The question is the heading, and the
+buttons read Cancel, Show in Folder and Scan for Entries from left to right,
+with Scan for Entries in the suggested style at the trailing edge, as the
+GNOME guidelines place the affirmative action. The technical reason is under
+the collapsed Details expander (#205). The harness closed it with
+`WM_DELETE_WINDOW`, which ArcForge reads as Cancel.
 
-Known differences from the platform guidelines: zenity gives no button the
-suggested style and opens away from the ArcForge window, since it has no
-transient parent (#172); on macOS and Linux the technical reason is in the error bar,
-not in the alert.
+Known difference: on macOS the technical reason is in the error bar, not in
+the alert.
 
 ## Capture details
 
@@ -61,6 +58,7 @@ which built the PR #202 merge commit `84e10ee`. Its tree, `3c01cae`, is the
 tree of PR head
 [`67df744`](https://github.com/stokaro/arcforge/tree/67df7448598b52380ec321c4902f27bfc4a510e9).
 They replace the captures from #187, taken before the alerts had icons.
+The Linux PNG came later, from [native CI run 46318824240](https://github.com/stokaro/arcforge/actions/runs/46318824240), which built the PR #209 merge commit `b88c20f`. Its tree, `edb91ef`, is the tree of PR head [`5001a64`](https://github.com/stokaro/arcforge/tree/5001a64).
 The same run captured Windows ARM64, Linux ARM64 and macOS on x86_64 with
 the same layout. Each platform folder has a `capture-provenance.json` with
 the runner image, fixture hashes, window and process IDs, button evidence
@@ -70,7 +68,7 @@ and image hash.
 | --- | --- | --- |
 | macOS 26.7.2, ARM64 | 1280 × 884 pixels, 1×, light. AppKit window with its toolbar, traffic lights and alert sheet | Glow with the native AppKit shell |
 | Windows x64 | 479 × 189 pixels, 96 DPI, light. The TaskDialog with its native frame, copied from the desktop | Glow; the dialog is comctl32 v6 |
-| Linux x64 | 560 × 236 pixels, light. The zenity window, client-side decorated | Glow; the dialog is zenity 4 on Openbox under Xvfb |
+| Linux x64 | 456 × 214 pixels, light. The libadwaita dialog, client-side decorated | Glow; the dialog is libadwaita on Openbox under Xvfb |
 
 ## Reproduce
 

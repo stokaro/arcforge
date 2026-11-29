@@ -1,9 +1,9 @@
 {
   "target": "x86_64-unknown-linux-gnu",
-  "source_commit": "3f5836528003ef98b92a0f795905263d6c1f4b6a",
-  "github_actions_run": 46288316596,
+  "source_commit": "b88c20f3ff1365ddef685584fd8aad04441a16d5",
+  "github_actions_run": 46318824240,
   "source_dirty": false,
-  "capture_run_sha256": "6ae7567e03e2594f6a9a4ee4aac16eee54c1b870e2a665132d7e769bac6301c7",
+  "capture_run_sha256": "0f6e3182cc812aed70bcd8ec8b94aa91c16805b190534096c6195b5d16326c2b",
   "runtime": {
     "architecture": "x86_64",
     "environment": {
@@ -11,8 +11,8 @@
       "DISPLAY": ":99",
       "GITHUB_ACTIONS": "true",
       "GITHUB_RUN_ATTEMPT": "1",
-      "GITHUB_RUN_ID": "46288316596",
-      "GITHUB_SHA": "3f5836528003ef98b92a0f795905263d6c1f4b6a",
+      "GITHUB_RUN_ID": "46318824240",
+      "GITHUB_SHA": "b88c20f3ff1365ddef685584fd8aad04441a16d5",
       "ImageOS": "ubuntu24",
       "ImageVersion": "20261122.23.1",
       "LIBGL_ALWAYS_SOFTWARE": "1",
@@ -34,13 +34,15 @@
       "-p",
       "arcforge",
       "--features",
-      "native-capture"
+      "native-capture",
+      "-p",
+      "arcforge-alert-gtk"
     ],
     "feature": "native-capture",
     "profile": "debug",
     "release_bundle": false
   },
-  "binary_sha256": "70f5698bef9a7786b7db4549736942b18fa416045c8715cc851341d5e9606e28",
+  "binary_sha256": "fc8c89b0edea495aa9e35ef4c0d1078b7fba4e7a8dcaa8478983b9376143f2be",
   "fixture": {
     "file": "workspace-demo.zip",
     "generator": "scripts/generate_ui_fixture.py --images",
@@ -53,9 +55,9 @@
     {
       "file": "01-dark-staged-changes-client.png",
       "scene": "41-dark-staged-changes",
-      "capture_kind": "native application client area",
-      "metadata_sha256": "21a9c401c167eeea48ef7ae3c6ee247f51bc0571362de58df126c880ecd3dfe5",
-      "sha256": "41146be097d127b705704c0e15f5f88e280c7558b451879d19eef5c415bb3587",
+      "capture_kind": "native-client-area",
+      "metadata_sha256": "bbc067b920a88b005061ceaaedaee195b98e23e5ef2bc69153b4a18849924782",
+      "sha256": "338ef1917f3184ef0dd2e7d8e180a10595bfeadf3704bc8f3e48ad253e441410",
       "pixel_dimensions": [
         1280,
         800
@@ -111,7 +113,7 @@
           825.0
         ]
       },
-      "process_id": 6409,
+      "process_id": 11477,
       "type_metrics": {
         "body": 14.666666984558105,
         "header": 14.666666984558105,
@@ -132,12 +134,12 @@
     {
       "file": "02-dark-unsaved-alert.png",
       "scene": "42-dark-discard-prompt",
-      "capture_kind": "native window with OS chrome",
-      "metadata_sha256": "191f1bea545a06b8adca974625d172d8343cfd1ad132021dc8945cffc4eba036",
-      "sha256": "c954f93e55bbce09a7f1e718a984cfadda76f170cf370aeccb49b7c54246a0f3",
+      "capture_kind": "native-window",
+      "metadata_sha256": "2e1f6fb19d085f13b484e3005d0e9636cc78aa54cefce6bb8bdf2f285bfad4d5",
+      "sha256": "9fe66b972a97705758c37667f7bbf1b69ddb53be7cb6a1b1f34c5d9138894616",
       "pixel_dimensions": [
-        453,
-        254
+        385,
+        201
       ],
       "scale": 1.0,
       "theme": "dark",
@@ -189,7 +191,7 @@
           825.0
         ]
       },
-      "process_id": 6409,
+      "process_id": 11477,
       "type_metrics": {
         "body": 14.666666984558105,
         "header": 14.666666984558105,
@@ -208,13 +210,13 @@
       "pixels_per_point": 1.0,
       "native_window": {
         "app_executable": "/home/runner/work/arcforge/arcforge/target/x86_64-unknown-linux-gnu/debug/arcforge",
-        "app_process_id": 6409,
-        "backend_executable": "/usr/bin/zenity",
+        "app_process_id": 11477,
+        "backend_executable": "/home/runner/work/arcforge/arcforge/target/x86_64-unknown-linux-gnu/debug/arcforge-alert-gtk",
         "bounds": {
-          "height": 254,
-          "width": 453,
-          "x": 0,
-          "y": 746
+          "height": 201,
+          "width": 385,
+          "x": 607,
+          "y": 399
         },
         "bounds_stable_ms": 400,
         "cancellation": {
@@ -225,7 +227,7 @@
         "capture_api": "X11 XGetImage of visible Openbox frame bounds; Pillow PNG encoding",
         "capture_kind": "native-window",
         "decorations": "client-side",
-        "dialog_backend": "zenity",
+        "dialog_backend": "arcforge-alert-gtk",
         "display": ":99",
         "focused": true,
         "frame_extents": [
@@ -237,23 +239,23 @@
         "frame_window_id": 2098338,
         "gtk_frame_extents": [],
         "helper": "scripts/capture_linux_dialog.py",
-        "mean_luma": 67.0,
+        "mean_luma": 71.0,
         "native_window_chrome": true,
         "os": "linux",
         "ownership_verified": true,
-        "parent_process_id": 6409,
+        "parent_process_id": 11477,
         "parent_process_verified": true,
         "parent_window_id": 6291459,
         "pixel_dimensions": [
-          453,
-          254
+          385,
+          201
         ],
         "portal_bus_name": null,
-        "process_id": 6529,
+        "process_id": 11597,
         "status": "captured",
-        "title": "Do you want to save the changes you made to “workspace-demo.zip”?",
-        "transient_for_verified": false,
-        "window_class": "zenity / zenity",
+        "title": "ArcForge",
+        "transient_for_verified": true,
+        "window_class": "org.stokaro.arcforge / org.stokaro.arcforge",
         "window_id": 10485764,
         "window_role": "alert"
       }
@@ -261,9 +263,9 @@
     {
       "file": "03-dark-row-menu-client.png",
       "scene": "43-dark-row-menu",
-      "capture_kind": "native application client area",
-      "metadata_sha256": "e03b432ed68e30ff610094af78ba19040c5791db912677109f76cd64d18bf20e",
-      "sha256": "352f15c075252a724d1f96ca6e4a83bc455004911cb285682e47c20fda2028d6",
+      "capture_kind": "native-client-area",
+      "metadata_sha256": "5a91f59cfddfaa65d0402aaaf0d5fc4547354761137199855199c28ca4d98bca",
+      "sha256": "67d38b744c956dafebc4700671f81466b031eb48d385e39fc9610b01e078a291",
       "pixel_dimensions": [
         1280,
         800
@@ -317,7 +319,7 @@
           825.0
         ]
       },
-      "process_id": 6409,
+      "process_id": 11477,
       "type_metrics": {
         "body": 14.666666984558105,
         "header": 14.666666984558105,
