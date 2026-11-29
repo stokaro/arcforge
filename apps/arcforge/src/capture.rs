@@ -328,6 +328,18 @@ impl Session {
             context.request_repaint_after(Duration::from_millis(25));
             return;
         }
+        // A menu scene is ready only with the menu its own click opened: a
+        // native menu from the previous scene closes asynchronously.
+        let menu_clicked = match scene {
+            Scene::EntryMenu => self.entry_menu_click_sent,
+            Scene::BackgroundMenu => self.background_menu_click_sent,
+            Scene::UnselectedRowMenu => matches!(self.unselected_menu_row, Some((_, true))),
+            _ => true,
+        };
+        if !menu_clicked {
+            context.request_repaint_after(Duration::from_millis(25));
+            return;
+        }
         let ready = match workspace.prepare_native_capture(scene, context, &self.saved_copy) {
             Ok(Some(ready)) => ready,
             Ok(None) => {
@@ -377,6 +389,7 @@ impl Session {
                 }
                 if scene == Scene::EntryMenu
                     && !self.entry_menu_click_sent
+                    && !workspace.capture_menu_pending()
                     && let Some(pos) = workspace.capture_entry_menu_position()
                 {
                     self.entry_menu_click_sent = true;
@@ -385,12 +398,16 @@ impl Session {
                 if scene == Scene::BackgroundMenu
                     && !self.background_menu_click_sent
                     && workspace.capture_idle()
+                    && !workspace.capture_menu_pending()
                     && let Some(pos) = workspace.capture_background_menu_position()
                 {
                     self.background_menu_click_sent = true;
                     self.queue_click(pos, egui::PointerButton::Secondary);
                 }
-                if scene == Scene::UnselectedRowMenu && workspace.capture_idle() {
+                if scene == Scene::UnselectedRowMenu
+                    && workspace.capture_idle()
+                    && !workspace.capture_menu_pending()
+                {
                     match &mut self.unselected_menu_row {
                         None => {
                             if let Some((selected, clicked)) = workspace.capture_file_rows()

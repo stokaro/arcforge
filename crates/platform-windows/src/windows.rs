@@ -54,6 +54,12 @@ pub(super) fn open_menu(request: MenuRequest) {
         return;
     }
     let starter = starter(owner);
+    if starter.is_null() {
+        eprintln!(
+            "arcforge: cannot create the window that starts menus: {}",
+            std::io::Error::last_os_error()
+        );
+    }
     // A posted message is retrieved before WM_PAINT and WM_TIMER, so the
     // menu opens on the next pass of the thread's message loop even while
     // the window repaints, and outside the handler that called us.
@@ -337,6 +343,13 @@ fn show_menu(owner: OwnerWindow, items: &[MenuItem], point: (i32, i32)) -> Optio
             std::ptr::null(),
         )
     };
+    if chosen == 0 {
+        // 0 is also a dismissed menu, which leaves no error.
+        let error = std::io::Error::last_os_error();
+        if error.raw_os_error().is_some_and(|code| code != 0) {
+            eprintln!("arcforge: the context menu failed: {error}");
+        }
+    }
     // SAFETY: The menu was created above and is not attached to a window.
     unsafe { DestroyMenu(menu) };
     usize::try_from(chosen)

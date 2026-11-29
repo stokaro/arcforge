@@ -518,6 +518,11 @@ impl ArchiveWorkspace {
             .map(|row| super::row_full_path(document, *row))
     }
 
+    /// A context menu is open or waiting for the shell's answer.
+    pub fn capture_menu_pending(&self) -> bool {
+        self.context_menu.is_some() || self.drawn_menu.is_some()
+    }
+
     /// Close a drawn context menu after its scene; a native menu closes
     /// through the shell's dismiss check.
     pub fn capture_close_context_menu(&mut self) {

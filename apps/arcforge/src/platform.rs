@@ -258,6 +258,13 @@ impl NativeShell {
                     let scale = context.pixels_per_point();
                     let answer = self.menu_answer.clone();
                     let repaint = context.clone();
+                    #[cfg(feature = "native-capture")]
+                    let requested = (context.cumulative_pass_nr(), std::time::Instant::now());
+                    #[cfg(feature = "native-capture")]
+                    eprintln!(
+                        "arcforge native capture: menu requested pass={}",
+                        requested.0
+                    );
                     arcforge_platform_windows::open_menu(arcforge_platform_windows::MenuRequest {
                         owner,
                         items: windows_menu(&menu.entries),
@@ -267,6 +274,14 @@ impl NativeShell {
                         ),
                         dismiss: self.menu_dismiss(),
                         done: Box::new(move |choice| {
+                            // Passes run while the menu was open show that
+                            // the window kept painting under it.
+                            #[cfg(feature = "native-capture")]
+                            eprintln!(
+                                "arcforge native capture: menu answered {choice:?} pass={} after={:?}",
+                                repaint.cumulative_pass_nr(),
+                                requested.1.elapsed()
+                            );
                             answer.set(Some(choice));
                             repaint.request_repaint();
                         }),
