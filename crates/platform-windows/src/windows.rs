@@ -123,6 +123,9 @@ unsafe extern "system" fn starter_procedure(
     lparam: LPARAM,
 ) -> LRESULT {
     if message == WM_OPEN_MENU {
+        if cfg!(debug_assertions) {
+            eprintln!("arcforge menu debug: start message dispatched");
+        }
         open_pending_menu();
         return 0;
     }
@@ -149,7 +152,13 @@ fn open_pending_menu() {
             )
         }
     });
+    if cfg!(debug_assertions) {
+        eprintln!("arcforge menu debug: tracking, poll timer {poll:?}");
+    }
     let choice = show_menu(request.owner, &request.items, request.point);
+    if cfg!(debug_assertions) {
+        eprintln!("arcforge menu debug: tracked {choice:?}");
+    }
     if let Some(poll) = poll {
         if poll != 0 {
             // SAFETY: `poll` is the dismiss timer created above.
@@ -163,6 +172,18 @@ fn open_pending_menu() {
 /// The dismiss timer: closes the open menu once its check says so.
 unsafe extern "system" fn poll_menu_dismiss(_: HWND, _: u32, _: usize, _: u32) {
     let close = DISMISS_MENU.with(|slot| slot.borrow().as_ref().is_some_and(|dismiss| dismiss()));
+    if cfg!(debug_assertions) {
+        thread_local! {
+            static TICKS: Cell<u64> = const { Cell::new(0) };
+        }
+        let tick = TICKS.with(|ticks| {
+            ticks.set(ticks.get() + 1);
+            ticks.get()
+        });
+        if tick <= 3 || tick.is_multiple_of(40) || close {
+            eprintln!("arcforge menu debug: poll tick {tick} close={close}");
+        }
+    }
     if close {
         // SAFETY: EndMenu closes the calling thread's active menu, the one
         // `show_menu` tracks; it takes no arguments.

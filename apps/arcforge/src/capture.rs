@@ -75,7 +75,13 @@ pub(crate) fn run(options: Options) -> ExitCode {
                         // runs from the menu's timer, so ask for a frame and
                         // the scene can finish while the menu is open.
                         #[cfg(windows)]
-                        repaint.request_repaint();
+                        {
+                            repaint.request_repaint();
+                            eprintln!(
+                                "arcforge menu debug: dismiss check at pass {}",
+                                repaint.cumulative_pass_nr()
+                            );
+                        }
                         current_scene.get() != opened
                             || acknowledged
                                 .as_ref()
