@@ -71,7 +71,7 @@ On 2026-11-29 the owner installed BetterZip 6.1 (build 261028.1, from its About 
 | Area | Observed in BetterZip 6.1 | ArcForge direction | Issue |
 | --- | --- | --- | --- |
 | Toolbar Move | Moves the opened archive file: Trash, places enabled for Move, Edit Places… | Same menu plus Other Folder… through the native panel; Trash stays recoverable | #141 |
-| Moving items | Drag and drop inside the archive, undo name "Move Items" | Drag and drop plus Cut and Paste as a keyboard path, staged with Undo | #32 |
+| Moving items | Drag and drop inside the archive, undo name "Move Items", refusal "You can't move an item into one of its subfolders!" | Implemented: drag onto folder rows or the path bar with an outline on the target and a count badge, plus Cut and Paste as a keyboard path; one Undo step; folders inside a dragged folder do not accept the drop, so the refusal rarely appears. [Native capture](../../screenshots/zip-move-entries/README.md) | #32, #151 |
 | Settings window | Ten implementation-oriented tabs; Advanced is a long list of unrelated switches | Task-based pages, search, one-line explanations, only implemented options | #142 |
 | General | Start with empty document or Drop Bar, quit after last window, menu bar icon, Direct Mode default, extract-on-open from Finder with Ctrl+Cmd swap, reset "Don't Ask Me" warnings | Startup and suppressed-prompt choices in Settings; open-means-extract choice with a modifier | #142, #56, #102, #103 |
 | Presets | Extract and Save segments; default, favorite star, destination, extra folder for multi-root archives, filter, rename, encoding, flat, empty folders, metadata, conflicts, after-extraction actions | Presets with a plain summary and a path preview for the current archive | #48, #38, #64 |

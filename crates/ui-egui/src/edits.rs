@@ -1,4 +1,4 @@
-use std::collections::{BTreeSet, VecDeque};
+use std::collections::{BTreeMap, BTreeSet, VecDeque};
 use std::path::PathBuf;
 use std::sync::Arc;
 
@@ -21,6 +21,11 @@ pub(super) enum EditAction {
     Rename {
         key: RowKey,
         name: String,
+    },
+    /// Move files and folders into `destination` (empty for the root).
+    Move {
+        keys: Vec<RowKey>,
+        destination: String,
     },
     /// Stage a replacement archive comment; an empty string removes it.
     Comment(String),
@@ -75,10 +80,13 @@ struct ConvertedEntry {
     after: Utf8Conversion,
 }
 
+/// Folder paths that a rename or move changed, each ending in a slash. The
+/// open folder, expanded folders and selection follow them.
 #[derive(Clone)]
 pub(super) struct FolderRelocation {
-    from: Arc<str>,
-    to: Arc<str>,
+    /// New path by old path. The core refuses two folders that would land on
+    /// one path, so the map also reverses.
+    moves: Arc<BTreeMap<Arc<str>, Arc<str>>>,
 }
 
 impl FolderRelocation {
@@ -88,22 +96,71 @@ impl FolderRelocation {
             || format!("{name}/"),
             |(parent, _)| format!("{parent}/{name}/"),
         );
+        Self::from_moves(vec![(format!("{old}/"), to)])
+    }
+
+    /// Folders moved into `destination` (empty for the root). Folders inside
+    /// another moved folder follow it and need no entry of their own.
+    pub fn moved<'a>(folders: impl IntoIterator<Item = &'a str>, destination: &str) -> Self {
+        let folders = folders
+            .into_iter()
+            .map(|folder| format!("{}/", folder.trim_end_matches('/')))
+            .collect::<BTreeSet<_>>();
+        let inside_other = |folder: &str| {
+            folder[..folder.len() - 1]
+                .match_indices('/')
+                .any(|(offset, _)| folders.contains(&folder[..=offset]))
+        };
+        let moves = folders
+            .iter()
+            .filter(|folder| !inside_other(folder))
+            .map(|folder| {
+                let name = folder
+                    .trim_end_matches('/')
+                    .rsplit_once('/')
+                    .map_or(folder.trim_end_matches('/'), |(_, name)| name);
+                let to = if destination.is_empty() {
+                    format!("{name}/")
+                } else {
+                    format!("{}/{name}/", destination.trim_end_matches('/'))
+                };
+                (folder.clone(), to)
+            })
+            .collect();
+        Self::from_moves(moves)
+    }
+
+    fn from_moves(moves: Vec<(String, String)>) -> Self {
         Self {
-            from: Arc::from(format!("{old}/")),
-            to: Arc::from(to),
+            moves: Arc::new(
+                moves
+                    .into_iter()
+                    .map(|(from, to)| (Arc::from(from), Arc::from(to)))
+                    .collect(),
+            ),
         }
     }
 
     fn reversed(&self) -> Self {
         Self {
-            from: self.to.clone(),
-            to: self.from.clone(),
+            moves: Arc::new(
+                self.moves
+                    .iter()
+                    .map(|(from, to)| (to.clone(), from.clone()))
+                    .collect(),
+            ),
         }
     }
 
+    /// `path` with its moved ancestor folder, or itself, replaced.
     pub fn remap(&self, path: &str) -> String {
-        path.strip_prefix(&*self.from)
-            .map_or_else(|| path.to_owned(), |suffix| format!("{}{suffix}", self.to))
+        path.match_indices('/')
+            .find_map(|(offset, _)| {
+                self.moves
+                    .get(&path[..=offset])
+                    .map(|to| format!("{to}{}", &path[offset + 1..]))
+            })
+            .unwrap_or_else(|| path.to_owned())
     }
 }
 
@@ -423,6 +480,7 @@ impl ArchiveWorkspace {
         self.selected_entries
             .retain(|id| document.entry(*id).is_some());
         if let Some(relocation) = relocation {
+            self.relocate_cut_items(&relocation);
             self.selected_folders = self
                 .selected_folders
                 .iter()
@@ -629,5 +687,23 @@ impl ArchiveWorkspace {
                 self.error = Some(format!("Could not display the saved archive: {error}"));
             }
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::FolderRelocation;
+
+    #[test]
+    fn relocation_remaps_the_moved_folder_and_everything_inside_it() {
+        let moved = FolderRelocation::moved(["a/b", "a/b/c/", "x/"], "dest");
+        assert_eq!(moved.remap("a/b/"), "dest/b/");
+        assert_eq!(moved.remap("a/b/c/d/"), "dest/b/c/d/");
+        assert_eq!(moved.remap("x/y/"), "dest/x/y/");
+        assert_eq!(moved.remap("a/"), "a/");
+        assert_eq!(moved.remap("a/bc/"), "a/bc/");
+        let back = moved.reversed();
+        assert_eq!(back.remap("dest/b/c/"), "a/b/c/");
+        assert_eq!(back.remap("dest/x/"), "x/");
     }
 }

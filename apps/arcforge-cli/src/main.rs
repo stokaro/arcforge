@@ -11,8 +11,8 @@ use arcforge_core::archive::{
     IntegrityFailure, IntegrityMode, ListingFormat, ListingLimits, ListingRequest, ListingScope,
     MAX_ARCHIVE_COMMENT_BYTES, NameCandidateId, NameState, Publication, RenameTarget, SaveTarget,
     StreamLimits, archive_properties, entry_properties, escape_display, export_listing,
-    extract_archive, inspect_archive, open_archive, plan_rename, preview_entry, save_archive,
-    supports_zip_removal,
+    extract_archive, inspect_archive, open_archive, plan_move, plan_rename, preview_entry,
+    save_archive, supports_zip_removal,
 };
 use arcforge_core::{
     ArchiveOperation, Availability, Command, CommandError, CommandResult, diagnostics, execute,
@@ -36,6 +36,7 @@ Usage: arcforge-cli <command> [arguments]
   extract ZIP --output DIR   Extract all entries into a new directory
   delete ZIP --entry ID (--output ZIP | --in-place)   Save a classic ZIP without selected records
   rename ZIP (--entry ID | --folder PATH) --name BASENAME (--output ZIP | --in-place)
+  move ZIP (--entry ID | --folder PATH)... --to FOLDER (--output ZIP | --in-place)
   comment ZIP (--text TEXT | --text-file FILE | --clear) (--output ZIP | --in-place)
   test ZIP [--entry ID]       Verify all or selected entries by fully reading their data
   hash ZIP --entry ID         Compute SHA-256 over an entry's uncompressed bytes
@@ -55,8 +56,10 @@ Options:
   --entry ID                 Select a record; repeat for info, export-listing,
                              filename-preview, convert-filenames, extract, delete, test or hash
   --expect SHA256            Verify the expected digest (hash of one entry)
-  --folder PATH               Rename this folder and all its descendants
-  --name BASENAME             New file or folder name within its current parent
+  --folder PATH              Rename or move this folder and all its descendants;
+                             repeat for move
+  --name BASENAME            New file or folder name within its current parent
+  --to FOLDER                Existing destination folder for move; / is the archive root
   --text TEXT                New archive comment, saved as UTF-8 (comment)
   --text-file FILE           Read the new archive comment from a UTF-8 text file
   --clear                    Remove the archive comment
@@ -66,7 +69,7 @@ Options:
   --dry-run                 Return conversion effects without creating a ZIP
   --output PATH              New extraction directory, ZIP copy or listing; parent must exist
   --overwrite                With --output, replace that ZIP atomically if it exists, or
-                             create it (delete, rename, comment, convert-filenames)
+                             create it (delete, rename, move, comment, convert-filenames)
   --in-place                 Atomically replace the source ZIP instead of writing --output
   --max-bytes BYTES          Preview limit: 1..1048576 (default 262144)
   --                         End options; use before an option-like archive path
@@ -214,8 +217,10 @@ struct ArchiveOptions {
     csv: bool,
     policy: FilenamePolicy,
     entries: Vec<u64>,
-    folder: Option<String>,
+    folders: Vec<String>,
     name: Option<String>,
+    /// The destination folder of `move`; empty is the archive root.
+    destination: Option<String>,
     output: Option<PathBuf>,
     metadata_revision: Option<String>,
     limits: ArchiveLimits,
@@ -238,8 +243,9 @@ fn archive_options(
     let mut csv = false;
     let mut policy = FilenamePolicy::default();
     let mut entries = Vec::new();
-    let mut folder = None;
+    let mut folders = Vec::new();
     let mut name = None;
+    let mut destination = None;
     let mut selected_ids = BTreeSet::new();
     let mut output = None;
     let mut metadata_revision = None;
@@ -267,7 +273,7 @@ fn archive_options(
             let option = option.expect("checked UTF-8 option");
             if !matches!(
                 option,
-                "--entry-encoding" | "--recover-entry" | "--entry-name" | "--entry"
+                "--entry-encoding" | "--recover-entry" | "--entry-name" | "--entry" | "--folder"
             ) && !seen.insert(option)
             {
                 return Err(format!("{option} may be supplied only once"));
@@ -320,6 +326,7 @@ fn archive_options(
                     | "--entry"
                     | "--folder"
                     | "--name"
+                    | "--to"
                     | "--output"
                     | "--metadata-revision"
                     | "--max-bytes"
@@ -420,7 +427,13 @@ fn archive_options(
                         _ => return Err("listing format must be csv or text".into()),
                     };
                 }
-                "--folder" => folder = Some(value.to_owned()),
+                "--folder" => {
+                    if folders.iter().any(|folder| folder == value) {
+                        return Err(format!("folder {value:?} was selected more than once"));
+                    }
+                    folders.push(value.to_owned());
+                }
+                "--to" => destination = Some(value.trim_start_matches('/').to_owned()),
                 "--text" => archive_comment = Some(value.to_owned()),
                 "--name" => name = Some(value.to_owned()),
                 "--metadata-revision" => {
@@ -459,12 +472,13 @@ fn archive_options(
         operation,
         ArchiveOperation::Delete
             | ArchiveOperation::Rename
+            | ArchiveOperation::Move
             | ArchiveOperation::Comment
             | ArchiveOperation::ConvertFilenames
     );
     if (in_place || overwrite) && !saves {
         return Err(
-            "--in-place and --overwrite are delete, rename, comment and convert-filenames options"
+            "--in-place and --overwrite are delete, rename, move, comment and convert-filenames options"
                 .into(),
         );
     }
@@ -529,7 +543,7 @@ fn archive_options(
             if !entries.is_empty() =>
         {
             return Err(
-                "--entry is supported by info, export-listing, preview, filename-preview, convert-filenames, extract, delete, rename, test and hash"
+                "--entry is supported by info, export-listing, preview, filename-preview, convert-filenames, extract, delete, rename, move, test and hash"
                     .into(),
             );
         }
@@ -540,15 +554,22 @@ fn archive_options(
             return Err("hash requires at least one --entry ID".into());
         }
         ArchiveOperation::Rename => {
-            let single_entry = entries.len() == 1 && folder.is_none();
-            let single_folder =
-                entries.is_empty() && folder.as_ref().is_some_and(|path| !path.is_empty());
+            let single_entry = entries.len() == 1 && folders.is_empty();
+            let single_folder = entries.is_empty() && folders.len() == 1 && !folders[0].is_empty();
             if !(single_entry || single_folder)
                 || !save_target_given
                 || name.as_ref().is_none_or(String::is_empty)
             {
                 return Err("rename requires one --entry ID or --folder PATH, --name BASENAME and --output ZIP or --in-place".into());
             }
+        }
+        ArchiveOperation::Move
+            if (entries.is_empty() && folders.is_empty())
+                || folders.iter().any(String::is_empty)
+                || destination.is_none()
+                || !save_target_given =>
+        {
+            return Err("move requires at least one --entry ID or --folder PATH, --to FOLDER and --output ZIP or --in-place".into());
         }
         _ => {}
     }
@@ -558,16 +579,25 @@ fn archive_options(
             ArchiveOperation::Extract
                 | ArchiveOperation::Delete
                 | ArchiveOperation::Rename
+                | ArchiveOperation::Move
                 | ArchiveOperation::Comment
                 | ArchiveOperation::ExportListing
                 | ArchiveOperation::FilenameProfile
                 | ArchiveOperation::ConvertFilenames
         )
     {
-        return Err("--output is an extract, delete, rename, comment, export-listing, filename-profile or convert-filenames option".into());
+        return Err("--output is an extract, delete, rename, move, comment, export-listing, filename-profile or convert-filenames option".into());
     }
-    if (folder.is_some() || name.is_some()) && operation != ArchiveOperation::Rename {
-        return Err("--folder and --name are rename options".into());
+    if name.is_some() && operation != ArchiveOperation::Rename {
+        return Err("--name is a rename option".into());
+    }
+    if !folders.is_empty()
+        && !matches!(operation, ArchiveOperation::Rename | ArchiveOperation::Move)
+    {
+        return Err("--folder is a rename and move option".into());
+    }
+    if destination.is_some() && operation != ArchiveOperation::Move {
+        return Err("--to is a move option".into());
     }
     if seen.contains("--max-bytes") && operation != ArchiveOperation::Preview {
         return Err("--max-bytes is a preview option".into());
@@ -616,8 +646,9 @@ fn archive_options(
         csv,
         policy,
         entries,
-        folder,
+        folders,
         name,
+        destination,
         output,
         metadata_revision,
         limits,
@@ -948,9 +979,9 @@ fn archive_operation(
             }
         }
         ArchiveOperation::Rename => {
-            let target = options.folder.as_deref().map_or_else(
+            let target = options.folders.first().map_or_else(
                 || RenameTarget::Entry(options.entries[0]),
-                RenameTarget::Folder,
+                |folder| RenameTarget::Folder(folder),
             );
             let removed = BTreeSet::new();
             let result = plan_rename(
@@ -983,6 +1014,72 @@ fn archive_operation(
                     text: saved_text(
                         format!(
                             "Saved {} ({} renamed).{}",
+                            escape_display(&saved.report.destination),
+                            saved.report.entries_renamed,
+                            if saved.report.retained_crc32_verified {
+                                " CRC32 verified."
+                            } else {
+                                ""
+                            },
+                        ),
+                        &saved.report,
+                    ),
+                },
+                Err(error) => {
+                    filename_commands::save_operation_error(&snapshot, error, options.json)
+                }
+            }
+        }
+        ArchiveOperation::Move => {
+            let targets = options
+                .entries
+                .iter()
+                .map(|id| RenameTarget::Entry(*id))
+                .chain(
+                    options
+                        .folders
+                        .iter()
+                        .map(|folder| RenameTarget::Folder(folder)),
+                )
+                .collect::<Vec<_>>();
+            let removed = BTreeSet::new();
+            let no_edits = ArchiveEdits {
+                removed: &removed,
+                renamed: &Default::default(),
+                utf8: &Default::default(),
+                archive_comment: None,
+            };
+            let result = plan_move(
+                &snapshot,
+                no_edits,
+                &targets,
+                options
+                    .destination
+                    .as_deref()
+                    .expect("validated destination"),
+                &cancel,
+            )
+            .and_then(|renamed| {
+                save_archive(
+                    &snapshot,
+                    ArchiveEdits {
+                        renamed: &renamed,
+                        ..no_edits
+                    },
+                    options.save_target(),
+                    &StreamLimits::default(),
+                    &cancel,
+                )
+            });
+            match result {
+                Ok(saved) if options.json => {
+                    json_output(&serde_json::json!({"kind":"move","data":saved.report}))
+                }
+                Ok(saved) => Output {
+                    code: 0,
+                    text: saved_text(
+                        format!(
+                            "Saved {} ({} moved).{}",
                             escape_display(&saved.report.destination),
                             saved.report.entries_renamed,
                             if saved.report.retained_crc32_verified {

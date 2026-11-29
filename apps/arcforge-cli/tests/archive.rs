@@ -448,7 +448,7 @@ fn replacing_saves_report_unchanged_outcomes_and_reject_ambiguous_targets() {
         (
             "list",
             vec!["--in-place"],
-            "delete, rename, comment and convert-filenames options",
+            "delete, rename, move, comment and convert-filenames options",
         ),
         ("delete", vec!["--entry", "0"], "or --in-place"),
         (
@@ -1097,4 +1097,271 @@ fn explicit_listing_export_preserves_record_identity_and_refuses_overwrite() {
     assert_eq!(second.status.code(), Some(4));
     assert_eq!(fs::read(&destination).unwrap(), exported);
     assert_eq!(fs::read(&source).unwrap(), bytes);
+}
+
+#[test]
+fn move_places_files_and_folders_in_an_existing_folder() {
+    let fixture = Fixture::new();
+    let source = fixture.path();
+    let original = fs::read(&source).unwrap();
+    let listing = success(cli("list", &source, &["--json"]));
+    let first = listing["data"]["entries"][0]["name"]["display"]
+        .as_str()
+        .unwrap()
+        .to_owned();
+    assert!(!first.contains('/'), "{first}");
+
+    let into_folder = fixture.0.join("into-folder.zip");
+    let moved = success(cli(
+        "move",
+        &source,
+        &[
+            "--json",
+            "--entry",
+            "0",
+            "--to",
+            "folder",
+            "--output",
+            into_folder.to_str().unwrap(),
+        ],
+    ));
+    assert_eq!(moved["kind"], "move");
+    assert_eq!(moved["data"]["entries_renamed"], 1);
+    let listed = success(cli("list", &into_folder, &["--json"]));
+    let names = listed["data"]["entries"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|entry| entry["name"]["display"].as_str().unwrap().to_owned())
+        .collect::<Vec<_>>();
+    assert_eq!(
+        names,
+        [format!("folder/{first}"), "folder/Привет.txt".into()]
+    );
+
+    // The file moves back to the root; / names the root.
+    let to_root = fixture.0.join("to-root.zip");
+    let output = cli(
+        "move",
+        &into_folder,
+        &[
+            "--entry",
+            "1",
+            "--to",
+            "/",
+            "--output",
+            to_root.to_str().unwrap(),
+        ],
+    );
+    assert_eq!(output.status.code(), Some(0));
+    assert!(String::from_utf8_lossy(&output.stdout).contains("(1 moved)"));
+    let listed = success(cli("list", &to_root, &["--json"]));
+    assert_eq!(
+        listed["data"]["entries"][1]["name"]["display"],
+        "Привет.txt"
+    );
+    let preview = success(cli("preview", &to_root, &["--entry", "1", "--json"]));
+    assert_eq!(preview["data"]["preview"]["text"], "Привет из ZIP.\n");
+    assert_eq!(fs::read(&source).unwrap(), original);
+}
+
+/// A stored ZIP of empty entries, enough to arrange folders for a move.
+fn empty_entries_zip(names: &[&str]) -> Vec<u8> {
+    let mut bytes = Vec::new();
+    let mut central = Vec::new();
+    for name in names {
+        let offset = u32::try_from(bytes.len()).unwrap();
+        let name = name.as_bytes();
+        let length = u16::try_from(name.len()).unwrap();
+        bytes.extend(0x0403_4b50_u32.to_le_bytes());
+        for word in [20_u16, 0x800, 0, 0, 0] {
+            bytes.extend(word.to_le_bytes());
+        }
+        for word in [0_u32; 3] {
+            bytes.extend(word.to_le_bytes());
+        }
+        bytes.extend(length.to_le_bytes());
+        bytes.extend(0_u16.to_le_bytes());
+        bytes.extend(name);
+        central.extend(0x0201_4b50_u32.to_le_bytes());
+        for word in [0x0314_u16, 20, 0x800, 0, 0, 0] {
+            central.extend(word.to_le_bytes());
+        }
+        for word in [0_u32; 3] {
+            central.extend(word.to_le_bytes());
+        }
+        for word in [length, 0, 0, 0, 0] {
+            central.extend(word.to_le_bytes());
+        }
+        let mode: u32 = if name.ends_with(b"/") {
+            0o40755
+        } else {
+            0o100644
+        };
+        central.extend((mode << 16).to_le_bytes());
+        central.extend(offset.to_le_bytes());
+        central.extend(name);
+    }
+    let start = u32::try_from(bytes.len()).unwrap();
+    let count = u16::try_from(names.len()).unwrap();
+    bytes.extend(&central);
+    bytes.extend(0x0605_4b50_u32.to_le_bytes());
+    for word in [0_u16, 0, count, count] {
+        bytes.extend(word.to_le_bytes());
+    }
+    bytes.extend(u32::try_from(central.len()).unwrap().to_le_bytes());
+    bytes.extend(start.to_le_bytes());
+    bytes.extend(0_u16.to_le_bytes());
+    bytes
+}
+
+#[test]
+fn move_takes_repeated_folders_and_can_replace_the_archive_in_place() {
+    let fixture = Fixture::new();
+    let source = fixture.path();
+    fs::write(
+        &source,
+        empty_entries_zip(&["a/x.txt", "b/y.txt", "c/", "c/z.txt", "dest/"]),
+    )
+    .unwrap();
+    let moved = success(cli(
+        "move",
+        &source,
+        &[
+            "--json",
+            "--folder",
+            "a",
+            "--folder",
+            "c/",
+            "--to",
+            "dest",
+            "--in-place",
+        ],
+    ));
+    assert_eq!(moved["kind"], "move");
+    assert_eq!(moved["data"]["entries_renamed"], 3);
+    assert_eq!(moved["data"]["publication"], "replace_source");
+    let listed = success(cli("list", &source, &["--json"]));
+    let names = listed["data"]["entries"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|entry| entry["name"]["display"].as_str().unwrap().to_owned())
+        .collect::<Vec<_>>();
+    assert_eq!(
+        names,
+        [
+            "dest/a/x.txt",
+            "b/y.txt",
+            "dest/c/",
+            "dest/c/z.txt",
+            "dest/"
+        ]
+    );
+}
+
+#[test]
+fn move_rejects_incomplete_or_impossible_requests_before_writing() {
+    let fixture = Fixture::new();
+    let source = fixture.path();
+    let original = fs::read(&source).unwrap();
+    let output = fixture.0.join("never.zip");
+    let output_path = output.to_str().unwrap();
+    for (args, message) in [
+        (vec!["--entry", "0", "--output", output_path], "--to FOLDER"),
+        (
+            vec!["--to", "folder", "--output", output_path],
+            "--entry ID or --folder PATH",
+        ),
+        (vec!["--entry", "0", "--to", "folder"], "--in-place"),
+        (
+            vec![
+                "--entry",
+                "0",
+                "--to",
+                "folder",
+                "--name",
+                "x",
+                "--output",
+                output_path,
+            ],
+            "--name is a rename option",
+        ),
+        (
+            vec![
+                "--folder",
+                "folder",
+                "--folder",
+                "folder",
+                "--to",
+                "/",
+                "--output",
+                output_path,
+            ],
+            "selected more than once",
+        ),
+    ] {
+        let result = cli("move", &source, &args);
+        assert_eq!(result.status.code(), Some(2), "{args:?}");
+        let stderr = String::from_utf8_lossy(&result.stderr);
+        assert!(stderr.contains(message), "{args:?}: {stderr}");
+        assert!(!output.exists());
+    }
+    for (args, detail) in [
+        (
+            vec![
+                "--json",
+                "--entry",
+                "0",
+                "--to",
+                "missing",
+                "--output",
+                output_path,
+            ],
+            "does not exist",
+        ),
+        (
+            vec![
+                "--json",
+                "--folder",
+                "folder",
+                "--to",
+                "folder",
+                "--output",
+                output_path,
+            ],
+            "into itself",
+        ),
+        (
+            vec![
+                "--json",
+                "--entry",
+                "1",
+                "--to",
+                "folder",
+                "--output",
+                output_path,
+            ],
+            "at least one change",
+        ),
+    ] {
+        let failure = archive_failure(cli("move", &source, &args));
+        assert_eq!(failure["data"]["error"]["kind"], "unsupported", "{args:?}");
+        assert!(
+            failure["data"]["error"]["detail"]
+                .as_str()
+                .unwrap()
+                .contains(detail),
+            "{args:?}: {failure}"
+        );
+        assert!(!output.exists());
+    }
+    let result = cli(
+        "rename",
+        &source,
+        &["--entry", "0", "--name", "x", "--to", "/", "--in-place"],
+    );
+    assert_eq!(result.status.code(), Some(2));
+    assert!(String::from_utf8_lossy(&result.stderr).contains("--to is a move option"));
+    assert_eq!(fs::read(&source).unwrap(), original);
 }

@@ -182,6 +182,7 @@ pub fn plan_rename_with_edits(
     }
     let mut combined = edits.renamed.clone();
     combined.extend(renamed.clone());
+    let reserved = [destination.as_str()];
     validate_names(
         snapshot,
         ArchiveEdits {
@@ -190,7 +191,183 @@ pub fn plan_rename_with_edits(
             utf8: edits.utf8,
             archive_comment: edits.archive_comment,
         },
-        directory.then_some(destination.as_str()),
+        Reserved {
+            folders: &reserved[..usize::from(directory)],
+            planned: &renamed,
+        },
+        cancel,
+    )?;
+    Ok(renamed)
+}
+
+/// Plan moving entries and folders into `destination`, an interpreted folder
+/// path (empty for the archive root). A folder moves with its directory
+/// records and every child. Items already in `destination` stay unchanged;
+/// a selection inside another selected folder moves with that folder.
+pub fn plan_move(
+    snapshot: &ArchiveSnapshot,
+    edits: ArchiveEdits<'_>,
+    targets: &[RenameTarget<'_>],
+    destination: &str,
+    cancel: &CancellationToken,
+) -> Result<Renames, ArchiveError> {
+    cancel.check()?;
+    snapshot.require(ArchiveCapability::Rename)?;
+    let removed = edits.removed;
+    let destination = destination.strip_suffix('/').unwrap_or(destination);
+    if destination.starts_with('/') || destination.contains("//") {
+        return Err(ArchiveError::Unsupported(
+            "enter the destination as a folder path inside the archive".into(),
+        ));
+    }
+    if !destination.is_empty() {
+        let prefix = format!("{destination}/");
+        let exists = snapshot.entries.iter().any(|entry| {
+            !removed.contains(&entry.id)
+                && (entry.name.display.starts_with(&prefix)
+                    || (entry.is_directory && entry.name.display == destination))
+        });
+        if !exists {
+            return Err(ArchiveError::Unsupported(format!(
+                "the destination folder {destination} does not exist"
+            )));
+        }
+    }
+    // Folder sources by path and file sources by ID, so one pass over the
+    // entries finds what moves however large the selection is.
+    let mut folders = BTreeMap::<&str, Option<EntryId>>::new();
+    let mut files = BTreeMap::<EntryId, &str>::new();
+    for target in targets {
+        cancel.check()?;
+        let (path, directory, id) = match *target {
+            RenameTarget::Entry(id) => {
+                let entry = entry_by_id(snapshot, id)?;
+                if removed.contains(&id) {
+                    return Err(ArchiveError::EntryNotFound(id));
+                }
+                require_renamable(entry)?;
+                (&*entry.name.display, entry.is_directory, Some(id))
+            }
+            RenameTarget::Folder(path) => (path, true, None),
+        };
+        let path = if directory {
+            path.strip_suffix('/').unwrap_or(path)
+        } else {
+            path
+        };
+        if path.is_empty() {
+            return Err(ArchiveError::Unsupported(
+                "select an archive entry or a named folder".into(),
+            ));
+        }
+        if directory {
+            if destination == path
+                || destination
+                    .strip_prefix(path)
+                    .is_some_and(|rest| rest.starts_with('/'))
+            {
+                return Err(ArchiveError::Unsupported(format!(
+                    "the folder {path} cannot be moved into itself"
+                )));
+            }
+            folders.insert(path, id);
+        } else if let Some(id) = id {
+            files.insert(id, path);
+        }
+    }
+    // A selection inside another selected folder already moves with it.
+    let inside_folder = |path: &str| {
+        path.match_indices('/')
+            .any(|(offset, _)| folders.contains_key(&path[..offset]))
+    };
+    let top_folders = folders
+        .keys()
+        .copied()
+        .filter(|path| !inside_folder(path))
+        .collect::<BTreeSet<_>>();
+    files.retain(|_, path| !inside_folder(path));
+    let moved_path = |path: &str| {
+        let basename = path.rsplit_once('/').map_or(path, |(_, name)| name);
+        if destination.is_empty() {
+            basename.to_owned()
+        } else {
+            format!("{destination}/{basename}")
+        }
+    };
+    let mut renamed = Renames::new();
+    let mut found = BTreeMap::<&str, EntryId>::new();
+    let mut bytes = 0_usize;
+    for entry in &snapshot.entries {
+        cancel.check()?;
+        if removed.contains(&entry.id) {
+            continue;
+        }
+        let name = &*entry.name.display;
+        let path = name.strip_suffix('/').unwrap_or(name);
+        let proposed = if files.contains_key(&entry.id) {
+            let moved = moved_path(path);
+            (moved != path).then_some(moved)
+        } else {
+            // The selected folder that contains this entry, or is its record.
+            let folder = path
+                .match_indices('/')
+                .map(|(offset, _)| &path[..offset])
+                .chain(std::iter::once(path).filter(|_| entry.is_directory))
+                .find(|prefix| top_folders.contains(prefix));
+            let Some(folder) = folder else {
+                continue;
+            };
+            found.entry(folder).or_insert(entry.id);
+            let moved = moved_path(folder);
+            (moved != folder).then(|| format!("{moved}{}", &name[folder.len()..]))
+        };
+        let Some(proposed) = proposed else {
+            continue;
+        };
+        require_renamable(entry)?;
+        charge_names(&mut bytes, proposed.len())?;
+        renamed.insert(entry.id, Arc::from(proposed));
+    }
+    if let Some(missing) = top_folders
+        .iter()
+        .find(|folder| !found.contains_key(*folder))
+    {
+        return Err(ArchiveError::Unsupported(format!(
+            "the folder {missing} no longer exists"
+        )));
+    }
+    if renamed.is_empty() {
+        return Ok(renamed);
+    }
+    // Two moved folders with the same name would merge into one.
+    let mut reserved = Vec::new();
+    let mut owners = BTreeMap::<String, EntryId>::new();
+    for (&folder, &owner) in &found {
+        let moved = moved_path(folder);
+        if moved == folder {
+            continue;
+        }
+        if let Some(&first) = owners.get(&portable_collision_key(&moved)) {
+            return Err(collision(&moved, first, owner));
+        }
+        owners.insert(portable_collision_key(&moved), owner);
+        reserved.push(moved);
+    }
+    let mut combined = edits.renamed.clone();
+    combined.extend(renamed.clone());
+    let reserved = reserved.iter().map(String::as_str).collect::<Vec<_>>();
+    validate_names(
+        snapshot,
+        ArchiveEdits {
+            removed,
+            renamed: &combined,
+            utf8: edits.utf8,
+            archive_comment: edits.archive_comment,
+        },
+        Reserved {
+            folders: &reserved,
+            planned: &renamed,
+        },
         cancel,
     )?;
     Ok(renamed)
@@ -212,7 +389,7 @@ pub fn project_names(
     if !edits.utf8.is_empty() {
         snapshot.require(ArchiveCapability::ConvertFilenames)?;
     }
-    validate_names(snapshot, edits, None, cancel)?;
+    validate_names(snapshot, edits, Reserved::NONE, cancel)?;
     let mut projected = (**snapshot).clone();
     for entry in &mut projected.entries {
         cancel.check()?;
@@ -241,14 +418,46 @@ pub fn project_names(
     Ok(Arc::new(projected))
 }
 
+/// Folders that a rename or move gives a new path. No entry outside that
+/// plan may end up in them: a folder must not merge into an existing one.
+#[derive(Clone, Copy)]
+pub(super) struct Reserved<'a> {
+    pub folders: &'a [&'a str],
+    /// The plan's own renames, which are the folders' contents.
+    pub planned: &'a Renames,
+}
+
+impl Reserved<'_> {
+    pub const NONE: Reserved<'static> = Reserved {
+        folders: &[],
+        planned: &Renames::new(),
+    };
+}
+
 pub(super) fn validate_names(
     snapshot: &ArchiveSnapshot,
     edits: ArchiveEdits<'_>,
-    reserved_folder: Option<&str>,
+    reserved_folders: Reserved<'_>,
     cancel: &CancellationToken,
 ) -> Result<(), ArchiveError> {
     let limits = ExtractionLimits::default();
-    let reserved = reserved_folder.map(portable_collision_key);
+    let reserved = reserved_folders
+        .folders
+        .iter()
+        .map(|folder| portable_collision_key(folder))
+        .collect::<BTreeSet<_>>();
+    // An entry another edit already placed in a reserved folder would merge
+    // with the folder this plan moves there.
+    let reserved_owner = |key: &str| {
+        reserved_folders
+            .planned
+            .iter()
+            .find(|(_, name)| {
+                prefixes(name.strip_suffix('/').unwrap_or(name))
+                    .any(|(prefix, _)| portable_collision_key(prefix) == key)
+            })
+            .map(|(&id, _)| id)
+    };
     let mut new_nodes = BTreeMap::<String, NewNode<'_>>::new();
     let mut names_bytes = 0_usize;
     let mut node_bytes = 0_usize;
@@ -281,9 +490,13 @@ pub(super) fn validate_names(
         }
         let path = checked_destination(entry, name, &limits)?;
         charge_names(&mut names_bytes, name.len())?;
+        let outside_plan = !reserved.is_empty() && !reserved_folders.planned.contains_key(&id);
         for (prefix, leaf) in prefixes(path) {
             cancel.check()?;
             let key = portable_collision_key(prefix);
+            if outside_plan && reserved.contains(&key) {
+                return Err(collision(prefix, reserved_owner(&key).unwrap_or(id), id));
+            }
             let directory = entry.is_directory || !leaf;
             match new_nodes.entry(key) {
                 Entry::Occupied(mut found) => {
@@ -333,8 +546,7 @@ pub(super) fn validate_names(
             let Some(node) = new_nodes.get(&key) else {
                 break;
             };
-            if reserved.as_ref() == Some(&key)
-                || collides(node, prefix, entry.is_directory || !leaf, leaf)
+            if reserved.contains(&key) || collides(node, prefix, entry.is_directory || !leaf, leaf)
             {
                 return Err(collision(prefix, node.owner, entry.id));
             }

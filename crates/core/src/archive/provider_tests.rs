@@ -20,6 +20,7 @@ use super::*;
 
 mod archive_comment;
 mod local_name_evidence;
+mod move_entries;
 mod replacement;
 
 static NEXT_TEMP: AtomicU64 = AtomicU64::new(0);

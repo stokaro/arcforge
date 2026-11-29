@@ -10,9 +10,9 @@ use arcforge_core::archive::{
     ArchiveSnapshot, CancellationToken, EditReport, EntryId, EntryPreview, ExtractionLimits,
     ExtractionProgress, ExtractionReport, ExtractionSelection, FilenamePolicy, ListingFormat,
     ListingLimits, ListingReport, ListingRequest, RenameTarget, SaveTarget, StreamLimits,
-    archive_properties, export_listing, extract_archive, open_archive, plan_rename_with_edits,
-    preview_entry, project_names, reinterpret, revalidate_archive, save_archive,
-    validate_archive_comment,
+    archive_properties, export_listing, extract_archive, open_archive, plan_move,
+    plan_rename_with_edits, preview_entry, project_names, reinterpret, revalidate_archive,
+    save_archive, validate_archive_comment,
 };
 
 use super::RowKey;
@@ -915,6 +915,36 @@ fn execute(
                     )?;
                     let folder = folder.map(|path| FolderRelocation::new(path, name));
                     edits.rename(names, &document.source, folder)?
+                }
+                EditAction::Move { keys, destination } => {
+                    let mut folders = Vec::new();
+                    let targets = keys
+                        .iter()
+                        .map(|key| match key {
+                            RowKey::Entry(id) => {
+                                let entry = document
+                                    .entry(*id)
+                                    .ok_or(ArchiveError::EntryNotFound(*id))?;
+                                if entry.is_directory {
+                                    folders.push(entry.name.display.as_str());
+                                }
+                                Ok(RenameTarget::Entry(*id))
+                            }
+                            RowKey::Folder(path) => {
+                                folders.push(path.as_str());
+                                Ok(RenameTarget::Folder(path))
+                            }
+                        })
+                        .collect::<Result<Vec<_>, ArchiveError>>()?;
+                    let names = plan_move(
+                        &document.snapshot,
+                        edits.changes(),
+                        &targets,
+                        destination,
+                        &request.cancel,
+                    )?;
+                    let folders = FolderRelocation::moved(folders, destination);
+                    edits.rename(names, &document.source, Some(folders))?
                 }
                 EditAction::Comment(comment) => {
                     validate_archive_comment(&document.snapshot, comment)?;

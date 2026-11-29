@@ -298,7 +298,7 @@ pub fn plan_utf8_conversion(
             utf8: &combined,
             archive_comment: edits.archive_comment,
         },
-        None,
+        super::editing::Reserved::NONE,
         cancel,
     )?;
     check()?;

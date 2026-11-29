@@ -21,6 +21,9 @@ const RENAMED_ENTRY: &str = "Documents/Handbook.txt";
 const IN_PLACE_FIXTURE: &str = "workspace-save.zip";
 const DEMO_FIXTURE: &str = "workspace-demo.zip";
 const COMMENT_DRAFT: &str = "Spring release\nBuilt from the workspace demo sources.";
+/// The demo entry the move scenes drag, and the folder it is dropped on.
+const MOVED_ENTRY: &str = "README.txt";
+const MOVE_TARGET: &str = "Documents";
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub enum Scene {
@@ -57,6 +60,8 @@ pub enum Scene {
     SavedInPlace,
     SourceChanged,
     ArchiveComment,
+    MoveDrag,
+    MovedEntries,
     Empty,
     #[cfg(target_os = "macos")]
     OpenPanel,
@@ -95,6 +100,8 @@ impl Scene {
         Self::SavedInPlace,
         Self::SourceChanged,
         Self::ArchiveComment,
+        Self::MoveDrag,
+        Self::MovedEntries,
         Self::Empty,
         #[cfg(target_os = "macos")]
         Self::OpenPanel,
@@ -133,6 +140,8 @@ impl Scene {
             Self::SavedInPlace => "29-saved-in-place",
             Self::SourceChanged => "30-source-changed",
             Self::ArchiveComment => "31-archive-comment",
+            Self::MoveDrag => "32-move-drag",
+            Self::MovedEntries => "33-moved-entries",
             Self::Empty => "03-empty-window",
             #[cfg(target_os = "macos")]
             Self::OpenPanel => "04-open-panel",
@@ -176,6 +185,7 @@ pub enum ReadyScene {
     Filename(ReadyFilename),
     FilenameWorkflow(ReadyFilenameWorkflow),
     Comment(ReadyComment),
+    Move(ReadyMove),
     Listing {
         snapshot_id: String,
         scope: ListingScope,
@@ -188,6 +198,23 @@ pub enum ReadyScene {
     Empty,
     #[cfg(target_os = "macos")]
     OpenPanelRequested,
+}
+
+/// A row drag over a folder, or the staged result after the drop.
+#[derive(Clone, Debug, Eq, PartialEq)]
+pub struct ReadyMove {
+    pub snapshot_id: String,
+    pub archive_name: String,
+    /// The number of rows the drag carries; zero after the drop.
+    pub dragged: usize,
+    /// The folder showing drop feedback while dragging.
+    pub drop_target: Option<String>,
+    /// The moved entry's new path once the move is staged.
+    pub moved_entry: Option<String>,
+    pub pending_renames: usize,
+    pub dirty: bool,
+    pub status: String,
+    pub error: Option<String>,
 }
 
 /// The inspector's archive comment editor with an unsaved draft.
@@ -334,6 +361,18 @@ impl ArchiveWorkspace {
         Ok(())
     }
 
+    /// Centers of the row to drag and of the folder row to drop it on, once
+    /// both are drawn in the contents table.
+    pub fn capture_move_rows(&self) -> Option<(egui::Pos2, egui::Pos2)> {
+        let center = |path: &str| {
+            self.capture_rows
+                .iter()
+                .find(|(row, rect)| row.trim_end_matches('/') == path && rect.is_positive())
+                .map(|(_, rect)| rect.center())
+        };
+        Some((center(MOVED_ENTRY)?, center(MOVE_TARGET)?))
+    }
+
     pub fn capture_filename_control(&self) -> Option<(egui::Rect, egui::Rect)> {
         (!self.filename_review.open)
             .then_some(self.capture_filename_control)
@@ -385,6 +424,9 @@ impl ArchiveWorkspace {
             }
             Scene::ArchiveComment => {
                 return self.prepare_comment_capture(context, saved_copy);
+            }
+            Scene::MoveDrag | Scene::MovedEntries => {
+                return self.prepare_move_capture(scene, context);
             }
             Scene::Cp850Fallback => {
                 return self.prepare_cp850_capture(
@@ -1192,6 +1234,90 @@ impl ArchiveWorkspace {
             error: self.error.clone(),
             status: self.status.clone(),
             source_changed: self.source_changed,
+        })))
+    }
+
+    /// Scene 32 waits for a real pointer drag of `MOVED_ENTRY` that hovers
+    /// `MOVE_TARGET`; the harness sends the pointer events. Scene 33 waits for
+    /// the staged move after the harness releases the button, then shows the
+    /// moved entry selected inside its new folder.
+    fn prepare_move_capture(
+        &mut self,
+        scene: Scene,
+        context: &egui::Context,
+    ) -> Result<Option<ReadyScene>, String> {
+        if let Some(error) = &self.error {
+            return Err(format!("{}: {error}", scene.name()));
+        }
+        if self.current.is_some() || self.transition.is_some() {
+            return Ok(None);
+        }
+        let document = self
+            .document
+            .clone()
+            .ok_or("move capture lost its archive")?;
+        if super::archive_label(document.snapshot.path()) != DEMO_FIXTURE {
+            return Err("move capture expected the demo fixture".into());
+        }
+        let moved = format!("{MOVE_TARGET}/{MOVED_ENTRY}");
+        let (dragged, drop_target, moved_entry) = if scene == Scene::MoveDrag {
+            // The comment scene leaves a draft; start from the stored comment.
+            if self.comment_draft.take().is_some() {
+                context.request_repaint();
+                return Ok(None);
+            }
+            if document.edits.is_dirty() {
+                return Err("move capture expected no staged edits".into());
+            }
+            let Some(payload) = egui::DragAndDrop::payload::<super::moving::MovePayload>(context)
+            else {
+                return Ok(None);
+            };
+            if self.capture_drop_target.as_deref() != Some(MOVE_TARGET) {
+                return Ok(None);
+            }
+            (payload.len(), self.capture_drop_target.clone(), None)
+        } else {
+            if egui::DragAndDrop::has_any_payload(context) {
+                return Ok(None);
+            }
+            if !document
+                .snapshot
+                .entries
+                .iter()
+                .any(|entry| entry.name.display == moved)
+            {
+                return Err(format!("{}: the drop did not stage {moved}", scene.name()));
+            }
+            // The dragged row keeps its selection and identity through the
+            // move, so it may be selected but hidden in a collapsed folder.
+            let selected = self
+                .selected
+                .and_then(|id| document.entry(id))
+                .is_some_and(|entry| entry.name.display == moved);
+            let listed = self.rows.iter().any(|row| {
+                row.entry
+                    .is_some_and(|index| document.snapshot.entries[index].name.display == moved)
+            });
+            if !selected || !listed {
+                self.select_capture_entry(&document, &moved, context)?;
+                return Ok(None);
+            }
+            if !self.capture_rows.iter().any(|(row, _)| *row == moved) {
+                return Ok(None);
+            }
+            (0, None, Some(moved))
+        };
+        Ok(Some(ReadyScene::Move(ReadyMove {
+            snapshot_id: document.snapshot.id.clone(),
+            archive_name: super::archive_label(document.snapshot.path()),
+            dragged,
+            drop_target,
+            moved_entry,
+            pending_renames: document.renamed_count,
+            dirty: document.edits.is_dirty(),
+            status: self.status.clone(),
+            error: self.error.clone(),
         })))
     }
 
