@@ -2596,6 +2596,7 @@ fn worker_keeps_a_cancelled_pending_extraction_until_its_result() {
             path: "unused.zip".into(),
             policy: FilenamePolicy::default(),
             preferences: None,
+            how: crate::jobs::OpenAs::Document,
         },
     };
     worker
@@ -4925,9 +4926,13 @@ mod context_menus;
 mod copying;
 mod drag_targets;
 mod extraction_sheet;
+mod help;
 mod inline_rename;
 mod native_paths;
+mod open_failure;
+mod open_with;
 mod palette;
+mod relocation;
 mod staged_changes;
 
 /// A parent without native handles, as in a headless test.

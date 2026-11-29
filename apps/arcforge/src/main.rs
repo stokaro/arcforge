@@ -5,6 +5,7 @@ use std::process::ExitCode;
 use arcforge_core::application_info;
 use arcforge_ui_egui::ArchiveWorkspace;
 
+mod applications;
 #[cfg(feature = "native-capture")]
 mod capture;
 mod platform;

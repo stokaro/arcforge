@@ -288,16 +288,26 @@ impl Session {
                         self.pending_input
                             .push_back(egui::Event::PointerMoved(egui::pos2(2.0, 2.0)));
                     }
+                    let current = Scene::ALL[self.scene_index];
                     if matches!(
-                        Scene::ALL[self.scene_index],
+                        current,
                         Scene::EntryMenu
                             | Scene::BackgroundMenu
                             | Scene::UnselectedRowMenu
                             | Scene::DarkRowMenu
-                    ) {
+                    ) || current.continues_menu()
+                    {
                         // A native menu closes through the shell's dismiss
-                        // check once the scene is acknowledged.
-                        workspace.capture_close_context_menu();
+                        // check once the scene is acknowledged. A drawn
+                        // menu the next scene continues stays open, and
+                        // the pointer leaves it so only the keyboard moves
+                        // its highlight.
+                        if !Scene::ALL
+                            .get(self.scene_index + 1)
+                            .is_some_and(|next| next.continues_menu())
+                        {
+                            workspace.capture_close_context_menu();
+                        }
                         self.pending_input
                             .push_back(egui::Event::PointerMoved(egui::pos2(2.0, 2.0)));
                     }
@@ -396,6 +406,11 @@ impl Session {
                             });
                         }
                     }
+                }
+                if self.pending_input.is_empty()
+                    && let Some(key) = workspace.capture_menu_key(scene)
+                {
+                    self.queue_key(key, egui::Modifiers::NONE, false);
                 }
                 if scene == Scene::EntryMenu
                     && !self.entry_menu_click_sent
@@ -959,6 +974,20 @@ fn scene_metadata(
             value["workspace_status"] = json!(menu.status);
             value["workspace_error"] = json!(menu.error);
         }
+        ReadyScene::OpenWith(open_with) => {
+            value["archive_open"] = json!(true);
+            value["snapshot_id"] = json!(open_with.snapshot_id);
+            value["open_with_submenu"] = json!({
+                "presentation": "drawn",
+                "title": open_with.title,
+                "items": open_with.items,
+                "listing": open_with.listing,
+                "applications": open_with.applications,
+                "focused": open_with.focused,
+            });
+            value["workspace_status"] = json!(open_with.status);
+            value["workspace_error"] = json!(open_with.error);
+        }
         ReadyScene::StagedChanges(changes) => {
             value["archive_open"] = json!(true);
             value["snapshot_id"] = json!(changes.snapshot_id);
@@ -998,6 +1027,19 @@ fn scene_metadata(
         ReadyScene::Empty => {
             value["archive_open"] = json!(false);
             value["native_picker_pending"] = json!(false);
+        }
+        ReadyScene::OpenFailure(failure) => {
+            value["archive_open"] = json!(false);
+            value["native_picker_pending"] = json!(false);
+            value["archive_name"] = json!(failure.file_name);
+            value["open_failure"] = json!({
+                "question": failure.question,
+                "detail": failure.detail,
+                "actions": failure.actions,
+                "details": failure.details,
+            });
+            value["workspace_status"] = json!(failure.status);
+            value["workspace_error"] = json!(failure.error);
         }
         ReadyScene::Rename(rename) => {
             value["archive_open"] = json!(true);

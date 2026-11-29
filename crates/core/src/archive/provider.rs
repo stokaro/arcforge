@@ -861,7 +861,14 @@ fn ntfs_modified(data: &[u8]) -> Option<i64> {
 
 /// Seconds since 1970-01-01 00:00 for a civil date and time read as UTC.
 /// An impossible date, such as February 30, gives `None`.
-fn civil_seconds(year: u16, month: u8, day: u8, hour: u8, minute: u8, second: u8) -> Option<i64> {
+pub(super) fn civil_seconds(
+    year: u16,
+    month: u8,
+    day: u8,
+    hour: u8,
+    minute: u8,
+    second: u8,
+) -> Option<i64> {
     let small = |value: u8| i8::try_from(value).ok();
     let civil = jiff::civil::DateTime::new(
         i16::try_from(year).ok()?,

@@ -4,11 +4,11 @@
 use super::*;
 use crate::row_menu::{INFO_TITLE, MenuCommand, MenuEntry};
 
-fn titles(entries: &[MenuEntry]) -> Vec<&'static str> {
+fn titles(entries: &[MenuEntry]) -> Vec<&str> {
     entries
         .iter()
         .map(|entry| match entry {
-            MenuEntry::Item { title, .. } => *title,
+            MenuEntry::Item { title, .. } | MenuEntry::Submenu { title, .. } => title.as_str(),
             MenuEntry::Separator => "-",
         })
         .collect()
@@ -80,9 +80,9 @@ fn a_native_shell_takes_the_menu_once_and_its_answer_runs_the_command() {
             matches!(
                 entry,
                 MenuEntry::Item {
-                    title: "Delete Selected",
+                    title,
                     ..
-                }
+                } if title == "Delete Selected"
             )
         })
         .unwrap();
@@ -114,9 +114,9 @@ fn a_native_answer_after_the_archive_changed_is_ignored() {
             matches!(
                 entry,
                 MenuEntry::Item {
-                    title: "Delete Selected",
+                    title,
                     ..
-                }
+                } if title == "Delete Selected"
             )
         })
         .unwrap();
@@ -221,11 +221,9 @@ fn a_file_with_a_provisional_name_can_be_opened_as_a_double_click_can() {
         .row_menu(&document, &row)
         .into_iter()
         .find_map(|entry| match entry {
-            MenuEntry::Item {
-                title: "Open in Default App",
-                enabled,
-                ..
-            } => Some(enabled),
+            MenuEntry::Item { title, enabled, .. } if title == "Open in Default App" => {
+                Some(enabled)
+            }
             _ => None,
         });
     assert_eq!(open, Some(true));
@@ -461,9 +459,9 @@ fn select_all_index(workspace: &ArchiveWorkspace) -> usize {
             matches!(
                 entry,
                 MenuEntry::Item {
-                    title: "Select All",
+                    title,
                     ..
-                }
+                } if title == "Select All"
             )
         })
         .expect("Select All")
@@ -636,10 +634,10 @@ fn a_menu_opened_on_another_row_ends_the_inline_rename() {
         menu.entries.iter().any(|entry| matches!(
             entry,
             MenuEntry::Item {
-                title: "Rename…",
+                title,
                 enabled: true,
                 ..
-            }
+            } if title == "Rename…"
         )),
         "the clicked row can be renamed"
     );
@@ -797,9 +795,9 @@ fn a_right_click_outside_the_selection_rings_the_row_on_macos_and_selects_it_els
             matches!(
                 entry,
                 MenuEntry::Item {
-                    title: "Delete Selected",
+                    title,
                     ..
-                }
+                } if title == "Delete Selected"
             )
         })
         .unwrap();
@@ -917,4 +915,127 @@ fn no_row_tooltip_shows_under_an_open_context_menu() {
         before,
         "the row's tooltip is painted under the menu"
     );
+}
+
+fn view_submenu() -> Vec<MenuEntry> {
+    let choice = |title: &str, command| MenuEntry::Item {
+        title: title.into(),
+        enabled: true,
+        checked: false,
+        radio: false,
+        shortcut: None,
+        command: MenuCommand::Workspace(command),
+    };
+    vec![
+        choice("New Folder", WorkspaceCommand::NewFolder),
+        MenuEntry::Submenu {
+            title: "View".into(),
+            enabled: true,
+            entries: vec![
+                choice("as Outline", WorkspaceCommand::ViewOutline),
+                MenuEntry::Separator,
+                choice("as List", WorkspaceCommand::ViewFlat),
+            ],
+        },
+        MenuEntry::Separator,
+        choice("Select All", WorkspaceCommand::SelectAll),
+    ]
+}
+
+#[test]
+fn a_menu_numbers_a_submenus_lines_right_after_it() {
+    let menu = ContextMenu {
+        entries: view_submenu(),
+        anchor: egui::Pos2::ZERO,
+    };
+    let titles: Vec<&str> = (0..8)
+        .map(|position| match menu.entry(position) {
+            Some(MenuEntry::Item { title, .. } | MenuEntry::Submenu { title, .. }) => title,
+            Some(MenuEntry::Separator) => "-",
+            None => "none",
+        })
+        .collect();
+    assert_eq!(
+        titles,
+        [
+            "New Folder",
+            "View",
+            "as Outline",
+            "-",
+            "as List",
+            "-",
+            "Select All",
+            "none"
+        ]
+    );
+}
+
+#[test]
+fn a_native_choice_inside_a_submenu_runs_that_item() {
+    let fixture = Fixture::new(b"unused.txt");
+    let context = egui::Context::default();
+    let mut workspace = moving_workspace(&fixture, &context);
+    workspace.set_native_context_menus(true);
+    let size = egui::vec2(1300.0, 780.0);
+    native_workspace_frame(&context, &mut workspace, size, 0, vec![]);
+    assert_eq!(workspace.view_mode, ViewMode::Outline);
+    workspace.open_context_menu(view_submenu(), egui::pos2(300.0, 300.0));
+    assert!(workspace.take_context_menu().is_some());
+    // as List, the second item of the submenu.
+    workspace.answer_context_menu(Some(4), &context);
+    assert_eq!(workspace.view_mode, ViewMode::Flat);
+}
+
+#[test]
+fn a_drawn_submenu_slides_in_and_the_arrow_keys_go_in_and_back() {
+    let fixture = Fixture::new(b"unused.txt");
+    let context = egui::Context::default();
+    let mut workspace = moving_workspace(&fixture, &context);
+    let size = egui::vec2(1300.0, 780.0);
+    native_workspace_frame(&context, &mut workspace, size, 0, vec![]);
+    workspace.open_context_menu(view_submenu(), egui::pos2(300.0, 300.0));
+    let key = |key| egui::Event::Key {
+        key,
+        physical_key: None,
+        pressed: true,
+        repeat: false,
+        modifiers: egui::Modifiers::NONE,
+    };
+    let state = |workspace: &ArchiveWorkspace| {
+        let pending = workspace.drawn_menu.as_ref().expect("still open");
+        (pending.submenu, pending.focus)
+    };
+    native_workspace_frame(&context, &mut workspace, size, 1, vec![]);
+    let mut frame = 2;
+    let mut press = |workspace: &mut ArchiveWorkspace, pressed| {
+        native_workspace_frame(&context, workspace, size, frame, vec![key(pressed)]);
+        frame += 1;
+    };
+    press(&mut workspace, egui::Key::ArrowDown);
+    press(&mut workspace, egui::Key::ArrowDown);
+    assert_eq!(state(&workspace), (None, Some(1)), "View is highlighted");
+    press(&mut workspace, egui::Key::ArrowRight);
+    // The page shows the row back, a separator, then the submenu, with the
+    // highlight on its first item.
+    assert_eq!(state(&workspace), (Some(1), Some(2)));
+    press(&mut workspace, egui::Key::ArrowDown);
+    assert_eq!(
+        state(&workspace),
+        (Some(1), Some(4)),
+        "the separator is skipped"
+    );
+    press(&mut workspace, egui::Key::ArrowLeft);
+    assert_eq!(state(&workspace), (None, Some(1)), "back on View");
+    press(&mut workspace, egui::Key::Enter);
+    assert_eq!(state(&workspace), (Some(1), Some(2)), "Return opens it too");
+    press(&mut workspace, egui::Key::ArrowUp);
+    assert_eq!(state(&workspace), (Some(1), Some(0)), "the row back");
+    press(&mut workspace, egui::Key::Enter);
+    assert_eq!(state(&workspace), (None, Some(1)));
+    press(&mut workspace, egui::Key::ArrowRight);
+    press(&mut workspace, egui::Key::ArrowDown);
+    assert_eq!(workspace.view_mode, ViewMode::Outline);
+    press(&mut workspace, egui::Key::Enter);
+    assert!(workspace.drawn_menu.is_none());
+    assert_eq!(workspace.view_mode, ViewMode::Flat);
 }

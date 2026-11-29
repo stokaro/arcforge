@@ -26,6 +26,8 @@ pub(super) struct MenuScene {
     required: &'static [&'static str],
     /// The menu is shown in the dark appearance.
     dark: bool,
+    /// The file's Open With submenu follows Open in Default App.
+    open_with: bool,
 }
 
 const MENU_SCENES: [MenuScene; 4] = [
@@ -40,6 +42,7 @@ const MENU_SCENES: [MenuScene; 4] = [
             "Delete Selected",
         ],
         dark: false,
+        open_with: true,
     },
     MenuScene {
         scene: "39-background-context-menu",
@@ -53,6 +56,7 @@ const MENU_SCENES: [MenuScene; 4] = [
             "as List",
         ],
         dark: false,
+        open_with: false,
     },
     MenuScene {
         scene: "40-unselected-row-menu",
@@ -65,12 +69,14 @@ const MENU_SCENES: [MenuScene; 4] = [
             "Delete Selected",
         ],
         dark: false,
+        open_with: true,
     },
     MenuScene {
         scene: "43-dark-row-menu",
         key: "dark_row_context_menu",
         required: &["Rename…", "Copy", "Delete Selected"],
         dark: true,
+        open_with: false,
     },
 ];
 
@@ -86,6 +92,15 @@ fn info_title(os: &str) -> &'static str {
         "Show Inspector"
     } else {
         "Properties"
+    }
+}
+
+/// The Open With submenu's title, in Explorer's sentence case on Windows.
+fn open_with_title(os: &str) -> &'static str {
+    if os == "windows" {
+        "Open with"
+    } else {
+        "Open With"
     }
 }
 
@@ -128,6 +143,19 @@ pub(super) fn validate_metadata(
     for required in scene.required {
         if !remaining.any(|item| item == required) {
             return Err(format!("the row menu lacks {required} in its place: {items:?}").into());
+        }
+    }
+    if scene.open_with {
+        let after_open = items
+            .iter()
+            .position(|item| item == "Open in Default App")
+            .and_then(|index| items.get(index + 1));
+        if after_open.map(String::as_str) != Some(open_with_title(os)) {
+            return Err(format!(
+                "the file's menu lacks {} after Open in Default App: {items:?}",
+                open_with_title(os)
+            )
+            .into());
         }
     }
     if items.last().map(String::as_str) != Some(info_title(os)) {
@@ -284,6 +312,7 @@ mod tests {
     fn items_on(os: &str) -> Vec<String> {
         [
             "Open in Default App",
+            open_with_title(os),
             "Preview",
             "-",
             "Extract Selected…",
@@ -343,12 +372,26 @@ mod tests {
         missing.retain(|item| item != "Delete Selected");
         assert!(validate_metadata(&observed("drawn", &missing), "linux", entry()).is_err());
         let mut reordered = items();
-        reordered.swap(0, 14);
+        reordered.swap(0, 15);
         assert!(validate_metadata(&observed("drawn", &reordered), "linux", entry()).is_err());
         let mut doubled = items();
         doubled.insert(3, "-".into());
         assert!(validate_metadata(&observed("drawn", &doubled), "linux", entry()).is_err());
         assert!(validate_metadata(&json!({}), "linux", entry()).is_err());
+    }
+
+    #[test]
+    fn a_files_menu_has_open_with_in_the_platforms_words_after_open() {
+        let mut without = items();
+        without.retain(|item| item != "Open With");
+        assert!(validate_metadata(&observed("drawn", &without), "linux", entry()).is_err());
+        let windows = items_on("windows");
+        assert_eq!(windows[1], "Open with");
+        assert!(validate_metadata(&observed("native", &windows), "windows", entry()).is_ok());
+        assert!(validate_metadata(&observed("native", &windows), "macos", entry()).is_err());
+        let mut moved = items();
+        moved.swap(1, 2);
+        assert!(validate_metadata(&observed("drawn", &moved), "linux", entry()).is_err());
     }
 
     #[test]

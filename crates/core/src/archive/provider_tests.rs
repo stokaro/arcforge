@@ -24,6 +24,7 @@ mod copies;
 mod local_name_evidence;
 mod move_entries;
 mod new_folders;
+mod recovery;
 mod replacement;
 
 static NEXT_TEMP: AtomicU64 = AtomicU64::new(0);

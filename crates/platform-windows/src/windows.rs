@@ -1,7 +1,7 @@
 //! The audited Win32 boundary: the `TaskDialogIndirect` call, the popup
 //! menu calls, the message-only window that starts a menu, the thread
-//! timer that closes it, and the uxtheme calls that choose the menus'
-//! appearance.
+//! timer that closes it, the uxtheme calls that choose the menus'
+//! appearance, and the shell's association handlers for Open with.
 //!
 //! Every pointer in the configuration refers to a UTF-16 buffer or button
 //! array owned by this function's stack frame, which outlives the call.
@@ -21,10 +21,11 @@ use windows_sys::Win32::Graphics::Gdi::{
 };
 use windows_sys::Win32::UI::WindowsAndMessaging::{
     AppendMenuW, CheckMenuRadioItem, CreatePopupMenu, CreateWindowExW, DefWindowProcW, DestroyMenu,
-    EndMenu, GWLP_HINSTANCE, GetSystemMetrics, GetWindowLongPtrW, HWND_MESSAGE, KillTimer,
-    MF_BYCOMMAND, MF_CHECKED, MF_GRAYED, MF_SEPARATOR, MF_STRING, PostMessageW, RegisterClassExW,
-    SM_MENUDROPALIGNMENT, SetMenuDefaultItem, SetTimer, TPM_LEFTALIGN, TPM_NONOTIFY, TPM_RETURNCMD,
-    TPM_RIGHTALIGN, TPM_RIGHTBUTTON, TrackPopupMenuEx, WM_APP, WNDCLASSEXW,
+    EndMenu, GWLP_HINSTANCE, GetSystemMetrics, GetWindowLongPtrW, HMENU, HWND_MESSAGE, KillTimer,
+    MF_BYCOMMAND, MF_CHECKED, MF_GRAYED, MF_POPUP, MF_SEPARATOR, MF_STRING, PostMessageW,
+    RegisterClassExW, SM_MENUDROPALIGNMENT, SetMenuDefaultItem, SetTimer, TPM_LEFTALIGN,
+    TPM_NONOTIFY, TPM_RETURNCMD, TPM_RIGHTALIGN, TPM_RIGHTBUTTON, TrackPopupMenuEx, WM_APP,
+    WNDCLASSEXW,
 };
 
 use windows_sys::Wdk::System::SystemServices::RtlGetVersion;
@@ -37,7 +38,8 @@ use windows_sys::core::PCSTR;
 use std::cell::{Cell, RefCell};
 
 use super::{
-    Alert, Answer, MenuAppearance, MenuItem, MenuRequest, OwnerWindow, menu_texts, radio_groups,
+    Alert, Answer, Application, MenuAppearance, MenuItem, MenuRequest, OwnerWindow, lines,
+    menu_texts, positions, radio_groups_at,
 };
 
 thread_local! {
@@ -246,6 +248,16 @@ fn windows_build() -> Option<u32> {
     (status >= 0 && info.dwMajorVersion == 10).then_some(info.dwBuildNumber)
 }
 
+/// The Windows version as Settings > System > About names it.
+pub(super) fn system_name() -> String {
+    match windows_build() {
+        // Windows 11 keeps major version 10; its builds start at 22000.
+        Some(build) if build >= 22000 => format!("Windows 11 (build {build})"),
+        Some(build) => format!("Windows 10 (build {build})"),
+        None => "Windows".to_owned(),
+    }
+}
+
 pub(super) fn set_menu_appearance(appearance: MenuAppearance) -> bool {
     if windows_build().is_none_or(|build| build < PREFERRED_APP_MODE_BUILD) {
         return false;
@@ -314,6 +326,8 @@ pub(super) fn show_alert(alert: &Alert, owner: Option<OwnerWindow>) -> Answer {
     let content = wide(&alert.content);
     let labels: Vec<Vec<u16>> = alert.buttons.iter().map(|label| wide(label)).collect();
     let cancel = wide(&alert.cancel);
+    let details = alert.details.as_deref().map(wide);
+    let (see, hide) = (wide("See details"), wide("Hide details"));
     let Ok(count) = u32::try_from(labels.len() + 1) else {
         return Answer::Unavailable("too many alert buttons".into());
     };
@@ -360,9 +374,19 @@ pub(super) fn show_alert(alert: &Alert, owner: Option<OwnerWindow>) -> Answer {
         pRadioButtons: std::ptr::null(),
         nDefaultRadioButton: 0,
         pszVerificationText: std::ptr::null(),
-        pszExpandedInformation: std::ptr::null(),
-        pszExpandedControlText: std::ptr::null(),
-        pszCollapsedControlText: std::ptr::null(),
+        pszExpandedInformation: details
+            .as_ref()
+            .map_or(std::ptr::null(), |text| text.as_ptr()),
+        pszExpandedControlText: if details.is_some() {
+            hide.as_ptr()
+        } else {
+            std::ptr::null()
+        },
+        pszCollapsedControlText: if details.is_some() {
+            see.as_ptr()
+        } else {
+            std::ptr::null()
+        },
         Anonymous2: TASKDIALOGCONFIG_1 {
             pszFooterIcon: std::ptr::null(),
         },
@@ -392,63 +416,12 @@ pub(super) fn show_alert(alert: &Alert, owner: Option<OwnerWindow>) -> Answer {
     }
 }
 
-/// Build a popup menu, track it, and destroy it. Item IDs are the index plus
-/// one, since 0 means that nothing was chosen.
+/// Build a popup menu, track it, and destroy it. An item's ID is its
+/// position in the walk `MenuItem::Submenu` describes, plus one, since 0
+/// means that nothing was chosen.
 fn show_menu(owner: OwnerWindow, items: &[MenuItem], point: (i32, i32)) -> Option<usize> {
     let hwnd = owner as HWND;
-    let texts: Vec<Option<Vec<u16>>> = menu_texts(items)
-        .into_iter()
-        .map(|text| text.map(|text| wide(&text)))
-        .collect();
-    // SAFETY: CreatePopupMenu takes no arguments and returns a menu handle,
-    // null on failure.
-    let menu = unsafe { CreatePopupMenu() };
-    if menu.is_null() {
-        return None;
-    }
-    let mut default = None;
-    for (index, (item, text)) in items.iter().zip(&texts).enumerate() {
-        let (flags, text) = match (item, text) {
-            (
-                MenuItem::Item {
-                    enabled,
-                    checked,
-                    radio,
-                    default: is_default,
-                    ..
-                },
-                Some(text),
-            ) => {
-                let mut flags = MF_STRING;
-                if !enabled {
-                    flags |= MF_GRAYED;
-                }
-                // Radio items are checked below, as a group.
-                if *checked && !radio {
-                    flags |= MF_CHECKED;
-                }
-                if *is_default {
-                    default = Some(index + 1);
-                }
-                (flags, text.as_ptr())
-            }
-            _ => (MF_SEPARATOR, std::ptr::null()),
-        };
-        // SAFETY: `menu` is the live menu created above; `text` is null for
-        // a separator or a NUL-terminated buffer in `texts`, which outlives
-        // the call. AppendMenuW copies the string.
-        unsafe { AppendMenuW(menu, flags, index + 1, text) };
-    }
-    for (first, last, chosen) in radio_groups(items) {
-        // SAFETY: `menu` is live and the IDs are items appended above.
-        // CheckMenuRadioItem gives the chosen item a radio dot and clears
-        // the others in the run.
-        unsafe { CheckMenuRadioItem(menu, first, last, chosen, MF_BYCOMMAND) };
-    }
-    if let Some(id) = default.and_then(|id| u32::try_from(id).ok()) {
-        // SAFETY: `menu` is live and `id` is an item appended above.
-        unsafe { SetMenuDefaultItem(menu, id, 0) };
-    }
+    let menu = build_menu(items, 0)?;
     // SAFETY: GetSystemMetrics takes an index and has no other inputs.
     let align = if unsafe { GetSystemMetrics(SM_MENUDROPALIGNMENT) } != 0 {
         TPM_RIGHTALIGN
@@ -489,5 +462,469 @@ fn show_menu(owner: OwnerWindow, items: &[MenuItem], point: (i32, i32)) -> Optio
     usize::try_from(chosen)
         .ok()
         .and_then(|id| id.checked_sub(1))
-        .filter(|index| *index < items.len())
+        .filter(|index| *index < lines(items))
+}
+
+/// A popup menu of one level of `items`, the first at position `first`,
+/// with its submenus attached. The caller destroys it; DestroyMenu also
+/// destroys the attached submenus.
+fn build_menu(items: &[MenuItem], first: usize) -> Option<HMENU> {
+    let positions = positions(items, first);
+    let texts: Vec<Option<Vec<u16>>> = menu_texts(items)
+        .into_iter()
+        .map(|text| text.map(|text| wide(&text)))
+        .collect();
+    // SAFETY: CreatePopupMenu takes no arguments and returns a menu handle,
+    // null on failure.
+    let menu = unsafe { CreatePopupMenu() };
+    if menu.is_null() {
+        return None;
+    }
+    let mut default = None;
+    for ((item, text), position) in items.iter().zip(&texts).zip(&positions) {
+        let id = position + 1;
+        let (flags, new_item, text) = match (item, text) {
+            (
+                MenuItem::Item {
+                    enabled,
+                    checked,
+                    radio,
+                    default: is_default,
+                    ..
+                },
+                Some(text),
+            ) => {
+                let mut flags = MF_STRING;
+                if !enabled {
+                    flags |= MF_GRAYED;
+                }
+                // Radio items are checked below, as a group.
+                if *checked && !radio {
+                    flags |= MF_CHECKED;
+                }
+                if *is_default {
+                    default = Some(id);
+                }
+                (flags, id, text.as_ptr())
+            }
+            (MenuItem::Submenu { enabled, items, .. }, Some(text)) => {
+                let Some(submenu) = build_menu(items, id) else {
+                    // SAFETY: `menu` was created above and is not attached.
+                    unsafe { DestroyMenu(menu) };
+                    return None;
+                };
+                let mut flags = MF_STRING | MF_POPUP;
+                if !enabled {
+                    flags |= MF_GRAYED;
+                }
+                // With MF_POPUP the item's ID is the submenu's handle.
+                (flags, submenu as usize, text.as_ptr())
+            }
+            _ => (MF_SEPARATOR, id, std::ptr::null()),
+        };
+        // SAFETY: `menu` is the live menu created above; `text` is null for
+        // a separator or a NUL-terminated buffer in `texts`, which outlives
+        // the call. AppendMenuW copies the string, and with MF_POPUP takes
+        // ownership of the submenu handle.
+        unsafe { AppendMenuW(menu, flags, new_item, text) };
+    }
+    for (first, last, chosen) in radio_groups_at(items, &positions) {
+        // SAFETY: `menu` is live and the IDs are items appended above.
+        // CheckMenuRadioItem gives the chosen item a radio dot and clears
+        // the others in the run.
+        unsafe { CheckMenuRadioItem(menu, first, last, chosen, MF_BYCOMMAND) };
+    }
+    if let Some(id) = default.and_then(|id| u32::try_from(id).ok()) {
+        // SAFETY: `menu` is live and `id` is an item appended above.
+        unsafe { SetMenuDefaultItem(menu, id, 0) };
+    }
+    Some(menu)
+}
+
+// Open with: the shell's association handlers. windows-sys declares the
+// functions but not the COM interfaces, so the three interfaces used here
+// are declared by hand, in vtable order from shobjidl_core.h. Only the
+// methods called are typed; each vtable stops after the last of them.
+
+use std::ffi::c_void;
+use std::mem::MaybeUninit;
+use std::ptr::NonNull;
+use windows_sys::Win32::Foundation::{E_POINTER, S_OK};
+use windows_sys::Win32::System::Com::{
+    COINIT_APARTMENTTHREADED, CoInitializeEx, CoTaskMemFree, CoUninitialize,
+};
+use windows_sys::Win32::UI::Shell::{
+    ASSOC_FILTER_RECOMMENDED, ASSOCF_INIT_IGNOREUNKNOWN, ASSOCF_NOTRUNCATE,
+    ASSOCSTR_FRIENDLYAPPNAME, AssocQueryStringW, BHID_DataObject, ILCreateFromPathW, ILFree,
+    OAIF_ALLOW_REGISTRATION, OAIF_EXEC, OAIF_REGISTER_EXT, OPENASINFO, SHAssocEnumHandlers,
+    SHCreateItemFromParsingName, SHOpenFolderAndSelectItems, SHOpenWithDialog,
+};
+use windows_sys::Win32::UI::Shell::{
+    FO_DELETE, FOF_ALLOWUNDO, FOF_NOCONFIRMATION, FOF_NOERRORUI, FOF_SILENT, FOF_WANTNUKEWARNING,
+    SHFILEOPSTRUCTW, SHFileOperationW,
+};
+use windows_sys::core::{GUID, HRESULT, PWSTR};
+
+const IID_ISHELLITEM: GUID = GUID::from_u128(0x43826d1e_e718_42ee_bc55_a1e261c37bfe);
+const IID_IDATAOBJECT: GUID = GUID::from_u128(0x0000010e_0000_0000_c000_000000000046);
+/// HRESULT_FROM_WIN32(ERROR_CANCELLED), the chooser closed without a choice.
+const CANCELLED: HRESULT = 0x8007_04C7_u32 as HRESULT;
+/// COM was already initialized on this thread in another mode.
+const RPC_E_CHANGED_MODE: HRESULT = 0x8001_0106_u32 as HRESULT;
+
+#[repr(C)]
+struct IUnknownVtbl {
+    query_interface:
+        unsafe extern "system" fn(*mut c_void, *const GUID, *mut *mut c_void) -> HRESULT,
+    add_ref: unsafe extern "system" fn(*mut c_void) -> u32,
+    release: unsafe extern "system" fn(*mut c_void) -> u32,
+}
+
+#[repr(C)]
+struct IEnumAssocHandlersVtbl {
+    unknown: IUnknownVtbl,
+    next: unsafe extern "system" fn(*mut c_void, u32, *mut *mut c_void, *mut u32) -> HRESULT,
+}
+
+#[repr(C)]
+struct IAssocHandlerVtbl {
+    unknown: IUnknownVtbl,
+    get_name: unsafe extern "system" fn(*mut c_void, *mut PWSTR) -> HRESULT,
+    get_ui_name: unsafe extern "system" fn(*mut c_void, *mut PWSTR) -> HRESULT,
+    get_icon_location: unsafe extern "system" fn(*mut c_void, *mut PWSTR, *mut i32) -> HRESULT,
+    is_recommended: unsafe extern "system" fn(*mut c_void) -> HRESULT,
+    make_default: unsafe extern "system" fn(*mut c_void, *const u16) -> HRESULT,
+    invoke: unsafe extern "system" fn(*mut c_void, *mut c_void) -> HRESULT,
+}
+
+#[repr(C)]
+struct IShellItemVtbl {
+    unknown: IUnknownVtbl,
+    bind_to_handler: unsafe extern "system" fn(
+        *mut c_void,
+        *mut c_void,
+        *const GUID,
+        *const GUID,
+        *mut *mut c_void,
+    ) -> HRESULT,
+}
+
+/// One reference to a COM object, released on drop. The pointer is never
+/// null: a `Com` exists only for a reference a call actually handed back.
+struct Com(NonNull<c_void>);
+
+impl Com {
+    /// Own the interface reference that `call` writes through its out
+    /// pointer. The pointer is read only when the call returned S_OK, and a
+    /// null one is refused, so a failed call never yields a `Com`.
+    ///
+    /// # Safety
+    /// When `call` returns S_OK it must have written an owned interface
+    /// pointer through its argument, as COM out parameters do.
+    unsafe fn receive(call: impl FnOnce(*mut *mut c_void) -> HRESULT) -> Result<Self, HRESULT> {
+        let mut out = MaybeUninit::<*mut c_void>::uninit();
+        let result = call(out.as_mut_ptr());
+        if result != S_OK {
+            return Err(result);
+        }
+        // SAFETY: The call succeeded, so it wrote the pointer.
+        let pointer = unsafe { out.assume_init() };
+        NonNull::new(pointer).map(Self).ok_or(E_POINTER)
+    }
+
+    /// The interface pointer, for passing as `this` or as an argument.
+    fn raw(&self) -> *mut c_void {
+        self.0.as_ptr()
+    }
+
+    /// The object's vtable, read as `V`.
+    ///
+    /// # Safety
+    /// The object must implement an interface whose vtable starts with `V`.
+    unsafe fn vtable<V>(&self) -> &V {
+        // SAFETY: The pointer is non-null and refers to a live COM object,
+        // whose first field is its vtable pointer; the caller names an
+        // interface the object implements. The vtable outlives every
+        // reference to the object.
+        unsafe { self.0.cast::<&V>().read() }
+    }
+}
+
+impl Drop for Com {
+    fn drop(&mut self) {
+        // SAFETY: Every COM interface starts with IUnknown; this releases
+        // the one reference `Com` owns.
+        unsafe { (self.vtable::<IUnknownVtbl>().release)(self.raw()) };
+    }
+}
+
+/// COM for this thread, single-threaded as the shell's handlers expect,
+/// for as long as the value lives.
+struct ComApartment(bool);
+
+impl ComApartment {
+    fn enter() -> Result<Self, String> {
+        // SAFETY: The reserved pointer must be null; balanced in Drop when
+        // the call succeeded (S_OK or S_FALSE).
+        let result = unsafe { CoInitializeEx(std::ptr::null(), COINIT_APARTMENTTHREADED as u32) };
+        match result {
+            0 | 1 => Ok(Self(true)),
+            // Another library chose the mode; COM is usable as it is.
+            RPC_E_CHANGED_MODE => Ok(Self(false)),
+            error => Err(format!("COM could not start ({error:#010x})")),
+        }
+    }
+}
+
+impl Drop for ComApartment {
+    fn drop(&mut self) {
+        if self.0 {
+            // SAFETY: Balances the successful CoInitializeEx above, on the
+            // same thread.
+            unsafe { CoUninitialize() };
+        }
+    }
+}
+
+/// Take a string the shell allocated with CoTaskMemAlloc.
+///
+/// # Safety
+/// `text` is null or a NUL-terminated UTF-16 string from CoTaskMemAlloc,
+/// owned by the caller.
+unsafe fn take_string(text: PWSTR) -> Option<String> {
+    if text.is_null() {
+        return None;
+    }
+    // SAFETY: The caller passes a NUL-terminated string.
+    let length = (0..)
+        .take_while(|index| unsafe { *text.add(*index) } != 0)
+        .count();
+    // SAFETY: `length` units precede the terminator found above.
+    let value = String::from_utf16_lossy(unsafe { std::slice::from_raw_parts(text, length) });
+    // SAFETY: The caller owns the allocation, which is not used again.
+    unsafe { CoTaskMemFree(text as *const c_void) };
+    Some(value)
+}
+
+/// The handlers for `extension` (".txt"), each with its name and shown name.
+fn handlers(extension: &str) -> Result<Vec<(Com, String, String)>, String> {
+    let extension = wide(extension);
+    // SAFETY: `extension` is NUL-terminated and outlives the call, which
+    // hands back an IEnumAssocHandlers reference on success.
+    let list = unsafe {
+        Com::receive(|list| SHAssocEnumHandlers(extension.as_ptr(), ASSOC_FILTER_RECOMMENDED, list))
+    }
+    .map_err(|result| format!("The shell listed no applications ({result:#010x})"))?;
+    let mut found = Vec::new();
+    // A misbehaving handler list ends after 64 items, named or not, rather
+    // than never.
+    for _ in 0..64 {
+        let mut fetched = 0;
+        // SAFETY: `list` is an IEnumAssocHandlers. Next asked for one item
+        // returns S_OK only when it wrote that IAssocHandler reference, and
+        // S_FALSE at the end of the list.
+        let handler = unsafe {
+            Com::receive(|handler| {
+                (list.vtable::<IEnumAssocHandlersVtbl>().next)(list.raw(), 1, handler, &mut fetched)
+            })
+        };
+        let Ok(handler) = handler else {
+            break;
+        };
+        if fetched != 1 {
+            break;
+        }
+        // SAFETY: `handler` is an IAssocHandler. Each getter hands back a
+        // CoTaskMemAlloc string that take_string frees.
+        let (name, shown) = unsafe {
+            let vtable = handler.vtable::<IAssocHandlerVtbl>();
+            let mut name = std::ptr::null_mut();
+            let mut shown = std::ptr::null_mut();
+            let named = (vtable.get_name)(handler.raw(), &mut name);
+            let showed = (vtable.get_ui_name)(handler.raw(), &mut shown);
+            (
+                take_string(name).filter(|_| named == 0),
+                take_string(shown).filter(|_| showed == 0),
+            )
+        };
+        if let (Some(name), Some(shown)) = (name, shown) {
+            found.push((handler, name, shown));
+        }
+    }
+    Ok(found)
+}
+
+fn extension(name: &str) -> Option<String> {
+    let base = name.rsplit(['/', '\\']).next().unwrap_or(name);
+    let (stem, extension) = base.rsplit_once('.')?;
+    (!stem.is_empty() && !extension.is_empty()).then(|| format!(".{extension}"))
+}
+
+/// The friendly name of the type's default application.
+fn default_name(extension: &str) -> Option<String> {
+    let extension = wide(extension);
+    let mut buffer = vec![0u16; 512];
+    let mut length = buffer.len() as u32;
+    // SAFETY: `extension` is NUL-terminated; `buffer` holds `length` units
+    // and AssocQueryStringW writes at most that many, terminator included.
+    let result = unsafe {
+        AssocQueryStringW(
+            ASSOCF_INIT_IGNOREUNKNOWN | ASSOCF_NOTRUNCATE,
+            ASSOCSTR_FRIENDLYAPPNAME,
+            extension.as_ptr(),
+            std::ptr::null(),
+            buffer.as_mut_ptr(),
+            &mut length,
+        )
+    };
+    if result != 0 {
+        return None;
+    }
+    let end = buffer
+        .iter()
+        .position(|unit| *unit == 0)
+        .unwrap_or(buffer.len());
+    Some(String::from_utf16_lossy(&buffer[..end])).filter(|name| !name.is_empty())
+}
+
+pub(super) fn applications_for(name: &str) -> Result<Vec<Application>, String> {
+    let Some(extension) = extension(name) else {
+        return Ok(Vec::new());
+    };
+    let _apartment = ComApartment::enter()?;
+    let default = default_name(&extension);
+    Ok(handlers(&extension)?
+        .into_iter()
+        .map(|(_, id, name)| Application {
+            default: default.as_deref() == Some(name.as_str()),
+            id,
+            name,
+        })
+        .collect())
+}
+
+pub(super) fn open_with(
+    file: &std::path::Path,
+    listed_for: &str,
+    application: &str,
+) -> Result<(), String> {
+    // The handler is found among those of the type it was listed for,
+    // which is not the file's own type when it is opened by content.
+    let extension = extension(listed_for).ok_or("The file has no extension")?;
+    let _apartment = ComApartment::enter()?;
+    let (handler, _, _) = handlers(&extension)?
+        .into_iter()
+        .find(|(_, id, _)| id == application)
+        .ok_or("The application no longer opens this type")?;
+    let path = wide(&file.to_string_lossy());
+    // SAFETY: `path` is NUL-terminated and outlives the call, which hands
+    // back an IShellItem reference on success.
+    let item = unsafe {
+        Com::receive(|item| {
+            SHCreateItemFromParsingName(path.as_ptr(), std::ptr::null_mut(), &IID_ISHELLITEM, item)
+        })
+    }
+    .map_err(|result| format!("The file could not be found ({result:#010x})"))?;
+    // SAFETY: `item` is an IShellItem; BindToHandler hands back an
+    // IDataObject reference for it on success.
+    let data = unsafe {
+        Com::receive(|data| {
+            (item.vtable::<IShellItemVtbl>().bind_to_handler)(
+                item.raw(),
+                std::ptr::null_mut(),
+                &BHID_DataObject,
+                &IID_IDATAOBJECT,
+                data,
+            )
+        })
+    }
+    .map_err(|result| format!("The file could not be handed over ({result:#010x})"))?;
+    // SAFETY: `handler` is an IAssocHandler and `data` a live IDataObject
+    // for the file; Invoke borrows it for the call.
+    let result =
+        unsafe { (handler.vtable::<IAssocHandlerVtbl>().invoke)(handler.raw(), data.raw()) };
+    if result != 0 {
+        return Err(format!("The application did not start ({result:#010x})"));
+    }
+    Ok(())
+}
+
+/// Open an Explorer window on the folder of `path` with `path` selected,
+/// as Explorer's Open file location does.
+pub(super) fn reveal(path: &std::path::Path) -> Result<(), String> {
+    use std::os::windows::ffi::OsStrExt;
+    let _apartment = ComApartment::enter()?;
+    let wide: Vec<u16> = path.as_os_str().encode_wide().chain(Some(0)).collect();
+    // SAFETY: `wide` is NUL-terminated and outlives the call. The returned
+    // ID list is owned here and freed once below.
+    let item = unsafe { ILCreateFromPathW(wide.as_ptr()) };
+    if item.is_null() {
+        return Err("The file is not there".into());
+    }
+    // SAFETY: With no child items, the shell opens the parent of the full
+    // ID list `item` and selects it; `item` stays valid during the call.
+    let result = unsafe { SHOpenFolderAndSelectItems(item, 0, std::ptr::null(), 0) };
+    // SAFETY: `item` came from ILCreateFromPathW and is freed once.
+    unsafe { ILFree(item) };
+    match result {
+        0 => Ok(()),
+        error => Err(format!("Explorer could not show it ({error:#010x})")),
+    }
+}
+
+/// Move `path` to the Recycle Bin, as Explorer's Delete does. Where the
+/// volume has no Recycle Bin, Windows asks before deleting for good.
+pub(super) fn recycle(path: &std::path::Path, owner: Option<OwnerWindow>) -> Result<(), String> {
+    use std::os::windows::ffi::OsStrExt;
+    // A list of paths, each NUL-terminated, ending with an empty one.
+    let from: Vec<u16> = path.as_os_str().encode_wide().chain([0, 0]).collect();
+    let mut operation = SHFILEOPSTRUCTW {
+        hwnd: owner.map_or(std::ptr::null_mut(), |owner| owner as HWND),
+        wFunc: FO_DELETE,
+        pFrom: from.as_ptr(),
+        // Undo keeps the file in the Recycle Bin; the nuke warning asks
+        // before a volume without one would delete it, overriding
+        // NOCONFIRMATION for that case only.
+        fFlags: (FOF_ALLOWUNDO
+            | FOF_NOCONFIRMATION
+            | FOF_WANTNUKEWARNING
+            | FOF_SILENT
+            | FOF_NOERRORUI) as u16,
+        ..SHFILEOPSTRUCTW::default()
+    };
+    // SAFETY: `operation` and the double-NUL-terminated `from` live until
+    // the call returns; `hwnd` is the app's own window or null.
+    let result = unsafe { SHFileOperationW(&mut operation) };
+    if operation.fAnyOperationsAborted != 0 {
+        Err("The file was not moved to the Recycle Bin".into())
+    } else if result != 0 {
+        Err(format!(
+            "The file could not be moved to the Recycle Bin ({result:#x})"
+        ))
+    } else {
+        Ok(())
+    }
+}
+
+pub(super) fn choose_application(
+    file: &std::path::Path,
+    owner: Option<OwnerWindow>,
+) -> Result<(), String> {
+    let _apartment = ComApartment::enter()?;
+    let path = wide(&file.to_string_lossy());
+    let info = OPENASINFO {
+        pcszFile: path.as_ptr(),
+        pcszClass: std::ptr::null(),
+        // Explorer's Choose another app: open the file with the choice, and
+        // let the user make it the default with the dialog's own checkbox.
+        oaifInFlags: OAIF_ALLOW_REGISTRATION | OAIF_REGISTER_EXT | OAIF_EXEC,
+    };
+    let owner = owner.map_or(std::ptr::null_mut(), |owner| owner as HWND);
+    // SAFETY: `info` and `path` live until the call returns; `owner` is the
+    // app's own window or null, which Windows does not dereference here.
+    let result = unsafe { SHOpenWithDialog(owner, &info) };
+    match result {
+        0 | CANCELLED => Ok(()),
+        error => Err(format!("The chooser could not open ({error:#010x})")),
+    }
 }

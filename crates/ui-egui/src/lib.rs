@@ -7,21 +7,29 @@ mod edits;
 mod extract_into;
 mod filename_review;
 mod filesystem;
+mod help;
 mod jobs;
 mod lifecycle;
 mod listing;
 mod moving;
 mod native_path;
 mod new_folder;
+mod open_failure;
 mod open_file;
+mod open_with;
+mod preferences;
 mod preview_image;
+mod relocation;
 mod rename;
 mod row_menu;
 pub mod typography;
 pub mod zenity;
 
-pub use appearance::settings_path;
 pub use arcforge_core::settings::Appearance;
+pub use help::{Desktop, HelpItem, TrashFile};
+pub use open_with::{Application, Applications, Chooser};
+pub use preferences::settings_path;
+pub use relocation::{MOVE_TO_TRASH, MoveTarget, Place};
 pub use row_menu::{ContextMenu, MenuCommand, MenuEntry};
 
 pub use lifecycle::{
@@ -127,6 +135,13 @@ pub enum WorkspaceCommand {
     NewFolder,
     /// View > Appearance: follow the system, or stay light or dark.
     Appearance(Appearance),
+    /// View > Show Hidden Files: list in Favorites the entries the
+    /// platform's file manager hides, or leave them out again.
+    ToggleHiddenFiles,
+    /// An item of the Help menu.
+    Help(HelpItem),
+    /// Move, rename or trash the archive file itself.
+    MoveArchive(MoveTarget),
 }
 
 /// Actual controller state for enabling native controls without duplicating logic.
@@ -172,6 +187,12 @@ pub struct ToolbarState {
     pub showing_changes: bool,
     pub search_query: String,
     pub appearance: Appearance,
+    pub hidden_files_visible: bool,
+    /// Help > Show Settings File can show it in the file manager.
+    pub can_reveal_settings: bool,
+    /// The archive file can be moved or renamed, and moved to the Trash.
+    pub can_move_archive: bool,
+    pub can_trash_archive: bool,
 }
 
 #[derive(Clone, Debug, Eq, Hash, Ord, PartialEq, PartialOrd)]
@@ -192,12 +213,19 @@ enum ExtractionScope {
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 enum NativePickerPurpose {
     OpenArchive,
+    /// macOS Open With > Other…: an application to open the entry with.
+    Application(EntryId),
     SaveAs,
     ExportListing,
     ExtractionParent {
         scope: ExtractionScope,
         keep_name: bool,
     },
+    /// Move To… and Other Folder…: a folder for the archive file.
+    MoveFolder,
+    /// Rename…, or a move whose folder has a file of the same name: a new
+    /// path for the archive file. The panel asks before replacing a file.
+    MoveAs,
 }
 
 #[derive(Default)]
@@ -378,6 +406,11 @@ pub struct ArchiveWorkspace {
     native_toolbar_attached: bool,
     /// The shell's own alert dialog, used instead of rfd's when set.
     native_alerts: Option<lifecycle::NativeAlertPresenter>,
+    /// The alert about a file that did not open (#150).
+    open_failure: Option<open_failure::Pending>,
+    /// Scene 45 has opened its cut-off fixture.
+    #[cfg(feature = "native-capture")]
+    capture_open_failure_requested: bool,
     style_initialized: bool,
     extraction: ExtractionDialog,
     extraction_defaults: extract_into::ExtractionDefaults,
@@ -389,9 +422,29 @@ pub struct ArchiveWorkspace {
     /// The View > Appearance choice and where it is saved.
     appearance: Appearance,
     settings_path: Option<PathBuf>,
-    settings_saver: Option<appearance::SettingsSaver>,
+    settings_saver: Option<preferences::SettingsSaver>,
+    /// Favorites list hidden entries. Off by default, as in the platform's
+    /// file manager.
+    show_hidden_files: bool,
     opening_file: Option<bool>,
     opened_files: Vec<open_file::OpenCopy>,
+    /// The platform's applications for Open With, when the shell supplies
+    /// them.
+    open_with: Option<open_with::OpenWith>,
+    /// Open With > Other… for this entry, waiting for the window to prepare
+    /// the platform's chooser.
+    open_with_chooser: Option<EntryId>,
+    /// For Open With lookups to ask for a frame when a list arrives.
+    open_with_context: Option<egui::Context>,
+    help: help::Help,
+    /// The archive file being moved or trashed.
+    relocating: Option<relocation::Relocating>,
+    /// The folder the Rename and Move save panel opens in.
+    move_panel_folder: Option<PathBuf>,
+    /// What the status bar says once the moved archive is open again.
+    relocated_status: Option<String>,
+    /// The archive file to move to the Trash once the window is at hand.
+    trash_request: Option<PathBuf>,
     edit_pending: bool,
     /// The ticket of a pending Reopen revalidation. Only its own reply may
     /// clear the source conflict.
@@ -503,6 +556,9 @@ impl ArchiveWorkspace {
             show_settings: false,
             native_toolbar_attached: false,
             native_alerts: None,
+            open_failure: None,
+            #[cfg(feature = "native-capture")]
+            capture_open_failure_requested: false,
             style_initialized: false,
             extraction: ExtractionDialog::default(),
             extraction_defaults: extract_into::ExtractionDefaults::default(),
@@ -514,8 +570,17 @@ impl ArchiveWorkspace {
             appearance: Appearance::System,
             settings_path: None,
             settings_saver: None,
+            show_hidden_files: false,
             opening_file: None,
             opened_files: Vec::new(),
+            open_with: None,
+            open_with_chooser: None,
+            open_with_context: None,
+            help: help::Help::default(),
+            relocating: None,
+            move_panel_folder: None,
+            relocated_status: None,
+            trash_request: None,
             edit_pending: false,
             revalidating: None,
             reverting: None,
@@ -626,17 +691,18 @@ impl ArchiveWorkspace {
                     .and_then(|id| self.document.as_ref()?.entry(id))
                     .is_some_and(|entry| !entry.is_directory),
             can_select_all: has_archive && !self.blocks_selection && idle,
-            can_cancel: self.current.is_some()
-                && !self.native_picker_pending()
-                && self.saving != Some(true)
-                && self.opening_file != Some(true)
-                && !matches!(
-                    self.extraction.state,
-                    ExtractionState::Running {
-                        cancel_requested: true,
-                        ..
-                    }
-                ),
+            can_cancel: self.relocating.is_some()
+                || (self.current.is_some()
+                    && !self.native_picker_pending()
+                    && self.saving != Some(true)
+                    && self.opening_file != Some(true)
+                    && !matches!(
+                        self.extraction.state,
+                        ExtractionState::Running {
+                            cancel_requested: true,
+                            ..
+                        }
+                    )),
             can_search: has_archive && !self.source_changed && idle,
             can_change_view: has_archive && !self.source_changed && idle,
             can_go_back: idle && self.navigation_index > 0,
@@ -652,6 +718,10 @@ impl ArchiveWorkspace {
             showing_changes: self.show_changes,
             search_query: self.query.clone(),
             appearance: self.appearance,
+            hidden_files_visible: self.show_hidden_files,
+            can_reveal_settings: self.help_item_enabled(HelpItem::RevealSettings),
+            can_move_archive: self.can_move_archive(),
+            can_trash_archive: self.can_trash_archive(),
         }
     }
 
@@ -666,7 +736,10 @@ impl ArchiveWorkspace {
                 .map(|path| path.join("ArcForge").join("filename-decisions.json"));
         }
         match FilesystemBrowser::new(context.clone()) {
-            Ok(browser) => self.filesystem = Some(browser),
+            Ok(mut browser) => {
+                browser.set_show_hidden(self.show_hidden_files);
+                self.filesystem = Some(browser);
+            }
             Err(error) => {
                 self.filesystem_error = Some(format!("Could not load Favorites: {error}"))
             }
@@ -887,6 +960,13 @@ impl ArchiveWorkspace {
             }
             WorkspaceCommand::ToggleFavorites => self.show_sidebar = !self.show_sidebar,
             WorkspaceCommand::ToggleInspector => self.show_inspector = !self.show_inspector,
+            WorkspaceCommand::ToggleHiddenFiles => {
+                let show = !self.show_hidden_files;
+                self.set_hidden_files_shown(show);
+                self.save_setting(preferences::Change::ShowHiddenFiles(show), context);
+            }
+            WorkspaceCommand::Help(item) => self.run_help(item, context),
+            WorkspaceCommand::MoveArchive(target) => self.request_move(target, context),
             WorkspaceCommand::FocusSearch if !self.native_toolbar_attached => {
                 self.show_search = true;
                 context
@@ -918,6 +998,9 @@ impl ArchiveWorkspace {
                 self.cancel_filename_review()
             }
             WorkspaceCommand::CancelOperation if self.current.is_some() => self.cancel(),
+            WorkspaceCommand::CancelOperation if self.relocating.is_some() => {
+                self.cancel_relocation()
+            }
             // Outside a text field, Cut, Copy and Paste move and copy archive
             // items.
             WorkspaceCommand::Cut if !context.text_edit_focused() && self.document.is_some() => {
@@ -961,7 +1044,16 @@ impl ArchiveWorkspace {
         context: &egui::Context,
     ) {
         self.service_transition_alert(parent, context);
+        self.service_open_failure_alert(parent, context);
         self.present_native_picker(parent, context);
+        if self.open_with_chooser.is_some() {
+            let window = parent.window_handle().ok().map(|handle| handle.as_raw());
+            self.service_open_with_chooser(window, context);
+        }
+        if self.trash_request.is_some() {
+            let window = parent.window_handle().ok().map(|handle| handle.as_raw());
+            self.service_trash(window, context);
+        }
         self.settle_transition_save();
     }
 
@@ -1002,11 +1094,18 @@ impl ArchiveWorkspace {
                 .document
                 .as_ref()
                 .map(|doc| &doc.snapshot.capabilities().format);
+            let archive_name = self
+                .document
+                .as_ref()
+                .and_then(|doc| doc.snapshot.path().file_name())
+                .map(|name| name.to_string_lossy().into_owned())
+                .unwrap_or_default();
             let mut dialog =
                 rfd::AsyncFileDialog::new()
                     .set_parent(parent)
                     .set_title(match purpose {
                         NativePickerPurpose::OpenArchive => "Open archive".to_owned(),
+                        NativePickerPurpose::Application(_) => "Choose Application".to_owned(),
                         NativePickerPurpose::SaveAs => {
                             format!(
                                 "Save {} As",
@@ -1017,6 +1116,10 @@ impl ArchiveWorkspace {
                         NativePickerPurpose::ExtractionParent { .. } => {
                             "Choose a folder for extraction".to_owned()
                         }
+                        NativePickerPurpose::MoveFolder => {
+                            format!("Move “{archive_name}” To")
+                        }
+                        NativePickerPurpose::MoveAs => format!("Rename “{archive_name}”"),
                     });
             let archive_directory = self
                 .document
@@ -1025,9 +1128,13 @@ impl ArchiveWorkspace {
                 .or_else(|| self.recent_archives.first().map(PathBuf::as_path))
                 .and_then(Path::parent);
             let directory = match purpose {
+                NativePickerPurpose::Application(_) => Some(Path::new("/Applications")),
                 NativePickerPurpose::ExtractionParent {
                     keep_name: true, ..
                 } => self.extraction.destination.parent().or(archive_directory),
+                NativePickerPurpose::MoveAs => {
+                    self.move_panel_folder.as_deref().or(archive_directory)
+                }
                 _ => archive_directory,
             };
             if let Some(directory) = directory {
@@ -1038,6 +1145,11 @@ impl ArchiveWorkspace {
             let future: Pin<Box<dyn Future<Output = Option<rfd::FileHandle>> + Send>> =
                 match purpose {
                     NativePickerPurpose::OpenArchive => Box::pin(dialog.pick_file()),
+                    // Finder's Other… panel lists applications in
+                    // /Applications; an app bundle is picked as a file.
+                    NativePickerPurpose::Application(_) => {
+                        Box::pin(dialog.add_filter("Applications", &["app"]).pick_file())
+                    }
                     NativePickerPurpose::SaveAs => {
                         let (Some(document), Some(format)) = (&self.document, save_format) else {
                             return;
@@ -1091,7 +1203,11 @@ impl ArchiveWorkspace {
                                 .save_file(),
                         )
                     }
-                    NativePickerPurpose::ExtractionParent { .. } => Box::pin(dialog.pick_folder()),
+                    NativePickerPurpose::ExtractionParent { .. }
+                    | NativePickerPurpose::MoveFolder => Box::pin(dialog.pick_folder()),
+                    NativePickerPurpose::MoveAs => {
+                        Box::pin(dialog.set_file_name(archive_name.clone()).save_file())
+                    }
                 };
             self.native_picker = Some(PendingNativePicker {
                 generation: self.generation,
@@ -1123,6 +1239,9 @@ impl ArchiveWorkspace {
             if generation == self.generation && !self.file_job_active() {
                 match (purpose, path) {
                     (NativePickerPurpose::OpenArchive, Some(path)) => self.open(path, context),
+                    (NativePickerPurpose::Application(entry), Some(path)) => {
+                        self.open_with_picked(entry, &path, context)
+                    }
                     (NativePickerPurpose::SaveAs, Some(path)) => self.start_save_as(path, context),
                     (NativePickerPurpose::ExportListing, Some(path)) => {
                         self.start_listing_export(path, context)
@@ -1134,6 +1253,8 @@ impl ArchiveWorkspace {
                     (NativePickerPurpose::ExtractionParent { scope, keep_name }, Some(path)) => {
                         self.review_extraction_parent(scope, path, keep_name);
                     }
+                    (NativePickerPurpose::MoveFolder, Some(path)) => self.move_into(path, context),
+                    (NativePickerPurpose::MoveAs, Some(path)) => self.move_as(path, context),
                     (_, None) => {}
                 }
             }
@@ -1148,6 +1269,9 @@ impl ArchiveWorkspace {
         }
         self.poll();
         self.poll_settings();
+        self.poll_open_with(ui.ctx());
+        self.poll_help();
+        self.poll_relocation(ui.ctx());
         // The click that ended the inline editor selects its row once the
         // typed name is staged.
         if self.rename_in_flight.is_none()
@@ -1267,6 +1391,21 @@ impl ArchiveWorkspace {
                 .input_mut(|input| input.consume_key(egui::Modifiers::COMMAND, egui::Key::S))
             {
                 self.dispatch_command(WorkspaceCommand::Save, ui.ctx());
+            }
+            // F1 opens help on Windows and GNOME; macOS has Command-? in
+            // its Help menu.
+            if cfg!(not(target_os = "macos"))
+                && ui.input_mut(|input| input.consume_key(egui::Modifiers::NONE, egui::Key::F1))
+            {
+                self.dispatch_command(WorkspaceCommand::Help(HelpItem::Documentation), ui.ctx());
+            }
+            // GNOME Files' shortcut. Explorer has none; macOS sends Shift-
+            // Command-Period through the View menu.
+            if cfg!(not(any(windows, target_os = "macos")))
+                && !ui.ctx().text_edit_focused()
+                && ui.input_mut(|input| input.consume_key(egui::Modifiers::COMMAND, egui::Key::H))
+            {
+                self.dispatch_command(WorkspaceCommand::ToggleHiddenFiles, ui.ctx());
             }
             if !ui.ctx().text_edit_focused() && !self.show_open_path && !self.extraction.open {
                 for (modifiers, key, action) in [
@@ -1439,8 +1578,15 @@ impl ArchiveWorkspace {
                 mode,
             }) => match reverting {
                 Some(revision) => self.finish_revert(document, rows, &revision),
-                None => self.install_document(document, rows, query, mode),
+                None => {
+                    self.install_document(document, rows, query, mode);
+                    if let Some(status) = self.relocated_status.take() {
+                        self.status = status;
+                    }
+                    self.describe_recovered();
+                }
             },
+            Ok(Completed::OpenFailed(failed)) => self.report_open_failure(*failed),
             Ok(Completed::Edited {
                 document,
                 rows,
@@ -1523,9 +1669,13 @@ impl ArchiveWorkspace {
                     self.preview = Some(preview);
                 }
             }
-            Ok(Completed::OpenedFile(copy)) => {
+            Ok(Completed::OpenedFile(copy, application)) => {
                 let label = archive_label(&copy.path);
-                self.status = format!("Opened {label} in default app · Temporary copy");
+                self.status = match application {
+                    Some(Some(name)) => format!("Opened {label} in {name} · Temporary copy"),
+                    Some(None) => format!("Handed {label} to the chosen app · Temporary copy"),
+                    None => format!("Opened {label} in default app · Temporary copy"),
+                };
                 self.error = None;
                 self.opened_files.push(copy);
             }
@@ -1640,7 +1790,7 @@ impl ArchiveWorkspace {
                     self.status = "File open cancelled.".into();
                     self.error = None;
                 } else {
-                    self.status = "File could not be opened in the default app.".into();
+                    self.status = "The file could not be opened.".into();
                     self.error = Some(native_path::archive_error(&error));
                 }
             }
@@ -1652,7 +1802,10 @@ impl ArchiveWorkspace {
                     self.policy = document.snapshot.policy.clone();
                 }
                 self.restore_filter();
-                self.status = "Operation did not complete.".into();
+                self.status = self
+                    .relocated_status
+                    .take()
+                    .unwrap_or_else(|| "Operation did not complete.".into());
                 self.error = Some(native_path::archive_error(&error));
                 self.select_after_rename = None;
                 self.command_after_rename = None;
@@ -1795,6 +1948,7 @@ impl ArchiveWorkspace {
         if !self.next_generation() {
             return;
         }
+        self.forget_open_failure();
         self.native_picker_request = None;
         self.document = None;
         self.rows.clear();
@@ -1805,6 +1959,7 @@ impl ArchiveWorkspace {
                 path,
                 policy: self.policy.clone(),
                 preferences: self.filename_preferences_path.clone(),
+                how: jobs::OpenAs::Document,
             },
             true,
             "Reading ZIP metadata…",
@@ -2112,6 +2267,17 @@ impl ArchiveWorkspace {
     }
 
     fn open_file(&mut self, entry: EntryId, context: &egui::Context) {
+        self.open_file_in(entry, open_file::OpenTarget::DefaultApp, context);
+    }
+
+    /// Open `entry` from a temporary copy in the default app, a chosen
+    /// application, or the platform's chooser.
+    fn open_file_in(
+        &mut self,
+        entry: EntryId,
+        target: open_file::OpenTarget,
+        context: &egui::Context,
+    ) {
         if self.source_changed || self.blocks_selection || !self.workspace_idle() {
             return;
         }
@@ -2128,7 +2294,9 @@ impl ArchiveWorkspace {
             .entry(entry)
             .is_some_and(|entry| entry.name.state != NameState::Resolved)
         {
-            self.queue_filename_placement(filename_review::PlacementAction::OpenFile(entry));
+            self.queue_filename_placement(filename_review::PlacementAction::OpenFile(
+                entry, target,
+            ));
             self.pump_filename_review(context);
             return;
         }
@@ -2136,10 +2304,50 @@ impl ArchiveWorkspace {
             self.error = Some(native_path::archive_error(&error));
             return;
         }
+        let (handoff, status) = match target {
+            open_file::OpenTarget::DefaultApp => (
+                open_file::Handoff::DefaultApp,
+                "Preparing a temporary copy for the default app…".to_owned(),
+            ),
+            open_file::OpenTarget::Application(application) => {
+                let Some(open_with) = &self.open_with else {
+                    return;
+                };
+                let status = format!("Preparing a temporary copy for {}…", application.name);
+                (
+                    open_file::Handoff::Application(open_with.provider.clone(), application),
+                    status,
+                )
+            }
+            open_file::OpenTarget::Chooser => {
+                // The window prepares the platform's chooser first.
+                if cfg!(target_os = "macos") {
+                    self.native_picker_request = Some(NativePickerPurpose::Application(entry));
+                } else {
+                    self.open_with_chooser = Some(entry);
+                }
+                return;
+            }
+        };
+        self.submit_open_file(document, entry, handoff, &status, context);
+    }
+
+    fn submit_open_file(
+        &mut self,
+        document: Arc<PreparedDocument>,
+        entry: EntryId,
+        handoff: open_file::Handoff,
+        status: &str,
+        context: &egui::Context,
+    ) {
         self.submit(
-            Task::OpenFile { document, entry },
+            Task::OpenFile {
+                document,
+                entry,
+                handoff,
+            },
             true,
-            "Preparing a temporary copy for the default app…",
+            status,
             context,
         );
         if self.current.is_some() {
@@ -2157,6 +2365,8 @@ impl ArchiveWorkspace {
             || self.opening_file.is_some()
             || self.exporting_listing.is_some()
             || self.filename_review.applying
+            || self.relocating.is_some()
+            || self.trash_request.is_some()
     }
 
     fn workspace_idle(&self) -> bool {
@@ -2975,7 +3185,18 @@ impl ArchiveWorkspace {
                         }
                         toolbar_icon(ui, LineIcon::Check, "Test — planned", false, false);
                         if wide {
-                            toolbar_icon(ui, LineIcon::Move, "Move — planned", false, false);
+                            let response = toolbar_icon(
+                                ui,
+                                LineIcon::Move,
+                                "Move this archive",
+                                state.can_move_archive,
+                                false,
+                            );
+                            if response.clicked() {
+                                // The platform's own menu where it has one.
+                                let entries = self.move_menu();
+                                self.open_context_menu(entries, response.rect.left_bottom());
+                            }
                         }
                     });
                     toolbar_group(ui, |ui| {
@@ -3121,6 +3342,18 @@ impl ArchiveWorkspace {
         ui.separator();
         ui.checkbox(&mut self.show_sidebar, "Favorites");
         ui.checkbox(&mut self.show_inspector, "Info and Preview");
+        // Explorer's View > Show > Hidden items; GNOME Files' Show Hidden
+        // Files with Ctrl+H.
+        let mut hidden = self.show_hidden_files;
+        let label = if cfg!(windows) {
+            egui::Checkbox::new(&mut hidden, "Hidden Items")
+        } else {
+            egui::Checkbox::new(&mut hidden, "Show Hidden Files")
+        };
+        if ui.add(label).clicked() {
+            self.dispatch_command(WorkspaceCommand::ToggleHiddenFiles, ui.ctx());
+            ui.close();
+        }
         ui.separator();
         disabled_action(ui, "Columns");
         disabled_action(ui, "Icons");
@@ -3204,6 +3437,15 @@ impl ArchiveWorkspace {
         {
             self.close(ui.ctx());
             ui.close();
+        }
+        for (label, target) in relocation::ARCHIVE_FILE_ITEMS {
+            if ui
+                .add_enabled(self.can_move_archive(), egui::Button::new(label))
+                .clicked()
+            {
+                self.dispatch_command(WorkspaceCommand::MoveArchive(target), ui.ctx());
+                ui.close();
+            }
         }
         ui.separator();
         ui.menu_button("View", |ui| self.view_menu(ui));
@@ -3304,14 +3546,7 @@ impl ArchiveWorkspace {
             }
         }
         ui.separator();
-        for label in [
-            "Test",
-            "Move",
-            "Add files…",
-            "Collect",
-            "Direct Mode",
-            "Share",
-        ] {
+        for label in ["Test", "Add files…", "Collect", "Direct Mode", "Share"] {
             disabled_action(ui, label);
         }
         ui.separator();
@@ -3335,6 +3570,26 @@ impl ArchiveWorkspace {
             self.show_commands = true;
             ui.close();
         }
+        ui.separator();
+        // The Help menu of Windows and the help items of a GNOME primary
+        // menu; macOS has its own Help menu in the menu bar.
+        ui.menu_button("Help", |ui| {
+            for (item, separated) in HelpItem::MENU {
+                if separated {
+                    ui.separator();
+                }
+                if ui
+                    .add_enabled(
+                        self.help_item_enabled(item),
+                        egui::Button::new(item.title()),
+                    )
+                    .clicked()
+                {
+                    self.dispatch_command(WorkspaceCommand::Help(item), ui.ctx());
+                    ui.close();
+                }
+            }
+        });
     }
 
     fn status_bar(&mut self, ui: &mut egui::Ui) {

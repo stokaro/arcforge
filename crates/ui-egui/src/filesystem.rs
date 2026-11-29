@@ -3,8 +3,8 @@
 //! Hosts opt in by constructing `FilesystemBrowser`. Tests that only render the
 //! workspace never need to discover or scan the real user's directories.
 
-use std::collections::{BTreeMap, VecDeque};
-use std::ffi::OsStr;
+use std::collections::{BTreeMap, BTreeSet, VecDeque};
+use std::ffi::{OsStr, OsString};
 use std::fs;
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
@@ -15,6 +15,8 @@ use std::time::{Duration, Instant};
 const MAX_CACHE: usize = 32;
 const MAX_PENDING: usize = 16;
 const MAX_PATH_BYTES: usize = 128 * 1024;
+/// Most bytes read from a folder's `.hidden` list on Linux.
+const MAX_HIDDEN_LIST_BYTES: u64 = 64 * 1024;
 
 #[derive(Clone, Debug, Eq, PartialEq)]
 pub struct Place {
@@ -78,6 +80,7 @@ struct Request {
     path: PathBuf,
     generation: u64,
     cancelled: Arc<AtomicBool>,
+    show_hidden: bool,
 }
 
 enum Reply {
@@ -109,6 +112,7 @@ pub struct FilesystemBrowser {
     recent: VecDeque<PathBuf>,
     pending: VecDeque<Request>,
     generation: u64,
+    show_hidden: bool,
 }
 
 impl FilesystemBrowser {
@@ -143,7 +147,30 @@ impl FilesystemBrowser {
             recent: VecDeque::new(),
             pending: VecDeque::new(),
             generation: 0,
+            show_hidden: false,
         })
+    }
+
+    /// List entries the platform hides, or leave them out. Every cached
+    /// folder is scanned again, so a hidden entry counts toward a folder's
+    /// entry limit only while it is shown.
+    pub fn set_show_hidden(&mut self, show: bool) {
+        if self.show_hidden == show {
+            return;
+        }
+        self.show_hidden = show;
+        if self.worker.is_none() {
+            return;
+        }
+        let paths: Vec<PathBuf> = self.cache.keys().cloned().collect();
+        // At most MAX_CACHE folders, so the queue stays bounded without the
+        // per-request limit that protects against repeated user requests.
+        for path in paths {
+            if self.enqueue(path).is_err() {
+                break;
+            }
+        }
+        self.flush();
     }
 
     pub fn roots(&self) -> &[Place] {
@@ -186,10 +213,6 @@ impl FilesystemBrowser {
         {
             return Err("Filesystem path is empty or exceeds the navigation limit.".into());
         }
-        let generation = self
-            .generation
-            .checked_add(1)
-            .ok_or("Filesystem request generation limit reached.")?;
         let queued_for_path = self
             .pending
             .iter()
@@ -201,17 +224,38 @@ impl FilesystemBrowser {
             );
         }
         if !self.cache.contains_key(&path) && self.cache.len() == MAX_CACHE {
-            let victim = self
-                .recent
-                .iter()
-                .find(|path| self.cache.get(*path).is_some_and(|cached| !cached.pending))
-                .cloned()
-                .ok_or("Filesystem cache is busy; wait for a scan to finish.")?;
-            if let Some(previous) = self.cache.remove(&victim) {
-                previous.cancelled.store(true, Ordering::Relaxed);
-            }
-            self.recent.retain(|path| path != &victim);
+            self.evict_one()?;
         }
+        self.enqueue(path)?;
+        self.flush();
+        if self.worker.is_some() {
+            Ok(())
+        } else {
+            Err("Filesystem worker is unavailable.".into())
+        }
+    }
+
+    fn evict_one(&mut self) -> Result<(), String> {
+        let victim = self
+            .recent
+            .iter()
+            .find(|path| self.cache.get(*path).is_some_and(|cached| !cached.pending))
+            .cloned()
+            .ok_or("Filesystem cache is busy; wait for a scan to finish.")?;
+        if let Some(previous) = self.cache.remove(&victim) {
+            previous.cancelled.store(true, Ordering::Relaxed);
+        }
+        self.recent.retain(|path| path != &victim);
+        Ok(())
+    }
+
+    /// Scan `path` again under a new generation, superseding its previous
+    /// request.
+    fn enqueue(&mut self, path: PathBuf) -> Result<(), String> {
+        let generation = self
+            .generation
+            .checked_add(1)
+            .ok_or("Filesystem request generation limit reached.")?;
         if let Some(previous) = self.cache.get(&path) {
             previous.cancelled.store(true, Ordering::Relaxed);
         }
@@ -232,13 +276,9 @@ impl FilesystemBrowser {
             path,
             generation,
             cancelled,
+            show_hidden: self.show_hidden,
         });
-        self.flush();
-        if self.worker.is_some() {
-            Ok(())
-        } else {
-            Err("Filesystem worker is unavailable.".into())
-        }
+        Ok(())
     }
 
     pub fn poll(&mut self) -> bool {
@@ -351,6 +391,7 @@ fn run_requests(
             &request.path,
             request.generation,
             ScanLimits::default(),
+            request.show_hidden,
             &request.cancelled,
             shutdown,
         );
@@ -437,6 +478,7 @@ fn scan_directory(
     path: &Path,
     generation: u64,
     limits: ScanLimits,
+    show_hidden: bool,
     cancelled: &AtomicBool,
     shutdown: &AtomicBool,
 ) -> DirectoryListing {
@@ -459,6 +501,11 @@ fn scan_directory(
             return result;
         }
     };
+    let hidden_names = if show_hidden {
+        BTreeSet::new()
+    } else {
+        hidden_list(path)
+    };
     let mut metadata_bytes = 0usize;
     loop {
         // A blocking filesystem syscall cannot be preempted. Limits and
@@ -475,6 +522,11 @@ fn scan_directory(
             }
             None => break,
         };
+        match visibility(&entry, &hidden_names) {
+            Visibility::Shown => {}
+            Visibility::Hidden if show_hidden => {}
+            Visibility::Hidden | Visibility::Protected => continue,
+        }
         if result.entries.len() == limits.entries {
             result.truncated = true;
             break;
@@ -526,6 +578,99 @@ fn scan_directory(
             .then_with(|| left.path.cmp(&right.path))
     });
     result
+}
+
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+enum Visibility {
+    Shown,
+    /// Hidden until View > Show Hidden Files.
+    Hidden,
+    /// A protected Windows system file, hidden and system at once, which
+    /// Explorer keeps out of view under its own separate option.
+    #[cfg_attr(not(windows), allow(dead_code))]
+    Protected,
+}
+
+/// How the platform's file manager treats `entry`: a leading dot on macOS
+/// and Linux, the `UF_HIDDEN` flag on macOS (Finder), a trailing `~` or a
+/// name in the folder's `.hidden` list on Linux (GLib, as GNOME Files does),
+/// and the Hidden attribute on Windows (Explorer).
+fn visibility(entry: &fs::DirEntry, hidden_names: &BTreeSet<OsString>) -> Visibility {
+    #[cfg(windows)]
+    {
+        use std::os::windows::fs::MetadataExt;
+        const HIDDEN: u32 = 0x2;
+        const SYSTEM: u32 = 0x4;
+        let _ = hidden_names;
+        // A directory entry's metadata comes from the directory listing on
+        // Windows, without another call per entry.
+        let attributes = entry
+            .metadata()
+            .map_or(0, |metadata| metadata.file_attributes());
+        if attributes & (HIDDEN | SYSTEM) == HIDDEN | SYSTEM {
+            Visibility::Protected
+        } else if attributes & HIDDEN != 0 {
+            Visibility::Hidden
+        } else {
+            Visibility::Shown
+        }
+    }
+    #[cfg(not(windows))]
+    {
+        let name = entry.file_name();
+        let bytes = name.as_encoded_bytes();
+        if bytes.first() == Some(&b'.') {
+            return Visibility::Hidden;
+        }
+        #[cfg(target_os = "macos")]
+        {
+            use std::os::macos::fs::MetadataExt;
+            const UF_HIDDEN: u32 = 0x8000;
+            let _ = hidden_names;
+            if entry
+                .metadata()
+                .is_ok_and(|metadata| metadata.st_flags() & UF_HIDDEN != 0)
+            {
+                return Visibility::Hidden;
+            }
+        }
+        #[cfg(not(target_os = "macos"))]
+        if bytes.last() == Some(&b'~') || hidden_names.contains(&name) {
+            return Visibility::Hidden;
+        }
+        Visibility::Shown
+    }
+}
+
+/// The names listed in `directory/.hidden`, one per line, which GLib and
+/// GNOME Files hide. Only Linux and other XDG desktops read the list.
+fn hidden_list(directory: &Path) -> BTreeSet<OsString> {
+    if cfg!(any(windows, target_os = "macos")) {
+        return BTreeSet::new();
+    }
+    use std::io::Read;
+    let mut bytes = Vec::new();
+    let read = fs::File::open(directory.join(".hidden"))
+        .and_then(|file| file.take(MAX_HIDDEN_LIST_BYTES).read_to_end(&mut bytes));
+    if read.is_err() {
+        return BTreeSet::new();
+    }
+    bytes
+        .split(|byte| *byte == b'\n')
+        .filter(|line| !line.is_empty())
+        .map(os_string_from_bytes)
+        .collect()
+}
+
+#[cfg(unix)]
+fn os_string_from_bytes(bytes: &[u8]) -> OsString {
+    use std::os::unix::ffi::OsStrExt;
+    OsStr::from_bytes(bytes).to_os_string()
+}
+
+#[cfg(not(unix))]
+fn os_string_from_bytes(bytes: &[u8]) -> OsString {
+    OsString::from(String::from_utf8_lossy(bytes).into_owned())
 }
 
 fn zip_extension(path: &Path) -> bool {

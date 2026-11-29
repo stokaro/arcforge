@@ -12,9 +12,10 @@ use arcforge_core::archive::{
     IntegrityFailure, IntegrityMode, ListingFormat, ListingLimits, ListingRequest, ListingScope,
     MAX_ARCHIVE_COMMENT_BYTES, NameCandidateId, NameState, NewFolders, OutputAction, Placement,
     PlanSummary, Publication, RenameTarget, SaveTarget, StagedFiles, StreamLimits, UpdateMode,
-    archive_properties, entry_properties, escape_display, export_listing, extract_archive_with,
-    inspect_archive, open_archive, plan_copy, plan_inputs, plan_move, plan_new_folder, plan_rename,
-    preview_entry, preview_extraction, save_archive, supports_zip_removal,
+    archive_properties, diagnose_open, entry_properties, escape_display, export_listing,
+    extract_archive_with, inspect_archive, open_archive, plan_copy, plan_inputs, plan_move,
+    plan_new_folder, plan_rename, preview_entry, preview_extraction, save_archive, scan_entries,
+    supports_zip_removal,
 };
 use arcforge_core::{
     ArchiveOperation, Availability, Command, CommandError, CommandResult, diagnostics, execute,
@@ -95,6 +96,8 @@ Options:
                              create it (delete, rename, move, comment, convert-filenames, update)
   --in-place                 Atomically replace the source ZIP instead of writing --output
   --max-bytes BYTES          Preview limit: 1..1048576 (default 262144)
+  --scan-entries             Read entries from their local headers when the ZIP's end or
+                             directory is missing or damaged (list, info, preview, extract)
   --                         End options; use before an option-like archive path
 
 Entry IDs are central-directory ordinals scoped to a snapshot, never filenames.
@@ -118,7 +121,10 @@ reports the incomplete entry. Delete uses exact entry IDs, including for directo
 and checks each retained payload before publishing the new ZIP.
 
 Exit codes: 0 success, 1 output error, 2 invalid usage, 3 operation not implemented,
-4 archive operation failed or cancelled. No interactive prompts or stdin reads.
+4 archive operation failed or cancelled. A file that does not open exits with
+5 empty, 6 not an archive, 7 a format this build does not read, 8 incomplete
+(--scan-entries may list it) or 9 damaged (--scan-entries may list it).
+No interactive prompts or stdin reads.
 ";
 
 fn filename_encoding_names(allow_auto: bool) -> String {
@@ -265,6 +271,8 @@ struct ArchiveOptions {
     sources: Vec<PathBuf>,
     mode: UpdateMode,
     skip_problems: bool,
+    /// Read the entries from their local headers (Scan for Entries).
+    scan_entries: bool,
 }
 
 fn archive_options(
@@ -297,6 +305,7 @@ fn archive_options(
     let mut sources = Vec::new();
     let mut mode = UpdateMode::AddReplace;
     let mut skip_problems = false;
+    let mut scan_entries = false;
     let mut seen = BTreeSet::new();
     let mut positional = false;
     let mut args = args.iter();
@@ -350,6 +359,10 @@ fn archive_options(
             }
             if option == "--skip-problems" {
                 skip_problems = true;
+                continue;
+            }
+            if option == "--scan-entries" {
+                scan_entries = true;
                 continue;
             }
             if option == "--flat" {
@@ -757,6 +770,17 @@ fn archive_options(
     if (seen.contains("--mode") || skip_problems) && operation != ArchiveOperation::Update {
         return Err("--mode and --skip-problems are update options".into());
     }
+    if scan_entries
+        && !matches!(
+            operation,
+            ArchiveOperation::List
+                | ArchiveOperation::Info
+                | ArchiveOperation::Preview
+                | ArchiveOperation::Extract
+        )
+    {
+        return Err("--scan-entries is a list, info, preview and extract option".into());
+    }
     if seen.contains("--parent") && operation != ArchiveOperation::NewFolder {
         return Err("--parent is a new-folder option".into());
     }
@@ -848,6 +872,7 @@ fn archive_options(
         sources,
         mode,
         skip_problems,
+        scan_entries,
     })
 }
 
@@ -1074,9 +1099,15 @@ fn archive_operation(
     } else {
         &options.policy
     };
-    let mut snapshot = match open_archive(&options.path, opening_policy, &options.limits, &cancel) {
+    let opened = if options.scan_entries {
+        scan_entries(&options.path, opening_policy, &options.limits, &cancel)
+    } else {
+        open_archive(&options.path, opening_policy, &options.limits, &cancel)
+    };
+    let mut snapshot = match opened {
         Ok(snapshot) => snapshot,
-        Err(error) => return archive_error(error, options.json),
+        Err(error) if options.scan_entries => return archive_error(error, options.json),
+        Err(error) => return open_failure(&options.path, error, options.json),
     };
     if options
         .metadata_revision
@@ -2080,6 +2111,42 @@ fn save_error(error: ArchiveError, json: bool) -> Output {
             }})
         ),
     }
+}
+
+/// Say why the archive did not open, from its content, with an exit code
+/// for each case (#150).
+fn open_failure(path: &Path, error: ArchiveError, json: bool) -> Output {
+    let diagnosis = diagnose_open(path, &error);
+    let code = diagnosis.failure.exit_code();
+    if json {
+        return Output {
+            code,
+            text: format!(
+                "{}\n",
+                serde_json::json!({"kind":"error","data":{
+                    "exit_code": code,
+                    "error": error,
+                    "open_failure": diagnosis,
+                }})
+            ),
+        };
+    }
+    let name = path
+        .file_name()
+        .map_or_else(|| path.to_string_lossy(), |name| name.to_string_lossy());
+    let mut text = format!(
+        "arcforge-cli: {}\n{}\n",
+        escape_display(&diagnosis.failure.summary(&name)),
+        escape_display(&diagnosis.failure.explanation())
+    );
+    if diagnosis.failure.can_scan() {
+        text.push_str("Use --scan-entries to list and extract the entries that are there.\n");
+    }
+    text.push_str(&format!(
+        "Technical detail: {}\n",
+        escape_display(&diagnosis.technical)
+    ));
+    Output { code, text }
 }
 
 fn archive_error(error: ArchiveError, json: bool) -> Output {

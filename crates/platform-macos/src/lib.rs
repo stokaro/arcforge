@@ -11,6 +11,89 @@ mod macos;
 #[cfg(target_os = "macos")]
 pub use macos::NativeShell;
 
+/// An application Launch Services offers for a file type, as Finder's
+/// Open With lists it.
+#[derive(Clone, Debug, Eq, PartialEq)]
+pub struct Application {
+    /// The application bundle.
+    pub path: std::path::PathBuf,
+    /// Its name as Finder shows it.
+    pub name: String,
+    /// Launch Services opens the type with it by default.
+    pub default: bool,
+}
+
+/// The applications that open a file named `name`, from Launch Services:
+/// those that claim its type, and which one is the default. The type comes
+/// from the name's extension, as for a file that is not yet on disk. It
+/// needs macOS 12 or later, and may be called from any thread; it touches
+/// no window or other main-thread object.
+pub fn applications_for(name: &str) -> Result<Vec<Application>, String> {
+    #[cfg(target_os = "macos")]
+    {
+        macos::applications_for(name)
+    }
+    #[cfg(not(target_os = "macos"))]
+    {
+        let _ = name;
+        Err("Launch Services is only on macOS".into())
+    }
+}
+
+/// Open `file` with the application bundle at `application`, as
+/// `open -a` does. The file keeps its own quarantine mark.
+pub fn open_with(file: &std::path::Path, application: &std::path::Path) -> Result<(), String> {
+    use std::process::{Command, Stdio};
+    let status = Command::new("/usr/bin/open")
+        .arg("-a")
+        .arg(application)
+        .arg("--")
+        .arg(file)
+        .stdin(Stdio::null())
+        .stdout(Stdio::null())
+        .stderr(Stdio::null())
+        .status()
+        .map_err(|error| format!("/usr/bin/open: {error}"))?;
+    if status.success() {
+        Ok(())
+    } else {
+        Err(format!("/usr/bin/open returned {status}"))
+    }
+}
+
+/// Move `path` to the Trash, as Finder's Move to Trash does, so Put Back
+/// can restore it. Usable from any thread.
+pub fn trash(path: &std::path::Path) -> Result<(), String> {
+    #[cfg(target_os = "macos")]
+    {
+        macos::trash(path)
+    }
+    #[cfg(not(target_os = "macos"))]
+    {
+        let _ = path;
+        Err("The Trash is only on macOS".into())
+    }
+}
+
+/// Show `path` selected in a Finder window, as Show in Finder does.
+pub fn reveal(path: &std::path::Path) -> Result<(), String> {
+    use std::process::{Command, Stdio};
+    let status = Command::new("/usr/bin/open")
+        .arg("-R")
+        .arg("--")
+        .arg(path)
+        .stdin(Stdio::null())
+        .stdout(Stdio::null())
+        .stderr(Stdio::null())
+        .status()
+        .map_err(|error| format!("/usr/bin/open: {error}"))?;
+    if status.success() {
+        Ok(())
+    } else {
+        Err(format!("/usr/bin/open returned {status}"))
+    }
+}
+
 /// Intent from an actual AppKit menu, toolbar control, or search field.
 #[derive(Clone, Debug, Eq, PartialEq)]
 pub enum Command {
@@ -59,6 +142,59 @@ pub enum Command {
     ContextMenuChoice(Option<usize>),
     /// View > Appearance.
     Appearance(Appearance),
+    /// View > Show Hidden Files (Shift-Command-Period, as in Finder and
+    /// the Open panel).
+    ToggleHiddenFiles,
+    /// An item of the Help menu.
+    Help(HelpItem),
+    /// Move the archive file: the toolbar's Move menu, File > Rename… and
+    /// File > Move To….
+    MoveArchive(MoveItem),
+}
+
+/// An item of the Help menu, which AppKit gives its search field.
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub enum HelpItem {
+    /// ArcForge Help (Command-?).
+    Documentation,
+    ReleaseNotes,
+    Notices,
+    ReportIssue,
+    CopyDiagnostics,
+    RevealSettings,
+}
+
+/// Where the toolbar's Move menu and the File menu move the archive file.
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub enum MoveItem {
+    Trash,
+    Documents,
+    Desktop,
+    Downloads,
+    /// Other Folder… and File > Move To….
+    OtherFolder,
+    /// File > Rename….
+    Rename,
+}
+
+/// The macOS version, such as "macOS 26.1", from the system's version
+/// file.
+pub fn system_name() -> String {
+    use std::io::Read;
+    let mut text = String::new();
+    let read = std::fs::File::open("/System/Library/CoreServices/SystemVersion.plist")
+        .and_then(|file| file.take(64 * 1024).read_to_string(&mut text));
+    let version = read.ok().and_then(|_| {
+        let key = text.find("<key>ProductVersion</key>")?;
+        let rest = &text[key..];
+        let start = rest.find("<string>")? + "<string>".len();
+        let end = rest[start..].find("</string>")?;
+        Some(rest[start..start + end].trim().to_owned())
+    });
+    match version {
+        Some(version) if !version.is_empty() => format!("macOS {version}"),
+        _ => "macOS".to_owned(),
+    }
 }
 
 /// Follow the system appearance, or stay light or dark.
@@ -71,6 +207,10 @@ pub enum Appearance {
 }
 
 /// A line of a context menu that AppKit shows.
+///
+/// A choice is reported by the line's position when the menu is walked in
+/// order, a submenu's lines right after the submenu itself, with every
+/// line counted, separators included.
 #[derive(Clone, Debug, Eq, PartialEq)]
 pub enum MenuItem {
     /// Context menus carry no key equivalents: the menu bar lists the
@@ -79,6 +219,12 @@ pub enum MenuItem {
         title: String,
         enabled: bool,
         checked: bool,
+    },
+    /// A submenu, as Finder's Open With is.
+    Submenu {
+        title: String,
+        enabled: bool,
+        items: Vec<MenuItem>,
     },
     Separator,
 }
@@ -121,6 +267,13 @@ pub struct State {
     pub showing_changes: bool,
     pub search_query: String,
     pub appearance: Appearance,
+    pub hidden_files_visible: bool,
+    /// Help > Show Settings File in Finder has a file manager and a
+    /// settings path to show.
+    pub can_reveal_settings: bool,
+    /// The archive file can be moved or renamed.
+    pub can_move_archive: bool,
+    pub can_trash_archive: bool,
 }
 
 impl Default for State {
@@ -159,6 +312,10 @@ impl Default for State {
             showing_changes: false,
             search_query: String::new(),
             appearance: Appearance::System,
+            hidden_files_visible: false,
+            can_reveal_settings: false,
+            can_move_archive: false,
+            can_trash_archive: false,
         }
     }
 }
@@ -202,4 +359,34 @@ pub struct FilePanelInfo {
     pub window_id: u32,
     pub parent_window_id: u32,
     pub is_open: bool,
+}
+
+#[cfg(all(test, target_os = "macos"))]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn launch_services_lists_textedit_for_text_from_a_worker_thread() {
+        let applications = std::thread::spawn(|| applications_for("notes.txt"))
+            .join()
+            .unwrap()
+            .expect("a list on macOS 12 and later");
+        assert!(
+            applications
+                .iter()
+                .any(|application| application.path.ends_with("TextEdit.app")
+                    && application.name == "TextEdit"),
+            "{applications:?}"
+        );
+        assert!(
+            applications
+                .iter()
+                .filter(|application| application.default)
+                .count()
+                <= 1,
+            "{applications:?}"
+        );
+        // A name without an extension is plain data.
+        assert!(applications_for("Makefile").is_ok());
+    }
 }

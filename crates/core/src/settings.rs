@@ -15,6 +15,7 @@ use serde_json::{Map, Value};
 pub const MAX_SETTINGS_BYTES: u64 = 64 * 1024;
 
 const APPEARANCE: &str = "appearance";
+const SHOW_HIDDEN_FILES: &str = "show_hidden_files";
 
 /// Light or dark interface, or the system's choice.
 #[derive(Clone, Copy, Debug, Default, Eq, PartialEq)]
@@ -62,6 +63,20 @@ impl Settings {
     pub fn set_appearance(&mut self, appearance: Appearance) {
         self.values
             .insert(APPEARANCE.into(), Value::from(appearance.key()));
+    }
+
+    /// Whether Favorites list entries the platform treats as hidden. Off by
+    /// default, as in Finder, Explorer and GNOME Files.
+    pub fn show_hidden_files(&self) -> bool {
+        self.values
+            .get(SHOW_HIDDEN_FILES)
+            .and_then(Value::as_bool)
+            .unwrap_or(false)
+    }
+
+    pub fn set_show_hidden_files(&mut self, show: bool) {
+        self.values
+            .insert(SHOW_HIDDEN_FILES.into(), Value::from(show));
     }
 
     /// Read the settings at `path`. A missing file gives the defaults.
@@ -244,6 +259,19 @@ mod tests {
         // Only the settings file is left: the staged copy was renamed.
         assert_eq!(names(&folder.0), ["ArcForge"]);
         assert_eq!(names(&folder.0.join("ArcForge")), ["settings.json"]);
+    }
+
+    #[test]
+    fn hidden_files_are_off_until_chosen_and_a_wrong_value_falls_back() {
+        let folder = Folder::new();
+        let path = folder.0.join("settings.json");
+        assert!(!Settings::load(&path).unwrap().show_hidden_files());
+        update(&path, |settings| settings.set_show_hidden_files(true)).unwrap();
+        let settings = Settings::load(&path).unwrap();
+        assert!(settings.show_hidden_files());
+        assert_eq!(settings.appearance(), Appearance::System);
+        fs::write(&path, br#"{"show_hidden_files": "yes"}"#).unwrap();
+        assert!(!Settings::load(&path).unwrap().show_hidden_files());
     }
 
     #[test]

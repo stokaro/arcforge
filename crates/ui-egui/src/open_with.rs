@@ -1,0 +1,483 @@
+//! Open With (#163): the applications the platform offers for a file's
+//! type, and its own chooser for any other.
+//!
+//! The desktop shell supplies the platform's lists through
+//! [`Applications`]. Lists are looked up on a thread of their own, once per
+//! type, and kept; a menu built before its list arrives shows that it is
+//! still looking. The chosen application receives the same temporary copy
+//! as Open in Default App, with the same download mark.
+
+use std::collections::{HashMap, VecDeque};
+use std::path::Path;
+use std::sync::{Arc, mpsc};
+use std::time::{Duration, Instant};
+
+use raw_window_handle::RawWindowHandle;
+
+use arcforge_core::archive::EntryId;
+
+use super::row_menu::{MenuCommand, MenuEntry};
+
+/// An application the platform offers for a type.
+#[derive(Clone, Debug, Eq, PartialEq)]
+pub struct Application {
+    /// How the platform finds the application again: an app bundle path on
+    /// macOS, the handler's name on Windows, a desktop file on Linux.
+    pub id: String,
+    /// The name the platform shows for it.
+    pub name: String,
+    /// The platform's default application for the type.
+    pub default: bool,
+}
+
+/// The platform's chooser, prepared for the window on the UI thread and
+/// shown for the temporary copy on a worker thread.
+pub type Chooser = Box<dyn Fn(&Path) -> Result<(), String> + Send + Sync>;
+
+/// The platform's applications for a file type. `list` and `open` run on
+/// worker threads, never during a frame.
+pub trait Applications: Send + Sync {
+    /// The applications for a file named `name`, the default first. An
+    /// error is a short reason shown in the menu, such as "No desktop
+    /// portal".
+    fn list(&self, name: &str) -> Result<Vec<Application>, String>;
+
+    /// Open the file at `path` with `application`, which `list` returned
+    /// for the name `listed_for`. That is usually the file's own name; it
+    /// differs when a file is opened by its content, such as a PDF named
+    /// "report.zip" opened with the application listed for "document.pdf".
+    /// Windows finds the application again among the handlers of that
+    /// name's extension.
+    fn open(&self, path: &Path, listed_for: &str, application: &Application) -> Result<(), String>;
+
+    /// The platform's own chooser for the window `parent`, prepared on the
+    /// UI thread. None where the platform has no chooser to offer here; on
+    /// macOS the workspace shows an Open panel of applications instead.
+    fn chooser(&self, parent: Option<RawWindowHandle>) -> Option<Chooser>;
+
+    /// Whether `chooser` offers one, so the menu can leave Other… out.
+    fn has_chooser(&self) -> bool {
+        true
+    }
+}
+
+/// Most types whose lists are kept. The least recently asked is dropped.
+const MAX_TYPES: usize = 64;
+/// How long a native menu waits for a list that is being looked up.
+pub(super) const MENU_WAIT: Duration = Duration::from_millis(300);
+
+/// A type's list, as far as it is known.
+#[derive(Clone, Debug, Eq, PartialEq)]
+pub(super) enum Listing {
+    Looking,
+    Found(Vec<Application>),
+    Unavailable(String),
+}
+
+/// A type's key and the platform's answer for it.
+type Reply = (String, Result<Vec<Application>, String>);
+
+/// The lists, and the thread that looks them up.
+pub(super) struct OpenWith {
+    pub provider: Arc<dyn Applications>,
+    lists: HashMap<String, Listing>,
+    recent: VecDeque<String>,
+    requests: Option<mpsc::Sender<(String, String)>>,
+    replies: Option<mpsc::Receiver<Reply>>,
+}
+
+/// The key a file's list is kept under: its lowercase extension, or its
+/// whole name when it has none.
+pub(super) fn type_key(name: &str) -> String {
+    let base = name.rsplit('/').next().unwrap_or(name);
+    match base.rsplit_once('.') {
+        Some((stem, extension)) if !stem.is_empty() && !extension.is_empty() => {
+            format!(".{}", extension.to_lowercase())
+        }
+        _ => base.to_lowercase(),
+    }
+}
+
+impl OpenWith {
+    pub fn new(provider: Arc<dyn Applications>) -> Self {
+        Self {
+            provider,
+            lists: HashMap::new(),
+            recent: VecDeque::new(),
+            requests: None,
+            replies: None,
+        }
+    }
+
+    /// The list for a file named `name`, asking for it when it is not known.
+    pub fn listing(&mut self, name: &str, context: &egui::Context) -> Listing {
+        let key = type_key(name);
+        if let Some(listing) = self.lists.get(&key) {
+            let listing = listing.clone();
+            self.recent.retain(|recent| recent != &key);
+            self.recent.push_back(key);
+            return listing;
+        }
+        if self.requests.is_none() {
+            self.start(context);
+        }
+        let sent = self
+            .requests
+            .as_ref()
+            .is_some_and(|requests| requests.send((key.clone(), name.to_owned())).is_ok());
+        let listing = if sent {
+            Listing::Looking
+        } else {
+            Listing::Unavailable("Applications could not be listed".into())
+        };
+        if self.lists.len() >= MAX_TYPES
+            && let Some(oldest) = self.recent.pop_front()
+        {
+            self.lists.remove(&oldest);
+        }
+        self.lists.insert(key.clone(), listing.clone());
+        self.recent.push_back(key);
+        listing
+    }
+
+    pub fn looking(&self, name: &str) -> bool {
+        self.lists.get(&type_key(name)) == Some(&Listing::Looking)
+    }
+
+    /// Take the lists found since the last frame. True when one arrived.
+    pub fn poll(&mut self) -> bool {
+        let Some(replies) = &self.replies else {
+            return false;
+        };
+        let mut changed = false;
+        for (key, result) in replies.try_iter() {
+            if let Some(listing) = self.lists.get_mut(&key) {
+                *listing = match result {
+                    Ok(applications) => Listing::Found(applications),
+                    Err(reason) => Listing::Unavailable(reason),
+                };
+                changed = true;
+            }
+        }
+        changed
+    }
+
+    fn start(&mut self, context: &egui::Context) {
+        let (requests, incoming) = mpsc::channel::<(String, String)>();
+        let (outgoing, replies) = mpsc::channel();
+        let provider = self.provider.clone();
+        let context = context.clone();
+        let started = std::thread::Builder::new()
+            .name("arcforge-open-with".into())
+            .spawn(move || {
+                while let Ok((key, name)) = incoming.recv() {
+                    let mut result = provider.list(&name);
+                    if let Ok(applications) = &mut result {
+                        order(applications);
+                    }
+                    if outgoing.send((key, result)).is_err() {
+                        return;
+                    }
+                    context.request_repaint();
+                }
+            });
+        if started.is_ok() {
+            self.requests = Some(requests);
+            self.replies = Some(replies);
+        }
+    }
+}
+
+/// The default application first, then the rest by name, without
+/// repeating an application the platform lists twice.
+fn order(applications: &mut Vec<Application>) {
+    let mut seen = std::collections::HashSet::new();
+    applications.retain(|application| seen.insert(application.id.clone()));
+    applications.sort_by(|left, right| {
+        right
+            .default
+            .cmp(&left.default)
+            .then_with(|| left.name.to_lowercase().cmp(&right.name.to_lowercase()))
+    });
+    // A platform names one default at most.
+    let mut defaults = 0;
+    for application in applications.iter_mut() {
+        if application.default {
+            defaults += 1;
+            application.default = defaults == 1;
+        }
+    }
+}
+
+/// The submenu's title in the platform's words.
+pub(super) const TITLE: &str = if cfg!(windows) {
+    "Open with"
+} else {
+    "Open With"
+};
+
+/// The chooser item in the platform's words: Finder's, Explorer's, and
+/// GTK's application chooser button's.
+pub(super) const OTHER: &str = if cfg!(target_os = "macos") {
+    "Other…"
+} else if cfg!(windows) {
+    "Choose another app"
+} else {
+    "Other Application…"
+};
+
+/// Finder and GNOME mark the default application; Explorer lists it first
+/// without a mark.
+const MARKS_DEFAULT: bool = !cfg!(windows);
+
+/// The dimmed line of a type no application opens, on a desktop without a
+/// chooser, as GTK's application chooser says it.
+pub(super) const NONE_FOUND: &str = "No Applications Found";
+
+/// The submenu's lines for `entry` with the list as it stands.
+pub(super) fn entries(entry: EntryId, listing: &Listing, chooser: bool) -> Vec<MenuEntry> {
+    let line = |title: String, enabled: bool, command: MenuCommand| MenuEntry::Item {
+        title,
+        enabled,
+        checked: false,
+        radio: false,
+        shortcut: None,
+        command,
+    };
+    let mut lines = Vec::new();
+    match listing {
+        Listing::Looking => lines.push(line(
+            "Looking for Applications…".into(),
+            false,
+            MenuCommand::OpenWithOther(entry),
+        )),
+        Listing::Unavailable(reason) => lines.push(line(
+            reason.clone(),
+            false,
+            MenuCommand::OpenWithOther(entry),
+        )),
+        Listing::Found(applications) => {
+            let mut previous_default = false;
+            for application in applications {
+                if previous_default && !application.default {
+                    lines.push(MenuEntry::Separator);
+                }
+                previous_default = application.default;
+                let title = if application.default && MARKS_DEFAULT {
+                    format!("{} (default)", application.name)
+                } else {
+                    application.name.clone()
+                };
+                lines.push(line(
+                    title,
+                    true,
+                    MenuCommand::OpenWith {
+                        entry,
+                        application: application.clone(),
+                    },
+                ));
+            }
+        }
+    }
+    if chooser {
+        if !lines.is_empty() {
+            lines.push(MenuEntry::Separator);
+        }
+        lines.push(line(OTHER.into(), true, MenuCommand::OpenWithOther(entry)));
+    } else if lines.is_empty() {
+        // A submenu is never empty: say why there is nothing to choose.
+        lines.push(line(
+            NONE_FOUND.into(),
+            false,
+            MenuCommand::OpenWithOther(entry),
+        ));
+    }
+    lines
+}
+
+/// The entry a submenu opens files of, when it is Open With's.
+pub(super) fn submenu_entry(entries: &[MenuEntry]) -> Option<EntryId> {
+    entries.iter().find_map(|line| match line {
+        MenuEntry::Item {
+            command: MenuCommand::OpenWithOther(entry) | MenuCommand::OpenWith { entry, .. },
+            ..
+        } => Some(*entry),
+        _ => None,
+    })
+}
+
+/// When a native menu that waits for a list gives up.
+pub(super) fn wait_over(opened: Instant) -> bool {
+    opened.elapsed() >= MENU_WAIT
+}
+
+impl super::ArchiveWorkspace {
+    /// Offer Open With with the platform's applications.
+    pub fn set_applications(&mut self, applications: Arc<dyn Applications>) {
+        self.open_with = Some(OpenWith::new(applications));
+    }
+
+    /// Take the lists that arrived, and ask early for the list of a single
+    /// selected file, so its menu rarely has to wait.
+    pub(super) fn poll_open_with(&mut self, context: &egui::Context) {
+        if self.open_with.is_none() {
+            return;
+        }
+        if self.open_with_context.is_none() {
+            self.open_with_context = Some(context.clone());
+        }
+        let arrived = self.open_with.as_mut().is_some_and(OpenWith::poll);
+        if arrived {
+            context.request_repaint();
+        }
+        let selected = self
+            .selected
+            .filter(|_| self.selection_count() == 1)
+            .and_then(|id| self.document.as_ref()?.entry(id))
+            .filter(|entry| !entry.is_directory)
+            .map(|entry| entry.name.display.clone());
+        if let (Some(name), Some(open_with)) = (selected, &mut self.open_with) {
+            open_with.listing(&name, context);
+        }
+    }
+
+    /// Prepare the platform's chooser for Other… with the window, then
+    /// extract the copy and show it.
+    pub(super) fn service_open_with_chooser(
+        &mut self,
+        parent: Option<RawWindowHandle>,
+        context: &egui::Context,
+    ) {
+        let Some(entry) = self.open_with_chooser.take() else {
+            return;
+        };
+        let (Some(document), Some(open_with)) = (self.document.clone(), &self.open_with) else {
+            return;
+        };
+        let Some(chooser) = open_with.provider.chooser(parent) else {
+            self.error = Some("This desktop offers no application chooser.".into());
+            return;
+        };
+        self.submit_open_file(
+            document,
+            entry,
+            super::open_file::Handoff::Chooser(chooser),
+            "Preparing a temporary copy for the application chooser…",
+            context,
+        );
+    }
+
+    /// macOS Other…: the application picked in the Open panel.
+    pub(super) fn open_with_picked(
+        &mut self,
+        entry: EntryId,
+        path: &Path,
+        context: &egui::Context,
+    ) {
+        let name = path.file_stem().map_or_else(
+            || path.display().to_string(),
+            |stem| stem.to_string_lossy().into_owned(),
+        );
+        let application = Application {
+            id: path.to_string_lossy().into_owned(),
+            name,
+            default: false,
+        };
+        self.open_file_in(
+            entry,
+            super::open_file::OpenTarget::Application(application),
+            context,
+        );
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn app(id: &str, name: &str, default: bool) -> Application {
+        Application {
+            id: id.into(),
+            name: name.into(),
+            default,
+        }
+    }
+
+    #[test]
+    fn a_type_is_kept_by_its_lowercase_extension() {
+        assert_eq!(type_key("docs/Report.JSON"), ".json");
+        assert_eq!(type_key("Makefile"), "makefile");
+        assert_eq!(type_key(".bashrc"), ".bashrc");
+        assert_eq!(type_key("archive.tar.gz"), ".gz");
+    }
+
+    #[test]
+    fn the_default_comes_first_and_the_rest_by_name_once() {
+        let mut applications = vec![
+            app("b", "Zed", false),
+            app("a", "atom", false),
+            app("c", "TextEdit", true),
+            app("a", "atom", false),
+            app("d", "Other default", true),
+        ];
+        order(&mut applications);
+        let names: Vec<(&str, bool)> = applications
+            .iter()
+            .map(|application| (application.name.as_str(), application.default))
+            .collect();
+        assert_eq!(
+            names,
+            [
+                ("Other default", true),
+                ("TextEdit", false),
+                ("atom", false),
+                ("Zed", false)
+            ]
+        );
+    }
+
+    #[test]
+    fn the_submenu_lists_the_default_apart_then_the_chooser() {
+        let entry: EntryId = 3;
+        let listing = Listing::Found(vec![app("t", "TextEdit", true), app("x", "Xcode", false)]);
+        let titles: Vec<String> = entries(entry, &listing, true)
+            .iter()
+            .map(|line| match line {
+                MenuEntry::Item { title, .. } | MenuEntry::Submenu { title, .. } => title.clone(),
+                MenuEntry::Separator => "-".into(),
+            })
+            .collect();
+        let default = if cfg!(windows) {
+            "TextEdit"
+        } else {
+            "TextEdit (default)"
+        };
+        assert_eq!(titles, [default, "-", "Xcode", "-", OTHER]);
+        assert_eq!(submenu_entry(&entries(entry, &listing, true)), Some(entry));
+    }
+
+    #[test]
+    fn an_unavailable_list_shows_its_reason_dimmed_and_never_invents_apps() {
+        let entry: EntryId = 1;
+        let lines = entries(
+            entry,
+            &Listing::Unavailable("No desktop portal".into()),
+            false,
+        );
+        assert_eq!(lines.len(), 1);
+        assert!(matches!(
+            &lines[0],
+            MenuEntry::Item { title, enabled: false, .. } if title == "No desktop portal"
+        ));
+        assert!(matches!(
+            &entries(entry, &Listing::Found(Vec::new()), true)[..],
+            [MenuEntry::Item { title, enabled: true, .. }] if title == OTHER
+        ));
+        let none = entries(entry, &Listing::Found(Vec::new()), false);
+        assert!(matches!(
+            &none[..],
+            [MenuEntry::Item { title, enabled: false, .. }] if title == NONE_FOUND
+        ));
+        assert_eq!(submenu_entry(&none), Some(entry));
+    }
+}

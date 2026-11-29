@@ -33,7 +33,10 @@ pub struct NativeAlert {
     /// “report.zip”?".
     pub question: String,
     /// What happens otherwise.
-    pub detail: &'static str,
+    pub detail: String,
+    /// Technical text for a bug report, behind the platform's disclosure
+    /// where it has one: the Windows task dialog's See details.
+    pub details: Option<String>,
     /// The buttons before Cancel. The first is the default, unless the
     /// choice loses data: then Cancel is, so Return keeps the document.
     pub actions: Vec<AlertAction>,
@@ -140,6 +143,9 @@ pub(super) enum Transition {
     /// Reload the archive from disk. The document and its undo history stay
     /// until the reload succeeds.
     Revert,
+    /// Move, rename or trash the archive file. The document and its edits
+    /// stay until the file has moved.
+    Move(super::relocation::MoveTarget),
 }
 
 /// The answer to a transition's alert.
@@ -161,6 +167,7 @@ impl Transition {
             Self::Open(_) => "did not open the other archive",
             Self::CloseArchive | Self::Revert => "kept the archive open",
             Self::CloseWindow => "kept the window open",
+            Self::Move(_) => "did not move the archive",
         }
     }
 }
@@ -308,7 +315,8 @@ impl Prompt {
         };
         NativeAlert {
             question: text.question,
-            detail: text.detail,
+            detail: text.detail.to_owned(),
+            details: None,
             actions,
             // Saving loses nothing; discarding and reverting do.
             loses_data: self != Self::SaveChanges,
@@ -442,6 +450,7 @@ impl ArchiveWorkspace {
                 context.send_viewport_cmd(egui::ViewportCommand::Close);
             }
             Transition::Revert => self.revert_document(context),
+            Transition::Move(target) => self.start_move(target, context),
         }
     }
 
@@ -563,6 +572,7 @@ impl ArchiveWorkspace {
                 path: document.snapshot.path().to_path_buf(),
                 policy: FilenamePolicy::default(),
                 preferences: self.filename_preferences_path.clone(),
+                how: super::jobs::OpenAs::Revert,
             },
             true,
             "Reverting to the version on disk…",

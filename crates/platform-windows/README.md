@@ -46,8 +46,27 @@ Other modules deny unsafe code; other workspace crates continue to forbid it.
   133, which winit does not call, so the desktop app resolves System from
   the theme egui reports and passes the result again whenever it changes.
 
+- Popup menus may have submenus (Open with, #163). A submenu is a second
+  popup menu attached with `MF_POPUP`; `DestroyMenu` on the top menu
+  destroys it too. Item IDs number every line of the menu in one walk, so
+  `TrackPopupMenuEx` returns a nested item's position directly.
+- Open with (#163) uses the shell's association handlers. windows-sys
+  declares the functions but not the COM interfaces, so `IEnumAssocHandlers`,
+  `IAssocHandler` and `IShellItem` are declared by hand in the vtable order
+  of `shobjidl_core.h`, typed only up to the last method called. Each
+  interface pointer is held by a guard that calls `Release` once. Strings the
+  shell returns are copied and freed with `CoTaskMemFree`; strings passed in
+  are NUL-terminated buffers that outlive the call. Every call runs on a
+  worker thread inside a single-threaded COM apartment entered and left by
+  a guard (or the thread's existing apartment). Opening re-enumerates the
+  handlers and invokes the one whose name matches, with an `IDataObject`
+  for the file from `IShellItem::BindToHandler`. Choose another app calls
+  `SHOpenWithDialog` with `OAIF_EXEC`, and with the dialog's own "Always use
+  this app" checkbox (`OAIF_ALLOW_REGISTRATION`, `OAIF_REGISTER_EXT`), as
+  Explorer does; a cancelled dialog is not an error.
+
 The crate depends on `windows-sys` 0.61 (`Wdk_System_SystemServices`,
-`Win32_Foundation`, `Win32_Graphics_Gdi`, `Win32_System_LibraryLoader`,
-`Win32_System_SystemInformation`, `Win32_UI_Controls`,
-`Win32_UI_WindowsAndMessaging`). The desktop
+`Win32_Foundation`, `Win32_Graphics_Gdi`, `Win32_System_Com`,
+`Win32_System_LibraryLoader`, `Win32_System_SystemInformation`,
+`Win32_UI_Controls`, `Win32_UI_Shell`, `Win32_UI_WindowsAndMessaging`). The desktop
 executable's Common Controls v6 manifest provides `TaskDialogIndirect`.

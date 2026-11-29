@@ -1,0 +1,360 @@
+//! Diagnosing a file that does not open, and Scan for Entries (#150).
+
+use super::*;
+
+fn scan(path: &Path) -> Result<ArchiveSnapshot, ArchiveError> {
+    scan_entries(
+        path,
+        &FilenamePolicy::default(),
+        &ArchiveLimits::default(),
+        &CancellationToken::new(),
+    )
+}
+
+fn diagnose(path: &Path) -> OpenFailure {
+    let error = open_with_limits(path, &ArchiveLimits::default()).expect_err("does not open");
+    diagnose_open(path, &error).failure
+}
+
+fn three_entries() -> ZipFixture {
+    let mut described = EntryFixture::deflated(b"docs/described.txt", b"written with a descriptor");
+    described.descriptor = Some(true);
+    zip_fixture(
+        &[
+            EntryFixture::stored(b"docs/", b""),
+            EntryFixture::deflated(b"docs/notes.txt", &b"notes ".repeat(200)),
+            described,
+        ],
+        b"",
+    )
+}
+
+#[test]
+fn a_cut_off_zip_is_incomplete_and_its_whole_entries_are_recovered() {
+    let fixture = three_entries();
+    // Cut inside the central directory, as an interrupted download does.
+    let file = TempArchive::new(&fixture.bytes[..fixture.central_offset + 10]);
+    assert_eq!(diagnose(&file.path), OpenFailure::Incomplete);
+
+    let before = fs::read(&file.path).unwrap();
+    let snapshot = scan(&file.path).expect("entries are recovered");
+    assert_eq!(fs::read(&file.path).unwrap(), before, "the scan only reads");
+    let names: Vec<_> = snapshot
+        .entries
+        .iter()
+        .map(|entry| entry.name.display.as_str())
+        .collect();
+    assert_eq!(names, ["docs/", "docs/notes.txt", "docs/described.txt"]);
+    assert!(
+        snapshot
+            .entries
+            .iter()
+            .all(|entry| entry.warnings[0] == RECOVERED)
+    );
+    assert_eq!(snapshot.entries[2].size, 25, "sizes from the descriptor");
+    assert_eq!(snapshot.capabilities().format.id, "zip-recovered");
+    assert!(snapshot.capabilities().supports(ArchiveCapability::Extract));
+    assert!(
+        !snapshot
+            .capabilities()
+            .supports(ArchiveCapability::SaveCopy)
+    );
+    assert!(!snapshot.capabilities().supports(ArchiveCapability::Delete));
+    assert!(snapshot.warnings[0].contains("3 entries were recovered"));
+
+    assert_eq!(preview(&snapshot, 1).bytes, b"notes ".repeat(200));
+    let report_directory = file.directory.join("out");
+    let report = extract_archive(
+        &snapshot,
+        &ExtractionSelection::All,
+        &report_directory,
+        &ExtractionLimits::default(),
+        &CancellationToken::new(),
+        &mut |_| {},
+    )
+    .expect("recovered entries extract");
+    assert_eq!(report.status, ExtractionStatus::Completed);
+    assert_eq!(
+        fs::read(report_directory.join("docs/described.txt")).unwrap(),
+        b"written with a descriptor"
+    );
+}
+
+#[test]
+fn a_zip_cut_inside_an_entry_lists_it_as_unreadable() {
+    let fixture = three_entries();
+    let cut = fixture.data_offsets[1] + 5;
+    let file = TempArchive::new(&fixture.bytes[..cut]);
+    assert_eq!(diagnose(&file.path), OpenFailure::Incomplete);
+    let snapshot = scan(&file.path).unwrap();
+    assert_eq!(snapshot.entries.len(), 2);
+    assert!(
+        snapshot.entries[1]
+            .warnings
+            .iter()
+            .any(|warning| warning.contains("ends inside its data")),
+        "{:?}",
+        snapshot.entries[1].warnings
+    );
+    assert!(snapshot.check_entry(EntryAccess::Extract, 1).is_err());
+    assert!(snapshot.warnings[1].contains("The scan stopped early"));
+}
+
+#[test]
+fn a_damaged_directory_is_damaged_and_a_bad_crc_is_refused() {
+    let mut fixture = zip_fixture(
+        &[
+            EntryFixture::stored(b"good.txt", b"intact"),
+            EntryFixture::stored(b"bad.txt", b"changed"),
+        ],
+        b"",
+    );
+    // The end record points outside the file.
+    let offset = fixture.eocd_offset + 16;
+    fixture.bytes[offset..offset + 4].copy_from_slice(&u32::MAX.to_le_bytes());
+    // And one entry's data no longer matches its CRC.
+    fixture.bytes[fixture.data_offsets[1]] ^= 0x20;
+    let file = TempArchive::new(&fixture.bytes);
+    assert!(matches!(diagnose(&file.path), OpenFailure::Damaged { .. }));
+
+    let snapshot = scan(&file.path).unwrap();
+    assert_eq!(preview(&snapshot, 0).bytes, b"intact");
+    let error = preview_entry(
+        &snapshot,
+        1,
+        &ArchiveLimits::default(),
+        &CancellationToken::new(),
+    )
+    .expect_err("the CRC does not match");
+    assert!(error.to_string().contains("CRC"), "{error}");
+}
+
+#[test]
+fn a_file_changed_after_the_scan_is_not_read() {
+    let fixture = three_entries();
+    let file = TempArchive::new(&fixture.bytes[..fixture.central_offset]);
+    let snapshot = scan(&file.path).unwrap();
+    let mut appended = OpenOptions::new().append(true).open(&file.path).unwrap();
+    appended.write_all(b"more").unwrap();
+    drop(appended);
+    let error = preview_entry(
+        &snapshot,
+        1,
+        &ArchiveLimits::default(),
+        &CancellationToken::new(),
+    )
+    .expect_err("the file changed");
+    assert!(matches!(error, ArchiveError::SourceChanged), "{error}");
+}
+
+#[test]
+fn the_scan_stops_at_its_entry_limit_and_says_so() {
+    let fixture = three_entries();
+    let file = TempArchive::new(&fixture.bytes[..fixture.central_offset]);
+    let limits = ArchiveLimits {
+        max_entries: 2,
+        ..ArchiveLimits::default()
+    };
+    let snapshot = scan_entries(
+        &file.path,
+        &FilenamePolicy::default(),
+        &limits,
+        &CancellationToken::new(),
+    )
+    .unwrap();
+    assert_eq!(snapshot.entries.len(), 2);
+    assert!(snapshot.warnings[1].contains("limit of 2 entries"));
+}
+
+#[test]
+fn the_read_limit_ends_the_scan_with_the_entries_found_so_far() {
+    let fixture = three_entries();
+    let file = TempArchive::new(&fixture.bytes[..fixture.central_offset]);
+    // Room for the first two headers and names, not the third header.
+    let limits = ArchiveLimits {
+        max_read_bytes: 100,
+        ..ArchiveLimits::default()
+    };
+    let snapshot = scan_entries(
+        &file.path,
+        &FilenamePolicy::default(),
+        &limits,
+        &CancellationToken::new(),
+    )
+    .expect("a limit is not a failure");
+    assert_eq!(snapshot.entries.len(), 2);
+    assert!(
+        snapshot.warnings[1].contains("the read limit was reached at byte"),
+        "{:?}",
+        snapshot.warnings
+    );
+}
+
+#[test]
+fn an_entry_whose_descriptor_is_cut_off_is_still_read() {
+    let mut described = EntryFixture::stored(b"last.txt", b"described");
+    described.descriptor = Some(true);
+    let mut fixture = zip_fixture(
+        &[EntryFixture::stored(b"first.txt", b"one"), described],
+        b"",
+    );
+    // This writer also put the sizes and CRC in the local header.
+    let header = fixture.data_offsets[1] - 30 - b"last.txt".len();
+    fixture.bytes[header + 14..header + 18]
+        .copy_from_slice(&crc32fast::hash(b"described").to_le_bytes());
+    fixture.bytes[header + 18..header + 22].copy_from_slice(&9_u32.to_le_bytes());
+    fixture.bytes[header + 22..header + 26].copy_from_slice(&9_u32.to_le_bytes());
+    // The file ends inside the descriptor after the data.
+    let end = fixture.descriptor_offsets[1].unwrap() + 10;
+    let file = TempArchive::new(&fixture.bytes[..end]);
+    let snapshot = scan(&file.path).unwrap();
+    assert_eq!(snapshot.entries.len(), 2);
+    assert_eq!(preview(&snapshot, 1).bytes, b"described");
+    assert!(
+        snapshot.warnings[1].contains("ends inside the data descriptor"),
+        "{:?}",
+        snapshot.warnings
+    );
+
+    // Without sizes in the header, the cut descriptor leaves the entry
+    // listed but unreadable.
+    let mut described = EntryFixture::stored(b"last.txt", b"described");
+    described.descriptor = Some(true);
+    let fixture = zip_fixture(
+        &[EntryFixture::stored(b"first.txt", b"one"), described],
+        b"",
+    );
+    let end = fixture.descriptor_offsets[1].unwrap() + 10;
+    let file = TempArchive::new(&fixture.bytes[..end]);
+    let snapshot = scan(&file.path).unwrap();
+    assert_eq!(snapshot.entries.len(), 2);
+    assert!(snapshot.check_entry(EntryAccess::Extract, 1).is_err());
+    assert_eq!(preview(&snapshot, 0).bytes, b"one");
+}
+
+#[test]
+fn a_file_that_is_not_a_zip_has_no_entries_to_scan() {
+    let file = TempArchive::new(b"%PDF-1.7\nnot an archive\n");
+    assert_eq!(
+        diagnose(&file.path),
+        OpenFailure::NotArchive {
+            content: Some("a PDF document")
+        }
+    );
+    assert!(scan(&file.path).is_err());
+    let empty = TempArchive::new(b"");
+    assert_eq!(diagnose(&empty.path), OpenFailure::Empty);
+    let rar = TempArchive::new(b"Rar!\x1a\x07\x01\x00rest");
+    assert_eq!(
+        diagnose(&rar.path),
+        OpenFailure::UnsupportedFormat { format: "RAR" }
+    );
+}
+
+/// A local header with both sizes deferred to a ZIP64 field holding
+/// `zip64`, then `data`.
+fn zip64_local(name: &[u8], method: u16, sizes: [u32; 2], zip64: &[u64], data: &[u8]) -> Vec<u8> {
+    let crc = crc32fast::hash(data);
+    let mut bytes = Vec::new();
+    bytes.extend_from_slice(b"PK\x03\x04");
+    bytes.extend_from_slice(&45_u16.to_le_bytes());
+    bytes.extend_from_slice(&0_u16.to_le_bytes());
+    bytes.extend_from_slice(&method.to_le_bytes());
+    bytes.extend_from_slice(&[0; 4]);
+    bytes.extend_from_slice(&crc.to_le_bytes());
+    bytes.extend_from_slice(&sizes[0].to_le_bytes());
+    bytes.extend_from_slice(&sizes[1].to_le_bytes());
+    bytes.extend_from_slice(&(name.len() as u16).to_le_bytes());
+    bytes.extend_from_slice(&((4 + 8 * zip64.len()) as u16).to_le_bytes());
+    bytes.extend_from_slice(name);
+    bytes.extend_from_slice(&1_u16.to_le_bytes());
+    bytes.extend_from_slice(&((8 * zip64.len()) as u16).to_le_bytes());
+    for value in zip64 {
+        bytes.extend_from_slice(&value.to_le_bytes());
+    }
+    bytes.extend_from_slice(data);
+    bytes
+}
+
+#[test]
+fn sizes_that_cannot_add_up_end_the_scan_instead_of_overflowing() {
+    // Two entries that each claim 2^63 bytes: their total passes u64::MAX.
+    let huge = 1_u64 << 63;
+    let mut bytes = zip64_local(b"a.txt", 0, [u32::MAX; 2], &[huge, 3], b"one");
+    bytes.extend(zip64_local(b"b.txt", 0, [u32::MAX; 2], &[huge, 3], b"two"));
+    let file = TempArchive::new(&bytes);
+    let snapshot = scan(&file.path).expect("the first entry is listed");
+    assert_eq!(snapshot.entries.len(), 1);
+    assert!(
+        snapshot.warnings[1].contains("an entry's sizes cannot be right at byte"),
+        "{:?}",
+        snapshot.warnings
+    );
+    // It claims more than it holds, so reading it is refused.
+    assert_eq!(snapshot.entries[0].size, huge);
+    assert!(
+        preview_entry(
+            &snapshot,
+            0,
+            &ArchiveLimits::default(),
+            &CancellationToken::new()
+        )
+        .is_err()
+    );
+}
+
+#[test]
+fn a_local_zip64_field_gives_the_uncompressed_size_first() {
+    let data = b"repeated text ".repeat(40);
+    let mut encoder =
+        flate2::write::DeflateEncoder::new(Vec::new(), flate2::Compression::default());
+    encoder.write_all(&data).unwrap();
+    let packed = encoder.finish().unwrap();
+    // Only the compressed size defers to the ZIP64 field, which still holds
+    // both values, the uncompressed size first.
+    let mut bytes = zip64_local(
+        b"packed.txt",
+        8,
+        [u32::MAX, data.len() as u32],
+        &[data.len() as u64, packed.len() as u64],
+        &packed,
+    );
+    // The CRC is of the uncompressed data.
+    bytes[14..18].copy_from_slice(&crc32fast::hash(&data).to_le_bytes());
+    bytes.extend(zip64_local(b"next.txt", 0, [4, 4], &[4, 4], b"next"));
+    let file = TempArchive::new(&bytes);
+    let snapshot = scan(&file.path).unwrap();
+    let names: Vec<_> = snapshot
+        .entries
+        .iter()
+        .map(|entry| entry.name.display.as_str())
+        .collect();
+    assert_eq!(names, ["packed.txt", "next.txt"]);
+    assert_eq!(snapshot.entries[0].compressed_size, packed.len() as u64);
+    assert_eq!(preview(&snapshot, 0).bytes, data);
+    assert_eq!(preview(&snapshot, 1).bytes, b"next");
+}
+
+#[test]
+fn the_metadata_limit_ends_the_scan_with_the_entries_found_so_far() {
+    let fixture = three_entries();
+    let file = TempArchive::new(&fixture.bytes[..fixture.central_offset]);
+    // The first two headers and names take 35 and 44 bytes.
+    let limits = ArchiveLimits {
+        max_metadata_bytes: 80,
+        ..ArchiveLimits::default()
+    };
+    let snapshot = scan_entries(
+        &file.path,
+        &FilenamePolicy::default(),
+        &limits,
+        &CancellationToken::new(),
+    )
+    .unwrap();
+    assert_eq!(snapshot.entries.len(), 2);
+    assert!(
+        snapshot.warnings[1].contains("the metadata limit was reached at byte"),
+        "{:?}",
+        snapshot.warnings
+    );
+}

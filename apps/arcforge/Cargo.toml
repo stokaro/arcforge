@@ -16,6 +16,7 @@ native-capture = ["arcforge-ui-egui/native-capture", "arcforge-platform-macos/na
 arcforge-core.workspace = true
 arcforge-ui-egui.workspace = true
 eframe.workspace = true
+raw-window-handle.workspace = true
 image = { workspace = true, optional = true }
 serde_json = { workspace = true, optional = true }
 
@@ -27,7 +28,6 @@ arcforge-platform-linux.workspace = true
 
 [target.'cfg(windows)'.dependencies]
 arcforge-platform-windows.workspace = true
-raw-window-handle.workspace = true
 
 [lints]
 workspace = true

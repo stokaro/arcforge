@@ -88,6 +88,7 @@ macOS-specific.
 | `42-dark-discard-prompt-native-window.png` (all OSes) | None | Close Archive with those changes presents the native unsaved-changes alert in the dark appearance; the harness answers Cancel |
 | `client/43-dark-row-menu.png` | `Documents/README.txt` | Secondary-button input on the selected README opens its row menu in the dark appearance: the AppKit and Win32 menus captured as `43-dark-row-menu-native-menu.png`, the drawn menu inside the client image on Linux |
 | `client/03-empty-window.png` | None | Closed document, cleared selection/preview, no pending picker, back in the light appearance |
+| `45-open-failure-alert-native-window.png` (all OSes) | None | From the empty window, opening `Download.zip`, which the harness cuts from the demo archive before its central directory, presents the native alert “Download.zip” is incomplete. with Scan for Entries first and the technical reason attached; the harness captures it and answers Cancel |
 | `04-open-panel-native-window.png` (macOS) | None | Actual owned `NSOpenPanel`, active native picker and verified window identity |
 | `client/05-staged-delete.png` | None | Original document with a staged rename and image deletion |
 | `06-discard-prompt-native-window.png` (all OSes) | None | Close Archive with staged edits presents the native unsaved-changes alert. The harness captures the owned AppKit sheet, Windows TaskDialog or direct zenity child and answers Cancel; the next scene requires both edits to remain staged |

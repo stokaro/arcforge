@@ -1,7 +1,10 @@
 <#
-CI-only capture of an ArcForge-owned Windows Save dialog or document alert.
+CI-only capture of an ArcForge-owned Windows Save dialog or alert.
 Usage: pwsh -NoProfile -File capture_windows_dialog.ps1 -AppProcessId 1234 `
   -Title 'Exact native dialog title' -Output 'C:\capture\save-panel.png'
+An alert (-Kind message-box) must show exactly the -Buttons labels, separated
+by '|', left to right, ending with Cancel; the default is the unsaved-changes
+alert's Save|Don't Save|Cancel.
 
 Pixels come from the interactive desktop or the verified HWND's PrintWindow
 rendering, including its native frame. The actual source is recorded explicitly.
@@ -17,7 +20,8 @@ param(
     [string]$Title = '',
     [string]$Output = '',
     [ValidateSet('save-panel', 'message-box')]
-    [string]$Kind = 'save-panel'
+    [string]$Kind = 'save-panel',
+    [string]$Buttons = "Save|Don't Save|Cancel"
 )
 
 $ErrorActionPreference = 'Stop'
@@ -38,6 +42,11 @@ try {
         throw 'Output must be an absolute PNG path.'
     }
     $CapturePath = [IO.Path]::GetFullPath($Output)
+    $AlertLabels = [string[]]$Buttons.Split('|')
+    if ($AlertLabels.Count -lt 2 -or $AlertLabels.Count -gt 8 -or $AlertLabels[-1] -cne 'Cancel' -or
+        @($AlertLabels | Where-Object { $_.Length -eq 0 -or $_.Length -gt 64 -or $_ -match '\p{Cc}' }).Count -ne 0) {
+        throw 'Buttons must be 2 to 8 nonempty labels separated by |, ending with Cancel.'
+    }
     if (-not [IO.Directory]::Exists([IO.Path]::GetDirectoryName($CapturePath))) {
         throw 'The output directory must already exist.'
     }
@@ -145,11 +154,12 @@ namespace ArcForge.Capture
             public string[] ButtonAutomationIds;
         }
 
-        // arcforge-platform-windows creates the document alert with
+        // arcforge-platform-windows creates its alerts with
         // TaskDialogIndirect: custom buttons from ID 100, then Cancel with
-        // the IDCANCEL ID, left to right.
-        private static readonly string[] AlertLabels = { "Save", "Don't Save", "Cancel" };
-        private static readonly int[] AlertIds = { 100, 101, 2 };
+        // the IDCANCEL ID, left to right. Capture sets the labels the
+        // scene's alert must show before it looks for the dialog.
+        private static string[] AlertLabels = { "Save", "Don't Save", "Cancel" };
+        private static int[] AlertIds = { 100, 101, 2 };
 
         /// The alert's push buttons as UI Automation reports them, left to
         /// right: the label, the automation ID and the button ID it contains.
@@ -177,7 +187,7 @@ namespace ArcForge.Capture
             labels = found.ConvertAll(item => item.Value.Current.Name).ToArray();
             automationIds = found.ConvertAll(item => item.Value.Current.AutomationId).ToArray();
             if (String.Join("\n", labels) != String.Join("\n", AlertLabels))
-                throw new InvalidOperationException("The document alert does not expose Save, Don't Save and Cancel; " +
+                throw new InvalidOperationException("The alert does not expose " + String.Join(", ", AlertLabels) + "; " +
                     "UI Automation buttons: " + String.Join("; ", seen));
             ids = new int[automationIds.Length];
             for (int index = 0; index < automationIds.Length; index++)
@@ -339,11 +349,11 @@ namespace ArcForge.Capture
             if (alert)
             {
                 // TaskDialog draws its buttons in a DirectUIHWND child.
-                // Inspect all three choices before allowing cancellation. The
+                // Inspect every choice before allowing cancellation. The
                 // Cancel request goes to the dialog by button ID, so no button
                 // handle is needed.
                 if (!classes.Contains("DirectUIHWND"))
-                    throw new InvalidOperationException("The document alert is not a TaskDialog: " + String.Join(",", classes));
+                    throw new InvalidOperationException("The alert is not a TaskDialog: " + String.Join(",", classes));
                 AlertButtons(window, appProcessId, out buttonLabels, out buttonAutomationIds, out buttonIds);
                 taskDialog = true;
                 cancelButtons.Clear();
@@ -517,8 +527,14 @@ namespace ArcForge.Capture
                 throw new InvalidOperationException("Native dialog handles or ownership changed during capture.");
         }
 
-        public static DialogCaptureResult Capture(uint appProcessId, string title, string output, bool alert)
+        public static DialogCaptureResult Capture(uint appProcessId, string title, string output, bool alert,
+            string[] alertLabels)
         {
+            AlertLabels = alertLabels;
+            AlertIds = new int[alertLabels.Length];
+            for (int index = 0; index + 1 < alertLabels.Length; index++)
+                AlertIds[index] = 100 + index;
+            AlertIds[alertLabels.Length - 1] = 2;
             if (!Environment.UserInteractive)
                 throw new InvalidOperationException("An interactive Windows desktop is required.");
             IntPtr previousDpi = SetThreadDpiAwarenessContext(new IntPtr(-4));
@@ -641,7 +657,7 @@ namespace ArcForge.Capture
     [Console]::Error.WriteLine('Native capture stage: compiling helper')
     Add-Type -TypeDefinition $CaptureSource -ReferencedAssemblies $CompilationReferences
     [Console]::Error.WriteLine('Native capture stage: helper compiled')
-    $Captured = [ArcForge.Capture.WindowsNativeDialog]::Capture($AppProcessId, $Title, $CapturePath, $Kind -eq 'message-box')
+    $Captured = [ArcForge.Capture.WindowsNativeDialog]::Capture($AppProcessId, $Title, $CapturePath, $Kind -eq 'message-box', $AlertLabels)
     $Evidence = [ordered]@{
         status = 'captured'
         os = 'windows'

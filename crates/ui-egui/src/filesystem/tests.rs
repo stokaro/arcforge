@@ -28,13 +28,26 @@ impl Drop for TemporaryDirectory {
 }
 
 fn scan(path: &Path, limits: ScanLimits) -> DirectoryListing {
+    scan_with_hidden(path, limits, false)
+}
+
+fn scan_with_hidden(path: &Path, limits: ScanLimits, show_hidden: bool) -> DirectoryListing {
     scan_directory(
         path,
         7,
         limits,
+        show_hidden,
         &AtomicBool::new(false),
         &AtomicBool::new(false),
     )
+}
+
+fn labels(listing: &DirectoryListing) -> Vec<&str> {
+    listing
+        .entries
+        .iter()
+        .map(|entry| entry.label.as_str())
+        .collect()
 }
 
 fn browser_channels() -> (FilesystemBrowser, Receiver<Request>, SyncSender<Reply>) {
@@ -50,6 +63,7 @@ fn browser_channels() -> (FilesystemBrowser, Receiver<Request>, SyncSender<Reply
             recent: VecDeque::new(),
             pending: VecDeque::new(),
             generation: 0,
+            show_hidden: false,
         },
         incoming,
         outgoing,
@@ -148,6 +162,7 @@ fn count_is_unavailable_for_truncated_timed_out_or_failed_observations() {
         &directory.0.join("also-absent"),
         1,
         ScanLimits::default(),
+        false,
         &AtomicBool::new(true),
         &AtomicBool::new(false),
     );
@@ -419,4 +434,132 @@ fn symlink_kinds_are_observed_without_recursive_traversal() {
     );
     assert!(listing.error.is_some());
     assert_eq!(listing.supported_archive_count(), None);
+}
+
+/// Run a platform tool that marks a fixture hidden, as a user would.
+fn mark_hidden(path: &Path) {
+    let status = if cfg!(target_os = "macos") {
+        std::process::Command::new("chflags")
+            .arg("hidden")
+            .arg(path)
+            .status()
+    } else {
+        std::process::Command::new("attrib")
+            .arg("+h")
+            .arg(path)
+            .status()
+    }
+    .expect("the platform's hide tool");
+    assert!(status.success());
+}
+
+#[test]
+fn hidden_entries_are_left_out_until_shown() {
+    let directory = TemporaryDirectory::new();
+    for folder in [".config", "Projects", "backup~"] {
+        fs::create_dir(directory.0.join(folder)).unwrap();
+    }
+    fs::write(directory.0.join(".secret.zip"), b"").unwrap();
+    fs::write(directory.0.join("visible.zip"), b"").unwrap();
+    fs::create_dir(directory.0.join("flagged")).unwrap();
+    if cfg!(any(target_os = "macos", windows)) {
+        mark_hidden(&directory.0.join("flagged"));
+    }
+    // GNOME Files hides the names a folder lists in its .hidden file.
+    fs::write(directory.0.join(".hidden"), b"listed\n\nmissing\n").unwrap();
+    fs::create_dir(directory.0.join("listed")).unwrap();
+
+    let default = scan(&directory.0, ScanLimits::default());
+    let shown = scan_with_hidden(&directory.0, ScanLimits::default(), true);
+    let expected: &[&str] = if cfg!(target_os = "macos") {
+        // Dot names and the Finder flag; "~" and .hidden are GNOME rules.
+        &["Projects", "backup~", "listed", "visible.zip"]
+    } else if cfg!(windows) {
+        // Explorer hides by attribute only: dot names stay visible.
+        &[
+            ".config",
+            "Projects",
+            "backup~",
+            "listed",
+            ".hidden",
+            ".secret.zip",
+            "visible.zip",
+        ]
+    } else {
+        &["Projects", "flagged", "visible.zip"]
+    };
+    assert_eq!(labels(&default), expected);
+    assert_eq!(
+        default.supported_archive_count(),
+        Some(
+            expected
+                .iter()
+                .filter(|name| name.ends_with(".zip"))
+                .count()
+        )
+    );
+    assert_eq!(shown.entries.len(), 8, "{:?}", labels(&shown));
+    assert_eq!(shown.supported_archive_count(), Some(2));
+}
+
+#[test]
+fn hidden_entries_do_not_use_the_entry_limit() {
+    let directory = TemporaryDirectory::new();
+    for index in 0..4 {
+        fs::create_dir(directory.0.join(format!(".cache{index}"))).unwrap();
+    }
+    fs::create_dir(directory.0.join("Documents")).unwrap();
+    fs::create_dir(directory.0.join("Music")).unwrap();
+    if cfg!(windows) {
+        for index in 0..4 {
+            mark_hidden(&directory.0.join(format!(".cache{index}")));
+        }
+    }
+    let limits = ScanLimits {
+        entries: 2,
+        ..ScanLimits::default()
+    };
+    let default = scan(&directory.0, limits);
+    assert_eq!(labels(&default), ["Documents", "Music"]);
+    assert!(!default.truncated);
+    assert!(scan_with_hidden(&directory.0, limits, true).truncated);
+}
+
+#[cfg(windows)]
+#[test]
+fn protected_system_files_stay_hidden_when_hidden_files_are_shown() {
+    let directory = TemporaryDirectory::new();
+    let protected = directory.0.join("protected");
+    fs::create_dir(&protected).unwrap();
+    let status = std::process::Command::new("attrib")
+        .args(["+h", "+s"])
+        .arg(&protected)
+        .status()
+        .unwrap();
+    assert!(status.success());
+    let shown = scan_with_hidden(&directory.0, ScanLimits::default(), true);
+    assert!(shown.entries.is_empty(), "{:?}", labels(&shown));
+}
+
+#[test]
+fn showing_hidden_files_scans_cached_folders_again() {
+    let (mut browser, incoming, outgoing) = browser_channels();
+    let path = PathBuf::from("/fixture");
+    browser.request(path.clone()).unwrap();
+    let first = incoming.try_recv().unwrap();
+    assert!(!first.show_hidden);
+    outgoing.send(reply(&first)).unwrap();
+    assert!(browser.poll());
+    assert!(browser.listing(&path).is_some());
+
+    browser.set_show_hidden(true);
+    assert!(browser.pending(&path), "the cached folder is scanned again");
+    let again = incoming.try_recv().unwrap();
+    assert!(again.show_hidden);
+    assert!(again.generation > first.generation);
+    // Choosing the same again does not scan.
+    outgoing.send(reply(&again)).unwrap();
+    assert!(browser.poll());
+    browser.set_show_hidden(true);
+    assert!(!browser.pending(&path));
 }

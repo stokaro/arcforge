@@ -24,6 +24,20 @@ Reinterpretation retains entry IDs, source evidence and staged edits. It rebuild
 
 A single click selects a row and loads the built-in preview. Double-click an archive file to open it in the app associated with its file type. Double-click an Outline folder to enter it.
 
+### Open a file with another application
+
+A file's row menu has **Open With** (**Open with** on Windows) below **Open in Default App**. It lists the applications the platform offers for the file's type, the default first, then a chooser for any other application:
+
+| Platform | List | Default | Chooser |
+| --- | --- | --- | --- |
+| macOS 12 and later | Launch Services for the type of the name's extension (`NSWorkspace`) | marked "(default)", as in Finder | **Other…**: an Open panel of applications in /Applications |
+| Windows | The shell's recommended handlers for the extension (`SHAssocEnumHandlers`) | first, unmarked, as in Explorer | **Choose another app**: Windows' own "How do you want to open this file?" |
+| Linux | shared-mime-info's type for the name, then `mimeapps.list` defaults and associations and the desktop entries that claim the type or a type it is a kind of | marked "(default)" | **Other Application…**: the desktop's chooser through the OpenURI portal |
+
+The list is looked up once per type on a thread of its own and kept for the session. ArcForge asks for it as soon as a single file is selected. A macOS or Windows menu cannot change once it is open, so it waits up to 300 ms for a list that is still being looked up and otherwise shows "Looking for Applications…"; the Linux menu, which ArcForge draws, fills in as the list arrives. On Linux the submenu slides in place of the menu with a row back at its top, as GTK 4 popover menus do. A list the platform cannot give, such as on macOS 11, shows its reason as a dimmed line; ArcForge never invents one. Without a session bus Linux leaves the chooser out.
+
+The chosen application receives the same temporary copy as Open in Default App, with the same download mark (see [Downloaded-from-the-internet mark](#downloaded-from-the-internet-mark)). On Linux it is started with `gio launch`, which needs GLib 2.72 or later.
+
 Right-click a row in the archive contents, or Control-click on macOS, to open its context menu. A file offers **Open in Default App** and **Preview**. A folder offers **Open Folder**. Every row menu then has **Extract Selected…**; **Rename…** and **New Folder**; **Cut**, **Copy** and **Paste**; **Delete Selected**; and **Show Inspector** on macOS, **Properties** on Windows and Linux, as the macOS menu bar, Explorer and GNOME Files name it. **Add Files…** and **Add Folder…** join the folder menus once the desktop can add files from disk (#33); until then the menus leave them out rather than show them dimmed. Commands apply to the selection. Right-clicking a selected row keeps the whole selection. Right-clicking an unselected row selects that row on Windows and Linux, as Explorer and GNOME Files do. On macOS it keeps the selection and draws a ring around the clicked row, as Finder does; a chosen command then selects that row and acts on it alone, and a dismissed menu leaves the selection as it was. The menu opens when the button is pressed on macOS and Linux, so pressing, moving onto an item and releasing chooses it. On Linux a release within half a second of the press leaves the menu open, and a later release outside the menu closes it, as GTK menus do. On Windows the menu opens on the release. While the Linux menu is open it takes the keyboard. A menu opened with the pointer on another row ends an inline rename as a click elsewhere does (see [Staged editing](#staged-editing-save-and-save-as)). **Escape** dismisses the menu.
 
 Right-clicking the empty part of the list clears the selection and opens a menu for the open folder: **New Folder** and **Paste**; **Extract All…** and **Select All**; the view, **as Outline** or **as List**, with the current one marked (a check mark on macOS, a dot on Windows and Linux); and the inspector item. On Windows and Linux, **Shift+F10** or the keyboard's menu key opens the row menu for the selection, at the selected row while it is in view, or the folder menu when nothing is selected. On Linux, where ArcForge draws the menu, the arrow keys move the highlight, **Return** or **Space** chooses and **Escape** dismisses. On Windows each item has an access key, the standard letter where Explorer has one (T for Cut, C for Copy, P for Paste, D for Delete, M for Rename), and Open is the bold default item.
@@ -35,6 +49,49 @@ ArcForge extracts just the clicked entry into a fresh temporary directory, prese
 Each open gets its own copy. Edits made in the external app are local to that copy. Copies stay available when you close or switch archives, and ArcForge attempts to remove them when the application exits. Use the external app's Save As to keep a permanent copy. **Stop** cancels preparation before the system handoff. A successful handoff leaves the copy available even if cancellation arrives during dispatch. On Linux the feature uses `gio open` and the desktop's registered file association.
 
 Open, indexing, search, reinterpretation, and preview use one worker with bounded request/result channels and at most one latest pending request. Each result carries a document generation and request identity; the UI applies it only if both are current. Superseded/cancelled work cannot replace a newer view or preview. Preview and filename/search preparation run off the UI thread. Extract All/Selected uses the same worker, progress, and core validation as the CLI. Extraction and Save As keep their operation ticket through the terminal result.
+
+### Move, rename or trash the archive file
+
+The toolbar's **Move** button moves the opened archive file itself; entries inside the archive move by drag and drop or Cut and Paste. Its menu has **Move to Trash** (**Move to Recycle Bin** on Windows), the Documents, Desktop and Downloads folders that exist on the computer, and **Other Folder…**, which opens the platform's folder panel. Clicking the button itself on macOS opens the same panel. The macOS File menu adds the document commands **Rename…** and **Move To…**; on Windows and Linux the toolbar's menu has **Rename Archive…** and **Move Archive To…**. Rename opens the save panel in the archive's folder with its current name.
+
+On macOS the Move menu is an AppKit toolbar menu, and on Windows a Win32 pop-up menu. Linux draws it as it draws the list's context menus, since there is no system menu to show there.
+
+When the archive has staged edits, ArcForge first asks Save, Don't Save or Cancel, as it does before closing. Save writes the archive in place and moves the saved file. Don't Save keeps the edits until the file has moved, so a failed move loses nothing.
+
+A move on one volume is a rename. Across volumes the file is copied to a hidden name beside the destination, compared with the original by SHA-256, given its modification time, and then put in place; only then is the original removed. If the original changed during the copy, or anything fails or is cancelled (**Stop**) before that point, the copy is removed and the original stays where it was. If the copy is in place but the original cannot be removed, the status bar says so and the archive opens from the new place. A file of the same name in a chosen folder opens the save panel there, which asks before replacing it; a folder is never replaced.
+
+After a move the window opens the archive from its new path, and Open Recent points there. After Move to Trash the window closes the archive and Open Recent forgets it. The Trash is the system's: macOS `NSFileManager.trashItemAtURL`, so Finder's Put Back works; on Windows the shell's Recycle Bin with Undo, which asks before deleting for good on a volume without one; on Linux `gio trash`, which follows the freedesktop Trash specification and fails rather than delete on a volume without a Trash. The move runs on its own thread, and the rest of the window waits for it. Editing which places the menu offers (BetterZip's Edit Places…) follows with the shared places model in #67.
+
+### When a file does not open
+
+When a file does not open, ArcForge reads its first and last bytes to say why, whatever its extension, and asks in the platform's own alert: an AppKit sheet on macOS, a task dialog on Windows and zenity on Linux. The question names the case:
+
+| Case | Example question | Offered |
+| --- | --- | --- |
+| Empty file | “notes.zip” is empty. | Show in Finder |
+| Not an archive, with the kind found when known (PDF, PNG, JPEG, SQLite, a program, text and others) | “report.zip” is a PDF document, not an archive. | Open in Default App, Show in Finder |
+| A ZIP whose end record is missing: an unfinished download or copy | “Download.zip” is incomplete. | Scan for Entries, Show in Finder |
+| A known archive format that this build does not read (7-Zip, RAR, gzip, bzip2, xz, Zstandard, tar, ISO, CAB and others) | “photos.zip” is a RAR archive, which ArcForge cannot open yet. | Open in Default App, Show in Finder |
+| A ZIP whose directory cannot be used | “backup.zip” is damaged. | Scan for Entries, Show in Finder |
+| A file that cannot be read, such as one without permission | “secret.zip” could not be read. | Show in Finder |
+
+**Open in Default App** goes by what the file contains, not by its name. A PDF named “report.zip” would otherwise go back to the archiver its extension points at, possibly ArcForge itself. ArcForge asks the platform for the applications of the detected type (Launch Services on macOS, the shell's handlers on Windows, the XDG MIME database on Linux, as Open With does), passes over ArcForge, and opens the file with the default one. It is offered for documents, images, audio, text and the archive formats ArcForge does not read, and never for programs, installer packages (XAR, RPM, Debian), disk images, databases, web pages or older Office files, which share their format with installers.
+
+Show in Finder is **Open file location** on Windows and **Show in Folder** on Linux; Windows writes the other buttons in sentence case. Every alert ends with Cancel. When nothing but Cancel would be left, for example in a build without a file manager hand-off, there is no alert, and the window says the same. The status bar repeats the question, and the error bar keeps the technical reason for a bug report; on Windows it is also under the task dialog's **See details**. A helper for more formats (#144) and Test (#45) are not offered yet.
+
+**Scan for Entries** reads the entries from the local header in front of each one, starting at the beginning of the file. It stops at the central directory, at the first byte that is not a header, or at a limit, and the window says where. It never writes to the file. The listing is read-only: it can be browsed, previewed and extracted, but not edited or saved. Every entry carries the warning that it was recovered from its local header and that the archive's directory does not confirm it. Stored and Deflate entries that are not encrypted are read, and each is checked against its size and CRC as it is read; an entry cut off by the end of the file is listed but cannot be read. Names, sizes and dates come from the local headers, sizes stored after the data come from the entry's data descriptor, and links and Unix permissions, which only the directory records, are not restored. The scan uses the same entry, read and time limits as opening an archive, and the reads stop if the file changes.
+
+### Help
+
+The Help menu is in the macOS menu bar, where AppKit adds its search field, and at the end of the toolbar's menu on Windows and Linux:
+
+- **ArcForge Help** (Command-? on macOS, **View help** or **Help** with F1 on Windows and Linux) opens this guide online, at the commit a release bundle was built from, or at `main` for a development build.
+- **Release Notes** and **License and Notices** open [release-notes.md](release-notes.md) and `THIRD_PARTY_NOTICES.md` from the installed bundle, so they work offline. A build without a bundle opens them online.
+- **Report an Issue…** opens the project's new-issue form with the ArcForge version, the operating system and the architecture filled in. Nothing else is sent; the user adds what they choose.
+- **Copy Diagnostics** puts on the clipboard the version, the build's commit, the operating system, the renderer and display scale, the menu presentation, the providers with their formats, and the settings changed from their defaults. It never contains a path, a file or archive name, or a user or computer name; a test opens an archive with a sentinel name and checks the report.
+- **Show Settings File in Finder** (**Open settings file location** on Windows, **Show Settings File** on Linux) selects `settings.json` in Finder, Explorer, or the file manager that answers the `org.freedesktop.FileManager1` D-Bus interface, falling back to opening its folder. Before any setting is saved it shows the settings folder, or says there is nothing to show yet.
+
+On Windows and Linux the toolbar's menu is still drawn by ArcForge until the native menu bar work in #166 and #146 lands; the Help items there are the same commands. The activity log of #147 does not exist yet, so Help offers no log folder.
 
 ## CLI use
 
@@ -86,6 +143,15 @@ arcforge-cli list mixed.zip --metadata-revision REVISION --entry-name 3=local-un
 
 `--entry-encoding` sets a fallback for that ordinal; `--recover-entry` overrides declarations explicitly. `--entry-name ID=CANDIDATE` selects one validated representation from that entry’s `name.candidates` list, preserving its provenance. All three require `--metadata-revision`. A changed revision fails without success output. A representation choice cannot be combined with an entry encoding/recovery choice for the same ID. Repeated conflicting options, unknown codecs, invalid IDs, and recovery without a concrete codec are errors. A syntactically valid but absent/invalid candidate remains unresolved; it never silently falls back. `--metadata-revision` may also guard list, info, preview, extract, delete, rename, move, new-folder, test, hash and export-listing requests. IDs without a revision select the archive as opened by the current invocation.
 
+When an archive does not open, the CLI reports the same case as the desktop alert with its own exit code, and JSON errors add `data.open_failure` with `kind` (`empty`, `not_archive`, `incomplete`, `unsupported_format`, `damaged`, `unreadable` or `other`), the detected `content` or `format` where known, and the `technical` reason. `--scan-entries` makes `list`, `info`, `preview` and `extract` read the entries from their local headers, as Scan for Entries does; its snapshot reports the format `zip-recovered` and supports nothing else.
+
+```sh
+arcforge-cli list Download.zip
+# arcforge-cli: “Download.zip” is incomplete.
+# The end of this ZIP archive is missing, ... (exit code 8)
+arcforge-cli extract Download.zip --scan-entries --output recovered
+```
+
 JSON uses `{ "kind": "list|info|preview|extract|extract_preview|delete|rename|move|new_folder|comment|test|hash|export_listing", "data": ... }`. Extraction success data contains `snapshot_id`, `metadata_revision`, and `report`. A failed or cancelled extraction after destination creation includes the complete report in `data.extraction` on stderr with exit code 4; preflight errors have no extraction report. Archive failures produce `{ "kind": "error", "data": { "exit_code": 4, "error": ... } }` on stderr with empty stdout. Usage errors are text on stderr. `extract --dry-run` returns `extract_preview` with exit code 0, also when outputs are blocked.
 
 | Exit code | Meaning |
@@ -95,6 +161,13 @@ JSON uses `{ "kind": "list|info|preview|extract|extract_preview|delete|rename|mo
 | 2 | Invalid usage |
 | 3 | Planned operation |
 | 4 | Archive failure or digest mismatch |
+| 5 | The file is empty |
+| 6 | The file is not an archive |
+| 7 | A known archive format that this build does not read |
+| 8 | A ZIP whose end record is missing (incomplete) |
+| 9 | A ZIP whose directory cannot be used (damaged) |
+
+Codes 5 to 9 are given only when the archive does not open; a file that cannot be read, a cancelled open or a limit keeps 4. Before these codes, every failure to open gave 4.
 
 ### Integrity and entry hashes
 

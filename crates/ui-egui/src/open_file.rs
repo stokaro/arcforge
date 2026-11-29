@@ -5,6 +5,47 @@ use arcforge_core::archive::{
     ExtractionLimits, ExtractionSelection, ExtractionStatus, extract_archive, plan_extraction,
 };
 
+/// Where a temporary copy goes.
+#[derive(Clone, Debug, Eq, PartialEq)]
+pub(super) enum OpenTarget {
+    DefaultApp,
+    Application(super::open_with::Application),
+    /// The platform's application chooser: Open With > Other….
+    Chooser,
+}
+
+/// How the worker hands the copy over.
+pub(super) enum Handoff {
+    DefaultApp,
+    Application(
+        std::sync::Arc<dyn super::open_with::Applications>,
+        super::open_with::Application,
+    ),
+    Chooser(super::open_with::Chooser),
+}
+
+impl Handoff {
+    /// Give the copy at `path` to its application. Returns the
+    /// application's name when the user chose one by name, Some(None) for
+    /// the platform's chooser, and None for the default app.
+    pub fn run(&self, path: &Path) -> Result<Option<Option<String>>, ArchiveError> {
+        match self {
+            Self::DefaultApp => handoff(path).map(|()| None),
+            Self::Application(applications, application) => applications
+                .open(
+                    path,
+                    &path.file_name().unwrap_or_default().to_string_lossy(),
+                    application,
+                )
+                .map(|()| Some(Some(application.name.clone())))
+                .map_err(|error| ArchiveError::Io(format!("{}: {error}", application.name))),
+            Self::Chooser(chooser) => chooser(path)
+                .map(|()| Some(None))
+                .map_err(|error| ArchiveError::Io(format!("application chooser: {error}"))),
+        }
+    }
+}
+
 pub(super) struct OpenCopy {
     _directory: tempfile::TempDir,
     pub path: PathBuf,
@@ -120,16 +161,21 @@ fn opens_as_program(path: &Path) -> bool {
 }
 
 pub(super) fn handoff(path: &Path) -> Result<(), ArchiveError> {
-    dispatch(path).map_err(|error| ArchiveError::Io(format!("default app: {error}")))
+    dispatch(path.as_os_str()).map_err(|error| ArchiveError::Io(format!("default app: {error}")))
+}
+
+/// Open a file or a web page in its default application.
+pub(super) fn open_location(target: &std::ffi::OsStr) -> std::io::Result<()> {
+    dispatch(target)
 }
 
 #[cfg(target_os = "windows")]
-fn dispatch(path: &Path) -> std::io::Result<()> {
+fn dispatch(path: &std::ffi::OsStr) -> std::io::Result<()> {
     open::that_detached(path)
 }
 
 #[cfg(not(target_os = "windows"))]
-fn dispatch(path: &Path) -> std::io::Result<()> {
+fn dispatch(path: &std::ffi::OsStr) -> std::io::Result<()> {
     use std::io;
     use std::process::{Command, Stdio};
 

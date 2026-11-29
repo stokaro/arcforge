@@ -1,0 +1,512 @@
+//! Why a file could not be opened (#150), found from its content rather
+//! than its extension, in words a user can act on.
+
+use std::fs::File;
+use std::io::{self, Read, Seek, SeekFrom};
+use std::path::Path;
+
+use serde::Serialize;
+
+use super::ArchiveError;
+
+/// Bytes read from the start of the file to recognize its kind. An ISO 9660
+/// image has its signature at 32 KiB.
+const HEAD: usize = 0x8006;
+/// The end record of a ZIP is in its last 64 KiB and 22 bytes.
+const TAIL: u64 = 22 + u16::MAX as u64;
+
+/// What kept a file from opening.
+#[derive(Clone, Debug, Eq, PartialEq, Serialize)]
+#[serde(tag = "kind", rename_all = "snake_case")]
+pub enum OpenFailure {
+    /// The file has no bytes.
+    Empty,
+    /// The content is not an archive. `content` names what it is when
+    /// ArcForge recognizes it, such as "a PDF document".
+    NotArchive { content: Option<&'static str> },
+    /// A ZIP without its end record: the end of the file is missing, which
+    /// usually means an incomplete download or copy.
+    Incomplete,
+    /// An archive format this build does not read.
+    UnsupportedFormat { format: &'static str },
+    /// A ZIP whose directory is damaged; the first problem found.
+    Damaged { problem: String },
+    /// The file could not be read at all.
+    Unreadable { reason: String },
+    /// Anything else, such as a limit, with the reason as given.
+    Other { reason: String },
+}
+
+/// A failure with the technical reason kept for bug reports.
+#[derive(Clone, Debug, Eq, PartialEq, Serialize)]
+pub struct OpenDiagnosis {
+    #[serde(flatten)]
+    pub failure: OpenFailure,
+    /// The provider's own message.
+    pub technical: String,
+}
+
+impl OpenFailure {
+    /// The alert's question or the CLI's first line, for the file `name`.
+    pub fn summary(&self, name: &str) -> String {
+        match self {
+            Self::Empty => format!("“{name}” is empty."),
+            Self::NotArchive {
+                content: Some(content),
+            } => {
+                format!("“{name}” is {content}, not an archive.")
+            }
+            Self::NotArchive { content: None } => format!("“{name}” is not an archive."),
+            Self::Incomplete => format!("“{name}” is incomplete."),
+            Self::UnsupportedFormat { format } => {
+                format!("“{name}” is a {format} archive, which ArcForge cannot open yet.")
+            }
+            Self::Damaged { .. } => format!("“{name}” is damaged."),
+            Self::Unreadable { .. } => format!("“{name}” could not be read."),
+            Self::Other { .. } => format!("“{name}” could not be opened."),
+        }
+    }
+
+    /// What it means and what can be done, below the summary.
+    pub fn explanation(&self) -> String {
+        match self {
+            Self::Empty => "The file has no content. It may not have finished downloading or copying.".into(),
+            Self::NotArchive { content: Some(_) } if self.type_example().is_some() => {
+                "Open it in the application for this kind of file instead.".into()
+            }
+            Self::NotArchive { content: Some(_) } => {
+                "ArcForge opens ZIP archives, and this file is not one.".into()
+            }
+            Self::NotArchive { content: None } => {
+                "ArcForge found no archive format it knows in this file.".into()
+            }
+            Self::Incomplete => "The end of this ZIP archive is missing, which usually means its download or copy did not finish. Download or copy it again, or scan it for the entries that are there.".into(),
+            Self::UnsupportedFormat { .. } => {
+                "This version of ArcForge opens ZIP archives. Another application may open this one.".into()
+            }
+            Self::Damaged { problem } => format!(
+                "Its list of entries cannot be used: {problem}. Entries may still be recovered by scanning the file."
+            ),
+            Self::Unreadable { reason } => format!("{reason}."),
+            Self::Other { reason } => format!("{reason}."),
+        }
+    }
+
+    /// Scan for Entries can list what the local headers describe.
+    pub fn can_scan(&self) -> bool {
+        matches!(self, Self::Incomplete | Self::Damaged { .. })
+    }
+
+    /// A file name whose extension the platforms map to the usual
+    /// application for what the file contains, such as "document.pdf", so
+    /// the file can be opened by its content rather than by its own name: a
+    /// PDF named "report.zip" goes to the PDF viewer, not back to an
+    /// archiver. None for programs and installers, which must not be run
+    /// from here, and for kinds without one safe application (databases,
+    /// web pages, older Office files, which share their format with
+    /// installers, and disk images).
+    pub fn type_example(&self) -> Option<&'static str> {
+        match self {
+            Self::NotArchive {
+                content: Some(content),
+            } => match *content {
+                "a PDF document" => Some("document.pdf"),
+                "a PNG image" => Some("image.png"),
+                "a JPEG image" => Some("image.jpg"),
+                "a GIF image" => Some("image.gif"),
+                "a TIFF image" => Some("image.tiff"),
+                "a WebP image" => Some("image.webp"),
+                "an MP3 audio file" => Some("audio.mp3"),
+                "a FLAC audio file" => Some("audio.flac"),
+                "a WAV audio file" => Some("audio.wav"),
+                "an Ogg media file" => Some("media.ogg"),
+                "an RTF document" => Some("document.rtf"),
+                "a text file" => Some("notes.txt"),
+                _ => None,
+            },
+            Self::UnsupportedFormat { format } => match *format {
+                "7-Zip" => Some("archive.7z"),
+                "RAR" => Some("archive.rar"),
+                "gzip" => Some("archive.gz"),
+                "bzip2" => Some("archive.bz2"),
+                "xz" => Some("archive.xz"),
+                "Zstandard" => Some("archive.zst"),
+                "Microsoft Cabinet" => Some("archive.cab"),
+                "ARJ" => Some("archive.arj"),
+                "lzip" => Some("archive.lz"),
+                "tar" => Some("archive.tar"),
+                "LHA" => Some("archive.lzh"),
+                // XAR is also the macOS installer package, RPM a Linux
+                // package, ar a Debian package, ISO a disk image.
+                _ => None,
+            },
+            _ => None,
+        }
+    }
+
+    /// The CLI's exit code: each case its own, after the general archive
+    /// failure, 4.
+    pub fn exit_code(&self) -> u8 {
+        match self {
+            Self::Empty => 5,
+            Self::NotArchive { .. } => 6,
+            Self::UnsupportedFormat { .. } => 7,
+            Self::Incomplete => 8,
+            Self::Damaged { .. } => 9,
+            Self::Unreadable { .. } | Self::Other { .. } => 4,
+        }
+    }
+}
+
+/// Say why `path` failed to open with `error`, from the file's content.
+/// Reads at most the first 32 KiB and the last 64 KiB of the file.
+pub fn diagnose_open(path: &Path, error: &ArchiveError) -> OpenDiagnosis {
+    let technical = error.to_string();
+    let failure = match error {
+        ArchiveError::Io(reason) => OpenFailure::Unreadable {
+            reason: plain_io(reason),
+        },
+        ArchiveError::Cancelled | ArchiveError::LimitExceeded(_) => OpenFailure::Other {
+            reason: technical.clone(),
+        },
+        _ => match sniff(path) {
+            Ok(found) => classify(found, error),
+            Err(error) => OpenFailure::Unreadable {
+                reason: plain_io(&error.to_string()),
+            },
+        },
+    };
+    OpenDiagnosis { failure, technical }
+}
+
+/// What the start and end of a file show.
+#[derive(Debug, Eq, PartialEq)]
+struct Found {
+    length: u64,
+    content: Content,
+    /// The end record of a ZIP is somewhere in the last 64 KiB.
+    end_record: bool,
+}
+
+#[derive(Debug, Eq, PartialEq)]
+enum Content {
+    Zip,
+    Archive(&'static str),
+    Other(&'static str),
+    Unknown,
+}
+
+fn sniff(path: &Path) -> io::Result<Found> {
+    let mut file = File::open(path)?;
+    let length = file.metadata()?.len();
+    let mut head = Vec::with_capacity(HEAD);
+    (&mut file).take(HEAD as u64).read_to_end(&mut head)?;
+    let tail_start = length.saturating_sub(TAIL);
+    file.seek(SeekFrom::Start(tail_start))?;
+    let mut tail = Vec::new();
+    (&mut file).take(TAIL).read_to_end(&mut tail)?;
+    Ok(Found {
+        length,
+        content: recognize(&head),
+        end_record: tail.windows(4).any(|window| window == b"PK\x05\x06"),
+    })
+}
+
+fn classify(found: Found, error: &ArchiveError) -> OpenFailure {
+    if found.length == 0 {
+        return OpenFailure::Empty;
+    }
+    match found.content {
+        Content::Zip if !found.end_record => OpenFailure::Incomplete,
+        Content::Zip => OpenFailure::Damaged {
+            problem: zip_problem(error),
+        },
+        Content::Archive(format) => OpenFailure::UnsupportedFormat { format },
+        Content::Other(content) => OpenFailure::NotArchive {
+            content: Some(content),
+        },
+        Content::Unknown => OpenFailure::NotArchive { content: None },
+    }
+}
+
+/// The provider's reason without its category prefix, which the summary
+/// already gives.
+fn zip_problem(error: &ArchiveError) -> String {
+    match error {
+        ArchiveError::InvalidArchive(reason) | ArchiveError::Unsupported(reason) => {
+            if reason.contains("EOCD ending at EOF") {
+                "there is data after the end of the archive".into()
+            } else {
+                reason.clone()
+            }
+        }
+        other => other.to_string(),
+    }
+}
+
+fn plain_io(reason: &str) -> String {
+    let reason = reason
+        .strip_prefix("archive I/O failed: ")
+        .unwrap_or(reason);
+    let mut chars = reason.chars();
+    match chars.next() {
+        Some(first) => first.to_uppercase().chain(chars).collect(),
+        None => "The file could not be read".into(),
+    }
+}
+
+/// Recognize a file by its first bytes. Archives come first, so a ZIP
+/// container such as an EPUB or a Word document reads as a ZIP.
+fn recognize(head: &[u8]) -> Content {
+    let starts = |signature: &[u8]| head.starts_with(signature);
+    let at = |offset: usize, signature: &[u8]| {
+        head.get(offset..offset + signature.len()) == Some(signature)
+    };
+    if [b"PK\x03\x04", b"PK\x05\x06", b"PK\x07\x08", b"PK\x06\x06"]
+        .iter()
+        .any(|signature| starts(*signature))
+    {
+        return Content::Zip;
+    }
+    let archive = [
+        (&b"7z\xbc\xaf\x27\x1c"[..], "7-Zip"),
+        (b"Rar!\x1a\x07", "RAR"),
+        (b"\x1f\x8b", "gzip"),
+        (b"BZh", "bzip2"),
+        (b"\xfd7zXZ\x00", "xz"),
+        (b"\x28\xb5\x2f\xfd", "Zstandard"),
+        (b"MSCF", "Microsoft Cabinet"),
+        (b"xar!", "XAR"),
+        (b"!<arch>\n", "ar"),
+        (b"\x60\xea", "ARJ"),
+        (b"LZIP", "lzip"),
+        (b"\xed\xab\xee\xdb", "RPM"),
+    ];
+    if let Some((_, format)) = archive.iter().find(|(signature, _)| starts(signature)) {
+        return Content::Archive(format);
+    }
+    if at(257, b"ustar") {
+        return Content::Archive("tar");
+    }
+    if at(0x8001, b"CD001") {
+        return Content::Archive("ISO disk image");
+    }
+    if head.len() > 7 && at(2, b"-lh") && head[6] == b'-' {
+        return Content::Archive("LHA");
+    }
+    let other = [
+        (&b"%PDF-"[..], "a PDF document"),
+        (b"\x89PNG\r\n\x1a\n", "a PNG image"),
+        (b"\xff\xd8\xff", "a JPEG image"),
+        (b"GIF87a", "a GIF image"),
+        (b"GIF89a", "a GIF image"),
+        (b"II*\x00", "a TIFF image"),
+        (b"MM\x00*", "a TIFF image"),
+        (b"SQLite format 3\x00", "an SQLite database"),
+        (
+            b"\xd0\xcf\x11\xe0\xa1\xb1\x1a\xe1",
+            "an older Microsoft Office document",
+        ),
+        (b"MZ", "a Windows program"),
+        (b"\x7fELF", "a Linux program"),
+        (b"\xcf\xfa\xed\xfe", "a macOS program"),
+        (b"\xca\xfe\xba\xbe", "a macOS program"),
+        (b"ID3", "an MP3 audio file"),
+        (b"OggS", "an Ogg media file"),
+        (b"fLaC", "a FLAC audio file"),
+        (b"{\\rtf", "an RTF document"),
+    ];
+    if let Some((_, content)) = other.iter().find(|(signature, _)| starts(signature)) {
+        return Content::Other(content);
+    }
+    if at(8, b"WEBP") && starts(b"RIFF") {
+        return Content::Other("a WebP image");
+    }
+    if at(8, b"WAVE") && starts(b"RIFF") {
+        return Content::Other("a WAV audio file");
+    }
+    if at(4, b"ftyp") {
+        return Content::Other("a video or audio file");
+    }
+    let text = head.strip_prefix(b"\xef\xbb\xbf").unwrap_or(head);
+    if !text.is_empty() && text_like(text) {
+        let lower = text
+            .iter()
+            .take(256)
+            .map(u8::to_ascii_lowercase)
+            .collect::<Vec<_>>();
+        let trimmed = lower.trim_ascii_start();
+        if trimmed.starts_with(b"<!doctype html") || trimmed.starts_with(b"<html") {
+            return Content::Other("a web page");
+        }
+        if trimmed.starts_with(b"<?xml") || trimmed.starts_with(b"<svg") {
+            return Content::Other("an XML document");
+        }
+        return Content::Other("a text file");
+    }
+    Content::Unknown
+}
+
+/// UTF-8 without control characters other than whitespace. The head may end
+/// inside a character.
+fn text_like(bytes: &[u8]) -> bool {
+    let valid = match std::str::from_utf8(bytes) {
+        Ok(text) => text,
+        Err(error) if error.error_len().is_none() => {
+            match std::str::from_utf8(&bytes[..error.valid_up_to()]) {
+                Ok(text) => text,
+                Err(_) => return false,
+            }
+        }
+        Err(_) => return false,
+    };
+    valid.chars().all(|character| {
+        !character.is_control() || matches!(character, '\n' | '\r' | '\t' | '\x0c')
+    })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn found(bytes: &[u8]) -> Found {
+        let folder = std::env::temp_dir().join(format!(
+            "arcforge-diagnosis-{}-{}",
+            std::process::id(),
+            bytes.len()
+        ));
+        std::fs::create_dir_all(&folder).unwrap();
+        let path = folder.join(format!("{:x}.bin", crc32fast::hash(bytes)));
+        std::fs::write(&path, bytes).unwrap();
+        let found = sniff(&path).unwrap();
+        let _ = std::fs::remove_file(&path);
+        found
+    }
+
+    fn failure(bytes: &[u8], error: ArchiveError) -> OpenFailure {
+        classify(found(bytes), &error)
+    }
+
+    fn unrecognized() -> ArchiveError {
+        ArchiveError::Unsupported("no registered provider recognized this archive".into())
+    }
+
+    #[test]
+    fn content_decides_and_not_the_extension() {
+        assert_eq!(failure(b"", unrecognized()), OpenFailure::Empty);
+        assert_eq!(
+            failure(b"%PDF-1.7\n...", unrecognized()),
+            OpenFailure::NotArchive {
+                content: Some("a PDF document")
+            }
+        );
+        assert_eq!(
+            failure(b"\x89PNG\r\n\x1a\n\0\0\0\rIHDR", unrecognized()),
+            OpenFailure::NotArchive {
+                content: Some("a PNG image")
+            }
+        );
+        assert_eq!(
+            failure(b"plain notes\nsecond line\n", unrecognized()),
+            OpenFailure::NotArchive {
+                content: Some("a text file")
+            }
+        );
+        assert_eq!(
+            failure(&[0, 1, 2, 3, 0xfe, 0x80, 0x90], unrecognized()),
+            OpenFailure::NotArchive { content: None }
+        );
+        assert_eq!(
+            failure(b"7z\xbc\xaf\x27\x1c\0\x04rest", unrecognized()),
+            OpenFailure::UnsupportedFormat { format: "7-Zip" }
+        );
+        assert_eq!(
+            failure(b"Rar!\x1a\x07\x01\0", unrecognized()),
+            OpenFailure::UnsupportedFormat { format: "RAR" }
+        );
+        let mut tar = vec![0; 512];
+        tar[..9].copy_from_slice(b"notes.txt");
+        tar[257..262].copy_from_slice(b"ustar");
+        assert_eq!(
+            failure(&tar, unrecognized()),
+            OpenFailure::UnsupportedFormat { format: "tar" }
+        );
+    }
+
+    #[test]
+    fn a_zip_without_its_end_is_incomplete_and_with_it_damaged() {
+        let local = b"PK\x03\x04\x14\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\x01\0\0\0a";
+        let missing_end = ArchiveError::Unsupported(
+            "requires a ZIP EOCD ending at EOF; trailing data is not supported".into(),
+        );
+        assert_eq!(failure(local, missing_end), OpenFailure::Incomplete);
+
+        let mut damaged = local.to_vec();
+        damaged.extend_from_slice(b"PK\x05\x06\0\0\0\0\x01\0\x01\0\x2e\0\0\0\xff\xff\0\0\0\0");
+        let error = ArchiveError::InvalidArchive("central directory offset is out of range".into());
+        assert_eq!(
+            failure(&damaged, error),
+            OpenFailure::Damaged {
+                problem: "central directory offset is out of range".into()
+            }
+        );
+    }
+
+    #[test]
+    fn each_case_has_its_own_exit_code_and_actions() {
+        let cases = [
+            OpenFailure::Empty,
+            OpenFailure::NotArchive {
+                content: Some("a PDF document"),
+            },
+            OpenFailure::UnsupportedFormat { format: "RAR" },
+            OpenFailure::Incomplete,
+            OpenFailure::Damaged {
+                problem: "x".into(),
+            },
+        ];
+        let codes: Vec<_> = cases.iter().map(OpenFailure::exit_code).collect();
+        assert_eq!(codes, [5, 6, 7, 8, 9]);
+        let scan: Vec<_> = cases.iter().map(OpenFailure::can_scan).collect();
+        assert_eq!(scan, [false, false, false, true, true]);
+        let elsewhere: Vec<_> = cases.iter().map(OpenFailure::type_example).collect();
+        assert_eq!(
+            elsewhere,
+            [None, Some("document.pdf"), Some("archive.rar"), None, None]
+        );
+        // Programs and installers are never handed to an application.
+        for content in ["a Windows program", "a Linux program", "a macOS program"] {
+            let program = OpenFailure::NotArchive {
+                content: Some(content),
+            };
+            assert_eq!(program.type_example(), None, "{content}");
+            assert!(!program.explanation().contains("application"));
+        }
+        for format in ["XAR", "RPM", "ar", "ISO disk image"] {
+            assert_eq!(
+                OpenFailure::UnsupportedFormat { format }.type_example(),
+                None,
+                "{format}"
+            );
+        }
+        for case in &cases {
+            let summary = case.summary("file.bin");
+            assert!(summary.contains("“file.bin”"), "{summary}");
+            assert!(!summary.contains("(null)"));
+            assert!(!case.explanation().is_empty());
+        }
+    }
+
+    #[test]
+    fn a_missing_file_is_unreadable_in_plain_words() {
+        let error = ArchiveError::Io("No such file or directory (os error 2)".into());
+        let diagnosis = diagnose_open(Path::new("/nonexistent/arcforge.zip"), &error);
+        assert_eq!(
+            diagnosis.failure,
+            OpenFailure::Unreadable {
+                reason: "No such file or directory (os error 2)".into()
+            }
+        );
+        assert!(diagnosis.technical.contains("archive I/O failed"));
+    }
+}

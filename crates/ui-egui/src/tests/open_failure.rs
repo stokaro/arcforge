@@ -1,0 +1,320 @@
+//! A file that does not open says why and offers only what can work (#150).
+
+use std::time::{Duration, Instant};
+
+use super::*;
+use crate::open_failure::{FailureAction, Pending};
+
+/// A desktop that only records what it was asked to show.
+#[derive(Default)]
+struct Shown(std::sync::Mutex<Vec<PathBuf>>);
+
+impl crate::Desktop for Shown {
+    fn reveal(&self, path: &Path) -> Result<(), String> {
+        self.0.lock().unwrap().push(path.to_owned());
+        Ok(())
+    }
+
+    fn system(&self) -> String {
+        "TestOS".into()
+    }
+
+    fn trash(&self, _: Option<raw_window_handle::RawWindowHandle>) -> crate::TrashFile {
+        Box::new(|_| Err("no Trash in tests".into()))
+    }
+}
+
+/// Application lists that record which type was asked and what opened.
+#[derive(Default)]
+struct Apps {
+    asked: std::sync::Mutex<Vec<String>>,
+    opened: std::sync::Mutex<Vec<(PathBuf, String, String)>>,
+}
+
+impl crate::Applications for Apps {
+    fn list(&self, name: &str) -> Result<Vec<crate::Application>, String> {
+        self.asked.lock().unwrap().push(name.to_owned());
+        // ArcForge registered as the default, as it may be for ZIP files.
+        Ok(vec![
+            crate::Application {
+                id: "arcforge".into(),
+                name: "ArcForge".into(),
+                default: true,
+            },
+            crate::Application {
+                id: "viewer".into(),
+                name: "Viewer".into(),
+                default: false,
+            },
+        ])
+    }
+
+    fn open(
+        &self,
+        path: &Path,
+        listed_for: &str,
+        application: &crate::Application,
+    ) -> Result<(), String> {
+        self.opened.lock().unwrap().push((
+            path.to_owned(),
+            listed_for.to_owned(),
+            application.id.clone(),
+        ));
+        Ok(())
+    }
+
+    fn chooser(&self, _: Option<raw_window_handle::RawWindowHandle>) -> Option<crate::Chooser> {
+        None
+    }
+}
+
+/// Open `bytes` as fixture.zip and return the alert it asks, if any.
+fn failed_open(
+    bytes: &[u8],
+    desktop: Option<Arc<Shown>>,
+    context: &egui::Context,
+) -> (Fixture, ArchiveWorkspace, Option<crate::NativeAlert>) {
+    failed_open_with(bytes, desktop, Some(Arc::new(Apps::default())), context)
+}
+
+fn failed_open_with(
+    bytes: &[u8],
+    desktop: Option<Arc<Shown>>,
+    applications: Option<Arc<Apps>>,
+    context: &egui::Context,
+) -> (Fixture, ArchiveWorkspace, Option<crate::NativeAlert>) {
+    let fixture = Fixture::new(b"entry.txt");
+    fs::write(&fixture.path, bytes).unwrap();
+    let mut workspace = ArchiveWorkspace::default();
+    if let Some(desktop) = desktop {
+        workspace.set_desktop(desktop);
+    }
+    if let Some(applications) = applications {
+        workspace.set_applications(applications);
+    }
+    workspace.open(fixture.path.clone(), context);
+    finish_job(&mut workspace);
+    let alert = workspace.open_failure_alert();
+    (fixture, workspace, alert)
+}
+
+fn labels(alert: &crate::NativeAlert) -> Vec<&'static str> {
+    alert.actions.iter().map(|action| action.label).collect()
+}
+
+/// The fixture ZIP cut off before its central directory.
+fn incomplete() -> Vec<u8> {
+    let bytes = stored_zip_entries(&[(b"a.txt", b"first"), (b"b.txt", b"second")]);
+    let directory = bytes
+        .windows(4)
+        .position(|window| window == b"PK\x01\x02")
+        .unwrap();
+    bytes[..directory].to_vec()
+}
+
+#[test]
+fn each_case_offers_only_the_actions_that_can_work() {
+    let context = egui::Context::default();
+    let desktop = || Some(Arc::new(Shown::default()));
+    let reveal = FailureAction::Reveal.label();
+
+    let (_fixture, workspace, alert) = failed_open(&incomplete(), desktop(), &context);
+    let alert = alert.expect("an alert");
+    assert_eq!(alert.question, "“fixture.zip” is incomplete.");
+    assert_eq!(labels(&alert), [FailureAction::ScanEntries.label(), reveal]);
+    assert!(!alert.loses_data);
+    assert!(
+        alert
+            .details
+            .as_deref()
+            .is_some_and(|text| !text.is_empty())
+    );
+    assert!(workspace.document.is_none());
+    assert_eq!(workspace.status, alert.question);
+    assert!(
+        workspace
+            .error
+            .as_deref()
+            .is_some_and(|error| error.contains("Technical detail: "))
+    );
+
+    let (_fixture, _, alert) = failed_open(b"%PDF-1.7\n%...", desktop(), &context);
+    let alert = alert.unwrap();
+    assert_eq!(
+        alert.question,
+        "“fixture.zip” is a PDF document, not an archive."
+    );
+    assert_eq!(
+        labels(&alert),
+        [FailureAction::OpenInDefaultApp.label(), reveal]
+    );
+
+    let (_fixture, _, alert) = failed_open(b"Rar!\x1a\x07\x01\x00more", desktop(), &context);
+    let alert = alert.unwrap();
+    assert_eq!(
+        alert.question,
+        "“fixture.zip” is a RAR archive, which ArcForge cannot open yet."
+    );
+    assert_eq!(
+        labels(&alert),
+        [FailureAction::OpenInDefaultApp.label(), reveal]
+    );
+
+    let (_fixture, _, alert) = failed_open(b"", desktop(), &context);
+    let alert = alert.unwrap();
+    assert_eq!(alert.question, "“fixture.zip” is empty.");
+    assert_eq!(labels(&alert), [reveal]);
+
+    // A program is never handed to an application from here.
+    let (_fixture, _, alert) = failed_open(b"MZ\x90\x00program", desktop(), &context);
+    let alert = alert.unwrap();
+    assert_eq!(
+        alert.question,
+        "“fixture.zip” is a Windows program, not an archive."
+    );
+    assert_eq!(labels(&alert), [reveal]);
+    assert!(!alert.detail.contains("application"), "{}", alert.detail);
+
+    // Without the platform's application lists the file cannot be opened
+    // by its content, so Open in Default App is left out.
+    let (_fixture, _, alert) = failed_open_with(b"%PDF-1.7\n%...", desktop(), None, &context);
+    assert_eq!(labels(&alert.unwrap()), [reveal]);
+
+    // Nothing to offer without a file manager: the window says why, with
+    // no alert that has only Cancel.
+    let (_fixture, workspace, alert) = failed_open(b"", None, &context);
+    assert!(alert.is_none());
+    assert_eq!(workspace.status, "“fixture.zip” is empty.");
+}
+
+#[test]
+fn scan_for_entries_opens_a_read_only_recovered_listing() {
+    let context = egui::Context::default();
+    let (fixture, mut workspace, _) = failed_open(&incomplete(), None, &context);
+    let before = fs::read(&fixture.path).unwrap();
+    let Some(Pending::Ask(failed)) = workspace.open_failure.take() else {
+        panic!("the scan is offered");
+    };
+    workspace.answer_open_failure(&failed, Some(FailureAction::ScanEntries), &context);
+    finish_job(&mut workspace);
+
+    let document = workspace.document.as_ref().expect("recovered entries");
+    assert_eq!(document.snapshot.entries.len(), 2);
+    assert_eq!(document.snapshot.capabilities().format.id, "zip-recovered");
+    assert!(
+        workspace
+            .status
+            .starts_with("2 entries recovered from “fixture.zip”")
+    );
+    assert!(
+        workspace
+            .error
+            .as_deref()
+            .is_some_and(|error| error.contains("recovered from local headers"))
+    );
+    let state = workspace.toolbar_state();
+    assert!(state.can_extract_all, "recovered entries can be extracted");
+    assert!(
+        !state.can_delete && !state.can_rename && !state.can_save_as,
+        "and nothing else"
+    );
+    assert_eq!(
+        fs::read(&fixture.path).unwrap(),
+        before,
+        "the scan only reads"
+    );
+}
+
+#[test]
+fn a_scan_answered_after_another_archive_opened_leaves_that_archive_alone() {
+    let context = egui::Context::default();
+    let (broken, mut workspace, _) = failed_open(&incomplete(), None, &context);
+    let Some(Pending::Ask(failed)) = workspace.open_failure.take() else {
+        panic!("the scan is offered");
+    };
+    // The alert is still up when another archive is opened, from Finder for
+    // example, and gets staged edits.
+    let other = Fixture::new(b"entry.txt");
+    workspace.open(other.path.clone(), &context);
+    finish_job(&mut workspace);
+    assert!(workspace.document.is_some());
+    let generation = workspace.generation;
+
+    workspace.answer_open_failure(&failed, Some(FailureAction::ScanEntries), &context);
+    let document = workspace
+        .document
+        .as_ref()
+        .expect("the newer archive stays");
+    assert_eq!(document.snapshot.path(), other.path);
+    assert_eq!(workspace.generation, generation, "nothing new was opened");
+    assert_eq!(
+        workspace.status,
+        "“fixture.zip” was not scanned: another archive was opened."
+    );
+    drop(broken);
+
+    // A failure not yet shown is dropped when another archive opens.
+    let (_broken, mut workspace, _) = failed_open(&incomplete(), None, &context);
+    assert!(matches!(workspace.open_failure, Some(Pending::Ask(_))));
+    workspace.open(other.path.clone(), &context);
+    assert!(workspace.open_failure.is_none());
+}
+
+#[test]
+fn open_in_default_app_goes_by_content_not_by_the_name() {
+    let context = egui::Context::default();
+    let applications = Arc::new(Apps::default());
+    let (fixture, mut workspace, _) = failed_open_with(
+        b"%PDF-1.7\n%...",
+        None,
+        Some(applications.clone()),
+        &context,
+    );
+    let Some(Pending::Ask(failed)) = workspace.open_failure.take() else {
+        panic!("Open in Default App is offered");
+    };
+    workspace.answer_open_failure(&failed, Some(FailureAction::OpenInDefaultApp), &context);
+    let deadline = Instant::now() + Duration::from_secs(5);
+    while applications.opened.lock().unwrap().is_empty() {
+        assert!(Instant::now() < deadline, "nothing was opened");
+        std::thread::sleep(Duration::from_millis(2));
+    }
+    // The PDF application, found for "document.pdf", opens fixture.zip;
+    // ArcForge, the default for the name, is passed over.
+    assert_eq!(
+        *applications.opened.lock().unwrap(),
+        [(
+            fixture.path.clone(),
+            "document.pdf".to_owned(),
+            "viewer".to_owned()
+        )]
+    );
+    assert!(
+        !applications
+            .asked
+            .lock()
+            .unwrap()
+            .iter()
+            .any(|name| name.ends_with(".zip"))
+    );
+}
+
+#[test]
+fn show_in_the_file_manager_reveals_the_file() {
+    let context = egui::Context::default();
+    let desktop = Arc::new(Shown::default());
+    let (fixture, mut workspace, _) = failed_open(b"", Some(desktop.clone()), &context);
+    let Some(Pending::Ask(failed)) = workspace.open_failure.take() else {
+        panic!("Show is offered");
+    };
+    workspace.answer_open_failure(&failed, Some(FailureAction::Reveal), &context);
+    let deadline = Instant::now() + Duration::from_secs(5);
+    while desktop.0.lock().unwrap().is_empty() {
+        assert!(Instant::now() < deadline, "the file was not shown");
+        std::thread::sleep(Duration::from_millis(2));
+    }
+    assert_eq!(
+        *desktop.0.lock().unwrap(),
+        std::slice::from_ref(&fixture.path)
+    );
+}

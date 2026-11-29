@@ -60,7 +60,7 @@ pub(super) struct ReviewView {
 
 #[derive(Clone, Debug)]
 pub(super) enum PlacementAction {
-    OpenFile(EntryId),
+    OpenFile(EntryId, super::open_file::OpenTarget),
     Extract {
         scope: ExtractionScope,
         keep_name: bool,
@@ -476,7 +476,9 @@ impl ArchiveWorkspace {
             self.filename_review.resume_placement = false;
             if let Some(action) = self.filename_review.placement.take() {
                 match action {
-                    PlacementAction::OpenFile(entry) => self.open_file(entry, context),
+                    PlacementAction::OpenFile(entry, target) => {
+                        self.open_file_in(entry, target, context)
+                    }
                     PlacementAction::Extract { scope, keep_name } => {
                         self.native_picker_request =
                             Some(NativePickerPurpose::ExtractionParent { scope, keep_name });
@@ -490,7 +492,7 @@ impl ArchiveWorkspace {
                 return;
             };
             let (selection, all) = match &self.filename_review.placement {
-                Some(PlacementAction::OpenFile(id)) => (
+                Some(PlacementAction::OpenFile(id, _)) => (
                     FilenameSelection {
                         ids: BTreeSet::from([*id]),
                         folders: BTreeSet::new(),
