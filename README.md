@@ -66,7 +66,7 @@ Browse an archive like a folder, preview its contents, extract selected items, e
 - Additional view modes, expanded previews, and multiple windows.
 - Add, move and replace entries, and save changes in place.
 - External-editor round trips and explicit handling of nested archive changes.
-- Conflict choices for extraction into an existing folder in the desktop app, ZIP64 writing; 7z, TAR and compressed streams, plus verified providers for RAR and additional formats.
+- ZIP64 writing; 7z, TAR and compressed streams, plus verified providers for RAR and additional formats.
 - Encryption, split-volume handling, presets, filters, conflict resolution, and independent batch jobs.
 - Further desktop and CLI operations through the shared Rust core.
 - Platform integrations and automated build, package, and release workflows.
