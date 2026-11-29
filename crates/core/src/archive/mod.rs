@@ -168,15 +168,35 @@ impl ArchiveSnapshot {
     }
 }
 
+/// How a verified archive becomes visible at its destination path.
+#[derive(Clone, Copy, Debug, Default, Eq, PartialEq, Serialize)]
+#[serde(rename_all = "snake_case")]
+pub enum Publication {
+    /// Create a filename that does not exist yet. An existing object fails.
+    #[default]
+    NewFile,
+    /// Atomically replace the archive this snapshot was opened from.
+    ReplaceSource,
+    /// Atomically replace an existing regular file after an explicit overwrite
+    /// decision, such as a native Save panel's replace confirmation.
+    ReplaceExisting,
+}
+
 #[derive(Clone, Debug, Serialize)]
 pub struct EditReport {
     pub destination: String,
+    /// The committed publication. `ReplaceExisting` naming the opened source is
+    /// reported as `ReplaceSource`.
+    pub publication: Publication,
     pub entries_removed: usize,
     pub entries_renamed: usize,
     pub entries_converted: usize,
     pub entries_retained: usize,
     pub bytes_written: u64,
     pub retained_crc32_verified: bool,
+    /// Problems observed after the commit point. The new archive is published;
+    /// these never mean the previous file was restored.
+    pub post_commit_warnings: Vec<String>,
 }
 
 #[derive(Debug)]
@@ -334,6 +354,18 @@ pub enum ArchiveError {
     InvalidDestination(String),
     DestinationExists(String),
     DestinationChanged,
+    /// The existing destination cannot be replaced by this user, for example a
+    /// read-only, locked, in-use or foreign-owned file.
+    DestinationNotWritable {
+        path: String,
+        reason: String,
+    },
+    /// A fully verified output could not be published. The destination and
+    /// source were not replaced; the verified archive remains at `recovery_path`.
+    SaveNotPublished {
+        reason: String,
+        recovery_path: String,
+    },
 }
 
 impl fmt::Display for ArchiveError {
@@ -380,6 +412,16 @@ impl fmt::Display for ArchiveError {
                 write!(f, "destination already exists: {path:?}")
             }
             Self::DestinationChanged => f.write_str("destination changed during the operation"),
+            Self::DestinationNotWritable { path, reason } => {
+                write!(f, "cannot replace {path:?}: {reason}")
+            }
+            Self::SaveNotPublished {
+                reason,
+                recovery_path,
+            } => write!(
+                f,
+                "the verified archive was not published ({reason}); it was kept at {recovery_path:?}"
+            ),
         }
     }
 }

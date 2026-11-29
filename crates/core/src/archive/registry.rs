@@ -12,8 +12,8 @@ use std::time::{Instant, SystemTime, UNIX_EPOCH};
 use super::{
     ArchiveCapabilities, ArchiveCapability, ArchiveEdits, ArchiveEntry, ArchiveError,
     ArchiveLimits, ArchiveSnapshot, CancellationToken, CommentChoice, EditReport, EntryId,
-    EntryPreview, FilenamePolicy, ProviderDescriptor, Renames, SavedArchive, StreamLimits,
-    StreamProgress, StreamTotals, StreamedEntry, Utf8Conversions, Utf8EntryMetadata,
+    EntryPreview, FilenamePolicy, ProviderDescriptor, Publication, Renames, SavedArchive,
+    StreamLimits, StreamProgress, StreamTotals, StreamedEntry, Utf8Conversions, Utf8EntryMetadata,
 };
 
 const PROBE_BYTES: usize = 512;
@@ -176,13 +176,18 @@ pub trait ArchiveSession: fmt::Debug + Send + Sync {
         Err(unavailable(ArchiveCapability::ConvertFilenames))
     }
 
-    /// Verify the proposed copy before publication. Successful return is the
-    /// commit point for the caller, including when cancellation arrives late.
+    /// Verify the proposed archive before publishing it at `destination`.
+    /// `NewFile` requires a vacant name. The replacing publications require
+    /// `ReplaceArchive` and must never delete the old file to make room.
+    /// Successful return is the commit point for the caller, including when
+    /// cancellation arrives late. `SaveNotPublished` means neither the source
+    /// nor the destination was replaced.
     fn save_copy(
         &self,
         _policy: &FilenamePolicy,
         _edits: ArchiveEdits<'_>,
         _destination: &Path,
+        _publication: Publication,
         _limits: &StreamLimits,
         _cancel: &CancellationToken,
     ) -> Result<WrittenArchive, ArchiveError> {
@@ -447,6 +452,17 @@ pub fn begin_stream<'a>(
         .begin_stream(&snapshot.policy, limits, cancel)
 }
 
+/// Where a verified edited archive is published.
+#[derive(Clone, Copy, Debug)]
+pub enum SaveTarget<'a> {
+    /// Save As to a filename that must not exist yet.
+    NewFile(&'a Path),
+    /// Save over the archive this snapshot was opened from.
+    ReplaceSource,
+    /// Save As over an existing file the user explicitly chose to replace.
+    ReplaceExisting(&'a Path),
+}
+
 pub fn save_archive_copy(
     snapshot: &ArchiveSnapshot,
     edits: ArchiveEdits<'_>,
@@ -454,8 +470,35 @@ pub fn save_archive_copy(
     limits: &StreamLimits,
     cancel: &CancellationToken,
 ) -> Result<SavedArchive, ArchiveError> {
+    save_archive(
+        snapshot,
+        edits,
+        SaveTarget::NewFile(destination),
+        limits,
+        cancel,
+    )
+}
+
+/// Write, verify and publish staged edits through the provider transaction.
+/// A returned error before publication leaves the source and any existing
+/// destination unchanged; see `ArchiveSession::save_copy`.
+pub fn save_archive(
+    snapshot: &ArchiveSnapshot,
+    edits: ArchiveEdits<'_>,
+    target: SaveTarget<'_>,
+    limits: &StreamLimits,
+    cancel: &CancellationToken,
+) -> Result<SavedArchive, ArchiveError> {
     cancel.check()?;
     snapshot.require(ArchiveCapability::SaveCopy)?;
+    let (destination, publication) = match target {
+        SaveTarget::NewFile(path) => (path, Publication::NewFile),
+        SaveTarget::ReplaceSource => (snapshot.path(), Publication::ReplaceSource),
+        SaveTarget::ReplaceExisting(path) => (path, Publication::ReplaceExisting),
+    };
+    if publication != Publication::NewFile {
+        snapshot.require(ArchiveCapability::ReplaceArchive)?;
+    }
     if !edits.removed.is_empty() {
         snapshot.require(ArchiveCapability::Delete)?;
     }
@@ -469,7 +512,7 @@ pub fn save_archive_copy(
     let id = snapshot_id()?;
     if destination.as_os_str().is_empty() {
         return Err(ArchiveError::InvalidDestination(
-            "choose a new archive filename under an existing parent".into(),
+            "choose an archive filename under an existing parent".into(),
         ));
     }
     let destination = if destination.is_absolute() {
@@ -477,10 +520,14 @@ pub fn save_archive_copy(
     } else {
         std::env::current_dir()?.join(destination)
     };
-    let saved =
-        snapshot
-            .session
-            .save_copy(&snapshot.policy, edits, &destination, limits, cancel)?;
+    let saved = snapshot.session.save_copy(
+        &snapshot.policy,
+        edits,
+        &destination,
+        publication,
+        limits,
+        cancel,
+    )?;
     Ok(SavedArchive {
         report: saved.report,
         snapshot: ArchiveSnapshot::from_parts(

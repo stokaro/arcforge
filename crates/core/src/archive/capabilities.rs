@@ -18,6 +18,8 @@ pub enum ArchiveCapability {
     ReinterpretNames,
     ConvertFilenames,
     SaveCopy,
+    /// Publish verified edits over the opened source or a confirmed existing file.
+    ReplaceArchive,
 }
 
 impl ArchiveCapability {
@@ -34,6 +36,7 @@ impl ArchiveCapability {
             Self::ReinterpretNames => "reinterpret_names",
             Self::ConvertFilenames => "convert_filenames",
             Self::SaveCopy => "save_copy",
+            Self::ReplaceArchive => "replace_archive",
         }
     }
 }
@@ -50,7 +53,8 @@ pub struct FormatCapabilities {
     pub extraction_compression: Vec<String>,
     pub encrypted_content: bool,
     pub multi_disk: bool,
-    /// Source creation or in-place modification is separate from Save Copy.
+    /// Creating new archives from disk inputs. Save Copy and verified
+    /// replacement of an edited archive are separate operations.
     pub write: bool,
 }
 
@@ -110,6 +114,7 @@ impl ArchiveCapabilities {
                                     ArchiveCapability::Delete
                                         | ArchiveCapability::Rename
                                         | ArchiveCapability::ConvertFilenames
+                                        | ArchiveCapability::ReplaceArchive
                                 ))
                     }),
             );

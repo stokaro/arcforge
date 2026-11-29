@@ -645,6 +645,8 @@ fn scene_metadata(
             value["discard_prompt"] = json!(edit.discard_prompt);
             value["native_picker_pending"] = json!(edit.picker_pending);
             value["workspace_error"] = json!(edit.error);
+            value["workspace_status"] = json!(edit.status);
+            value["source_changed"] = json!(edit.source_changed);
         }
         ReadyScene::Filename(filename) => {
             value["archive_open"] = json!(true);

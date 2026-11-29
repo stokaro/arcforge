@@ -12,6 +12,10 @@ mod stream;
 pub(super) use rewrite::rewrite_edits_for_test as save_edits_with_publish_hook;
 #[cfg(test)]
 pub(super) use rewrite::rewrite_for_test as save_with_publish_hook;
+#[cfg(test)]
+pub(super) use rewrite::{
+    fail_next_replace, rewrite_publication_for_test as save_publication_with_hook,
+};
 
 use std::collections::BTreeMap;
 use std::fmt::Write as _;
@@ -31,8 +35,8 @@ use super::{
     ArchiveCapability, ArchiveContents, ArchiveEdits, ArchiveEntry, ArchiveError, ArchiveLimits,
     ArchiveSession, ArchiveStream, CancellationToken, CommentChoice, EntryAccess, EntryId,
     EntryKind, EntryPreview, FilenameChoice, FilenamePolicy, FormatCapabilities,
-    HeaderNameEvidence, NameState, OpenedArchive, ProviderDescriptor, ProviderSource, StreamLimits,
-    Utf8EntryMetadata, WrittenArchive, resolve_names,
+    HeaderNameEvidence, NameState, OpenedArchive, ProviderDescriptor, ProviderSource, Publication,
+    StreamLimits, Utf8EntryMetadata, WrittenArchive, resolve_names,
 };
 use headers::{
     CentralRecord, Footer, LocalRecord, checked_end, invalid, preflight, read_central, read_local,
@@ -46,6 +50,7 @@ const EDITING: &[ArchiveCapability] = &[
     ArchiveCapability::Rename,
     ArchiveCapability::ConvertFilenames,
     ArchiveCapability::SaveCopy,
+    ArchiveCapability::ReplaceArchive,
 ];
 
 pub(super) struct ZipProvider;
@@ -511,6 +516,7 @@ impl ArchiveSession for SourceState {
         policy: &FilenamePolicy,
         edits: ArchiveEdits<'_>,
         destination: &Path,
+        publication: Publication,
         limits: &StreamLimits,
         cancel: &CancellationToken,
     ) -> Result<WrittenArchive, ArchiveError> {
@@ -519,6 +525,7 @@ impl ArchiveSession for SourceState {
             policy,
             edits,
             destination,
+            publication,
             limits,
             cancel,
             #[cfg(test)]

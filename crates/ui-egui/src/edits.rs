@@ -7,7 +7,7 @@ use arcforge_core::archive::{
     Utf8Conversions,
 };
 
-use super::jobs::{PreparedDocument, Task, ViewMode, ViewRow};
+use super::jobs::{PreparedDocument, SaveDestination, Task, ViewMode, ViewRow};
 use super::{ArchiveWorkspace, NativePickerPurpose, RowKey, archive_label};
 
 pub(super) const DISCARD_MODAL_ID: &str = "discard-staged-edits";
@@ -293,6 +293,26 @@ impl EditHistory {
     }
 }
 
+/// One status line naming every change kind in the committed save.
+fn saved_status(name: &str, report: &EditReport) -> String {
+    let mut status = format!("Saved {name}");
+    for (count, singular, plural) in [
+        (
+            report.entries_converted,
+            "UTF-8 conversion",
+            "UTF-8 conversions",
+        ),
+        (report.entries_renamed, "renamed", "renamed"),
+        (report.entries_removed, "removed", "removed"),
+    ] {
+        if count != 0 {
+            let label = if count == 1 { singular } else { plural };
+            status.push_str(&format!(" · {count} {label}"));
+        }
+    }
+    status
+}
+
 pub(super) enum DiscardAction {
     Open(PathBuf),
     CloseArchive,
@@ -418,8 +438,29 @@ impl ArchiveWorkspace {
         }
     }
 
+    /// Save over the opened archive, or ask for a new name when the provider
+    /// can only write copies.
+    pub(super) fn save(&mut self, context: &egui::Context) {
+        let state = self.toolbar_state();
+        if state.can_save {
+            self.start_save(SaveDestination::ReplaceSource, context);
+        } else if state.can_save_as {
+            self.request_save_as();
+        }
+    }
+
+    /// Start Save As with a path returned by the native Save panel.
     pub(super) fn start_save_as(&mut self, destination: PathBuf, context: &egui::Context) {
-        if !self.toolbar_state().can_save_as {
+        self.start_save(SaveDestination::Chosen(destination), context);
+    }
+
+    pub(super) fn start_save(&mut self, destination: SaveDestination, context: &egui::Context) {
+        let state = self.toolbar_state();
+        let allowed = match destination {
+            SaveDestination::ReplaceSource => state.can_save,
+            SaveDestination::Chosen(_) | SaveDestination::NewFile(_) => state.can_save_as,
+        };
+        if !allowed {
             return;
         }
         let Some(document) = self.document.clone() else {
@@ -428,17 +469,33 @@ impl ArchiveWorkspace {
         if !self.next_generation() {
             return;
         }
+        let status = if destination == SaveDestination::ReplaceSource {
+            "Writing, verifying and replacing the archive…"
+        } else {
+            "Writing and verifying the ZIP…"
+        };
         self.submit(
             Task::Save {
                 document,
                 destination,
             },
             true,
-            "Writing and verifying ZIP copy…",
+            status,
             context,
         );
         if self.current.is_some() {
             self.saving = Some(false);
+        }
+    }
+
+    /// Open the current document's file again. Staged edits ask first.
+    pub(super) fn reopen(&mut self, context: &egui::Context) {
+        if let Some(path) = self
+            .document
+            .as_ref()
+            .map(|document| document.snapshot.path().to_path_buf())
+        {
+            self.open(path, context);
         }
     }
 
@@ -512,28 +569,13 @@ impl ArchiveWorkspace {
                 self.clear_preview();
                 self.extraction = super::ExtractionDialog::default();
                 self.install_document(document, rows, String::new(), ViewMode::Outline);
-                self.status = if report.entries_converted != 0 {
-                    format!(
-                        "Saved {name} · {} UTF-8 conversions · {} renamed · {} removed",
-                        report.entries_converted, report.entries_renamed, report.entries_removed
-                    )
-                } else if report.entries_renamed == 0 {
-                    format!("Saved {name} · {} removed", report.entries_removed)
-                } else if report.entries_removed == 0 {
-                    format!("Saved {name} · {} renamed", report.entries_renamed)
-                } else {
-                    format!(
-                        "Saved {name} · {} renamed · {} removed",
-                        report.entries_renamed, report.entries_removed
-                    )
-                };
+                self.status = saved_status(&name, &report);
+                self.error = (!report.post_commit_warnings.is_empty())
+                    .then(|| report.post_commit_warnings.join(" "));
             }
             Err(error) => {
-                self.status = format!(
-                    "ZIP copy saved to {}",
-                    super::bounded_display(&report.destination)
-                );
-                self.error = Some(format!("Could not display the saved copy: {error}"));
+                self.status = format!("Saved {}", super::bounded_display(&report.destination));
+                self.error = Some(format!("Could not display the saved archive: {error}"));
             }
         }
     }

@@ -8,7 +8,7 @@ use std::path::Path;
 
 mod filename_workflow;
 
-use super::edits::DISCARD_MODAL_ID;
+use super::edits::{DISCARD_MODAL_ID, DiscardAction};
 use super::{
     ArchiveWorkspace, EntryId, FilenameEncoding, ListingFormat, ListingScope, NameCandidateId,
     NameProvenance, NameState, NativePickerPurpose, ViewMode, WorkspaceCommand,
@@ -17,6 +17,9 @@ use super::{
 const REMOVED_ENTRY: &str = "Photos/Color-study.png";
 const ORIGINAL_ENTRY: &str = "Documents/Guide.txt";
 const RENAMED_ENTRY: &str = "Documents/Handbook.txt";
+/// Copy of the demo archive that the in-place scenes replace.
+const IN_PLACE_FIXTURE: &str = "workspace-save.zip";
+const DEMO_FIXTURE: &str = "workspace-demo.zip";
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub enum Scene {
@@ -47,6 +50,8 @@ pub enum Scene {
     FilenameConversionSavePanel,
     FilenameConversionSaved,
     FilenameCollision,
+    SavedInPlace,
+    SourceChanged,
     Empty,
     #[cfg(target_os = "macos")]
     OpenPanel,
@@ -81,6 +86,8 @@ impl Scene {
         Self::FilenameConversionSavePanel,
         Self::FilenameConversionSaved,
         Self::FilenameCollision,
+        Self::SavedInPlace,
+        Self::SourceChanged,
         Self::Empty,
         #[cfg(target_os = "macos")]
         Self::OpenPanel,
@@ -115,6 +122,8 @@ impl Scene {
             Self::FilenameConversionSavePanel => "26-filename-conversion-save-panel",
             Self::FilenameConversionSaved => "27-filename-conversion-saved",
             Self::FilenameCollision => "28-filename-collision",
+            Self::SavedInPlace => "29-saved-in-place",
+            Self::SourceChanged => "30-source-changed",
             Self::Empty => "03-empty-window",
             #[cfg(target_os = "macos")]
             Self::OpenPanel => "04-open-panel",
@@ -173,6 +182,8 @@ pub struct ReadyEdit {
     pub discard_prompt: bool,
     pub picker_pending: bool,
     pub error: Option<String>,
+    pub status: String,
+    pub source_changed: bool,
 }
 
 #[derive(Clone, Debug, Eq, PartialEq)]
@@ -339,6 +350,9 @@ impl ArchiveWorkspace {
             Scene::RenameEditor | Scene::StagedRename => {
                 return self.prepare_rename_capture(scene, context);
             }
+            Scene::SavedInPlace | Scene::SourceChanged => {
+                return self.prepare_in_place_capture(scene, context, saved_copy);
+            }
             Scene::Cp850Fallback => {
                 return self.prepare_cp850_capture(
                     context,
@@ -358,6 +372,12 @@ impl ArchiveWorkspace {
         if scene.entry_name().is_empty() {
             if self.show_settings {
                 self.show_settings = false;
+                return Ok(None);
+            }
+            // The source-conflict scene leaves staged edits; choose Discard.
+            if matches!(self.discard, Some(DiscardAction::CloseArchive)) {
+                self.discard = None;
+                self.close_document();
                 return Ok(None);
             }
             if self.document.is_some() || self.initial_path.is_some() {
@@ -896,7 +916,12 @@ impl ArchiveWorkspace {
                 return Ok(None);
             }
             Scene::SaveCollision if self.error.is_none() => {
-                self.start_save_as(document.snapshot.path().to_path_buf(), context);
+                // A name that appeared after the Save panel returned is refused;
+                // the panel itself confirms names that already existed.
+                self.start_save(
+                    super::jobs::SaveDestination::NewFile(document.snapshot.path().to_path_buf()),
+                    context,
+                );
                 return Ok(None);
             }
             Scene::SavedCopy if !copy_open => {
@@ -948,7 +973,159 @@ impl ArchiveWorkspace {
             discard_prompt: self.discard.is_some(),
             picker_pending: self.native_picker_pending(),
             error: self.error.clone(),
+            status: self.status.clone(),
+            source_changed: self.source_changed,
         })))
+    }
+
+    /// Save over a copy of the demo archive, then show the conflict when
+    /// another application rewrites that file before the next Save.
+    fn prepare_in_place_capture(
+        &mut self,
+        scene: Scene,
+        context: &egui::Context,
+        saved_copy: &Path,
+    ) -> Result<Option<ReadyScene>, String> {
+        if self.current.is_some() {
+            return Ok(None);
+        }
+        let target = saved_copy.with_file_name(IN_PLACE_FIXTURE);
+        let document = match self.document.clone() {
+            Some(document) if document.snapshot.path() == target => document,
+            _ => {
+                if self.error.is_some() || self.source_changed {
+                    return Err(format!(
+                        "{}: could not open the in-place fixture: {:?}",
+                        scene.name(),
+                        self.error
+                    ));
+                }
+                match self.discard.take() {
+                    Some(DiscardAction::Open(path)) if path == target => {
+                        self.open_document(path, context)
+                    }
+                    Some(_) => return Err("in-place capture found an unexpected prompt".into()),
+                    None => self.open(target, context),
+                }
+                return Ok(None);
+            }
+        };
+        let contains = |name: &str| {
+            document
+                .snapshot
+                .entries
+                .iter()
+                .any(|entry| entry.name.display == name && document.entry(entry.id).is_some())
+        };
+        let in_snapshot = |name: &str| {
+            document
+                .snapshot
+                .entries
+                .iter()
+                .any(|entry| entry.name.display == name)
+        };
+        let dirty = document.edits.is_dirty();
+        match scene {
+            Scene::SavedInPlace if in_snapshot(REMOVED_ENTRY) => {
+                if self.error.is_some() || self.source_changed {
+                    return Err(format!("in-place save failed: {:?}", self.error));
+                }
+                if !dirty {
+                    if self.select_capture_entry(&document, REMOVED_ENTRY, context)? {
+                        self.dispatch_command(WorkspaceCommand::DeleteSelected, context);
+                    }
+                } else if contains(REMOVED_ENTRY) || document.edits.removed.len() != 1 {
+                    return Err("in-place capture staged an unexpected edit".into());
+                } else if !self.toolbar_state().can_save {
+                    return Err("Save is unavailable for the classic ZIP fixture".into());
+                } else {
+                    self.dispatch_command(WorkspaceCommand::Save, context);
+                    if self.native_picker_request.is_some() {
+                        return Err("Save asked for a destination instead of replacing".into());
+                    }
+                }
+                return Ok(None);
+            }
+            Scene::SavedInPlace => {
+                if dirty
+                    || self.source_changed
+                    || self.error.is_some()
+                    || !self.status.starts_with("Saved ")
+                {
+                    return Err("in-place save did not finish with a clean document".into());
+                }
+            }
+            Scene::SourceChanged if !self.source_changed => {
+                if self.error.is_some() || in_snapshot(REMOVED_ENTRY) {
+                    return Err("source conflict capture did not start from the saved file".into());
+                }
+                if !dirty {
+                    if self.select_capture_entry(&document, ORIGINAL_ENTRY, context)? {
+                        self.dispatch_command(WorkspaceCommand::DeleteSelected, context);
+                    }
+                    return Ok(None);
+                }
+                // Another application rewrites the file after ArcForge opened it.
+                let original = saved_copy.with_file_name(DEMO_FIXTURE);
+                std::fs::copy(&original, &target)
+                    .map_err(|error| format!("could not simulate the external change: {error}"))?;
+                self.dispatch_command(WorkspaceCommand::Save, context);
+                return Ok(None);
+            }
+            Scene::SourceChanged => {
+                if !dirty || document.edits.removed.len() != 1 || contains(ORIGINAL_ENTRY) {
+                    return Err("the source conflict discarded the staged deletion".into());
+                }
+                if self.toolbar_state().can_save || !self.toolbar_state().can_reopen {
+                    return Err(
+                        "the source conflict left Save enabled or Reopen unavailable".into(),
+                    );
+                }
+            }
+            _ => return Err("unexpected in-place capture scene".into()),
+        }
+        Ok(Some(ReadyScene::Editing(ReadyEdit {
+            snapshot_id: document.snapshot.id.clone(),
+            archive_name: super::archive_label(document.snapshot.path()),
+            visible_entry_count: document.totals.entries,
+            pending_deletions: document.edits.removed.len(),
+            pending_renames: document.renamed_count,
+            discard_prompt: self.discard.is_some(),
+            picker_pending: self.native_picker_pending(),
+            error: self.error.clone(),
+            status: self.status.clone(),
+            source_changed: self.source_changed,
+        })))
+    }
+
+    /// Select `name` in the Outline rows. `false` means its folders were
+    /// expanded and the rows are being rebuilt; try again on a later frame.
+    fn select_capture_entry(
+        &mut self,
+        document: &super::jobs::PreparedDocument,
+        name: &str,
+        context: &egui::Context,
+    ) -> Result<bool, String> {
+        let mut expanded = false;
+        for (offset, character) in name.char_indices() {
+            if character == '/' {
+                expanded |= self.expanded_folders.insert(name[..=offset].to_owned());
+            }
+        }
+        if expanded {
+            self.filter(context);
+            return Ok(false);
+        }
+        let row = self
+            .rows
+            .iter()
+            .position(|row| {
+                row.entry
+                    .is_some_and(|index| document.snapshot.entries[index].name.display == name)
+            })
+            .ok_or_else(|| format!("{name} is not visible in the contents table"))?;
+        self.select_row(row, egui::Modifiers::NONE);
+        Ok(true)
     }
 }
 

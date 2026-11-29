@@ -66,6 +66,22 @@ impl DestinationParent {
     }
 }
 
+impl DestinationParent {
+    /// Flush the parent directory after a rename or link so the new entry
+    /// survives power loss on Unix filesystems that honor directory fsync.
+    /// Windows offers no portable directory flush through std.
+    pub fn sync_parent(&self) -> std::io::Result<()> {
+        #[cfg(unix)]
+        {
+            self.parent.try_clone()?.into_std_file().sync_all()
+        }
+        #[cfg(not(unix))]
+        {
+            Ok(())
+        }
+    }
+}
+
 pub(super) fn directory_identity(directory: &Dir) -> Result<Handle, ArchiveError> {
     Ok(Handle::from_file(directory.try_clone()?.into_std_file())?)
 }

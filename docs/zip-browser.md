@@ -1,6 +1,6 @@
 # ZIP browsing, extraction, and staged editing
 
-ArcForge supports ZIP/ZIP64 browsing, reviewed filename interpretation, opt-in remembered choices, bounded previews, and extraction into a new directory. Classic ZIP also supports staged rename, deletion and explicit UTF-8 filename conversion with Undo, Redo and Save As. The [M1 epic](https://github.com/stokaro/arcforge/issues/1) and [filename-policy issue](https://github.com/stokaro/arcforge/issues/7) track the remaining work.
+ArcForge supports ZIP/ZIP64 browsing, reviewed filename interpretation, opt-in remembered choices, bounded previews, and extraction into a new directory. Classic ZIP also supports staged rename, deletion and explicit UTF-8 filename conversion with Undo, Redo, Save and Save As. The [M1 epic](https://github.com/stokaro/arcforge/issues/1) and [filename-policy issue](https://github.com/stokaro/arcforge/issues/7) track the remaining work.
 
 ## Desktop use
 
@@ -42,7 +42,9 @@ arcforge-cli preview archive.zip --entry 0 --json
 arcforge-cli extract archive.zip --output new-output --json
 arcforge-cli extract archive.zip --output selected-output --entry 0 --entry 3 --json
 arcforge-cli delete archive.zip --entry 1 --entry 2 --output edited.zip --json
+arcforge-cli delete archive.zip --entry 1 --in-place --json
 arcforge-cli rename archive.zip --folder Documents --name Manuals --output renamed.zip --json
+arcforge-cli rename archive.zip --entry 0 --name Notes.txt --output existing.zip --overwrite --json
 arcforge-cli list legacy.zip --filename-encoding cp866
 arcforge-cli list broken.zip --filename-encoding windows-1251 --filename-encoding-mode force
 arcforge-cli preview archive.zip --entry 0 --max-bytes 1048576
@@ -158,8 +160,9 @@ Cancellation/deadline checks run between bounded reads and metadata records; the
 The initial provider accepts single-disk canonical ZIP layout with a contiguous central directory/footer. SFX/prefixed archives, trailing data, multi-disk layouts, encrypted headers, and inconsistent structural metadata are unsupported. Unsupported compression/encryption may remain inspectable in a structurally valid directory; this does not enable preview. Extraction and staged editing have the separate format and resource limits below.
 
 <a id="staged-deletion-and-save-as"></a>
+<a id="staged-editing-and-save-as"></a>
 
-## Staged editing and Save As
+## Staged editing, Save and Save As
 
 Select one item and choose **Rename…** from its context menu, Edit on macOS, or Archive on Windows/Linux. **Return** on macOS and **F2** on Windows/Linux start the same inline editor. Enter accepts a basename in the same parent folder. Escape discards the typed name. Archive views, lookup, extraction and opening in the default app use staged names.
 
@@ -167,21 +170,31 @@ A folder rename updates the complete interpreted subtree, including entries hidd
 
 **Delete Selected** stages removal of the selected files or complete folders. Delete or Backspace works in the archive table. Through the CLI, pass explicit entry IDs for deletion, including each descendant of a removed folder. A folder operation uses one Undo/Redo step. Pending rename and deletion counts appear in the status bar. Opening another archive, closing the archive, or quitting asks before discarding staged changes.
 
-Choose **Save As…** and a new filename in the system file panel. A successful save opens the new copy with a fresh undo history. Error and cancellation before publication keep the edits in the original document. An existing filename, including any link to the original, is rejected. The CLI report includes the destination, changed and retained counts, byte length, and retained CRC status.
+Choose **Save** (Command-S on macOS, Ctrl+S on Windows and Linux) to replace the opened archive with the edited one. No panel appears. **Save As…** (Shift-Command-S, Ctrl+Shift+S) asks for a name in the system file panel. The system panel asks before it returns an existing name, so a confirmed name is replaced. A name that appears only after the panel closed is refused. After either save the workspace opens the saved archive with a fresh undo history. A failure or cancellation before the commit keeps the staged edits and leaves the source and the chosen file unchanged.
+
+When another application changes the archive after it was opened, Save refuses to overwrite it. The status bar says so and offers **Reopen**, which asks before it discards the staged edits. **Reopen Archive** in the File menu (macOS) or Archive menu (Windows, Linux) does the same.
+
+The CLI never replaces a file unless asked. `--output NEW.zip` requires a new name, `--output EXISTING.zip --overwrite` replaces that file, and `--in-place` replaces the opened archive. The JSON report includes `publication` (`new_file`, `replace_existing` or `replace_source`), the destination, changed and retained counts, byte length, retained CRC status and `post_commit_warnings`. Every save error carries `outcome`: `unchanged` when nothing was published, or `recoverable` when the verified output was kept beside the target after the final rename failed.
 
 The writer accepts single-volume classic ZIP with contiguous local records and a classic end record below 4 GiB. Retained records must be regular unencrypted Stored/Deflate files or empty directory records and use supported, position-independent extra fields. Compressed payloads, descriptors, unchanged local records, central metadata and archive comments retain their original bytes outside the fields required by the edit. A renamed record has a UTF-8 name and EFS flag in both headers, with obsolete Unicode Path extras removed. The rename requires entry comments that already have a compatible representation. Legacy comment bytes requiring conversion or a different valid Unicode Comment interpretation cause an explicit error. Central offsets and the archive footer are rebuilt.
 
 ZIP64, unfamiliar retained fields, ambiguous record extents, and totals above the streaming budgets report explicit errors. The verification limits are 1 GiB per retained entry, 4 GiB total decompressed data, and a five-minute cooperative deadline.
 
-The operation writes and flushes a private same-directory staging archive, reopens it, and verifies the length and CRC of every retained payload. It rechecks source identity, observed length/mtime and central-directory fingerprint, then publishes the verified file using an atomic exclusive hard link in the selected parent. The filesystem must support hard links. Pre-publication failures leave the requested filename vacant or preserve the existing object. A late cancel after publication reports success. Staging cleanup is best-effort, and process termination may leave a hidden `.arcforge-save-*` directory. The operation uses bounded reads and observes source changes without acquiring an exclusive source lock or flushing the parent directory for power-loss recovery.
+Every save writes and flushes a private staging archive in the target's directory, reopens it, and verifies the length and CRC of every retained payload. It then rechecks the source identity, observed length/mtime and central-directory fingerprint.
 
-In-place save, standalone creation, adding, moving, and replacing entries are planned.
+- A new file is published with an atomic exclusive hard link, so the filesystem must support hard links.
+- A replacement is published with one atomic rename over the target. The target is never deleted first. Before the commit ArcForge refuses a target that is not a regular file, a symbolic link, a file with more than one hard link, a read-only file or a file owned by another user, and a target whose identity, length or modification time changed after planning. The replacement keeps the target's permission bits. Extended attributes, ACLs, resource forks and the creation date are not copied.
+- The staged archive is flushed with `fsync` before the commit (`F_FULLFSYNC` on macOS, `FlushFileBuffers` on Windows). After the commit ArcForge flushes the parent directory on Linux and macOS, so the new name survives a power loss once Save reports success. A failure there is reported as a post-commit warning; the save itself succeeded. Windows offers no directory flush; there the rename's durability depends on the file system journal.
+
+A failure before the commit leaves the target unchanged and removes the staging directory. If the final rename fails, the verified archive stays in the hidden `.arcforge-save-*` directory and the error names its path. A late cancel after the commit reports success. Process termination may leave a staging directory. ArcForge does not lock the source, so these checks narrow the race with other applications but do not exclude it. On Windows the rename relies on the platform's replace semantics; a file that another process has open may refuse the rename, which keeps the verified output as above.
+
+Save As is not offered after a source change: the staged edits refer to bytes that may no longer exist. ZIP64 archives offer neither Save nor Save As. Standalone creation, adding, moving, and replacing entries are planned.
 
 ### Explicit UTF-8 filename conversion
 
 Choose **Convert Filenames to UTF-8…**, select the whole document or selected entries/folders, and review names, original comment bytes, decoded comments, original/proposed EFS flags and removed Unicode extras. Legacy entry comments need a separate explicit comment encoding; invalid/conflicting comment declarations need explicit raw-comment recovery. Filename fallback never silently supplies the comment codec.
 
-Confirming the preview stages one undoable representation change. A CP850 name may look identical before and after while its ZIP bytes change; that is a real dirty edit. Undo/Redo retains original entry IDs and unrelated edits. Resetting the reading policy does not discard a staged converted name/comment. Save As uses the existing native system panel and the same verified copy transaction. No-op already-consistent UTF-8 selections create no history item; the CLI refuses a save with no changes.
+Confirming the preview stages one undoable representation change. A CP850 name may look identical before and after while its ZIP bytes change; that is a real dirty edit. Undo/Redo retains original entry IDs and unrelated edits. Resetting the reading policy does not discard a staged converted name/comment. Save and Save As use the same verified transaction; Save As uses the native system panel. No-op already-consistent UTF-8 selections create no history item; the CLI refuses a save with no changes.
 
 ```sh
 arcforge-cli filename-preview legacy.zip --filename-encoding cp850 --json
@@ -189,6 +202,8 @@ arcforge-cli convert-filenames legacy.zip --filename-encoding cp850 \
   --comment-encoding cp850 --dry-run --json
 arcforge-cli convert-filenames legacy.zip --filename-encoding cp850 \
   --comment-encoding cp850 --metadata-revision REVISION --output utf8-copy.zip --json
+arcforge-cli convert-filenames legacy.zip --filename-encoding cp850 \
+  --comment-encoding cp850 --metadata-revision REVISION --in-place --json
 arcforge-cli convert-filenames mixed.zip --entry 3 --entry-encoding 3=cp866 \
   --comment-encoding cp866 --metadata-revision REVISION --output selected-copy.zip --json
 ```

@@ -41,6 +41,8 @@ const SCENES: &[(&str, Option<&str>)] = &[
     ("26-filename-conversion-save-panel", None),
     ("27-filename-conversion-saved", None),
     ("28-filename-collision", None),
+    ("29-saved-in-place", None),
+    ("30-source-changed", None),
     ("03-empty-window", None),
     #[cfg(target_os = "macos")]
     ("04-open-panel", None),
@@ -51,6 +53,8 @@ const NEIGHBOR_TEMP_DIRECTORY: &str = "arcforge-open-capture-neighbor";
 const NEIGHBOR_TEMP_CONTENTS: &[u8] = b"Outside the ArcForge session";
 const TEMPORARY_HANDBOOK: &str = "entry/Documents/Handbook.txt";
 const CP850_FIXTURE: &str = "workspace-cp850.zip";
+/// Copy of the demo archive that the in-place Save scenes replace.
+const IN_PLACE_FIXTURE: &str = "workspace-save.zip";
 
 pub(crate) fn run(root: &Path, options: &Options) -> Result<()> {
     let host = crate::package::host_target(root)?;
@@ -166,6 +170,13 @@ fn capture(
         "generator_sha256": file_sha256(&root.join("scripts/generate_ui_fixture.py"))?,
         "sha256": fixture_hash,
         "original_content": true,
+    });
+    let in_place_fixture = directory.join(IN_PLACE_FIXTURE);
+    fs::copy(&fixture, &in_place_fixture)?;
+    evidence["in_place_fixture"] = json!({
+        "file": IN_PLACE_FIXTURE,
+        "copied_from": "workspace-demo.zip",
+        "sha256": file_sha256(&in_place_fixture)?,
     });
     let cp850_fixture = directory.join(CP850_FIXTURE);
     let hex: String = include_str!("../../tests/fixtures/python-cp850.hex")
@@ -355,6 +366,24 @@ fn capture(
                         &collision_hash
                     } else {
                         &workflow_hash
+                    });
+                }
+                if *scene == "29-saved-in-place" {
+                    evidence["saved_in_place"] =
+                        verify_saved_in_place(root, directory, &fixture, &in_place_fixture)?;
+                }
+                if *scene == "30-source-changed" {
+                    if file_sha256(&in_place_fixture)? != fixture_hash {
+                        return Err(
+                            "the source conflict did not keep the other application's bytes".into(),
+                        );
+                    }
+                    reject_save_staging(directory)?;
+                    evidence["source_conflict"] = json!({
+                        "file": IN_PLACE_FIXTURE,
+                        "external_bytes_sha256": fixture_hash,
+                        "kept_external_bytes": true,
+                        "staged_deletions_kept": observed["pending_deletions"],
                     });
                 }
                 if *scene == "10-open-in-default-app" {
@@ -554,6 +583,8 @@ fn validate_scene(
         "05-staged-delete" | "06-discard-prompt" | "08-save-collision" | "09-saved-copy"
     ) {
         validate_edit_state(value, scene)?;
+    } else if matches!(scene, "29-saved-in-place" | "30-source-changed") {
+        validate_in_place_state(value, scene)?;
     } else if scene == "15-listing-exported" {
         validate_listing_state(value, true)?;
     } else if scene != "03-empty-window"
@@ -915,6 +946,80 @@ fn validate_edit_state(value: &Value, scene: &str) -> Result<()> {
         }
     {
         return Err(format!("invalid staged-edit provenance for {scene}").into());
+    }
+    Ok(())
+}
+
+fn validate_in_place_state(value: &Value, scene: &str) -> Result<()> {
+    let conflict = scene == "30-source-changed";
+    if value["archive_open"] != true
+        || value["archive_name"] != IN_PLACE_FIXTURE
+        || value["snapshot_id"].as_str().is_none_or(str::is_empty)
+        || value["visible_entry_count"] != if conflict { 12 } else { 13 }
+        || value["pending_deletions"] != u8::from(conflict)
+        || value["pending_renames"] != 0
+        || value["discard_prompt"] != false
+        || value["native_picker_pending"] != false
+        || value["source_changed"] != conflict
+        || !value["workspace_error"].is_null()
+        || (!conflict
+            && value["workspace_status"] != format!("Saved {IN_PLACE_FIXTURE} · 1 removed"))
+    {
+        return Err(format!("invalid in-place save provenance for {scene}").into());
+    }
+    Ok(())
+}
+
+/// Independently read the archive that Save replaced in place.
+fn verify_saved_in_place(
+    root: &Path,
+    directory: &Path,
+    fixture: &Path,
+    saved: &Path,
+) -> Result<Value> {
+    let mut verify = Command::new(if cfg!(windows) { "python" } else { "python3" });
+    verify
+        .current_dir(root)
+        .arg("-c")
+        .arg(
+            r#"
+import sys
+import zipfile
+
+with zipfile.ZipFile(sys.argv[1]) as source, zipfile.ZipFile(sys.argv[2]) as saved:
+    removed = 'Photos/Color-study.png'
+    expected = [name for name in source.namelist() if name != removed]
+    if len(expected) + 1 != len(source.namelist()) or saved.namelist() != expected:
+        raise SystemExit('in-place save differs from the intended deletion')
+    if saved.comment != source.comment or saved.testzip() is not None:
+        raise SystemExit('in-place save failed archive comment or CRC verification')
+    if any(saved.read(name) != source.read(name) for name in expected):
+        raise SystemExit('in-place save modified a retained payload')
+"#,
+        )
+        .arg(fixture)
+        .arg(saved);
+    crate::run(&mut verify)?;
+    reject_save_staging(directory)?;
+    Ok(json!({
+        "file": IN_PLACE_FIXTURE,
+        "sha256": file_sha256(saved)?,
+        "removed_entry": "Photos/Color-study.png",
+        "staging_removed": true,
+        "verified_independently_with": "Python zipfile",
+    }))
+}
+
+/// A committed or refused save leaves no private staging directory behind.
+fn reject_save_staging(directory: &Path) -> Result<()> {
+    for entry in fs::read_dir(directory)? {
+        if entry?
+            .file_name()
+            .as_encoded_bytes()
+            .starts_with(b".arcforge-save-")
+        {
+            return Err("a save left its private staging directory behind".into());
+        }
     }
     Ok(())
 }

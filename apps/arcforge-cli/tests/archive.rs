@@ -336,8 +336,129 @@ fn delete_writes_a_new_archive_without_changing_the_original() {
     let saved = fs::read(&output).unwrap();
     let failed = archive_failure(cli("delete", &source, &args));
     assert_eq!(failed["data"]["error"]["kind"], "destination_exists");
+    assert_eq!(failed["data"]["outcome"], "unchanged");
     assert_eq!(fs::read(&source).unwrap(), original);
     assert_eq!(fs::read(&output).unwrap(), saved);
+}
+
+#[test]
+fn explicit_overwrite_and_in_place_saves_replace_only_the_named_archive() {
+    let fixture = Fixture::new();
+    let source = fixture.path();
+    let original = fs::read(&source).unwrap();
+    let existing = fixture.0.join("existing.zip");
+    fs::write(&existing, b"older file").unwrap();
+    let target = existing.to_str().unwrap();
+
+    let replaced = success(cli(
+        "delete",
+        &source,
+        &["--json", "--entry", "0", "--output", target, "--overwrite"],
+    ));
+    assert_eq!(replaced["data"]["publication"], "replace_existing");
+    assert_eq!(replaced["data"]["post_commit_warnings"], json!([]));
+    let listed = success(cli("list", &existing, &["--json"]));
+    assert_eq!(listed["data"]["entries"].as_array().unwrap().len(), 1);
+    assert_eq!(fs::read(&source).unwrap(), original);
+
+    let renamed = success(cli(
+        "rename",
+        &source,
+        &[
+            "--json",
+            "--entry",
+            "1",
+            "--name",
+            "Renamed.txt",
+            "--in-place",
+        ],
+    ));
+    assert_eq!(renamed["data"]["publication"], "replace_source");
+    let listed = success(cli("list", &source, &["--json"]));
+    let entries = listed["data"]["entries"].as_array().unwrap();
+    assert_eq!(entries.len(), 2);
+    assert_eq!(entries[1]["name"]["display"], "folder/Renamed.txt");
+    let preview = success(cli("preview", &source, &["--entry", "1", "--json"]));
+    assert_eq!(preview["data"]["preview"]["text"], "Привет из ZIP.\n");
+    // Only the source and the explicitly replaced file exist; nothing staged remains.
+    let mut names: Vec<_> = fs::read_dir(&fixture.0)
+        .unwrap()
+        .map(|entry| entry.unwrap().file_name().into_string().unwrap())
+        .collect();
+    names.sort();
+    assert_eq!(names, ["existing.zip", "sample.zip"]);
+}
+
+#[test]
+fn replacing_saves_report_unchanged_outcomes_and_reject_ambiguous_targets() {
+    let fixture = Fixture::new();
+    let source = fixture.path();
+    let original = fs::read(&source).unwrap();
+    let missing = fixture.0.join("missing.zip");
+    let missing = missing.to_str().unwrap();
+    let failure = archive_failure(cli(
+        "delete",
+        &source,
+        &["--json", "--entry", "0", "--output", missing, "--overwrite"],
+    ));
+    assert_eq!(failure["data"]["error"]["kind"], "invalid_destination");
+    assert_eq!(failure["data"]["outcome"], "unchanged");
+    assert!(!Path::new(missing).exists());
+
+    let read_only = fixture.0.join("read-only.zip");
+    fs::write(&read_only, b"keep me").unwrap();
+    let mut permissions = fs::metadata(&read_only).unwrap().permissions();
+    permissions.set_readonly(true);
+    fs::set_permissions(&read_only, permissions).unwrap();
+    let failure = archive_failure(cli(
+        "delete",
+        &source,
+        &[
+            "--json",
+            "--entry",
+            "0",
+            "--output",
+            read_only.to_str().unwrap(),
+            "--overwrite",
+        ],
+    ));
+    assert_eq!(failure["data"]["error"]["kind"], "destination_not_writable");
+    assert_eq!(failure["data"]["outcome"], "unchanged");
+    assert_eq!(fs::read(&read_only).unwrap(), b"keep me");
+
+    for (operation, args, message) in [
+        (
+            "delete",
+            vec!["--entry", "0", "--in-place", "--output", missing],
+            "cannot be combined with --output",
+        ),
+        (
+            "delete",
+            vec!["--entry", "0", "--overwrite"],
+            "--overwrite requires --output",
+        ),
+        (
+            "list",
+            vec!["--in-place"],
+            "delete, rename and convert-filenames options",
+        ),
+        ("delete", vec!["--entry", "0"], "or --in-place"),
+        (
+            "convert-filenames",
+            vec!["--dry-run", "--in-place"],
+            "--dry-run",
+        ),
+    ] {
+        let output = cli(operation, &source, &args);
+        assert_eq!(output.status.code(), Some(2), "{operation} {args:?}");
+        let stderr = String::from_utf8_lossy(&output.stderr);
+        assert!(stderr.contains(message), "{stderr}");
+    }
+    assert_eq!(fs::read(&source).unwrap(), original);
+    let mut permissions = fs::metadata(&read_only).unwrap().permissions();
+    #[allow(clippy::permissions_set_readonly_false)] // Test cleanup only.
+    permissions.set_readonly(false);
+    fs::set_permissions(&read_only, permissions).unwrap();
 }
 
 #[test]
