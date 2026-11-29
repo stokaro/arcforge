@@ -1289,11 +1289,17 @@ impl ArchiveWorkspace {
             {
                 return Err(format!("{}: the drop did not stage {moved}", scene.name()));
             }
+            // The dragged row keeps its selection and identity through the
+            // move, so it may be selected but hidden in a collapsed folder.
             let selected = self
                 .selected
                 .and_then(|id| document.entry(id))
                 .is_some_and(|entry| entry.name.display == moved);
-            if !selected {
+            let listed = self.rows.iter().any(|row| {
+                row.entry
+                    .is_some_and(|index| document.snapshot.entries[index].name.display == moved)
+            });
+            if !selected || !listed {
                 self.select_capture_entry(&document, &moved, context)?;
                 return Ok(None);
             }

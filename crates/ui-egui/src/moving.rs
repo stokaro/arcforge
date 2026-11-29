@@ -2,6 +2,7 @@
 //! the navigation bar and folders as drop targets, and has Cut and Paste in
 //! the Edit menu. Both stage one undo step through the shared core plan.
 
+use std::collections::BTreeSet;
 use std::sync::{Arc, Weak};
 
 use arcforge_core::archive::ArchiveSnapshot;
@@ -14,15 +15,13 @@ use super::{ArchiveWorkspace, RowKey};
 pub(super) struct MovePayload {
     generation: u64,
     keys: Vec<RowKey>,
+    /// The dragged folders' paths, which cannot receive the drop.
+    folders: BTreeSet<String>,
 }
 
 impl MovePayload {
     pub(super) fn len(&self) -> usize {
         self.keys.len()
-    }
-
-    fn contains(&self, key: &RowKey) -> bool {
-        self.keys.contains(key)
     }
 }
 
@@ -73,9 +72,11 @@ impl ArchiveWorkspace {
             self.select_row(index, egui::Modifiers::NONE);
         }
         let keys = self.selected_keys();
+        let folders = dragged_folders(self.document.as_ref()?, &keys);
         (!keys.is_empty()).then_some(MovePayload {
             generation: self.generation,
             keys,
+            folders,
         })
     }
 
@@ -84,11 +85,11 @@ impl ArchiveWorkspace {
         &mut self,
         ui: &egui::Ui,
         response: &egui::Response,
-        key: &RowKey,
         folder: &str,
     ) -> Option<(Arc<MovePayload>, String)> {
         let hovered = response.dnd_hover_payload::<MovePayload>()?;
-        if hovered.generation != self.generation || hovered.contains(key) {
+        // A dragged folder, or a folder inside one, cannot take the drop.
+        if hovered.generation != self.generation || inside_any(&hovered.folders, folder) {
             return None;
         }
         #[cfg(feature = "native-capture")]
@@ -120,6 +121,7 @@ impl ArchiveWorkspace {
         };
         egui::Area::new(egui::Id::unique("archive_move_badge"))
             .order(egui::Order::Tooltip)
+            .fade_in(false)
             .fixed_pos(pointer + egui::vec2(14.0, 10.0))
             .interactable(false)
             .show(context, |ui| {
@@ -185,16 +187,25 @@ impl ArchiveWorkspace {
         let Some(document) = self.document.clone() else {
             return false;
         };
-        let Some(cut) = self.cut_items.take_if(|cut| {
-            cut.source
-                .upgrade()
-                .is_some_and(|source| Arc::ptr_eq(&source, &document.source))
-        }) else {
+        if !self.has_cut_items() {
             self.cut_items = None;
             return false;
+        }
+        // Keep the cut items for a later Paste while the archive is busy or
+        // changed on disk.
+        if !self.can_move() {
+            self.status =
+                "Paste is not available while the archive is busy or changed on disk.".into();
+            return true;
+        }
+        let Some(cut) = self.cut_items.take() else {
+            return false;
         };
+        // A cut folder that is still selected is not its own destination.
+        let cut_folders = dragged_folders(&document, &cut.keys);
         let destination = self
             .selected_folder_path(&document)
+            .filter(|path| !inside_any(&cut_folders, path))
             .or_else(|| self.folder.clone())
             .unwrap_or_default();
         self.move_items(
@@ -203,6 +214,18 @@ impl ArchiveWorkspace {
             context,
         );
         true
+    }
+
+    /// Keep cut folders pointing at the same folders after a rename, move,
+    /// Undo or Redo changed their paths.
+    pub(super) fn relocate_cut_items(&mut self, relocation: &super::edits::FolderRelocation) {
+        if let Some(cut) = &mut self.cut_items {
+            for key in &mut cut.keys {
+                if let RowKey::Folder(path) = key {
+                    *path = relocation.remap(path);
+                }
+            }
+        }
     }
 
     /// The one selected folder, as a folder row or a directory entry.
@@ -227,9 +250,47 @@ pub(super) fn row_folder(document: &PreparedDocument, row: ViewRow) -> Option<&s
     entry.is_directory.then_some(entry.name.display.as_str())
 }
 
+/// The folder paths among `keys`, each ending in a slash.
+fn dragged_folders(document: &PreparedDocument, keys: &[RowKey]) -> BTreeSet<String> {
+    keys.iter()
+        .filter_map(|key| match key {
+            RowKey::Folder(path) => Some(path.clone()),
+            RowKey::Entry(id) => document
+                .entry(*id)
+                .filter(|entry| entry.is_directory)
+                .map(|entry| entry.name.display.clone()),
+        })
+        .map(|path| format!("{}/", path.trim_end_matches('/')))
+        .collect()
+}
+
+/// True when `folder` is one of `folders` or lies inside one.
+fn inside_any(folders: &BTreeSet<String>, folder: &str) -> bool {
+    let folder = format!("{}/", folder.trim_end_matches('/'));
+    folder
+        .match_indices('/')
+        .any(|(offset, _)| folders.contains(&folder[..=offset]))
+}
+
 fn key_path(document: &PreparedDocument, key: &RowKey) -> Option<String> {
     match key {
         RowKey::Entry(id) => document.entry(*id).map(|entry| entry.name.display.clone()),
         RowKey::Folder(path) => Some(path.clone()),
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_folder_inside_a_dragged_folder_is_covered() {
+        let folders = BTreeSet::from(["Docs/".to_owned(), "a/b/".to_owned()]);
+        for folder in ["Docs", "Docs/", "Docs/Images/", "a/b", "a/b/c/d/"] {
+            assert!(inside_any(&folders, folder), "{folder}");
+        }
+        for folder in ["", "Doc", "Docs2/", "a/", "a/bc/"] {
+            assert!(!inside_any(&folders, folder), "{folder}");
+        }
     }
 }

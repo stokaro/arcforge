@@ -245,3 +245,110 @@ fn a_move_after_a_staged_rename_uses_the_effective_names() {
     .unwrap();
     assert_eq!(moved.get(&3).map(|name| &**name), Some("docs/todo.txt"));
 }
+
+#[test]
+fn moved_folders_never_merge_with_each_other_or_with_earlier_edits() {
+    let fixture = zip_fixture(
+        &[
+            EntryFixture::stored(b"x/foo/a.txt", b"a"),
+            EntryFixture::stored(b"x/bar/d.txt", b"d"),
+            EntryFixture::stored(b"y/shared/b.txt", b"b"),
+            EntryFixture::stored(b"z/Shared/c.txt", b"c"),
+        ],
+        b"",
+    );
+    let archive = TempArchive::new(&fixture.bytes);
+    let source = Arc::new(archive.open());
+    let removed = BTreeSet::new();
+    let cancel = CancellationToken::new();
+    // Two selected folders whose names match under portable case folding.
+    assert!(matches!(
+        plan(
+            &source,
+            &removed,
+            &[
+                RenameTarget::Folder("y/shared"),
+                RenameTarget::Folder("z/Shared")
+            ],
+            ""
+        ),
+        Err(ArchiveError::PathCollision { .. })
+    ));
+    // A staged rename already made x/shared. Neither a moved folder nor a
+    // renamed one may join it.
+    let renamed = plan_rename(
+        &source,
+        &removed,
+        RenameTarget::Folder("x/foo"),
+        "shared",
+        &cancel,
+    )
+    .unwrap();
+    let projected = project_names(&source, edits(&removed, &renamed), &cancel).unwrap();
+    assert!(matches!(
+        plan_move(
+            &projected,
+            edits(&removed, &renamed),
+            &[RenameTarget::Folder("y/shared")],
+            "x",
+            &cancel,
+        ),
+        Err(ArchiveError::PathCollision { .. })
+    ));
+    assert!(matches!(
+        plan_rename_with_edits(
+            &projected,
+            edits(&removed, &renamed),
+            RenameTarget::Folder("x/bar"),
+            "shared",
+            &cancel,
+        ),
+        Err(ArchiveError::PathCollision { .. })
+    ));
+    // Moving the renamed folder itself is fine.
+    let moved = plan_move(
+        &projected,
+        edits(&removed, &renamed),
+        &[RenameTarget::Folder("x/shared")],
+        "",
+        &cancel,
+    )
+    .unwrap();
+    assert_eq!(moved.get(&0).map(|name| &**name), Some("shared/a.txt"));
+}
+
+#[test]
+fn a_large_selection_is_planned_in_one_pass() {
+    const FOLDERS: usize = 20_000;
+    let names = (0..FOLDERS)
+        .map(|index| format!("src/f{index:05}/file.txt").into_bytes())
+        .collect::<Vec<_>>();
+    let mut entries = names
+        .iter()
+        .map(|name| EntryFixture::stored(name, b""))
+        .collect::<Vec<_>>();
+    entries.push(EntryFixture::stored(b"dest/", b""));
+    let fixture = zip_fixture(&entries, b"");
+    let archive = TempArchive::new(&fixture.bytes);
+    let source = archive.open();
+    let folders = (0..FOLDERS)
+        .map(|index| format!("src/f{index:05}"))
+        .collect::<Vec<_>>();
+    let targets = folders
+        .iter()
+        .map(|folder| RenameTarget::Folder(folder))
+        .collect::<Vec<_>>();
+    let started = std::time::Instant::now();
+    let renamed = plan(&source, &BTreeSet::new(), &targets, "dest").unwrap();
+    // The quadratic planner took minutes for this selection in a debug build.
+    assert!(
+        started.elapsed() < std::time::Duration::from_secs(20),
+        "{:?}",
+        started.elapsed()
+    );
+    assert_eq!(renamed.len(), FOLDERS);
+    assert_eq!(
+        renamed.get(&7).map(|name| &**name),
+        Some("dest/f00007/file.txt")
+    );
+}

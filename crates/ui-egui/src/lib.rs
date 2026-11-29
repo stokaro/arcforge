@@ -3020,7 +3020,7 @@ impl ArchiveWorkspace {
             }
             // The navigation bar is a drop target, as in BetterZip: the
             // archive name for the root and the open folder for itself.
-            let mut dropped = self.folder_drop(ui, &root, &RowKey::Folder(String::new()), "");
+            let mut dropped = self.folder_drop(ui, &root, "");
             if let Some(folder) = self.folder.clone() {
                 ui.weak("/");
                 let label = ui
@@ -3030,9 +3030,7 @@ impl ArchiveWorkspace {
                             .sense(egui::Sense::hover()),
                     )
                     .on_hover_text(escape_display(&folder));
-                dropped = dropped.or_else(|| {
-                    self.folder_drop(ui, &label, &RowKey::Folder(folder.clone()), &folder)
-                });
+                dropped = dropped.or_else(|| self.folder_drop(ui, &label, &folder));
             }
             if let Some((payload, folder)) = dropped {
                 self.drop_payload(&payload, folder, ui.ctx());
@@ -3160,7 +3158,7 @@ impl ArchiveWorkspace {
                                     response.dnd_set_drag_payload(payload);
                                 }
                                 if let Some(folder) = moving::row_folder(&document, row)
-                                    && let Some(drop) = self.folder_drop(ui, &response, &key, folder)
+                                    && let Some(drop) = self.folder_drop(ui, &response, folder)
                                 {
                                     dropped = Some(drop);
                                 }

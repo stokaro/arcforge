@@ -516,7 +516,7 @@ pub fn save_archive(
     if let Some(comment) = edits.archive_comment {
         super::editing::validate_archive_comment(snapshot, comment)?;
     }
-    super::editing::validate_names(snapshot, edits, &[], cancel)?;
+    super::editing::validate_names(snapshot, edits, super::editing::Reserved::NONE, cancel)?;
     let id = snapshot_id()?;
     if destination.as_os_str().is_empty() {
         return Err(ArchiveError::InvalidDestination(

@@ -1,4 +1,4 @@
-use std::collections::{BTreeSet, VecDeque};
+use std::collections::{BTreeMap, BTreeSet, VecDeque};
 use std::path::PathBuf;
 use std::sync::Arc;
 
@@ -84,7 +84,9 @@ struct ConvertedEntry {
 /// open folder, expanded folders and selection follow them.
 #[derive(Clone)]
 pub(super) struct FolderRelocation {
-    moves: Arc<[(Arc<str>, Arc<str>)]>,
+    /// New path by old path. The core refuses two folders that would land on
+    /// one path, so the map also reverses.
+    moves: Arc<BTreeMap<Arc<str>, Arc<str>>>,
 }
 
 impl FolderRelocation {
@@ -103,14 +105,15 @@ impl FolderRelocation {
         let folders = folders
             .into_iter()
             .map(|folder| format!("{}/", folder.trim_end_matches('/')))
-            .collect::<Vec<_>>();
+            .collect::<BTreeSet<_>>();
+        let inside_other = |folder: &str| {
+            folder[..folder.len() - 1]
+                .match_indices('/')
+                .any(|(offset, _)| folders.contains(&folder[..=offset]))
+        };
         let moves = folders
             .iter()
-            .filter(|folder| {
-                !folders
-                    .iter()
-                    .any(|other| other.len() < folder.len() && folder.starts_with(other.as_str()))
-            })
+            .filter(|folder| !inside_other(folder))
             .map(|folder| {
                 let name = folder
                     .trim_end_matches('/')
@@ -129,29 +132,33 @@ impl FolderRelocation {
 
     fn from_moves(moves: Vec<(String, String)>) -> Self {
         Self {
-            moves: moves
-                .into_iter()
-                .map(|(from, to)| (Arc::from(from), Arc::from(to)))
-                .collect(),
+            moves: Arc::new(
+                moves
+                    .into_iter()
+                    .map(|(from, to)| (Arc::from(from), Arc::from(to)))
+                    .collect(),
+            ),
         }
     }
 
     fn reversed(&self) -> Self {
         Self {
-            moves: self
-                .moves
-                .iter()
-                .map(|(from, to)| (to.clone(), from.clone()))
-                .collect(),
+            moves: Arc::new(
+                self.moves
+                    .iter()
+                    .map(|(from, to)| (to.clone(), from.clone()))
+                    .collect(),
+            ),
         }
     }
 
+    /// `path` with its moved ancestor folder, or itself, replaced.
     pub fn remap(&self, path: &str) -> String {
-        self.moves
-            .iter()
-            .find_map(|(from, to)| {
-                path.strip_prefix(&**from)
-                    .map(|suffix| format!("{to}{suffix}"))
+        path.match_indices('/')
+            .find_map(|(offset, _)| {
+                self.moves
+                    .get(&path[..=offset])
+                    .map(|to| format!("{to}{}", &path[offset + 1..]))
             })
             .unwrap_or_else(|| path.to_owned())
     }
@@ -473,6 +480,7 @@ impl ArchiveWorkspace {
         self.selected_entries
             .retain(|id| document.entry(*id).is_some());
         if let Some(relocation) = relocation {
+            self.relocate_cut_items(&relocation);
             self.selected_folders = self
                 .selected_folders
                 .iter()
@@ -679,5 +687,23 @@ impl ArchiveWorkspace {
                 self.error = Some(format!("Could not display the saved archive: {error}"));
             }
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::FolderRelocation;
+
+    #[test]
+    fn relocation_remaps_the_moved_folder_and_everything_inside_it() {
+        let moved = FolderRelocation::moved(["a/b", "a/b/c/", "x/"], "dest");
+        assert_eq!(moved.remap("a/b/"), "dest/b/");
+        assert_eq!(moved.remap("a/b/c/d/"), "dest/b/c/d/");
+        assert_eq!(moved.remap("x/y/"), "dest/x/y/");
+        assert_eq!(moved.remap("a/"), "a/");
+        assert_eq!(moved.remap("a/bc/"), "a/bc/");
+        let back = moved.reversed();
+        assert_eq!(back.remap("dest/b/c/"), "a/b/c/");
+        assert_eq!(back.remap("dest/x/"), "x/");
     }
 }

@@ -1139,7 +1139,7 @@ fn move_places_files_and_folders_in_an_existing_folder() {
         [format!("folder/{first}"), "folder/Привет.txt".into()]
     );
 
-    // The folder moves to the root again as a whole; / names the root.
+    // The file moves back to the root; / names the root.
     let to_root = fixture.0.join("to-root.zip");
     let output = cli(
         "move",
@@ -1163,6 +1163,101 @@ fn move_places_files_and_folders_in_an_existing_folder() {
     let preview = success(cli("preview", &to_root, &["--entry", "1", "--json"]));
     assert_eq!(preview["data"]["preview"]["text"], "Привет из ZIP.\n");
     assert_eq!(fs::read(&source).unwrap(), original);
+}
+
+/// A stored ZIP of empty entries, enough to arrange folders for a move.
+fn empty_entries_zip(names: &[&str]) -> Vec<u8> {
+    let mut bytes = Vec::new();
+    let mut central = Vec::new();
+    for name in names {
+        let offset = u32::try_from(bytes.len()).unwrap();
+        let name = name.as_bytes();
+        let length = u16::try_from(name.len()).unwrap();
+        bytes.extend(0x0403_4b50_u32.to_le_bytes());
+        for word in [20_u16, 0x800, 0, 0, 0] {
+            bytes.extend(word.to_le_bytes());
+        }
+        for word in [0_u32; 3] {
+            bytes.extend(word.to_le_bytes());
+        }
+        bytes.extend(length.to_le_bytes());
+        bytes.extend(0_u16.to_le_bytes());
+        bytes.extend(name);
+        central.extend(0x0201_4b50_u32.to_le_bytes());
+        for word in [0x0314_u16, 20, 0x800, 0, 0, 0] {
+            central.extend(word.to_le_bytes());
+        }
+        for word in [0_u32; 3] {
+            central.extend(word.to_le_bytes());
+        }
+        for word in [length, 0, 0, 0, 0] {
+            central.extend(word.to_le_bytes());
+        }
+        let mode: u32 = if name.ends_with(b"/") {
+            0o40755
+        } else {
+            0o100644
+        };
+        central.extend((mode << 16).to_le_bytes());
+        central.extend(offset.to_le_bytes());
+        central.extend(name);
+    }
+    let start = u32::try_from(bytes.len()).unwrap();
+    let count = u16::try_from(names.len()).unwrap();
+    bytes.extend(&central);
+    bytes.extend(0x0605_4b50_u32.to_le_bytes());
+    for word in [0_u16, 0, count, count] {
+        bytes.extend(word.to_le_bytes());
+    }
+    bytes.extend(u32::try_from(central.len()).unwrap().to_le_bytes());
+    bytes.extend(start.to_le_bytes());
+    bytes.extend(0_u16.to_le_bytes());
+    bytes
+}
+
+#[test]
+fn move_takes_repeated_folders_and_can_replace_the_archive_in_place() {
+    let fixture = Fixture::new();
+    let source = fixture.path();
+    fs::write(
+        &source,
+        empty_entries_zip(&["a/x.txt", "b/y.txt", "c/", "c/z.txt", "dest/"]),
+    )
+    .unwrap();
+    let moved = success(cli(
+        "move",
+        &source,
+        &[
+            "--json",
+            "--folder",
+            "a",
+            "--folder",
+            "c/",
+            "--to",
+            "dest",
+            "--in-place",
+        ],
+    ));
+    assert_eq!(moved["kind"], "move");
+    assert_eq!(moved["data"]["entries_renamed"], 3);
+    assert_eq!(moved["data"]["publication"], "replace_source");
+    let listed = success(cli("list", &source, &["--json"]));
+    let names = listed["data"]["entries"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|entry| entry["name"]["display"].as_str().unwrap().to_owned())
+        .collect::<Vec<_>>();
+    assert_eq!(
+        names,
+        [
+            "dest/a/x.txt",
+            "b/y.txt",
+            "dest/c/",
+            "dest/c/z.txt",
+            "dest/"
+        ]
+    );
 }
 
 #[test]

@@ -4402,6 +4402,100 @@ fn cut_and_paste_move_the_selection_into_the_selected_folder() {
 }
 
 #[test]
+fn a_folder_dragged_onto_its_own_subfolder_is_not_dropped() {
+    let fixture = Fixture::new(b"unused.txt");
+    let context = egui::Context::default();
+    configure_style(&context);
+    let mut workspace = moving_workspace(&fixture, &context);
+    workspace.toggle_folder("Docs/".into(), &context);
+    finish_job(&mut workspace);
+    let size = egui::vec2(1300.0, 780.0);
+    let output = native_workspace_frame(&context, &mut workspace, size, 0, vec![]);
+    let source = painted_text_rect(&output, "Docs")
+        .expect("folder row")
+        .0
+        .center();
+    let target = painted_text_rect(&output, "Images")
+        .expect("subfolder row")
+        .0
+        .center();
+    let mut events = vec![vec![
+        egui::Event::PointerMoved(source),
+        egui::Event::PointerButton {
+            pos: source,
+            button: egui::PointerButton::Primary,
+            pressed: true,
+            modifiers: egui::Modifiers::NONE,
+        },
+    ]];
+    events.extend((1..=4).map(|step| {
+        vec![egui::Event::PointerMoved(
+            source.lerp(target, step as f32 / 4.0),
+        )]
+    }));
+    events.push(vec![egui::Event::PointerButton {
+        pos: target,
+        button: egui::PointerButton::Primary,
+        pressed: false,
+        modifiers: egui::Modifiers::NONE,
+    }]);
+    events.push(vec![]);
+    for (frame, events) in (1..).zip(events) {
+        native_workspace_frame(&context, &mut workspace, size, frame, events);
+    }
+    finish_job(&mut workspace);
+    assert!(workspace.error.is_none(), "{:?}", workspace.error);
+    assert!(!workspace.has_staged_edits());
+}
+
+#[test]
+fn pasting_right_after_cutting_a_folder_keeps_it_out_of_itself() {
+    let fixture = Fixture::new(b"unused.txt");
+    let context = egui::Context::default();
+    let mut workspace = moving_workspace(&fixture, &context);
+    workspace.selected_folders = BTreeSet::from(["Docs/".to_owned()]);
+    workspace.dispatch_command(WorkspaceCommand::Cut, &context);
+    // The cut folder is still selected; the open folder (the root) is the
+    // destination, where it already is.
+    workspace.dispatch_command(WorkspaceCommand::Paste, &context);
+    finish_job(&mut workspace);
+    assert!(workspace.error.is_none(), "{:?}", workspace.error);
+    assert!(!workspace.has_staged_edits());
+}
+
+#[test]
+fn cut_items_follow_a_rename_and_wait_while_moving_is_unavailable() {
+    let fixture = Fixture::new(b"unused.txt");
+    let context = egui::Context::default();
+    let mut workspace = moving_workspace(&fixture, &context);
+    workspace.selected_folders = BTreeSet::from(["Docs/".to_owned()]);
+    workspace.dispatch_command(WorkspaceCommand::Cut, &context);
+    workspace.edit(
+        super::edits::EditAction::Rename {
+            key: RowKey::Folder("Docs/".into()),
+            name: "Manuals".into(),
+        },
+        &context,
+    );
+    finish_job(&mut workspace);
+    assert_eq!(entry_name(&workspace, 1), "Manuals/guide.txt");
+    workspace.selected_folders = BTreeSet::from(["Archive/".to_owned()]);
+    workspace.source_changed = true;
+    assert!(workspace.paste_items(&context));
+    assert!(
+        workspace.has_cut_items(),
+        "a refused Paste keeps the cut items"
+    );
+    assert!(workspace.status.starts_with("Paste is not available"));
+    workspace.source_changed = false;
+    workspace.dispatch_command(WorkspaceCommand::Paste, &context);
+    finish_job(&mut workspace);
+    assert!(workspace.error.is_none(), "{:?}", workspace.error);
+    assert_eq!(entry_name(&workspace, 1), "Archive/Manuals/guide.txt");
+    assert_eq!(entry_name(&workspace, 2), "Archive/Manuals/Images/logo.png");
+}
+
+#[test]
 fn a_folder_moved_into_itself_stages_nothing_and_says_why() {
     let fixture = Fixture::new(b"unused.txt");
     let context = egui::Context::default();

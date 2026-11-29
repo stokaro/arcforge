@@ -1813,6 +1813,62 @@ mod tests {
     }
 
     #[test]
+    fn move_captures_require_the_held_drag_and_then_the_staged_move() {
+        let mut dragging = scene();
+        dragging["scene"] = json!("32-move-drag");
+        dragging["archive_open"] = json!(true);
+        dragging["archive_name"] = json!("workspace-demo.zip");
+        dragging["snapshot_id"] = json!("demo");
+        dragging["workspace_error"] = json!(null);
+        dragging["dragged_rows"] = json!(1);
+        dragging["drop_target"] = json!("Documents");
+        dragging["moved_entry"] = json!(null);
+        dragging["pending_renames"] = json!(0);
+        dragging["document_dirty"] = json!(false);
+        let mut moved = dragging.clone();
+        moved["scene"] = json!("33-moved-entries");
+        moved["dragged_rows"] = json!(0);
+        moved["drop_target"] = json!(null);
+        moved["moved_entry"] = json!("Documents/README.txt");
+        moved["pending_renames"] = json!(1);
+        moved["document_dirty"] = json!(true);
+        for (observed, name) in [(&dragging, "32-move-drag"), (&moved, "33-moved-entries")] {
+            assert!(
+                validate_scene(observed, name, None, [1280, 800]).is_ok(),
+                "{name}"
+            );
+        }
+        // Each scene's state is not accepted for the other one.
+        assert!(validate_scene(&moved, "32-move-drag", None, [1280, 800]).is_err());
+        assert!(validate_scene(&dragging, "33-moved-entries", None, [1280, 800]).is_err());
+        for (key, value) in [
+            ("dragged_rows", json!(2)),
+            ("drop_target", json!("Photos")),
+            ("workspace_error", json!("refused")),
+            ("archive_name", json!("other.zip")),
+        ] {
+            let mut invalid = dragging.clone();
+            invalid[key] = value;
+            assert!(
+                validate_scene(&invalid, "32-move-drag", None, [1280, 800]).is_err(),
+                "{key}"
+            );
+        }
+        for (key, value) in [
+            ("moved_entry", json!("README.txt")),
+            ("pending_renames", json!(0)),
+            ("document_dirty", json!(false)),
+        ] {
+            let mut invalid = moved.clone();
+            invalid[key] = value;
+            assert!(
+                validate_scene(&invalid, "33-moved-entries", None, [1280, 800]).is_err(),
+                "{key}"
+            );
+        }
+    }
+
+    #[test]
     fn empty_capture_rejects_a_retained_document_selection_or_picker() {
         let mut empty = scene();
         empty["scene"] = json!("03-empty-window");
