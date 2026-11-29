@@ -2493,6 +2493,10 @@ fn extraction_report(status: ExtractionStatus) -> ExtractionReport {
         completed_entries: vec![0],
         files_written: 1,
         directories_created: 0,
+        directories_merged: 0,
+        replaced: Vec::new(),
+        kept_both: Vec::new(),
+        skipped: Vec::new(),
         bytes_written: 16,
         crc32_verified: status == ExtractionStatus::Completed,
         incomplete: None,
@@ -3760,6 +3764,7 @@ fn extraction_form_and_retained_output_report_render_without_filesystem_work() {
         entry_id: 0,
         path: "entry.txt".into(),
         bytes_written: 8,
+        replacing: false,
     });
     workspace.extraction.state = ExtractionState::Finished(Ok(report));
     let text = frame(&mut workspace);

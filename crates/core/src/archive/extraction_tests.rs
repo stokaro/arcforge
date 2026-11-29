@@ -60,6 +60,10 @@ struct Entry<'a> {
     flags: u16,
     mode: u32,
     bad_crc: bool,
+    /// MS-DOS time and date fields.
+    dos: [u16; 2],
+    /// Extra fields, written to the local and central headers.
+    extra: Vec<u8>,
 }
 impl<'a> Entry<'a> {
     fn file(name: &'a str, data: &'a [u8]) -> Self {
@@ -69,6 +73,8 @@ impl<'a> Entry<'a> {
             flags: 0x800,
             mode: 0o100644,
             bad_crc: false,
+            dos: [0, 0],
+            extra: Vec::new(),
         }
     }
     fn directory(name: &'a str) -> Self {
@@ -78,6 +84,8 @@ impl<'a> Entry<'a> {
             flags: 0x800,
             mode: 0o40755,
             bad_crc: false,
+            dos: [0, 0],
+            extra: Vec::new(),
         }
     }
 }
@@ -89,29 +97,31 @@ fn zip_bytes(entries: &[Entry<'_>]) -> Vec<u8> {
         let offset = bytes.len() as u32;
         let crc = crc32fast::hash(entry.data) ^ u32::from(entry.bad_crc);
         bytes.extend_from_slice(&0x04034b50_u32.to_le_bytes());
-        for word in [20, entry.flags, 0, 0, 0] {
+        for word in [20, entry.flags, 0, entry.dos[0], entry.dos[1]] {
             bytes.extend_from_slice(&word.to_le_bytes());
         }
         for word in [crc, entry.data.len() as u32, entry.data.len() as u32] {
             bytes.extend_from_slice(&word.to_le_bytes());
         }
         bytes.extend_from_slice(&(entry.name.len() as u16).to_le_bytes());
-        bytes.extend_from_slice(&0u16.to_le_bytes());
+        bytes.extend_from_slice(&(entry.extra.len() as u16).to_le_bytes());
         bytes.extend_from_slice(entry.name);
+        bytes.extend_from_slice(&entry.extra);
         bytes.extend_from_slice(entry.data);
         central.extend_from_slice(&0x02014b50_u32.to_le_bytes());
-        for word in [0x0314, 20, entry.flags, 0, 0, 0] {
+        for word in [0x0314, 20, entry.flags, 0, entry.dos[0], entry.dos[1]] {
             central.extend_from_slice(&word.to_le_bytes());
         }
         for word in [crc, entry.data.len() as u32, entry.data.len() as u32] {
             central.extend_from_slice(&word.to_le_bytes());
         }
-        for word in [entry.name.len() as u16, 0, 0, 0, 0] {
+        for word in [entry.name.len() as u16, entry.extra.len() as u16, 0, 0, 0] {
             central.extend_from_slice(&word.to_le_bytes());
         }
         central.extend_from_slice(&(entry.mode << 16).to_le_bytes());
         central.extend_from_slice(&offset.to_le_bytes());
         central.extend_from_slice(entry.name);
+        central.extend_from_slice(&entry.extra);
     }
     let offset = bytes.len() as u32;
     let size = central.len() as u32;
@@ -261,10 +271,8 @@ fn duplicate_case_unicode_and_prefix_collisions_fail_before_writes() {
 fn provisional_names_require_an_explicit_choice_before_writing_paths() {
     let fixture = Fixture::new(&[Entry {
         name: b"\xe0.txt",
-        data: b"legacy",
         flags: 0,
-        mode: 0o100644,
-        bad_crc: false,
+        ..Entry::file("", b"legacy")
     }]);
     assert!(
         matches!(fixture.extract(ExtractionSelection::All), Err(ArchiveError::FilenameEncodingRequired(ids)) if ids == [0])
@@ -535,6 +543,7 @@ fn concurrent_hardlink_at_output_leaf_is_not_truncated_or_claimed_as_partial() {
         &fixture.snapshot(),
         &ExtractionSelection::All,
         &fixture.output(),
+        &ExtractionOptions::default(),
         &ExtractionLimits::default(),
         &CancellationToken::new(),
         &mut |_| {},
@@ -565,6 +574,7 @@ fn parent_replacement_is_detected_before_destination_creation() {
         &fixture.snapshot(),
         &ExtractionSelection::All,
         &parent.join("new"),
+        &ExtractionOptions::default(),
         &ExtractionLimits::default(),
         &CancellationToken::new(),
         &mut |_| {},
@@ -596,6 +606,7 @@ fn directory_and_destination_symlink_swaps_cannot_escape() {
             &fixture.snapshot(),
             &ExtractionSelection::All,
             &fixture.output(),
+            &ExtractionOptions::default(),
             &ExtractionLimits::default(),
             &CancellationToken::new(),
             &mut |_| {},
@@ -744,3 +755,6 @@ fn extraction_from_an_unmarked_archive_adds_no_mark() {
         );
     }
 }
+
+#[path = "extraction_tests/placement.rs"]
+mod placement;

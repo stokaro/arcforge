@@ -1,0 +1,713 @@
+//! Extraction into an existing folder: conflict choices, links, layout.
+
+use super::*;
+use std::time::{Duration, UNIX_EPOCH};
+
+fn options(files: ConflictChoice, folders: ConflictChoice) -> ExtractionOptions {
+    ExtractionOptions {
+        placement: Placement::ExistingDirectory,
+        files,
+        folders,
+        ..ExtractionOptions::default()
+    }
+}
+
+impl Fixture {
+    /// The existing destination, created on first use.
+    fn existing_root(&self) -> PathBuf {
+        let output = self.output();
+        if !output.exists() {
+            fs::create_dir(&output).unwrap();
+        }
+        output
+    }
+
+    fn extract_with(&self, options: &ExtractionOptions) -> Result<ExtractionReport, ArchiveError> {
+        let destination = match options.placement {
+            Placement::ExistingDirectory => self.existing_root(),
+            Placement::NewDirectory => self.output(),
+        };
+        extract_archive_with(
+            &self.snapshot(),
+            &ExtractionSelection::All,
+            &destination,
+            options,
+            &ExtractionLimits::default(),
+            &CancellationToken::new(),
+            &mut |_| {},
+        )
+    }
+
+    fn preview(&self, options: &ExtractionOptions) -> ExtractionPreview {
+        preview_extraction(
+            &self.snapshot(),
+            &ExtractionSelection::All,
+            &self.existing_root(),
+            options,
+            &ExtractionLimits::default(),
+            &CancellationToken::new(),
+        )
+        .unwrap()
+    }
+
+    fn existing(&self, relative: &str, data: &[u8]) -> PathBuf {
+        let path = self.existing_root().join(relative);
+        fs::create_dir_all(path.parent().unwrap()).unwrap();
+        fs::write(&path, data).unwrap();
+        path
+    }
+}
+
+fn completed(report: ExtractionReport) -> ExtractionReport {
+    assert_eq!(report.status, ExtractionStatus::Completed, "{report:?}");
+    report
+}
+
+fn action(preview: &ExtractionPreview, path: &str) -> OutputAction {
+    preview
+        .items
+        .iter()
+        .find(|item| item.path == path)
+        .unwrap_or_else(|| panic!("{path} in {:?}", preview.items))
+        .action
+        .clone()
+}
+
+/// No temporary replacement copy is left anywhere below `directory`.
+fn assert_no_temporary_files(directory: &Path) {
+    for entry in fs::read_dir(directory).unwrap() {
+        let entry = entry.unwrap();
+        let name = entry.file_name().to_string_lossy().into_owned();
+        assert!(!name.starts_with(".arcforge-extract-"), "{name}");
+        if entry.file_type().unwrap().is_dir() {
+            assert_no_temporary_files(&entry.path());
+        }
+    }
+}
+
+fn keep_both(name: &str, number: u32) -> String {
+    keep_both_name(name, number, false)
+}
+
+/// An extended timestamp (0x5455) extra field with a modification time.
+fn extended_time(seconds: u32) -> Vec<u8> {
+    let mut extra = vec![0x55, 0x54, 5, 0, 1];
+    extra.extend_from_slice(&seconds.to_le_bytes());
+    extra
+}
+
+/// MS-DOS time and date fields that hold the civil time of `seconds` in UTC.
+fn dos_fields(seconds: i64) -> [u16; 2] {
+    let days = seconds.div_euclid(86_400);
+    let second_of_day = seconds.rem_euclid(86_400);
+    // Civil date from days since 1970-01-01 (Howard Hinnant's algorithm).
+    let shifted = days + 719_468;
+    let era = shifted.div_euclid(146_097);
+    let day_of_era = shifted - era * 146_097;
+    let year_of_era =
+        (day_of_era - day_of_era / 1_460 + day_of_era / 36_524 - day_of_era / 146_096) / 365;
+    let day_of_year = day_of_era - (365 * year_of_era + year_of_era / 4 - year_of_era / 100);
+    let month_index = (5 * day_of_year + 2) / 153;
+    let day = day_of_year - (153 * month_index + 2) / 5 + 1;
+    let month = if month_index < 10 {
+        month_index + 3
+    } else {
+        month_index - 9
+    };
+    let year = year_of_era + era * 400 + i64::from(month <= 2);
+    let time =
+        (second_of_day / 3_600) << 11 | (second_of_day / 60 % 60) << 5 | second_of_day % 60 / 2;
+    let date = (year - 1980) << 9 | month << 5 | day;
+    [time as u16, date as u16]
+}
+
+fn set_modified(path: &Path, seconds: i64) {
+    fs::File::options()
+        .write(true)
+        .open(path)
+        .unwrap()
+        .set_modified(UNIX_EPOCH + Duration::from_secs(seconds as u64))
+        .unwrap();
+}
+
+#[test]
+fn stop_refuses_before_writing_and_names_the_existing_paths() {
+    let fixture = Fixture::new(&[
+        Entry::file("a.txt", b"new"),
+        Entry::file("b.txt", b"b"),
+        Entry::file("docs/c.txt", b"c"),
+    ]);
+    let existing = fixture.existing("a.txt", b"old");
+    let defaults = options(ConflictChoice::Stop, ConflictChoice::Merge);
+
+    let preview = fixture.preview(&defaults);
+    assert_eq!(preview.single_top_level, None);
+    assert_eq!(preview.created, 3, "b.txt, docs and docs/c.txt");
+    assert_eq!(preview.blocked, 1);
+    assert_eq!(
+        action(&preview, "a.txt"),
+        OutputAction::Blocked {
+            reason: BlockReason::Exists
+        }
+    );
+
+    let error = fixture.extract_with(&defaults).unwrap_err();
+    assert_eq!(
+        error,
+        ArchiveError::OutputConflicts {
+            count: 1,
+            paths: vec!["a.txt".into()]
+        }
+    );
+    assert_eq!(fs::read(existing).unwrap(), b"old");
+    assert!(!fixture.output().join("b.txt").exists());
+    assert!(!fixture.output().join("docs").exists());
+}
+
+#[test]
+fn merge_writes_into_existing_folders_and_keeps_their_other_files() {
+    let fixture = Fixture::new(&[
+        Entry::directory("docs/"),
+        Entry::file("docs/new.txt", b"new"),
+        Entry::file("docs/sub/deep.txt", b"deep"),
+    ]);
+    let kept = fixture.existing("docs/keep.txt", b"keep");
+    let defaults = options(ConflictChoice::Stop, ConflictChoice::Merge);
+    let preview = fixture.preview(&defaults);
+    assert_eq!(action(&preview, "docs"), OutputAction::Merge);
+    assert_eq!(preview.single_top_level.as_deref(), Some("docs"));
+
+    let report = completed(fixture.extract_with(&defaults).unwrap());
+    assert!(!report.destination_created);
+    assert_eq!(report.directories_merged, 1);
+    assert_eq!(report.directories_created, 1, "docs/sub");
+    assert_eq!(report.files_written, 2);
+    assert!(report.crc32_verified);
+    assert_eq!(fs::read(kept).unwrap(), b"keep");
+    assert_eq!(
+        fs::read(fixture.output().join("docs/new.txt")).unwrap(),
+        b"new"
+    );
+    assert_eq!(
+        fs::read(fixture.output().join("docs/sub/deep.txt")).unwrap(),
+        b"deep"
+    );
+}
+
+#[test]
+fn replace_keeps_the_old_file_until_the_new_copy_is_complete() {
+    let fixture = Fixture::new(&[Entry::file("docs/a.txt", b"new")]);
+    let existing = fixture.existing("docs/a.txt", b"old");
+    let replace = options(ConflictChoice::Replace, ConflictChoice::Merge);
+    assert_eq!(
+        action(&fixture.preview(&replace), "docs/a.txt"),
+        OutputAction::Replace
+    );
+    let checked = std::cell::Cell::new(false);
+    let report = extract_impl(
+        &fixture.snapshot(),
+        &ExtractionSelection::All,
+        &fixture.output(),
+        &replace,
+        &ExtractionLimits::default(),
+        &CancellationToken::new(),
+        &mut |_| {},
+        Some(&|stage| {
+            if let TestStage::BeforeReplace(_) = stage {
+                assert_eq!(fs::read(&existing).unwrap(), b"old");
+                let names: Vec<_> = fs::read_dir(existing.parent().unwrap())
+                    .unwrap()
+                    .map(|entry| entry.unwrap().file_name().to_string_lossy().into_owned())
+                    .collect();
+                assert_eq!(names.len(), 2, "{names:?}");
+                checked.set(true);
+            }
+        }),
+    )
+    .unwrap();
+    let report = completed(report);
+    assert!(checked.get());
+    assert_eq!(fs::read(&existing).unwrap(), b"new");
+    assert_eq!(report.replaced.len(), 1);
+    assert_eq!(report.replaced[0].path, "docs/a.txt");
+    assert_eq!(report.files_written, 1);
+    assert_no_temporary_files(&fixture.output());
+}
+
+#[test]
+fn a_failed_replacement_leaves_the_old_file_and_no_partial_copy() {
+    let fixture = Fixture::new(&[
+        Entry::file("good.txt", b"good"),
+        Entry {
+            bad_crc: true,
+            ..Entry::file("a.txt", b"corrupt")
+        },
+    ]);
+    let existing = fixture.existing("a.txt", b"old");
+    let report = fixture
+        .extract_with(&options(ConflictChoice::Replace, ConflictChoice::Merge))
+        .unwrap();
+    assert_eq!(report.status, ExtractionStatus::Failed);
+    assert!(matches!(
+        report.error,
+        Some(ArchiveError::InvalidArchive(_))
+    ));
+    let incomplete = report.incomplete.expect("the entry being replaced");
+    assert!(incomplete.replacing);
+    assert_eq!(incomplete.path, "a.txt");
+    assert!(report.replaced.is_empty());
+    assert_eq!(fs::read(existing).unwrap(), b"old");
+    assert_eq!(
+        fs::read(fixture.output().join("good.txt")).unwrap(),
+        b"good"
+    );
+    assert_no_temporary_files(&fixture.output());
+}
+
+#[test]
+fn keep_both_writes_the_next_free_name_like_the_file_manager() {
+    let fixture = Fixture::new(&[
+        Entry::file("a.txt", b"new"),
+        Entry::file("docs/b.txt", b"b"),
+    ]);
+    fixture.existing("a.txt", b"old");
+    fixture.existing(&keep_both("a.txt", 2), b"older");
+    fixture.existing("docs/other.txt", b"other");
+    let both = options(ConflictChoice::KeepBoth, ConflictChoice::KeepBoth);
+    let preview = fixture.preview(&both);
+    assert_eq!(
+        action(&preview, "a.txt"),
+        OutputAction::KeepBoth {
+            written: keep_both("a.txt", 3)
+        }
+    );
+    let folder = keep_both_name("docs", 2, true);
+    assert_eq!(
+        action(&preview, "docs"),
+        OutputAction::KeepBoth {
+            written: folder.clone()
+        }
+    );
+
+    let report = completed(fixture.extract_with(&both).unwrap());
+    let output = fixture.output();
+    assert_eq!(fs::read(output.join("a.txt")).unwrap(), b"old");
+    assert_eq!(
+        fs::read(output.join(keep_both("a.txt", 2))).unwrap(),
+        b"older"
+    );
+    assert_eq!(
+        fs::read(output.join(keep_both("a.txt", 3))).unwrap(),
+        b"new"
+    );
+    assert_eq!(fs::read(output.join(&folder).join("b.txt")).unwrap(), b"b");
+    assert!(!output.join("docs/b.txt").exists());
+    let written: Vec<_> = report
+        .kept_both
+        .iter()
+        .map(|item| (item.path.as_str(), item.written.as_str()))
+        .collect();
+    assert_eq!(
+        written,
+        [
+            ("a.txt", keep_both("a.txt", 3).as_str()),
+            ("docs", folder.as_str()),
+        ]
+    );
+}
+
+#[test]
+fn keep_newer_replaces_older_files_and_skips_when_the_time_is_unclear() {
+    let now: i64 = 1_790_000_000;
+    let day = 86_400;
+    let fixture = Fixture::new(&[
+        Entry {
+            extra: extended_time(now as u32),
+            ..Entry::file("newer.txt", b"archive")
+        },
+        Entry {
+            extra: extended_time(now as u32),
+            ..Entry::file("older.txt", b"archive")
+        },
+        Entry {
+            dos: dos_fields(now + 2 * day),
+            ..Entry::file("dos-newer.txt", b"archive")
+        },
+        Entry {
+            dos: dos_fields(now),
+            ..Entry::file("dos-close.txt", b"archive")
+        },
+        Entry::file("no-time.txt", b"archive"),
+    ]);
+    for (name, modified) in [
+        ("newer.txt", now - 100),
+        ("older.txt", now + 100),
+        ("dos-newer.txt", now),
+        ("dos-close.txt", now),
+        ("no-time.txt", now),
+    ] {
+        set_modified(&fixture.existing(name, b"disk"), modified);
+    }
+    let newer = options(ConflictChoice::KeepNewer, ConflictChoice::Merge);
+    let preview = fixture.preview(&newer);
+    let skip = |reason| OutputAction::Skip { reason };
+    assert_eq!(action(&preview, "newer.txt"), OutputAction::Replace);
+    assert_eq!(action(&preview, "older.txt"), skip(SkipReason::NotNewer));
+    assert_eq!(action(&preview, "dos-newer.txt"), OutputAction::Replace);
+    assert_eq!(
+        action(&preview, "dos-close.txt"),
+        skip(SkipReason::TimeUnknown)
+    );
+    assert_eq!(
+        action(&preview, "no-time.txt"),
+        skip(SkipReason::TimeUnknown)
+    );
+
+    let report = completed(fixture.extract_with(&newer).unwrap());
+    let read = |name: &str| fs::read(fixture.output().join(name)).unwrap();
+    assert_eq!(read("newer.txt"), b"archive");
+    assert_eq!(read("dos-newer.txt"), b"archive");
+    for name in ["older.txt", "dos-close.txt", "no-time.txt"] {
+        assert_eq!(read(name), b"disk", "{name}");
+    }
+    assert_eq!(report.replaced.len(), 2);
+    assert_eq!(report.skipped.len(), 3);
+    assert_eq!(report.completed_entries.len(), 5);
+}
+
+#[test]
+fn skipping_a_folder_skips_everything_inside_it() {
+    let fixture = Fixture::new(&[
+        Entry::file("docs/a.txt", b"a"),
+        Entry::file("docs/sub/b.txt", b"b"),
+        Entry::file("top.txt", b"top"),
+    ]);
+    fixture.existing("docs/keep.txt", b"keep");
+    let skip = options(ConflictChoice::Stop, ConflictChoice::Skip);
+    let preview = fixture.preview(&skip);
+    assert_eq!(
+        action(&preview, "docs"),
+        OutputAction::Skip {
+            reason: SkipReason::Chosen
+        }
+    );
+    for path in ["docs/a.txt", "docs/sub", "docs/sub/b.txt"] {
+        assert_eq!(
+            action(&preview, path),
+            OutputAction::Skip {
+                reason: SkipReason::InSkippedFolder
+            },
+            "{path}"
+        );
+    }
+    let report = completed(fixture.extract_with(&skip).unwrap());
+    assert_eq!(report.files_written, 1);
+    assert!(!fixture.output().join("docs/a.txt").exists());
+    assert!(!fixture.output().join("docs/sub").exists());
+    let skipped: Vec<_> = report
+        .skipped
+        .iter()
+        .map(|item| item.path.as_str())
+        .collect();
+    assert_eq!(
+        skipped,
+        ["docs", "docs/a.txt", "docs/sub", "docs/sub/b.txt"]
+    );
+    assert_eq!(report.completed_entries.len(), 3);
+}
+
+#[test]
+fn a_folder_is_never_replaced_by_a_file() {
+    let fixture = Fixture::new(&[Entry::file("a.txt", b"new")]);
+    fs::create_dir_all(fixture.existing_root().join("a.txt")).unwrap();
+    fixture.existing("a.txt/inside", b"keep");
+    for files in [ConflictChoice::Replace, ConflictChoice::KeepNewer] {
+        let choice = options(files, ConflictChoice::Merge);
+        assert_eq!(
+            action(&fixture.preview(&choice), "a.txt"),
+            OutputAction::Blocked {
+                reason: BlockReason::FolderInTheWay
+            }
+        );
+        assert!(matches!(
+            fixture.extract_with(&choice),
+            Err(ArchiveError::OutputConflicts { count: 1, .. })
+        ));
+        assert_eq!(
+            fs::read(fixture.output().join("a.txt/inside")).unwrap(),
+            b"keep"
+        );
+    }
+}
+
+#[test]
+fn per_path_choices_override_the_defaults_and_must_name_an_output() {
+    let fixture = Fixture::new(&[
+        Entry::file("a.txt", b"new a"),
+        Entry::file("b.txt", b"new b"),
+        Entry::file("docs/c.txt", b"c"),
+    ]);
+    fixture.existing("a.txt", b"old a");
+    fixture.existing("b.txt", b"old b");
+    let mut choice = options(ConflictChoice::Skip, ConflictChoice::Merge);
+    choice
+        .choices
+        .insert("a.txt".into(), ConflictChoice::Replace);
+    let report = completed(fixture.extract_with(&choice).unwrap());
+    assert_eq!(fs::read(fixture.output().join("a.txt")).unwrap(), b"new a");
+    assert_eq!(fs::read(fixture.output().join("b.txt")).unwrap(), b"old b");
+    assert_eq!(report.replaced.len(), 1);
+
+    for (path, action) in [
+        ("missing.txt", ConflictChoice::Replace),
+        ("docs", ConflictChoice::Replace),
+        ("docs/c.txt", ConflictChoice::Merge),
+    ] {
+        let mut choice = options(ConflictChoice::Skip, ConflictChoice::Merge);
+        choice.choices.insert(path.into(), action);
+        assert!(
+            matches!(
+                fixture.extract_with(&choice),
+                Err(ArchiveError::Unsupported(_))
+            ),
+            "{path} {action:?}"
+        );
+    }
+    for (files, folders) in [
+        (ConflictChoice::Merge, ConflictChoice::Merge),
+        (ConflictChoice::Stop, ConflictChoice::Replace),
+        (ConflictChoice::Stop, ConflictChoice::KeepNewer),
+    ] {
+        assert!(matches!(
+            fixture.extract_with(&options(files, folders)),
+            Err(ArchiveError::Unsupported(_))
+        ));
+    }
+}
+
+#[test]
+fn a_path_created_after_the_check_is_decided_again() {
+    let fixture = Fixture::new(&[Entry::file("a.txt", b"a"), Entry::file("b.txt", b"new")]);
+    let racer = fixture.existing_root().join("b.txt");
+    let report = extract_impl(
+        &fixture.snapshot(),
+        &ExtractionSelection::All,
+        &fixture.output(),
+        &options(ConflictChoice::Stop, ConflictChoice::Merge),
+        &ExtractionLimits::default(),
+        &CancellationToken::new(),
+        &mut |_| {},
+        Some(&|stage| {
+            if stage == TestStage::BeforeEntry(1) {
+                fs::write(&racer, b"racer").unwrap();
+            }
+        }),
+    )
+    .unwrap();
+    assert_eq!(report.status, ExtractionStatus::Failed);
+    assert_eq!(
+        report.error,
+        Some(ArchiveError::OutputConflicts {
+            count: 1,
+            paths: vec!["b.txt".into()]
+        })
+    );
+    assert!(report.incomplete.is_none());
+    assert_eq!(fs::read(&racer).unwrap(), b"racer");
+    assert_eq!(fs::read(fixture.output().join("a.txt")).unwrap(), b"a");
+}
+
+#[test]
+fn the_destination_must_be_an_existing_folder() {
+    let fixture = Fixture::new(&[Entry::file("a.txt", b"a")]);
+    let defaults = options(ConflictChoice::Stop, ConflictChoice::Merge);
+    let missing = fixture.0.join("missing");
+    let file = fixture.0.join("file");
+    fs::write(&file, b"keep").unwrap();
+    for destination in [&missing, &file] {
+        let result = extract_archive_with(
+            &fixture.snapshot(),
+            &ExtractionSelection::All,
+            destination,
+            &defaults,
+            &ExtractionLimits::default(),
+            &CancellationToken::new(),
+            &mut |_| {},
+        );
+        assert!(
+            matches!(result, Err(ArchiveError::InvalidDestination(_))),
+            "{result:?}"
+        );
+    }
+    assert!(!missing.exists());
+    assert_eq!(fs::read(&file).unwrap(), b"keep");
+}
+
+#[test]
+fn flat_extraction_leaves_out_folders_and_resolves_equal_names() {
+    let fixture = Fixture::new(&[
+        Entry::directory("empty/"),
+        Entry::file("x/a.txt", b"first"),
+        Entry::file("y/a.txt", b"second"),
+    ]);
+    let flat = |files| ExtractionOptions {
+        flatten: true,
+        files,
+        ..ExtractionOptions::default()
+    };
+    assert!(matches!(
+        fixture.extract_with(&flat(ConflictChoice::Stop)),
+        Err(ArchiveError::PathCollision { .. })
+    ));
+    assert!(!fixture.output().exists());
+
+    let report = completed(
+        fixture
+            .extract_with(&flat(ConflictChoice::KeepBoth))
+            .unwrap(),
+    );
+    let names: BTreeSet<_> = fs::read_dir(fixture.output())
+        .unwrap()
+        .map(|entry| entry.unwrap().file_name().to_string_lossy().into_owned())
+        .collect();
+    assert_eq!(
+        names,
+        BTreeSet::from(["a.txt".into(), keep_both("a.txt", 2)])
+    );
+    assert_eq!(fs::read(fixture.output().join("a.txt")).unwrap(), b"first");
+    assert_eq!(report.directories_created, 0);
+    assert_eq!(report.skipped.len(), 1);
+    assert_eq!(report.skipped[0].reason, SkipReason::Layout);
+    fs::remove_dir_all(fixture.output()).unwrap();
+
+    let report = completed(fixture.extract_with(&flat(ConflictChoice::Skip)).unwrap());
+    assert_eq!(report.files_written, 1);
+    assert_eq!(
+        report
+            .skipped
+            .iter()
+            .map(|item| item.reason)
+            .collect::<Vec<_>>(),
+        [SkipReason::Layout, SkipReason::Duplicate]
+    );
+    // Entries the layout leaves out are reported as skipped, not planned.
+    assert_eq!(report.entries_planned, 1);
+    assert_eq!(report.completed_entries.len(), 1);
+}
+
+#[test]
+fn empty_folders_can_be_left_out() {
+    let fixture = Fixture::new(&[
+        Entry::directory("empty/"),
+        Entry::directory("docs/"),
+        Entry::file("docs/a.txt", b"a"),
+        Entry::directory("docs/sub/"),
+        Entry::directory("docs/sub/deeper/"),
+    ]);
+    let report = completed(
+        fixture
+            .extract_with(&ExtractionOptions {
+                skip_empty_folders: true,
+                ..ExtractionOptions::default()
+            })
+            .unwrap(),
+    );
+    assert_eq!(fs::read(fixture.output().join("docs/a.txt")).unwrap(), b"a");
+    assert!(!fixture.output().join("empty").exists());
+    assert!(!fixture.output().join("docs/sub").exists());
+    let skipped: BTreeSet<_> = report
+        .skipped
+        .iter()
+        .map(|item| item.path.as_str())
+        .collect();
+    assert_eq!(
+        skipped,
+        BTreeSet::from(["empty", "docs/sub", "docs/sub/deeper"])
+    );
+    assert_eq!(report.completed_entries.len(), 2);
+}
+
+#[cfg(unix)]
+#[test]
+fn links_in_the_destination_are_replaced_or_refused_but_never_followed() {
+    use std::os::unix::fs::symlink;
+    let fixture = Fixture::new(&[
+        Entry::file("a.txt", b"new"),
+        Entry::file("docs/c.txt", b"c"),
+    ]);
+    let outside = fixture.0.join("outside");
+    fs::create_dir(&outside).unwrap();
+    fs::write(outside.join("target.txt"), b"outside").unwrap();
+    symlink(
+        outside.join("target.txt"),
+        fixture.existing_root().join("a.txt"),
+    )
+    .unwrap();
+    symlink(&outside, fixture.existing_root().join("docs")).unwrap();
+
+    // Merge does not enter a linked folder.
+    let merge = options(ConflictChoice::Replace, ConflictChoice::Merge);
+    assert_eq!(
+        action(&fixture.preview(&merge), "docs"),
+        OutputAction::Blocked {
+            reason: BlockReason::NotAFolder
+        }
+    );
+    assert!(matches!(
+        fixture.extract_with(&merge),
+        Err(ArchiveError::OutputConflicts { count: 1, .. })
+    ));
+
+    // Replace swaps the link itself; Keep Both makes a real folder beside it.
+    let report = completed(
+        fixture
+            .extract_with(&options(ConflictChoice::Replace, ConflictChoice::KeepBoth))
+            .unwrap(),
+    );
+    let link = fixture.output().join("a.txt");
+    assert!(fs::symlink_metadata(&link).unwrap().file_type().is_file());
+    assert_eq!(fs::read(&link).unwrap(), b"new");
+    let folder = keep_both_name("docs", 2, true);
+    assert_eq!(
+        fs::read(fixture.output().join(folder).join("c.txt")).unwrap(),
+        b"c"
+    );
+    assert_eq!(fs::read(outside.join("target.txt")).unwrap(), b"outside");
+    assert_eq!(fs::read_dir(&outside).unwrap().count(), 1);
+    assert_eq!(report.replaced.len(), 1);
+}
+
+#[cfg(windows)]
+#[test]
+fn a_junction_in_the_destination_is_never_entered() {
+    let fixture = Fixture::new(&[Entry::file("docs/c.txt", b"c"), Entry::file("a.txt", b"a")]);
+    let outside = fixture.0.join("outside");
+    fs::create_dir(&outside).unwrap();
+    let status = std::process::Command::new("cmd")
+        .args(["/C", "mklink", "/J"])
+        .arg(fixture.existing_root().join("docs"))
+        .arg(&outside)
+        .status()
+        .unwrap();
+    assert!(status.success());
+    let status = std::process::Command::new("cmd")
+        .args(["/C", "mklink", "/J"])
+        .arg(fixture.existing_root().join("a.txt"))
+        .arg(&outside)
+        .status()
+        .unwrap();
+    assert!(status.success());
+    let merge = options(ConflictChoice::Replace, ConflictChoice::Merge);
+    let preview = fixture.preview(&merge);
+    assert_eq!(
+        action(&preview, "docs"),
+        OutputAction::Blocked {
+            reason: BlockReason::NotAFolder
+        }
+    );
+    assert!(fixture.extract_with(&merge).is_err());
+    // A file never replaces a junction either: the rename fails or the
+    // junction is replaced, but nothing is written through it.
+    let _ = fixture.extract_with(&options(ConflictChoice::Replace, ConflictChoice::Skip));
+    assert_eq!(fs::read_dir(&outside).unwrap().count(), 0);
+}

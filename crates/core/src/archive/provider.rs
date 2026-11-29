@@ -39,8 +39,8 @@ use super::{
     ArchiveCapability, ArchiveContents, ArchiveEdits, ArchiveEntry, ArchiveError, ArchiveLimits,
     ArchiveSession, ArchiveStream, CancellationToken, CommentChoice, EntryAccess, EntryId,
     EntryKind, EntryPreview, FilenameChoice, FilenamePolicy, FormatCapabilities,
-    HeaderNameEvidence, NameState, OpenedArchive, ProviderDescriptor, ProviderSource, Publication,
-    StreamLimits, Utf8EntryMetadata, WrittenArchive, resolve_names,
+    HeaderNameEvidence, ModifiedTime, NameState, OpenedArchive, ProviderDescriptor, ProviderSource,
+    Publication, StreamLimits, Utf8EntryMetadata, WrittenArchive, resolve_names,
 };
 use headers::{
     CentralRecord, Footer, LocalRecord, checked_end, invalid, preflight, read_central, read_local,
@@ -745,6 +745,7 @@ fn build_entries(
             encrypted: encrypted(record),
             local_header_offset: raw.local_offset,
             modified: record.metadata.last_modified().map(|date| date.to_string()),
+            modified_time: modified_time(record),
             warnings,
         });
     }
@@ -756,6 +757,90 @@ fn build_entries(
         ));
     }
     Ok((entries, compressed, uncompressed))
+}
+
+fn modified_time(record: &ProviderRecord) -> ModifiedTime {
+    let dos_seconds = record.metadata.last_modified().and_then(|date| {
+        civil_seconds(
+            date.year(),
+            date.month(),
+            date.day(),
+            date.hour(),
+            date.minute(),
+            date.second(),
+        )
+    });
+    ModifiedTime {
+        utc_seconds: extra_utc_seconds(&record.raw.extra)
+            .or_else(|| extra_utc_seconds(&record.local.extra)),
+        dos_seconds,
+    }
+}
+
+/// The modification time from an NTFS (0x000a) or extended (0x5455) extra
+/// field, preferring NTFS. Malformed fields are ignored.
+pub(super) fn extra_utc_seconds(extra: &[u8]) -> Option<i64> {
+    let mut extended = None;
+    let mut rest = extra;
+    while let [a, b, c, d, tail @ ..] = rest {
+        let id = u16::from_le_bytes([*a, *b]);
+        let Some(data) = tail.get(..usize::from(u16::from_le_bytes([*c, *d]))) else {
+            break;
+        };
+        match id {
+            0x000a => {
+                if let Some(seconds) = ntfs_modified(data) {
+                    return Some(seconds);
+                }
+            }
+            0x5455 => {
+                if let [flags, a, b, c, d, ..] = data
+                    && flags & 1 == 1
+                {
+                    extended.get_or_insert(i64::from(u32::from_le_bytes([*a, *b, *c, *d])));
+                }
+            }
+            _ => {}
+        }
+        rest = &tail[data.len()..];
+    }
+    extended
+}
+
+fn ntfs_modified(data: &[u8]) -> Option<i64> {
+    let mut rest = data.get(4..)?;
+    while let [a, b, c, d, tail @ ..] = rest {
+        let value = tail.get(..usize::from(u16::from_le_bytes([*c, *d])))?;
+        if u16::from_le_bytes([*a, *b]) == 1 {
+            let ticks = u64::from_le_bytes(value.get(..8)?.try_into().ok()?);
+            // 100-nanosecond intervals since 1601-01-01 UTC.
+            return (ticks != 0).then(|| (ticks / 10_000_000) as i64 - 11_644_473_600);
+        }
+        rest = &tail[value.len()..];
+    }
+    None
+}
+
+/// Seconds since 1970-01-01 00:00 for a civil date and time, without a zone.
+fn civil_seconds(year: u16, month: u8, day: u8, hour: u8, minute: u8, second: u8) -> Option<i64> {
+    if !(1..=12).contains(&month)
+        || !(1..=31).contains(&day)
+        || hour > 23
+        || minute > 59
+        || second > 59
+    {
+        return None;
+    }
+    // Days from the civil date (Howard Hinnant's algorithm).
+    let year = i64::from(year) - i64::from(month <= 2);
+    let era = year.div_euclid(400);
+    let year_of_era = year.rem_euclid(400);
+    let month = i64::from(month);
+    let day_of_year =
+        (153 * (if month > 2 { month - 3 } else { month + 9 }) + 2) / 5 + i64::from(day) - 1;
+    let day_of_era = year_of_era * 365 + year_of_era / 4 - year_of_era / 100 + day_of_year;
+    let days = era * 146_097 + day_of_era - 719_468;
+    Some(days * 86_400 + i64::from(hour) * 3_600 + i64::from(minute) * 60 + i64::from(second))
 }
 
 fn add_collision_warnings(

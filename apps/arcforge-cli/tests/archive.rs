@@ -1463,3 +1463,6 @@ fn new_folder_adds_an_empty_folder_record_or_explains_the_refusal() {
     assert!(!never.exists());
     assert_eq!(fs::read(&source).unwrap(), original);
 }
+
+#[path = "archive/extract_into.rs"]
+mod extract_into;

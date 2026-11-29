@@ -82,7 +82,7 @@ pub const COMMANDS: &[CommandDescriptor] = &[
     },
     CommandDescriptor {
         name: "extract",
-        description: "Extract selected Stored/Deflate ZIP entries into a new directory",
+        description: "Extract selected Stored/Deflate ZIP entries into a new or an existing directory",
         availability: Availability::Implemented,
     },
     CommandDescriptor {
@@ -330,7 +330,7 @@ pub fn diagnostics() -> DiagnosticReport {
         providers,
         os: std::env::consts::OS,
         architecture: std::env::consts::ARCH,
-        scope: "ZIP listing, metadata, bounded previews and streamed extraction into a new directory. Delete and rename save a verified classic ZIP copy to a new filename. Extraction requires resolved safe paths and rejects links, special files, collisions and encrypted content. Compiled capabilities only.",
+        scope: "ZIP listing, metadata, bounded previews and streamed extraction into a new or an existing directory with explicit conflict choices. Delete and rename save a verified classic ZIP copy to a new filename. Extraction requires resolved safe paths and rejects links, special files, collisions and encrypted content. Compiled capabilities only.",
     }
 }
 
