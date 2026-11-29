@@ -1,6 +1,8 @@
 //! The Linux document alert (#172). rfd also asks with zenity, but cannot
 //! choose the heading or the button order; this module runs zenity itself so
-//! the alert reads like a GNOME alert.
+//! the alert follows the libadwaita message dialog as closely as zenity
+//! allows. zenity still shows a question icon beside the body and cannot
+//! mark a suggested button or attach the alert to the ArcForge window.
 //!
 //! zenity 4 draws an `AdwMessageDialog`: its title becomes the heading and
 //! window title, the text the body, and each `--extra-button` a response,
@@ -111,19 +113,28 @@ fn answer(output: &Output, labels: &[(String, Option<usize>)]) -> NativeAlertAns
     if let Some((_, action)) = labels.iter().find(|(label, _)| label == printed) {
         return action.map_or(NativeAlertAnswer::Cancel, NativeAlertAnswer::Action);
     }
-    // zenity exits with 1 for a button or Escape and with 255 or -1 when it
-    // could not show the dialog, such as without a display.
+    // zenity exits with 1 for a button or Escape, and also when GTK cannot
+    // open the display ("Failed to open display" in GTK 4, "cannot open
+    // display" in GTK 3). That alert was never shown, so it must not count as
+    // Cancel. Option errors exit with 255.
+    let stderr = String::from_utf8_lossy(&output.stderr);
+    let unseen = printed.is_empty() && stderr.to_ascii_lowercase().contains("open display");
     match output.status.code() {
-        Some(0 | 1) => NativeAlertAnswer::Cancel,
+        Some(0 | 1) if !unseen => NativeAlertAnswer::Cancel,
         code => NativeAlertAnswer::Unavailable(format!(
             "zenity exited with {code:?}: {}",
-            String::from_utf8_lossy(&output.stderr).trim()
+            stderr.trim()
         )),
     }
 }
 
 /// Show document alerts with zenity, on a thread of their own.
 pub fn presenter() -> NativeAlertPresenter {
+    // Read the version off the event loop now, so neither the first alert
+    // nor the capture harness's expected title waits for it.
+    let _ = std::thread::Builder::new()
+        .name("arcforge-zenity-version".into())
+        .spawn(heading_from_title);
     Box::new(|alert, _parent| {
         answer_on_thread(move || {
             let invocation = invocation(&alert, heading_from_title());
@@ -146,7 +157,7 @@ mod tests {
     use super::*;
     use crate::lifecycle::Prompt;
 
-    fn output(code: i32, stdout: &str) -> Output {
+    fn output_with(code: i32, stdout: &str, stderr: &str) -> Output {
         #[cfg(unix)]
         let status = std::os::unix::process::ExitStatusExt::from_raw(code << 8);
         #[cfg(windows)]
@@ -154,8 +165,12 @@ mod tests {
         Output {
             status,
             stdout: stdout.as_bytes().to_vec(),
-            stderr: b"cannot open display".to_vec(),
+            stderr: stderr.as_bytes().to_vec(),
         }
+    }
+
+    fn output(code: i32, stdout: &str) -> Output {
+        output_with(code, stdout, "")
     }
 
     #[test]
@@ -205,9 +220,37 @@ mod tests {
             NativeAlertAnswer::Cancel
         );
         assert!(matches!(
-            answer(&output(255, ""), &labels),
-            NativeAlertAnswer::Unavailable(reason) if reason.contains("cannot open display")
+            answer(&output_with(255, "", "Unknown option"), &labels),
+            NativeAlertAnswer::Unavailable(reason) if reason.contains("Unknown option")
         ));
+    }
+
+    #[test]
+    fn an_alert_gtk_could_not_show_is_unavailable_not_cancel() {
+        let alert = Prompt::SaveChanges.native_alert("report.zip");
+        let labels = invocation(&alert, true).labels;
+        // What zenity 4.0.1 (GTK 4) and zenity 3 (GTK 3) print without a
+        // usable display; both exit with 1.
+        for stderr in [
+            "(zenity:42): Gtk-WARNING **: 10:00:00.000: Failed to open display",
+            "(zenity:42): Gtk-WARNING **: cannot open display: :99",
+        ] {
+            assert!(
+                matches!(
+                    answer(&output_with(1, "", stderr), &labels),
+                    NativeAlertAnswer::Unavailable(reason) if reason.contains("display")
+                ),
+                "{stderr}"
+            );
+        }
+        // A printed label still counts, whatever GTK warned about.
+        assert_eq!(
+            answer(
+                &output_with(1, "_Save\n", "Gtk-WARNING: cannot open display"),
+                &labels
+            ),
+            NativeAlertAnswer::Action(0)
+        );
     }
 
     #[test]

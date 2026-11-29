@@ -17,11 +17,17 @@ pub struct Alert {
     pub instruction: String,
     /// The consequence, shown under the question.
     pub content: String,
-    /// The buttons from left to right, before the system Cancel button that
-    /// every alert has. An `&` before a letter makes it the access key.
+    /// The buttons from left to right, before Cancel. An `&` before a letter
+    /// makes it the access key.
     pub buttons: Vec<String>,
-    /// The index in `buttons` that Enter activates.
-    pub default_button: usize,
+    /// The label of the Cancel button every alert ends with. Escape and the
+    /// close box choose it too. ArcForge passes its own label, so the
+    /// dialog is in one language rather than taking the system's word for
+    /// Cancel next to English buttons.
+    pub cancel: String,
+    /// The index in `buttons` that Enter activates; None makes Cancel the
+    /// default, for a choice that loses data.
+    pub default_button: Option<usize>,
     /// A warning icon, kept for choices that lose data.
     pub warning: bool,
 }
@@ -43,8 +49,13 @@ pub type OwnerWindow = isize;
 /// Show `alert` modal to `owner` and wait for the answer. Blocks the calling
 /// thread, so run it off the event loop, as rfd does.
 pub fn show_alert(alert: &Alert, owner: Option<OwnerWindow>) -> Answer {
-    if alert.buttons.is_empty() || alert.default_button >= alert.buttons.len() {
-        return Answer::Unavailable("the alert has no default button".into());
+    if alert.buttons.is_empty()
+        || alert.cancel.is_empty()
+        || alert
+            .default_button
+            .is_some_and(|index| index >= alert.buttons.len())
+    {
+        return Answer::Unavailable("the alert has no buttons or no valid default".into());
     }
     #[cfg(windows)]
     {
@@ -68,12 +79,17 @@ mod tests {
             instruction: "Do you want to save the changes?".into(),
             content: "Your changes will be lost if you don't save them.".into(),
             buttons: vec!["&Save".into(), "Do&n't Save".into()],
-            default_button: 2,
+            cancel: "Cancel".into(),
+            default_button: Some(2),
             warning: false,
         };
         assert!(matches!(show_alert(&alert, None), Answer::Unavailable(_)));
+        alert.default_button = Some(0);
+        alert.cancel.clear();
+        assert!(matches!(show_alert(&alert, None), Answer::Unavailable(_)));
+        alert.cancel = "Cancel".into();
         alert.buttons.clear();
-        alert.default_button = 0;
+        alert.default_button = None;
         assert!(matches!(show_alert(&alert, None), Answer::Unavailable(_)));
     }
 }
