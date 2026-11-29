@@ -14,13 +14,14 @@ mod moving;
 mod native_path;
 mod new_folder;
 mod open_file;
+mod preferences;
 mod preview_image;
 mod rename;
 mod row_menu;
 pub mod typography;
 pub mod zenity;
 
-pub use appearance::settings_path;
+pub use preferences::settings_path;
 pub use arcforge_core::settings::Appearance;
 pub use row_menu::{ContextMenu, MenuCommand, MenuEntry};
 
@@ -127,6 +128,9 @@ pub enum WorkspaceCommand {
     NewFolder,
     /// View > Appearance: follow the system, or stay light or dark.
     Appearance(Appearance),
+    /// View > Show Hidden Files: list in Favorites the entries the
+    /// platform's file manager hides, or leave them out again.
+    ToggleHiddenFiles,
 }
 
 /// Actual controller state for enabling native controls without duplicating logic.
@@ -172,6 +176,7 @@ pub struct ToolbarState {
     pub showing_changes: bool,
     pub search_query: String,
     pub appearance: Appearance,
+    pub hidden_files_visible: bool,
 }
 
 #[derive(Clone, Debug, Eq, Hash, Ord, PartialEq, PartialOrd)]
@@ -389,7 +394,10 @@ pub struct ArchiveWorkspace {
     /// The View > Appearance choice and where it is saved.
     appearance: Appearance,
     settings_path: Option<PathBuf>,
-    settings_saver: Option<appearance::SettingsSaver>,
+    settings_saver: Option<preferences::SettingsSaver>,
+    /// Favorites list hidden entries. Off by default, as in the platform's
+    /// file manager.
+    show_hidden_files: bool,
     opening_file: Option<bool>,
     opened_files: Vec<open_file::OpenCopy>,
     edit_pending: bool,
@@ -514,6 +522,7 @@ impl ArchiveWorkspace {
             appearance: Appearance::System,
             settings_path: None,
             settings_saver: None,
+            show_hidden_files: false,
             opening_file: None,
             opened_files: Vec::new(),
             edit_pending: false,
@@ -652,6 +661,7 @@ impl ArchiveWorkspace {
             showing_changes: self.show_changes,
             search_query: self.query.clone(),
             appearance: self.appearance,
+            hidden_files_visible: self.show_hidden_files,
         }
     }
 
@@ -666,7 +676,10 @@ impl ArchiveWorkspace {
                 .map(|path| path.join("ArcForge").join("filename-decisions.json"));
         }
         match FilesystemBrowser::new(context.clone()) {
-            Ok(browser) => self.filesystem = Some(browser),
+            Ok(mut browser) => {
+                browser.set_show_hidden(self.show_hidden_files);
+                self.filesystem = Some(browser);
+            }
             Err(error) => {
                 self.filesystem_error = Some(format!("Could not load Favorites: {error}"))
             }
@@ -887,6 +900,11 @@ impl ArchiveWorkspace {
             }
             WorkspaceCommand::ToggleFavorites => self.show_sidebar = !self.show_sidebar,
             WorkspaceCommand::ToggleInspector => self.show_inspector = !self.show_inspector,
+            WorkspaceCommand::ToggleHiddenFiles => {
+                let show = !self.show_hidden_files;
+                self.set_hidden_files_shown(show);
+                self.save_setting(preferences::Change::ShowHiddenFiles(show), context);
+            }
             WorkspaceCommand::FocusSearch if !self.native_toolbar_attached => {
                 self.show_search = true;
                 context
@@ -1267,6 +1285,14 @@ impl ArchiveWorkspace {
                 .input_mut(|input| input.consume_key(egui::Modifiers::COMMAND, egui::Key::S))
             {
                 self.dispatch_command(WorkspaceCommand::Save, ui.ctx());
+            }
+            // GNOME Files' shortcut. Explorer has none; macOS sends Shift-
+            // Command-Period through the View menu.
+            if cfg!(not(any(windows, target_os = "macos")))
+                && !ui.ctx().text_edit_focused()
+                && ui.input_mut(|input| input.consume_key(egui::Modifiers::COMMAND, egui::Key::H))
+            {
+                self.dispatch_command(WorkspaceCommand::ToggleHiddenFiles, ui.ctx());
             }
             if !ui.ctx().text_edit_focused() && !self.show_open_path && !self.extraction.open {
                 for (modifiers, key, action) in [
@@ -3121,6 +3147,18 @@ impl ArchiveWorkspace {
         ui.separator();
         ui.checkbox(&mut self.show_sidebar, "Favorites");
         ui.checkbox(&mut self.show_inspector, "Info and Preview");
+        // Explorer's View > Show > Hidden items; GNOME Files' Show Hidden
+        // Files with Ctrl+H.
+        let mut hidden = self.show_hidden_files;
+        let label = if cfg!(windows) {
+            egui::Checkbox::new(&mut hidden, "Hidden Items")
+        } else {
+            egui::Checkbox::new(&mut hidden, "Show Hidden Files")
+        };
+        if ui.add(label).clicked() {
+            self.dispatch_command(WorkspaceCommand::ToggleHiddenFiles, ui.ctx());
+            ui.close();
+        }
         ui.separator();
         disabled_action(ui, "Columns");
         disabled_action(ui, "Icons");

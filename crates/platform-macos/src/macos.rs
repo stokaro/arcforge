@@ -80,6 +80,7 @@ enum Action {
     AppearanceSystem,
     AppearanceLight,
     AppearanceDark,
+    HiddenFiles,
 }
 
 impl Action {
@@ -129,6 +130,7 @@ impl Action {
             41 => Self::AppearanceSystem,
             42 => Self::AppearanceLight,
             43 => Self::AppearanceDark,
+            44 => Self::HiddenFiles,
             _ => return None,
         })
     }
@@ -179,7 +181,8 @@ impl Action {
             | Self::IconsAndLabels
             | Self::AppearanceSystem
             | Self::AppearanceLight
-            | Self::AppearanceDark => true,
+            | Self::AppearanceDark
+            | Self::HiddenFiles => true,
         }
     }
 
@@ -226,6 +229,7 @@ impl Action {
             Self::AppearanceSystem => Command::Appearance(Appearance::System),
             Self::AppearanceLight => Command::Appearance(Appearance::Light),
             Self::AppearanceDark => Command::Appearance(Appearance::Dark),
+            Self::HiddenFiles => Command::ToggleHiddenFiles,
             Self::Unavailable | Self::IconsOnly | Self::IconsAndLabels => return None,
         })
     }
@@ -853,6 +857,10 @@ fn build_menus(target: &ShellTarget) -> (Retained<NSMenu>, Retained<NSMenu>) {
     view.addItem(&NSMenuItem::separatorItem(mtm));
     target.add_menu_item(&view, "Show Favorites", "b", Action::Favorites);
     target.add_menu_item(&view, "Show Inspector", "i", Action::Inspector);
+    // Finder and the Open panel toggle hidden files with Shift-Command-
+    // Period; a menu item makes the shortcut discoverable.
+    let hidden = target.add_menu_item(&view, "Show Hidden Files", ".", Action::HiddenFiles);
+    hidden.setKeyEquivalentModifierMask(NSEventModifierFlags::Command | NSEventModifierFlags::Shift);
     view.addItem(&NSMenuItem::separatorItem(mtm));
     target.add_menu_item(&view, "Toolbar Icons Only", "", Action::IconsOnly);
     target.add_menu_item(&view, "Toolbar Icons and Text", "", Action::IconsAndLabels);
@@ -1110,6 +1118,7 @@ impl NativeShell {
                 Action::AppearanceSystem => state.appearance == Appearance::System,
                 Action::AppearanceLight => state.appearance == Appearance::Light,
                 Action::AppearanceDark => state.appearance == Appearance::Dark,
+                Action::HiddenFiles => state.hidden_files_visible,
                 _ => false,
             };
             item.setState(if checked { 1 } else { 0 });

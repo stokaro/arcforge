@@ -192,3 +192,29 @@ fn the_view_menu_offers_each_appearance_in_the_platform_words() {
     };
     assert_eq!(labels, [system, "Light", "Dark"]);
 }
+
+#[test]
+fn showing_hidden_files_is_saved_and_read_at_the_next_launch() {
+    let folder = Folder::new();
+    let context = egui::Context::default();
+    let mut workspace = ArchiveWorkspace::default();
+    workspace.load_settings(folder.settings(), &context);
+    assert!(!workspace.hidden_files_shown(), "hidden files start hidden");
+    assert!(!workspace.toolbar_state().hidden_files_visible);
+
+    workspace.dispatch_command(WorkspaceCommand::ToggleHiddenFiles, &context);
+    assert!(workspace.toolbar_state().hidden_files_visible);
+    wait_for_file(&folder.settings(), "\"show_hidden_files\": true");
+    // The appearance chosen in the same file stays.
+    workspace.set_appearance(Appearance::Dark, &context);
+    drop(workspace);
+
+    let mut restarted = ArchiveWorkspace::default();
+    restarted.load_settings(folder.settings(), &context);
+    assert!(restarted.hidden_files_shown());
+    assert_eq!(restarted.appearance(), Appearance::Dark);
+    restarted.dispatch_command(WorkspaceCommand::ToggleHiddenFiles, &context);
+    drop(restarted);
+    let saved = fs::read_to_string(folder.settings()).unwrap();
+    assert!(saved.contains("\"show_hidden_files\": false"), "{saved}");
+}

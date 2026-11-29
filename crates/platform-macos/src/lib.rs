@@ -59,6 +59,9 @@ pub enum Command {
     ContextMenuChoice(Option<usize>),
     /// View > Appearance.
     Appearance(Appearance),
+    /// View > Show Hidden Files (Shift-Command-Period, as in Finder and
+    /// the Open panel).
+    ToggleHiddenFiles,
 }
 
 /// Follow the system appearance, or stay light or dark.
@@ -121,6 +124,7 @@ pub struct State {
     pub showing_changes: bool,
     pub search_query: String,
     pub appearance: Appearance,
+    pub hidden_files_visible: bool,
 }
 
 impl Default for State {
@@ -159,6 +163,7 @@ impl Default for State {
             showing_changes: false,
             search_query: String::new(),
             appearance: Appearance::System,
+            hidden_files_visible: false,
         }
     }
 }

@@ -603,6 +603,7 @@ fn workspace_command(
             arcforge_platform_macos::Appearance::Light => arcforge_ui_egui::Appearance::Light,
             arcforge_platform_macos::Appearance::Dark => arcforge_ui_egui::Appearance::Dark,
         }),
+        Native::ToggleHiddenFiles => Workspace::ToggleHiddenFiles,
     })
 }
 
@@ -646,6 +647,7 @@ fn native_state(state: arcforge_ui_egui::ToolbarState) -> arcforge_platform_maco
             arcforge_ui_egui::Appearance::Light => arcforge_platform_macos::Appearance::Light,
             arcforge_ui_egui::Appearance::Dark => arcforge_platform_macos::Appearance::Dark,
         },
+        hidden_files_visible: state.hidden_files_visible,
     }
 }
 
