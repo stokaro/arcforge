@@ -117,7 +117,7 @@ pub(super) fn copy_download_mark(
 
 /// True when the error says the file system cannot store extended
 /// attributes at all, rather than that this write failed.
-#[cfg(any(target_os = "macos", target_os = "linux"))]
+#[cfg(target_os = "macos")]
 fn cannot_store(error: rustix::io::Errno) -> bool {
     error == rustix::io::Errno::NOTSUP || error == rustix::io::Errno::OPNOTSUPP
 }
@@ -239,10 +239,11 @@ fn copy_zone_identifier(from: &Path, to: &Path) -> bool {
     std::fs::write(stream(to), mark).is_ok()
 }
 
-#[cfg(all(test, any(target_os = "macos", target_os = "linux")))]
+#[cfg(test)]
 mod tests {
     use super::*;
 
+    #[cfg(target_os = "macos")]
     #[test]
     fn only_a_file_system_without_attributes_drops_the_mark() {
         assert!(cannot_store(rustix::io::Errno::NOTSUP));
