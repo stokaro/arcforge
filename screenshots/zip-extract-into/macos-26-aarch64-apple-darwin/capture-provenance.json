@@ -1,0 +1,225 @@
+{
+  "target": "aarch64-apple-darwin",
+  "source_commit": "f5fda1410787013652400c86ab75d365115a6348",
+  "github_actions_run": 46235041272,
+  "source_dirty": false,
+  "capture_run_sha256": "0e61dbfb08f7f6927be4bbb54f31a5669624db74840029c427182f9c84f39af6",
+  "runtime": {
+    "architecture": "aarch64",
+    "environment": {
+      "ARCFORGE_CAPTURE_DISPLAY": "GitHub-hosted macOS 26 native desktop session",
+      "GITHUB_ACTIONS": "true",
+      "GITHUB_RUN_ATTEMPT": "1",
+      "GITHUB_RUN_ID": "46235041272",
+      "GITHUB_SHA": "f5fda1410787013652400c86ab75d365115a6348",
+      "ImageOS": "macos26",
+      "ImageVersion": "20261123.0526.1",
+      "RUNNER_ARCH": "ARM64",
+      "RUNNER_OS": "macOS"
+    },
+    "os": "macos",
+    "os_version": "ProductName:\t\tmacOS\nProductVersion:\t\t26.7.2\nBuildVersion:\t\t25G332",
+    "renderer": "production Glow backend; no offscreen or alternate renderer",
+    "window": "actual native eframe window with shared platform::native_options"
+  },
+  "build": {
+    "command": [
+      "cargo",
+      "build",
+      "--locked",
+      "--target",
+      "aarch64-apple-darwin",
+      "-p",
+      "arcforge",
+      "--features",
+      "native-capture"
+    ],
+    "feature": "native-capture",
+    "profile": "debug",
+    "release_bundle": false
+  },
+  "binary_sha256": "168f23ea66c3d3e5714ebc4d179581297bc011be60108cb43f6a448d55f0cfe0",
+  "fixture": {
+    "file": "workspace-demo.zip",
+    "generator": "scripts/generate_ui_fixture.py --images",
+    "generator_sha256": "f08427b3389702f953b7bbf84c14dc37dfe1a82b982864f3897ac7290a157aec",
+    "original_content": true,
+    "sha256": "eef9fd6de48a3e465ab99dae9cdb5df13353e25056fe9365584d9e722d0da70e",
+    "unchanged_after_capture": true
+  },
+  "scenes": [
+    {
+      "file": "01-extract-directly-in-options.png",
+      "scene": "35-extract-options",
+      "capture_kind": "native window including AppKit chrome",
+      "metadata_sha256": "6a752184c3ce3cff5e32dbeae0c3b2a74dbe74e4b2228c67cde50ca20b892922",
+      "sha256": "8d3e48d4f48676558d7c2242b5e8076965fa93b8172210f4f220905ffa1adf77",
+      "pixel_dimensions": [
+        1280,
+        884
+      ],
+      "scale": 1.0,
+      "theme": "light",
+      "viewport": {
+        "focused": false,
+        "inner_rect_points": [
+          160.0,
+          148.0,
+          1280.0,
+          832.0
+        ],
+        "minimized": false,
+        "native_pixels_per_point": 1.0,
+        "occluded": false,
+        "outer_rect_points": [
+          160.0,
+          96.0,
+          1280.0,
+          884.0
+        ]
+      },
+      "process_id": 1804,
+      "archive_name": "workspace-demo.zip",
+      "selected_folders": [
+        "Documents/"
+      ],
+      "extraction_state": "editing",
+      "extraction_placement": "existing_directory",
+      "extraction_destination": "Projects",
+      "extraction_top_level": "Documents",
+      "extraction_files": "stop",
+      "extraction_folders": "merge",
+      "extraction_conflicts": [],
+      "extraction_chosen": [],
+      "extraction_nothing_written": true,
+      "workspace_status": "9 visible rows · 14 archive entries",
+      "workspace_error": null,
+      "native_shell_attached": true,
+      "fonts": {
+        "regular": {
+          "embedded": false,
+          "face_index": 0,
+          "font_name": "System Font",
+          "source_path": "/System/Library/Fonts/SFNS.ttf",
+          "variation_coordinates": [
+            [
+              "wght",
+              400.0
+            ],
+            [
+              "opsz",
+              17.0
+            ]
+          ],
+          "weight": 400.0
+        },
+        "semibold": {
+          "embedded": false,
+          "face_index": 0,
+          "font_name": "System Font",
+          "source_path": "/System/Library/Fonts/SFNS.ttf",
+          "variation_coordinates": [
+            [
+              "wght",
+              600.0
+            ],
+            [
+              "opsz",
+              17.0
+            ]
+          ],
+          "weight": 600.0
+        }
+      }
+    },
+    {
+      "file": "02-extract-existing-items-list.png",
+      "scene": "36-extract-conflicts",
+      "capture_kind": "native window including AppKit chrome",
+      "metadata_sha256": "0b732e078d498fc4f9a36357ca426ec91f49c356dd6595c08d36375b5082d784",
+      "sha256": "fc9f0d77e934c7903e5c54e5961ea96f8ecb858a9ce7191da2b0dddc42aee7bd",
+      "pixel_dimensions": [
+        1280,
+        884
+      ],
+      "scale": 1.0,
+      "theme": "light",
+      "viewport": {
+        "focused": false,
+        "inner_rect_points": [
+          160.0,
+          148.0,
+          1280.0,
+          832.0
+        ],
+        "minimized": false,
+        "native_pixels_per_point": 1.0,
+        "occluded": false,
+        "outer_rect_points": [
+          160.0,
+          96.0,
+          1280.0,
+          884.0
+        ]
+      },
+      "process_id": 1804,
+      "archive_name": "workspace-demo.zip",
+      "selected_folders": [
+        "Documents/"
+      ],
+      "extraction_state": "conflicts",
+      "extraction_placement": "existing_directory",
+      "extraction_destination": "Projects",
+      "extraction_top_level": "Documents",
+      "extraction_files": "stop",
+      "extraction_folders": "merge",
+      "extraction_conflicts": [
+        "Documents/README.txt",
+        "Documents/Release-notes.md"
+      ],
+      "extraction_chosen": [
+        "Documents/README.txt=keep-both"
+      ],
+      "extraction_nothing_written": true,
+      "workspace_status": "2 items already exist. Choose what to do with each.",
+      "workspace_error": null,
+      "native_shell_attached": true,
+      "fonts": {
+        "regular": {
+          "embedded": false,
+          "face_index": 0,
+          "font_name": "System Font",
+          "source_path": "/System/Library/Fonts/SFNS.ttf",
+          "variation_coordinates": [
+            [
+              "wght",
+              400.0
+            ],
+            [
+              "opsz",
+              17.0
+            ]
+          ],
+          "weight": 400.0
+        },
+        "semibold": {
+          "embedded": false,
+          "face_index": 0,
+          "font_name": "System Font",
+          "source_path": "/System/Library/Fonts/SFNS.ttf",
+          "variation_coordinates": [
+            [
+              "wght",
+              600.0
+            ],
+            [
+              "opsz",
+              17.0
+            ]
+          ],
+          "weight": 600.0
+        }
+      }
+    }
+  ]
+}
