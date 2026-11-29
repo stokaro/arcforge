@@ -745,6 +745,18 @@ fn scene_metadata(
             value["workspace_status"] = json!(moved.status);
             value["workspace_error"] = json!(moved.error);
         }
+        ReadyScene::NewFolder(created) => {
+            value["archive_open"] = json!(true);
+            value["snapshot_id"] = json!(created.snapshot_id);
+            value["archive_name"] = json!(created.archive_name);
+            value["new_folder"] = json!(created.folder);
+            value["rename_editor_text"] = json!(created.editor_text);
+            value["new_folders"] = json!(created.new_folders);
+            value["pending_renames"] = json!(created.pending_renames);
+            value["document_dirty"] = json!(created.dirty);
+            value["workspace_status"] = json!(created.status);
+            value["workspace_error"] = json!(created.error);
+        }
         ReadyScene::Empty => {
             value["archive_open"] = json!(false);
             value["native_picker_pending"] = json!(false);

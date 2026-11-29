@@ -8,6 +8,7 @@ mod jobs;
 mod lifecycle;
 mod listing;
 mod moving;
+mod new_folder;
 mod open_file;
 mod preview_image;
 mod rename;
@@ -105,6 +106,8 @@ pub enum WorkspaceCommand {
     Cut,
     Copy,
     Paste,
+    /// Stage an empty folder and start naming it.
+    NewFolder,
 }
 
 /// Actual controller state for enabling native controls without duplicating logic.
@@ -117,6 +120,7 @@ pub struct ToolbarState {
     pub can_edit_comment: bool,
     /// Move items between folders by dragging or with Cut and Paste.
     pub can_move: bool,
+    pub can_new_folder: bool,
     pub can_undo: bool,
     pub can_redo: bool,
     pub can_save: bool,
@@ -218,6 +222,9 @@ pub struct ArchiveWorkspace {
     selected_folders: BTreeSet<String>,
     selection_anchor: Option<RowKey>,
     inline_rename: Option<rename::InlineRename>,
+    /// A folder New Folder just added; the next frame selects it and opens
+    /// its name editor.
+    created_folder: Option<String>,
     comment_draft: Option<comment::CommentDraft>,
     /// Rows chosen by Cut, moved by the next Paste.
     cut_items: Option<moving::CutItems>,
@@ -320,6 +327,7 @@ impl ArchiveWorkspace {
             selected_folders: BTreeSet::new(),
             selection_anchor: None,
             inline_rename: None,
+            created_folder: None,
             comment_draft: None,
             cut_items: None,
             visible_rows: 0..0,
@@ -433,6 +441,7 @@ impl ArchiveWorkspace {
                 && self.rename_selection_available(),
             can_edit_comment: ready && supports(ArchiveCapability::EditComment),
             can_move: ready && supports(ArchiveCapability::Rename),
+            can_new_folder: ready && supports(ArchiveCapability::NewFolder),
             can_undo: can_history
                 && self
                     .document
@@ -625,6 +634,7 @@ impl ArchiveWorkspace {
             }
             WorkspaceCommand::DeleteSelected => self.delete_selection(context),
             WorkspaceCommand::RenameSelected => self.begin_inline_rename(context),
+            WorkspaceCommand::NewFolder => self.new_folder(context),
             WorkspaceCommand::Undo | WorkspaceCommand::Redo if context.text_edit_focused() => {
                 context.input_mut(|input| {
                     input.events.push(egui::Event::Key {
@@ -942,6 +952,9 @@ impl ArchiveWorkspace {
             self.style_initialized = true;
         }
         self.poll();
+        if let Some(folder) = self.created_folder.take() {
+            self.name_created_folder(&folder, ui.ctx());
+        }
         self.pump_filename_review(ui.ctx());
         self.poll_filesystem_favorites();
         self.resume_transition(ui.ctx());
@@ -1041,6 +1054,7 @@ impl ArchiveWorkspace {
             }
             if !ui.ctx().text_edit_focused() && !self.show_open_path && !self.extraction.open {
                 for (modifiers, key, action) in [
+                    (command_shift, egui::Key::N, WorkspaceCommand::NewFolder),
                     (command_shift, egui::Key::Z, WorkspaceCommand::Redo),
                     (
                         egui::Modifiers::COMMAND,
@@ -1207,8 +1221,10 @@ impl ArchiveWorkspace {
                 folder,
                 expanded,
                 relocation,
+                created,
             }) => {
                 self.apply_edit(document, rows, folder, expanded, relocation);
+                self.created_folder = created;
                 if revalidating {
                     self.finish_revalidation(true);
                 }
@@ -2358,14 +2374,17 @@ impl ArchiveWorkspace {
                         {
                             self.delete_selection(ui.ctx());
                         }
-                        if wide {
-                            toolbar_icon(
+                        if wide
+                            && toolbar_icon(
                                 ui,
                                 LineIcon::NewFolder,
-                                "New Folder — planned",
+                                "New folder",
+                                self.toolbar_state().can_new_folder,
                                 false,
-                                false,
-                            );
+                            )
+                            .clicked()
+                        {
+                            self.dispatch_command(WorkspaceCommand::NewFolder, ui.ctx());
                         }
                     });
                     if full {
@@ -2617,6 +2636,11 @@ impl ArchiveWorkspace {
                 "Rename…",
                 WorkspaceCommand::RenameSelected,
             ),
+            (
+                state.can_new_folder,
+                "New Folder",
+                WorkspaceCommand::NewFolder,
+            ),
             (state.can_undo, "Undo", WorkspaceCommand::Undo),
             (state.can_redo, "Redo", WorkspaceCommand::Redo),
         ] {
@@ -2630,7 +2654,6 @@ impl ArchiveWorkspace {
             "Test",
             "Move",
             "Add files…",
-            "New Folder",
             "Collect",
             "Direct Mode",
             "Share",
@@ -2705,8 +2728,13 @@ impl ArchiveWorkspace {
                     }
                     if let Some(document) = &self.document {
                         for (count, singular, plural) in [
-                            (document.renamed_count, "rename", "renames"),
+                            (document.renamed_count, "rename or move", "renames or moves"),
                             (document.edits.removed.len(), "deletion", "deletions"),
+                            (
+                                document.edits.new_folders().len(),
+                                "new folder",
+                                "new folders",
+                            ),
                             (
                                 document.edits.converted_count(),
                                 "UTF-8 conversion",
@@ -3110,7 +3138,9 @@ impl ArchiveWorkspace {
                                 let indent = (row.depth.min(12) as f32) * 15.0;
                                 let disclosure_rect = egui::Rect::from_min_size(rect.left_top() + egui::vec2(4.0 + indent, 3.0), egui::vec2(18.0, 19.0));
                                 let mut disclosure_clicked = false;
-                                if let Some(folder) = row.folder {
+                                if let Some(folder) = row.folder
+                                    && self.view_mode == ViewMode::Outline
+                                {
                                     let path = &document.folders[folder];
                                     let expanded = !self.query.is_empty() || self.expanded_folders.contains(path);
                                     paint_disclosure(ui.painter(), disclosure_rect, expanded, color);

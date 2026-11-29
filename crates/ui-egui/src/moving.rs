@@ -229,7 +229,7 @@ impl ArchiveWorkspace {
     }
 
     /// The one selected folder, as a folder row or a directory entry.
-    fn selected_folder_path(&self, document: &PreparedDocument) -> Option<String> {
+    pub(super) fn selected_folder_path(&self, document: &PreparedDocument) -> Option<String> {
         if self.selection_count() != 1 {
             return None;
         }
