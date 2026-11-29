@@ -535,6 +535,9 @@ fn build_menu(items: &[MenuItem], first: usize) -> Option<HMENU> {
 // methods called are typed; each vtable stops after the last of them.
 
 use std::ffi::c_void;
+use std::mem::MaybeUninit;
+use std::ptr::NonNull;
+use windows_sys::Win32::Foundation::{E_POINTER, S_OK};
 use windows_sys::Win32::System::Com::{
     COINIT_APARTMENTTHREADED, CoInitializeEx, CoTaskMemFree, CoUninitialize,
 };
@@ -594,19 +597,44 @@ struct IShellItemVtbl {
     ) -> HRESULT,
 }
 
-/// One reference to a COM object, released on drop.
-struct Com(*mut c_void);
+/// One reference to a COM object, released on drop. The pointer is never
+/// null: a `Com` exists only for a reference a call actually handed back.
+struct Com(NonNull<c_void>);
 
 impl Com {
+    /// Own the interface reference that `call` writes through its out
+    /// pointer. The pointer is read only when the call returned S_OK, and a
+    /// null one is refused, so a failed call never yields a `Com`.
+    ///
+    /// # Safety
+    /// When `call` returns S_OK it must have written an owned interface
+    /// pointer through its argument, as COM out parameters do.
+    unsafe fn receive(call: impl FnOnce(*mut *mut c_void) -> HRESULT) -> Result<Self, HRESULT> {
+        let mut out = MaybeUninit::<*mut c_void>::uninit();
+        let result = call(out.as_mut_ptr());
+        if result != S_OK {
+            return Err(result);
+        }
+        // SAFETY: The call succeeded, so it wrote the pointer.
+        let pointer = unsafe { out.assume_init() };
+        NonNull::new(pointer).map(Self).ok_or(E_POINTER)
+    }
+
+    /// The interface pointer, for passing as `this` or as an argument.
+    fn raw(&self) -> *mut c_void {
+        self.0.as_ptr()
+    }
+
     /// The object's vtable, read as `V`.
     ///
     /// # Safety
     /// The object must implement an interface whose vtable starts with `V`.
     unsafe fn vtable<V>(&self) -> &V {
-        // SAFETY: A COM object pointer points at its vtable pointer, and
-        // the caller names an interface the object implements. The vtable
-        // outlives every reference to the object.
-        unsafe { &**(self.0 as *const *const V) }
+        // SAFETY: The pointer is non-null and refers to a live COM object,
+        // whose first field is its vtable pointer; the caller names an
+        // interface the object implements. The vtable outlives every
+        // reference to the object.
+        unsafe { self.0.cast::<&V>().read() }
     }
 }
 
@@ -614,7 +642,7 @@ impl Drop for Com {
     fn drop(&mut self) {
         // SAFETY: Every COM interface starts with IUnknown; this releases
         // the one reference `Com` owns.
-        unsafe { (self.vtable::<IUnknownVtbl>().release)(self.0) };
+        unsafe { (self.vtable::<IUnknownVtbl>().release)(self.raw()) };
     }
 }
 
@@ -669,36 +697,37 @@ unsafe fn take_string(text: PWSTR) -> Option<String> {
 /// The handlers for `extension` (".txt"), each with its name and shown name.
 fn handlers(extension: &str) -> Result<Vec<(Com, String, String)>, String> {
     let extension = wide(extension);
-    let mut list = std::ptr::null_mut();
-    // SAFETY: `extension` is NUL-terminated and outlives the call; `list`
-    // receives an IEnumAssocHandlers reference, which `Com` releases.
-    let result =
-        unsafe { SHAssocEnumHandlers(extension.as_ptr(), ASSOC_FILTER_RECOMMENDED, &mut list) };
-    if result != 0 || list.is_null() {
-        return Err(format!("The shell listed no applications ({result:#010x})"));
+    // SAFETY: `extension` is NUL-terminated and outlives the call, which
+    // hands back an IEnumAssocHandlers reference on success.
+    let list = unsafe {
+        Com::receive(|list| SHAssocEnumHandlers(extension.as_ptr(), ASSOC_FILTER_RECOMMENDED, list))
     }
-    let list = Com(list);
+    .map_err(|result| format!("The shell listed no applications ({result:#010x})"))?;
     let mut found = Vec::new();
     loop {
-        let mut handler = std::ptr::null_mut();
         let mut fetched = 0;
-        // SAFETY: `list` is an IEnumAssocHandlers; Next writes at most one
-        // IAssocHandler reference, which `Com` releases.
-        let result = unsafe {
-            (list.vtable::<IEnumAssocHandlersVtbl>().next)(list.0, 1, &mut handler, &mut fetched)
+        // SAFETY: `list` is an IEnumAssocHandlers. Next asked for one item
+        // returns S_OK only when it wrote that IAssocHandler reference, and
+        // S_FALSE at the end of the list.
+        let handler = unsafe {
+            Com::receive(|handler| {
+                (list.vtable::<IEnumAssocHandlersVtbl>().next)(list.raw(), 1, handler, &mut fetched)
+            })
         };
-        if result != 0 || fetched != 1 || handler.is_null() {
+        let Ok(handler) = handler else {
+            break;
+        };
+        if fetched != 1 {
             break;
         }
-        let handler = Com(handler);
         // SAFETY: `handler` is an IAssocHandler. Each getter hands back a
         // CoTaskMemAlloc string that take_string frees.
         let (name, shown) = unsafe {
             let vtable = handler.vtable::<IAssocHandlerVtbl>();
             let mut name = std::ptr::null_mut();
             let mut shown = std::ptr::null_mut();
-            let named = (vtable.get_name)(handler.0, &mut name);
-            let showed = (vtable.get_ui_name)(handler.0, &mut shown);
+            let named = (vtable.get_name)(handler.raw(), &mut name);
+            let showed = (vtable.get_ui_name)(handler.raw(), &mut shown);
             (
                 take_string(name).filter(|_| named == 0),
                 take_string(shown).filter(|_| showed == 0),
@@ -773,42 +802,32 @@ pub(super) fn open_with(file: &std::path::Path, application: &str) -> Result<(),
         .find(|(_, id, _)| id == application)
         .ok_or("The application no longer opens this type")?;
     let path = wide(&file.to_string_lossy());
-    let mut item = std::ptr::null_mut();
-    // SAFETY: `path` is NUL-terminated; `item` receives an IShellItem
-    // reference, which `Com` releases.
-    let result = unsafe {
-        SHCreateItemFromParsingName(
-            path.as_ptr(),
-            std::ptr::null_mut(),
-            &IID_ISHELLITEM,
-            &mut item,
-        )
-    };
-    if result != 0 || item.is_null() {
-        return Err(format!("The file could not be found ({result:#010x})"));
+    // SAFETY: `path` is NUL-terminated and outlives the call, which hands
+    // back an IShellItem reference on success.
+    let item = unsafe {
+        Com::receive(|item| {
+            SHCreateItemFromParsingName(path.as_ptr(), std::ptr::null_mut(), &IID_ISHELLITEM, item)
+        })
     }
-    let item = Com(item);
-    let mut data = std::ptr::null_mut();
-    // SAFETY: `item` is an IShellItem; BindToHandler writes an IDataObject
-    // reference for it, which `Com` releases.
-    let result = unsafe {
-        (item.vtable::<IShellItemVtbl>().bind_to_handler)(
-            item.0,
-            std::ptr::null_mut(),
-            &BHID_DataObject,
-            &IID_IDATAOBJECT,
-            &mut data,
-        )
-    };
-    if result != 0 || data.is_null() {
-        return Err(format!(
-            "The file could not be handed over ({result:#010x})"
-        ));
+    .map_err(|result| format!("The file could not be found ({result:#010x})"))?;
+    // SAFETY: `item` is an IShellItem; BindToHandler hands back an
+    // IDataObject reference for it on success.
+    let data = unsafe {
+        Com::receive(|data| {
+            (item.vtable::<IShellItemVtbl>().bind_to_handler)(
+                item.raw(),
+                std::ptr::null_mut(),
+                &BHID_DataObject,
+                &IID_IDATAOBJECT,
+                data,
+            )
+        })
     }
-    let data = Com(data);
+    .map_err(|result| format!("The file could not be handed over ({result:#010x})"))?;
     // SAFETY: `handler` is an IAssocHandler and `data` a live IDataObject
     // for the file; Invoke borrows it for the call.
-    let result = unsafe { (handler.vtable::<IAssocHandlerVtbl>().invoke)(handler.0, data.0) };
+    let result =
+        unsafe { (handler.vtable::<IAssocHandlerVtbl>().invoke)(handler.raw(), data.raw()) };
     if result != 0 {
         return Err(format!("The application did not start ({result:#010x})"));
     }
