@@ -19,8 +19,9 @@ mod provider_tests;
 
 pub use capabilities::*;
 pub use editing::{
-    ArchiveEdits, MAX_ARCHIVE_COMMENT_BYTES, RenameTarget, Renames, plan_move, plan_rename,
-    plan_rename_with_edits, project_names, validate_archive_comment,
+    ArchiveEdits, MAX_ARCHIVE_COMMENT_BYTES, NewFolders, PathPlan, RenameTarget, Renames,
+    check_new_folders, plan_move, plan_new_folder, plan_rename, plan_rename_with_edits,
+    project_names, validate_archive_comment,
 };
 pub use editing::{
     ArchiveEdits as ZipEdits, RenameTarget as ZipRenameTarget, Renames as ZipRenames,
@@ -193,6 +194,8 @@ pub struct EditReport {
     pub entries_removed: usize,
     pub entries_renamed: usize,
     pub entries_converted: usize,
+    /// Empty folders added as explicit directory records.
+    pub folders_created: usize,
     /// The save replaced or removed the archive comment.
     pub archive_comment_changed: bool,
     pub entries_retained: usize,

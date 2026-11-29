@@ -9,10 +9,10 @@ use arcforge_core::archive::{
     CancellationToken, CommentChoice, EntryId, ExtractionLimits, ExtractionReport,
     ExtractionSelection, ExtractionStatus, FilenameChoice, FilenameEncoding, FilenamePolicy,
     IntegrityFailure, IntegrityMode, ListingFormat, ListingLimits, ListingRequest, ListingScope,
-    MAX_ARCHIVE_COMMENT_BYTES, NameCandidateId, NameState, Publication, RenameTarget, SaveTarget,
-    StreamLimits, archive_properties, entry_properties, escape_display, export_listing,
-    extract_archive, inspect_archive, open_archive, plan_move, plan_rename, preview_entry,
-    save_archive, supports_zip_removal,
+    MAX_ARCHIVE_COMMENT_BYTES, NameCandidateId, NameState, NewFolders, Publication, RenameTarget,
+    SaveTarget, StreamLimits, archive_properties, entry_properties, escape_display, export_listing,
+    extract_archive, inspect_archive, open_archive, plan_move, plan_new_folder, plan_rename,
+    preview_entry, save_archive, supports_zip_removal,
 };
 use arcforge_core::{
     ArchiveOperation, Availability, Command, CommandError, CommandResult, diagnostics, execute,
@@ -37,6 +37,7 @@ Usage: arcforge-cli <command> [arguments]
   delete ZIP --entry ID (--output ZIP | --in-place)   Save a classic ZIP without selected records
   rename ZIP (--entry ID | --folder PATH) --name BASENAME (--output ZIP | --in-place)
   move ZIP (--entry ID | --folder PATH)... --to FOLDER (--output ZIP | --in-place)
+  new-folder ZIP --name NAME [--parent FOLDER] (--output ZIP | --in-place)
   comment ZIP (--text TEXT | --text-file FILE | --clear) (--output ZIP | --in-place)
   test ZIP [--entry ID]       Verify all or selected entries by fully reading their data
   hash ZIP --entry ID         Compute SHA-256 over an entry's uncompressed bytes
@@ -58,8 +59,10 @@ Options:
   --expect SHA256            Verify the expected digest (hash of one entry)
   --folder PATH              Rename or move this folder and all its descendants;
                              repeat for move
-  --name BASENAME            New file or folder name within its current parent
+  --name BASENAME            New file or folder name within its current parent,
+                             or the name of the folder new-folder adds
   --to FOLDER                Existing destination folder for move; / is the archive root
+  --parent FOLDER            Existing folder that new-folder adds to (default: the root)
   --text TEXT                New archive comment, saved as UTF-8 (comment)
   --text-file FILE           Read the new archive comment from a UTF-8 text file
   --clear                    Remove the archive comment
@@ -219,7 +222,8 @@ struct ArchiveOptions {
     entries: Vec<u64>,
     folders: Vec<String>,
     name: Option<String>,
-    /// The destination folder of `move`; empty is the archive root.
+    /// The destination folder of `move` or the parent of `new-folder`;
+    /// empty is the archive root.
     destination: Option<String>,
     output: Option<PathBuf>,
     metadata_revision: Option<String>,
@@ -327,6 +331,7 @@ fn archive_options(
                     | "--folder"
                     | "--name"
                     | "--to"
+                    | "--parent"
                     | "--output"
                     | "--metadata-revision"
                     | "--max-bytes"
@@ -433,7 +438,12 @@ fn archive_options(
                     }
                     folders.push(value.to_owned());
                 }
-                "--to" => destination = Some(value.trim_start_matches('/').to_owned()),
+                "--to" | "--parent" => {
+                    if destination.is_some() {
+                        return Err("--to and --parent cannot be combined".into());
+                    }
+                    destination = Some(value.trim_start_matches('/').to_owned());
+                }
                 "--text" => archive_comment = Some(value.to_owned()),
                 "--name" => name = Some(value.to_owned()),
                 "--metadata-revision" => {
@@ -473,12 +483,13 @@ fn archive_options(
         ArchiveOperation::Delete
             | ArchiveOperation::Rename
             | ArchiveOperation::Move
+            | ArchiveOperation::NewFolder
             | ArchiveOperation::Comment
             | ArchiveOperation::ConvertFilenames
     );
     if (in_place || overwrite) && !saves {
         return Err(
-            "--in-place and --overwrite are delete, rename, move, comment and convert-filenames options"
+            "--in-place and --overwrite are delete, rename, move, new-folder, comment and convert-filenames options"
                 .into(),
         );
     }
@@ -539,7 +550,10 @@ fn archive_options(
                     .into(),
             );
         }
-        ArchiveOperation::List | ArchiveOperation::FilenameProfile | ArchiveOperation::Comment
+        ArchiveOperation::List
+        | ArchiveOperation::FilenameProfile
+        | ArchiveOperation::Comment
+        | ArchiveOperation::NewFolder
             if !entries.is_empty() =>
         {
             return Err(
@@ -571,6 +585,14 @@ fn archive_options(
         {
             return Err("move requires at least one --entry ID or --folder PATH, --to FOLDER and --output ZIP or --in-place".into());
         }
+        ArchiveOperation::NewFolder
+            if name.as_ref().is_none_or(String::is_empty) || !save_target_given =>
+        {
+            return Err(
+                "new-folder requires --name NAME and --output with a new ZIP path or --in-place"
+                    .into(),
+            );
+        }
         _ => {}
     }
     if output.is_some()
@@ -580,24 +602,33 @@ fn archive_options(
                 | ArchiveOperation::Delete
                 | ArchiveOperation::Rename
                 | ArchiveOperation::Move
+                | ArchiveOperation::NewFolder
                 | ArchiveOperation::Comment
                 | ArchiveOperation::ExportListing
                 | ArchiveOperation::FilenameProfile
                 | ArchiveOperation::ConvertFilenames
         )
     {
-        return Err("--output is an extract, delete, rename, move, comment, export-listing, filename-profile or convert-filenames option".into());
+        return Err("--output is an extract, delete, rename, move, new-folder, comment, export-listing, filename-profile or convert-filenames option".into());
     }
-    if name.is_some() && operation != ArchiveOperation::Rename {
-        return Err("--name is a rename option".into());
+    if name.is_some()
+        && !matches!(
+            operation,
+            ArchiveOperation::Rename | ArchiveOperation::NewFolder
+        )
+    {
+        return Err("--name is a rename and new-folder option".into());
     }
     if !folders.is_empty()
         && !matches!(operation, ArchiveOperation::Rename | ArchiveOperation::Move)
     {
         return Err("--folder is a rename and move option".into());
     }
-    if destination.is_some() && operation != ArchiveOperation::Move {
+    if seen.contains("--to") && operation != ArchiveOperation::Move {
         return Err("--to is a move option".into());
+    }
+    if seen.contains("--parent") && operation != ArchiveOperation::NewFolder {
+        return Err("--parent is a new-folder option".into());
     }
     if seen.contains("--max-bytes") && operation != ArchiveOperation::Preview {
         return Err("--max-bytes is a preview option".into());
@@ -949,6 +980,7 @@ fn archive_operation(
                     renamed: &Default::default(),
                     utf8: &Default::default(),
                     archive_comment: None,
+                    new_folders: &NewFolders::new(),
                 },
                 options.save_target(),
                 &StreamLimits::default(),
@@ -999,6 +1031,7 @@ fn archive_operation(
                         renamed: &renamed,
                         utf8: &Default::default(),
                         archive_comment: None,
+                        new_folders: &NewFolders::new(),
                     },
                     options.save_target(),
                     &StreamLimits::default(),
@@ -1048,6 +1081,7 @@ fn archive_operation(
                 renamed: &Default::default(),
                 utf8: &Default::default(),
                 archive_comment: None,
+                new_folders: &NewFolders::new(),
             };
             let result = plan_move(
                 &snapshot,
@@ -1059,11 +1093,11 @@ fn archive_operation(
                     .expect("validated destination"),
                 &cancel,
             )
-            .and_then(|renamed| {
+            .and_then(|plan| {
                 save_archive(
                     &snapshot,
                     ArchiveEdits {
-                        renamed: &renamed,
+                        renamed: &plan.renamed,
                         ..no_edits
                     },
                     options.save_target(),
@@ -1096,6 +1130,60 @@ fn archive_operation(
                 }
             }
         }
+        ArchiveOperation::NewFolder => {
+            let removed = BTreeSet::new();
+            let no_folders = NewFolders::new();
+            let no_edits = ArchiveEdits {
+                removed: &removed,
+                renamed: &Default::default(),
+                utf8: &Default::default(),
+                archive_comment: None,
+                new_folders: &no_folders,
+            };
+            let result = plan_new_folder(
+                &snapshot,
+                no_edits,
+                options.destination.as_deref().unwrap_or_default(),
+                options.name.as_deref().expect("validated name"),
+                &cancel,
+            )
+            .and_then(|folder| {
+                save_archive(
+                    &snapshot,
+                    ArchiveEdits {
+                        new_folders: &NewFolders::from([folder]),
+                        ..no_edits
+                    },
+                    options.save_target(),
+                    &StreamLimits::default(),
+                    &cancel,
+                )
+            });
+            match result {
+                Ok(saved) if options.json => {
+                    json_output(&serde_json::json!({"kind":"new_folder","data":saved.report}))
+                }
+                Ok(saved) => Output {
+                    code: 0,
+                    text: saved_text(
+                        format!(
+                            "Saved {} ({} folder added).{}",
+                            escape_display(&saved.report.destination),
+                            saved.report.folders_created,
+                            if saved.report.retained_crc32_verified {
+                                " CRC32 verified."
+                            } else {
+                                ""
+                            },
+                        ),
+                        &saved.report,
+                    ),
+                },
+                Err(error) => {
+                    filename_commands::save_operation_error(&snapshot, error, options.json)
+                }
+            }
+        }
         ArchiveOperation::Comment => {
             let comment = options
                 .archive_comment
@@ -1108,6 +1196,7 @@ fn archive_operation(
                     renamed: &Default::default(),
                     utf8: &Default::default(),
                     archive_comment: Some(comment),
+                    new_folders: &NewFolders::new(),
                 },
                 options.save_target(),
                 &StreamLimits::default(),

@@ -21,6 +21,7 @@ use super::*;
 mod archive_comment;
 mod local_name_evidence;
 mod move_entries;
+mod new_folders;
 mod replacement;
 
 static NEXT_TEMP: AtomicU64 = AtomicU64::new(0);
@@ -311,6 +312,7 @@ fn rename_rewrites_both_names_and_preserves_descriptors_comments_and_unedited_re
             renamed: &renamed,
             utf8: &Utf8Conversions::new(),
             archive_comment: None,
+            new_folders: &crate::archive::editing::NO_NEW_FOLDERS,
         },
         &destination,
         &StreamLimits::default(),
@@ -444,6 +446,7 @@ fn folder_rename_reserves_the_complete_destination_and_preserves_unrelated_dupli
             renamed: &renamed,
             utf8: &Utf8Conversions::new(),
             archive_comment: None,
+            new_folders: &crate::archive::editing::NO_NEW_FOLDERS,
         },
         &cancel,
     )

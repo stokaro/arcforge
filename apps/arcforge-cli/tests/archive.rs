@@ -448,7 +448,7 @@ fn replacing_saves_report_unchanged_outcomes_and_reject_ambiguous_targets() {
         (
             "list",
             vec!["--in-place"],
-            "delete, rename, move, comment and convert-filenames options",
+            "delete, rename, move, new-folder, comment and convert-filenames options",
         ),
         ("delete", vec!["--entry", "0"], "or --in-place"),
         (
@@ -1285,7 +1285,7 @@ fn move_rejects_incomplete_or_impossible_requests_before_writing() {
                 "--output",
                 output_path,
             ],
-            "--name is a rename option",
+            "--name is a rename and new-folder option",
         ),
         (
             vec![
@@ -1363,5 +1363,103 @@ fn move_rejects_incomplete_or_impossible_requests_before_writing() {
     );
     assert_eq!(result.status.code(), Some(2));
     assert!(String::from_utf8_lossy(&result.stderr).contains("--to is a move option"));
+    assert_eq!(fs::read(&source).unwrap(), original);
+}
+
+#[test]
+fn new_folder_adds_an_empty_folder_record_or_explains_the_refusal() {
+    let fixture = Fixture::new();
+    let source = fixture.path();
+    fs::write(
+        &source,
+        empty_entries_zip(&["docs/", "docs/a.txt", "b.txt"]),
+    )
+    .unwrap();
+    let output = fixture.0.join("folders.zip");
+    let output_path = output.to_str().unwrap();
+    let added = success(cli(
+        "new-folder",
+        &source,
+        &[
+            "--json",
+            "--parent",
+            "docs",
+            "--name",
+            "Reports",
+            "--output",
+            output_path,
+        ],
+    ));
+    assert_eq!(added["kind"], "new_folder");
+    assert_eq!(added["data"]["folders_created"], 1);
+    assert_eq!(added["data"]["entries_retained"], 3);
+    let listed = success(cli("list", &output, &["--json"]));
+    let last = listed["data"]["entries"]
+        .as_array()
+        .unwrap()
+        .last()
+        .unwrap();
+    assert_eq!(last["name"]["display"], "docs/Reports/");
+    assert_eq!(last["is_directory"], true);
+
+    let text = cli("new-folder", &source, &["--name", "Empty", "--in-place"]);
+    assert_eq!(text.status.code(), Some(0));
+    assert!(String::from_utf8_lossy(&text.stdout).contains("(1 folder added)"));
+
+    let original = fs::read(&source).unwrap();
+    let never = fixture.0.join("never.zip");
+    let never_path = never.to_str().unwrap();
+    for (args, message) in [
+        (vec!["--output", never_path], "--name NAME"),
+        (vec!["--name", "x"], "--in-place"),
+        (
+            vec!["--name", "x", "--to", "docs", "--output", never_path],
+            "--to is a move option",
+        ),
+        (
+            vec!["--name", "x", "--entry", "0", "--output", never_path],
+            "--entry is supported by",
+        ),
+        (
+            vec![
+                "--name", "x", "--parent", "docs", "--parent", "docs", "--output", never_path,
+            ],
+            "only once",
+        ),
+    ] {
+        let result = cli("new-folder", &source, &args);
+        assert_eq!(result.status.code(), Some(2), "{args:?}");
+        let stderr = String::from_utf8_lossy(&result.stderr);
+        assert!(stderr.contains(message), "{args:?}: {stderr}");
+    }
+    let result = cli(
+        "move",
+        &source,
+        &["--entry", "0", "--parent", "docs", "--output", never_path],
+    );
+    assert!(String::from_utf8_lossy(&result.stderr).contains("--parent is a new-folder option"));
+    for (parent, name, detail) in [
+        ("", "DOCS", "already exists"),
+        ("", "B.TXT", "already exists"),
+        ("missing", "x", "does not exist"),
+        ("", "a:b", "cannot be used"),
+    ] {
+        let failure = archive_failure(cli(
+            "new-folder",
+            &source,
+            &[
+                "--json", "--parent", parent, "--name", name, "--output", never_path,
+            ],
+        ));
+        assert_eq!(failure["data"]["error"]["kind"], "unsupported", "{name}");
+        assert!(
+            failure["data"]["error"]["detail"]
+                .as_str()
+                .unwrap()
+                .contains(detail),
+            "{name}: {failure}"
+        );
+    }
+    assert!(!never.exists());
     assert_eq!(fs::read(&source).unwrap(), original);
 }
