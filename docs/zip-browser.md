@@ -175,7 +175,7 @@ arcforge-cli list Download.zip
 arcforge-cli extract Download.zip --scan-entries --output recovered
 ```
 
-JSON uses `{ "kind": "list|info|preview|extract|extract_preview|delete|rename|move|new_folder|comment|test|hash|hash_check|export_listing", "data": ... }`. Extraction success data contains `snapshot_id`, `metadata_revision`, and `report`. A failed or cancelled extraction after destination creation includes the complete report in `data.extraction` on stderr with exit code 4; preflight errors have no extraction report. Archive failures produce `{ "kind": "error", "data": { "exit_code": 4, "error": ... } }` on stderr with empty stdout. Usage errors are text on stderr. `extract --dry-run` returns `extract_preview` with exit code 0, also when outputs are blocked.
+JSON uses `{ "kind": "list|info|preview|extract|extract_preview|delete|rename|move|new_folder|comment|test|hash|hash_check|export_listing", "data": ... }`. Extraction success data contains `snapshot_id`, `metadata_revision`, and `report`. A failed or cancelled extraction after destination creation includes the complete report in `data.extraction` on stderr with exit code 4; preflight errors have no extraction report. Archive failures produce `{ "kind": "error", "data": { "exit_code": 4, "error": ... } }` on stderr with empty stdout. Planned operations also return the error envelope when `--json` occurs before `--`, with exit code 3 and a `not_implemented` error containing the command name and message. The CLI rejects the operation before interpreting any input path. Usage errors are text on stderr. `extract --dry-run` returns `extract_preview` with exit code 0, also when outputs are blocked.
 
 | Exit code | Meaning |
 | --- | --- |

@@ -55,7 +55,7 @@ Usage: arcforge-cli <command> [arguments]
 Options:
   -h, --help                 Show this help
   -V, --version              Show application version
-  --json                     Structured output (archive failures go to stderr)
+  --json                     Structured output (archive and planned command failures go to stderr)
   --csv                      Stream a UTF-8 CSV listing to stdout (list only)
   --filename-encoding NAME   {filename_encodings}
   --filename-encoding-mode MODE  fallback (default) or force (explicit recovery)
@@ -239,7 +239,13 @@ fn run(args: &[OsString], stdout: &mut dyn Write) -> Output {
     // Planned commands reject before interpreting or opening any input paths.
     let result = match execute(command) {
         Ok(result) => result,
-        Err(error) => return command_error(error),
+        Err(error) => {
+            let json = args[1..]
+                .iter()
+                .take_while(|argument| *argument != "--")
+                .any(|argument| argument == "--json");
+            return command_error(error, json);
+        }
     };
     let json = match &args[1..] {
         [] => false,
@@ -1672,7 +1678,7 @@ fn archive_operation(
                 }
             }
         }
-        _ => command_error(CommandError::NotImplemented(operation.name())),
+        _ => command_error(CommandError::NotImplemented(operation.name()), options.json),
     }
 }
 
@@ -2122,15 +2128,29 @@ fn usage_error(message: &str) -> Output {
     }
 }
 
-fn command_error(error: CommandError) -> Output {
+fn command_error(error: CommandError, json: bool) -> Output {
     let code = match error {
         CommandError::UnknownCommand(_) | CommandError::ArgumentsRequired(_) => 2,
         CommandError::NotImplemented(_) => 3,
     };
-    Output {
-        code,
-        text: format!("arcforge-cli: {}\n", escape_display(&error.to_string())),
-    }
+    let text = match (json, &error) {
+        (true, CommandError::NotImplemented(command)) => format!(
+            "{}\n",
+            serde_json::json!({
+                "kind": "error",
+                "data": {
+                    "exit_code": code,
+                    "error": {
+                        "kind": "not_implemented",
+                        "command": command,
+                        "message": error.to_string(),
+                    }
+                }
+            }),
+        ),
+        _ => format!("arcforge-cli: {}\n", escape_display(&error.to_string())),
+    };
+    Output { code, text }
 }
 
 #[cfg(test)]
