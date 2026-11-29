@@ -18,7 +18,7 @@ Read [AGENTS.md](../../../AGENTS.md), affected contracts, and the [design refere
 
 Keep a compact desktop workspace: integrated filename/toolbar, rounded groups of line-icon actions, archive search at the upper right, filesystem Favorites at the left, central archive Outline, and right Info/Preview. Put navigation and breadcrumbs above the contents. Use actual native window controls; integrate the macOS titlebar without painting imitation traffic lights.
 
-Use native platform UI for normal Open/Save/destination selection, confirmations, and macOS titlebar/toolbar behavior. A handwritten path-entry form is not the normal Open flow. Keep advanced path entry deliberate and secondary. Coordinate real window controls, toolbar baseline, materials and dragging. If the renderer blocks the requirement, change the presentation boundary while retaining the shared Rust core. Follow the empty document: places, central drop target and inspector. Keep the documented toolbar/menu order unless a recorded decision changes it.
+Use native platform UI for Open/Save/destination selection, confirmations, and macOS titlebar/toolbar behavior. Keep advanced path entry secondary. Coordinate real window controls, toolbar baseline, materials and dragging. If the renderer blocks the requirement, change the presentation boundary while retaining the shared Rust core. Follow the empty document: places, central drop target and inspector. Keep the documented toolbar/menu order unless a recorded decision changes it.
 
 Review proportions, type weights, spacing and states individually. The wide-window defaults are approximately **18% Favorites / 49% contents / 33% inspector**; preserve resizing and smaller windows. Use a genuine regular font and a genuine semibold face for headings, consistent readable icons, continuing full-height row stripes, restrained separators and full-row selection. Center the selected basename in the inspector, separate its path, align quiet labels against values, and give previews useful space. A thin fallback font, text-button toolbar or narrow debug-style inspector is an open quality defect.
 
@@ -32,7 +32,7 @@ A change meets the bar when it is:
 - **Efficient**: common tasks take few steps; every action has a keyboard path, and pointer actions (drag and drop, context menus) work where users expect them.
 - **Safe**: destructive or partial operations state destination, scope, overwrite policy, progress, cancellation and retained output; Undo covers staged edits; a completed job stays completed after a late cancel.
 - **Honest**: counts, capabilities and progress are real; unsupported operations stay explicit; nothing invented fills the screen.
-- **Native**: system dialogs, menus, shortcuts and window behavior on each OS; no application-painted modal replacements.
+- **Native**: never draw a control the OS provides (menus, context and pop-up menus, alerts, panels, toolbars, windows). Use egui only where the platform has no equivalent, and state that exception.
 - **Accessible**: readable contrast in light and dark appearances, visible focus, controls with accessible names, and no information carried by color alone.
 - **Responsive**: blocking work stays off the UI thread, progress delivery is bounded, and stale job results never replace current state.
 

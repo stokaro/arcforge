@@ -21,9 +21,9 @@ mod provider_tests;
 
 pub use capabilities::*;
 pub use editing::{
-    ArchiveEdits, MAX_ARCHIVE_COMMENT_BYTES, NewFolders, PathPlan, RenameTarget, Renames,
-    check_new_folders, check_staged_files, plan_move, plan_new_folder, plan_rename,
-    plan_rename_with_edits, project_names, validate_archive_comment,
+    ArchiveEdits, CopyPlan, MAX_ARCHIVE_COMMENT_BYTES, NewFolders, PathPlan, RenameTarget, Renames,
+    check_new_folders, check_staged_files, copy_name, plan_copy, plan_move, plan_new_folder,
+    plan_rename, plan_rename_with_edits, project_names, validate_archive_comment,
 };
 pub use editing::{
     ArchiveEdits as ZipEdits, RenameTarget as ZipRenameTarget, Renames as ZipRenames,
@@ -226,6 +226,8 @@ pub struct EditReport {
     pub files_replaced: usize,
     /// Folders from disk written as directory records.
     pub folders_added: usize,
+    /// Copies of entries written under new paths.
+    pub entries_copied: usize,
     pub entries_retained: usize,
     pub bytes_written: u64,
     pub retained_crc32_verified: bool,

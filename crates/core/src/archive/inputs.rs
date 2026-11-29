@@ -126,15 +126,19 @@ fn permission_bits(metadata: &Metadata, directory: bool) -> u32 {
     }
 }
 
-/// Files and folders from disk staged for the next save.
+/// Entries the next save writes that are not retained entries: files and
+/// folders from disk, and copies of entries.
 #[derive(Clone, Debug, Default, Eq, PartialEq)]
 pub struct StagedFiles {
-    /// New items by archive path. A folder's path ends in `/`.
+    /// New items from disk by archive path. A folder's path ends in `/`.
     pub added: BTreeMap<Arc<str>, StagedInput>,
     /// File entries whose content a disk file replaces. Each keeps its place
     /// in the archive, its name and its comment, and takes the disk file's
     /// time and permissions.
     pub replaced: BTreeMap<EntryId, StagedInput>,
+    /// Copies of entries by new archive path; a directory record's path ends
+    /// in `/`. A copy keeps the entry's compressed data and metadata.
+    pub copied: BTreeMap<Arc<str>, EntryId>,
 }
 
 impl StagedFiles {
@@ -142,11 +146,42 @@ impl StagedFiles {
         Self {
             added: BTreeMap::new(),
             replaced: BTreeMap::new(),
+            copied: BTreeMap::new(),
         }
     }
 
     pub fn is_empty(&self) -> bool {
-        self.added.is_empty() && self.replaced.is_empty()
+        self.added.is_empty() && self.replaced.is_empty() && self.copied.is_empty()
+    }
+
+    /// Whether a staged new item has `path`, as a file or, with a trailing
+    /// slash, as a folder record.
+    pub fn contains_path(&self, path: &str) -> bool {
+        self.added.contains_key(path) || self.copied.contains_key(path)
+    }
+
+    /// The staged new items under the folder `prefix` (ending in `/`), and the
+    /// folder's own records, moved to `to` (also ending in `/`).
+    pub(crate) fn relocate(&mut self, prefix: &str, to: &str) {
+        fn moved<V>(map: &mut BTreeMap<Arc<str>, V>, prefix: &str, to: &str) {
+            let inside = map
+                .keys()
+                .filter(|path| path.starts_with(prefix))
+                .cloned()
+                .collect::<Vec<_>>();
+            let mut values = Vec::with_capacity(inside.len());
+            for path in inside {
+                if let Some(value) = map.remove(&path) {
+                    values.push((
+                        Arc::<str>::from(format!("{to}{}", &path[prefix.len()..])),
+                        value,
+                    ));
+                }
+            }
+            map.extend(values);
+        }
+        moved(&mut self.added, prefix, to);
+        moved(&mut self.copied, prefix, to);
     }
 }
 

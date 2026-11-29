@@ -206,6 +206,24 @@ pub(super) fn rewrite(
         ));
     }
     let folders_added = files.added.values().filter(|input| input.directory).count();
+    // Copies of entries, written after the added files in path order. A copy
+    // of an entry that the save deletes is still written.
+    let mut copies = Vec::with_capacity(files.copied.len());
+    let mut copied_sources = std::collections::BTreeSet::new();
+    for (path, &id) in &files.copied {
+        let record = source.record(id)?;
+        if path.is_empty()
+            || path.contains('\0')
+            || path.len() > usize::from(u16::MAX)
+            || path.ends_with('/') != super::is_directory(record)
+        {
+            return Err(ArchiveError::Unsupported(format!(
+                "{path} cannot be a copy of entry {id}"
+            )));
+        }
+        copies.push((&**path, id as usize));
+        copied_sources.insert(id as usize);
+    }
     let source_revision = hex(&source.metadata_revision);
     if source.footer.count > limits.max_entries {
         return Err(ArchiveError::LimitExceeded(
@@ -251,6 +269,7 @@ pub(super) fn rewrite(
             ));
         }
         let kept = !removed.contains(&(index as u64));
+        let copied = copied_sources.contains(&index);
         // Raw-copy validation uses record identity and byte extents, never a
         // user-visible path. A qualified raw candidate lets conflicting names
         // remain byte-for-byte intact without forcing a display decision.
@@ -270,25 +289,35 @@ pub(super) fn rewrite(
                 source.footer.directory_offset,
             )?
         };
-        if kept {
+        if kept || copied {
             // A replaced entry's old data is not read again.
             let size = match files.replaced.get(&(index as u64)) {
-                Some(input) => input.size,
-                None => {
+                Some(input) if kept => input.size,
+                _ => {
                     check_streamable(record)?;
                     raw.size
                 }
             };
-            retained_bytes = retained_bytes.checked_add(size).ok_or_else(|| {
-                ArchiveError::LimitExceeded("total size of retained ZIP entries".into())
-            })?;
+            // Each copy is read back and verified like a retained entry.
+            let copies_of = copies.iter().filter(|(_, id)| *id == index).count() as u64;
+            let verified = size.checked_mul(u64::from(kept) + copies_of);
+            retained_bytes = verified
+                .and_then(|bytes| retained_bytes.checked_add(bytes))
+                .ok_or_else(|| {
+                    ArchiveError::LimitExceeded("total size of retained ZIP entries".into())
+                })?;
             if size > limits.max_entry_bytes || retained_bytes > limits.max_total_bytes {
                 return Err(ArchiveError::LimitExceeded(
                     "uncompressed size of retained ZIP entries".into(),
                 ));
             }
             // Validate every output representation before creating any output.
-            serialized_entry(record, index as u64, &source_revision, edits)?;
+            if kept {
+                serialized_entry(record, index as u64, &source_revision, edits)?;
+            }
+            for &(path, _) in copies.iter().filter(|(_, id)| *id == index) {
+                serialized_copy(record, index as u64, &source_revision, edits, path)?;
+            }
             if raw.flags() & !(0x0800 | 0x000e) != 0 {
                 return Err(ArchiveError::Unsupported(
                     "retained entry uses ZIP flags that cannot be saved".into(),
@@ -314,7 +343,9 @@ pub(super) fn rewrite(
         }
     }
     let entries = source.footer.count - removed.len() as u64;
-    if entries + (directories.len() + added_files.len()) as u64 >= u64::from(u16::MAX) {
+    if entries + (directories.len() + added_files.len() + copies.len()) as u64
+        >= u64::from(u16::MAX)
+    {
         return Err(ArchiveError::LimitExceeded(
             "edited archive exceeds the classic ZIP entry count".into(),
         ));
@@ -339,10 +370,14 @@ pub(super) fn rewrite(
     let mut new_offsets = vec![None; regions.len()];
     let mut replaced_data = vec![None; regions.len()];
     let mut local_header = Vec::new();
-    for index in physical {
+    for &index in &physical {
         let Some((data_start, fingerprint, end)) = regions[index] else {
             continue;
         };
+        if removed.contains(&(index as u64)) {
+            // Read only for its copies.
+            continue;
+        }
         let start = source.records[index].raw.local_offset;
         let header_len = (data_start - start) as usize; // 30 fixed bytes and two u16 lengths
         local_header.resize(header_len, 0);
@@ -411,6 +446,35 @@ pub(super) fn rewrite(
         directory_offset += written;
         classic_field(directory_offset)?;
         added_records.push((offset, data, time));
+    }
+    let mut copy_records = Vec::with_capacity(copies.len());
+    for &(path, index) in &copies {
+        reader.check()?;
+        let (data_start, fingerprint, end) =
+            regions[index].ok_or(ArchiveError::EntryNotFound(index as u64))?;
+        let start = source.records[index].raw.local_offset;
+        local_header.resize((data_start - start) as usize, 0);
+        reader.read_at(start, &mut local_header)?;
+        let actual: [u8; 32] = Sha256::digest(&local_header).into();
+        if actual != fingerprint {
+            return Err(ArchiveError::SourceChanged);
+        }
+        let encoded = serialized_copy(
+            &source.records[index],
+            index as u64,
+            &source_revision,
+            edits,
+            path,
+        )?;
+        let written_header = write_local(&mut writer, &mut local_header, &encoded)?;
+        // The compressed data and any data descriptor, unchanged.
+        let remaining = end - data_start;
+        if io::copy(&mut (&mut reader).take(remaining), &mut writer)? != remaining {
+            return Err(ArchiveError::SourceChanged);
+        }
+        copy_records.push((classic_field(directory_offset)?, encoded));
+        directory_offset += remaining + written_header as u64;
+        classic_field(directory_offset)?;
     }
     let mut directory_size = 0_u64;
     let mut count = 0_u16;
@@ -518,6 +582,43 @@ pub(super) fn rewrite(
                 )
             })?;
     }
+    for (&(_, index), (offset, encoded)) in copies.iter().zip(&copy_records) {
+        reader.check()?;
+        if policy.archive.recovery {
+            policy
+                .entries
+                .insert(u64::from(count), FilenameChoice::default());
+        }
+        // The source's central record with the copy's name fields.
+        let mut header = source.records[index].raw.header;
+        header[42..46].copy_from_slice(&offset.to_le_bytes());
+        set_name_fields(
+            &mut header,
+            8,
+            28,
+            encoded.central_flags,
+            &encoded.central_name,
+            &encoded.central_extra,
+        );
+        header[32..34].copy_from_slice(&(encoded.comment.len() as u16).to_le_bytes());
+        for bytes in [
+            &header[..],
+            &encoded.central_name,
+            &encoded.central_extra,
+            &encoded.comment,
+        ] {
+            writer.write_all(bytes)?;
+            directory_size += bytes.len() as u64;
+        }
+        count = count
+            .checked_add(1)
+            .filter(|&count| count < u16::MAX)
+            .ok_or_else(|| {
+                ArchiveError::LimitExceeded(
+                    "edited archive exceeds the classic ZIP entry count".into(),
+                )
+            })?;
+    }
     classic_field(directory_offset + directory_size + 22 + footer_comment.len() as u64)?;
     if archive_comment.is_some_and(|comment| !comment.is_empty()) {
         // With the final offsets known, refuse a new comment that would put
@@ -605,8 +706,27 @@ pub(super) fn rewrite(
     if saved.source.footer.comment != footer_comment {
         return invalid("written ZIP comment differs from the planned comment");
     }
-    let retained = saved.contents.entries.len() - directories.len() - added_records.len();
+    let retained =
+        saved.contents.entries.len() - directories.len() - added_records.len() - copy_records.len();
     let added_start = retained + directories.len();
+    let copies_start = added_start + added_records.len();
+    for (&(path, index), entry) in copies.iter().zip(&saved.contents.entries[copies_start..]) {
+        let original = source
+            .records
+            .get(index)
+            .map(|record| &record.raw)
+            .ok_or(ArchiveError::EntryNotFound(index as u64))?;
+        if entry.name.state != NameState::Resolved
+            || entry.name.display != path
+            || entry.is_directory != path.ends_with('/')
+            || entry.size != original.size
+            || entry.compressed_size != original.compressed_size
+            || entry.crc32 != original.crc32()
+            || entry.compression_method != original.method()
+        {
+            return invalid("written ZIP copy differs from the entry it copies");
+        }
+    }
     for (directory, entry) in directories
         .iter()
         .zip(&saved.contents.entries[retained..added_start])
@@ -619,7 +739,9 @@ pub(super) fn rewrite(
         }
     }
     let written = added_files.iter().zip(&added_records);
-    for (((name, _), (_, data, _)), entry) in written.zip(&saved.contents.entries[added_start..]) {
+    for (((name, _), (_, data, _)), entry) in
+        written.zip(&saved.contents.entries[added_start..copies_start])
+    {
         if entry.is_directory
             || entry.name.state != NameState::Resolved
             || entry.name.display.as_bytes() != *name
@@ -721,9 +843,11 @@ pub(super) fn rewrite(
             files_added: added_records.len(),
             files_replaced: files.replaced.len(),
             folders_added,
+            entries_copied: copy_records.len(),
             entries_retained: usize::from(count)
                 - directories.len()
                 - added_records.len()
+                - copy_records.len()
                 - files.replaced.len(),
             bytes_written,
             retained_crc32_verified: true,
@@ -996,6 +1120,31 @@ fn serialized_entry(
     representation::serialize(
         record.representation(),
         name.map_or(NameWrite::Preserve, NameWrite::Utf8),
+        conversion.map_or(CommentWrite::Preserve, |value| {
+            CommentWrite::Utf8(value.comment())
+        }),
+    )
+    .map_err(|error| entry_edit_error(id, error))
+}
+
+/// The representation of a copy of `record` named `name`: a UTF-8 name, as a
+/// rename writes it, and the entry's comment as the save keeps it.
+fn serialized_copy(
+    record: &ProviderRecord,
+    id: u64,
+    revision: &str,
+    edits: ArchiveEdits<'_>,
+    name: &str,
+) -> Result<SerializedRepresentation, ArchiveError> {
+    let conversion = edits.utf8.get(&id);
+    if let Some(conversion) = conversion
+        && !conversion.matches_record(id, revision)
+    {
+        return Err(ArchiveError::SourceChanged);
+    }
+    representation::serialize(
+        record.representation(),
+        NameWrite::Utf8(name),
         conversion.map_or(CommentWrite::Preserve, |value| {
             CommentWrite::Utf8(value.comment())
         }),

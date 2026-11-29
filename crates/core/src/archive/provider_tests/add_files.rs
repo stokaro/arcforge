@@ -6,7 +6,10 @@ use std::time::SystemTime;
 
 use super::*;
 
-fn no_edits<'a>(removed: &'a BTreeSet<EntryId>, files: &'a StagedFiles) -> ArchiveEdits<'a> {
+pub(super) fn no_edits<'a>(
+    removed: &'a BTreeSet<EntryId>,
+    files: &'a StagedFiles,
+) -> ArchiveEdits<'a> {
     static RENAMED: Renames = Renames::new();
     static UTF8: Utf8Conversions = Utf8Conversions::new();
     static FOLDERS: NewFolders = NewFolders::new();
@@ -33,7 +36,7 @@ fn timed(name: &[u8], data: &[u8], seconds: u32) -> EntryFixture {
     entry
 }
 
-fn write_file(path: &Path, data: &[u8], seconds: Option<u64>) {
+pub(super) fn write_file(path: &Path, data: &[u8], seconds: Option<u64>) {
     fs::create_dir_all(path.parent().unwrap()).unwrap();
     fs::write(path, data).unwrap();
     if let Some(seconds) = seconds {
@@ -120,7 +123,7 @@ fn pairs(expected: &[(&str, &str)]) -> Vec<(String, String)> {
 
 /// Read every file of a ZIP with the `zip` crate, which shares no parsing
 /// or writing code with the provider.
-fn independent_contents(path: &Path) -> Vec<(String, Vec<u8>)> {
+pub(super) fn independent_contents(path: &Path) -> Vec<(String, Vec<u8>)> {
     let mut archive = zip::ZipArchive::new(File::open(path).unwrap()).unwrap();
     (0..archive.len())
         .map(|index| {
@@ -132,7 +135,7 @@ fn independent_contents(path: &Path) -> Vec<(String, Vec<u8>)> {
         .collect()
 }
 
-fn names(snapshot: &ArchiveSnapshot) -> Vec<&str> {
+pub(super) fn names(snapshot: &ArchiveSnapshot) -> Vec<&str> {
     snapshot
         .entries
         .iter()
@@ -638,7 +641,7 @@ fn a_staged_path_that_exists_or_lacks_a_folder_parent_is_refused_at_save() {
     for path in ["DOCS", "file.txt/x.txt", "Docs/x.txt", "../x.txt"] {
         let files = StagedFiles {
             added: BTreeMap::from([(Arc::from(path), input.clone())]),
-            replaced: BTreeMap::new(),
+            ..StagedFiles::new()
         };
         let result = save_archive(
             &source,
@@ -656,7 +659,7 @@ fn a_staged_path_that_exists_or_lacks_a_folder_parent_is_refused_at_save() {
 }
 
 #[test]
-fn a_folder_holding_added_files_is_not_moved_before_they_are_saved() {
+fn added_files_follow_their_folder_and_move_or_rename_like_entries() {
     let fixture = zip_fixture(
         &[
             EntryFixture::stored(b"docs/", b""),
@@ -678,27 +681,80 @@ fn a_folder_holding_added_files_is_not_moved_before_they_are_saved() {
     let mut files = StagedFiles::new();
     staged.stage(&mut BTreeSet::new(), &mut files, &mut NewFolders::new());
     let removed = BTreeSet::new();
-    let result = plan_move(
+    let cancel = CancellationToken::new();
+    let added = |files: &StagedFiles| {
+        files
+            .added
+            .keys()
+            .map(|path| path.to_string())
+            .collect::<Vec<_>>()
+    };
+
+    let moved = plan_move(
         &source,
         no_edits(&removed, &files),
         &[RenameTarget::Folder("docs")],
         "archive",
-        &CancellationToken::new(),
-    );
-    assert!(
-        matches!(&result, Err(ArchiveError::Unsupported(message)) if message.contains("holds files added from disk")),
-        "{result:?}"
-    );
-    let result = plan_rename_with_edits(
+        &cancel,
+    )
+    .unwrap();
+    assert_eq!(added(&moved.files), ["archive/docs/b.txt"]);
+    let renamed = plan_rename_with_edits(
         &source,
         no_edits(&removed, &files),
         RenameTarget::Folder("docs"),
         "papers",
-        &CancellationToken::new(),
+        &cancel,
+    )
+    .unwrap();
+    assert_eq!(added(&renamed.files), ["papers/b.txt"]);
+
+    // The added file itself.
+    let renamed = plan_rename_with_edits(
+        &source,
+        no_edits(&removed, &files),
+        RenameTarget::Staged("docs/b.txt"),
+        "c.txt",
+        &cancel,
+    )
+    .unwrap();
+    assert!(renamed.renamed.is_empty());
+    assert_eq!(added(&renamed.files), ["docs/c.txt"]);
+    let moved = plan_move(
+        &source,
+        no_edits(&removed, &files),
+        &[RenameTarget::Staged("docs/b.txt")],
+        "",
+        &cancel,
+    )
+    .unwrap();
+    assert_eq!(added(&moved.files), ["b.txt"]);
+    // Onto an existing name, in any case.
+    let taken = plan_rename_with_edits(
+        &source,
+        no_edits(&removed, &files),
+        RenameTarget::Staged("docs/b.txt"),
+        "A.txt",
+        &cancel,
     );
     assert!(
-        matches!(result, Err(ArchiveError::Unsupported(_))),
-        "{result:?}"
+        matches!(&taken, Err(ArchiveError::Unsupported(message)) if message.contains("already exists")),
+        "{taken:?}"
+    );
+
+    // The moved file is saved at its new path.
+    let destination = archive.directory.join("moved.zip");
+    let saved = save_archive(
+        &source,
+        no_edits(&removed, &moved.files),
+        SaveTarget::NewFile(&destination),
+        &StreamLimits::default(),
+        &cancel,
+    )
+    .unwrap();
+    assert_eq!(
+        names(&saved.snapshot),
+        ["docs/", "docs/a.txt", "archive/", "b.txt"]
     );
 }
 

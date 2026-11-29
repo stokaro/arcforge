@@ -5,7 +5,7 @@ use super::extraction::{portable_collision_key, validate_portable_path};
 use super::{
     ArchiveCapability, ArchiveEntry, ArchiveError, ArchiveLimits, ArchiveSnapshot,
     CancellationToken, EntryId, EntryKind, ExtractionLimits, FilenameEncoding, NameProvenance,
-    NameResolution, NameState, StagedFiles, Utf8Conversions,
+    NameResolution, NameState, StagedFiles, StagedInput, Utf8Conversions,
 };
 
 pub type Renames = BTreeMap<EntryId, Arc<str>>;
@@ -31,7 +31,8 @@ pub struct ArchiveEdits<'a> {
     /// `None` keeps the original bytes; an empty string removes the comment.
     pub archive_comment: Option<&'a str>,
     pub new_folders: &'a NewFolders,
-    /// Files and folders from disk to add, and file entries they replace.
+    /// Files and folders from disk to add, file entries they replace, and
+    /// copies of entries.
     pub files: &'a StagedFiles,
 }
 
@@ -55,6 +56,7 @@ impl ArchiveEdits<'_> {
             .new_folders
             .iter()
             .chain(self.files.added.keys())
+            .chain(self.files.copied.keys())
             .any(|path| path.starts_with(&prefix))
     }
 }
@@ -281,7 +283,26 @@ pub fn check_staged_files(
     if files.is_empty() {
         return Ok(());
     }
-    snapshot.require(ArchiveCapability::AddFiles)?;
+    if !files.added.is_empty() || !files.replaced.is_empty() {
+        snapshot.require(ArchiveCapability::AddFiles)?;
+    }
+    if !files.copied.is_empty() {
+        snapshot.require(ArchiveCapability::CopyEntries)?;
+    }
+    for (path, &id) in &files.copied {
+        let entry = usize::try_from(id)
+            .ok()
+            .and_then(|index| snapshot.entries.get(index))
+            .filter(|entry| entry.id == id)
+            .ok_or(ArchiveError::EntryNotFound(id))?;
+        require_copyable(entry)?;
+        if path.ends_with('/') != entry.is_directory {
+            return Err(ArchiveError::Unsupported(format!(
+                "{path} is not a {} path",
+                if entry.is_directory { "folder" } else { "file" }
+            )));
+        }
+    }
     for (&id, input) in &files.replaced {
         let entry = usize::try_from(id)
             .ok()
@@ -308,6 +329,9 @@ pub fn check_staged_files(
     // Every path the document has without the added items, by portable key:
     // its spellings, and whether it is a folder.
     let mut taken = Taken::new();
+    // Folders with a record of their own, retained or new; a staged folder
+    // record may go only where a folder is implied by its contents.
+    let mut explicit = BTreeSet::new();
     for entry in &snapshot.entries {
         cancel.check()?;
         if edits.removed.contains(&entry.id) {
@@ -318,24 +342,33 @@ pub fn check_staged_files(
         for (prefix, leaf) in prefixes(path) {
             note(&mut taken, prefix, !leaf || entry.is_directory);
         }
+        if entry.is_directory {
+            explicit.insert(portable_collision_key(path));
+        }
     }
     for folder in edits.new_folders {
         let path = folder.strip_suffix('/').unwrap_or(folder);
         for (prefix, _) in prefixes(path) {
             note(&mut taken, prefix, true);
         }
+        explicit.insert(portable_collision_key(path));
     }
     let limits = ExtractionLimits::default();
     let mut added = BTreeMap::<String, (&str, bool)>::new();
-    for (path, input) in &files.added {
+    let staged = files
+        .added
+        .iter()
+        .map(|(path, input)| (path, input.directory))
+        .chain(files.copied.keys().map(|path| (path, path.ends_with('/'))));
+    for (path, directory) in staged {
         cancel.check()?;
-        let trimmed = match (input.directory, path.strip_suffix('/')) {
+        let trimmed = match (directory, path.strip_suffix('/')) {
             (true, Some(folder)) if !folder.is_empty() => folder,
             (false, None) if !path.is_empty() => &**path,
             _ => {
                 return Err(ArchiveError::Unsupported(format!(
                     "{path} is not a {} path",
-                    if input.directory { "folder" } else { "file" }
+                    if directory { "folder" } else { "file" }
                 )));
             }
         };
@@ -346,7 +379,14 @@ pub fn check_staged_files(
             other => other,
         })?;
         let key = portable_collision_key(trimmed);
-        if taken.contains_key(&key) || added.insert(key, (trimmed, input.directory)).is_some() {
+        let implied = directory
+            && !explicit.contains(&key)
+            && taken
+                .get(&key)
+                .is_some_and(|(spellings, folder)| *folder && spellings.contains(trimmed));
+        if (taken.contains_key(&key) && !implied)
+            || added.insert(key, (trimmed, directory)).is_some()
+        {
             return Err(exists(trimmed));
         }
     }
@@ -366,23 +406,6 @@ pub fn check_staged_files(
                 return Err(exists(prefix));
             }
         }
-    }
-    Ok(())
-}
-
-/// Files staged from disk keep their paths until they are saved, so a
-/// folder that holds one is not moved or renamed before that.
-fn refuse_moving_added(files: &StagedFiles, prefix: &str) -> Result<(), ArchiveError> {
-    let key = portable_collision_key(prefix);
-    if files
-        .added
-        .keys()
-        .any(|path| portable_collision_key(path).starts_with(&key))
-    {
-        return Err(ArchiveError::Unsupported(format!(
-            "{} holds files added from disk; save the archive before moving or renaming it",
-            prefix.trim_end_matches('/')
-        )));
     }
     Ok(())
 }
@@ -451,6 +474,9 @@ pub struct PathPlan {
     /// Every staged new folder after the plan; a new folder inside a moved or
     /// renamed folder follows it.
     pub new_folders: NewFolders,
+    /// Every staged file and copy after the plan; one inside a moved or
+    /// renamed folder follows it.
+    pub files: StagedFiles,
 }
 
 #[derive(Clone, Copy)]
@@ -458,6 +484,36 @@ pub enum RenameTarget<'a> {
     Entry(EntryId),
     /// An interpreted folder path, optionally ending in one slash.
     Folder(&'a str),
+    /// A staged new file, added from disk or copied, by its path.
+    Staged(&'a str),
+}
+
+/// The staged new file `path`, which must not be a folder.
+fn staged_file<'a>(edits: &ArchiveEdits<'a>, path: &str) -> Result<&'a str, ArchiveError> {
+    edits
+        .files
+        .added
+        .get_key_value(path)
+        .filter(|(_, input)| !input.directory)
+        .map(|(path, _)| &**path)
+        .or_else(|| {
+            edits
+                .files
+                .copied
+                .get_key_value(path)
+                .filter(|(path, _)| !path.ends_with('/'))
+                .map(|(path, _)| &**path)
+        })
+        .ok_or_else(|| ArchiveError::Unsupported(format!("{path} is no longer staged")))
+}
+
+/// Move the staged new file `from` to `to`.
+fn move_staged(files: &mut StagedFiles, from: &str, to: &str) {
+    if let Some(input) = files.added.remove(from) {
+        files.added.insert(Arc::from(to), input);
+    } else if let Some(id) = files.copied.remove(from) {
+        files.copied.insert(Arc::from(to), id);
+    }
 }
 
 /// Plan a basename change against the effective document. A folder move
@@ -508,7 +564,9 @@ pub fn plan_rename_with_edits(
             (&*entry.name.display, entry.is_directory, Some(id))
         }
         RenameTarget::Folder(path) => (path, true, None),
+        RenameTarget::Staged(path) => (staged_file(&edits, path)?, false, None),
     };
+    let staged_target = matches!(target, RenameTarget::Staged(_));
     let old_path = if directory {
         old_path.strip_suffix('/').unwrap_or(old_path)
     } else {
@@ -559,9 +617,14 @@ pub fn plan_rename_with_edits(
         charge_names(&mut bytes, proposed.len())?;
         renamed.insert(entry.id, Arc::from(proposed));
     }
+    // Staged files inside a renamed folder follow it.
+    let mut files = edits.files.clone();
     if directory {
-        refuse_moving_added(edits.files, &old_prefix)?;
+        files.relocate(&old_prefix, &format!("{destination}/"));
+    } else if staged_target {
+        move_staged(&mut files, old_path, &destination);
     }
+    let files_moved = files != *edits.files;
     // New folders inside a renamed folder follow it.
     let mut relocated = NewFolders::new();
     let mut planned_folders = NewFolders::new();
@@ -574,7 +637,7 @@ pub fn plan_rename_with_edits(
             relocated.insert(folder.clone());
         }
     }
-    if renamed.is_empty() && planned_folders.is_empty() {
+    if renamed.is_empty() && planned_folders.is_empty() && !files_moved && !staged_target {
         return Err(ArchiveError::Unsupported(
             "selected folder no longer exists".into(),
         ));
@@ -583,41 +646,47 @@ pub fn plan_rename_with_edits(
         return Ok(PathPlan {
             renamed: Renames::new(),
             new_folders: edits.new_folders.clone(),
+            files: edits.files.clone(),
         });
     }
     let mut combined = edits.renamed.clone();
     combined.extend(renamed.clone());
+    // A staged file is checked with the other staged files below.
     let reserved = [destination.as_str()];
-    let reserved = &reserved[..usize::from(directory)];
+    let reserved = &reserved[..usize::from(directory || staged_target)];
     let after = ArchiveEdits {
         removed,
         renamed: &combined,
         utf8: edits.utf8,
         archive_comment: edits.archive_comment,
         new_folders: &relocated,
-        files: edits.files,
+        files: &files,
     };
     validate_names(
         snapshot,
         after,
         Reserved {
-            folders: reserved,
+            folders: if staged_target { &[] } else { reserved },
             planned: &renamed,
         },
         cancel,
     )?;
-    check_reserved_outside(
-        snapshot,
-        after,
-        reserved,
-        &renamed,
-        &planned_folders,
-        cancel,
-    )?;
+    if !staged_target {
+        check_reserved_outside(
+            snapshot,
+            after,
+            reserved,
+            &renamed,
+            &planned_folders,
+            cancel,
+        )?;
+    }
     check_new_folders(snapshot, after, cancel)?;
+    check_staged_files(snapshot, after, cancel)?;
     Ok(PathPlan {
         renamed,
         new_folders: relocated,
+        files,
     })
 }
 
@@ -650,6 +719,7 @@ pub fn plan_move(
     // entries finds what moves however large the selection is.
     let mut folders = BTreeMap::<&str, Option<EntryId>>::new();
     let mut files = BTreeMap::<EntryId, &str>::new();
+    let mut staged = BTreeSet::<&str>::new();
     for target in targets {
         cancel.check()?;
         let (path, directory, id) = match *target {
@@ -662,6 +732,10 @@ pub fn plan_move(
                 (&*entry.name.display, entry.is_directory, Some(id))
             }
             RenameTarget::Folder(path) => (path, true, None),
+            RenameTarget::Staged(path) => {
+                staged.insert(staged_file(&edits, path)?);
+                continue;
+            }
         };
         let path = if directory {
             path.strip_suffix('/').unwrap_or(path)
@@ -699,6 +773,7 @@ pub fn plan_move(
         .filter(|path| !inside_folder(path))
         .collect::<BTreeSet<_>>();
     files.retain(|_, path| !inside_folder(path));
+    staged.retain(|path| !inside_folder(path));
     let moved_path = |path: &str| {
         let basename = path.rsplit_once('/').map_or(path, |(_, name)| name);
         if destination.is_empty() {
@@ -741,12 +816,15 @@ pub fn plan_move(
         charge_names(&mut bytes, proposed.len())?;
         renamed.insert(entry.id, Arc::from(proposed));
     }
-    // A selected folder may exist only as a staged new folder.
+    // A selected folder may exist only as a staged new folder or through
+    // staged files.
     let staged_inside = |folder: &str| {
         let prefix = format!("{folder}/");
         edits
             .new_folders
             .iter()
+            .chain(edits.files.added.keys())
+            .chain(edits.files.copied.keys())
             .any(|path| path.starts_with(&prefix))
     };
     if let Some(missing) = top_folders
@@ -757,8 +835,19 @@ pub fn plan_move(
             "the folder {missing} no longer exists"
         )));
     }
-    for folder in &top_folders {
-        refuse_moving_added(edits.files, &format!("{folder}/"))?;
+    // Staged files inside a moved folder move with it.
+    let mut staged_files = edits.files.clone();
+    for &folder in &top_folders {
+        let moved = moved_path(folder);
+        if moved != folder {
+            staged_files.relocate(&format!("{folder}/"), &format!("{moved}/"));
+        }
+    }
+    for &path in &staged {
+        let moved = moved_path(path);
+        if moved != path {
+            move_staged(&mut staged_files, path, &moved);
+        }
     }
     // New folders inside a moved folder move with it.
     let mut relocated = NewFolders::new();
@@ -778,10 +867,11 @@ pub fn plan_move(
             relocated.insert(folder.clone());
         }
     }
-    if renamed.is_empty() && relocated == *edits.new_folders {
+    if renamed.is_empty() && relocated == *edits.new_folders && staged_files == *edits.files {
         return Ok(PathPlan {
             renamed,
             new_folders: relocated,
+            files: staged_files,
         });
     }
     // Two moved folders with the same name would merge into one.
@@ -813,7 +903,7 @@ pub fn plan_move(
         utf8: edits.utf8,
         archive_comment: edits.archive_comment,
         new_folders: &relocated,
-        files: edits.files,
+        files: &staged_files,
     };
     if !renamed.is_empty() {
         validate_names(
@@ -835,9 +925,11 @@ pub fn plan_move(
         cancel,
     )?;
     check_new_folders(snapshot, after, cancel)?;
+    check_staged_files(snapshot, after, cancel)?;
     Ok(PathPlan {
         renamed,
         new_folders: relocated,
+        files: staged_files,
     })
 }
 
@@ -1019,6 +1111,256 @@ pub(super) fn validate_names(
                 return Err(collision(prefix, node.owner, entry.id));
             }
         }
+    }
+    Ok(())
+}
+
+/// Staged copies that [`plan_copy`] adds, to merge into the edits.
+#[derive(Clone, Debug, Default, Eq, PartialEq)]
+pub struct CopyPlan {
+    /// Copies of entries by new path.
+    pub copied: BTreeMap<Arc<str>, EntryId>,
+    /// Files staged from disk inside a copied folder, by new path.
+    pub added: BTreeMap<Arc<str>, StagedInput>,
+    /// Staged new folders inside a copied folder, or a copied folder that is
+    /// itself a staged new folder.
+    pub new_folders: NewFolders,
+    /// The path of each copy at the top of the plan, in the order of the
+    /// targets; a folder's path ends in `/`.
+    pub top: Vec<Arc<str>>,
+}
+
+/// The highest number a copy name takes before the copy is refused.
+const MAX_COPY_NUMBER: u32 = 9_999;
+
+/// The name of the `number`th copy of `name`, counting from 1, as the
+/// platform file manager names copies: "report copy.txt" and "report copy
+/// 2.txt" in Finder, "report - Copy.txt" and "report - Copy (2).txt" in
+/// Explorer, "report (copy).txt" and "report (copy 2).txt" elsewhere, close
+/// to GNOME Files. A folder name keeps its dots.
+pub fn copy_name(name: &str, number: u32, directory: bool) -> String {
+    let (stem, extension) = match name.rfind('.') {
+        Some(dot) if !directory && dot > 0 => name.split_at(dot),
+        _ => (name, ""),
+    };
+    match (number, cfg!(target_os = "macos"), cfg!(windows)) {
+        (1, true, _) => format!("{stem} copy{extension}"),
+        (_, true, _) => format!("{stem} copy {number}{extension}"),
+        (1, _, true) => format!("{stem} - Copy{extension}"),
+        (_, _, true) => format!("{stem} - Copy ({number}){extension}"),
+        (1, _, _) => format!("{stem} (copy){extension}"),
+        _ => format!("{stem} (copy {number}){extension}"),
+    }
+}
+
+/// Plan copies of files and folders into `destination`, an interpreted
+/// folder path (empty for the archive root). A folder is copied with its
+/// directory records, children, staged new folders and staged files. A
+/// copy keeps its name when it is free in `destination`; otherwise, also
+/// when pasting into the folder that holds the item, it takes the platform
+/// file manager's copy name, numbered until it does not match any item in
+/// any case or Unicode form.
+pub fn plan_copy(
+    snapshot: &ArchiveSnapshot,
+    edits: ArchiveEdits<'_>,
+    targets: &[RenameTarget<'_>],
+    destination: &str,
+    cancel: &CancellationToken,
+) -> Result<CopyPlan, ArchiveError> {
+    cancel.check()?;
+    snapshot.require(ArchiveCapability::CopyEntries)?;
+    let destination = destination.strip_suffix('/').unwrap_or(destination);
+    if destination.starts_with('/') || destination.contains("//") {
+        return Err(ArchiveError::Unsupported(
+            "enter the destination as a folder path inside the archive".into(),
+        ));
+    }
+    if !destination.is_empty() && !edits.folder_exists(snapshot, destination) {
+        return Err(ArchiveError::Unsupported(format!(
+            "the destination folder {destination} does not exist"
+        )));
+    }
+    let mut sources = Vec::<(&str, bool, Option<EntryId>)>::new();
+    for target in targets {
+        cancel.check()?;
+        let (path, directory, id) = match *target {
+            RenameTarget::Entry(id) => {
+                let entry = entry_by_id(snapshot, id)?;
+                if edits.removed.contains(&id) {
+                    return Err(ArchiveError::EntryNotFound(id));
+                }
+                require_copyable(entry)?;
+                (effective_name(entry, &edits), entry.is_directory, Some(id))
+            }
+            RenameTarget::Folder(path) => (path, true, None),
+            RenameTarget::Staged(path) => (staged_file(&edits, path)?, false, None),
+        };
+        let path = if directory {
+            path.strip_suffix('/').unwrap_or(path)
+        } else {
+            path
+        };
+        if path.is_empty() {
+            return Err(ArchiveError::Unsupported(
+                "select an archive entry or a named folder".into(),
+            ));
+        }
+        if directory
+            && (destination == path
+                || destination
+                    .strip_prefix(path)
+                    .is_some_and(|rest| rest.starts_with('/')))
+        {
+            return Err(ArchiveError::Unsupported(format!(
+                "the folder {path} cannot be copied into itself"
+            )));
+        }
+        sources.push((path, directory, id));
+    }
+    // A selection inside another selected folder is copied with it.
+    let folders = sources
+        .iter()
+        .filter(|(_, directory, _)| *directory)
+        .map(|(path, ..)| *path)
+        .collect::<BTreeSet<_>>();
+    let mut seen = BTreeSet::new();
+    sources.retain(|(path, ..)| {
+        !path
+            .match_indices('/')
+            .any(|(offset, _)| folders.contains(&path[..offset]))
+            && seen.insert(*path)
+    });
+    // Every path of the document, by portable key.
+    let mut taken = BTreeSet::<String>::new();
+    let mut take = |path: &str| {
+        let path = path.strip_suffix('/').unwrap_or(path);
+        for (prefix, _) in prefixes(path) {
+            taken.insert(portable_collision_key(prefix));
+        }
+    };
+    for entry in &snapshot.entries {
+        cancel.check()?;
+        if !edits.removed.contains(&entry.id) {
+            take(effective_name(entry, &edits));
+        }
+    }
+    for path in edits
+        .new_folders
+        .iter()
+        .chain(edits.files.added.keys())
+        .chain(edits.files.copied.keys())
+    {
+        take(path);
+    }
+    let limits = ExtractionLimits::default();
+    let mut plan = CopyPlan::default();
+    let mut bytes = 0_usize;
+    let parent = if destination.is_empty() {
+        String::new()
+    } else {
+        format!("{destination}/")
+    };
+    for (path, directory, id) in sources {
+        cancel.check()?;
+        let basename = path.rsplit_once('/').map_or(path, |(_, name)| name);
+        let new = (0..=MAX_COPY_NUMBER)
+            .map(|number| match number {
+                0 => format!("{parent}{basename}"),
+                _ => format!("{parent}{}", copy_name(basename, number, directory)),
+            })
+            .find(|candidate| !taken.contains(&portable_collision_key(candidate)))
+            .ok_or_else(|| {
+                ArchiveError::Unsupported(format!("there is no free name for a copy of {path}"))
+            })?;
+        validate_portable_path(id.unwrap_or_default(), &new, &limits)?;
+        taken.insert(portable_collision_key(&new));
+        if !directory {
+            charge_names(&mut bytes, new.len())?;
+            let new: Arc<str> = Arc::from(new);
+            if let Some(id) = id.or_else(|| edits.files.copied.get(path).copied()) {
+                plan.copied.insert(new.clone(), id);
+            } else if let Some(input) = edits.files.added.get(path) {
+                plan.added.insert(new.clone(), input.clone());
+            }
+            plan.top.push(new);
+            continue;
+        }
+        let old_prefix = format!("{path}/");
+        let new_prefix = format!("{new}/");
+        let mut found = false;
+        for entry in &snapshot.entries {
+            cancel.check()?;
+            if edits.removed.contains(&entry.id) {
+                continue;
+            }
+            // The folder's own record has an empty remainder.
+            let Some(rest) = effective_name(entry, &edits).strip_prefix(&old_prefix) else {
+                continue;
+            };
+            require_copyable(entry)?;
+            let copy = format!("{new_prefix}{rest}");
+            charge_names(&mut bytes, copy.len())?;
+            plan.copied.insert(Arc::from(copy), entry.id);
+            found = true;
+        }
+        for folder in edits.new_folders {
+            if let Some(rest) = folder.strip_prefix(&old_prefix) {
+                plan.new_folders
+                    .insert(Arc::from(format!("{new_prefix}{rest}")));
+                found = true;
+            }
+        }
+        for (staged, input) in &edits.files.added {
+            if let Some(rest) = staged.strip_prefix(&old_prefix) {
+                plan.added
+                    .insert(Arc::from(format!("{new_prefix}{rest}")), input.clone());
+                found = true;
+            }
+        }
+        for (staged, &id) in &edits.files.copied {
+            if let Some(rest) = staged.strip_prefix(&old_prefix) {
+                plan.copied
+                    .insert(Arc::from(format!("{new_prefix}{rest}")), id);
+                found = true;
+            }
+        }
+        if !found {
+            return Err(ArchiveError::Unsupported(format!(
+                "the folder {path} no longer exists"
+            )));
+        }
+        plan.top.push(Arc::from(new_prefix));
+    }
+    let mut files = edits.files.clone();
+    files.copied.extend(plan.copied.clone());
+    files.added.extend(plan.added.clone());
+    let mut new_folders = edits.new_folders.clone();
+    new_folders.extend(plan.new_folders.iter().cloned());
+    let after = ArchiveEdits {
+        files: &files,
+        new_folders: &new_folders,
+        ..edits
+    };
+    check_new_folders(snapshot, after, cancel)?;
+    check_staged_files(snapshot, after, cancel)?;
+    Ok(plan)
+}
+
+fn require_copyable(entry: &ArchiveEntry) -> Result<(), ArchiveError> {
+    if !matches!(entry.kind, EntryKind::File | EntryKind::Directory) {
+        return Err(ArchiveError::Unsupported(format!(
+            "{} is not a regular file or folder and cannot be copied",
+            entry.name.display
+        )));
+    }
+    if entry.name.state != NameState::Resolved {
+        return Err(ArchiveError::FilenameEncodingRequired(vec![entry.id]));
+    }
+    if entry.encrypted {
+        return Err(ArchiveError::Unsupported(format!(
+            "{} is encrypted and cannot be copied",
+            entry.name.display
+        )));
     }
     Ok(())
 }
