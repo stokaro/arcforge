@@ -27,6 +27,9 @@ use std::sync::Arc;
 use std::time::{Instant, SystemTime};
 
 use same_file::Handle;
+
+pub use file_metadata::DownloadMark;
+pub(super) use file_metadata::EXTRACTED_MARK_NOT_KEPT;
 use sha2::{Digest, Sha256};
 use zip::read::{ArchiveOffset, Config, OwnedZipFileEntry};
 use zip::unstable::read::ZipIterable;

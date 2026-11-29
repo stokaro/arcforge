@@ -1249,7 +1249,7 @@ fn extraction_report_output(
             Output {
                 code: 0,
                 text: format!(
-                    "Snapshot: {}\nMetadata revision: {}\nDestination: {}\nCompleted entries: {}\nFiles written: {}\nDirectories created: {}\nBytes written: {}\n{}\n",
+                    "Snapshot: {}\nMetadata revision: {}\nDestination: {}\nCompleted entries: {}\nFiles written: {}\nDirectories created: {}\nBytes written: {}\n{}\n{}",
                     snapshot_id,
                     metadata_revision,
                     escape_display(&report.destination),
@@ -1262,6 +1262,7 @@ fn extraction_report_output(
                     } else {
                         "Extraction completed."
                     },
+                    warning_lines(&report.warnings),
                 ),
             }
         };
@@ -1311,8 +1312,17 @@ fn extraction_report_output(
             entry.bytes_written,
         );
     }
+    text.push_str(&warning_lines(&report.warnings));
     text.push_str("Created files remain in the destination; extraction did not complete.\n");
     Output { code: 4, text }
+}
+
+/// One `Warning:` line for each problem that did not stop an operation.
+fn warning_lines(warnings: &[String]) -> String {
+    warnings
+        .iter()
+        .map(|warning| format!("Warning: {}\n", escape_display(warning)))
+        .collect()
 }
 
 fn json_output(value: &impl serde::Serialize) -> Output {
@@ -1369,9 +1379,7 @@ pub(crate) fn saved_text(summary: String, report: &arcforge_core::archive::EditR
     if report.source_revalidated {
         text.push_str("The archive changed on disk after it was opened, but its entries and headers did not, so it was saved.\n");
     }
-    for warning in &report.post_commit_warnings {
-        text.push_str(&format!("Warning: {}\n", escape_display(warning)));
-    }
+    text.push_str(&warning_lines(&report.post_commit_warnings));
     text
 }
 
@@ -1460,6 +1468,7 @@ fn command_error(error: CommandError) -> Output {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use arcforge_core::archive::DownloadMarkOutcome;
     use arcforge_core::archive::IncompleteExtractionEntry;
 
     #[test]
@@ -1487,6 +1496,8 @@ mod tests {
                     bytes_written: 3,
                 }),
                 error: Some(error),
+                download_mark: DownloadMarkOutcome::NotStored,
+                warnings: vec!["the destination cannot store the mark".into()],
             };
             let expected = serde_json::to_value(&report).unwrap();
             let output = extraction_report_output("snapshot", "revision", report, true);
@@ -1497,6 +1508,37 @@ mod tests {
             assert_eq!(value["data"]["extraction"], expected);
             assert_eq!(value["data"]["error"], expected["error"]);
             assert_eq!(value["data"]["snapshot_id"], "snapshot");
+            assert_eq!(value["data"]["extraction"]["download_mark"], "not_stored");
+        }
+    }
+
+    #[test]
+    fn extraction_text_prints_each_warning_on_its_own_line() {
+        let report = |status| ExtractionReport {
+            destination: "output".into(),
+            destination_created: true,
+            status,
+            entries_planned: 1,
+            completed_entries: vec![0],
+            files_written: 1,
+            directories_created: 0,
+            bytes_written: 4,
+            crc32_verified: true,
+            incomplete: None,
+            error: (status == ExtractionStatus::Failed)
+                .then(|| ArchiveError::InvalidArchive("CRC mismatch".into())),
+            download_mark: DownloadMarkOutcome::NotStored,
+            warnings: vec!["the destination cannot store the mark".into()],
+        };
+        for status in [ExtractionStatus::Completed, ExtractionStatus::Failed] {
+            let output = extraction_report_output("snapshot", "revision", report(status), false);
+            assert!(
+                output
+                    .text
+                    .contains("\nWarning: the destination cannot store the mark\n"),
+                "{}",
+                output.text
+            );
         }
     }
 }

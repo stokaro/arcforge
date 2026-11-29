@@ -2354,6 +2354,10 @@ impl EntryStream for FixtureStream {
         self.totals
     }
 
+    fn download_mark(&self) -> Result<Option<crate::archive::DownloadMark>, ArchiveError> {
+        Ok(None)
+    }
+
     fn finish(self: Box<Self>) -> Result<StreamTotals, ArchiveError> {
         Ok(self.totals)
     }

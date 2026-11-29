@@ -11,8 +11,8 @@ use std::time::{Instant, SystemTime, UNIX_EPOCH};
 
 use super::{
     ArchiveCapabilities, ArchiveCapability, ArchiveEdits, ArchiveEntry, ArchiveError,
-    ArchiveLimits, ArchiveSnapshot, CancellationToken, CommentChoice, EditReport, EntryId,
-    EntryPreview, FilenamePolicy, ProviderDescriptor, Publication, Renames, SavedArchive,
+    ArchiveLimits, ArchiveSnapshot, CancellationToken, CommentChoice, DownloadMark, EditReport,
+    EntryId, EntryPreview, FilenamePolicy, ProviderDescriptor, Publication, Renames, SavedArchive,
     StreamLimits, StreamProgress, StreamTotals, StreamedEntry, Utf8Conversions, Utf8EntryMetadata,
 };
 
@@ -220,6 +220,11 @@ pub trait EntryStream {
     ) -> Result<StreamedEntry, ArchiveError>;
 
     fn totals(&self) -> StreamTotals;
+
+    /// The source's "downloaded from the internet" mark, read from the open
+    /// source, for the caller to set on everything it creates. `None` when
+    /// the source has no mark or the system has no such mark.
+    fn download_mark(&self) -> Result<Option<DownloadMark>, ArchiveError>;
 
     /// Revalidate the source before reporting operation success.
     fn finish(self: Box<Self>) -> Result<StreamTotals, ArchiveError>;

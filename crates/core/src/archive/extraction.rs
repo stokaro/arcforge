@@ -16,9 +16,11 @@ use serde::Serialize;
 use unicode_normalization::UnicodeNormalization;
 
 use super::destination::{DestinationParent, directory_identity, private_directory_builder};
+use super::provider::EXTRACTED_MARK_NOT_KEPT;
 use super::{
-    ArchiveCapability, ArchiveEntry, ArchiveError, ArchiveSnapshot, CancellationToken, EntryAccess,
-    EntryId, EntryKind, NameState, StreamLimits, StreamProgress, begin_stream,
+    ArchiveCapability, ArchiveEntry, ArchiveError, ArchiveSnapshot, CancellationToken,
+    DownloadMark, EntryAccess, EntryId, EntryKind, NameState, StreamLimits, StreamProgress,
+    begin_stream,
 };
 
 #[derive(Clone, Debug, Eq, PartialEq)]
@@ -105,6 +107,21 @@ pub struct IncompleteExtractionEntry {
     pub bytes_written: u64,
 }
 
+/// Whether the files created by an extraction carry the source archive's
+/// "downloaded from the internet" mark.
+#[derive(Clone, Copy, Debug, Default, Eq, PartialEq, Serialize)]
+#[serde(rename_all = "snake_case")]
+pub enum DownloadMarkOutcome {
+    /// The source has no mark, or this system has no such mark.
+    #[default]
+    Absent,
+    /// Everything created carries the source's mark: files and folders on
+    /// macOS, files on Windows.
+    Kept,
+    /// The destination cannot store the mark, so the created files have none.
+    NotStored,
+}
+
 #[derive(Clone, Debug, Serialize)]
 pub struct ExtractionReport {
     /// Display path only; every filesystem operation retains native path objects.
@@ -121,6 +138,9 @@ pub struct ExtractionReport {
     pub crc32_verified: bool,
     pub incomplete: Option<IncompleteExtractionEntry>,
     pub error: Option<ArchiveError>,
+    pub download_mark: DownloadMarkOutcome,
+    /// Problems that did not stop the extraction, as sentences.
+    pub warnings: Vec<String>,
 }
 
 /// Validate the complete selection without touching the destination filesystem.
@@ -513,6 +533,11 @@ fn extract_impl(
         .saturating_sub(started.elapsed());
     let mut stream = begin_stream(snapshot, &stream_limits, cancel)?;
     stream.preflight_entries(&mut plan.entries.iter().map(|entry| entry.entry_id))?;
+    let mark = stream.download_mark()?;
+    let mut marker = Marker {
+        mark: mark.as_ref(),
+        not_stored: false,
+    };
     check_job(started, limits, cancel)?;
     #[cfg(test)]
     if let Some(hook) = hook {
@@ -541,10 +566,13 @@ fn extract_impl(
         crc32_verified: false,
         incomplete: None,
         error: None,
+        download_mark: DownloadMarkOutcome::Absent,
+        warnings: Vec::new(),
     };
     let operation = (|| -> Result<(), ArchiveError> {
         let root = target.parent.open_dir_nofollow(&target.leaf)?;
         let root_identity = directory_identity(&root)?;
+        marker.directory(&root)?;
         let mut crc32_verified = true;
         #[cfg(test)]
         if let Some(hook) = hook {
@@ -578,6 +606,7 @@ fn extract_impl(
                     &root,
                     entry.path.split('/'),
                     &mut report.directories_created,
+                    &mut marker,
                 )?;
             } else {
                 let (parent, name) = entry
@@ -588,6 +617,7 @@ fn extract_impl(
                     &root,
                     parent.split('/').filter(|p| !p.is_empty()),
                     &mut report.directories_created,
+                    &mut marker,
                 )?;
                 let mut options = OpenOptions::new();
                 options.write(true).create_new(true);
@@ -602,6 +632,9 @@ fn extract_impl(
                     path: entry.path.clone(),
                     bytes_written: 0,
                 });
+                // Marked before any byte is written, so a payload never
+                // exists without the mark when the destination can store it.
+                marker.file(&file, &target.path, &entry.path)?;
                 {
                     let mut update = |value: StreamProgress| {
                         update_progress(progress, &plan, &mut report, value)
@@ -624,6 +657,14 @@ fn extract_impl(
         report.crc32_verified = crc32_verified;
         Ok(())
     })();
+    if mark.is_some() {
+        report.download_mark = if marker.not_stored {
+            report.warnings.push(EXTRACTED_MARK_NOT_KEPT.into());
+            DownloadMarkOutcome::NotStored
+        } else {
+            DownloadMarkOutcome::Kept
+        };
+    }
     if let Err(error) = operation {
         report.status = if error == ArchiveError::Cancelled {
             ExtractionStatus::Cancelled
@@ -671,10 +712,43 @@ fn publish_progress(
     });
 }
 
+/// Sets the source's download mark on what extraction creates and records
+/// whether the destination could store it.
+struct Marker<'a> {
+    mark: Option<&'a DownloadMark>,
+    not_stored: bool,
+}
+
+impl Marker<'_> {
+    fn directory(&mut self, directory: &Dir) -> Result<(), ArchiveError> {
+        if let Some(mark) = self.mark
+            && !mark.set_on_directory(directory)?
+        {
+            self.not_stored = true;
+        }
+        Ok(())
+    }
+
+    fn file(
+        &mut self,
+        file: &cap_std::fs::File,
+        root: &Path,
+        relative: &str,
+    ) -> Result<(), ArchiveError> {
+        if let Some(mark) = self.mark
+            && !mark.set_on_file(file, root, relative)?
+        {
+            self.not_stored = true;
+        }
+        Ok(())
+    }
+}
+
 fn open_directories<'a>(
     root: &Dir,
     components: impl Iterator<Item = &'a str>,
     created: &mut u64,
+    marker: &mut Marker<'_>,
 ) -> Result<Dir, ArchiveError> {
     let mut directory = root.try_clone()?;
     for component in components {
@@ -684,6 +758,7 @@ fn open_directories<'a>(
                 directory.create_dir_with(component, &private_directory_builder())?;
                 *created += 1;
                 directory = directory.open_dir_nofollow(component)?;
+                marker.directory(&directory)?;
             }
             Err(error) => return Err(error.into()),
         }
