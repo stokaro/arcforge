@@ -14,6 +14,8 @@ No version has been released yet. Development bundles contain the following.
 - Export the archive listing as CSV or text.
 - Open an entry in its default application, or with another application from Open With, through a temporary copy that keeps the download mark.
 - Favorites leave out hidden files as the platform's file manager does; View > Show Hidden Files lists them.
+- A file that does not open says why, from its content: empty, not an archive (naming a PDF, an image or other kinds), an incomplete download, a format ArcForge does not read yet, or a damaged archive. The alert offers only what can work for that case, such as Open in Default App or Show in Finder.
+- Scan for Entries lists the entries of an incomplete or damaged ZIP from their local headers, read-only and marked as recovered, and extracts the intact ones after checking their CRC.
 
 ### Editing
 
@@ -35,3 +37,4 @@ No version has been released yet. Development bundles contain the following.
 ### Command line
 
 - `arcforge-cli` lists, previews, tests, hashes and extracts archives, and renames, deletes, moves, copies, adds files and sets the comment by saving a verified copy, without a display server.
+- A file that does not open exits with its own code: 5 empty, 6 not an archive, 7 unsupported format, 8 incomplete, 9 damaged; `--scan-entries` lists and extracts the entries of an incomplete or damaged ZIP.

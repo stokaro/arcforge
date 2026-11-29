@@ -326,6 +326,8 @@ pub(super) fn show_alert(alert: &Alert, owner: Option<OwnerWindow>) -> Answer {
     let content = wide(&alert.content);
     let labels: Vec<Vec<u16>> = alert.buttons.iter().map(|label| wide(label)).collect();
     let cancel = wide(&alert.cancel);
+    let details = alert.details.as_deref().map(wide);
+    let (see, hide) = (wide("See details"), wide("Hide details"));
     let Ok(count) = u32::try_from(labels.len() + 1) else {
         return Answer::Unavailable("too many alert buttons".into());
     };
@@ -372,9 +374,19 @@ pub(super) fn show_alert(alert: &Alert, owner: Option<OwnerWindow>) -> Answer {
         pRadioButtons: std::ptr::null(),
         nDefaultRadioButton: 0,
         pszVerificationText: std::ptr::null(),
-        pszExpandedInformation: std::ptr::null(),
-        pszExpandedControlText: std::ptr::null(),
-        pszCollapsedControlText: std::ptr::null(),
+        pszExpandedInformation: details
+            .as_ref()
+            .map_or(std::ptr::null(), |text| text.as_ptr()),
+        pszExpandedControlText: if details.is_some() {
+            hide.as_ptr()
+        } else {
+            std::ptr::null()
+        },
+        pszCollapsedControlText: if details.is_some() {
+            see.as_ptr()
+        } else {
+            std::ptr::null()
+        },
         Anonymous2: TASKDIALOGCONFIG_1 {
             pszFooterIcon: std::ptr::null(),
         },

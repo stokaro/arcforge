@@ -20,6 +20,9 @@ const RENAMED_ENTRY: &str = "Documents/Handbook.txt";
 /// Copy of the demo archive that the in-place scenes replace.
 const IN_PLACE_FIXTURE: &str = "workspace-save.zip";
 const DEMO_FIXTURE: &str = "workspace-demo.zip";
+/// The demo archive cut off before its central directory, which the
+/// harness writes for the open-failure alert.
+const INCOMPLETE_FIXTURE: &str = "Download.zip";
 const COMMENT_DRAFT: &str = "Spring release\nBuilt from the workspace demo sources.";
 /// The demo entry the move scenes drag, and the folder it is dropped on.
 const MOVED_ENTRY: &str = "README.txt";
@@ -79,6 +82,9 @@ pub enum Scene {
     /// The moved file's context menu in the dark appearance.
     DarkRowMenu,
     Empty,
+    /// Opening a cut-off copy of the demo archive asks the native alert
+    /// that says it is incomplete and offers Scan for Entries.
+    OpenFailure,
     #[cfg(target_os = "macos")]
     OpenPanel,
 }
@@ -130,6 +136,7 @@ impl Scene {
         Self::DarkDiscardPrompt,
         Self::DarkRowMenu,
         Self::Empty,
+        Self::OpenFailure,
         #[cfg(target_os = "macos")]
         Self::OpenPanel,
     ];
@@ -181,6 +188,7 @@ impl Scene {
             Self::DarkDiscardPrompt => "42-dark-discard-prompt",
             Self::DarkRowMenu => "43-dark-row-menu",
             Self::Empty => "03-empty-window",
+            Self::OpenFailure => "45-open-failure-alert",
             #[cfg(target_os = "macos")]
             Self::OpenPanel => "04-open-panel",
         }
@@ -206,7 +214,10 @@ impl Scene {
 
     /// A scene whose subject is the native document alert.
     pub fn is_alert(self) -> bool {
-        matches!(self, Self::DiscardPrompt | Self::DarkDiscardPrompt)
+        matches!(
+            self,
+            Self::DiscardPrompt | Self::DarkDiscardPrompt | Self::OpenFailure
+        )
     }
 
     /// The scene shows the dark appearance; every other scene is light.
@@ -256,8 +267,24 @@ pub enum ReadyScene {
         picker_title: String,
     },
     Empty,
+    OpenFailure(ReadyOpenFailure),
     #[cfg(target_os = "macos")]
     OpenPanelRequested,
+}
+
+/// Scene 45: the alert about a file that did not open, as the shell was
+/// asked to present it.
+#[derive(Clone, Debug, Eq, PartialEq)]
+pub struct ReadyOpenFailure {
+    pub file_name: String,
+    pub question: String,
+    pub detail: String,
+    /// The buttons before Cancel, which the shell adds.
+    pub actions: Vec<String>,
+    /// Technical text is attached for the platform's disclosure.
+    pub details: bool,
+    pub status: String,
+    pub error: Option<String>,
 }
 
 /// A row drag over a folder, or the staged result after the drop.
@@ -509,6 +536,7 @@ impl ArchiveWorkspace {
     /// The document alert that is being asked, for the external observer.
     pub fn capture_pending_alert(&self) -> Option<super::NativeAlert> {
         self.transition_alert()
+            .or_else(|| self.open_failure_alert())
     }
 
     pub fn capture_filename_preferences(&mut self, path: std::path::PathBuf) {
@@ -954,7 +982,17 @@ impl ArchiveWorkspace {
             Scene::SavePanel => {
                 return self.prepare_edit_capture(scene, context, saved_copy);
             }
+            Scene::OpenFailure => {
+                return self.prepare_open_failure_capture(
+                    context,
+                    &saved_copy.with_file_name(INCOMPLETE_FIXTURE),
+                );
+            }
             _ => {}
+        }
+        // The open-failure alert closes before the next scene starts.
+        if self.open_failure.is_some() {
+            return Ok(None);
         }
         if scene.entry_name().is_empty() {
             if self.show_settings {
@@ -1152,6 +1190,52 @@ impl ArchiveWorkspace {
             entry_menu_open,
             entry_menu_native: entry_menu_open && self.native_context_menus,
             entry_menu_items,
+        })))
+    }
+
+    /// Scene 45 starts from the empty window and opens the harness's cut-off
+    /// copy of the demo archive. The scene is ready once the shell presents
+    /// the alert; the controller observes it and answers Cancel.
+    fn prepare_open_failure_capture(
+        &mut self,
+        context: &egui::Context,
+        fixture: &Path,
+    ) -> Result<Option<ReadyScene>, String> {
+        if self.current.is_some() {
+            return Ok(None);
+        }
+        if self.open_failure.is_none() {
+            if self.document.is_some() {
+                return Err("the open-failure scene must start from the empty window".into());
+            }
+            if self.capture_open_failure_requested {
+                return Err(format!(
+                    "opening {INCOMPLETE_FIXTURE} asked no alert: {}",
+                    self.error.as_deref().unwrap_or(&self.status)
+                ));
+            }
+            self.capture_open_failure_requested = true;
+            self.open(fixture.to_path_buf(), context);
+            return Ok(None);
+        }
+        if !self.open_failure_on_screen() {
+            return Ok(None);
+        }
+        let alert = self
+            .open_failure_alert()
+            .ok_or("the open-failure alert has no question")?;
+        Ok(Some(ReadyScene::OpenFailure(ReadyOpenFailure {
+            file_name: super::archive_label(fixture),
+            question: alert.question,
+            detail: alert.detail,
+            actions: alert
+                .actions
+                .iter()
+                .map(|action| action.label.to_owned())
+                .collect(),
+            details: alert.details.is_some(),
+            status: self.status.clone(),
+            error: self.error.clone(),
         })))
     }
 

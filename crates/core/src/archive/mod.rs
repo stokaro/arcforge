@@ -2,6 +2,7 @@
 
 mod capabilities;
 mod destination;
+mod diagnosis;
 mod editing;
 mod extraction;
 mod filename_decisions;
@@ -13,6 +14,7 @@ mod names;
 mod placement;
 mod preview_model;
 mod provider;
+mod recovery;
 mod registry;
 mod relocation;
 mod utf8;
@@ -21,6 +23,7 @@ mod utf8;
 mod provider_tests;
 
 pub use capabilities::*;
+pub use diagnosis::{OpenDiagnosis, OpenFailure, diagnose_open};
 pub use editing::{
     ArchiveEdits, CopyPlan, MAX_ARCHIVE_COMMENT_BYTES, NewFolders, PathPlan, RenameTarget, Renames,
     check_new_folders, check_staged_files, copy_name, plan_copy, plan_move, plan_new_folder,
@@ -46,6 +49,7 @@ pub use names::*;
 pub use placement::{BlockReason, ConflictChoice, ExistingKind, SkipReason};
 pub use preview_model::*;
 pub use provider::DownloadMark;
+pub use recovery::{RECOVERED, scan_entries};
 pub use registry::*;
 pub use registry::{
     save_archive_copy as save_zip_edits, save_without_entries as save_zip_without_entries,

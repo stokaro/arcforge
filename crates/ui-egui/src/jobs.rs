@@ -803,6 +803,7 @@ pub(super) enum Task {
         path: PathBuf,
         policy: FilenamePolicy,
         preferences: Option<PathBuf>,
+        how: OpenAs,
     },
     Reinterpret {
         document: Arc<PreparedDocument>,
@@ -868,7 +869,20 @@ pub(super) struct Request {
     pub task: Task,
 }
 
+/// What a `Task::Open` is for, which decides how a failure is reported.
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub(super) enum OpenAs {
+    /// A file the user opened: a failure says why, from its content.
+    Document,
+    /// Revert to Saved: a failure keeps the document and its edits.
+    Revert,
+    /// Scan for Entries: read the entries from their local headers.
+    Scan,
+}
+
 pub(super) enum Completed {
+    /// The file did not open; why, found from its content.
+    OpenFailed(Box<super::open_failure::OpenFailed>),
     Filenames(super::filename_review::FilenameCompleted),
     ListingDetails(Box<super::listing::PreparedListing>),
     ListingExported(ListingReport),
@@ -1126,8 +1140,26 @@ fn execute(
             path,
             policy,
             preferences,
+            how,
         } => {
-            let snapshot = open_archive(path, policy, &limits, &request.cancel)?;
+            let opened = if *how == OpenAs::Scan {
+                arcforge_core::archive::scan_entries(path, policy, &limits, &request.cancel)
+            } else {
+                open_archive(path, policy, &limits, &request.cancel)
+            };
+            let snapshot = match opened {
+                Ok(snapshot) => snapshot,
+                Err(error)
+                    if *how == OpenAs::Document && !matches!(error, ArchiveError::Cancelled) =>
+                {
+                    // Reading the file's start and end to say why is
+                    // blocking work, so it happens here.
+                    return Ok(Completed::OpenFailed(Box::new(
+                        super::open_failure::OpenFailed::new(path, &error),
+                    )));
+                }
+                Err(error) => return Err(error),
+            };
             let document = Arc::new(super::filename_review::load_preferences(
                 snapshot,
                 preferences.as_deref(),
@@ -1559,6 +1591,7 @@ mod tests {
                 path: "not-opened.zip".into(),
                 policy: FilenamePolicy::default(),
                 preferences: None,
+                how: OpenAs::Document,
             },
         }
     }

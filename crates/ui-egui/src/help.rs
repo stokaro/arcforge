@@ -89,7 +89,7 @@ pub type TrashFile = Box<dyn FnOnce(&Path) -> Result<(), String> + Send>;
 /// thread.
 pub(super) struct Help {
     pub(super) desktop: Option<Arc<dyn Desktop>>,
-    sender: mpsc::Sender<String>,
+    pub(super) sender: mpsc::Sender<String>,
     results: mpsc::Receiver<String>,
 }
 

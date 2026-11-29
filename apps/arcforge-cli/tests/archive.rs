@@ -844,12 +844,14 @@ fn archive_errors_and_usage_are_noninteractive_and_never_report_partial_success(
     let error: Value = serde_json::from_slice(&limited.stderr).unwrap();
     assert_eq!(error["data"]["error"]["kind"], "limit_exceeded");
     fs::write(fixture.path(), b"not a ZIP archive").unwrap();
+    // A file that is not an archive has its own code (#150).
     let broken = cli("list", &fixture.path(), &["--json"]);
-    assert_eq!(broken.status.code(), Some(4));
+    assert_eq!(broken.status.code(), Some(6));
     assert!(broken.stdout.is_empty());
     let error: Value = serde_json::from_slice(&broken.stderr).unwrap();
     assert_eq!(error["kind"], "error");
-    assert_eq!(error["data"]["exit_code"], json!(4));
+    assert_eq!(error["data"]["exit_code"], json!(6));
+    assert_eq!(error["data"]["open_failure"]["kind"], "not_archive");
 }
 
 #[test]
@@ -1468,6 +1470,9 @@ fn new_folder_adds_an_empty_folder_record_or_explains_the_refusal() {
 
 #[path = "archive/extract_into.rs"]
 mod extract_into;
+
+#[path = "archive/open_failures.rs"]
+mod open_failures;
 
 /// `update ARGS... -- ARCHIVE PATHS...`
 fn update(archive: &Path, paths: &[&Path], args: &[&str]) -> Output {

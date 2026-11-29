@@ -62,6 +62,23 @@ A move on one volume is a rename. Across volumes the file is copied to a hidden 
 
 After a move the window opens the archive from its new path, and Open Recent points there. After Move to Trash the window closes the archive and Open Recent forgets it. The Trash is the system's: macOS `NSFileManager.trashItemAtURL`, so Finder's Put Back works; on Windows the shell's Recycle Bin with Undo, which asks before deleting for good on a volume without one; on Linux `gio trash`, which follows the freedesktop Trash specification and fails rather than delete on a volume without a Trash. The move runs on its own thread, and the rest of the window waits for it. Editing which places the menu offers (BetterZip's Edit Places…) follows with the shared places model in #67.
 
+### When a file does not open
+
+When a file does not open, ArcForge reads its first and last bytes to say why, whatever its extension, and asks in the platform's own alert: an AppKit sheet on macOS, a task dialog on Windows and zenity on Linux. The question names the case:
+
+| Case | Example question | Offered |
+| --- | --- | --- |
+| Empty file | “notes.zip” is empty. | Show in Finder |
+| Not an archive, with the kind found when known (PDF, PNG, JPEG, SQLite, an executable, text and others) | “report.zip” is a PDF document, not an archive. | Open in Default App, Show in Finder |
+| A ZIP whose end record is missing: an unfinished download or copy | “Download.zip” is incomplete. | Scan for Entries, Show in Finder |
+| A known archive format that this build does not read (7-Zip, RAR, gzip, bzip2, xz, Zstandard, tar, ISO, CAB and others) | “photos.zip” is a RAR archive, which ArcForge cannot open yet. | Open in Default App, Show in Finder |
+| A ZIP whose directory cannot be used | “backup.zip” is damaged. | Scan for Entries, Show in Finder |
+| A file that cannot be read, such as one without permission | “secret.zip” could not be read. | Show in Finder |
+
+Show in Finder is **Open file location** on Windows and **Show in Folder** on Linux; Windows writes the other buttons in sentence case. Every alert ends with Cancel. When nothing but Cancel would be left, for example in a build without a file manager hand-off, there is no alert, and the window says the same. The status bar repeats the question, and the error bar keeps the technical reason for a bug report; on Windows it is also under the task dialog's **See details**. A helper for more formats (#144) and Test (#45) are not offered yet.
+
+**Scan for Entries** reads the entries from the local header in front of each one, starting at the beginning of the file. It stops at the central directory, at the first byte that is not a header, or at a limit, and the window says where. It never writes to the file. The listing is read-only: it can be browsed, previewed and extracted, but not edited or saved. Every entry carries the warning that it was recovered from its local header and that the archive's directory does not confirm it. Stored and Deflate entries that are not encrypted are read, and each is checked against its size and CRC as it is read; an entry cut off by the end of the file is listed but cannot be read. Names, sizes and dates come from the local headers, sizes stored after the data come from the entry's data descriptor, and links and Unix permissions, which only the directory records, are not restored. The scan uses the same entry, read and time limits as opening an archive, and the reads stop if the file changes.
+
 ### Help
 
 The Help menu is in the macOS menu bar, where AppKit adds its search field, and at the end of the toolbar's menu on Windows and Linux:
@@ -124,6 +141,15 @@ arcforge-cli list mixed.zip --metadata-revision REVISION --entry-name 3=local-un
 
 `--entry-encoding` sets a fallback for that ordinal; `--recover-entry` overrides declarations explicitly. `--entry-name ID=CANDIDATE` selects one validated representation from that entry’s `name.candidates` list, preserving its provenance. All three require `--metadata-revision`. A changed revision fails without success output. A representation choice cannot be combined with an entry encoding/recovery choice for the same ID. Repeated conflicting options, unknown codecs, invalid IDs, and recovery without a concrete codec are errors. A syntactically valid but absent/invalid candidate remains unresolved; it never silently falls back. `--metadata-revision` may also guard list, info, preview, extract, delete, rename, move, new-folder, test, hash and export-listing requests. IDs without a revision select the archive as opened by the current invocation.
 
+When an archive does not open, the CLI reports the same case as the desktop alert with its own exit code, and JSON errors add `data.open_failure` with `kind` (`empty`, `not_archive`, `incomplete`, `unsupported_format`, `damaged`, `unreadable` or `other`), the detected `content` or `format` where known, and the `technical` reason. `--scan-entries` makes `list`, `info`, `preview` and `extract` read the entries from their local headers, as Scan for Entries does; its snapshot reports the format `zip-recovered` and supports nothing else.
+
+```sh
+arcforge-cli list Download.zip
+# arcforge-cli: “Download.zip” is incomplete.
+# The end of this ZIP archive is missing, ... (exit code 8)
+arcforge-cli extract Download.zip --scan-entries --output recovered
+```
+
 JSON uses `{ "kind": "list|info|preview|extract|extract_preview|delete|rename|move|new_folder|comment|test|hash|export_listing", "data": ... }`. Extraction success data contains `snapshot_id`, `metadata_revision`, and `report`. A failed or cancelled extraction after destination creation includes the complete report in `data.extraction` on stderr with exit code 4; preflight errors have no extraction report. Archive failures produce `{ "kind": "error", "data": { "exit_code": 4, "error": ... } }` on stderr with empty stdout. Usage errors are text on stderr. `extract --dry-run` returns `extract_preview` with exit code 0, also when outputs are blocked.
 
 | Exit code | Meaning |
@@ -133,6 +159,13 @@ JSON uses `{ "kind": "list|info|preview|extract|extract_preview|delete|rename|mo
 | 2 | Invalid usage |
 | 3 | Planned operation |
 | 4 | Archive failure or digest mismatch |
+| 5 | The file is empty |
+| 6 | The file is not an archive |
+| 7 | A known archive format that this build does not read |
+| 8 | A ZIP whose end record is missing (incomplete) |
+| 9 | A ZIP whose directory cannot be used (damaged) |
+
+Codes 5 to 9 are given only when the archive does not open; a file that cannot be read, a cancelled open or a limit keeps 4. Before these codes, every failure to open gave 4.
 
 ### Integrity and entry hashes
 

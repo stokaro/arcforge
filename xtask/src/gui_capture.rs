@@ -61,14 +61,19 @@ const SCENES: &[(&str, Option<&str>)] = &[
     ("42-dark-discard-prompt", None),
     ("43-dark-row-menu", None),
     ("03-empty-window", None),
+    ("45-open-failure-alert", None),
     #[cfg(target_os = "macos")]
     ("04-open-panel", None),
 ];
 const PROCESS_DEADLINE: Duration = Duration::from_secs(240);
 
-/// Scenes whose subject is the native unsaved-changes alert.
+/// Scenes whose subject is a native alert: unsaved changes, or a file
+/// that did not open.
 pub(super) fn alert_scene(scene: &str) -> bool {
-    matches!(scene, "06-discard-prompt" | "42-dark-discard-prompt")
+    matches!(
+        scene,
+        "06-discard-prompt" | "42-dark-discard-prompt" | "45-open-failure-alert"
+    )
 }
 
 /// The appearance a scene is captured in: the dark scenes choose Dark as
@@ -89,6 +94,9 @@ const NEIGHBOR_TEMP_DIRECTORY: &str = "arcforge-open-capture-neighbor";
 const NEIGHBOR_TEMP_CONTENTS: &[u8] = b"Outside the ArcForge session";
 const TEMPORARY_HANDBOOK: &str = "entry/Documents/Handbook.txt";
 const CP850_FIXTURE: &str = "workspace-cp850.zip";
+/// The demo archive cut off before its central directory, as an interrupted
+/// download leaves it, for the open-failure alert of scene 45.
+const INCOMPLETE_FIXTURE: &str = "Download.zip";
 /// Copy of the demo archive that the in-place Save scenes replace.
 const IN_PLACE_FIXTURE: &str = "workspace-save.zip";
 
@@ -288,6 +296,19 @@ fn capture(
         "fixture_source": "tests/fixtures/python-cp850.hex",
         "sha256": cp850_hash,
         "original_content": true,
+    });
+    let incomplete_fixture = directory.join(INCOMPLETE_FIXTURE);
+    let demo = fs::read(&fixture)?;
+    let cut = demo
+        .windows(4)
+        .position(|window| window == b"PK\x01\x02")
+        .ok_or("the demo fixture has no central directory")?;
+    fs::write(&incomplete_fixture, &demo[..cut])?;
+    evidence["incomplete_fixture"] = json!({
+        "file": INCOMPLETE_FIXTURE,
+        "derived_from": "workspace-demo.zip",
+        "truncated_at_central_directory": cut,
+        "sha256": file_sha256(&incomplete_fixture)?,
     });
     let filename_fixture = directory.join("filename-evidence.zip");
     let mut generate = Command::new(if cfg!(windows) { "python" } else { "python3" });
@@ -1581,6 +1602,9 @@ fn validate_alert_sheet(value: &Value, scene: &str) -> Result<u32> {
 /// Scene 6 asks about the staged rename and deletion; scene 42 about the
 /// staged changes of scene 38, in the dark appearance.
 pub(super) fn validate_alert_state(value: &Value, scene: &str) -> Result<()> {
+    if scene == "45-open-failure-alert" {
+        return validate_open_failure_state(value);
+    }
     if scene != "42-dark-discard-prompt" {
         return validate_edit_state(value, scene);
     }
@@ -1589,6 +1613,36 @@ pub(super) fn validate_alert_state(value: &Value, scene: &str) -> Result<()> {
         return Err("the dark alert capture has no pending unsaved-changes alert".into());
     }
     Ok(())
+}
+
+/// Scene 45 opens the cut-off copy of the demo archive from the empty
+/// window: the alert says it is incomplete, offers Scan for Entries first
+/// and attaches the technical reason; the shell adds Cancel itself.
+fn validate_open_failure_state(value: &Value) -> Result<()> {
+    let scan = if value["os"] == "windows" {
+        "Scan for entries"
+    } else {
+        "Scan for Entries"
+    };
+    let failure = &value["open_failure"];
+    let actions = failure["actions"].as_array();
+    if value["archive_open"] == false
+        && value["archive_name"] == INCOMPLETE_FIXTURE
+        && failure["question"] == format!("“{INCOMPLETE_FIXTURE}” is incomplete.").as_str()
+        && failure["detail"]
+            .as_str()
+            .is_some_and(|detail| detail.contains("download or copy did not finish"))
+        && failure["details"] == true
+        && actions.is_some_and(|actions| {
+            actions.first().is_some_and(|first| first == scan)
+                && !actions.iter().any(|action| action == "Cancel")
+        })
+        && value["workspace_status"] == failure["question"]
+    {
+        Ok(())
+    } else {
+        Err("the open-failure alert does not describe the cut-off download".into())
+    }
 }
 
 fn validate_file_panel(value: &Value, scene: &str) -> Result<u32> {
@@ -1844,6 +1898,7 @@ fn capture_mac_window(
             "04-open-panel"
                 | "06-discard-prompt"
                 | "42-dark-discard-prompt"
+                | "45-open-failure-alert"
                 | "07-save-panel"
                 | "14-listing-save-panel"
                 | "26-filename-conversion-save-panel"
@@ -2729,6 +2784,46 @@ mod tests {
         assert!(alert_scene("42-dark-discard-prompt") && alert_scene("06-discard-prompt"));
         assert_eq!(expected_theme("42-dark-discard-prompt"), "dark");
         assert_eq!(expected_theme("06-discard-prompt"), "light");
+    }
+
+    #[test]
+    fn the_open_failure_alert_must_describe_the_cut_off_download() {
+        let mut failed = scene();
+        failed["scene"] = json!("45-open-failure-alert");
+        failed["archive_open"] = json!(false);
+        failed["archive_name"] = json!(INCOMPLETE_FIXTURE);
+        let scan = if failed["os"] == "windows" {
+            "Scan for entries"
+        } else {
+            "Scan for Entries"
+        };
+        failed["open_failure"] = json!({
+            "question": "“Download.zip” is incomplete.",
+            "detail": "The end of this ZIP archive is missing, which usually means its download or copy did not finish.",
+            "actions": [scan, "Show in Finder"],
+            "details": true,
+        });
+        failed["workspace_status"] = json!("“Download.zip” is incomplete.");
+        assert!(alert_scene("45-open-failure-alert"));
+        assert_eq!(expected_theme("45-open-failure-alert"), "light");
+        assert!(validate_alert_state(&failed, "45-open-failure-alert").is_ok());
+        for (pointer, value) in [
+            ("/archive_open", json!(true)),
+            (
+                "/open_failure/question",
+                json!("An error occurred opening (null)."),
+            ),
+            ("/open_failure/actions", json!(["Show in Finder", scan])),
+            ("/open_failure/actions", json!([scan, "Cancel"])),
+            ("/open_failure/details", json!(false)),
+        ] {
+            let mut invalid = failed.clone();
+            *invalid.pointer_mut(pointer).unwrap() = value;
+            assert!(
+                validate_alert_state(&invalid, "45-open-failure-alert").is_err(),
+                "{pointer}"
+            );
+        }
     }
 
     #[test]

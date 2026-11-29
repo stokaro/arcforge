@@ -30,6 +30,8 @@ pub struct Alert {
     pub default_button: Option<usize>,
     /// A warning icon, kept for choices that lose data.
     pub warning: bool,
+    /// Technical text under See details, collapsed at first.
+    pub details: Option<String>,
 }
 
 /// What the user chose in an [`Alert`].
@@ -589,6 +591,7 @@ mod tests {
             cancel: "Cancel".into(),
             default_button: Some(2),
             warning: false,
+            details: None,
         };
         assert!(matches!(show_alert(&alert, None), Answer::Unavailable(_)));
         alert.default_button = Some(0);

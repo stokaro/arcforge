@@ -14,6 +14,7 @@ mod listing;
 mod moving;
 mod native_path;
 mod new_folder;
+mod open_failure;
 mod open_file;
 mod open_with;
 mod preferences;
@@ -405,6 +406,11 @@ pub struct ArchiveWorkspace {
     native_toolbar_attached: bool,
     /// The shell's own alert dialog, used instead of rfd's when set.
     native_alerts: Option<lifecycle::NativeAlertPresenter>,
+    /// The alert about a file that did not open (#150).
+    open_failure: Option<open_failure::Pending>,
+    /// Scene 45 has opened its cut-off fixture.
+    #[cfg(feature = "native-capture")]
+    capture_open_failure_requested: bool,
     style_initialized: bool,
     extraction: ExtractionDialog,
     extraction_defaults: extract_into::ExtractionDefaults,
@@ -550,6 +556,9 @@ impl ArchiveWorkspace {
             show_settings: false,
             native_toolbar_attached: false,
             native_alerts: None,
+            open_failure: None,
+            #[cfg(feature = "native-capture")]
+            capture_open_failure_requested: false,
             style_initialized: false,
             extraction: ExtractionDialog::default(),
             extraction_defaults: extract_into::ExtractionDefaults::default(),
@@ -1035,6 +1044,7 @@ impl ArchiveWorkspace {
         context: &egui::Context,
     ) {
         self.service_transition_alert(parent, context);
+        self.service_open_failure_alert(parent, context);
         self.present_native_picker(parent, context);
         if self.open_with_chooser.is_some() {
             let window = parent.window_handle().ok().map(|handle| handle.as_raw());
@@ -1573,8 +1583,10 @@ impl ArchiveWorkspace {
                     if let Some(status) = self.relocated_status.take() {
                         self.status = status;
                     }
+                    self.describe_recovered();
                 }
             },
+            Ok(Completed::OpenFailed(failed)) => self.report_open_failure(*failed),
             Ok(Completed::Edited {
                 document,
                 rows,
@@ -1946,6 +1958,7 @@ impl ArchiveWorkspace {
                 path,
                 policy: self.policy.clone(),
                 preferences: self.filename_preferences_path.clone(),
+                how: jobs::OpenAs::Document,
             },
             true,
             "Reading ZIP metadata…",

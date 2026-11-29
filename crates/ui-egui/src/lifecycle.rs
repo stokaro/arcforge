@@ -33,7 +33,10 @@ pub struct NativeAlert {
     /// “report.zip”?".
     pub question: String,
     /// What happens otherwise.
-    pub detail: &'static str,
+    pub detail: String,
+    /// Technical text for a bug report, behind the platform's disclosure
+    /// where it has one: the Windows task dialog's See details.
+    pub details: Option<String>,
     /// The buttons before Cancel. The first is the default, unless the
     /// choice loses data: then Cancel is, so Return keeps the document.
     pub actions: Vec<AlertAction>,
@@ -312,7 +315,8 @@ impl Prompt {
         };
         NativeAlert {
             question: text.question,
-            detail: text.detail,
+            detail: text.detail.to_owned(),
+            details: None,
             actions,
             // Saving loses nothing; discarding and reverting do.
             loses_data: self != Self::SaveChanges,
@@ -568,6 +572,7 @@ impl ArchiveWorkspace {
                 path: document.snapshot.path().to_path_buf(),
                 policy: FilenamePolicy::default(),
                 preferences: self.filename_preferences_path.clone(),
+                how: super::jobs::OpenAs::Revert,
             },
             true,
             "Reverting to the version on disk…",

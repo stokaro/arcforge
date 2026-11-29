@@ -1028,6 +1028,19 @@ fn scene_metadata(
             value["archive_open"] = json!(false);
             value["native_picker_pending"] = json!(false);
         }
+        ReadyScene::OpenFailure(failure) => {
+            value["archive_open"] = json!(false);
+            value["native_picker_pending"] = json!(false);
+            value["archive_name"] = json!(failure.file_name);
+            value["open_failure"] = json!({
+                "question": failure.question,
+                "detail": failure.detail,
+                "actions": failure.actions,
+                "details": failure.details,
+            });
+            value["workspace_status"] = json!(failure.status);
+            value["workspace_error"] = json!(failure.error);
+        }
         ReadyScene::Rename(rename) => {
             value["archive_open"] = json!(true);
             value["snapshot_id"] = json!(rename.snapshot_id);

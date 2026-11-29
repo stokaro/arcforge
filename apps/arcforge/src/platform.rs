@@ -48,7 +48,8 @@ mod windows_alerts {
             // asks about the document in the dialog itself.
             caption: "ArcForge".into(),
             instruction: alert.question,
-            content: alert.detail.into(),
+            content: alert.detail,
+            details: alert.details,
             buttons: alert
                 .actions
                 .iter()

@@ -152,9 +152,9 @@ fn validate_request<'a>(value: &'a Value, scene: &str, app_pid: u32) -> Result<&
 fn alert_title(value: &Value, title: &str) -> bool {
     title == "ArcForge"
         || (cfg!(target_os = "linux")
-            && value["archive_name"].as_str().is_some_and(|name| {
+            && (value["archive_name"].as_str().is_some_and(|name| {
                 title == format!("Do you want to save the changes you made to “{name}”?")
-            }))
+            }) || value["open_failure"]["question"] == title))
 }
 
 fn validate_report(
