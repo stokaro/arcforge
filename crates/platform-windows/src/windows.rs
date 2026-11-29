@@ -1,5 +1,6 @@
 //! The audited Win32 boundary: the `TaskDialogIndirect` call, the popup
-//! menu calls and the thread timers that start and close the menu.
+//! menu calls, the message-only window that starts a menu and the thread
+//! timer that closes it.
 //!
 //! Every pointer in the configuration refers to a UTF-16 buffer or button
 //! array owned by this function's stack frame, which outlives the call.
@@ -13,22 +14,25 @@ use windows_sys::Win32::UI::Controls::{
 use windows_sys::Win32::UI::WindowsAndMessaging::IDCANCEL;
 use windows_sys::core::BOOL;
 
-use windows_sys::Win32::Foundation::POINT;
+use windows_sys::Win32::Foundation::{HINSTANCE, LPARAM, LRESULT, POINT, WPARAM};
 use windows_sys::Win32::Graphics::Gdi::ClientToScreen;
 use windows_sys::Win32::UI::WindowsAndMessaging::{
-    AppendMenuW, CheckMenuRadioItem, CreatePopupMenu, DestroyMenu, EndMenu, GetSystemMetrics,
-    KillTimer, MF_BYCOMMAND, MF_CHECKED, MF_GRAYED, MF_SEPARATOR, MF_STRING, SM_MENUDROPALIGNMENT,
-    SetMenuDefaultItem, SetTimer, TPM_LEFTALIGN, TPM_NONOTIFY, TPM_RETURNCMD, TPM_RIGHTALIGN,
-    TPM_RIGHTBUTTON, TrackPopupMenuEx,
+    AppendMenuW, CheckMenuRadioItem, CreatePopupMenu, CreateWindowExW, DefWindowProcW, DestroyMenu,
+    EndMenu, GWLP_HINSTANCE, GetSystemMetrics, GetWindowLongPtrW, HWND_MESSAGE, KillTimer,
+    MF_BYCOMMAND, MF_CHECKED, MF_GRAYED, MF_SEPARATOR, MF_STRING, PostMessageW, RegisterClassExW,
+    SM_MENUDROPALIGNMENT, SetMenuDefaultItem, SetTimer, TPM_LEFTALIGN, TPM_NONOTIFY, TPM_RETURNCMD,
+    TPM_RIGHTALIGN, TPM_RIGHTBUTTON, TrackPopupMenuEx, WM_APP, WNDCLASSEXW,
 };
 
-use std::cell::RefCell;
+use std::cell::{Cell, RefCell};
 
 use super::{Alert, Answer, MenuItem, MenuRequest, OwnerWindow, menu_texts, radio_groups};
 
 thread_local! {
-    /// The menu waiting for its start timer.
+    /// The menu waiting for the starter window's message.
     static PENDING_MENU: RefCell<Option<MenuRequest>> = const { RefCell::new(None) };
+    /// This thread's message-only window that starts menus, once created.
+    static STARTER: Cell<HWND> = const { Cell::new(std::ptr::null_mut()) };
     /// The open menu's dismiss check.
     static DISMISS_MENU: RefCell<Option<Box<dyn Fn() -> bool>>> = const { RefCell::new(None) };
 }
@@ -36,34 +40,100 @@ thread_local! {
 /// How often an open menu's dismiss check runs, in milliseconds.
 const DISMISS_POLL_MS: u32 = 50;
 
+/// Asks the starter window to open the pending menu.
+const WM_OPEN_MENU: u32 = WM_APP + 1;
+
 pub(super) fn open_menu(request: MenuRequest) {
+    let owner = request.owner;
     let replaced = PENDING_MENU.with(|pending| pending.borrow_mut().replace(request));
     if replaced.is_some() {
-        // Its timer is still due and opens the newer request. The replaced
-        // request gets no answer: the caller keeps one answer slot, and a
-        // None for the old menu would be taken as the new menu's dismissal.
+        // Its message is still queued and opens the newer request. The
+        // replaced request gets no answer: the caller keeps one answer slot,
+        // and a None for the old menu would be taken as the new menu's
+        // dismissal.
         return;
     }
-    // SAFETY: A thread timer: no window, a new ID chosen by the system, and
-    // a callback defined below. The thread's message loop dispatches it.
-    let timer = unsafe { SetTimer(std::ptr::null_mut(), 0, 0, Some(open_pending_menu)) };
-    if timer == 0
-        && let Some(request) = PENDING_MENU.with(|pending| pending.borrow_mut().take())
-    {
+    let starter = starter(owner);
+    // A posted message is retrieved before WM_PAINT and WM_TIMER, so the
+    // menu opens on the next pass of the thread's message loop even while
+    // the window repaints, and outside the handler that called us.
+    // SAFETY: `starter` is this thread's live message-only window.
+    let posted = !starter.is_null() && unsafe { PostMessageW(starter, WM_OPEN_MENU, 0, 0) } != 0;
+    if !posted && let Some(request) = PENDING_MENU.with(|pending| pending.borrow_mut().take()) {
         (request.done)(None);
     }
 }
 
-/// The start timer: a one-shot that opens the pending menu.
-unsafe extern "system" fn open_pending_menu(_: HWND, _: u32, timer: usize, _: u32) {
-    // SAFETY: `timer` is this thread timer's own ID.
-    unsafe { KillTimer(std::ptr::null_mut(), timer) };
+/// This thread's message-only window for starting menus, created on first
+/// use with the owner window's module; null if it cannot be created.
+fn starter(owner: OwnerWindow) -> HWND {
+    STARTER.with(|starter| {
+        if !starter.get().is_null() {
+            return starter.get();
+        }
+        let class = wide("ArcForgeMenuStarter");
+        // SAFETY: `owner` is the app's window on this thread; the module
+        // handle it reports outlives the process's windows.
+        let instance = unsafe { GetWindowLongPtrW(owner as HWND, GWLP_HINSTANCE) } as HINSTANCE;
+        let description = WNDCLASSEXW {
+            cbSize: std::mem::size_of::<WNDCLASSEXW>() as u32,
+            lpfnWndProc: Some(starter_procedure),
+            hInstance: instance,
+            lpszClassName: class.as_ptr(),
+            ..WNDCLASSEXW::default()
+        };
+        // SAFETY: `description` and the class name it points to outlive the
+        // call, which copies them. A class that already exists makes it
+        // return 0, and CreateWindowExW below still finds it.
+        unsafe { RegisterClassExW(&description) };
+        // SAFETY: a message-only window (parent HWND_MESSAGE) of the class
+        // registered above, with no title, menu or creation data.
+        let window = unsafe {
+            CreateWindowExW(
+                0,
+                class.as_ptr(),
+                std::ptr::null(),
+                0,
+                0,
+                0,
+                0,
+                0,
+                HWND_MESSAGE,
+                std::ptr::null_mut(),
+                instance,
+                std::ptr::null(),
+            )
+        };
+        starter.set(window);
+        window
+    })
+}
+
+/// The starter window's procedure: opens the pending menu on request.
+unsafe extern "system" fn starter_procedure(
+    window: HWND,
+    message: u32,
+    wparam: WPARAM,
+    lparam: LPARAM,
+) -> LRESULT {
+    if message == WM_OPEN_MENU {
+        open_pending_menu();
+        return 0;
+    }
+    // SAFETY: the default handling for every other message of this window,
+    // with the arguments Windows passed.
+    unsafe { DefWindowProcW(window, message, wparam, lparam) }
+}
+
+/// Track the pending menu, with its dismiss check polled by a thread timer.
+fn open_pending_menu() {
     let Some(request) = PENDING_MENU.with(|pending| pending.borrow_mut().take()) else {
         return;
     };
     let poll = request.dismiss.map(|dismiss| {
         DISMISS_MENU.with(|slot| *slot.borrow_mut() = Some(dismiss));
-        // SAFETY: As in `open_menu`; the menu's modal loop dispatches it.
+        // SAFETY: A thread timer: no window, a new ID chosen by the system,
+        // and the callback below. The menu's modal loop dispatches it.
         unsafe {
             SetTimer(
                 std::ptr::null_mut(),

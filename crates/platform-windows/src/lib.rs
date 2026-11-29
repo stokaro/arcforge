@@ -178,10 +178,11 @@ pub struct MenuRequest {
     pub done: Box<dyn FnOnce(Option<usize>)>,
 }
 
-/// Open a popup menu once the window message being handled now returns. The
-/// menu runs its own modal loop; starting it from the thread's message loop
-/// keeps that loop out of the caller's event handler, which goes on
-/// receiving events while the menu is open. Call it on the thread that owns
+/// Open a popup menu once the window message being handled now returns: a
+/// message posted to a message-only window starts it from the thread's
+/// message loop. The menu runs its own modal loop; starting it there keeps
+/// that loop out of the caller's event handler, which goes on receiving
+/// events while the menu is open. Call it on the thread that owns
 /// `owner`. A request that has not opened yet is replaced and dropped
 /// without an answer, so its None cannot be taken for the newer menu's.
 pub fn open_menu(request: MenuRequest) {
