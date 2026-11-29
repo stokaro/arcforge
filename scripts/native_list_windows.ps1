@@ -41,6 +41,8 @@ public static extern uint GetDpiForWindow(IntPtr window);
 public static extern int SetWindowTheme(IntPtr window, string application, string idList);
 [DllImport("dwmapi.dll")]
 public static extern int DwmSetWindowAttribute(IntPtr window, int attribute, ref int value, int size);
+[DllImport("user32.dll")]
+public static extern IntPtr SendMessage(IntPtr window, int message, IntPtr wParam, IntPtr lParam);
 '@
 
     $Dark = $Appearance -eq 'dark'
@@ -80,6 +82,10 @@ public static extern int DwmSetWindowAttribute(IntPtr window, int attribute, ref
     $Form.Show()
     $Theme = $(if ($Dark) { 'DarkMode_Explorer' } else { 'Explorer' })
     [void][ArcForge.TypeCapture.Native]::SetWindowTheme($List.Handle, $Theme, $null)
+    # Explorer hides focus rectangles until the keyboard is used; without
+    # this the focused first row is framed inside the measured label.
+    # WM_CHANGEUISTATE with MAKEWPARAM(UIS_SET, UISF_HIDEFOCUS).
+    [void][ArcForge.TypeCapture.Native]::SendMessage($List.Handle, 0x127, [IntPtr]::new(0x10001), [IntPtr]::Zero)
     $Form.Activate()
     $Settle = [Diagnostics.Stopwatch]::StartNew()
     while ($Settle.ElapsedMilliseconds -lt 1000) {
