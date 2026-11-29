@@ -63,6 +63,7 @@ pub enum Scene {
     NewFolder,
     ExtractOptions,
     ExtractConflicts,
+    StagedCopies,
     Empty,
     #[cfg(target_os = "macos")]
     OpenPanel,
@@ -105,6 +106,7 @@ impl Scene {
         Self::NewFolder,
         Self::ExtractOptions,
         Self::ExtractConflicts,
+        Self::StagedCopies,
         Self::Empty,
         #[cfg(target_os = "macos")]
         Self::OpenPanel,
@@ -147,6 +149,7 @@ impl Scene {
             Self::NewFolder => "34-new-folder",
             Self::ExtractOptions => "35-extract-options",
             Self::ExtractConflicts => "36-extract-conflicts",
+            Self::StagedCopies => "37-staged-copies",
             Self::Empty => "03-empty-window",
             #[cfg(target_os = "macos")]
             Self::OpenPanel => "04-open-panel",
@@ -190,6 +193,7 @@ pub enum ReadyScene {
     Move(ReadyMove),
     NewFolder(ReadyNewFolder),
     Extraction(ReadyExtraction),
+    Copies(ReadyCopies),
     Listing {
         snapshot_id: String,
         scope: ListingScope,
@@ -235,6 +239,22 @@ pub struct ReadyNewFolder {
     pub editor_text: String,
     pub new_folders: usize,
     pub pending_renames: usize,
+    pub dirty: bool,
+    pub status: String,
+    pub error: Option<String>,
+}
+
+/// Copies staged by Copy and Paste, selected and marked in the list.
+#[derive(Clone, Debug, Eq, PartialEq)]
+pub struct ReadyCopies {
+    pub snapshot_id: String,
+    pub archive_name: String,
+    /// The staged copies' archive paths.
+    pub copies: Vec<String>,
+    /// The selected staged rows; Paste selects the copies.
+    pub selected: Vec<String>,
+    /// The copies drawn in the list, each with the added-item marker.
+    pub marked_rows: Vec<String>,
     pub dirty: bool,
     pub status: String,
     pub error: Option<String>,
@@ -478,6 +498,7 @@ impl ArchiveWorkspace {
                 return self.prepare_move_capture(scene, context);
             }
             Scene::NewFolder => return self.prepare_new_folder_capture(context),
+            Scene::StagedCopies => return self.prepare_copies_capture(context),
             Scene::ExtractOptions | Scene::ExtractConflicts => {
                 return self.prepare_extraction_capture(scene, context);
             }
@@ -1458,6 +1479,92 @@ impl ArchiveWorkspace {
             editor_text: editor.text.clone(),
             new_folders: document.edits.new_folders().len(),
             pending_renames: document.renamed_count,
+            dirty: document.edits.is_dirty(),
+            status: self.status.clone(),
+            error: self.error.clone(),
+        })))
+    }
+
+    /// Scene 37 continues from 36: it cancels the conflict list, copies the
+    /// moved README, selects `MOVE_TARGET` and pastes, which stages
+    /// "README copy.txt" (or the platform's copy name) next to the original
+    /// and selects it.
+    fn prepare_copies_capture(
+        &mut self,
+        context: &egui::Context,
+    ) -> Result<Option<ReadyScene>, String> {
+        if let Some(error) = &self.error {
+            return Err(format!("{}: {error}", Scene::StagedCopies.name()));
+        }
+        if self.current.is_some() || self.transition.is_some() {
+            return Ok(None);
+        }
+        if self.extraction.open {
+            self.close_extraction_sheet();
+            return Ok(None);
+        }
+        let document = self
+            .document
+            .clone()
+            .ok_or("copy capture lost its archive")?;
+        let copies: Vec<String> = document
+            .edits
+            .files()
+            .copied
+            .keys()
+            .map(|path| path.to_string())
+            .collect();
+        if copies.is_empty() {
+            let (path, key) = if self.has_clipboard_items() {
+                let folder = format!("{MOVE_TARGET}/");
+                (folder.clone(), super::RowKey::Folder(folder))
+            } else {
+                let folder = format!("{MOVE_TARGET}/");
+                if !self.expanded_folders.contains(&folder) {
+                    self.toggle_folder(folder, context);
+                    return Ok(None);
+                }
+                let moved = format!("{MOVE_TARGET}/{MOVED_ENTRY}");
+                let row = self
+                    .rows
+                    .iter()
+                    .find(|row| super::row_full_path(&document, **row) == moved)
+                    .ok_or("copy capture cannot find the moved README row")?;
+                (moved, super::row_key(&document, *row))
+            };
+            if !self.row_selected(&key) || self.selection_count() != 1 {
+                let index = self
+                    .rows
+                    .iter()
+                    .position(|row| super::row_key(&document, *row) == key)
+                    .ok_or_else(|| format!("copy capture cannot find {path}"))?;
+                self.select_row(index, egui::Modifiers::NONE);
+                return Ok(None);
+            }
+            if self.has_clipboard_items() {
+                self.dispatch_command(WorkspaceCommand::Paste, context);
+            } else if self.toolbar_state().can_copy {
+                self.dispatch_command(WorkspaceCommand::Copy, context);
+            } else {
+                return Err("copy capture: Copy is unavailable".into());
+            }
+            return Ok(None);
+        }
+        let marked_rows: Vec<String> = self
+            .capture_rows
+            .iter()
+            .filter(|(path, _)| copies.contains(path))
+            .map(|(path, _)| path.clone())
+            .collect();
+        if marked_rows.len() != copies.len() {
+            return Ok(None);
+        }
+        Ok(Some(ReadyScene::Copies(ReadyCopies {
+            snapshot_id: document.snapshot.id.clone(),
+            archive_name: super::archive_label(document.snapshot.path()),
+            copies,
+            selected: self.selected_staged.iter().cloned().collect(),
+            marked_rows,
             dirty: document.edits.is_dirty(),
             status: self.status.clone(),
             error: self.error.clone(),

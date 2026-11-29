@@ -51,10 +51,11 @@ impl ArchiveWorkspace {
         if self.selection_count() == 1 && self.row_selected(row) {
             let file = match row {
                 RowKey::Entry(id) => document.entry(*id),
-                RowKey::Folder(_) => None,
+                RowKey::Folder(_) | RowKey::Staged(_) => None,
             };
             let folder = match row {
                 RowKey::Folder(path) => Some(path.as_str()),
+                RowKey::Staged(_) => None,
                 RowKey::Entry(_) => file.filter(|entry| entry.is_directory).and_then(|entry| {
                     let path = format!("{}/", entry.name.display.trim_end_matches('/'));
                     let index = document.folders.binary_search(&path).ok()?;
@@ -92,7 +93,10 @@ impl ArchiveWorkspace {
         if menu_action(ui, state.can_move && self.selection_count() > 0, "Cut") {
             self.cut_selection(ui.ctx());
         }
-        if menu_action(ui, state.can_move && self.has_cut_items(), "Paste") {
+        if menu_action(ui, state.can_copy && self.selection_count() > 0, "Copy") {
+            self.copy_selection(ui.ctx());
+        }
+        if menu_action(ui, self.can_paste(), "Paste") {
             self.paste_items(ui.ctx());
         }
         if menu_action(ui, state.can_delete, "Delete Selected") {

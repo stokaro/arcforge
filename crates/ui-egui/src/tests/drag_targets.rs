@@ -4,33 +4,43 @@
 use super::*;
 
 /// Real frames with pointer events, at a tenth of a second each.
-struct Frames<'a> {
+pub(super) struct Frames<'a> {
     context: &'a egui::Context,
     size: egui::Vec2,
     index: u32,
+    /// Keys held in every frame, such as the copy modifier.
+    pub(super) modifiers: egui::Modifiers,
 }
 
 impl<'a> Frames<'a> {
-    fn new(context: &'a egui::Context, size: egui::Vec2) -> Self {
+    pub(super) fn new(context: &'a egui::Context, size: egui::Vec2) -> Self {
         configure_style(context);
         Self {
             context,
             size,
             index: 0,
+            modifiers: egui::Modifiers::NONE,
         }
     }
 
-    fn send(
+    pub(super) fn send(
         &mut self,
         workspace: &mut ArchiveWorkspace,
         events: Vec<egui::Event>,
     ) -> egui::FullOutput {
-        let output = native_workspace_frame(self.context, workspace, self.size, self.index, events);
+        let output = native_workspace_frame_with(
+            self.context,
+            workspace,
+            self.size,
+            self.index,
+            events,
+            self.modifiers,
+        );
         self.index += 1;
         output
     }
 
-    fn row(&mut self, workspace: &mut ArchiveWorkspace, name: &str) -> egui::Pos2 {
+    pub(super) fn row(&mut self, workspace: &mut ArchiveWorkspace, name: &str) -> egui::Pos2 {
         self.cell(workspace, name).0.center()
     }
 
@@ -55,7 +65,12 @@ impl<'a> Frames<'a> {
     }
 
     /// Press on `from` and move to `to` in steps, so egui sees a drag.
-    fn drag(&mut self, workspace: &mut ArchiveWorkspace, from: egui::Pos2, to: egui::Pos2) {
+    pub(super) fn drag(
+        &mut self,
+        workspace: &mut ArchiveWorkspace,
+        from: egui::Pos2,
+        to: egui::Pos2,
+    ) {
         self.send(
             workspace,
             vec![
@@ -64,7 +79,7 @@ impl<'a> Frames<'a> {
                     pos: from,
                     button: egui::PointerButton::Primary,
                     pressed: true,
-                    modifiers: egui::Modifiers::NONE,
+                    modifiers: self.modifiers,
                 },
             ],
         );
@@ -80,20 +95,20 @@ impl<'a> Frames<'a> {
         );
     }
 
-    fn release(&mut self, workspace: &mut ArchiveWorkspace, at: egui::Pos2) {
+    pub(super) fn release(&mut self, workspace: &mut ArchiveWorkspace, at: egui::Pos2) {
         self.release_only(workspace, at);
         self.send(workspace, vec![]);
         finish_job(workspace);
     }
 
-    fn release_only(&mut self, workspace: &mut ArchiveWorkspace, at: egui::Pos2) {
+    pub(super) fn release_only(&mut self, workspace: &mut ArchiveWorkspace, at: egui::Pos2) {
         self.send(
             workspace,
             vec![egui::Event::PointerButton {
                 pos: at,
                 button: egui::PointerButton::Primary,
                 pressed: false,
-                modifiers: egui::Modifiers::NONE,
+                modifiers: self.modifiers,
             }],
         );
     }

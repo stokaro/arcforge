@@ -3,8 +3,8 @@ use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
 use arcforge_core::archive::{
-    ArchiveEdits, ArchiveError, ArchiveSnapshot, EditReport, EntryId, NewFolders, PathPlan,
-    Renames, Utf8Conversion, Utf8Conversions,
+    ArchiveEdits, ArchiveError, ArchiveSnapshot, CopyPlan, EditReport, EntryId, NewFolders,
+    PathPlan, Renames, StagedFiles, StagedInput, Utf8Conversion, Utf8Conversions,
 };
 
 use super::jobs::{PreparedDocument, SaveDestination, Task, ViewMode, ViewRow};
@@ -17,6 +17,8 @@ pub(super) enum EditAction {
     Delete {
         ids: BTreeSet<EntryId>,
         folders: BTreeSet<String>,
+        /// Staged copies to remove, by path.
+        staged: BTreeSet<String>,
     },
     Rename {
         key: RowKey,
@@ -24,6 +26,12 @@ pub(super) enum EditAction {
     },
     /// Move files and folders into `destination` (empty for the root).
     Move {
+        keys: Vec<RowKey>,
+        destination: String,
+    },
+    /// Stage copies of files and folders in `destination` (empty for the
+    /// root).
+    Copy {
         keys: Vec<RowKey>,
         destination: String,
     },
@@ -51,6 +59,8 @@ pub(super) struct EditHistory {
     archive_comment: Option<Arc<str>>,
     /// Empty folders the next save adds, as paths ending in a slash.
     new_folders: NewFolders,
+    /// Copies of entries (and, from #33, files from disk) the next save adds.
+    files: StagedFiles,
     undo: VecDeque<EditBatch>,
     redo: Vec<EditBatch>,
     undo_bytes: usize,
@@ -63,6 +73,8 @@ struct EditBatch {
     /// them. Only the difference is kept, so a step's size does not grow
     /// with the number of staged folders.
     folders: Option<FolderChange>,
+    /// The staged files this step removes and adds, when it changes them.
+    files: Option<Arc<FilesChange>>,
     bytes: usize,
 }
 
@@ -70,6 +82,53 @@ struct EditBatch {
 struct FolderChange {
     removed: Arc<[Arc<str>]>,
     added: Arc<[Arc<str>]>,
+}
+
+/// The difference between two sets of staged files.
+struct FilesChange {
+    copied: MapChange<Arc<str>, EntryId>,
+    added: MapChange<Arc<str>, StagedInput>,
+    replaced: MapChange<EntryId, StagedInput>,
+}
+
+struct MapChange<K, V> {
+    removed: Vec<(K, V)>,
+    added: Vec<(K, V)>,
+}
+
+impl<K: Ord + Clone, V: Clone + Eq> MapChange<K, V> {
+    fn between(before: &BTreeMap<K, V>, after: &BTreeMap<K, V>) -> Self {
+        let changed = |from: &BTreeMap<K, V>, to: &BTreeMap<K, V>| {
+            from.iter()
+                .filter(|(key, value)| to.get(key) != Some(value))
+                .map(|(key, value)| (key.clone(), value.clone()))
+                .collect::<Vec<_>>()
+        };
+        Self {
+            removed: changed(before, after),
+            added: changed(after, before),
+        }
+    }
+
+    fn is_empty(&self) -> bool {
+        self.removed.is_empty() && self.added.is_empty()
+    }
+
+    fn len(&self) -> usize {
+        self.removed.len() + self.added.len()
+    }
+
+    fn apply(&self, map: &mut BTreeMap<K, V>, forward: bool) {
+        let (removed, added) = if forward {
+            (&self.removed, &self.added)
+        } else {
+            (&self.added, &self.removed)
+        };
+        for (key, _) in removed {
+            map.remove(key);
+        }
+        map.extend(added.iter().cloned());
+    }
 }
 
 #[derive(Clone)]
@@ -84,7 +143,7 @@ enum ChangeBatch {
         before: Option<Arc<str>>,
         after: Option<Arc<str>>,
     },
-    /// Only the staged new folders change.
+    /// Only the staged new folders or files change.
     Folders,
 }
 
@@ -192,9 +251,13 @@ impl EditHistory {
             utf8: &self.utf8,
             archive_comment: self.archive_comment.as_deref(),
             new_folders: &self.new_folders,
-            // The desktop does not stage files from disk yet (#33).
-            files: &arcforge_core::archive::NO_STAGED_FILES,
+            files: &self.files,
         }
+    }
+
+    /// The staged copies and files from disk.
+    pub fn files(&self) -> &StagedFiles {
+        &self.files
     }
 
     pub fn is_dirty(&self) -> bool {
@@ -203,6 +266,7 @@ impl EditHistory {
             || !self.utf8.is_empty()
             || self.archive_comment.is_some()
             || !self.new_folders.is_empty()
+            || !self.files.is_empty()
     }
 
     pub fn new_folders(&self) -> &NewFolders {
@@ -218,9 +282,60 @@ impl EditHistory {
             self.record(EditBatch {
                 change: ChangeBatch::Folders,
                 folders: Some(folders),
+                files: None,
                 bytes,
             });
         }
+    }
+
+    /// The step that replaces the staged files with `after`, and its
+    /// retained size.
+    fn files_change(&self, after: &StagedFiles) -> Option<(Arc<FilesChange>, usize)> {
+        let change = FilesChange {
+            copied: MapChange::between(&self.files.copied, &after.copied),
+            added: MapChange::between(&self.files.added, &after.added),
+            replaced: MapChange::between(&self.files.replaced, &after.replaced),
+        };
+        if change.copied.is_empty() && change.added.is_empty() && change.replaced.is_empty() {
+            return None;
+        }
+        fn path_bytes<V>(paths: &[(Arc<str>, V)]) -> usize {
+            paths.iter().map(|(path, _)| path.len()).sum()
+        }
+        let bytes = change.copied.len() * size_of::<(Arc<str>, EntryId)>()
+            + (change.added.len() + change.replaced.len()) * size_of::<(Arc<str>, StagedInput)>()
+            + path_bytes(&change.copied.removed)
+            + path_bytes(&change.copied.added)
+            + path_bytes(&change.added.removed)
+            + path_bytes(&change.added.added);
+        Some((Arc::new(change), bytes))
+    }
+
+    /// Stage the copies of one paste or drop as one undo step.
+    pub fn copy(&mut self, plan: CopyPlan) -> Result<(), ArchiveError> {
+        let mut files = self.files.clone();
+        files.copied.extend(plan.copied);
+        files.added.extend(plan.added);
+        let mut new_folders = self.new_folders.clone();
+        new_folders.extend(plan.new_folders);
+        let staged = self.files_change(&files);
+        let folders = self.folder_change(new_folders);
+        let bytes = staged.as_ref().map_or(0, |(_, bytes)| *bytes)
+            + folders.as_ref().map_or(0, |(_, bytes)| *bytes);
+        if bytes > MAX_HISTORY_BYTES {
+            return Err(ArchiveError::LimitExceeded(
+                "this copy exceeds the undo history limit".into(),
+            ));
+        }
+        if staged.is_some() || folders.is_some() {
+            self.record(EditBatch {
+                change: ChangeBatch::Folders,
+                folders: folders.map(|(folders, _)| folders),
+                files: staged.map(|(files, _)| files),
+                bytes,
+            });
+        }
+        Ok(())
     }
 
     /// The step that replaces the staged new folders with `after`, and its
@@ -258,6 +373,7 @@ impl EditHistory {
         self.record(EditBatch {
             change: ChangeBatch::Comment { before, after },
             folders: None,
+            files: None,
             bytes,
         });
     }
@@ -299,6 +415,7 @@ impl EditHistory {
             self.record(EditBatch {
                 change: ChangeBatch::Convert(changes.into()),
                 folders: None,
+                files: None,
                 bytes,
             });
         }
@@ -309,21 +426,24 @@ impl EditHistory {
         !self.redo.is_empty()
     }
 
-    /// Delete entries and keep only `new_folders` of the staged new folders,
-    /// as one undo step.
-    pub fn delete(&mut self, ids: BTreeSet<EntryId>, new_folders: NewFolders) {
+    /// Delete entries and keep only `new_folders` of the staged new folders
+    /// and `files` of the staged files, as one undo step.
+    pub fn delete(&mut self, ids: BTreeSet<EntryId>, new_folders: NewFolders, files: StagedFiles) {
         let added: Arc<[EntryId]> = ids
             .difference(&self.removed)
             .copied()
             .collect::<Vec<_>>()
             .into();
         let folders = self.folder_change(new_folders);
-        if !added.is_empty() || folders.is_some() {
+        let staged = self.files_change(&files);
+        if !added.is_empty() || folders.is_some() || staged.is_some() {
             let bytes = added.len() * size_of::<EntryId>()
-                + folders.as_ref().map_or(0, |(_, bytes)| *bytes);
+                + folders.as_ref().map_or(0, |(_, bytes)| *bytes)
+                + staged.as_ref().map_or(0, |(_, bytes)| *bytes);
             self.record(EditBatch {
                 change: ChangeBatch::Delete(added),
                 folders: folders.map(|(folders, _)| folders),
+                files: staged.map(|(files, _)| files),
                 bytes,
             });
         }
@@ -361,10 +481,12 @@ impl EditHistory {
             }
         }
         let folders = self.folder_change(plan.new_folders);
-        if deltas.is_empty() && folders.is_none() {
+        let staged = self.files_change(&plan.files);
+        if deltas.is_empty() && folders.is_none() && staged.is_none() {
             return Ok(None);
         }
-        bytes += folders.as_ref().map_or(0, |(_, bytes)| *bytes);
+        bytes += folders.as_ref().map_or(0, |(_, bytes)| *bytes)
+            + staged.as_ref().map_or(0, |(_, bytes)| *bytes);
         if bytes > MAX_HISTORY_BYTES {
             return Err(ArchiveError::LimitExceeded(
                 "this rename exceeds the undo history limit".into(),
@@ -376,6 +498,7 @@ impl EditHistory {
                 folder: folder.clone(),
             },
             folders: folders.map(|(folders, _)| folders),
+            files: staged.map(|(files, _)| files),
             bytes,
         });
         Ok(folder)
@@ -405,6 +528,11 @@ impl EditHistory {
                 self.new_folders.remove(folder);
             }
             self.new_folders.extend(added.iter().cloned());
+        }
+        if let Some(change) = &batch.files {
+            change.copied.apply(&mut self.files.copied, forward);
+            change.added.apply(&mut self.files.added, forward);
+            change.replaced.apply(&mut self.files.replaced, forward);
         }
         match &batch.change {
             ChangeBatch::Convert(changes) => {
@@ -494,6 +622,7 @@ fn saved_status(name: &str, report: &EditReport) -> String {
         ),
         (report.entries_removed, "removed", "removed"),
         (report.folders_created, "new folder", "new folders"),
+        (report.entries_copied, "copy", "copies"),
     ] {
         if count != 0 {
             let label = if count == 1 { singular } else { plural };
@@ -525,6 +654,7 @@ impl ArchiveWorkspace {
                 EditAction::Delete {
                     ids: self.selected_entries.clone(),
                     folders: self.selected_folders.clone(),
+                    staged: self.selected_staged.clone(),
                 },
                 context,
             );
@@ -575,6 +705,11 @@ impl ArchiveWorkspace {
                 .iter()
                 .map(|path| relocation.remap(path))
                 .collect();
+            self.selected_staged = self
+                .selected_staged
+                .iter()
+                .map(|path| relocation.remap(path))
+                .collect();
             if let Some(path) = &mut self.selected_folder {
                 *path = relocation.remap(path);
             }
@@ -587,6 +722,8 @@ impl ArchiveWorkspace {
         }
         let valid_folder = |path: &String| document.folders.binary_search(path).is_ok();
         self.selected_folders.retain(valid_folder);
+        let staged = |path: &String| document.edits.files().copied.contains_key(path.as_str());
+        self.selected_staged.retain(staged);
         if self
             .selected_folder
             .as_ref()
@@ -600,6 +737,7 @@ impl ArchiveWorkspace {
             .is_some_and(|anchor| match anchor {
                 RowKey::Entry(id) => document.entry(*id).is_none(),
                 RowKey::Folder(path) => !valid_folder(path),
+                RowKey::Staged(path) => !staged(path),
             })
         {
             self.selection_anchor = None;

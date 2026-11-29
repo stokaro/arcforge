@@ -1,6 +1,9 @@
 //! Moving files and folders between folders of the archive. BetterZip uses
 //! the navigation bar and folders as drop targets, and has Cut and Paste in
 //! the Edit menu. Both stage one undo step through the shared core plan.
+//! Copy and Paste, and a drag with the platform's copy modifier held (Option
+//! on macOS, Ctrl elsewhere, as in Finder, Explorer and GNOME Files), stage
+//! copies instead (#160).
 //!
 //! In the outline every row is a drop target, as in Finder's list view: a
 //! folder row takes the drop itself and a file row hands it to its folder.
@@ -13,7 +16,7 @@
 use std::collections::BTreeSet;
 use std::sync::{Arc, Weak};
 
-use arcforge_core::archive::ArchiveSnapshot;
+use arcforge_core::archive::{ArchiveCapability, ArchiveSnapshot};
 
 use super::edits::EditAction;
 use super::jobs::{PreparedDocument, ViewRow};
@@ -147,12 +150,27 @@ impl MovePayload {
     }
 }
 
-/// Rows chosen by Cut, waiting for Paste. They stay valid across edits of
-/// the same opened file; entry IDs are stable and folder paths are checked
-/// again when pasted.
-pub(super) struct CutItems {
+/// Rows chosen by Cut or Copy, waiting for Paste. They stay valid across
+/// edits of the same opened file; entry IDs are stable and folder paths are
+/// checked again when pasted.
+pub(super) struct ClipboardItems {
     source: Weak<ArchiveSnapshot>,
     keys: Vec<RowKey>,
+    /// Paste stages copies and keeps the items for another Paste; after Cut
+    /// it moves them once.
+    copy: bool,
+}
+
+/// Whether the platform's copy modifier is held: Option on macOS, Ctrl on
+/// Windows and Linux.
+pub(super) fn copy_modifier(context: &egui::Context) -> bool {
+    context.input(|input| {
+        if cfg!(target_os = "macos") {
+            input.modifiers.alt
+        } else {
+            input.modifiers.ctrl
+        }
+    })
 }
 
 impl ArchiveWorkspace {
@@ -160,9 +178,19 @@ impl ArchiveWorkspace {
         self.toolbar_state().can_move
     }
 
-    /// Something was cut from the opened archive and can be pasted.
-    pub(super) fn has_cut_items(&self) -> bool {
-        self.cut_items.as_ref().is_some_and(|cut| {
+    fn supports(&self, capability: ArchiveCapability) -> bool {
+        self.document
+            .as_ref()
+            .is_some_and(|document| document.snapshot.capabilities().supports(capability))
+    }
+
+    pub(super) fn can_copy(&self) -> bool {
+        self.toolbar_state().can_copy
+    }
+
+    /// Something was cut or copied from the opened archive and can be pasted.
+    pub(super) fn has_clipboard_items(&self) -> bool {
+        self.clipboard.as_ref().is_some_and(|cut| {
             self.document.as_ref().is_some_and(|document| {
                 cut.source
                     .upgrade()
@@ -171,7 +199,19 @@ impl ArchiveWorkspace {
         })
     }
 
-    /// The selected rows as move targets.
+    /// Paste is available for what the clipboard holds.
+    pub(super) fn can_paste(&self) -> bool {
+        self.has_clipboard_items()
+            && self.clipboard.as_ref().is_some_and(|items| {
+                if items.copy {
+                    self.can_copy()
+                } else {
+                    self.can_move()
+                }
+            })
+    }
+
+    /// The selected rows as move or copy targets.
     pub(super) fn selected_keys(&self) -> Vec<RowKey> {
         self.selected_entries
             .iter()
@@ -181,13 +221,18 @@ impl ArchiveWorkspace {
                     .iter()
                     .map(|path| RowKey::Folder(path.clone())),
             )
+            .chain(
+                self.selected_staged
+                    .iter()
+                    .map(|path| RowKey::Staged(path.clone())),
+            )
             .collect()
     }
 
     /// Start a drag from a row: the selection if the row is selected,
     /// otherwise the row alone, which becomes the selection.
     pub(super) fn drag_payload(&mut self, key: &RowKey, index: usize) -> Option<MovePayload> {
-        if !self.can_move() {
+        if !self.can_move() && !self.can_copy() {
             return None;
         }
         if !self.row_selected(key) {
@@ -216,22 +261,30 @@ impl ArchiveWorkspace {
     /// reports a hover on a widget a few points away, so the pointer must be
     /// inside it: below the last row the empty space takes the drop.
     pub(super) fn drop_hovered(&self, response: &egui::Response, folder: &str) -> bool {
+        let copy = copy_modifier(&response.ctx);
         response
             .ctx
             .pointer_latest_pos()
             .is_some_and(|pointer| response.interact_rect.contains(pointer))
             && response
                 .dnd_hover_payload::<MovePayload>()
-                .is_some_and(|payload| self.accepts(&payload, folder))
+                .is_some_and(|payload| self.accepts(&payload, folder, copy))
     }
 
-    /// A dragged folder, a folder inside one, and a folder that already holds
-    /// every dragged item cannot take the drop.
-    pub(super) fn accepts(&self, payload: &MovePayload, folder: &str) -> bool {
+    /// A dragged folder and a folder inside one cannot take the drop. A
+    /// folder that already holds every dragged item takes only copies.
+    pub(super) fn accepts(&self, payload: &MovePayload, folder: &str, copy: bool) -> bool {
         let folder = folder_key(folder);
         payload.generation == self.generation
             && !inside_any(&payload.folders, &folder)
-            && payload.parents.iter().any(|parent| *parent != folder)
+            // The capability, not idleness: a drop while a folder is still
+            // listing waits for the list (`finish_pending_drop`).
+            && if copy {
+                self.supports(ArchiveCapability::CopyEntries)
+            } else {
+                self.supports(ArchiveCapability::Rename)
+                    && payload.parents.iter().any(|parent| *parent != folder)
+            }
     }
 
     /// The drop onto `response` into `folder`, if the pointer was released
@@ -280,9 +333,14 @@ impl ArchiveWorkspace {
         let Some(pointer) = context.pointer_interact_pos() else {
             return;
         };
+        let verb = if copy_modifier(context) {
+            "Copy"
+        } else {
+            "Move"
+        };
         let text = match payload.len() {
-            1 => "Move 1 item".to_owned(),
-            count => format!("Move {count} items"),
+            1 => format!("{verb} 1 item"),
+            count => format!("{verb} {count} items"),
         };
         egui::Area::new(egui::Id::unique("archive_move_badge"))
             .order(egui::Order::Tooltip)
@@ -296,29 +354,47 @@ impl ArchiveWorkspace {
             });
     }
 
-    /// Move a dropped payload into `destination`. A folder that opened under
-    /// the drag may still be listing its rows; the move waits for that.
+    /// Move a dropped payload into `destination`, or copy it when `copy`
+    /// (the copy modifier was held at the drop). A folder that opened under
+    /// the drag may still be listing its rows; the edit waits for that.
     pub(super) fn drop_payload(
         &mut self,
         payload: Arc<MovePayload>,
         destination: String,
+        copy: bool,
         context: &egui::Context,
     ) {
         if payload.generation != self.generation {
             self.status = "The archive changed during the drag. Nothing was moved.".into();
-        } else if self.can_move() {
+        } else if copy && self.can_copy() {
+            self.copy_items(payload.keys.clone(), destination, context);
+        } else if !copy && self.can_move() {
             self.move_items(payload.keys.clone(), destination, context);
         } else {
-            self.pending_drop = Some((payload, destination));
+            self.pending_drop = Some((payload, destination, copy));
         }
     }
 
     /// Apply a drop that waited for the list.
     pub(super) fn finish_pending_drop(&mut self, context: &egui::Context) {
-        if self.can_move()
-            && let Some((payload, destination)) = self.pending_drop.take()
-        {
-            self.drop_payload(payload, destination, context);
+        let ready = match &self.pending_drop {
+            Some((_, _, true)) => self.can_copy(),
+            Some((_, _, false)) => self.can_move(),
+            None => false,
+        };
+        if ready && let Some((payload, destination, copy)) = self.pending_drop.take() {
+            self.drop_payload(payload, destination, copy, context);
+        }
+    }
+
+    pub(super) fn copy_items(
+        &mut self,
+        keys: Vec<RowKey>,
+        destination: String,
+        context: &egui::Context,
+    ) {
+        if self.can_copy() && !keys.is_empty() {
+            self.edit(EditAction::Copy { keys, destination }, context);
         }
     }
 
@@ -337,10 +413,24 @@ impl ArchiveWorkspace {
     /// The paths also go to the clipboard, as file managers do, so the
     /// platform's Paste shortcut reaches the archive.
     pub(super) fn cut_selection(&mut self, context: &egui::Context) {
+        if self.can_move() {
+            self.remember_selection(false, context);
+        }
+    }
+
+    /// Edit > Copy outside a text field: remember the selection for Paste,
+    /// which stages copies of it.
+    pub(super) fn copy_selection(&mut self, context: &egui::Context) {
+        if self.can_copy() {
+            self.remember_selection(true, context);
+        }
+    }
+
+    fn remember_selection(&mut self, copy: bool, context: &egui::Context) {
         let Some(document) = &self.document else {
             return;
         };
-        if !self.can_move() || self.selection_count() == 0 {
+        if self.selection_count() == 0 {
             return;
         }
         let keys = self.selected_keys();
@@ -349,58 +439,72 @@ impl ArchiveWorkspace {
             .filter_map(|key| key_path(document, key))
             .collect::<Vec<_>>();
         context.copy_text(paths.join("\n"));
-        self.status = match keys.len() {
-            1 => "Cut 1 item. Select a folder and choose Paste to move it.".into(),
-            count => format!("Cut {count} items. Select a folder and choose Paste to move them."),
+        let (verb, action) = if copy {
+            ("Copied", "copy")
+        } else {
+            ("Cut", "move")
         };
-        self.cut_items = Some(CutItems {
+        self.status = match keys.len() {
+            1 => format!("{verb} 1 item. Select a folder and choose Paste to {action} it."),
+            count => {
+                format!("{verb} {count} items. Select a folder and choose Paste to {action} them.")
+            }
+        };
+        self.clipboard = Some(ClipboardItems {
             source: Arc::downgrade(&document.source),
             keys,
+            copy,
         });
     }
 
-    /// Edit > Paste outside a text field: move cut rows into the selected
-    /// folder, or into the open folder when no single folder is selected.
-    /// Returns false when nothing was cut from this archive.
+    /// Edit > Paste outside a text field: move cut rows, or copy copied
+    /// rows, into the selected folder, or into the open folder when no single
+    /// folder is selected. Returns false when nothing was cut or copied from
+    /// this archive.
     pub(super) fn paste_items(&mut self, context: &egui::Context) -> bool {
         let Some(document) = self.document.clone() else {
             return false;
         };
-        if !self.has_cut_items() {
-            self.cut_items = None;
+        if !self.has_clipboard_items() {
+            self.clipboard = None;
             return false;
         }
-        // Keep the cut items for a later Paste while the archive is busy or
+        // Keep the items for a later Paste while the archive is busy or
         // changed on disk.
-        if !self.can_move() {
+        if !self.can_paste() {
             self.status =
                 "Paste is not available while the archive is busy or changed on disk.".into();
             return true;
         }
-        let Some(cut) = self.cut_items.take() else {
+        let Some(items) = self.clipboard.as_ref() else {
             return false;
         };
-        // A cut folder that is still selected is not its own destination.
-        let cut_folders = dragged_folders(&document, &cut.keys);
+        // A cut or copied folder that is still selected is not its own
+        // destination.
+        let folders = dragged_folders(&document, &items.keys);
         let destination = self
             .selected_folder_path(&document)
-            .filter(|path| !inside_any(&cut_folders, path))
+            .filter(|path| !inside_any(&folders, path))
             .or_else(|| self.folder.clone())
-            .unwrap_or_default();
-        self.move_items(
-            cut.keys,
-            destination.trim_end_matches('/').to_owned(),
-            context,
-        );
+            .unwrap_or_default()
+            .trim_end_matches('/')
+            .to_owned();
+        if items.copy {
+            // Copied items stay on the clipboard for another Paste.
+            let keys = items.keys.clone();
+            self.copy_items(keys, destination, context);
+        } else if let Some(items) = self.clipboard.take() {
+            self.move_items(items.keys, destination, context);
+        }
         true
     }
 
-    /// Keep cut folders pointing at the same folders after a rename, move,
-    /// Undo or Redo changed their paths.
+    /// Keep remembered folders and staged rows pointing at the same items
+    /// after a rename, move, Undo or Redo changed their paths.
     pub(super) fn relocate_cut_items(&mut self, relocation: &super::edits::FolderRelocation) {
-        if let Some(cut) = &mut self.cut_items {
-            for key in &mut cut.keys {
-                if let RowKey::Folder(path) = key {
+        if let Some(items) = &mut self.clipboard {
+            for key in &mut items.keys {
+                if let RowKey::Folder(path) | RowKey::Staged(path) = key {
                     *path = relocation.remap(path);
                 }
             }
@@ -425,7 +529,7 @@ pub(super) fn row_folder(document: &PreparedDocument, row: ViewRow) -> Option<&s
     if let Some(folder) = row.folder {
         return Some(&document.folders[folder]);
     }
-    let entry = &document.snapshot.entries[row.entry?];
+    let entry = document.row_entry(row.entry?);
     entry.is_directory.then_some(entry.name.display.as_str())
 }
 
@@ -436,7 +540,7 @@ pub(super) fn row_drop_folder(document: &PreparedDocument, row: ViewRow) -> Stri
         return folder_key(folder);
     }
     row.entry
-        .map(|entry| parent_folder(&document.snapshot.entries[entry].name.display).to_owned())
+        .map(|entry| parent_folder(&document.row_entry(entry).name.display).to_owned())
         .unwrap_or_default()
 }
 
@@ -466,6 +570,7 @@ fn dragged_folders(document: &PreparedDocument, keys: &[RowKey]) -> BTreeSet<Str
                 .entry(*id)
                 .filter(|entry| entry.is_directory)
                 .map(|entry| entry.name.display.clone()),
+            RowKey::Staged(_) => None,
         })
         .map(|path| format!("{}/", path.trim_end_matches('/')))
         .collect()
@@ -482,7 +587,7 @@ fn inside_any(folders: &BTreeSet<String>, folder: &str) -> bool {
 fn key_path(document: &PreparedDocument, key: &RowKey) -> Option<String> {
     match key {
         RowKey::Entry(id) => document.entry(*id).map(|entry| entry.name.display.clone()),
-        RowKey::Folder(path) => Some(path.clone()),
+        RowKey::Folder(path) | RowKey::Staged(path) => Some(path.clone()),
     }
 }
 
