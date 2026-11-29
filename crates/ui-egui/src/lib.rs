@@ -305,6 +305,17 @@ pub struct ArchiveWorkspace {
     /// A drop waiting for the list, and whether it copies.
     pending_drop: Option<(Arc<moving::MovePayload>, String, bool)>,
     visible_rows: std::ops::Range<usize>,
+    /// The shell shows context menus with the platform's own menu.
+    native_context_menus: bool,
+    /// A context menu for the shell to show, or shown and awaiting the
+    /// choice.
+    context_menu: Option<row_menu::PendingMenu>,
+    /// A context menu egui draws because no shell shows one.
+    drawn_menu: Option<row_menu::PendingMenu>,
+    /// Where the selected row was last drawn, for Shift+F10.
+    selected_row_rect: Option<egui::Rect>,
+    /// The rows' visible area, for a keyboard menu with nothing selected.
+    list_rect: Option<egui::Rect>,
     #[cfg(feature = "native-capture")]
     capture_entry_menu: Option<(egui::Pos2, egui::Id)>,
     /// Full paths and rectangles of the contents rows drawn this frame.
@@ -423,6 +434,11 @@ impl ArchiveWorkspace {
             pending_drop: None,
             visible_rows: 0..0,
             #[cfg(feature = "native-capture")]
+            native_context_menus: false,
+            context_menu: None,
+            drawn_menu: None,
+            selected_row_rect: None,
+            list_rect: None,
             capture_entry_menu: None,
             #[cfg(feature = "native-capture")]
             capture_rows: Vec::new(),
@@ -1124,6 +1140,7 @@ impl ArchiveWorkspace {
                 egui::Key::F2
             };
             if !egui::Popup::is_any_open(ui.ctx())
+                && !self.drawn_menu_open()
                 && self.toolbar_state().can_rename
                 && ui.input_mut(|input| input.consume_key(egui::Modifiers::NONE, rename_key))
             {
@@ -1211,6 +1228,7 @@ impl ArchiveWorkspace {
         {
             if self.inline_rename.take().is_some() {
                 rename::release_editor_focus(ui.ctx());
+            } else if self.drawn_menu.take().is_some() {
             } else if egui::Popup::is_any_open(ui.ctx()) {
                 egui::Popup::close_all(ui.ctx());
             } else if self.filename_review.open {
@@ -1241,6 +1259,7 @@ impl ArchiveWorkspace {
         } else {
             self.filename_banner(ui);
             self.entries(ui);
+            self.show_drawn_menu(ui.ctx());
             self.drag_badge(ui.ctx());
         }
         self.open_path_window(ui.ctx());
@@ -2459,6 +2478,18 @@ impl ArchiveWorkspace {
         }
     }
 
+    /// Deselect every row, as a click on the empty area does.
+    fn clear_selection(&mut self) {
+        self.selected_entries.clear();
+        self.selected_folders.clear();
+        self.selected_staged.clear();
+        self.selection_anchor = None;
+        self.selected_folder = None;
+        if self.selected.take().is_some() {
+            self.clear_preview();
+        }
+    }
+
     /// Search results and the staged-changes list show every folder open,
     /// so disclosure triangles and spring-loading leave the expanded set
     /// alone.
@@ -3633,6 +3664,7 @@ impl ArchiveWorkspace {
 
     fn entries(&mut self, ui: &mut egui::Ui) {
         self.finish_pending_drop(ui.ctx());
+        self.keyboard_context_menu(ui.ctx());
         #[cfg(feature = "native-capture")]
         {
             self.capture_entry_menu = None;
@@ -3841,10 +3873,12 @@ impl ArchiveWorkspace {
                     let list = scrolling.inner_rect;
                     // The empty space below the rows takes a drop into the
                     // open folder.
+                    self.list_rect = Some(list);
                     let rows_bottom = row_paths.last().map_or(list.top(), |(rect, _)| rect.bottom()).max(list.top());
                     if rows_bottom < list.bottom() - 1.0 {
                         let empty = egui::Rect::from_min_max(egui::pos2(list.left(), rows_bottom), list.max);
-                        let response = ui.interact(empty, ui.scope_id().with("contents_empty_drop"), egui::Sense::hover());
+                        let response = ui.interact(empty, ui.scope_id().with("contents_empty_drop"), egui::Sense::click());
+                        self.empty_area_context_menu(&response);
                         let open = self.folder.clone().unwrap_or_default();
                         if self.drop_hovered(&response, &open) {
                             if let Some(drop) = self.released_drop(&response, &open) {

@@ -679,7 +679,7 @@ impl ArchiveWorkspace {
             let visible_since =
                 egui::AreaState::load(context, id).and_then(|area| area.last_became_visible_at);
             let now = context.input(|input| input.time);
-            if !egui::Popup::is_id_open(context, id)
+            if !self.drawn_menu_open()
                 || visible_since.is_none_or(|time| {
                     now - time < f64::from(context.global_style().animation_time)
                 })

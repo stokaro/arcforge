@@ -4920,6 +4920,7 @@ mod new_folder {
     }
 }
 
+mod context_menus;
 mod copying;
 mod drag_targets;
 mod extraction_sheet;
