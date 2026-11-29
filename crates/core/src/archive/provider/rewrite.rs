@@ -301,7 +301,7 @@ pub(super) fn rewrite(
             // stream and verify the original data.
             let replacement = files.replaced.get(&(index as u64)).filter(|_| kept);
             if replacement.is_none() || copied {
-                check_streamable(record)?;
+                check_streamable(record, false)?;
             }
             let size = replacement.map_or(raw.size, |input| input.size);
             // Each copy is read back and verified like a retained entry.

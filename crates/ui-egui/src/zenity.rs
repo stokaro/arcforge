@@ -1,8 +1,13 @@
 //! The Linux document alert (#172). rfd also asks with zenity, but cannot
 //! choose the heading or the button order; this module runs zenity itself so
 //! the alert follows the libadwaita message dialog as closely as zenity
-//! allows. zenity still shows a question icon beside the body and cannot
-//! mark a suggested button or attach the alert to the ArcForge window.
+//! allows. The icon beside the body follows the alert's kind: zenity's own
+//! question, warning or error icon. zenity cannot mark a suggested button
+//! or attach the alert to the ArcForge window.
+//!
+//! The icon is chosen with `--icon-name`, which zenity 3 documents and
+//! zenity 4 still accepts as the older spelling of `--icon`; the names are
+//! the ones zenity's own warning and error dialogs use.
 //!
 //! zenity 4 draws an `AdwMessageDialog`: its title becomes the heading and
 //! window title, the text the body, and each `--extra-button` a response,
@@ -18,7 +23,9 @@ use std::sync::OnceLock;
 
 use arcforge_core::settings::Appearance;
 
-use super::lifecycle::{NativeAlert, NativeAlertAnswer, NativeAlertPresenter, answer_on_thread};
+use super::lifecycle::{
+    AlertKind, NativeAlert, NativeAlertAnswer, NativeAlertPresenter, answer_on_thread,
+};
 
 /// The arguments for one alert and the labels zenity prints back, with the
 /// index in `NativeAlert::actions` each label stands for (None for Cancel).
@@ -98,6 +105,12 @@ fn invocation(alert: &NativeAlert, modern: bool) -> Invocation {
         format!("--title={}", title(alert, modern)),
         format!("--text={text}"),
     ];
+    // A question keeps the question icon the dialog comes with.
+    match alert.kind {
+        AlertKind::Question => {}
+        AlertKind::Warning => arguments.push("--icon-name=dialog-warning".to_owned()),
+        AlertKind::Error => arguments.push("--icon-name=dialog-error".to_owned()),
+    }
     arguments.extend(
         labels
             .iter()
@@ -265,6 +278,31 @@ mod tests {
             answer(&output(1, "_OK\n"), &invocation.labels),
             NativeAlertAnswer::Cancel
         );
+    }
+
+    #[test]
+    fn the_icon_follows_the_kind_in_zenity_3_and_4() {
+        let icon = |alert: &NativeAlert, modern| {
+            invocation(alert, modern)
+                .arguments
+                .into_iter()
+                .find(|argument| argument.starts_with("--icon"))
+        };
+        let mut alert = Prompt::SaveChanges.native_alert("report.zip");
+        for modern in [true, false] {
+            alert.kind = AlertKind::Question;
+            assert_eq!(icon(&alert, modern), None, "the dialog's own question icon");
+            alert.kind = AlertKind::Warning;
+            assert_eq!(
+                icon(&alert, modern).as_deref(),
+                Some("--icon-name=dialog-warning")
+            );
+            alert.kind = AlertKind::Error;
+            assert_eq!(
+                icon(&alert, modern).as_deref(),
+                Some("--icon-name=dialog-error")
+            );
+        }
     }
 
     #[test]

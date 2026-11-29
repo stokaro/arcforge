@@ -48,8 +48,8 @@ pub use inputs::{
     UpdateMode, plan_inputs,
 };
 pub use integrity::{
-    CheckedEntry, EntryVerdict, IntegrityFailure, IntegrityMode, IntegrityReport, TestOutcome,
-    TestProgress, TestReport, TestedEntry, inspect_archive, test_archive, test_limits,
+    EntryVerdict, IntegrityMode, TestOutcome, TestProgress, TestReport, TestedEntry, test_archive,
+    test_limits,
 };
 pub use listing::*;
 pub use names::*;

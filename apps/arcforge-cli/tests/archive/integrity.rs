@@ -193,3 +193,70 @@ fn a_recovered_listing_is_tested_but_never_verified() {
         "{notes}"
     );
 }
+
+#[test]
+fn an_empty_list_or_a_recovered_listing_never_checks_as_verified() {
+    let fixture = Fixture::new();
+    let path = fixture.path();
+    let file = fixture.0.join("SHA256SUMS");
+
+    // An empty or truncated list must not pass a gate.
+    fs::write(&file, "\n").unwrap();
+    let output = check(&path, &file, &[]);
+    assert_eq!(output.status.code(), Some(2));
+    assert!(output.stdout.is_empty());
+    let message = String::from_utf8(output.stderr).unwrap();
+    assert!(message.contains("no checksum lines"), "{message}");
+
+    // The same list with Windows line ends checks as before.
+    fs::write(
+        &file,
+        format!("{HELLO}  hello.txt\r\n{PRIVET}  folder/Привет.txt\r\n"),
+    )
+    .unwrap();
+    assert!(check(&path, &file, &[]).status.success());
+
+    // Every digest matches, but no directory confirms a recovered listing.
+    let bytes = fs::read(&path).unwrap();
+    let directory = bytes
+        .windows(4)
+        .position(|window| window == b"PK\x01\x02")
+        .unwrap();
+    let cut = fixture.0.join("download.zip");
+    fs::write(&cut, &bytes[..directory]).unwrap();
+    let output = check(&cut, &file, &["--scan-entries"]);
+    assert_eq!(output.status.code(), Some(11));
+    assert_eq!(
+        String::from_utf8(output.stdout).unwrap(),
+        "hello.txt: OK\nfolder/Привет.txt: OK\n"
+    );
+    let notes = String::from_utf8(output.stderr).unwrap();
+    assert!(
+        notes.contains("no directory confirms the archive"),
+        "{notes}"
+    );
+
+    // --expect compares the digest itself: it matches, and the exit code
+    // still says the listing is unverified. stdout stays a checksum list.
+    let output = cli(
+        "hash",
+        &cut,
+        &[
+            "--scan-entries",
+            "--entry",
+            "0",
+            "--expect",
+            HELLO,
+            "--json",
+        ],
+    );
+    assert_eq!(output.status.code(), Some(11));
+    let report: Value = serde_json::from_slice(&output.stdout).unwrap();
+    assert_eq!(report["data"]["matches_expected"], true);
+    let output = cli("hash", &path, &["--entry", "0", "--expect", HELLO]);
+    assert!(output.status.success());
+    assert_eq!(
+        String::from_utf8(output.stdout).unwrap(),
+        format!("{HELLO}  hello.txt\n")
+    );
+}

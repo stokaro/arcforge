@@ -2,7 +2,7 @@
 //! (#45, #190). The test runs on the archive worker like an extraction,
 //! writes nothing and can be cancelled. Its result belongs to the document
 //! generation it tested: opening, reverting or saving another version drops
-//! it, and so does a change to the file.
+//! it, and so do a staged edit and a change to the file.
 //!
 //! A test that finds nothing wrong only says so in the status bar. Damaged
 //! or unchecked entries, or a test that stopped early, are reported in a
@@ -281,8 +281,11 @@ pub(super) fn verdict_text(verdict: &EntryVerdict) -> String {
 }
 
 impl ArchiveWorkspace {
+    /// One test and one test alert at a time: zenity's window does not
+    /// block the ArcForge window, and a second alert would orphan the first.
     pub(super) fn can_test(&self, ready: bool) -> bool {
         ready
+            && self.testing.alert.is_none()
             && self.document.as_ref().is_some_and(|document| {
                 document
                     .snapshot
@@ -399,6 +402,16 @@ impl ArchiveWorkspace {
         }
     }
 
+    /// What the waiting alert reports and would select.
+    #[cfg(test)]
+    pub(super) fn test_finding(&self) -> Option<Finding> {
+        match self.testing.alert.as_ref()? {
+            AlertStage::Ask(finding) | AlertStage::Asking { finding, .. } => {
+                Some((**finding).clone())
+            }
+        }
+    }
+
     /// The test alert has been presented and has not closed yet.
     #[cfg(feature = "native-capture")]
     pub(super) fn test_alert_on_screen(&self) -> bool {
@@ -450,7 +463,8 @@ impl ArchiveWorkspace {
     /// outline so they show.
     pub(super) fn select_tested(&mut self, finding: &Finding, context: &egui::Context) {
         if finding.generation != self.generation || self.document.is_none() {
-            self.status = "The test result is out of date: the archive was opened again.".into();
+            self.status =
+                "The test result no longer applies: the archive was edited or opened again.".into();
             return;
         }
         if !self.workspace_idle() {

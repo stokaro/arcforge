@@ -153,7 +153,7 @@ fn a_result_is_dropped_when_the_archive_is_opened_again() {
     workspace.select_tested(&finding, &context);
     assert!(workspace.selected_entries.is_empty());
     assert!(
-        workspace.status.contains("out of date"),
+        workspace.status.contains("no longer applies"),
         "{}",
         workspace.status
     );
@@ -225,9 +225,21 @@ fn a_recovered_listing_can_be_tested_and_is_never_called_intact() {
 
 #[test]
 fn cancel_stops_the_test_and_says_so() {
-    let fixture = Fixture::new(b"entry.txt");
+    // Enough entries that the worker is still checking the archive's
+    // directory when Cancel arrives, a few instructions after the request:
+    // the whole test takes hundreds of milliseconds.
+    let names: Vec<String> = (0..20_000)
+        .map(|index| format!("dir/{index:05}.txt"))
+        .collect();
+    let entries: Vec<(&[u8], &[u8])> = names
+        .iter()
+        .map(|name| (name.as_bytes(), b"some stored text\n".as_slice()))
+        .collect();
+    let fixture = Fixture::new(b"unused.txt");
+    fs::write(&fixture.path, stored_zip_entries(&entries)).unwrap();
     let context = egui::Context::default();
     let mut workspace = opened_workspace(&fixture, &context);
+    let asked = recorded_alerts(&mut workspace, NativeAlertAnswer::Cancel);
     workspace.dispatch_command(WorkspaceCommand::TestArchive, &context);
     workspace.dispatch_command(WorkspaceCommand::CancelOperation, &context);
     assert!(
@@ -235,12 +247,40 @@ fn cancel_stops_the_test_and_says_so() {
         "cancellation was requested"
     );
     finish_job(&mut workspace);
-    // The tiny test may finish before the token is seen.
+    workspace.service_native_picker(&NoNativeParent, &context);
+    assert_eq!(workspace.status, "The test of “fixture.zip” was cancelled.");
     assert!(
-        workspace.status == "The test of “fixture.zip” was cancelled."
-            || workspace.status == "Tested “fixture.zip”: the entry is intact.",
-        "{}",
-        workspace.status
+        asked.lock().unwrap().is_empty(),
+        "a cancelled test reports nothing"
     );
+    assert!(workspace.test_verdict(0).is_none());
     assert!(workspace.toolbar_state().can_test);
+}
+
+#[test]
+fn a_second_test_waits_for_the_first_alert_and_an_edit_outdates_it() {
+    let fixture = damaged_fixture();
+    let context = egui::Context::default();
+    let mut workspace = opened_workspace(&fixture, &context);
+    // The alert stays on screen: its answer has not come.
+    workspace.set_native_alerts(Box::new(|_, _| Box::pin(std::future::pending())));
+    workspace.dispatch_command(WorkspaceCommand::TestArchive, &context);
+    finish_job(&mut workspace);
+    workspace.service_native_picker(&NoNativeParent, &context);
+    assert!(workspace.test_alert().is_some());
+    assert!(
+        !workspace.toolbar_state().can_test,
+        "one test alert at a time"
+    );
+
+    // A staged edit makes another generation; the alert's action then
+    // says why it selects nothing.
+    let finding = workspace.test_finding().expect("the alert's finding");
+    workspace.generation += 1;
+    workspace.select_tested(&finding, &context);
+    assert_eq!(
+        workspace.status,
+        "The test result no longer applies: the archive was edited or opened again."
+    );
+    assert!(workspace.selected_entries.is_empty());
 }

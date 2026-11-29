@@ -9,153 +9,13 @@ use sha2::{Digest, Sha256};
 
 use super::{
     ArchiveCapability, ArchiveError, ArchiveLimits, ArchiveSnapshot, ArchiveStream,
-    CancellationToken, EntryAccess, EntryId, EntryKind, StreamLimits, StreamProgress,
-    preview_entry,
+    CancellationToken, EntryAccess, EntryId, EntryKind, StreamLimits, StreamProgress, StreamTotals,
 };
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub enum IntegrityMode {
     Test,
     Sha256,
-}
-
-#[derive(Debug, Serialize)]
-pub struct CheckedEntry {
-    pub entry_id: EntryId,
-    pub bytes_verified: u64,
-    pub crc32_verified: bool,
-    #[serde(skip_serializing_if = "Option::is_none")]
-    pub sha256: Option<String>,
-}
-
-#[derive(Debug, Serialize)]
-pub struct IntegrityReport {
-    pub whole_archive: bool,
-    pub entries: Vec<CheckedEntry>,
-    pub bytes_verified: u64,
-    pub bytes_read: u64,
-}
-
-#[derive(Debug)]
-pub struct IntegrityFailure {
-    pub entry_id: Option<EntryId>,
-    pub entries_completed: usize,
-    pub error: ArchiveError,
-}
-
-impl From<ArchiveError> for IntegrityFailure {
-    fn from(error: ArchiveError) -> Self {
-        Self {
-            entry_id: None,
-            entries_completed: 0,
-            error,
-        }
-    }
-}
-
-/// Check exact record IDs in directory order. An empty selection checks the
-/// whole archive in Test mode. Digests are released only after the session's
-/// final source verification succeeds.
-pub fn inspect_archive(
-    snapshot: &ArchiveSnapshot,
-    selected: &BTreeSet<EntryId>,
-    mode: IntegrityMode,
-    limits: &StreamLimits,
-    cancel: &CancellationToken,
-    progress: &mut dyn FnMut(StreamProgress),
-) -> Result<IntegrityReport, IntegrityFailure> {
-    let started = Instant::now();
-    cancel.check()?;
-    let capability = match mode {
-        IntegrityMode::Test => ArchiveCapability::Test,
-        IntegrityMode::Sha256 => ArchiveCapability::Hash,
-    };
-    snapshot.require(capability)?;
-    let whole_archive = selected.is_empty();
-    if whole_archive && mode == IntegrityMode::Sha256 {
-        return Err(
-            ArchiveError::Unsupported("select at least one file entry to hash".into()).into(),
-        );
-    }
-    let count = if whole_archive {
-        snapshot.entries.len()
-    } else {
-        selected.len()
-    };
-    if count as u64 > limits.max_entries {
-        return Err(ArchiveError::LimitExceeded("checked entry count".into()).into());
-    }
-    for &entry_id in selected {
-        cancel.check()?;
-        let failure = |error| IntegrityFailure {
-            entry_id: Some(entry_id),
-            entries_completed: 0,
-            error,
-        };
-        let entry = snapshot
-            .entry(entry_id)
-            .ok_or_else(|| failure(ArchiveError::EntryNotFound(entry_id)))?;
-        if mode == IntegrityMode::Sha256 && entry.kind != EntryKind::File {
-            return Err(failure(ArchiveError::Unsupported(
-                "hash requires a regular file entry".into(),
-            )));
-        }
-    }
-    let ids: Box<dyn Iterator<Item = EntryId>> = if whole_archive {
-        Box::new(snapshot.entries.iter().map(|entry| entry.id))
-    } else {
-        Box::new(selected.iter().copied())
-    };
-    let mut stream_limits = limits.clone();
-    stream_limits.operation_timeout = limits.operation_timeout.saturating_sub(started.elapsed());
-    let mut stream = snapshot
-        .session
-        .begin_stream(&snapshot.policy, &stream_limits, cancel)?;
-    let mut entries = Vec::with_capacity(count);
-    for entry_id in ids {
-        let failure = |error| IntegrityFailure {
-            entry_id: Some(entry_id),
-            entries_completed: entries.len(),
-            error,
-        };
-        let (result, sha256) = match mode {
-            IntegrityMode::Test => (
-                stream
-                    .copy_entry(entry_id, &mut io::sink(), progress)
-                    .map_err(failure)?,
-                None,
-            ),
-            IntegrityMode::Sha256 => {
-                let mut hash = Sha256::new();
-                let result = stream
-                    .copy_entry(entry_id, &mut hash, progress)
-                    .map_err(failure)?;
-                (result, Some(format!("{:x}", hash.finalize())))
-            }
-        };
-        if mode == IntegrityMode::Test && !result.crc32_verified {
-            return Err(failure(ArchiveError::Unsupported(
-                "entry has no CRC32 verification result".into(),
-            )));
-        }
-        entries.push(CheckedEntry {
-            entry_id,
-            bytes_verified: result.bytes_written,
-            crc32_verified: result.crc32_verified,
-            sha256,
-        });
-    }
-    let totals = stream.finish().map_err(|error| IntegrityFailure {
-        entry_id: None,
-        entries_completed: entries.len(),
-        error,
-    })?;
-    Ok(IntegrityReport {
-        whole_archive,
-        entries,
-        bytes_verified: totals.bytes_written,
-        bytes_read: totals.bytes_read,
-    })
 }
 
 /// What a test found for one entry.
@@ -283,11 +143,14 @@ pub fn test_limits(archive_bytes: u64) -> StreamLimits {
 /// report each one, going on past damaged entries. In Sha256 mode only
 /// files are read, and each verified file carries its digest.
 ///
-/// A damaged entry ends the provider's stream, so the test starts a new
-/// one for the rest, with what is left of the limits. A cancellation or a
-/// change to the file ends the test with an error; any other limit ends it
-/// with the entries not reached marked as not tested. Before reporting,
-/// the source is checked once more against the snapshot.
+/// After a damaged entry the provider's stream goes on with the next one;
+/// a stream that cannot (a read failed) is replaced by a new one with what
+/// is left of the limits. A cancellation or a change to the file ends the
+/// test with an error; a limit ends it with the entries not reached marked
+/// as not tested. Before reporting, the source is checked once more against
+/// the snapshot. After a limit that check has the read and time allowance
+/// of opening an archive, and if even that is not enough the report says
+/// the test stopped, so a limit never discards what was found.
 pub fn test_archive(
     snapshot: &ArchiveSnapshot,
     selected: &BTreeSet<EntryId>,
@@ -334,6 +197,9 @@ pub fn test_archive(
     for id in ids {
         cancel.check()?;
         let entry = snapshot.entry(id).ok_or(ArchiveError::EntryNotFound(id))?;
+        if stopped.is_none() && started.elapsed() >= limits.operation_timeout {
+            stopped = Some("test time".to_owned());
+        }
         let (verdict, sha256) = if stopped.is_some() {
             (EntryVerdict::NotTested, None)
         } else {
@@ -367,7 +233,17 @@ pub fn test_archive(
             bytes_done: run.decoded(),
         });
     }
-    let (bytes_read, bytes_verified) = run.finish()?;
+    let (bytes_read, final_limit) = run.finish(stopped.is_some())?;
+    if stopped.is_none() {
+        stopped = final_limit.map(|limit| format!("{limit} (checking the file again)"));
+    }
+    let bytes_verified = entries
+        .iter()
+        .map(|entry| match entry.verdict {
+            EntryVerdict::Verified { bytes } => bytes,
+            _ => 0,
+        })
+        .sum();
     let count = |test: fn(&EntryVerdict) -> bool| {
         entries.iter().filter(|entry| test(&entry.verdict)).count()
     };
@@ -504,34 +380,14 @@ impl<'a> TestRun<'a> {
                     None,
                 ));
             }
-            // A link's target is its data. Streams refuse links, so the
-            // preview reads it, with the same CRC check.
-            EntryKind::Symlink => {
-                return match preview_entry(
-                    self.snapshot,
-                    id,
-                    &ArchiveLimits::default(),
-                    self.cancel,
-                ) {
-                    Ok(preview) if preview.crc32_verified => Ok((
-                        EntryVerdict::Verified {
-                            bytes: preview.bytes.len() as u64,
-                        },
-                        None,
-                    )),
-                    Ok(_) => Ok((
-                        EntryVerdict::Unsupported {
-                            reason: "the link has no CRC to check".into(),
-                        },
-                        None,
-                    )),
-                    Err(error) => verdict(entry.encrypted, error).map(|verdict| (verdict, None)),
-                };
+            // A link's target is its data; the stream reads it for a test
+            // as it reads a file, with the same CRC check.
+            EntryKind::Symlink => {}
+            EntryKind::File | EntryKind::Directory => {
+                if let Err(error) = self.snapshot.check_entry(EntryAccess::Extract, id) {
+                    return verdict(entry.encrypted, error).map(|verdict| (verdict, None));
+                }
             }
-            EntryKind::File | EntryKind::Directory => {}
-        }
-        if let Err(error) = self.snapshot.check_entry(EntryAccess::Extract, id) {
-            return verdict(entry.encrypted, error).map(|verdict| (verdict, None));
         }
         let stream = match self.stream() {
             Ok(stream) => stream,
@@ -539,8 +395,8 @@ impl<'a> TestRun<'a> {
         };
         let mut hash = (mode == IntegrityMode::Sha256).then(Sha256::new);
         let result = match &mut hash {
-            Some(hash) => stream.copy_entry(id, hash, progress),
-            None => stream.copy_entry(id, &mut io::sink(), progress),
+            Some(hash) => stream.verify_entry(id, hash, progress),
+            None => stream.verify_entry(id, &mut io::sink(), progress),
         };
         match result {
             Ok(copied) if copied.crc32_verified => Ok((
@@ -556,31 +412,68 @@ impl<'a> TestRun<'a> {
                 None,
             )),
             Err(error) => {
-                // The stream stops at its first error; the next entry gets
-                // a new one.
-                self.retire();
+                // Damage in this entry's data leaves the stream usable for
+                // the next; anything else gets the next entry a new stream.
+                if !stream.resume_after_entry_error() {
+                    self.retire();
+                }
                 verdict(entry.encrypted, error).map(|verdict| (verdict, None))
             }
         }
     }
 
     /// Check the source once more, through a stream, before reporting.
-    /// Returns the bytes read and decoded in all.
-    fn finish(mut self) -> Result<(u64, u64), ArchiveError> {
-        let stream = match self.stream.take() {
-            Some(stream) => stream,
-            None => {
-                let limits = self.remaining();
-                self.snapshot
-                    .session
-                    .begin_stream(&self.snapshot.policy, &limits, self.cancel)?
+    /// Returns the bytes read in all, and the limit that kept the check
+    /// from running, if one did. After the test's own limits stopped it,
+    /// or stop the check, the check has the allowance of opening an
+    /// archive, so a limit never turns what was found into an error.
+    fn finish(mut self, stopped: bool) -> Result<(u64, Option<String>), ArchiveError> {
+        if !stopped {
+            let checked = match self.stream.take() {
+                Some(stream) => {
+                    let before = stream.totals();
+                    stream.finish().map_err(|error| (error, before))
+                }
+                None => {
+                    let limits = self.remaining();
+                    self.snapshot
+                        .session
+                        .begin_stream(&self.snapshot.policy, &limits, self.cancel)
+                        .map_err(|error| (error, StreamTotals::default()))
+                        .and_then(|stream| {
+                            let before = stream.totals();
+                            stream.finish().map_err(|error| (error, before))
+                        })
+                }
+            };
+            match checked {
+                Ok(totals) => return Ok((self.read.saturating_add(totals.bytes_read), None)),
+                Err((ArchiveError::LimitExceeded(_), totals)) => {
+                    self.read = self.read.saturating_add(totals.bytes_read);
+                }
+                Err((error, _)) => return Err(error),
             }
+        }
+        self.retire();
+        let defaults = ArchiveLimits::default();
+        let limits = StreamLimits {
+            max_read_bytes: defaults.max_read_bytes,
+            operation_timeout: defaults.operation_timeout,
+            ..self.limits.clone()
         };
-        let totals = stream.finish()?;
-        Ok((
-            self.read.saturating_add(totals.bytes_read),
-            self.written.saturating_add(totals.bytes_written),
-        ))
+        let checked = self
+            .snapshot
+            .session
+            .begin_stream(&self.snapshot.policy, &limits, self.cancel)
+            .and_then(|stream| {
+                let read = stream.totals().bytes_read;
+                stream.finish().map(|totals| totals.bytes_read.max(read))
+            });
+        match checked {
+            Ok(read) => Ok((self.read.saturating_add(read), None)),
+            Err(ArchiveError::LimitExceeded(limit)) => Ok((self.read, Some(limit))),
+            Err(error) => Err(error),
+        }
     }
 }
 

@@ -231,6 +231,30 @@ pub trait EntryStream {
         progress: &mut dyn FnMut(StreamProgress),
     ) -> Result<StreamedEntry, ArchiveError>;
 
+    /// Read an entry to its end into `sink` to check it, as `copy_entry`
+    /// does, and also a symbolic link, whose target is its data. Extraction
+    /// never calls this, so a link is never written out as a file.
+    fn verify_entry(
+        &mut self,
+        entry: EntryId,
+        sink: &mut dyn Write,
+        progress: &mut dyn FnMut(StreamProgress),
+    ) -> Result<StreamedEntry, ArchiveError> {
+        self.copy_entry(entry, sink, progress)
+    }
+
+    /// After `copy_entry` or `verify_entry` failed on the entry's own data
+    /// (a size or CRC mismatch, data that does not decode, or a method or
+    /// kind the stream does not read), let the stream go on with other
+    /// entries and return true. Return false, and stay poisoned, after a
+    /// limit, a cancellation, a change to the source, or a failed read or
+    /// write. A test uses this to report every damaged entry without a new
+    /// stream for each, whose source check reads the whole directory again.
+    /// `finish` still checks the source before any success is reported.
+    fn resume_after_entry_error(&mut self) -> bool {
+        false
+    }
+
     fn totals(&self) -> StreamTotals;
 
     /// The source's "downloaded from the internet" mark, read from the open

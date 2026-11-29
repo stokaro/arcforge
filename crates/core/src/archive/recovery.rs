@@ -36,10 +36,10 @@ const FIRST_WINDOW: usize = 512;
 /// share reads.
 const SCAN_BYTES_PER_SECOND: u64 = 32 * 1024 * 1024;
 
-/// The warning every recovered entry carries.
 /// The format ID of a listing recovered by Scan for Entries.
 pub const RECOVERED_FORMAT: &str = "zip-recovered";
 
+/// The warning every recovered entry carries.
 pub const RECOVERED: &str =
     "Recovered from its local header; the archive's directory does not confirm it.";
 
@@ -1022,7 +1022,8 @@ impl EntryStream for RecoveredStream<'_> {
             let before = self.totals.bytes_written;
             let size = record.size;
             let mut budget = self.budget;
-            let written = self.session.decode(
+            let mut partial = 0;
+            let decoded = self.session.decode(
                 record,
                 sink,
                 size,
@@ -1033,6 +1034,7 @@ impl EntryStream for RecoveredStream<'_> {
                 ),
                 &self.cancel,
                 &mut |written| {
+                    partial = written;
                     progress(StreamProgress {
                         entry_id: entry,
                         entry_bytes_written: written,
@@ -1040,9 +1042,17 @@ impl EntryStream for RecoveredStream<'_> {
                         entry_size: size,
                     })
                 },
-            )?;
+            );
+            // A failed entry's reads and partial output count too.
             self.budget = budget;
             self.totals.bytes_read = self.limits.max_read_bytes - budget;
+            let written = match decoded {
+                Ok(written) => written,
+                Err(error) => {
+                    self.totals.bytes_written += partial;
+                    return Err(error);
+                }
+            };
             self.totals.bytes_written += written;
             self.totals.entries += 1;
             Ok(StreamedEntry {
@@ -1052,6 +1062,24 @@ impl EntryStream for RecoveredStream<'_> {
             })
         })();
         self.poison(result)
+    }
+
+    /// Each entry is decoded from its own offset, so after damage in one
+    /// the others can still be read.
+    fn resume_after_entry_error(&mut self) -> bool {
+        match &self.failure {
+            None => true,
+            Some(ArchiveError::InvalidArchive(_) | ArchiveError::Unsupported(_)) => {
+                let failure = self.failure.take();
+                if self.check().is_ok() {
+                    true
+                } else {
+                    self.failure = failure;
+                    false
+                }
+            }
+            Some(_) => false,
+        }
     }
 
     fn totals(&self) -> StreamTotals {

@@ -38,7 +38,9 @@ pub enum AlertKind {
     Error,
 }
 
-/// The button every alert ends with. Escape chooses it.
+/// The button every alert ends with. Escape and the close button choose it
+/// on Windows and in zenity. AppKit gives Escape only to a button named
+/// Cancel, so on macOS a report's OK answers Return, as its default.
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub enum Dismiss {
     /// A question: Cancel keeps things as they are.
@@ -58,7 +60,7 @@ impl Dismiss {
 
 /// A document alert described without a toolkit, for a shell that shows it
 /// with the platform's own dialog. Every alert ends with Cancel or OK, which
-/// the shell adds in the platform's place; Escape chooses it.
+/// the shell adds in the platform's place; see `Dismiss` for Escape.
 #[derive(Clone, Debug, Eq, PartialEq)]
 pub struct NativeAlert {
     /// The question, such as "Do you want to save the changes you made to

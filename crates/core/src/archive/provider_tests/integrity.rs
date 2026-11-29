@@ -130,6 +130,164 @@ fn a_limit_stops_the_test_and_marks_the_rest_not_tested() {
 }
 
 #[test]
+fn a_read_or_time_limit_keeps_what_was_found() {
+    let mut fixture = zip_fixture(
+        &[
+            EntryFixture::stored(b"a.txt", &[b'a'; 4096]),
+            EntryFixture::stored(b"b.txt", &[b'b'; 4096]),
+            EntryFixture::stored(b"c.txt", &[b'c'; 4096]),
+        ],
+        b"",
+    );
+    fixture.bytes[fixture.data_offsets[0] + 100] ^= 0x01;
+    let file = TempArchive::new(&fixture.bytes);
+    let snapshot = open_with_limits(&file.path, &ArchiveLimits::default()).unwrap();
+    let length = fixture.bytes.len() as u64;
+    for max_read_bytes in (0..4 * length).step_by(97) {
+        let limits = StreamLimits {
+            max_read_bytes,
+            ..test_limits(length)
+        };
+        let report = test_archive(
+            &snapshot,
+            &BTreeSet::new(),
+            IntegrityMode::Test,
+            &limits,
+            &CancellationToken::new(),
+            &mut |_| {},
+        )
+        .unwrap_or_else(|error| panic!("{max_read_bytes} bytes: {error}"));
+        assert_ne!(report.outcome, TestOutcome::Verified);
+        if report.stopped.is_some() {
+            assert!(report.verified < 2, "{max_read_bytes} bytes");
+        }
+        if report.entries[0].verdict.damaged() {
+            assert_eq!(report.outcome, TestOutcome::Damaged);
+        }
+    }
+    let limits = StreamLimits {
+        operation_timeout: Duration::from_nanos(1),
+        ..test_limits(length)
+    };
+    let report = run(&snapshot, IntegrityMode::Test, &limits);
+    assert_eq!(report.outcome, TestOutcome::Incomplete);
+    assert_eq!(report.not_tested, 3);
+}
+
+#[test]
+fn damaged_entries_do_not_restart_the_stream() {
+    let entries: Vec<_> = (0..300)
+        .map(|index| EntryFixture::stored(format!("{index:03}.bin").as_bytes(), &[b'z'; 64]))
+        .collect();
+    let mut fixture = zip_fixture(&entries, b"");
+    for &offset in &fixture.data_offsets.clone() {
+        fixture.bytes[offset] ^= 0x01;
+    }
+    let file = TempArchive::new(&fixture.bytes);
+    let snapshot = open_with_limits(&file.path, &ArchiveLimits::default()).unwrap();
+    let length = fixture.bytes.len() as u64;
+    let report = run(&snapshot, IntegrityMode::Test, &test_limits(length));
+    assert_eq!(
+        (report.damaged, report.outcome),
+        (300, TestOutcome::Damaged)
+    );
+    // A new stream per damaged entry would check the whole directory each
+    // time: hundreds of times the archive's length.
+    assert!(
+        report.bytes_read < 4 * length,
+        "{} bytes read for a {length}-byte archive",
+        report.bytes_read
+    );
+    assert_eq!(report.bytes_verified, 0);
+}
+
+#[test]
+fn a_link_is_read_by_the_stream_and_cannot_hide_later_damage() {
+    let target = vec![b't'; 300_000];
+    let mut fixture = zip_fixture(
+        &[
+            EntryFixture::stored(b"link", &target),
+            EntryFixture::stored(b"good.txt", &[b'g'; 4096]),
+            EntryFixture::stored(b"bad.txt", &[b'b'; 4096]),
+        ],
+        b"",
+    );
+    let central = fixture.central_headers[0];
+    fixture.bytes[central + 5] = 3;
+    fixture.bytes[central + 38..central + 42].copy_from_slice(&(0o120_777_u32 << 16).to_le_bytes());
+    fixture.bytes[fixture.data_offsets[2] + 7] ^= 0x01;
+    let file = TempArchive::new(&fixture.bytes);
+    let snapshot = open_with_limits(&file.path, &ArchiveLimits::default()).unwrap();
+    assert_eq!(snapshot.entries[0].kind, EntryKind::Symlink);
+    let report = run(
+        &snapshot,
+        IntegrityMode::Test,
+        &test_limits(fixture.bytes.len() as u64),
+    );
+    assert_eq!(
+        results(&report),
+        [
+            ("link", "verified"),
+            ("good.txt", "verified"),
+            ("bad.txt", "damaged")
+        ]
+    );
+    assert_eq!(report.bytes_verified, 300_000 + 4096);
+
+    // A link's damage is found the same way.
+    fixture.bytes[fixture.data_offsets[0] + 9] ^= 0x01;
+    let file = TempArchive::new(&fixture.bytes);
+    let snapshot = open_with_limits(&file.path, &ArchiveLimits::default()).unwrap();
+    let report = run(
+        &snapshot,
+        IntegrityMode::Test,
+        &test_limits(fixture.bytes.len() as u64),
+    );
+    assert_eq!(results(&report)[0], ("link", "damaged"));
+    // Extraction still refuses to stream a link.
+    let mut stream = begin_stream(
+        &snapshot,
+        &StreamLimits::default(),
+        &CancellationToken::new(),
+    )
+    .unwrap();
+    assert!(matches!(
+        stream.copy_entry(0, &mut std::io::sink(), &mut |_| {}),
+        Err(ArchiveError::Unsupported(_))
+    ));
+}
+
+#[test]
+fn a_cancelled_test_reports_nothing() {
+    let mut fixture = zip_fixture(
+        &[
+            EntryFixture::stored(b"a.txt", &[b'a'; 4096]),
+            EntryFixture::stored(b"b.txt", &[b'b'; 4096]),
+        ],
+        b"",
+    );
+    // Damage found before the cancellation is not reported either.
+    fixture.bytes[fixture.data_offsets[0]] ^= 0x01;
+    let file = TempArchive::new(&fixture.bytes);
+    let snapshot = open_with_limits(&file.path, &ArchiveLimits::default()).unwrap();
+    let cancel = CancellationToken::new();
+    let error = test_archive(
+        &snapshot,
+        &BTreeSet::new(),
+        IntegrityMode::Test,
+        &test_limits(fixture.bytes.len() as u64),
+        &cancel,
+        &mut |progress| {
+            if progress.entries_done == 1 {
+                cancel.cancel();
+            }
+        },
+    )
+    .unwrap_err();
+    assert_eq!(error, ArchiveError::Cancelled);
+}
+
+#[test]
 fn a_changed_file_fails_the_test() {
     let fixture = zip_fixture(&[EntryFixture::stored(b"a.txt", b"one")], b"");
     let file = TempArchive::new(&fixture.bytes);
@@ -221,6 +379,34 @@ fn a_recovered_listing_can_be_tested_and_a_cut_entry_does_not_pass() {
         (whole.verified, whole.outcome),
         (1, TestOutcome::Unverified)
     );
+}
+
+#[test]
+fn a_damaged_recovered_entry_counts_its_reads_and_the_rest_is_tested() {
+    let mut fixture = zip_fixture(
+        &[
+            EntryFixture::stored(b"first.txt", &[b'f'; 3000]),
+            EntryFixture::stored(b"second.txt", &[b's'; 3000]),
+        ],
+        b"",
+    );
+    fixture.bytes[fixture.data_offsets[0] + 10] ^= 0x01;
+    let directory = fixture.central_headers[0];
+    let file = TempArchive::new(&fixture.bytes[..directory]);
+    let snapshot = scan_entries(
+        &file.path,
+        &FilenamePolicy::default(),
+        &ArchiveLimits::default(),
+        &CancellationToken::new(),
+    )
+    .unwrap();
+    let report = run(&snapshot, IntegrityMode::Test, &test_limits(1 << 20));
+    assert_eq!(
+        results(&report),
+        [("first.txt", "damaged"), ("second.txt", "verified")]
+    );
+    assert!(report.bytes_read >= 6000, "{}", report.bytes_read);
+    assert_eq!(report.bytes_verified, 3000);
 }
 
 #[test]
@@ -318,8 +504,14 @@ fn checksums_are_checked_against_the_archive_without_extracting() {
     // A list made from the archive leaves out the path two files share and
     // checks clean against it.
     let hashed = run(&snapshot, IntegrityMode::Sha256, &test_limits(1 << 20));
-    let (text, ambiguous) = checksum_list(&hashed);
-    assert_eq!(ambiguous, ["dup.txt"]);
+    let (text, left_out) = checksum_list(&hashed);
+    assert_eq!(
+        left_out,
+        [(
+            "dup.txt".to_owned(),
+            "more than one file has this path".to_owned()
+        )]
+    );
     let own = parse_checksum_list(&text).unwrap();
     assert_eq!(own.len(), 3);
     let report = verify_checksums(
@@ -332,4 +524,80 @@ fn checksums_are_checked_against_the_archive_without_extracting() {
     .unwrap();
     assert_eq!(report.outcome, TestOutcome::Verified);
     assert_eq!(report.not_listed, 2, "the two dup.txt files");
+}
+
+#[test]
+fn a_list_from_the_archive_always_checks_against_it() {
+    // Names a checksum list cannot carry safely are left out of the list
+    // the archive writes, so its own list is never refused.
+    let fixture = zip_fixture(
+        &[
+            EntryFixture::stored(b"a//b.txt", b"empty part"),
+            EntryFixture::stored(b"1:2.txt", b"colon, not a drive"),
+            EntryFixture::stored(b"dir/../up.txt", b"dot dot"),
+            EntryFixture::stored(b"dir/x\\y.txt", b"backslash"),
+            EntryFixture::stored(b"plain.txt", b"plain"),
+        ],
+        b"",
+    );
+    let file = TempArchive::new(&fixture.bytes);
+    let snapshot = open_with_limits(&file.path, &ArchiveLimits::default()).unwrap();
+    let hashed = run(&snapshot, IntegrityMode::Sha256, &test_limits(1 << 20));
+    let (text, left_out) = checksum_list(&hashed);
+    let left: Vec<_> = left_out.iter().map(|(path, _)| path.as_str()).collect();
+    assert_eq!(left, ["a//b.txt", "dir/../up.txt"]);
+    let listed = parse_checksum_list(&text).expect("the archive's own list is accepted");
+    let paths: Vec<_> = listed.iter().map(|line| line.path.as_str()).collect();
+    assert_eq!(paths, ["1:2.txt", "dir/x\\y.txt", "plain.txt"]);
+
+    // The same list with Windows line ends, the escaped line included.
+    let crlf = text.replace('\n', "\r\n");
+    assert_eq!(parse_checksum_list(&crlf).unwrap(), listed);
+    let report = verify_checksums(
+        &snapshot,
+        &parse_checksum_list(&crlf).unwrap(),
+        &test_limits(1 << 20),
+        &CancellationToken::new(),
+        &mut |_| {},
+    )
+    .unwrap();
+    assert_eq!((report.matches, report.outcome), (3, TestOutcome::Verified));
+
+    // A drive letter is still refused; a list without lines never passes.
+    let digest = "a".repeat(64);
+    assert!(parse_checksum_list(&format!("{digest}  C:evil.txt\n")).is_err());
+    for empty in ["", "\n\r\n  \n"] {
+        assert_eq!(
+            parse_checksum_list(empty).unwrap_err().reason,
+            "the list has no checksum lines"
+        );
+    }
+}
+
+#[test]
+fn a_recovered_listing_never_checks_as_verified() {
+    let fixture = zip_fixture(
+        &[EntryFixture::stored(b"whole.txt", b"complete entry")],
+        b"",
+    );
+    let file = TempArchive::new(&fixture.bytes[..fixture.central_offset]);
+    let snapshot = scan_entries(
+        &file.path,
+        &FilenamePolicy::default(),
+        &ArchiveLimits::default(),
+        &CancellationToken::new(),
+    )
+    .unwrap();
+    let list = format!("{:x}  whole.txt\n", Sha256::digest(b"complete entry"));
+    let report = verify_checksums(
+        &snapshot,
+        &parse_checksum_list(&list).unwrap(),
+        &test_limits(1 << 20),
+        &CancellationToken::new(),
+        &mut |_| {},
+    )
+    .unwrap();
+    assert_eq!(report.matches, 1);
+    assert!(report.recovered);
+    assert_eq!(report.outcome, TestOutcome::Unverified);
 }
