@@ -167,26 +167,60 @@ fn the_scan_stops_at_its_entry_limit_and_says_so() {
 }
 
 #[test]
-fn the_read_limit_ends_the_scan_with_the_entries_found_so_far() {
-    let fixture = three_entries();
+fn the_scan_may_read_the_whole_file_whatever_the_open_read_limit() {
+    // Many small entries that record their sizes after their data, as
+    // Finder writes them, and one larger than the open read limit.
+    let mut entries: Vec<_> = (0..20)
+        .map(|index| {
+            let mut entry = EntryFixture::stored(format!("small-{index}.txt").as_bytes(), b"tiny");
+            entry.descriptor = Some(true);
+            entry
+        })
+        .collect();
+    let large = b"0123456789abcdef".repeat(4096);
+    let mut described = EntryFixture::stored(b"large.bin", &large);
+    described.descriptor = Some(true);
+    entries.push(described);
+    let fixture = zip_fixture(&entries, b"");
     let file = TempArchive::new(&fixture.bytes[..fixture.central_offset]);
-    // Room for the first two headers and names, not the third header.
+    // Less than the file itself: opening's limit alone would stop early.
     let limits = ArchiveLimits {
-        max_read_bytes: 100,
+        max_read_bytes: 32 * 1024,
         ..ArchiveLimits::default()
     };
+    assert!(fixture.central_offset as u64 > limits.max_read_bytes);
     let snapshot = scan_entries(
         &file.path,
         &FilenamePolicy::default(),
         &limits,
         &CancellationToken::new(),
     )
-    .expect("a limit is not a failure");
-    assert_eq!(snapshot.entries.len(), 2);
+    .unwrap();
+    assert_eq!(snapshot.entries.len(), 21, "{:?}", snapshot.warnings);
+    assert_eq!(snapshot.warnings.len(), 1, "{:?}", snapshot.warnings);
+    assert_eq!(snapshot.entries[20].size, large.len() as u64);
+}
+
+#[test]
+fn the_time_limit_ends_the_scan_and_says_where() {
+    let fixture = three_entries();
+    let file = TempArchive::new(&fixture.bytes[..fixture.central_offset]);
+    let limits = ArchiveLimits {
+        operation_timeout: Duration::ZERO,
+        ..ArchiveLimits::default()
+    };
+    let error = scan_entries(
+        &file.path,
+        &FilenamePolicy::default(),
+        &limits,
+        &CancellationToken::new(),
+    )
+    .expect_err("nothing was read in time");
     assert!(
-        snapshot.warnings[1].contains("the read limit was reached at byte"),
-        "{:?}",
-        snapshot.warnings
+        error
+            .to_string()
+            .contains("the time limit was reached at byte 0"),
+        "{error}"
     );
 }
 

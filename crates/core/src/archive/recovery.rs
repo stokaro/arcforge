@@ -12,7 +12,7 @@ use std::fs::File;
 use std::io::{Read, Seek, SeekFrom, Write};
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex, PoisonError};
-use std::time::{Instant, SystemTime};
+use std::time::{Duration, Instant, SystemTime};
 
 use flate2::read::DeflateDecoder;
 use sha2::{Digest, Sha256};
@@ -29,6 +29,12 @@ use super::{
 const LOCAL: &[u8; 4] = b"PK\x03\x04";
 const DESCRIPTOR: &[u8; 4] = b"PK\x07\x08";
 const CHUNK: usize = 64 * 1024;
+/// The first window the descriptor search reads; it doubles up to
+/// [`CHUNK`], so a small entry costs a small read.
+const FIRST_WINDOW: usize = 512;
+/// The slowest rate a scan is given time for, as a slow disk or network
+/// share reads.
+const SCAN_BYTES_PER_SECOND: u64 = 32 * 1024 * 1024;
 
 /// The warning every recovered entry carries.
 pub const RECOVERED: &str =
@@ -92,9 +98,15 @@ impl Stamp {
 }
 
 /// List the entries of the ZIP at `path` from its local headers. Never
-/// writes; reads at most `limits.max_read_bytes`, keeps at most
-/// `limits.max_metadata_bytes` of headers, names and extras, and stops at
-/// `limits.max_entries` or the time limit, saying so in a warning.
+/// writes; keeps at most `limits.max_metadata_bytes` of headers, names and
+/// extras, and stops at `limits.max_entries` or a read or time limit,
+/// saying so in a warning.
+///
+/// An entry that records its sizes after its data is found by reading that
+/// data, so a scan may read the whole file, where opening reads only the
+/// directory. Its read limit is `limits.max_read_bytes` plus twice the
+/// file's length, and its time limit `limits.operation_timeout` plus one
+/// second for every 32 MiB.
 pub fn scan_entries(
     path: &Path,
     policy: &FilenamePolicy,
@@ -189,11 +201,15 @@ fn scan(
     limits: &ArchiveLimits,
     cancel: &CancellationToken,
 ) -> Result<Scan, ArchiveError> {
-    let deadline = Instant::now() + limits.operation_timeout;
+    let deadline = Instant::now()
+        + limits.operation_timeout
+        + Duration::from_secs(length / SCAN_BYTES_PER_SECOND);
     let mut reader = ScanReader {
         file,
         length,
-        budget: limits.max_read_bytes,
+        budget: limits
+            .max_read_bytes
+            .saturating_add(length.saturating_mul(2)),
         deadline,
         cancel,
     };
@@ -469,9 +485,10 @@ fn find_descriptor(
     let record_length: u64 = if zip64 { 24 } else { 16 };
     let mut position = record.data_start;
     let mut window = vec![0; CHUNK + 24];
+    let mut size = FIRST_WINDOW;
     while position + record_length <= length {
-        let available =
-            usize::try_from((length - position).min(window.len() as u64)).unwrap_or(window.len());
+        let span = size + record_length as usize;
+        let available = usize::try_from((length - position).min(span as u64)).unwrap_or(span);
         reader.read(position, &mut window[..available])?;
         let mut index = 0;
         while index + record_length as usize <= available {
@@ -492,6 +509,7 @@ fn find_descriptor(
         }
         // Step back so a record across the boundary is seen whole.
         position += (available as u64).saturating_sub(record_length).max(1);
+        size = (size * 2).min(CHUNK);
     }
     Ok(None)
 }
