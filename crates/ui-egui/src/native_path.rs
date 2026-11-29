@@ -100,8 +100,11 @@ fn windows_path(units: impl IntoIterator<Item = u16>) -> String {
 #[cfg(any(windows, test))]
 fn windows_text(value: &str) -> String {
     // A backslash separates Windows components; only the component text
-    // needs the archive-name escaping rules. Splitting first preserves the
-    // distinction between literal separators and escapes added for controls.
+    // needs the archive-name escaping rules, so separators are not doubled.
+    // The escapes also start with a backslash, so `\n` or `\u{d800}` after a
+    // separator can also be a component named `n` or `u{d800}`. Windows
+    // forbids control characters in names, which leaves only that rare name
+    // and an unpaired surrogate to tell apart; the label is never parsed.
     let mut result = String::new();
     for (index, component) in value.split('\\').enumerate() {
         if index != 0 {

@@ -3839,6 +3839,7 @@ fn storage_full_reports_render_failure_and_placement() {
             current: Some(ticket),
             extraction: ExtractionDialog {
                 placement,
+                destination: fixture.directory.join("Output").join("partial"),
                 state: ExtractionState::Running {
                     progress: None,
                     cancel_requested: false,
@@ -3846,6 +3847,12 @@ fn storage_full_reports_render_failure_and_placement() {
                 ..Default::default()
             },
             ..Default::default()
+        };
+        // A new directory is the destination itself; an existing folder is
+        // the one that holds the suggested name.
+        let folder = match placement {
+            Placement::NewDirectory => fixture.directory.join("Output").join("partial"),
+            Placement::ExistingDirectory => fixture.directory.join("Output"),
         };
         let mut report = extraction_report(ExtractionStatus::Failed);
         report.destination_created = placement == Placement::NewDirectory;
@@ -3874,6 +3881,14 @@ fn storage_full_reports_render_failure_and_placement() {
         );
         let text = frame(&mut workspace);
         assert!(text.contains("Extraction failed"), "{text}");
+        assert!(text.contains(&native_path::display(&folder)), "{text}");
+        assert_eq!(
+            text.contains(&native_path::display(
+                &fixture.directory.join("Output").join("partial")
+            )),
+            placement == Placement::NewDirectory,
+            "{text}",
+        );
         assert!(text.contains("1 of 2 planned entries completed"), "{text}");
         assert!(text.contains("Incomplete file: partial.bin"), "{text}");
         assert!(text.contains("8 bytes written to this file"), "{text}");

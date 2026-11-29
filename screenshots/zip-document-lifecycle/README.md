@@ -7,9 +7,13 @@ Save as the default button, Don't Save and Cancel.
 
 | Scene | macOS 26 ARM64 | Windows x64 | Linux x64 |
 | --- | --- | --- | --- |
-| Close Archive with staged edits | [PNG](macos-26-aarch64-apple-darwin/06-discard-prompt-native-window.png) | Not captured (#138) | Not captured (#138) |
+| Close Archive with staged edits | [PNG](macos-26-aarch64-apple-darwin/06-discard-prompt-native-window.png) | [PNG](x86_64-pc-windows-msvc/06-discard-prompt-native-window.png) | [PNG](x86_64-unknown-linux-gnu/06-discard-prompt-native-window.png) |
 
 ![The unsaved-changes alert sheet on macOS 26](macos-26-aarch64-apple-darwin/06-discard-prompt-native-window.png)
+
+![The TaskDialog on Windows](x86_64-pc-windows-msvc/06-discard-prompt-native-window.png)
+
+![The zenity question on Linux](x86_64-unknown-linux-gnu/06-discard-prompt-native-window.png)
 
 ## What the image shows
 
@@ -21,6 +25,22 @@ Don't Save, Cancel. Return chooses Save, Escape chooses Cancel.
 The harness captured the window together with its attached sheet by the
 sheet's window ID, then answered Cancel through the sheet. The document kept
 both edits.
+
+On Windows the alert is a TaskDialog owned by the ArcForge window, with
+Save, Don't Save and Cancel. The harness read the three buttons through UI
+Automation (control IDs 1004, 1008 and 1001), captured the dialog with its
+frame and pressed Cancel with `TDM_CLICK_BUTTON`.
+
+On Linux the alert is a zenity question, a direct child process of
+ArcForge. zenity 4 draws its own title and buttons, so the image has no
+Openbox frame. The harness closed it with `WM_DELETE_WINDOW`, which ArcForge
+reads as Cancel.
+
+Known differences from the platform guidelines: the Windows dialog puts the
+question and the consequence in one block under the caption "ArcForge" and
+shows a warning icon (#171). zenity orders the buttons Cancel, Save, Don't
+Save, gives none of them the suggested style and opens away from the
+ArcForge window, because it has no transient parent (#172).
 
 ## Capture details
 
@@ -34,11 +54,16 @@ records the runner image, OS build, fixture hash, window IDs and image hash.
 | Platform | Captured area | Renderer |
 | --- | --- | --- |
 | macOS 26.7.2, ARM64 | 1280 × 884, 1×, light. AppKit window with its toolbar, traffic lights and alert sheet | Glow with the native AppKit shell |
+| Windows x64 | 446 × 148, 96 DPI, light. The TaskDialog with its native frame, copied from the desktop | Glow; the dialog is comctl32 v6 |
+| Linux x64 | 560 × 253, light. The zenity window, client-side decorated | Glow; the dialog is zenity 4 on Openbox under Xvfb |
 
-Windows shows a message box owned by the window and Linux a zenity question.
-The CI helpers do not yet identify either window, so neither platform is
-verified by a capture; #138 tracks both captures and Save / Don't Save labels
-on Windows, which currently shows Yes / No / Cancel.
+The Windows and Linux PNGs came from
+[native CI run 46252069113](https://github.com/stokaro/arcforge/actions/runs/46252069113),
+which built the PR #170 merge checkout `1c7cefcebe35`. Its tree,
+`936a5575a696`, is the tree of PR head
+[`9fa2fb84a0e5`](https://github.com/stokaro/arcforge/tree/9fa2fb84a0e50ff931a60e785a5f48a920728955).
+Each platform folder has a `capture-provenance.json` with the runner image,
+window and process IDs, button evidence and image hash.
 
 ## Reproduce
 

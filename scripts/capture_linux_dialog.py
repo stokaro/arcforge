@@ -109,6 +109,13 @@ class X11Capture:
             raise CaptureError(f"excessive X11 property {name}")
         return None if prop is None else prop.value
 
+    def undecorated(self, window):
+        """Whether the window asks the window manager for no decorations."""
+        hints = self.property(window, "_MOTIF_WM_HINTS")
+        # flags, functions, decorations, input mode, status
+        return (hints is not None and len(hints) >= 3
+                and int(hints[0]) & 2 != 0 and int(hints[2]) == 0)
+
     def number(self, window, name, property_type):
         value = self.property(window, name, property_type)
         return int(value[0]) if value is not None and len(value) == 1 else None
@@ -221,7 +228,13 @@ class X11Capture:
         if self.number(parent, "_NET_WM_PID", self.Xatom.CARDINAL) != self.app["pid"]:
             raise CaptureError("dialog parent does not belong to the requested application")
         types = self.property(window, "_NET_WM_WINDOW_TYPE", self.Xatom.ATOM)
-        if types is None or self.atom("_NET_WM_WINDOW_TYPE_DIALOG") not in types:
+        # GTK 4 marks a window as a dialog only when it has a transient
+        # parent, which zenity's question does not set; its process identity
+        # and parent process are verified above instead.
+        allowed = ["_NET_WM_WINDOW_TYPE_DIALOG"]
+        if self.kind == "message-box":
+            allowed.append("_NET_WM_WINDOW_TYPE_NORMAL")
+        if types is None or not any(self.atom(name) in types for name in allowed):
             raise CaptureError("window is not identified as a native dialog")
         if self.atom("WM_DELETE_WINDOW") not in (window.get_wm_protocols() or []):
             raise CaptureError("native dialog does not support targeted close/cancel")
@@ -252,7 +265,13 @@ class X11Capture:
         gtk_extents = self.property(window, "_GTK_FRAME_EXTENTS", self.Xatom.CARDINAL)
         extents = [int(v) for v in wm_extents] if wm_extents is not None else []
         gtk_extents = [int(v) for v in gtk_extents] if gtk_extents is not None else []
-        if not ((len(extents) == 4 and any(extents))
+        # zenity 4 draws its own decorations and asks the window manager for
+        # none, so the manager publishes zero extents; without a compositor
+        # GTK 4 draws no shadow either. Zero extents prove nothing about
+        # placement: client-list membership, reparenting, viewability, focus
+        # and stable bounds do.
+        client_side = self.kind == "message-box" and self.undecorated(window)
+        if not ((len(extents) == 4 and (any(extents) or client_side))
                 or (len(gtk_extents) == 4 and any(gtk_extents))):
             raise CaptureError("native decoration extents have not been established")
         if not self.unobscured(frame, bounds):
@@ -267,6 +286,7 @@ class X11Capture:
             "frame_window_id": frame.id, "bounds": bounds,
             "window_class": " / ".join(window_class), "frame_extents": extents,
             "gtk_frame_extents": gtk_extents,
+            "decorations": "client-side" if client_side else "window-manager",
             "transient_for_verified": window.get_wm_transient_for() is not None,
         }
 
