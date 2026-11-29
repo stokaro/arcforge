@@ -230,6 +230,18 @@ SHA-256: `e6cf2125132847ba7e2f46d64e64869873d0c097493329e2b4af3db04793151f`.
 
 [Full notice](#notice-e6cf2125132847ba7e2f46d64e64869873d0c097493329e2b4af3db04793151f).
 
+## arcforge-alert-gtk@0.1.0-dev
+
+Declared license: `MIT`.
+
+Upstream: <https://github.com/stokaro/arcforge>.
+
+### Packaged source: repository LICENSE
+
+SHA-256: `2ef7dd28b9197c6bd7d5beb6706c56ac863514d53908ae4675f59f61d3927739`.
+
+[Full notice](#notice-2ef7dd28b9197c6bd7d5beb6706c56ac863514d53908ae4675f59f61d3927739).
+
 ## arcforge-cli@0.1.0-dev
 
 Declared license: `MIT`.
@@ -351,6 +363,20 @@ SHA-256: `cfc7749b96f63bd31c3c42b5c471bf756814053e847c10f3eb003417bc523d30`.
 SHA-256: `9520ccef8aacc5e40e5158676a6c98c7bd8f8ffe8474a64ac0d213024be0bcd5`.
 
 [Full notice](#notice-9520ccef8aacc5e40e5158676a6c98c7bd8f8ffe8474a64ac0d213024be0bcd5).
+
+## ashpd@0.13.13
+
+Declared license: `MIT`.
+
+Upstream: <https://github.com/bilelmoussaoui/ashpd>.
+
+Manifest authors (not a substituted copyright notice): Bilal Elmoussaoui <bil.elmoussaoui@gmail.com>.
+
+### Packaged source: LICENSE
+
+SHA-256: `ae26bc7b1bc91fb8648f6a298decbb1a77090a56c9d04e2c23b8365e5f54acb5`.
+
+[Full notice](#notice-ae26bc7b1bc91fb8648f6a298decbb1a77090a56c9d04e2c23b8365e5f54acb5).
 
 ## async-broadcast@0.7.2
 
@@ -864,6 +890,40 @@ SHA-256: `45f522cacecb1023856e46df79ca625dfc550c94910078bd8aec6e02880b3d42`.
 
 [Full notice](#notice-45f522cacecb1023856e46df79ca625dfc550c94910078bd8aec6e02880b3d42).
 
+## cairo-rs@0.22.11
+
+Declared license: `MIT`.
+
+Upstream: <https://github.com/gtk-rs/gtk-rs-core>.
+
+Manifest authors (not a substituted copyright notice): The gtk-rs Project Developers.
+
+### Packaged source: COPYRIGHT
+
+SHA-256: `dae402989de65164815b7e2b6bc2b9576285434c3785934c8b6ece0fa055960d`.
+
+[Full notice](#notice-dae402989de65164815b7e2b6bc2b9576285434c3785934c8b6ece0fa055960d).
+
+### Packaged source: LICENSE
+
+SHA-256: `8cf56d10131ce201cf69ab74b111d3ebac1acca3833d7efb39ae357224b70edb`.
+
+[Full notice](#notice-8cf56d10131ce201cf69ab74b111d3ebac1acca3833d7efb39ae357224b70edb).
+
+## cairo-sys-rs@0.22.9
+
+Declared license: `MIT`.
+
+Upstream: <https://github.com/gtk-rs/gtk-rs-core>.
+
+Manifest authors (not a substituted copyright notice): The gtk-rs Project Developers.
+
+### Packaged source: LICENSE
+
+SHA-256: `8cf56d10131ce201cf69ab74b111d3ebac1acca3833d7efb39ae357224b70edb`.
+
+[Full notice](#notice-8cf56d10131ce201cf69ab74b111d3ebac1acca3833d7efb39ae357224b70edb).
+
 ## calloop-wayland-source@0.3.0
 
 Declared license: `MIT`.
@@ -1019,6 +1079,26 @@ SHA-256: `a60eea817514531668d7e00765731449fe14d059d3249e0bc93b36de45f759f2`.
 SHA-256: `378f5840b258e2779c39418f3f2d7b2ba96f1c7917dd6be0713f88305dbda397`.
 
 [Full notice](#notice-378f5840b258e2779c39418f3f2d7b2ba96f1c7917dd6be0713f88305dbda397).
+
+## cfg-expr@0.20.11
+
+Declared license: `MIT OR Apache-2.0`.
+
+Upstream: <https://github.com/EmbarkStudios/cfg-expr>.
+
+Manifest authors (not a substituted copyright notice): Embark <opensource@embark-studios.com>; Jake Shadle <jake.shadle@embark-studios.com>.
+
+### Packaged source: LICENSE-APACHE
+
+SHA-256: `8173d5c29b4f956d532781d2b86e4e30f83e6b7878dce18c919451d6ba707c90`.
+
+[Full notice](#notice-8173d5c29b4f956d532781d2b86e4e30f83e6b7878dce18c919451d6ba707c90).
+
+### Packaged source: LICENSE-MIT
+
+SHA-256: `090a294a492ab2f41388252312a65cf2f0e423330b721a68c6665ac64766753b`.
+
+[Full notice](#notice-090a294a492ab2f41388252312a65cf2f0e423330b721a68c6665ac64766753b).
 
 ## cfg-if@1.0.5
 
@@ -1944,6 +2024,26 @@ SHA-256: `23c23145f6eac25c28cdcc03d38506a5712a9a8cffb5bd5301457f6173ea696e`.
 
 [Full notice](#notice-23c23145f6eac25c28cdcc03d38506a5712a9a8cffb5bd5301457f6173ea696e).
 
+## field-offset@0.3.6
+
+Declared license: `MIT OR Apache-2.0`.
+
+Upstream: <https://github.com/Diggsey/rust-field-offset>.
+
+Manifest authors (not a substituted copyright notice): Diggory Blake <diggsey@googlemail.com>.
+
+### Packaged source: LICENSE-APACHE
+
+SHA-256: `a6cba85bc92e0cff7a450b1d873c0eaa2e9fc96bf472df0247a26bec77bf3ff9`.
+
+[Full notice](#notice-a6cba85bc92e0cff7a450b1d873c0eaa2e9fc96bf472df0247a26bec77bf3ff9).
+
+### Packaged source: LICENSE-MIT
+
+SHA-256: `9dd44491b4cf95dcfa2963943b3ae91bff9a78d13049a9e0b53e0d0b0a9c8f4e`.
+
+[Full notice](#notice-9dd44491b4cf95dcfa2963943b3ae91bff9a78d13049a9e0b53e0d0b0a9c8f4e).
+
 ## filetime@0.2.30
 
 Declared license: `MIT OR Apache-2.0`.
@@ -2126,7 +2226,43 @@ SHA-256: `23f18e03dc49df91622fe2a76176497404e46ced8a715d9d2b67a7446571cca3`.
 
 [Full notice](#notice-23f18e03dc49df91622fe2a76176497404e46ced8a715d9d2b67a7446571cca3).
 
+## futures-channel@0.3.34
+
+Declared license: `MIT OR Apache-2.0`.
+
+Upstream: <https://github.com/rust-lang/futures-rs>.
+
+### Packaged source: LICENSE-APACHE
+
+SHA-256: `275c491d6d1160553c32fd6127061d7f9606c3ea25abfad6ca3f6ed088785427`.
+
+[Full notice](#notice-275c491d6d1160553c32fd6127061d7f9606c3ea25abfad6ca3f6ed088785427).
+
+### Packaged source: LICENSE-MIT
+
+SHA-256: `6652c868f35dfe5e8ef636810a4e576b9d663f3a17fb0f5613ad73583e1b88fd`.
+
+[Full notice](#notice-6652c868f35dfe5e8ef636810a4e576b9d663f3a17fb0f5613ad73583e1b88fd).
+
 ## futures-core@0.3.34
+
+Declared license: `MIT OR Apache-2.0`.
+
+Upstream: <https://github.com/rust-lang/futures-rs>.
+
+### Packaged source: LICENSE-APACHE
+
+SHA-256: `275c491d6d1160553c32fd6127061d7f9606c3ea25abfad6ca3f6ed088785427`.
+
+[Full notice](#notice-275c491d6d1160553c32fd6127061d7f9606c3ea25abfad6ca3f6ed088785427).
+
+### Packaged source: LICENSE-MIT
+
+SHA-256: `6652c868f35dfe5e8ef636810a4e576b9d663f3a17fb0f5613ad73583e1b88fd`.
+
+[Full notice](#notice-6652c868f35dfe5e8ef636810a4e576b9d663f3a17fb0f5613ad73583e1b88fd).
+
+## futures-executor@0.3.34
 
 Declared license: `MIT OR Apache-2.0`.
 
@@ -2242,6 +2378,142 @@ SHA-256: `6652c868f35dfe5e8ef636810a4e576b9d663f3a17fb0f5613ad73583e1b88fd`.
 
 [Full notice](#notice-6652c868f35dfe5e8ef636810a4e576b9d663f3a17fb0f5613ad73583e1b88fd).
 
+## gdk-pixbuf-sys@0.22.9
+
+Declared license: `MIT`.
+
+Upstream: <https://github.com/gtk-rs/gtk-rs-core>.
+
+Manifest authors (not a substituted copyright notice): The gtk-rs Project Developers.
+
+### Packaged source: LICENSE
+
+SHA-256: `8cf56d10131ce201cf69ab74b111d3ebac1acca3833d7efb39ae357224b70edb`.
+
+[Full notice](#notice-8cf56d10131ce201cf69ab74b111d3ebac1acca3833d7efb39ae357224b70edb).
+
+## gdk-pixbuf@0.22.11
+
+Declared license: `MIT`.
+
+Upstream: <https://github.com/gtk-rs/gtk-rs-core>.
+
+Manifest authors (not a substituted copyright notice): The gtk-rs Project Developers.
+
+### Packaged source: COPYRIGHT
+
+SHA-256: `dae402989de65164815b7e2b6bc2b9576285434c3785934c8b6ece0fa055960d`.
+
+[Full notice](#notice-dae402989de65164815b7e2b6bc2b9576285434c3785934c8b6ece0fa055960d).
+
+### Packaged source: LICENSE
+
+SHA-256: `8cf56d10131ce201cf69ab74b111d3ebac1acca3833d7efb39ae357224b70edb`.
+
+[Full notice](#notice-8cf56d10131ce201cf69ab74b111d3ebac1acca3833d7efb39ae357224b70edb).
+
+## gdk4-sys@0.11.5
+
+Declared license: `MIT`.
+
+Upstream: <https://github.com/gtk-rs/gtk4-rs>.
+
+Manifest authors (not a substituted copyright notice): The gtk-rs Project Developers.
+
+### Packaged source: LICENSE
+
+SHA-256: `8cf56d10131ce201cf69ab74b111d3ebac1acca3833d7efb39ae357224b70edb`.
+
+[Full notice](#notice-8cf56d10131ce201cf69ab74b111d3ebac1acca3833d7efb39ae357224b70edb).
+
+## gdk4-wayland-sys@0.11.5
+
+Declared license: `MIT`.
+
+Upstream: <https://github.com/gtk-rs/gtk4-rs>.
+
+Manifest authors (not a substituted copyright notice): The gtk-rs Project Developers.
+
+### Packaged source: LICENSE
+
+SHA-256: `8cf56d10131ce201cf69ab74b111d3ebac1acca3833d7efb39ae357224b70edb`.
+
+[Full notice](#notice-8cf56d10131ce201cf69ab74b111d3ebac1acca3833d7efb39ae357224b70edb).
+
+## gdk4-wayland@0.11.5
+
+Declared license: `MIT`.
+
+Upstream: <https://github.com/gtk-rs/gtk4-rs>.
+
+Manifest authors (not a substituted copyright notice): The gtk-rs Project Developers.
+
+### Packaged source: COPYRIGHT
+
+SHA-256: `dae402989de65164815b7e2b6bc2b9576285434c3785934c8b6ece0fa055960d`.
+
+[Full notice](#notice-dae402989de65164815b7e2b6bc2b9576285434c3785934c8b6ece0fa055960d).
+
+### Packaged source: LICENSE
+
+SHA-256: `8cf56d10131ce201cf69ab74b111d3ebac1acca3833d7efb39ae357224b70edb`.
+
+[Full notice](#notice-8cf56d10131ce201cf69ab74b111d3ebac1acca3833d7efb39ae357224b70edb).
+
+## gdk4-x11-sys@0.11.5
+
+Declared license: `MIT`.
+
+Upstream: <https://github.com/gtk-rs/gtk4-rs>.
+
+Manifest authors (not a substituted copyright notice): The gtk-rs Project Developers.
+
+### Packaged source: LICENSE
+
+SHA-256: `8cf56d10131ce201cf69ab74b111d3ebac1acca3833d7efb39ae357224b70edb`.
+
+[Full notice](#notice-8cf56d10131ce201cf69ab74b111d3ebac1acca3833d7efb39ae357224b70edb).
+
+## gdk4-x11@0.11.5
+
+Declared license: `MIT`.
+
+Upstream: <https://github.com/gtk-rs/gtk4-rs>.
+
+Manifest authors (not a substituted copyright notice): The gtk-rs Project Developers.
+
+### Packaged source: COPYRIGHT
+
+SHA-256: `dae402989de65164815b7e2b6bc2b9576285434c3785934c8b6ece0fa055960d`.
+
+[Full notice](#notice-dae402989de65164815b7e2b6bc2b9576285434c3785934c8b6ece0fa055960d).
+
+### Packaged source: LICENSE
+
+SHA-256: `8cf56d10131ce201cf69ab74b111d3ebac1acca3833d7efb39ae357224b70edb`.
+
+[Full notice](#notice-8cf56d10131ce201cf69ab74b111d3ebac1acca3833d7efb39ae357224b70edb).
+
+## gdk4@0.11.5
+
+Declared license: `MIT`.
+
+Upstream: <https://github.com/gtk-rs/gtk4-rs>.
+
+Manifest authors (not a substituted copyright notice): The gtk-rs Project Developers.
+
+### Packaged source: COPYRIGHT
+
+SHA-256: `dae402989de65164815b7e2b6bc2b9576285434c3785934c8b6ece0fa055960d`.
+
+[Full notice](#notice-dae402989de65164815b7e2b6bc2b9576285434c3785934c8b6ece0fa055960d).
+
+### Packaged source: LICENSE
+
+SHA-256: `8cf56d10131ce201cf69ab74b111d3ebac1acca3833d7efb39ae357224b70edb`.
+
+[Full notice](#notice-8cf56d10131ce201cf69ab74b111d3ebac1acca3833d7efb39ae357224b70edb).
+
 ## generic-array@0.14.7
 
 Declared license: `MIT`.
@@ -2290,6 +2562,40 @@ SHA-256: `523a42c25d245dde9c015f882cec7f4555aad883382a6cf19b4b7d9b2cd5419b`.
 
 [Full notice](#notice-523a42c25d245dde9c015f882cec7f4555aad883382a6cf19b4b7d9b2cd5419b).
 
+## gio-sys@0.22.11
+
+Declared license: `MIT`.
+
+Upstream: <https://github.com/gtk-rs/gtk-rs-core>.
+
+Manifest authors (not a substituted copyright notice): The gtk-rs Project Developers.
+
+### Packaged source: LICENSE
+
+SHA-256: `8cf56d10131ce201cf69ab74b111d3ebac1acca3833d7efb39ae357224b70edb`.
+
+[Full notice](#notice-8cf56d10131ce201cf69ab74b111d3ebac1acca3833d7efb39ae357224b70edb).
+
+## gio@0.22.11
+
+Declared license: `MIT`.
+
+Upstream: <https://github.com/gtk-rs/gtk-rs-core>.
+
+Manifest authors (not a substituted copyright notice): The gtk-rs Project Developers.
+
+### Packaged source: COPYRIGHT
+
+SHA-256: `dae402989de65164815b7e2b6bc2b9576285434c3785934c8b6ece0fa055960d`.
+
+[Full notice](#notice-dae402989de65164815b7e2b6bc2b9576285434c3785934c8b6ece0fa055960d).
+
+### Packaged source: LICENSE
+
+SHA-256: `8cf56d10131ce201cf69ab74b111d3ebac1acca3833d7efb39ae357224b70edb`.
+
+[Full notice](#notice-8cf56d10131ce201cf69ab74b111d3ebac1acca3833d7efb39ae357224b70edb).
+
 ## gl_generator@0.14.0
 
 Declared license: `Apache-2.0`.
@@ -2307,6 +2613,60 @@ Source: <https://github.com/rust-windowing/gl-rs/blob/ea503e8d5fb6d73c6030e6191c
 ### Published source copyright header
 
 [Full notice](#notice-2bad74aad9987bd99ea6101d35cf905403968b4954c080c2da8e7c7232d5205d).
+
+## glib-macros@0.22.11
+
+Declared license: `MIT`.
+
+Upstream: <https://github.com/gtk-rs/gtk-rs-core>.
+
+Manifest authors (not a substituted copyright notice): The gtk-rs Project Developers.
+
+### Packaged source: COPYRIGHT
+
+SHA-256: `dae402989de65164815b7e2b6bc2b9576285434c3785934c8b6ece0fa055960d`.
+
+[Full notice](#notice-dae402989de65164815b7e2b6bc2b9576285434c3785934c8b6ece0fa055960d).
+
+### Packaged source: LICENSE
+
+SHA-256: `8cf56d10131ce201cf69ab74b111d3ebac1acca3833d7efb39ae357224b70edb`.
+
+[Full notice](#notice-8cf56d10131ce201cf69ab74b111d3ebac1acca3833d7efb39ae357224b70edb).
+
+## glib-sys@0.22.11
+
+Declared license: `MIT`.
+
+Upstream: <https://github.com/gtk-rs/gtk-rs-core>.
+
+Manifest authors (not a substituted copyright notice): The gtk-rs Project Developers.
+
+### Packaged source: LICENSE
+
+SHA-256: `8cf56d10131ce201cf69ab74b111d3ebac1acca3833d7efb39ae357224b70edb`.
+
+[Full notice](#notice-8cf56d10131ce201cf69ab74b111d3ebac1acca3833d7efb39ae357224b70edb).
+
+## glib@0.22.11
+
+Declared license: `MIT`.
+
+Upstream: <https://github.com/gtk-rs/gtk-rs-core>.
+
+Manifest authors (not a substituted copyright notice): The gtk-rs Project Developers.
+
+### Packaged source: COPYRIGHT
+
+SHA-256: `dae402989de65164815b7e2b6bc2b9576285434c3785934c8b6ece0fa055960d`.
+
+[Full notice](#notice-dae402989de65164815b7e2b6bc2b9576285434c3785934c8b6ece0fa055960d).
+
+### Packaged source: LICENSE
+
+SHA-256: `8cf56d10131ce201cf69ab74b111d3ebac1acca3833d7efb39ae357224b70edb`.
+
+[Full notice](#notice-8cf56d10131ce201cf69ab74b111d3ebac1acca3833d7efb39ae357224b70edb).
 
 ## glow@0.17.0
 
@@ -2404,6 +2764,142 @@ SHA-256: `a4445427440043e8ce6fadf7a43fb906cb0d7f6c573a560a9f142cf9f9bf8ff4`.
 
 [Full notice](#notice-a4445427440043e8ce6fadf7a43fb906cb0d7f6c573a560a9f142cf9f9bf8ff4).
 
+## gobject-sys@0.22.9
+
+Declared license: `MIT`.
+
+Upstream: <https://github.com/gtk-rs/gtk-rs-core>.
+
+Manifest authors (not a substituted copyright notice): The gtk-rs Project Developers.
+
+### Packaged source: LICENSE
+
+SHA-256: `8cf56d10131ce201cf69ab74b111d3ebac1acca3833d7efb39ae357224b70edb`.
+
+[Full notice](#notice-8cf56d10131ce201cf69ab74b111d3ebac1acca3833d7efb39ae357224b70edb).
+
+## graphene-rs@0.22.8
+
+Declared license: `MIT`.
+
+Upstream: <https://github.com/gtk-rs/gtk-rs-core>.
+
+Manifest authors (not a substituted copyright notice): The gtk-rs Project Developers.
+
+### Packaged source: COPYRIGHT
+
+SHA-256: `dae402989de65164815b7e2b6bc2b9576285434c3785934c8b6ece0fa055960d`.
+
+[Full notice](#notice-dae402989de65164815b7e2b6bc2b9576285434c3785934c8b6ece0fa055960d).
+
+### Packaged source: LICENSE
+
+SHA-256: `8cf56d10131ce201cf69ab74b111d3ebac1acca3833d7efb39ae357224b70edb`.
+
+[Full notice](#notice-8cf56d10131ce201cf69ab74b111d3ebac1acca3833d7efb39ae357224b70edb).
+
+## graphene-sys@0.22.9
+
+Declared license: `MIT`.
+
+Upstream: <https://github.com/gtk-rs/gtk-rs-core>.
+
+Manifest authors (not a substituted copyright notice): The gtk-rs Project Developers.
+
+### Packaged source: LICENSE
+
+SHA-256: `8cf56d10131ce201cf69ab74b111d3ebac1acca3833d7efb39ae357224b70edb`.
+
+[Full notice](#notice-8cf56d10131ce201cf69ab74b111d3ebac1acca3833d7efb39ae357224b70edb).
+
+## gsk4-sys@0.11.5
+
+Declared license: `MIT`.
+
+Upstream: <https://github.com/gtk-rs/gtk4-rs>.
+
+Manifest authors (not a substituted copyright notice): The gtk-rs Project Developers.
+
+### Packaged source: LICENSE
+
+SHA-256: `8cf56d10131ce201cf69ab74b111d3ebac1acca3833d7efb39ae357224b70edb`.
+
+[Full notice](#notice-8cf56d10131ce201cf69ab74b111d3ebac1acca3833d7efb39ae357224b70edb).
+
+## gsk4@0.11.5
+
+Declared license: `MIT`.
+
+Upstream: <https://github.com/gtk-rs/gtk4-rs>.
+
+Manifest authors (not a substituted copyright notice): The gtk-rs Project Developers.
+
+### Packaged source: COPYRIGHT
+
+SHA-256: `dae402989de65164815b7e2b6bc2b9576285434c3785934c8b6ece0fa055960d`.
+
+[Full notice](#notice-dae402989de65164815b7e2b6bc2b9576285434c3785934c8b6ece0fa055960d).
+
+### Packaged source: LICENSE
+
+SHA-256: `8cf56d10131ce201cf69ab74b111d3ebac1acca3833d7efb39ae357224b70edb`.
+
+[Full notice](#notice-8cf56d10131ce201cf69ab74b111d3ebac1acca3833d7efb39ae357224b70edb).
+
+## gtk4-macros@0.11.5
+
+Declared license: `MIT`.
+
+Upstream: <https://github.com/gtk-rs/gtk4-rs>.
+
+Manifest authors (not a substituted copyright notice): The gtk-rs Project Developers.
+
+### Packaged source: COPYRIGHT
+
+SHA-256: `dae402989de65164815b7e2b6bc2b9576285434c3785934c8b6ece0fa055960d`.
+
+[Full notice](#notice-dae402989de65164815b7e2b6bc2b9576285434c3785934c8b6ece0fa055960d).
+
+### Packaged source: LICENSE
+
+SHA-256: `8cf56d10131ce201cf69ab74b111d3ebac1acca3833d7efb39ae357224b70edb`.
+
+[Full notice](#notice-8cf56d10131ce201cf69ab74b111d3ebac1acca3833d7efb39ae357224b70edb).
+
+## gtk4-sys@0.11.5
+
+Declared license: `MIT`.
+
+Upstream: <https://github.com/gtk-rs/gtk4-rs>.
+
+Manifest authors (not a substituted copyright notice): The gtk-rs Project Developers.
+
+### Packaged source: LICENSE
+
+SHA-256: `8cf56d10131ce201cf69ab74b111d3ebac1acca3833d7efb39ae357224b70edb`.
+
+[Full notice](#notice-8cf56d10131ce201cf69ab74b111d3ebac1acca3833d7efb39ae357224b70edb).
+
+## gtk4@0.11.5
+
+Declared license: `MIT`.
+
+Upstream: <https://github.com/gtk-rs/gtk4-rs>.
+
+Manifest authors (not a substituted copyright notice): The gtk-rs Project Developers.
+
+### Packaged source: COPYRIGHT
+
+SHA-256: `dae402989de65164815b7e2b6bc2b9576285434c3785934c8b6ece0fa055960d`.
+
+[Full notice](#notice-dae402989de65164815b7e2b6bc2b9576285434c3785934c8b6ece0fa055960d).
+
+### Packaged source: LICENSE
+
+SHA-256: `8cf56d10131ce201cf69ab74b111d3ebac1acca3833d7efb39ae357224b70edb`.
+
+[Full notice](#notice-8cf56d10131ce201cf69ab74b111d3ebac1acca3833d7efb39ae357224b70edb).
+
 ## guillotiere@0.7.0
 
 Declared license: `MIT OR Apache-2.0`.
@@ -2453,6 +2949,24 @@ SHA-256: `a60eea817514531668d7e00765731449fe14d059d3249e0bc93b36de45f759f2`.
 SHA-256: `ff8f68cb076caf8cefe7a6430d4ac086ce6af2ca8ce2c4e5a2004d4552ef52a2`.
 
 [Full notice](#notice-ff8f68cb076caf8cefe7a6430d4ac086ce6af2ca8ce2c4e5a2004d4552ef52a2).
+
+## heck@0.5.0
+
+Declared license: `MIT OR Apache-2.0`.
+
+Upstream: <https://github.com/withoutboats/heck>.
+
+### Packaged source: LICENSE-APACHE
+
+SHA-256: `a60eea817514531668d7e00765731449fe14d059d3249e0bc93b36de45f759f2`.
+
+[Full notice](#notice-a60eea817514531668d7e00765731449fe14d059d3249e0bc93b36de45f759f2).
+
+### Packaged source: LICENSE-MIT
+
+SHA-256: `7b63ecd5f1902af1b63729947373683c32745c16a10e8e6292e2e2dcd7e90ae0`.
+
+[Full notice](#notice-7b63ecd5f1902af1b63729947373683c32745c16a10e8e6292e2e2dcd7e90ae0).
 
 ## hermit-abi@0.5.3
 
@@ -3009,6 +3523,34 @@ SHA-256: `cfc7749b96f63bd31c3c42b5c471bf756814053e847c10f3eb003417bc523d30`.
 SHA-256: `23c23145f6eac25c28cdcc03d38506a5712a9a8cffb5bd5301457f6173ea696e`.
 
 [Full notice](#notice-23c23145f6eac25c28cdcc03d38506a5712a9a8cffb5bd5301457f6173ea696e).
+
+## libadwaita-sys@0.9.2
+
+Declared license: `MIT`.
+
+Upstream: <https://gitlab.gnome.org/World/Rust/libadwaita-rs>.
+
+Manifest authors (not a substituted copyright notice): Bilal Elmoussaoui <bil.elmoussaoui@gmail.com>.
+
+### Packaged source: LICENCE
+
+SHA-256: `8cf56d10131ce201cf69ab74b111d3ebac1acca3833d7efb39ae357224b70edb`.
+
+[Full notice](#notice-8cf56d10131ce201cf69ab74b111d3ebac1acca3833d7efb39ae357224b70edb).
+
+## libadwaita@0.9.2
+
+Declared license: `MIT`.
+
+Upstream: <https://gitlab.gnome.org/World/Rust/libadwaita-rs>.
+
+Manifest authors (not a substituted copyright notice): Bilal Elmoussaoui <bil.elmoussaoui@gmail.com>.
+
+### Packaged source: LICENCE
+
+SHA-256: `8cf56d10131ce201cf69ab74b111d3ebac1acca3833d7efb39ae357224b70edb`.
+
+[Full notice](#notice-8cf56d10131ce201cf69ab74b111d3ebac1acca3833d7efb39ae357224b70edb).
 
 ## libc@0.2.191
 
@@ -3797,6 +4339,40 @@ SHA-256: `a60eea817514531668d7e00765731449fe14d059d3249e0bc93b36de45f759f2`.
 SHA-256: `23f18e03dc49df91622fe2a76176497404e46ced8a715d9d2b67a7446571cca3`.
 
 [Full notice](#notice-23f18e03dc49df91622fe2a76176497404e46ced8a715d9d2b67a7446571cca3).
+
+## pango-sys@0.22.11
+
+Declared license: `MIT`.
+
+Upstream: <https://github.com/gtk-rs/gtk-rs-core>.
+
+Manifest authors (not a substituted copyright notice): The gtk-rs Project Developers.
+
+### Packaged source: LICENSE
+
+SHA-256: `8cf56d10131ce201cf69ab74b111d3ebac1acca3833d7efb39ae357224b70edb`.
+
+[Full notice](#notice-8cf56d10131ce201cf69ab74b111d3ebac1acca3833d7efb39ae357224b70edb).
+
+## pango@0.22.9
+
+Declared license: `MIT`.
+
+Upstream: <https://github.com/gtk-rs/gtk-rs-core>.
+
+Manifest authors (not a substituted copyright notice): The gtk-rs Project Developers.
+
+### Packaged source: COPYRIGHT
+
+SHA-256: `dae402989de65164815b7e2b6bc2b9576285434c3785934c8b6ece0fa055960d`.
+
+[Full notice](#notice-dae402989de65164815b7e2b6bc2b9576285434c3785934c8b6ece0fa055960d).
+
+### Packaged source: LICENSE
+
+SHA-256: `8cf56d10131ce201cf69ab74b111d3ebac1acca3833d7efb39ae357224b70edb`.
+
+[Full notice](#notice-8cf56d10131ce201cf69ab74b111d3ebac1acca3833d7efb39ae357224b70edb).
 
 ## parking@2.2.1
 
@@ -4778,6 +5354,24 @@ SHA-256: `23f18e03dc49df91622fe2a76176497404e46ced8a715d9d2b67a7446571cca3`.
 
 [Full notice](#notice-23f18e03dc49df91622fe2a76176497404e46ced8a715d9d2b67a7446571cca3).
 
+## serde_spanned@1.1.3
+
+Declared license: `MIT OR Apache-2.0`.
+
+Upstream: <https://github.com/toml-rs/toml>.
+
+### Packaged source: LICENSE-APACHE
+
+SHA-256: `249fdb6694467dd615b259f7ddde07be3f8ae5a72cecebb0e24f6629af4215fe`.
+
+[Full notice](#notice-249fdb6694467dd615b259f7ddde07be3f8ae5a72cecebb0e24f6629af4215fe).
+
+### Packaged source: LICENSE-MIT
+
+SHA-256: `6efb0476a1cc085077ed49357026d8c173bf33017278ef440f222fb9cbcb66e6`.
+
+[Full notice](#notice-6efb0476a1cc085077ed49357026d8c173bf33017278ef440f222fb9cbcb66e6).
+
 ## sha2@0.10.9
 
 Declared license: `MIT OR Apache-2.0`.
@@ -5078,6 +5672,46 @@ SHA-256: `23f18e03dc49df91622fe2a76176497404e46ced8a715d9d2b67a7446571cca3`.
 
 [Full notice](#notice-23f18e03dc49df91622fe2a76176497404e46ced8a715d9d2b67a7446571cca3).
 
+## system-deps@7.0.8
+
+Declared license: `MIT OR Apache-2.0`.
+
+Upstream: <https://github.com/gdesmott/system-deps>.
+
+Manifest authors (not a substituted copyright notice): Guillaume Desmottes <guillaume.desmottes@collabora.com>; Josh Triplett <josh@joshtriplett.org>.
+
+### Packaged source: LICENSE-APACHE
+
+SHA-256: `a60eea817514531668d7e00765731449fe14d059d3249e0bc93b36de45f759f2`.
+
+[Full notice](#notice-a60eea817514531668d7e00765731449fe14d059d3249e0bc93b36de45f759f2).
+
+### Packaged source: LICENSE-MIT
+
+SHA-256: `23f18e03dc49df91622fe2a76176497404e46ced8a715d9d2b67a7446571cca3`.
+
+[Full notice](#notice-23f18e03dc49df91622fe2a76176497404e46ced8a715d9d2b67a7446571cca3).
+
+## system-deps@9.0.1
+
+Declared license: `MIT OR Apache-2.0`.
+
+Upstream: <https://github.com/gdesmott/system-deps>.
+
+Manifest authors (not a substituted copyright notice): Guillaume Desmottes <guillaume.desmottes@collabora.com>; Josh Triplett <josh@joshtriplett.org>.
+
+### Packaged source: LICENSE-APACHE
+
+SHA-256: `a60eea817514531668d7e00765731449fe14d059d3249e0bc93b36de45f759f2`.
+
+[Full notice](#notice-a60eea817514531668d7e00765731449fe14d059d3249e0bc93b36de45f759f2).
+
+### Packaged source: LICENSE-MIT
+
+SHA-256: `23f18e03dc49df91622fe2a76176497404e46ced8a715d9d2b67a7446571cca3`.
+
+[Full notice](#notice-23f18e03dc49df91622fe2a76176497404e46ced8a715d9d2b67a7446571cca3).
+
 ## tar@0.4.46
 
 Declared license: `MIT OR Apache-2.0`.
@@ -5097,6 +5731,20 @@ SHA-256: `a60eea817514531668d7e00765731449fe14d059d3249e0bc93b36de45f759f2`.
 SHA-256: `8ca6b96cea9e67c6c5c63f452c31bd396db8bd2406231fdea5d48ef462b48077`.
 
 [Full notice](#notice-8ca6b96cea9e67c6c5c63f452c31bd396db8bd2406231fdea5d48ef462b48077).
+
+## target-lexicon@0.13.5
+
+Declared license: `Apache-2.0 WITH LLVM-exception`.
+
+Upstream: <https://github.com/bytecodealliance/target-lexicon>.
+
+Manifest authors (not a substituted copyright notice): Dan Gohman <sunfish@mozilla.com>.
+
+### Packaged source: LICENSE
+
+SHA-256: `268872b9816f90fd8e85db5a28d33f8150ebb8dd016653fb39ef1f94f2686bc5`.
+
+[Full notice](#notice-268872b9816f90fd8e85db5a28d33f8150ebb8dd016653fb39ef1f94f2686bc5).
 
 ## tempfile@3.27.0
 
@@ -5237,6 +5885,24 @@ Manifest authors (not a substituted copyright notice): Tokio Contributors <team@
 SHA-256: `253cd04c6714889df2d32f3f64d669179a1c95c76ac43c40882c52eb06bc3552`.
 
 [Full notice](#notice-253cd04c6714889df2d32f3f64d669179a1c95c76ac43c40882c52eb06bc3552).
+
+## toml@1.2.3+spec-1.1.0
+
+Declared license: `MIT OR Apache-2.0`.
+
+Upstream: <https://github.com/toml-rs/toml>.
+
+### Packaged source: LICENSE-APACHE
+
+SHA-256: `249fdb6694467dd615b259f7ddde07be3f8ae5a72cecebb0e24f6629af4215fe`.
+
+[Full notice](#notice-249fdb6694467dd615b259f7ddde07be3f8ae5a72cecebb0e24f6629af4215fe).
+
+### Packaged source: LICENSE-MIT
+
+SHA-256: `6efb0476a1cc085077ed49357026d8c173bf33017278ef440f222fb9cbcb66e6`.
+
+[Full notice](#notice-6efb0476a1cc085077ed49357026d8c173bf33017278ef440f222fb9cbcb66e6).
 
 ## toml_datetime@1.1.3+spec-1.1.0
 
@@ -5587,6 +6253,20 @@ SHA-256: `a6cba85bc92e0cff7a450b1d873c0eaa2e9fc96bf472df0247a26bec77bf3ff9`.
 SHA-256: `adf157330f722fe7cfd5964a2a6974eff851b718228c6735724a11706e6f4dec`.
 
 [Full notice](#notice-adf157330f722fe7cfd5964a2a6974eff851b718228c6735724a11706e6f4dec).
+
+## version-compare@0.2.1
+
+Declared license: `MIT`.
+
+Upstream: <https://gitlab.com/timvisee/version-compare>.
+
+Manifest authors (not a substituted copyright notice): Tim Visee <3a4fb3964f@sinenomine.email>.
+
+### Packaged source: LICENSE
+
+SHA-256: `cedfcc7ace1639adb054bd4a19b6f8585ccb2429a60b4bf51bfeb0601058c22c`.
+
+[Full notice](#notice-cedfcc7ace1639adb054bd4a19b6f8585ccb2429a60b4bf51bfeb0601058c22c).
 
 ## version_check@0.9.5
 
@@ -7778,6 +8458,36 @@ limitations under the License.
     FROM, OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER
     DEALINGS IN THE SOFTWARE.
   </copyright>
+````
+
+## Notice 090a294a492ab2f41388252312a65cf2f0e423330b721a68c6665ac64766753b
+
+````text
+Copyright (c) 2019 Embark Studios
+
+Permission is hereby granted, free of charge, to any
+person obtaining a copy of this software and associated
+documentation files (the "Software"), to deal in the
+Software without restriction, including without
+limitation the rights to use, copy, modify, merge,
+publish, distribute, sublicense, and/or sell copies of
+the Software, and to permit persons to whom the Software
+is furnished to do so, subject to the following
+conditions:
+
+The above copyright notice and this permission notice
+shall be included in all copies or substantial portions
+of the Software.
+
+THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF
+ANY KIND, EXPRESS OR IMPLIED, INCLUDING BUT NOT LIMITED
+TO THE WARRANTIES OF MERCHANTABILITY, FITNESS FOR A
+PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT
+SHALL THE AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY
+CLAIM, DAMAGES OR OTHER LIABILITY, WHETHER IN AN ACTION
+OF CONTRACT, TORT OR OTHERWISE, ARISING FROM, OUT OF OR
+IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER
+DEALINGS IN THE SOFTWARE.
 ````
 
 ## Notice 0a54e647fe54104658b5e563c04c6f9edf251710e47bce692e0bd990a4ddaa39
@@ -15847,6 +16557,29 @@ IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER
 DEALINGS IN THE SOFTWARE.
 ````
 
+## Notice 8cf56d10131ce201cf69ab74b111d3ebac1acca3833d7efb39ae357224b70edb
+
+````text
+Permission is hereby granted, free of charge, to any person obtaining a copy
+of this software and associated documentation files (the "Software"), to deal
+in the Software without restriction, including without limitation the rights
+to use, copy, modify, merge, publish, distribute, sublicense, and/or sell
+copies of the Software, and to permit persons to whom the Software is
+furnished to do so, subject to the following conditions:
+
+The above copyright notice and this permission notice shall be included in all
+copies or substantial portions of the Software.
+
+THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
+IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
+FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
+AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
+LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
+OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
+SOFTWARE.
+
+````
+
 ## Notice 8d073a6a80d1ef2d2fc2bc6c809aa221161bf1906c76d4aeef55fd2b999d9413
 
 ````text
@@ -17091,6 +17824,32 @@ SOFTWARE.
     FROM, OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER
     DEALINGS IN THE SOFTWARE.
   </copyright>
+````
+
+## Notice 9dd44491b4cf95dcfa2963943b3ae91bff9a78d13049a9e0b53e0d0b0a9c8f4e
+
+````text
+MIT License
+
+Copyright (c) 2016-2021 Diggory Blake, and other contributors.
+
+Permission is hereby granted, free of charge, to any person obtaining a copy
+of this software and associated documentation files (the "Software"), to deal
+in the Software without restriction, including without limitation the rights
+to use, copy, modify, merge, publish, distribute, sublicense, and/or sell
+copies of the Software, and to permit persons to whom the Software is
+furnished to do so, subject to the following conditions:
+
+The above copyright notice and this permission notice shall be included in all
+copies or substantial portions of the Software.
+
+THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
+IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
+FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
+AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
+LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
+OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
+SOFTWARE.
 ````
 
 ## Notice 9df9ba60a11af705f2e451b53762686e615d86f76b169cf075c3237730dbd7e2
@@ -21488,6 +22247,31 @@ IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER
 DEALINGS IN THE SOFTWARE.
 ````
 
+## Notice cedfcc7ace1639adb054bd4a19b6f8585ccb2429a60b4bf51bfeb0601058c22c
+
+````text
+Copyright (c) 2017 Tim Visée
+
+Permission is hereby granted, free of charge, to any person obtaining a copy
+of this software and associated documentation files (the "Software"), to deal
+in the Software without restriction, including without limitation the rights
+to use, copy, modify, merge, publish, distribute, sublicense, and/or sell
+copies of the Software, and to permit persons to whom the Software is
+furnished to do so, subject to the following conditions:
+
+The above copyright notice and this permission notice shall be included in all
+copies or substantial portions of the Software.
+
+THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
+IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
+FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
+AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
+LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
+OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
+SOFTWARE.
+
+````
+
 ## Notice cfc7749b96f63bd31c3c42b5c471bf756814053e847c10f3eb003417bc523d30
 
 ````text
@@ -22463,6 +23247,25 @@ DEALINGS IN THE SOFTWARE.
     FROM, OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER
     DEALINGS IN THE SOFTWARE.
   </copyright>
+````
+
+## Notice dae402989de65164815b7e2b6bc2b9576285434c3785934c8b6ece0fa055960d
+
+````text
+The gtk-rs Project is licensed under the MIT license, see the LICENSE file or
+<http://opensource.org/licenses/MIT>.
+
+Copyrights in the gtk-rs Project project are retained by their contributors.
+No copyright assignment is required to contribute to the gtk-rs Project
+project.
+
+For full authorship information, see the version control history.
+
+This project provides interoperability with various GNOME libraries but
+doesn't distribute any parts of them. Distributing compiled libraries and
+executables that link to those libraries may be subject to terms of the GNU
+LGPL or other licenses. For more information check the license of each GNOME
+library.
 ````
 
 ## Notice db11fec9946737df39ca3898d9cd8c10ec6f6c3a884a6802b0ad0b81b4e8f23a

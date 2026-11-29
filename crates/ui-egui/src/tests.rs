@@ -4977,7 +4977,10 @@ fn workspace_with_native_alerts(
     let asked = std::sync::Arc::new(std::sync::Mutex::new(Vec::new()));
     let recorder = asked.clone();
     workspace.set_native_alerts(Box::new(move |alert, parent| {
-        assert!(parent.is_none(), "a headless test has no window handle");
+        assert!(
+            parent.window.is_none(),
+            "a headless test has no window handle"
+        );
         recorder.lock().unwrap().push(alert);
         Box::pin(std::future::ready(answer.clone()))
     }));

@@ -98,7 +98,11 @@ fn bundle_fixture(root: &Path, dist: &Path, target: &Target, build: &Value) -> R
         fs::create_dir_all(destination.parent().unwrap())?;
         fs::copy(root.join(filename), destination)?;
     }
-    for relative in [&target.cli, &target.gui] {
+    for relative in [&target.cli, &target.gui]
+        .into_iter()
+        .map(String::as_str)
+        .chain(target.helpers().iter().copied())
+    {
         let destination = staging.0.join(relative);
         fs::create_dir_all(destination.parent().unwrap())?;
         fs::write(destination, executable(&target.target))?;
@@ -240,6 +244,14 @@ fn inspection_rejects_tampering_dirty_sources_and_wrong_target() -> Result<()> {
     let expected = build_info(&manifest, target, Some(COMMIT), false);
     bundle_fixture(&root, &dist, target, &expected)?;
     let (unpacked, _) = inspect_package(&root, &dist, target, &expected)?;
+    // The Linux bundle carries the GTK alert helper next to the GUI.
+    assert_eq!(target.helpers(), ["arcforge-alert-gtk"]);
+    let helper = unpacked.0.join("arcforge-alert-gtk");
+    let bytes = fs::read(&helper)?;
+    fs::remove_file(&helper)?;
+    assert!(verify_bundle_inventory(&root, &unpacked.0, target).is_err());
+    fs::write(&helper, bytes)?;
+    assert!(verify_bundle_inventory(&root, &unpacked.0, target).is_ok());
     fs::write(unpacked.0.join("unexpected-runtime-file"), b"unexpected")?;
     assert!(verify_bundle_inventory(&root, &unpacked.0, target).is_err());
     fs::OpenOptions::new()

@@ -1,9 +1,9 @@
 {
   "target": "x86_64-unknown-linux-gnu",
-  "source_commit": "84e10eeb71d8ed0d54c67a0282cc6e1b2740010d",
-  "github_actions_run": 46310420220,
+  "source_commit": "b88c20f3ff1365ddef685584fd8aad04441a16d5",
+  "github_actions_run": 46318824240,
   "source_dirty": false,
-  "capture_run_sha256": "493a1f7b55b657720aeae5d644b4cd2f09a6eb674dd52ad42861d697266eb067",
+  "capture_run_sha256": "0f6e3182cc812aed70bcd8ec8b94aa91c16805b190534096c6195b5d16326c2b",
   "runtime": {
     "architecture": "x86_64",
     "environment": {
@@ -11,8 +11,8 @@
       "DISPLAY": ":99",
       "GITHUB_ACTIONS": "true",
       "GITHUB_RUN_ATTEMPT": "1",
-      "GITHUB_RUN_ID": "46310420220",
-      "GITHUB_SHA": "84e10eeb71d8ed0d54c67a0282cc6e1b2740010d",
+      "GITHUB_RUN_ID": "46318824240",
+      "GITHUB_SHA": "b88c20f3ff1365ddef685584fd8aad04441a16d5",
       "ImageOS": "ubuntu24",
       "ImageVersion": "20261122.23.1",
       "LIBGL_ALWAYS_SOFTWARE": "1",
@@ -34,13 +34,15 @@
       "-p",
       "arcforge",
       "--features",
-      "native-capture"
+      "native-capture",
+      "-p",
+      "arcforge-alert-gtk"
     ],
     "feature": "native-capture",
     "profile": "debug",
     "release_bundle": false
   },
-  "binary_sha256": "d5d5b77c75682f136d1a7f6747928c2065e45c84bbdc0a443e0be24c9034ea16",
+  "binary_sha256": "fc8c89b0edea495aa9e35ef4c0d1078b7fba4e7a8dcaa8478983b9376143f2be",
   "fixture": {
     "file": "workspace-demo.zip",
     "generator": "scripts/generate_ui_fixture.py --images",
@@ -59,16 +61,16 @@
     {
       "file": "01-incomplete-download-alert.png",
       "scene": "45-open-failure-alert",
-      "metadata_sha256": "f51ebe6b525f635f3b355c2fa9a51f39c573cd5c665d26d39c95c458f014c306",
-      "sha256": "55aac557641b94c5bc317724e9e7c3fee64a2f4d048abd20d93a2074d42fad70",
-      "process_id": 6644,
+      "metadata_sha256": "0383692566ee0011bc518a1e010682b75c529211ba1b23059b45852037f24222",
+      "sha256": "3daa7c1e8f9db04b3819d694568623cd78ac79d36f2781538754a7cb16605665",
+      "process_id": 11477,
       "capture_api": "X11 XGetImage of visible Openbox frame bounds; Pillow PNG encoding",
       "capture_kind": "native-window",
       "native_window_chrome": true,
       "window_role": "alert",
-      "dialog_backend": "zenity",
-      "title": "“Download.zip” is incomplete.",
-      "window_class": "zenity / zenity",
+      "dialog_backend": "arcforge-alert-gtk",
+      "title": "ArcForge",
+      "window_class": "org.stokaro.arcforge / org.stokaro.arcforge",
       "ownership_verified": true,
       "parent_process_verified": true,
       "cancellation": {
@@ -77,8 +79,8 @@
         "window_closed": true
       },
       "pixel_dimensions": [
-        560,
-        236
+        456,
+        214
       ],
       "archive_open": false,
       "archive_name": "Download.zip",
@@ -93,7 +95,8 @@
       },
       "workspace_status": "“Download.zip” is incomplete.",
       "workspace_error": "The end of this ZIP archive is missing, which usually means its download or copy did not finish. Download or copy it again, or scan it for the entries that are there. Technical detail: unsupported archive operation: requires a ZIP EOCD ending at EOF; trailing data is not supported",
-      "theme": "light"
+      "theme": "light",
+      "transient_for_verified": true
     }
   ]
 }

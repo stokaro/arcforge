@@ -1,0 +1,170 @@
+{
+  "target": "aarch64-unknown-linux-gnu",
+  "source_commit": "b88c20f3ff1365ddef685584fd8aad04441a16d5",
+  "github_actions_run": 46318824240,
+  "source_dirty": false,
+  "capture_run_sha256": "e59a446b5986aa5c6e4b809069ee7b33dc7cdb1171a45b4e071625452a915659",
+  "runtime": {
+    "architecture": "aarch64",
+    "environment": {
+      "ARCFORGE_CAPTURE_DISPLAY": "Xvfb X11; Openbox; isolated D-Bus; GTK XDG FileChooser portal; Mesa software OpenGL",
+      "DISPLAY": ":99",
+      "GITHUB_ACTIONS": "true",
+      "GITHUB_RUN_ATTEMPT": "1",
+      "GITHUB_RUN_ID": "46318824240",
+      "GITHUB_SHA": "b88c20f3ff1365ddef685584fd8aad04441a16d5",
+      "ImageOS": "ubuntu24-arm64",
+      "ImageVersion": "20261122.193.1",
+      "LIBGL_ALWAYS_SOFTWARE": "1",
+      "RUNNER_ARCH": "ARM64",
+      "RUNNER_OS": "Linux"
+    },
+    "os": "linux",
+    "os_version": "Linux runnervmu7lcj 7.0.0-1020-azure #21~24.04.2-Ubuntu SMP PREEMPT Tue Nov 10 01:19:17 UTC 2026 aarch64 aarch64 aarch64 GNU/Linux",
+    "renderer": "production Glow backend; no offscreen or alternate renderer",
+    "window": "actual native eframe window with shared platform::native_options"
+  },
+  "build": {
+    "command": [
+      "cargo",
+      "build",
+      "--locked",
+      "--target",
+      "aarch64-unknown-linux-gnu",
+      "-p",
+      "arcforge",
+      "--features",
+      "native-capture",
+      "-p",
+      "arcforge-alert-gtk"
+    ],
+    "feature": "native-capture",
+    "profile": "debug",
+    "release_bundle": false
+  },
+  "binary_sha256": "24c7515ea82c7bbcec8f609957f1211e39164b6d8f5368c2b2250e3ff1573086",
+  "fixture": {
+    "file": "workspace-demo.zip",
+    "generator": "scripts/generate_ui_fixture.py --images",
+    "generator_sha256": "f08427b3389702f953b7bbf84c14dc37dfe1a82b982864f3897ac7290a157aec",
+    "original_content": true,
+    "sha256": "eef9fd6de48a3e465ab99dae9cdb5df13353e25056fe9365584d9e722d0da70e",
+    "unchanged_after_capture": true
+  },
+  "scenes": [
+    {
+      "file": "06-discard-prompt-native-window.png",
+      "scene": "06-discard-prompt",
+      "capture_kind": "native-window",
+      "metadata_sha256": "f3dcaf52302122012f77005a2833a90e77d867bdc89cfdb1472e1e85a30d5424",
+      "sha256": "d6cb115cbcad463e5fd133b493eae625f11d6a4eacc472e40fa00f6dd9c3463f",
+      "pixel_dimensions": [
+        385,
+        201
+      ],
+      "scale": 1.0,
+      "theme": "light",
+      "archive_name": "workspace-demo.zip",
+      "workspace_status": "8 visible rows · 13 archive entries",
+      "workspace_error": null,
+      "pending_renames": 1,
+      "pending_deletions": 1,
+      "fonts": {
+        "monospace": {
+          "embedded": false,
+          "face_index": 0,
+          "font_name": "Noto Sans Mono Regular",
+          "source_path": "/usr/share/fonts/truetype/noto/NotoSansMono-Regular.ttf",
+          "variation_coordinates": [],
+          "weight": 400.0
+        },
+        "regular": {
+          "embedded": true,
+          "face_index": 0,
+          "font_name": "Open Sans",
+          "source_path": "crates/ui-egui/assets/fonts/OpenSans-Regular.ttf",
+          "variation_coordinates": [],
+          "weight": 400.0
+        },
+        "semibold": {
+          "embedded": true,
+          "face_index": 0,
+          "font_name": "Open Sans Semibold",
+          "source_path": "crates/ui-egui/assets/fonts/OpenSans-Semibold.ttf",
+          "variation_coordinates": [],
+          "weight": 600.0
+        }
+      },
+      "viewport": {
+        "focused": true,
+        "inner_rect_points": [
+          160.0,
+          107.0,
+          1280.0,
+          800.0
+        ],
+        "minimized": false,
+        "native_pixels_per_point": 1.0,
+        "occluded": false,
+        "outer_rect_points": [
+          159.0,
+          87.0,
+          1282.0,
+          825.0
+        ]
+      },
+      "process_id": 11168,
+      "pixels_per_point": 1.0,
+      "native_window": {
+        "app_executable": "/home/runner/work/arcforge/arcforge/target/aarch64-unknown-linux-gnu/debug/arcforge",
+        "app_process_id": 11168,
+        "backend_executable": "/home/runner/work/arcforge/arcforge/target/aarch64-unknown-linux-gnu/debug/arcforge-alert-gtk",
+        "bounds": {
+          "height": 201,
+          "width": 385,
+          "x": 607,
+          "y": 399
+        },
+        "bounds_stable_ms": 400,
+        "cancellation": {
+          "closure_observation": "destroyed",
+          "method": "WM_DELETE_WINDOW",
+          "window_closed": true
+        },
+        "capture_api": "X11 XGetImage of visible Openbox frame bounds; Pillow PNG encoding",
+        "capture_kind": "native-window",
+        "decorations": "client-side",
+        "dialog_backend": "arcforge-alert-gtk",
+        "display": ":99",
+        "focused": true,
+        "frame_extents": [
+          0,
+          0,
+          0,
+          0
+        ],
+        "frame_window_id": 4194853,
+        "gtk_frame_extents": [],
+        "helper": "scripts/capture_linux_dialog.py",
+        "native_window_chrome": true,
+        "os": "linux",
+        "ownership_verified": true,
+        "parent_process_id": 11168,
+        "parent_process_verified": true,
+        "parent_window_id": 8388611,
+        "pixel_dimensions": [
+          385,
+          201
+        ],
+        "portal_bus_name": null,
+        "process_id": 11214,
+        "status": "captured",
+        "title": "ArcForge",
+        "transient_for_verified": true,
+        "window_class": "org.stokaro.arcforge / org.stokaro.arcforge",
+        "window_id": 10485764,
+        "window_role": "alert"
+      }
+    }
+  ]
+}

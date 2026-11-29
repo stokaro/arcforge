@@ -36,7 +36,7 @@ No version has been released yet. Development bundles contain the following.
 
 ### Desktop
 
-- Native menus, toolbars, context menus, alerts and file panels on macOS; Win32 context menus and task dialogs on Windows; zenity alerts and portal file panels on Linux.
+- Native menus, toolbars, context menus, alerts and file panels on macOS; Win32 context menus and task dialogs on Windows; libadwaita message dialogs attached to the window (zenity when GTK 4 is missing) and portal file panels on Linux.
 - View > Appearance follows the system or stays light or dark, and the choice is kept between launches.
 - The Help menu opens the documentation, these notes and the license notices, prepares an issue report, copies diagnostics and shows the settings file.
 

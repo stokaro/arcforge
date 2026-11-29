@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Capture and cancel ArcForge's GTK portal Save dialog or zenity alert under X11.
+"""Capture and cancel ArcForge's GTK portal Save dialog or its alert under X11.
 
 The caller supplies the running application's PID and exact dialog title. This
 helper never creates a chooser or an archive request. It reads visible pixels
@@ -23,6 +23,8 @@ import time
 
 
 PORTAL_NAME = "org.freedesktop.impl.portal.desktop.gtk"
+# ArcForge's GTK alert, installed next to the application executable.
+ALERT_HELPER = "arcforge-alert-gtk"
 DISCOVERY_SECONDS = 20.0
 CANCEL_SECONDS = 5.0
 MAX_WINDOWS = 512
@@ -43,16 +45,27 @@ def process_identity(pid):
             "start_ticks": fields[19]}
 
 
-def zenity_identity(pid, app):
+def is_helper(identity):
+    return Path(identity["executable"]).name == ALERT_HELPER
+
+
+def alert_identity(pid, app):
+    """The process showing ArcForge's alert: the GTK helper installed next to
+    the application, or zenity's question when the helper could not start."""
     identity = process_identity(pid)
-    if (identity["parent_pid"] != app["pid"]
-            or Path(identity["executable"]).name != "zenity"):
-        raise CaptureError("dialog is not a direct zenity child of the application")
+    executable = Path(identity["executable"])
+    helper = (executable.name == ALERT_HELPER
+              and executable.parent == Path(app["executable"]).parent)
+    if identity["parent_pid"] != app["pid"] or not (helper or executable.name == "zenity"):
+        raise CaptureError("dialog is not a direct alert child of the application")
     # Reject a file chooser or another zenity mode even when its caption agrees.
     with (Path("/proc") / str(pid) / "cmdline").open("rb") as source:
         command = source.read(8193)
-    if len(command) > 8192 or b"--question" not in command.split(b"\0"):
-        raise CaptureError("the owned zenity process is not a bounded question dialog")
+    arguments = command.split(b"\0")
+    asks = (any(argument.startswith(b"--heading=") for argument in arguments) if helper
+            else b"--question" in arguments)
+    if len(command) > 8192 or not asks:
+        raise CaptureError("the owned alert process is not a bounded question dialog")
     return identity
 
 
@@ -199,7 +212,7 @@ class X11Capture:
             if pid is None or pid <= 0:
                 raise CaptureError("native alert has no process identity")
             try:
-                backend = zenity_identity(pid, self.app)
+                backend = alert_identity(pid, self.app)
             except (FileNotFoundError, ProcessLookupError):
                 # A closing zenity can lose /proc before X11 reports unmap or
                 # destruction. Only its previously verified PID may use the
@@ -210,7 +223,9 @@ class X11Capture:
                     raise
                 backend = self.backend
             if self.backend is not None and backend != self.backend:
-                raise CaptureError("zenity process identity changed during capture")
+                raise CaptureError("alert process identity changed during capture")
+            if parent is None and is_helper(backend):
+                raise CaptureError("the GTK alert is not transient for the application window")
             if parent is None:
                 parents = [candidate for candidate in self.managed_windows()
                            if self.number(candidate, "_NET_WM_PID", self.Xatom.CARDINAL) == self.app["pid"]
@@ -230,12 +245,17 @@ class X11Capture:
         types = self.property(window, "_NET_WM_WINDOW_TYPE", self.Xatom.ATOM)
         # GTK 4 marks a window as a dialog only when it has a transient
         # parent, which zenity's question does not set; its process identity
-        # and parent process are verified above instead.
+        # and parent process are verified above instead. The GTK helper sets
+        # both itself.
         allowed = ["_NET_WM_WINDOW_TYPE_DIALOG"]
-        if self.kind == "message-box":
+        if self.kind == "message-box" and not is_helper(backend):
             allowed.append("_NET_WM_WINDOW_TYPE_NORMAL")
         if types is None or not any(self.atom(name) in types for name in allowed):
             raise CaptureError("window is not identified as a native dialog")
+        if self.kind == "message-box" and is_helper(backend):
+            state = self.property(window, "_NET_WM_STATE", self.Xatom.ATOM)
+            if state is None or self.atom("_NET_WM_STATE_MODAL") not in state:
+                raise CaptureError("the GTK alert is not modal")
         if self.atom("WM_DELETE_WINDOW") not in (window.get_wm_protocols() or []):
             raise CaptureError("native dialog does not support targeted close/cancel")
         if parent.get_attributes().map_state != self.X.IsViewable:
@@ -245,7 +265,7 @@ class X11Capture:
     def observe(self, window):
         parent = self.verify_owner(window)
         if self.kind == "message-box" and self.backend is None:
-            self.backend = zenity_identity(
+            self.backend = alert_identity(
                 self.number(window, "_NET_WM_PID", self.Xatom.CARDINAL), self.app,
             )
         if window.get_attributes().map_state != self.X.IsViewable:
@@ -415,7 +435,8 @@ def capture(arguments):
             "capture_api": "X11 XGetImage of visible Openbox frame bounds; Pillow PNG encoding",
             "native_window_chrome": True,
             "window_role": "alert" if arguments.kind == "message-box" else "save-panel",
-            "dialog_backend": "zenity" if arguments.kind == "message-box" else "xdg-desktop-portal-gtk",
+            "dialog_backend": ("xdg-desktop-portal-gtk" if arguments.kind != "message-box"
+                               else ALERT_HELPER if is_helper(session.backend) else "zenity"),
             "portal_bus_name": PORTAL_NAME if session.portal else None,
             "backend_executable": session.backend["executable"],
             "process_id": session.backend["pid"], "parent_process_id": arguments.app_pid,

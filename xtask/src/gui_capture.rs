@@ -110,6 +110,20 @@ const IN_PLACE_FIXTURE: &str = "workspace-save.zip";
 
 pub(crate) fn run(root: &Path, options: &Options) -> Result<()> {
     let output = Output::prepare(root, options, "gui-capture", "native-gui")?;
+    let mut command = vec![
+        "cargo",
+        "build",
+        "--locked",
+        "--target",
+        output.target.as_str(),
+        "-p",
+        "arcforge",
+        "--features",
+        "native-capture",
+    ];
+    if output.target.contains("linux") {
+        command.extend(["-p", "arcforge-alert-gtk"]);
+    }
     let mut evidence = json!({
         "schema_version": 1,
         "status": "preparing",
@@ -118,7 +132,7 @@ pub(crate) fn run(root: &Path, options: &Options) -> Result<()> {
         "source_commit": output.source.0,
         "source_dirty": output.source.1,
         "build": {
-            "command": ["cargo", "build", "--locked", "--target", output.target, "-p", "arcforge", "--features", "native-capture"],
+            "command": command,
             "profile": "debug",
             "feature": "native-capture",
             "release_bundle": false,
@@ -244,6 +258,10 @@ fn build_capture_binary(root: &Path, target: &str, target_directory: &Path) -> R
         "--features",
         "native-capture",
     ]);
+    // The Linux alert is the GTK helper, found next to the executable.
+    if target.contains("linux") {
+        build.args(["-p", "arcforge-alert-gtk"]);
+    }
     crate::run(&mut build)?;
     let suffix = if cfg!(windows) { ".exe" } else { "" };
     let binary = target_directory

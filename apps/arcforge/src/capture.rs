@@ -553,9 +553,12 @@ impl Session {
                 metadata["capture_api"] = json!(
                     "native alert request; external OS ownership and pixel observation required"
                 );
-                // Windows captions the task dialog "ArcForge"; zenity 4 uses
-                // the question as heading and window title.
-                let expected_title = if cfg!(windows) {
+                // Windows captions the task dialog "ArcForge", and so does
+                // the GTK alert helper; zenity 4, its fallback, uses the
+                // question as heading and window title.
+                let expected_title = if cfg!(windows)
+                    || arcforge_ui_egui::gtk_alert::helper().is_some()
+                {
                     "ArcForge".to_owned()
                 } else {
                     match workspace.capture_pending_alert() {

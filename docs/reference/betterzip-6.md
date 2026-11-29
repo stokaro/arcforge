@@ -127,7 +127,7 @@ Normal archive opening must use the native platform file picker. Manual path ent
 lifecycle on every OS and use Windows TaskDialog custom labels instead of
 Yes/No/Cancel. Naming the action lets users decide without translating a
 question into a yes/no answer. AppKit keeps its native sheet/button ordering;
-Linux keeps the actual zenity question. This changes the native alert only,
+Linux shows a GNOME message dialog (see below). This changes the native alert only,
 without an application-painted replacement or a new confirmation step.
 The [capture contract](../native-captures.md#windows-and-linux-native-dialog-observers)
 describes owned-window observation and targeted cancellation; native evidence
@@ -157,7 +157,38 @@ platform's own save prompt rather than one shared layout.
   dialog zenity actually draws. zenity 3 shows the question in the body under
   the caption "ArcForge". zenity cannot style Save as the suggested action,
   make it the default, drop its question icon, or attach the alert to the
-  ArcForge window; those parts of #172 need a GTK helper.
+  ArcForge window.
+- Linux, since #172: the alert comes from `arcforge-alert-gtk`, a helper
+  executable next to ArcForge that shows an `AdwMessageDialog` itself. It
+  keeps the libadwaita order above, styles Save as the suggested action and
+  Don't Save (or Discard, or Revert) as destructive, makes Save the default
+  in a save prompt and Cancel the default where the choice loses data, shows
+  no icon, as libadwaita intends, and is modal and transient for the
+  ArcForge window. A separate process keeps GTK out of the window's process,
+  which runs winit and egui; GTK in the same process would need its own main
+  loop next to winit's. Under X11 the helper sets `WM_TRANSIENT_FOR` and the
+  dialog window type on its own window for the ArcForge window ID; under
+  Wayland ArcForge exports its surface through `xdg-foreign` (ashpd) and the
+  helper attaches to the exported handle. The X11 path is verified in CI
+  under Openbox; **the Wayland path is not verified**. Without GTK 4 and
+  libadwaita the helper cannot start and ArcForge asks with zenity as
+  before; zenity 3 is attached to the window with `--attach`, zenity 4
+  cannot be. A report's details are under a collapsed Details expander.
+- Linux under KDE Plasma (the third option #172 listed): libadwaita
+  ignores the desktop's theme, so under Plasma the unsaved-changes
+  question is asked with `kdialog`, Qt's message box in the Plasma style,
+  attached with `--attach`. Save is first and the default, as in KDE
+  applications' own save prompts, and the box carries the warning icon
+  they use. kdialog cannot express every alert: its Continue/Cancel box
+  makes Continue the default, so Discard and Revert, where Return must
+  choose Cancel, stay with the GTK helper, and so do reports with details
+  and extra buttons, and alerts under Wayland, where `--attach` takes only
+  an X11 window ID. Because kdialog exits 1 for "No" and for an unknown
+  option alike, ArcForge first checks that its `--help` lists every
+  option used; otherwise a refused request would read as Don't Save. The
+  title bar reads "ArcForge — KDialog", which Qt appends and kdialog
+  cannot change. Checked by hand with kdialog 22.12 under Openbox; no CI
+  job runs Plasma.
 - macOS keeps rfd's AppKit sheet, which already follows the HIG.
 
 ### Context menus — 2026-11-29
@@ -239,7 +270,8 @@ window is gone (#166); the native Settings window (#142) can add the same
 choice later. The choice is saved in the settings file and applied to the
 native window, so the macOS title bar, toolbar, menus and sheets and the
 Windows title bar and Win32 context menus match the content. On Linux the
-portal's `color-scheme` is the system appearance, and zenity's alert gets the
+portal's `color-scheme` is the system appearance; the GTK alert helper gets
+an explicit light or dark choice as an argument, and zenity's alert gets the
 appearance through its environment. Windows task dialogs have no dark style
 in any Windows version, so the unsaved-changes alert stays light there; the
 alternatives were a drawn alert, which the native-controls rule excludes, and

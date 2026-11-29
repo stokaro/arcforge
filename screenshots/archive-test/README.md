@@ -14,7 +14,7 @@ with OK. The case shown is the demo archive with one byte of
 
 ![The TaskDialog with the error icon on Windows](x86_64-pc-windows-msvc/01-damaged-entry-alert.png)
 
-![The zenity alert on Linux](x86_64-unknown-linux-gnu/01-damaged-entry-alert.png)
+![The GNOME message dialog on Linux](x86_64-unknown-linux-gnu/01-damaged-entry-alert.png)
 
 ## What the images show
 
@@ -39,16 +39,13 @@ choose it. The harness read the buttons through UI Automation (control IDs
 100 and 2), captured the dialog with its frame from the desktop and pressed
 OK with `TDM_CLICK_BUTTON`.
 
-On Linux the alert is a zenity 4 dialog, a direct child process of
-ArcForge, with zenity's error icon (#200), the question as the heading, and
-OK and Select Damaged Entries from left to right. zenity draws its own
-title and buttons, so the image has no window manager frame. The harness
-closed it with `WM_DELETE_WINDOW`, which ArcForge reads as OK.
+On Linux the alert is the libadwaita message dialog of `arcforge-alert-gtk`, a direct child process of ArcForge installed next to it (#172). The window is transient for the ArcForge window and modal, with the dialog window type; the harness checked all three and that the helper sits in the application's directory. libadwaita draws its own title and buttons, so the image has no Openbox frame. The question is the heading, OK and Select Damaged
+Entries follow from left to right, and the entry with its
+reason is under the collapsed Details expander (#205). There is no icon, as
+libadwaita intends. The harness closed it with `WM_DELETE_WINDOW`, which
+ArcForge reads as OK.
 
-Known differences from the platform guidelines: zenity gives no button the
-suggested style and opens away from the ArcForge window, since it has no
-transient parent (#172); on macOS and Linux the list of entries is not in
-the alert.
+Known difference: on macOS the list of entries is not in the alert.
 
 ## Capture details
 
@@ -56,6 +53,7 @@ The PNGs came from
 [native CI run 46310420220](https://github.com/stokaro/arcforge/actions/runs/46310420220),
 which built the PR #202 merge commit `84e10ee`. Its tree, `3c01cae`, is the tree of PR head
 [`67df744`](https://github.com/stokaro/arcforge/tree/67df7448598b52380ec321c4902f27bfc4a510e9).
+The Linux PNG came from [native CI run 46318824240](https://github.com/stokaro/arcforge/actions/runs/46318824240), which built the PR #209 merge commit `b88c20f`. Its tree, `edb91ef`, is the tree of PR head [`5001a64`](https://github.com/stokaro/arcforge/tree/5001a64).
 Each platform folder has a `capture-provenance.json` with the runner image,
 fixture hashes (including `Damaged.zip` and the inverted byte's offset),
 window and process IDs, button evidence and image hash.
@@ -64,7 +62,7 @@ window and process IDs, button evidence and image hash.
 | --- | --- | --- |
 | macOS 26.7.2, ARM64 | 1280 × 884 pixels, 1×, light. AppKit window with its toolbar, traffic lights and alert sheet | Glow with the native AppKit shell |
 | Windows x64 | 367 × 174 pixels, 96 DPI, light. The TaskDialog with its native frame, copied from the desktop | Glow; the dialog is comctl32 v6 |
-| Linux x64 | 560 × 219 pixels, light. The zenity window | Glow; the dialog is zenity 4 on Openbox under Xvfb |
+| Linux x64 | 429 × 221 pixels, light. The libadwaita dialog, client-side decorated | Glow; the dialog is libadwaita on Openbox under Xvfb |
 
 ## Reproduce
 
