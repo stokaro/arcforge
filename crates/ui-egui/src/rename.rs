@@ -188,7 +188,7 @@ impl ArchiveWorkspace {
     /// list is busy until it is, so the click or command waits.
     pub(super) fn end_inline_rename_elsewhere(&mut self, context: &egui::Context) -> bool {
         self.finish_inline_rename(context, CLICK_AWAY_COMMITS);
-        self.rename_in_flight.is_some()
+        self.edit_pending && self.rename_in_flight.is_some()
     }
 
     /// Open the editor again on the row the refused name was for.

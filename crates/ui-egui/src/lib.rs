@@ -1260,12 +1260,13 @@ impl ArchiveWorkspace {
         if self.workspace_idle() && !self.native_toolbar_attached && !self.drawn_menu_open() {
             let command_shift = egui::Modifiers::COMMAND | egui::Modifiers::SHIFT;
             // Shift is matched first: a plain Command pattern also accepts Shift.
+            // As commands, so a name being typed is staged first.
             if ui.input_mut(|input| input.consume_key(command_shift, egui::Key::S)) {
-                self.request_save_as();
+                self.dispatch_command(WorkspaceCommand::SaveAs, ui.ctx());
             } else if ui
                 .input_mut(|input| input.consume_key(egui::Modifiers::COMMAND, egui::Key::S))
             {
-                self.save(ui.ctx());
+                self.dispatch_command(WorkspaceCommand::Save, ui.ctx());
             }
             if !ui.ctx().text_edit_focused() && !self.show_open_path && !self.extraction.open {
                 for (modifiers, key, action) in [
@@ -1895,6 +1896,10 @@ impl ArchiveWorkspace {
         }
         self.current = None;
         self.edit_pending = false;
+        // A cancelled rename stages nothing, so nothing waits for it.
+        self.rename_in_flight = None;
+        self.select_after_rename = None;
+        self.command_after_rename = None;
         self.revalidating = None;
         self.reverting = None;
         self.blocks_selection = false;
@@ -2986,8 +2991,7 @@ impl ArchiveWorkspace {
                         )
                         .clicked()
                         {
-                            self.show_inspector = true;
-                            self.preview_selected(ui.ctx());
+                            self.dispatch_command(WorkspaceCommand::PreviewSelected, ui.ctx());
                         }
                         if toolbar_icon(
                             ui,
@@ -2998,7 +3002,7 @@ impl ArchiveWorkspace {
                         )
                         .clicked()
                         {
-                            self.delete_selection(ui.ctx());
+                            self.dispatch_command(WorkspaceCommand::DeleteSelected, ui.ctx());
                         }
                         if wide
                             && toolbar_icon(

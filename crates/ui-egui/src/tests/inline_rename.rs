@@ -173,3 +173,111 @@ fn a_right_click_on_another_row_ends_the_edit_by_the_platform_rule() {
         assert!(workspace.take_context_menu().is_some());
     }
 }
+
+/// Cancelling the job that stages the name drops the click or command
+/// that waited for it, so later clicks and jobs behave normally.
+#[cfg(any(target_os = "macos", windows))]
+#[test]
+fn cancelling_the_rename_job_drops_what_waited_for_it() {
+    let fixture = Fixture::new(b"unused.txt");
+    let context = egui::Context::default();
+    let (mut workspace, docs) = editing(&fixture, &context, "manual.txt");
+    workspace.dispatch_command(WorkspaceCommand::DeleteSelected, &context);
+    assert!(workspace.rename_in_flight.is_some());
+    assert!(workspace.command_after_rename.is_some());
+    workspace.dispatch_command(WorkspaceCommand::CancelOperation, &context);
+    assert!(workspace.rename_in_flight.is_none());
+    assert!(workspace.command_after_rename.is_none());
+    finish_job(&mut workspace);
+    click_workspace(
+        &context,
+        &mut workspace,
+        SIZE,
+        docs.center(),
+        egui::PointerButton::Primary,
+        3,
+    );
+    assert_eq!(
+        selected_folder(&workspace),
+        Some("Docs/"),
+        "the click selects"
+    );
+    workspace.dispatch_command(WorkspaceCommand::ViewFlat, &context);
+    finish_job(&mut workspace);
+    native_workspace_frame(&context, &mut workspace, SIZE, 6, vec![]);
+    let document = workspace.document.as_ref().unwrap();
+    assert!(document.edits.removed.is_empty(), "the Delete did not run");
+    assert_eq!(entry_name(&workspace, 0), "notes.txt");
+}
+
+/// Save As from its shortcut stages the typed name first on macOS and
+/// Windows, as the menu command does.
+#[test]
+fn the_save_as_shortcut_stages_the_typed_name_first() {
+    let fixture = Fixture::new(b"unused.txt");
+    let context = egui::Context::default();
+    let (mut workspace, _) = editing(&fixture, &context, "manual.txt");
+    let command_shift = egui::Modifiers::COMMAND | egui::Modifiers::SHIFT;
+    native_workspace_frame_with(
+        &context,
+        &mut workspace,
+        SIZE,
+        3,
+        vec![egui::Event::Key {
+            key: egui::Key::S,
+            physical_key: None,
+            pressed: true,
+            repeat: false,
+            modifiers: command_shift,
+        }],
+        command_shift,
+    );
+    finish_job(&mut workspace);
+    native_workspace_frame(&context, &mut workspace, SIZE, 4, vec![]);
+    finish_job(&mut workspace);
+    assert!(workspace.inline_rename.is_none());
+    let expected = if cfg!(any(target_os = "macos", windows)) {
+        "manual.txt"
+    } else {
+        "notes.txt"
+    };
+    assert_eq!(entry_name(&workspace, 0), expected);
+    // Save As needs staged changes, which Linux's cancelled edit leaves none of.
+    let picker = (expected == "manual.txt").then_some(NativePickerPurpose::SaveAs);
+    assert_eq!(workspace.native_picker_request, picker);
+}
+
+/// A click on a folder inside the one being renamed selects it under the
+/// new name.
+#[cfg(any(target_os = "macos", windows))]
+#[test]
+fn a_click_inside_the_renamed_folder_selects_it_under_the_new_name() {
+    let fixture = Fixture::new(b"unused.txt");
+    let context = egui::Context::default();
+    let mut workspace = moving_workspace(&fixture, &context);
+    workspace.toggle_folder("Docs/".into(), &context);
+    finish_job(&mut workspace);
+    let output = native_workspace_frame(&context, &mut workspace, SIZE, 0, vec![]);
+    let (images, _) = painted_text_rect(&output, "Images").expect("the Images row");
+    workspace.select_row_key(
+        &RowKey::Folder("Docs/".into()),
+        egui::Modifiers::NONE,
+        &context,
+    );
+    workspace.begin_inline_rename(&context);
+    native_workspace_frame(&context, &mut workspace, SIZE, 1, vec![]);
+    workspace.inline_rename.as_mut().expect("the editor").text = "Guides".into();
+    native_workspace_frame(&context, &mut workspace, SIZE, 2, vec![]);
+    click_workspace(
+        &context,
+        &mut workspace,
+        SIZE,
+        images.center(),
+        egui::PointerButton::Primary,
+        3,
+    );
+    finish_job(&mut workspace);
+    native_workspace_frame(&context, &mut workspace, SIZE, 6, vec![]);
+    assert!(workspace.error.is_none(), "{:?}", workspace.error);
+    assert_eq!(selected_folder(&workspace), Some("Guides/Images/"));
+}
