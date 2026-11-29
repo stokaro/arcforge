@@ -1,9 +1,9 @@
 {
   "target": "x86_64-unknown-linux-gnu",
-  "source_commit": "1c7cefcebe35d896ce17c3e060e1c3b0852af976",
-  "github_actions_run": 46252069113,
+  "source_commit": "44fec49bdfe39dbb7276b65ef6445d69aeeeba54",
+  "github_actions_run": 46259871075,
   "source_dirty": false,
-  "capture_run_sha256": "96beec2df1e979329c4afe18c7a58ce7883461099e90b19c0c36739ab9c0f481",
+  "capture_run_sha256": "2950ab9690f57577869f14e4b76b1d4f3c50ba488cfec4360ed4be47a7ecb23e",
   "runtime": {
     "architecture": "x86_64",
     "environment": {
@@ -11,8 +11,8 @@
       "DISPLAY": ":99",
       "GITHUB_ACTIONS": "true",
       "GITHUB_RUN_ATTEMPT": "1",
-      "GITHUB_RUN_ID": "46252069113",
-      "GITHUB_SHA": "1c7cefcebe35d896ce17c3e060e1c3b0852af976",
+      "GITHUB_RUN_ID": "46259871075",
+      "GITHUB_SHA": "44fec49bdfe39dbb7276b65ef6445d69aeeeba54",
       "ImageOS": "ubuntu24",
       "ImageVersion": "20261122.23.1",
       "LIBGL_ALWAYS_SOFTWARE": "1",
@@ -40,7 +40,7 @@
     "profile": "debug",
     "release_bundle": false
   },
-  "binary_sha256": "40b75f8e3ad76b0e79027f2e5b4731f58a9a99a71054106a5228314ad0ef90c3",
+  "binary_sha256": "7015db3ba1d858b9feffec4e192d759fe2253135fa5152230aa90da0bf63f00d",
   "fixture": {
     "file": "workspace-demo.zip",
     "generator": "scripts/generate_ui_fixture.py --images",
@@ -54,11 +54,11 @@
       "file": "06-discard-prompt-native-window.png",
       "scene": "06-discard-prompt",
       "capture_kind": "native window with OS chrome",
-      "metadata_sha256": "6cf66a542a907b385a3e7ac16156db51d6ef8c0a0a2a1127c3ae62b3acb32137",
-      "sha256": "276903873f76e50b3370c0f68d50724fdc4461814a5d915321ea2da76cc4f8f4",
+      "metadata_sha256": "6431d93704e546b21ca4a52d58685de0c4395e1b295f9336381205897b03add3",
+      "sha256": "93c4059fbae9208c811e6fae8f604f709138dcaa52e216e9581d739e18996de6",
       "pixel_dimensions": [
-        560,
-        253
+        453,
+        254
       ],
       "scale": 1.0,
       "theme": "light",
@@ -103,16 +103,17 @@
           825.0
         ]
       },
-      "process_id": 6134,
+      "process_id": 6498,
+      "pixels_per_point": 1.0,
       "native_window": {
         "app_executable": "/home/runner/work/arcforge/arcforge/target/x86_64-unknown-linux-gnu/debug/arcforge",
-        "app_process_id": 6134,
+        "app_process_id": 6498,
         "backend_executable": "/usr/bin/zenity",
         "bounds": {
-          "height": 253,
-          "width": 560,
+          "height": 254,
+          "width": 453,
           "x": 0,
-          "y": 747
+          "y": 746
         },
         "bounds_stable_ms": 400,
         "cancellation": {
@@ -132,23 +133,23 @@
           0,
           0
         ],
-        "frame_window_id": 2097701,
+        "frame_window_id": 4194853,
         "gtk_frame_extents": [],
         "helper": "scripts/capture_linux_dialog.py",
         "native_window_chrome": true,
         "os": "linux",
         "ownership_verified": true,
-        "parent_process_id": 6134,
+        "parent_process_id": 6498,
         "parent_process_verified": true,
         "parent_window_id": 6291459,
         "pixel_dimensions": [
-          560,
-          253
+          453,
+          254
         ],
         "portal_bus_name": null,
-        "process_id": 6172,
+        "process_id": 6540,
         "status": "captured",
-        "title": "ArcForge",
+        "title": "Do you want to save the changes you made to “workspace-demo.zip”?",
         "transient_for_verified": false,
         "window_class": "zenity / zenity",
         "window_id": 8388612,

@@ -1,9 +1,9 @@
 {
   "target": "x86_64-pc-windows-msvc",
-  "source_commit": "1c7cefcebe35d896ce17c3e060e1c3b0852af976",
-  "github_actions_run": 46252069113,
+  "source_commit": "44fec49bdfe39dbb7276b65ef6445d69aeeeba54",
+  "github_actions_run": 46259871075,
   "source_dirty": false,
-  "capture_run_sha256": "8ac68dcdbb2200af7940c0817eccfe4cbabbbe212aab45282ffed0d49d124fc0",
+  "capture_run_sha256": "0730db7fb3463460a141fa6582d7aa60c5fd86e57aff841cc2c4ae09d862a2b0",
   "runtime": {
     "architecture": "x86_64",
     "environment": {
@@ -16,8 +16,8 @@
       "ARCFORGE_CAPTURE_GL_SOURCE_COMMIT": "73f7cfb6d2ec725d1c036c33eba62f420f87818e",
       "GITHUB_ACTIONS": "true",
       "GITHUB_RUN_ATTEMPT": "1",
-      "GITHUB_RUN_ID": "46252069113",
-      "GITHUB_SHA": "1c7cefcebe35d896ce17c3e060e1c3b0852af976",
+      "GITHUB_RUN_ID": "46259871075",
+      "GITHUB_SHA": "44fec49bdfe39dbb7276b65ef6445d69aeeeba54",
       "ImageOS": "win25-vs2026",
       "ImageVersion": "20261123.321.1",
       "RUNNER_ARCH": "X64",
@@ -44,7 +44,7 @@
     "profile": "debug",
     "release_bundle": false
   },
-  "binary_sha256": "2c8fab81489328ccb4fa674f8ce32d101983cc3644b266c9c4e8b6cb136fdabf",
+  "binary_sha256": "7a691cbad78144a2886654639dd784b105ab11283f9d8696fb07492abbd504c2",
   "fixture": {
     "file": "workspace-demo.zip",
     "generator": "scripts/generate_ui_fixture.py --images",
@@ -58,11 +58,11 @@
       "file": "06-discard-prompt-native-window.png",
       "scene": "06-discard-prompt",
       "capture_kind": "native window with OS chrome",
-      "metadata_sha256": "69cdb39964611ff0692b35e1f0daab8858abe1f8704a7605fdc49997a53c6ceb",
-      "sha256": "2570ede23eb9493441c015080a506b73162ee47551bbbaa12c9707c969a40893",
+      "metadata_sha256": "b32fd02e7fdc941b63441f8fbb727910f44eeba65ac8e3ba937395c92e2136dd",
+      "sha256": "3ece3ac06c495ff989f4e217a44b242ef86f8d89015e0e0e36d0d275e3b2f93d",
       "pixel_dimensions": [
-        446,
-        148
+        352,
+        170
       ],
       "scale": 1.0,
       "theme": "light",
@@ -107,25 +107,26 @@
           807.0
         ]
       },
-      "process_id": 4344,
+      "process_id": 1004,
+      "pixels_per_point": 1.0,
       "native_window": {
-        "app_process_id": 4344,
+        "app_process_id": 1004,
         "bounds": {
-          "height": 148,
-          "width": 446,
-          "x": 281,
-          "y": 251
+          "height": 170,
+          "width": 352,
+          "x": 414,
+          "y": 362
         },
         "bounds_api": "DwmGetWindowAttribute(DWMWA_EXTENDED_FRAME_BOUNDS)",
         "button_automation_ids": [
-          "CommandButton_1004",
-          "CommandButton_1008",
-          "CommandButton_1001"
+          "CommandButton_100",
+          "CommandButton_101",
+          "CommandButton_2"
         ],
         "button_ids": [
-          1004,
-          1008,
-          1001
+          100,
+          101,
+          2
         ],
         "button_inspection": "UI Automation (Name, AutomationId, BoundingRectangle)",
         "button_labels": [
@@ -134,7 +135,7 @@
           "Cancel"
         ],
         "cancellation": {
-          "method": "TDM_CLICK_BUTTON (verified custom Cancel button 1001)",
+          "method": "TDM_CLICK_BUTTON (verified system Cancel button 2)",
           "window_closed": true
         },
         "capture_api": "System.Drawing.Graphics.CopyFromScreen (SRCCOPY)",
@@ -157,20 +158,20 @@
         "occlusion_check": "verified-nine-points",
         "os": "windows",
         "ownership_verified": true,
-        "parent_process_id": 4344,
-        "parent_window_id": 196948,
+        "parent_process_id": 1004,
+        "parent_window_id": 196942,
         "pixel_dimensions": [
-          446,
-          148
+          352,
+          170
         ],
         "pixel_source": "interactive desktop",
         "print_window_flags": null,
-        "process_id": 4344,
+        "process_id": 1004,
         "screen_capture_unavailable_reason": null,
         "status": "captured",
         "title": "ArcForge",
         "window_class": "#32770",
-        "window_id": 262472,
+        "window_id": 393372,
         "window_role": "alert"
       }
     }

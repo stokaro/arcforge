@@ -413,6 +413,11 @@ pub struct ReadyPreview {
 }
 
 impl ArchiveWorkspace {
+    /// The document alert that is being asked, for the external observer.
+    pub fn capture_pending_alert(&self) -> Option<super::NativeAlert> {
+        self.transition_alert()
+    }
+
     pub fn capture_filename_preferences(&mut self, path: std::path::PathBuf) {
         self.filename_preferences_path = Some(path);
     }

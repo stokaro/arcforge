@@ -1,0 +1,238 @@
+//! The Linux document alert (#172). rfd also asks with zenity, but cannot
+//! choose the heading or the button order; this module runs zenity itself so
+//! the alert reads like a GNOME alert.
+//!
+//! zenity 4 draws an `AdwMessageDialog`: its title becomes the heading and
+//! window title, the text the body, and each `--extra-button` a response,
+//! left to right in the order given. `--switch` removes Yes and No. A clicked
+//! extra button prints its label; Escape and the close button print nothing.
+//! libadwaita's own save example orders the responses Cancel, Discard, Save,
+//! with the action that keeps the user's work last, so the actions come in
+//! reverse after Cancel. zenity 3 shows the title only in the window frame,
+//! so there the question goes into the body under the caption "ArcForge".
+
+use std::process::{Command, Output, Stdio};
+use std::sync::OnceLock;
+
+use super::lifecycle::{NativeAlert, NativeAlertAnswer, NativeAlertPresenter, answer_on_thread};
+
+const CANCEL: &str = "_Cancel";
+
+/// The arguments for one alert and the labels zenity prints back, with the
+/// index in `NativeAlert::actions` each label stands for (None for Cancel).
+#[derive(Debug, Eq, PartialEq)]
+struct Invocation {
+    arguments: Vec<String>,
+    labels: Vec<(String, Option<usize>)>,
+}
+
+/// Mark `key` as the mnemonic with `_` and keep any literal `_`.
+fn with_mnemonic(label: &str, key: char) -> String {
+    let escaped = label.replace('_', "__");
+    match escaped.find(key) {
+        Some(index) => format!("{}_{}", &escaped[..index], &escaped[index..]),
+        None => escaped,
+    }
+}
+
+/// The major version from `zenity --version`, such as 4 for "4.0.1".
+fn parse_major(version: &str) -> Option<u32> {
+    version.trim().split('.').next()?.parse().ok()
+}
+
+/// zenity 4 or later, read once. An unknown version gets the layout that
+/// reads correctly in both: the question in the body.
+fn heading_from_title() -> bool {
+    static MODERN: OnceLock<bool> = OnceLock::new();
+    *MODERN.get_or_init(|| {
+        Command::new("zenity")
+            .arg("--version")
+            .stdin(Stdio::null())
+            .stderr(Stdio::null())
+            .output()
+            .ok()
+            .filter(|output| output.status.success())
+            .and_then(|output| parse_major(&String::from_utf8_lossy(&output.stdout)))
+            .is_some_and(|major| major >= 4)
+    })
+}
+
+/// The window title zenity gives the alert: the question in zenity 4, where
+/// it is also the heading, and "ArcForge" in older versions.
+pub fn caption(alert: &NativeAlert) -> String {
+    title(alert, heading_from_title())
+}
+
+fn title(alert: &NativeAlert, modern: bool) -> String {
+    if modern {
+        alert.question.clone()
+    } else {
+        "ArcForge".into()
+    }
+}
+
+fn invocation(alert: &NativeAlert, modern: bool) -> Invocation {
+    let mut labels = vec![(CANCEL.to_owned(), None)];
+    labels.extend(
+        alert
+            .actions
+            .iter()
+            .enumerate()
+            .rev()
+            .map(|(index, action)| (with_mnemonic(action.label, action.access_key), Some(index))),
+    );
+    let text = if modern {
+        alert.detail.to_owned()
+    } else {
+        format!("{}\n\n{}", alert.question, alert.detail)
+    };
+    let mut arguments = vec![
+        "--question".to_owned(),
+        "--switch".to_owned(),
+        // The archive name is shown as typed, never as Pango markup.
+        "--no-markup".to_owned(),
+        format!("--title={}", title(alert, modern)),
+        format!("--text={text}"),
+    ];
+    arguments.extend(
+        labels
+            .iter()
+            .map(|(label, _)| format!("--extra-button={label}")),
+    );
+    Invocation { arguments, labels }
+}
+
+/// Map zenity's result to an answer. A label it printed chooses that button;
+/// no label is Escape or the close button. Anything unexpected keeps the
+/// document.
+fn answer(output: &Output, labels: &[(String, Option<usize>)]) -> NativeAlertAnswer {
+    let printed = String::from_utf8_lossy(&output.stdout);
+    let printed = printed.trim_end_matches(['\r', '\n']);
+    if let Some((_, action)) = labels.iter().find(|(label, _)| label == printed) {
+        return action.map_or(NativeAlertAnswer::Cancel, NativeAlertAnswer::Action);
+    }
+    // zenity exits with 1 for a button or Escape and with 255 or -1 when it
+    // could not show the dialog, such as without a display.
+    match output.status.code() {
+        Some(0 | 1) => NativeAlertAnswer::Cancel,
+        code => NativeAlertAnswer::Unavailable(format!(
+            "zenity exited with {code:?}: {}",
+            String::from_utf8_lossy(&output.stderr).trim()
+        )),
+    }
+}
+
+/// Show document alerts with zenity, on a thread of their own.
+pub fn presenter() -> NativeAlertPresenter {
+    Box::new(|alert, _parent| {
+        answer_on_thread(move || {
+            let invocation = invocation(&alert, heading_from_title());
+            match Command::new("zenity")
+                .args(&invocation.arguments)
+                .stdin(Stdio::null())
+                .output()
+            {
+                Ok(output) => answer(&output, &invocation.labels),
+                Err(error) => {
+                    NativeAlertAnswer::Unavailable(format!("could not run zenity: {error}"))
+                }
+            }
+        })
+    })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::lifecycle::Prompt;
+
+    fn output(code: i32, stdout: &str) -> Output {
+        #[cfg(unix)]
+        let status = std::os::unix::process::ExitStatusExt::from_raw(code << 8);
+        #[cfg(windows)]
+        let status = std::os::windows::process::ExitStatusExt::from_raw(code as u32);
+        Output {
+            status,
+            stdout: stdout.as_bytes().to_vec(),
+            stderr: b"cannot open display".to_vec(),
+        }
+    }
+
+    #[test]
+    fn the_save_alert_puts_save_last_and_asks_the_question_as_heading() {
+        let alert = Prompt::SaveChanges.native_alert("a_b.zip");
+        let modern = invocation(&alert, true);
+        assert_eq!(
+            modern.arguments,
+            [
+                "--question",
+                "--switch",
+                "--no-markup",
+                "--title=Do you want to save the changes you made to “a_b.zip”?",
+                "--text=Your changes will be lost if you don't save them.",
+                "--extra-button=_Cancel",
+                "--extra-button=Do_n't Save",
+                "--extra-button=_Save",
+            ]
+        );
+        let classic = invocation(&alert, false);
+        assert!(classic.arguments.contains(&"--title=ArcForge".to_owned()));
+        assert!(classic.arguments.contains(
+            &"--text=Do you want to save the changes you made to “a_b.zip”?\n\nYour changes will be lost if you don't save them."
+                .to_owned()
+        ));
+    }
+
+    #[test]
+    fn printed_labels_choose_their_action_and_silence_cancels() {
+        let alert = Prompt::SaveChanges.native_alert("report.zip");
+        let labels = invocation(&alert, true).labels;
+        assert_eq!(
+            answer(&output(1, "_Save\n"), &labels),
+            NativeAlertAnswer::Action(0)
+        );
+        assert_eq!(
+            answer(&output(1, "Do_n't Save\n"), &labels),
+            NativeAlertAnswer::Action(1)
+        );
+        assert_eq!(
+            answer(&output(1, "_Cancel\n"), &labels),
+            NativeAlertAnswer::Cancel
+        );
+        assert_eq!(answer(&output(1, ""), &labels), NativeAlertAnswer::Cancel);
+        assert_eq!(
+            answer(&output(1, "Something else\n"), &labels),
+            NativeAlertAnswer::Cancel
+        );
+        assert!(matches!(
+            answer(&output(255, ""), &labels),
+            NativeAlertAnswer::Unavailable(reason) if reason.contains("cannot open display")
+        ));
+    }
+
+    #[test]
+    fn a_discard_alert_has_cancel_then_discard() {
+        let alert = Prompt::Discard {
+            source_changed: true,
+        }
+        .native_alert("report.zip");
+        let labels = invocation(&alert, true).labels;
+        assert_eq!(
+            labels,
+            [
+                ("_Cancel".to_owned(), None),
+                ("_Discard Changes".to_owned(), Some(0))
+            ]
+        );
+    }
+
+    #[test]
+    fn mnemonics_escape_underscores_and_versions_parse() {
+        assert_eq!(with_mnemonic("Save", 'S'), "_Save");
+        assert_eq!(with_mnemonic("a_b", 'b'), "a___b");
+        assert_eq!(with_mnemonic("Revert", 'x'), "Revert");
+        assert_eq!(parse_major("4.0.1\n"), Some(4));
+        assert_eq!(parse_major("3.44.0"), Some(3));
+        assert_eq!(parse_major(""), None);
+    }
+}

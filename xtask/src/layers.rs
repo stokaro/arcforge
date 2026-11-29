@@ -29,7 +29,10 @@ struct Graph {
 fn layer(name: &str) -> Option<u8> {
     match name {
         "arcforge-core" => Some(0),
-        "arcforge-ui-egui" | "arcforge-platform-macos" | "arcforge-cli" => Some(1),
+        "arcforge-ui-egui"
+        | "arcforge-platform-macos"
+        | "arcforge-platform-windows"
+        | "arcforge-cli" => Some(1),
         "arcforge" => Some(2),
         "xtask" => Some(3),
         _ => None,
@@ -45,7 +48,10 @@ fn is_ui(name: &str) -> bool {
         || name.starts_with("egui_")
         || matches!(
             name,
-            "arcforge-ui-egui" | "arcforge-platform-macos" | "objc2-app-kit"
+            "arcforge-ui-egui"
+                | "arcforge-platform-macos"
+                | "arcforge-platform-windows"
+                | "objc2-app-kit"
         )
 }
 

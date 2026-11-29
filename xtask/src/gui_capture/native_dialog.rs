@@ -130,7 +130,7 @@ fn validate_request<'a>(value: &'a Value, scene: &str, app_pid: u32) -> Result<&
         || !value["pixel_dimensions"].is_null()
         || request["observation"] != "external"
         || request["expected_title"].as_str() != title
-        || (alert && title != Some("ArcForge"))
+        || (alert && title.is_none_or(|title| !alert_title(value, title)))
         || title.is_none()
     {
         return Err("native dialog capture lacks a matching application request".into());
@@ -143,6 +143,16 @@ fn validate_request<'a>(value: &'a Value, scene: &str, app_pid: u32) -> Result<&
         validate_listing_state(value, false)?;
     }
     Ok(title.expect("bounded title validated"))
+}
+
+/// Windows captions the task dialog "ArcForge". zenity 4 makes the question
+/// its heading and window title; older zenity versions use "ArcForge".
+fn alert_title(value: &Value, title: &str) -> bool {
+    title == "ArcForge"
+        || (cfg!(target_os = "linux")
+            && value["archive_name"].as_str().is_some_and(|name| {
+                title == format!("Do you want to save the changes you made to “{name}”?")
+            }))
 }
 
 fn validate_report(
@@ -194,7 +204,7 @@ fn validate_report(
                 && (role != "alert"
                     || (value["dialog_backend"] == "TaskDialogIndirect"
                         && value["button_labels"] == json!(["Save", "Don't Save", "Cancel"])
-                        && value["button_ids"] == json!([1004, 1008, 1001]))) =>
+                        && value["button_ids"] == json!([100, 101, 2]))) =>
         {
             Ok(())
         }
@@ -216,6 +226,27 @@ fn validate_report(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn alert_titles_are_arcforge_or_on_linux_the_question() {
+        let value = json!({"archive_name": "workspace-demo.zip"});
+        assert!(alert_title(&value, "ArcForge"));
+        assert_eq!(
+            alert_title(
+                &value,
+                "Do you want to save the changes you made to “workspace-demo.zip”?"
+            ),
+            cfg!(target_os = "linux")
+        );
+        assert!(!alert_title(
+            &value,
+            "Do you want to save the changes you made to “other.zip”?"
+        ));
+        assert!(!alert_title(
+            &json!({}),
+            "Do you want to save the changes you made to “”?"
+        ));
+    }
 
     fn report(os: &str) -> Value {
         json!({
@@ -295,7 +326,7 @@ mod tests {
                 "zenity"
             });
             alert["button_labels"] = json!(["Save", "Don't Save", "Cancel"]);
-            alert["button_ids"] = json!([1004, 1008, 1001]);
+            alert["button_ids"] = json!([100, 101, 2]);
             alert["parent_process_verified"] = json!(true);
             alert["transient_for_verified"] = json!(false);
             let validate =

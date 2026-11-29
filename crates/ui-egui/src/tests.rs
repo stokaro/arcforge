@@ -4925,3 +4925,142 @@ mod drag_targets;
 mod extraction_sheet;
 mod native_paths;
 mod staged_changes;
+
+/// A parent without native handles, as in a headless test.
+struct NoNativeParent;
+
+impl HasWindowHandle for NoNativeParent {
+    fn window_handle(
+        &self,
+    ) -> Result<raw_window_handle::WindowHandle<'_>, raw_window_handle::HandleError> {
+        Err(raw_window_handle::HandleError::NotSupported)
+    }
+}
+
+impl HasDisplayHandle for NoNativeParent {
+    fn display_handle(
+        &self,
+    ) -> Result<raw_window_handle::DisplayHandle<'_>, raw_window_handle::HandleError> {
+        Err(raw_window_handle::HandleError::NotSupported)
+    }
+}
+
+/// A workspace with a staged rename whose alerts go to a presenter that
+/// records each request and gives `answer`.
+fn workspace_with_native_alerts(
+    fixture: &Fixture,
+    context: &egui::Context,
+    answer: NativeAlertAnswer,
+) -> (
+    ArchiveWorkspace,
+    std::sync::Arc<std::sync::Mutex<Vec<NativeAlert>>>,
+) {
+    let mut workspace = moving_workspace(fixture, context);
+    workspace.edit(
+        super::edits::EditAction::Rename {
+            key: RowKey::Entry(0),
+            name: "memo.txt".into(),
+        },
+        context,
+    );
+    finish_job(&mut workspace);
+    let asked = std::sync::Arc::new(std::sync::Mutex::new(Vec::new()));
+    let recorder = asked.clone();
+    workspace.set_native_alerts(Box::new(move |alert, parent| {
+        assert!(parent.is_none(), "a headless test has no window handle");
+        recorder.lock().unwrap().push(alert);
+        Box::pin(std::future::ready(answer.clone()))
+    }));
+    (workspace, asked)
+}
+
+#[test]
+fn a_native_alert_asks_the_save_question_and_dont_save_closes() {
+    let fixture = Fixture::new(b"unused.txt");
+    let context = egui::Context::default();
+    let (mut workspace, asked) =
+        workspace_with_native_alerts(&fixture, &context, NativeAlertAnswer::Action(1));
+    workspace.close(&context);
+    workspace.service_native_picker(&NoNativeParent, &context);
+    let asked = asked.lock().unwrap();
+    assert_eq!(asked.len(), 1);
+    let alert = &asked[0];
+    assert!(
+        alert
+            .question
+            .starts_with("Do you want to save the changes"),
+        "{}",
+        alert.question
+    );
+    assert_eq!(
+        alert.detail,
+        "Your changes will be lost if you don't save them."
+    );
+    assert_eq!(
+        alert
+            .actions
+            .iter()
+            .map(|action| (action.label, action.access_key))
+            .collect::<Vec<_>>(),
+        [("Save", 'S'), ("Don't Save", 'n')]
+    );
+    assert!(!alert.loses_data, "a save prompt has no warning icon");
+    assert!(
+        workspace.document.is_none(),
+        "Don't Save closed the archive"
+    );
+}
+
+#[test]
+fn a_cancelled_or_unavailable_native_alert_keeps_the_document() {
+    for answer in [
+        NativeAlertAnswer::Cancel,
+        NativeAlertAnswer::Action(7),
+        NativeAlertAnswer::Unavailable("TaskDialogIndirect failed".into()),
+    ] {
+        let fixture = Fixture::new(b"unused.txt");
+        let context = egui::Context::default();
+        let (mut workspace, _) = workspace_with_native_alerts(&fixture, &context, answer.clone());
+        workspace.close(&context);
+        workspace.service_native_picker(&NoNativeParent, &context);
+        assert!(workspace.document.is_some(), "{answer:?}");
+        assert!(workspace.toolbar_state().dirty, "{answer:?}");
+        assert!(workspace.transition.is_none(), "{answer:?}");
+        assert_eq!(
+            workspace
+                .error
+                .as_deref()
+                .is_some_and(|error| error.contains("could not ask")),
+            matches!(answer, NativeAlertAnswer::Unavailable(_)),
+            "{answer:?}: {:?}",
+            workspace.error
+        );
+    }
+}
+
+#[test]
+fn discard_and_revert_alerts_warn_and_name_their_action() {
+    let discard = Prompt::Discard {
+        source_changed: false,
+    }
+    .native_alert("report.zip");
+    assert!(discard.loses_data);
+    assert_eq!(discard.actions.len(), 1);
+    assert_eq!(discard.actions[0].label, "Discard Changes");
+    let revert = Prompt::Revert {
+        source_changed: true,
+    };
+    assert_eq!(revert.native_alert("report.zip").actions[0].label, "Revert");
+    assert_eq!(
+        revert.decide_native(&NativeAlertAnswer::Action(0)),
+        Decision::Proceed
+    );
+    assert_eq!(
+        revert.decide_native(&NativeAlertAnswer::Action(1)),
+        Decision::Cancel
+    );
+    assert_eq!(
+        Prompt::SaveChanges.decide_native(&NativeAlertAnswer::Action(0)),
+        Decision::Save
+    );
+}
