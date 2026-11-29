@@ -1,6 +1,8 @@
 # ZIP filename workflow delivery verification
 
-Delivery: [PR #131](https://github.com/stokaro/arcforge/pull/131) for #22, #23, #25, #74 and #75. The [acceptance manifest](../filename-workflow-verification.md) maps every original #7 fixture row to a named test and an explicit provider/platform limitation.
+Delivery: [PR #131](https://github.com/stokaro/arcforge/pull/131), merged as [847ecc46](https://github.com/stokaro/arcforge/commit/847ecc465ad35e2b89f75bd650c964d01e97928b), for #22, #23, #25, #74 and #75. The [acceptance manifest](../filename-workflow-verification.md) maps every original #7 fixture row to a named test and an explicit provider/platform limitation.
+
+This record describes the PR #131 implementation and its pinned capture snapshot. The results and remaining scope below are historical; they do not validate later `main` revisions.
 
 ## Verified source and gates
 
@@ -25,7 +27,9 @@ All native release targets ran `cargo xtask check --target TARGET` with Rust 1.1
 | Native aarch64-unknown-linux-gnu | [Success](https://github.com/stokaro/arcforge/actions/runs/46199105830/job/141147226157) |
 | Complete release bundle set | [Success](https://github.com/stokaro/arcforge/actions/runs/46199105830/job/141148408667) |
 
-The subsequent evidence-publication commit contains original captures, verification documentation and removal of the temporary read-only artifact-transfer jobs. Production application, core, CLI, native shell, capture helpers, dependencies and toolchain remain the captured source. A subsequent test-only correction removes value interpolation from the profile-privacy assertion's failure diagnostic; its denylist and privacy conditions are unchanged. Final publication-head CI is linked from the PR; the immutable run above is the source of this gallery.
+PR #131 subsequently committed the original JSON evidence and verification documentation and removed the temporary read-only artifact-transfer jobs. Its production application, core, CLI, native shell, capture helpers, dependencies and toolchain matched the captured source. A test-only correction removed value interpolation from the profile-privacy assertion's failure diagnostic; its denylist and privacy conditions were unchanged. [PR #132](https://github.com/stokaro/arcforge/pull/132), merged as [ab592701](https://github.com/stokaro/arcforge/commit/ab592701ba2c82adf6516c169c842df655b04db3), later published the 30 original PNGs. This documentation update reconciles their gallery and publication metadata; the immutable run above remains the source of the images.
+
+PR #131's final head [6114e6f5](https://github.com/stokaro/arcforge/tree/6114e6f5bf8b2eaf67421c50b78ad159a2bea6f3) passed all **14 checks**: [10 CI jobs](https://github.com/stokaro/arcforge/actions/runs/46206302599), [three CodeQL analyses](https://github.com/stokaro/arcforge/actions/runs/46206298276) and the separate [aggregate CodeQL check](https://github.com/stokaro/arcforge/runs/141169787559), which reported **No new alerts** and zero annotations. These are the implementation PR's results, not CI results for the later publication or documentation updates.
 
 ## Archive and independent-reader checks
 
@@ -53,8 +57,8 @@ This sequence does not automate typing into the native Save dialog and clicking 
 
 ## Aggregate CodeQL result
 
-Successful analysis jobs only establish that results were produced and uploaded. The separate aggregate CodeQL check reported `Cleartext logging of sensitive information` in the profile-privacy test: its panic message included the current synthetic denylist value. The diagnostic is now constant, while every denylist entry and condition remains checked. No production credential or profile contents were logged by this test, and the finding was not suppressed or dismissed. Final verification must include the aggregate `CodeQL` check, not only the three `Analyze` jobs; the PR links that result for its final head.
+Successful analysis jobs only establish that results were produced and uploaded. The separate aggregate CodeQL check reported `Cleartext logging of sensitive information` in the profile-privacy test: its panic message included the current synthetic denylist value. The diagnostic is now constant, while every denylist entry and condition remains checked. No production credential or profile contents were logged by this test, and the finding was not suppressed or dismissed. The final [aggregate `CodeQL` check](https://github.com/stokaro/arcforge/runs/141169787559) passed with **No new alerts** and zero annotations; it is included in the historical 14-check result above.
 
-## Remaining scope
+## Remaining scope at PR #131
 
 Writing remains limited to the documented classic-ZIP, unencrypted Stored/Deflate and supported-extra-field subset. ZIP64 writing, encryption, unknown write fields, in-place save and general add/move/payload-replacement/standalone comment-edit workflows remain separate work (#32/#33 and their provider prerequisites). Shared Preserve/UTF8 primitives are tested for those future consumers; their final integrated workflows are not claimed. Existing headless whole-archive Test satisfies the CLI acceptance slice; desktop #45 remains separate. Profiles bind metadata identity, not payload authenticity. The parent filename and editing epics remain open for their remaining integrated requirements.

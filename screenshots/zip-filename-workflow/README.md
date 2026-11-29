@@ -1,12 +1,12 @@
 # Reviewed ZIP filename decisions and UTF-8 copies
 
-Original ArcForge captures for [PR #131](https://github.com/stokaro/arcforge/pull/131), covering issues #22, #23, #25, #74 and #75. All **30 original PNGs retained in the linked CI artifacts** (ten each on macOS 26, Windows x64 and Linux x64) were inspected at their original dimensions. They are unmodified output from the running native application and operating-system capture helpers.
+Original ArcForge captures for [PR #131](https://github.com/stokaro/arcforge/pull/131), covering issues #22, #23, #25, #74 and #75. All **30 original PNGs committed in this gallery** (ten each on macOS 26, Windows x64 and Linux x64) were inspected at their original dimensions. They are unmodified output from the running native application and operating-system capture helpers.
 
-Captured PR head: [e9b61ba](https://github.com/stokaro/arcforge/tree/e9b61badba1c9036b2064488347598c547dce09f). The actual CI checkout is [6e69982](https://github.com/stokaro/arcforge/commit/6e69982159b884d4f5245df5a0e4ab033018809a), whose tree `1e96a651acef153eb28bbf723606a70181a9c0fb` is identical to that head. [CI run 46199105830](https://github.com/stokaro/arcforge/actions/runs/46199105830), attempt 1, completed successfully. Every manifest records clean source and unchanged executable hashes before/after capture. This gallery's publication adds evidence/documentation and removes temporary read-only evidence-transfer jobs; it does not change the captured application or capture-driver source.
+Captured PR head: [e9b61ba](https://github.com/stokaro/arcforge/tree/e9b61badba1c9036b2064488347598c547dce09f). The actual CI checkout is [6e69982](https://github.com/stokaro/arcforge/commit/6e69982159b884d4f5245df5a0e4ab033018809a), whose tree `1e96a651acef153eb28bbf723606a70181a9c0fb` is identical to that head. [CI run 46199105830](https://github.com/stokaro/arcforge/actions/runs/46199105830), attempt 1, completed successfully. Every manifest records clean source and unchanged executable hashes before/after capture. PR #131 delivered the implementation and original JSON evidence and removed the temporary read-only evidence-transfer jobs. [PR #132](https://github.com/stokaro/arcforge/pull/132), merged as [ab592701](https://github.com/stokaro/arcforge/commit/ab592701ba2c82adf6516c169c842df655b04db3), published the 30 original PNGs. This documentation update reconciles the gallery and publication metadata. The images record the pinned PR #131 capture snapshot; they do not establish the appearance or behavior of later `main` revisions.
 
 The [verification matrix](verification-matrix.json) records all seven native variants, original file hashes, build commands, fixture, runtime and artifact provenance. Original scene JSON and `capture-run.json` are retained for each variant. The original manifests also reference earlier scenes 01–18 kept in their linked CI artifacts; those files are outside this gallery's selected subset.
 
-## Image publication status
+## Committed image evidence
 
 The 30 representative PNGs (scenes 19–28 on macOS 26 ARM64, Windows x64 and Linux x64) are committed beside their original scene JSON. They were downloaded again from the linked CI artifacts, and each file's SHA-256, byte length and PNG IHDR dimensions were checked against the [verification matrix](verification-matrix.json) before publication. The bytes are unmodified: no image was generated, composited, cropped or re-encoded. The other four native variants keep metadata only; their PNGs remain in the linked CI artifacts.
 
@@ -16,19 +16,25 @@ Scene 26 opens and captures the operating system's Save As panel and verifies it
 
 ### macOS 26 ARM64
 
-![Actual macOS 26 ARM64 Save As panel](macos-26-aarch64-apple-darwin/26-filename-conversion-save-panel-native-window.png)\n\n[Original CI artifact](https://github.com/stokaro/arcforge/actions/runs/46199105830/artifacts/15285116070)
+![Actual macOS 26 ARM64 Save As panel](macos-26-aarch64-apple-darwin/26-filename-conversion-save-panel-native-window.png)
+
+[Original CI artifact](https://github.com/stokaro/arcforge/actions/runs/46199105830/artifacts/15285116070)
 
 1280 × 884 pixels; `/usr/sbin/screencapture -x -o -l`. Original PNG SHA-256: `dd613c88902a387988ac7eda03c83423db9c14c3671e5e3c0d142af29dfc3404`. See the [original capture manifest](macos-26-aarch64-apple-darwin/capture-run.json) for ownership, bounds and cancellation.
 
 ### Windows x64
 
-![Actual Windows x64 Save As panel](x86_64-pc-windows-msvc/26-filename-conversion-save-panel-native-window.png)\n\n[Original CI artifact](https://github.com/stokaro/arcforge/actions/runs/46199105830/artifacts/15285505975)
+![Actual Windows x64 Save As panel](x86_64-pc-windows-msvc/26-filename-conversion-save-panel-native-window.png)
+
+[Original CI artifact](https://github.com/stokaro/arcforge/actions/runs/46199105830/artifacts/15285505975)
 
 611 × 473 pixels; `System.Drawing.Graphics.CopyFromScreen (SRCCOPY)`; desktop-copy. Original PNG SHA-256: `ffe94e01e68f146226895783645c263b80a61a7db142b1a0f68cdceb9993fc8b`. See the [original capture manifest](x86_64-pc-windows-msvc/capture-run.json) for ownership, bounds and cancellation.
 
 ### Linux x64
 
-![Actual Linux x64 Save As panel](x86_64-unknown-linux-gnu/26-filename-conversion-save-panel-native-window.png)\n\n[Original CI artifact](https://github.com/stokaro/arcforge/actions/runs/46199105830/artifacts/15284504359)
+![Actual Linux x64 Save As panel](x86_64-unknown-linux-gnu/26-filename-conversion-save-panel-native-window.png)
+
+[Original CI artifact](https://github.com/stokaro/arcforge/actions/runs/46199105830/artifacts/15284504359)
 
 1098 × 847 pixels; `X11 XGetImage of visible Openbox frame bounds; Pillow PNG encoding`. Original PNG SHA-256: `a339f17cc5d243fc50466f22c873b5fcb7f129528c0a5a369cdd181f8e0a955e`. See the [original capture manifest](x86_64-unknown-linux-gnu/capture-run.json) for ownership, bounds and cancellation.
 
