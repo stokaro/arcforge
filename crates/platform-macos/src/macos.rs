@@ -887,6 +887,13 @@ impl NativeShell {
             self.window.setTitle(&NSString::from_str(&state.title));
         }
         self.window.setDocumentEdited(state.dirty);
+        // Document apps show "Edited" under the document name in a unified
+        // title bar while changes are unsaved, next to the dot in the close
+        // button.
+        let subtitle = if state.dirty { "Edited" } else { "" };
+        if self.window.subtitle().to_string() != subtitle {
+            self.window.setSubtitle(&NSString::from_str(subtitle));
+        }
         for item in self.toolbar.items() {
             update_toolbar_item(&item, state);
         }
@@ -1126,6 +1133,7 @@ impl Drop for NativeShell {
         {
             self.window.setToolbar(self.previous_toolbar.as_deref());
             self.window.setToolbarStyle(self.previous_toolbar_style);
+            self.window.setSubtitle(&NSString::from_str(""));
             self.window
                 .setTitleVisibility(self.previous_title_visibility);
             self.window

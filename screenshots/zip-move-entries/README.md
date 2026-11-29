@@ -58,4 +58,6 @@ capture.
 
 Run `cargo xtask gui-capture --directory target/native-gui/move` in a
 [supported desktop session](../../docs/native-captures.md) to repeat the
-capture. Scenes 32 and 33 of the full sequence produce these images.
+capture. Scenes 32 and 33 of the full sequence produce these images. Since
+#154 the folder opens under the held drag before scene 32 is captured; the
+[drag targets gallery](../zip-drag-targets/README.md) has those images.

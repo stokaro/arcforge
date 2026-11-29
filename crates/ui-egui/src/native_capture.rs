@@ -220,6 +220,10 @@ pub struct ReadyMove {
     pub dragged: usize,
     /// The folder showing drop feedback while dragging.
     pub drop_target: Option<String>,
+    /// Whether that folder has opened under the held drag.
+    pub drop_target_expanded: bool,
+    /// The rows inside the destination outline.
+    pub drop_group: Vec<String>,
     /// The moved entry's new path once the move is staged.
     pub moved_entry: Option<String>,
     pub pending_renames: usize,
@@ -1293,8 +1297,9 @@ impl ArchiveWorkspace {
         })))
     }
 
-    /// Scene 32 waits for a real pointer drag of `MOVED_ENTRY` that hovers
-    /// `MOVE_TARGET`; the harness sends the pointer events. Scene 33 waits for
+    /// Scene 32 waits for a real pointer drag of `MOVED_ENTRY` that rests on
+    /// the collapsed `MOVE_TARGET` until it springs open, with the folder and
+    /// its rows outlined; the harness sends the pointer events. Scene 33 waits for
     /// the staged move after the harness releases the button, then shows the
     /// moved entry selected inside its new folder.
     fn prepare_move_capture(
@@ -1316,6 +1321,7 @@ impl ArchiveWorkspace {
             return Err("move capture expected the demo fixture".into());
         }
         let moved = format!("{MOVE_TARGET}/{MOVED_ENTRY}");
+        let target_folder = format!("{MOVE_TARGET}/");
         let (dragged, drop_target, moved_entry) = if scene == Scene::MoveDrag {
             // The comment scene leaves a draft; start from the stored comment.
             if self.comment_draft.take().is_some() {
@@ -1330,6 +1336,17 @@ impl ArchiveWorkspace {
                 return Ok(None);
             };
             if self.capture_drop_target.as_deref() != Some(MOVE_TARGET) {
+                return Ok(None);
+            }
+            // The folder opens after the spring-loading delay; until then
+            // only its row is outlined.
+            if !self.expanded_folders.contains(&target_folder)
+                || !self
+                    .capture_drop_group
+                    .iter()
+                    .any(|row| row.starts_with(&target_folder) && *row != target_folder)
+            {
+                context.request_repaint();
                 return Ok(None);
             }
             (payload.len(), self.capture_drop_target.clone(), None)
@@ -1368,6 +1385,13 @@ impl ArchiveWorkspace {
             snapshot_id: document.snapshot.id.clone(),
             archive_name: super::archive_label(document.snapshot.path()),
             dragged,
+            drop_target_expanded: drop_target.is_some()
+                && self.expanded_folders.contains(&target_folder),
+            drop_group: if drop_target.is_some() {
+                self.capture_drop_group.clone()
+            } else {
+                Vec::new()
+            },
             drop_target,
             moved_entry,
             pending_renames: document.renamed_count,
