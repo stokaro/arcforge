@@ -334,7 +334,6 @@ pub(crate) struct AlertSheetInfo {
     pub parent_window_id: u32,
 }
 
-#[cfg(target_os = "macos")]
 /// The context menu as AppKit items.
 #[cfg(target_os = "macos")]
 fn mac_menu(entries: &[arcforge_ui_egui::MenuEntry]) -> Vec<arcforge_platform_macos::MenuItem> {
@@ -385,6 +384,7 @@ fn windows_menu(
 
 /// The workspace command for a menu or toolbar intent; None for intents the
 /// shell handles itself.
+#[cfg(target_os = "macos")]
 fn workspace_command(
     command: arcforge_platform_macos::Command,
 ) -> Option<arcforge_ui_egui::WorkspaceCommand> {
