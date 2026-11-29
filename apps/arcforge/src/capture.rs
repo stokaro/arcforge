@@ -757,6 +757,23 @@ fn scene_metadata(
             value["workspace_status"] = json!(created.status);
             value["workspace_error"] = json!(created.error);
         }
+        ReadyScene::Extraction(extraction) => {
+            value["archive_open"] = json!(true);
+            value["snapshot_id"] = json!(extraction.snapshot_id);
+            value["archive_name"] = json!(extraction.archive_name);
+            value["selected_folders"] = json!(extraction.selected_folders);
+            value["extraction_placement"] = json!(extraction.placement);
+            value["extraction_destination"] = json!(extraction.destination);
+            value["extraction_top_level"] = json!(extraction.top_level);
+            value["extraction_files"] = json!(extraction.files);
+            value["extraction_folders"] = json!(extraction.folders);
+            value["extraction_state"] = json!(extraction.state);
+            value["extraction_conflicts"] = json!(extraction.conflicts);
+            value["extraction_chosen"] = json!(extraction.chosen);
+            value["extraction_nothing_written"] = json!(extraction.nothing_written);
+            value["workspace_status"] = json!(extraction.status);
+            value["workspace_error"] = json!(extraction.error);
+        }
         ReadyScene::Empty => {
             value["archive_open"] = json!(false);
             value["native_picker_pending"] = json!(false);

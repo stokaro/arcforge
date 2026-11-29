@@ -63,6 +63,8 @@ pub enum Scene {
     MoveDrag,
     MovedEntries,
     NewFolder,
+    ExtractOptions,
+    ExtractConflicts,
     Empty,
     #[cfg(target_os = "macos")]
     OpenPanel,
@@ -104,6 +106,8 @@ impl Scene {
         Self::MoveDrag,
         Self::MovedEntries,
         Self::NewFolder,
+        Self::ExtractOptions,
+        Self::ExtractConflicts,
         Self::Empty,
         #[cfg(target_os = "macos")]
         Self::OpenPanel,
@@ -145,6 +149,8 @@ impl Scene {
             Self::MoveDrag => "32-move-drag",
             Self::MovedEntries => "33-moved-entries",
             Self::NewFolder => "34-new-folder",
+            Self::ExtractOptions => "35-extract-options",
+            Self::ExtractConflicts => "36-extract-conflicts",
             Self::Empty => "03-empty-window",
             #[cfg(target_os = "macos")]
             Self::OpenPanel => "04-open-panel",
@@ -190,6 +196,7 @@ pub enum ReadyScene {
     Comment(ReadyComment),
     Move(ReadyMove),
     NewFolder(ReadyNewFolder),
+    Extraction(ReadyExtraction),
     Listing {
         snapshot_id: String,
         scope: ListingScope,
@@ -232,6 +239,32 @@ pub struct ReadyNewFolder {
     pub new_folders: usize,
     pub pending_renames: usize,
     pub dirty: bool,
+    pub status: String,
+    pub error: Option<String>,
+}
+
+/// The extraction sheet for an existing folder, with its options or with the
+/// list of items that need a choice.
+#[derive(Clone, Debug, Eq, PartialEq)]
+pub struct ReadyExtraction {
+    pub snapshot_id: String,
+    pub archive_name: String,
+    pub selected_folders: Vec<String>,
+    /// `existing_directory` or `new_directory`.
+    pub placement: &'static str,
+    /// The last component of the chosen folder.
+    pub destination: String,
+    pub top_level: Option<String>,
+    pub files: &'static str,
+    pub folders: &'static str,
+    /// `editing` for the options, `conflicts` for the list.
+    pub state: &'static str,
+    /// The blocked output paths, sorted.
+    pub conflicts: Vec<String>,
+    /// `PATH=CHOICE` for each row with a choice, sorted.
+    pub chosen: Vec<String>,
+    /// The chosen folder still holds exactly what the capture put there.
+    pub nothing_written: bool,
     pub status: String,
     pub error: Option<String>,
 }
@@ -448,6 +481,9 @@ impl ArchiveWorkspace {
                 return self.prepare_move_capture(scene, context);
             }
             Scene::NewFolder => return self.prepare_new_folder_capture(context),
+            Scene::ExtractOptions | Scene::ExtractConflicts => {
+                return self.prepare_extraction_capture(scene, context);
+            }
             Scene::Cp850Fallback => {
                 return self.prepare_cp850_capture(
                     context,
@@ -1411,6 +1447,128 @@ impl ArchiveWorkspace {
         })))
     }
 
+    /// Scenes 35 and 36 continue from New Folder. Scene 35 ends the name
+    /// editor, selects `MOVE_TARGET` and opens the extraction sheet for a
+    /// folder next to the fixture that already holds two of its files, so the
+    /// sheet proposes extracting directly into it. Scene 36 starts the
+    /// extraction, which stops at those files and lists them, and chooses
+    /// Keep Both for one of them. Nothing is written in either scene.
+    fn prepare_extraction_capture(
+        &mut self,
+        scene: Scene,
+        context: &egui::Context,
+    ) -> Result<Option<ReadyScene>, String> {
+        use super::{ExtractionScope, ExtractionState};
+        if let Some(error) = &self.error {
+            return Err(format!("{}: {error}", scene.name()));
+        }
+        if self.current.is_some() || self.transition.is_some() {
+            return Ok(None);
+        }
+        let document = self
+            .document
+            .clone()
+            .ok_or("extraction capture lost its archive")?;
+        let folder = extraction_capture_folder(document.source.path())?;
+        if scene == Scene::ExtractOptions {
+            if !self.extraction.open {
+                if self.inline_rename.take().is_some() {
+                    super::rename::release_editor_focus(context);
+                    return Ok(None);
+                }
+                let parent = format!("{MOVE_TARGET}/");
+                if self.selected_folders.iter().ne([&parent]) || !self.selected_entries.is_empty() {
+                    let key = super::RowKey::Folder(parent.clone());
+                    let index = self
+                        .rows
+                        .iter()
+                        .position(|row| super::row_key(&document, *row) == key)
+                        .ok_or("extraction capture cannot find the Documents row")?;
+                    self.select_row(index, egui::Modifiers::NONE);
+                    return Ok(None);
+                }
+                self.review_extraction_parent(ExtractionScope::Selected, folder, false);
+                return Ok(None);
+            }
+            if !matches!(self.extraction.state, ExtractionState::Editing) {
+                return Err("extraction capture: the sheet left its options".into());
+            }
+        } else {
+            match &mut self.extraction.state {
+                ExtractionState::Editing if !self.extraction.recheck => {
+                    self.start_extraction(context);
+                    return Ok(None);
+                }
+                ExtractionState::Editing | ExtractionState::Running { .. } => return Ok(None),
+                ExtractionState::Conflicts(conflicts) if !conflicts.has_choices() => {
+                    let moved = format!("{MOVE_TARGET}/{MOVED_ENTRY}");
+                    let row = (0..conflicts.rows.len())
+                        .find(|row| conflicts.item(*row).path == moved)
+                        .ok_or("extraction capture: README.txt is not listed")?;
+                    conflicts.set(row, arcforge_core::archive::ConflictChoice::KeepBoth);
+                    return Ok(None);
+                }
+                ExtractionState::Conflicts(_) => {}
+                ExtractionState::Finished(_) | ExtractionState::Interrupted(_) => {
+                    return Err("extraction capture finished instead of listing conflicts".into());
+                }
+            }
+        }
+        // Wait until the sheet has faded in; a frame during the fade shows
+        // the table through it.
+        let sheet = egui::Id::unique("extraction_sheet");
+        let visible_since =
+            egui::AreaState::load(context, sheet).and_then(|area| area.last_became_visible_at);
+        let now = context.input(|input| input.time);
+        if !context.memory(|memory| memory.area_rect(sheet).is_some())
+            || visible_since
+                .is_none_or(|time| now - time < f64::from(context.global_style().animation_time))
+        {
+            context.request_repaint();
+            return Ok(None);
+        }
+        let (state, conflicts, chosen) = match &self.extraction.state {
+            ExtractionState::Conflicts(list) => {
+                let mut conflicts: Vec<String> = (0..list.rows.len())
+                    .map(|row| list.item(row).path.clone())
+                    .collect();
+                conflicts.sort();
+                let chosen = list
+                    .selected_choices()
+                    .into_iter()
+                    .map(|(path, choice)| format!("{path}={}", choice.name()))
+                    .collect();
+                ("conflicts", conflicts, chosen)
+            }
+            _ => ("editing", Vec::new(), Vec::new()),
+        };
+        let defaults = &self.extraction_defaults;
+        Ok(Some(ReadyScene::Extraction(ReadyExtraction {
+            snapshot_id: document.snapshot.id.clone(),
+            archive_name: super::archive_label(document.snapshot.path()),
+            selected_folders: self.selected_folders.iter().cloned().collect(),
+            placement: match self.extraction.placement {
+                super::Placement::ExistingDirectory => "existing_directory",
+                super::Placement::NewDirectory => "new_directory",
+            },
+            destination: super::extract_into::folder_name(
+                &self.extraction.parent().to_string_lossy(),
+            ),
+            top_level: match &self.extraction.top_level {
+                super::extract_into::TopLevel::One { name, .. } => Some(name.clone()),
+                _ => None,
+            },
+            files: defaults.files.name(),
+            folders: defaults.folders.name(),
+            state,
+            conflicts,
+            chosen,
+            nothing_written: extraction_capture_untouched(&self.extraction.parent()),
+            status: self.status.clone(),
+            error: self.error.clone(),
+        })))
+    }
+
     /// Select `name` in the Outline rows. `false` means its folders were
     /// expanded and the rows are being rebuilt; try again on a later frame.
     fn select_capture_entry(
@@ -1453,4 +1611,57 @@ pub fn cp850_click_position(context: &egui::Context, option_open: bool) -> Optio
         "picker"
     });
     context.data(|data| data.get_temp(id))
+}
+
+/// Files the extraction scenes put in the chosen folder before extracting
+/// `MOVE_TARGET` into it, as older copies of two of its files.
+const EXTRACTION_CAPTURE_FILES: [(&str, &[u8]); 2] = [
+    ("Documents/README.txt", b"An older copy of the README\n"),
+    (
+        "Documents/Release-notes.md",
+        b"# Release notes\n\nAn earlier draft.\n",
+    ),
+];
+
+/// The folder next to the capture fixtures that the extraction scenes
+/// extract into, created with `EXTRACTION_CAPTURE_FILES` on first use.
+fn extraction_capture_folder(archive: &Path) -> Result<std::path::PathBuf, String> {
+    let folder = archive
+        .parent()
+        .ok_or("extraction capture: the fixture has no folder")?
+        .join("extract-into")
+        .join("Projects");
+    if !folder.exists() {
+        for (path, contents) in EXTRACTION_CAPTURE_FILES {
+            let file = folder.join(path);
+            if let Some(parent) = file.parent() {
+                std::fs::create_dir_all(parent).map_err(|error| error.to_string())?;
+            }
+            std::fs::write(&file, contents).map_err(|error| error.to_string())?;
+        }
+    }
+    Ok(folder)
+}
+
+/// Whether `folder` holds exactly `EXTRACTION_CAPTURE_FILES` and their
+/// folder, unchanged.
+fn extraction_capture_untouched(folder: &Path) -> bool {
+    let listed = |path: &Path| -> Option<Vec<String>> {
+        let mut names: Vec<String> = std::fs::read_dir(path)
+            .ok()?
+            .map(|entry| {
+                entry
+                    .ok()
+                    .map(|entry| entry.file_name().to_string_lossy().into_owned())
+            })
+            .collect::<Option<_>>()?;
+        names.sort();
+        Some(names)
+    };
+    listed(folder).is_some_and(|names| names == ["Documents"])
+        && listed(&folder.join("Documents"))
+            .is_some_and(|names| names == ["README.txt", "Release-notes.md"])
+        && EXTRACTION_CAPTURE_FILES.iter().all(|(path, contents)| {
+            std::fs::read(folder.join(path)).is_ok_and(|read| read == *contents)
+        })
 }

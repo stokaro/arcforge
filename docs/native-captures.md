@@ -180,6 +180,15 @@ application deadline is 180 seconds, the external process deadline is 210 second
 and each scene acknowledgement is bounded to 45 seconds. The Intel macOS runner
 needed more than 120 seconds once scene 34 was added.
 
+Scenes 35 and 36 continue from New Folder. The capture creates
+`extract-into/Projects/` next to the fixtures with older copies of
+`Documents/README.txt` and `Documents/Release-notes.md`, selects `Documents` and
+opens the extraction sheet for that folder without the folder panel. Scene 35
+shows the proposed Directly in placement with its conflict choices. Scene 36
+starts the extraction, which stops at the two files; the sheet checks the folder
+again and lists them, and the capture chooses Keep both for the README. The
+validators require exactly those rows and choice, and the folder unchanged.
+
 ## Filename review, persistence and conversion scenes
 
 Scenes **19–28** extend the same bounded native process with the original generated mixed-codec fixture from `scripts/generate_filename_workflow_fixture.py`. They cover group preview, Escape Cancel, Apply with Remember, Reset, reopen, UTF-8 conversion preview, staged conversion with native-menu Undo/Redo on macOS and keyboard Undo/Redo on Windows/Linux, actual native conversion Save As, saved-copy validation and a blocked case-collision preview. The [filename acceptance manifest](filename-workflow-verification.md#native-interaction-evidence) defines each interaction and its scope. Existing scenes 16 and 18 now also confirm their reviewed choice with Command/Ctrl+Enter.

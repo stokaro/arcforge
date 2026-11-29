@@ -48,6 +48,8 @@ const SCENES: &[(&str, Option<&str>)] = &[
     ("32-move-drag", None),
     ("33-moved-entries", None),
     ("34-new-folder", None),
+    ("35-extract-options", None),
+    ("36-extract-conflicts", None),
     ("03-empty-window", None),
     #[cfg(target_os = "macos")]
     ("04-open-panel", None),
@@ -570,6 +572,46 @@ fn validate_new_folder_state(value: &Value) -> Result<()> {
     }
 }
 
+/// The extraction scenes extract `Documents` directly into a folder named
+/// `Projects` that holds older copies of two of its files. Scene 35 shows
+/// the options; scene 36 lists the two files with Keep Both chosen for one.
+/// Neither scene writes into the folder.
+fn validate_extraction_state(value: &Value, conflicts: bool) -> Result<()> {
+    let listed = if conflicts {
+        json!(["Documents/README.txt", "Documents/Release-notes.md"])
+    } else {
+        json!([])
+    };
+    let chosen = if conflicts {
+        json!(["Documents/README.txt=keep-both"])
+    } else {
+        json!([])
+    };
+    if value["archive_open"] == true
+        && value["archive_name"] == "workspace-demo.zip"
+        && value["snapshot_id"]
+            .as_str()
+            .is_some_and(|id| !id.is_empty())
+        && value["selected_folders"] == json!(["Documents/"])
+        && value["extraction_placement"] == "existing_directory"
+        && value["extraction_destination"] == "Projects"
+        && value["extraction_top_level"] == "Documents"
+        && value["extraction_files"] == "stop"
+        && value["extraction_folders"] == "merge"
+        && value["extraction_state"] == if conflicts { "conflicts" } else { "editing" }
+        && value["extraction_conflicts"] == listed
+        && value["extraction_chosen"] == chosen
+        && value["extraction_nothing_written"] == true
+        && value["workspace_error"].is_null()
+    {
+        Ok(())
+    } else if conflicts {
+        Err("extract-conflicts capture lacks the two listed files with one choice".into())
+    } else {
+        Err("extract-options capture lacks the sheet for extracting directly into Projects".into())
+    }
+}
+
 /// The drag scene holds one dragged row over `Documents` with nothing staged
 /// yet; the next scene shows `README.txt` staged inside `Documents`.
 fn validate_move_state(value: &Value, dragging: bool) -> Result<()> {
@@ -684,6 +726,8 @@ fn validate_scene(
         validate_move_state(value, scene == "32-move-drag")?;
     } else if scene == "34-new-folder" {
         validate_new_folder_state(value)?;
+    } else if matches!(scene, "35-extract-options" | "36-extract-conflicts") {
+        validate_extraction_state(value, scene == "36-extract-conflicts")?;
     } else if scene == "15-listing-exported" {
         validate_listing_state(value, true)?;
     } else if scene != "03-empty-window"
@@ -1930,6 +1974,52 @@ mod tests {
             invalid[key] = value;
             assert!(
                 validate_scene(&invalid, "34-new-folder", None, [1280, 800]).is_err(),
+                "{key}"
+            );
+        }
+    }
+
+    #[test]
+    fn extraction_captures_require_the_sheet_for_projects_and_nothing_written() {
+        let mut options = scene();
+        options["scene"] = json!("35-extract-options");
+        options["archive_open"] = json!(true);
+        options["archive_name"] = json!("workspace-demo.zip");
+        options["snapshot_id"] = json!("demo");
+        options["workspace_error"] = json!(null);
+        options["selected_folders"] = json!(["Documents/"]);
+        options["extraction_placement"] = json!("existing_directory");
+        options["extraction_destination"] = json!("Projects");
+        options["extraction_top_level"] = json!("Documents");
+        options["extraction_files"] = json!("stop");
+        options["extraction_folders"] = json!("merge");
+        options["extraction_state"] = json!("editing");
+        options["extraction_conflicts"] = json!([]);
+        options["extraction_chosen"] = json!([]);
+        options["extraction_nothing_written"] = json!(true);
+        assert!(validate_scene(&options, "35-extract-options", None, [1280, 800]).is_ok());
+        assert!(validate_scene(&options, "36-extract-conflicts", None, [1280, 800]).is_err());
+        let mut listed = options.clone();
+        listed["scene"] = json!("36-extract-conflicts");
+        listed["extraction_state"] = json!("conflicts");
+        listed["extraction_conflicts"] =
+            json!(["Documents/README.txt", "Documents/Release-notes.md"]);
+        listed["extraction_chosen"] = json!(["Documents/README.txt=keep-both"]);
+        assert!(validate_scene(&listed, "36-extract-conflicts", None, [1280, 800]).is_ok());
+        for (key, value) in [
+            ("extraction_placement", json!("new_directory")),
+            ("extraction_destination", json!("Documents")),
+            ("extraction_files", json!("replace")),
+            ("extraction_conflicts", json!(["Documents/README.txt"])),
+            ("extraction_chosen", json!([])),
+            ("extraction_nothing_written", json!(false)),
+            ("selected_folders", json!([])),
+            ("workspace_error", json!("refused")),
+        ] {
+            let mut invalid = listed.clone();
+            invalid[key] = value;
+            assert!(
+                validate_scene(&invalid, "36-extract-conflicts", None, [1280, 800]).is_err(),
                 "{key}"
             );
         }

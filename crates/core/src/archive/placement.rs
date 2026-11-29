@@ -135,14 +135,15 @@ pub enum SkipReason {
 #[derive(Clone, Copy, Debug, Eq, PartialEq, Serialize)]
 #[serde(rename_all = "snake_case")]
 pub enum BlockReason {
-    /// The choice is Stop and the path exists.
+    /// The choice is Stop and an item that the output could merge with or
+    /// replace exists at the path.
     Exists,
     /// A folder exists where a file goes. Folders are never replaced.
     FolderInTheWay,
     /// A file, link or special file exists where a folder goes.
     NotAFolder,
-    /// Replace or Keep Newer would take the name of the archive being
-    /// extracted, or of another name for the same file.
+    /// The archive being extracted, or another name for the same file, is at
+    /// the path. It is never replaced.
     SourceArchive,
 }
 
@@ -163,8 +164,9 @@ pub(super) fn decide(
     archive_time: ModifiedTime,
 ) -> Decision {
     use ConflictChoice as C;
+    // Stop reports what is in the way, so a list can offer only the choices
+    // that resolve it.
     match choice {
-        C::Stop => return Decision::Blocked(BlockReason::Exists),
         C::Skip => return Decision::Skip(SkipReason::Chosen),
         C::KeepBoth => return Decision::KeepBoth,
         _ => {}
@@ -178,6 +180,7 @@ pub(super) fn decide(
     }
     match (existing.kind, choice) {
         (ExistingKind::Directory, _) => Decision::Blocked(BlockReason::FolderInTheWay),
+        (_, C::Stop) => Decision::Blocked(BlockReason::Exists),
         (_, C::Replace) => Decision::Replace,
         (ExistingKind::File, C::KeepNewer) => {
             match archive_is_newer(archive_time, existing.modified) {
@@ -377,6 +380,24 @@ mod tests {
                 false,
                 K::File,
                 Decision::Blocked(BlockReason::Exists),
+            ),
+            (
+                C::Stop,
+                false,
+                K::Directory,
+                Decision::Blocked(BlockReason::FolderInTheWay),
+            ),
+            (
+                C::Stop,
+                true,
+                K::File,
+                Decision::Blocked(BlockReason::NotAFolder),
+            ),
+            (
+                C::Stop,
+                true,
+                K::Link,
+                Decision::Blocked(BlockReason::NotAFolder),
             ),
             (C::Skip, true, K::File, Decision::Skip(SkipReason::Chosen)),
             (C::KeepBoth, false, K::Directory, Decision::KeepBoth),

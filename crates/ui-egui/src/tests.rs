@@ -1401,6 +1401,7 @@ fn extraction_from_an_edited_folder_does_not_restore_removed_descendants() {
     );
     workspace.select_row(0, egui::Modifiers::NONE);
     workspace.review_extraction_parent(ExtractionScope::Selected, fixture.directory.clone(), false);
+    workspace.extraction.placement = Placement::NewDirectory;
     let destination = workspace.extraction.destination.clone();
     workspace.start_extraction(&context);
     finish_job(&mut workspace);
@@ -1485,6 +1486,7 @@ fn inline_folder_rename_preserves_selection_through_undo_redo_extraction_and_sav
     );
     assert!(workspace.toolbar_state().dirty);
     workspace.review_extraction_parent(ExtractionScope::Selected, fixture.directory.clone(), false);
+    workspace.extraction.placement = Placement::NewDirectory;
     let destination = workspace.extraction.destination.clone();
     workspace.start_extraction(&context);
     finish_job(&mut workspace);
@@ -1956,6 +1958,7 @@ fn native_extraction_parent_cancellation_preserves_the_previous_result_and_requi
         incoming.try_recv().is_err(),
         "choosing the parent must not write any files"
     );
+    workspace.extraction.placement = Placement::NewDirectory;
     for name in [
         "",
         ".",
@@ -2610,6 +2613,7 @@ fn worker_keeps_a_cancelled_pending_extraction_until_its_result() {
                 selection: ExtractionSelection::All,
                 folders: BTreeSet::new(),
                 destination: "new-output".into(),
+                options: ExtractionOptions::default(),
             },
         })
         .expect("pending extraction");
@@ -3743,8 +3747,15 @@ fn extraction_form_and_retained_output_report_render_without_filesystem_work() {
     );
     assert!(text.contains("Extract 1 selected item"));
     assert!(!text.contains("1 selected items"));
-    assert!(text.contains("destination must not exist"));
-    assert!(text.contains("Extract Here"));
+    // One selected file goes directly into the chosen folder.
+    assert_eq!(workspace.extraction.placement, Placement::ExistingDirectory);
+    assert!(text.contains("If a file exists"));
+    assert!(text.contains("Nothing is written while an existing item has no action"));
+    assert!(text.contains("Extract"));
+    workspace.extraction.placement = Placement::NewDirectory;
+    let text = frame(&mut workspace);
+    assert!(text.contains("The new folder must not exist yet"));
+    assert!(!text.contains("If a file exists"));
     workspace.extraction.state = ExtractionState::Running {
         progress: None,
         cancel_requested: true,
@@ -3824,8 +3835,10 @@ fn extraction_dialog_height_tracks_its_content_instead_of_the_viewport() {
     };
     choose_extraction_parent(&mut workspace, ExtractionScope::Selected);
     let editing = settled_rect(&context, &mut workspace, 822.0);
+    // The form for an existing folder, with its conflict choices, is the
+    // tallest; it still ends well above the bottom of the viewport.
     assert!(
-        editing.height() < 450.0,
+        editing.height() < 560.0,
         "the form must not consume the remaining viewport: {editing:?}"
     );
     let editing_tall = settled_rect(&context, &mut workspace, 1200.0);
@@ -4781,3 +4794,5 @@ mod new_folder {
         );
     }
 }
+
+mod extraction_sheet;

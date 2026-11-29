@@ -8,10 +8,11 @@ use std::sync::{Arc, Mutex};
 use arcforge_core::archive::{
     ArchiveCapability, ArchiveEntry, ArchiveError, ArchiveLimits, ArchiveProperties,
     ArchiveSnapshot, CancellationToken, EditReport, EntryId, EntryPreview, ExtractionLimits,
-    ExtractionProgress, ExtractionReport, ExtractionSelection, FilenamePolicy, ListingFormat,
-    ListingLimits, ListingReport, ListingRequest, NewFolders, RenameTarget, SaveTarget,
-    StreamLimits, archive_properties, export_listing, extract_archive, open_archive, plan_move,
-    plan_new_folder, plan_rename_with_edits, preview_entry, project_names, reinterpret,
+    ExtractionOptions, ExtractionPreview, ExtractionProgress, ExtractionReport,
+    ExtractionSelection, FilenamePolicy, ListingFormat, ListingLimits, ListingReport,
+    ListingRequest, NewFolders, RenameTarget, SaveTarget, StreamLimits, archive_properties,
+    export_listing, extract_archive_with, open_archive, plan_move, plan_new_folder,
+    plan_rename_with_edits, preview_entry, preview_extraction, project_names, reinterpret,
     revalidate_archive, save_archive, validate_archive_comment,
 };
 
@@ -625,6 +626,16 @@ pub(super) enum Task {
         selection: ExtractionSelection,
         folders: BTreeSet<String>,
         destination: PathBuf,
+        options: ExtractionOptions,
+    },
+    /// Check an existing folder for the outputs of an extraction without
+    /// writing, to list the items that need a choice.
+    PreviewExtraction {
+        document: Arc<PreparedDocument>,
+        selection: ExtractionSelection,
+        folders: BTreeSet<String>,
+        destination: PathBuf,
+        options: ExtractionOptions,
     },
 }
 
@@ -654,6 +665,7 @@ pub(super) enum Completed {
     Preview(PreparedPreview),
     OpenedFile(super::open_file::OpenCopy),
     Extraction(ExtractionReport),
+    ExtractionPreview(Box<ExtractionPreview>),
     Edited {
         document: Arc<PreparedDocument>,
         rows: Vec<ViewRow>,
@@ -759,7 +771,10 @@ impl Worker {
         self.cancel();
         if matches!(
             &request.task,
-            Task::Extract { .. } | Task::Save { .. } | Task::OpenFile { .. }
+            Task::Extract { .. }
+                | Task::PreviewExtraction { .. }
+                | Task::Save { .. }
+                | Task::OpenFile { .. }
         ) || matches!(
             &request.task,
             Task::Filenames(task) if task.exclusive()
@@ -1143,42 +1158,73 @@ fn execute(
             selection,
             folders,
             destination,
+            options,
         } => {
-            let selection = match selection {
-                ExtractionSelection::Entries(ids) => {
-                    let expanded = document.expand_selection(
-                        ids.iter().copied().collect(),
-                        folders.clone(),
-                        &request.cancel,
-                    )?;
-                    ExtractionSelection::ExactEntries(expanded.into_iter().collect())
-                }
-                ExtractionSelection::All if document.edits.is_dirty() => {
-                    let mut retained = Vec::new();
-                    for entry in &document.snapshot.entries {
-                        check_cancel(&request.cancel)?;
-                        if !document.edits.removed.contains(&entry.id) {
-                            retained.push(entry.id);
-                        }
-                    }
-                    ExtractionSelection::ExactEntries(retained)
-                }
-                _ => selection.clone(),
-            };
+            let selection = exact_selection(document, selection, folders, &request.cancel)?;
             // Preserve the actual filesystem outcome if cancellation races completion.
-            return extract_archive(
+            return extract_archive_with(
                 &document.snapshot,
                 &selection,
                 destination,
+                options,
                 &ExtractionLimits::default(),
                 &request.cancel,
                 progress,
             )
             .map(Completed::Extraction);
         }
+        Task::PreviewExtraction {
+            document,
+            selection,
+            folders,
+            destination,
+            options,
+        } => {
+            let selection = exact_selection(document, selection, folders, &request.cancel)?;
+            preview_extraction(
+                &document.snapshot,
+                &selection,
+                destination,
+                options,
+                &ExtractionLimits::default(),
+                &request.cancel,
+            )
+            .map(|preview| Completed::ExtractionPreview(Box::new(preview)))
+        }
     }?;
     check_cancel(&request.cancel)?;
     Ok(result)
+}
+
+/// The entries an extraction reads: selected folders expanded to their
+/// entries, and entries removed by staged edits left out.
+fn exact_selection(
+    document: &PreparedDocument,
+    selection: &ExtractionSelection,
+    folders: &BTreeSet<String>,
+    cancel: &CancellationToken,
+) -> Result<ExtractionSelection, ArchiveError> {
+    Ok(match selection {
+        ExtractionSelection::Entries(ids) => {
+            let expanded = document.expand_selection(
+                ids.iter().copied().collect(),
+                folders.clone(),
+                cancel,
+            )?;
+            ExtractionSelection::ExactEntries(expanded.into_iter().collect())
+        }
+        ExtractionSelection::All if document.edits.is_dirty() => {
+            let mut retained = Vec::new();
+            for entry in &document.snapshot.entries {
+                check_cancel(cancel)?;
+                if !document.edits.removed.contains(&entry.id) {
+                    retained.push(entry.id);
+                }
+            }
+            ExtractionSelection::ExactEntries(retained)
+        }
+        _ => selection.clone(),
+    })
 }
 
 fn prepare(

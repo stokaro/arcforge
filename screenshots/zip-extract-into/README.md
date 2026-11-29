@@ -1,0 +1,51 @@
+# Extract into an existing folder
+
+The extraction sheet places the items **Directly in** the chosen folder when
+everything to extract is inside one top-level item, and **In a new folder**
+when there are several. For Directly in it offers what to do with items that
+already exist. With Ask, the extraction stops before writing anything, and
+the sheet lists every item in the way with a choice per row.
+
+| Scene | macOS 26 ARM64 | Windows x64 | Linux x64 |
+| --- | --- | --- | --- |
+| Documents selected, Directly in “Projects” proposed with Ask and Merge | [PNG](macos-26-aarch64-apple-darwin/01-extract-directly-in-options.png) | [PNG](x86_64-pc-windows-msvc/01-extract-directly-in-options.png) | [PNG](x86_64-unknown-linux-gnu/01-extract-directly-in-options.png) |
+| Two existing files listed, Keep both chosen for one, Extract unavailable | [PNG](macos-26-aarch64-apple-darwin/02-extract-existing-items-list.png) | [PNG](x86_64-pc-windows-msvc/02-extract-existing-items-list.png) | [PNG](x86_64-unknown-linux-gnu/02-extract-existing-items-list.png) |
+
+![The list of existing items on macOS 26](macos-26-aarch64-apple-darwin/02-extract-existing-items-list.png)
+
+## Capture details
+
+The [native CI run](https://github.com/stokaro/arcforge/actions/runs/46235041272)
+used the PR merge checkout `f5fda1410787013652400c86ab75d365115a6348`. Its
+tree, `da5b56302830`, is the tree of PR head
+[`55e6758c5390`](https://github.com/stokaro/arcforge/tree/55e6758c5390066ce60bf4d6d1e2405ccabdb214).
+The capture build uses the production Glow renderer with the
+development-only `native-capture` feature. Each image uses light mode at
+scale 1.
+
+| Platform | Rendered area | Provenance |
+| --- | --- | --- |
+| macOS 26.7.2 ARM64 | 1280 × 884 including AppKit titlebar and toolbar | [JSON](macos-26-aarch64-apple-darwin/capture-provenance.json) |
+| Windows x64 | 1024 × 768 client area | [JSON](x86_64-pc-windows-msvc/capture-provenance.json) |
+| Linux x64 | 1280 × 800 X11 client area | [JSON](x86_64-unknown-linux-gnu/capture-provenance.json) |
+
+The scenes continue from New Folder (scene 34), so the status bar still
+counts the staged move and new folder. The capture creates
+`extract-into/Projects/` next to the fixture with older copies of
+`Documents/README.txt` and `Documents/Release-notes.md`, selects Documents
+and opens the sheet for that folder. The first image shows the proposal and
+the hint "Everything is inside “Documents”". The Where row cuts the path at
+its start, so the folder name stays visible. The second image is taken after
+Extract stopped at the two files: the list names them, says what is there,
+and counts one of two choices; Extract stays unavailable until both have
+one. The validators require exactly these rows and the folder unchanged.
+
+Known differences: on Windows the Where path shows doubled backslashes, as
+every path on disk in the desktop does today (#159). The narrower Windows
+window lets the sheet cover part of the contents table and inspector.
+
+## Reproduce
+
+Run `cargo xtask gui-capture --directory target/native-gui/extract-into` in a
+[supported desktop session](../../docs/native-captures.md) to repeat the
+capture. Scenes 35 and 36 of the full sequence produce these images.
