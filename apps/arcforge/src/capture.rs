@@ -51,20 +51,25 @@ pub(crate) fn run(options: Options) -> ExitCode {
             // The observer has captured a native menu once it acknowledges
             // the scene that opened it; the menu then closes as dismissed.
             // The check is bound to that scene, so an acknowledgement left
-            // from an earlier scene does not close a later menu.
+            // from an earlier scene does not close a later menu. It also
+            // closes the menu once the session moves on or finishes, so a
+            // failed run is not held open by AppKit's menu tracking.
             let current_scene = std::rc::Rc::new(std::cell::Cell::new(0));
             let mut native_shell = crate::platform::NativeShell::default();
             native_shell.set_context_menu_dismiss({
                 let current_scene = std::rc::Rc::clone(&current_scene);
                 let directory = options.directory.clone();
                 std::rc::Rc::new(move || -> Box<dyn Fn() -> bool> {
+                    let opened = current_scene.get();
                     let acknowledged = Scene::ALL
-                        .get(current_scene.get())
+                        .get(opened)
                         .map(|scene| directory.join(format!("{}.continue", scene.name())));
+                    let current_scene = std::rc::Rc::clone(&current_scene);
                     Box::new(move || {
-                        acknowledged
-                            .as_ref()
-                            .is_some_and(|path| path.try_exists().unwrap_or(false))
+                        current_scene.get() != opened
+                            || acknowledged
+                                .as_ref()
+                                .is_some_and(|path| path.try_exists().unwrap_or(false))
                     })
                 })
             });
@@ -620,6 +625,8 @@ impl Session {
             *outcome = Some(result);
         }
         self.phase = Phase::Finished;
+        // Closes a native menu that is still open.
+        self.current_scene.set(usize::MAX);
         self.panel_to_cancel = self.panel_window_id.take();
         self.alert_to_cancel = self.alert_window_id.take();
         context.send_viewport_cmd(egui::ViewportCommand::Close);

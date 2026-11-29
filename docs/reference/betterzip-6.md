@@ -74,7 +74,7 @@ On 2026-11-29 the owner installed BetterZip 6.1 (build 261028.1, from its About 
 | Moving items | Drag and drop inside the archive, undo name "Move Items", refusal "You can't move an item into one of its subfolders!"; a collapsed folder opens under a held drag after about a second; an insertion line between rows, indented to the destination level | Implemented: drag onto folder rows or the path bar with a count badge, plus Cut and Paste as a keyboard path; one Undo step; folders inside a dragged folder do not accept the drop, so the refusal rarely appears. In the outline every row and the empty space take the drop, collapsed folders spring open after 0.7 seconds, and the list scrolls at its edges. ArcForge follows Finder here and outlines the destination group instead of drawing BetterZip's insertion line, because its rows are sorted by column and have no manual order. [Native capture](../../screenshots/zip-move-entries/README.md), [drag targets](../../screenshots/zip-drag-targets/README.md) | #32, #151, #154 |
 | Copying items | Copy, Cut and Paste stay disabled in the archive list | Copy and Paste and an Option or Ctrl drag duplicate items inside the archive with the platform's copy names; copying to other applications follows #55 | #160 |
 | Staged-change markers | A small badge on the icon of each item with a pending change (moved, new folder) | A marker per kind of change with a tooltip naming the previous path, a lighter marker on collapsed folders, and a filter to changed rows | #161 |
-| Context menus | Row menu: New Folder, Add to Archive…, Extract Selected…, Delete, Rename, View, Open With ▸; the same menu on the empty area with row commands disabled | A separate empty-area menu for the open folder, and a row menu with Open With, New Folder and Show Info, all from the shared command model | #162, #163 |
+| Context menus | Row menu: New Folder, Add to Archive…, Extract Selected…, Delete, Rename, View, Open With ▸; the same menu on the empty area with row commands disabled | A separate empty-area menu for the open folder, and a row menu with Open With, New Folder and the inspector item, all from the shared command model | #162, #163 |
 | New Folder | Toolbar and menu item described as "Create a new folder in the selected place inside the archive"; default name "untitled folder" (strings in the 6.1 resources) | Implemented: inside the selected folder, otherwise the open folder; the platform file manager's default name, numbered when taken; the row is selected with its name editor open, as in Finder, Explorer and GNOME Files; saved as an explicit directory record. [Native capture](../../screenshots/zip-new-folder/README.md) | #32, #153 |
 | Settings window | Ten implementation-oriented tabs; Advanced is a long list of unrelated switches | Task-based pages, search, one-line explanations, only implemented options | #142 |
 | General | Start with empty document or Drop Bar, quit after last window, menu bar icon, Direct Mode default, extract-on-open from Finder with Ctrl+Cmd swap, reset "Don't Ask Me" warnings | Startup and suppressed-prompt choices in Settings; open-means-extract choice with a modifier | #142, #56, #102, #103 |
@@ -176,7 +176,21 @@ drawn in the window, since a winit window has no toolkit menu.
   follow that. GNOME Files shows them in its pop-over menus, so the Linux
   menu does. #162 asked for shortcuts everywhere; the platform guidelines win.
 - Windows menu items get access keys, as Windows menus give every item one:
-  the first letter of the title that no earlier item uses.
+  Explorer's letter for the common commands (Cu&t, &Copy, &Paste, &Delete,
+  Rena&me, Select &All, &Open), otherwise the first letter of the title that
+  no other item uses. Open is the bold default item, as the double-click
+  action is in Explorer, and the views use radio marks. The menu opens on the
+  side `SM_MENUDROPALIGNMENT` asks for.
+- Items the app cannot perform yet are left out, not dimmed: the macOS
+  guidelines ask context menus to hide unavailable commands, and a dimmed
+  Add would read as "not now" for a command that does not exist yet (#33).
+  Items that are only unavailable now, such as Paste with nothing cut or
+  copied, stay dimmed so the menu keeps its shape.
+- The inspector item is "Show Inspector" on macOS, as the menu bar names the
+  same command, and "Properties" on Windows and Linux, as Explorer and GNOME
+  Files name it.
+- Linux draws the menu as GTK does: full-width rows, shortcuts at the
+  trailing edge, a dot for the chosen view, arrow keys, Return and Escape.
 - The empty-area menu clears the selection first, as Finder and Explorer do,
   and acts on the open folder. Shift+F10 and the keyboard's menu key open the
   row menu for the selection on Windows and Linux; macOS has no such key.

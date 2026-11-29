@@ -35,7 +35,6 @@ const MENU_SCENES: [MenuScene; 2] = [
             "Rename…",
             "Copy",
             "Delete Selected",
-            "Show Info",
         ],
     },
     MenuScene {
@@ -48,7 +47,6 @@ const MENU_SCENES: [MenuScene; 2] = [
             "Select All",
             "as Outline",
             "as List",
-            "Show Info",
         ],
     },
 ];
@@ -56,6 +54,16 @@ const MENU_SCENES: [MenuScene; 2] = [
 /// The menu `scene` opens, if it opens one.
 pub(super) fn menu_scene(scene: &str) -> Option<&'static MenuScene> {
     MENU_SCENES.iter().find(|menu| menu.scene == scene)
+}
+
+/// The last item of both menus, which shows the inspector: named as the
+/// macOS menu bar names it, and as Explorer and GNOME Files name it.
+fn info_title(os: &str) -> &'static str {
+    if os == "macos" {
+        "Show Inspector"
+    } else {
+        "Properties"
+    }
 }
 
 /// macOS `kCGPopUpMenuWindowLevel`.
@@ -98,6 +106,9 @@ pub(super) fn validate_metadata(
         if !remaining.any(|item| item == required) {
             return Err(format!("the row menu lacks {required} in its place: {items:?}").into());
         }
+    }
+    if items.last().map(String::as_str) != Some(info_title(os)) {
+        return Err(format!("the menu does not end with {}: {items:?}", info_title(os)).into());
     }
     if items.first().is_none_or(|item| item == "-")
         || items.last().is_none_or(|item| item == "-")
@@ -241,6 +252,10 @@ mod tests {
     use super::*;
 
     fn items() -> Vec<String> {
+        items_on("linux")
+    }
+
+    fn items_on(os: &str) -> Vec<String> {
         [
             "Open in Default App",
             "Preview",
@@ -256,7 +271,7 @@ mod tests {
             "-",
             "Delete Selected",
             "-",
-            "Show Info",
+            info_title(os),
         ]
         .map(str::to_owned)
         .to_vec()
@@ -277,15 +292,22 @@ mod tests {
             ("windows", "native"),
             ("linux", "drawn"),
         ] {
-            let valid = observed(presentation, &items());
-            assert_eq!(validate_metadata(&valid, os, entry()).unwrap(), items());
+            let valid = observed(presentation, &items_on(os));
+            assert_eq!(
+                validate_metadata(&valid, os, entry()).unwrap(),
+                items_on(os)
+            );
             let other = if presentation == "native" {
                 "drawn"
             } else {
                 "native"
             };
-            let invalid = observed(other, &items());
+            let invalid = observed(other, &items_on(os));
             assert!(validate_metadata(&invalid, os, entry()).is_err(), "{os}");
+            // Another platform's name for the info item is not this one's.
+            let foreign = if os == "macos" { "linux" } else { "macos" };
+            let renamed = observed(presentation, &items_on(foreign));
+            assert!(validate_metadata(&renamed, os, entry()).is_err(), "{os}");
         }
     }
 
@@ -308,8 +330,6 @@ mod tests {
         let background = menu_scene("39-background-context-menu").unwrap();
         let items: Vec<String> = [
             "New Folder",
-            "Add Files…",
-            "Add Folder…",
             "Paste",
             "-",
             "Extract All…",
@@ -318,7 +338,7 @@ mod tests {
             "as Outline",
             "as List",
             "-",
-            "Show Info",
+            "Properties",
         ]
         .map(str::to_owned)
         .to_vec();

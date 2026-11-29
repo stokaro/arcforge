@@ -367,7 +367,7 @@ fn windows_menu(
     entries: &[arcforge_ui_egui::MenuEntry],
 ) -> Vec<arcforge_platform_windows::MenuItem> {
     use arcforge_platform_windows::MenuItem;
-    use arcforge_ui_egui::MenuEntry;
+    use arcforge_ui_egui::{MenuCommand, MenuEntry, WorkspaceCommand as Workspace};
     entries
         .iter()
         .map(|entry| match entry {
@@ -376,11 +376,33 @@ fn windows_menu(
                 title,
                 enabled,
                 checked,
+                radio,
+                command,
                 ..
             } => MenuItem::Item {
                 title: (*title).to_owned(),
                 enabled: *enabled,
                 checked: *checked,
+                radio: *radio,
+                // Open is what a double-click does.
+                default: matches!(
+                    command,
+                    MenuCommand::OpenItem(_) | MenuCommand::OpenFolder(_)
+                ),
+                // The letters Explorer uses for the same commands.
+                access_key: match command {
+                    MenuCommand::OpenItem(_) | MenuCommand::OpenFolder(_) => Some('o'),
+                    MenuCommand::Workspace(Workspace::PreviewSelected) => Some('v'),
+                    MenuCommand::Workspace(Workspace::RenameSelected) => Some('m'),
+                    MenuCommand::Workspace(Workspace::NewFolder) => Some('w'),
+                    MenuCommand::Workspace(Workspace::Cut) => Some('t'),
+                    MenuCommand::Workspace(Workspace::Copy) => Some('c'),
+                    MenuCommand::Workspace(Workspace::Paste) => Some('p'),
+                    MenuCommand::Workspace(Workspace::DeleteSelected) => Some('d'),
+                    MenuCommand::Workspace(Workspace::SelectAll) => Some('a'),
+                    MenuCommand::ShowInfo => Some('r'),
+                    _ => None,
+                },
             },
         })
         .collect()
