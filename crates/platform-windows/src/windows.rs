@@ -35,6 +35,8 @@ thread_local! {
     static STARTER: Cell<HWND> = const { Cell::new(std::ptr::null_mut()) };
     /// The open menu's dismiss check.
     static DISMISS_MENU: RefCell<Option<Box<dyn Fn() -> bool>>> = const { RefCell::new(None) };
+    /// Debug trace: the window of the open menu.
+    static TRACE_OWNER: Cell<HWND> = const { Cell::new(std::ptr::null_mut()) };
 }
 
 /// How often an open menu's dismiss check runs, in milliseconds.
@@ -124,7 +126,10 @@ unsafe extern "system" fn starter_procedure(
 ) -> LRESULT {
     if message == WM_OPEN_MENU {
         if cfg!(debug_assertions) {
-            eprintln!("arcforge menu debug: start message dispatched");
+            eprintln!(
+                "arcforge menu debug: start message dispatched from\n{}",
+                std::backtrace::Backtrace::force_capture()
+            );
         }
         open_pending_menu();
         return 0;
@@ -153,6 +158,7 @@ fn open_pending_menu() {
         }
     });
     if cfg!(debug_assertions) {
+        TRACE_OWNER.with(|owner| owner.set(request.owner as HWND));
         eprintln!("arcforge menu debug: tracking, poll timer {poll:?}");
     }
     let choice = show_menu(request.owner, &request.items, request.point);
@@ -182,6 +188,21 @@ unsafe extern "system" fn poll_menu_dismiss(_: HWND, _: u32, _: usize, _: u32) {
         });
         if tick <= 3 || tick.is_multiple_of(40) || close {
             eprintln!("arcforge menu debug: poll tick {tick} close={close}");
+        }
+        if tick == 5 {
+            let owner = TRACE_OWNER.with(Cell::get);
+            eprintln!("arcforge menu debug: painting the owner synchronously");
+            // SAFETY: debug trace; `owner` is the open menu's window.
+            unsafe {
+                windows_sys::Win32::Graphics::Gdi::RedrawWindow(
+                    owner,
+                    std::ptr::null(),
+                    std::ptr::null_mut(),
+                    windows_sys::Win32::Graphics::Gdi::RDW_INTERNALPAINT
+                        | windows_sys::Win32::Graphics::Gdi::RDW_UPDATENOW,
+                )
+            };
+            eprintln!("arcforge menu debug: synchronous paint returned");
         }
     }
     if close {
