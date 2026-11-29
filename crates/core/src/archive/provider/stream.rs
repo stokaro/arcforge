@@ -120,7 +120,9 @@ impl ZipStream<'_> {
 
     /// Copy a complete regular file, or verify an empty directory with a sink.
     /// Every error poisons the session. No later call can report success after a
-    /// failed CRC, cancellation, source conflict or sink write.
+    /// failed CRC, cancellation, source conflict or sink write, unless a test
+    /// clears an entry's own damage with `resume_after_entry_error`;
+    /// extraction never does.
     pub fn copy_entry(
         &mut self,
         entry_id: EntryId,

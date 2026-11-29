@@ -268,9 +268,14 @@ fn a_second_test_waits_for_the_first_alert_and_an_edit_outdates_it() {
     finish_job(&mut workspace);
     workspace.service_native_picker(&NoNativeParent, &context);
     assert!(workspace.test_alert().is_some());
-    assert!(
-        !workspace.toolbar_state().can_test,
-        "one test alert at a time"
+    // The command stays available and says what it waits for; no second
+    // test starts while the alert is open.
+    assert!(workspace.toolbar_state().can_test);
+    workspace.dispatch_command(WorkspaceCommand::TestArchive, &context);
+    assert!(workspace.current.is_none(), "no second test");
+    assert_eq!(
+        workspace.status,
+        "Close the alert about the last test to test again."
     );
 
     // A staged edit makes another generation; the alert's action then

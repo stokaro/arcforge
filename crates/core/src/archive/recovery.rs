@@ -837,8 +837,15 @@ impl RecoveredSession {
             if Instant::now() >= deadline {
                 return Err(ArchiveError::LimitExceeded(time_limit.into()));
             }
+            // The decoder's own errors are damage in this entry. An error
+            // from the system is a failed read of the file, which says
+            // nothing about the entry and must not look like damage.
             let count = reader.read(&mut chunk).map_err(|error| {
-                ArchiveError::InvalidArchive(format!("the entry's data is damaged: {error}"))
+                if error.raw_os_error().is_none() {
+                    ArchiveError::InvalidArchive(format!("the entry's data is damaged: {error}"))
+                } else {
+                    ArchiveError::Io(error.to_string())
+                }
             })?;
             if count == 0 {
                 break;

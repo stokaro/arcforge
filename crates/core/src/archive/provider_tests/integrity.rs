@@ -175,6 +175,184 @@ fn a_read_or_time_limit_keeps_what_was_found() {
 }
 
 #[test]
+fn a_limit_never_makes_an_intact_archive_verified() {
+    let fixture = zip_fixture(
+        &[
+            EntryFixture::stored(b"a.txt", &[b'a'; 4096]),
+            EntryFixture::deflated(b"b.txt", &b"some text ".repeat(400)),
+            EntryFixture::stored(b"c.txt", &[b'c'; 4096]),
+        ],
+        b"",
+    );
+    let file = TempArchive::new(&fixture.bytes);
+    let snapshot = open_with_limits(&file.path, &ArchiveLimits::default()).unwrap();
+    let length = fixture.bytes.len() as u64;
+    let mut outcomes = BTreeSet::new();
+    for max_read_bytes in (0..4 * length).step_by(61) {
+        let limits = StreamLimits {
+            max_read_bytes,
+            ..test_limits(length)
+        };
+        let report = test_archive(
+            &snapshot,
+            &BTreeSet::new(),
+            IntegrityMode::Test,
+            &limits,
+            &CancellationToken::new(),
+            &mut |_| {},
+        )
+        .unwrap_or_else(|error| panic!("{max_read_bytes} bytes: {error}"));
+        match report.outcome {
+            TestOutcome::Verified => {
+                assert_eq!((report.verified, report.stopped.as_ref()), (3, None));
+            }
+            TestOutcome::Incomplete => assert!(report.stopped.is_some()),
+            other => panic!("{max_read_bytes} bytes: {other:?}"),
+        }
+        outcomes.insert(format!("{:?}", report.outcome));
+    }
+    assert_eq!(outcomes.len(), 2, "the sweep reaches both outcomes");
+}
+
+/// Append to the file once `entries_done` is reached.
+fn change_after(path: &Path, entries: usize) -> impl FnMut(TestProgress) + '_ {
+    let mut changed = false;
+    move |progress| {
+        if !changed && progress.entries_done == entries {
+            changed = true;
+            let mut file = OpenOptions::new().append(true).open(path).unwrap();
+            file.write_all(b"more").unwrap();
+        }
+    }
+}
+
+#[test]
+fn a_file_changed_after_a_limit_still_fails_the_test() {
+    let fixture = zip_fixture(
+        &[
+            EntryFixture::stored(b"a.bin", &[b'a'; 200_000]),
+            EntryFixture::stored(b"b.bin", &[b'b'; 200_000]),
+            EntryFixture::stored(b"c.bin", &[b'c'; 200_000]),
+        ],
+        b"",
+    );
+    let length = fixture.bytes.len() as u64;
+
+    // The read limit stops the test inside the second entry. The file
+    // changes after that, when the last entry is marked not tested: only
+    // the final check, on its own allowance, can see it.
+    let file = TempArchive::new(&fixture.bytes);
+    let snapshot = open_with_limits(&file.path, &ArchiveLimits::default()).unwrap();
+    let limits = StreamLimits {
+        max_read_bytes: length / 2,
+        ..test_limits(length)
+    };
+    let stopped = test_archive(
+        &snapshot,
+        &BTreeSet::new(),
+        IntegrityMode::Test,
+        &limits,
+        &CancellationToken::new(),
+        &mut |_| {},
+    )
+    .unwrap();
+    assert_eq!(
+        (stopped.verified, stopped.not_tested, stopped.outcome),
+        (1, 2, TestOutcome::Incomplete),
+        "the limit stops this test in the middle"
+    );
+    let error = test_archive(
+        &snapshot,
+        &BTreeSet::new(),
+        IntegrityMode::Test,
+        &limits,
+        &CancellationToken::new(),
+        &mut change_after(&file.path, 3),
+    )
+    .unwrap_err();
+    assert_eq!(error, ArchiveError::SourceChanged);
+
+    // Every entry verifies, then the time runs out and the file changes
+    // before the stream's own final check: the check on the allowance must
+    // still run, and must see the change.
+    let file = TempArchive::new(&fixture.bytes);
+    let snapshot = open_with_limits(&file.path, &ArchiveLimits::default()).unwrap();
+    let limits = StreamLimits {
+        operation_timeout: Duration::from_millis(400),
+        ..test_limits(length)
+    };
+    let mut change = change_after(&file.path, 3);
+    let error = test_archive(
+        &snapshot,
+        &BTreeSet::new(),
+        IntegrityMode::Test,
+        &limits,
+        &CancellationToken::new(),
+        &mut |progress| {
+            if progress.entries_done == 3 {
+                std::thread::sleep(Duration::from_millis(450));
+            }
+            change(progress);
+        },
+    )
+    .unwrap_err();
+    assert_eq!(error, ArchiveError::SourceChanged);
+}
+
+#[test]
+fn a_stream_resumes_only_after_an_entrys_own_damage() {
+    let text: Vec<u8> = (0..20_000_u32)
+        .flat_map(|index| format!("row {index}\n").into_bytes())
+        .collect();
+    let mut fixture = zip_fixture(
+        &[
+            EntryFixture::deflated(b"bad.txt", &text),
+            EntryFixture::deflated(b"good.txt", &text),
+            EntryFixture::stored(b"large.bin", &[b'l'; 9000]),
+        ],
+        b"",
+    );
+    // A reserved Deflate block type: the decoder refuses the stream.
+    fixture.bytes[fixture.data_offsets[0]] = 0x07;
+    let file = TempArchive::new(&fixture.bytes);
+    let snapshot = open_with_limits(&file.path, &ArchiveLimits::default()).unwrap();
+    let limits = StreamLimits {
+        max_entry_bytes: text.len() as u64,
+        ..StreamLimits::default()
+    };
+    let mut stream = begin_stream(&snapshot, &limits, &CancellationToken::new()).unwrap();
+    let mut sink = Vec::new();
+    assert!(matches!(
+        stream.copy_entry(0, &mut std::io::sink(), &mut |_| {}),
+        Err(ArchiveError::InvalidArchive(_))
+    ));
+    // Until it is resumed, the stream reports no later success.
+    assert!(matches!(
+        stream.copy_entry(1, &mut sink, &mut |_| {}),
+        Err(ArchiveError::InvalidArchive(_))
+    ));
+    assert!(stream.resume_after_entry_error());
+    stream.copy_entry(1, &mut sink, &mut |_| {}).unwrap();
+    assert_eq!(sink, text, "the next entry reads from its own offset");
+
+    // A limit is not an entry's damage: the stream stays stopped.
+    let limits = StreamLimits {
+        max_entry_bytes: 100,
+        ..StreamLimits::default()
+    };
+    let mut stream = begin_stream(&snapshot, &limits, &CancellationToken::new()).unwrap();
+    assert!(matches!(
+        stream.copy_entry(2, &mut std::io::sink(), &mut |_| {}),
+        Err(ArchiveError::LimitExceeded(_))
+    ));
+    assert!(!stream.resume_after_entry_error());
+    assert!(matches!(
+        stream.copy_entry(1, &mut std::io::sink(), &mut |_| {}),
+        Err(ArchiveError::LimitExceeded(_))
+    ));
+}
+
+#[test]
 fn damaged_entries_do_not_restart_the_stream() {
     let entries: Vec<_> = (0..300)
         .map(|index| EntryFixture::stored(format!("{index:03}.bin").as_bytes(), &[b'z'; 64]))
@@ -504,7 +682,7 @@ fn checksums_are_checked_against_the_archive_without_extracting() {
     // A list made from the archive leaves out the path two files share and
     // checks clean against it.
     let hashed = run(&snapshot, IntegrityMode::Sha256, &test_limits(1 << 20));
-    let (text, left_out) = checksum_list(&hashed);
+    let (text, left_out) = checksum_list(&snapshot, &hashed);
     assert_eq!(
         left_out,
         [(
@@ -524,6 +702,21 @@ fn checksums_are_checked_against_the_archive_without_extracting() {
     .unwrap();
     assert_eq!(report.outcome, TestOutcome::Verified);
     assert_eq!(report.not_listed, 2, "the two dup.txt files");
+
+    // A selection with one of the two: the other is outside the test, and
+    // the path is still one a line cannot name.
+    let one = test_archive(
+        &snapshot,
+        &BTreeSet::from([0, 2]),
+        IntegrityMode::Sha256,
+        &test_limits(1 << 20),
+        &CancellationToken::new(),
+        &mut |_| {},
+    )
+    .unwrap();
+    let (text, left_out) = checksum_list(&snapshot, &one);
+    assert_eq!(left_out.len(), 1);
+    assert_eq!(parse_checksum_list(&text).unwrap().len(), 1);
 }
 
 #[test]
@@ -543,7 +736,7 @@ fn a_list_from_the_archive_always_checks_against_it() {
     let file = TempArchive::new(&fixture.bytes);
     let snapshot = open_with_limits(&file.path, &ArchiveLimits::default()).unwrap();
     let hashed = run(&snapshot, IntegrityMode::Sha256, &test_limits(1 << 20));
-    let (text, left_out) = checksum_list(&hashed);
+    let (text, left_out) = checksum_list(&snapshot, &hashed);
     let left: Vec<_> = left_out.iter().map(|(path, _)| path.as_str()).collect();
     assert_eq!(left, ["a//b.txt", "dir/../up.txt"]);
     let listed = parse_checksum_list(&text).expect("the archive's own list is accepted");

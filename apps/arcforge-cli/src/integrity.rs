@@ -12,7 +12,7 @@ use std::io::{self, Write};
 use arcforge_core::archive::{
     ArchiveError, ArchiveSnapshot, CancellationToken, ChecksumResult, EntryId, EntryVerdict,
     IntegrityMode, ListedChecksum, TestOutcome, TestReport, checksum_list, escape_display,
-    test_archive, test_limits, verify_checksums,
+    list_line, test_archive, test_limits, verify_checksums,
 };
 
 use crate::{Output, archive_error};
@@ -173,7 +173,17 @@ pub(crate) fn report(
         );
     }
     let mut code = exit_code(report.outcome);
-    let (list, left_out) = checksum_list(&report);
+    let (mut list, mut left_out) = checksum_list(snapshot, &report);
+    if expected_sha256.is_some() {
+        // --expect asks about one entry's digest, not for a list to check
+        // later: its line is printed whatever its path is.
+        left_out.clear();
+        list = report
+            .entries
+            .first()
+            .and_then(|entry| Some(list_line(&entry.name, entry.sha256.as_deref()?)))
+            .unwrap_or_default();
+    }
     if mode == IntegrityMode::Sha256 && !left_out.is_empty() && code == 0 {
         code = UNVERIFIED;
     }
@@ -197,6 +207,14 @@ pub(crate) fn report(
                         .and_then(|entry| entry.sha256.as_deref());
                     data["expected_sha256"] = expected.into();
                     data["matches_expected"] = (actual == Some(expected)).into();
+                }
+                if !left_out.is_empty() {
+                    // Why the exit code is 11 although every entry read
+                    // was verified: these have no line a list could carry.
+                    data["left_out"] = left_out
+                        .iter()
+                        .map(|(path, reason)| serde_json::json!({"path": path, "reason": reason}))
+                        .collect();
                 }
                 "hash"
             }
@@ -242,7 +260,14 @@ pub(crate) fn report(
             if report.recovered && code != 0 {
                 let _ = writeln!(notes, "arcforge-cli: {SCAN_NOTE}");
             }
-            if code != 0 {
+            if code != 0 && report.outcome == TestOutcome::Verified {
+                // Only the paths left out keep this from exit 0.
+                let _ = writeln!(
+                    notes,
+                    "arcforge-cli: every entry read was verified, but the list leaves out {} of them.",
+                    left_out.len()
+                );
+            } else if code != 0 {
                 let _ = writeln!(notes, "arcforge-cli: {}", summary(&report));
             }
             emit(stdout, &list, code, notes)

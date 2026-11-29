@@ -389,9 +389,14 @@ impl<'a> TestRun<'a> {
                 }
             }
         }
+        // A stream that cannot start says something about the archive, not
+        // about this entry: a limit stops the test, anything else fails it.
+        // Giving it to the entry as a verdict would start another stream,
+        // and another source check, for every entry left.
         let stream = match self.stream() {
             Ok(stream) => stream,
-            Err(error) => return verdict(entry.encrypted, error).map(|verdict| (verdict, None)),
+            Err(ArchiveError::LimitExceeded(limit)) => return Err(Stop::Limit(limit)),
+            Err(error) => return Err(Stop::Fatal(error)),
         };
         let mut hash = (mode == IntegrityMode::Sha256).then(Sha256::new);
         let result = match &mut hash {

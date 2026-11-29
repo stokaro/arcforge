@@ -5,9 +5,11 @@
 //! question, warning or error icon. zenity cannot mark a suggested button
 //! or attach the alert to the ArcForge window.
 //!
-//! The icon is chosen with `--icon-name`, which zenity 3 documents and
-//! zenity 4 still accepts as the older spelling of `--icon`; the names are
-//! the ones zenity's own warning and error dialogs use.
+//! The icon is chosen with `--icon` in zenity 4 and `--icon-name` in
+//! zenity 3 or an unknown version: zenity 4 still accepts the older
+//! spelling but warns that it will be removed, and an option zenity does
+//! not know makes it exit without showing anything. The names are the ones
+//! zenity's own warning and error dialogs use.
 //!
 //! zenity 4 draws an `AdwMessageDialog`: its title becomes the heading and
 //! window title, the text the body, and each `--extra-button` a response,
@@ -106,10 +108,11 @@ fn invocation(alert: &NativeAlert, modern: bool) -> Invocation {
         format!("--text={text}"),
     ];
     // A question keeps the question icon the dialog comes with.
+    let option = if modern { "--icon" } else { "--icon-name" };
     match alert.kind {
         AlertKind::Question => {}
-        AlertKind::Warning => arguments.push("--icon-name=dialog-warning".to_owned()),
-        AlertKind::Error => arguments.push("--icon-name=dialog-error".to_owned()),
+        AlertKind::Warning => arguments.push(format!("{option}=dialog-warning")),
+        AlertKind::Error => arguments.push(format!("{option}=dialog-error")),
     }
     arguments.extend(
         labels
@@ -289,19 +292,16 @@ mod tests {
                 .find(|argument| argument.starts_with("--icon"))
         };
         let mut alert = Prompt::SaveChanges.native_alert("report.zip");
-        for modern in [true, false] {
+        for (modern, option) in [(true, "--icon"), (false, "--icon-name")] {
             alert.kind = AlertKind::Question;
             assert_eq!(icon(&alert, modern), None, "the dialog's own question icon");
             alert.kind = AlertKind::Warning;
             assert_eq!(
-                icon(&alert, modern).as_deref(),
-                Some("--icon-name=dialog-warning")
+                icon(&alert, modern),
+                Some(format!("{option}=dialog-warning"))
             );
             alert.kind = AlertKind::Error;
-            assert_eq!(
-                icon(&alert, modern).as_deref(),
-                Some("--icon-name=dialog-error")
-            );
+            assert_eq!(icon(&alert, modern), Some(format!("{option}=dialog-error")));
         }
     }
 

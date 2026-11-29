@@ -47,22 +47,31 @@ impl std::fmt::Display for ChecksumListError {
     }
 }
 
-/// The checksum list for the files a Sha256 test read, in directory order,
-/// and the paths left out, each with the reason: more than one file has
-/// the path, so a line could not say which it means, or the path is one
-/// that `parse_checksum_list` refuses (absolute, with an empty, `.` or `..`
+/// The checksum list for the files a Sha256 test of `snapshot` read, in
+/// directory order, and the paths left out, each with the reason: more than
+/// one file of the archive has the path (whether or not the test read the
+/// others), so a line could not say which it means, or the path is one that
+/// `parse_checksum_list` refuses (absolute, with an empty, `.` or `..`
 /// part, or with a NUL), so the list could not be checked. Files without a
 /// digest (damaged, encrypted, not read) are left out too; the test report
 /// names them.
-pub fn checksum_list(report: &TestReport) -> (String, Vec<(String, String)>) {
+pub fn checksum_list(
+    snapshot: &ArchiveSnapshot,
+    report: &TestReport,
+) -> (String, Vec<(String, String)>) {
     let mut count: HashMap<&str, usize> = HashMap::new();
-    for entry in &report.entries {
-        *count.entry(entry.name.as_str()).or_default() += 1;
+    for entry in &snapshot.entries {
+        if entry.kind == EntryKind::File {
+            *count.entry(entry.name.display.as_str()).or_default() += 1;
+        }
     }
     let mut text = String::new();
     let mut left_out: Vec<(String, String)> = Vec::new();
     for entry in &report.entries {
-        let reason = if count[entry.name.as_str()] > 1 {
+        let reason = if count
+            .get(entry.name.as_str())
+            .is_some_and(|&files| files > 1)
+        {
             Some("more than one file has this path".to_owned())
         } else {
             check_path(&entry.name).err()

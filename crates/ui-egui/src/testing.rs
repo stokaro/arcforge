@@ -281,11 +281,8 @@ pub(super) fn verdict_text(verdict: &EntryVerdict) -> String {
 }
 
 impl ArchiveWorkspace {
-    /// One test and one test alert at a time: zenity's window does not
-    /// block the ArcForge window, and a second alert would orphan the first.
     pub(super) fn can_test(&self, ready: bool) -> bool {
         ready
-            && self.testing.alert.is_none()
             && self.document.as_ref().is_some_and(|document| {
                 document
                     .snapshot
@@ -297,6 +294,13 @@ impl ArchiveWorkspace {
     /// File > Test Archive: read every entry of the file on disk.
     pub(super) fn start_test(&mut self, context: &egui::Context) {
         if !self.toolbar_state().can_test {
+            return;
+        }
+        // One test alert at a time. zenity's window does not block the
+        // ArcForge window, so the command stays available and says what it
+        // waits for; a second alert would orphan the first.
+        if self.testing.alert.is_some() {
+            self.status = "Close the alert about the last test to test again.".into();
             return;
         }
         let Some(document) = self.document.clone() else {

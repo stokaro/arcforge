@@ -135,7 +135,8 @@ Exit codes: 0 success, 1 output error, 2 invalid usage, 3 operation not implemen
 test and hash exit with 10 when an entry is damaged or a listed digest differs, 11 when
 nothing is damaged but some entries could not be checked (encrypted, unsupported,
 missing from the archive, or a listing from --scan-entries, which no directory
-confirms), and 12 when a limit stopped them first.
+confirms) or hash had to leave a path out of its list, and 12 when a limit
+stopped them first.
 No interactive prompts or stdin reads.
 ";
 

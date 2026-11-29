@@ -483,15 +483,16 @@ fn reading_a_recovered_entry_stops_at_the_time_limit() {
     );
 
     // Extraction checks the time between chunks: the first write outlasts
-    // the limit, so the rest of the entry is never read.
+    // the limit, so the rest of the entry is never read. The limit is long
+    // enough that a busy machine still reaches the first write in time.
     let limits = StreamLimits {
-        operation_timeout: Duration::from_millis(40),
+        operation_timeout: Duration::from_millis(500),
         ..StreamLimits::default()
     };
     let mut stream = begin_stream(&snapshot, &limits, &CancellationToken::new()).unwrap();
     let mut sink = SlowSink {
         written: 0,
-        delay: Some(Duration::from_millis(120)),
+        delay: Some(Duration::from_millis(700)),
     };
     assert_eq!(
         stream.copy_entry(1, &mut sink, &mut |_| {}).unwrap_err(),
@@ -568,4 +569,32 @@ fn a_recovered_entry_over_the_output_limits_is_refused_before_any_write() {
         ArchiveError::LimitExceeded("per-entry streamed output bytes".into())
     );
     assert_eq!(sink.written, 0);
+}
+
+/// A reader whose reads fail as the system's do.
+struct FailingRead;
+
+impl std::io::Read for FailingRead {
+    fn read(&mut self, _: &mut [u8]) -> std::io::Result<usize> {
+        Err(std::io::Error::from_raw_os_error(5))
+    }
+}
+
+#[test]
+fn a_failed_read_is_not_taken_for_damage() {
+    // The decoder's own complaint has no system error code; a failed read
+    // of the file has one. Only the first is damage in the entry.
+    let mut chunk = [0_u8; 16];
+    let decoder = std::io::Read::read(
+        &mut flate2::read::DeflateDecoder::new(&[0x07_u8, 0, 0][..]),
+        &mut chunk,
+    )
+    .unwrap_err();
+    assert_eq!(decoder.raw_os_error(), None);
+    let system = std::io::Read::read(
+        &mut flate2::read::DeflateDecoder::new(FailingRead),
+        &mut chunk,
+    )
+    .unwrap_err();
+    assert_eq!(system.raw_os_error(), Some(5));
 }
