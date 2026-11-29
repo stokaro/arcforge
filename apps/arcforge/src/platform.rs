@@ -10,6 +10,9 @@ pub(crate) struct NativeShell {
     attempted: bool,
     #[cfg(target_os = "macos")]
     inner: Option<arcforge_platform_macos::NativeShell>,
+    /// The last title sent to the Windows or Linux window.
+    #[cfg(not(target_os = "macos"))]
+    title: String,
 }
 
 impl NativeShell {
@@ -53,13 +56,27 @@ impl NativeShell {
     }
 
     /// Jobs and the portable content may have changed capabilities this frame.
-    pub(crate) fn after_frame(&self, workspace: &ArchiveWorkspace) {
+    pub(crate) fn after_frame(
+        &mut self,
+        workspace: &ArchiveWorkspace,
+        context: &eframe::egui::Context,
+    ) {
         #[cfg(target_os = "macos")]
-        if let Some(shell) = &self.inner {
-            shell.update(&native_state(workspace.toolbar_state()));
+        {
+            let _ = context;
+            if let Some(shell) = &self.inner {
+                shell.update(&native_state(workspace.toolbar_state()));
+            }
         }
+        // The title bar names the document and marks staged edits.
         #[cfg(not(target_os = "macos"))]
-        let _ = workspace;
+        {
+            let title = workspace.portable_window_title();
+            if title != self.title {
+                context.send_viewport_cmd(eframe::egui::ViewportCommand::Title(title.clone()));
+                self.title = title;
+            }
+        }
     }
 
     #[cfg(feature = "native-capture")]
@@ -85,6 +102,36 @@ impl NativeShell {
         {
             let _ = redo;
             Err("native history menu is unavailable on this platform".into())
+        }
+    }
+
+    #[cfg(feature = "native-capture")]
+    pub(crate) fn active_alert_sheet(&self) -> Option<AlertSheetInfo> {
+        #[cfg(target_os = "macos")]
+        {
+            let alert = self.inner.as_ref()?.active_alert_sheet()?;
+            Some(AlertSheetInfo {
+                window_id: alert.window_id,
+                parent_window_id: alert.parent_window_id,
+            })
+        }
+        #[cfg(not(target_os = "macos"))]
+        None
+    }
+
+    /// Choose the alert sheet's button at `index` during a capture.
+    #[cfg(feature = "native-capture")]
+    pub(crate) fn answer_alert_sheet(&self, expected_window_id: u32, index: isize) -> bool {
+        #[cfg(target_os = "macos")]
+        {
+            self.inner
+                .as_ref()
+                .is_some_and(|shell| shell.answer_alert_sheet(expected_window_id, index))
+        }
+        #[cfg(not(target_os = "macos"))]
+        {
+            let _ = (expected_window_id, index);
+            false
         }
     }
 
@@ -124,6 +171,13 @@ pub(crate) struct FilePanelInfo {
     pub window_id: u32,
     pub parent_window_id: u32,
     pub is_open: bool,
+}
+
+#[cfg(feature = "native-capture")]
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub(crate) struct AlertSheetInfo {
+    pub window_id: u32,
+    pub parent_window_id: u32,
 }
 
 #[cfg(target_os = "macos")]

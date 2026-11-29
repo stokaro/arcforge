@@ -5,7 +5,14 @@ use std::sync::atomic::{AtomicU64, Ordering};
 use arcforge_core::archive::{ArchiveLimits, EntryPreview, open_archive, reinterpret};
 
 use super::jobs::{FolderTotals, SaveDestination};
+use super::lifecycle::{Decision, PendingTransition, Prompt, Transition};
 use super::*;
+
+/// The transition waiting for an answer, and the alert it needs.
+fn asked(workspace: &ArchiveWorkspace) -> Option<(Transition, Prompt)> {
+    let pending = workspace.transition.as_ref()?;
+    Some((pending.transition.clone(), pending.prompt()?))
+}
 
 static NEXT_FIXTURE: AtomicU64 = AtomicU64::new(1);
 
@@ -671,21 +678,25 @@ fn editing_keeps_source_ids_and_guards_old_contents_until_save_as_succeeds() {
     finish_job(&mut workspace);
     assert!(workspace.toolbar_state().dirty);
 
-    workspace.close();
-    assert!(matches!(
-        workspace.discard.take(),
-        Some(DiscardAction::CloseArchive)
-    ));
+    workspace.close(&context);
+    assert_eq!(
+        asked(&workspace),
+        Some((Transition::CloseArchive, Prompt::SaveChanges))
+    );
+    workspace.answer_transition(Decision::Cancel, &context);
     let replacement = fixture.directory.join("another.zip");
     workspace.open(replacement.clone(), &context);
-    assert!(
-        matches!(workspace.discard.take(), Some(DiscardAction::Open(path)) if path == replacement)
+    assert_eq!(
+        asked(&workspace),
+        Some((Transition::Open(replacement), Prompt::SaveChanges))
     );
+    workspace.answer_transition(Decision::Cancel, &context);
     assert!(workspace.hold_window_close());
-    assert!(matches!(
-        workspace.discard.take(),
-        Some(DiscardAction::CloseWindow)
-    ));
+    assert_eq!(
+        asked(&workspace),
+        Some((Transition::CloseWindow, Prompt::SaveChanges))
+    );
+    workspace.answer_transition(Decision::Cancel, &context);
     assert!(workspace.toolbar_state().dirty);
 
     let existing = fixture.directory.join("existing.zip");
@@ -825,13 +836,23 @@ fn a_source_changed_by_another_application_is_kept_and_edits_stay_staged() {
     workspace.dispatch_command(WorkspaceCommand::ReopenArchive, &context);
     finish_job(&mut workspace);
     assert_eq!(workspace.document.as_ref().unwrap().edits.removed.len(), 1);
-    assert!(matches!(
-        workspace.discard.take(),
-        Some(DiscardAction::Open(path)) if path == fixture.path
-    ));
-    workspace.open_document(fixture.path.clone(), &context);
+    assert_eq!(
+        asked(&workspace),
+        Some((
+            Transition::Revert,
+            Prompt::Revert {
+                source_changed: true
+            }
+        ))
+    );
+    workspace.answer_transition(Decision::Proceed, &context);
     finish_job(&mut workspace);
     assert!(!workspace.source_changed);
+    assert!(
+        workspace.status.contains("changed on disk"),
+        "{}",
+        workspace.status
+    );
     let document = workspace.document.as_ref().unwrap();
     assert_eq!(
         document.snapshot.entries[0].name.display,
@@ -882,7 +903,10 @@ fn reopen_keeps_staged_edits_when_only_the_date_changed() {
 
     workspace.dispatch_command(WorkspaceCommand::ReopenArchive, &context);
     finish_job(&mut workspace);
-    assert!(workspace.discard.is_none(), "no discard prompt is needed");
+    assert!(
+        workspace.transition.is_none(),
+        "no discard prompt is needed"
+    );
     assert!(!workspace.source_changed);
     let document = workspace.document.as_ref().unwrap();
     assert_ne!(document.source.id, before, "bound to the current file");
@@ -921,10 +945,296 @@ fn reopen_without_a_conflict_still_asks_before_discarding_staged_edits() {
     let context = egui::Context::default();
     let mut workspace = workspace_with_staged_deletion(&fixture, &context);
     workspace.dispatch_command(WorkspaceCommand::ReopenArchive, &context);
-    assert!(matches!(
-        workspace.discard.take(),
-        Some(DiscardAction::Open(path)) if path == fixture.path
-    ));
+    assert_eq!(
+        asked(&workspace),
+        Some((
+            Transition::Revert,
+            Prompt::Revert {
+                source_changed: false
+            }
+        ))
+    );
+}
+
+#[test]
+fn the_portable_title_names_the_archive_and_marks_staged_edits() {
+    let fixture = Fixture::new(b"unused.txt");
+    let context = egui::Context::default();
+    assert_eq!(
+        ArchiveWorkspace::default().portable_window_title(),
+        "ArcForge"
+    );
+    let mut workspace = workspace_with_staged_deletion(&fixture, &context);
+    let separator = if cfg!(windows) { " - " } else { " — " };
+    assert_eq!(
+        workspace.portable_window_title(),
+        format!("*fixture.zip{separator}ArcForge")
+    );
+    workspace.dispatch_command(WorkspaceCommand::Undo, &context);
+    finish_job(&mut workspace);
+    assert_eq!(
+        workspace.portable_window_title(),
+        format!("fixture.zip{separator}ArcForge")
+    );
+}
+
+#[test]
+fn save_from_the_close_alert_saves_once_then_closes() {
+    let fixture = Fixture::new(b"unused.txt");
+    let context = egui::Context::default();
+    let mut workspace = workspace_with_staged_deletion(&fixture, &context);
+    workspace.dispatch_command(WorkspaceCommand::CloseArchive, &context);
+    workspace.answer_transition(Decision::Save, &context);
+    assert!(workspace.saving.is_some(), "the save starts first");
+    assert!(workspace.document.is_some());
+    // Repeated close events while saving neither ask again nor cancel it.
+    assert!(workspace.hold_window_close());
+    workspace.dispatch_command(WorkspaceCommand::CloseArchive, &context);
+    assert!(workspace.saving.is_some());
+    finish_job(&mut workspace);
+    workspace.resume_transition(&context);
+    assert!(workspace.document.is_none(), "{}", workspace.status);
+    assert!(workspace.transition.is_none());
+    assert_eq!(fixture.document().snapshot.entries.len(), 1);
+    // Nothing runs again on later frames.
+    workspace.resume_transition(&context);
+    assert!(workspace.current.is_none());
+}
+
+#[test]
+fn a_failed_save_from_the_alert_keeps_the_document_and_drops_the_transition() {
+    let fixture = Fixture::new(b"unused.txt");
+    let context = egui::Context::default();
+    let mut workspace = workspace_with_staged_deletion(&fixture, &context);
+    let other = stored_zip_entries(&[(b"other-application.txt", b"newer bytes")]);
+    fs::write(&fixture.path, &other).unwrap();
+    let replacement = fixture.directory.join("another.zip");
+    workspace.open(replacement, &context);
+    workspace.answer_transition(Decision::Save, &context);
+    finish_job(&mut workspace);
+    workspace.resume_transition(&context);
+    assert!(workspace.transition.is_none());
+    assert!(workspace.source_changed);
+    let document = workspace.document.as_ref().unwrap();
+    assert_eq!(
+        document.snapshot.path(),
+        fixture.path,
+        "the other archive was not opened"
+    );
+    assert_eq!(document.edits.removed.len(), 1);
+    assert!(
+        workspace
+            .status
+            .ends_with("ArcForge did not open the other archive."),
+        "{}",
+        workspace.status
+    );
+    assert_eq!(fs::read(&fixture.path).unwrap(), other);
+}
+
+#[test]
+fn cancel_keeps_the_document_and_dont_save_runs_the_transition() {
+    let fixture = Fixture::new(b"unused.txt");
+    let context = egui::Context::default();
+    let mut workspace = workspace_with_staged_deletion(&fixture, &context);
+    let original = fs::read(&fixture.path).unwrap();
+    workspace.dispatch_command(WorkspaceCommand::CloseArchive, &context);
+    workspace.answer_transition(Decision::Cancel, &context);
+    assert!(workspace.transition.is_none());
+    assert!(workspace.toolbar_state().dirty);
+
+    workspace.dispatch_command(WorkspaceCommand::CloseArchive, &context);
+    workspace.answer_transition(Decision::Proceed, &context);
+    assert!(workspace.document.is_none());
+    assert_eq!(fs::read(&fixture.path).unwrap(), original);
+}
+
+#[test]
+fn close_window_with_save_closes_the_viewport_after_the_save() {
+    let fixture = Fixture::new(b"unused.txt");
+    let context = egui::Context::default();
+    let mut workspace = workspace_with_staged_deletion(&fixture, &context);
+    assert!(workspace.hold_window_close());
+    workspace.answer_transition(Decision::Save, &context);
+    finish_job(&mut workspace);
+    workspace.resume_transition(&context);
+    assert!(workspace.document.is_none());
+    // The next close request is not held.
+    assert!(!workspace.hold_window_close());
+    assert_eq!(fixture.document().snapshot.entries.len(), 1);
+}
+
+#[test]
+fn revert_keeps_the_document_until_the_reload_succeeds() {
+    let fixture = Fixture::new(b"unused.txt");
+    let context = egui::Context::default();
+    let mut workspace = workspace_with_staged_deletion(&fixture, &context);
+    assert!(workspace.toolbar_state().can_reopen);
+    workspace.dispatch_command(WorkspaceCommand::ReopenArchive, &context);
+    workspace.answer_transition(Decision::Proceed, &context);
+    // While the reload runs, the edits and their undo step are still there.
+    let document = workspace.document.as_ref().unwrap();
+    assert_eq!(document.edits.removed.len(), 1);
+    assert!(document.edits.can_undo());
+    // A view change or search must not replace (and so cancel) the reload.
+    assert!(!workspace.workspace_idle());
+    let ticket = workspace.current;
+    workspace.query = "unused".into();
+    workspace.filter(&context);
+    assert_eq!(workspace.current, ticket);
+    workspace.query.clear();
+    finish_job(&mut workspace);
+    let document = workspace.document.as_ref().unwrap();
+    assert!(!document.edits.is_dirty());
+    assert!(!document.edits.can_undo() && !document.edits.can_redo());
+    assert_eq!(document.snapshot.entries.len(), 2);
+    assert!(
+        workspace
+            .status
+            .starts_with("Reverted to the saved version"),
+        "{}",
+        workspace.status
+    );
+    assert!(
+        !workspace.toolbar_state().can_reopen,
+        "nothing left to revert"
+    );
+}
+
+#[test]
+fn closing_the_window_during_a_revert_does_not_ask_again() {
+    let fixture = Fixture::new(b"unused.txt");
+    let context = egui::Context::default();
+    let mut workspace = workspace_with_staged_deletion(&fixture, &context);
+    workspace.dispatch_command(WorkspaceCommand::ReopenArchive, &context);
+    workspace.answer_transition(Decision::Proceed, &context);
+    // Revert already confirmed discarding the edits.
+    assert!(!workspace.hold_window_close());
+    assert!(workspace.transition.is_none());
+}
+
+#[test]
+fn an_alert_that_cannot_be_shown_keeps_the_document_and_says_why() {
+    let fixture = Fixture::new(b"unused.txt");
+    let context = egui::Context::default();
+    let mut workspace = workspace_with_staged_deletion(&fixture, &context);
+    workspace.close(&context);
+    workspace.answer_transition(Decision::Unavailable, &context);
+    assert!(workspace.transition.is_none());
+    assert_eq!(workspace.document.as_ref().unwrap().edits.removed.len(), 1);
+    let error = workspace.error.as_deref().unwrap();
+    assert!(
+        error.starts_with("ArcForge could not ask whether to save your changes"),
+        "{error}"
+    );
+    assert!(
+        error.ends_with(
+            "so it kept the archive open. Save the archive, or repeat the action to discard the changes."
+        ),
+        "{error}"
+    );
+    // Repeating the action without further edits discards them.
+    workspace.close(&context);
+    workspace.resume_transition(&context);
+    assert!(workspace.document.is_none());
+}
+
+#[test]
+fn a_new_edit_after_an_unavailable_alert_asks_again() {
+    let fixture = Fixture::new(b"unused.txt");
+    let context = egui::Context::default();
+    let mut workspace = workspace_with_staged_deletion(&fixture, &context);
+    workspace.close(&context);
+    workspace.answer_transition(Decision::Unavailable, &context);
+    workspace.dispatch_command(WorkspaceCommand::Undo, &context);
+    finish_job(&mut workspace);
+    workspace.dispatch_command(WorkspaceCommand::Redo, &context);
+    finish_job(&mut workspace);
+    // The edits changed since the message, so closing asks again.
+    workspace.close(&context);
+    assert!(
+        workspace
+            .transition
+            .as_ref()
+            .is_some_and(|pending| pending.prompt().is_some())
+    );
+    assert!(workspace.document.is_some());
+}
+
+#[test]
+fn a_cancelled_save_panel_ends_the_transition_before_the_next_save() {
+    let fixture = Fixture::new(b"unused.txt");
+    let context = egui::Context::default();
+    let mut workspace = workspace_with_staged_deletion(&fixture, &context);
+    // Save from the close alert opened the Save panel.
+    workspace.transition = Some(PendingTransition::saving_for_test(Transition::CloseArchive));
+    let (mut picker, result) = controlled_picker(workspace.generation, &context);
+    picker.purpose = NativePickerPurpose::SaveAs;
+    workspace.native_picker = Some(picker);
+    result.send(None).expect("cancel the Save panel");
+    workspace.poll_native_picker(&context);
+    workspace.settle_transition_save();
+    assert!(workspace.transition.is_none());
+    assert_eq!(
+        workspace.status,
+        "The changes were not saved. ArcForge kept the archive open."
+    );
+    // A later Save from the menu saves and keeps the archive open.
+    workspace.dispatch_command(WorkspaceCommand::Save, &context);
+    finish_job(&mut workspace);
+    assert!(workspace.document.is_some());
+    assert!(!workspace.has_staged_edits());
+}
+
+#[test]
+fn a_save_with_warnings_stops_the_transition_so_they_can_be_read() {
+    let fixture = Fixture::new(b"unused.txt");
+    let context = egui::Context::default();
+    let mut workspace = workspace_with_staged_deletion(&fixture, &context);
+    workspace.transition = Some(PendingTransition::saving_for_test(Transition::CloseWindow));
+    workspace.status = "Saved fixture.zip".into();
+    workspace.error = Some("flushing its folder entry failed".into());
+    workspace.transition_saved();
+    assert!(workspace.transition.is_none());
+    assert_eq!(
+        workspace.status,
+        "Saved fixture.zip ArcForge kept the window open so you can read the warning."
+    );
+}
+
+#[test]
+fn a_failed_revert_keeps_the_edits_and_undo_history() {
+    let fixture = Fixture::new(b"unused.txt");
+    let context = egui::Context::default();
+    let mut workspace = workspace_with_staged_deletion(&fixture, &context);
+    let original = fs::read(&fixture.path).unwrap();
+    fs::remove_file(&fixture.path).unwrap();
+    workspace.dispatch_command(WorkspaceCommand::ReopenArchive, &context);
+    workspace.answer_transition(Decision::Proceed, &context);
+    finish_job(&mut workspace);
+    let document = workspace.document.as_ref().unwrap();
+    assert_eq!(document.edits.removed.len(), 1);
+    assert!(document.edits.can_undo());
+    assert!(workspace.error.is_some());
+    assert!(
+        workspace.status.contains("not reverted"),
+        "{}",
+        workspace.status
+    );
+    fs::write(&fixture.path, original).unwrap();
+}
+
+#[test]
+fn a_clean_document_closes_without_asking() {
+    let fixture = Fixture::new(b"unused.txt");
+    let context = egui::Context::default();
+    let mut workspace = workspace_with_staged_deletion(&fixture, &context);
+    workspace.dispatch_command(WorkspaceCommand::Undo, &context);
+    finish_job(&mut workspace);
+    assert!(!workspace.toolbar_state().dirty);
+    workspace.dispatch_command(WorkspaceCommand::CloseArchive, &context);
+    assert!(workspace.transition.is_none());
+    assert!(workspace.document.is_none());
 }
 
 #[test]
@@ -1352,7 +1662,7 @@ fn stale_native_picker_cannot_replace_a_newer_archive_or_reopen_a_closed_one() {
             let request = incoming.try_recv().expect("newer open request");
             workspace.apply(document_reply(request.ticket, second_document.clone()));
         } else {
-            workspace.close();
+            workspace.close(&egui::Context::default());
         }
         let generation = workspace.generation;
         result
@@ -1658,7 +1968,7 @@ fn stale_open_cannot_replace_a_newer_document_or_reopen_a_closed_one() {
             .id,
         second_document.snapshot.id
     );
-    workspace.close();
+    workspace.close(&egui::Context::default());
     workspace.apply(document_reply(current, second_document));
     assert!(workspace.document.is_none());
     assert!(workspace.current.is_none());
@@ -1982,7 +2292,7 @@ fn extraction_waits_for_its_terminal_result_and_cannot_be_superseded() {
     let request = incoming.try_recv().expect("extraction request");
     assert!(matches!(request.task, Task::Extract { .. }));
     let ticket = workspace.current.expect("pending extraction");
-    workspace.close();
+    workspace.close(&egui::Context::default());
     workspace.open("another.zip".into(), &context);
     workspace.filter(&context);
     workspace.change_policy(FilenamePolicy::default(), &context);
@@ -2946,7 +3256,7 @@ fn temporary_open_copies_one_exact_file_and_keeps_its_bytes_for_the_session() {
         opened_files: vec![copy],
         ..Default::default()
     };
-    workspace.close();
+    workspace.close(&egui::Context::default());
     assert!(workspace.document.is_none());
     assert_eq!(fs::read(&path).unwrap(), payload);
     assert_eq!(fs::read(&fixture.path).unwrap(), original);
@@ -3631,7 +3941,7 @@ fn cancelling_listing_preparation_does_not_open_a_picker_and_allows_a_new_reques
         workspace.native_picker_request,
         Some(NativePickerPurpose::ExportListing)
     );
-    workspace.close();
+    workspace.close(&egui::Context::default());
     assert!(workspace.document.is_none());
     assert!(workspace.listing.prepared.is_none());
     assert!(workspace.native_picker_request.is_none());

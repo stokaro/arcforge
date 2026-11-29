@@ -132,19 +132,28 @@ impl eframe::App for DesktopApp {
             capture.before_native_picker(&mut self.workspace, ui.ctx());
         }
         self.workspace.service_native_picker(frame, ui.ctx());
-        self.native_shell.after_frame(&self.workspace);
+        self.native_shell.after_frame(&self.workspace, ui.ctx());
         #[cfg(feature = "native-capture")]
         if let Some(capture) = &mut self.capture {
             let panel = self.native_shell.active_file_panel();
+            let alert = self.native_shell.active_alert_sheet();
             capture.after_frame(
                 &mut self.workspace,
                 ui.ctx(),
                 self.native_shell.window_id(),
                 panel,
+                alert,
             );
             capture.service_native_shortcut(&self.native_shell, ui.ctx());
             if let Some(panel_id) = capture.take_panel_to_cancel() {
                 self.native_shell.cancel_file_panel(panel_id);
+            }
+            // Cancel is the alert's second button on macOS: Save, Cancel,
+            // Don't Save.
+            if let Some(alert_id) = capture.take_alert_to_cancel()
+                && !self.native_shell.answer_alert_sheet(alert_id, 1)
+            {
+                capture.alert_not_answered(alert_id, ui.ctx());
             }
         }
     }

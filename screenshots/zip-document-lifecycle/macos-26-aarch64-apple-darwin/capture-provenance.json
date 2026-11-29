@@ -1,0 +1,71 @@
+{
+  "target": "aarch64-apple-darwin",
+  "source_commit": "b8bb86d6179faac615690106f8c6e6962c9ed05f",
+  "source_commit_note": "GitHub pull_request merge commit of PR head 4e18611cd31b2107f83a6a5c3892a0e7aba83b31 into main f2c0e3c97657; both have tree c994027e85f78095d61e28af2fb61c1a83c77bff",
+  "process_id": 12792,
+  "runtime": {
+    "architecture": "aarch64",
+    "environment": {
+      "ARCFORGE_CAPTURE_DISPLAY": "GitHub-hosted macOS 26 native desktop session",
+      "GITHUB_ACTIONS": "true",
+      "GITHUB_RUN_ATTEMPT": "1",
+      "GITHUB_RUN_ID": "46218125561",
+      "GITHUB_SHA": "b8bb86d6179faac615690106f8c6e6962c9ed05f",
+      "ImageOS": "macos26",
+      "ImageVersion": "20261123.0526.1",
+      "RUNNER_ARCH": "ARM64",
+      "RUNNER_OS": "macOS"
+    },
+    "os": "macos",
+    "os_version": "ProductName:\t\tmacOS\nProductVersion:\t\t26.7.2\nBuildVersion:\t\t25G332",
+    "renderer": "production Glow backend; no offscreen or alternate renderer",
+    "window": "actual native eframe window with shared platform::native_options"
+  },
+  "fixture": {
+    "file": "workspace-demo.zip",
+    "generator": "scripts/generate_ui_fixture.py --images",
+    "generator_sha256": "f08427b3389702f953b7bbf84c14dc37dfe1a82b982864f3897ac7290a157aec",
+    "original_content": true,
+    "sha256": "eef9fd6de48a3e465ab99dae9cdb5df13353e25056fe9365584d9e722d0da70e",
+    "unchanged_after_capture": true
+  },
+  "capture_run_sha256": "3f671a8a41060ec873e8f2bd2a77b2559d506c2296b19f7f7783fce93726f288",
+  "scenes": [
+    {
+      "scene": "06-discard-prompt",
+      "file": "06-discard-prompt-native-window.png",
+      "sha256": "f8a64af1df041201bc369b7f41bf5594dcef725f58fda39b785bf829ba3e09c6",
+      "size": [
+        1280,
+        884
+      ],
+      "theme": "light",
+      "scale": 1.0,
+      "window": "application window with its attached alert sheet",
+      "action": "Close Archive with one staged rename and one staged deletion",
+      "readiness": "the workspace reports the native alert on screen; the harness finds the sheet by its window ID, owned by the ArcForge process and attached to its window, with stable bounds",
+      "native_alert": {
+        "parent_window_id": 32,
+        "window_id": 58
+      },
+      "native_window": {
+        "capture_api": "/usr/sbin/screencapture -x -o -l",
+        "capture_presentation": "sheet",
+        "native_window_chrome": true,
+        "shadow_included": false,
+        "selection": "explicit-owned-window-id",
+        "window_id": 58,
+        "window_bounds": {
+          "Height": 238,
+          "Width": 260,
+          "X": 670,
+          "Y": 419
+        },
+        "window_role": "alert",
+        "visible_stable_bounds_seconds": 0.15
+      },
+      "after_capture": "the harness answered Cancel through the sheet; the document kept both edits",
+      "metadata_sha256": "e1b285efdeec1eb1dbe34a82565a3034e845745466e8cae7d574fa0df20ea689"
+    }
+  ]
+}

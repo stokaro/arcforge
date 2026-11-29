@@ -21,6 +21,7 @@ const SCENES: &[(&str, Option<&str>)] = &[
     ("10-open-in-default-app", Some("Documents/Handbook.txt")),
     ("02-image-preview", Some("Photos/Color-study.png")),
     ("05-staged-delete", None),
+    #[cfg(target_os = "macos")]
     ("06-discard-prompt", None),
     #[cfg(target_os = "macos")]
     ("07-save-panel", None),
@@ -289,7 +290,23 @@ fn capture(
                 "metadata": format!("client/{scene}.json"),
                 "metadata_sha256": file_sha256(&scene_json)?,
             });
-            if matches!(
+            if *scene == "06-discard-prompt" {
+                let alert_id = validate_alert_sheet(&observed, scene)?;
+                let mut alert =
+                    capture_mac_window(&mac_helper, directory, scene, child.0.id(), Some(alert_id));
+                if alert["status"] != "captured"
+                    || alert["capture_presentation"] != "sheet"
+                    || alert["window_id"].as_u64() != Some(u64::from(alert_id))
+                    || alert["process_id"].as_u64() != Some(u64::from(child.0.id()))
+                {
+                    recorded["native_window"] = alert;
+                    captured.push(recorded);
+                    evidence["scenes"] = json!(captured);
+                    return Err(format!("the actual native {scene} alert could not be captured; inspect its native-window logs").into());
+                }
+                alert["window_role"] = json!("alert");
+                recorded["native_window"] = alert;
+            } else if matches!(
                 *scene,
                 "04-open-panel"
                     | "07-save-panel"
@@ -1050,6 +1067,34 @@ fn validate_listing_state(value: &Value, exported: bool) -> Result<()> {
     Ok(())
 }
 
+/// The document alert sheet that rfd attached to the application's window.
+fn validate_alert_sheet(value: &Value, scene: &str) -> Result<u32> {
+    let alert = &value["native_alert"];
+    let window = alert["window_id"]
+        .as_u64()
+        .and_then(|id| u32::try_from(id).ok());
+    let parent = alert["parent_window_id"]
+        .as_u64()
+        .and_then(|id| u32::try_from(id).ok());
+    if !valid_source(value, scene)
+        || value["os"] != "macos"
+        || value["capture_kind"] != "native-alert-request"
+        || value["native_shell_attached"] != true
+        || value["native_window_id"].as_u64() != parent.map(u64::from)
+        || value["rendered_frames_after_ready"] != 0
+        || !value["pixel_dimensions"].is_null()
+        || window.is_none_or(|id| id == 0)
+        || parent.is_none_or(|id| id == 0)
+        || window == parent
+    {
+        return Err(
+            format!("native {scene} readiness did not identify an owned alert sheet").into(),
+        );
+    }
+    validate_edit_state(value, scene)?;
+    Ok(window.expect("nonzero window ID validated"))
+}
+
 fn validate_file_panel(value: &Value, scene: &str) -> Result<u32> {
     let opening = scene == "04-open-panel";
     let class = if opening {
@@ -1297,9 +1342,11 @@ fn capture_mac_window(
     command.arg(pid.to_string()).arg(&png);
     if let Some(window_id) = window_id {
         command.arg(window_id.to_string());
+        // Sheets are smaller than an ordinary window and attach to it.
         if matches!(
             scene,
             "04-open-panel"
+                | "06-discard-prompt"
                 | "07-save-panel"
                 | "14-listing-save-panel"
                 | "26-filename-conversion-save-panel"

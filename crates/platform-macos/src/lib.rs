@@ -149,6 +149,15 @@ impl std::fmt::Display for AttachError {
 
 impl std::error::Error for AttachError {}
 
+/// Identity of an alert sheet (not a file panel) attached to this shell's
+/// exact window.
+#[cfg(feature = "native-capture")]
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub struct AlertSheetInfo {
+    pub window_id: u32,
+    pub parent_window_id: u32,
+}
+
 /// Identity of a filesystem sheet attached to this shell's exact window.
 #[cfg(feature = "native-capture")]
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]

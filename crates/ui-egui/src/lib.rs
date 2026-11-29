@@ -4,6 +4,7 @@ mod edits;
 mod filename_review;
 mod filesystem;
 mod jobs;
+mod lifecycle;
 mod listing;
 mod open_file;
 mod preview_image;
@@ -32,12 +33,13 @@ use arcforge_core::archive::{
     ListingFormat, ListingScope, NameCandidateId, NameProvenance, NameState, escape_display,
 };
 use arcforge_core::{Availability, COMMANDS, VERSION};
-use edits::{DiscardAction, EditAction};
+use edits::EditAction;
 use filesystem::FilesystemBrowser;
 use jobs::{
     Completed, PreparedDocument, PreparedPreview, ProgressReply, Reply, Request, Task, Ticket,
     ViewMode, ViewRow, Worker,
 };
+use lifecycle::{PendingTransition, Transition};
 use raw_window_handle::{HasDisplayHandle, HasWindowHandle};
 
 struct PendingNativePicker {
@@ -73,7 +75,9 @@ pub enum WorkspaceCommand {
     Redo,
     Save,
     SaveAs,
-    /// Reopen the current archive from disk; staged edits need a discard decision.
+    /// Revert to Saved: reload the archive from disk. Staged edits ask first;
+    /// after a source conflict they are kept when the file's entries did not
+    /// change.
     ReopenArchive,
     FilenameEncoding,
     ConvertFilenamesToUtf8,
@@ -249,7 +253,15 @@ pub struct ArchiveWorkspace {
     /// The ticket of a pending Reopen revalidation. Only its own reply may
     /// clear the source conflict.
     revalidating: Option<Ticket>,
-    discard: Option<DiscardAction>,
+    /// The ticket of a pending Revert reload and the source revision it
+    /// replaces. The document stays until that reply succeeds.
+    reverting: Option<(Ticket, String)>,
+    /// The generation at which the unsaved-changes alert could not be shown.
+    /// Repeating the transition at that generation discards the edits.
+    alert_unavailable: Option<u64>,
+    /// A transition (Open, Close, Revert, Close Window) waiting for its
+    /// decision or its save.
+    transition: Option<PendingTransition>,
     preview: Option<PreparedPreview>,
     preview_texture: Option<egui::TextureHandle>,
     preview_show_image: bool,
@@ -332,7 +344,9 @@ impl ArchiveWorkspace {
             opened_files: Vec::new(),
             edit_pending: false,
             revalidating: None,
-            discard: None,
+            reverting: None,
+            alert_unavailable: None,
+            transition: None,
             preview: None,
             preview_texture: None,
             preview_show_image: false,
@@ -355,6 +369,22 @@ impl ArchiveWorkspace {
             source_changed: false,
             status: "Open a ZIP or drop one file into the workspace.".into(),
             error: None,
+        }
+    }
+
+    /// The window title for Windows and Linux, where the title bar is the
+    /// document's edited indicator: `*name.zip - ArcForge` while edits are
+    /// staged. macOS shows the archive name and the close button's edited dot
+    /// through AppKit instead.
+    pub fn portable_window_title(&self) -> String {
+        let separator = if cfg!(windows) { " - " } else { " — " };
+        match &self.document {
+            None => "ArcForge".into(),
+            Some(document) => format!(
+                "{}{}{separator}ArcForge",
+                if self.has_staged_edits() { "*" } else { "" },
+                archive_label(document.snapshot.path())
+            ),
         }
     }
 
@@ -395,7 +425,7 @@ impl ArchiveWorkspace {
                 && supports(ArchiveCapability::SaveCopy)
                 && supports(ArchiveCapability::ReplaceArchive),
             can_save_as: ready && dirty && supports(ArchiveCapability::SaveCopy),
-            can_reopen: has_archive && idle,
+            can_reopen: has_archive && idle && (dirty || self.source_changed),
             can_filename_encoding: ready && supports(ArchiveCapability::ReinterpretNames),
             can_convert_filenames: ready && supports(ArchiveCapability::ConvertFilenames),
             can_export_listing: ready && supports(ArchiveCapability::Info),
@@ -564,7 +594,7 @@ impl ArchiveWorkspace {
             WorkspaceCommand::OpenSettings if self.toolbar_state().can_open => {
                 self.show_settings = true
             }
-            WorkspaceCommand::CloseArchive if !self.native_picker_pending() => self.close(),
+            WorkspaceCommand::CloseArchive if !self.native_picker_pending() => self.close(context),
             WorkspaceCommand::CloseWindow => {
                 if !self.hold_window_close() {
                     context.send_viewport_cmd(egui::ViewportCommand::Close);
@@ -699,10 +729,26 @@ impl ArchiveWorkspace {
         parent: &W,
         context: &egui::Context,
     ) {
+        self.service_transition_alert(parent, context);
+        self.present_native_picker(parent, context);
+        self.settle_transition_save();
+    }
+
+    fn present_native_picker<W: HasWindowHandle + HasDisplayHandle + ?Sized>(
+        &mut self,
+        parent: &W,
+        context: &egui::Context,
+    ) {
         if self.native_picker.is_none()
             && let Some(purpose) = self.native_picker_request.take()
         {
-            if self.file_job_active() || self.edit_pending || self.discard.is_some() {
+            if self.file_job_active()
+                || self.edit_pending
+                || self
+                    .transition
+                    .as_ref()
+                    .is_some_and(|pending| !pending.saving())
+            {
                 if purpose == NativePickerPurpose::ExportListing {
                     self.listing = listing::ListingExportState::default();
                 }
@@ -869,6 +915,7 @@ impl ArchiveWorkspace {
         self.poll();
         self.pump_filename_review(ui.ctx());
         self.poll_filesystem_favorites();
+        self.resume_transition(ui.ctx());
         if let Some(path) = self.initial_path.take() {
             self.open(path, ui.ctx());
         }
@@ -962,7 +1009,11 @@ impl ArchiveWorkspace {
                 }
             }
         }
-        if self.discard.is_none()
+        // Escape still cancels a transition's own save.
+        if self
+            .transition
+            .as_ref()
+            .is_none_or(PendingTransition::saving)
             && !self.native_picker_pending()
             && ui.input_mut(|input| input.consume_key(egui::Modifiers::NONE, egui::Key::Escape))
         {
@@ -1003,7 +1054,6 @@ impl ArchiveWorkspace {
         self.extraction_window(ui.ctx());
         self.settings_window(ui.ctx());
         self.commands_window(ui.ctx());
-        self.discard_window(ui.ctx());
     }
 
     fn poll(&mut self) {
@@ -1031,6 +1081,7 @@ impl ArchiveWorkspace {
                 }
                 self.edit_pending = false;
                 self.revalidating = None;
+                self.reverting = None;
                 self.filename_review.preparing = false;
                 self.filename_review.applying = false;
                 self.listing = listing::ListingExportState::default();
@@ -1063,6 +1114,11 @@ impl ArchiveWorkspace {
         let preparing_filenames = std::mem::take(&mut self.filename_review.preparing);
         let applying_filenames = std::mem::take(&mut self.filename_review.applying);
         let revalidating = self.revalidating.take() == Some(reply.ticket);
+        let reverting = self
+            .reverting
+            .take()
+            .filter(|(ticket, _)| *ticket == reply.ticket)
+            .map(|(_, revision)| revision);
         self.edit_pending = false;
         self.current = None;
         self.blocks_selection = false;
@@ -1090,7 +1146,10 @@ impl ArchiveWorkspace {
                 rows,
                 query,
                 mode,
-            }) => self.install_document(document, rows, query, mode),
+            }) => match reverting {
+                Some(revision) => self.finish_revert(document, rows, &revision),
+                None => self.install_document(document, rows, query, mode),
+            },
             Ok(Completed::Edited {
                 document,
                 rows,
@@ -1107,7 +1166,15 @@ impl ArchiveWorkspace {
                 self.restore_filter();
                 self.finish_revalidation(false);
             }
-            Ok(Completed::Saved { report, view }) => self.apply_save(report, view),
+            Err(error) if reverting.is_some() => {
+                self.restore_filter();
+                self.status = "The archive was not reverted. Your changes are still staged.".into();
+                self.error = Some(error.to_string());
+            }
+            Ok(Completed::Saved { report, view }) => {
+                self.apply_save(report, view);
+                self.transition_saved();
+            }
             Ok(Completed::Filter {
                 rows,
                 query,
@@ -1354,14 +1421,10 @@ impl ArchiveWorkspace {
     }
 
     fn open(&mut self, path: PathBuf, context: &egui::Context) {
-        if self.edit_pending || self.discard.is_some() || self.reject_during_file_job() {
+        if self.edit_pending || self.transition.is_some() || self.reject_during_file_job() {
             return;
         }
-        if self.has_staged_edits() {
-            self.discard = Some(DiscardAction::Open(path));
-        } else {
-            self.open_document(path, context);
-        }
+        self.request_transition(Transition::Open(path), context);
     }
 
     fn open_document(&mut self, path: PathBuf, context: &egui::Context) {
@@ -1371,6 +1434,23 @@ impl ArchiveWorkspace {
         self.native_picker_request = None;
         self.document = None;
         self.rows.clear();
+        self.reset_document_view();
+        self.path_input = path.to_str().unwrap_or_default().to_owned();
+        self.submit(
+            Task::Open {
+                path,
+                policy: self.policy.clone(),
+                preferences: self.filename_preferences_path.clone(),
+            },
+            true,
+            "Reading ZIP metadata…",
+            context,
+        );
+    }
+
+    /// Reset selection, navigation, filters and per-document dialogs for a
+    /// newly opened or reverted document.
+    fn reset_document_view(&mut self) {
         self.selected = None;
         self.selected_entries.clear();
         self.selected_folders.clear();
@@ -1392,28 +1472,13 @@ impl ArchiveWorkspace {
         self.applied_query.clear();
         self.applied_folder = None;
         self.source_changed = false;
-        self.path_input = path.to_str().unwrap_or_default().to_owned();
-        self.submit(
-            Task::Open {
-                path,
-                policy: self.policy.clone(),
-                preferences: self.filename_preferences_path.clone(),
-            },
-            true,
-            "Reading ZIP metadata…",
-            context,
-        );
     }
 
-    fn close(&mut self) {
-        if self.edit_pending || self.discard.is_some() || self.reject_during_file_job() {
+    fn close(&mut self, context: &egui::Context) {
+        if self.edit_pending || self.transition.is_some() || self.reject_during_file_job() {
             return;
         }
-        if self.has_staged_edits() {
-            self.discard = Some(DiscardAction::CloseArchive);
-        } else {
-            self.close_document();
-        }
+        self.request_transition(Transition::CloseArchive, context);
     }
 
     fn close_document(&mut self) {
@@ -1462,6 +1527,7 @@ impl ArchiveWorkspace {
         self.current = None;
         self.edit_pending = false;
         self.revalidating = None;
+        self.reverting = None;
         self.blocks_selection = false;
         self.filename_review.preparing = false;
         self.filename_review.check_placement = false;
@@ -1524,7 +1590,11 @@ impl ArchiveWorkspace {
     }
 
     fn filter(&mut self, context: &egui::Context) {
-        if self.edit_pending || self.discard.is_some() || self.reject_during_file_job() {
+        if self.edit_pending
+            || self.transition.is_some()
+            || self.reverting.is_some()
+            || self.reject_during_file_job()
+        {
             return;
         }
         let Some(document) = self.document.clone() else {
@@ -1715,7 +1785,13 @@ impl ArchiveWorkspace {
     fn workspace_idle(&self) -> bool {
         !self.file_job_active()
             && !self.edit_pending
-            && self.discard.is_none()
+            // A transition's save or Save panel is busy on its own account.
+            && self
+                .transition
+                .as_ref()
+                .is_none_or(PendingTransition::saving)
+            // Revert keeps the old document visible until its reload returns.
+            && self.reverting.is_none()
             && !self.native_picker_pending()
             && !self.listing.preparing
             && !self.filename_review.open
@@ -2384,7 +2460,7 @@ impl ArchiveWorkspace {
         if ui
             .add_enabled(
                 self.toolbar_state().can_reopen,
-                egui::Button::new("Reopen Archive"),
+                egui::Button::new("Revert to Saved"),
             )
             .clicked()
         {
@@ -2398,7 +2474,7 @@ impl ArchiveWorkspace {
             )
             .clicked()
         {
-            self.close();
+            self.close(ui.ctx());
             ui.close();
         }
         ui.separator();

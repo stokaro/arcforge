@@ -80,7 +80,7 @@ macOS-specific.
 | `client/03-empty-window.png` | None | Closed document, cleared selection/preview, no pending picker |
 | `04-open-panel-native-window.png` (macOS) | None | Actual owned `NSOpenPanel`, active native picker and verified window identity |
 | `client/05-staged-delete.png` | None | Original document with a staged rename and image deletion |
-| `client/06-discard-prompt.png` | None | Attempt to close opens the unsaved-changes prompt |
+| `06-discard-prompt-native-window.png` (macOS) | None | Close Archive with staged edits presents the native unsaved-changes alert as a sheet on the window; the harness captures it by window ID and answers Cancel. Windows and Linux helpers do not yet identify a message box or zenity window (#138) |
 | `07-save-panel-native-window.png` (macOS) | None | Actual owned `NSSavePanel` opened for the edited ZIP |
 | `client/08-save-collision.png` | None | Save to the original path rejected with both edits still staged |
 | `client/09-saved-copy.png` | None | Clean copy open with Handbook.txt in place of Guide.txt and the selected image removed |
@@ -171,8 +171,7 @@ the source-tree equivalence, runtime coverage and remaining evidence limits.
 
 Readiness depends on the selected entry, snapshot identity, finished worker,
 matching preview, CRC verification, and a prepared image texture where relevant.
-The discard prompt also waits for its rendered area's fade-in to reach full
-opacity. The capture feature parks the pointer over blank workspace padding.
+The capture feature parks the pointer over blank workspace padding.
 The harness then waits for two actual renderer screenshot callbacks with the
 same ready state; it discards the first frame and saves the second. A UI layout
 pass alone does not count as a painted frame. There is no guessed loading sleep.

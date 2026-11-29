@@ -18,7 +18,7 @@ use eframe::egui;
 use image::ImageEncoder;
 use serde_json::{Value, json};
 
-use super::platform::FilePanelInfo;
+use super::platform::{AlertSheetInfo, FilePanelInfo};
 
 const DEADLINE: Duration = Duration::from_secs(120);
 const ACK_DEADLINE: Duration = Duration::from_secs(45);
@@ -105,6 +105,8 @@ pub(crate) struct Session {
     outcome: Outcome,
     panel_window_id: Option<u32>,
     panel_to_cancel: Option<u32>,
+    alert_window_id: Option<u32>,
+    alert_to_cancel: Option<u32>,
     saved_copy: PathBuf,
     entry_menu_click_sent: bool,
     rename_input_sent: bool,
@@ -151,6 +153,8 @@ impl Session {
             outcome,
             panel_window_id: None,
             panel_to_cancel: None,
+            alert_window_id: None,
+            alert_to_cancel: None,
             saved_copy,
             entry_menu_click_sent: false,
             rename_input_sent: false,
@@ -181,6 +185,7 @@ impl Session {
         context: &egui::Context,
         native_window_id: Option<u32>,
         file_panel: Option<FilePanelInfo>,
+        alert_sheet: Option<AlertSheetInfo>,
     ) {
         if matches!(self.phase, Phase::Finished) {
             return;
@@ -228,6 +233,11 @@ impl Session {
                     self.phase = Phase::Preparing;
                     if self.panel_window_id.is_some() {
                         self.panel_to_cancel = self.panel_window_id.take();
+                        context.request_repaint();
+                        return;
+                    }
+                    if self.alert_window_id.is_some() {
+                        self.alert_to_cancel = self.alert_window_id.take();
                         context.request_repaint();
                         return;
                     }
@@ -340,6 +350,44 @@ impl Session {
                 return;
             }
         };
+        if scene.is_alert() {
+            let Some(alert) = alert_sheet else {
+                context.request_repaint_after(Duration::from_millis(25));
+                return;
+            };
+            if alert.window_id == 0
+                || alert.window_id == alert.parent_window_id
+                || Some(alert.parent_window_id) != native_window_id
+            {
+                self.finish(
+                    Err("native alert sheet identifiers are invalid".into()),
+                    context,
+                );
+                return;
+            }
+            let mut metadata = scene_metadata(scene, &ready, context, native_window_id);
+            metadata["capture_kind"] = json!("native-alert-request");
+            metadata["rendered_frames_after_ready"] = json!(0);
+            metadata["capture_api"] =
+                json!("AppKit sheet observation; external native window capture required");
+            metadata["native_alert"] = json!({
+                "window_id": alert.window_id,
+                "parent_window_id": alert.parent_window_id,
+            });
+            self.alert_window_id = Some(alert.window_id);
+            self.phase = Phase::Saving;
+            if let Err(error) = self.writer.try_send(Shot {
+                scene,
+                image: None,
+                metadata,
+            }) {
+                self.finish(
+                    Err(format!("native alert writer was unavailable: {error}")),
+                    context,
+                );
+            }
+            return;
+        }
         if scene.is_panel() {
             let mut metadata = scene_metadata(scene, &ready, context, native_window_id);
             metadata["capture_kind"] = json!("native-panel-request");
@@ -422,7 +470,13 @@ impl Session {
                 context.request_repaint();
             }
             Phase::Painted(previous) if previous == &ready => {
-                let metadata = scene_metadata(scene, &ready, context, native_window_id);
+                #[allow(unused_mut)]
+                let mut metadata = scene_metadata(scene, &ready, context, native_window_id);
+                // Client captures exclude the title bar; record the title it shows.
+                #[cfg(not(target_os = "macos"))]
+                {
+                    metadata["window_title"] = json!(workspace.portable_window_title());
+                }
                 self.phase = Phase::Saving;
                 let writer = self.writer.clone();
                 let sender = self.event_sender.clone();
@@ -455,11 +509,30 @@ impl Session {
         }
         self.phase = Phase::Finished;
         self.panel_to_cancel = self.panel_window_id.take();
+        self.alert_to_cancel = self.alert_window_id.take();
         context.send_viewport_cmd(egui::ViewportCommand::Close);
     }
 
     pub(crate) fn take_panel_to_cancel(&mut self) -> Option<u32> {
         self.panel_to_cancel.take()
+    }
+
+    /// The alert sheet to answer with Cancel after its capture.
+    pub(crate) fn take_alert_to_cancel(&mut self) -> Option<u32> {
+        self.alert_to_cancel.take()
+    }
+
+    /// The shell could not answer the captured alert; stop now instead of
+    /// waiting for the scene deadline.
+    pub(crate) fn alert_not_answered(&mut self, alert_id: u32, context: &egui::Context) {
+        if !self.finished() {
+            self.finish(
+                Err(format!(
+                    "the native alert sheet {alert_id} could not be answered"
+                )),
+                context,
+            );
+        }
     }
 
     pub(crate) fn finished(&self) -> bool {
@@ -702,7 +775,9 @@ fn save_shot(directory: &Path, mut shot: Shot) -> Result<(), String> {
     if let Some(image) = &shot.image {
         let dimensions = write_client_image(directory, shot.scene, image)?;
         shot.metadata["pixel_dimensions"] = json!(dimensions);
-    } else if shot.metadata["capture_kind"] != "native-panel-request" {
+    } else if shot.metadata["capture_kind"] != "native-panel-request"
+        && shot.metadata["capture_kind"] != "native-alert-request"
+    {
         return Err("a client capture requires renderer pixels".into());
     }
     let metadata_path = directory.join(format!("{}.json", shot.scene.name()));
@@ -933,7 +1008,7 @@ mod tests {
             let mut output = context.run_ui(input, |ui| {
                 workspace.enable_filesystem_favorites(ui.ctx());
                 workspace.show(ui);
-                session.after_frame(&mut workspace, ui.ctx(), None, None);
+                session.after_frame(&mut workspace, ui.ctx(), None, None, None);
             });
             review_geometry = (
                 text_geometry(&output, "Filename encoding"),
