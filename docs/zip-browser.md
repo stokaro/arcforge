@@ -196,17 +196,21 @@ Codes 5 to 9 are given only when the archive does not open; a file that cannot b
 
 Choose **File > New Archive** on macOS, or press **Ctrl+N** on Windows or
 Linux. You can select files and folders in separate passes and review the
-relative names and any skipped inputs before creating one ZIP. Review without
-selecting inputs to create an empty archive. The review offers Store or Deflate,
+relative names and any skipped inputs. Choose **One ZIP per Input** in the
+review to preview a separate ZIP for each selected file or folder. Next choose
+an existing folder for those ZIPs. Review without selecting inputs to create an
+empty archive. The review offers Store or Deflate,
 Deflate levels 1 through 9, and automatic ZIP64 or classic ZIP. ArcForge checks
 the selected settings before opening the native Save panel. Choose an unused
 filename. A rejected destination returns to the same review. The existing
-document stays open until ArcForge publishes the verified new archive, which
-opens with a clean edit history.
+document stays open until ArcForge publishes a combined ZIP, which opens with
+a clean edit history. Per-input creation leaves the current document open and
+reports all ZIPs it saved.
 
 ```sh
 arcforge-cli create --output project.zip --dry-run --json -- notes.txt project
 arcforge-cli create --output project.zip --compression deflate --level 6 -- notes.txt project
+arcforge-cli create --separate-into Archives -- notes.txt project
 arcforge-cli create --output empty.zip
 ```
 
@@ -217,6 +221,22 @@ before writing and returns a typed blocker under `data.blocked` in JSON.
 Choose a fresh output filename without a trailing separator or dot path
 component. A file that appears at that name before publication keeps its bytes. Problems stop creation unless `--skip-problems` is supplied
 and at least one selected input can be added.
+
+Per-input creation uses each input's basename plus `.zip`. Duplicate or
+case-equivalent output names get numbered suffixes, such as `notes.txt (2).zip`.
+The plan displays names after any shortening needed for a portable filename.
+All target names are checked before writing. Each ZIP is verified and published
+without replacement. If cancellation or an error interrupts the batch, its
+verified ZIPs remain and the result lists the paths used when they were saved.
+The result indicates whether the destination folder could still be verified
+when the operation ended. Per-input creation shares the file count, input
+bytes, verification reads, and write deadline across the batch.
+
+The `--separate-into DIR --dry-run --json` result is a `create-batch-plan`
+with a per-input plan and any preflight blocker. A completed batch returns
+`create-batch` with the individual archive reports. An interruption after
+publication returns `create_batch_incomplete` inside the error envelope on
+stderr with exit code 4, including the published reports and the cause.
 
 Use `--compression stored` or `--compression deflate`. Deflate accepts levels
 1 through 9 and defaults to 6. `--size classic` requires a classic ZIP.

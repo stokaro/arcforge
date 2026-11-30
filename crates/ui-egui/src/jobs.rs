@@ -7,14 +7,15 @@ use std::sync::{Arc, Mutex};
 
 use arcforge_core::archive::{
     ArchiveCapability, ArchiveEntry, ArchiveError, ArchiveLimits, ArchiveProperties,
-    ArchiveSnapshot, CancellationToken, CreateOptions, CreateProgress, CreateReport, EditReport,
-    EntryId, EntryPreview, ExtractionLimits, ExtractionOptions, ExtractionPhase, ExtractionPreview,
-    ExtractionProgress, ExtractionReport, ExtractionSelection, FilenamePolicy, InputLimits,
-    InputPlan, InputRequest, IntegrityMode, ListingFormat, ListingLimits, ListingReport,
-    ListingRequest, ModifiedTime, NameProvenance, NameResolution, NameState, NewArchiveInputs,
-    NewFolders, PlanSummary, RenameTarget, SaveTarget, StagedFiles, StreamLimits,
-    archive_properties, check_creation_options, check_staged_files, create_archive, export_listing,
-    extract_archive_with, open_archive, plan_copy, plan_inputs, plan_move, plan_new_archive_inputs,
+    ArchiveSnapshot, CancellationToken, CreateBatchProgress, CreateOptions, CreateProgress,
+    CreateReport, CreatedArchiveBatch, EditReport, EntryId, EntryPreview, ExtractionLimits,
+    ExtractionOptions, ExtractionPhase, ExtractionPreview, ExtractionProgress, ExtractionReport,
+    ExtractionSelection, FilenamePolicy, InputLimits, InputPlan, InputRequest, IntegrityMode,
+    ListingFormat, ListingLimits, ListingReport, ListingRequest, ModifiedTime, NameProvenance,
+    NameResolution, NameState, NewFolders, PlanSummary, RenameTarget, SaveTarget, StagedFiles,
+    StreamLimits, archive_properties, check_create_batch_options, check_creation_options,
+    check_staged_files, create_archive, create_archive_batch, export_listing, extract_archive_with,
+    open_archive, plan_copy, plan_create_batch, plan_inputs, plan_move, plan_new_archive_inputs,
     plan_new_folder, plan_rename_with_edits, preview_entry, preview_extraction, project_names,
     reinterpret, revalidate_archive, save_archive, test_archive, test_limits,
     validate_archive_comment,
@@ -22,6 +23,7 @@ use arcforge_core::archive::{
 
 use super::RowKey;
 use super::edits::{EditAction, EditHistory, FolderRelocation};
+use super::new_archive::CreationPlan;
 
 const MAX_VIEW_BYTES: usize = 64 * 1024 * 1024;
 const MAX_FOLDER_BYTES: usize = 8 * 1024 * 1024;
@@ -849,13 +851,16 @@ pub(super) enum SaveDestination {
 }
 
 pub(super) enum Task {
-    PlanCreation(Vec<PathBuf>),
+    PlanCreation {
+        sources: Vec<PathBuf>,
+        separate: bool,
+    },
     CheckCreation {
-        inputs: Arc<NewArchiveInputs>,
+        inputs: CreationPlan,
         options: CreateOptions,
     },
     Create {
-        inputs: Arc<NewArchiveInputs>,
+        inputs: CreationPlan,
         destination: PathBuf,
         options: CreateOptions,
         mode: ViewMode,
@@ -970,8 +975,9 @@ pub(super) enum OpenAs {
 }
 
 pub(super) enum Completed {
-    CreationPlanned(NewArchiveInputs, PlanSummary),
+    CreationPlanned(CreationPlan, PlanSummary),
     CreationChecked,
+    CreatedBatch(CreatedArchiveBatch),
     Created {
         report: CreateReport,
         path: PathBuf,
@@ -1044,6 +1050,7 @@ pub(super) struct ProgressReply {
 pub(super) enum JobProgress {
     Extraction(ExtractionProgress),
     Creation(CreateProgress),
+    CreationBatch(CreateBatchProgress),
 }
 
 pub(super) struct Worker {
@@ -1211,17 +1218,35 @@ fn execute(
     check_cancel(&request.cancel)?;
     let limits = ArchiveLimits::default();
     let result = match &request.task {
-        Task::PlanCreation(sources) => plan_new_archive_inputs(
-            sources,
-            &InputLimits::from(&StreamLimits::default()),
-            &request.cancel,
-        )
-        .map(|inputs| {
-            let summary = inputs.preview().summary();
-            Completed::CreationPlanned(inputs, summary)
-        }),
+        Task::PlanCreation { sources, separate } => {
+            let input_limits = InputLimits::from(&StreamLimits::default());
+            let (plan, summary) = if *separate {
+                let batch = plan_create_batch(sources, &input_limits, &request.cancel)?;
+                let mut summary = PlanSummary::default();
+                for archive in batch.archives() {
+                    summary.added += archive.summary.added;
+                    summary.skipped += archive.summary.skipped;
+                    summary.problems += archive.summary.problems;
+                    summary.bytes += archive.summary.bytes;
+                }
+                (CreationPlan::Separate(Arc::new(batch)), summary)
+            } else {
+                let inputs = plan_new_archive_inputs(sources, &input_limits, &request.cancel)?;
+                let summary = inputs.preview().summary();
+                (CreationPlan::Combined(Arc::new(inputs)), summary)
+            };
+            Ok(Completed::CreationPlanned(plan, summary))
+        }
         Task::CheckCreation { inputs, options } => {
-            check_creation_options(inputs, options, &StreamLimits::default(), &request.cancel)?;
+            let limits = StreamLimits::default();
+            match inputs {
+                CreationPlan::Combined(inputs) => {
+                    check_creation_options(inputs, options, &limits, &request.cancel)
+                }
+                CreationPlan::Separate(batch) => {
+                    check_create_batch_options(batch, options, &limits, &request.cancel)
+                }
+            }?;
             Ok(Completed::CreationChecked)
         }
         Task::Create {
@@ -1230,6 +1255,20 @@ fn execute(
             options,
             mode,
         } => {
+            let inputs = match inputs {
+                CreationPlan::Combined(inputs) => inputs,
+                CreationPlan::Separate(batch) => {
+                    return create_archive_batch(
+                        batch,
+                        destination,
+                        options,
+                        &StreamLimits::default(),
+                        &request.cancel,
+                        &mut |sample| progress(JobProgress::CreationBatch(sample)),
+                    )
+                    .map(Completed::CreatedBatch);
+                }
+            };
             let created = create_archive(
                 inputs,
                 destination,

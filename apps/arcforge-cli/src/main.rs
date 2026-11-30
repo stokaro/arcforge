@@ -39,7 +39,8 @@ Usage: arcforge-cli <command> [arguments]
   filename-profile ZIP --output FILE  Export an explicit metadata-bound filename profile
   convert-filenames ZIP (--output ZIP | --in-place) [--entry ID]   Save explicit UTF-8 names
   convert-filenames ZIP --dry-run [--entry ID]      Review the complete conversion plan
-  create [PATH...] --output ZIP [--compression stored|deflate] [--level 1..9]
+  create [PATH...] (--output ZIP | --separate-into DIR) [--compression stored|deflate]
+                             Create one ZIP or a ZIP for each selected input
   extract ZIP --output DIR   Extract all entries into a new directory
   extract ZIP --into DIR [--if-exists ACTION] [--folders ACTION] [--choice PATH=ACTION]...
                              Extract into an existing directory

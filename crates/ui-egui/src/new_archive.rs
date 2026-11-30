@@ -1,13 +1,14 @@
 //! Native selection, review, and publication of a new ZIP document.
 
 use std::fmt::Write as _;
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 use std::sync::Arc;
 use std::task::{Context as TaskContext, Poll, Waker};
 
 use arcforge_core::archive::{
-    ArchiveError, CreateCompression, CreateOptions, CreatePhase, CreateProgress, CreateReport,
-    InputAction, NewArchiveInputs, PlanSummary, ZipSizeMode, escape_display,
+    ArchiveError, CreateBatchPlan, CreateCompression, CreateOptions, CreatePhase, CreateProgress,
+    CreateReport, CreatedArchiveBatch, InputAction, NewArchiveInputs, PlanSummary, PlannedInput,
+    ZipSizeMode, escape_display,
 };
 use raw_window_handle::{HasDisplayHandle, HasWindowHandle};
 
@@ -31,18 +32,108 @@ enum Step {
     Size(CreateCompression),
     Destination,
     Writing,
+    BatchResult,
+}
+
+#[derive(Clone)]
+pub(super) enum CreationPlan {
+    Combined(Arc<NewArchiveInputs>),
+    Separate(Arc<CreateBatchPlan>),
+}
+
+impl CreationPlan {
+    fn separate(&self) -> bool {
+        matches!(self, Self::Separate(_))
+    }
+
+    fn rows(&self, summary: &PlanSummary) -> usize {
+        let groups = match self {
+            Self::Combined(_) => 0,
+            Self::Separate(batch) => batch.archives().len(),
+        };
+        groups + summary.added + summary.skipped
+    }
+
+    fn review_page(&self, start: usize, count: usize, scroll: bool) -> String {
+        fn item_text(item: &PlannedInput, scroll: bool) -> String {
+            let mut path = if item.path.is_empty() {
+                item.source
+                    .as_deref()
+                    .map_or_else(String::new, native_path::bounded)
+            } else if scroll {
+                escape_display(&item.path)
+            } else {
+                super::bounded_display(&item.path)
+            };
+            if let InputAction::Skip { reason } = &item.action {
+                let _ = write!(path, " · Skip · {reason}");
+            }
+            path
+        }
+
+        match self {
+            Self::Combined(plan) => plan
+                .preview()
+                .items
+                .iter()
+                .skip(start)
+                .take(count)
+                .map(|item| item_text(item, scroll))
+                .collect::<Vec<_>>()
+                .join("\n"),
+            Self::Separate(batch) => {
+                let mut rows = Vec::with_capacity(count);
+                let mut skip = start;
+                for archive in batch.archives() {
+                    let items = &archive.inputs.preview().items;
+                    if skip > items.len() {
+                        skip -= items.len() + 1;
+                        continue;
+                    }
+                    if skip == 0 {
+                        rows.push(
+                            archive
+                                .filename
+                                .as_deref()
+                                .map_or_else(|| "Skipped input".into(), escape_display),
+                        );
+                    }
+                    rows.extend(
+                        items
+                            .iter()
+                            .skip(skip.saturating_sub(1))
+                            .take(count - rows.len())
+                            .map(|item| format!("    {}", item_text(item, scroll))),
+                    );
+                    skip = 0;
+                    if rows.len() == count {
+                        break;
+                    }
+                }
+                rows.join("\n")
+            }
+        }
+    }
+}
+
+struct BatchResult {
+    paths: Vec<String>,
+    message: String,
+    warning: bool,
 }
 
 #[derive(Default)]
 pub(super) struct NewArchive {
     step: Step,
     sources: Vec<PathBuf>,
-    inputs: Option<Arc<NewArchiveInputs>>,
+    inputs: Option<CreationPlan>,
+    separate: bool,
     summary: PlanSummary,
     problem: Option<String>,
     options: CreateOptions,
     page: usize,
     alert: Option<(NativeAlertFuture, Waker, Vec<Choice>)>,
+    batch_result: Option<BatchResult>,
     pub cancel_requested: bool,
 }
 
@@ -66,6 +157,8 @@ impl NewArchive {
     fn offer(&self, appearance: Appearance, scroll: bool) -> Option<(NativeAlert, Vec<Choice>)> {
         let mut details = None;
         let mut warning = false;
+        let mut dismiss = Dismiss::Cancel;
+        let page_size = if scroll { 256 } else { 5 };
         let levels = [
             "Level 1", "Level 2", "Level 3", "Level 4", "Level 5", "Level 6", "Level 7", "Level 8",
             "Level 9",
@@ -82,7 +175,7 @@ impl NewArchive {
                 ],
             ),
             Step::Review => {
-                let plan = self.inputs.as_ref()?.preview();
+                let plan = self.inputs.as_ref()?;
                 let summary = self.summary;
                 warning = summary.skipped > 0 || self.problem.is_some();
                 let compression = match self.options.compression {
@@ -102,50 +195,71 @@ impl NewArchive {
                     },
                 );
                 detail.truncate(detail.trim_end().len());
+                if plan.separate() {
+                    detail.push_str("\n\nEach ZIP is verified and saved separately. If the operation stops, the ZIPs already saved stay in the destination folder.");
+                }
                 if let Some(problem) = &self.problem {
                     let _ = write!(detail, "\n\n{problem}");
                 }
-                let page_size = if scroll { 256 } else { 5 };
-                let pages = plan.items.len().div_ceil(page_size).max(1);
+                let pages = plan.rows(&summary).div_ceil(page_size).max(1);
                 if pages > 1 {
                     let _ = write!(detail, "\n\nPage {} of {pages}", self.page + 1);
                 }
-                let mut rows = String::new();
-                for item in plan.items.iter().skip(self.page * page_size).take(page_size) {
-                    let path = if item.path.is_empty() {
-                        item.source.as_deref().map_or_else(String::new, native_path::bounded)
-                    } else if scroll {
-                        escape_display(&item.path)
-                    } else {
-                        super::bounded_display(&item.path)
-                    };
-                    let _ = write!(rows, "{path}");
-                    if let InputAction::Skip { reason } = &item.action {
-                        let _ = write!(rows, " · Skip · {reason}");
-                    }
-                    rows.push('\n');
-                }
-                rows.pop();
+                let rows = plan.review_page(self.page * page_size, page_size, scroll);
                 if scroll {
                     details = (!rows.is_empty()).then_some(rows);
                 } else if !rows.is_empty() {
                     let _ = write!(detail, "\n\n{rows}");
                 }
                 let mut actions = Vec::new();
-                if summary.added != 0 || summary.skipped == 0 {
+                if summary.added != 0 || (!plan.separate() && summary.skipped == 0) {
                     actions.push((
-                        if summary.problems == 0 { "Choose Destination…" } else { "Use Eligible Items…" },
+                        match (summary.problems == 0, plan.separate()) {
+                            (false, _) => "Use Eligible Items…",
+                            (true, false) => "Choose Destination…",
+                            (true, true) => "Choose Destination Folder…",
+                        },
                         if summary.problems == 0 { 'D' } else { 'E' },
                         Choice::Destination,
                     ));
                     actions.push(("Compression Options…", 'O', Choice::Options));
+                }
+                if !self.sources.is_empty() {
+                    let (label, key) = if plan.separate() {
+                        ("Combine in One ZIP…", 'C')
+                    } else {
+                        ("One ZIP per Input…", 'I')
+                    };
+                    actions.push((label, key, Choice::Layout));
                 }
                 if pages > 1 {
                     let (label, key) = if self.page + 1 == pages { ("First Page", 'F') } else { ("Next Page", 'N') };
                     actions.push((label, key, Choice::Page((self.page + 1) % pages)));
                 }
                 actions.push(("Add More Inputs…", 'M', Choice::More));
-                ("Review New ZIP Archive", detail, actions)
+                let title = if plan.separate() { "Review New ZIP Archives" } else { "Review New ZIP Archive" };
+                (title, detail, actions)
+            }
+            Step::BatchResult => {
+                let result = self.batch_result.as_ref()?;
+                let pages = result.paths.len().div_ceil(page_size).max(1);
+                let rows = result.paths.iter().skip(self.page * page_size).take(page_size)
+                    .map(|path| if scroll { escape_display(path) } else { native_path::bounded(Path::new(path)) })
+                    .collect::<Vec<_>>().join("\n");
+                let mut detail = result.message.clone();
+                warning = result.warning;
+                if scroll {
+                    details = Some(rows);
+                } else {
+                    let _ = write!(detail, "\n\n{rows}");
+                }
+                let actions = if pages > 1 {
+                    let _ = write!(detail, "\n\nPage {} of {pages}", self.page + 1);
+                    let (label, key) = if self.page + 1 == pages { ("First Page", 'F') } else { ("Next Page", 'N') };
+                    vec![(label, key, Choice::Page((self.page + 1) % pages))]
+                } else { Vec::new() };
+                dismiss = Dismiss::Ok;
+                ("New ZIP Archives", detail, actions)
             }
             Step::Compression => (
                 "Compression Method",
@@ -189,7 +303,7 @@ impl NewArchive {
                 } else {
                     AlertKind::Question
                 },
-                dismiss: Dismiss::Cancel,
+                dismiss,
                 appearance,
             },
             actions.into_iter().map(|(_, _, choice)| choice).collect(),
@@ -201,6 +315,7 @@ impl NewArchive {
 enum Choice {
     Pick(bool),
     Plan,
+    Layout,
     More,
     Page(usize),
     Options,
@@ -236,8 +351,13 @@ impl ArchiveWorkspace {
                 &mut self.native_alerts
             };
             let Some(future) = present_alert(presenter, alert, parent) else {
-                self.cancel_new_archive();
-                self.error = Some("The native New Archive dialog is unavailable.".into());
+                self.answer_creation_alert(
+                    NativeAlertAnswer::Unavailable(
+                        "The native New Archive dialog is unavailable.".into(),
+                    ),
+                    None,
+                    context,
+                );
                 return;
             };
             creation.alert = Some((
@@ -268,6 +388,29 @@ impl ArchiveWorkspace {
         };
         creation.alert = None;
         let Some(choice) = choice else {
+            if creation.step == Step::BatchResult {
+                if let NativeAlertAnswer::Unavailable(reason) = answer
+                    && let Some(result) = &creation.batch_result
+                {
+                    eprintln!(
+                        "arcforge: could not show the ZIP result: {}",
+                        escape_display(&reason)
+                    );
+                    eprintln!("arcforge: {}", result.message);
+                    for path in &result.paths {
+                        eprintln!("arcforge: {}", escape_display(path));
+                    }
+                    let first = result.paths.first().map_or_else(String::new, |path| {
+                        format!(
+                            " First saved ZIP: {}.",
+                            native_path::bounded(Path::new(path))
+                        )
+                    });
+                    self.error = Some(format!("The ZIP result was written to the log.{first}"));
+                }
+                self.new_archive = None;
+                return;
+            }
             let to_review = matches!(
                 creation.step,
                 Step::Compression | Step::Level(_) | Step::Size(_)
@@ -289,16 +432,17 @@ impl ArchiveWorkspace {
                 creation.step = Step::PickingSources;
                 self.native_picker_request = Some(NativePickerPurpose::CreateSources { folders });
             }
-            Choice::Plan => {
+            Choice::Plan | Choice::Layout => {
+                if matches!(choice, Choice::Layout) {
+                    creation.separate = !creation.separate;
+                }
                 creation.step = Step::Planning;
-                let sources = creation.sources.clone();
+                let task = Task::PlanCreation {
+                    sources: creation.sources.clone(),
+                    separate: creation.separate,
+                };
                 let previous = self.current;
-                self.submit(
-                    Task::PlanCreation(sources),
-                    true,
-                    "Checking archive inputs…",
-                    context,
-                );
+                self.submit(task, true, "Checking archive inputs…", context);
                 if self.current.is_none() || self.current == previous {
                     self.cancel_new_archive();
                 }
@@ -347,9 +491,9 @@ impl ArchiveWorkspace {
         }
     }
 
-    pub(super) fn creation_plan_ready(&mut self, inputs: NewArchiveInputs, summary: PlanSummary) {
+    pub(super) fn creation_plan_ready(&mut self, inputs: CreationPlan, summary: PlanSummary) {
         if let Some(creation) = &mut self.new_archive {
-            creation.inputs = Some(Arc::new(inputs));
+            creation.inputs = Some(inputs);
             creation.summary = summary;
             creation.problem = None;
             creation.page = 0;
@@ -362,7 +506,9 @@ impl ArchiveWorkspace {
         if let Some(creation) = &mut self.new_archive {
             creation.step = Step::Destination;
             creation.problem = None;
-            self.native_picker_request = Some(NativePickerPurpose::CreateDestination);
+            self.native_picker_request = Some(NativePickerPurpose::CreateDestination {
+                separate: creation.separate,
+            });
         }
     }
 
@@ -372,7 +518,7 @@ impl ArchiveWorkspace {
             creation.step = Step::Review;
             creation.problem = Some(problem.clone());
             self.error = Some(problem);
-            self.status = "Review the new archive settings or choose another filename.".into();
+            self.status = "Review the new archive settings or choose another destination.".into();
         }
     }
 
@@ -417,7 +563,11 @@ impl ArchiveWorkspace {
         self.status = "New Archive canceled.".into();
     }
 
-    pub(super) fn show_creation_progress(&mut self, sample: CreateProgress) {
+    pub(super) fn show_creation_progress(
+        &mut self,
+        sample: CreateProgress,
+        number: Option<(usize, usize)>,
+    ) {
         if self
             .new_archive
             .as_ref()
@@ -430,13 +580,105 @@ impl ArchiveWorkspace {
             CreatePhase::Verifying => "Verifying",
             CreatePhase::Publishing => "Saving",
         };
+        let zip = number.map_or_else(
+            || "ZIP".into(),
+            |(index, total)| format!("ZIP {index} of {total}"),
+        );
         self.status = format!(
-            "{phase} ZIP · {} of {} entries · {} of {}",
+            "{phase} {zip} · {} of {} entries · {} of {}",
             sample.entries_done,
             sample.entries_total,
             super::format_bytes(sample.bytes_done),
             super::format_bytes(sample.bytes_total)
         );
+    }
+
+    pub(super) fn creation_batch_finished(&mut self, batch: CreatedArchiveBatch) {
+        let title = format!(
+            "Created {}.",
+            super::counted(batch.archives.len() as u64, "ZIP archive", "ZIP archives")
+        );
+        let mut message = title.clone();
+        if batch.skipped != 0 {
+            let _ = write!(
+                message,
+                " Skipped {}.",
+                super::counted(batch.skipped as u64, "item", "items")
+            );
+        }
+        let flush_failed = batch
+            .archives
+            .iter()
+            .any(|report| !report.post_commit_warnings.is_empty());
+        if flush_failed {
+            message.push_str(" Some archive directory entries could not be flushed after saving.");
+        }
+        if !batch.destination_verified {
+            message.push_str(" The destination folder could no longer be verified. These are the paths used when saving.");
+        }
+        self.status = title;
+        self.error = None;
+        self.show_creation_batch_result(
+            batch
+                .archives
+                .into_iter()
+                .map(|report| report.destination)
+                .collect(),
+            message,
+            flush_failed || !batch.destination_verified,
+        );
+    }
+
+    pub(super) fn creation_batch_stopped(
+        &mut self,
+        published: Vec<CreateReport>,
+        destination_verified: bool,
+        cause: &ArchiveError,
+    ) {
+        let status = format!(
+            "Saved {} before stopping.",
+            super::counted(published.len() as u64, "ZIP archive", "ZIP archives")
+        );
+        let reason = match cause {
+            ArchiveError::InputUnavailable { path, reason } => format!(
+                "{} {}",
+                native_path::display(Path::new(path)),
+                escape_display(reason)
+            ),
+            cause => native_path::archive_error(cause),
+        };
+        let mut message = format!("{status} These are the paths used when saving.\n\n{reason}");
+        if !destination_verified {
+            message.push_str("\nThe destination folder could no longer be verified.");
+        }
+        if published
+            .iter()
+            .any(|report| !report.post_commit_warnings.is_empty())
+        {
+            message.push_str("\nSome archive directory entries could not be flushed after saving.");
+        }
+        self.status = status;
+        self.error = Some(reason);
+        self.show_creation_batch_result(
+            published
+                .into_iter()
+                .map(|report| report.destination)
+                .collect(),
+            message,
+            true,
+        );
+    }
+
+    fn show_creation_batch_result(&mut self, paths: Vec<String>, message: String, warning: bool) {
+        self.new_archive = Some(NewArchive {
+            step: Step::BatchResult,
+            batch_result: Some(BatchResult {
+                paths,
+                message,
+                warning,
+            }),
+            ..NewArchive::default()
+        });
     }
 
     pub(super) fn creation_finished(
@@ -503,7 +745,7 @@ mod tests {
         finish_job(workspace);
         assert_eq!(
             workspace.native_picker_request.take(),
-            Some(NativePickerPurpose::CreateDestination)
+            Some(NativePickerPurpose::CreateDestination { separate: false })
         );
     }
 
@@ -559,6 +801,61 @@ mod tests {
         assert_eq!(snapshot.entries.len(), 2);
         assert_eq!(std::fs::read(&source).unwrap(), b"meeting notes");
         assert!(empty.is_dir());
+    }
+
+    #[test]
+    fn separate_layout_previews_each_zip_and_reports_clean_outputs() {
+        let folder = tempfile::tempdir().unwrap();
+        let a = folder.path().join("A");
+        let b = folder.path().join("B");
+        let output = folder.path().join("output");
+        for directory in [&a, &b, &output] {
+            std::fs::create_dir(directory).unwrap();
+        }
+        let first = a.join("notes.txt");
+        let second = b.join("notes.txt");
+        std::fs::write(&first, b"first").unwrap();
+        std::fs::write(&second, b"second").unwrap();
+        let context = egui::Context::default();
+        let mut workspace = ArchiveWorkspace::default();
+        workspace.dispatch_command(WorkspaceCommand::NewArchive, &context);
+        choose(&mut workspace, &context, "Add Files…");
+        workspace.native_picker_request.take();
+        workspace.creation_sources_picked(Some(vec![first, second]));
+        choose(&mut workspace, &context, "Review Contents…");
+        finish_job(&mut workspace);
+        choose(&mut workspace, &context, "One ZIP per Input…");
+        finish_job(&mut workspace);
+        let (review, _) = workspace
+            .new_archive
+            .as_ref()
+            .unwrap()
+            .offer(workspace.appearance, true)
+            .unwrap();
+        assert_eq!(
+            review.details.as_deref(),
+            Some("notes.txt.zip\n    notes.txt\nnotes.txt (2).zip\n    notes.txt")
+        );
+        choose(&mut workspace, &context, "Choose Destination Folder…");
+        finish_job(&mut workspace);
+        assert_eq!(
+            workspace.native_picker_request.take(),
+            Some(NativePickerPurpose::CreateDestination { separate: true })
+        );
+        workspace.creation_destination_picked(Some(output.clone()), &context);
+        finish_job(&mut workspace);
+        let (result, _) = workspace
+            .new_archive
+            .as_ref()
+            .unwrap()
+            .offer(workspace.appearance, true)
+            .unwrap();
+        assert_eq!(result.detail, "Created 2 ZIP archives.");
+        assert!(result.details.unwrap().contains("notes.txt (2).zip"));
+        assert_eq!(std::fs::read_dir(&output).unwrap().count(), 2);
+        assert!(workspace.document.is_none());
+        workspace.answer_creation_alert(NativeAlertAnswer::Cancel, None, &context);
+        assert_eq!(workspace.status, "Created 2 ZIP archives.");
     }
 
     #[test]

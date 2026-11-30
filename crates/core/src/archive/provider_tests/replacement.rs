@@ -899,3 +899,84 @@ fn saving_an_unmarked_source_over_a_marked_file_keeps_that_mark() {
         Some(marks::MARK_VALUE)
     );
 }
+
+#[test]
+fn save_copy_reports_success_when_the_link_exists_after_a_lost_reply() {
+    let original = zip_fixture(&[EntryFixture::stored(b"source", b"data")], b"");
+    let file = TempArchive::new(&original.bytes);
+    let destination = file.directory.join("copy.zip");
+    provider::lose_next_link_reply();
+    let result = provider::save_with_publish_hook(
+        &file.path,
+        &BTreeSet::from([0]),
+        &destination,
+        &StreamLimits::default(),
+        &CancellationToken::new(),
+        || {},
+    )
+    .unwrap();
+    assert_eq!(Path::new(&result.report.destination), destination);
+    let published = open_archive(
+        &destination,
+        &FilenamePolicy::default(),
+        &ArchiveLimits::default(),
+        &CancellationToken::new(),
+    )
+    .unwrap();
+    assert!(published.entries.is_empty());
+    assert!(destination.is_file());
+    assert_eq!(fs::read(file.path.as_path()).unwrap(), original.bytes);
+}
+
+#[cfg(unix)]
+#[test]
+fn a_fifo_claiming_the_save_name_does_not_block_publication() {
+    use std::os::unix::fs::FileTypeExt;
+    let original = zip_fixture(&[EntryFixture::stored(b"source", b"data")], b"");
+    let file = TempArchive::new(&original.bytes);
+    let destination = file.directory.join("pipe.zip");
+    let (ready, finished) = std::sync::mpsc::channel();
+    std::thread::scope(|scope| {
+        let save = scope.spawn(|| {
+            let result = provider::save_with_publish_hook(
+                &file.path,
+                &BTreeSet::from([0]),
+                &destination,
+                &StreamLimits::default(),
+                &CancellationToken::new(),
+                || {
+                    let status = std::process::Command::new("mkfifo")
+                        .arg(&destination)
+                        .status()
+                        .unwrap();
+                    assert!(status.success());
+                },
+            );
+            ready.send(()).unwrap();
+            result
+        });
+        let completed = finished.recv_timeout(Duration::from_secs(5));
+        // If a regression opens the FIFO for blocking reads, release its
+        // waiter before joining the test thread and reporting the failure.
+        let _wake = completed.is_err().then(|| {
+            rustix::fs::open(
+                &destination,
+                rustix::fs::OFlags::RDWR | rustix::fs::OFlags::NONBLOCK,
+                rustix::fs::Mode::empty(),
+            )
+        });
+        let result = save.join().unwrap();
+        assert!(
+            completed.is_ok(),
+            "ZIP publication waited for a FIFO writer"
+        );
+        assert!(matches!(result, Err(ArchiveError::DestinationExists(_))));
+    });
+    assert!(
+        fs::symlink_metadata(&destination)
+            .unwrap()
+            .file_type()
+            .is_fifo()
+    );
+    assert_eq!(fs::read(&file.path).unwrap(), original.bytes);
+}

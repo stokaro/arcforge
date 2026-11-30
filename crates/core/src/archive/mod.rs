@@ -428,6 +428,12 @@ pub enum ArchiveError {
         reason: String,
         recovery_path: String,
     },
+    /// An error interrupted per-input creation after verified files were saved.
+    CreateBatchIncomplete {
+        published: Vec<CreateReport>,
+        destination_verified: bool,
+        cause: Box<ArchiveError>,
+    },
     /// A file or folder to add is missing, unreadable, or not the version
     /// that was staged. Nothing was published.
     InputUnavailable {
@@ -506,6 +512,33 @@ impl fmt::Display for ArchiveError {
                 f,
                 "the verified archive was not published ({reason}); it was kept at {recovery_path:?}"
             ),
+            Self::CreateBatchIncomplete {
+                published,
+                destination_verified,
+                cause,
+            } => {
+                let label = if published.len() == 1 {
+                    "archive"
+                } else {
+                    "archives"
+                };
+                write!(f, "saved {} ZIP {label} before stopping. ", published.len())?;
+                match cause.as_ref() {
+                    Self::InputUnavailable { path, reason } => write!(f, "{path:?} {reason}.")?,
+                    cause => write!(f, "{cause}.")?,
+                }
+                if !destination_verified {
+                    f.write_str(" The destination folder could no longer be verified.")?;
+                }
+                f.write_str(" Paths at the time of saving:")?;
+                for report in published {
+                    write!(f, "\n  {:?}", report.destination)?;
+                    for warning in &report.post_commit_warnings {
+                        write!(f, "\n    {warning}")?;
+                    }
+                }
+                Ok(())
+            }
         }
     }
 }

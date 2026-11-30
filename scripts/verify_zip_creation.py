@@ -17,9 +17,10 @@ LARGE_ENTRY_BYTES = (1 << 32) + 17
 ZIP64_ENTRY_COUNT = 1 << 16
 
 
-def create(cli, destination, inputs=(), *, options=(), expected=0):
+def create(cli, destination, inputs=(), *, options=(), expected=0, separate=False):
+    destination_option = "--separate-into" if separate else "--output"
     process = subprocess.run(
-        [cli, "create", "--json", "--output", destination, *options, "--", *inputs],
+        [cli, "create", "--json", destination_option, destination, *options, "--", *inputs],
         capture_output=True,
         timeout=300,
         check=False,
@@ -249,6 +250,46 @@ def verify_small(cli, directory):
         assert result.namelist() == []
 
 
+def verify_separate(cli, directory):
+    first = directory / "first"
+    second = directory / "second"
+    empty = directory / "Empty folder"
+    destination = directory / "separate outputs"
+    for folder in (first, second, empty, destination):
+        folder.mkdir()
+    one, two = first / "notes.txt", second / "notes.txt"
+    one.write_bytes(b"first input\n")
+    two.write_bytes(b"second input\n")
+    inputs = (two, empty, one)
+    names = ["Empty folder.zip", "notes.txt.zip", "notes.txt (2).zip"]
+    preview = create(cli, destination, inputs, options=("--dry-run",), separate=True)
+    assert preview["blocked"] is None
+    assert [item["filename"] for item in preview["plan"]["archives"]] == names
+    assert not list(destination.iterdir())
+
+    collision = destination / names[-1]
+    collision.write_bytes(b"existing output\n")
+    failure = create(cli, destination, inputs, expected=4, separate=True)
+    assert failure["kind"] == "destination_exists"
+    assert list(destination.iterdir()) == [collision]
+    assert collision.read_bytes() == b"existing output\n"
+    collision.unlink()
+
+    result = create(cli, destination, inputs, separate=True)
+    assert result["skipped"] == 0 and result["destination_verified"]
+    assert [Path(report["destination"]).name for report in result["archives"]] == names
+    with zipfile.ZipFile(destination / names[0]) as archive:
+        assert archive.namelist() == ["Empty folder/"]
+        assert archive.getinfo("Empty folder/").is_dir()
+    for name, content in zip(names[1:], (b"first input\n", b"second input\n")):
+        with zipfile.ZipFile(destination / name) as archive:
+            assert archive.namelist() == ["notes.txt"]
+            assert archive.read("notes.txt") == content and archive.testzip() is None
+    assert one.read_bytes() == b"first input\n" and two.read_bytes() == b"second input\n"
+    assert empty.is_dir() and not list(empty.iterdir())
+    return {"outputs": names, "late_name_preflight": "verified", "source_inputs": "unchanged"}
+
+
 def verify_large_entry(cli, directory, size, expected_format):
     source = directory / f"{expected_format}-large.bin"
     with source.open("xb") as stream:
@@ -323,6 +364,7 @@ def main():
     verify_small(cli, directory)
     evidence = {
         "classic": "verified",
+        "separate": verify_separate(cli, directory),
         "zip64_rewrite_count": verify_zip64_rewrite_count(cli, directory),
         "zip64_interop": verify_zip64_interop(cli, directory),
     }

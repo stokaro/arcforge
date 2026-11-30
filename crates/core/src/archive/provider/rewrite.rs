@@ -969,7 +969,7 @@ fn rewrite_from_reader(
     if existing.is_some() {
         staging.replace(&identity)?;
     } else {
-        staging.publish()?;
+        staging.publish(&identity)?;
     }
     metadata_warnings.extend(staging.finish_publication(&mut saved.source, &identity));
     Ok(WrittenArchive {
@@ -1547,9 +1547,7 @@ impl<'a> StagingZip<'a> {
 
     pub(super) fn open_file(&self) -> Result<std::fs::File, ArchiveError> {
         self.verify()?;
-        let mut read = OpenOptions::new();
-        read.read(true).follow(FollowSymlinks::No);
-        Ok(self.directory.open_with(STAGED_FILE, &read)?.into_std())
+        Ok(open_regular_nofollow(&self.directory, STAGED_FILE)?)
     }
 
     pub(super) fn verify_file(
@@ -1577,10 +1575,8 @@ impl<'a> StagingZip<'a> {
         });
         // Keep the verified identity through the published name when possible.
         // A Windows handle opened through the staging link can delay its removal.
-        let mut read = OpenOptions::new();
-        read.read(true).follow(FollowSymlinks::No);
-        if let Ok(file) = target.parent.open_with(&target.leaf, &read)
-            && let Ok(published) = Handle::from_file(file.into_std())
+        if let Ok(file) = open_regular_nofollow(&target.parent, &target.leaf)
+            && let Ok(published) = Handle::from_file(file)
             && published == *identity
         {
             source.identity = published;
@@ -1602,19 +1598,30 @@ impl<'a> StagingZip<'a> {
             .join(STAGED_FILE)
     }
 
-    pub(super) fn publish(&self) -> Result<(), ArchiveError> {
+    pub(super) fn publish(&self, staged: &Handle) -> Result<(), ArchiveError> {
         let target = self.cleanup.target;
-        self.directory
-            .hard_link(STAGED_FILE, &target.parent, &target.leaf)
-            .map_err(|error| {
-                if error.kind() == io::ErrorKind::AlreadyExists {
-                    target.exists_error()
-                } else {
-                    ArchiveError::Io(format!(
-                        "could not publish the new ZIP using an exclusive hard link: {error}"
-                    ))
-                }
-            })
+        let outcome = self
+            .directory
+            .hard_link(STAGED_FILE, &target.parent, &target.leaf);
+        #[cfg(test)]
+        let outcome = outcome.and_then(|()| {
+            if LINK_REPLY_LOST.with(std::cell::Cell::take) {
+                Err(io::Error::other("injected lost hard-link reply"))
+            } else {
+                Ok(())
+            }
+        });
+        match outcome {
+            Ok(()) => Ok(()),
+            // A network filesystem can lose the reply after creating the link.
+            Err(_) if self.destination_matches(staged) => Ok(()),
+            Err(error) if error.kind() == io::ErrorKind::AlreadyExists => {
+                Err(target.exists_error())
+            }
+            Err(error) => Err(ArchiveError::Io(format!(
+                "could not publish the new ZIP using an exclusive hard link: {error}"
+            ))),
+        }
     }
 
     /// Atomically rename the verified output over the existing destination.
@@ -1634,14 +1641,17 @@ impl<'a> StagingZip<'a> {
         };
         // A network file system can report an error for a rename that took
         // effect. Then the name already holds the verified archive.
-        let mut read = OpenOptions::new();
-        read.read(true).follow(FollowSymlinks::No);
-        if let Ok(file) = target.parent.open_with(&target.leaf, &read)
-            && Handle::from_file(file.into_std()).is_ok_and(|published| &published == staged)
-        {
+        if self.destination_matches(staged) {
             return Ok(());
         }
         Err(self.retain(&error))
+    }
+
+    fn destination_matches(&self, staged: &Handle) -> bool {
+        let target = self.cleanup.target;
+        open_regular_nofollow(&target.parent, &target.leaf)
+            .and_then(Handle::from_file)
+            .is_ok_and(|published| &published == staged)
     }
 
     fn retain(&mut self, error: &io::Error) -> ArchiveError {
@@ -1651,6 +1661,28 @@ impl<'a> StagingZip<'a> {
             recovery_path: self.path().to_string_lossy().into_owned(),
         }
     }
+}
+
+fn open_regular_nofollow(directory: &Dir, path: impl AsRef<Path>) -> io::Result<std::fs::File> {
+    let path = path.as_ref();
+    let not_regular = || io::Error::new(io::ErrorKind::InvalidInput, "expected a regular ZIP file");
+    if !directory.symlink_metadata(path)?.is_file() {
+        return Err(not_regular());
+    }
+    let mut options = OpenOptions::new();
+    options.read(true).follow(FollowSymlinks::No);
+    // A FIFO can appear after the metadata check. Its open must never block
+    // publication, recovery, or the operation's cancellation deadline.
+    #[cfg(unix)]
+    {
+        use cap_std::fs::OpenOptionsExt;
+        options.custom_flags(rustix::fs::OFlags::NONBLOCK.bits() as i32);
+    }
+    let file = directory.open_with(path, &options)?.into_std();
+    if !file.metadata()?.is_file() {
+        return Err(not_regular());
+    }
+    Ok(file)
 }
 
 #[cfg(test)]
@@ -1707,6 +1739,12 @@ mod new_directory_tests {
 thread_local! {
     static REPLACE_FAILURE: std::cell::Cell<Option<io::ErrorKind>> =
         const { std::cell::Cell::new(None) };
+    static LINK_REPLY_LOST: std::cell::Cell<bool> = const { std::cell::Cell::new(false) };
+}
+
+#[cfg(test)]
+pub(in crate::archive) fn lose_next_link_reply() {
+    LINK_REPLY_LOST.with(|failed| failed.set(true));
 }
 
 /// Make the next replacement on this thread fail after full verification.
@@ -1891,13 +1929,8 @@ impl ExistingTarget {
     /// Detect another application's write or replacement since planning.
     fn verify_unchanged(&self, target: &DestinationParent) -> Result<(), ArchiveError> {
         target.verify_parent()?;
-        let mut read = OpenOptions::new();
-        read.read(true).follow(FollowSymlinks::No);
-        let current = target
-            .parent
-            .open_with(&target.leaf, &read)
-            .map_err(|_| self.changed())?
-            .into_std();
+        let current =
+            open_regular_nofollow(&target.parent, &target.leaf).map_err(|_| self.changed())?;
         let stamp = SourceStamp::from_metadata(current.metadata()?).map_err(|_| self.changed())?;
         if stamp != self.stamp || Handle::from_file(current)? != self.identity {
             return Err(self.changed());

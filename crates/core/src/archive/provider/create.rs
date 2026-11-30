@@ -31,14 +31,28 @@ pub(in crate::archive) fn create_zip(
     progress: &mut dyn FnMut(CreateProgress),
 ) -> Result<CreatedArchive, ArchiveError> {
     let started = Instant::now();
+    check_zip_creation(inputs, options, limits, cancel)?;
+    let target = new_zip_destination(destination)?;
+    create_zip_at(inputs, &target, options, limits, started, cancel, progress)
+        .map(|(archive, _)| archive)
+}
+
+/// Publish one preflighted output and report its actual verification reads.
+pub(in crate::archive) fn create_zip_at(
+    inputs: &NewArchiveInputs,
+    target: &DestinationParent,
+    options: &CreateOptions,
+    limits: &StreamLimits,
+    started: Instant,
+    cancel: &CancellationToken,
+    progress: &mut dyn FnMut(CreateProgress),
+) -> Result<(CreatedArchive, u64), ArchiveError> {
     cancel.check()?;
     remaining_time(started, limits)?;
-    check_zip_creation(inputs, options, limits, cancel)?;
     let entries: Vec<_> = inputs.staged().collect();
     let id = snapshot_id()?;
     let descriptor = ZipProvider.descriptor();
-    let target = new_zip_destination(destination)?;
-    let staging = StagingZip::new(&target)?;
+    let staging = StagingZip::new(target)?;
     let (file, identity) = staging.create_file()?;
     let mut progress_sample = CreateProgress {
         phase: CreatePhase::Writing,
@@ -153,7 +167,7 @@ pub(in crate::archive) fn create_zip(
     progress_sample.entries_done = 0;
     progress_sample.bytes_done = 0;
     progress(progress_sample);
-    verify_contents(
+    let verification_reads = verify_contents(
         &opened,
         &entries,
         &checksums,
@@ -171,7 +185,7 @@ pub(in crate::archive) fn create_zip(
     staging.verify_file(&identity, &opened.source.stamp)?;
     cancel.check()?;
     remaining_time(started, limits)?;
-    staging.publish()?;
+    staging.publish(&identity)?;
     let post_commit_warnings = staging.finish_publication(&mut opened.source, &identity);
     let folders = entries.iter().filter(|(_, entry)| entry.directory).count();
     let report = CreateReport {
@@ -183,18 +197,22 @@ pub(in crate::archive) fn create_zip(
         bytes_written,
         post_commit_warnings: post_commit_warnings.into_iter().collect(),
     };
-    Ok(CreatedArchive {
-        report,
-        snapshot: ArchiveSnapshot::from_parts(
-            id,
-            target.path.clone(),
-            hex(&opened.source.metadata_revision),
-            opened.contents,
-            policy,
-            ArchiveCapabilities::new(&descriptor, capability),
-            Arc::new(opened.source),
-        ),
-    })
+    let total_reads = opened.bytes_read + verification_reads;
+    Ok((
+        CreatedArchive {
+            report,
+            snapshot: ArchiveSnapshot::from_parts(
+                id,
+                target.path.clone(),
+                hex(&opened.source.metadata_revision),
+                opened.contents,
+                policy,
+                ArchiveCapabilities::new(&descriptor, capability),
+                Arc::new(opened.source),
+            ),
+        },
+        total_reads,
+    ))
 }
 
 pub(in crate::archive) fn new_zip_destination(
@@ -204,9 +222,16 @@ pub(in crate::archive) fn new_zip_destination(
         destination,
         "choose a ZIP filename under an existing parent",
     )?;
+    check_zip_destination(&target)?;
+    Ok(target)
+}
+
+pub(in crate::archive) fn check_zip_destination(
+    target: &DestinationParent,
+) -> Result<(), ArchiveError> {
     match target.parent.symlink_metadata(&target.leaf) {
         Ok(_) => Err(target.exists_error()),
-        Err(error) if error.kind() == io::ErrorKind::NotFound => Ok(target),
+        Err(error) if error.kind() == io::ErrorKind::NotFound => Ok(()),
         Err(error) => Err(error.into()),
     }
 }
@@ -323,7 +348,7 @@ fn verify_contents(
     limits: &StreamLimits,
     cancel: &CancellationToken,
     progress: &mut dyn FnMut(u64, u64),
-) -> Result<(), ArchiveError> {
+) -> Result<u64, ArchiveError> {
     if opened.contents.entries.len() != entries.len() {
         return Err(ArchiveError::InvalidArchive(
             "written ZIP entry count differs from the plan".into(),
@@ -357,8 +382,10 @@ fn verify_contents(
         checked_bytes += entry.size;
         progress(entry.id + 1, checked_bytes);
     }
-    stream.finish().map_err(staged_error)?;
-    Ok(())
+    stream
+        .finish()
+        .map(|totals| totals.bytes_read)
+        .map_err(staged_error)
 }
 
 fn verify_directory_input(input: &StagedInput) -> Result<(), ArchiveError> {

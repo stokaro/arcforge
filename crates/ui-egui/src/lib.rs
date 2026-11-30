@@ -226,7 +226,9 @@ enum NativePickerPurpose {
     CreateSources {
         folders: bool,
     },
-    CreateDestination,
+    CreateDestination {
+        separate: bool,
+    },
     /// macOS Open With > Other…: an application to open the entry with.
     Application(EntryId),
     SaveAs,
@@ -1137,7 +1139,7 @@ impl ArchiveWorkspace {
                 if matches!(
                     purpose,
                     NativePickerPurpose::CreateSources { .. }
-                        | NativePickerPurpose::CreateDestination
+                        | NativePickerPurpose::CreateDestination { .. }
                 ) {
                     self.cancel_new_archive();
                 }
@@ -1154,7 +1156,7 @@ impl ArchiveWorkspace {
                 if matches!(
                     purpose,
                     NativePickerPurpose::CreateSources { .. }
-                        | NativePickerPurpose::CreateDestination
+                        | NativePickerPurpose::CreateDestination { .. }
                 ) {
                     self.cancel_new_archive();
                 }
@@ -1184,7 +1186,12 @@ impl ArchiveWorkspace {
                         NativePickerPurpose::CreateSources { folders: true } => {
                             "Choose Folders for New Archive".into()
                         }
-                        NativePickerPurpose::CreateDestination => "Create ZIP Archive".into(),
+                        NativePickerPurpose::CreateDestination { separate: false } => {
+                            "Create ZIP Archive".into()
+                        }
+                        NativePickerPurpose::CreateDestination { separate: true } => {
+                            "Choose Folder for New ZIP Archives".into()
+                        }
                         NativePickerPurpose::Add(ref target) => {
                             match (target.mode, target.folder_picker) {
                                 (UpdateMode::AddReplace, false) => "Add Files",
@@ -1263,7 +1270,10 @@ impl ArchiveWorkspace {
                         NativePickerPurpose::CreateSources { .. } => {
                             unreachable!("multi-selection above")
                         }
-                        NativePickerPurpose::CreateDestination => Box::pin(
+                        NativePickerPurpose::CreateDestination { separate: true } => {
+                            Box::pin(dialog.pick_folder())
+                        }
+                        NativePickerPurpose::CreateDestination { separate: false } => Box::pin(
                             dialog
                                 .add_filter("ZIP archive", &["zip"])
                                 .set_file_name("Untitled.zip")
@@ -1377,7 +1387,7 @@ impl ArchiveWorkspace {
                 let path = paths.and_then(|paths| paths.into_iter().next());
                 match (purpose, path) {
                     (NativePickerPurpose::OpenArchive, Some(path)) => self.open(path, context),
-                    (NativePickerPurpose::CreateDestination, path) => {
+                    (NativePickerPurpose::CreateDestination { .. }, path) => {
                         self.creation_destination_picked(path, context)
                     }
                     (NativePickerPurpose::Application(entry), Some(path)) => {
@@ -1739,6 +1749,7 @@ impl ArchiveWorkspace {
                 self.creation_plan_ready(inputs, summary)
             }
             Ok(Completed::CreationChecked) => self.creation_checked(),
+            Ok(Completed::CreatedBatch(batch)) => self.creation_batch_finished(batch),
             Ok(Completed::Created {
                 report,
                 path,
@@ -1996,6 +2007,13 @@ impl ArchiveWorkspace {
                 }
             }
             Err(ArchiveError::Cancelled) if creating => self.cancel_new_archive(),
+            Err(ArchiveError::CreateBatchIncomplete {
+                published,
+                destination_verified,
+                cause,
+            }) if creating => {
+                self.creation_batch_stopped(published, destination_verified, &cause);
+            }
             Err(error)
                 if creating
                     || self
@@ -2969,7 +2987,11 @@ impl ArchiveWorkspace {
         }
         let sample = match reply.progress {
             jobs::JobProgress::Creation(sample) => {
-                self.show_creation_progress(sample);
+                self.show_creation_progress(sample, None);
+                return;
+            }
+            jobs::JobProgress::CreationBatch(sample) => {
+                self.show_creation_progress(sample.current, Some((sample.archive, sample.total)));
                 return;
             }
             jobs::JobProgress::Extraction(sample) => sample,

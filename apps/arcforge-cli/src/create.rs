@@ -1,12 +1,12 @@
 use std::collections::BTreeSet;
 use std::ffi::OsString;
 use std::fmt::Write as _;
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 
 use arcforge_core::archive::{
     CancellationToken, CreateCompression, CreateOptions, InputLimits, StreamLimits,
-    ZIP_DEFLATE_LEVELS, ZipSizeMode, check_creation, create_archive, escape_display,
-    plan_new_archive_inputs,
+    ZIP_DEFLATE_LEVELS, ZipSizeMode, check_create_batch, check_creation, create_archive,
+    create_archive_batch, escape_display, plan_create_batch, plan_new_archive_inputs,
 };
 
 use super::{
@@ -16,11 +16,16 @@ use super::{
 
 struct Request {
     sources: Vec<PathBuf>,
-    output: PathBuf,
+    output: Destination,
     options: CreateOptions,
     limits: StreamLimits,
     json: bool,
     dry_run: bool,
+}
+
+enum Destination {
+    Combined(PathBuf),
+    Separate(PathBuf),
 }
 
 pub(super) fn run(args: &[OsString]) -> Output {
@@ -28,6 +33,13 @@ pub(super) fn run(args: &[OsString]) -> Output {
         Ok(request) => request,
         Err(error) => return usage_error(&error),
     };
+    match &request.output {
+        Destination::Combined(path) => combined(&request, path),
+        Destination::Separate(directory) => separate(&request, directory),
+    }
+}
+
+fn combined(request: &Request, output: &Path) -> Output {
     let input_limits = InputLimits::from(&request.limits);
     let cancel = CancellationToken::new();
     let sources = match plan_new_archive_inputs(&request.sources, &input_limits, &cancel) {
@@ -37,19 +49,13 @@ pub(super) fn run(args: &[OsString]) -> Output {
     let plan = sources.preview();
     let summary = plan.summary();
     if request.dry_run {
-        let blocked = check_creation(
-            &sources,
-            &request.output,
-            &request.options,
-            &request.limits,
-            &cancel,
-        )
-        .err();
+        let blocked =
+            check_creation(&sources, output, &request.options, &request.limits, &cancel).err();
         return if request.json {
             json_output(&serde_json::json!({
                 "kind": "create-plan",
                 "data": {
-                    "destination": request.output.to_string_lossy(),
+                    "destination": output.to_string_lossy(),
                     "options": request.options,
                     "blocked": blocked,
                     "plan": plan,
@@ -66,7 +72,7 @@ pub(super) fn run(args: &[OsString]) -> Output {
     }
     match create_archive(
         &sources,
-        &request.output,
+        output,
         &request.options,
         &request.limits,
         &cancel,
@@ -94,6 +100,83 @@ pub(super) fn run(args: &[OsString]) -> Output {
             }
             for warning in &report.post_commit_warnings {
                 let _ = writeln!(text, "{}", escape_display(warning));
+            }
+            Output { code: 0, text }
+        }
+        Err(error) => archive_error(error, request.json),
+    }
+}
+
+fn separate(request: &Request, directory: &Path) -> Output {
+    let input_limits = InputLimits::from(&request.limits);
+    let cancel = CancellationToken::new();
+    let plan = match plan_create_batch(&request.sources, &input_limits, &cancel) {
+        Ok(plan) => plan,
+        Err(error) => return archive_error(error, request.json),
+    };
+    if request.dry_run {
+        let blocked =
+            check_create_batch(&plan, directory, &request.options, &request.limits, &cancel).err();
+        if request.json {
+            return json_output(&serde_json::json!({
+                "kind": "create-batch-plan",
+                "data": {
+                    "directory": directory.to_string_lossy(),
+                    "options": request.options,
+                    "blocked": blocked,
+                    "plan": plan,
+                },
+            }));
+        }
+        let mut text = String::new();
+        for planned in plan.archives() {
+            match &planned.filename {
+                Some(name) => {
+                    let path = directory.join(name);
+                    let _ = writeln!(text, "{}", escape_display(&path.to_string_lossy()));
+                }
+                None => text.push_str("No archive for this input.\n"),
+            }
+            text.push_str(&plan_text(
+                planned.inputs.preview(),
+                &planned.summary,
+                false,
+            ));
+        }
+        if let Some(error) = blocked {
+            let _ = writeln!(text, "{}", escape_display(&error.to_string()));
+        }
+        return Output { code: 0, text };
+    }
+    match create_archive_batch(
+        &plan,
+        directory,
+        &request.options,
+        &request.limits,
+        &cancel,
+        &mut |_| {},
+    ) {
+        Ok(batch) if request.json => {
+            json_output(&serde_json::json!({"kind": "create-batch", "data": batch}))
+        }
+        Ok(batch) => {
+            let mut text = String::new();
+            if !batch.destination_verified {
+                text.push_str("The destination folder could no longer be verified. These are the paths used when saving.\n");
+            }
+            for report in batch.archives {
+                let _ = writeln!(
+                    text,
+                    "Created {} ({} bytes).",
+                    escape_display(&report.destination),
+                    report.bytes_written
+                );
+                for warning in &report.post_commit_warnings {
+                    let _ = writeln!(text, "{}", escape_display(warning));
+                }
+            }
+            if batch.skipped != 0 {
+                let _ = writeln!(text, "Skipped {} inputs.", batch.skipped);
             }
             Output { code: 0, text }
         }
@@ -137,7 +220,20 @@ fn parse(args: &[OsString]) -> Result<Request, String> {
             "--json" => json = true,
             "--dry-run" => dry_run = true,
             "--skip-problems" => options.skip_problems = true,
-            "--output" => output = Some(PathBuf::from(value()?)),
+            "--output" | "--separate-into" => {
+                if output.is_some() {
+                    return Err("choose either --output ZIP or --separate-into DIR".into());
+                }
+                let path = PathBuf::from(value()?);
+                if path.as_os_str().is_empty() {
+                    return Err(format!("{flag} requires a path"));
+                }
+                output = Some(if flag == "--output" {
+                    Destination::Combined(path)
+                } else {
+                    Destination::Separate(path)
+                });
+            }
             "--compression" => {
                 stored = match value()?.to_str() {
                     Some("stored") => true,
@@ -181,8 +277,7 @@ fn parse(args: &[OsString]) -> Result<Request, String> {
     Ok(Request {
         sources,
         output: output
-            .filter(|path| !path.as_os_str().is_empty())
-            .ok_or_else(|| "create requires --output ZIP".to_owned())?,
+            .ok_or_else(|| "create requires --output ZIP or --separate-into DIR".to_owned())?,
         options,
         limits,
         json,

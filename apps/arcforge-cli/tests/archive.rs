@@ -1782,6 +1782,58 @@ fn copy_duplicates_entries_and_folders_and_names_copies_like_the_file_manager() 
 }
 
 #[test]
+fn create_separate_names_duplicate_inputs_and_leaves_sources_in_place() {
+    let fixture = Fixture::new();
+    let first = fixture.0.join("first");
+    let second = fixture.0.join("second");
+    let output = fixture.0.join("outputs");
+    fs::create_dir(&first).unwrap();
+    fs::create_dir(&second).unwrap();
+    fs::create_dir(&output).unwrap();
+    let one = first.join("notes.txt");
+    let two = second.join("notes.txt");
+    fs::write(&one, b"first").unwrap();
+    fs::write(&two, b"second").unwrap();
+    let run = |preview| {
+        let mut command = Command::new(env!("CARGO_BIN_EXE_arcforge-cli"));
+        command
+            .args(["create", "--json", "--separate-into"])
+            .arg(&output);
+        if preview {
+            command.arg("--dry-run");
+        }
+        command.arg("--").arg(&two).arg(&one).output().unwrap()
+    };
+    let preview = success(run(true));
+    assert_eq!(preview["kind"], "create-batch-plan");
+    assert_eq!(
+        preview["data"]["plan"]["archives"][0]["filename"],
+        "notes.txt.zip"
+    );
+    assert_eq!(
+        preview["data"]["plan"]["archives"][1]["filename"],
+        "notes.txt (2).zip"
+    );
+    assert!(fs::read_dir(&output).unwrap().next().is_none());
+    let created = success(run(false));
+    assert_eq!(created["kind"], "create-batch");
+    assert_eq!(created["data"]["archives"].as_array().unwrap().len(), 2);
+    for (name, expected) in [("notes.txt.zip", "first"), ("notes.txt (2).zip", "second")] {
+        let entry = success(cli("list", &output.join(name), &["--json"]));
+        assert_eq!(entry["data"]["entries"].as_array().unwrap().len(), 1);
+        assert_eq!(entry["data"]["entries"][0]["name"]["display"], "notes.txt");
+        let preview = success(cli(
+            "preview",
+            &output.join(name),
+            &["--entry", "0", "--json"],
+        ));
+        assert_eq!(preview["data"]["preview"]["text"], expected);
+    }
+    assert_eq!(fs::read(one).unwrap(), b"first");
+    assert_eq!(fs::read(two).unwrap(), b"second");
+}
+
+#[test]
 fn create_previews_then_writes_a_selected_native_folder() {
     let fixture = Fixture::new();
     let inputs = fixture.0.join("-inputs");

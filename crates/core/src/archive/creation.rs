@@ -1,5 +1,9 @@
 //! Create new archives from a confirmed disk-input plan.
 
+mod batch;
+
+pub use batch::*;
+
 use std::ops::RangeInclusive;
 use std::path::Path;
 
@@ -62,7 +66,7 @@ pub struct CreateProgress {
     pub bytes_total: u64,
 }
 
-#[derive(Debug, Serialize)]
+#[derive(Clone, Debug, Eq, PartialEq, Serialize)]
 pub struct CreateReport {
     /// Display path only. The returned snapshot has the native path.
     pub destination: String,

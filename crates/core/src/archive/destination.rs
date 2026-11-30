@@ -59,6 +59,19 @@ impl DestinationParent {
         ArchiveError::DestinationExists(self.path.to_string_lossy().into_owned())
     }
 
+    /// Use another validated filename in the same opened directory.
+    pub fn sibling(&self, filename: &str) -> Result<Self, ArchiveError> {
+        let parent = self.parent.try_clone()?;
+        let identity = directory_identity(&parent)?;
+        Ok(Self {
+            path: self.parent_path.join(filename),
+            parent_path: self.parent_path.clone(),
+            leaf: OsString::from(filename),
+            parent,
+            identity,
+        })
+    }
+
     pub fn verify_parent(&self) -> Result<(), ArchiveError> {
         let current = Dir::open_ambient_dir(&self.parent_path, ambient_authority())
             .map_err(|_| ArchiveError::DestinationChanged)?;

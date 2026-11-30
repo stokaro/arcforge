@@ -615,16 +615,7 @@ pub fn plan_new_archive_inputs(
     cancel: &CancellationToken,
 ) -> Result<NewArchiveInputs, ArchiveError> {
     cancel.check()?;
-    let mut children = top_level_sources(sources, limits.max_items)?;
-    if children.iter().any(|(_, path)| path.is_relative()) {
-        let directory = std::env::current_dir()?;
-        for (_, path) in &mut children {
-            if path.is_relative() {
-                *path = directory.join(&*path);
-            }
-        }
-    }
-    children.sort();
+    let children = creation_roots(sources, limits.max_items)?;
     let zone = TimeZone::system();
     let mut planner = Planner::new(
         Index::default(),
@@ -635,6 +626,54 @@ pub fn plan_new_archive_inputs(
     );
     planner.visit("", children)?;
     Ok(NewArchiveInputs(planner.finish(String::new())?))
+}
+
+/// Plan each selected root in its own archive namespace, with one shared
+/// scan budget. The native paths remain tied to the displayed plans.
+pub(super) fn plan_archive_roots(
+    sources: &[PathBuf],
+    limits: &InputLimits,
+    cancel: &CancellationToken,
+) -> Result<Vec<NewArchiveInputs>, ArchiveError> {
+    cancel.check()?;
+    let roots = creation_roots(sources, limits.max_items)?;
+    let zone = TimeZone::system();
+    let mut remaining = limits.clone();
+    let mut plans = Vec::with_capacity(roots.len());
+    for (name, source) in roots {
+        cancel.check()?;
+        let mut planner = Planner::new(
+            Index::default(),
+            UpdateMode::AddReplace,
+            &zone,
+            &remaining,
+            cancel,
+        );
+        planner.visit("", vec![(name, source)])?;
+        let visited = planner.visited;
+        let plan = planner.finish(String::new())?;
+        remaining.max_items -= visited;
+        remaining.max_total_bytes -= plan.summary().bytes;
+        plans.push(NewArchiveInputs(plan));
+    }
+    Ok(plans)
+}
+
+fn creation_roots(
+    sources: &[PathBuf],
+    max_items: usize,
+) -> Result<Vec<(OsString, PathBuf)>, ArchiveError> {
+    let mut children = top_level_sources(sources, max_items)?;
+    if children.iter().any(|(_, path)| path.is_relative()) {
+        let directory = std::env::current_dir()?;
+        for (_, path) in &mut children {
+            if path.is_relative() {
+                *path = directory.join(&*path);
+            }
+        }
+    }
+    children.sort();
+    Ok(children)
 }
 
 /// Plan `request` against the document. Reads the disk but changes nothing.

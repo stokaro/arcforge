@@ -5,7 +5,9 @@
 mod added;
 mod create;
 
-pub(super) use create::{check_zip_creation, create_zip, new_zip_destination};
+pub(super) use create::{
+    check_zip_creation, check_zip_destination, create_zip, create_zip_at, new_zip_destination,
+};
 mod file_metadata;
 mod headers;
 mod io;
@@ -19,7 +21,8 @@ pub(super) use rewrite::rewrite_edits_for_test as save_edits_with_publish_hook;
 pub(super) use rewrite::rewrite_for_test as save_with_publish_hook;
 #[cfg(test)]
 pub(super) use rewrite::{
-    fail_next_replace, rewrite_publication_for_test as save_publication_with_hook,
+    fail_next_replace, lose_next_link_reply,
+    rewrite_publication_for_test as save_publication_with_hook,
     rewrite_revalidated_for_test as save_revalidated_with_hook,
 };
 

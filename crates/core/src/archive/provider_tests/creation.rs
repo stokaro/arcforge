@@ -151,3 +151,177 @@ fn creation_checks_destination_identity_before_publishing() {
     assert!(matches!(result, Err(ArchiveError::DestinationExists(_))));
     assert_eq!(fs::read(output).unwrap(), b"another process wrote first");
 }
+
+#[test]
+fn separate_creation_checks_all_destinations_and_reports_verified_partial_output() {
+    use crate::archive::{
+        CreateOptions, CreatePhase, InputLimits, create_archive_batch, plan_create_batch,
+    };
+    let fixture = TempArchive::new(b"alpha");
+    let a = fixture.directory.join("a.txt");
+    let b = fixture.directory.join("b.txt");
+    let destination = fixture.directory.join("destination");
+    fs::write(&a, b"first").unwrap();
+    fs::write(&b, b"second").unwrap();
+    fs::create_dir(&destination).unwrap();
+    let first = destination.join("a.txt.zip");
+    let second = destination.join("b.txt.zip");
+    let cancel = CancellationToken::new();
+    let limits = StreamLimits::default();
+    let inputs = plan_create_batch(
+        &[a.clone(), b.clone()],
+        &InputLimits::from(&limits),
+        &cancel,
+    )
+    .unwrap();
+    let options = CreateOptions::default();
+    fs::write(&second, b"occupied").unwrap();
+    let blocked = create_archive_batch(
+        &inputs,
+        &destination,
+        &options,
+        &limits,
+        &cancel,
+        &mut |_| {},
+    )
+    .unwrap_err();
+    assert!(matches!(blocked, ArchiveError::DestinationExists(_)));
+    assert!(!first.exists());
+    assert_eq!(fs::read(&second).unwrap(), b"occupied");
+    fs::remove_file(&second).unwrap();
+    let stopped = create_archive_batch(
+        &inputs,
+        &destination,
+        &options,
+        &limits,
+        &cancel,
+        &mut |sample| {
+            if sample.archive == 2 && sample.current.phase == CreatePhase::Writing {
+                cancel.cancel();
+            }
+        },
+    )
+    .unwrap_err();
+    let ArchiveError::CreateBatchIncomplete {
+        published,
+        cause,
+        destination_verified,
+    } = stopped
+    else {
+        panic!("{stopped:?}")
+    };
+    assert_eq!(*cause, ArchiveError::Cancelled);
+    assert!(destination_verified);
+    assert_eq!(published.len(), 1);
+    assert_eq!(Path::new(&published[0].destination), first);
+    assert!(first.is_file());
+    assert!(!second.exists());
+    assert_eq!(fs::read_dir(&destination).unwrap().count(), 1);
+    assert_eq!(fs::read(&a).unwrap(), b"first");
+    assert_eq!(fs::read(&b).unwrap(), b"second");
+}
+
+#[test]
+fn separate_creation_counts_physical_verification_reads_across_outputs() {
+    use crate::archive::{
+        CreateOptions, InputLimits, create_archive_batch, plan_create_batch, provider,
+    };
+    let fixture = TempArchive::new(b"other");
+    let a = fixture.directory.join("a.txt");
+    let b = fixture.directory.join("b.txt");
+    let destination = fixture.directory.join("destination");
+    fs::create_dir(&destination).unwrap();
+    fs::write(&a, b"first").unwrap();
+    fs::write(&b, b"later").unwrap();
+    let cancel = CancellationToken::new();
+    let mut limits = StreamLimits::default();
+    let options = CreateOptions::default();
+    let plan = plan_create_batch(&[a, b], &InputLimits::from(&limits), &cancel).unwrap();
+    let probe = provider::new_zip_destination(&fixture.directory.join("probe.zip")).unwrap();
+    let (output, consumed) = provider::create_zip_at(
+        &plan.archives()[0].inputs,
+        &probe,
+        &options,
+        &limits,
+        std::time::Instant::now(),
+        &cancel,
+        &mut |_| {},
+    )
+    .unwrap();
+    assert!(output.snapshot.path().is_file());
+    limits.max_read_bytes = consumed;
+    let stopped =
+        create_archive_batch(&plan, &destination, &options, &limits, &cancel, &mut |_| {})
+            .unwrap_err();
+    let ArchiveError::CreateBatchIncomplete {
+        published, cause, ..
+    } = stopped
+    else {
+        panic!("{stopped:?}")
+    };
+    assert!(matches!(*cause, ArchiveError::LimitExceeded(_)));
+    assert_eq!(published.len(), 1);
+    assert_eq!(
+        Path::new(&published[0].destination),
+        destination.join("a.txt.zip")
+    );
+    assert!(!destination.join("b.txt.zip").exists());
+}
+
+#[cfg(unix)]
+#[test]
+fn separate_creation_reports_publication_time_paths_after_destination_moves() {
+    use crate::archive::{
+        CreateOptions, CreatePhase, InputLimits, create_archive_batch, plan_create_batch,
+    };
+    let fixture = TempArchive::new(b"other");
+    let a = fixture.directory.join("a.txt");
+    let b = fixture.directory.join("b.txt");
+    let destination = fixture.directory.join("destination");
+    let moved = fixture.directory.join("moved");
+    fs::write(&a, b"first").unwrap();
+    fs::write(&b, b"second").unwrap();
+    fs::create_dir(&destination).unwrap();
+    let cancel = CancellationToken::new();
+    let limits = StreamLimits::default();
+    let plan = plan_create_batch(&[a, b], &InputLimits::from(&limits), &cancel).unwrap();
+    let mut changed = false;
+    let stopped = create_archive_batch(
+        &plan,
+        &destination,
+        &CreateOptions::default(),
+        &limits,
+        &cancel,
+        &mut |sample| {
+            if sample.archive == 2 && sample.current.phase == CreatePhase::Writing && !changed {
+                changed = true;
+                fs::rename(&destination, &moved).unwrap();
+                fs::create_dir(&destination).unwrap();
+                fs::write(destination.join("a.txt.zip"), b"unrelated").unwrap();
+            }
+        },
+    )
+    .unwrap_err();
+    let ArchiveError::CreateBatchIncomplete {
+        published,
+        destination_verified,
+        cause,
+    } = stopped
+    else {
+        panic!("{stopped:?}")
+    };
+    assert_eq!(*cause, ArchiveError::DestinationChanged);
+    assert!(!destination_verified);
+    assert_eq!(published.len(), 1);
+    assert_eq!(
+        Path::new(&published[0].destination),
+        destination.join("a.txt.zip")
+    );
+    assert!(moved.join("a.txt.zip").is_file());
+    assert_eq!(
+        fs::read(destination.join("a.txt.zip")).unwrap(),
+        b"unrelated"
+    );
+    assert!(!moved.join("b.txt.zip").exists());
+    assert!(!destination.join("b.txt.zip").exists());
+}
