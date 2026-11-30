@@ -447,8 +447,9 @@ fn zip64_in_place_failure_preserves_the_source_then_the_same_edit_can_commit() {
 }
 
 #[test]
-fn an_automatic_source_retry_shares_the_read_budget_with_the_first_attempt() {
+fn an_automatic_source_retry_shares_read_and_time_budgets_with_the_first_attempt() {
     const RAW_LEN: usize = 512 * 1024;
+    const TIME_BUDGET: Duration = Duration::from_secs(30);
     let fixture = zip_fixture(
         &[
             EntryFixture::stored(b"retained.bin", &vec![42; RAW_LEN]),
@@ -456,7 +457,16 @@ fn an_automatic_source_retry_shares_the_read_budget_with_the_first_attempt() {
         ],
         b"",
     );
-    for budget in [3 * RAW_LEN, 6 * RAW_LEN] {
+    for (read_budget, elapsed_before_retry, expected_limit) in [
+        (3 * RAW_LEN, [Duration::ZERO; 2], Some("bytes read")),
+        (6 * RAW_LEN, [TIME_BUDGET; 2], Some("operation time budget")),
+        (
+            6 * RAW_LEN,
+            [Duration::ZERO, TIME_BUDGET],
+            Some("operation time budget"),
+        ),
+        (6 * RAW_LEN, [Duration::ZERO; 2], None),
+    ] {
         let file = TempArchive::new(&fixture.bytes);
         let path = file.directory.join("copy.zip");
         let mut touched = false;
@@ -465,9 +475,11 @@ fn an_automatic_source_retry_shares_the_read_budget_with_the_first_attempt() {
             &BTreeSet::from([1]),
             &path,
             &StreamLimits {
-                max_read_bytes: budget as u64,
+                max_read_bytes: read_budget as u64,
+                operation_timeout: TIME_BUDGET,
                 ..StreamLimits::default()
             },
+            elapsed_before_retry,
             || {
                 if !touched {
                     let descriptor = OpenOptions::new().write(true).open(&file.path).unwrap();
@@ -481,8 +493,14 @@ fn an_automatic_source_retry_shares_the_read_budget_with_the_first_attempt() {
         );
         assert!(touched, "the first attempt must reach publication");
         assert_eq!(fs::read(&file.path).unwrap(), fixture.bytes);
-        if budget == 3 * RAW_LEN {
-            assert!(matches!(result, Err(ArchiveError::LimitExceeded(_))));
+        if let Some(expected_limit) = expected_limit {
+            let Err(ArchiveError::LimitExceeded(detail)) = result else {
+                panic!("automatic retry should exhaust the {expected_limit} limit");
+            };
+            assert!(
+                detail.contains(expected_limit),
+                "unexpected limit: {detail}"
+            );
             assert!(!path.exists());
             assert_eq!(
                 directory_names(&file.directory),

@@ -5,6 +5,7 @@ import argparse
 import hashlib
 import json
 import os
+import platform
 import shutil
 import stat
 import struct
@@ -160,11 +161,69 @@ def verify_zip64_rewrite_count(cli, directory):
     }
 
 
+def verify_wide_descriptor(path, name, data, descriptor, zip64_sizes):
+    with zipfile.ZipFile(path) as archive, path.open("rb") as raw:
+        assert archive.namelist() == [name]
+        entry = archive.getinfo(name)
+        assert archive.read(entry) == data and archive.testzip() is None
+        raw.seek(entry.header_offset)
+        local = raw.read(30)
+        assert local[:4] == b"PK\x03\x04"
+        assert struct.unpack_from("<H", local, 6)[0] & 8
+        assert struct.unpack_from("<3I", local, 14) == (0, 0, 0)
+        name_len, extra_len = struct.unpack_from("<2H", local, 26)
+        assert raw.read(name_len) == name.encode("ascii")
+        assert all(field != 1 for field, _ in zip_extra_fields(raw.read(extra_len)))
+        raw.seek(entry.compress_size, os.SEEK_CUR)
+        assert raw.read(len(descriptor)) == descriptor
+        assert raw.tell() == archive.start_dir
+        central = raw.read(46)
+        assert central[:4] == b"PK\x01\x02"
+        assert struct.unpack_from("<H", central, 6)[0] >= 45
+        assert struct.unpack_from("<H", central, 8)[0] & 8
+        assert struct.unpack_from("<3I", central, 16) == (entry.CRC, 0xFFFFFFFF, 0xFFFFFFFF)
+        name_len, extra_len = struct.unpack_from("<2H", central, 28)
+        assert raw.read(name_len) == name.encode("ascii")
+        assert [value for field, value in zip_extra_fields(raw.read(extra_len)) if field == 1] == [
+            zip64_sizes
+        ]
+
+
+def verify_small_replacement(path, name, data):
+    with zipfile.ZipFile(path) as archive, path.open("rb") as raw:
+        assert archive.namelist() == [name]
+        entry = archive.getinfo(name)
+        assert archive.read(entry) == data and archive.testzip() is None
+        assert entry.header_offset == 0
+        sizes = (entry.CRC, entry.compress_size, len(data))
+        raw.seek(entry.header_offset)
+        local = raw.read(30)
+        assert local[:4] == b"PK\x03\x04"
+        assert struct.unpack_from("<H", local, 6)[0] & 8 == 0
+        assert struct.unpack_from("<3I", local, 14) == sizes
+        name_len, extra_len = struct.unpack_from("<2H", local, 26)
+        assert raw.read(name_len) == name.encode("ascii")
+        assert all(field != 1 for field, _ in zip_extra_fields(raw.read(extra_len)))
+        assert raw.tell() + entry.compress_size == archive.start_dir
+        raw.seek(archive.start_dir)
+        central = raw.read(46)
+        assert central[:4] == b"PK\x01\x02"
+        assert struct.unpack_from("<H", central, 8)[0] & 8 == 0
+        assert struct.unpack_from("<3I", central, 16) == sizes
+        assert struct.unpack_from("<I", central, 42)[0] == 0
+        name_len, extra_len = struct.unpack_from("<2H", central, 28)
+        assert raw.read(name_len) == name.encode("ascii")
+        assert all(field != 1 for field, _ in zip_extra_fields(raw.read(extra_len)))
+
+
 def verify_zip64_interop(cli, directory):
     data = b"retained payload"
     name = b"original"
     crc = zlib.crc32(data)
     size = len(data)
+    replacement = directory / "kept"
+    payload = b"small replacement payload"
+    replacement.write_bytes(payload)
     for signed in (False, True):
         entry = struct.pack(
             "<4s5H3I2H", b"PK\x03\x04", 45, 8, 0, 0, 33, 0, 0, 0, len(name), 0
@@ -180,15 +239,33 @@ def verify_zip64_interop(cli, directory):
         )
         source = directory / f"descriptor-{signed}.zip"
         source.write_bytes(entry + descriptor + central + footer)
-        with zipfile.ZipFile(source) as result:
-            assert result.read(name.decode("ascii")) == data
+        original = source.read_bytes()
+        verify_wide_descriptor(source, name.decode("ascii"), data, descriptor, extra[4:])
         copy = directory / f"descriptor-{signed}-copy.zip"
         report = edit(cli, "rename", source, "--entry", "0", "--name", "renamed", "--output", copy)
         assert report["retained_crc32_verified"]
-        with zipfile.ZipFile(copy) as result:
-            assert result.read("renamed") == data and result.testzip() is None
-        descriptor_start = 30 + len("renamed") + size
-        assert copy.read_bytes()[descriptor_start:descriptor_start + len(descriptor)] == descriptor
+        verify_wide_descriptor(copy, "renamed", data, descriptor, extra[4:])
+        report = edit(cli, "rename", copy, "--entry", "0", "--name", "kept", "--in-place")
+        assert report["publication"] == "replace_source" and report["retained_crc32_verified"]
+        verify_wide_descriptor(copy, "kept", data, descriptor, extra[4:])
+        assert source.read_bytes() == original
+
+        for field, offset in [("crc", 0), ("compressed-size", 4), ("size", 12)]:
+            broken = directory / f"descriptor-{signed}-{field}.zip"
+            damaged = bytearray(original)
+            damaged[len(entry) + (4 if signed else 0) + offset] ^= 1
+            broken.write_bytes(damaged)
+            before = set(directory.iterdir())
+            error = edit(cli, "rename", broken, "--entry", "0", "--name", "refused",
+                         "--output", directory / "refused.zip", expected=4)
+            assert error["kind"] == "invalid_archive" and "data descriptor" in error["detail"]
+            assert broken.read_bytes() == damaged and set(directory.iterdir()) == before
+
+        report = edit(cli, "update", copy, "--in-place", inputs=[replacement])["report"]
+        assert report["files_replaced"] == 1 and report["retained_crc32_verified"]
+        assert report["publication"] == "replace_source"
+        verify_small_replacement(copy, replacement.name, payload)
+        assert replacement.read_bytes() == payload and source.read_bytes() == original
 
     source = directory / "locator-comment.zip"
     comment = b"PK\x06\x07raw comment tail"
@@ -208,12 +285,23 @@ def verify_zip64_interop(cli, directory):
         assert archive.getinfo("original").comment == comment
     copy = directory / "locator-comment-copy.zip"
     report = edit(cli, "rename", source, "--entry", "0", "--name", "renamed", "--output", copy)
-    assert report["retained_crc32_verified"] and has_zip64_footer(copy)
-    with zipfile.ZipFile(copy) as archive:
-        assert archive.getinfo("renamed").comment == comment
+    assert report["retained_crc32_verified"]
+    with zipfile.ZipFile(copy) as archive, copy.open("rb") as raw:
+        entry = archive.getinfo("renamed")
+        assert entry.comment == comment
         assert archive.read("renamed") == data
-    return {"signed_and_unsigned_wide_descriptors": "verified",
-            "retained_locator_shaped_comment": "verified"}
+        central_size = 46 + len("renamed") + len(entry.extra) + len(comment)
+        verify_zip64_footer(raw, archive.start_dir, central_size, 1)
+    assert source.read_bytes() == written[:end] + zip64_end + locator + written[end:]
+    return {
+        "signed_and_unsigned_wide_descriptors": {
+            "save_as": "raw headers, descriptor, CRC and payload verified",
+            "in_place": "raw headers, descriptor, CRC and payload verified",
+            "corruption_refused": ["crc", "compressed-size", "size"],
+        },
+        "retained_locator_shaped_comment": "full ZIP64 footer and comment verified",
+        "small_replacements": "exact local and central sizes with no unnecessary ZIP64 fields",
+    }
 
 
 def verify_small(cli, directory):
@@ -459,11 +547,11 @@ def read_stored_layout(path, expected_names, payload):
 
 
 def verify_large_offsets(cli, directory):
-    # Two archived copies plus an in-place staging file can coexist.
-    # On filesystems without sparse inputs, allow another 4 GiB.
-    working_space = 13 << 30
+    # Keep no more than two full-size files at once, including a possible
+    # nonsparse input on Windows.
+    working_space = 9 << 30
     if shutil.disk_usage(directory).free < working_space:
-        raise RuntimeError("--large-offset needs at least 13 GiB free for the archived copies")
+        raise RuntimeError("--large-offset needs at least 9 GiB free for its fixtures")
     sources = directory / "offset-inputs"
     sources.mkdir()
     large, boundary, tail = (sources / name for name in
@@ -488,8 +576,6 @@ def verify_large_offsets(cli, directory):
         stream.seek(-1, os.SEEK_END)
         stream.write(b"Z")
     os.utime(large, (1_700_000_000, 1_700_000_000))
-    if shutil.disk_usage(directory).free < working_space:
-        raise RuntimeError("--large-offset needs 13 GiB free after creating the input")
     inputs = (large, boundary, tail)
     total = sum(path.stat().st_size for path in inputs)
     limits = (
@@ -506,6 +592,10 @@ def verify_large_offsets(cli, directory):
     original = sha256_file(source)
     offsets, retained = read_stored_layout(source, names, payload)
     assert offsets[0] == 0 and offsets[1] == sentinel and offsets[2] > sentinel
+    source_bytes = source.stat().st_size
+    # The writer and independent reader have both finished with this
+    # generated input. Free it before producing a second materialized ZIP.
+    large.unlink()
 
     names[2] = "c-renamed.txt"
     report = edit(cli, "rename", source, "--entry", "2", "--name", names[2],
@@ -516,6 +606,9 @@ def verify_large_offsets(cli, directory):
     assert copy_offsets == offsets
     for name in names[:2]:
         assert copied_records[name] == retained[name]
+    # Save As proved the original unchanged. Only the copy is needed for
+    # the in-place phase, which stages its own replacement.
+    source.unlink()
 
     before = sha256_file(copy)
     children_before = set(directory.iterdir())
@@ -535,9 +628,8 @@ def verify_large_offsets(cli, directory):
     assert in_place_offsets[2] > sentinel
     for name in names[1:]:
         assert in_place_records[name] == copied_records[name]
-    assert sha256_file(source) == original
     return {
-        "source_archive_bytes": source.stat().st_size,
+        "source_archive_bytes": source_bytes,
         "created_local_offsets": offsets,
         "save_as_local_offsets": copy_offsets,
         "in_place_local_offsets": in_place_offsets,
@@ -571,8 +663,10 @@ def verify_entry_count(cli, directory):
     assert not destination.exists()
     report = create(cli, destination, [inputs], options=options)["report"]
     assert report["format"] == "zip64" and report["files"] == ZIP64_ENTRY_COUNT
-    with zipfile.ZipFile(destination) as result:
+    with zipfile.ZipFile(destination) as result, destination.open("rb") as raw:
         assert len(result.infolist()) == ZIP64_ENTRY_COUNT + 1
+        raw.seek(-98, os.SEEK_END)
+        verify_zip64_footer(raw, result.start_dir, raw.tell() - result.start_dir, ZIP64_ENTRY_COUNT + 1)
         assert result.getinfo("many/").is_dir()
         assert result.read("many/item-00000.txt") == b""
         assert result.read(f"many/item-{ZIP64_ENTRY_COUNT - 1:05}.txt") == b""
@@ -591,6 +685,8 @@ def main():
                         help="write real stored records on both sides of the 4 GiB offset limit")
     parser.add_argument("--entry-count", action="store_true", help="run the 65,536-file input case")
     args = parser.parse_args()
+    if not __debug__:
+        parser.error("ZIP verification requires Python assertions. Remove -O and PYTHONOPTIMIZE.")
     if args.large_entry and os.name == "nt":
         parser.error("--large-entry requires a verified sparse-file fixture on this platform")
     cli = args.cli.resolve(strict=True)
@@ -598,6 +694,7 @@ def main():
     directory.mkdir()
     verify_small(cli, directory)
     evidence = {
+        "independent_reader": {"name": "Python zipfile", "version": platform.python_version()},
         "classic": "verified",
         "separate": verify_separate(cli, directory),
         "portable_cleanup": verify_portable_cleanup(cli, directory),

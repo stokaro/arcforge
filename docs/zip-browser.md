@@ -328,9 +328,10 @@ above that count, including the parent directory record.
 `0xffffffff` and beyond. It checks the raw offset fields, descriptors and
 retained metadata after Save As and in-place Save, and reads all payloads
 through Python's ZIP reader. A failed save with a 5 GiB read budget must leave
-the original bytes and directory contents intact. Allow at least 13 GiB of
-free space after fixture creation, or about 17 GiB total when the input cannot
-be sparse. The script keeps the generated source and saved archive.
+the original bytes and directory contents intact. Allow at least 9 GiB of
+free space before starting. The script removes the generated large input
+after creation, checks the original archive after Save As, then removes that
+fixture before in-place Save. The resulting archive and evidence remain.
 
 ```sh
 cargo build --locked -p arcforge-cli

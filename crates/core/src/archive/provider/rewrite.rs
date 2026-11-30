@@ -150,6 +150,7 @@ pub(in crate::archive) fn rewrite_revalidated_for_test(
     removed: &BTreeSet<EntryId>,
     destination: &Path,
     limits: &StreamLimits,
+    elapsed_before_retry: [std::time::Duration; 2],
     before_publish: impl FnMut(),
 ) -> Result<WrittenArchive, ArchiveError> {
     let policy = FilenamePolicy::default();
@@ -161,6 +162,7 @@ pub(in crate::archive) fn rewrite_revalidated_for_test(
         &cancel,
         None,
     )?;
+    let remaining_samples = std::cell::RefCell::new(elapsed_before_retry.into_iter());
     rewrite(
         &opened.source,
         &policy,
@@ -177,6 +179,14 @@ pub(in crate::archive) fn rewrite_revalidated_for_test(
         limits,
         &cancel,
         None,
+        // Model elapsed time before and after the metadata refresh while
+        // keeping the first attempt on its real I/O clock.
+        || {
+            remaining_samples
+                .borrow_mut()
+                .next()
+                .unwrap_or(elapsed_before_retry[1])
+        },
         before_publish,
     )
 }
@@ -200,9 +210,13 @@ pub(super) fn rewrite(
     limits: &StreamLimits,
     cancel: &CancellationToken,
     review: Option<&ReviewRewrite<'_>>,
+    #[cfg(test)] elapsed: impl Fn() -> std::time::Duration,
     #[cfg(test)] mut before_publish: impl FnMut(),
 ) -> Result<WrittenArchive, ArchiveError> {
+    #[cfg(not(test))]
     let started = Instant::now();
+    #[cfg(not(test))]
+    let elapsed = || started.elapsed();
     let stage_approved = std::cell::Cell::new(false);
     let request_decision = |metadata: &RewriteMetadataPreview| {
         let decision = review.expect("a review callback was installed")(metadata)?;
@@ -235,7 +249,7 @@ pub(super) fn rewrite(
 
     // A touched or byte-identical file still matches the staged edits.
     // Charge both attempts and the metadata refresh to a shared budget.
-    let remaining_time = || limits.operation_timeout.saturating_sub(started.elapsed());
+    let remaining_time = || limits.operation_timeout.saturating_sub(elapsed());
     let defaults = ArchiveLimits::default();
     let metadata_limits = ArchiveLimits {
         max_entries: limits.max_entries,

@@ -37,6 +37,7 @@ Usage: cargo xtask <command> [options]
 check/build/test: [--target TARGET] [--release]
 package: [--target TARGET] [--release] (always uses release profile)
 verify-package: [--target TARGET] [--directory DIR] (default: dist)
+                [--zip-write-evidence NEW_DIR [--large-zip64]]
 verify-release: --commit FULL_SHA [--directory DIR] (default: dist)
 gui-capture: [--target TARGET] [--directory NEW_DIR] (requires a native display)
 type-capture: [--target TARGET] [--directory NEW_DIR] (requires a native display)
@@ -52,6 +53,8 @@ struct Options {
     release: bool,
     directory: Option<PathBuf>,
     commit: Option<String>,
+    zip_write_evidence: Option<PathBuf>,
+    large_zip64: bool,
 }
 
 fn main() -> ExitCode {
@@ -133,6 +136,22 @@ fn parse_options(args: impl Iterator<Item = OsString>) -> Result<Options> {
                 }
                 options.directory = Some(PathBuf::from(path));
             }
+            Some("--zip-write-evidence") => {
+                if options.zip_write_evidence.is_some() {
+                    return Err("--zip-write-evidence may be supplied only once".into());
+                }
+                let path = args
+                    .next()
+                    .filter(|path| !path.is_empty() && !path.as_encoded_bytes().starts_with(b"--"))
+                    .ok_or("--zip-write-evidence requires a new output directory")?;
+                options.zip_write_evidence = Some(PathBuf::from(path));
+            }
+            Some("--large-zip64") => {
+                if options.large_zip64 {
+                    return Err("--large-zip64 may be supplied only once".into());
+                }
+                options.large_zip64 = true;
+            }
             Some("--commit") => {
                 if options.commit.is_some() {
                     return Err("--commit may be supplied only once".into());
@@ -186,11 +205,16 @@ fn validate_options(command: &str, options: &Options) -> Result<()> {
         || (options.release && !supports_release)
         || (options.directory.is_some() && !supports_directory)
         || (options.commit.is_some() && command != "verify-release")
+        || ((options.zip_write_evidence.is_some() || options.large_zip64)
+            && command != "verify-package")
     {
         return Err(format!("unsupported option for {command}; use cargo xtask --help").into());
     }
     if command == "verify-release" && options.commit.is_none() {
         return Err("verify-release requires --commit FULL_SHA".into());
+    }
+    if options.large_zip64 && options.zip_write_evidence.is_none() {
+        return Err("--large-zip64 requires --zip-write-evidence NEW_DIR".into());
     }
     Ok(())
 }
@@ -281,6 +305,8 @@ mod tests {
             vec!["--commit", "HEAD"],
             vec!["--directory"],
             vec!["--directory", ""],
+            vec!["--zip-write-evidence", "--large-zip64"],
+            vec!["--large-zip64", "--large-zip64"],
             vec!["--release", "--release"],
         ] {
             assert!(parse_options(args.into_iter().map(OsString::from)).is_err());
@@ -295,6 +321,15 @@ mod tests {
         assert!(validate_options("verify-release", &options).is_err());
         assert!(validate_options("ci-matrix", &options).is_err());
         assert!(validate_options("verify-release", &Options::default()).is_err());
+        let large_only = parse_options(["--large-zip64"].into_iter().map(OsString::from))?;
+        assert!(validate_options("verify-package", &large_only).is_err());
+        let zip_writes = parse_options(
+            ["--zip-write-evidence", "zip-conformance", "--large-zip64"]
+                .into_iter()
+                .map(OsString::from),
+        )?;
+        assert!(validate_options("verify-package", &zip_writes).is_ok());
+        assert!(validate_options("verify-release", &zip_writes).is_err());
         assert!(
             validate_options(
                 "gui-capture",

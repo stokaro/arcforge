@@ -5,6 +5,11 @@ on:
     branches: [main]
   pull_request:
   workflow_dispatch:
+    inputs:
+      large_zip64:
+        description: Run materialized ZIP64 offsets and exact entry-count boundaries
+        type: boolean
+        default: false
   workflow_call:
 
 permissions:
@@ -76,7 +81,7 @@ jobs:
         if: runner.os == 'Linux'
         # -B keeps the worktree clean: bundles and captures refuse a dirty source.
         run: python3 -B -m unittest discover -s scripts -p test_capture_linux_dialog.py -v
-      - name: Verify automation, ZIP creation, and ZIP64 rewrites
+      - name: Verify the shared automation contract
         run: |
           cargo build --locked --target "$TARGET" -p arcforge-cli
           cargo build --locked --target "$TARGET" -p arcforge-core --example automation_probe
@@ -90,9 +95,6 @@ jobs:
             --probe "target/$TARGET/debug/examples/automation_probe$extension" \
             --cli "target/$TARGET/debug/arcforge-cli$extension" \
             --directory "$RUNNER_TEMP/arcforge-automation" --repeat 3
-          "$runner_python" -B scripts/verify_zip_creation.py \
-            --cli "target/$TARGET/debug/arcforge-cli$extension" \
-            --directory "$RUNNER_TEMP/arcforge-zip-creation"
       - name: Upload automation research measurements
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
@@ -100,17 +102,24 @@ jobs:
           path: ${{ runner.temp }}/arcforge-automation/metrics.json
           if-no-files-found: error
           retention-days: 14
+      - name: Package unsigned development bundle
+        run: cargo xtask package --target "$TARGET"
+      - name: Verify the unpacked development bundle and ZIP writes
+        env:
+          ARCFORGE_LARGE_ZIP64: ${{ inputs.large_zip64 || false }}
+        run: |
+          options=(--target "$TARGET" --zip-write-evidence "$RUNNER_TEMP/arcforge-zip-creation")
+          if [[ "$ARCFORGE_LARGE_ZIP64" == "true" ]]; then
+            options+=(--large-zip64)
+          fi
+          cargo xtask verify-package "${options[@]}"
       - name: Upload ZIP write evidence
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: zip-write-evidence-${{ matrix.target }}
-          path: ${{ runner.temp }}/arcforge-zip-creation/evidence.json
+          path: ${{ runner.temp }}/arcforge-zip-creation/bundle-evidence.json
           if-no-files-found: error
           retention-days: 14
-      - name: Package unsigned development bundle
-        run: cargo xtask package --target "$TARGET"
-      - name: Verify and run the unpacked development bundle
-        run: cargo xtask verify-package --target "$TARGET"
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: arcforge-${{ matrix.target }}
