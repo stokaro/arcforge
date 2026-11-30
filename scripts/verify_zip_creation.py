@@ -5,6 +5,7 @@ import argparse
 import hashlib
 import json
 import os
+import shutil
 import stat
 import struct
 import subprocess
@@ -54,12 +55,16 @@ def edit(cli, command, source, *options, inputs=(), expected=0):
     return json.loads(process.stdout)["data"]
 
 
-def sha256_file(path):
+def sha256_stream(stream):
     digest = hashlib.sha256()
-    with path.open("rb") as stream:
-        while chunk := stream.read(1024 * 1024):
-            digest.update(chunk)
+    while chunk := stream.read(1024 * 1024):
+        digest.update(chunk)
     return digest.hexdigest()
+
+
+def sha256_file(path):
+    with path.open("rb") as stream:
+        return sha256_stream(stream)
 
 
 def read_large(archive, name, size):
@@ -363,13 +368,204 @@ def verify_large_entry(cli, directory, size, expected_format):
     return evidence
 
 
+def zip_extra_fields(data):
+    while data:
+        field_id, length = struct.unpack_from("<HH", data)
+        end = 4 + length
+        assert end <= len(data)
+        yield field_id, data[4:end]
+        data = data[end:]
+
+
+def verify_zip64_footer(raw, directory_offset, directory_size, count):
+    end_offset = directory_offset + directory_size
+    raw.seek(end_offset)
+    record = struct.unpack("<4sQ2H2I4Q", raw.read(56))
+    assert record[:2] == (b"PK\x06\x06", 44)
+    assert record[2] & 0xFF >= 45 and record[3] >= 45
+    assert record[4:] == (0, 0, count, count, directory_size, directory_offset)
+    assert struct.unpack("<4sIQI", raw.read(20)) == (b"PK\x06\x07", 0, end_offset, 1)
+    classic_count = min(count, 0xFFFF)
+    classic = (b"PK\x05\x06", 0, 0, classic_count, classic_count,
+               min(directory_size, 0xFFFFFFFF), min(directory_offset, 0xFFFFFFFF), 0)
+    assert struct.unpack("<4s4H2IH", raw.read(22)) == classic
+    assert not raw.read(1)
+
+
+def read_stored_layout(path, expected_names, payload):
+    """Read both headers at real offsets and verify each entry with zipfile."""
+    offsets, records = [], {}
+    with zipfile.ZipFile(path) as archive, path.open("rb") as raw:
+        entries = archive.infolist()
+        assert [entry.filename for entry in entries] == expected_names
+        central_offset = archive.start_dir
+        for index, entry in enumerate(entries):
+            raw.seek(central_offset)
+            central = raw.read(46)
+            assert central[:4] == b"PK\x01\x02"
+            name_len, extra_len, comment_len = struct.unpack_from("<3H", central, 28)
+            name = raw.read(name_len)
+            assert name == entry.filename.encode("utf-8")
+            fields = list(zip_extra_fields(raw.read(extra_len)))
+            comment = raw.read(comment_len)
+            central_offset = raw.tell()
+            offset = entry.header_offset
+            offsets.append(offset)
+            stored_sizes = struct.unpack_from("<2I", central, 20)
+            assert stored_sizes == (entry.compress_size, entry.file_size)
+            assert entry.compress_type == zipfile.ZIP_STORED
+            assert entry.compress_size == entry.file_size
+            encoded_offset, = struct.unpack_from("<I", central, 42)
+            wide_fields = [value for field_id, value in fields if field_id == 1]
+            if offset >= 0xFFFFFFFF:
+                assert encoded_offset == 0xFFFFFFFF
+                assert wide_fields == [struct.pack("<Q", offset)]
+                assert struct.unpack_from("<H", central, 6)[0] >= 45
+            else:
+                assert encoded_offset == offset
+                assert not wide_fields
+
+            raw.seek(offset)
+            local = raw.read(30)
+            assert local[:4] == b"PK\x03\x04"
+            local_name_len, local_extra_len = struct.unpack_from("<2H", local, 26)
+            assert raw.read(local_name_len) == name
+            local_extra = raw.read(local_extra_len)
+            data_end = raw.tell() + entry.compress_size
+            next_offset = (
+                entries[index + 1].header_offset if index + 1 < len(entries) else archive.start_dir
+            )
+            assert 0 <= next_offset - data_end <= 24
+            raw.seek(data_end)
+            descriptor = raw.read(next_offset - data_end)
+            if entry.flag_bits & 8:
+                assert descriptor == struct.pack(
+                    "<4s3I", b"PK\x07\x08", entry.CRC, entry.compress_size, entry.file_size
+                )
+            else:
+                assert not descriptor
+            with archive.open(entry) as stream:
+                expected_digest = payload[index]
+                assert sha256_stream(stream) == expected_digest
+            # The central offset and the fields that represent it can
+            # change when a retained record moves across the boundary.
+            records[entry.filename] = (
+                local, name, local_extra, descriptor, central[4:6],
+                central[8:28], central[34:42], comment,
+                [field for field in fields if field[0] != 1],
+            )
+        verify_zip64_footer(raw, archive.start_dir, central_offset - archive.start_dir, len(entries))
+    return offsets, records
+
+
+def verify_large_offsets(cli, directory):
+    # Two archived copies plus an in-place staging file can coexist.
+    # On filesystems without sparse inputs, allow another 4 GiB.
+    working_space = 13 << 30
+    if shutil.disk_usage(directory).free < working_space:
+        raise RuntimeError("--large-offset needs at least 13 GiB free for the archived copies")
+    sources = directory / "offset-inputs"
+    sources.mkdir()
+    large, boundary, tail = (sources / name for name in
+                             ("a-large.bin", "b-boundary.txt", "c-tail.txt"))
+    large.write_bytes(b"A")
+    boundary.write_bytes(b"Entry at the reserved offset\n")
+    tail.write_bytes(b"Entry after the reserved offset\n")
+    options = ("--compression", "stored")
+    for path in (large, boundary, tail):
+        os.utime(path, (1_700_000_000, 1_700_000_000))
+
+    # Measure the header and streaming-descriptor overhead with identical
+    # names and time fields. Keep the first member below the size sentinel.
+    probe = directory / "offset-probe.zip"
+    create(cli, probe, (large, boundary, tail), options=options)
+    with zipfile.ZipFile(probe) as archive:
+        overhead = archive.getinfo(boundary.name).header_offset - 1
+    sentinel = 0xFFFFFFFF
+    size = sentinel - overhead
+    with large.open("r+b") as stream:
+        stream.truncate(size)
+        stream.seek(-1, os.SEEK_END)
+        stream.write(b"Z")
+    os.utime(large, (1_700_000_000, 1_700_000_000))
+    if shutil.disk_usage(directory).free < working_space:
+        raise RuntimeError("--large-offset needs 13 GiB free after creating the input")
+    inputs = (large, boundary, tail)
+    total = sum(path.stat().st_size for path in inputs)
+    limits = (
+        "--max-entry-bytes", str(size),
+        "--max-total-bytes", str(total),
+        "--time-limit-seconds", "240",
+    )
+    full_budget = ("--max-read-bytes", str(12 << 30))
+    source, copy = directory / "offset-source.zip", directory / "offset-copy.zip"
+    payload = [sha256_file(path) for path in inputs]
+    report = create(cli, source, inputs, options=(*options, *limits, *full_budget))["report"]
+    assert report["format"] == "zip64" and report["files"] == 3
+    names = [path.name for path in inputs]
+    original = sha256_file(source)
+    offsets, retained = read_stored_layout(source, names, payload)
+    assert offsets[0] == 0 and offsets[1] == sentinel and offsets[2] > sentinel
+
+    names[2] = "c-renamed.txt"
+    report = edit(cli, "rename", source, "--entry", "2", "--name", names[2],
+                  "--output", copy, *limits, *full_budget)
+    assert report["publication"] == "new_file" and report["entries_renamed"] == 1
+    assert report["retained_crc32_verified"] and sha256_file(source) == original
+    copy_offsets, copied_records = read_stored_layout(copy, names, payload)
+    assert copy_offsets == offsets
+    for name in names[:2]:
+        assert copied_records[name] == retained[name]
+
+    before = sha256_file(copy)
+    children_before = set(directory.iterdir())
+    names[0] = "a-larg.bin"
+    rename = ("--entry", "0", "--name", names[0], "--in-place")
+    # A 5 GiB archive-read allowance covers the original 4 GiB stored record
+    # but cannot also read back the full staged output.
+    failure = edit(cli, "rename", copy, *rename, *limits,
+                   "--max-read-bytes", str(5 << 30), expected=4)
+    assert failure["kind"] == "limit_exceeded"
+    assert sha256_file(copy) == before and set(directory.iterdir()) == children_before
+
+    report = edit(cli, "rename", copy, *rename, *limits, *full_budget)
+    assert report["publication"] == "replace_source" and report["retained_crc32_verified"]
+    in_place_offsets, in_place_records = read_stored_layout(copy, names, payload)
+    assert in_place_offsets == [0, sentinel - 1, offsets[2] - 1]
+    assert in_place_offsets[2] > sentinel
+    for name in names[1:]:
+        assert in_place_records[name] == copied_records[name]
+    assert sha256_file(source) == original
+    return {
+        "source_archive_bytes": source.stat().st_size,
+        "created_local_offsets": offsets,
+        "save_as_local_offsets": copy_offsets,
+        "in_place_local_offsets": in_place_offsets,
+        "retained_payload_and_raw_metadata": "verified",
+        "source_sha256": original,
+        "read_limit_failure": "original bytes preserved and staging removed",
+    }
+
+
 def verify_entry_count(cli, directory):
     inputs = directory / "many"
     inputs.mkdir()
-    for index in range(ZIP64_ENTRY_COUNT):
+    for index in range(ZIP64_ENTRY_COUNT - 2):
+        (inputs / f"item-{index:05}.txt").touch(exist_ok=False)
+    options = ("--compression", "stored", "--time-limit-seconds", "240")
+    # The directory record makes this exactly the reserved classic count.
+    at_limit = directory / "count-at-sentinel.zip"
+    report = create(cli, at_limit, [inputs], options=options)["report"]
+    assert report["format"] == "zip64" and report["files"] == ZIP64_ENTRY_COUNT - 2
+    with zipfile.ZipFile(at_limit) as archive, at_limit.open("rb") as raw:
+        assert len(archive.infolist()) == ZIP64_ENTRY_COUNT - 1
+        raw.seek(-98, os.SEEK_END)
+        verify_zip64_footer(raw, archive.start_dir, raw.tell() - archive.start_dir, ZIP64_ENTRY_COUNT - 1)
+        assert archive.testzip() is None
+
+    for index in range(ZIP64_ENTRY_COUNT - 2, ZIP64_ENTRY_COUNT):
         (inputs / f"item-{index:05}.txt").touch(exist_ok=False)
     destination = directory / "many.zip"
-    options = ("--compression", "stored", "--time-limit-seconds", "240")
     failure = create(cli, destination, [inputs], options=(*options, "--size", "classic"), expected=4)
     assert failure["kind"] == "limit_exceeded"
     assert not destination.exists()
@@ -381,7 +577,8 @@ def verify_entry_count(cli, directory):
         assert result.read("many/item-00000.txt") == b""
         assert result.read(f"many/item-{ZIP64_ENTRY_COUNT - 1:05}.txt") == b""
         assert result.testzip() is None
-    return {"files": ZIP64_ENTRY_COUNT, "entries": ZIP64_ENTRY_COUNT + 1,
+    return {"exact_sentinel_entries": ZIP64_ENTRY_COUNT - 1,
+            "files": ZIP64_ENTRY_COUNT, "entries": ZIP64_ENTRY_COUNT + 1,
             "archive_bytes": destination.stat().st_size}
 
 
@@ -390,6 +587,8 @@ def main():
     parser.add_argument("--cli", type=Path, required=True)
     parser.add_argument("--directory", type=Path, required=True, help="new evidence directory")
     parser.add_argument("--large-entry", action="store_true", help="run sparse inputs on both sides of the 4 GiB boundary")
+    parser.add_argument("--large-offset", action="store_true",
+                        help="write real stored records on both sides of the 4 GiB offset limit")
     parser.add_argument("--entry-count", action="store_true", help="run the 65,536-file input case")
     args = parser.parse_args()
     if args.large_entry and os.name == "nt":
@@ -412,6 +611,8 @@ def main():
         evidence["zip64_entry"] = verify_large_entry(
             cli, directory, LARGE_ENTRY_BYTES, "zip64"
         )
+    if args.large_offset:
+        evidence["zip64_offsets"] = verify_large_offsets(cli, directory)
     if args.entry_count:
         evidence["zip64_count"] = verify_entry_count(cli, directory)
     text = json.dumps(evidence, indent=2) + "\n"

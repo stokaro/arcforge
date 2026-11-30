@@ -268,12 +268,21 @@ Run the independent Python reader against the built CLI. Use a new evidence
 directory. `--large-entry` creates sparse inputs of 4 GiB − 2 bytes and
 4 GiB + 17 bytes. It checks the ZIP and ZIP64 variants and streams an
 independent SHA-256 comparison for each. `--entry-count` creates 65,536
-empty files and checks all entry records including their parent directory.
+empty files and checks ZIP64 creation both at exactly 65,535 records and
+above that count, including the parent directory record.
+
+`--large-offset` writes a Stored archive with local records starting at
+`0xffffffff` and beyond. It checks the raw offset fields, descriptors and
+retained metadata after Save As and in-place Save, and reads all payloads
+through Python's ZIP reader. A failed save with a 5 GiB read budget must leave
+the original bytes and directory contents intact. Allow at least 13 GiB of
+free space after fixture creation, or about 17 GiB total when the input cannot
+be sparse. The script keeps the generated source and saved archive.
 
 ```sh
 cargo build --locked -p arcforge-cli
 python3 -B scripts/verify_zip_creation.py --cli target/debug/arcforge-cli \
-  --directory target/zip-creation-proof --large-entry --entry-count
+  --directory target/zip-creation-proof --large-entry --large-offset --entry-count
 ```
 
 ### Integrity and entry hashes

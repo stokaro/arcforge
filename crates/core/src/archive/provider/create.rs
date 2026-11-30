@@ -1,6 +1,6 @@
 //! The ZIP writer shares disk-input validation and the Save publication boundary.
 
-use std::io::{self, BufWriter, Seek, SeekFrom, Write};
+use std::io::{self, BufWriter, Read, Seek, SeekFrom, Write};
 use std::path::Path;
 use std::sync::Arc;
 use std::time::{Duration, Instant};
@@ -18,10 +18,10 @@ use super::super::{
     CreatedArchive, FilenamePolicy, MAX_CLASSIC_FILE_BYTES, NameState, NewArchiveInputs,
     StagedInput, StreamLimits, ZIP_DEFLATE_LEVELS, ZipSizeMode,
 };
-use super::headers::checked_write_end;
-use super::rewrite::{StagingZip, external_attributes};
+use super::headers::{checked_write_end, u16_at, u32_at, u64_at};
+use super::rewrite::{StagingZip, archive_footer, external_attributes};
 use super::stream::begin_zip_stream;
-use super::{OpenedZip, ZipProvider, added, hex, read_zip};
+use super::{OpenedZip, ProviderRecord, ZipProvider, added, hex, read_zip};
 use crate::archive::registry::snapshot_id;
 
 pub(in crate::archive) fn create_zip(
@@ -68,8 +68,14 @@ pub(in crate::archive) fn create_zip_at(
     // wide descriptor after compression without reserving a ZIP64 header
     // for a file whose actual sizes both fit the classic fields.
     let writer = ZipWriter::new_stream(BufWriter::new(file));
-    let mut writer = if options.size_mode == ZipSizeMode::AllowZip64 {
-        writer.set_auto_large_file()
+    let auto_zip64 = options.size_mode == ZipSizeMode::AllowZip64;
+    let mut writer = if auto_zip64 {
+        let mut writer = writer.set_auto_large_file();
+        // Force an empty, fixed-length ZIP64 trailer while streaming. The
+        // dependency otherwise leaves the exact reserved count without a
+        // ZIP64 footer, and can emit classic version values in a ZIP64 footer.
+        writer.set_raw_zip64_extensible_data_sector(Box::default());
+        writer
     } else {
         writer
     };
@@ -115,8 +121,26 @@ pub(in crate::archive) fn create_zip_at(
     remaining_time(started, limits)?;
     let mut file = writer.finish().map_err(zip_error)?.into_inner();
     file.flush()?;
+    let mut remaining_reads = limits.max_read_bytes;
+    let written_len = file.get_ref().metadata()?.len();
+    let bytes_written = if auto_zip64 {
+        let (length, reads) = normalize_creation_footer(
+            file.get_mut(),
+            written_len,
+            entries.len() as u64,
+            remaining_reads,
+        )?;
+        remaining_reads = verification_remaining(remaining_reads, reads)?;
+        file.get_ref().set_len(length)?;
+        length
+    } else if written_len > MAX_CLASSIC_FILE_BYTES {
+        return Err(ArchiveError::LimitExceeded(
+            "archive would require ZIP64".into(),
+        ));
+    } else {
+        written_len
+    };
     file.get_ref().sync_all()?;
-    let bytes_written = file.get_ref().metadata()?.len();
     let identity = Handle::from_file(staging.open_file()?)?;
     if identity != written_identity {
         return Err(ArchiveError::DestinationChanged);
@@ -132,35 +156,37 @@ pub(in crate::archive) fn create_zip_at(
     progress(progress_sample);
 
     let policy = FilenamePolicy::default();
-    let mut remaining_reads = limits.max_read_bytes;
-    if checksums.iter().any(|entry| !entry.time.has_dos_date()) {
-        let draft = read_staged_zip(&staging, &policy, limits, remaining_reads, started, cancel)?;
-        if draft.source.identity != identity {
-            return Err(ArchiveError::DestinationChanged);
-        }
-        remaining_reads = verification_remaining(remaining_reads, draft.bytes_read)?;
-        // The streaming writer requires a valid DOS date. Clear its placeholder
-        // in both verified headers while the output is still private.
-        let mut patch = staging.open_file_to_patch(&identity, &draft.source.stamp)?;
-        let file = patch.as_file_mut();
-        clear_absent_dos_dates(file, &draft, &entries, &checksums, || {
-            cancel.check()?;
-            remaining_time(started, limits).map(|_| ())
-        })?;
-        file.sync_all()?;
-    }
-
     let mut opened = read_staged_zip(&staging, &policy, limits, remaining_reads, started, cancel)?;
+    if opened.source.identity != identity {
+        return Err(ArchiveError::DestinationChanged);
+    }
     let zip64 = opened.source.uses_zip64();
-    if options.size_mode == ZipSizeMode::Classic
-        && (zip64 || bytes_written > MAX_CLASSIC_FILE_BYTES)
-    {
+    if !auto_zip64 && zip64 {
         return Err(ArchiveError::LimitExceeded(
             "archive would require ZIP64".into(),
         ));
     }
-    if opened.source.identity != identity {
-        return Err(ArchiveError::DestinationChanged);
+    if checksums.iter().any(|entry| !entry.time.has_dos_date())
+        || opened
+            .source
+            .records
+            .iter()
+            .any(|record| creation_versions(record).needs_patch())
+    {
+        remaining_reads = verification_remaining(remaining_reads, opened.bytes_read)?;
+        // Normalize headers in the private stage bound to the discovered file.
+        let mut patch = staging.open_file_to_patch(&identity, &opened.source.stamp)?;
+        let file = patch.as_file_mut();
+        normalize_creation_headers(file, &opened, &entries, &checksums, || {
+            cancel.check()?;
+            remaining_time(started, limits).map(|_| ())
+        })?;
+        file.sync_all()?;
+        drop(patch);
+        opened = read_staged_zip(&staging, &policy, limits, remaining_reads, started, cancel)?;
+        if opened.source.identity != identity {
+            return Err(ArchiveError::DestinationChanged);
+        }
     }
     let format = if zip64 { "zip64" } else { "zip" };
     let capability = descriptor
@@ -255,7 +281,91 @@ fn verification_remaining(available: u64, used: u64) -> Result<u64, ArchiveError
         .ok_or_else(|| ArchiveError::LimitExceeded("new ZIP verification reads".into()))
 }
 
-fn clear_absent_dos_dates(
+/// Replace the fixed trailer emitted by the streaming writer with the
+/// shared single-disk footer. The caller still owns the original writer
+/// handle and charges the exact footer reads to the verification budget.
+fn normalize_creation_footer(
+    file: &mut (impl Read + Seek + Write),
+    written_len: u64,
+    count: u64,
+    available_reads: u64,
+) -> Result<(u64, u64), ArchiveError> {
+    const TRAILER_BYTES: u64 = 98;
+    let end = written_len.checked_sub(TRAILER_BYTES).ok_or_else(|| {
+        ArchiveError::InvalidArchive("written ZIP has no fixed ZIP64 trailer".into())
+    })?;
+    verification_remaining(available_reads, TRAILER_BYTES)?;
+    let mut trailer = [0; TRAILER_BYTES as usize];
+    file.seek(SeekFrom::Start(end))?;
+    file.read_exact(&mut trailer)?;
+    let size = u64_at(&trailer, 40);
+    let offset = u64_at(&trailer, 48);
+    if trailer[..4] != *b"PK\x06\x06"
+        || u64_at(&trailer, 4) != 44
+        || u32_at(&trailer, 16) != 0
+        || u32_at(&trailer, 20) != 0
+        || u64_at(&trailer, 24) != count
+        || u64_at(&trailer, 32) != count
+        || checked_write_end(offset, size)? != end
+        || trailer[56..60] != *b"PK\x06\x07"
+        || u32_at(&trailer, 60) != 0
+        || u64_at(&trailer, 64) != end
+        || u32_at(&trailer, 72) != 1
+        || trailer[76..80] != *b"PK\x05\x06"
+        || u16_at(&trailer, 96) != 0
+    {
+        return Err(ArchiveError::InvalidArchive(
+            "written ZIP trailer disagrees with the plan".into(),
+        ));
+    }
+
+    let mut reads = TRAILER_BYTES;
+    let locator_lookalike = if size >= 20 {
+        // Removing the provisional ZIP64 records would expose this suffix
+        // exactly where readers search for a locator.
+        reads += 4;
+        verification_remaining(available_reads, reads)?;
+        let mut signature = [0; 4];
+        file.seek(SeekFrom::Start(end - 20))?;
+        file.read_exact(&mut signature)?;
+        signature == *b"PK\x06\x07"
+    } else {
+        false
+    };
+    let footer = archive_footer(offset, size, count, &[], locator_lookalike)?;
+    file.seek(SeekFrom::Start(end))?;
+    file.write_all(&footer)?;
+    Ok((checked_write_end(end, footer.len() as u64)?, reads))
+}
+
+struct CreationVersions {
+    local: bool,
+    central: bool,
+}
+
+impl CreationVersions {
+    fn needs_patch(&self) -> bool {
+        self.local || self.central
+    }
+}
+
+fn creation_versions(record: &ProviderRecord) -> CreationVersions {
+    let local = &record.local.header;
+    let central = &record.raw.header;
+    let wide_sizes = [18, 22]
+        .iter()
+        .any(|&field| u32_at(local, field) == u32::MAX)
+        || [20, 24]
+            .iter()
+            .any(|&field| u32_at(central, field) == u32::MAX);
+    let wide_offset = u32_at(central, 42) == u32::MAX;
+    CreationVersions {
+        local: wide_sizes && u16_at(local, 4) < 45,
+        central: (wide_sizes || wide_offset) && u16_at(central, 6) < 45,
+    }
+}
+
+fn normalize_creation_headers(
     file: &mut (impl Seek + Write),
     opened: &OpenedZip,
     entries: &[(&str, &StagedInput)],
@@ -271,13 +381,26 @@ fn clear_absent_dos_dates(
     for ((record, &(name, _)), expected) in opened.source.records.iter().zip(entries).zip(checksums)
     {
         check_limits()?;
+        if record.raw.name != name.as_bytes() || record.local.name != name.as_bytes() {
+            return Err(ArchiveError::InvalidArchive(format!(
+                "written ZIP entry differs from the plan: {name:?}"
+            )));
+        }
+        let versions = creation_versions(record);
+        if versions.local {
+            file.seek(SeekFrom::Start(checked_write_end(
+                record.raw.local_offset,
+                4,
+            )?))?;
+            file.write_all(&45_u16.to_le_bytes())?;
+        }
+        if versions.central {
+            file.seek(SeekFrom::Start(checked_write_end(central_offset, 6)?))?;
+            file.write_all(&45_u16.to_le_bytes())?;
+        }
         if !expected.time.has_dos_date() {
-            if record.raw.name != name.as_bytes() || record.local.name != name.as_bytes() {
-                return Err(ArchiveError::InvalidArchive(format!(
-                    "written ZIP entry differs from the plan: {name:?}"
-                )));
-            }
-            // Discovery bounded and validated both fixed headers.
+            // The streaming writer requires a valid DOS date. Clear its
+            // placeholder in both verified headers.
             for offset in [
                 checked_write_end(record.raw.local_offset, 10)?,
                 checked_write_end(central_offset, 12)?,
@@ -455,6 +578,7 @@ fn verify_contents(
             || entry.size != input.size
             || entry.crc32 != expected.crc32
             || entry.compression_method != expected.method
+            || creation_versions(record).needs_patch()
             || entry.modified_time.utc_seconds != expected.time.utc_seconds().map(i64::from)
             || record.raw.header[12..16] != dos_time
             || record.local.header[10..14] != dos_time

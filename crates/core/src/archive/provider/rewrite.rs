@@ -1470,7 +1470,7 @@ fn encode_central_sizes(
     (wide, length)
 }
 
-fn archive_footer(
+pub(super) fn archive_footer(
     offset: u64,
     size: u64,
     count: u64,
