@@ -98,7 +98,7 @@ pub(super) fn capture(
     ];
     let mut report = json!({
         "status": "observing",
-        "api": "Core Graphics precise scroll phases posted to the ArcForge PID",
+        "api": "Core Graphics precise scroll phases at the HID event tap",
         "fixture": "outline-scroll/workspace-scroll.zip",
         "fixture_sha256": hash,
         "ready": ready,
