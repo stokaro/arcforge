@@ -28,15 +28,41 @@ and Rust 1.100.1. They cover headless ZIP creation and editing for [#93](https:/
 
 The workspace gate also passed cooperative cancellation before publication and
 a concurrent source change before commit. Those tests use small fixtures.
-The evidence covers CLI archive operations. Desktop jobs currently use the fixed
-default write limits. [#243](https://github.com/stokaro/arcforge/issues/243)
+The evidence covers CLI archive operations. Desktop write profiles are
+tracked in [#243](https://github.com/stokaro/arcforge/issues/243).
+
+## Packaged conformance
+
+The six-target CI matrix runs the independent Python reader against each
+unpacked package. Its `zip-write-evidence-<target>` artifact binds the
+results to the package hash, source commit, and native target. The regular
+suite verifies signed and unsigned 64-bit descriptors declared only in the
+central directory, refusal when the CRC or either size disagrees, preservation
+of a locator-shaped comment and its real ZIP64 footer, and exact headers for
+small replacements. The core suite exercises the shared read and time
+budgets across source revalidation and verifies that a failed retry leaves
+the original and destination directory intact.
+
+Run the materialized offset and entry-count cases with the CI workflow's
+`large_zip64` checkbox. The same cases can run against a local native package.
+
+```sh
+cargo xtask package
+cargo xtask verify-package --zip-write-evidence target/zip64-bundle-proof --large-zip64
+```
+
+The package check uses the installed `python3` on macOS and Linux and
+`python` on Windows. The evidence directory must be new. The large-offset
+run requires at least 9 GiB free before starting and keeps the final
+in-place archive. All inputs are synthetic. Physical offset, count and
+logical entry-size checks have separate evidence.
 
 ## Reproduce
 
 Use a new evidence directory. The script checks both offsets and counts with
 Python's ZIP reader and reads fixed headers separately to verify the raw ZIP64
-fields. The output archives require about 12 GiB of peak working space. The
-temporary input can require another 4 GiB on a filesystem without sparse files.
+fields. The materialized offset check keeps up to two full-size fixture files
+at once. It requires at least 9 GiB free before starting.
 
 ```sh
 cargo build --locked -p arcforge-cli

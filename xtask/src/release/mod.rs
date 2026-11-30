@@ -121,6 +121,22 @@ pub fn verify_package(root: &Path, options: &Options) -> Result<()> {
     let (directory, digest) = inspect_package(root, &dist, target, &expected_build)?;
     let checks = smoke(&directory.0, target)?;
     check_helpers(&directory.0, target)?;
+    if let Some(output) = &options.zip_write_evidence {
+        let output = std::path::absolute(output)?;
+        verify_zip_writes(
+            root,
+            &directory.0.join(&target.cli),
+            &output,
+            options.large_zip64,
+            json!({
+                "schema_version": 1,
+                "archive": target.filename(),
+                "archive_sha256": digest,
+                "build": expected_build,
+                "host_target": host,
+            }),
+        )?;
+    }
     let evidence = json!({
         "schema_version": 1,
         "evidence_class": EVIDENCE_CLASS,
@@ -139,6 +155,43 @@ pub fn verify_package(root: &Path, options: &Options) -> Result<()> {
         "Evidence: {} ({EVIDENCE_CLASS}; no desktop interaction)",
         evidence_path.display()
     );
+    Ok(())
+}
+
+fn verify_zip_writes(
+    root: &Path,
+    cli: &Path,
+    output: &Path,
+    large_zip64: bool,
+    package: Value,
+) -> Result<()> {
+    let python = if cfg!(windows) { "python" } else { "python3" };
+    let mut command = Command::new(python);
+    command
+        .current_dir(root)
+        .args(["-E", "-B"])
+        .arg(root.join("scripts/verify_zip_creation.py"))
+        .arg("--cli")
+        .arg(cli)
+        .arg("--directory")
+        .arg(output);
+    if large_zip64 {
+        command.args(["--large-offset", "--entry-count"]);
+    }
+    crate::run(&mut command)?;
+    let report_path = output.join("evidence.json");
+    let report: Value = serde_json::from_slice(&read_small(&report_path, 64 * 1024)?)?;
+    let evidence = json!({
+        "schema_version": 1,
+        "evidence_class": "native-zip-write-conformance",
+        "package": package,
+        "checks": report,
+    });
+    let file = fs::OpenOptions::new()
+        .write(true)
+        .create_new(true)
+        .open(output.join("bundle-evidence.json"))?;
+    serde_json::to_writer_pretty(file, &evidence)?;
     Ok(())
 }
 

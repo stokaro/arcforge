@@ -41,9 +41,14 @@ Native verification runs these fifteen commands from the unpacked bundle and che
 | CLI | `hash arcforge-smoke.zip --entry 0 --expect DIGEST --json` | SHA-256 of the Stored entry matches the known digest and the CRC is verified |
 | CLI | `list arcforge-smoke.zip --csv` | UTF-8 CSV with exact entry IDs, sizes, names, raw bytes and shared revision |
 
-The ZIP commands use `arcforge-smoke.zip`, materialized in the isolated verification directory from the committed [Python zipfile fixture](../tests/fixtures/python-zipfile.hex). It contains independently generated Stored and Deflate entries. The optional [fixture generator](../scripts/generate_zip_fixture.py) uses Python; package verification consumes the committed bytes without requiring Python.
+The ZIP commands use `arcforge-smoke.zip`, materialized in the isolated verification directory from the committed [Python zipfile fixture](../tests/fixtures/python-zipfile.hex). It contains independently generated Stored and Deflate entries. The default package checks use the committed bytes. The optional [fixture generator](../scripts/generate_zip_fixture.py) and packaged ZIP conformance checks use Python.
 
 The verifier removes previous evidence before a new attempt and writes a sidecar after every check passes. The record binds the artifact name and hash, build metadata, native host target, and fifteen successful command records. The evidence class **`native-command-smoke`** covers packaged command execution on the recorded target.
+
+CI also passes `--zip-write-evidence NEW_DIR` to exercise the unpacked CLI
+with the independent ZIP reader. The resulting `bundle-evidence.json` is a
+workflow artifact with its own package provenance. Add `--large-zip64` to
+exercise the materialized offsets and exact entry counts. See the [ZIP64 verification procedure](zip64-verification.md#packaged-conformance).
 
 Local packages may record a dirty source tree for development. Such a package cannot satisfy the release gate. Run native verification only for a bundle you intentionally built from trusted source: executing its binaries is part of the command.
 

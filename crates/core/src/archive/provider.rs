@@ -637,6 +637,8 @@ impl ArchiveSession for SourceState {
         cancel: &CancellationToken,
         review: Option<&super::ReviewRewrite<'_>>,
     ) -> Result<WrittenArchive, ArchiveError> {
+        #[cfg(test)]
+        let started = Instant::now();
         rewrite::rewrite(
             self,
             policy,
@@ -646,6 +648,8 @@ impl ArchiveSession for SourceState {
             limits,
             cancel,
             review,
+            #[cfg(test)]
+            || started.elapsed(),
             #[cfg(test)]
             || {},
         )
