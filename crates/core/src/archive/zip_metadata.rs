@@ -83,6 +83,65 @@ impl fmt::Display for ZipInputMetadata {
     }
 }
 
+/// How the output ZIP records permissions for a replaced entry.
+#[derive(Clone, Copy, Debug, Eq, PartialEq, Serialize)]
+#[serde(tag = "action", rename_all = "snake_case")]
+pub enum ZipReplacementPermissions {
+    UnixMode { mode: u32 },
+    ReadOnlyFlag { read_only: bool },
+}
+
+/// Changes to the old ZIP metadata caused by replacing a payload from disk.
+/// Filename and comment edits are planned separately.
+#[derive(Clone, Debug, Eq, PartialEq, Serialize)]
+pub struct ZipReplacementMetadata {
+    pub permissions: ZipReplacementPermissions,
+    pub discarded_local_extra_fields: Vec<u16>,
+    pub discarded_central_extra_fields: Vec<u16>,
+}
+
+impl fmt::Display for ZipReplacementMetadata {
+    fn fmt(&self, output: &mut fmt::Formatter<'_>) -> fmt::Result {
+        match self.permissions {
+            ZipReplacementPermissions::UnixMode { mode } => {
+                write!(output, "Stored mode {mode:04o}")?
+            }
+            ZipReplacementPermissions::ReadOnlyFlag { read_only } => {
+                output.write_str(if read_only {
+                    "Sets the read-only flag"
+                } else {
+                    "Clears the read-only flag"
+                })?
+            }
+        }
+        for (fields, header) in [
+            (&self.discarded_local_extra_fields, "local"),
+            (&self.discarded_central_extra_fields, "central"),
+        ] {
+            if let Some((first, remaining)) = fields.split_first() {
+                write!(output, " · Drops old {header} ZIP fields ")?;
+                write_extra_label(output, *first)?;
+                for &id in remaining {
+                    output.write_str(", ")?;
+                    write_extra_label(output, id)?;
+                }
+            }
+        }
+        Ok(())
+    }
+}
+
+fn write_extra_label(output: &mut fmt::Formatter<'_>, id: u16) -> fmt::Result {
+    let label = match id {
+        0x000a => "NTFS times",
+        0x5455 => "extended times",
+        0x5855 => "Unix times and ownership",
+        0x7855 | 0x7875 => "Unix ownership",
+        _ => return write!(output, "{id:#06x}"),
+    };
+    write!(output, "{label} ({id:#06x})")
+}
+
 /// The fields written by creation and rewrite, including absent DOS clocks.
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub(super) struct EntryTime {

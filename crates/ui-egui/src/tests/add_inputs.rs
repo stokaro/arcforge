@@ -66,6 +66,7 @@ fn a_reviewed_sync_is_one_undo_step_and_saves_verified_payloads() {
     let rows = review.details.unwrap();
     for text in [
         "Replace · Docs/guide.txt",
+        "Clears the read-only flag",
         "Remove · Docs/Images/logo.png",
         "Add · Docs/new.txt",
     ] {

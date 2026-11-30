@@ -1151,7 +1151,7 @@ fn plan_text(plan: &InputPlan, summary: &PlanSummary, problems_only: bool) -> St
         if let Some(note) = note {
             text.push_str(&format!(" ({})", escape_display(&note)));
         }
-        if let Some(metadata) = item.metadata() {
+        if let Some(metadata) = item.metadata_description() {
             let _ = write!(text, " · {metadata}");
         }
         text.push('\n');

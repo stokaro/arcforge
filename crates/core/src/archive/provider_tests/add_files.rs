@@ -913,6 +913,73 @@ fn a_file_above_the_save_limit_is_skipped_as_a_problem() {
 }
 
 #[test]
+fn replacement_plan_previews_loss_of_old_metadata_and_the_written_permissions() {
+    let mut entry = timed(b"note.txt", b"old", 1_600_000_000);
+    entry.local_extra = Some(utc_time(1_600_000_000));
+    // Info-ZIP New Unix field, with one-byte user and group IDs.
+    entry
+        .extra
+        .extend_from_slice(&[0x75, 0x78, 5, 0, 1, 1, 100, 1, 101]);
+    entry.comment = b"Retain this comment".to_vec();
+    let mut fixture = zip_fixture(&[entry], b"");
+    let central = fixture.central_headers[0];
+    fixture.bytes[central + 4..central + 6].copy_from_slice(&0x0014_u16.to_le_bytes());
+    fixture.bytes[central + 38..central + 42].copy_from_slice(&0x20_u32.to_le_bytes());
+    let archive = TempArchive::new(&fixture.bytes);
+    let source = archive.open();
+    let replacement = archive.directory.join("disk/note.txt");
+    write_file(&replacement, b"new payload", Some(1_700_000_000));
+    let mut permissions = fs::metadata(&replacement).unwrap().permissions();
+    permissions.set_readonly(true);
+    fs::set_permissions(&replacement, permissions).unwrap();
+    let plan = plan(
+        &source,
+        std::slice::from_ref(&replacement),
+        "",
+        UpdateMode::AddReplace,
+    );
+    let reviewed = plan.items[0].metadata_description().unwrap();
+    assert!(reviewed.contains("Sets the read-only flag"), "{reviewed}");
+    assert!(
+        reviewed.contains("local ZIP fields extended times (0x5455)"),
+        "{reviewed}"
+    );
+    assert!(reviewed.contains("Unix ownership (0x7875)"), "{reviewed}");
+    let plan_json = serde_json::to_value(&plan).unwrap();
+    assert_eq!(plan_json["items"][0]["action"], "replace");
+    assert_eq!(
+        plan_json["items"][0]["replacement_metadata"],
+        serde_json::json!({
+            "permissions": {"action": "read_only_flag", "read_only": true},
+            "discarded_local_extra_fields": [0x5455],
+            "discarded_central_extra_fields": [0x5455, 0x7875]
+        })
+    );
+
+    let destination = archive.directory.join("saved.zip");
+    let saved = save_plan(&source, &plan, &destination).unwrap();
+    let entry = saved.snapshot.entry(0).unwrap();
+    assert_eq!(entry.raw_local_extra_hex, "555405000100f15365");
+    assert_eq!(entry.raw_extra_hex, entry.raw_local_extra_hex);
+    assert_eq!(
+        entry.raw_comment_hex,
+        "52657461696e207468697320636f6d6d656e74"
+    );
+    let bytes = fs::read(&destination).unwrap();
+    let central = bytes
+        .windows(4)
+        .position(|sig| sig == b"PK\x01\x02")
+        .unwrap();
+    assert_eq!(bytes[central + 38..central + 42], 0x21_u32.to_le_bytes());
+    assert_eq!(independent_contents(&destination)[0].1, b"new payload");
+    assert_eq!(fs::read(source.path()).unwrap(), fixture.bytes);
+    let mut permissions = fs::metadata(&replacement).unwrap().permissions();
+    #[allow(clippy::permissions_set_readonly_false)]
+    permissions.set_readonly(false);
+    fs::set_permissions(replacement, permissions).unwrap();
+}
+
+#[test]
 fn a_replaced_entry_with_a_legacy_name_keeps_the_system_that_made_it() {
     // A name in a DOS code page, made on FAT, with the archive attribute.
     let mut fixture = zip_fixture(

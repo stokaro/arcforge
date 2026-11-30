@@ -292,7 +292,7 @@ impl AddReview {
             if let Some(reason) = reason {
                 let _ = write!(rows, " · {}", bounded_display(&reason));
             }
-            if let Some(metadata) = item.metadata() {
+            if let Some(metadata) = item.metadata_description() {
                 let _ = write!(rows, " · {metadata}");
             }
         }

@@ -1582,7 +1582,19 @@ fn update_plans_then_adds_and_replaces_files_from_disk() {
     assert_eq!(plan["data"]["summary"]["replaced"], 1);
     assert_eq!(plan["data"]["plan"]["items"][0]["path"], "docs/a.txt");
     assert_eq!(plan["data"]["plan"]["items"][0]["action"], "replace");
+    let replacement = &plan["data"]["plan"]["items"][0];
+    assert_eq!(
+        replacement["replacement_metadata"]["permissions"],
+        serde_json::json!({"action": "unix_mode", "mode": replacement["metadata"]["disk_mode"]})
+    );
+    assert!(
+        replacement["replacement_metadata"]["discarded_central_extra_fields"]
+            .as_array()
+            .unwrap()
+            .is_empty()
+    );
     let addition = &plan["data"]["plan"]["items"][1];
+    assert!(addition.get("replacement_metadata").is_none());
     assert_eq!(addition["path"], "docs/new.txt");
     assert_eq!(
         addition["metadata"]["modification_time"],
@@ -1593,6 +1605,10 @@ fn update_plans_then_adds_and_replaces_files_from_disk() {
     let text = String::from_utf8_lossy(&text.stdout);
     assert!(text.contains("add      docs/new.txt"), "{text}");
     assert!(text.contains("1970-01-01 00:16:40 UTC only"), "{text}");
+    assert!(
+        text.lines()
+            .any(|row| row.starts_with("replace") && row.contains("Stored mode "))
+    );
     assert!(text.contains("1 to add, 1 to replace"), "{text}");
     assert_eq!(fs::read(&source).unwrap(), original);
 

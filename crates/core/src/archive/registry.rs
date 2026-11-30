@@ -177,6 +177,16 @@ pub trait ArchiveSession: fmt::Debug + Send + Sync {
         Err(unavailable(ArchiveCapability::CopyEntries))
     }
 
+    /// Preview the old metadata that replacing this payload will discard.
+    fn preview_replacement_metadata(
+        &self,
+        _entry: EntryId,
+        _edits: ArchiveEdits<'_>,
+        _mode: u32,
+    ) -> Result<super::ZipReplacementMetadata, ArchiveError> {
+        Err(unavailable(ArchiveCapability::AddFiles))
+    }
+
     /// Validate and preview one explicit UTF-8 name/comment representation using
     /// retained source bytes. This does not create output or alter reading policy.
     fn prepare_utf8_entry(

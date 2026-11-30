@@ -418,9 +418,15 @@ leaves both fields absent. For an entry with only a UTC time, the archive
 outline, inspector and listing show it with the UTC zone. JSON plan entries
 report `metadata.modification_time` with an `action` of `utc`, `dos_only`,
 `unsupported_range` or `unknown`, and the projected input permissions as
-`metadata.disk_mode`. A replacement
-with a retained non-Unix creator updates its read-only flag. A folder
-created inside the archive with New Folder uses the save time.
+`metadata.disk_mode`. For an existing ZIP entry, the replacement review
+shows the Unix mode that will be stored or the change to the read-only flag
+for a retained legacy creator. It also identifies old fields that will be
+discarded in the local and central headers. JSON puts these effects under
+`replacement_metadata`. ZIP64 fields carry structural sizes and offsets.
+ArcForge generates those fields for the new layout, then reopens the result
+and compares both replacement headers with the planned metadata before
+publication. A folder created inside the archive with New Folder uses
+the save time.
 
 Each file is compressed with Deflate when that makes it smaller and stored otherwise; an empty file is stored. New entries have UTF-8 names, the Unix permission bits of the disk item (0644 or 0755 on Windows, 0444 for a read-only file), the modification time described above. They follow the retained entries and new folders. A replaced entry keeps its place, name bytes and comment; it gets the new data, time and permissions, and of its extra fields keeps only the Unicode name and comment fields, because times and owner described the old content. When its name is not marked UTF-8 it also keeps the system recorded as having made it, because readers choose a legacy name's code page by that system; on a system other than Unix only the read-only attribute follows the disk file. One save adds files of up to 1 GiB each and 4 GiB in total, the limits within which it reads every written entry back to verify it; larger files are skipped as problems. The five-minute save deadline does not count the time spent reading files from disk. Files planned for adding follow a move or rename of their folder, and one can itself be moved or renamed before the save, under the same name rules. The JSON report adds `files_added`, `files_replaced` and `folders_added`.
 

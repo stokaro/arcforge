@@ -68,7 +68,9 @@ pub use registry::{
 };
 pub use relocation::{MovedFile, move_file};
 pub use utf8::*;
-pub use zip_metadata::{ZipInputMetadata, ZipInputTime};
+pub use zip_metadata::{
+    ZipInputMetadata, ZipInputTime, ZipReplacementMetadata, ZipReplacementPermissions,
+};
 
 use std::fmt;
 use std::path::{Path, PathBuf};

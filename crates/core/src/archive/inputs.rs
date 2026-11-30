@@ -24,7 +24,7 @@ use super::zip_metadata::EntryTime;
 use super::{
     ArchiveCapability, ArchiveEdits, ArchiveError, ArchiveSnapshot, CancellationToken, EntryId,
     EntryKind, ExtractionLimits, ModifiedTime, NameState, NewFolders, StreamLimits,
-    ZipInputMetadata,
+    ZipInputMetadata, ZipReplacementMetadata,
 };
 
 /// The largest file a classic ZIP entry holds.
@@ -480,6 +480,8 @@ pub struct PlannedInput {
     pub size: u64,
     #[serde(flatten)]
     pub action: InputAction,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub replacement_metadata: Option<ZipReplacementMetadata>,
     #[serde(
         rename = "metadata",
         serialize_with = "serialize_planned_metadata",
@@ -491,6 +493,15 @@ pub struct PlannedInput {
 impl PlannedInput {
     pub fn metadata(&self) -> Option<ZipInputMetadata> {
         self.staged.as_ref().map(StagedInput::zip_metadata)
+    }
+
+    /// Changes to disk metadata as displayed in desktop and CLI reviews.
+    pub fn metadata_description(&self) -> Option<String> {
+        let input = self.metadata()?;
+        Some(match &self.replacement_metadata {
+            Some(replacement) => format!("{} · {replacement}", input.modification_time),
+            None => input.to_string(),
+        })
     }
 }
 
@@ -792,8 +803,24 @@ pub(super) fn plan_inputs_in(
             top_level_sources(request.sources, limits.max_items)?,
         )?;
     }
-    let plan = planner.finish(destination)?;
+    let mut plan = planner.finish(destination)?;
     check_entry_count(snapshot, edits, &plan, limits.max_archive_entries)?;
+    for item in &mut plan.items {
+        cancel.check()?;
+        if let (
+            InputAction::Replace {
+                item: ArchiveItem::Entry(id),
+            },
+            Some(input),
+        ) = (&item.action, &item.staged)
+        {
+            item.replacement_metadata = Some(
+                snapshot
+                    .session
+                    .preview_replacement_metadata(*id, edits, input.mode)?,
+            );
+        }
+    }
     Ok(plan)
 }
 
@@ -1279,6 +1306,7 @@ impl<'a> Planner<'a> {
                             directory: true,
                             size: 0,
                             action: InputAction::Add,
+                            replacement_metadata: None,
                             staged: None,
                         });
                     }
@@ -1415,6 +1443,7 @@ impl<'a> Planner<'a> {
             directory: true,
             size: 0,
             action,
+            replacement_metadata: None,
             staged,
         });
         self.visit(&path, children)?;
@@ -1481,6 +1510,7 @@ impl<'a> Planner<'a> {
             directory: false,
             size: metadata.len(),
             action,
+            replacement_metadata: None,
             staged,
         });
     }
@@ -1560,6 +1590,7 @@ impl<'a> Planner<'a> {
                     directory,
                     size,
                     action,
+                    replacement_metadata: None,
                     staged: None,
                 });
                 return;
@@ -1616,6 +1647,7 @@ impl<'a> Planner<'a> {
             directory,
             size: 0,
             action: InputAction::Skip { reason },
+            replacement_metadata: None,
             staged: None,
         });
     }
@@ -1628,6 +1660,7 @@ impl<'a> Planner<'a> {
             directory,
             size: if directory { 0 } else { metadata.len() },
             action: InputAction::Skip { reason },
+            replacement_metadata: None,
             staged: None,
         });
     }

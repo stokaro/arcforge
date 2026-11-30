@@ -550,6 +550,21 @@ impl ArchiveSession for SourceState {
         .map_err(|error| entry_edit_error(id, error))
     }
 
+    fn preview_replacement_metadata(
+        &self,
+        id: EntryId,
+        edits: ArchiveEdits<'_>,
+        mode: u32,
+    ) -> Result<super::ZipReplacementMetadata, ArchiveError> {
+        rewrite::replacement_metadata(
+            self.record(id)?,
+            id,
+            &hex(&self.metadata_revision),
+            edits,
+            mode,
+        )
+    }
+
     fn prepare_utf8_entry(
         &self,
         id: EntryId,

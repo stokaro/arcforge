@@ -35,6 +35,27 @@ pub(super) struct WrittenData {
     pub size: u64,
 }
 
+impl WrittenData {
+    /// Local header stores the compressed size before the uncompressed size.
+    pub(super) fn local_sizes(self) -> [u8; 8] {
+        if classic_u32(self.size) == u32::MAX {
+            return [0xff; 8];
+        }
+        let mut sizes = [0; 8];
+        sizes[..4].copy_from_slice(&classic_u32(self.compressed).to_le_bytes());
+        sizes[4..].copy_from_slice(&classic_u32(self.size).to_le_bytes());
+        sizes
+    }
+
+    /// Local ZIP64 stores both sizes, with the uncompressed size first.
+    pub(super) fn local_zip64_sizes(self) -> [u8; 16] {
+        let mut sizes = [0; 16];
+        sizes[..8].copy_from_slice(&self.size.to_le_bytes());
+        sizes[8..].copy_from_slice(&self.compressed.to_le_bytes());
+        sizes
+    }
+}
+
 /// The local header fields that do not depend on the data.
 pub(super) struct LocalFields<'a> {
     pub flags: u16,
@@ -133,17 +154,10 @@ pub(super) fn write_file<W: Write + Seek>(
     writer.write_all(&data.method.to_le_bytes())?;
     writer.seek(SeekFrom::Start(checked_write_end(offset, 14)?))?;
     writer.write_all(&data.crc32.to_le_bytes())?;
+    writer.write_all(&data.local_sizes())?;
     if wide {
-        // Local ZIP64 fields always carry both sizes in this order,
-        // even when only the uncompressed size exceeded classic ZIP.
-        writer.write_all(&u32::MAX.to_le_bytes())?;
-        writer.write_all(&u32::MAX.to_le_bytes())?;
         writer.seek(SeekFrom::Start(data_start - 16))?;
-        writer.write_all(&data.size.to_le_bytes())?;
-        writer.write_all(&data.compressed.to_le_bytes())?;
-    } else {
-        writer.write_all(&classic_u32(data.compressed).to_le_bytes())?;
-        writer.write_all(&classic_u32(data.size).to_le_bytes())?;
+        writer.write_all(&data.local_zip64_sizes())?;
     }
     writer.seek(SeekFrom::Start(end))?;
     Ok((data, end - offset))

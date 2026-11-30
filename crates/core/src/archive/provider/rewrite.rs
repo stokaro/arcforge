@@ -15,7 +15,7 @@ use same_file::Handle;
 use sha2::{Digest, Sha256};
 
 use super::super::destination::{DestinationParent, directory_identity, private_directory_builder};
-use super::super::zip_metadata::EntryTime;
+use super::super::zip_metadata::{EntryTime, ZipReplacementMetadata, ZipReplacementPermissions};
 use super::super::{
     ArchiveEdits, ArchiveError, ArchiveLimits, CancellationToken, EditReport, FilenameChoice,
     FilenameEncoding, FilenamePolicy, NameCandidateId, NameState, NewFolders, ProviderSource,
@@ -655,7 +655,7 @@ fn rewrite_from_reader(
     let mut converted_count = 0;
     let mut policy = original_policy.clone();
     policy.entries.clear();
-    for (index, offset) in new_offsets.into_iter().enumerate() {
+    for (index, offset) in new_offsets.iter().copied().enumerate() {
         reader.check()?;
         let Some(offset) = offset else { continue };
         let record = &source.records[index];
@@ -675,7 +675,7 @@ fn rewrite_from_reader(
         if let Some((data, time, mode)) = replaced_data[index] {
             central_extra = with_time(representation::replaced_extra(&central_extra)?, &time)?;
             central_flags &= UTF8_FLAG;
-            header = file_central_header(data, &time, mode);
+            header = replacement_central_header(data, &time, mode, &raw.header, central_flags);
             sizes = (data.size, data.compressed);
             needs_central_sizes = false;
             local_version = if classic_u32(data.size) == u32::MAX {
@@ -683,9 +683,6 @@ fn rewrite_from_reader(
             } else {
                 20
             };
-            if central_flags & UTF8_FLAG == 0 {
-                keep_legacy_host(&mut header, &raw.header, mode);
-            }
         }
         let renamed_entry = renamed.contains_key(&(index as u64));
         let converted_entry = utf8.contains_key(&(index as u64));
@@ -934,10 +931,32 @@ fn rewrite_from_reader(
         {
             return invalid("written ZIP name differs from the planned representation");
         }
-        if let Some((data, _, _)) = &replaced_data[original as usize]
-            && !written_matches(entry, data)
-        {
-            return invalid("written ZIP entry differs from the planned replacement");
+        if let Some((data, time, mode)) = &replaced_data[original as usize] {
+            if !written_matches(entry, data) {
+                return invalid("written ZIP entry differs from the planned replacement");
+            }
+            let old = &source.records[original as usize];
+            let output = &saved.source.records[entry.id as usize];
+            let encoded = serialized_entry(old, original, &source_revision, edits)?;
+            let header = replacement_central_header(
+                *data,
+                time,
+                *mode,
+                &old.raw.header,
+                encoded.central_flags,
+            );
+            let offset = new_offsets[original as usize].ok_or_else(|| {
+                ArchiveError::InvalidArchive("replacement offset is missing".into())
+            })?;
+            verify_replacement_metadata(
+                &output.local,
+                &output.raw,
+                &encoded,
+                header,
+                time,
+                *data,
+                offset,
+            )?;
         }
     }
     reader.account_archive_reads(saved.bytes_read)?;
@@ -1077,16 +1096,112 @@ fn file_central_header(data: WrittenData, time: &EntryTime, permissions: u32) ->
 /// the original "made by" field. Outside Unix hosts the mode bits mean
 /// nothing to readers: the original attributes stay, and only the read-only
 /// attribute follows the disk file.
-fn keep_legacy_host(header: &mut [u8; 46], original: &[u8; 46], permissions: u32) {
-    const UNIX: u8 = 3;
-    const DARWIN: u8 = 19;
-    header[4..6].copy_from_slice(&original[4..6]);
-    if !matches!(original[5], UNIX | DARWIN) {
+fn replacement_central_header(
+    data: WrittenData,
+    time: &EntryTime,
+    mode: u32,
+    original: &[u8; 46],
+    flags: u16,
+) -> [u8; 46] {
+    let mut header = file_central_header(data, time, mode);
+    if flags & UTF8_FLAG == 0 {
+        header[4..6].copy_from_slice(&original[4..6]);
+    }
+    if let ZipReplacementPermissions::ReadOnlyFlag { read_only } =
+        replacement_permissions(original, flags, mode)
+    {
         let attributes =
             u32::from_le_bytes([original[38], original[39], original[40], original[41]]);
-        let read_only = u32::from(permissions & 0o200 == 0);
-        header[38..42].copy_from_slice(&((attributes & !1) | read_only).to_le_bytes());
+        header[38..42].copy_from_slice(&((attributes & !1) | u32::from(read_only)).to_le_bytes());
     }
+    header
+}
+
+fn replacement_permissions(
+    original: &[u8; 46],
+    flags: u16,
+    mode: u32,
+) -> ZipReplacementPermissions {
+    const UNIX: u8 = 3;
+    const DARWIN: u8 = 19;
+    if flags & UTF8_FLAG != 0 || matches!(original[5], UNIX | DARWIN) {
+        ZipReplacementPermissions::UnixMode {
+            mode: mode & 0o7777,
+        }
+    } else {
+        ZipReplacementPermissions::ReadOnlyFlag {
+            read_only: mode & 0o200 == 0,
+        }
+    }
+}
+
+pub(super) fn replacement_metadata(
+    record: &ProviderRecord,
+    id: u64,
+    revision: &str,
+    edits: ArchiveEdits<'_>,
+    mode: u32,
+) -> Result<ZipReplacementMetadata, ArchiveError> {
+    let encoded = serialized_entry(record, id, revision, edits)?;
+    Ok(ZipReplacementMetadata {
+        permissions: replacement_permissions(&record.raw.header, encoded.central_flags, mode),
+        discarded_local_extra_fields: representation::discarded_replacement_fields(
+            &encoded.local_extra,
+        )?,
+        discarded_central_extra_fields: representation::discarded_replacement_fields(
+            &encoded.central_extra,
+        )?,
+    })
+}
+
+/// Compare both headers with the replacement, including the exact ZIP64
+/// fields generated for the planned offset and written payload sizes.
+fn verify_replacement_metadata(
+    local: &super::headers::LocalRecord,
+    central: &super::headers::CentralRecord,
+    encoded: &SerializedRepresentation,
+    mut expected_central: [u8; 46],
+    time: &EntryTime,
+    data: WrittenData,
+    offset: u64,
+) -> Result<(), ArchiveError> {
+    let (wide, wide_len) = encode_central_sizes(
+        &mut expected_central,
+        (data.size, data.compressed),
+        offset,
+        false,
+    );
+    let local_wide = data.local_zip64_sizes();
+    let local_wide = if classic_u32(data.size) == u32::MAX {
+        &local_wide[..]
+    } else {
+        &[]
+    };
+    let expected_local_extra =
+        with_time(representation::replaced_extra(&encoded.local_extra)?, time)?;
+    let expected_central_extra = with_time(
+        representation::replaced_extra(&encoded.central_extra)?,
+        time,
+    )?;
+    if local.name != encoded.local_name
+        || central.name != encoded.central_name
+        || central.comment != encoded.comment
+        || local.flags() & UTF8_FLAG != encoded.local_flags & UTF8_FLAG
+        || central.flags() & UTF8_FLAG != encoded.central_flags & UTF8_FLAG
+        || local.header[10..14] != expected_central[12..16]
+        || central.header[12..16] != expected_central[12..16]
+        || central.header[4..6] != expected_central[4..6]
+        || central.header[38..42] != expected_central[38..42]
+        || local.header[18..26] != data.local_sizes()
+        || central.header[20..28] != expected_central[20..28]
+        || central.header[42..46] != expected_central[42..46]
+        || local.extra != representation::zip64_fields(&expected_local_extra, local_wide)?
+        || central.extra
+            != representation::zip64_fields(&expected_central_extra, &wide[..wide_len])?
+    {
+        return invalid("written ZIP header metadata differs from the planned replacement");
+    }
+    Ok(())
 }
 
 /// Whether a re-read entry holds the data that was written.
@@ -1307,26 +1422,12 @@ fn write_central(
         .iter()
         .any(|&index| u32_at(&header, index) == u32::MAX)
         || u16_at(&header, 34) == u16::MAX;
-    let mut wide = [0_u8; 24];
-    let mut length = 0;
-    // The ZIP64 field contains values only for sentinel fields and in the
-    // specification's order, which differs from their central header order.
-    for (index, value) in [
-        (24, fields.sizes.0),
-        (20, fields.sizes.1),
-        (42, fields.offset),
-    ] {
-        let classic = if index != 42 && fields.needs_central_sizes {
-            u32::MAX
-        } else {
-            classic_u32(value)
-        };
-        header[index..index + 4].copy_from_slice(&classic.to_le_bytes());
-        if classic == u32::MAX {
-            wide[length..length + 8].copy_from_slice(&value.to_le_bytes());
-            length += 8;
-        }
-    }
+    let (wide, length) = encode_central_sizes(
+        &mut header,
+        fields.sizes,
+        fields.offset,
+        fields.needs_central_sizes,
+    );
     // All output records belong to this single disk.
     header[34..36].fill(0);
     if length != 0 {
@@ -1342,6 +1443,31 @@ fn write_central(
         writer.write_all(bytes)?;
     }
     Ok((header.len() + fields.name.len() + extra.len() + fields.comment.len()) as u64)
+}
+
+fn encode_central_sizes(
+    header: &mut [u8; 46],
+    sizes: (u64, u64),
+    offset: u64,
+    needs_central_sizes: bool,
+) -> ([u8; 24], usize) {
+    let mut wide = [0_u8; 24];
+    let mut length = 0;
+    // The ZIP64 field contains values only for sentinel fields and in the
+    // specification's order, which differs from their central header order.
+    for (index, value) in [(24, sizes.0), (20, sizes.1), (42, offset)] {
+        let classic = if index != 42 && needs_central_sizes {
+            u32::MAX
+        } else {
+            classic_u32(value)
+        };
+        header[index..index + 4].copy_from_slice(&classic.to_le_bytes());
+        if classic == u32::MAX {
+            wide[length..length + 8].copy_from_slice(&value.to_le_bytes());
+            length += 8;
+        }
+    }
+    (wide, length)
 }
 
 fn archive_footer(
@@ -1426,6 +1552,94 @@ mod field_tests {
         assert_eq!(u64_at(&bytes, zip64 + 4), limit + 1);
         assert_eq!(u64_at(&bytes, zip64 + 12), limit);
         assert_eq!(&bytes[zip64 + 20..], comment);
+    }
+
+    #[test]
+    fn replacement_verification_checks_the_exact_zip64_sizes_and_offset() {
+        let time = EntryTime::from_modified(None, &TimeZone::UTC);
+        let data = WrittenData {
+            method: 0,
+            crc32: 0,
+            compressed: 0,
+            size: 0,
+        };
+        let header = file_central_header(data, &time, 0o644);
+        let name = b"file.txt".to_vec();
+        let encoded = SerializedRepresentation {
+            local_name: name.clone(),
+            central_name: name.clone(),
+            local_flags: 0,
+            central_flags: 0,
+            local_extra: Vec::new(),
+            central_extra: Vec::new(),
+            comment: Vec::new(),
+        };
+        let mut local = super::super::headers::LocalRecord {
+            header: [0; 30],
+            name: name.clone(),
+            extra: Vec::new(),
+            data_start: 0,
+            data_end: 0,
+            fingerprint: [0; 32],
+        };
+        let mut central = super::super::headers::CentralRecord {
+            header,
+            name,
+            extra: Vec::new(),
+            comment: Vec::new(),
+            next_offset: 0,
+            compressed_size: 0,
+            size: 0,
+            local_offset: 0,
+        };
+        let result = |local: &_, central: &_| {
+            verify_replacement_metadata(local, central, &encoded, header, &time, data, 0)
+        };
+        assert!(result(&local, &central).is_ok());
+        let surplus = b"\x01\x00\x08\x00\x01\x00\x00\x00\x00\x00\x00\x00";
+        local.extra.extend_from_slice(surplus);
+        assert!(
+            result(&local, &central).is_err(),
+            "surplus local ZIP64 field"
+        );
+        local.extra.clear();
+        central.extra.extend_from_slice(surplus);
+        assert!(
+            result(&local, &central).is_err(),
+            "surplus central ZIP64 field"
+        );
+
+        // Model the headers of a compressed file beyond the classic ZIP
+        // size limit, placed beyond the classic offset limit.
+        let size = (1_u64 << 32) + 5;
+        let compressed = 32_u64;
+        let offset = (1_u64 << 32) + 128;
+        let data = WrittenData {
+            method: added::DEFLATED,
+            crc32: 0,
+            compressed,
+            size,
+        };
+        let header = file_central_header(data, &time, 0o644);
+        local.header[18..26].fill(0xff);
+        local.extra = b"\x01\x00\x10\x00".to_vec();
+        local.extra.extend_from_slice(&size.to_le_bytes());
+        local.extra.extend_from_slice(&compressed.to_le_bytes());
+        central.header[20..24].copy_from_slice(&32_u32.to_le_bytes());
+        central.header[24..28].fill(0xff);
+        central.header[42..46].fill(0xff);
+        central.extra = b"\x01\x00\x10\x00".to_vec();
+        central.extra.extend_from_slice(&size.to_le_bytes());
+        central.extra.extend_from_slice(&offset.to_le_bytes());
+        let verify = |local: &_, central: &_| {
+            verify_replacement_metadata(local, central, &encoded, header, &time, data, offset)
+        };
+        assert!(verify(&local, &central).is_ok());
+        local.extra[12] ^= 1;
+        assert!(verify(&local, &central).is_err(), "wrong compressed size");
+        local.extra[12] ^= 1;
+        central.extra[12] ^= 1;
+        assert!(verify(&local, &central).is_err(), "wrong offset");
     }
 
     #[test]

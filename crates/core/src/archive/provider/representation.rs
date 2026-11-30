@@ -219,11 +219,39 @@ pub(super) fn zip64_fields(bytes: &[u8], payload: &[u8]) -> Result<Vec<u8>, Arch
 pub(super) fn replaced_extra(bytes: &[u8]) -> Result<Vec<u8>, ArchiveError> {
     let mut kept = Vec::with_capacity(bytes.len());
     for field in extra_fields(bytes)? {
-        if matches!(u16_at(field, 0), 0x7075 | 0x6375) {
+        if replacement_extra(u16_at(field, 0)) == ReplacementExtra::Keep {
             kept.extend_from_slice(field);
         }
     }
     Ok(kept)
+}
+
+#[derive(PartialEq)]
+enum ReplacementExtra {
+    Keep,
+    Rebuild,
+    Discard,
+}
+
+fn replacement_extra(id: u16) -> ReplacementExtra {
+    match id {
+        0x7075 | 0x6375 => ReplacementExtra::Keep,
+        0x0001 => ReplacementExtra::Rebuild,
+        _ => ReplacementExtra::Discard,
+    }
+}
+
+/// Kinds of old metadata discarded by payload replacement. Structural sizes
+/// are regenerated and Unicode fields still describe the selected name/comment.
+pub(super) fn discarded_replacement_fields(bytes: &[u8]) -> Result<Vec<u16>, ArchiveError> {
+    let mut discarded = extra_fields(bytes)?
+        .into_iter()
+        .map(|field| u16_at(field, 0))
+        .filter(|&id| replacement_extra(id) == ReplacementExtra::Discard)
+        .collect::<Vec<_>>();
+    discarded.sort_unstable();
+    discarded.dedup();
+    Ok(discarded)
 }
 
 fn removed_unicode_fields(bytes: &[u8]) -> Result<Vec<u16>, ArchiveError> {
