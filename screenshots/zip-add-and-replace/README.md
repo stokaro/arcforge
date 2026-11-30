@@ -1,6 +1,8 @@
 # Add and Replace review
 
-The running application uses source commit `f3f3d76842e54a3644e8b218a138b8d62bbf4b38`.
+Scenes 01 and 02 used source commit `f3f3d76842e54a3644e8b218a138b8d62bbf4b38`.
+Scene 03 used the application code in `985ed00466166dc249d9492831754764a5085854`.
+The final commit also corrects a controller test expectation.
 Linux x86-64 ran Debian 12 with Openbox 3.6.1, Thunar 4.18.4, GTK 4.8.3,
 libadwaita 1.2.2 and software OpenGL. The 1280 × 850 unaltered X11 display
 captures include the window frame. The ArcForge client area is 1280 × 800
@@ -10,6 +12,7 @@ at 1× in the light appearance.
 | --- | --- |
 | [01 Add review](x86_64-unknown-linux-gnu/01-add-review.png) | The 382 × 262 libadwaita dialog lists the archive folder, the addition and its UTC modification time. The original three rows, toolbar and inspector remain visible behind it. The dialog text and both actions fit in the captured layout. |
 | [02 After Cancel](x86_64-unknown-linux-gnu/02-after-cancel.png) | The same three rows and the unchanged title are visible. The status bar says the staged changes are unchanged. A checksum comparison confirms the ZIP still has its original bytes. |
+| [03 Replacement metadata](x86_64-unknown-linux-gnu/03-replacement-metadata.png) | The 385 × 308 system dialog shows the read-only flag and the old timestamp and ownership fields by header. The text wraps within the dialog, both actions are visible, and the archive rows, titlebar, toolbar, and inspector stay in place. |
 
 ## Reproduce
 
@@ -40,11 +43,36 @@ os.utime(agenda, (1000, 1000))
 3. Click **Cancel**. Wait for the archive to regain focus and compare its bytes
    with the original fixture.
 
+For scene 03, make the ZIP contain `Agenda.txt` and `Notes.txt`. Give the
+archived agenda a DOS creator, the archive attribute, a comment, and these
+extra fields in both headers. The Notes timestamp reflects fixture creation.
+
+```python
+import struct
+with zipfile.ZipFile(root / "Meeting Pack.zip", "w") as archive:
+    entry = zipfile.ZipInfo("Agenda.txt", (2020, 9, 13, 12, 26, 40))
+    entry.create_system = 0
+    entry.external_attr = 0x20
+    entry.comment = b"Keep this entry comment"
+    entry.extra = struct.pack("<HHBI", 0x5455, 5, 1, 1_600_000_000)
+    entry.extra += bytes([0x75, 0x78, 5, 0, 1, 1, 100, 1, 101])
+    archive.writestr(entry, b"Old agenda\n")
+    archive.writestr("Notes.txt", b"Notes\n")
+os.chmod(agenda, 0o444)
+os.utime(agenda, (1_700_000_000, 1_700_000_000))
+```
+
+Repeat the drop and choose **Stage Changes**. The window title acquires
+the edited marker and the ZIP has the original bytes. After **Save**,
+reopen the ZIP with an independent reader. Confirm the new payload and
+UTC timestamp (Unix second `1700000000`), DOS creator and attributes
+`0x21`, original comment, retained Notes payload, and valid CRCs. The old
+ownership fields are absent. This sequence passed on Linux. [#241](https://github.com/stokaro/arcforge/issues/241)
+
 Controller tests cover the ordinary archive background in light and dark
 appearances, staging, and Undo. The container's GTK picker was
 unavailable because the portal could not open the requesting process's
-`/proc/<pid>/root`. These frames use the native file drop path. A fresh
-stage capture attempt timed out before the dialog appeared. A prior macOS
+`/proc/<pid>/root`. The frames use the native file drop path. A prior macOS
 walkthrough exercised the system picker, AppKit sheet and staging. Its sheet
 capture did not retain usable pixels. Current macOS and Windows captures
 remain pending. [#230](https://github.com/stokaro/arcforge/issues/230)
