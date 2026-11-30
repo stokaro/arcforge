@@ -35,14 +35,7 @@ pub(super) fn run(mut arguments: impl Iterator<Item = String>) -> ExitCode {
 
 fn load_icon(extension: Option<&str>, side: u16) -> Option<Vec<u8>> {
     let icon = match extension {
-        Some(extension) => {
-            let name = format!("arcforge-type.{extension}");
-            let (content_type, uncertain) = gio::content_type_guess(Some(name.as_str()), None);
-            if uncertain {
-                return None;
-            }
-            gio::content_type_get_icon(&content_type)
-        }
+        Some(extension) => gio::content_type_get_icon(&icon_content_type(extension)?),
         None => gio::content_type_get_icon("inode/directory"),
     };
     gtk::init().ok()?;
@@ -69,6 +62,14 @@ fn load_icon(extension: Option<&str>, side: u16) -> Option<Vec<u8>> {
         return None;
     };
     to_premultiplied_rgba(&pixbuf, usize::from(side))
+}
+
+fn icon_content_type(extension: &str) -> Option<gtk::glib::GString> {
+    let name = format!("arcforge-type.{extension}");
+    // GIO can mark a known MIME type as uncertain when only the name is
+    // available. The suffix is sufficient for artwork. Unknown types fall back.
+    let (content_type, _) = gio::content_type_guess(Some(name.as_str()), None);
+    (!gio::content_type_is_unknown(&content_type)).then_some(content_type)
 }
 
 fn to_premultiplied_rgba(pixbuf: &Pixbuf, side: usize) -> Option<Vec<u8>> {
@@ -106,6 +107,12 @@ fn to_premultiplied_rgba(pixbuf: &Pixbuf, side: usize) -> Option<Vec<u8>> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_known_image_type_resolves_without_sniffing_file_contents() {
+        assert_eq!(icon_content_type("png").as_deref(), Some("image/png"));
+        assert!(icon_content_type("arcforge-unknown-type-test").is_none());
+    }
 
     #[test]
     fn a_non_square_theme_icon_keeps_its_aspect_and_premultiplies_alpha() {
