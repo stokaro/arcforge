@@ -191,6 +191,8 @@ jobs:
         with:
           key: native-gui-macos-26
       - name: Capture real native GUI scenes
+        env:
+          ARCFORGE_VERIFY_OUTLINE_SCROLL: "1"
         run: cargo xtask gui-capture --target "$TARGET" --directory "$RUNNER_TEMP/arcforge-native-gui-$GITHUB_RUN_ID-$GITHUB_RUN_ATTEMPT/macos-26-$TARGET"
       # Last, because it may switch the display to a HiDPI mode.
       - name: Compare list text with the native list

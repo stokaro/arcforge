@@ -21,6 +21,8 @@ use serde_json::{Value, json};
 use super::platform::{AlertSheetInfo, FilePanelInfo};
 
 #[cfg(target_os = "macos")]
+mod outline_scroll;
+#[cfg(target_os = "macos")]
 mod pane_motion;
 
 const DEADLINE: Duration = Duration::from_secs(180);
@@ -173,6 +175,8 @@ pub(crate) struct Session {
     restore_wide_toolbar: bool,
     #[cfg(target_os = "macos")]
     pane_motion: pane_motion::Probe,
+    #[cfg(target_os = "macos")]
+    outline_scroll: Option<outline_scroll::Probe>,
 }
 
 impl Session {
@@ -190,6 +194,8 @@ impl Session {
             .parent()
             .ok_or_else(|| std::io::Error::other("capture directory requires a parent"))?
             .join("workspace-demo-edited.zip");
+        #[cfg(target_os = "macos")]
+        let outline_scroll = outline_scroll::Probe::from_environment(directory.clone());
         let (writer, shots) = mpsc::sync_channel::<Shot>(1);
         let (event_sender, events) = mpsc::sync_channel(4);
         let sender = event_sender.clone();
@@ -239,6 +245,8 @@ impl Session {
             restore_wide_toolbar: false,
             #[cfg(target_os = "macos")]
             pane_motion: pane_motion::Probe::default(),
+            #[cfg(target_os = "macos")]
+            outline_scroll,
         })
     }
 
@@ -368,6 +376,22 @@ impl Session {
                 )),
                 context,
             );
+            return;
+        }
+        #[cfg(target_os = "macos")]
+        if let Some(probe) = &mut self.outline_scroll {
+            let Some(window_id) = native_window_id else {
+                self.finish(
+                    Err("native outline capture has no owned window".into()),
+                    context,
+                );
+                return;
+            };
+            match probe.observe(workspace, context, window_id) {
+                Ok(true) => self.finish(Ok(()), context),
+                Ok(false) => {}
+                Err(error) => self.finish(Err(error), context),
+            }
             return;
         }
         while let Ok(event) = self.events.try_recv() {

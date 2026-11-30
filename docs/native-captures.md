@@ -536,6 +536,25 @@ These terms apply to the CI toolchain runtime, independently of ArcForge's MIT
 license. A future decision to distribute that runtime with the product requires
 its own complete source/notice inventory.
 
+## Native macOS outline scrolling
+
+The macOS 26 hosted capture also opens a separate synthetic archive with
+100 numbered rows. The driver confirms that Quartz event posting is
+available and that the launched ArcForge window is frontmost at the reported
+outline position before each event. It sends precise touch and momentum
+phases to the launched ArcForge process. The application records the phase and delta
+received by its normal input path and the laid-out row origin over the next
+four frames. The check requires a hard stop during outward trackpad motion
+and momentum at both ends, and movement on the first update after a reverse
+gesture.
+
+The run report records the two boundary frames and the scroll trace. An
+unavailable event-posting permission or a window that no longer owns the
+target point is recorded as blocked. The runner reports an error if it posts
+a phase that does not reach the application, if the observed list drifts
+outside its range, or if the ZIP changes. The test only posts input on the
+disposable GitHub-hosted desktop.
+
 ## Type comparison with the native list
 
 `cargo xtask type-capture [--target TARGET] [--directory NEW_DIR]` checks that
