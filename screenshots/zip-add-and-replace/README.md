@@ -2,17 +2,22 @@
 
 Scenes 01 and 02 used source commit `f3f3d76842e54a3644e8b218a138b8d62bbf4b38`.
 Scene 03 used the application code in `985ed00466166dc249d9492831754764a5085854`.
-The final commit also corrects a controller test expectation.
+Scenes 04–07 used source commit `13be5557ea2d5683ae938b70c15fc3ccde975463` with
+Rust 1.100.1 and the locked dependencies.
 Linux x86-64 ran Debian 12 with Openbox 3.6.1, Thunar 4.18.4, GTK 4.8.3,
 libadwaita 1.2.2 and software OpenGL. The 1280 × 850 unaltered X11 display
 captures include the window frame. The ArcForge client area is 1280 × 800
-at 1× in the light appearance.
+at 1×. Scenes 01–03 use the light appearance. Scenes 04–07 use the dark appearance.
 
 | Scene | What to verify |
 | --- | --- |
 | [01 Add review](x86_64-unknown-linux-gnu/01-add-review.png) | The 382 × 262 libadwaita dialog lists the archive folder, the addition and its UTC modification time. The original three rows, toolbar and inspector remain visible behind it. The dialog text and both actions fit in the captured layout. |
 | [02 After Cancel](x86_64-unknown-linux-gnu/02-after-cancel.png) | The same three rows and the unchanged title are visible. The status bar says the staged changes are unchanged. A checksum comparison confirms the ZIP still has its original bytes. |
 | [03 Replacement metadata](x86_64-unknown-linux-gnu/03-replacement-metadata.png) | The 385 × 308 system dialog shows the read-only flag and the old timestamp and ownership fields by header. The text wraps within the dialog, both actions are visible, and the archive rows, titlebar, toolbar, and inspector stay in place. |
+| [04 Dark before drop](x86_64-unknown-linux-gnu/04-dark-before-drop.png) | Three archive rows and full-height stripes in the ordinary window. |
+| [05 Dark Add review](x86_64-unknown-linux-gnu/05-dark-add-review.png) | The 382 × 262 libadwaita dialog shows the archive folder, Agenda and both actions. The archive outline, toolbar, and idle inspector remain visible with inactive colors. The text wraps without clipping. |
+| [06 Dark after Cancel](x86_64-unknown-linux-gnu/06-dark-after-cancel.png) | The archive regains focus with its original rows and title. The 520 × 130 stripe region at (275, 615) is pixel-identical to scene 04. The ZIP bytes match the original. |
+| [07 Dark after Stage Changes](x86_64-unknown-linux-gnu/07-dark-after-staging.png) | The edited title, the new Agenda row with its staged marker, and a count of four entries confirm the action. The ZIP bytes still match the original. |
 
 ## Reproduce
 
@@ -42,6 +47,13 @@ os.utime(agenda, (1000, 1000))
    **Add and Replace**, the Agenda row and both buttons before capturing.
 3. Click **Cancel**. Wait for the archive to regain focus and compare its bytes
    with the original fixture.
+
+For scenes 04–07, set the appearance to **Dark** before opening the same
+three-entry fixture. Capture it with all three rows visible, then follow the
+drop and cancel sequence. Drag Agenda into the outline again and click
+**Stage Changes**. Capture once the fourth row and edited title are visible.
+Compare the ZIP bytes before the drop, with the dialog open, after Cancel,
+and after staging.
 
 For scene 03, make the ZIP contain `Agenda.txt` and `Notes.txt`. Give the
 archived agenda a DOS creator, the archive attribute, a comment, and these
