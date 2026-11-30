@@ -226,8 +226,9 @@ func windowBounds(_ window: [String: Any]) -> CGRect? {
 }
 
 /// Post one precise scroll phase on the disposable hosted desktop. Each call
-/// confirms that the driver-owned ArcForge window is still in front at the
-/// reported outline point. The application measures the result after delivery.
+/// confirms this is the top ArcForge window at the reported outline point.
+/// Other processes cannot receive a PID-directed event. The application
+/// verifies focus and the pointer position after delivery.
 func postOutlineScroll() {
     let arguments = CommandLine.arguments
     let environment = ProcessInfo.processInfo.environment
@@ -264,15 +265,18 @@ func postOutlineScroll() {
     let windows = CGWindowListCopyWindowInfo(
         [.optionOnScreenOnly, .excludeDesktopElements], kCGNullWindowID
     ) as? [[String: Any]] ?? []
-    let window = windows.first { window in
+    let ownedWindowsAtPoint = windows.filter { window in
         let opacity = (window[kCGWindowAlpha as String] as? NSNumber)?.doubleValue ?? 0
-        return opacity > 0 && windowBounds(window)?.contains(point) == true
+        return (window[kCGWindowOwnerPID as String] as? NSNumber)?.int32Value == pid
+            && opacity >= 0.99 && windowBounds(window)?.contains(point) == true
     }
-    guard let window,
-          NSWorkspace.shared.frontmostApplication?.processIdentifier == pid,
-          (window[kCGWindowOwnerPID as String] as? NSNumber)?.int32Value == pid,
-          (window[kCGWindowNumber as String] as? NSNumber)?.uint32Value == windowID else {
-        output(["status": "blocked", "reason": "the expected window is not frontmost at the outline point"])
+    let topOwnedID = (ownedWindowsAtPoint.first?[kCGWindowNumber as String] as? NSNumber)?.uint32Value
+    guard topOwnedID == windowID else {
+        output(["status": "blocked",
+                "reason": "the expected window is not the top ArcForge window at the outline point",
+                "expected_window_id": windowID,
+                "top_owned_window_id": topOwnedID.map { $0 as Any } ?? NSNull(),
+                "owned_windows_at_point": ownedWindowsAtPoint.count])
         return
     }
     guard let event = CGEvent(scrollWheelEvent2Source: nil, units: .pixel,
@@ -285,7 +289,8 @@ func postOutlineScroll() {
     event.setIntegerValueField(.scrollWheelEventMomentumPhase, value: Int64(momentum))
     event.postToPid(pid)
     output(["status": "posted", "process_id": pid, "window_id": windowID,
-            "phase": phase, "pixel_delta": delta])
+            "phase": phase, "pixel_delta": delta,
+            "active_process_matches": NSWorkspace.shared.frontmostApplication?.processIdentifier == pid])
 }
 
 if CommandLine.arguments.dropFirst().first == "--outline-scroll" {
