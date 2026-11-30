@@ -18,6 +18,7 @@ Real ArcForge application captures are grouped by feature. This organization fol
 | [Archive comment](zip-archive-comment/README.md) | The comment editor in Archive Info with a typed draft on macOS 26, Windows and Linux |
 | [Move items between folders](zip-move-entries/README.md) | A held drag onto a folder row and the staged result on macOS 26, Windows and Linux |
 | [Staged-change markers](zip-staged-changes/README.md) | Moved, copied and new rows marked, and Only Staged Changes, on macOS 26, Windows and Linux |
+| [Native workspace refinements](workspace-refinements/README.md) | Wide and compact macOS toolbar, zoomed workspace and native file types on macOS, Windows, and Linux |
 | [Native type sizes](native-type-metrics/README.md) | Each platform's body, row and monospace sizes with a text preview, and list text measured against the AppKit, Win32 and GTK lists in light and dark, on macOS 26, Windows and Linux |
 | [Dark appearance](system-appearance/README.md) | The staged-changes window, the unsaved-changes alert and the row menu in the dark appearance on macOS 26, Windows and Linux |
 | [Drop targets while dragging](zip-drag-targets/README.md) | A collapsed folder opened under a held drag with its rows outlined, and the staged move, on macOS 26, Windows and Linux |

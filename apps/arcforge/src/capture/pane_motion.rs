@@ -53,9 +53,25 @@ impl Probe {
                 return Err("pane motion requires two open side panes".into());
             }
             self.initial_widths = widths;
-            self.reduced_motion = context.global_style().animation_time == 0.0;
+            self.reduced_motion = arcforge_platform_macos::reduce_motion();
+            let animation_disabled = context.global_style().animation_time == 0.0;
+            if animation_disabled != self.reduced_motion {
+                return Err(
+                    "the workspace animation setting does not match AppKit Reduce Motion".into(),
+                );
+            }
         }
         let [favorites, inspector] = fractions;
+        let fixed_pane = match self.stage {
+            Stage::FavoritesClosing | Stage::FavoritesOpening => Some(("Inspector", inspector)),
+            Stage::InspectorClosing | Stage::InspectorOpening => Some(("Favorites", favorites)),
+            Stage::Open | Stage::Restored => None,
+        };
+        if let Some((pane, fraction)) = fixed_pane
+            && fraction != 1.0
+        {
+            return Err(format!("{pane} moved during {}", self.stage.label()));
+        }
         let expected_favorites = self.initial_widths[0] * favorites;
         let expected_inspector = self.initial_widths[2] * inspector;
         let expected_archive =

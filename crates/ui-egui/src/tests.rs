@@ -3952,6 +3952,64 @@ fn narrow_favorites_keeps_count_badges_inside_the_visible_right_gutter() {
 }
 
 #[test]
+fn zoomed_favorites_fits_single_line_heading_and_names() {
+    let context = egui::Context::default();
+    configure_style(&context);
+    let mut workspace = ArchiveWorkspace {
+        favorites_rows: vec![
+            FavoritesRow {
+                path: PathBuf::from("Home"),
+                label: "Home".into(),
+                depth: 0,
+                kind: FavoritesRowKind::Directory {
+                    expanded: true,
+                    count: Some(512),
+                },
+            },
+            FavoritesRow {
+                path: PathBuf::from("Home/Documents and downloads"),
+                label: "Documents and downloads".into(),
+                depth: 8,
+                kind: FavoritesRowKind::Directory {
+                    expanded: false,
+                    count: None,
+                },
+            },
+        ],
+        favorites_content_width: 250.0,
+        ..Default::default()
+    };
+    workspace.set_native_toolbar_attached(true);
+    let size = egui::vec2(450.0, 400.0);
+    for frame_index in 0..2 {
+        native_workspace_frame(&context, &mut workspace, size, frame_index, vec![]);
+    }
+    let output = native_workspace_frame(&context, &mut workspace, size, 2, vec![]);
+    let (heading, clip) = painted_text_rect(&output, "Favorites").expect("the Favorites heading");
+    assert!(clip.contains_rect(heading));
+    for (name, should_elide) in [("Home", false), ("Documents and downloads", true)] {
+        let (rect, clip) = painted_text_rect(&output, name).expect("a visible Favorites name");
+        assert!(
+            clip.contains_rect(rect),
+            "{name} overflows the text lane: {rect:?}, {clip:?}"
+        );
+        let galley = output
+            .shapes
+            .iter()
+            .find_map(|shape| match &shape.shape {
+                egui::epaint::Shape::Text(text) if text.galley.job.text == name => {
+                    Some(&text.galley)
+                }
+                _ => None,
+            })
+            .expect("a Favorites text galley");
+        assert_eq!(galley.rows.len(), 1);
+        assert_eq!(galley.elided, should_elide);
+    }
+    assert!(painted_text_rect(&output, "512").is_none());
+}
+
+#[test]
 fn narrow_inspector_shows_metadata_disclosure_and_scrolls_expanded_details() {
     let fixture = Fixture::new(b"Photos/Color-study.png");
     let document = fixture.document();

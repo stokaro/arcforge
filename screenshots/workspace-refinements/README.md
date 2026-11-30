@@ -1,0 +1,63 @@
+# Native workspace refinements
+
+ArcForge's archive workspace at wide and compact window sizes on macOS, with
+file-type rendering captured on all three platforms. The PNGs are unchanged
+from [native CI run 46529442403](https://github.com/stokaro/arcforge/actions/runs/46529442403).
+The capture source was `756536282d020a222549d6b10adea52d4d9fdf8d`, tree
+`a174b620579a428c416cb7214eec92e059675138`, also the tree of merged PR #285.
+
+| Scene | Platform and capture area | Image |
+| --- | --- | --- |
+| 01 Text preview at wide size | macOS 26.7.2 ARM64, AppKit window, 1280 × 884 | [PNG](macos-26-aarch64-apple-darwin/01-wide-toolbar.png) |
+| 61 Compact toolbar | macOS 26.7.2 ARM64, AppKit window, 900 × 884 | [PNG](macos-26-aarch64-apple-darwin/02-compact-toolbar.png) |
+| 62 Narrow workspace with 2× UI zoom | macOS 26.7.2 ARM64, AppKit window, 900 × 884 | [PNG](macos-26-aarch64-apple-darwin/03-zoomed-workspace.png) |
+| File types | macOS 26.7.2 ARM64, client area, 1280 × 832 | [PNG](macos-26-aarch64-apple-darwin/04-file-types.png) |
+| File types | Windows 11 x64, build 26100, client area, 1024 × 768 | [PNG](x86_64-pc-windows-msvc/01-file-types.png) |
+| File types at 1× | Ubuntu 24.04 x64, X11/Xvfb client area, 1280 × 800 | [PNG](x86_64-unknown-linux-gnu/01-file-types.png) |
+| File types at 2× | Ubuntu 24.04 x64, X11/Xvfb client area, 1800 × 1000 | [PNG](x86_64-unknown-linux-gnu/02-file-types-2x.png) |
+
+![Native macOS toolbar over the compact three-pane ArcForge workspace](macos-26-aarch64-apple-darwin/02-compact-toolbar.png)
+
+## What the frames show
+
+- The macOS toolbar runs across the top of the window. Both side panes start
+  below it at 1280 and 900 points. AppKit moves toolbar actions into overflow
+  at the smaller width. The archive path and Outline remain distinct.
+- In the 2× app zoom frame, the archive retains 280 UI points. The narrow
+  Favorites pane wraps its heading and clips row labels. Windows at 1× and
+  Linux at 2× show a horizontal scrollbar for columns beyond the visible
+  outline.
+- The file-type scenes show native folder, image, and text icons with the
+  native type names. The unfamiliar extension uses the system's generic
+  file icon on Windows and ArcForge's fallback on macOS and Linux. The
+  typography measurements for the same display scales are recorded in the
+  captured artifacts.
+
+All listed images use the light appearance. Native desktop scale is 1×
+except in the Linux 2× scene. The macOS zoom scene increases ArcForge's UI
+size while the macOS desktop remains at 1×. The Windows GitHub-hosted desktop
+could reach 175%. The comparison at 192 DPI (200%) remains open in [#186](https://github.com/stokaro/arcforge/issues/186).
+Static captures record pane placement. The timing and scroll behavior require
+separate interaction evidence.
+
+## Reproduce
+
+On the recorded source commit, `cargo xtask gui-capture --target
+aarch64-apple-darwin --directory target/native-gui/workspace-refinements`
+builds ArcForge with `native-capture` and creates the synthetic
+`workspace-demo.zip` with `scripts/generate_ui_fixture.py --images`.
+Scenes 01, 61, and 62 open Guide.txt and wait for its verified preview and
+the wide, compact, and zoomed layouts, respectively.
+
+For the file-type scenes run `cargo xtask type-capture --target <target>
+--directory target/native-gui/workspace-types`. The command creates
+`type-demo.zip` with `scripts/generate_ui_fixture.py --utc-only --file-types`
+and waits for the file list and Archive Info at the root of the fixture.
+On Linux, use `bash scripts/run_linux_gui_capture.sh --type-capture --target
+x86_64-unknown-linux-gnu --directory target/native-gui/workspace-types` for
+the two X11/Xvfb scales. See the [native capture prerequisites](../../docs/native-captures.md).
+
+The original geometry, display and comparison reports are in the artifacts
+for [macOS 26](https://github.com/stokaro/arcforge/actions/runs/46529442403/artifacts/15431950631),
+[Windows x64](https://github.com/stokaro/arcforge/actions/runs/46529442403/artifacts/15431106803)
+and [Linux x64](https://github.com/stokaro/arcforge/actions/runs/46529442403/artifacts/15432370658).
