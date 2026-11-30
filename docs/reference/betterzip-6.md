@@ -151,9 +151,14 @@ least 280 UI points when the workspace has room. At smaller effective widths
 the archive gets at least two thirds of the available space. This limit
 clamps displayed widths while keeping each pane's preferred width for the
 return to a larger window. Favorites and the inspector wrap their controls
-when they are narrow.
+when they are narrow. Below 100 UI points, Favorites gives the row names and
+disclosure arrows the space used by icons and counts at the regular width.
+Names stay on one line and retain their full labels for hover and accessibility.
 [The archive outline](https://github.com/stokaro/arcforge/issues/272)
 stops at either end of scrolling and accepts reverse input immediately.
+
+The [workspace screenshot gallery](../../screenshots/workspace-refinements/README.md)
+records the toolbar, compact and zoomed layouts, and file-type rendering.
 
 ### Native document alert labels — 2026-11-29
 

@@ -40,6 +40,7 @@ func describeDesktop() {
         "display_id": display,
         "mode": modeDescription(mode),
         "bounds": displayBounds(display),
+        "can_post_quartz_events": CGPreflightPostEventAccess(),
     ])
 }
 

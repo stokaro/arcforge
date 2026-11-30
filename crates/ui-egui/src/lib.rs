@@ -4212,12 +4212,17 @@ impl ArchiveWorkspace {
             .as_ref()
             .map(|document| document.snapshot.path().to_path_buf());
         let can_open = self.workspace_idle();
-        self.sidebar_width = side_pane::SidePane::Favorites.show(
+        let sidebar = side_pane::SidePane::Favorites;
+        let prioritize_names = sidebar.width(workspace_width, self.sidebar_width) < 100.0;
+        let horizontal_margin = if prioritize_names { 2 } else { 9 };
+        self.sidebar_width = sidebar.show(
             ui,
             workspace_width,
             self.sidebar_width,
             fraction,
-            egui::Frame::NONE.fill(sidebar_color(ui)).inner_margin(9),
+            egui::Frame::NONE
+                .fill(sidebar_color(ui))
+                .inner_margin(egui::Margin::symmetric(horizontal_margin, 9)),
             |ui| {
                 let compact = ui.available_width() < 110.0;
                 let footer = egui::Panel::bottom(if compact {
@@ -4270,10 +4275,13 @@ impl ArchiveWorkspace {
                     }
                 });
                 ui.add_space(6.0);
-                ui.label(
-                    egui::RichText::new("Favorites")
-                        .font(typography::semibold(METRICS.small))
-                        .color(quiet_color(ui)),
+                ui.add(
+                    egui::Label::new(
+                        egui::RichText::new("Favorites")
+                            .font(typography::semibold(METRICS.small))
+                            .color(quiet_color(ui)),
+                    )
+                    .truncate(),
                 );
                 ui.add_space(8.0);
                 if let Some(error) = self.filesystem_error.as_deref().or_else(|| {
@@ -4303,7 +4311,7 @@ impl ArchiveWorkspace {
                 let mut open = None;
                 let mut refresh = None;
                 ui.spacing_mut().item_spacing.y = 0.0;
-                egui::ScrollArea::both()
+                egui::ScrollArea::new([!prioritize_names, true])
                     .id_salt("filesystem_favorites")
                     .auto_shrink([false, false])
                     .show_rows(
@@ -4311,9 +4319,11 @@ impl ArchiveWorkspace {
                         METRICS.sidebar_row,
                         self.favorites_rows.len(),
                         |ui, range| {
-                            ui.set_min_width(
-                                self.favorites_content_width.max(ui.available_width()),
-                            );
+                            if !prioritize_names {
+                                ui.set_min_width(
+                                    self.favorites_content_width.max(ui.available_width()),
+                                );
+                            }
                             for index in range {
                                 let row = &self.favorites_rows[index];
                                 let (rect, response) = ui.allocate_exact_size(
@@ -4333,12 +4343,22 @@ impl ArchiveWorkspace {
                                     ui.painter()
                                         .rect_filled(rect, 6, sidebar_selection_color(ui));
                                 }
-                                let left = rect.left() + row.depth as f32 * METRICS.indent;
+                                let indent = row.depth as f32 * METRICS.indent;
+                                let left = rect.left()
+                                    + if prioritize_names {
+                                        indent.min(4.0)
+                                    } else {
+                                        indent
+                                    };
                                 let icon_size = METRICS.sidebar_icon;
                                 let icon_left = left + DISCLOSURE_WIDTH;
                                 // Deep folders may widen the scrollable content, but
                                 // counts belong to the visible row's trailing edge.
-                                let row_right = rect.right().min(ui.clip_rect().right()) - 6.0;
+                                let row_right = if prioritize_names {
+                                    rect.right() - 2.0
+                                } else {
+                                    rect.right().min(ui.clip_rect().right()) - 6.0
+                                };
                                 let mut label_right = row_right;
                                 let enabled = !self.native_picker_pending()
                                     && (!matches!(row.kind, FavoritesRowKind::Archive) || can_open);
@@ -4366,17 +4386,20 @@ impl ArchiveWorkspace {
                                             expanded,
                                             color,
                                         );
-                                        paint_file_type_icon(
-                                            &mut self.file_icons,
-                                            ui,
-                                            icon_rect,
-                                            None,
-                                        );
+                                        if !prioritize_names {
+                                            paint_file_type_icon(
+                                                &mut self.file_icons,
+                                                ui,
+                                                icon_rect,
+                                                None,
+                                            );
+                                        }
                                         let badge_size = egui::vec2(
                                             METRICS.small * 2.6,
                                             (METRICS.small + 5.0).round(),
                                         );
-                                        if let Some(count) = count
+                                        if !prioritize_names
+                                            && let Some(count) = count
                                             && icon_left + icon_size + LABEL_GAP
                                                 < row_right - badge_size.x
                                         {
@@ -4402,7 +4425,7 @@ impl ArchiveWorkspace {
                                             label_right = badge.left() - 3.0;
                                         }
                                     }
-                                    FavoritesRowKind::Archive => {
+                                    FavoritesRowKind::Archive if !prioritize_names => {
                                         let name = row.path.file_name().map(OsStr::to_string_lossy);
                                         paint_file_type_icon(
                                             &mut self.file_icons,
@@ -4411,9 +4434,15 @@ impl ArchiveWorkspace {
                                             Some(name.as_deref().unwrap_or(&row.label)),
                                         );
                                     }
-                                    FavoritesRowKind::Notice => {}
+                                    FavoritesRowKind::Archive | FavoritesRowKind::Notice => {}
                                 }
-                                let label_left = if matches!(row.kind, FavoritesRowKind::Notice) {
+                                let label_left = if prioritize_names {
+                                    if matches!(row.kind, FavoritesRowKind::Directory { .. }) {
+                                        icon_left
+                                    } else {
+                                        left + 2.0
+                                    }
+                                } else if matches!(row.kind, FavoritesRowKind::Notice) {
                                     icon_left
                                 } else {
                                     icon_left + icon_size
@@ -4426,7 +4455,24 @@ impl ArchiveWorkspace {
                                     FavoritesRowKind::Notice => bounded_display(&row.label),
                                     _ => native_path::bounded_label(&row.label),
                                 };
-                                paint_cell(ui, text_rect, &label, color, false);
+                                if prioritize_names {
+                                    let mut job = egui::text::LayoutJob::simple_singleline(
+                                        label.to_string(),
+                                        typography::regular(METRICS.body),
+                                        color,
+                                    );
+                                    job.wrap.max_width = text_rect.width();
+                                    job.wrap.max_rows = 1;
+                                    job.wrap.break_anywhere = true;
+                                    let galley = ui.painter().layout_job(job);
+                                    let position = text_rect.left_center()
+                                        - egui::vec2(0.0, galley.size().y / 2.0);
+                                    ui.painter()
+                                        .with_clip_rect(text_rect.intersect(ui.clip_rect()))
+                                        .galley(position, galley, color);
+                                } else {
+                                    paint_cell(ui, text_rect, &label, color, false);
+                                }
                                 response.widget_info(|| {
                                     egui::WidgetInfo::selected(
                                         egui::Role::ListBoxOption,
