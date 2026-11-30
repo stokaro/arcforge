@@ -1117,13 +1117,16 @@ fn collect_children(
     let mut children = Vec::new();
     loop {
         cancel.check()?;
-        let Some(entry) = entries.next() else { break };
+        let entry = entries.next();
+        cancel.check()?;
+        let Some(entry) = entry else { break };
         if children.len() == remaining {
             return Err(input_item_limit());
         }
         children.push(entry.map_err(|error| directory_read_error(folder, error))?);
     }
     children.sort();
+    cancel.check()?;
     Ok(children)
 }
 
@@ -1923,7 +1926,7 @@ mod child_scan_tests {
         assert_eq!(reads.get(), 3);
     }
 
-    #[cfg(unix)]
+    #[cfg(any(unix, windows))]
     #[test]
     fn enumerated_children_stay_bound_to_the_open_directory() {
         struct Scratch(PathBuf);
@@ -1957,17 +1960,36 @@ mod child_scan_tests {
         let folder = planner
             .read_children(&selected, location, &metadata)
             .unwrap();
-        let moved = scratch.0.join("moved");
-        fs::rename(&selected, &moved).unwrap();
+        #[cfg(unix)]
+        let projected = {
+            fs::rename(&selected, scratch.0.join("moved")).unwrap();
+            selected.clone()
+        };
+        // A held Windows directory prevents renaming. Supply an absent
+        // display/Save path so any ambient probe still fails the test.
+        #[cfg(windows)]
+        let projected = scratch.0.join("absent");
 
+        assert!(!projected.exists());
+        let children = folder
+            .children
+            .into_iter()
+            .map(|(name, _)| {
+                let path = projected.join(&name);
+                (name, path)
+            })
+            .collect();
         planner
-            .visit("", folder.children, Some(&folder.directory))
+            .visit("", children, Some(&folder.directory))
             .unwrap();
-        assert!(matches!(
-            verify_disk_folder_path(&selected, location, &metadata, folder.stamp),
-            Err(ArchiveError::InputUnavailable { .. })
-        ));
-        fs::rename(moved, &selected).unwrap();
+        #[cfg(unix)]
+        {
+            assert!(matches!(
+                verify_disk_folder_path(&selected, location, &metadata, folder.stamp),
+                Err(ArchiveError::InputUnavailable { .. })
+            ));
+            fs::rename(scratch.0.join("moved"), &selected).unwrap();
+        }
         verify_disk_folder_path(&selected, location, &metadata, folder.stamp).unwrap();
         let plan = planner.finish(String::new(), None).unwrap();
         assert_eq!(plan.summary().added, 1);
@@ -1975,7 +1997,7 @@ mod child_scan_tests {
         assert_eq!(item.path, "notes.txt");
         assert_eq!(
             item.source.as_deref(),
-            Some(selected.join("notes.txt").as_path())
+            Some(projected.join("notes.txt").as_path())
         );
         assert_eq!(item.size, b"reviewed file".len() as u64);
     }
@@ -1986,6 +2008,19 @@ mod child_scan_tests {
         cancel.cancel();
         let entries = std::iter::from_fn(|| panic!("a canceled scan read its input"));
         let result = collect_children(Path::new("."), entries, 2, &cancel);
+        assert_eq!(result, Err(ArchiveError::Cancelled));
+    }
+
+    #[test]
+    fn cancellation_during_the_final_directory_read_discards_collected_children() {
+        let cancel = CancellationToken::new();
+        let entries = [Ok(("kept.txt".into(), "kept.txt".into()))]
+            .into_iter()
+            .chain(std::iter::from_fn(|| {
+                cancel.cancel();
+                None
+            }));
+        let result = collect_children(Path::new("."), entries, 1, &cancel);
         assert_eq!(result, Err(ArchiveError::Cancelled));
     }
 }
