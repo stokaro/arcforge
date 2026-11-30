@@ -141,6 +141,20 @@ scenes and clean merge snapshot as the macOS capture.
 | [02 Native TaskDialog](x86_64-pc-windows-msvc/02-native-task-dialog.png) | The system dialog fits the title, archive scope, Agenda metadata, and both buttons. Its pixels show the dialog separately from the owner. |
 | [03 After Cancel](x86_64-pc-windows-msvc/03-after-cancel.png) | The same outline and inspector return. The 490 × 595-pixel outline region matches scene 01 exactly. The status confirms that staged edits are unchanged, and the driver independently verifies the ZIP bytes. |
 
-These Windows captures exercise the production drop handler and the native
-Cancel button. The Windows file picker and Stage Changes remain to be
-verified in this flow. [#230](https://github.com/stokaro/arcforge/issues/230)
+Scenes 01–03 exercise the production drop handler and native Cancel button.
+Scenes 04–06 use the same OS build and appearance, from clean PR merge
+snapshot `4943e1ad9f9620d7c8dbfd6bebafe3800f6c20ce` at head
+`68c1da5180f7cf4c6e8e0be504d7265bb71ba285`. The native window captures use
+`CopyFromScreen` and the staged workspace captures the ArcForge client area.
+[Windows x86-64 picker and staging artifact](https://github.com/stokaro/arcforge/actions/runs/46473154123/artifacts/15404742940)
+
+| Scene | What to verify |
+| --- | --- |
+| [04 Native Add Files picker](x86_64-pc-windows-msvc/04-native-picker.png) | The 611 × 473 system `IFileOpenDialog` displays its navigation pane, filename field and Open and Cancel buttons. The frame precedes selecting the synthetic `Agenda.txt` fixture. Windows UI Automation verifies the writable filename field and the Open button. |
+| [05 Stage Changes review](x86_64-pc-windows-msvc/05-stage-changes-review.png) | The 385 × 284 native TaskDialog shows the archive folder, Agenda metadata, and both buttons. The capture verifies the original owner and invokes the native Stage Changes button. |
+| [06 After Stage Changes](x86_64-pc-windows-msvc/06-staged.png) | Agenda appears alongside the five original root rows with a staged marker. The harness verifies that Save is available, the staged source matches the exact selected fixture path, and both the ZIP and the input retain their original bytes. |
+
+Reproduce scenes 52–54 with `cargo xtask gui-capture --target
+x86_64-pc-windows-msvc` in an interactive Windows desktop session. The
+driver creates the ZIP and Agenda fixture, then exercises the native file
+picker, review, and staging callback. [#230](https://github.com/stokaro/arcforge/issues/230)
