@@ -108,6 +108,7 @@ pub fn reveal(path: &std::path::Path) -> Result<(), String> {
 /// Intent from an actual AppKit menu, toolbar control, or search field.
 #[derive(Clone, Debug, Eq, PartialEq)]
 pub enum Command {
+    NewArchive,
     OpenArchive,
     OpenByPath,
     OpenSettings,

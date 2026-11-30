@@ -207,7 +207,8 @@ fn a_native_add_review_leaves_the_regular_archive_background_in_both_appearances
     );
     let size = egui::vec2(840.0, 560.0);
     for (frame, appearance, dark) in [(0, Appearance::Light, false), (1, Appearance::Dark, true)] {
-        workspace.show_appearance(appearance, &context);
+        workspace.appearance = appearance;
+        crate::appearance::apply(&context, appearance);
         let output = native_workspace_frame(&context, &mut workspace, size, frame, vec![]);
         let below_list = egui::pos2(size.x * 0.66, size.y * 0.70);
         let painted = output.shapes.iter().any(|shape| {

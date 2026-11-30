@@ -16,7 +16,7 @@ fn asked(workspace: &ArchiveWorkspace) -> Option<(Transition, Prompt)> {
 
 static NEXT_FIXTURE: AtomicU64 = AtomicU64::new(1);
 
-fn finish_job(workspace: &mut ArchiveWorkspace) {
+pub(super) fn finish_job(workspace: &mut ArchiveWorkspace) {
     let deadline = std::time::Instant::now() + std::time::Duration::from_secs(10);
     while workspace.current.is_some() {
         workspace.poll();
@@ -2546,13 +2546,16 @@ fn extraction_progress_is_ticket_bound_and_preflight_failure_retains_selection()
             generation: 2,
             request: 1,
         },
-        progress: progress.clone(),
+        progress: jobs::JobProgress::Extraction(progress.clone()),
     });
     assert!(matches!(
         workspace.extraction.state,
         ExtractionState::Running { progress: None, .. }
     ));
-    workspace.apply_progress(ProgressReply { ticket, progress });
+    workspace.apply_progress(ProgressReply {
+        ticket,
+        progress: jobs::JobProgress::Extraction(progress),
+    });
     assert!(matches!(
         workspace.extraction.state,
         ExtractionState::Running {

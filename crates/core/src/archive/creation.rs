@@ -80,6 +80,16 @@ pub struct CreatedArchive {
     pub snapshot: ArchiveSnapshot,
 }
 
+/// Check a confirmed input plan and its options before choosing an output.
+pub fn check_creation_options(
+    inputs: &NewArchiveInputs,
+    options: &CreateOptions,
+    limits: &StreamLimits,
+    cancel: &CancellationToken,
+) -> Result<(), ArchiveError> {
+    super::provider::check_zip_creation(inputs, options, limits, cancel)
+}
+
 /// Check the plan, options, budgets, and the currently selected filename.
 /// The writer repeats these checks and revalidates each disk input.
 pub fn check_creation(
@@ -89,7 +99,7 @@ pub fn check_creation(
     limits: &StreamLimits,
     cancel: &CancellationToken,
 ) -> Result<(), ArchiveError> {
-    super::provider::check_zip_creation(inputs, options, limits, cancel)?;
+    check_creation_options(inputs, options, limits, cancel)?;
     super::provider::new_zip_destination(destination)?;
     Ok(())
 }

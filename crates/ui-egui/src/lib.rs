@@ -16,6 +16,7 @@ mod lifecycle;
 mod listing;
 mod moving;
 mod native_path;
+mod new_archive;
 mod new_folder;
 mod open_failure;
 mod open_file;
@@ -94,6 +95,7 @@ impl Wake for PickerRepaint {
 /// Commands shared by a native menu/toolbar and the portable workspace.
 #[derive(Clone, Debug, Eq, PartialEq)]
 pub enum WorkspaceCommand {
+    NewArchive,
     OpenArchive,
     OpenByPath,
     OpenSettings,
@@ -221,6 +223,10 @@ enum ExtractionScope {
 enum NativePickerPurpose {
     OpenArchive,
     Add(add_inputs::AddTarget),
+    CreateSources {
+        folders: bool,
+    },
+    CreateDestination,
     /// macOS Open With > Other…: an application to open the entry with.
     Application(EntryId),
     SaveAs,
@@ -421,6 +427,7 @@ pub struct ArchiveWorkspace {
     /// The shell's own alert dialog, used instead of rfd's when set.
     native_alerts: Option<lifecycle::NativeAlertPresenter>,
     add_review: Option<add_inputs::AddReview>,
+    new_archive: Option<new_archive::NewArchive>,
     native_input_review: Option<lifecycle::NativeAlertPresenter>,
     /// The alert about a file that did not open (#150).
     open_failure: Option<open_failure::Pending>,
@@ -581,6 +588,7 @@ impl ArchiveWorkspace {
             native_toolbar_attached: false,
             native_alerts: None,
             add_review: None,
+            new_archive: None,
             native_input_review: None,
             open_failure: None,
             testing: testing::TestState::default(),
@@ -726,6 +734,10 @@ impl ArchiveWorkspace {
                 || (self.current.is_some()
                     && !self.native_picker_pending()
                     && self.saving != Some(true)
+                    && !self
+                        .new_archive
+                        .as_ref()
+                        .is_some_and(|creation| creation.cancel_requested)
                     && self.opening_file != Some(true)
                     && self.testing.running != Some(true)
                     && !matches!(
@@ -907,6 +919,9 @@ impl ArchiveWorkspace {
             }
         }
         match command {
+            WorkspaceCommand::NewArchive if self.workspace_idle() => {
+                self.request_transition(Transition::NewArchive, context);
+            }
             WorkspaceCommand::OpenArchive => self.request_open_archive(),
             WorkspaceCommand::OpenByPath if self.toolbar_state().can_open => {
                 self.show_open_path = true
@@ -1088,6 +1103,7 @@ impl ArchiveWorkspace {
         self.service_open_failure_alert(parent, context);
         self.service_test_alert(parent, context);
         self.service_add_alert(parent, context);
+        self.service_creation_alert(parent, context);
         self.present_native_picker(parent, context);
         if self.open_with_chooser.is_some() {
             let window = parent.window_handle().ok().map(|handle| handle.as_raw());
@@ -1118,6 +1134,13 @@ impl ArchiveWorkspace {
                 if purpose == NativePickerPurpose::ExportListing {
                     self.listing = listing::ListingExportState::default();
                 }
+                if matches!(
+                    purpose,
+                    NativePickerPurpose::CreateSources { .. }
+                        | NativePickerPurpose::CreateDestination
+                ) {
+                    self.cancel_new_archive();
+                }
                 return;
             }
             if let Err(error) = parent
@@ -1127,6 +1150,13 @@ impl ArchiveWorkspace {
             {
                 if purpose == NativePickerPurpose::ExportListing {
                     self.listing = listing::ListingExportState::default();
+                }
+                if matches!(
+                    purpose,
+                    NativePickerPurpose::CreateSources { .. }
+                        | NativePickerPurpose::CreateDestination
+                ) {
+                    self.cancel_new_archive();
                 }
                 self.error = Some(escape_display(&format!(
                     "Could not open the file chooser: {error}"
@@ -1148,6 +1178,13 @@ impl ArchiveWorkspace {
                     .set_parent(parent)
                     .set_title(match purpose {
                         NativePickerPurpose::OpenArchive => "Open archive".to_owned(),
+                        NativePickerPurpose::CreateSources { folders: false } => {
+                            "Choose Files for New Archive".into()
+                        }
+                        NativePickerPurpose::CreateSources { folders: true } => {
+                            "Choose Folders for New Archive".into()
+                        }
+                        NativePickerPurpose::CreateDestination => "Create ZIP Archive".into(),
                         NativePickerPurpose::Add(ref target) => {
                             match (target.mode, target.folder_picker) {
                                 (UpdateMode::AddReplace, false) => "Add Files",
@@ -1198,18 +1235,40 @@ impl ArchiveWorkspace {
             // Calling pick_file here creates the macOS sheet on the main thread.
             // Windows/Linux native backends perform their blocking work internally.
             let future: Pin<Box<dyn Future<Output = Option<Vec<PathBuf>>> + Send>> = if matches!(&purpose, NativePickerPurpose::Add(target) if !target.folder_picker)
-            {
+                || matches!(
+                    purpose,
+                    NativePickerPurpose::CreateSources { folders: false }
+                ) {
                 let chosen = dialog.pick_files();
                 Box::pin(async move {
                     chosen
                         .await
                         .map(|files| files.into_iter().map(PathBuf::from).collect())
                 })
+            } else if matches!(
+                purpose,
+                NativePickerPurpose::CreateSources { folders: true }
+            ) {
+                let chosen = dialog.pick_folders();
+                Box::pin(async move {
+                    chosen
+                        .await
+                        .map(|folders| folders.into_iter().map(PathBuf::from).collect())
+                })
             } else {
                 let chosen: Pin<Box<dyn Future<Output = Option<rfd::FileHandle>> + Send>> =
                     match &purpose {
                         NativePickerPurpose::OpenArchive => Box::pin(dialog.pick_file()),
                         NativePickerPurpose::Add(_) => Box::pin(dialog.pick_folder()),
+                        NativePickerPurpose::CreateSources { .. } => {
+                            unreachable!("multi-selection above")
+                        }
+                        NativePickerPurpose::CreateDestination => Box::pin(
+                            dialog
+                                .add_filter("ZIP archive", &["zip"])
+                                .set_file_name("Untitled.zip")
+                                .save_file(),
+                        ),
                         // Finder's Other… panel lists applications in
                         // /Applications; an app bundle is picked as a file.
                         NativePickerPurpose::Application(_) => {
@@ -1311,9 +1370,16 @@ impl ArchiveWorkspace {
                     }
                     return;
                 }
+                if matches!(purpose, NativePickerPurpose::CreateSources { .. }) {
+                    self.creation_sources_picked(paths);
+                    return;
+                }
                 let path = paths.and_then(|paths| paths.into_iter().next());
                 match (purpose, path) {
                     (NativePickerPurpose::OpenArchive, Some(path)) => self.open(path, context),
+                    (NativePickerPurpose::CreateDestination, path) => {
+                        self.creation_destination_picked(path, context)
+                    }
                     (NativePickerPurpose::Application(entry), Some(path)) => {
                         self.open_with_picked(entry, &path, context)
                     }
@@ -1330,7 +1396,11 @@ impl ArchiveWorkspace {
                     }
                     (NativePickerPurpose::MoveFolder, Some(path)) => self.move_into(path, context),
                     (NativePickerPurpose::MoveAs, Some(path)) => self.move_as(path, context),
-                    (_, None) | (NativePickerPurpose::Add(_), Some(_)) => {}
+                    (_, None)
+                    | (
+                        NativePickerPurpose::Add(_) | NativePickerPurpose::CreateSources { .. },
+                        Some(_),
+                    ) => {}
                 }
             }
         }
@@ -1501,6 +1571,11 @@ impl ArchiveWorkspace {
                     (command_shift, egui::Key::N, WorkspaceCommand::NewFolder),
                     (
                         egui::Modifiers::COMMAND,
+                        egui::Key::N,
+                        WorkspaceCommand::NewArchive,
+                    ),
+                    (
+                        egui::Modifiers::COMMAND,
                         egui::Key::D,
                         WorkspaceCommand::AddFiles(UpdateMode::AddReplace),
                     ),
@@ -1591,6 +1666,9 @@ impl ArchiveWorkspace {
                 if self.saving.take().is_some() {
                     self.status = "Save worker stopped. Check the requested filename; your changes are still staged.".into();
                 }
+                if self.new_archive.take().is_some() {
+                    self.status = "Creation worker stopped. Check the chosen destination.".into();
+                }
                 if self.exporting_listing.take().is_some() {
                     self.status = "Listing worker stopped; check the requested destination.".into();
                 }
@@ -1631,6 +1709,10 @@ impl ArchiveWorkspace {
             return;
         }
         let extracting = self.extraction_active();
+        let creating = self
+            .new_archive
+            .as_ref()
+            .is_some_and(new_archive::NewArchive::writing);
         let saving = self.saving.take().is_some();
         let opening_file = self.opening_file.take().is_some();
         let exporting_listing = self.exporting_listing.take().is_some();
@@ -1653,6 +1735,16 @@ impl ArchiveWorkspace {
         self.current = None;
         self.blocks_selection = false;
         match reply.result {
+            Ok(Completed::CreationPlanned(inputs, summary)) => {
+                self.creation_plan_ready(inputs, summary)
+            }
+            Ok(Completed::CreationChecked) => self.creation_checked(),
+            Ok(Completed::Created {
+                report,
+                path,
+                mode,
+                view,
+            }) => self.creation_finished(report, &path, mode, view),
             Ok(Completed::Filenames(completed)) => self.apply_filename_completion(completed),
             Ok(Completed::InputsPlanned {
                 plan,
@@ -1903,6 +1995,27 @@ impl ArchiveWorkspace {
                     self.error = Some(native_path::archive_error(&error));
                 }
             }
+            Err(ArchiveError::Cancelled) if creating => self.cancel_new_archive(),
+            Err(error)
+                if creating
+                    || self
+                        .new_archive
+                        .as_ref()
+                        .is_some_and(new_archive::NewArchive::checking) =>
+            {
+                self.review_creation_problem(&error)
+            }
+            Err(error)
+                if self
+                    .new_archive
+                    .as_ref()
+                    .is_some_and(new_archive::NewArchive::planning) =>
+            {
+                self.cancel_new_archive();
+                self.status = "The archive inputs could not be checked.".into();
+                self.error =
+                    (error != ArchiveError::Cancelled).then(|| native_path::archive_error(&error));
+            }
             Err(error) => {
                 if matches!(error, ArchiveError::SourceChanged) {
                     self.source_changed = true;
@@ -2047,7 +2160,11 @@ impl ArchiveWorkspace {
     }
 
     fn open(&mut self, path: PathBuf, context: &egui::Context) {
-        if self.edit_pending || self.transition.is_some() || self.reject_during_file_job() {
+        if self.edit_pending
+            || self.transition.is_some()
+            || self.reject_during_file_job()
+            || self.new_archive.is_some()
+        {
             return;
         }
         self.request_transition(Transition::Open(path), context);
@@ -2108,7 +2225,11 @@ impl ArchiveWorkspace {
     }
 
     fn close(&mut self, context: &egui::Context) {
-        if self.edit_pending || self.transition.is_some() || self.reject_during_file_job() {
+        if self.edit_pending
+            || self.transition.is_some()
+            || self.reject_during_file_job()
+            || self.new_archive.is_some()
+        {
             return;
         }
         self.request_transition(Transition::CloseArchive, context);
@@ -2155,6 +2276,7 @@ impl ArchiveWorkspace {
         if let Some(worker) = &mut self.worker {
             worker.cancel();
         }
+        self.new_archive = None;
         if self.listing.preparing || self.listing.prepared.is_some() {
             self.listing = listing::ListingExportState::default();
             if self.native_picker_request == Some(NativePickerPurpose::ExportListing) {
@@ -2212,6 +2334,16 @@ impl ArchiveWorkspace {
             }
             *requested = true;
             self.status = "Cancellation requested; waiting for the save result…".into();
+            return;
+        }
+        if let Some(creation) = &mut self.new_archive
+            && creation.writing()
+        {
+            if let Some(worker) = &mut self.worker {
+                worker.cancel();
+            }
+            creation.cancel_requested = true;
+            self.status = "Cancellation requested; waiting for the creation result…".into();
             return;
         }
         if let ExtractionState::Running {
@@ -2477,6 +2609,10 @@ impl ArchiveWorkspace {
     fn file_job_active(&self) -> bool {
         self.extraction_active()
             || self.saving.is_some()
+            || self
+                .new_archive
+                .as_ref()
+                .is_some_and(new_archive::NewArchive::writing)
             || self.opening_file.is_some()
             || self.exporting_listing.is_some()
             || self.filename_review.applying
@@ -2499,6 +2635,7 @@ impl ArchiveWorkspace {
             && !self.listing.preparing
             && !self.filename_review.open
             && self.add_review.is_none()
+            && self.new_archive.is_none()
             && !self.filename_review.preparing
             && !self.filename_review.check_placement
     }
@@ -2513,6 +2650,13 @@ impl ArchiveWorkspace {
             true
         } else if self.saving.is_some() {
             self.error = Some("Wait for the save result, or request cancellation.".into());
+            true
+        } else if self
+            .new_archive
+            .as_ref()
+            .is_some_and(new_archive::NewArchive::writing)
+        {
+            self.error = Some("Wait for the creation result, or request cancellation.".into());
             true
         } else if self.exporting_listing.is_some() {
             self.error = Some("Wait for the listing result, or request cancellation.".into());
@@ -2823,11 +2967,18 @@ impl ArchiveWorkspace {
         if self.current != Some(reply.ticket) {
             return;
         }
+        let sample = match reply.progress {
+            jobs::JobProgress::Creation(sample) => {
+                self.show_creation_progress(sample);
+                return;
+            }
+            jobs::JobProgress::Extraction(sample) => sample,
+        };
         if self.testing.running.is_some() {
             self.show_test_progress(arcforge_core::archive::TestProgress {
-                entries_done: reply.progress.completed_entries as usize,
-                entries_total: reply.progress.total_entries as usize,
-                bytes_done: reply.progress.bytes_written,
+                entries_done: sample.completed_entries as usize,
+                entries_total: sample.total_entries as usize,
+                bytes_done: sample.bytes_written,
             });
             return;
         }
@@ -2837,14 +2988,14 @@ impl ArchiveWorkspace {
         } = &mut self.extraction.state
         {
             if !*cancel_requested {
-                self.status = match reply.progress.phase {
+                self.status = match sample.phase {
                     ExtractionPhase::Checking => "Checking extraction names and destination…",
                     ExtractionPhase::Extracting => "Extracting entries…",
                     ExtractionPhase::Finalizing => "Verifying extraction output…",
                 }
                 .into();
             }
-            *progress = Some(reply.progress);
+            *progress = Some(sample);
         }
     }
 
@@ -3157,8 +3308,12 @@ impl ArchiveWorkspace {
                 ui.spinner();
                 ui.add_space(12.0);
                 ui.label(
-                    egui::RichText::new("Opening archive…")
-                        .font(typography::semibold(METRICS.title)),
+                    egui::RichText::new(if self.new_archive.is_some() {
+                        &self.status
+                    } else {
+                        "Opening archive…"
+                    })
+                    .font(typography::semibold(METRICS.title)),
                 );
                 return;
             }
@@ -3204,12 +3359,19 @@ impl ArchiveWorkspace {
             ui.add_space(16.0);
             if ui
                 .add_enabled(
-                    !self.native_picker_pending(),
+                    self.workspace_idle(),
                     egui::Button::new("Open archive…").min_size(egui::vec2(150.0, 32.0)),
                 )
                 .clicked()
             {
                 self.request_open_archive();
+            }
+            if !self.native_toolbar_attached
+                && ui
+                    .add_enabled(self.workspace_idle(), egui::Button::new("New Archive…"))
+                    .clicked()
+            {
+                self.dispatch_command(WorkspaceCommand::NewArchive, ui.ctx());
             }
         });
     }

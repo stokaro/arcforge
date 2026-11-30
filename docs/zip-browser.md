@@ -194,6 +194,16 @@ Codes 5 to 9 are given only when the archive does not open; a file that cannot b
 
 ### Creating an archive
 
+Choose **File > New Archive** on macOS, or press **Ctrl+N** on Windows or
+Linux. You can select files and folders in separate passes and review the
+relative names and any skipped inputs before creating one ZIP. Review without
+selecting inputs to create an empty archive. The review offers Store or Deflate,
+Deflate levels 1 through 9, and automatic ZIP64 or classic ZIP. ArcForge checks
+the selected settings before opening the native Save panel. Choose an unused
+filename. A rejected destination returns to the same review. The existing
+document stays open until ArcForge publishes the verified new archive, which
+opens with a clean edit history.
+
 ```sh
 arcforge-cli create --output project.zip --dry-run --json -- notes.txt project
 arcforge-cli create --output project.zip --compression deflate --level 6 -- notes.txt project
@@ -362,7 +372,12 @@ To move files and folders into another folder, drag them onto a folder row, onto
 
 **New Folder** stages an empty folder inside the selected folder, or in the open folder when no single folder is selected. It is on the toolbar, in the File menu with Shift-Command-N on macOS, and in the archive menu with Ctrl+Shift+N on Windows and Linux. The new row is selected with its name editor open. The default name is the platform file manager's: "untitled folder" on macOS, "New folder" on Windows and "Untitled Folder" on Linux, numbered when it is taken. Return or Enter applies a typed name; Escape keeps the default. Creating and naming are separate Undo steps. Files can be moved into a new folder, a new folder follows a move or rename of its parent, and deleting the parent removes it in the same step. The name must be portable and must not match an existing file or folder in any case or Unicode form. The next save writes each new folder as an explicit directory record: Stored, empty, a UTF-8 name, Unix mode 0755, the save time in the system time zone in the MS-DOS date fields (which ZIP readers take as local time; UTC when the zone cannot be determined), and the UTC time in an extended timestamp, left out after January 2038 because many readers treat it as a signed 32-bit count. The save checks each folder path again, so a move or rename cannot stage a path that New Folder would refuse. Extraction before the save does not create staged empty folders. The CLI takes `--name NAME`, an optional `--parent FOLDER` (default: the archive root) and `--output ZIP` or `--in-place`.
 
-**Adding files from disk** is available through the CLI `update` command; the desktop Add command follows in #33. It takes the archive, then one or more files and folders, an optional `--to FOLDER` (created if missing; `/` or nothing is the root) and `--mode`. `add`, the default, adds new items and replaces files the archive already has. `update` adds new items but replaces only files whose archive copy is older. `freshen` only replaces older copies and adds nothing. `sync` takes one folder and makes `--to FOLDER` match it: it adds new items, replaces every file whose size or time differs, and deletes items the disk folder does not have, only inside that folder, and only where the folder that would hold them on disk was read. A `--to` folder that does not exist is created only when something goes into it. `--dry-run` prints the plan, one line per item with what will happen and why, and changes nothing. A folder is added with its contents. A folder that already exists is merged, and the items inside it are planned one by one. The input budget also bounds directory enumeration. The scan stops at the first child beyond the remaining budget or when canceled, before returning a plan.
+**Adding files from disk** uses the native picker and review dialog on the
+desktop. The review lists the proposed changes and any skips. The archive
+outline remains visible underneath. **Stage Changes** makes one undoable edit,
+and **Save** commits it to the archive.
+
+The CLI `update` command takes the archive, then one or more files and folders, an optional `--to FOLDER` (created if missing; `/` or nothing is the root) and `--mode`. `add`, the default, adds new items and replaces files the archive already has. `update` adds new items but replaces only files whose archive copy is older. `freshen` only replaces older copies and adds nothing. `sync` takes one folder and makes `--to FOLDER` match it: it adds new items, replaces every file whose size or time differs, and deletes items the disk folder does not have, only inside that folder, and only where the folder that would hold them on disk was read. A `--to` folder that does not exist is created only when something goes into it. `--dry-run` prints the plan, one line per item with what will happen and why, and changes nothing. A folder is added with its contents. A folder that already exists is merged, and the items inside it are planned one by one. The input budget also bounds directory enumeration. The scan stops at the first child beyond the remaining budget or when canceled, before returning a plan.
 
 Names come from the disk names in Unicode NFC and follow the portable path rules of New Folder. A disk name that differs from an archive item only in Unicode form matches it and keeps the archive's spelling; one that differs in case is skipped, so the archive never holds two items that differ only in case. Symbolic links are not followed or stored, devices, pipes and sockets are skipped, and a macOS package is added as a folder with its contents. Inputs that cannot be added as asked are problems: a missing or unreadable path, a name that is not Unicode or not portable, a file where the archive has a folder or the other way round, two inputs with one archive name, a file above the size limit, and an archive copy that is encrypted, a link, has several entries with that name or a name that needs a reading decision. Problems stop the save before anything is written; `--skip-problems` saves the other changes. Links, special files and Freshen's new files are skipped without stopping it.
 

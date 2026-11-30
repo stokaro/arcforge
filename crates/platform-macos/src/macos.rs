@@ -184,6 +184,7 @@ enum Action {
     FreshenFiles,
     FreshenFolder,
     SynchronizeFolder,
+    NewArchive,
 }
 
 impl Action {
@@ -256,6 +257,7 @@ impl Action {
             64 => Self::FreshenFiles,
             65 => Self::FreshenFolder,
             66 => Self::SynchronizeFolder,
+            67 => Self::NewArchive,
             _ => return None,
         })
     }
@@ -263,7 +265,7 @@ impl Action {
     fn enabled(self, state: &State) -> bool {
         match self {
             Self::Unavailable => false,
-            Self::Open | Self::OpenByPath | Self::Settings => state.can_open,
+            Self::NewArchive | Self::Open | Self::OpenByPath | Self::Settings => state.can_open,
             Self::Close => state.can_close,
             Self::ExtractAll => state.can_extract_all,
             Self::ExtractSelected => state.can_extract_selected,
@@ -335,6 +337,7 @@ impl Action {
 
     fn command(self) -> Option<Command> {
         Some(match self {
+            Self::NewArchive => Command::NewArchive,
             Self::Open => Command::OpenArchive,
             Self::OpenByPath => Command::OpenByPath,
             Self::Settings => Command::OpenSettings,
@@ -1016,6 +1019,7 @@ fn build_menus(target: &ShellTarget) -> (Retained<NSMenu>, Retained<NSMenu>, Ret
     add_submenu(&main, "ArcForge", &application, mtm);
 
     let file = new_menu(mtm, "File");
+    target.add_menu_item(&file, "New Archive…", "n", Action::NewArchive);
     target.add_menu_item(&file, "Open…", "o", Action::Open);
     target.add_menu_item(&file, "Open by Path…", "", Action::OpenByPath);
     target.add_menu_item(&file, "Close Archive", "w", Action::Close);

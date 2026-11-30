@@ -696,6 +696,14 @@ impl ArchiveWorkspace {
             shortcut(command_shift(), egui::Key::N, true),
             MenuCommand::Workspace(WorkspaceCommand::NewFolder),
         )];
+        if cfg!(not(target_os = "macos")) {
+            entries.push(item(
+                "New Archive…",
+                state.can_open,
+                shortcut(COMMAND, egui::Key::N, true),
+                MenuCommand::Workspace(WorkspaceCommand::NewArchive),
+            ));
+        }
         if self.can_add() {
             entries.extend(add_entries());
         }

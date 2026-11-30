@@ -209,6 +209,7 @@ pub fn answer_from_callback(
 /// What the user asked to do with the current document.
 #[derive(Clone, Debug, Eq, PartialEq)]
 pub(super) enum Transition {
+    NewArchive,
     Open(PathBuf),
     CloseArchive,
     CloseWindow,
@@ -236,6 +237,7 @@ impl Transition {
     /// What ArcForge did instead of the transition, for status messages.
     fn kept(&self) -> &'static str {
         match self {
+            Self::NewArchive => "kept the archive open",
             Self::Open(_) => "did not open the other archive",
             Self::CloseArchive | Self::Revert => "kept the archive open",
             Self::CloseWindow => "kept the window open",
@@ -523,6 +525,7 @@ impl ArchiveWorkspace {
 
     fn run_transition(&mut self, transition: Transition, context: &egui::Context) {
         match transition {
+            Transition::NewArchive => self.begin_new_archive(),
             Transition::Open(path) => self.open_document(path, context),
             Transition::CloseArchive => self.close_document(),
             Transition::CloseWindow => {

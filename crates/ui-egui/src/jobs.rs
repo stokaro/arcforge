@@ -7,15 +7,17 @@ use std::sync::{Arc, Mutex};
 
 use arcforge_core::archive::{
     ArchiveCapability, ArchiveEntry, ArchiveError, ArchiveLimits, ArchiveProperties,
-    ArchiveSnapshot, CancellationToken, EditReport, EntryId, EntryPreview, ExtractionLimits,
-    ExtractionOptions, ExtractionPhase, ExtractionPreview, ExtractionProgress, ExtractionReport,
-    ExtractionSelection, FilenamePolicy, InputLimits, InputPlan, InputRequest, IntegrityMode,
-    ListingFormat, ListingLimits, ListingReport, ListingRequest, ModifiedTime, NameProvenance,
-    NameResolution, NameState, NewFolders, PlanSummary, RenameTarget, SaveTarget, StagedFiles,
-    StreamLimits, archive_properties, check_staged_files, export_listing, extract_archive_with,
-    open_archive, plan_copy, plan_inputs, plan_move, plan_new_folder, plan_rename_with_edits,
-    preview_entry, preview_extraction, project_names, reinterpret, revalidate_archive,
-    save_archive, test_archive, test_limits, validate_archive_comment,
+    ArchiveSnapshot, CancellationToken, CreateOptions, CreateProgress, CreateReport, EditReport,
+    EntryId, EntryPreview, ExtractionLimits, ExtractionOptions, ExtractionPhase, ExtractionPreview,
+    ExtractionProgress, ExtractionReport, ExtractionSelection, FilenamePolicy, InputLimits,
+    InputPlan, InputRequest, IntegrityMode, ListingFormat, ListingLimits, ListingReport,
+    ListingRequest, ModifiedTime, NameProvenance, NameResolution, NameState, NewArchiveInputs,
+    NewFolders, PlanSummary, RenameTarget, SaveTarget, StagedFiles, StreamLimits,
+    archive_properties, check_creation_options, check_staged_files, create_archive, export_listing,
+    extract_archive_with, open_archive, plan_copy, plan_inputs, plan_move, plan_new_archive_inputs,
+    plan_new_folder, plan_rename_with_edits, preview_entry, preview_extraction, project_names,
+    reinterpret, revalidate_archive, save_archive, test_archive, test_limits,
+    validate_archive_comment,
 };
 
 use super::RowKey;
@@ -847,6 +849,17 @@ pub(super) enum SaveDestination {
 }
 
 pub(super) enum Task {
+    PlanCreation(Vec<PathBuf>),
+    CheckCreation {
+        inputs: Arc<NewArchiveInputs>,
+        options: CreateOptions,
+    },
+    Create {
+        inputs: Arc<NewArchiveInputs>,
+        destination: PathBuf,
+        options: CreateOptions,
+        mode: ViewMode,
+    },
     Filenames(super::filename_review::FilenameTask),
     PlanInputs {
         document: Arc<PreparedDocument>,
@@ -957,6 +970,14 @@ pub(super) enum OpenAs {
 }
 
 pub(super) enum Completed {
+    CreationPlanned(NewArchiveInputs, PlanSummary),
+    CreationChecked,
+    Created {
+        report: CreateReport,
+        path: PathBuf,
+        mode: ViewMode,
+        view: Result<(Arc<PreparedDocument>, Vec<ViewRow>), ArchiveError>,
+    },
     /// The file did not open; why, found from its content.
     OpenFailed(Box<super::open_failure::OpenFailed>),
     Filenames(super::filename_review::FilenameCompleted),
@@ -1017,7 +1038,12 @@ pub(super) struct Reply {
 
 pub(super) struct ProgressReply {
     pub ticket: Ticket,
-    pub progress: ExtractionProgress,
+    pub progress: JobProgress,
+}
+
+pub(super) enum JobProgress {
+    Extraction(ExtractionProgress),
+    Creation(CreateProgress),
 }
 
 pub(super) struct Worker {
@@ -1103,6 +1129,7 @@ impl Worker {
             Task::Extract { .. }
                 | Task::PreviewExtraction { .. }
                 | Task::Save { .. }
+                | Task::Create { .. }
                 | Task::OpenFile { .. }
                 | Task::Test { .. }
         ) || matches!(
@@ -1179,11 +1206,49 @@ impl Drop for Worker {
 
 fn execute(
     request: &Request,
-    progress: &mut dyn FnMut(ExtractionProgress),
+    progress: &mut dyn FnMut(JobProgress),
 ) -> Result<Completed, ArchiveError> {
     check_cancel(&request.cancel)?;
     let limits = ArchiveLimits::default();
     let result = match &request.task {
+        Task::PlanCreation(sources) => plan_new_archive_inputs(
+            sources,
+            &InputLimits::from(&StreamLimits::default()),
+            &request.cancel,
+        )
+        .map(|inputs| {
+            let summary = inputs.preview().summary();
+            Completed::CreationPlanned(inputs, summary)
+        }),
+        Task::CheckCreation { inputs, options } => {
+            check_creation_options(inputs, options, &StreamLimits::default(), &request.cancel)?;
+            Ok(Completed::CreationChecked)
+        }
+        Task::Create {
+            inputs,
+            destination,
+            options,
+            mode,
+        } => {
+            let created = create_archive(
+                inputs,
+                destination,
+                options,
+                &StreamLimits::default(),
+                &request.cancel,
+                &mut |sample| progress(JobProgress::Creation(sample)),
+            )?;
+            let path = created.snapshot.path().to_path_buf();
+            // A published archive stays published even if a late cancel
+            // arrives while preparing its first view.
+            let view = prepare_clean_view(created.snapshot, *mode);
+            return Ok(Completed::Created {
+                report: created.report,
+                path,
+                mode: *mode,
+                view,
+            });
+        }
         Task::Filenames(task) => return task.execute(&request.cancel).map(Completed::Filenames),
         Task::ListingDetails {
             document,
@@ -1588,12 +1653,7 @@ fn execute(
             // Publication won the race against any late cancel. Always report
             // the committed copy, even if preparing its display should fail.
             let path = saved.snapshot.path().to_path_buf();
-            let view = (|| {
-                let cancel = CancellationToken::new();
-                let updated = Arc::new(PreparedDocument::new(saved.snapshot, &cancel)?);
-                let rows = updated.view_rows("", None, *mode, &BTreeSet::new(), &cancel)?;
-                Ok((updated, rows))
-            })();
+            let view = prepare_clean_view(saved.snapshot, *mode);
             return Ok(Completed::Saved {
                 report: saved.report,
                 path,
@@ -1616,7 +1676,7 @@ fn execute(
                 options,
                 &ExtractionLimits::default(),
                 &request.cancel,
-                progress,
+                &mut |sample| progress(JobProgress::Extraction(sample)),
             )
             .map(Completed::Extraction);
         }
@@ -1634,14 +1694,14 @@ fn execute(
                 &mut |step| {
                     // The progress channel carries extraction progress; a
                     // test fills in its counts.
-                    progress(ExtractionProgress {
+                    progress(JobProgress::Extraction(ExtractionProgress {
                         phase: ExtractionPhase::Extracting,
                         completed_entries: step.entries_done as u64,
                         total_entries: step.entries_total as u64,
                         bytes_written: step.bytes_done,
                         total_bytes,
                         current_entry: None,
-                    });
+                    }));
                 },
             )
             .map(|report| Completed::Tested(Box::new(report)));
@@ -1667,6 +1727,16 @@ fn execute(
     }?;
     check_cancel(&request.cancel)?;
     Ok(result)
+}
+
+fn prepare_clean_view(
+    snapshot: ArchiveSnapshot,
+    mode: ViewMode,
+) -> Result<(Arc<PreparedDocument>, Vec<ViewRow>), ArchiveError> {
+    let cancel = CancellationToken::new();
+    let document = Arc::new(PreparedDocument::new(snapshot, &cancel)?);
+    let rows = document.view_rows("", None, mode, &BTreeSet::new(), &cancel)?;
+    Ok((document, rows))
 }
 
 /// The entries an extraction reads: selected folders expanded to their

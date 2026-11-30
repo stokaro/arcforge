@@ -919,7 +919,13 @@ impl ArchiveWorkspace {
     pub(super) fn hold_window_close(&mut self) -> bool {
         // A decision, or the save it chose, is pending. Repeated close events
         // and Quit wait for it instead of asking again or cancelling the save.
-        if self.transition.is_some() || self.add_confirmation_open() {
+        if self.transition.is_some()
+            || self.add_confirmation_open()
+            || self
+                .new_archive
+                .as_ref()
+                .is_some_and(super::new_archive::NewArchive::alert_open)
+        {
             return true;
         }
         self.cancel_add_review();
@@ -930,6 +936,9 @@ impl ArchiveWorkspace {
         }
         if self.native_picker_pending() {
             return true;
+        }
+        if self.new_archive.is_some() {
+            self.cancel_worker();
         }
         if self.edit_pending {
             self.cancel();
