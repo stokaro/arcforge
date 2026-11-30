@@ -117,6 +117,13 @@ The measurements after the choice are in the
 At a native macOS backing scale of 2x, both appearances use gamma 0.2.
 The workspace chooses the curve again when the window moves between display
 scales. ArcForge's UI zoom uses the curve for the window's native backing scale.
+On macOS 27.2.1, the native 2x comparison at `dc250ea` measured these values
+from the ArcForge client and the AppKit list's own content view.
+
+| Appearance | Cap height, ArcForge / AppKit (px) | Stem edge, ArcForge / AppKit (px) | Stem strength, ArcForge / AppKit |
+| --- | ---: | ---: | ---: |
+| Light | 18.00 / 18.80 | 0.00 / 0.00 | 1.00 / 1.00 |
+| Dark | 18.00 / 18.97 | 0.00 / 0.00 | 1.00 / 1.00 |
 
 `cargo xtask type-capture` compares the list text with an AppKit, Win32 or
 GTK 4 list on the same display and fails when the cap height, the width of a
