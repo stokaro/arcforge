@@ -1,4 +1,6 @@
-use egui::{AsIdSalt, Frame, Panel, Ui, UiBuilder};
+use egui::{AsIdSalt, Frame, Panel, PanelState, Ui, UiBuilder};
+
+const MIN_ARCHIVE_WIDTH: f32 = 280.0;
 
 #[derive(Clone, Copy)]
 pub(super) enum SidePane {
@@ -40,14 +42,20 @@ impl SidePane {
         } else {
             initial
         };
-        width.clamp(minimum.min(maximum), maximum)
+        width.clamp(minimum, maximum)
     }
 
     fn widths(self, workspace_width: f32) -> (f32, f32, f32) {
-        match self {
-            Self::Favorites => (workspace_width * 0.18, 160.0, workspace_width * 0.30),
-            Self::Inspector => (workspace_width * 0.33, 280.0, workspace_width * 0.50),
-        }
+        let (initial, minimum, share) = match self {
+            Self::Favorites => (0.18, 160.0_f32, 0.30),
+            Self::Inspector => (0.33, 280.0_f32, 0.50),
+        };
+        // Both resize handles share the workspace width. Keep their shares
+        // independent of the slide fractions so a reversal keeps its width.
+        let archive_width = MIN_ARCHIVE_WIDTH.min(workspace_width * (2.0 / 3.0));
+        let pane_budget = (workspace_width - archive_width).min(workspace_width * 0.80);
+        let maximum = pane_budget * (share / 0.80);
+        (initial * workspace_width, minimum.min(maximum), maximum)
     }
 
     pub(super) fn show(
@@ -66,6 +74,13 @@ impl SidePane {
 
         let name = self.name();
         let scope = ui.scope_id().with((name, "contents"));
+        let (initial, minimum, maximum) = self.widths(workspace_width);
+        let panel_id = ui.scope_id().with(name);
+        let preferred = if fraction == 1.0 {
+            PanelState::load(ui.ctx(), panel_id).filter(|state| state.size().x > maximum)
+        } else {
+            None
+        };
         let full_width = self
             .width(workspace_width, remembered)
             .min(ui.available_width());
@@ -77,12 +92,10 @@ impl SidePane {
         let separator = ui.visuals().widgets.noninteractive.bg_stroke.width.round();
         let full_inner_width = (full_width - frame.total_margin().sum().x - separator).max(0.0);
         let panel = if fraction == 1.0 {
-            let (initial, minimum, maximum) = self.widths(workspace_width);
             self.panel(name)
                 .default_size(initial)
-                .min_size(minimum)
-                .max_size(maximum)
-                .resizable(true)
+                .size_range(minimum..=maximum)
+                .resizable(minimum < maximum)
         } else {
             // Reserve only the visible portion. The transient panel has its
             // own ID so it cannot overwrite the user's full-width resize state.
@@ -105,10 +118,19 @@ impl SidePane {
             let mut content = ui.new_child(UiBuilder::new().scope_id(scope).max_rect(bounds));
             draw(&mut content);
         });
-        if fraction == 1.0 {
-            response.response.rect.width()
-        } else {
-            remembered
+        if fraction < 1.0 {
+            return remembered;
         }
+        let width = response.response.rect.width();
+        if let Some(preferred) = preferred
+            && width >= maximum - 1.0 / ui.ctx().pixels_per_point()
+        {
+            // egui remembers the rendered size. Retain the previous size
+            // at a temporary cap, while accepting a resize inside the cap.
+            ui.ctx()
+                .data_mut(|data| data.insert_persisted(panel_id, preferred));
+            return preferred.size().x;
+        }
+        width
     }
 }

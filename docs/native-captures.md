@@ -77,7 +77,8 @@ macOS-specific.
 | Scene | Actual selected entry | Required worker result |
 | --- | --- | --- |
 | `client/01-text-preview.png` | `Documents/Guide.txt` | Complete UTF-8 text preview with verified CRC32 |
-| `61-compact-toolbar-native-window.png` (macOS) | `Documents/Guide.txt` | The same AppKit window and archive at 900 points wide. The controller checks that the content spans the full width below the toolbar in this and the 1280-point text scene, then restores the wide size before opening the row menu. |
+| `61-compact-toolbar-native-window.png` (macOS) | `Documents/Guide.txt` | The same AppKit window and archive at 900 points wide. The controller checks that the content spans the full width below the toolbar in this and the 1280-point text scene. |
+| `62-zoomed-workspace-native-window.png` (macOS) | `Documents/Guide.txt` | The 900-point window at 2x ArcForge UI zoom, with both panes still visible and the archive viewport at least 280 UI points wide (within one point for rounding). The controller restores the original zoom, window width, and pane widths before opening the row menu. |
 | `client/11-entry-context-menu.png` | `Documents/Guide.txt` | Secondary-button input opens the selected row's menu: drawn in the client image on Linux; on macOS and Windows the platform's own menu, captured as `11-entry-context-menu-native-menu.png` |
 | `client/12-rename-editor.png` | `Documents/Guide.txt` | The focused inline editor presents the original basename |
 | `client/13-staged-rename.png` | `Documents/Handbook.txt` | The renamed item retains its identity and the workspace reports one pending rename |

@@ -166,6 +166,8 @@ pub(crate) struct Session {
     native_history_shortcut: Option<bool>,
     #[cfg(target_os = "macos")]
     wide_toolbar_size: Option<egui::Vec2>,
+    #[cfg(target_os = "macos")]
+    restore_wide_toolbar: bool,
 }
 
 impl Session {
@@ -177,6 +179,8 @@ impl Session {
     ) -> std::io::Result<Self> {
         // Keep the runner's initial pointer off the rows and their tooltips.
         context.send_viewport_cmd(egui::ViewportCommand::CursorPosition(egui::pos2(2.0, 2.0)));
+        #[cfg(target_os = "macos")]
+        context.send_viewport_cmd(egui::ViewportCommand::Focus);
         let saved_copy = directory
             .parent()
             .ok_or_else(|| std::io::Error::other("capture directory requires a parent"))?
@@ -226,6 +230,8 @@ impl Session {
             native_history_shortcut: None,
             #[cfg(target_os = "macos")]
             wide_toolbar_size: None,
+            #[cfg(target_os = "macos")]
+            restore_wide_toolbar: false,
         })
     }
 
@@ -262,9 +268,15 @@ impl Session {
                 self.wide_toolbar_size = Some(wide);
                 egui::vec2(crate::window_size::MIN_INNER_SIZE[0], wide.y)
             }
-            Scene::CompactToolbar => self
-                .wide_toolbar_size
-                .ok_or("the compact toolbar capture has no wide size to restore")?,
+            Scene::CompactToolbar => {
+                context.set_zoom_factor(2.0);
+                return Ok(());
+            }
+            Scene::ZoomedWorkspace => {
+                context.set_zoom_factor(1.0);
+                self.restore_wide_toolbar = true;
+                return Ok(());
+            }
             _ => return Ok(()),
         };
         context.send_viewport_cmd(egui::ViewportCommand::InnerSize(size));
@@ -272,9 +284,39 @@ impl Session {
     }
 
     #[cfg(target_os = "macos")]
-    fn toolbar_capture_width_is_ready(&self, scene: Scene, context: &egui::Context) -> bool {
+    fn toolbar_capture_width_is_ready(&mut self, scene: Scene, context: &egui::Context) -> bool {
+        if matches!(
+            scene,
+            Scene::Text | Scene::CompactToolbar | Scene::ZoomedWorkspace
+        ) && !context.input(|input| input.viewport().focused == Some(true))
+        {
+            return false;
+        }
+        let zoom = context.zoom_factor();
+        let expected_zoom = if scene == Scene::ZoomedWorkspace {
+            2.0
+        } else {
+            1.0
+        };
+        if matches!(
+            scene,
+            Scene::CompactToolbar | Scene::ZoomedWorkspace | Scene::EntryMenu
+        ) && zoom != expected_zoom
+        {
+            return false;
+        }
+        if scene == Scene::EntryMenu && self.restore_wide_toolbar {
+            // The resize command uses egui's current zoom. Restore 1x before
+            // sending the original logical width back to the windowing layer.
+            if let Some(size) = self.wide_toolbar_size {
+                context.send_viewport_cmd(egui::ViewportCommand::InnerSize(size));
+            }
+            self.restore_wide_toolbar = false;
+        }
         let expected = match scene {
-            Scene::CompactToolbar => Some(crate::window_size::MIN_INNER_SIZE[0]),
+            Scene::CompactToolbar | Scene::ZoomedWorkspace => {
+                Some(crate::window_size::MIN_INNER_SIZE[0])
+            }
             Scene::EntryMenu => self.wide_toolbar_size.map(|size| size.x),
             _ => None,
         };
@@ -283,7 +325,7 @@ impl Session {
                 input
                     .viewport()
                     .inner_rect
-                    .is_some_and(|rect| (rect.width() - width).abs() < 1.0)
+                    .is_some_and(|rect| (rect.width() * zoom - width).abs() < 1.0)
             })
         })
     }
@@ -307,10 +349,15 @@ impl Session {
             return;
         }
         if self.started.elapsed() > DEADLINE {
+            let viewport = context.input(|input| input.viewport().clone());
             self.finish(
                 Err(format!(
-                    "native capture exceeded 180 seconds at {}",
-                    Scene::ALL[self.scene_index].name()
+                    "native capture exceeded 180 seconds at {} (zoom {}, inner rect {:?}, focused {:?}, pane widths {:?})",
+                    Scene::ALL[self.scene_index].name(),
+                    context.zoom_factor(),
+                    viewport.inner_rect,
+                    viewport.focused,
+                    workspace.capture_pane_widths()
                 )),
                 context,
             );
@@ -746,8 +793,8 @@ impl Session {
                 context.request_repaint();
             }
             Phase::Painted(previous) if previous == &ready => {
-                #[allow(unused_mut)]
                 let mut metadata = scene_metadata(scene, &ready, context, native_window_id);
+                metadata["pane_widths_points"] = json!(workspace.capture_pane_widths());
                 // Client captures exclude the title bar; record the title it shows.
                 #[cfg(not(target_os = "macos"))]
                 {
@@ -938,6 +985,7 @@ fn scene_metadata(
         "process_id": std::process::id(),
         "unix_timestamp_seconds": SystemTime::now().duration_since(UNIX_EPOCH).ok().map(|time| time.as_secs()),
         "pixels_per_point": context.pixels_per_point(),
+        "ui_zoom": context.zoom_factor(),
         "theme": if context.global_style().visuals.dark_mode { "dark" } else { "light" },
         "viewport": viewport,
         "fonts": {

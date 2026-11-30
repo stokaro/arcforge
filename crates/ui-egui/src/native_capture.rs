@@ -39,6 +39,7 @@ const SAVE_REVIEW_RENAMED_ENTRY: &str = "Revised.txt";
 pub enum Scene {
     Text,
     CompactToolbar,
+    ZoomedWorkspace,
     EntryMenu,
     /// Scene 11's menu with its Open With submenu opened by the keyboard.
     /// Only Linux draws it; macOS and Windows show their own cascading menu.
@@ -119,6 +120,8 @@ impl Scene {
         Self::Text,
         #[cfg(target_os = "macos")]
         Self::CompactToolbar,
+        #[cfg(target_os = "macos")]
+        Self::ZoomedWorkspace,
         Self::EntryMenu,
         #[cfg(not(any(target_os = "macos", windows)))]
         Self::OpenWithSubmenu,
@@ -190,6 +193,7 @@ impl Scene {
         match self {
             Self::Text => "01-text-preview",
             Self::CompactToolbar => "61-compact-toolbar",
+            Self::ZoomedWorkspace => "62-zoomed-workspace",
             Self::EntryMenu => "11-entry-context-menu",
             #[cfg(not(any(target_os = "macos", windows)))]
             Self::OpenWithSubmenu => "44-open-with-submenu",
@@ -257,9 +261,11 @@ impl Scene {
 
     pub fn entry_name(self) -> &'static str {
         match self {
-            Self::Text | Self::CompactToolbar | Self::EntryMenu | Self::RenameEditor => {
-                ORIGINAL_ENTRY
-            }
+            Self::Text
+            | Self::CompactToolbar
+            | Self::ZoomedWorkspace
+            | Self::EntryMenu
+            | Self::RenameEditor => ORIGINAL_ENTRY,
             Self::StagedRename | Self::OpenFile => RENAMED_ENTRY,
             Self::Image => REMOVED_ENTRY,
             _ => "",
@@ -684,6 +690,11 @@ pub struct ReadyPreview {
 }
 
 impl ArchiveWorkspace {
+    /// Widths of the rendered Favorites, archive, and inspector in egui points.
+    pub fn capture_pane_widths(&self) -> [f32; 3] {
+        self.capture_pane_widths
+    }
+
     /// The document alert that is being asked, for the external observer.
     pub fn capture_pending_alert(&self) -> Option<super::NativeAlert> {
         self.transition_alert()
@@ -1301,12 +1312,20 @@ impl ArchiveWorkspace {
             return Err("capture preview does not match the CRC-checked selection".into());
         }
         let image_size = match scene {
-            Scene::Text | Scene::CompactToolbar | Scene::EntryMenu | Scene::OpenFile
+            Scene::Text
+            | Scene::CompactToolbar
+            | Scene::ZoomedWorkspace
+            | Scene::EntryMenu
+            | Scene::OpenFile
                 if preview.text_rows.is_some() && !self.preview_hex =>
             {
                 None
             }
-            Scene::Text | Scene::CompactToolbar | Scene::EntryMenu | Scene::OpenFile => {
+            Scene::Text
+            | Scene::CompactToolbar
+            | Scene::ZoomedWorkspace
+            | Scene::EntryMenu
+            | Scene::OpenFile => {
                 return Err("text capture did not produce a text preview".into());
             }
             Scene::Image => {

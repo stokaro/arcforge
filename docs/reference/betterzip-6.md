@@ -146,7 +146,12 @@ area. macOS Reduce Motion and the Windows client-area animation setting
 switch directly between the two layouts when motion is disabled.
 The archive navigation row reserves space for the view label and Show All.
 At compact widths the breadcrumbs shorten and their hover text gives the
-full names.
+full names. The side panes share a width limit that gives the archive at
+least 280 UI points when the workspace has room. At smaller effective widths
+the archive gets at least two thirds of the available space. This limit
+clamps displayed widths while keeping each pane's preferred width for the
+return to a larger window. Favorites and the inspector wrap their controls
+when they are narrow.
 [The archive outline](https://github.com/stokaro/arcforge/issues/272)
 stops at either end of scrolling and accepts reverse input immediately.
 

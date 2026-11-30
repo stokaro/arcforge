@@ -159,6 +159,60 @@ fn toggling_side_panes_animates_the_archive_viewport() {
 }
 
 #[test]
+fn a_zoomed_compact_workspace_reserves_archive_space_and_restores_pane_widths() {
+    let fixture = Fixture::new(b"guide.txt");
+    let context = egui::Context::default();
+    let mut workspace = opened_workspace(&fixture, &context);
+    workspace.set_native_toolbar_attached(true);
+    workspace.select_row(0, egui::Modifiers::NONE);
+    let selected = workspace.selected.expect("fixture entry selected");
+    let mut preferred = Some([("favorites", 450.0), ("inspector", 740.0)]);
+    let mut frame = |workspace: &mut ArchiveWorkspace, window_width, zoom| {
+        context.set_zoom_factor(zoom);
+        let size = egui::vec2(window_width, 800.0) / zoom;
+        // A zoom change takes effect on the next pass. Give the window the
+        // same logical bounds on the following pass, as winit does.
+        let mut archive = None;
+        for _ in 0..2 {
+            let mut output = context.run_ui(
+                egui::RawInput {
+                    screen_rect: Some(egui::Rect::from_min_size(egui::Pos2::ZERO, size)),
+                    ..Default::default()
+                },
+                |ui| {
+                    if let Some(widths) = preferred.take() {
+                        for (name, width) in widths {
+                            let id = ui.scope_id().with(name);
+                            let outer_rect = egui::Rect::from_min_size(
+                                egui::Pos2::ZERO,
+                                egui::vec2(width, size.y),
+                            );
+                            ui.ctx().data_mut(|data| {
+                                data.insert_persisted(id, egui::PanelState { outer_rect });
+                            });
+                        }
+                    }
+                    workspace.show(ui);
+                    // The side panels advance the workspace's left and
+                    // right cursors. The horizontally scrollable table itself
+                    // can be wider than the visible region between them.
+                    archive = Some(ui.cursor().x_range());
+                },
+            );
+            output.textures_delta.clear();
+        }
+        archive.expect("archive viewport")
+    };
+
+    let wide = frame(&mut workspace, 1600.0, 1.0);
+    assert!((wide.span() - 410.0).abs() <= 2.0, "{wide:?}");
+    let compact = frame(&mut workspace, 900.0, 2.0);
+    assert!(compact.span() >= 280.0, "{compact:?}");
+    assert_eq!(workspace.selected, Some(selected));
+    assert_eq!(frame(&mut workspace, 1600.0, 1.0), wide);
+}
+
+#[test]
 fn archive_breadcrumbs_fit_beside_the_view_and_staged_filter_controls() {
     let folder = "A folder with a deliberately long name in the archive";
     let mut fixture = Fixture::new(format!("{folder}/guide.txt").as_bytes());

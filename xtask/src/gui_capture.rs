@@ -19,6 +19,8 @@ const SCENES: &[(&str, Option<&str>)] = &[
     ("01-text-preview", Some("Documents/Guide.txt")),
     #[cfg(target_os = "macos")]
     ("61-compact-toolbar", Some("Documents/Guide.txt")),
+    #[cfg(target_os = "macos")]
+    ("62-zoomed-workspace", Some("Documents/Guide.txt")),
     ("11-entry-context-menu", Some("Documents/Guide.txt")),
     #[cfg(not(any(target_os = "macos", windows)))]
     ("44-open-with-submenu", None),
@@ -658,22 +660,43 @@ fn capture(
                 let dimensions = png_dimensions(&png)?;
                 validate_scene(&observed, scene, *entry, dimensions)?;
                 if cfg!(target_os = "macos")
-                    && let Some(width) = match *scene {
-                        "01-text-preview" => Some(1280.0),
-                        "61-compact-toolbar" => Some(900.0),
+                    && let Some((outer_width, zoom)) = match *scene {
+                        "01-text-preview" => Some((1280.0, 1.0)),
+                        "61-compact-toolbar" => Some((900.0, 1.0)),
+                        "62-zoomed-workspace" => Some((900.0, 2.0)),
                         _ => None,
                     }
                 {
+                    if observed["ui_zoom"].as_f64() != Some(zoom) {
+                        return Err(
+                            format!("the AppKit scene {scene} needs {zoom}x UI zoom").into()
+                        );
+                    }
+                    let width = outer_width / zoom;
                     let band = validate_macos_toolbar_layout(&observed["viewport"], width)?;
-                    recorded["titlebar_and_toolbar_height_points"] = json!(band);
+                    recorded["titlebar_and_toolbar_height_points"] = json!(band * zoom);
+                    if zoom == 2.0 {
+                        validate_zoomed_archive_layout(&observed["pane_widths_points"], width)?;
+                    }
                 }
-                if *scene == "61-compact-toolbar" {
+                if cfg!(target_os = "macos")
+                    && matches!(
+                        *scene,
+                        "61-compact-toolbar" | "62-zoomed-workspace" | "11-entry-context-menu"
+                    )
+                {
                     let wide = read_json(&clients.join("01-text-preview.json"))?;
                     if observed["native_window_id"] != wide["native_window_id"]
                         || observed["snapshot_id"] != wide["snapshot_id"]
                     {
+                        return Err(format!("{scene} changed the document or AppKit window").into());
+                    }
+                    if *scene == "11-entry-context-menu"
+                        && (observed["ui_zoom"] != wide["ui_zoom"]
+                            || observed["pane_widths_points"] != wide["pane_widths_points"])
+                    {
                         return Err(
-                            "the compact toolbar changed the document or AppKit window".into()
+                            "the wide workspace did not restore its zoom and pane widths".into(),
                         );
                     }
                 }
@@ -1241,6 +1264,22 @@ fn validate_macos_toolbar_layout(viewport: &Value, width: f64) -> Result<f64> {
         .into());
     }
     Ok(toolbar_height)
+}
+
+fn validate_zoomed_archive_layout(panes: &Value, width: f64) -> Result<()> {
+    let [favorites, archive, inspector]: [f64; 3] = serde_json::from_value(panes.clone())?;
+    if favorites > 0.0
+        && inspector > 0.0
+        && archive >= 279.0
+        && (favorites + archive + inspector - width).abs() < 1.0
+    {
+        Ok(())
+    } else {
+        Err(format!(
+            "the zoomed archive needs a usable central pane between two side panes, got {panes}"
+        )
+        .into())
+    }
 }
 
 fn validate_scene(

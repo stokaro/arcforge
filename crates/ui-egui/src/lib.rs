@@ -413,6 +413,8 @@ pub struct ArchiveWorkspace {
     capture_filename_workflow: native_capture::WorkflowState,
     #[cfg(feature = "native-capture")]
     capture_pane_fractions: Option<[f32; 2]>,
+    #[cfg(feature = "native-capture")]
+    capture_pane_widths: [f32; 3],
     view_mode: ViewMode,
     expanded_folders: BTreeSet<String>,
     applied_view_mode: ViewMode,
@@ -594,6 +596,8 @@ impl ArchiveWorkspace {
             capture_filename_workflow: native_capture::WorkflowState::default(),
             #[cfg(feature = "native-capture")]
             capture_pane_fractions: None,
+            #[cfg(feature = "native-capture")]
+            capture_pane_widths: [0.0; 3],
             view_mode: ViewMode::Outline,
             expanded_folders: BTreeSet::new(),
             applied_view_mode: ViewMode::Outline,
@@ -1734,7 +1738,18 @@ impl ArchiveWorkspace {
         }
         self.status_bar(ui);
         self.favorites(ui, workspace_width, sidebar);
+        #[cfg(feature = "native-capture")]
+        let after_favorites = ui.available_width();
         self.inspector(ui, workspace_width, inspector);
+        #[cfg(feature = "native-capture")]
+        {
+            let archive = ui.available_width();
+            self.capture_pane_widths = [
+                workspace_width - after_favorites,
+                archive,
+                after_favorites - archive,
+            ];
+        }
         if self.filename_review.open {
             self.show_filename_review(ui);
         } else {
@@ -4204,40 +4219,56 @@ impl ArchiveWorkspace {
             fraction,
             egui::Frame::NONE.fill(sidebar_color(ui)).inner_margin(9),
             |ui| {
-                egui::Panel::bottom("favorites_filter")
-                    .frame(
-                        egui::Frame::NONE
-                            .fill(sidebar_color(ui))
-                            .inner_margin(egui::Margin::symmetric(0, 6)),
-                    )
-                    .show(ui, |ui| {
-                        ui.horizontal(|ui| {
-                            let available = (ui.available_width() - 38.0).max(70.0);
-                            if ui
-                                .add(
-                                    egui::TextEdit::singleline(&mut self.favorites_query)
-                                        .hint_text("Search Favorites")
-                                        .font(typography::regular(METRICS.body))
-                                        .desired_width(available),
-                                )
-                                .changed()
-                            {
-                                self.rebuild_favorites_rows();
-                            }
-                            if icon_button(
-                                ui,
-                                LineIcon::Refresh,
-                                "Refresh folder",
-                                self.selected_place.is_some(),
-                                false,
+                let compact = ui.available_width() < 110.0;
+                let footer = egui::Panel::bottom(if compact {
+                    "compact_favorites_filter"
+                } else {
+                    "favorites_filter"
+                })
+                .frame(
+                    egui::Frame::NONE
+                        .fill(sidebar_color(ui))
+                        .inner_margin(egui::Margin::symmetric(0, 6)),
+                );
+                let footer = if compact {
+                    footer.exact_size(76.0)
+                } else {
+                    footer
+                };
+                footer.show(ui, |ui| {
+                    let controls = |ui: &mut egui::Ui| {
+                        let available = ui.available_width() - if compact { 0.0 } else { 38.0 };
+                        if ui
+                            .add(
+                                egui::TextEdit::singleline(&mut self.favorites_query)
+                                    .hint_text("Search Favorites")
+                                    .font(typography::regular(METRICS.body))
+                                    .desired_width(available),
                             )
-                            .clicked()
-                                && let Some(path) = self.selected_place.clone()
-                            {
-                                self.refresh_place(path);
-                            }
-                        });
-                    });
+                            .on_hover_text("Search Favorites")
+                            .changed()
+                        {
+                            self.rebuild_favorites_rows();
+                        }
+                        if icon_button(
+                            ui,
+                            LineIcon::Refresh,
+                            "Refresh folder",
+                            self.selected_place.is_some(),
+                            false,
+                        )
+                        .clicked()
+                            && let Some(path) = self.selected_place.clone()
+                        {
+                            self.refresh_place(path);
+                        }
+                    };
+                    if compact {
+                        ui.vertical(controls);
+                    } else {
+                        ui.horizontal(controls);
+                    }
+                });
                 ui.add_space(6.0);
                 ui.label(
                     egui::RichText::new("Favorites")
@@ -4935,6 +4966,15 @@ impl ArchiveWorkspace {
                     return;
                 };
                 let height = ui.available_height();
+                let compact = ui.available_width() < 150.0;
+                let checksum_height = if compact { 108.0_f32.min(height * 0.45) } else { 68.0 };
+                // In the narrow layout the checksum actions wrap. Leave
+                // room for the preview controls too.
+                let mut max_info_height = height * 0.67;
+                if compact {
+                    let preview_height = (height * 0.28).min(118.0);
+                    max_info_height = max_info_height.min(height - checksum_height - preview_height);
+                }
                 // Fit the ordinary heading/properties and the closed metadata
                 // disclosure initially. Longer names or expanded diagnostics
                 // still scroll within the bounded, user-resizable Info pane.
@@ -4948,10 +4988,9 @@ impl ArchiveWorkspace {
                     + 10.0
                     + ui.text_style_height(&egui::TextStyle::Button)
                     + 2.0 * ui.spacing().button_padding.y;
-                egui::Panel::top("inspector_properties")
+                egui::Panel::top(if compact { "compact_inspector_properties" } else { "inspector_properties" })
                     .default_size((height * 0.43).max(ordinary_info_height))
-                    .min_size(180.0)
-                    .max_size(height * 0.67)
+                    .size_range(180.0_f32.min(max_info_height)..=max_info_height)
                     .resizable(true)
                     .frame(egui::Frame::NONE.fill(content_color(ui)).inner_margin(egui::Margin::symmetric(18, 16)))
                     .show(ui, |ui| {
@@ -4963,10 +5002,16 @@ impl ArchiveWorkspace {
                         });
                     });
                 egui::Panel::top("inspector_checksum")
-                    .exact_size(68.0)
+                    .exact_size(checksum_height)
                     .frame(egui::Frame::NONE.fill(content_color(ui)).inner_margin(egui::Margin::symmetric(10, 5)))
                     .show(ui, |ui| {
-                        self.checksum_bar(ui, &document);
+                        if compact {
+                            egui::ScrollArea::vertical().id_salt("checksum_controls").show(ui, |ui| {
+                                self.checksum_bar(ui, &document, compact);
+                            });
+                        } else {
+                            self.checksum_bar(ui, &document, compact);
+                        }
                     });
                 egui::Frame::NONE.fill(content_color(ui)).inner_margin(egui::Margin::symmetric(10, 9)).show(ui, |ui| {
                     ui.set_min_height(ui.available_height());
@@ -5248,12 +5293,12 @@ impl ArchiveWorkspace {
         }
     }
 
-    fn checksum_bar(&mut self, ui: &mut egui::Ui, document: &PreparedDocument) {
+    fn checksum_bar(&mut self, ui: &mut egui::Ui, document: &PreparedDocument, compact: bool) {
         let entry = self
             .selected
             .and_then(|id| document.entry(id))
             .filter(|entry| !entry.is_directory);
-        ui.horizontal(|ui| {
+        let controls = |ui: &mut egui::Ui| {
             ui.add_enabled_ui(entry.is_some(), |ui| {
                 ui.menu_button(egui::RichText::new("CRC32").font(typography::regular(METRICS.body)), |ui| {
                     ui.selectable_label(true, "CRC32").on_hover_text("Checksum recorded in the ZIP directory; verified when the complete preview is loaded.");
@@ -5261,17 +5306,40 @@ impl ArchiveWorkspace {
                     disabled_action(ui, "SHA-256");
                 });
             });
-            if icon_button(ui, LineIcon::Refresh, "Read the complete preview and verify CRC32", entry.is_some() && !self.blocks_selection && !self.source_changed && self.workspace_idle(), false).clicked() {
+            if icon_button(
+                ui,
+                LineIcon::Refresh,
+                "Read the complete preview and verify CRC32",
+                entry.is_some()
+                    && !self.blocks_selection
+                    && !self.source_changed
+                    && self.workspace_idle(),
+                false,
+            )
+            .clicked()
+            {
                 self.preview_selected(ui.ctx());
             }
-            ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-                if icon_button(ui, LineIcon::Copy, "Copy CRC32", entry.is_some(), false).clicked() && let Some(entry) = entry {
+            let copy = |ui: &mut egui::Ui| {
+                if icon_button(ui, LineIcon::Copy, "Copy CRC32", entry.is_some(), false).clicked()
+                    && let Some(entry) = entry
+                {
                     ui.ctx().copy_text(format!("{:08x}", entry.crc32));
                 }
-            });
-        });
+            };
+            if compact {
+                copy(ui);
+            } else {
+                ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), copy);
+            }
+        };
+        if compact {
+            ui.horizontal_wrapped(controls);
+        } else {
+            ui.horizontal(controls);
+        }
         if let Some(entry) = entry {
-            ui.horizontal(|ui| {
+            ui.horizontal_wrapped(|ui| {
                 ui.monospace(format!("{:08x}", entry.crc32));
                 let verified = self.preview.as_ref().is_some_and(|preview| {
                     preview.preview.entry_id == entry.id && preview.preview.crc32_verified
@@ -5307,7 +5375,7 @@ impl ArchiveWorkspace {
                 egui::TextureOptions::LINEAR,
             ));
         }
-        ui.horizontal(|ui| {
+        ui.horizontal_wrapped(|ui| {
             if preview.image.is_some()
                 && ui
                     .selectable_label(self.preview_show_image, "Image")
@@ -6677,6 +6745,13 @@ fn centered_heading(ui: &mut egui::Ui, text: &str) {
 
 fn inspector_property(ui: &mut egui::Ui, name: &str, value: &str) {
     let width = ui.available_width();
+    if width < 130.0 {
+        ui.weak(name);
+        if !value.is_empty() {
+            ui.label(value);
+        }
+        return;
+    }
     let label_width = (width * 0.28).clamp(65.0, 115.0);
     let height = ui.text_style_height(&egui::TextStyle::Body);
     ui.allocate_ui_with_layout(
