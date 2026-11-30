@@ -26,7 +26,7 @@ Real ArcForge application captures are grouped by feature. This organization fol
 | [Add and Replace](zip-add-and-replace/README.md) | The macOS 26 workspace with the AppKit review, the Windows TaskDialog and outline, and the Linux libadwaita review, Cancel, and Stage Changes |
 | [New Archive](zip-creation/README.md) | Native review, compression and compatibility settings, occupied destination, and verified output after retry |
 | [Reviewed ZIP input permissions](zip-input-permissions/README.md) | Actual Linux source and stored mode review and the Save refusal after a disk permission change. macOS and Windows captures pending |
-| [ZIP write limits](zip-write-limits/README.md) | Linux system profile dialog, Add and Replace review, and saved archive with an entry larger than 1 GiB. macOS and Windows captures pending |
+| [ZIP write limits](zip-write-limits/README.md) | Linux large-file write scenes and complete UTC modification labels on macOS, Windows, and Linux |
 | [Extraction metadata review](extraction-metadata/README.md) | Linux libadwaita choice, per-entry preview, and applied results. macOS and Windows captures pending |
 | [Why a file did not open](zip-open-failure/README.md) | The native alert for an incomplete download with Scan for Entries: the AppKit sheet on macOS 26, the TaskDialog on Windows and the libadwaita message dialog with Details on Linux |
 | [Test an archive](archive-test/README.md) | The native alert for a damaged entry after Test Archive, with OK as the default and Select Damaged Entries: the AppKit sheet on macOS 26, the TaskDialog with the error icon on Windows and the libadwaita message dialog with Details on Linux |

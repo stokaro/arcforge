@@ -134,6 +134,10 @@ native display session and Python 3 for the original fixture generator. Normal
 release packaging does not enable the capture feature. See [native GUI captures](native-captures.md)
 for the six-target CI steps, additional macOS 26 capture job, optional macOS window
 chrome capture, and the distinction between native client pixels and a full OS window.
+The Add and New Archive scenes use a synthetic input whose disk permissions and
+projected ZIP mode differ. The harness checks the native review text, CLI Create
+and Update dry runs, and the archives these operations write. Python independently
+reads the payloads, ZIP permissions and timestamps in both headers.
 
 `type-capture` draws the list next to the platform's own list at the same scale
 and fails when the text's cap height or crispness differs; it needs the same
