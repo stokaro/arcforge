@@ -31,6 +31,8 @@ const COMMENT_DRAFT: &str = "Spring release\nBuilt from the workspace demo sourc
 const MOVED_ENTRY: &str = "README.txt";
 const MOVE_TARGET: &str = "Documents";
 const ADD_INPUT: &str = "Agenda.txt";
+const SAVE_REVIEW_TARGET: &str = "save-review-target.zip";
+const SAVE_REVIEW_RENAMED_ENTRY: &str = "Revised.txt";
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub enum Scene {
@@ -95,6 +97,8 @@ pub enum Scene {
     BeforeAddReview,
     AddReview,
     AddCancelled,
+    SaveReview,
+    SaveReviewExpired,
     #[cfg(target_os = "macos")]
     OpenPanel,
 }
@@ -151,6 +155,8 @@ impl Scene {
         Self::BeforeAddReview,
         Self::AddReview,
         Self::AddCancelled,
+        Self::SaveReview,
+        Self::SaveReviewExpired,
         #[cfg(target_os = "macos")]
         Self::OpenPanel,
     ];
@@ -207,6 +213,8 @@ impl Scene {
             Self::BeforeAddReview => "47-before-add",
             Self::AddReview => "48-add-review",
             Self::AddCancelled => "49-add-cancelled",
+            Self::SaveReview => "50-save-review",
+            Self::SaveReviewExpired => "51-save-review-expired",
             #[cfg(target_os = "macos")]
             Self::OpenPanel => "04-open-panel",
         }
@@ -239,6 +247,7 @@ impl Scene {
                 | Self::OpenFailure
                 | Self::TestFailure
                 | Self::AddReview
+                | Self::SaveReview
         )
     }
 
@@ -292,6 +301,7 @@ pub enum ReadyScene {
     OpenFailure(ReadyOpenFailure),
     TestFailure(ReadyTestFailure),
     Add(ReadyAdd),
+    SaveReview(ReadySaveReview),
     #[cfg(target_os = "macos")]
     OpenPanelRequested,
 }
@@ -302,6 +312,16 @@ pub struct ReadyAdd {
     pub snapshot_id: String,
     pub rows: Vec<String>,
     pub alert: Option<ReadyInputAlert>,
+    pub status: String,
+}
+
+#[derive(Clone, Debug, Eq, PartialEq)]
+pub struct ReadySaveReview {
+    pub archive_name: String,
+    pub snapshot_id: String,
+    pub staged_path: &'static str,
+    pub alert: Option<ReadyInputAlert>,
+    pub error: Option<String>,
     pub status: String,
 }
 
@@ -612,6 +632,7 @@ impl ArchiveWorkspace {
             .or_else(|| self.open_failure_alert())
             .or_else(|| self.test_alert())
             .or_else(|| self.capture_add_alert())
+            .or_else(|| self.capture_save_review_alert())
     }
 
     fn capture_add_alert(&self) -> Option<super::NativeAlert> {
@@ -1076,6 +1097,9 @@ impl ArchiveWorkspace {
             Scene::BeforeAddReview | Scene::AddReview | Scene::AddCancelled => {
                 return self.prepare_add_capture(scene, context, saved_copy);
             }
+            Scene::SaveReview | Scene::SaveReviewExpired => {
+                return self.prepare_save_review_capture(scene, context, saved_copy);
+            }
             _ => {}
         }
         // The open-failure alert closes before the next scene starts.
@@ -1389,6 +1413,90 @@ impl ArchiveWorkspace {
             snapshot_id: document.snapshot.id.clone(),
             rows,
             alert,
+            status: self.status.clone(),
+        })))
+    }
+
+    fn prepare_save_review_capture(
+        &mut self,
+        scene: Scene,
+        context: &egui::Context,
+        saved_copy: &Path,
+    ) -> Result<Option<ReadyScene>, String> {
+        use super::{edits::EditAction, jobs::SaveDestination};
+
+        let document = self
+            .document
+            .as_ref()
+            .ok_or("Save review lost the open ZIP")?;
+        if document.snapshot.path() != saved_copy.with_file_name(DEMO_FIXTURE) {
+            return Err("Save review lost the source fixture".into());
+        }
+        let alert = if scene == Scene::SaveReview {
+            if let Some(error) = &self.error {
+                return Err(format!("could not show the ZIP Save review: {error}"));
+            }
+            if let Some(alert) = self.capture_save_review_alert() {
+                Some(alert.into())
+            } else {
+                if self.current.is_some() {
+                    return Ok(None);
+                }
+                if !document.edits.is_dirty() {
+                    let entry = document
+                        .snapshot
+                        .entries
+                        .iter()
+                        .find(|entry| entry.name.display == "README.txt")
+                        .ok_or("the ZIP fixture is missing README.txt")?;
+                    let key = super::RowKey::Entry(entry.id);
+                    self.edit(
+                        EditAction::Rename {
+                            key,
+                            name: SAVE_REVIEW_RENAMED_ENTRY.into(),
+                        },
+                        context,
+                    );
+                } else {
+                    if !self.toolbar_state().can_save_as {
+                        return Err("Save As is unavailable for the staged rename".into());
+                    }
+                    self.start_save_with_review_timeout(
+                        SaveDestination::Chosen(saved_copy.with_file_name(SAVE_REVIEW_TARGET)),
+                        context,
+                        Some(std::time::Duration::from_secs(18)),
+                    );
+                }
+                return Ok(None);
+            }
+        } else {
+            if !self.capture_idle() || context.input(|input| input.viewport().focused != Some(true))
+            {
+                return Ok(None);
+            }
+            if self.error.as_deref()
+                != Some("The save review expired. Repeat the original save command.")
+                || !self.toolbar_state().can_save_as
+            {
+                return Err(format!(
+                    "Save review did not expire with a retry available: {:?}",
+                    self.error
+                ));
+            }
+            None
+        };
+        if document.renamed_count != 1 || !document.edits.is_dirty() {
+            return Err("Save review did not retain the staged rename".into());
+        }
+        if self.capture_row_center(SAVE_REVIEW_RENAMED_ENTRY).is_none() {
+            return Ok(None);
+        }
+        Ok(Some(ReadyScene::SaveReview(ReadySaveReview {
+            archive_name: super::archive_label(document.snapshot.path()),
+            snapshot_id: document.snapshot.id.clone(),
+            staged_path: SAVE_REVIEW_RENAMED_ENTRY,
+            alert,
+            error: self.error.clone(),
             status: self.status.clone(),
         })))
     }

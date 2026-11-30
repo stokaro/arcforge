@@ -342,6 +342,10 @@ impl Session {
             return;
         }
         let scene = Scene::ALL[self.scene_index];
+        if scene == Scene::SaveReviewExpired && alert_sheet.is_some() {
+            context.request_repaint_after(Duration::from_millis(25));
+            return;
+        }
         // A visible radio can still move while egui smooths an earlier wheel
         // event. Drain queued input and finish that scroll action before using
         // its rectangle for another wheel, a click, or screenshot readiness.
@@ -549,7 +553,9 @@ impl Session {
                     "window_id": alert.window_id,
                     "parent_window_id": alert.parent_window_id,
                 });
-                self.alert_window_id = Some(alert.window_id);
+                if scene != Scene::SaveReview {
+                    self.alert_window_id = Some(alert.window_id);
+                }
                 self.alert_close_button = if scene == Scene::TestFailure { 0 } else { 1 };
             } else {
                 metadata["capture_api"] = json!(
@@ -1040,6 +1046,21 @@ fn scene_metadata(
         ReadyScene::Empty => {
             value["archive_open"] = json!(false);
             value["native_picker_pending"] = json!(false);
+        }
+        ReadyScene::SaveReview(review) => {
+            value["archive_open"] = json!(true);
+            value["archive_name"] = json!(review.archive_name);
+            value["snapshot_id"] = json!(review.snapshot_id);
+            value["staged_rename"] = json!(review.staged_path);
+            value["workspace_status"] = json!(review.status);
+            value["workspace_error"] = json!(review.error);
+            if let Some(alert) = &review.alert {
+                value["save_review"] = json!({
+                    "question": alert.question,
+                    "detail": alert.detail,
+                    "actions": alert.actions,
+                });
+            }
         }
         ReadyScene::Add(add) => {
             value["archive_open"] = json!(true);

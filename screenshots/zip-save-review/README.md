@@ -57,3 +57,14 @@ the helper's documented input pipe to choose Cancel. A current visual capture
 on macOS or Windows is still needed. The macOS test suite and the Windows
 MSVC compilation checks cover different parts of the implementation.
 [#255](https://github.com/stokaro/arcforge/issues/255)
+
+## Automated desktop expiration case
+
+The [native capture driver](../../docs/native-captures.md) also stages a rename
+in `workspace-demo.zip` and sends an existing synthetic target through the
+normal Save As worker. In scenes 50–51 it captures the owned native review,
+lets the review deadline lapse, and waits for the workspace to regain
+focus with the rename still staged. The fixture caps the review at
+18 seconds after the worker prepares the verified write. The driver checks
+the bytes of both ZIPs. This case covers the worker and review, starting
+with a selected destination supplied by the driver.

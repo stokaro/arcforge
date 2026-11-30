@@ -853,6 +853,15 @@ impl ArchiveWorkspace {
     }
 
     pub(super) fn start_save(&mut self, destination: SaveDestination, context: &egui::Context) {
+        self.start_save_with_review_timeout(destination, context, None);
+    }
+
+    pub(super) fn start_save_with_review_timeout(
+        &mut self,
+        destination: SaveDestination,
+        context: &egui::Context,
+        review_timeout: Option<std::time::Duration>,
+    ) {
         let state = self.toolbar_state();
         let allowed = match destination {
             SaveDestination::ReplaceSource => state.can_save,
@@ -883,6 +892,7 @@ impl ArchiveWorkspace {
                 destination,
                 comment,
                 mode: self.view_mode,
+                review_timeout,
             },
             true,
             status,

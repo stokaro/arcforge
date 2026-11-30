@@ -22,7 +22,8 @@ param(
     [string]$Output = '',
     [ValidateSet('save-panel', 'message-box')]
     [string]$Kind = 'save-panel',
-    [string]$Buttons = "Save|Don't Save|Cancel"
+    [string]$Buttons = "Save|Don't Save|Cancel",
+    [switch]$WaitForExpiry
 )
 
 $ErrorActionPreference = 'Stop'
@@ -529,8 +530,10 @@ namespace ArcForge.Capture
         }
 
         public static DialogCaptureResult Capture(uint appProcessId, string title, string output, bool alert,
-            string[] alertLabels)
+            string[] alertLabels, bool waitForExpiry)
         {
+            if (waitForExpiry && !alert)
+                throw new ArgumentException("Expiry observation requires a native alert.");
             AlertLabels = alertLabels;
             AlertIds = new int[alertLabels.Length];
             for (int index = 0; index + 1 < alertLabels.Length; index++)
@@ -617,24 +620,30 @@ namespace ArcForge.Capture
                     // TaskDialog buttons use the documented TDM_CLICK_BUTTON.
                     // Other dialogs use WM_COMMAND/IDCANCEL.
                     // Neither sends global input or targets another window.
-                    Console.Error.WriteLine("Native capture stage: native Cancel request");
-                    uint cancelMessage = dialog.TaskDialog ? 0x0400u + 102u : 0x0111u;
-                    uint cancelId = 2u;
-                    if (!PostMessageW(dialog.Window, cancelMessage, new UIntPtr(cancelId),
-                        dialog.TaskDialog ? IntPtr.Zero : dialog.CancelButton))
-                        throw new Win32Exception(Marshal.GetLastWin32Error(), "Could not request native dialog cancellation.");
-                    var closing = Stopwatch.StartNew();
-                    while (IsWindow(dialog.Window) && closing.ElapsedMilliseconds < 5000)
+                    if (!waitForExpiry)
                     {
-                        if (WindowProcess(dialog.Window) != appProcessId)
+                        Console.Error.WriteLine("Native capture stage: native Cancel request");
+                        uint cancelMessage = dialog.TaskDialog ? 0x0400u + 102u : 0x0111u;
+                        if (!PostMessageW(dialog.Window, cancelMessage, new UIntPtr(2u),
+                            dialog.TaskDialog ? IntPtr.Zero : dialog.CancelButton))
+                            throw new Win32Exception(Marshal.GetLastWin32Error(), "Could not request native dialog cancellation.");
+                    }
+                    var closing = Stopwatch.StartNew();
+                    int waitMilliseconds = waitForExpiry ? 22000 : 5000;
+                    while (IsWindow(dialog.Window) && closing.ElapsedMilliseconds < waitMilliseconds)
+                    {
+                        uint processId = WindowProcess(dialog.Window);
+                        if (processId == 0 && !IsWindow(dialog.Window))
+                            break;
+                        if (processId != appProcessId)
                             throw new InvalidOperationException("Dialog handle was reassigned before closure was observed.");
                         Thread.Sleep(50);
                     }
                     if (IsWindow(dialog.Window))
-                        throw new TimeoutException("The verified native dialog did not close after cancellation.");
+                        throw new TimeoutException("Closure of the verified native dialog was not observed.");
                     if (application.HasExited || !IsWindow(dialog.Owner) ||
                         WindowProcess(dialog.Owner) != appProcessId)
-                        throw new InvalidOperationException("The owner application did not remain open after cancellation.");
+                        throw new InvalidOperationException("The owner application did not remain open after dialog closure.");
                     Console.Error.WriteLine("Native capture stage: dialog closure observed");
                     return new DialogCaptureResult {
                         WindowId = HandleValue(dialog.Window), ProcessId = dialog.ProcessId,
@@ -646,7 +655,8 @@ namespace ArcForge.Capture
                         DialogBackend = dialog.TaskDialog ? "TaskDialogIndirect" : "IFileSaveDialog",
                         ButtonLabels = dialog.ButtonLabels, ButtonIds = dialog.ButtonIds,
                         ButtonAutomationIds = dialog.ButtonAutomationIds,
-                        Cancellation = dialog.TaskDialog ? "TDM_CLICK_BUTTON (verified Cancel button 2)" : "WM_COMMAND/IDCANCEL (verified native Cancel button)"
+                        Cancellation = waitForExpiry ? "observed application dismissal" :
+                            dialog.TaskDialog ? "TDM_CLICK_BUTTON (verified Cancel button 2)" : "WM_COMMAND/IDCANCEL (verified native Cancel button)"
                     };
                 }
             }
@@ -658,7 +668,7 @@ namespace ArcForge.Capture
     [Console]::Error.WriteLine('Native capture stage: compiling helper')
     Add-Type -TypeDefinition $CaptureSource -ReferencedAssemblies $CompilationReferences
     [Console]::Error.WriteLine('Native capture stage: helper compiled')
-    $Captured = [ArcForge.Capture.WindowsNativeDialog]::Capture($AppProcessId, $Title, $CapturePath, $Kind -eq 'message-box', $AlertLabels)
+    $Captured = [ArcForge.Capture.WindowsNativeDialog]::Capture($AppProcessId, $Title, $CapturePath, $Kind -eq 'message-box', $AlertLabels, [bool]$WaitForExpiry)
     $Evidence = [ordered]@{
         status = 'captured'
         os = 'windows'

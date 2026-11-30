@@ -939,6 +939,8 @@ pub(super) enum Task {
         comment: Option<String>,
         /// The view the saved copy's rows are built for.
         mode: ViewMode,
+        /// A shorter review deadline for the native capture fixture.
+        review_timeout: Option<std::time::Duration>,
     },
     Extract {
         document: Arc<PreparedDocument>,
@@ -1694,6 +1696,7 @@ fn execute(
             destination,
             comment,
             mode,
+            review_timeout,
         } => {
             let target = match destination {
                 SaveDestination::ReplaceSource => SaveTarget::ReplaceSource,
@@ -1730,6 +1733,9 @@ fn execute(
                 &write_limits,
                 &request.cancel,
                 &|review| {
+                    let deadline = review_timeout.map_or(deadline, |limit| {
+                        deadline.min(std::time::Instant::now() + limit)
+                    });
                     super::save_review::request(
                         review,
                         &request.cancel,

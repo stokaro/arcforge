@@ -35,6 +35,7 @@ fn capture_checked(
 ) -> Result<Value> {
     let title = validate_request(observed, scene, app_pid)?;
     let alert = super::alert_scene(scene);
+    let wait_for_expiry = scene == "50-save-review";
     let buttons = alert_buttons(observed);
     let kind = if alert { "message-box" } else { "save-panel" };
     let role = if alert { "alert" } else { "save-panel" };
@@ -78,6 +79,13 @@ fn capture_checked(
             .arg(&png);
         command
     };
+    if wait_for_expiry {
+        command.arg(if cfg!(windows) {
+            "-WaitForExpiry"
+        } else {
+            "--wait-for-expiry"
+        });
+    }
     command.current_dir(root);
     logged_command(&mut command, directory, &stem, Duration::from_secs(35))?;
     let mut report = read_json(&directory.join(format!("{stem}.stdout.log")))?;
@@ -95,6 +103,9 @@ fn capture_checked(
         role,
         &buttons,
     )?;
+    if wait_for_expiry && report["cancellation"]["method"] != "observed application dismissal" {
+        return Err("the Save review observer did not let the dialog expire".into());
+    }
     report["png"] = json!(format!("{stem}.png"));
     report["sha256"] = json!(file_sha256(&png)?);
     report["helper"] = json!(helper);
@@ -163,6 +174,9 @@ fn alert_buttons(observed: &Value) -> Vec<String> {
             .map(str::to_owned)
             .collect()
     };
+    if let Some(actions) = observed["save_review"]["actions"].as_array() {
+        return listed(actions, "Cancel");
+    }
     if let Some(actions) = observed["add_review"]["actions"].as_array() {
         return listed(actions, "Cancel");
     }
@@ -185,7 +199,8 @@ fn alert_title(value: &Value, title: &str) -> bool {
                 title == format!("Do you want to save the changes you made to “{name}”?")
             }) || value["open_failure"]["question"] == title
                 || value["test_failure"]["question"] == title
-                || value["add_review"]["question"] == title))
+                || value["add_review"]["question"] == title
+                || value["save_review"]["question"] == title))
 }
 
 fn validate_report(

@@ -393,18 +393,21 @@ class X11Capture:
         )
         window.send_event(event, event_mask=0, propagate=False)
         self.display.sync()
-        deadline = time.monotonic() + CANCEL_SECONDS
+        return self.wait_for_close(window, CANCEL_SECONDS, "WM_DELETE_WINDOW")
+
+    def wait_for_close(self, window, seconds, method):
+        deadline = time.monotonic() + seconds
         while time.monotonic() < deadline:
             try:
                 if window.get_attributes().map_state != self.X.IsViewable:
-                    return {"method": "WM_DELETE_WINDOW", "window_closed": True,
+                    return {"method": method, "window_closed": True,
                             "closure_observation": "unmapped"}
                 self.verify_owner(window, allow_exited_zenity=True)
             except self.error.BadWindow:
-                return {"method": "WM_DELETE_WINDOW", "window_closed": True,
+                return {"method": method, "window_closed": True,
                         "closure_observation": "destroyed"}
             time.sleep(0.05)
-        raise CaptureError("the owned native dialog did not close within five seconds of cancellation")
+        raise CaptureError(f"the owned native dialog did not close within {seconds} seconds ({method})")
 
 
 def capture(arguments):
@@ -427,7 +430,10 @@ def capture(arguments):
         session.revalidate(window, observed)
         with output.open("xb") as destination:
             image.save(destination, format="PNG")
-        cancellation = session.cancel(window, observed)
+        if arguments.wait_for_expiry:
+            cancellation = session.wait_for_close(window, 22, "observed application dismissal")
+        else:
+            cancellation = session.cancel(window, observed)
         if process_identity(arguments.app_pid) != session.app:
             raise CaptureError("application did not remain open after dialog cancellation")
         return {
@@ -458,7 +464,10 @@ def main():
     parser.add_argument("--title", required=True)
     parser.add_argument("--kind", choices=("save-panel", "message-box"), default="save-panel")
     parser.add_argument("--output", required=True)
+    parser.add_argument("--wait-for-expiry", action="store_true")
     arguments = parser.parse_args()
+    if arguments.wait_for_expiry and arguments.kind != "message-box":
+        parser.error("--wait-for-expiry requires a native alert")
     try:
         result = capture(arguments)
     except Exception as error:

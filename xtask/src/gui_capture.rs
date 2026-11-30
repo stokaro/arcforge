@@ -66,6 +66,8 @@ const SCENES: &[(&str, Option<&str>)] = &[
     ("47-before-add", None),
     ("48-add-review", None),
     ("49-add-cancelled", None),
+    ("50-save-review", None),
+    ("51-save-review-expired", None),
     #[cfg(target_os = "macos")]
     ("04-open-panel", None),
 ];
@@ -81,6 +83,7 @@ pub(super) fn alert_scene(scene: &str) -> bool {
             | "45-open-failure-alert"
             | "46-test-damaged-alert"
             | "48-add-review"
+            | "50-save-review"
     )
 }
 
@@ -111,6 +114,7 @@ const DAMAGED_FIXTURE: &str = "Damaged.zip";
 const DAMAGED_ENTRY: &str = "Documents/Guide.txt";
 /// Copy of the demo archive that the in-place Save scenes replace.
 const IN_PLACE_FIXTURE: &str = "workspace-save.zip";
+const SAVE_REVIEW_TARGET: &str = "save-review-target.zip";
 
 pub(crate) fn run(root: &Path, options: &Options) -> Result<()> {
     let output = Output::prepare(root, options, "gui-capture", "native-gui")?;
@@ -296,6 +300,17 @@ fn capture(
     crate::run(&mut generate)?;
     let fixture_hash = file_sha256(&fixture)?;
     fs::write(directory.join("Agenda.txt"), b"Synthetic meeting agenda.\n")?;
+    let save_review_target = directory.join(SAVE_REVIEW_TARGET);
+    crate::run(
+        Command::new(generate.get_program())
+            .current_dir(root)
+            .arg(root.join("scripts/generate_ui_fixture.py"))
+            .arg(&save_review_target),
+    )?;
+    let save_review_target_hash = file_sha256(&save_review_target)?;
+    if save_review_target_hash == fixture_hash {
+        return Err("the Save review fixtures must contain different ZIP bytes".into());
+    }
     evidence["fixture"] = json!({
         "file": "workspace-demo.zip",
         "generator": "scripts/generate_ui_fixture.py --images",
@@ -445,6 +460,12 @@ fn capture(
                 "metadata": format!("client/{scene}.json"),
                 "metadata_sha256": file_sha256(&scene_json)?,
             });
+            if *scene == "50-save-review" {
+                if !has_save_staging(directory)? {
+                    return Err("the Save review did not have a private stage while open".into());
+                }
+                recorded["private_staging_observed"] = json!(true);
+            }
             if alert_scene(scene) {
                 let mut alert = if cfg!(target_os = "macos") {
                     let alert_id = validate_alert_sheet(&observed, scene)?;
@@ -689,6 +710,22 @@ fn capture(
                     );
                 }
                 recorded["fixture_sha256"] = json!(fixture_hash);
+            }
+            if matches!(*scene, "50-save-review" | "51-save-review-expired") {
+                let review = read_json(&clients.join("50-save-review.json"))?;
+                if observed["snapshot_id"] != review["snapshot_id"]
+                    || file_sha256(&fixture)? != fixture_hash
+                    || file_sha256(&save_review_target)? != save_review_target_hash
+                {
+                    return Err(
+                        "the Save review changed its source ZIP or replacement target".into(),
+                    );
+                }
+                recorded["source_and_target_bytes_unchanged"] = json!(true);
+                if *scene == "51-save-review-expired" {
+                    reject_save_staging(directory)?;
+                    recorded["staging_removed"] = json!(true);
+                }
             }
             captured.push(recorded);
             // The application advances only after the exact scene's native
@@ -1144,6 +1181,8 @@ fn validate_scene(
         validate_open_with_state(value)?;
     } else if matches!(scene, "47-before-add" | "49-add-cancelled") {
         validate_add_state(value, scene)?;
+    } else if scene == "51-save-review-expired" {
+        validate_save_review(value, true)?;
     } else if scene != "03-empty-window"
         || value["archive_open"] != false
         || value["native_picker_pending"] != false
@@ -1621,16 +1660,23 @@ with zipfile.ZipFile(sys.argv[1]) as source, zipfile.ZipFile(sys.argv[2]) as sav
 
 /// A committed or refused save leaves no private staging directory behind.
 fn reject_save_staging(directory: &Path) -> Result<()> {
+    if has_save_staging(directory)? {
+        return Err("a save left its private staging directory behind".into());
+    }
+    Ok(())
+}
+
+fn has_save_staging(directory: &Path) -> Result<bool> {
     for entry in fs::read_dir(directory)? {
         if entry?
             .file_name()
             .as_encoded_bytes()
             .starts_with(b".arcforge-save-")
         {
-            return Err("a save left its private staging directory behind".into());
+            return Ok(true);
         }
     }
-    Ok(())
+    Ok(false)
 }
 
 fn validate_listing_state(value: &Value, exported: bool) -> Result<()> {
@@ -1700,12 +1746,46 @@ pub(super) fn validate_alert_state(value: &Value, scene: &str) -> Result<()> {
     if scene == "48-add-review" {
         return validate_add_state(value, scene);
     }
+    if scene == "50-save-review" {
+        return validate_save_review(value, false);
+    }
     if scene != "42-dark-discard-prompt" {
         return validate_edit_state(value, scene);
     }
     validate_staged_changes_state(value)?;
     if value["discard_prompt"] != true {
         return Err("the dark alert capture has no pending unsaved-changes alert".into());
+    }
+    Ok(())
+}
+
+fn validate_save_review(value: &Value, expired: bool) -> Result<()> {
+    if value["archive_open"] != true
+        || value["archive_name"] != "workspace-demo.zip"
+        || value["snapshot_id"].as_str().is_none_or(str::is_empty)
+        || value["staged_rename"] != "Revised.txt"
+    {
+        return Err("Save review lost the original ZIP or staged rename".into());
+    }
+    let review = &value["save_review"];
+    if expired {
+        if !review.is_null()
+            || value["viewport"]["focused"] != true
+            || value["workspace_status"]
+                != "The archive was not saved. Your changes are still staged."
+            || value["workspace_error"]
+                != "The save review expired. Repeat the original save command."
+        {
+            return Err("the parent did not regain focus with the expected Save expiry".into());
+        }
+    } else if review["question"] != "Replace this file?"
+        || review["actions"] != json!(["Replace File"])
+        || !review["detail"]
+            .as_str()
+            .is_some_and(|detail| detail.contains(SAVE_REVIEW_TARGET))
+        || !value["workspace_error"].is_null()
+    {
+        return Err("the native Save review did not identify the replacement target".into());
     }
     Ok(())
 }
@@ -2089,7 +2169,7 @@ fn capture_mac_window(
         // Sheets are smaller than an ordinary window and attach to it.
         if let Some(sheet) = sheet_in_region {
             command.arg("--with-sheet").arg(sheet.to_string());
-        } else if scene == "48-add-review" {
+        } else if matches!(scene, "48-add-review" | "50-save-review") {
             command.arg("--sheet-region");
         } else if matches!(
             scene,
@@ -2340,6 +2420,33 @@ fn write_json(path: &Path, value: &Value) -> Result<()> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn save_review_requires_an_unchanged_staged_rename_and_focus_after_expiry() {
+        let mut scene = json!({
+            "archive_open": true,
+            "archive_name": "workspace-demo.zip",
+            "snapshot_id": "fixture",
+            "staged_rename": "Revised.txt",
+            "save_review": {
+                "question": "Replace this file?",
+                "actions": ["Replace File"],
+                "detail": "Destination\nsave-review-target.zip",
+            },
+        });
+        assert!(validate_save_review(&scene, false).is_ok());
+        assert!(validate_save_review(&scene, true).is_err());
+
+        scene["save_review"] = Value::Null;
+        scene["workspace_status"] =
+            json!("The archive was not saved. Your changes are still staged.");
+        scene["workspace_error"] =
+            json!("The save review expired. Repeat the original save command.");
+        scene["viewport"] = json!({"focused": true});
+        assert!(validate_save_review(&scene, true).is_ok());
+        scene["viewport"]["focused"] = json!(false);
+        assert!(validate_save_review(&scene, true).is_err());
+    }
 
     #[test]
     fn add_review_requires_the_original_outline_and_the_native_cancel_result() {

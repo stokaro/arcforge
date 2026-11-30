@@ -102,6 +102,13 @@ class ZenityCancellationTests(unittest.TestCase):
         self.window.get_attributes.side_effect = [SimpleNamespace(map_state=2), self.session.error.BadWindow()]
         self.assertEqual(self.cancel_after_exit()["closure_observation"], "destroyed")
 
+    def test_expiry_observation_closes_without_sending_input(self):
+        self.window.get_attributes.return_value = SimpleNamespace(map_state=0)
+        result = self.session.wait_for_close(self.window, 22, "observed application dismissal")
+        self.assertEqual(result["method"], "observed application dismissal")
+        self.assertTrue(result["window_closed"])
+        self.window.send_event.assert_not_called()
+
     def test_process_disappearance_alone_is_not_window_closure(self):
         self.window.get_attributes.return_value = SimpleNamespace(map_state=2)
         with patch.object(capture, "process_identity", return_value=self.session.app), \

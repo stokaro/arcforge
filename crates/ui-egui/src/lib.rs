@@ -2048,7 +2048,7 @@ impl ArchiveWorkspace {
                     // The source-changed banner explains the conflict and offers Reopen.
                     ArchiveError::Cancelled | ArchiveError::SourceChanged => None,
                     ArchiveError::LimitExceeded(ref reason) if reason == save_review::REVIEW_TIME_LIMIT =>
-                        Some("The save review expired. Choose Save to start again.".into()),
+                        Some("The save review expired. Repeat the original save command.".into()),
                     ArchiveError::DestinationExists(_) => Some(
                         "A file already exists at the selected name. It appeared after the name was chosen; choose it again to replace it."
                             .into(),

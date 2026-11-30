@@ -93,6 +93,8 @@ macOS-specific.
 | `client/47-before-add.png` | None | The original light archive outline before the review |
 | `48-add-review-native-window.png` (all OSes) | None | The native Add and Replace dialog shows the root scope and a synthetic Agenda.txt. The harness passes the file to the production drop handler, waits for the disk scan, and cancels the verified owned dialog. On macOS, `48-add-workspace-native-window.png` captures the visible parent window with the AppKit sheet open. |
 | `client/49-add-cancelled.png` | None | Cancel returns to the same outline and reports that staged changes are unchanged. All three readiness records show the same original rows, and the harness verifies the ZIP bytes throughout. |
+| `50-save-review-native-window.png` (all OSes) | None | Save As to an existing synthetic ZIP asks the native Replace File question after the worker verifies the candidate. The fixture caps the review wait at 18 seconds. The observer captures the owned dialog and lets it expire. |
+| `client/51-save-review-expired.png` | None | The dialog is gone, the parent has focus, and the rename remains staged. The driver verifies the source and target ZIP bytes and checks that the private stage was removed. |
 | `04-open-panel-native-window.png` (macOS) | None | Actual owned `NSOpenPanel`, active native picker and verified window identity |
 | `client/05-staged-delete.png` | None | Original document with a staged rename and image deletion |
 | `06-discard-prompt-native-window.png` (all OSes) | None | Close Archive with staged edits presents the native unsaved-changes alert. The harness captures the owned AppKit sheet, Windows TaskDialog or the GTK alert helper's dialog and answers Cancel; the next scene requires both edits to remain staged |

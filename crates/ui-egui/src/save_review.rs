@@ -296,6 +296,13 @@ impl Row<'_> {
 }
 
 impl ArchiveWorkspace {
+    #[cfg(feature = "native-capture")]
+    pub(super) fn capture_save_review_alert(&self) -> Option<NativeAlert> {
+        let review = self.save_review.as_ref()?;
+        review.alert.as_ref()?;
+        Some(review.native_alert(self.appearance, self.native_input_review.is_some()))
+    }
+
     pub(super) fn receive_save_review(&mut self, ticket: Ticket, request: Request) {
         if self.current != Some(ticket)
             || self.saving != Some(false)
