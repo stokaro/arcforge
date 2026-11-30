@@ -35,19 +35,58 @@ fn a_windows_junction_cannot_supply_an_input_identity() {
     assert!(error.to_string().contains("reparse"));
     drop(handle);
 
-    let plan = plan_new_archive_inputs(
-        &[junction],
-        &InputLimits::default(),
-        &CancellationToken::new(),
-    )
-    .unwrap();
-    assert_eq!(plan.preview().summary().added, 0);
-    assert!(matches!(
-        plan.preview().items[0].action,
-        InputAction::Skip {
-            reason: InputSkip::Link,
+    let cancel = CancellationToken::new();
+    let limits = InputLimits::default();
+    let source = archive.open();
+    let update = |input: &PathBuf, mode| {
+        plan_inputs(
+            &source,
+            no_edits(&BTreeSet::new(), &StagedFiles::new()),
+            &InputRequest {
+                sources: std::slice::from_ref(input),
+                destination: "",
+                mode,
+            },
+            &limits,
+            &cancel,
+        )
+    };
+    for path in [junction.clone(), junction.join(""), junction.join(".")] {
+        let creation =
+            plan_new_archive_inputs(std::slice::from_ref(&path), &limits, &cancel).unwrap();
+        let add = update(&path, UpdateMode::AddReplace).unwrap();
+        for preview in [creation.preview(), &add] {
+            assert_eq!(preview.summary().added, 0);
+            assert!(matches!(
+                preview.items[0].action,
+                InputAction::Skip {
+                    reason: InputSkip::Link,
+                }
+            ));
         }
-    ));
+        assert!(matches!(
+            update(&path, UpdateMode::Synchronize),
+            Err(ArchiveError::Unsupported(_))
+        ));
+    }
+
+    for path in [target.clone(), target.join(""), target.join(".")] {
+        assert_eq!(
+            update(&path, UpdateMode::AddReplace)
+                .unwrap()
+                .summary()
+                .added,
+            2
+        );
+        assert_eq!(
+            update(&path, UpdateMode::Synchronize)
+                .unwrap()
+                .summary()
+                .added,
+            1
+        );
+    }
+    assert_eq!(fs::read(&archive.path).unwrap(), fixture.bytes);
 }
 
 fn check_replaced_input(directory: bool) {

@@ -490,6 +490,11 @@ the number of open directories. Sync uses the same scan before it plans
 removals. The plan retains the original disk paths for Save and keeps children
 in name order. [#249](https://github.com/stokaro/arcforge/issues/249)
 
+The planner checks for cancellation before each directory read and when it
+returns, including the final read. If canceled, it discards the collected
+children and returns no plan. An operating-system read already in progress
+finishes before the planner can observe cancellation.
+
 Update and Freshen compare the disk file's modification time with the archive's. With an extended timestamp the archive's time is in UTC, and the disk copy replaces it when it is more than two seconds newer, the precision of MS-DOS times. An entry with only MS-DOS fields does not record its time zone, so the disk copy replaces it only when it is newer in every zone, and an archive copy that could be newer is kept with the reason "time unknown", as extraction's Keep Newer does. `zip -u` reads those fields in the local zone instead and can replace a newer copy made in another zone. Equal or missing times keep the archive's copy. Sync keeps a file whose size matches and whose time matches, reading MS-DOS fields in the system time zone; a misreading only rewrites an unchanged file.
 
 The plan does not copy the files. Create and Save open each one again without
