@@ -7,8 +7,8 @@ mod windows;
 
 #[cfg(windows)]
 pub use windows::{
-    REPLACEMENT_ACCESS, REPLACEMENT_SHARING, create_metadata_directory, discard_open_file,
-    replace_open_file,
+    FileIdentity, REPLACEMENT_ACCESS, REPLACEMENT_SHARING, create_metadata_directory,
+    discard_open_file, input_file_identity, open_input_metadata, replace_open_file,
 };
 
 #[cfg(target_os = "macos")]

@@ -1082,14 +1082,9 @@ fn a_replaced_entry_with_a_legacy_name_keeps_the_system_that_made_it() {
     permissions.set_readonly(true);
     fs::set_permissions(&file, permissions).unwrap();
     let mut files = StagedFiles::new();
-    files.replaced.insert(
-        entry.id,
-        StagedInput::new(
-            file.clone(),
-            &fs::metadata(&file).unwrap(),
-            &jiff::tz::TimeZone::UTC,
-        ),
-    );
+    files
+        .replaced
+        .insert(entry.id, StagedInput::new_for_test(file.clone()));
     let destination = archive.directory.join("legacy.zip");
     save_archive(
         &source,

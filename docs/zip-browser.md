@@ -426,10 +426,14 @@ stops the write before publication. Review it again to use the current file and
 its permissions. For a disk folder, publication checks its identity and
 permissions and writes the reviewed modification time. Staging an archive
 inside the selected folder can itself change that folder's live time.
-On Windows the input stamp still uses creation time for the identity check.
-The review binds the read-only attribute separately. Stable Windows object
-IDs are tracked in [#248](https://github.com/stokaro/arcforge/issues/248).
+On Windows, ArcForge records the volume serial number and 128-bit file ID
+from the handle used during review. Create and Save compare them on the
+opened input. Matching dates and file sizes alone are insufficient. The
+review also records the read-only attribute. It keeps the identity values
+without keeping an open handle for each item. Reparse points are refused,
+and inputs whose filesystem cannot supply an ID are reported in the review.
 ArcForge never opens a device or pipe as a file input.
+[Windows file identity](https://learn.microsoft.com/en-us/windows/win32/api/winbase/ns-winbase-file_id_info) · [#248](https://github.com/stokaro/arcforge/issues/248)
 
 The desktop review and CLI dry run show the ZIP modification time for
 each added or replaced input. Creates and updates use the same rules. The

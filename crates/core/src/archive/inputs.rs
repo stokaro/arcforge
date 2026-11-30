@@ -4,7 +4,7 @@
 
 use std::collections::{BTreeMap, BTreeSet, btree_map::Entry};
 use std::ffi::OsString;
-use std::fs::{self, Metadata};
+use std::fs::{self, File, Metadata};
 use std::io;
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
@@ -48,33 +48,24 @@ pub struct StagedInput {
     pub mode: u32,
     permissions: ZipInputPermissions,
     zone: TimeZone,
-    pub(crate) stamp: InputStamp,
+    pub(super) stamp: InputStamp,
 }
 
-/// What identifies the staged version of a file: its length and
-/// modification time, and its device and inode on Unix or its creation time
-/// on Windows.
+#[cfg(windows)]
+type InputIdentity = arcforge_platform_fs::FileIdentity;
+#[cfg(not(windows))]
+type InputIdentity = (u64, u64);
+
+/// The object and ordinary metadata captured during review.
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
-pub(crate) struct InputStamp {
+pub(super) struct InputStamp {
     len: u64,
     modified: Option<SystemTime>,
-    identity: (u64, u64),
+    identity: InputIdentity,
 }
 
 impl InputStamp {
-    pub(crate) fn of(metadata: &Metadata) -> Self {
-        #[cfg(unix)]
-        let identity = {
-            use std::os::unix::fs::MetadataExt;
-            (metadata.dev(), metadata.ino())
-        };
-        #[cfg(windows)]
-        let identity = {
-            use std::os::windows::fs::MetadataExt;
-            (metadata.creation_time(), 0)
-        };
-        #[cfg(not(any(unix, windows)))]
-        let identity = (0, 0);
+    fn new(metadata: &Metadata, identity: InputIdentity) -> Self {
         Self {
             len: metadata.len(),
             modified: metadata.modified().ok(),
@@ -82,13 +73,72 @@ impl InputStamp {
         }
     }
 
-    pub(crate) fn same_file(&self, other: &Self) -> bool {
+    #[cfg(not(windows))]
+    fn from_stat(metadata: &Metadata) -> Self {
+        #[cfg(unix)]
+        let identity = {
+            use std::os::unix::fs::MetadataExt;
+            (metadata.dev(), metadata.ino())
+        };
+        #[cfg(not(unix))]
+        let identity = (0, 0);
+        Self::new(metadata, identity)
+    }
+
+    pub(super) fn from_file(file: &File, metadata: &Metadata) -> io::Result<Self> {
+        #[cfg(windows)]
+        return Ok(Self::new(
+            metadata,
+            arcforge_platform_fs::input_file_identity(file)?,
+        ));
+        #[cfg(not(windows))]
+        {
+            let _ = file;
+            Ok(Self::from_stat(metadata))
+        }
+    }
+
+    pub(super) fn read_path(path: &Path) -> io::Result<(Metadata, Self)> {
+        #[cfg(windows)]
+        {
+            let file = arcforge_platform_fs::open_input_metadata(path)?;
+            let metadata = file.metadata()?;
+            let stamp = Self::from_file(&file, &metadata)?;
+            Ok((metadata, stamp))
+        }
+        #[cfg(not(windows))]
+        {
+            let metadata = fs::symlink_metadata(path)?;
+            let stamp = Self::from_stat(&metadata);
+            Ok((metadata, stamp))
+        }
+    }
+
+    pub(super) fn same_file(self, other: Self) -> bool {
         self.identity == other.identity
     }
 }
 
+/// Check the preliminary path observation against the opened input. On
+/// Windows the identity comes entirely from the opened handle.
+fn matches_observation(expected: &Metadata, actual: &Metadata, stamp: InputStamp) -> bool {
+    #[cfg(not(windows))]
+    if InputStamp::from_stat(expected) != stamp {
+        return false;
+    }
+    expected.file_type() == actual.file_type()
+        && expected.len() == stamp.len
+        && expected.modified().ok() == stamp.modified
+        && ZipInputPermissions::capture(expected) == ZipInputPermissions::capture(actual)
+}
+
 impl StagedInput {
-    pub(super) fn new(source: PathBuf, metadata: &Metadata, zone: &TimeZone) -> Self {
+    pub(super) fn new(
+        source: PathBuf,
+        metadata: &Metadata,
+        zone: &TimeZone,
+        stamp: InputStamp,
+    ) -> Self {
         let directory = metadata.is_dir();
         let permissions = ZipInputPermissions::capture(metadata);
         Self {
@@ -99,19 +149,14 @@ impl StagedInput {
             mode: permissions.stored_mode(directory),
             permissions,
             zone: zone.clone(),
-            stamp: InputStamp::of(metadata),
+            stamp,
         }
     }
 
-    /// Whether `metadata` describes the file that was staged, whatever its
-    /// content now.
-    pub(crate) fn same_file(&self, metadata: &Metadata) -> bool {
-        InputStamp::of(metadata).same_file(&self.stamp)
-    }
-
-    /// Whether `metadata` describes the staged version of the file.
-    pub(crate) fn unchanged(&self, metadata: &Metadata) -> bool {
-        InputStamp::of(metadata) == self.stamp
+    #[cfg(test)]
+    pub(super) fn new_for_test(source: PathBuf) -> Self {
+        let (metadata, stamp) = InputStamp::read_path(&source).unwrap();
+        Self::new(source, &metadata, &TimeZone::UTC, stamp)
     }
 
     pub(super) fn verify_permissions(&self, metadata: &Metadata) -> Result<(), ArchiveError> {
@@ -793,10 +838,10 @@ pub(super) fn plan_inputs_in(
                 source.display()
             )));
         }
-        let children = planner.read_children(&source, &metadata)?;
+        let folder = planner.read_children(&source, &metadata)?;
         planner.read.insert(portable_collision_key(&destination));
-        planner.visit(&destination, children)?;
-        verify_disk_folder_path(&source, &metadata)?;
+        planner.visit(&destination, folder.children)?;
+        verify_disk_folder_path(&source, &metadata, folder.stamp)?;
         planner.delete_missing(snapshot, edits, &destination)?;
     } else {
         planner.visit(
@@ -862,12 +907,22 @@ fn disk_folder_changed(path: &Path) -> ArchiveError {
     }
 }
 
-fn verify_disk_folder_path(path: &Path, expected: &Metadata) -> Result<(), ArchiveError> {
-    let actual = fs::symlink_metadata(path).map_err(|error| input_error(path, &error))?;
-    if !actual.is_dir() || InputStamp::of(expected) != InputStamp::of(&actual) {
+fn verify_disk_folder_path(
+    path: &Path,
+    expected: &Metadata,
+    stamp: InputStamp,
+) -> Result<(), ArchiveError> {
+    let (actual, current) =
+        InputStamp::read_path(path).map_err(|error| input_error(path, &error))?;
+    if current != stamp || !matches_observation(expected, &actual, current) {
         return Err(disk_folder_changed(path));
     }
     Ok(())
+}
+
+struct DiskFolder {
+    children: Vec<(OsString, PathBuf)>,
+    stamp: InputStamp,
 }
 
 fn check_entry_count(
@@ -1211,7 +1266,7 @@ impl<'a> Planner<'a> {
         &self,
         folder: &Path,
         expected: &Metadata,
-    ) -> Result<Vec<(OsString, PathBuf)>, ArchiveError> {
+    ) -> Result<DiskFolder, ArchiveError> {
         self.cancel.check()?;
         let directory = match (folder.parent(), folder.file_name()) {
             (Some(parent), Some(leaf)) => {
@@ -1226,11 +1281,17 @@ impl<'a> Planner<'a> {
             _ => Dir::open_ambient_dir(folder, ambient_authority()),
         }
         .map_err(|error| directory_read_error(folder, error))?;
-        let opened = directory
+        let file = directory
             .try_clone()
-            .and_then(|directory| directory.into_std_file().metadata())
+            .map_err(|error| directory_read_error(folder, error))?
+            .into_std_file();
+        let opened = file
+            .metadata()
             .map_err(|error| directory_read_error(folder, error))?;
-        if InputStamp::of(expected) != InputStamp::of(&opened) {
+        let stamp = InputStamp::from_file(&file, &opened)
+            .map_err(|error| directory_read_error(folder, error))?;
+        drop(file);
+        if !matches_observation(expected, &opened, stamp) {
             return Err(disk_folder_changed(folder));
         }
         let entries = directory
@@ -1249,8 +1310,8 @@ impl<'a> Planner<'a> {
             self.limits.max_items - self.visited,
             self.cancel,
         )?;
-        verify_disk_folder_path(folder, expected)?;
-        Ok(children)
+        verify_disk_folder_path(folder, expected, stamp)?;
+        Ok(DiskFolder { children, stamp })
     }
 
     /// The destination as the archive spells it. Folders on its path that
@@ -1427,8 +1488,8 @@ impl<'a> Planner<'a> {
             }
             Some(existing) => (existing.spelling.clone(), InputAction::Merge),
         };
-        let children = match self.read_children(&source, metadata) {
-            Ok(children) => children,
+        let folder = match self.read_children(&source, metadata) {
+            Ok(folder) => folder,
             Err(ArchiveError::InputUnavailable { reason, .. }) => {
                 self.skip_with(path, source, metadata, InputSkip::Unreadable { reason });
                 return Ok(());
@@ -1437,7 +1498,7 @@ impl<'a> Planner<'a> {
         };
         self.read.insert(portable_collision_key(&path));
         let staged = (action == InputAction::Add)
-            .then(|| StagedInput::new(source.clone(), metadata, self.zone));
+            .then(|| StagedInput::new(source.clone(), metadata, self.zone, folder.stamp));
         self.items.push(PlannedInput {
             path: format!("{path}/"),
             source: Some(source.clone()),
@@ -1447,14 +1508,13 @@ impl<'a> Planner<'a> {
             replacement_metadata: None,
             staged,
         });
-        self.visit(&path, children)?;
-        verify_disk_folder_path(&source, metadata)
+        self.visit(&path, folder.children)?;
+        verify_disk_folder_path(&source, metadata, folder.stamp)
     }
 
     fn visit_file(&mut self, path: String, source: PathBuf, metadata: &Metadata) {
-        let input = StagedInput::new(source.clone(), metadata, self.zone);
         let limit = self.limits.max_file_bytes;
-        if input.size > limit {
+        if metadata.len() > limit {
             self.skip_with(path, source, metadata, InputSkip::TooLarge { limit });
             return;
         }
@@ -1496,15 +1556,46 @@ impl<'a> Planner<'a> {
                     self.skip_with(path, source, metadata, problem);
                     return;
                 }
-                let action = match self.keep_reason(*time, *size, &input) {
+                let action = match self.keep_reason(*time, *size, metadata) {
                     Some(reason) => InputAction::Keep { reason },
                     None => InputAction::Replace { item: item.clone() },
                 };
                 (spelling.clone(), action)
             }
         };
-        let staged =
-            matches!(action, InputAction::Add | InputAction::Replace { .. }).then_some(input);
+        let staged = if matches!(action, InputAction::Add | InputAction::Replace { .. }) {
+            #[cfg(windows)]
+            let stamp = match InputStamp::read_path(&source) {
+                Ok((opened, stamp)) if matches_observation(metadata, &opened, stamp) => stamp,
+                Ok(_) => {
+                    self.skip_with(
+                        path,
+                        source,
+                        metadata,
+                        InputSkip::Unreadable {
+                            reason: "the file changed while its metadata was being read".into(),
+                        },
+                    );
+                    return;
+                }
+                Err(error) => {
+                    self.skip_with(
+                        path,
+                        source,
+                        metadata,
+                        InputSkip::Unreadable {
+                            reason: error.to_string(),
+                        },
+                    );
+                    return;
+                }
+            };
+            #[cfg(not(windows))]
+            let stamp = InputStamp::from_stat(metadata);
+            Some(StagedInput::new(source.clone(), metadata, self.zone, stamp))
+        } else {
+            None
+        };
         self.items.push(PlannedInput {
             path,
             source: Some(source),
@@ -1517,19 +1608,14 @@ impl<'a> Planner<'a> {
     }
 
     /// Why the archive's copy stays, or `None` to replace it.
-    fn keep_reason(
-        &self,
-        time: ModifiedTime,
-        size: u64,
-        input: &StagedInput,
-    ) -> Option<KeepReason> {
+    fn keep_reason(&self, time: ModifiedTime, size: u64, input: &Metadata) -> Option<KeepReason> {
         match self.mode {
             UpdateMode::AddReplace => None,
             // An MS-DOS time has no zone, so an archive copy made elsewhere
             // within a day of the disk time is kept rather than replaced by
             // what may be an older file, as extraction's Keep Newer does.
             UpdateMode::UpdateNewer | UpdateMode::Freshen => {
-                match disk_is_newer(time, input.modified) {
+                match disk_is_newer(time, input.modified().ok()) {
                     Some(true) => None,
                     Some(false) => Some(KeepReason::NotNewer),
                     None => Some(KeepReason::TimeUnknown),
@@ -1538,11 +1624,11 @@ impl<'a> Planner<'a> {
             // Equal size and time in the local reading mark a copy this
             // system wrote; a misreading only rewrites an unchanged file.
             UpdateMode::Synchronize => match (
-                input.modified.and_then(unix_seconds),
+                input.modified().ok().and_then(unix_seconds),
                 archive_seconds(time, self.zone),
             ) {
                 (Some(disk), Some(archive))
-                    if size == input.size && (disk - archive).abs() <= TIME_PRECISION =>
+                    if size == input.len() && (disk - archive).abs() <= TIME_PRECISION =>
                 {
                     Some(KeepReason::Unchanged)
                 }

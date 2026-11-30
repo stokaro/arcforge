@@ -18,6 +18,7 @@ use crc32fast::Hasher;
 use flate2::Compression;
 use flate2::write::DeflateEncoder;
 
+use super::super::inputs::InputStamp;
 use super::super::zip_metadata::EntryTime;
 use super::super::{ArchiveEntry, ArchiveError, CancellationToken, StagedInput};
 use super::ProviderRecord;
@@ -257,9 +258,9 @@ fn change_time(_: &std::fs::Metadata) -> Option<(i64, i64)> {
 /// The folder time was captured in the review. Its live time can change as
 /// the archive's own staging directory is created inside it.
 pub(super) fn verify_directory(input: &StagedInput) -> Result<(), ArchiveError> {
-    let metadata =
-        std::fs::symlink_metadata(&input.source).map_err(|error| unreadable(input, &error))?;
-    if !metadata.is_dir() || !input.same_file(&metadata) {
+    let (metadata, stamp) =
+        InputStamp::read_path(&input.source).map_err(|error| unreadable(input, &error))?;
+    if !metadata.is_dir() || !input.stamp.same_file(stamp) {
         return Err(unavailable(
             input,
             "is no longer the directory selected for review".into(),
@@ -273,14 +274,16 @@ fn check_unchanged(file: &File, input: &StagedInput) -> Result<std::fs::Metadata
     if !metadata.is_file() {
         return Err(unavailable(input, "is no longer a file".into()));
     }
-    if !input.same_file(&metadata) {
+    let stamp =
+        InputStamp::from_file(file, &metadata).map_err(|error| unreadable(input, &error))?;
+    if !input.stamp.same_file(stamp) {
         return Err(unavailable(
             input,
             "was replaced by another file after it was added".into(),
         ));
     }
     input.verify_permissions(&metadata)?;
-    if !input.unchanged(&metadata) {
+    if input.stamp != stamp {
         return Err(changed(input));
     }
     Ok(metadata)
@@ -386,11 +389,7 @@ mod tests {
         let path = directory.join("input.bin");
         let data = vec![7_u8; 100];
         std::fs::write(&path, &data).unwrap();
-        let mut input = StagedInput::new(
-            path.clone(),
-            &std::fs::metadata(&path).unwrap(),
-            &jiff::tz::TimeZone::UTC,
-        );
+        let mut input = StagedInput::new_for_test(path.clone());
         let cancel = CancellationToken::new();
         let mut file = File::open(&path).unwrap();
         assert_eq!(

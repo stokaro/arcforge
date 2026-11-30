@@ -1,7 +1,9 @@
 //! Win32 filesystem operations. This module has no UI dependencies.
 
 use std::mem::{align_of, size_of};
+use std::os::windows::fs::{MetadataExt, OpenOptionsExt};
 use std::os::windows::io::{AsHandle, AsRawHandle, FromRawHandle};
+use std::path::Path;
 use std::ptr;
 use std::{fs, io};
 
@@ -11,13 +13,16 @@ use windows_sys::Wdk::Storage::FileSystem::{
     FileRenameInformation, NtCreateFile, NtSetInformationFile,
 };
 use windows_sys::Win32::Foundation::{
-    ERROR_ALREADY_EXISTS, INVALID_HANDLE_VALUE, NTSTATUS, OBJ_CASE_INSENSITIVE, OBJ_DONT_REPARSE,
-    RtlNtStatusToDosError, STATUS_REPARSE_POINT_ENCOUNTERED, UNICODE_STRING,
+    ERROR_ALREADY_EXISTS, ERROR_INVALID_FUNCTION, ERROR_INVALID_PARAMETER, ERROR_NOT_SUPPORTED,
+    INVALID_HANDLE_VALUE, NTSTATUS, OBJ_CASE_INSENSITIVE, OBJ_DONT_REPARSE, RtlNtStatusToDosError,
+    STATUS_REPARSE_POINT_ENCOUNTERED, UNICODE_STRING,
 };
 use windows_sys::Win32::Storage::FileSystem::{
-    DELETE, FILE_ATTRIBUTE_NORMAL, FILE_DISPOSITION_INFO, FILE_GENERIC_WRITE, FILE_LIST_DIRECTORY,
-    FILE_READ_ATTRIBUTES, FILE_SHARE_READ, FILE_SHARE_WRITE, FILE_TRAVERSE, FILE_WRITE_ATTRIBUTES,
-    FileDispositionInfo, SYNCHRONIZE, SetFileInformationByHandle,
+    DELETE, FILE_ATTRIBUTE_NORMAL, FILE_ATTRIBUTE_REPARSE_POINT, FILE_DISPOSITION_INFO,
+    FILE_FLAG_BACKUP_SEMANTICS, FILE_FLAG_OPEN_REPARSE_POINT, FILE_GENERIC_WRITE, FILE_ID_INFO,
+    FILE_LIST_DIRECTORY, FILE_READ_ATTRIBUTES, FILE_SHARE_READ, FILE_SHARE_WRITE, FILE_TRAVERSE,
+    FILE_WRITE_ATTRIBUTES, FileDispositionInfo, FileIdInfo, GetFileInformationByHandleEx,
+    SYNCHRONIZE, SetFileInformationByHandle,
 };
 use windows_sys::Win32::System::IO::IO_STATUS_BLOCK;
 
@@ -27,6 +32,66 @@ pub const REPLACEMENT_ACCESS: u32 = FILE_GENERIC_WRITE | FILE_READ_ATTRIBUTES | 
 
 /// Keep other handles from writing or renaming the file during verification.
 pub const REPLACEMENT_SHARING: u32 = FILE_SHARE_READ;
+
+/// Identity of a live filesystem object, including the full ID on ReFS.
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub struct FileIdentity {
+    volume: u64,
+    file: [u8; 16],
+}
+
+/// Open a disk input for attributes only, without following a final reparse
+/// point. The caller can use the same API for a file or a directory.
+pub fn open_input_metadata(path: &Path) -> io::Result<fs::File> {
+    fs::File::options()
+        .access_mode(FILE_READ_ATTRIBUTES)
+        .custom_flags(FILE_FLAG_BACKUP_SEMANTICS | FILE_FLAG_OPEN_REPARSE_POINT)
+        .open(path)
+}
+
+/// Query the identity on the handle that supplies the reviewed metadata or
+/// payload. Every kind of reparse point is refused.
+pub fn input_file_identity(file: &fs::File) -> io::Result<FileIdentity> {
+    if file.metadata()?.file_attributes() & FILE_ATTRIBUTE_REPARSE_POINT != 0 {
+        return Err(io::Error::new(
+            io::ErrorKind::Unsupported,
+            "reparse points cannot be ZIP inputs",
+        ));
+    }
+    let unsupported = || {
+        io::Error::new(
+            io::ErrorKind::Unsupported,
+            "the filesystem does not provide a stable file identifier for this input",
+        )
+    };
+    let mut info = FILE_ID_INFO::default();
+    // SAFETY: The handle is borrowed for the call. The writable, aligned
+    // buffer matches the size and layout requested by FileIdInfo.
+    let success = unsafe {
+        GetFileInformationByHandleEx(
+            file.as_handle().as_raw_handle(),
+            FileIdInfo,
+            (&raw mut info).cast(),
+            size_of::<FILE_ID_INFO>() as u32,
+        )
+    };
+    if success == 0 {
+        let error = io::Error::last_os_error();
+        return Err(match error.raw_os_error().map(|code| code as u32) {
+            Some(ERROR_INVALID_FUNCTION | ERROR_INVALID_PARAMETER | ERROR_NOT_SUPPORTED) => {
+                unsupported()
+            }
+            _ => error,
+        });
+    }
+    if info.FileId.Identifier == [0; 16] {
+        return Err(unsupported());
+    }
+    Ok(FileIdentity {
+        volume: info.VolumeSerialNumber,
+        file: info.FileId.Identifier,
+    })
+}
 
 fn filename_utf16(name: &str) -> io::Result<Vec<u16>> {
     let invalid = || io::Error::new(io::ErrorKind::InvalidInput, "expected a single filename");

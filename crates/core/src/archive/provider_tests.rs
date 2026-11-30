@@ -29,6 +29,8 @@ mod new_folders;
 mod portable_cleanup;
 mod recovery;
 mod replacement;
+#[cfg(windows)]
+mod windows_inputs;
 
 static NEXT_TEMP: AtomicU64 = AtomicU64::new(0);
 
