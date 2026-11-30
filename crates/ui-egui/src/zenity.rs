@@ -230,24 +230,21 @@ pub(crate) fn ask(alert: &NativeAlert, parent: Option<&str>) -> NativeAlertAnswe
             // The window ID is an X11 one.
             command.env("GDK_BACKEND", "x11");
         }
-        super::alert_process::output(&mut command, alert.close_requested.as_deref())
+        command.output()
     };
     let attach = attach(parent, modern);
     let mut output = run(&attach);
     // 255 is an option zenity does not know: a build without --attach, or
     // a zenity 4 whose version could not be read. Ask without it.
     if !attach.is_empty()
-        && output.as_ref().is_ok_and(|output| {
-            output
-                .as_ref()
-                .is_some_and(|output| output.status.code() == Some(255))
-        })
+        && output
+            .as_ref()
+            .is_ok_and(|output| output.status.code() == Some(255))
     {
         output = run(&[]);
     }
     match output {
-        Ok(Some(output)) => answer(&output, &invocation.labels),
-        Ok(None) => NativeAlertAnswer::Cancel,
+        Ok(output) => answer(&output, &invocation.labels),
         Err(error) => NativeAlertAnswer::Unavailable(format!("could not run zenity: {error}")),
     }
 }

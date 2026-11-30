@@ -2,6 +2,9 @@
 
 use std::cell::RefCell;
 use std::rc::Rc;
+use std::sync::Arc;
+use std::sync::atomic::{AtomicBool, Ordering};
+use std::time::Duration;
 
 use adw::prelude::*;
 use gtk::glib;
@@ -65,6 +68,30 @@ pub fn ask(request: &Request) -> Result<String, String> {
             main_loop.quit();
         }
     });
+    let dismissal = if request.dismiss_on_stdin_eof {
+        let closed = Arc::new(AtomicBool::new(false));
+        let signal = closed.clone();
+        std::thread::Builder::new()
+            .name("arcforge-parent-pipe".into())
+            .spawn(move || {
+                let _ = std::io::copy(&mut std::io::stdin().lock(), &mut std::io::sink());
+                signal.store(true, Ordering::Release);
+            })
+            .map_err(|error| format!("could not monitor the parent pipe: {error}"))?;
+        let dialog = dialog.clone();
+        let close = request.close.clone();
+        Some(glib::timeout_add_local(
+            Duration::from_millis(50),
+            move || {
+                if closed.load(Ordering::Acquire) {
+                    dialog.response(&close);
+                }
+                glib::ControlFlow::Continue
+            },
+        ))
+    } else {
+        None
+    };
     if let Some(parent) = &request.parent {
         // The surface exists once the window is realized, before it is
         // shown, so the window manager sees the parent when it maps.
@@ -76,6 +103,9 @@ pub fn ask(request: &Request) -> Result<String, String> {
     }
     dialog.present();
     main_loop.run();
+    if let Some(dismissal) = dismissal {
+        dismissal.remove();
+    }
     // The loop ends only with a response; closing the window gives the
     // close response.
     chosen

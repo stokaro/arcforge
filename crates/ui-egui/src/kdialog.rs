@@ -242,20 +242,16 @@ pub(crate) fn ask(
     if !supported() {
         return None;
     }
-    let mut command = Command::new("kdialog");
-    command
-        .args(&invocation.arguments)
-        // --attach takes an X11 window ID, which Qt's Wayland backend
-        // cannot use under Plasma Wayland with ArcForge on XWayland.
-        .env("QT_QPA_PLATFORM", "xcb")
-        .stdin(Stdio::null());
     Some(
-        super::alert_process::output(&mut command, alert.close_requested.as_deref())
+        Command::new("kdialog")
+            .args(&invocation.arguments)
+            // --attach takes an X11 window ID, which Qt's Wayland backend
+            // cannot use under Plasma Wayland with ArcForge on XWayland.
+            .env("QT_QPA_PLATFORM", "xcb")
+            .stdin(Stdio::null())
+            .output()
             .map_err(|error| format!("could not run kdialog: {error}"))
-            .and_then(|output| match output {
-                Some(output) => answer(&output, &invocation.answers),
-                None => Ok(NativeAlertAnswer::Cancel),
-            }),
+            .and_then(|output| answer(&output, &invocation.answers)),
     )
 }
 
