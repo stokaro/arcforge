@@ -544,7 +544,7 @@ screenshot's pixels. A helper draws the same name in the platform's list:
 
 | Platform | Reference list | Pixels |
 | --- | --- | --- |
-| macOS | `scripts/native_list_macos.swift`: `NSTableView`, 13 pt system font, 24 pt rows | `screencapture -l` of its window |
+| macOS | `scripts/native_list_macos.swift`: `NSTableView`, 13 pt system font, 24 pt rows | Window capture with existing authorization, or AppKit content-view render at the window's backing scale |
 | Windows | `scripts/native_list_windows.ps1`: `SysListView32` in report view with the Explorer theme (`DarkMode_Explorer` when dark), message font, focus cues hidden as Explorer hides them until the keyboard is used | `CopyFromScreen` of the list; `PrintWindow` with `PW_RENDERFULLCONTENT` when another process's window covers it, with that window's class recorded |
 | Linux | `scripts/native_list_gtk.py`: GTK 4 `ColumnView`, the widget GNOME Files uses, with ArcForge's face and pixel size | `XGetImage` of its window |
 

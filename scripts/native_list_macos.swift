@@ -1,9 +1,9 @@
 // A native AppKit list that `cargo xtask type-capture` measures ArcForge's
 // list text against. It shows three folder names in an NSTableView with
 // Finder's list metrics (the 13 pt system font, 16 pt icons, 24 pt rows),
-// captures its own window with screencapture and reports where the first
-// name is drawn, in the image's pixels. It never requests screen-recording
-// permission.
+// records the first label's rectangle in pixels, and captures its own window
+// when screen recording is already allowed. Otherwise it renders the window's
+// own content view at its backing scale. The JSON identifies the capture API.
 //
 // Usage: native-list-macos OUTPUT.png light|dark
 import AppKit
@@ -23,10 +23,6 @@ guard arguments.count == 3, ["light", "dark"].contains(arguments[2]) else {
 }
 let outputPath = arguments[1]
 let dark = arguments[2] == "dark"
-guard CGPreflightScreenCaptureAccess() else {
-    output(["status": "unavailable", "reason": "existing screen-recording permission is absent"])
-    exit(0)
-}
 let names = ["Documents", "Photos", "Data"]
 
 final class Source: NSObject, NSTableViewDataSource, NSTableViewDelegate {
@@ -95,29 +91,56 @@ guard let label = source.labels.first else {
     exit(1)
 }
 let scale = window.backingScaleFactor
-// The label's frame from the top-left of the window frame, which the
-// window capture starts at.
-let inWindow = label.convert(label.bounds, to: nil)
-let frame = window.frame
-let rect = [
-    Double(inWindow.minX * scale),
-    Double((frame.height - inWindow.maxY) * scale),
-    Double(inWindow.width * scale),
-    Double(inWindow.height * scale),
-]
-let capture = Process()
-capture.executableURL = URL(fileURLWithPath: "/usr/sbin/screencapture")
-capture.arguments = ["-x", "-o", "-l", String(window.windowNumber), outputPath]
-do {
-    try capture.run()
-    capture.waitUntilExit()
-} catch {
-    output(["status": "unavailable", "reason": "screencapture failed: \(error)"])
-    exit(1)
-}
-guard capture.terminationStatus == 0, FileManager.default.fileExists(atPath: outputPath) else {
-    output(["status": "unavailable", "reason": "screencapture exited with \(capture.terminationStatus)"])
-    exit(1)
+let rect: [Double]
+let captureAPI: String
+let captureKind: String
+if CGPreflightScreenCaptureAccess() {
+    let inWindow = label.convert(label.bounds, to: nil)
+    rect = [inWindow.minX, window.frame.height - inWindow.maxY, inWindow.width, inWindow.height]
+        .map { Double($0 * scale) }
+    let capture = Process()
+    capture.executableURL = URL(fileURLWithPath: "/usr/sbin/screencapture")
+    capture.arguments = ["-x", "-o", "-l", String(window.windowNumber), outputPath]
+    do {
+        try capture.run()
+        capture.waitUntilExit()
+    } catch {
+        output(["status": "unavailable", "reason": "screencapture failed: \(error)"])
+        exit(1)
+    }
+    guard capture.terminationStatus == 0, FileManager.default.fileExists(atPath: outputPath) else {
+        output(["status": "unavailable", "reason": "screencapture exited with \(capture.terminationStatus)"])
+        exit(1)
+    }
+    captureAPI = "/usr/sbin/screencapture -x -o -l"
+    captureKind = "native-window"
+} else {
+    let view = window.contentView!
+    let bounds = view.bounds
+    guard window.isVisible, label.window === window,
+          let bitmap = view.bitmapImageRepForCachingDisplay(in: bounds),
+          bitmap.pixelsWide == Int((bounds.width * scale).rounded()),
+          bitmap.pixelsHigh == Int((bounds.height * scale).rounded()) else {
+        output(["status": "unavailable", "reason": "AppKit content capture lacks the visible list at its backing scale"])
+        exit(1)
+    }
+    view.cacheDisplay(in: bounds, to: bitmap)
+    guard let png = bitmap.representation(using: .png, properties: [:]) else {
+        output(["status": "unavailable", "reason": "AppKit could not encode the content bitmap"])
+        exit(1)
+    }
+    do {
+        try png.write(to: URL(fileURLWithPath: outputPath), options: .withoutOverwriting)
+    } catch {
+        output(["status": "unavailable", "reason": "AppKit content capture failed: \(error)"])
+        exit(1)
+    }
+    let inView = label.convert(label.bounds, to: view)
+    let top = view.isFlipped ? inView.minY - bounds.minY : bounds.maxY - inView.maxY
+    rect = [inView.minX - bounds.minX, top, inView.width, inView.height]
+        .map { Double($0 * scale) }
+    captureAPI = "NSView.cacheDisplay(in:to:)"
+    captureKind = "native-content-view"
 }
 let font = label.font ?? NSFont.systemFont(ofSize: NSFont.systemFontSize)
 output([
@@ -135,7 +158,8 @@ output([
     ],
     "row_points": 24,
     "icon_points": 16,
-    "capture_api": "/usr/sbin/screencapture -x -o -l",
+    "capture_api": captureAPI,
+    "capture_kind": captureKind,
     "process_id": ProcessInfo.processInfo.processIdentifier,
 ])
 exit(0)

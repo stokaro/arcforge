@@ -122,20 +122,15 @@ and dark appearances and, on Linux, at 1x and 2x. The method is in
 
 ## Native macOS titlebar
 
-`apps/arcforge/src/platform.rs` uses the pinned egui/eframe 0.37 viewport API:
-full-size content, transparent native titlebar, hidden duplicated native title,
-visible native titlebar buttons, and native decorations. egui-winit maps these
-settings to the corresponding winit macOS window attributes. The workspace
-reserves leading space for the real close/minimize/zoom buttons and owns only its
-content and explicit header drag area. Background dragging is disabled so that
+`apps/arcforge/src/platform.rs` uses the pinned egui/eframe 0.37 viewport API
+for a titled, decorated window. AppKit owns the titlebar, window buttons, and
+customizable `NSToolbar` (#211). The content view starts below the toolbar.
+Favorites and the inspector slide horizontally inside the content view while
 ordinary content gestures retain their own meaning.
 
-Windows and Linux retain their native window decorations. ArcForge does not draw
-macOS traffic lights on those platforms. Transparent titlebar integration alone
-does not implement AppKit Liquid Glass/vibrancy or every BetterZip window
-behavior; toolbar customization comes from the native `NSToolbar` (#211). A
-renderer capture establishes client pixels; native macOS window chrome still
-requires an actual full-window macOS capture.
+Windows and Linux use their own window decorations. The client-area frames
+measure workspace text and icons. Full-window native captures record the
+titlebar, toolbar, and top edge of the panes together.
 
 References:
 
