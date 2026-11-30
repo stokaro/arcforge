@@ -4,10 +4,12 @@ Scenes 01 and 02 used source commit `f3f3d76842e54a3644e8b218a138b8d62bbf4b38`.
 Scene 03 used the application code in `985ed00466166dc249d9492831754764a5085854`.
 Scenes 04–07 used source commit `13be5557ea2d5683ae938b70c15fc3ccde975463` with
 Rust 1.100.1 and the locked dependencies.
+Scenes 08 and 09 used source commit `9310b1ae44de879613eb9d6f87663161dad25ab1`
+with the same toolchain and build command.
 Linux x86-64 ran Debian 12 with Openbox 3.6.1, Thunar 4.18.4, GTK 4.8.3,
 libadwaita 1.2.2 and software OpenGL. The 1280 × 850 unaltered X11 display
 captures include the window frame. The ArcForge client area is 1280 × 800
-at 1×. Scenes 01–03 use the light appearance. Scenes 04–07 use the dark appearance.
+at 1×. Scenes 01–03 use the light appearance. Scenes 04–09 use the dark appearance.
 
 | Scene | What to verify |
 | --- | --- |
@@ -18,6 +20,8 @@ at 1×. Scenes 01–03 use the light appearance. Scenes 04–07 use the dark app
 | [05 Dark Add review](x86_64-unknown-linux-gnu/05-dark-add-review.png) | The 382 × 262 libadwaita dialog shows the archive folder, Agenda and both actions. The archive outline, toolbar, and idle inspector remain visible with inactive colors. The text wraps without clipping. |
 | [06 Dark after Cancel](x86_64-unknown-linux-gnu/06-dark-after-cancel.png) | The archive regains focus with its original rows and title. The 520 × 130 stripe region at (275, 615) is pixel-identical to scene 04. The ZIP bytes match the original. |
 | [07 Dark after Stage Changes](x86_64-unknown-linux-gnu/07-dark-after-staging.png) | The edited title, the new Agenda row with its staged marker, and a count of four entries confirm the action. The ZIP bytes still match the original. |
+| [08 Dark metadata policy](x86_64-unknown-linux-gnu/08-dark-review-policy.png) | The 382 × 324 libadwaita dialog states which disk metadata ZIP uses and lists Agenda's UTC time and mode. The title, policy, input row, and both actions fit. The archive rows, toolbar, and inspector remain visible behind the dialog. |
+| [09 Dark after canceling the metadata review](x86_64-unknown-linux-gnu/09-dark-after-cancel-policy.png) | The archive regains focus, shows the original three rows and unedited title, and reports that staged changes are unchanged. The ZIP bytes match the original fixture. |
 
 ## Reproduce
 
@@ -54,6 +58,12 @@ drop and cancel sequence. Drag Agenda into the outline again and click
 **Stage Changes**. Capture once the fourth row and edited title are visible.
 Compare the ZIP bytes before the drop, with the dialog open, after Cancel,
 and after staging.
+
+For scenes 08 and 09, use the same dark fixture and drop. Wait until the
+dialog belongs to the archive window and displays the policy, Agenda row,
+and both actions. Press Escape. Capture after the dialog disappears and
+the archive regains focus. Compare the fixture bytes with the original in
+both states.
 
 For scene 03, make the ZIP contain `Agenda.txt` and `Notes.txt`. Give the
 archived agenda a DOS creator, the archive attribute, a comment, and these
