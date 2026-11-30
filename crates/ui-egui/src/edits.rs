@@ -933,6 +933,7 @@ impl ArchiveWorkspace {
         // and Quit wait for it instead of asking again or cancelling the save.
         if self.transition.is_some()
             || self.add_confirmation_open()
+            || self.extraction.metadata_review.is_some()
             || self
                 .cleanup_review
                 .as_ref()

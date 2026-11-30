@@ -388,6 +388,24 @@ pub(super) fn report_counts(report: &ExtractionReport) -> Option<String> {
             super::counted(report.directories_merged, "folder", "folders")
         ));
     }
+    if let Some(metadata) = &report.metadata {
+        parts.push(format!(
+            "{} restored",
+            super::counted(
+                metadata.modification_times_restored,
+                "modification time",
+                "modification times"
+            ),
+        ));
+        parts.push(format!(
+            "{} applied",
+            super::counted(
+                metadata.permissions_restored,
+                "permission setting",
+                "permission settings"
+            ),
+        ));
+    }
     (!parts.is_empty()).then(|| parts.join(" · "))
 }
 
@@ -560,6 +578,11 @@ pub(super) fn conflicts_ui(
         }
     }
     ui.add_space(10.0);
+    let action = if conflicts.preview.metadata.is_some() {
+        "Review Metadata…"
+    } else {
+        "Extract"
+    };
     ui.horizontal(|ui| {
         if ui.button("Back").clicked() {
             step = ConflictStep::Back;
@@ -568,7 +591,7 @@ pub(super) fn conflicts_ui(
             if ui
                 .add_enabled(
                     can_extract && conflicts.complete(),
-                    egui::Button::new("Extract"),
+                    egui::Button::new(action),
                 )
                 .clicked()
             {

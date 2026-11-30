@@ -2394,6 +2394,7 @@ impl ArchiveWorkspace {
             match &mut self.extraction.state {
                 ExtractionState::Editing if !self.extraction.recheck => {
                     self.start_extraction(context);
+                    self.answer_extraction_metadata(super::NativeAlertAnswer::Action(0), context);
                     return Ok(None);
                 }
                 ExtractionState::Editing | ExtractionState::Running { .. } => return Ok(None),

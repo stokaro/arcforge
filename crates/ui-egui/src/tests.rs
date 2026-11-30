@@ -1405,7 +1405,7 @@ fn extraction_from_an_edited_folder_does_not_restore_removed_descendants() {
     workspace.review_extraction_parent(ExtractionScope::Selected, fixture.directory.clone(), false);
     workspace.extraction.placement = Placement::NewDirectory;
     let destination = workspace.extraction.destination.clone();
-    workspace.start_extraction(&context);
+    start_default_extraction(&mut workspace, &context);
     finish_job(&mut workspace);
     let ExtractionState::Finished(Ok(report)) = &workspace.extraction.state else {
         panic!("staged extraction did not complete");
@@ -1490,7 +1490,7 @@ fn inline_folder_rename_preserves_selection_through_undo_redo_extraction_and_sav
     workspace.review_extraction_parent(ExtractionScope::Selected, fixture.directory.clone(), false);
     workspace.extraction.placement = Placement::NewDirectory;
     let destination = workspace.extraction.destination.clone();
-    workspace.start_extraction(&context);
+    start_default_extraction(&mut workspace, &context);
     finish_job(&mut workspace);
     assert_eq!(
         fs::read(destination.join("manual/guide.txt")).unwrap(),
@@ -1510,6 +1510,33 @@ fn inline_folder_rename_preserves_selection_through_undo_redo_extraction_and_sav
 struct Fixture {
     directory: PathBuf,
     path: PathBuf,
+}
+
+#[test]
+fn extraction_waits_for_the_native_metadata_choice_before_submitting_work() {
+    let fixture = Fixture::new(b"item.txt");
+    let context = egui::Context::default();
+    let mut workspace = opened_workspace(&fixture, &context);
+    workspace.review_extraction_parent(ExtractionScope::All, fixture.directory.clone(), false);
+    workspace.extraction.placement = Placement::NewDirectory;
+    let destination = workspace.extraction.target();
+
+    workspace.start_extraction(&context);
+
+    assert!(
+        workspace.current.is_none(),
+        "the worker started before the choice"
+    );
+    assert!(!destination.exists());
+    assert!(
+        workspace.hold_window_close(),
+        "the native decision owns the window"
+    );
+}
+
+fn start_default_extraction(workspace: &mut ArchiveWorkspace, context: &egui::Context) {
+    workspace.start_extraction(context);
+    workspace.answer_extraction_metadata(NativeAlertAnswer::Action(0), context);
 }
 
 impl Fixture {
@@ -1571,6 +1598,13 @@ fn stored_zip_entries(entries: &[(&[u8], &[u8])]) -> Vec<u8> {
 }
 
 fn stored_zip_entries_with_flags(entries: &[(&[u8], &[u8], u16)]) -> Vec<u8> {
+    stored_zip_records(entries, None)
+}
+
+fn stored_zip_records(
+    entries: &[(&[u8], &[u8], u16)],
+    utc_and_mode: Option<(u32, u32)>,
+) -> Vec<u8> {
     fn u16le(output: &mut Vec<u8>, value: u16) {
         output.extend(value.to_le_bytes());
     }
@@ -1579,6 +1613,16 @@ fn stored_zip_entries_with_flags(entries: &[(&[u8], &[u8], u16)]) -> Vec<u8> {
     }
     let mut bytes = Vec::new();
     let mut directory = Vec::new();
+    let mut extra = Vec::new();
+    if let Some((seconds, _)) = utc_and_mode {
+        u16le(&mut extra, 0x5455);
+        u16le(&mut extra, 5);
+        extra.push(1);
+        u32le(&mut extra, seconds);
+    }
+    let extra_size = u16::try_from(extra.len()).expect("small extra field");
+    let made_by = if utc_and_mode.is_some() { 0x0314 } else { 20 };
+    let attributes = utc_and_mode.map_or(0, |(_, mode)| mode << 16);
     for (name, contents, flags) in entries {
         let size = u32::try_from(contents.len()).expect("small fixture");
         let name_size = u16::try_from(name.len()).expect("small fixture name");
@@ -1599,22 +1643,24 @@ fn stored_zip_entries_with_flags(entries: &[(&[u8], &[u8], u16)]) -> Vec<u8> {
             u32le(&mut bytes, value);
         }
         u16le(&mut bytes, name_size);
-        u16le(&mut bytes, 0);
+        u16le(&mut bytes, extra_size);
         bytes.extend_from_slice(name);
+        bytes.extend_from_slice(&extra);
         bytes.extend_from_slice(contents);
         u32le(&mut directory, 0x0201_4b50);
-        for value in [20, 20, *flags, 0, 0, 0] {
+        for value in [made_by, 20, *flags, 0, 0, 0] {
             u16le(&mut directory, value);
         }
         for value in [crc, size, size] {
             u32le(&mut directory, value);
         }
-        for value in [name_size, 0, 0, 0, 0] {
+        for value in [name_size, extra_size, 0, 0, 0] {
             u16le(&mut directory, value);
         }
-        u32le(&mut directory, 0);
+        u32le(&mut directory, attributes);
         u32le(&mut directory, offset);
         directory.extend_from_slice(name);
+        directory.extend_from_slice(&extra);
     }
     let central_offset = u32::try_from(bytes.len()).expect("small central offset");
     let central_size = u32::try_from(directory.len()).expect("small central size");
@@ -1970,7 +2016,7 @@ fn native_extraction_parent_cancellation_preserves_the_previous_result_and_requi
         "nested\\output",
     ] {
         workspace.extraction.name_input = name.into();
-        workspace.start_extraction(&context);
+        start_default_extraction(&mut workspace, &context);
         assert!(
             incoming.try_recv().is_err(),
             "invalid child name must not start extraction: {name:?}"
@@ -1982,7 +2028,7 @@ fn native_extraction_parent_cancellation_preserves_the_previous_result_and_requi
     }
     workspace.extraction.name_input = "chosen-output".into();
     workspace.extraction.destination = fixture.directory.join("chosen-output");
-    workspace.start_extraction(&context);
+    start_default_extraction(&mut workspace, &context);
     match incoming
         .try_recv()
         .expect("explicitly confirmed extraction")
@@ -2433,7 +2479,7 @@ fn extraction_waits_for_its_terminal_result_and_cannot_be_superseded() {
     };
     let context = egui::Context::default();
     choose_extraction_parent(&mut workspace, ExtractionScope::Selected);
-    workspace.start_extraction(&context);
+    start_default_extraction(&mut workspace, &context);
     let request = incoming.try_recv().expect("extraction request");
     assert!(matches!(request.task, Task::Extract { .. }));
     let ticket = workspace.current.expect("pending extraction");
@@ -3080,7 +3126,7 @@ fn modifier_and_range_selection_include_synthetic_folders_without_checkboxes() {
     let (worker, incoming, _outgoing) = Worker::test_channels();
     workspace.worker = Some(worker);
     choose_extraction_parent(&mut workspace, ExtractionScope::Selected);
-    workspace.start_extraction(&egui::Context::default());
+    start_default_extraction(&mut workspace, &egui::Context::default());
     match incoming.try_recv().expect("selected extraction").task {
         Task::Extract {
             selection, folders, ..

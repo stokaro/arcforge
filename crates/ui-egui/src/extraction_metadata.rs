@@ -1,0 +1,369 @@
+//! Native choice and review of a single extraction's metadata policy.
+
+use std::collections::BTreeMap;
+use std::fmt::Write as _;
+use std::path::Path;
+use std::sync::Arc;
+use std::task::{Context as TaskContext, Poll, Waker};
+
+use arcforge_core::archive::{
+    ExtractionMetadataItem, ExtractionPermissionsAction, ExtractionPreview, ExtractionTimeAction,
+    OutputAction, escape_display,
+};
+use jiff::Timestamp;
+use raw_window_handle::{HasDisplayHandle, HasWindowHandle};
+
+use super::lifecycle::{
+    AlertAction, AlertKind, Dismiss, NativeAlert, NativeAlertAnswer, NativeAlertFuture,
+    present_alert,
+};
+use super::{Appearance, ArchiveWorkspace, ExtractionState, PickerRepaint, counted, native_path};
+
+pub(super) struct Review {
+    stage: Stage,
+    alert: Option<(NativeAlertFuture, Waker)>,
+}
+
+enum Stage {
+    Choose,
+    Preview(Preview),
+}
+
+struct Preview {
+    entries: Vec<ExtractionMetadataItem>,
+    time_count: u64,
+    permission_count: u64,
+    page: usize,
+}
+
+impl Review {
+    pub(super) fn choose() -> Self {
+        Self {
+            stage: Stage::Choose,
+            alert: None,
+        }
+    }
+
+    fn preview(plan: ExtractionPreview) -> Self {
+        Self {
+            stage: Stage::Preview(Preview::new(plan)),
+            alert: None,
+        }
+    }
+
+    pub(super) fn native_alert(
+        &self,
+        target: &Path,
+        appearance: Appearance,
+        scroll: bool,
+    ) -> NativeAlert {
+        let target = native_path::bounded(target);
+        let (question, detail, details, actions) = match &self.stage {
+            Stage::Choose => (
+                "Extract archive entries".into(),
+                format!(
+                    "Destination\n{target}\n\nReview metadata to restore supported modification times and permissions from the archive."
+                ),
+                None,
+                vec![
+                    AlertAction {
+                        label: "Extract",
+                        access_key: 'E',
+                    },
+                    AlertAction {
+                        label: "Review Metadata…",
+                        access_key: 'M',
+                    },
+                ],
+            ),
+            Stage::Preview(preview) => preview.content(&target, scroll),
+        };
+        NativeAlert {
+            question,
+            detail,
+            details,
+            actions,
+            loses_data: false,
+            destructive: None,
+            kind: AlertKind::Question,
+            dismiss: Dismiss::Cancel,
+            appearance,
+        }
+    }
+}
+
+impl Preview {
+    fn new(plan: ExtractionPreview) -> Self {
+        let renamed: BTreeMap<_, _> = plan
+            .items
+            .iter()
+            .filter_map(|item| match &item.action {
+                OutputAction::KeepBoth { written } => Some((item.path.as_str(), written.as_str())),
+                _ => None,
+            })
+            .collect();
+        let mut entries = plan.metadata.unwrap_or_default();
+        let mut time_count = 0;
+        let mut permission_count = 0;
+        for entry in &mut entries {
+            // A newly named folder takes its descendants with it. The
+            // nearest renamed path applies to the row, including the row itself.
+            if !renamed.is_empty() {
+                let mut paths = std::iter::successors(Some(entry.path.as_str()), |path| {
+                    path.rsplit_once('/').map(|(parent, _)| parent)
+                });
+                if let Some(path) = paths.find_map(|prefix| {
+                    let written = renamed.get(prefix)?;
+                    Some(format!("{written}{}", &entry.path[prefix.len()..]))
+                }) {
+                    entry.path = path;
+                }
+            }
+            time_count += u64::from(matches!(
+                entry.metadata.modification_time,
+                ExtractionTimeAction::Restore { .. }
+            ));
+            permission_count += u64::from(matches!(
+                entry.metadata.permissions,
+                ExtractionPermissionsAction::Restore { .. }
+            ));
+        }
+        Self {
+            entries,
+            time_count,
+            permission_count,
+            page: 0,
+        }
+    }
+
+    fn page_size(scroll: bool) -> usize {
+        if scroll { 128 } else { 4 }
+    }
+
+    fn pages(&self, scroll: bool) -> usize {
+        self.entries.len().div_ceil(Self::page_size(scroll)).max(1)
+    }
+
+    fn content(
+        &self,
+        target: &str,
+        scroll: bool,
+    ) -> (String, String, Option<String>, Vec<AlertAction>) {
+        let mut detail = format!(
+            "Destination\n{target}\n\nRestore {} and apply {}. ArcForge checks the destination again before writing.",
+            counted(self.time_count, "modification time", "modification times"),
+            counted(
+                self.permission_count,
+                "permission setting",
+                "permission settings"
+            ),
+        );
+        let mut actions = vec![AlertAction {
+            label: "Extract with Metadata",
+            access_key: 'E',
+        }];
+        let pages = self.pages(scroll);
+        if pages > 1 {
+            let _ = write!(detail, "\n\nPage {} of {pages}", self.page + 1);
+            actions.push(if self.page + 1 == pages {
+                AlertAction {
+                    label: "First Page",
+                    access_key: 'F',
+                }
+            } else {
+                AlertAction {
+                    label: "Next Page",
+                    access_key: 'N',
+                }
+            });
+        }
+        let size = Self::page_size(scroll);
+        let entries = self.entries.iter().skip(self.page * size).take(size);
+        let mut abbreviated = false;
+        let mut rows = String::new();
+        let mut brief = String::new();
+        for entry in entries {
+            let path = escape_display(&entry.path);
+            let time = time_description(entry.metadata.modification_time);
+            let permissions = permissions_description(entry.metadata.permissions);
+            let _ = write!(rows, "{path}\n{time} · {permissions}\n\n");
+            if !scroll {
+                let shown = short_path(&path);
+                abbreviated |= shown != path;
+                let _ = write!(brief, "{shown}\n{time} · {permissions}\n\n");
+            }
+        }
+        if !brief.is_empty() {
+            let _ = write!(detail, "\n\n{}", brief.trim_end());
+        }
+        let details =
+            ((scroll || abbreviated) && !rows.is_empty()).then(|| rows.trim_end().to_owned());
+        (
+            "Review Extraction Metadata".into(),
+            detail,
+            details,
+            actions,
+        )
+    }
+}
+
+fn short_path(path: &str) -> std::borrow::Cow<'_, str> {
+    let Some((keep_head, _)) = path.char_indices().nth(55) else {
+        return path.into();
+    };
+    let Some((keep_tail, _)) = path.char_indices().rev().nth(104) else {
+        return path.into();
+    };
+    if keep_tail <= keep_head {
+        return path.into();
+    }
+    format!("{}…{}", &path[..keep_head], &path[keep_tail..]).into()
+}
+
+fn time_description(time: ExtractionTimeAction) -> String {
+    match time {
+        ExtractionTimeAction::Restore { utc_seconds } => {
+            let timestamp = Timestamp::from_second(utc_seconds).map_or_else(
+                |_| format!("{utc_seconds} seconds from the Unix epoch"),
+                |time| time.strftime("%Y-%m-%d %H:%M:%S UTC").to_string(),
+            );
+            format!("Set modification time to {timestamp}")
+        }
+        ExtractionTimeAction::Unsupported { .. } => {
+            "Archive time unsupported on this platform".into()
+        }
+        ExtractionTimeAction::Unknown => "Archive time unknown".into(),
+        ExtractionTimeAction::TimeZoneUnknown => "Archive time zone unknown".into(),
+    }
+}
+
+fn permissions_description(permissions: ExtractionPermissionsAction) -> String {
+    match permissions {
+        ExtractionPermissionsAction::Restore {
+            source_mode,
+            safe_mode,
+        } if source_mode != safe_mode => {
+            format!("Use permissions {safe_mode:04o} from archive mode {source_mode:04o}")
+        }
+        ExtractionPermissionsAction::Restore { safe_mode, .. } => {
+            format!("Set permissions to {safe_mode:04o}")
+        }
+        ExtractionPermissionsAction::Unsupported { source_mode } => {
+            format!("Archive permissions {source_mode:04o} unsupported on this platform")
+        }
+        ExtractionPermissionsAction::Unknown => "Archive permissions unknown".into(),
+    }
+}
+
+impl ArchiveWorkspace {
+    pub(super) fn cancel_extraction_review(&mut self) {
+        self.extraction.checking = false;
+        self.extraction.recheck = false;
+        self.extraction.metadata_review = None;
+        self.extraction.request = None;
+        self.extraction.state = ExtractionState::Editing;
+        self.extraction.open = true;
+        self.status = "Extraction canceled.".into();
+        self.error = None;
+    }
+
+    pub(super) fn apply_extraction_preview(&mut self, preview: ExtractionPreview) {
+        self.extraction.checking = false;
+        self.extraction.open = true;
+        self.error = None;
+        if preview.blocked == 0 && preview.metadata.is_some() {
+            self.status = "Review the metadata ArcForge will apply.".into();
+            self.extraction.state = ExtractionState::Editing;
+            self.extraction.metadata_review = Some(Review::preview(preview));
+        } else {
+            let conflicts = super::extract_into::Conflicts::new(preview);
+            self.status = match conflicts.rows.len() {
+                0 => "Nothing in the folder needs a choice now.".into(),
+                1 => "1 item already exists. Choose what to do with it.".into(),
+                count => format!("{count} items already exist. Choose what to do with each."),
+            };
+            self.extraction.state = ExtractionState::Conflicts(Box::new(conflicts));
+        }
+    }
+
+    pub(super) fn service_extraction_metadata<W: HasWindowHandle + HasDisplayHandle + ?Sized>(
+        &mut self,
+        parent: &W,
+        context: &egui::Context,
+    ) {
+        let Some(review) = &mut self.extraction.metadata_review else {
+            return;
+        };
+        if review.alert.is_none() {
+            let scroll = self.native_input_review.is_some();
+            let Some(request) = &self.extraction.request else {
+                self.extraction.metadata_review = None;
+                return;
+            };
+            let alert = review.native_alert(&request.destination, self.appearance, scroll);
+            let presenter = if scroll {
+                &mut self.native_input_review
+            } else {
+                &mut self.native_alerts
+            };
+            let Some(future) = present_alert(presenter, alert, parent) else {
+                self.answer_extraction_metadata(
+                    NativeAlertAnswer::Unavailable(
+                        "No native presenter accepted the review.".into(),
+                    ),
+                    context,
+                );
+                return;
+            };
+            review.alert = Some((
+                future,
+                Waker::from(Arc::new(PickerRepaint(context.clone()))),
+            ));
+        }
+        let (future, waker) = review.alert.as_mut().expect("review is presented");
+        if let Poll::Ready(answer) = future.as_mut().poll(&mut TaskContext::from_waker(waker)) {
+            self.answer_extraction_metadata(answer, context);
+        }
+    }
+
+    pub(super) fn answer_extraction_metadata(
+        &mut self,
+        answer: NativeAlertAnswer,
+        context: &egui::Context,
+    ) {
+        let Some(mut review) = self.extraction.metadata_review.take() else {
+            return;
+        };
+        match (&mut review.stage, answer) {
+            (Stage::Choose, NativeAlertAnswer::Action(1)) => {
+                if let Some(request) = &mut self.extraction.request {
+                    request.options.preserve_metadata = true;
+                    self.run_extraction(true, context);
+                }
+            }
+            (_, NativeAlertAnswer::Action(0)) => {
+                self.run_extraction(false, context);
+            }
+            (Stage::Preview(preview), NativeAlertAnswer::Action(1)) => {
+                let pages = preview.pages(self.native_input_review.is_some());
+                if pages > 1 {
+                    preview.page = (preview.page + 1) % pages;
+                    review.alert = None;
+                    self.extraction.metadata_review = Some(review);
+                }
+            }
+            (_, NativeAlertAnswer::Unavailable(reason)) => {
+                self.cancel_extraction_review();
+                self.extraction.metadata_review_unavailable = true;
+                self.error = Some(format!(
+                    "Could not show the extraction review. {}",
+                    escape_display(&reason)
+                ));
+            }
+            _ => {
+                self.cancel_extraction_review();
+            }
+        }
+        context.request_repaint();
+    }
+}

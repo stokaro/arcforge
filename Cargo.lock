@@ -285,6 +285,7 @@ dependencies = [
  "dirs",
  "egui",
  "image",
+ "jiff",
  "open",
  "raw-window-handle",
  "rfd",

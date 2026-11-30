@@ -6,6 +6,7 @@ mod changes;
 mod comment;
 mod edits;
 mod extract_into;
+mod extraction_metadata;
 mod filename_review;
 mod filesystem;
 pub mod gtk_alert;
@@ -282,6 +283,8 @@ struct ExtractionDialog {
     /// The extraction being run, kept so that a recheck and the extraction
     /// after the conflict list read the same entries.
     request: Option<ExtractionRequest>,
+    metadata_review: Option<extraction_metadata::Review>,
+    metadata_review_unavailable: bool,
     /// The worker is checking the destination for the conflict list.
     checking: bool,
     /// A check to submit on the next frame, after the extraction found items
@@ -1124,6 +1127,7 @@ impl ArchiveWorkspace {
         self.service_add_alert(parent, context);
         self.service_cleanup_review(parent, context);
         self.service_creation_alert(parent, context);
+        self.service_extraction_metadata(parent, context);
         self.present_native_picker(parent, context);
         if self.open_with_chooser.is_some() {
             let window = parent.window_handle().ok().map(|handle| handle.as_raw());
@@ -1739,6 +1743,14 @@ impl ArchiveWorkspace {
             return;
         }
         let extracting = self.extraction_active();
+        let canceled_extraction_check = self.extraction.checking
+            && matches!(
+                self.extraction.state,
+                ExtractionState::Running {
+                    cancel_requested: true,
+                    ..
+                }
+            );
         let creating = self
             .new_archive
             .as_ref()
@@ -1764,6 +1776,11 @@ impl ArchiveWorkspace {
         }
         self.current = None;
         self.blocks_selection = false;
+        if canceled_extraction_check {
+            self.source_changed |= matches!(reply.result, Err(ArchiveError::SourceChanged));
+            self.cancel_extraction_review();
+            return;
+        }
         match reply.result {
             Ok(Completed::CreationPlanned(inputs, summary)) => {
                 self.creation_plan_ready(inputs, summary)
@@ -1934,16 +1951,7 @@ impl ArchiveWorkspace {
                 self.extraction.state = ExtractionState::Finished(Ok(Box::new(report)));
             }
             Ok(Completed::ExtractionPreview(preview)) => {
-                let conflicts = extract_into::Conflicts::new(*preview);
-                self.status = match conflicts.rows.len() {
-                    0 => "Nothing in the folder needs a choice now.".into(),
-                    1 => "1 item already exists. Choose what to do with it.".into(),
-                    count => format!("{count} items already exist. Choose what to do with each."),
-                };
-                self.error = None;
-                self.extraction.open = true;
-                self.extraction.checking = false;
-                self.extraction.state = ExtractionState::Conflicts(Box::new(conflicts));
+                self.apply_extraction_preview(*preview);
             }
             Err(error) if preparing_filenames || applying_filenames => {
                 self.source_changed |= error == ArchiveError::SourceChanged;
@@ -2679,13 +2687,16 @@ impl ArchiveWorkspace {
             && !self.filename_review.open
             && self.add_review.is_none()
             && self.cleanup_review.is_none()
+            && self.extraction.metadata_review.is_none()
             && self.new_archive.is_none()
             && !self.filename_review.preparing
             && !self.filename_review.check_placement
     }
 
     fn reject_during_file_job(&mut self) -> bool {
-        if self.filename_review.applying {
+        if self.extraction.metadata_review.is_some() {
+            true
+        } else if self.filename_review.applying {
             self.error =
                 Some("Wait for the filename decision result, or request cancellation.".into());
             true
@@ -2844,6 +2855,9 @@ impl ArchiveWorkspace {
 
     /// Close the sheet. A conflict list closed this way is cancelled.
     fn close_extraction_sheet(&mut self) {
+        if self.extraction.metadata_review.is_some() {
+            return;
+        }
         self.extraction.open = false;
         if matches!(self.extraction.state, ExtractionState::Conflicts(_)) {
             self.extraction.state = ExtractionState::Editing;
@@ -2901,7 +2915,12 @@ impl ArchiveWorkspace {
             destination: self.extraction.target(),
             options: self.extraction_defaults.options(self.extraction.placement),
         });
-        self.run_extraction(false, context);
+        if self.extraction.metadata_review_unavailable {
+            self.run_extraction(false, context);
+        } else {
+            self.extraction.metadata_review = Some(extraction_metadata::Review::choose());
+            context.request_repaint();
+        }
     }
 
     /// Submit the kept extraction request, or a check of its destination.
@@ -2928,6 +2947,7 @@ impl ArchiveWorkspace {
             return false;
         }
         self.cancel_worker();
+        let checking_metadata = check && request.options.preserve_metadata;
         let task = if check {
             Task::PreviewExtraction {
                 document,
@@ -2945,7 +2965,9 @@ impl ArchiveWorkspace {
                 options: request.options,
             }
         };
-        let status = if check {
+        let status = if checking_metadata {
+            "Preparing the extraction review…"
+        } else if check {
             "Checking which items already exist…"
         } else {
             "Checking extraction names and destination…"
@@ -2995,8 +3017,9 @@ impl ArchiveWorkspace {
         };
         let kept = request.options.choices.clone();
         request.options.choices.extend(choices);
+        let check = request.options.preserve_metadata;
         let state = std::mem::take(&mut self.extraction.state);
-        if self.run_extraction(false, context) {
+        if self.run_extraction(check, context) {
             return;
         }
         // Nothing was submitted. Keep the list and its choices, unless the
@@ -5227,7 +5250,7 @@ impl ArchiveWorkspace {
     }
 
     fn extraction_window(&mut self, context: &egui::Context) {
-        if !self.extraction.open {
+        if !self.extraction.open || self.extraction.metadata_review.is_some() {
             return;
         }
         if std::mem::take(&mut self.extraction.recheck) {
@@ -5398,11 +5421,17 @@ impl ArchiveWorkspace {
                         });
                     });
                     ui.add_space(10.0);
+                    let action = if self.extraction.metadata_review_unavailable {
+                        ui.small("The native metadata review is unavailable. Extract uses the destination’s usual settings.");
+                        "Extract"
+                    } else {
+                        "Continue…"
+                    };
                     let allowed = (name_valid || !new_folder) && !self.extraction.destination.as_os_str().is_empty()
                         && (self.extraction.scope == ExtractionScope::All || selected > 0)
                         && can_extract;
                     dialog_actions(ui, |ui| {
-                        start = ui.add_enabled(allowed, egui::Button::new("Extract")).clicked();
+                        start = ui.add_enabled(allowed, egui::Button::new(action)).clicked();
                         dismiss = ui.button("Cancel").clicked();
                     });
                     start |= allowed && field.lost_focus() && ui.input(|input| input.key_pressed(egui::Key::Enter));
@@ -5411,7 +5440,7 @@ impl ArchiveWorkspace {
                     ui.heading(if *cancel_requested {
                         "Cancelling extraction…"
                     } else if self.extraction.checking {
-                        "Checking the folder…"
+                        "Checking the destination…"
                     } else {
                         "Extracting…"
                     });
