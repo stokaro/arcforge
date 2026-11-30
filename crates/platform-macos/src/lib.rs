@@ -9,7 +9,7 @@
 mod macos;
 
 #[cfg(target_os = "macos")]
-pub use macos::{NativeShell, review_inputs};
+pub use macos::{NativeShell, reduce_motion, review_inputs};
 
 /// A native document sheet for reviewing archive changes.
 #[cfg(target_os = "macos")]

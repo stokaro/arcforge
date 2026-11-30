@@ -129,6 +129,8 @@ mod windows_alerts {
 /// Other platforms retain the portable toolbar and their real OS decorations.
 #[derive(Default)]
 pub(crate) struct NativeShell {
+    #[cfg(any(target_os = "macos", windows))]
+    reduce_motion: bool,
     #[cfg(target_os = "macos")]
     attempted: bool,
     #[cfg(target_os = "macos")]
@@ -239,6 +241,10 @@ impl NativeShell {
         frame: &eframe::Frame,
     ) {
         #[cfg(target_os = "macos")]
+        self.apply_motion_preference(context, arcforge_platform_macos::reduce_motion());
+        #[cfg(windows)]
+        self.apply_motion_preference(context, arcforge_platform_windows::reduce_motion());
+        #[cfg(target_os = "macos")]
         {
             if !self.attempted {
                 self.attempted = true;
@@ -314,6 +320,19 @@ impl NativeShell {
         }
         #[cfg(not(target_os = "macos"))]
         let _ = (workspace, context, frame);
+    }
+
+    #[cfg(any(target_os = "macos", windows))]
+    fn apply_motion_preference(&mut self, context: &eframe::egui::Context, reduce_motion: bool) {
+        if self.reduce_motion != reduce_motion {
+            self.reduce_motion = reduce_motion;
+            let duration = if reduce_motion {
+                0.0
+            } else {
+                eframe::egui::Style::default().animation_time
+            };
+            context.all_styles_mut(|style| style.animation_time = duration);
+        }
     }
 
     /// Jobs and the portable content may have changed capabilities this frame.

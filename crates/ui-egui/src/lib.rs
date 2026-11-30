@@ -30,6 +30,7 @@ mod relocation;
 mod rename;
 mod row_menu;
 mod save_review;
+mod side_pane;
 mod testing;
 pub mod typography;
 pub mod zenity;
@@ -433,6 +434,7 @@ pub struct ArchiveWorkspace {
     /// The view a newly opened archive starts in.
     preferred_view: ViewMode,
     sidebar_width: f32,
+    inspector_width: f32,
     show_search: bool,
     show_settings: bool,
     zip_write_profile: arcforge_core::settings::ZipWriteProfile,
@@ -601,6 +603,7 @@ impl ArchiveWorkspace {
             settings_unreadable: false,
             preferred_view: ViewMode::Outline,
             sidebar_width: 0.0,
+            inspector_width: 0.0,
             show_search: false,
             show_settings: false,
             zip_write_profile: arcforge_core::settings::ZipWriteProfile::default(),
@@ -1683,16 +1686,15 @@ impl ArchiveWorkspace {
             }
         }
         let workspace_width = ui.available_width();
+        let sidebar = side_pane::SidePane::Favorites.fraction(ui, self.show_sidebar);
         if !self.native_toolbar_attached {
-            self.toolbar(ui);
+            self.toolbar(ui, workspace_width, sidebar);
         }
+        let inspector = side_pane::SidePane::Inspector
+            .fraction(ui, self.show_inspector && !self.filename_review.open);
         self.status_bar(ui);
-        if self.show_sidebar {
-            self.favorites(ui, workspace_width);
-        }
-        if self.show_inspector && !self.filename_review.open {
-            self.inspector(ui, workspace_width);
-        }
+        self.favorites(ui, workspace_width, sidebar);
+        self.inspector(ui, workspace_width, inspector);
         if self.filename_review.open {
             self.show_filename_review(ui);
         } else {
@@ -3496,7 +3498,7 @@ impl ArchiveWorkspace {
         });
     }
 
-    fn toolbar(&mut self, ui: &mut egui::Ui) {
+    fn toolbar(&mut self, ui: &mut egui::Ui, workspace_width: f32, sidebar: f32) {
         let idle = self.workspace_idle();
         let ready =
             self.document.is_some() && !self.blocks_selection && !self.source_changed && idle;
@@ -3516,15 +3518,10 @@ impl ArchiveWorkspace {
                 let wide = width >= 1100.0;
                 let full = width >= 1560.0;
                 let native_inset = if cfg!(target_os = "macos") { 80.0 } else { 0.0 };
-                let sidebar_span = if self.show_sidebar {
-                    if self.sidebar_width > 0.0 {
-                        self.sidebar_width - 12.0
-                    } else {
-                        width * 0.18
-                    }
-                } else {
-                    native_inset + 42.0
-                };
+                let full_sidebar_span = side_pane::SidePane::Favorites
+                    .width(workspace_width, self.sidebar_width)
+                    - 12.0;
+                let sidebar_span = egui::lerp((native_inset + 42.0)..=full_sidebar_span, sidebar);
                 let searching = self.show_search || !self.query.is_empty();
                 let controls_width = if full {
                     760.0
@@ -4154,19 +4151,19 @@ impl ArchiveWorkspace {
             });
     }
 
-    fn favorites(&mut self, ui: &mut egui::Ui, workspace_width: f32) {
+    fn favorites(&mut self, ui: &mut egui::Ui, workspace_width: f32, fraction: f32) {
         let current = self
             .document
             .as_ref()
             .map(|document| document.snapshot.path().to_path_buf());
         let can_open = self.workspace_idle();
-        let panel = egui::Panel::left("favorites")
-            .default_size(workspace_width * 0.18)
-            .min_size(160.0)
-            .max_size(workspace_width * 0.30)
-            .resizable(true)
-            .frame(egui::Frame::NONE.fill(sidebar_color(ui)).inner_margin(9))
-            .show(ui, |ui| {
+        self.sidebar_width = side_pane::SidePane::Favorites.show(
+            ui,
+            workspace_width,
+            self.sidebar_width,
+            fraction,
+            egui::Frame::NONE.fill(sidebar_color(ui)).inner_margin(9),
+            |ui| {
                 egui::Panel::bottom("favorites_filter")
                     .frame(
                         egui::Frame::NONE
@@ -4413,8 +4410,8 @@ impl ArchiveWorkspace {
                     self.selected_place = path.parent().map(Path::to_path_buf);
                     self.open(path, ui.ctx());
                 }
-            });
-        self.sidebar_width = panel.response.rect.width();
+            },
+        );
     }
 
     fn navigation_bar(&mut self, ui: &mut egui::Ui, document: &PreparedDocument) {
@@ -4804,19 +4801,19 @@ impl ArchiveWorkspace {
         });
     }
 
-    fn inspector(&mut self, ui: &mut egui::Ui, workspace_width: f32) {
+    fn inspector(&mut self, ui: &mut egui::Ui, workspace_width: f32, fraction: f32) {
         #[cfg(feature = "native-capture")]
         {
             self.capture_filename_control = None;
         }
         let document = self.document.clone();
-        egui::Panel::right("inspector")
-            .default_size(workspace_width * 0.33)
-            .min_size(280.0)
-            .max_size(workspace_width * 0.50)
-            .resizable(true)
-            .frame(egui::Frame::NONE.fill(content_color(ui)))
-            .show(ui, |ui| {
+        self.inspector_width = side_pane::SidePane::Inspector.show(
+            ui,
+            workspace_width,
+            self.inspector_width,
+            fraction,
+            egui::Frame::NONE.fill(content_color(ui)),
+            |ui| {
                 let Some(document) = document else {
                     egui::Panel::top("empty_inspector_properties")
                         .exact_size(190.0)

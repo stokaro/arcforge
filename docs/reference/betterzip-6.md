@@ -128,6 +128,20 @@ Normal archive opening must use the native platform file picker. Manual path ent
 
 ## Workspace contract
 
+### macOS toolbar defaults and pane motion — 2026-11-30
+
+The [default macOS toolbar](https://github.com/stokaro/arcforge/issues/275)
+uses AppKit flexible space on both sides of the available Archive and Files
+groups. Search prefers 168 points and AppKit handles its compact state and
+overflow. Older saved layouts can retain the Modes and Share identifiers.
+
+[Favorites and the inspector](https://github.com/stokaro/arcforge/issues/273)
+slide at their full wrapping width. The outline follows the visible pane
+width, and reversing direction keeps the current position. macOS Reduce
+Motion and the Windows client-area animation setting switch directly between
+the two layouts when motion is disabled. [The archive outline](https://github.com/stokaro/arcforge/issues/272)
+stops at either end of scrolling and accepts reverse input immediately.
+
 ### Native document alert labels — 2026-11-29
 
 **ArcForge decision (#138):** keep the existing Save/Don't Save/Cancel document

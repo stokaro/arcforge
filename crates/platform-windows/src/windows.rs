@@ -24,9 +24,9 @@ use windows_sys::Win32::UI::WindowsAndMessaging::{
     AppendMenuW, CheckMenuRadioItem, CreatePopupMenu, CreateWindowExW, DefWindowProcW, DestroyMenu,
     EndMenu, GWLP_HINSTANCE, GetSystemMetrics, GetWindowLongPtrW, HMENU, HWND_MESSAGE, KillTimer,
     MF_BYCOMMAND, MF_CHECKED, MF_GRAYED, MF_POPUP, MF_SEPARATOR, MF_STRING, PostMessageW,
-    RegisterClassExW, SM_MENUDROPALIGNMENT, SendMessageW, SetMenuDefaultItem, SetTimer,
-    TPM_LEFTALIGN, TPM_NONOTIFY, TPM_RETURNCMD, TPM_RIGHTALIGN, TPM_RIGHTBUTTON, TrackPopupMenuEx,
-    WM_APP, WNDCLASSEXW,
+    RegisterClassExW, SM_MENUDROPALIGNMENT, SPI_GETCLIENTAREAANIMATION, SendMessageW,
+    SetMenuDefaultItem, SetTimer, SystemParametersInfoW, TPM_LEFTALIGN, TPM_NONOTIFY,
+    TPM_RETURNCMD, TPM_RIGHTALIGN, TPM_RIGHTBUTTON, TrackPopupMenuEx, WM_APP, WNDCLASSEXW,
 };
 
 use windows_sys::Wdk::System::SystemServices::RtlGetVersion;
@@ -43,6 +43,22 @@ use super::{
     Alert, AlertIcon, Answer, Application, MenuAppearance, MenuItem, MenuRequest, OwnerWindow,
     lines, menu_texts, positions, radio_groups_at,
 };
+
+/// Whether Windows has disabled client-area animation.
+pub fn reduce_motion() -> bool {
+    let mut animations_enabled = 1_i32;
+    // SAFETY: SPI_GETCLIENTAREAANIMATION writes one Win32 BOOL to a valid
+    // pointer. Neither the pointer nor its lifetime escapes the call.
+    let found = unsafe {
+        SystemParametersInfoW(
+            SPI_GETCLIENTAREAANIMATION,
+            0,
+            (&raw mut animations_enabled).cast(),
+            0,
+        )
+    };
+    found != 0 && animations_enabled == 0
+}
 
 thread_local! {
     /// The menu waiting for the starter window's message.

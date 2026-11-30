@@ -7,6 +7,9 @@
 #[allow(unsafe_code)]
 mod windows;
 
+#[cfg(windows)]
+pub use windows::reduce_motion;
+
 /// The task dialog's main icon. The Windows guidelines give a question no
 /// icon, a warning the warning icon and an error the error icon.
 #[derive(Clone, Copy, Debug, Default, Eq, PartialEq)]

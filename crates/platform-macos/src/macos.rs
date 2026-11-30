@@ -29,6 +29,11 @@ use raw_window_handle::{HasWindowHandle, RawWindowHandle};
 use crate::{AlertSheetInfo, FilePanelInfo};
 use crate::{Appearance, AttachError, Command, HelpItem, InputReview, MenuItem, MoveItem, State};
 
+/// Whether the macOS accessibility setting requests less on-screen motion.
+pub fn reduce_motion() -> bool {
+    objc2_app_kit::NSWorkspace::sharedWorkspace().accessibilityDisplayShouldReduceMotion()
+}
+
 /// Present a native sheet with a read-only, scrollable list. Buttons are
 /// installed in AppKit order and mapped back to the caller's action index.
 pub fn review_inputs(
@@ -924,7 +929,7 @@ impl ShellTarget {
         item.setLabel(&NSString::from_str("Search"));
         item.setTag(Action::Search as isize);
         item.setAutovalidates(false);
-        item.setPreferredWidthForSearchField(220.0);
+        item.setPreferredWidthForSearchField(168.0);
         let field = item.searchField();
         field.setPlaceholderString(Some(&NSString::from_str("Search")));
         field.setSendsWholeSearchString(false);
@@ -1010,14 +1015,13 @@ fn default_identifiers() -> Retained<NSArray<NSString>> {
         NSString::from_str(&flexible.to_string()),
         NSString::from_str(ARCHIVE_GROUP),
         NSString::from_str(EDIT_GROUP),
-        NSString::from_str(MODE_GROUP),
-        NSString::from_str(SHARE),
+        NSString::from_str(&flexible.to_string()),
         NSString::from_str(SEARCH),
         NSString::from_str(INSPECTOR),
     ])
 }
 
-/// The default set plus the spaces the customization sheet offers.
+/// Preserve items from older customized layouts and offer both kinds of space.
 fn allowed_identifiers() -> Retained<NSArray<NSString>> {
     // SAFETY: As above, immutable AppKit string constants.
     let (space, flexible) = unsafe {
@@ -1028,6 +1032,8 @@ fn allowed_identifiers() -> Retained<NSArray<NSString>> {
     };
     let mut identifiers = default_identifiers().to_vec();
     identifiers.retain(|identifier| **identifier != *flexible);
+    identifiers.push(NSString::from_str(MODE_GROUP));
+    identifiers.push(NSString::from_str(SHARE));
     identifiers.push(NSString::from_str(&space.to_string()));
     identifiers.push(NSString::from_str(&flexible.to_string()));
     NSArray::from_retained_slice(&identifiers)

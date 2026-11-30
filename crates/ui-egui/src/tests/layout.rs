@@ -96,6 +96,61 @@ fn hidden_panes_stay_hidden_after_a_restart() {
 }
 
 #[test]
+fn toggling_side_panes_animates_the_archive_viewport() {
+    let fixture = Fixture::new(b"guide.txt");
+    let context = egui::Context::default();
+    let mut workspace = opened_workspace(&fixture, &context);
+    workspace.set_native_toolbar_attached(true);
+    let bounds = |workspace: &mut ArchiveWorkspace, time| {
+        let mut output = context.run_ui(
+            egui::RawInput {
+                screen_rect: Some(egui::Rect::from_min_size(
+                    egui::Pos2::ZERO,
+                    egui::vec2(1280.0, 800.0),
+                )),
+                time: Some(time),
+                ..Default::default()
+            },
+            |ui| workspace.show(ui),
+        );
+        output.textures_delta.clear();
+        workspace.list_rect.expect("archive list bounds")
+    };
+    let toggle = |workspace: &mut ArchiveWorkspace| {
+        workspace.dispatch_command(WorkspaceCommand::ToggleFavorites, &context);
+        workspace.dispatch_command(WorkspaceCommand::ToggleInspector, &context);
+    };
+    let open = bounds(&mut workspace, 0.0);
+    toggle(&mut workspace);
+    bounds(&mut workspace, 0.05);
+    let closing = bounds(&mut workspace, 0.10);
+    toggle(&mut workspace);
+    let reversing = bounds(&mut workspace, 0.12);
+    assert!(closing.left() < reversing.left() && reversing.left() < open.left());
+    assert!(open.right() < reversing.right() && reversing.right() < closing.right());
+    assert!((reversing.left() - closing.left()) < open.left() / 4.0);
+
+    toggle(&mut workspace);
+    let closing = bounds(&mut workspace, 0.17);
+    bounds(&mut workspace, 0.25);
+    let closed = bounds(&mut workspace, 0.4);
+    assert!(closed.left() < closing.left() && closing.left() < open.left());
+    assert!(open.right() < closing.right() && closing.right() < closed.right());
+
+    toggle(&mut workspace);
+    let opening = bounds(&mut workspace, 0.45);
+    bounds(&mut workspace, 0.55);
+    let reopened = bounds(&mut workspace, 0.7);
+    assert!(closed.left() < opening.left() && opening.left() < open.left());
+    assert!(open.right() < opening.right() && opening.right() < closed.right());
+    assert_eq!(open.x_range(), reopened.x_range());
+
+    context.all_styles_mut(|style| style.animation_time = 0.0);
+    toggle(&mut workspace);
+    assert_eq!(closed.x_range(), bounds(&mut workspace, 0.72).x_range());
+}
+
+#[test]
 fn the_list_view_chosen_last_opens_the_next_archive() {
     let folder = Folder::new();
     let context = egui::Context::default();
