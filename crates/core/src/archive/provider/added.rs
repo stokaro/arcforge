@@ -13,7 +13,7 @@ use std::path::Path;
 
 use cap_fs_ext::{FollowSymlinks, OpenOptionsFollowExt};
 use cap_std::ambient_authority;
-use cap_std::fs::{Dir, OpenOptions};
+use cap_std::fs::{Dir, Metadata, OpenOptions};
 use crc32fast::Hasher;
 use flate2::Compression;
 use flate2::write::DeflateEncoder;
@@ -244,13 +244,13 @@ pub(super) fn copy_verified(
 /// one save: between adding and saving, an extended attribute that the
 /// system sets would make an unchanged file look changed.
 #[cfg(unix)]
-fn change_time(metadata: &std::fs::Metadata) -> Option<(i64, i64)> {
-    use std::os::unix::fs::MetadataExt;
+fn change_time(metadata: &Metadata) -> Option<(i64, i64)> {
+    use cap_std::fs::MetadataExt;
     Some((metadata.ctime(), metadata.ctime_nsec()))
 }
 
 #[cfg(not(unix))]
-fn change_time(_: &std::fs::Metadata) -> Option<(i64, i64)> {
+fn change_time(_: &Metadata) -> Option<(i64, i64)> {
     None
 }
 
@@ -269,8 +269,11 @@ pub(super) fn verify_directory(input: &StagedInput) -> Result<(), ArchiveError> 
     input.verify_permissions(&metadata)
 }
 
-fn check_unchanged(file: &File, input: &StagedInput) -> Result<std::fs::Metadata, ArchiveError> {
-    let metadata = file.metadata().map_err(|error| unreadable(input, &error))?;
+fn check_unchanged(file: &File, input: &StagedInput) -> Result<Metadata, ArchiveError> {
+    let metadata = file
+        .metadata()
+        .map(Metadata::from_just_metadata)
+        .map_err(|error| unreadable(input, &error))?;
     if !metadata.is_file() {
         return Err(unavailable(input, "is no longer a file".into()));
     }

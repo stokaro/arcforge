@@ -1,7 +1,7 @@
 //! Metadata a disk input can contribute to a ZIP record.
 
+use cap_std::fs::Metadata;
 use std::fmt;
-use std::fs::Metadata;
 use std::time::SystemTime;
 
 use jiff::Timestamp;
@@ -77,7 +77,7 @@ impl ZipInputPermissions {
     pub(super) fn capture(metadata: &Metadata) -> Self {
         #[cfg(unix)]
         {
-            use std::os::unix::fs::PermissionsExt;
+            use cap_std::fs::PermissionsExt;
             Self::PosixMode {
                 mode: metadata.permissions().mode() & 0o7777,
             }

@@ -3,15 +3,16 @@
 //! share one set of rules for names, existing items and update modes.
 
 use std::collections::{BTreeMap, BTreeSet, btree_map::Entry};
-use std::ffi::OsString;
-use std::fs::{self, File, Metadata};
+use std::ffi::{OsStr, OsString};
+use std::fs::{self, File};
 use std::io;
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 use std::time::SystemTime;
 
 use cap_fs_ext::DirExt;
-use cap_std::{ambient_authority, fs::Dir};
+use cap_std::ambient_authority;
+use cap_std::fs::{Dir, Metadata};
 use jiff::Timestamp;
 use jiff::tz::TimeZone;
 use serde::{Serialize, Serializer};
@@ -68,7 +69,7 @@ impl InputStamp {
     fn new(metadata: &Metadata, identity: InputIdentity) -> Self {
         Self {
             len: metadata.len(),
-            modified: metadata.modified().ok(),
+            modified: modified_time(metadata),
             identity,
         }
     }
@@ -77,7 +78,7 @@ impl InputStamp {
     fn from_stat(metadata: &Metadata) -> Self {
         #[cfg(unix)]
         let identity = {
-            use std::os::unix::fs::MetadataExt;
+            use cap_std::fs::MetadataExt;
             (metadata.dev(), metadata.ino())
         };
         #[cfg(not(unix))]
@@ -102,21 +103,32 @@ impl InputStamp {
         #[cfg(windows)]
         {
             let file = arcforge_platform_fs::open_input_metadata(path)?;
-            let metadata = file.metadata()?;
-            let stamp = Self::from_file(&file, &metadata)?;
-            Ok((metadata, stamp))
+            Self::read_file(&file)
         }
         #[cfg(not(windows))]
         {
-            let metadata = fs::symlink_metadata(path)?;
+            let metadata = fs::symlink_metadata(path).map(Metadata::from_just_metadata)?;
             let stamp = Self::from_stat(&metadata);
             Ok((metadata, stamp))
         }
     }
 
+    fn read_file(file: &File) -> io::Result<(Metadata, Self)> {
+        let metadata = file.metadata().map(Metadata::from_just_metadata)?;
+        let stamp = Self::from_file(file, &metadata)?;
+        Ok((metadata, stamp))
+    }
+
     pub(super) fn same_file(self, other: Self) -> bool {
         self.identity == other.identity
     }
+}
+
+fn modified_time(metadata: &Metadata) -> Option<SystemTime> {
+    metadata
+        .modified()
+        .ok()
+        .map(cap_std::time::SystemTime::into_std)
 }
 
 /// Check the preliminary path observation against the opened input. On
@@ -128,7 +140,7 @@ fn matches_observation(expected: &Metadata, actual: &Metadata, stamp: InputStamp
     }
     expected.file_type() == actual.file_type()
         && expected.len() == stamp.len
-        && expected.modified().ok() == stamp.modified
+        && modified_time(expected) == stamp.modified
         && ZipInputPermissions::capture(expected) == ZipInputPermissions::capture(actual)
 }
 
@@ -145,7 +157,7 @@ impl StagedInput {
             source,
             directory,
             size: if directory { 0 } else { metadata.len() },
-            modified: metadata.modified().ok(),
+            modified: modified_time(metadata),
             mode: permissions.stored_mode(directory),
             permissions,
             zone: zone.clone(),
@@ -733,7 +745,7 @@ pub fn plan_new_archive_inputs(
         limits,
         cancel,
     );
-    planner.visit("", children)?;
+    planner.visit("", children, None)?;
     Ok(NewArchiveInputs(planner.finish(String::new())?))
 }
 
@@ -758,7 +770,7 @@ pub(super) fn plan_archive_roots(
             &remaining,
             cancel,
         );
-        planner.visit("", vec![(name, source)])?;
+        planner.visit("", vec![(name, source)], None)?;
         let visited = planner.visited;
         let plan = planner.finish(String::new())?;
         remaining.max_items -= visited;
@@ -830,23 +842,26 @@ pub(super) fn plan_inputs_in(
             ));
         };
         let source = input_source_path(source);
-        let metadata =
-            fs::symlink_metadata(&source).map_err(|error| input_error(&source, &error))?;
+        let metadata = DiskLocation::Ambient
+            .metadata(&source)
+            .map_err(|error| input_error(&source, &error))?;
         if !metadata.is_dir() {
             return Err(ArchiveError::Unsupported(format!(
                 "Synchronize takes a folder, and {} is not one",
                 source.display()
             )));
         }
-        let folder = planner.read_children(&source, &metadata)?;
+        let location = DiskLocation::Ambient;
+        let folder = planner.read_children(&source, location, &metadata)?;
         planner.read.insert(portable_collision_key(&destination));
-        planner.visit(&destination, folder.children)?;
-        verify_disk_folder_path(&source, &metadata, folder.stamp)?;
+        planner.visit(&destination, folder.children, Some(&folder.directory))?;
+        verify_disk_folder_path(&source, location, &metadata, folder.stamp)?;
         planner.delete_missing(snapshot, edits, &destination)?;
     } else {
         planner.visit(
             &destination,
             top_level_sources(request.sources, limits.max_items)?,
+            None,
         )?;
     }
     let mut plan = planner.finish(destination)?;
@@ -907,13 +922,82 @@ fn disk_folder_changed(path: &Path) -> ArchiveError {
     }
 }
 
+/// The lookup context for an input. Its native path is for display and
+/// reopening during Save. Child lookups use their held parent.
+#[derive(Clone, Copy)]
+enum DiskLocation<'a> {
+    Ambient,
+    Child(&'a Dir, &'a OsStr),
+}
+
+impl<'a> DiskLocation<'a> {
+    fn at(directory: Option<&'a Dir>, name: &'a OsStr) -> Self {
+        directory.map_or(Self::Ambient, |directory| Self::Child(directory, name))
+    }
+
+    fn metadata(self, source: &Path) -> io::Result<Metadata> {
+        match self {
+            Self::Ambient => fs::symlink_metadata(source).map(Metadata::from_just_metadata),
+            Self::Child(parent, name) => parent.symlink_metadata(name),
+        }
+    }
+
+    fn open_directory(self, source: &Path) -> io::Result<Dir> {
+        match self {
+            Self::Ambient => match (source.parent(), source.file_name()) {
+                (Some(parent), Some(leaf)) => {
+                    let parent = if parent.as_os_str().is_empty() {
+                        Path::new(".")
+                    } else {
+                        parent
+                    };
+                    Dir::open_ambient_dir(parent, ambient_authority())?.open_dir_nofollow(leaf)
+                }
+                _ => Dir::open_ambient_dir(source, ambient_authority()),
+            },
+            Self::Child(parent, name) => parent.open_dir_nofollow(name),
+        }
+    }
+
+    #[cfg(windows)]
+    fn file_stamp(self, source: &Path, expected: &Metadata) -> io::Result<InputStamp> {
+        use cap_fs_ext::{FollowSymlinks, OpenOptionsFollowExt};
+        use cap_std::fs::{OpenOptions, OpenOptionsExt};
+
+        let (opened, stamp) = match self {
+            Self::Ambient => InputStamp::read_path(source)?,
+            Self::Child(parent, name) => {
+                let mut options = OpenOptions::new();
+                options
+                    .read(true)
+                    .access_mode(arcforge_platform_fs::INPUT_METADATA_ACCESS)
+                    .follow(FollowSymlinks::No);
+                InputStamp::read_file(&parent.open_with(name, &options)?.into_std())?
+            }
+        };
+        if !matches_observation(expected, &opened, stamp) {
+            return Err(io::Error::other(
+                "the file changed while its metadata was being read",
+            ));
+        }
+        Ok(stamp)
+    }
+}
+
+fn directory_stamp(directory: &Dir) -> io::Result<(Metadata, InputStamp)> {
+    InputStamp::read_file(&directory.try_clone()?.into_std_file())
+}
+
 fn verify_disk_folder_path(
     path: &Path,
+    location: DiskLocation<'_>,
     expected: &Metadata,
     stamp: InputStamp,
 ) -> Result<(), ArchiveError> {
-    let (actual, current) =
-        InputStamp::read_path(path).map_err(|error| input_error(path, &error))?;
+    let (actual, current) = location
+        .open_directory(path)
+        .and_then(|directory| directory_stamp(&directory))
+        .map_err(|error| directory_read_error(path, error))?;
     if current != stamp || !matches_observation(expected, &actual, current) {
         return Err(disk_folder_changed(path));
     }
@@ -921,6 +1005,7 @@ fn verify_disk_folder_path(
 }
 
 struct DiskFolder {
+    directory: Dir,
     children: Vec<(OsString, PathBuf)>,
     stamp: InputStamp,
 }
@@ -1265,32 +1350,15 @@ impl<'a> Planner<'a> {
     fn read_children(
         &self,
         folder: &Path,
+        location: DiskLocation<'_>,
         expected: &Metadata,
     ) -> Result<DiskFolder, ArchiveError> {
         self.cancel.check()?;
-        let directory = match (folder.parent(), folder.file_name()) {
-            (Some(parent), Some(leaf)) => {
-                let parent = if parent.as_os_str().is_empty() {
-                    Path::new(".")
-                } else {
-                    parent
-                };
-                Dir::open_ambient_dir(parent, ambient_authority())
-                    .and_then(|directory| directory.open_dir_nofollow(leaf))
-            }
-            _ => Dir::open_ambient_dir(folder, ambient_authority()),
-        }
-        .map_err(|error| directory_read_error(folder, error))?;
-        let file = directory
-            .try_clone()
-            .map_err(|error| directory_read_error(folder, error))?
-            .into_std_file();
-        let opened = file
-            .metadata()
+        let directory = location
+            .open_directory(folder)
             .map_err(|error| directory_read_error(folder, error))?;
-        let stamp = InputStamp::from_file(&file, &opened)
-            .map_err(|error| directory_read_error(folder, error))?;
-        drop(file);
+        let (opened, stamp) =
+            directory_stamp(&directory).map_err(|error| directory_read_error(folder, error))?;
         if !matches_observation(expected, &opened, stamp) {
             return Err(disk_folder_changed(folder));
         }
@@ -1310,8 +1378,12 @@ impl<'a> Planner<'a> {
             self.limits.max_items - self.visited,
             self.cancel,
         )?;
-        verify_disk_folder_path(folder, expected, stamp)?;
-        Ok(DiskFolder { children, stamp })
+        verify_disk_folder_path(folder, location, expected, stamp)?;
+        Ok(DiskFolder {
+            directory,
+            children,
+            stamp,
+        })
     }
 
     /// The destination as the archive spells it. Folders on its path that
@@ -1384,6 +1456,7 @@ impl<'a> Planner<'a> {
         &mut self,
         parent: &str,
         children: Vec<(OsString, PathBuf)>,
+        directory: Option<&Dir>,
     ) -> Result<(), ArchiveError> {
         let mut named = Vec::with_capacity(children.len());
         for (name, source) in children {
@@ -1393,48 +1466,62 @@ impl<'a> Planner<'a> {
                 return Err(input_item_limit());
             }
             match name.to_str() {
-                Some(name) => named.push((join(parent, &name.nfc().collect::<String>()), source)),
+                Some(utf8) => {
+                    named.push((join(parent, &utf8.nfc().collect::<String>()), name, source))
+                }
                 None => {
                     let path = join(parent, &name.to_string_lossy());
-                    self.skip(path, source, InputSkip::NameNotUnicode);
+                    let is_folder = DiskLocation::at(directory, &name)
+                        .metadata(&source)
+                        .is_ok_and(|metadata| metadata.is_dir());
+                    self.skip(path, source, is_folder, InputSkip::NameNotUnicode);
                 }
             }
         }
         // Two disk items with one archive name both stay out, whatever
         // order the file system lists them in.
         let mut uses = BTreeMap::<String, usize>::new();
-        for (path, _) in &named {
+        for (path, _, _) in &named {
             *uses.entry(portable_collision_key(path)).or_default() += 1;
         }
-        for (path, source) in named {
+        for (path, name, source) in named {
+            let location = DiskLocation::at(directory, &name);
             let key = portable_collision_key(&path);
             let duplicate = uses[&key] > 1;
             self.found.insert(key);
             if duplicate {
-                self.skip(path, source, InputSkip::Duplicate);
+                let is_folder = location
+                    .metadata(&source)
+                    .is_ok_and(|metadata| metadata.is_dir());
+                self.skip(path, source, is_folder, InputSkip::Duplicate);
             } else {
-                self.visit_one(path, source)?;
+                self.visit_one(path, source, location)?;
             }
         }
         Ok(())
     }
 
-    fn visit_one(&mut self, path: String, source: PathBuf) -> Result<(), ArchiveError> {
-        let metadata = match fs::symlink_metadata(&source) {
+    fn visit_one(
+        &mut self,
+        path: String,
+        source: PathBuf,
+        location: DiskLocation<'_>,
+    ) -> Result<(), ArchiveError> {
+        let metadata = match location.metadata(&source) {
             Ok(metadata) => metadata,
             Err(error) if error.kind() == io::ErrorKind::NotFound => {
-                self.skip(path, source, InputSkip::Missing);
+                self.skip(path, source, false, InputSkip::Missing);
                 return Ok(());
             }
             Err(error) => {
                 let reason = error.to_string();
-                self.skip(path, source, InputSkip::Unreadable { reason });
+                self.skip(path, source, false, InputSkip::Unreadable { reason });
                 return Ok(());
             }
         };
         let file_type = metadata.file_type();
         if file_type.is_symlink() {
-            self.skip(path, source, InputSkip::Link);
+            self.skip(path, source, false, InputSkip::Link);
             return Ok(());
         }
         if let Err(error) = validate_portable_path(0, &path, &self.path_limits) {
@@ -1443,12 +1530,12 @@ impl<'a> Planner<'a> {
             return Ok(());
         }
         if file_type.is_dir() {
-            self.visit_folder(path, source, &metadata)
+            self.visit_folder(path, source, location, &metadata)
         } else if file_type.is_file() {
-            self.visit_file(path, source, &metadata);
+            self.visit_file(path, source, location, &metadata);
             Ok(())
         } else {
-            self.skip(path, source, InputSkip::Special);
+            self.skip(path, source, false, InputSkip::Special);
             Ok(())
         }
     }
@@ -1457,6 +1544,7 @@ impl<'a> Planner<'a> {
         &mut self,
         path: String,
         source: PathBuf,
+        location: DiskLocation<'_>,
         metadata: &Metadata,
     ) -> Result<(), ArchiveError> {
         let (path, action) = match self.index.get(&path) {
@@ -1488,7 +1576,7 @@ impl<'a> Planner<'a> {
             }
             Some(existing) => (existing.spelling.clone(), InputAction::Merge),
         };
-        let folder = match self.read_children(&source, metadata) {
+        let folder = match self.read_children(&source, location, metadata) {
             Ok(folder) => folder,
             Err(ArchiveError::InputUnavailable { reason, .. }) => {
                 self.skip_with(path, source, metadata, InputSkip::Unreadable { reason });
@@ -1508,11 +1596,19 @@ impl<'a> Planner<'a> {
             replacement_metadata: None,
             staged,
         });
-        self.visit(&path, folder.children)?;
-        verify_disk_folder_path(&source, metadata, folder.stamp)
+        self.visit(&path, folder.children, Some(&folder.directory))?;
+        verify_disk_folder_path(&source, location, metadata, folder.stamp)
     }
 
-    fn visit_file(&mut self, path: String, source: PathBuf, metadata: &Metadata) {
+    fn visit_file(
+        &mut self,
+        path: String,
+        source: PathBuf,
+        location: DiskLocation<'_>,
+        metadata: &Metadata,
+    ) {
+        #[cfg(not(windows))]
+        let _ = location;
         let limit = self.limits.max_file_bytes;
         if metadata.len() > limit {
             self.skip_with(path, source, metadata, InputSkip::TooLarge { limit });
@@ -1565,19 +1661,8 @@ impl<'a> Planner<'a> {
         };
         let staged = if matches!(action, InputAction::Add | InputAction::Replace { .. }) {
             #[cfg(windows)]
-            let stamp = match InputStamp::read_path(&source) {
-                Ok((opened, stamp)) if matches_observation(metadata, &opened, stamp) => stamp,
-                Ok(_) => {
-                    self.skip_with(
-                        path,
-                        source,
-                        metadata,
-                        InputSkip::Unreadable {
-                            reason: "the file changed while its metadata was being read".into(),
-                        },
-                    );
-                    return;
-                }
+            let stamp = match location.file_stamp(&source, metadata) {
+                Ok(stamp) => stamp,
                 Err(error) => {
                     self.skip_with(
                         path,
@@ -1615,7 +1700,7 @@ impl<'a> Planner<'a> {
             // within a day of the disk time is kept rather than replaced by
             // what may be an older file, as extraction's Keep Newer does.
             UpdateMode::UpdateNewer | UpdateMode::Freshen => {
-                match disk_is_newer(time, input.modified().ok()) {
+                match disk_is_newer(time, modified_time(input)) {
                     Some(true) => None,
                     Some(false) => Some(KeepReason::NotNewer),
                     None => Some(KeepReason::TimeUnknown),
@@ -1624,7 +1709,7 @@ impl<'a> Planner<'a> {
             // Equal size and time in the local reading mark a copy this
             // system wrote; a misreading only rewrites an unchanged file.
             UpdateMode::Synchronize => match (
-                input.modified().ok().and_then(unix_seconds),
+                modified_time(input).and_then(unix_seconds),
                 archive_seconds(time, self.zone),
             ) {
                 (Some(disk), Some(archive))
@@ -1726,8 +1811,7 @@ impl<'a> Planner<'a> {
         Ok(())
     }
 
-    fn skip(&mut self, path: String, source: PathBuf, reason: InputSkip) {
-        let directory = fs::symlink_metadata(&source).is_ok_and(|metadata| metadata.is_dir());
+    fn skip(&mut self, path: String, source: PathBuf, directory: bool, reason: InputSkip) {
         self.items.push(PlannedInput {
             path: if directory { format!("{path}/") } else { path },
             source: Some(source),
@@ -1778,6 +1862,63 @@ mod child_scan_tests {
         let result = collect_children(Path::new("."), entries, 2, &CancellationToken::new());
         assert!(matches!(result, Err(ArchiveError::LimitExceeded(_))));
         assert_eq!(reads.get(), 3);
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn enumerated_children_stay_bound_to_the_open_directory() {
+        struct Scratch(PathBuf);
+
+        impl Drop for Scratch {
+            fn drop(&mut self) {
+                let _ = fs::remove_dir_all(&self.0);
+            }
+        }
+
+        let root =
+            std::env::temp_dir().join(format!("arcforge-relative-review-{}", std::process::id()));
+        fs::create_dir(&root).unwrap();
+        let scratch = Scratch(root);
+        let selected = scratch.0.join("selected");
+        fs::create_dir(&selected).unwrap();
+        fs::write(selected.join("notes.txt"), b"reviewed file").unwrap();
+        let limits = InputLimits::default();
+        let cancel = CancellationToken::new();
+        let zone = TimeZone::UTC;
+        let mut planner = Planner::new(
+            Index::default(),
+            UpdateMode::AddReplace,
+            &zone,
+            &limits,
+            &cancel,
+        );
+
+        let location = DiskLocation::Ambient;
+        let metadata = location.metadata(&selected).unwrap();
+        let folder = planner
+            .read_children(&selected, location, &metadata)
+            .unwrap();
+        let moved = scratch.0.join("moved");
+        fs::rename(&selected, &moved).unwrap();
+
+        planner
+            .visit("", folder.children, Some(&folder.directory))
+            .unwrap();
+        assert!(matches!(
+            verify_disk_folder_path(&selected, location, &metadata, folder.stamp),
+            Err(ArchiveError::InputUnavailable { .. })
+        ));
+        fs::rename(moved, &selected).unwrap();
+        verify_disk_folder_path(&selected, location, &metadata, folder.stamp).unwrap();
+        let plan = planner.finish(String::new()).unwrap();
+        assert_eq!(plan.summary().added, 1);
+        let item = &plan.items[0];
+        assert_eq!(item.path, "notes.txt");
+        assert_eq!(
+            item.source.as_deref(),
+            Some(selected.join("notes.txt").as_path())
+        );
+        assert_eq!(item.size, b"reviewed file".len() as u64);
     }
 
     #[test]

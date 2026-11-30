@@ -40,11 +40,14 @@ pub struct FileIdentity {
     file: [u8; 16],
 }
 
+/// Access required to inspect an existing input without reading its contents.
+pub const INPUT_METADATA_ACCESS: u32 = FILE_READ_ATTRIBUTES;
+
 /// Open a disk input for attributes only, without following a final reparse
 /// point. The caller can use the same API for a file or a directory.
 pub fn open_input_metadata(path: &Path) -> io::Result<fs::File> {
     fs::File::options()
-        .access_mode(FILE_READ_ATTRIBUTES)
+        .access_mode(INPUT_METADATA_ACCESS)
         .custom_flags(FILE_FLAG_BACKUP_SEMANTICS | FILE_FLAG_OPEN_REPARSE_POINT)
         .open(path)
 }
