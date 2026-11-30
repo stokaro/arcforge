@@ -540,10 +540,11 @@ its own complete source/notice inventory.
 
 The macOS 26 hosted capture also opens a separate synthetic archive with
 100 numbered rows. The driver confirms that Quartz event posting is
-available and that the launched ArcForge window is frontmost at the reported
-outline position before each event. It sends precise touch and momentum
-phases to the launched ArcForge process. The application records the phase and delta
-received by its normal input path and the laid-out row origin over the next
+available and that the expected window is the top window owned by the
+launched ArcForge process at the outline position. It sends precise touch
+and momentum phases to that process. The application checks focus and pointer
+position, then records the phase and delta received by its normal input path
+and the laid-out row origin over the next
 four frames. The check requires a hard stop during outward trackpad motion
 and momentum at both ends, and movement on the first update after a reverse
 gesture.

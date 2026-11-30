@@ -85,13 +85,15 @@ impl Probe {
             if let [event] = events.as_slice()
                 && self.pending.is_none()
             {
-                if !context
-                    .input(|input| input.pointer.latest_pos())
-                    .is_some_and(|point| list.contains(point))
-                {
-                    return Err("the native wheel event was outside the visible outline".into());
-                }
-                self.pending = Some((event.clone(), Vec::with_capacity(FRAMES_PER_EVENT)));
+                let pointer = context.input(|input| input.pointer.latest_pos());
+                let Some(pointer) = pointer.filter(|point| list.contains(*point)) else {
+                    return Err(format!(
+                        "native wheel pointer {pointer:?} is outside the visible outline {list:?}"
+                    ));
+                };
+                let mut event = event.clone();
+                event["pointer_points"] = json!([pointer.x, pointer.y]);
+                self.pending = Some((event, Vec::with_capacity(FRAMES_PER_EVENT)));
             } else if !events.is_empty() {
                 return Err("unexpected extra wheel events during the native scroll test".into());
             }
