@@ -285,6 +285,9 @@ python3 -B scripts/verify_zip_creation.py --cli target/debug/arcforge-cli \
   --directory target/zip-creation-proof --large-entry --large-offset --entry-count
 ```
 
+See the [large ZIP64 verification record](zip64-verification.md) for tested
+platforms, actual offsets, and source-preservation evidence.
+
 ### Integrity and entry hashes
 
 `test` reads every record when invoked without `--entry`. Repeat `--entry ID` for an exact selection, read in directory order. Each entry is read to its end through the provider's stream, which checks its local metadata, its size and its CRC32. A damaged entry does not stop the test: the stream goes on with the next entry, so an archive with many damaged entries costs about as much to test as an intact one. Each entry gets one result:
