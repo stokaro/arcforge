@@ -258,34 +258,58 @@ fn an_added_empty_disk_folder_has_a_row_in_both_views_and_the_change_filter() {
 
 #[test]
 fn a_native_add_review_leaves_the_regular_archive_background_in_both_appearances() {
-    let fixture = Fixture::new(b"unused.txt");
-    let context = egui::Context::default();
-    let mut workspace = moving_workspace(&fixture, &context);
-    let input = fixture.directory.join("agenda.txt");
-    fs::write(&input, b"agenda").unwrap();
-    choose_inputs(
-        &mut workspace,
-        &context,
-        WorkspaceCommand::AddFiles(UpdateMode::AddReplace),
-        Some(vec![input]),
-    );
     let size = egui::vec2(840.0, 560.0);
-    for (frame, appearance, dark) in [(0, Appearance::Light, false), (1, Appearance::Dark, true)] {
+    for (appearance, dark) in [(Appearance::Light, false), (Appearance::Dark, true)] {
+        let fixture = Fixture::new(b"unused.txt");
+        let context = egui::Context::default();
+        let mut workspace = moving_workspace(&fixture, &context);
         workspace.appearance = appearance;
         crate::appearance::apply(&context, appearance);
-        let output = native_workspace_frame(&context, &mut workspace, size, frame, vec![]);
-        let below_list = egui::pos2(size.x * 0.66, size.y * 0.70);
-        let painted = output.shapes.iter().any(|shape| {
-            shape.clip_rect.contains(below_list)
-                && matches!(&shape.shape, egui::epaint::Shape::Rect(rect) if
-                    rect.rect.contains(below_list) && rect.fill == Palette::of(dark).content)
-        });
-        assert!(
-            painted,
-            "The archive must keep its normal {appearance:?} background"
+        let input = fixture.directory.join("agenda.txt");
+        fs::write(&input, b"agenda").unwrap();
+        choose_inputs(
+            &mut workspace,
+            &context,
+            WorkspaceCommand::AddFiles(UpdateMode::AddReplace),
+            Some(vec![input]),
         );
-        assert!(painted_text_rect(&output, "Add and Replace").is_none());
-        assert!(painted_text_rect(&output, "Stage Changes…").is_none());
+        let system_dialog: crate::lifecycle::NativeAlertPresenter = Box::new(|alert, _| {
+            assert_eq!(alert.question, "Add and Replace");
+            assert_eq!(alert.actions[0].label, "Stage Changes");
+            assert!(
+                alert
+                    .details
+                    .as_deref()
+                    .unwrap_or(&alert.detail)
+                    .contains("Add · agenda.txt")
+            );
+            Box::pin(std::future::pending())
+        });
+        #[cfg(target_os = "macos")]
+        workspace.set_native_input_review(system_dialog);
+        #[cfg(not(target_os = "macos"))]
+        workspace.set_native_alerts(system_dialog);
+
+        for frame in [0, 1] {
+            if frame == 1 {
+                workspace.service_add_alert(&NoNativeParent, &context);
+            }
+            assert_eq!(workspace.add_confirmation_open(), frame == 1);
+            let output = native_workspace_frame(&context, &mut workspace, size, frame, vec![]);
+            let below_list = egui::pos2(size.x * 0.66, size.y * 0.70);
+            assert!(
+                output.shapes.iter().any(|shape| {
+                    shape.clip_rect.contains(below_list)
+                        && matches!(&shape.shape, egui::epaint::Shape::Rect(rect) if
+                            rect.rect.contains(below_list) && rect.fill == Palette::of(dark).content)
+                }),
+                "The {appearance:?} archive background must remain visible in frame {frame}"
+            );
+            assert!(painted_text_rect(&output, "notes.txt").is_some());
+            for review_text in ["Add and Replace", "Stage Changes…", "agenda.txt"] {
+                assert!(painted_text_rect(&output, review_text).is_none());
+            }
+        }
     }
 }
 
