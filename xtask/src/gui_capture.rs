@@ -21,6 +21,8 @@ const SCENES: &[(&str, Option<&str>)] = &[
     ("61-compact-toolbar", Some("Documents/Guide.txt")),
     #[cfg(target_os = "macos")]
     ("62-zoomed-workspace", Some("Documents/Guide.txt")),
+    #[cfg(target_os = "macos")]
+    ("63-pane-motion", Some("Documents/Guide.txt")),
     ("11-entry-context-menu", Some("Documents/Guide.txt")),
     #[cfg(not(any(target_os = "macos", windows)))]
     ("44-open-with-submenu", None),
@@ -661,7 +663,7 @@ fn capture(
                 validate_scene(&observed, scene, *entry, dimensions)?;
                 if cfg!(target_os = "macos")
                     && let Some((outer_width, zoom)) = match *scene {
-                        "01-text-preview" => Some((1280.0, 1.0)),
+                        "01-text-preview" | "63-pane-motion" => Some((1280.0, 1.0)),
                         "61-compact-toolbar" => Some((900.0, 1.0)),
                         "62-zoomed-workspace" => Some((900.0, 2.0)),
                         _ => None,
@@ -682,7 +684,10 @@ fn capture(
                 if cfg!(target_os = "macos")
                     && matches!(
                         *scene,
-                        "61-compact-toolbar" | "62-zoomed-workspace" | "11-entry-context-menu"
+                        "61-compact-toolbar"
+                            | "62-zoomed-workspace"
+                            | "63-pane-motion"
+                            | "11-entry-context-menu"
                     )
                 {
                     let wide = read_json(&clients.join("01-text-preview.json"))?;
@@ -691,13 +696,19 @@ fn capture(
                     {
                         return Err(format!("{scene} changed the document or AppKit window").into());
                     }
-                    if *scene == "11-entry-context-menu"
+                    if matches!(*scene, "63-pane-motion" | "11-entry-context-menu")
                         && (observed["ui_zoom"] != wide["ui_zoom"]
                             || observed["pane_widths_points"] != wide["pane_widths_points"])
                     {
                         return Err(
                             "the wide workspace did not restore its zoom and pane widths".into(),
                         );
+                    }
+                    if *scene == "63-pane-motion" {
+                        validate_pane_motion(
+                            &observed["pane_motion"],
+                            &wide["pane_widths_points"],
+                        )?;
                     }
                 }
                 if expected_theme(scene) == "dark" {
@@ -1280,6 +1291,60 @@ fn validate_zoomed_archive_layout(panes: &Value, width: f64) -> Result<()> {
         )
         .into())
     }
+}
+
+fn validate_pane_motion(report: &Value, baseline: &Value) -> Result<()> {
+    let frames = report["frames"]
+        .as_array()
+        .ok_or("the AppKit pane report has no rendered frames")?;
+    let reduced = report["reduce_motion"]
+        .as_bool()
+        .ok_or("the pane report is missing the motion preference")?;
+    let endpoints = frames
+        .first()
+        .zip(frames.last())
+        .is_some_and(|(first, last)| {
+            first["stage"] == "open"
+                && last["stage"] == "restored"
+                && first["widths_points"] == *baseline
+                && last["widths_points"] == *baseline
+                && first["fractions"] == json!([1.0, 1.0])
+                && last["fractions"] == json!([1.0, 1.0])
+        });
+    if report["inputs"]
+        != json!([
+            "appkit-view-menu-favorites",
+            "appkit-command-b",
+            "appkit-toolbar-inspector",
+            "appkit-toolbar-inspector"
+        ])
+        || !endpoints
+    {
+        return Err(
+            "the capture did not exercise the attached pane controls and restore both widths"
+                .into(),
+        );
+    }
+    for (stage, pane) in [
+        ("favorites-closing", 0),
+        ("favorites-opening", 0),
+        ("inspector-closing", 1),
+        ("inspector-opening", 1),
+    ] {
+        let moving = frames.iter().any(|frame| {
+            frame["stage"] == stage
+                && frame["fractions"][pane]
+                    .as_f64()
+                    .is_some_and(|value| value > 0.0 && value < 1.0)
+        });
+        if moving == reduced {
+            return Err(format!(
+                "the rendered {stage} frames do not match Reduce Motion={reduced}"
+            )
+            .into());
+        }
+    }
+    Ok(())
 }
 
 fn validate_scene(

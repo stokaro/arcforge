@@ -18,7 +18,7 @@ use objc2_app_kit::{
     NSView, NSWindow, NSWindowTitleVisibility, NSWindowToolbarStyle,
 };
 #[cfg(feature = "native-capture")]
-use objc2_app_kit::{NSOpenPanel, NSSavePanel};
+use objc2_app_kit::{NSEvent, NSEventType, NSOpenPanel, NSSavePanel};
 use objc2_foundation::{
     MainThreadMarker, NSArray, NSObject, NSObjectProtocol, NSPoint, NSRect, NSRunLoop,
     NSRunLoopCommonModes, NSSize, NSString, NSTimer,
@@ -31,6 +31,14 @@ use crate::{Appearance, AttachError, Command, HelpItem, InputReview, MenuItem, M
 
 mod file_icons;
 pub use file_icons::file_type_icon;
+
+#[cfg(feature = "native-capture")]
+#[derive(Clone, Copy, Debug)]
+pub enum PaneCaptureInput {
+    FavoritesMenu,
+    FavoritesShortcut,
+    InspectorToolbar,
+}
 
 /// Whether the macOS accessibility setting requests less on-screen motion.
 pub fn reduce_motion() -> bool {
@@ -1642,6 +1650,103 @@ impl NativeShell {
             .filter(|id| *id != 0)
     }
 
+    /// Exercise the attached controls without posting input outside ArcForge.
+    #[cfg(feature = "native-capture")]
+    pub fn capture_pane_input(&self, input: PaneCaptureInput) -> Result<(), String> {
+        let app = NSApplication::sharedApplication(self.target.mtm());
+        if self.window.attachedSheet().is_some()
+            || !self.window.isKeyWindow()
+            || !app
+                .mainMenu()
+                .is_some_and(|menu| std::ptr::eq(&*menu, &*self.main_menu))
+        {
+            return Err("pane capture needs the owned key window and its installed menu".into());
+        }
+        let queued_before = self.target.ivars().queue.borrow().len();
+        let expected = match input {
+            PaneCaptureInput::FavoritesMenu => {
+                let (menu, index) = self
+                    .target
+                    .ivars()
+                    .menu_items
+                    .borrow()
+                    .iter()
+                    .filter(|(action, item)| {
+                        *action as isize == Action::Favorites as isize && item.isEnabled()
+                    })
+                    .find_map(|(_, item)| self.menu_location(item))
+                    .ok_or("the installed View menu has no enabled Favorites item")?;
+                menu.performActionForItemAtIndex(index);
+                Command::ToggleFavorites
+            }
+            PaneCaptureInput::FavoritesShortcut => {
+                let key = NSString::from_str("b");
+                let event = NSEvent::keyEventWithType_location_modifierFlags_timestamp_windowNumber_context_characters_charactersIgnoringModifiers_isARepeat_keyCode(
+                    NSEventType::KeyDown, NSPoint::new(0.0, 0.0), NSEventModifierFlags::Command,
+                    0.0, self.window.windowNumber(), None, &key, &key, false, 0x0b,
+                ).ok_or("AppKit did not create the Command-B key event")?;
+                if !self.main_menu.performKeyEquivalent(&event) {
+                    return Err("the installed menu did not match Command-B".into());
+                }
+                Command::ToggleFavorites
+            }
+            PaneCaptureInput::InspectorToolbar => {
+                let toolbar = self
+                    .window
+                    .toolbar()
+                    .filter(|toolbar| {
+                        toolbar.isVisible() && std::ptr::eq(&**toolbar, &*self.toolbar)
+                    })
+                    .ok_or("the owned toolbar is not visible")?;
+                let item = toolbar
+                    .visibleItems()
+                    .and_then(|items| {
+                        items.into_iter().find(|item| {
+                            item.itemIdentifier().to_string() == INSPECTOR && item.isEnabled()
+                        })
+                    })
+                    .ok_or("the installed toolbar has no visible enabled Inspector item")?;
+                let action = item
+                    .action()
+                    .filter(|action| *action == sel!(runToolbarCommand:))
+                    .ok_or("the Inspector toolbar item has an unexpected action")?;
+                let target = item
+                    .target()
+                    .filter(|target| {
+                        Retained::as_ptr(target).cast::<()>()
+                            == Retained::as_ptr(&self.target).cast::<()>()
+                    })
+                    .ok_or("the Inspector toolbar item has an unexpected target")?;
+                // SAFETY: The installed Inspector item and retained ShellTarget
+                // carry the checked one-object selector used by the real toolbar.
+                if !unsafe { app.sendAction_to_from(action, Some(&target), Some(&item)) } {
+                    return Err("AppKit rejected the Inspector toolbar action".into());
+                }
+                Command::ToggleInspector
+            }
+        };
+        let queue = self.target.ivars().queue.borrow();
+        if queue.len() == queued_before + 1 && queue.back() == Some(&expected) {
+            Ok(())
+        } else {
+            Err(format!(
+                "native pane input {input:?} did not enqueue its action exactly once"
+            ))
+        }
+    }
+
+    #[cfg(feature = "native-capture")]
+    fn menu_location(&self, item: &NSMenuItem) -> Option<(Retained<NSMenu>, isize)> {
+        self.main_menu
+            .itemArray()
+            .into_iter()
+            .filter_map(|header| header.submenu())
+            .find_map(|menu| {
+                let index = menu.indexOfItem(item);
+                (index >= 0 && index < menu.numberOfItems()).then_some((menu, index))
+            })
+    }
+
     /// Select the installed native Edit-menu item during a bounded capture.
     /// Normal target-action and native editor ownership remain in effect.
     #[cfg(feature = "native-capture")]
@@ -1695,14 +1800,7 @@ impl NativeShell {
             return Err(failure("native history menu item is disabled"));
         }
         let (menu, index) = self
-            .main_menu
-            .itemArray()
-            .into_iter()
-            .filter_map(|header| header.submenu())
-            .find_map(|menu| {
-                let index = menu.indexOfItem(&item);
-                (index >= 0 && index < menu.numberOfItems()).then_some((menu, index))
-            })
+            .menu_location(&item)
             .ok_or_else(|| failure("native history item is not in the installed menu"))?;
         // No RefCell borrow survives the AppKit callback below.
         menu.performActionForItemAtIndex(index);
