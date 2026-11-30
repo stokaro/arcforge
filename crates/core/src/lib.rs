@@ -78,8 +78,8 @@ pub const COMMANDS: &[CommandDescriptor] = &[
     },
     CommandDescriptor {
         name: "create",
-        description: "Create an archive",
-        availability: Availability::Planned,
+        description: "Create a verified ZIP from disk inputs",
+        availability: Availability::Implemented,
     },
     CommandDescriptor {
         name: "extract",
@@ -181,7 +181,8 @@ impl ArchiveOperation {
             Self::Test => Some(ArchiveCapability::Test),
             Self::Hash => Some(ArchiveCapability::Hash),
             Self::Update => Some(ArchiveCapability::AddFiles),
-            Self::Create | Self::Convert => None,
+            Self::Create => Some(ArchiveCapability::Create),
+            Self::Convert => None,
         }
     }
 
@@ -341,7 +342,7 @@ pub fn diagnostics() -> DiagnosticReport {
         providers,
         os: std::env::consts::OS,
         architecture: std::env::consts::ARCH,
-        scope: "ZIP listing, metadata, bounded previews and streamed extraction into a new or an existing directory with explicit conflict choices. Delete and rename save a verified classic ZIP copy to a new filename. Extraction requires resolved safe paths and rejects links, special files, collisions and encrypted content. Compiled capabilities only.",
+        scope: "ZIP creation, listing, metadata, bounded previews and streamed extraction into a new or an existing directory with explicit conflict choices. Delete and rename save a verified classic ZIP copy to a new filename. Extraction requires resolved safe paths and rejects links, special files, collisions and encrypted content. Compiled capabilities only.",
     }
 }
 
@@ -423,7 +424,7 @@ mod tests {
     }
 
     #[test]
-    fn discovery_advertises_extraction_without_archive_modification() {
+    fn discovery_advertises_extraction_and_creation_without_encryption() {
         let report = diagnostics();
         assert!(report.ready_for_archive_operations);
         assert_eq!(report.archive_provider_count, 1);
@@ -436,6 +437,7 @@ mod tests {
                 "preview",
                 "reinterpret_names",
                 "convert_filenames",
+                "create",
                 "extract",
                 "delete",
                 "rename",
@@ -451,7 +453,7 @@ mod tests {
             report.providers[0].extraction_compression,
             ["stored", "deflate"]
         );
-        assert!(!report.providers[0].write);
+        assert!(report.providers[0].write);
         assert!(!report.providers[0].encrypted_content);
     }
 }

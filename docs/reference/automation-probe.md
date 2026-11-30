@@ -34,7 +34,7 @@ only the path-free metrics artifact for each target.
 | CRC failure | The first entry survives; the corrupt entry's 100,000 bytes are retained as incomplete. The third entry is absent, and the terminal result is failed |
 | Client disconnects after first write | One nonblocking progress slot loses its reader during extraction. Delivery fails without blocking. The independent terminal observer receives a completed result and verified bytes |
 | Rejected requests | Changed source identity, existing destination, entry-size limit and already expired deadline preserve the original inputs and create no new destination |
-| Unimplemented create | Discovery says planned. The real command fails before touching an archive. The CLI reports `not_implemented` on stderr with exit 3 in JSON mode |
+| Unimplemented format conversion | Discovery says planned. The real command fails before touching an archive. The CLI reports `not_implemented` on stderr with exit 3 in JSON mode |
 | Late cancel | Cancel is requested after the terminal record is constructed. The observer still reads the actual result |
 
 The terminal observer reads the same record that the transcript serializes.

@@ -580,7 +580,7 @@ pub(super) fn export_listing_inner(
 ) -> Result<ListingReport, ArchiveError> {
     let started = Instant::now();
     verify_metadata(snapshot, limits, cancel, started)?;
-    let target = DestinationParent::open(
+    let target = DestinationParent::open_file(
         destination,
         "choose a new listing filename under an existing parent",
     )?;

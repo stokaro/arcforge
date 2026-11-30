@@ -1,3 +1,5 @@
+mod create;
+
 use std::collections::BTreeSet;
 use std::ffi::OsString;
 use std::io::{self, Write};
@@ -36,6 +38,7 @@ Usage: arcforge-cli <command> [arguments]
   filename-profile ZIP --output FILE  Export an explicit metadata-bound filename profile
   convert-filenames ZIP (--output ZIP | --in-place) [--entry ID]   Save explicit UTF-8 names
   convert-filenames ZIP --dry-run [--entry ID]      Review the complete conversion plan
+  create [PATH...] --output ZIP [--compression stored|deflate] [--level 1..9]
   extract ZIP --output DIR   Extract all entries into a new directory
   extract ZIP --into DIR [--if-exists ACTION] [--folders ACTION] [--choice PATH=ACTION]...
                              Extract into an existing directory
@@ -77,7 +80,13 @@ Options:
   --mode MODE                update: add (default) adds and replaces; update also adds but
                              replaces only older copies; freshen only replaces older copies;
                              sync makes FOLDER match one disk folder, deleting what it lacks
-  --skip-problems            update: save the other changes when some inputs cannot be added
+  --skip-problems            Create or update using the inputs without problems
+  --size classic|auto        create: require classic ZIP or allow ZIP64 (default: auto)
+  --max-entries N            create: maximum number of disk items to scan
+  --max-entry-bytes N        create: maximum input bytes for one file
+  --max-total-bytes N        create: maximum uncompressed bytes across the inputs
+  --max-read-bytes N         create: maximum output verification read bytes
+  --time-limit-seconds N     create: cooperative write and verification deadline
   --parent FOLDER            Existing folder that new-folder adds to (default: the root)
   --text TEXT                New archive comment, saved as UTF-8 (comment)
   --text-file FILE           Read the new archive comment from a UTF-8 text file
@@ -85,8 +94,8 @@ Options:
   --format FORMAT            Listing format: csv (default) or text (escaped TSV)
   --comment-encoding NAME    Explicit entry-comment codec for UTF-8 conversion
   --comment-recovery        Override comment declarations using --comment-encoding
-  --dry-run                 Return conversion, extraction or update effects without writing
-  --output PATH              New extraction directory, ZIP copy or listing; parent must exist
+  --dry-run                 Return creation, conversion, extraction or update effects without writing
+  --output PATH              New extraction directory, ZIP or listing; parent must exist
   --into DIR                 Existing extraction directory (extract)
   --if-exists ACTION         For files that exist: stop (default), skip, replace,
                              keep-both or keep-newer (extract)
@@ -228,6 +237,9 @@ fn run(args: &[OsString], stdout: &mut dyn Write) -> Output {
         Ok(command) => command,
         Err(error) => return usage_error(&error.to_string()),
     };
+    if command == Command::Archive(ArchiveOperation::Create) {
+        return create::run(&args[1..]);
+    }
     if let Command::Archive(operation) = command
         && operation.capability().is_some()
     {

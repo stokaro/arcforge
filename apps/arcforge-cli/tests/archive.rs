@@ -283,6 +283,7 @@ fn info_and_commands_use_zip64_capabilities_from_the_opened_bytes() {
             "info",
             "preview",
             "extract",
+            "create",
             "reinterpret_names",
             "test",
             "hash"
@@ -1738,4 +1739,174 @@ fn copy_duplicates_entries_and_folders_and_names_copies_like_the_file_manager() 
     );
     assert_eq!(result.status.code(), Some(2));
     assert!(String::from_utf8_lossy(&result.stderr).contains("copy requires"));
+}
+
+#[test]
+fn create_previews_then_writes_a_selected_native_folder() {
+    let fixture = Fixture::new();
+    let inputs = fixture.0.join("-inputs");
+    fs::create_dir(&inputs).unwrap();
+    fs::create_dir(inputs.join("empty")).unwrap();
+    fs::write(inputs.join("café.txt"), b"native input").unwrap();
+    let output = fixture.0.join("created.zip");
+    let output_argument = output.to_str().unwrap();
+    let options = [
+        "--json",
+        "--compression",
+        "stored",
+        "--output",
+        output_argument,
+    ];
+
+    let planned = success(cli(
+        "create",
+        &inputs,
+        &[&options[..], &["--dry-run"]].concat(),
+    ));
+    assert_eq!(planned["kind"], "create-plan");
+    assert_eq!(planned["data"]["summary"]["added"], 3);
+    assert!(!output.exists());
+
+    let created = success(cli("create", &inputs, &options));
+    assert_eq!(created["kind"], "create");
+    assert_eq!(created["data"]["report"]["files"], 1);
+    assert_eq!(created["data"]["report"]["folders"], 2);
+    let extraction = fixture.0.join("extracted");
+    success(extract(&output, &extraction, &[]));
+    assert_eq!(
+        fs::read(extraction.join("-inputs/café.txt")).unwrap(),
+        b"native input"
+    );
+    assert!(extraction.join("-inputs/empty").is_dir());
+
+    let original = fs::read(&output).unwrap();
+    let failure = archive_failure(cli("create", &inputs, &options));
+    assert_eq!(failure["data"]["error"]["kind"], "destination_exists");
+    assert_eq!(fs::read(&output).unwrap(), original);
+    assert_eq!(fs::read(inputs.join("café.txt")).unwrap(), b"native input");
+}
+
+#[test]
+fn create_requires_explicit_skipping_and_valid_compression_options() {
+    let fixture = Fixture::new();
+    let existing = fixture.path();
+    let output = fixture.0.join("out.zip");
+    let missing = fixture.0.join("missing");
+    let execute = |extra: &[&str]| {
+        Command::new(env!("CARGO_BIN_EXE_arcforge-cli"))
+            .args(["create", "--json", "--output"])
+            .arg(&output)
+            .args(extra)
+            .arg("--")
+            .args([&existing, &missing])
+            .output()
+            .unwrap()
+    };
+
+    let invalid = execute(&["--compression", "stored", "--level", "9"]);
+    assert_eq!(invalid.status.code(), Some(2));
+    assert!(!output.exists());
+    let rejected = archive_failure(execute(&[]));
+    assert_eq!(rejected["data"]["error"]["kind"], "input_unavailable");
+    assert!(!output.exists());
+    let created = success(execute(&["--skip-problems"]));
+    assert_eq!(created["data"]["report"]["skipped"], 1);
+    assert_eq!(created["data"]["report"]["files"], 1);
+}
+
+#[test]
+fn create_uses_the_supported_deflate_levels_on_actual_files() {
+    let fixture = Fixture::new();
+    let input = fixture.0.join("compress.txt");
+    fs::write(&input, "input to compress".repeat(500)).unwrap();
+    for level in ["0", "1", "9"] {
+        let output = fixture.0.join(format!("level-{level}.zip"));
+        let run = cli(
+            "create",
+            &input,
+            &[
+                "--json",
+                "--output",
+                output.to_str().unwrap(),
+                "--level",
+                level,
+            ],
+        );
+        if level == "0" {
+            assert_eq!(run.status.code(), Some(2));
+            assert!(!output.exists());
+        } else {
+            success(run);
+            let list = success(cli("list", &output, &["--json"]));
+            assert_eq!(list["data"]["entries"][0]["compression_method"], 8);
+        }
+    }
+}
+
+#[test]
+fn create_does_not_consume_an_option_as_the_destination() {
+    let fixture = Fixture::new();
+    let run = |arguments: &[&str]| {
+        Command::new(env!("CARGO_BIN_EXE_arcforge-cli"))
+            .args(arguments)
+            .current_dir(&fixture.0)
+            .output()
+            .unwrap()
+    };
+    let missing_path = run(&["create", "--output", "--json"]);
+    assert_eq!(missing_path.status.code(), Some(2));
+    assert!(!fixture.0.join("--json").exists());
+    success(run(&["create", "--json", "--output", "./--json"]));
+    assert!(fixture.0.join("--json").is_file());
+}
+
+#[test]
+fn file_outputs_reject_directory_spellings_without_publishing_sibling_files() {
+    let fixture = Fixture::new();
+    let input = fixture.path();
+    let old = fs::read(&input).unwrap();
+    for suffix in ["/", "/."] {
+        let output = fixture.0.join("wanted.zip");
+        let raw_output = format!("{}{suffix}", output.to_str().unwrap());
+        for operation in ["create", "delete"] {
+            let mut args = vec!["--json", "--output", &raw_output];
+            if operation == "delete" {
+                args.extend(["--entry", "0"]);
+            }
+            let error = archive_failure(cli(operation, &input, &args));
+            assert_eq!(error["data"]["error"]["kind"], "invalid_destination");
+            assert!(!output.exists());
+        }
+    }
+    assert_eq!(fs::read(input).unwrap(), old);
+}
+
+#[test]
+fn create_preflight_reports_an_occupied_destination_and_bounds_all_verification_reads() {
+    let fixture = Fixture::new();
+    let input = fixture.path();
+    let occupied = fixture.0.join("occupied.zip");
+    fs::write(&occupied, b"existing").unwrap();
+    let preview = success(cli(
+        "create",
+        &input,
+        &[
+            "--json",
+            "--dry-run",
+            "--output",
+            occupied.to_str().unwrap(),
+        ],
+    ));
+    assert_eq!(preview["data"]["blocked"]["kind"], "destination_exists");
+    assert_eq!(fs::read(occupied).unwrap(), b"existing");
+
+    let output = fixture.0.join("too-little.zip");
+    let rejected = Command::new(env!("CARGO_BIN_EXE_arcforge-cli"))
+        .args(["create", "--json", "--max-read-bytes", "70", "--output"])
+        .arg(&output)
+        .output()
+        .unwrap();
+    let error = archive_failure(rejected);
+    assert_eq!(error["data"]["error"]["kind"], "limit_exceeded");
+    assert!(!output.exists());
 }

@@ -2,6 +2,7 @@
 
 mod capabilities;
 mod checksums;
+mod creation;
 mod destination;
 mod diagnosis;
 mod editing;
@@ -29,6 +30,7 @@ pub use checksums::{
     MAX_LIST_BYTES, MAX_LIST_LINES, checksum_list, list_line, parse_checksum_list,
     verify_checksums,
 };
+pub use creation::*;
 pub use diagnosis::{OpenDiagnosis, OpenFailure, diagnose_open};
 pub use editing::{
     ArchiveEdits, CopyPlan, MAX_ARCHIVE_COMMENT_BYTES, NewFolders, PathPlan, RenameTarget, Renames,

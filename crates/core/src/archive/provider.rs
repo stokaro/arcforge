@@ -3,6 +3,9 @@
 //! allocation/range boundaries; the dependency owns ZIP metadata and decoding.
 
 mod added;
+mod create;
+
+pub(super) use create::{check_zip_creation, create_zip, new_zip_destination};
 mod file_metadata;
 mod headers;
 mod io;
@@ -71,6 +74,7 @@ impl super::ArchiveProvider for ZipProvider {
             ArchiveCapability::Info,
             ArchiveCapability::Preview,
             ArchiveCapability::Extract,
+            ArchiveCapability::Create,
             ArchiveCapability::ReinterpretNames,
             ArchiveCapability::Test,
             ArchiveCapability::Hash,
@@ -85,7 +89,7 @@ impl super::ArchiveProvider for ZipProvider {
             extraction_compression: codecs,
             encrypted_content: false,
             multi_disk: false,
-            write: false,
+            write: true,
         };
         let zip64 = FormatCapabilities {
             id: "zip64".into(),
@@ -233,6 +237,7 @@ impl SourceStamp {
 struct OpenedZip {
     source: SourceState,
     contents: ArchiveContents,
+    bytes_read: u64,
 }
 
 #[cfg(test)]
@@ -381,6 +386,7 @@ fn read_zip(
     let (entries, compressed_size, uncompressed_size) =
         build_entries(&records, policy, cancel, name_timeout)?;
     Ok(OpenedZip {
+        bytes_read: files.reader_mut().bytes_read(),
         contents: ArchiveContents {
             entries,
             compressed_size,

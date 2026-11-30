@@ -579,6 +579,14 @@ impl NewArchiveInputs {
     pub fn preview(&self) -> &InputPlan {
         &self.0
     }
+
+    pub(super) fn staged(&self) -> impl Iterator<Item = (&str, &StagedInput)> {
+        self.0.items.iter().filter_map(|item| {
+            item.staged
+                .as_ref()
+                .map(|input| (item.path.as_str(), input))
+        })
+    }
 }
 
 /// Plan the archive's root from selected files and folders without opening

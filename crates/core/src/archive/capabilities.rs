@@ -11,6 +11,8 @@ pub enum ArchiveCapability {
     Info,
     Preview,
     Extract,
+    /// Create a new archive from selected disk inputs.
+    Create,
     Test,
     Hash,
     Delete,
@@ -37,6 +39,7 @@ impl ArchiveCapability {
             Self::Info => "info",
             Self::Preview => "preview",
             Self::Extract => "extract",
+            Self::Create => "create",
             Self::Test => "test",
             Self::Hash => "hash",
             Self::Delete => "delete",

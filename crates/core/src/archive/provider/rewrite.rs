@@ -236,7 +236,7 @@ pub(super) fn rewrite(
             "ZIP rewrite entry count".into(),
         ));
     }
-    let target = DestinationParent::open(
+    let target = DestinationParent::open_file(
         destination,
         "choose a ZIP filename under an existing parent",
     )?;
@@ -363,15 +363,7 @@ pub(super) fn rewrite(
     check_source_identity(&reader, &source.path, &source.identity, &source.stamp)?;
 
     let mut staging = StagingZip::new(&target)?;
-    let mut options = OpenOptions::new();
-    options.read(true).write(true).create_new(true);
-    #[cfg(unix)]
-    {
-        use cap_std::fs::OpenOptionsExt;
-        options.mode(0o600);
-    }
-    let file = staging.directory.open_with(STAGED_FILE, &options)?;
-    let identity = Handle::from_file(file.try_clone()?.into_std())?;
+    let (file, identity) = staging.create_file()?;
     if let Some(existing) = &existing {
         existing.check_owner(&file.try_clone()?.into_std().metadata()?, &target)?;
     }
@@ -804,39 +796,17 @@ pub(super) fn rewrite(
     verify_source(&mut reader, source)?;
     // Verify the name still references the validated inode. All writes and
     // publication are relative to the initially opened destination handles.
-    staging.verify()?;
-    let mut read = OpenOptions::new();
-    read.read(true).follow(FollowSymlinks::No);
-    let staged = staging.directory.open_with(STAGED_FILE, &read)?.into_std();
-    let stamp = SourceStamp::from_metadata(staged.metadata()?)?;
-    if Handle::from_file(staged)? != identity || stamp != saved.source.stamp {
-        return Err(ArchiveError::DestinationChanged);
-    }
+    staging.verify_file(&identity, &saved.source.stamp)?;
     if let Some(existing) = &existing {
         existing.verify_unchanged(&target)?;
     }
-    saved.source.path.clone_from(&target.path);
     reader.check()?;
     if existing.is_some() {
         staging.replace(&identity)?;
     } else {
         staging.publish()?;
     }
-    let mut post_commit_warnings = metadata_warnings;
-    if let Err(error) = target.sync_parent() {
-        post_commit_warnings.push(format!(
-            "the new archive is published, but flushing its folder entry failed: {error}"
-        ));
-    }
-    // The file is published. A late cancel cannot undo the result.
-    // Where possible, keep the verified identity through the published name.
-    // A Windows handle opened through the staging link can delay its removal.
-    if let Ok(file) = target.parent.open_with(&target.leaf, &read)
-        && let Ok(published) = Handle::from_file(file.into_std())
-        && published == identity
-    {
-        saved.source.identity = published;
-    }
+    metadata_warnings.extend(staging.finish_publication(&mut saved.source, &identity));
     Ok(WrittenArchive {
         report: EditReport {
             destination: saved.source.path.to_string_lossy().into_owned(),
@@ -862,7 +832,7 @@ pub(super) fn rewrite(
             bytes_written,
             retained_crc32_verified: true,
             source_revalidated: false,
-            post_commit_warnings,
+            post_commit_warnings: metadata_warnings,
         },
         metadata_revision: hex(&saved.source.metadata_revision),
         contents: saved.contents,
@@ -876,14 +846,14 @@ pub(super) fn rewrite(
 /// fields, as every ZIP tool writes them, and, while it fits, the UTC time
 /// in an extended timestamp.
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
-struct EntryTime {
+pub(super) struct EntryTime {
     dos_time: u16,
     dos_date: u16,
     unix_time: Option<u32>,
 }
 
 impl EntryTime {
-    fn of(time: SystemTime, zone: &TimeZone) -> Self {
+    pub(super) fn of(time: SystemTime, zone: &TimeZone) -> Self {
         let timestamp = Timestamp::try_from(time).unwrap_or(Timestamp::UNIX_EPOCH);
         let local = zone.to_datetime(timestamp);
         let (dos_time, dos_date) = dos_fields(
@@ -904,6 +874,14 @@ impl EntryTime {
             dos_date,
             unix_time,
         }
+    }
+
+    pub(super) fn dos_datetime(self) -> (u16, u16) {
+        (self.dos_date, self.dos_time)
+    }
+
+    pub(super) fn utc_seconds(self) -> Option<u32> {
+        self.unix_time
     }
 
     /// The 0x5455 extra field with only the modification time, if any.
@@ -932,7 +910,7 @@ fn with_time(mut fields: Vec<u8>, time: &EntryTime) -> Result<Vec<u8>, ArchiveEr
 /// External attributes for an entry written from disk or created: the Unix
 /// type and permission bits in the high half, as zip writes them on Unix,
 /// and the MS-DOS directory and read-only attributes in the low half.
-fn external_attributes(permissions: u32, directory: bool) -> u32 {
+pub(super) fn external_attributes(permissions: u32, directory: bool) -> u32 {
     let kind = if directory { 0o040000 } else { 0o100000 };
     let mut dos = if directory { 0x10 } else { 0 };
     if permissions & 0o200 == 0 {
@@ -1215,7 +1193,7 @@ fn write_footer(
     writer.write_all(comment)
 }
 
-struct StagingZip<'a> {
+pub(super) struct StagingZip<'a> {
     directory: Dir,
     identity: Handle,
     // A verified output whose publication failed stays for recovery.
@@ -1232,7 +1210,7 @@ struct StagingLocation<'a> {
 }
 
 impl<'a> StagingZip<'a> {
-    fn new(target: &'a DestinationParent) -> Result<Self, ArchiveError> {
+    pub(super) fn new(target: &'a DestinationParent) -> Result<Self, ArchiveError> {
         let mut random = [0_u8; 16];
         getrandom::fill(&mut random)
             .map_err(|error| ArchiveError::Io(format!("temporary ZIP name: {error}")))?;
@@ -1255,13 +1233,69 @@ impl<'a> StagingZip<'a> {
         })
     }
 
+    pub(super) fn create_file(&self) -> Result<(cap_std::fs::File, Handle), ArchiveError> {
+        let mut options = OpenOptions::new();
+        options.read(true).write(true).create_new(true);
+        #[cfg(unix)]
+        {
+            use cap_std::fs::OpenOptionsExt;
+            options.mode(0o600);
+        }
+        let file = self.directory.open_with(STAGED_FILE, &options)?;
+        let identity = Handle::from_file(file.try_clone()?.into_std())?;
+        Ok((file, identity))
+    }
+
+    pub(super) fn open_file(&self) -> Result<std::fs::File, ArchiveError> {
+        self.verify()?;
+        let mut read = OpenOptions::new();
+        read.read(true).follow(FollowSymlinks::No);
+        Ok(self.directory.open_with(STAGED_FILE, &read)?.into_std())
+    }
+
+    pub(super) fn verify_file(
+        &self,
+        identity: &Handle,
+        expected_stamp: &SourceStamp,
+    ) -> Result<(), ArchiveError> {
+        let staged = self.open_file()?;
+        let stamp = SourceStamp::from_metadata(staged.metadata()?)?;
+        if Handle::from_file(staged)? != *identity || stamp != *expected_stamp {
+            return Err(ArchiveError::DestinationChanged);
+        }
+        Ok(())
+    }
+
+    pub(super) fn finish_publication(
+        &self,
+        source: &mut SourceState,
+        identity: &Handle,
+    ) -> Option<String> {
+        let target = self.cleanup.target;
+        source.path.clone_from(&target.path);
+        let warning = target.sync_parent().err().map(|error| {
+            format!("the new archive is published, but flushing its folder entry failed: {error}")
+        });
+        // Keep the verified identity through the published name when possible.
+        // A Windows handle opened through the staging link can delay its removal.
+        let mut read = OpenOptions::new();
+        read.read(true).follow(FollowSymlinks::No);
+        if let Ok(file) = target.parent.open_with(&target.leaf, &read)
+            && let Ok(published) = Handle::from_file(file.into_std())
+            && published == *identity
+        {
+            source.identity = published;
+        }
+        warning
+    }
+
     fn verify(&self) -> Result<(), ArchiveError> {
         self.cleanup
             .target
             .verify_directory(&self.cleanup.leaf, &self.identity)
     }
 
-    fn path(&self) -> PathBuf {
+    pub(super) fn path(&self) -> PathBuf {
         self.cleanup
             .target
             .parent_path
@@ -1269,7 +1303,7 @@ impl<'a> StagingZip<'a> {
             .join(STAGED_FILE)
     }
 
-    fn publish(&self) -> Result<(), ArchiveError> {
+    pub(super) fn publish(&self) -> Result<(), ArchiveError> {
         let target = self.cleanup.target;
         self.directory
             .hard_link(STAGED_FILE, &target.parent, &target.leaf)

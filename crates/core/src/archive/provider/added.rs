@@ -164,6 +164,20 @@ fn open_input(input: &StagedInput) -> Result<(File, Option<(i64, i64)>), Archive
     Ok((file, opened))
 }
 
+/// Stream a planned disk file into a writer with the same validation as Save.
+pub(super) fn copy_verified(
+    input: &StagedInput,
+    cancel: &CancellationToken,
+    sink: impl FnMut(&[u8]) -> io::Result<()>,
+) -> Result<u32, ArchiveError> {
+    let (mut file, opened) = open_input(input)?;
+    let crc32 = read_all(&mut file, input, cancel, sink)?;
+    if change_time(&check_unchanged(&file, input)?) != opened {
+        return Err(changed(input));
+    }
+    Ok(crc32)
+}
+
 /// The inode change time, which every write and metadata change updates,
 /// even when the modification time is set back. It is compared only within
 /// one save: between adding and saving, an extended attribute that the
@@ -208,7 +222,11 @@ fn read_all(
     let mut buffer = vec![0_u8; CHUNK];
     let mut total = 0_u64;
     // One byte more than staged shows a file that grew.
-    let mut limited = Read::by_ref(file).take(input.size + 1);
+    let allowance = input
+        .size
+        .checked_add(1)
+        .ok_or_else(|| ArchiveError::LimitExceeded("staged file length".into()))?;
+    let mut limited = Read::by_ref(file).take(allowance);
     loop {
         cancel.check()?;
         let read = match limited.read(&mut buffer) {

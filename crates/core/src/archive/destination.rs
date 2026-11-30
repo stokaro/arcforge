@@ -17,6 +17,21 @@ pub(super) struct DestinationParent {
 }
 
 impl DestinationParent {
+    pub fn open_file(destination: &Path, description: &str) -> Result<Self, ArchiveError> {
+        // Path's component API removes a trailing separator or dot. A
+        // file transaction must not publish under that stripped spelling.
+        let final_component = destination
+            .as_os_str()
+            .as_encoded_bytes()
+            .rsplit(|&byte| byte == b'/' || (cfg!(windows) && byte == b'\\'))
+            .next()
+            .unwrap_or_default();
+        if matches!(final_component, b"" | b"." | b"..") {
+            return Err(ArchiveError::InvalidDestination(description.into()));
+        }
+        Self::open(destination, description)
+    }
+
     pub fn open(destination: &Path, description: &str) -> Result<Self, ArchiveError> {
         let invalid = || ArchiveError::InvalidDestination(description.into());
         if destination.as_os_str().is_empty() {

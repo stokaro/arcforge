@@ -192,6 +192,57 @@ JSON uses `{ "kind": "list|info|preview|extract|extract_preview|delete|rename|mo
 
 Codes 5 to 9 are given only when the archive does not open; a file that cannot be read, a cancelled open or a limit keeps 4. Before these codes, every failure to open gave 4.
 
+### Creating an archive
+
+```sh
+arcforge-cli create --output project.zip --dry-run --json -- notes.txt project
+arcforge-cli create --output project.zip --compression deflate --level 6 -- notes.txt project
+arcforge-cli create --output empty.zip
+```
+
+The first command previews the planned names, directories and skipped inputs.
+Path arguments retain their native representation. The writer uses portable
+ZIP names in NFC and includes empty directories. The plan lists conflicts
+before writing and returns a typed blocker under `data.blocked` in JSON.
+Choose a fresh output filename without a trailing separator or dot path
+component. A file that appears at that name before publication keeps its bytes. Problems stop creation unless `--skip-problems` is supplied
+and at least one selected input can be added.
+
+Use `--compression stored` or `--compression deflate`. Deflate accepts levels
+1 through 9 and defaults to 6. `--size classic` requires a classic ZIP.
+The default `--size auto` permits ZIP64 and the report identifies the
+format that was written. A data descriptor declares the actual compressed
+size, so a file below the classic limit keeps classic size fields when its
+compressed data also fits. Input size limits default to 1 GiB per file and
+4 GiB total. Set `--max-entry-bytes` and `--max-total-bytes` deliberately
+for larger inputs. `--max-read-bytes` bounds output verification reads
+and `--time-limit-seconds` sets the cooperative write and verification
+deadline. The disk enumeration and retained ZIP metadata have independent
+bounds.
+
+Each file is reopened and checked against the planned identity, size and
+modification time. The new archive is staged next to its destination. ArcForge
+opens the staged archive, checks the inventory and metadata, and streams its
+entries to verify CRC32 before publishing. Creation stores permission bits and
+modification time, including UTC when it fits the extended timestamp. Devices,
+links and other unsupported inputs are reported as skips. `create --json`
+reports the verified format, file and folder counts, skipped inputs and output
+size. See the [independent verification](#verify-new-zip-creation).
+
+#### Verify new ZIP creation
+
+Run the independent Python reader against the built CLI. Use a new evidence
+directory. `--large-entry` creates sparse inputs of 4 GiB − 2 bytes and
+4 GiB + 17 bytes. It checks the ZIP and ZIP64 variants and streams an
+independent SHA-256 comparison for each. `--entry-count` creates 65,536
+empty files and checks all entry records including their parent directory.
+
+```sh
+cargo build --locked -p arcforge-cli
+python3 -B scripts/verify_zip_creation.py --cli target/debug/arcforge-cli \
+  --directory target/zip-creation-proof --large-entry --entry-count
+```
+
 ### Integrity and entry hashes
 
 `test` reads every record when invoked without `--entry`. Repeat `--entry ID` for an exact selection, read in directory order. Each entry is read to its end through the provider's stream, which checks its local metadata, its size and its CRC32. A damaged entry does not stop the test: the stream goes on with the next entry, so an archive with many damaged entries costs about as much to test as an intact one. Each entry gets one result:
@@ -353,7 +404,7 @@ Every save writes and flushes a private staging archive in the target's director
 
 A failure before the commit leaves the target unchanged and removes the staging directory. If the final rename fails, the verified archive stays in the hidden `.arcforge-save-*` directory and the error names its path. A late cancel after the commit reports success. Process termination may leave a staging directory. ArcForge does not lock the source, so these checks narrow the race with other applications but do not exclude it. On Windows the rename relies on the platform's replace semantics. ArcForge itself keeps the source open while a document is open; NTFS allows the replacement, but FAT, exFAT and some network shares refuse to replace an open file, so Save there ends with the verified output kept as above. Use Save As to a new name on those volumes. A network file system may report an error for a rename that took effect; ArcForge then checks the name and reports success when it holds the verified archive.
 
-Save As is not offered after a real content change: the staged edits refer to bytes that may no longer exist. ZIP64 archives offer neither Save nor Save As. Creating a new archive is planned.
+Save As is not offered after a real content change: the staged edits refer to bytes that may no longer exist. ZIP64 archives offer neither Save nor Save As. The headless `create` command writes new ZIP and ZIP64 archives.
 
 ### Explicit UTF-8 filename conversion
 

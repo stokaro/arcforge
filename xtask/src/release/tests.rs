@@ -284,7 +284,7 @@ fn evidence_requires_the_actual_native_command_contract() -> Result<()> {
     let build = build_info(&manifest, target, Some(COMMIT), false);
     let digest = "a".repeat(64);
     let evidence = evidence_fixture(target, &build, &digest);
-    assert_eq!(smoke_commands(target).len(), 15);
+    assert_eq!(smoke_commands(target).len(), 17);
     validate_evidence(&evidence, target, &build, &digest)?;
     for key in ["host_target", "evidence_class"] {
         let mut invalid = evidence.clone();
@@ -304,16 +304,34 @@ fn evidence_requires_the_actual_native_command_contract() -> Result<()> {
     )?;
     assert!(validate_smoke_output(1, br#"{"kind":"commands","data":[]}"#).is_err());
     let command_rows: Vec<_> = [
-        "version", "commands", "doctor", "list", "info", "preview", "create", "extract", "test",
-        "update", "convert", "hash", "delete", "rename", "move", "copy", "new-folder", "comment",
+        "version",
+        "commands",
+        "doctor",
+        "list",
+        "info",
+        "preview",
+        "create",
+        "extract",
+        "test",
+        "update",
+        "convert",
+        "hash",
+        "delete",
+        "rename",
+        "move",
+        "copy",
+        "new-folder",
+        "comment",
         "export-listing",
-        "filename-preview", "filename-profile", "convert-filenames",
+        "filename-preview",
+        "filename-profile",
+        "convert-filenames",
     ]
     .iter()
     .map(|name| {
         json!({
             "name": name,
-            "availability": if matches!(*name, "create" | "convert") { "planned" } else { "implemented" }
+            "availability": if *name == "convert" { "planned" } else { "implemented" }
         })
     })
     .collect();
@@ -339,7 +357,13 @@ fn evidence_requires_the_actual_native_command_contract() -> Result<()> {
     let mut duplicate = commands.clone();
     duplicate["data"][0] = duplicate["data"][1].clone();
     assert!(validate_smoke_output(1, &serde_json::to_vec(&duplicate)?).is_err());
-    commands["data"][6]["availability"] = json!("implemented");
+    let convert = commands["data"]
+        .as_array_mut()
+        .unwrap()
+        .iter_mut()
+        .find(|row| row["name"] == "convert")
+        .unwrap();
+    convert["availability"] = json!("implemented");
     assert!(validate_smoke_output(1, &serde_json::to_vec(&commands)?).is_err());
     assert!(validate_smoke_output(2, br#"{"kind":"doctor","data":{}}"#).is_err());
     assert!(validate_smoke_output(4, br#"{"kind":"list","data":{"entries":[]}}"#).is_err());
@@ -416,21 +440,33 @@ fn evidence_requires_the_actual_native_command_contract() -> Result<()> {
         validate_smoke_output(13, br#"{"kind":"hash","data":{"matches_expected":true}}"#).is_err()
     );
     assert!(validate_smoke_output(14, b"entry_id,path\r\n0,hello.txt\r\n").is_err());
+    let mut created = json!({"kind":"create","data":{"report":{
+        "format":"zip","files":1,"folders":0,"skipped":0,"bytes_written":134
+    }}});
+    validate_smoke_output(15, &serde_json::to_vec(&created)?)?;
+    created["data"]["report"]["files"] = json!(0);
+    assert!(validate_smoke_output(15, &serde_json::to_vec(&created)?).is_err());
+    let mut payload = json!({"kind":"preview","data":{"preview":{
+        "entry_id":0,"text":SMOKE_CREATE_TEXT,"crc32_verified":true
+    }}});
+    validate_smoke_output(16, &serde_json::to_vec(&payload)?)?;
+    payload["data"]["preview"]["text"] = json!("unexpected input bytes");
+    assert!(validate_smoke_output(16, &serde_json::to_vec(&payload)?).is_err());
     Ok(())
 }
 
 #[test]
-fn packaged_doctor_requires_filename_operations_and_preserves_write_limitations() -> Result<()> {
+fn packaged_doctor_requires_filename_operations_and_preserves_encryption_limit() -> Result<()> {
     let doctor = json!({"kind":"doctor", "data": {
         "application":{"name":"ArcForge","version":VERSION,"stage":SMOKE_STAGE},
         "ready_for_archive_operations":true,
         "archive_provider_count":1,
         "supported_archive_formats":["zip","zip64"],
         "providers":[{
-            "operations":["list","info","preview","reinterpret_names","convert_filenames",
+            "operations":["list","info","preview","reinterpret_names","convert_filenames","create",
                 "extract","delete","rename","copy_entries","new_folder","edit_comment","test","add_files","hash"],
             "extraction_compression":["stored","deflate"],
-            "write":false,
+            "write":true,
             "encrypted_content":false,
         }],
     }});
@@ -443,11 +479,12 @@ fn packaged_doctor_requires_filename_operations_and_preserves_write_limitations(
             .retain(|value| value != operation);
         assert!(validate_smoke_output(2, &serde_json::to_vec(&missing)?).is_err());
     }
-    for unsupported in ["write", "encrypted_content"] {
-        let mut broadened = doctor.clone();
-        broadened["data"]["providers"][0][unsupported] = json!(true);
-        assert!(validate_smoke_output(2, &serde_json::to_vec(&broadened)?).is_err());
-    }
+    let mut missing_create = doctor.clone();
+    missing_create["data"]["providers"][0]["write"] = json!(false);
+    assert!(validate_smoke_output(2, &serde_json::to_vec(&missing_create)?).is_err());
+    let mut broadened = doctor.clone();
+    broadened["data"]["providers"][0]["encrypted_content"] = json!(true);
+    assert!(validate_smoke_output(2, &serde_json::to_vec(&broadened)?).is_err());
     Ok(())
 }
 

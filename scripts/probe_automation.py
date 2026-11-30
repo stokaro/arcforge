@@ -134,7 +134,7 @@ def main():
     (directory / "typed.jsonl").write_bytes(main_result.stdout)
     records = [json.loads(line) for line in main_result.stdout.splitlines()]
     assert records[0]["event"] == "capabilities"
-    assert records[-1]["event"] == "unsupported" and records[-1]["operation"] == "create"
+    assert records[-1]["event"] == "unsupported" and records[-1]["operation"] == "convert"
     inventories = [record for record in records if record["event"] == "inventory"]
     assert len(inventories) == 2
     for record, path in zip(inventories, sources[:2], strict=True):
@@ -154,12 +154,12 @@ def main():
     # A second reader can build a job view from exactly the same terminal record.
     assert all(set(job["terminal"]) == {"state", "detail"} for job in jobs.values())
     baseline(cli, sources, directory / "cli")
-    unsupported = invoke([cli, "create", "--json"], expected_status=3)
+    unsupported = invoke([cli, "convert", "--json"], expected_status=3)
     assert not unsupported.stdout
     error = json.loads(unsupported.stderr)
     assert error["kind"] == "error" and error["data"]["exit_code"] == 3
     assert error["data"]["error"]["kind"] == "not_implemented"
-    assert error["data"]["error"]["command"] == "create"
+    assert error["data"]["error"]["command"] == "convert"
 
     metrics = {
         "platform": platform.system(),

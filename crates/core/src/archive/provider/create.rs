@@ -1,0 +1,398 @@
+//! The ZIP writer shares disk-input validation and the Save publication boundary.
+
+use std::io::{self, BufWriter, Write};
+use std::path::Path;
+use std::sync::Arc;
+use std::time::{Duration, Instant, SystemTime};
+
+use jiff::tz::TimeZone;
+use zip::result::ZipError;
+use zip::write::FullFileOptions;
+use zip::{CompressionMethod, DateTime, ZipWriter};
+
+use super::super::destination::DestinationParent;
+use super::super::{
+    ArchiveCapabilities, ArchiveError, ArchiveLimits, ArchiveProvider, ArchiveSnapshot,
+    CancellationToken, CreateCompression, CreateOptions, CreatePhase, CreateProgress, CreateReport,
+    CreatedArchive, FilenamePolicy, MAX_CLASSIC_FILE_BYTES, NameState, NewArchiveInputs,
+    StagedInput, StreamLimits, ZIP_DEFLATE_LEVELS, ZipSizeMode,
+};
+use super::rewrite::{EntryTime, StagingZip, external_attributes};
+use super::stream::begin_zip_stream;
+use super::{OpenedZip, ZipProvider, added, hex, read_zip};
+use crate::archive::registry::snapshot_id;
+
+pub(in crate::archive) fn create_zip(
+    inputs: &NewArchiveInputs,
+    destination: &Path,
+    options: &CreateOptions,
+    limits: &StreamLimits,
+    cancel: &CancellationToken,
+    progress: &mut dyn FnMut(CreateProgress),
+) -> Result<CreatedArchive, ArchiveError> {
+    let started = Instant::now();
+    cancel.check()?;
+    remaining_time(started, limits)?;
+    check_zip_creation(inputs, options, limits, cancel)?;
+    let entries: Vec<_> = inputs.staged().collect();
+    let id = snapshot_id()?;
+    let descriptor = ZipProvider.descriptor();
+    let target = new_zip_destination(destination)?;
+    let staging = StagingZip::new(&target)?;
+    let (file, identity) = staging.create_file()?;
+    let mut progress_sample = CreateProgress {
+        phase: CreatePhase::Writing,
+        entries_done: 0,
+        entries_total: entries.len() as u64,
+        bytes_done: 0,
+        bytes_total: inputs.preview().summary().bytes,
+    };
+    progress(progress_sample);
+    // Data descriptors carry the actual compressed sizes. Auto can choose a
+    // wide descriptor after compression without reserving a ZIP64 header
+    // for a file whose actual sizes both fit the classic fields.
+    let writer = ZipWriter::new_stream(BufWriter::new(file));
+    let mut writer = if options.size_mode == ZipSizeMode::AllowZip64 {
+        writer.set_auto_large_file()
+    } else {
+        writer
+    };
+    let now = SystemTime::now();
+    let zone = TimeZone::system();
+    let mut checksums = Vec::with_capacity(entries.len());
+    for &(name, input) in &entries {
+        cancel.check()?;
+        remaining_time(started, limits)?;
+        let time = EntryTime::of(input.modified.unwrap_or(now), &zone);
+        let file_options = entry_options(input, options, time)?;
+        let crc32 = if input.directory {
+            verify_directory_input(input)?;
+            writer
+                .add_directory(name, file_options)
+                .map_err(zip_error)?;
+            0
+        } else {
+            writer.start_file(name, file_options).map_err(zip_error)?;
+            added::copy_verified(input, cancel, |chunk| {
+                remaining_time(started, limits).map_err(io::Error::other)?;
+                writer.write_all(chunk)?;
+                progress_sample.bytes_done += chunk.len() as u64;
+                progress(progress_sample);
+                Ok(())
+            })?
+        };
+        let method = if input.directory {
+            added::STORED
+        } else {
+            match options.compression {
+                CreateCompression::Stored => added::STORED,
+                CreateCompression::Deflate { .. } => added::DEFLATED,
+            }
+        };
+        checksums.push(EntryVerification {
+            crc32,
+            method,
+            utc_seconds: time.utc_seconds().map(i64::from),
+        });
+        progress_sample.entries_done += 1;
+        progress(progress_sample);
+    }
+    cancel.check()?;
+    remaining_time(started, limits)?;
+    let mut file = writer.finish().map_err(zip_error)?.into_inner();
+    file.flush()?;
+    file.get_ref().sync_all()?;
+    let bytes_written = file.get_ref().metadata()?.len();
+    drop(file);
+
+    let policy = FilenamePolicy::default();
+    let opened = read_zip(
+        super::ProviderSource {
+            path: staging.path(),
+            file: staging.open_file()?,
+        },
+        &policy,
+        &ArchiveLimits {
+            max_entries: limits.max_entries,
+            max_read_bytes: limits.max_read_bytes,
+            operation_timeout: remaining_time(started, limits)?,
+            ..ArchiveLimits::default()
+        },
+        cancel,
+        #[cfg(test)]
+        None,
+    )
+    .map_err(staged_error)?;
+    let zip64 = opened.source.uses_zip64();
+    if options.size_mode == ZipSizeMode::Classic
+        && (zip64 || bytes_written > MAX_CLASSIC_FILE_BYTES)
+    {
+        return Err(ArchiveError::LimitExceeded(
+            "archive would require ZIP64".into(),
+        ));
+    }
+    let mut opened = opened;
+    if opened.source.identity != identity {
+        return Err(ArchiveError::DestinationChanged);
+    }
+    let format = if zip64 { "zip64" } else { "zip" };
+    let capability = descriptor
+        .variants
+        .iter()
+        .find(|item| item.id == format)
+        .cloned()
+        .ok_or_else(|| ArchiveError::Unsupported(format!("no provider descriptor for {format}")))?;
+
+    let mut verifier_limits = limits.clone();
+    verifier_limits.operation_timeout = remaining_time(started, limits)?;
+    verifier_limits.max_read_bytes = limits
+        .max_read_bytes
+        .checked_sub(opened.bytes_read)
+        .ok_or_else(|| ArchiveError::LimitExceeded("new ZIP verification reads".into()))?;
+    progress_sample.phase = CreatePhase::Verifying;
+    progress_sample.entries_done = 0;
+    progress_sample.bytes_done = 0;
+    progress(progress_sample);
+    verify_contents(
+        &opened,
+        &entries,
+        &checksums,
+        &verifier_limits,
+        cancel,
+        &mut |entries_done, bytes_done| {
+            progress_sample.entries_done = entries_done;
+            progress_sample.bytes_done = bytes_done;
+            progress(progress_sample);
+        },
+    )?;
+
+    progress_sample.phase = CreatePhase::Publishing;
+    progress(progress_sample);
+    staging.verify_file(&identity, &opened.source.stamp)?;
+    cancel.check()?;
+    remaining_time(started, limits)?;
+    staging.publish()?;
+    let post_commit_warnings = staging.finish_publication(&mut opened.source, &identity);
+    let folders = entries.iter().filter(|(_, entry)| entry.directory).count();
+    let report = CreateReport {
+        destination: target.path.to_string_lossy().into_owned(),
+        format: format.into(),
+        files: entries.len() - folders,
+        folders,
+        skipped: inputs.preview().summary().skipped,
+        bytes_written,
+        post_commit_warnings: post_commit_warnings.into_iter().collect(),
+    };
+    Ok(CreatedArchive {
+        report,
+        snapshot: ArchiveSnapshot::from_parts(
+            id,
+            target.path.clone(),
+            hex(&opened.source.metadata_revision),
+            opened.contents,
+            policy,
+            ArchiveCapabilities::new(&descriptor, capability),
+            Arc::new(opened.source),
+        ),
+    })
+}
+
+pub(in crate::archive) fn new_zip_destination(
+    destination: &Path,
+) -> Result<DestinationParent, ArchiveError> {
+    let target = DestinationParent::open_file(
+        destination,
+        "choose a ZIP filename under an existing parent",
+    )?;
+    match target.parent.symlink_metadata(&target.leaf) {
+        Ok(_) => Err(target.exists_error()),
+        Err(error) if error.kind() == io::ErrorKind::NotFound => Ok(target),
+        Err(error) => Err(error.into()),
+    }
+}
+
+pub(in crate::archive) fn check_zip_creation(
+    inputs: &NewArchiveInputs,
+    options: &CreateOptions,
+    limits: &StreamLimits,
+    cancel: &CancellationToken,
+) -> Result<(), ArchiveError> {
+    cancel.check()?;
+    if let CreateCompression::Deflate { level } = options.compression
+        && !ZIP_DEFLATE_LEVELS.contains(&level)
+    {
+        return Err(ArchiveError::Unsupported(
+            "Deflate level must be 1 through 9".into(),
+        ));
+    }
+    if !options.skip_problems
+        && let Some(problem) = inputs.preview().problems().next()
+        && let crate::archive::InputAction::Skip { reason } = &problem.action
+    {
+        return Err(ArchiveError::InputUnavailable {
+            path: problem.source.as_ref().map_or_else(
+                || problem.path.clone(),
+                |path| path.to_string_lossy().into_owned(),
+            ),
+            reason: reason.to_string(),
+        });
+    }
+    let summary = inputs.preview().summary();
+    if summary.added == 0 && summary.skipped > 0 {
+        return Err(ArchiveError::Unsupported(
+            "none of the selected inputs can be added; review the input plan".into(),
+        ));
+    }
+    if summary.added as u64 > limits.max_entries || summary.bytes > limits.max_total_bytes {
+        return Err(ArchiveError::LimitExceeded(
+            "new ZIP entries or total input size".into(),
+        ));
+    }
+    let classic = options.size_mode == ZipSizeMode::Classic;
+    if classic && summary.added >= usize::from(u16::MAX) {
+        return Err(ArchiveError::LimitExceeded(
+            "new ZIP entry count would require ZIP64".into(),
+        ));
+    }
+    // Both headers carry the name, a timestamp and at most three wide
+    // fields. Leave room for the end records as well.
+    let mut metadata = 98_u64;
+    let max_metadata = ArchiveLimits::default().max_metadata_bytes;
+    for (path, input) in inputs.staged() {
+        cancel.check()?;
+        metadata = metadata.saturating_add((path.len() as u64).saturating_mul(2) + 142);
+        if metadata > max_metadata {
+            return Err(ArchiveError::LimitExceeded("new ZIP metadata bytes".into()));
+        }
+        if input.size > limits.max_entry_bytes {
+            return Err(ArchiveError::LimitExceeded("new ZIP entry size".into()));
+        }
+        if classic && input.size > MAX_CLASSIC_FILE_BYTES {
+            return Err(ArchiveError::LimitExceeded(
+                "new ZIP entry size would require ZIP64".into(),
+            ));
+        }
+    }
+    Ok(())
+}
+
+fn entry_options(
+    input: &StagedInput,
+    options: &CreateOptions,
+    time: EntryTime,
+) -> Result<FullFileOptions<'static, 'static>, ArchiveError> {
+    let (date, clock) = time.dos_datetime();
+    let modified = DateTime::try_from_msdos(date, clock).map_err(|error| {
+        ArchiveError::Unsupported(format!("ZIP entry modification time: {error}"))
+    })?;
+    let (method, level) = match options.compression {
+        CreateCompression::Stored => (CompressionMethod::Stored, None),
+        CreateCompression::Deflate { level } => {
+            (CompressionMethod::Deflated, Some(i64::from(level)))
+        }
+    };
+    // The uncompressed size is already known. In Auto mode the descriptor
+    // can still widen if the compressed size turns out to require it.
+    let needs_wide_size = input.size > MAX_CLASSIC_FILE_BYTES;
+    let mut result = FullFileOptions::default()
+        .compression_method(method)
+        .compression_level(level)
+        .last_modified_time(modified)
+        .external_attributes(external_attributes(input.mode, input.directory))
+        .large_file(options.size_mode == ZipSizeMode::AllowZip64 && needs_wide_size);
+    if let Some(seconds) = time.utc_seconds() {
+        let mut payload = [1_u8, 0, 0, 0, 0];
+        payload[1..].copy_from_slice(&seconds.to_le_bytes());
+        result
+            .add_extra_field(0x5455, payload, false)
+            .map_err(zip_error)?;
+    }
+    Ok(result)
+}
+
+struct EntryVerification {
+    crc32: u32,
+    method: u16,
+    utc_seconds: Option<i64>,
+}
+
+fn verify_contents(
+    opened: &OpenedZip,
+    entries: &[(&str, &StagedInput)],
+    checksums: &[EntryVerification],
+    limits: &StreamLimits,
+    cancel: &CancellationToken,
+    progress: &mut dyn FnMut(u64, u64),
+) -> Result<(), ArchiveError> {
+    if opened.contents.entries.len() != entries.len() {
+        return Err(ArchiveError::InvalidArchive(
+            "written ZIP entry count differs from the plan".into(),
+        ));
+    }
+    let policy = FilenamePolicy::default();
+    let mut stream =
+        begin_zip_stream(&opened.source, &policy, limits, cancel).map_err(staged_error)?;
+    let mut checked_bytes = 0;
+    for ((entry, &(name, input)), expected) in
+        opened.contents.entries.iter().zip(entries).zip(checksums)
+    {
+        if entry.name.state != NameState::Resolved
+            || entry.name.display != name
+            || entry.is_directory != input.directory
+            || entry.size != input.size
+            || entry.crc32 != expected.crc32
+            || entry.compression_method != expected.method
+            || entry.modified_time.utc_seconds != expected.utc_seconds
+            || entry.unix_mode != Some(external_attributes(input.mode, input.directory) >> 16)
+        {
+            return Err(ArchiveError::InvalidArchive(format!(
+                "written ZIP entry differs from the plan: {name:?}"
+            )));
+        }
+        stream
+            .copy_entry(entry.id, &mut io::sink(), &mut |sample| {
+                progress(entry.id, checked_bytes + sample.entry_bytes_written);
+            })
+            .map_err(staged_error)?;
+        checked_bytes += entry.size;
+        progress(entry.id + 1, checked_bytes);
+    }
+    stream.finish().map_err(staged_error)?;
+    Ok(())
+}
+
+fn verify_directory_input(input: &StagedInput) -> Result<(), ArchiveError> {
+    if std::fs::symlink_metadata(&input.source)
+        .is_ok_and(|metadata| metadata.is_dir() && input.same_file(&metadata))
+    {
+        Ok(())
+    } else {
+        Err(ArchiveError::InputUnavailable {
+            path: input.source.to_string_lossy().into_owned(),
+            reason: "directory was removed or replaced after planning".into(),
+        })
+    }
+}
+
+fn remaining_time(started: Instant, limits: &StreamLimits) -> Result<Duration, ArchiveError> {
+    limits
+        .operation_timeout
+        .checked_sub(started.elapsed())
+        .filter(|remaining| !remaining.is_zero())
+        .ok_or_else(|| ArchiveError::LimitExceeded("ZIP creation deadline".into()))
+}
+
+fn staged_error(error: ArchiveError) -> ArchiveError {
+    if error == ArchiveError::SourceChanged {
+        ArchiveError::DestinationChanged
+    } else {
+        error
+    }
+}
+
+fn zip_error(error: ZipError) -> ArchiveError {
+    match error {
+        ZipError::Io(error) => error.into(),
+        error => ArchiveError::InvalidArchive(format!("could not write ZIP: {error}")),
+    }
+}
