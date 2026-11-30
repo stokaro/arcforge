@@ -707,7 +707,7 @@ mod marks {
     }
 
     #[cfg(windows)]
-    fn stream(path: &Path) -> std::path::PathBuf {
+    pub(super) fn stream(path: &Path) -> std::path::PathBuf {
         let mut name = path.as_os_str().to_owned();
         name.push(":Zone.Identifier");
         std::path::PathBuf::from(name)
@@ -769,6 +769,18 @@ fn extraction_from_an_unmarked_archive_adds_no_mark() {
             "{item:?}"
         );
     }
+}
+
+#[cfg(windows)]
+#[test]
+fn oversized_windows_download_mark_stops_extraction_before_writing() {
+    let fixture = Fixture::new(&[Entry::file("notes.txt", b"content")]);
+    let stream = marks::stream(&fixture.archive());
+    let oversized = vec![b' '; 64 * 1024 + 1];
+    fs::write(stream, &oversized).unwrap();
+    let error = fixture.extract(ExtractionSelection::All).unwrap_err();
+    assert!(matches!(error, ArchiveError::Io(detail) if detail.contains("download mark exceeds")));
+    assert!(!fixture.output().exists());
 }
 
 #[path = "extraction_tests/placement.rs"]

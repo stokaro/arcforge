@@ -249,9 +249,7 @@ impl DownloadMark {
         #[cfg(windows)]
         {
             let _ = source;
-            Ok(std::fs::read(zone_identifier(source_path))
-                .ok()
-                .map(|value| Self { value }))
+            Ok(read_zone_identifier(source_path)?.map(|value| Self { value }))
         }
         #[cfg(not(any(target_os = "macos", windows)))]
         {

@@ -716,6 +716,10 @@ Directory-relative handles and no-follow opens constrain placement, with parent/
 
 An archive downloaded with a browser carries a mark that makes the system check programs and documents from it before they run: the `com.apple.quarantine` attribute on macOS, read by Gatekeeper, and the `Zone.Identifier` stream (Mark of the Web) on Windows, read by SmartScreen and Office. Extraction reads the mark from the open source after preflight and sets the same value on everything it creates, before a file receives any bytes. On macOS that is every file and folder, including the new destination folder, as Archive Utility does. On Windows it is every file, as Explorer does; folders are not marked. An archive without the mark produces files without it. Linux has no such mark, so nothing is set there.
 
+Windows reads at most 64 KiB of download-mark data. An oversized or
+unreadable mark stops extraction before it creates output. This applies
+to both ordinary ZIPs and recovered listings. [#253](https://github.com/stokaro/arcforge/issues/253)
+
 A destination that cannot store the mark (FAT or exFAT, or a share without extended attributes or streams) does not stop the extraction. The report then has `download_mark: "not_stored"` and a warning, the CLI prints it on a `Warning:` line, and the desktop shows it in the extraction report and the status bar. Otherwise `download_mark` is `kept` for a marked source and `absent` for an unmarked one. On macOS any other failure to set the attribute fails the extraction, with the output written so far retained as for other failures.
 
 Opening an entry in the default app uses the same extraction, so the temporary copy of a marked archive's file is marked too. If the temporary directory cannot store the mark, ArcForge does not hand the file over and asks you to extract it instead. BetterZip offers an Advanced setting to skip the mark for extracted apps; ArcForge has no opt-out until its Settings window exists (#142).
