@@ -36,6 +36,69 @@ fn select_docs(workspace: &mut ArchiveWorkspace) {
 }
 
 #[test]
+#[ignore = "streams and verifies an isolated replacement above one GiB"]
+fn desktop_large_replacement_can_be_saved_after_a_standard_limit_failure() {
+    use arcforge_core::settings::ZipWriteProfile;
+
+    let fixture = Fixture::new(b"unused.txt");
+    let before = stored_zip_entries(&[(b"notes.txt", b"original"), (b"retained.txt", b"retained")]);
+    fs::write(&fixture.path, &before).unwrap();
+    let source = fixture.directory.join("notes.txt");
+    let size = (1_u64 << 30) + 17;
+    fs::File::create(&source).unwrap().set_len(size).unwrap();
+    let context = egui::Context::default();
+    let mut workspace = opened_workspace(&fixture, &context);
+    let command = WorkspaceCommand::AddFiles(UpdateMode::AddReplace);
+    choose_inputs(
+        &mut workspace,
+        &context,
+        command.clone(),
+        Some(vec![source.clone()]),
+    );
+    let alert = workspace
+        .add_review
+        .as_ref()
+        .unwrap()
+        .native_alert(Appearance::Light, true);
+    assert!(alert.detail.contains("1 skipped"));
+    assert!(alert.detail.contains("open ZIP Write Limits"));
+    assert!(alert.actions.is_empty());
+    workspace.answer_add_alert(NativeAlertAnswer::Cancel, &context);
+
+    workspace.set_zip_write_profile(ZipWriteProfile::LargeArchives, &context);
+    choose_inputs(&mut workspace, &context, command, Some(vec![source]));
+    let alert = workspace
+        .add_review
+        .as_ref()
+        .unwrap()
+        .native_alert(Appearance::Light, true);
+    assert!(alert.detail.contains("1 replaced"));
+    assert!(alert.detail.contains("Large Archives · 16 GiB per entry"));
+    workspace.answer_add_alert(NativeAlertAnswer::Action(0), &context);
+    finish_job(&mut workspace);
+    assert!(workspace.has_staged_edits());
+    assert_eq!(fs::read(&fixture.path).unwrap(), before);
+
+    workspace.set_zip_write_profile(ZipWriteProfile::Standard, &context);
+    workspace.dispatch_command(WorkspaceCommand::Save, &context);
+    finish_job(&mut workspace);
+    assert!(workspace.has_staged_edits());
+    assert_eq!(fs::read(&fixture.path).unwrap(), before);
+    let error = workspace.error.as_deref().unwrap_or_default();
+    assert!(error.contains("Review ZIP Write Limits"), "{error}");
+
+    workspace.set_zip_write_profile(ZipWriteProfile::LargeArchives, &context);
+    workspace.dispatch_command(WorkspaceCommand::Save, &context);
+    finish_job_with_timeout(&mut workspace, std::time::Duration::from_secs(180));
+    assert!(workspace.error.is_none(), "{:?}", workspace.error);
+    assert!(!workspace.has_staged_edits());
+    let snapshot = &workspace.document.as_ref().unwrap().snapshot;
+    assert_eq!(snapshot.path(), fixture.path);
+    assert_eq!(snapshot.entries[0].size, size);
+    assert_eq!(snapshot.entries[1].size, 8);
+}
+
+#[test]
 fn a_reviewed_sync_is_one_undo_step_and_saves_verified_payloads() {
     let fixture = Fixture::new(b"unused.txt");
     let context = egui::Context::default();

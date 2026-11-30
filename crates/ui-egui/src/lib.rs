@@ -102,6 +102,7 @@ pub enum WorkspaceCommand {
     OpenArchive,
     OpenByPath,
     OpenSettings,
+    ZipWriteLimits,
     CloseArchive,
     CloseWindow,
     DeleteSelected,
@@ -180,6 +181,7 @@ pub struct ToolbarState {
     pub can_export_listing: bool,
     pub can_export_listing_selection: bool,
     pub can_open: bool,
+    pub can_choose_write_limits: bool,
     pub can_close: bool,
     pub can_extract_all: bool,
     pub can_extract_selected: bool,
@@ -431,6 +433,8 @@ pub struct ArchiveWorkspace {
     sidebar_width: f32,
     show_search: bool,
     show_settings: bool,
+    zip_write_profile: arcforge_core::settings::ZipWriteProfile,
+    write_limits_dialog: Option<preferences::WriteLimitsDialog>,
     native_toolbar_attached: bool,
     /// The shell's own alert dialog, used instead of rfd's when set.
     native_alerts: Option<lifecycle::NativeAlertPresenter>,
@@ -594,6 +598,8 @@ impl ArchiveWorkspace {
             sidebar_width: 0.0,
             show_search: false,
             show_settings: false,
+            zip_write_profile: arcforge_core::settings::ZipWriteProfile::default(),
+            write_limits_dialog: None,
             native_toolbar_attached: false,
             native_alerts: None,
             add_review: None,
@@ -728,6 +734,7 @@ impl ArchiveWorkspace {
                 && supports(ArchiveCapability::Info)
                 && self.archive_selection_count() > 0,
             can_open: idle,
+            can_choose_write_limits: self.can_choose_write_limits(),
             can_close: has_archive && idle,
             can_extract_all: can_extract
                 && self
@@ -918,6 +925,9 @@ impl ArchiveWorkspace {
     }
 
     pub fn dispatch_command(&mut self, command: WorkspaceCommand, context: &egui::Context) {
+        if self.write_limits_dialog.is_some() {
+            return;
+        }
         if self.inline_rename.is_some() {
             use WorkspaceCommand::{Copy, Cut, Paste, Redo, SelectAll, Undo};
             let edits_text = context.text_edit_focused()
@@ -946,6 +956,10 @@ impl ArchiveWorkspace {
             }
             WorkspaceCommand::OpenSettings if self.toolbar_state().can_open => {
                 self.show_settings = true
+            }
+            WorkspaceCommand::ZipWriteLimits if self.can_choose_write_limits() => {
+                self.write_limits_dialog = Some(preferences::WriteLimitsDialog::default());
+                context.request_repaint();
             }
             WorkspaceCommand::CloseArchive if !self.native_picker_pending() => self.close(context),
             WorkspaceCommand::CloseWindow => {
@@ -1127,6 +1141,7 @@ impl ArchiveWorkspace {
         self.service_add_alert(parent, context);
         self.service_cleanup_review(parent, context);
         self.service_creation_alert(parent, context);
+        self.service_write_limits(parent, context);
         self.service_extraction_metadata(parent, context);
         self.present_native_picker(parent, context);
         if self.open_with_chooser.is_some() {
@@ -1799,8 +1814,9 @@ impl ArchiveWorkspace {
                 plan,
                 summary,
                 sync_source,
+                write_profile,
             }) => {
-                self.input_plan_ready(plan, summary, sync_source);
+                self.input_plan_ready(plan, summary, sync_source, write_profile);
             }
             Ok(Completed::ListingDetails(prepared)) => {
                 self.status = format!(
@@ -2022,7 +2038,7 @@ impl ArchiveWorkspace {
                         "A file already exists at the selected name. It appeared after the name was chosen; choose it again to replace it."
                             .into(),
                     ),
-                    error => Some(native_path::archive_error(&error)),
+                    error => Some(preferences::write_limit_error(&error)),
                 };
             }
             Err(error) if opening_file => {
@@ -2058,10 +2074,7 @@ impl ArchiveWorkspace {
                     .as_ref()
                     .is_some_and(new_archive::NewArchive::planning) =>
             {
-                self.cancel_new_archive();
-                self.status = "The archive inputs could not be checked.".into();
-                self.error =
-                    (error != ArchiveError::Cancelled).then(|| native_path::archive_error(&error));
+                self.creation_planning_failed(&error);
             }
             Err(error) => {
                 if matches!(error, ArchiveError::SourceChanged) {
@@ -2182,6 +2195,10 @@ impl ArchiveWorkspace {
         let request = Request {
             ticket,
             cancel: CancellationToken::new(),
+            zip_write_profile: self.new_archive.as_ref().map_or(
+                self.zip_write_profile,
+                new_archive::NewArchive::write_profile,
+            ),
             task,
         };
         if let Some(worker) = &mut self.worker {
@@ -2672,6 +2689,10 @@ impl ArchiveWorkspace {
             || self.testing.running.is_some()
     }
 
+    fn can_choose_write_limits(&self) -> bool {
+        self.workspace_idle() && !self.blocks_selection
+    }
+
     fn workspace_idle(&self) -> bool {
         !self.file_job_active()
             && !self.edit_pending
@@ -2689,12 +2710,13 @@ impl ArchiveWorkspace {
             && self.cleanup_review.is_none()
             && self.extraction.metadata_review.is_none()
             && self.new_archive.is_none()
+            && self.write_limits_dialog.is_none()
             && !self.filename_review.preparing
             && !self.filename_review.check_placement
     }
 
     fn reject_during_file_job(&mut self) -> bool {
-        if self.extraction.metadata_review.is_some() {
+        if self.write_limits_dialog.is_some() || self.extraction.metadata_review.is_some() {
             true
         } else if self.filename_review.applying {
             self.error =
@@ -3937,6 +3959,16 @@ impl ArchiveWorkspace {
             disabled_action(ui, label);
         }
         ui.separator();
+        if ui
+            .add_enabled(
+                self.can_choose_write_limits(),
+                egui::Button::new(preferences::ZIP_WRITE_LIMITS),
+            )
+            .clicked()
+        {
+            self.dispatch_command(WorkspaceCommand::ZipWriteLimits, ui.ctx());
+            ui.close();
+        }
         if ui
             .add_enabled(idle, egui::Button::new("Settings…"))
             .clicked()

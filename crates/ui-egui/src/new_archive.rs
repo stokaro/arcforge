@@ -10,12 +10,16 @@ use arcforge_core::archive::{
     CreateReport, CreatedArchiveBatch, InputAction, NewArchiveInputs, PlanSummary, PlannedInput,
     ZipSizeMode, escape_display,
 };
+use arcforge_core::settings::ZipWriteProfile;
 use raw_window_handle::{HasDisplayHandle, HasWindowHandle};
 
 use super::jobs::{PreparedDocument, Task, ViewMode, ViewRow};
 use super::lifecycle::{
     AlertAction, AlertKind, Dismiss, NativeAlert, NativeAlertAnswer, NativeAlertFuture,
     present_alert,
+};
+use super::preferences::{
+    ZIP_WRITE_LIMITS, write_limit_error, write_limits_alert, write_profile_summary,
 };
 use super::{Appearance, ArchiveWorkspace, NativePickerPurpose, PickerRepaint, native_path};
 
@@ -24,6 +28,7 @@ enum Step {
     #[default]
     Sources,
     PickingSources,
+    WriteLimits,
     Planning,
     Checking,
     Review,
@@ -127,6 +132,7 @@ struct BatchResult {
 
 #[derive(Default)]
 pub(super) struct NewArchive {
+    write_profile: ZipWriteProfile,
     step: Step,
     sources: Vec<PathBuf>,
     inputs: Option<CreationPlan>,
@@ -141,6 +147,10 @@ pub(super) struct NewArchive {
 }
 
 impl NewArchive {
+    pub(super) fn write_profile(&self) -> ZipWriteProfile {
+        self.write_profile
+    }
+
     pub(super) fn planning(&self) -> bool {
         self.step == Step::Planning
     }
@@ -158,6 +168,10 @@ impl NewArchive {
     }
 
     fn offer(&self, appearance: Appearance, scroll: bool) -> Option<(NativeAlert, Vec<Choice>)> {
+        if self.step == Step::WriteLimits {
+            let (alert, alternative) = write_limits_alert(self.write_profile, appearance);
+            return Some((alert, vec![Choice::UseLimits(alternative)]));
+        }
         let mut details = None;
         let mut warning = false;
         let mut dismiss = Dismiss::Cancel;
@@ -167,16 +181,27 @@ impl NewArchive {
             "Level 9",
         ];
         let (question, detail, actions) = match self.step {
-            Step::Sources => (
-                "New Archive",
-                format!("{} selected. Add files or folders, then review the archive contents.",
-                    super::counted(self.sources.len() as u64, "item", "items")),
-                vec![
-                    ("Add Files…", 'F', Choice::Pick(false)),
-                    ("Add Folders…", 'o', Choice::Pick(true)),
-                    ("Review Contents…", 'R', Choice::Plan),
-                ],
-            ),
+            Step::Sources => {
+                let mut detail = format!(
+                    "{} selected. Add files or folders, then review the archive contents.\nZIP write limits · {}",
+                    super::counted(self.sources.len() as u64, "item", "items"),
+                    write_profile_summary(self.write_profile),
+                );
+                if let Some(problem) = &self.problem {
+                    warning = true;
+                    let _ = write!(detail, "\n\n{problem}");
+                }
+                (
+                    "New Archive",
+                    detail,
+                    vec![
+                        ("Add Files…", 'F', Choice::Pick(false)),
+                        ("Add Folders…", 'o', Choice::Pick(true)),
+                        ("Review Contents…", 'R', Choice::Plan),
+                        (ZIP_WRITE_LIMITS, 'L', Choice::Limits),
+                    ],
+                )
+            }
             Step::Review => {
                 let plan = self.inputs.as_ref()?;
                 let summary = self.summary;
@@ -198,6 +223,7 @@ impl NewArchive {
                     },
                 );
                 detail.truncate(detail.trim_end().len());
+                let _ = write!(detail, "\nZIP write limits · {}", write_profile_summary(self.write_profile));
                 if plan.separate() {
                     detail.push_str("\n\nEach ZIP is verified and saved separately. If the operation stops, the ZIPs already saved stay in the destination folder.");
                 }
@@ -316,6 +342,8 @@ impl NewArchive {
 
 #[derive(Clone, Copy)]
 enum Choice {
+    Limits,
+    UseLimits(ZipWriteProfile),
     Pick(bool),
     Plan,
     Layout,
@@ -332,7 +360,10 @@ enum Choice {
 impl ArchiveWorkspace {
     pub(super) fn begin_new_archive(&mut self) {
         self.cancel_worker();
-        self.new_archive = Some(NewArchive::default());
+        self.new_archive = Some(NewArchive {
+            write_profile: self.zip_write_profile,
+            ..NewArchive::default()
+        });
     }
 
     pub(super) fn service_creation_alert<W: HasWindowHandle + HasDisplayHandle + ?Sized>(
@@ -418,7 +449,14 @@ impl ArchiveWorkspace {
                 creation.step,
                 Step::Compression | Step::Level(_) | Step::Size(_)
             );
-            if to_review && answer == NativeAlertAnswer::Cancel {
+            if creation.step == Step::WriteLimits {
+                creation.step = Step::Sources;
+                if let NativeAlertAnswer::Unavailable(reason) = answer {
+                    self.error = Some(escape_display(&format!(
+                        "Could not show ZIP Write Limits: {reason}"
+                    )));
+                }
+            } else if to_review && answer == NativeAlertAnswer::Cancel {
                 creation.step = Step::Review;
             } else {
                 self.cancel_new_archive();
@@ -431,6 +469,13 @@ impl ArchiveWorkspace {
             return;
         };
         match choice {
+            Choice::Limits => creation.step = Step::WriteLimits,
+            Choice::UseLimits(profile) => {
+                creation.write_profile = profile;
+                creation.problem = None;
+                creation.step = Step::Sources;
+                self.set_zip_write_profile(profile, context);
+            }
             Choice::Pick(folders) => {
                 creation.step = Step::PickingSources;
                 self.native_picker_request = Some(NativePickerPurpose::CreateSources { folders });
@@ -440,6 +485,7 @@ impl ArchiveWorkspace {
                     creation.separate = !creation.separate;
                 }
                 creation.step = Step::Planning;
+                creation.problem = None;
                 let task = Task::PlanCreation {
                     sources: creation.sources.clone(),
                     separate: creation.separate,
@@ -515,9 +561,25 @@ impl ArchiveWorkspace {
         }
     }
 
+    pub(super) fn creation_planning_failed(&mut self, error: &ArchiveError) {
+        if matches!(error, ArchiveError::LimitExceeded(_))
+            && let Some(creation) = &mut self.new_archive
+        {
+            let problem = write_limit_error(error);
+            creation.step = Step::Sources;
+            creation.problem = Some(problem.clone());
+            self.error = Some(problem);
+        } else {
+            self.cancel_new_archive();
+            self.error =
+                (error != &ArchiveError::Cancelled).then(|| native_path::archive_error(error));
+        }
+        self.status = "The archive inputs could not be checked.".into();
+    }
+
     pub(super) fn review_creation_problem(&mut self, error: &ArchiveError) {
         if let Some(creation) = &mut self.new_archive {
-            let problem = native_path::archive_error(error);
+            let problem = write_limit_error(error);
             creation.step = Step::Review;
             creation.problem = Some(problem.clone());
             self.error = Some(problem);
@@ -722,7 +784,11 @@ impl ArchiveWorkspace {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::{WorkspaceCommand, lifecycle::Decision, tests::finish_job};
+    use crate::{
+        WorkspaceCommand,
+        lifecycle::Decision,
+        tests::{finish_job, finish_job_with_timeout},
+    };
 
     fn choose(workspace: &mut ArchiveWorkspace, context: &egui::Context, label: &str) {
         let (alert, choices) = workspace
@@ -750,6 +816,73 @@ mod tests {
             workspace.native_picker_request.take(),
             Some(NativePickerPurpose::CreateDestination { separate: false })
         );
+    }
+
+    #[test]
+    fn native_new_archive_names_the_active_zip_write_limits_before_planning() {
+        let context = egui::Context::default();
+        let mut workspace = ArchiveWorkspace::default();
+        workspace.dispatch_command(WorkspaceCommand::NewArchive, &context);
+        let (alert, _) = workspace
+            .new_archive
+            .as_ref()
+            .unwrap()
+            .offer(workspace.appearance, true)
+            .unwrap();
+        assert!(alert.detail.contains("Standard · 1 GiB per entry"));
+        assert!(
+            alert
+                .actions
+                .iter()
+                .any(|action| action.label == "ZIP Write Limits…")
+        );
+    }
+
+    #[test]
+    #[ignore = "streams and verifies an isolated input above one GiB"]
+    fn desktop_create_checks_and_writes_the_same_large_input() {
+        let fixture = tempfile::tempdir().unwrap();
+        let source = fixture.path().join("large.bin");
+        let size = (1_u64 << 30) + 17;
+        std::fs::File::create(&source)
+            .unwrap()
+            .set_len(size)
+            .unwrap();
+        let context = egui::Context::default();
+        let mut workspace = ArchiveWorkspace::default();
+        workspace.dispatch_command(WorkspaceCommand::NewArchive, &context);
+        choose(&mut workspace, &context, "Add Files…");
+        workspace.native_picker_request.take().unwrap();
+        workspace.creation_sources_picked(Some(vec![source]));
+        choose(&mut workspace, &context, "Review Contents…");
+        finish_job(&mut workspace);
+        let creation = workspace.new_archive.as_ref().unwrap();
+        assert_eq!(creation.summary.added, 0);
+        assert_eq!(creation.summary.skipped, 1);
+
+        choose(&mut workspace, &context, "Add More Inputs…");
+        choose(&mut workspace, &context, "ZIP Write Limits…");
+        choose(&mut workspace, &context, "Use Large Archives");
+        choose(&mut workspace, &context, "Review Contents…");
+        finish_job(&mut workspace);
+        let creation = workspace.new_archive.as_ref().unwrap();
+        assert_eq!(creation.summary.added, 1);
+        assert_eq!(creation.summary.bytes, size);
+        let (alert, _) = creation.offer(workspace.appearance, true).unwrap();
+        assert!(alert.detail.contains("Large Archives · 16 GiB per entry"));
+
+        choose(&mut workspace, &context, "Compression Options…");
+        choose(&mut workspace, &context, "Deflate…");
+        choose(&mut workspace, &context, "Level 1");
+        choose(&mut workspace, &context, "Automatic");
+        choose_destination(&mut workspace, &context);
+        let destination = fixture.path().join("New Large.zip");
+        workspace.creation_destination_picked(Some(destination.clone()), &context);
+        finish_job_with_timeout(&mut workspace, std::time::Duration::from_secs(180));
+        assert!(workspace.error.is_none(), "{:?}", workspace.error);
+        let snapshot = &workspace.document.as_ref().unwrap().snapshot;
+        assert_eq!(snapshot.path(), destination);
+        assert_eq!(snapshot.entries[0].size, size);
     }
 
     #[test]

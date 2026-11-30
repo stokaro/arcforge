@@ -965,6 +965,7 @@ pub(super) struct Request {
     pub ticket: Ticket,
     pub cancel: CancellationToken,
     pub task: Task,
+    pub zip_write_profile: arcforge_core::settings::ZipWriteProfile,
 }
 
 /// What a `Task::Open` is for, which decides how a failure is reported.
@@ -996,6 +997,7 @@ pub(super) enum Completed {
         plan: InputPlan,
         summary: PlanSummary,
         sync_source: Option<PathBuf>,
+        write_profile: arcforge_core::settings::ZipWriteProfile,
     },
     ListingDetails(Box<super::listing::PreparedListing>),
     ListingExported(ListingReport),
@@ -1222,6 +1224,7 @@ fn execute(
 ) -> Result<Completed, ArchiveError> {
     check_cancel(&request.cancel)?;
     let limits = ArchiveLimits::default();
+    let write_limits = request.zip_write_profile.limits();
     let result = match &request.task {
         Task::PlanCleanup { document } => arcforge_core::archive::plan_portable_cleanup(
             &document.source,
@@ -1231,7 +1234,7 @@ fn execute(
         )
         .map(Completed::CleanupPlanned),
         Task::PlanCreation { sources, separate } => {
-            let input_limits = InputLimits::from(&StreamLimits::default());
+            let input_limits = InputLimits::from(&write_limits);
             let (plan, summary) = if *separate {
                 let batch = plan_create_batch(sources, &input_limits, &request.cancel)?;
                 let mut summary = PlanSummary::default();
@@ -1250,13 +1253,12 @@ fn execute(
             Ok(Completed::CreationPlanned(plan, summary))
         }
         Task::CheckCreation { inputs, options } => {
-            let limits = StreamLimits::default();
             match inputs {
                 CreationPlan::Combined(inputs) => {
-                    check_creation_options(inputs, options, &limits, &request.cancel)
+                    check_creation_options(inputs, options, &write_limits, &request.cancel)
                 }
                 CreationPlan::Separate(batch) => {
-                    check_create_batch_options(batch, options, &limits, &request.cancel)
+                    check_create_batch_options(batch, options, &write_limits, &request.cancel)
                 }
             }?;
             Ok(Completed::CreationChecked)
@@ -1274,7 +1276,7 @@ fn execute(
                         batch,
                         destination,
                         options,
-                        &StreamLimits::default(),
+                        &write_limits,
                         &request.cancel,
                         &mut |sample| progress(JobProgress::CreationBatch(sample)),
                     )
@@ -1285,7 +1287,7 @@ fn execute(
                 inputs,
                 destination,
                 options,
-                &StreamLimits::default(),
+                &write_limits,
                 &request.cancel,
                 &mut |sample| progress(JobProgress::Creation(sample)),
             )?;
@@ -1446,15 +1448,22 @@ fn execute(
                     destination: &target.destination,
                     mode: target.mode,
                 },
-                &InputLimits::default(),
+                &InputLimits::from(&write_limits),
                 &request.cancel,
-            )?;
+            )
+            .map_err(|error| match error {
+                ArchiveError::LimitExceeded(reason) => ArchiveError::LimitExceeded(format!(
+                    "{reason}. Review ZIP Write Limits… or choose fewer inputs."
+                )),
+                error => error,
+            })?;
             let sync_source = plan.scope.as_ref().and_then(|_| sources.first()).cloned();
             let summary = plan.summary();
             Ok(Completed::InputsPlanned {
                 plan,
                 summary,
                 sync_source,
+                write_profile: request.zip_write_profile,
             })
         }
         Task::Edit {
@@ -1714,7 +1723,7 @@ fn execute(
                 &document.source,
                 edits,
                 target,
-                &StreamLimits::default(),
+                &write_limits,
                 &request.cancel,
             )?;
             // Publication won the race against any late cancel. Always report
@@ -1865,6 +1874,7 @@ mod tests {
                 request: number,
             },
             cancel: CancellationToken::new(),
+            zip_write_profile: Default::default(),
             task: Task::Open {
                 path: "not-opened.zip".into(),
                 policy: FilenamePolicy::default(),

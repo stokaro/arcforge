@@ -17,7 +17,14 @@ fn asked(workspace: &ArchiveWorkspace) -> Option<(Transition, Prompt)> {
 static NEXT_FIXTURE: AtomicU64 = AtomicU64::new(1);
 
 pub(super) fn finish_job(workspace: &mut ArchiveWorkspace) {
-    let deadline = std::time::Instant::now() + std::time::Duration::from_secs(10);
+    finish_job_with_timeout(workspace, std::time::Duration::from_secs(10));
+}
+
+pub(super) fn finish_job_with_timeout(
+    workspace: &mut ArchiveWorkspace,
+    timeout: std::time::Duration,
+) {
+    let deadline = std::time::Instant::now() + timeout;
     while workspace.current.is_some() {
         workspace.poll();
         assert!(
@@ -2645,6 +2652,7 @@ fn worker_keeps_a_cancelled_pending_extraction_until_its_result() {
         request: 3,
     };
     let open_request = |ticket| Request {
+        zip_write_profile: Default::default(),
         ticket,
         cancel: CancellationToken::new(),
         task: Task::Open {
@@ -2661,6 +2669,7 @@ fn worker_keeps_a_cancelled_pending_extraction_until_its_result() {
     let cancel = CancellationToken::new();
     worker
         .submit(Request {
+            zip_write_profile: Default::default(),
             ticket: extraction,
             cancel: cancel.clone(),
             task: Task::Extract {
@@ -5044,6 +5053,60 @@ fn workspace_with_native_alerts(
         Box::pin(std::future::ready(answer.clone()))
     }));
     (workspace, asked)
+}
+
+#[test]
+fn a_native_write_limits_choice_persists_and_cancel_keeps_the_saved_profile() {
+    use arcforge_core::settings::{Settings, ZipWriteProfile};
+
+    let fixture = Fixture::new(b"unused.txt");
+    let path = fixture.directory.join("settings.json");
+    let context = egui::Context::default();
+    let (mut workspace, asked) =
+        workspace_with_native_alerts(&fixture, &context, NativeAlertAnswer::Action(0));
+    workspace.load_settings(path.clone(), &context);
+    workspace.dispatch_command(WorkspaceCommand::ZipWriteLimits, &context);
+    assert!(!workspace.toolbar_state().can_save);
+    assert!(workspace.hold_window_close());
+    workspace.dispatch_command(WorkspaceCommand::Save, &context);
+    assert!(workspace.current.is_none());
+    workspace.service_write_limits(&NoNativeParent, &context);
+    assert!(workspace.has_staged_edits());
+    assert!(workspace.toolbar_state().can_save);
+    assert_eq!(workspace.zip_write_profile, ZipWriteProfile::LargeArchives);
+    let alerts = asked.lock().unwrap();
+    let detail = &alerts[0].detail;
+    assert!(
+        detail.contains("Active · Standard · 1 GiB per entry, 4 GiB total, 8 GiB read, 5 minutes")
+    );
+    assert!(
+        detail
+            .contains("Large Archives · 16 GiB per entry, 64 GiB total, 160 GiB read, 30 minutes")
+    );
+    drop(alerts);
+    drop(workspace);
+    assert_eq!(
+        Settings::load(&path).unwrap().zip_write_profile(),
+        ZipWriteProfile::LargeArchives
+    );
+
+    let (mut workspace, asked) =
+        workspace_with_native_alerts(&fixture, &context, NativeAlertAnswer::Cancel);
+    workspace.load_settings(path.clone(), &context);
+    workspace.dispatch_command(WorkspaceCommand::ZipWriteLimits, &context);
+    workspace.service_write_limits(&NoNativeParent, &context);
+    assert!(workspace.has_staged_edits());
+    assert_eq!(workspace.zip_write_profile, ZipWriteProfile::LargeArchives);
+    assert!(
+        asked.lock().unwrap()[0]
+            .detail
+            .contains("Active · Large Archives")
+    );
+    drop(workspace);
+    assert_eq!(
+        Settings::load(&path).unwrap().zip_write_profile(),
+        ZipWriteProfile::LargeArchives
+    );
 }
 
 #[test]

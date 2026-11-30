@@ -454,6 +454,27 @@ Opening another archive, Close Archive, closing the window and Quit all go throu
 
 Choose **Save** (Command-S on macOS, Ctrl+S on Windows and Linux) to replace the opened archive with the edited one. No panel appears. **Save As…** (Shift-Command-S, Ctrl+Shift+S) asks for a name in the system file panel. The system panel asks before it returns an existing name, so a confirmed name is replaced. ArcForge checks whether the name exists when the save starts, not when the panel closes: a file that another process creates at that name in between is replaced too, and one created after the check is refused. After either save the workspace opens the saved archive with a fresh undo history. A failure or cancellation before the commit keeps the staged edits and leaves the source and the chosen file unchanged.
 
+#### ZIP write limits
+
+Open **ZIP Write Limits…** from the macOS File menu or the desktop archive
+menu on Windows and Linux. In **New Archive**, the same option appears as you
+choose files and folders. The system dialog shows both sets of limits and
+marks the active one. Cancel keeps your choice. ArcForge remembers an explicit
+change for subsequent ZIP writes.
+
+| Profile | Each entry | Total input | Cumulative reads | Time | Entries |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| Standard | 1 GiB | 4 GiB | 8 GiB | 5 minutes | 100,000 |
+| Large Archives | 16 GiB | 64 GiB | 160 GiB | 30 minutes | 100,000 |
+
+New Archive carries the same profile from the input check through the final
+write. If you change the profile during New Archive, review the inputs again.
+Add and Replace uses the active profile to plan the changes and shows that
+profile in the review. **Save** and **Save As** each use the profile active when
+the write starts. If a lower limit blocks a save, the staged edits stay
+available for another attempt. The ZIP compatibility choice in New Archive
+still determines whether the output may use ZIP64.
+
 When the archive's date or file identity changed after it was opened, ArcForge rereads it before giving up. If its metadata revision (length, central and local headers, footer) is unchanged, the staged edits still apply. Save can retry with the remaining read and time budgets, and a successful retry sets `source_revalidated` in the CLI report. Payload bytes are checked by CRC while the new archive is written, so a payload changed behind unchanged headers still stops the save.
 
 When the contents really changed, Save refuses to overwrite them. The status bar says so and offers **Reopen**. Reopen in that state keeps the staged edits when the metadata revision is unchanged; when the file is gone or its headers changed, it asks before it discards them. A file that cannot be read for another reason (permissions, a sharing violation, a limit) is reported as that error, and the edits stay staged. Revert to Saved does the same in that state.

@@ -11,6 +11,8 @@ use std::path::{Path, PathBuf};
 
 use serde_json::{Map, Value};
 
+use crate::archive::StreamLimits;
+
 /// Most bytes read from a settings file. Settings are a handful of keys.
 pub const MAX_SETTINGS_BYTES: u64 = 64 * 1024;
 
@@ -19,6 +21,7 @@ const SHOW_HIDDEN_FILES: &str = "show_hidden_files";
 const FAVORITES_VISIBLE: &str = "favorites_visible";
 const INSPECTOR_VISIBLE: &str = "inspector_visible";
 const LIST_VIEW: &str = "list_view";
+const ZIP_WRITE_PROFILE: &str = "zip_write_profile";
 const WINDOW: &str = "window";
 
 /// How the archive list shows entries.
@@ -97,12 +100,56 @@ impl Appearance {
     }
 }
 
+/// Bounded desktop limits for creating and rewriting ZIP archives.
+#[derive(Clone, Copy, Debug, Default, Eq, PartialEq)]
+pub enum ZipWriteProfile {
+    #[default]
+    Standard,
+    LargeArchives,
+}
+
+impl ZipWriteProfile {
+    fn key(self) -> &'static str {
+        match self {
+            Self::Standard => "standard",
+            Self::LargeArchives => "large_archives",
+        }
+    }
+
+    pub fn limits(self) -> StreamLimits {
+        const GIB: u64 = 1024 * 1024 * 1024;
+        let standard = StreamLimits::default();
+        match self {
+            Self::Standard => standard,
+            Self::LargeArchives => StreamLimits {
+                max_entry_bytes: 16 * GIB,
+                max_total_bytes: 64 * GIB,
+                max_read_bytes: 160 * GIB,
+                operation_timeout: std::time::Duration::from_secs(30 * 60),
+                ..standard
+            },
+        }
+    }
+}
+
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct Settings {
     values: Map<String, Value>,
 }
 
 impl Settings {
+    pub fn zip_write_profile(&self) -> ZipWriteProfile {
+        match self.values.get(ZIP_WRITE_PROFILE).and_then(Value::as_str) {
+            Some("large_archives") => ZipWriteProfile::LargeArchives,
+            _ => ZipWriteProfile::Standard,
+        }
+    }
+
+    pub fn set_zip_write_profile(&mut self, profile: ZipWriteProfile) {
+        self.values
+            .insert(ZIP_WRITE_PROFILE.into(), Value::from(profile.key()));
+    }
+
     pub fn appearance(&self) -> Appearance {
         self.values
             .get(APPEARANCE)
@@ -357,6 +404,25 @@ mod tests {
         fn drop(&mut self) {
             let _ = fs::remove_dir_all(&self.0);
         }
+    }
+
+    #[test]
+    fn unrecognized_zip_write_profile_is_bounded_until_the_user_changes_it() {
+        let folder = Folder::new();
+        let path = folder.0.join("settings.json");
+        fs::write(&path, br#"{"zip_write_profile":"future","other":true}"#).unwrap();
+        let settings =
+            update(&path, |settings| settings.set_appearance(Appearance::Light)).unwrap();
+        let limits = settings.zip_write_profile().limits();
+        let defaults = StreamLimits::default();
+        assert_eq!(limits.max_entries, defaults.max_entries);
+        assert_eq!(limits.max_entry_bytes, defaults.max_entry_bytes);
+        assert_eq!(limits.max_total_bytes, defaults.max_total_bytes);
+        assert_eq!(limits.max_read_bytes, defaults.max_read_bytes);
+        assert_eq!(limits.operation_timeout, defaults.operation_timeout);
+        let values: Value = serde_json::from_slice(&fs::read(&path).unwrap()).unwrap();
+        assert_eq!(values["zip_write_profile"], "future");
+        assert_eq!(values["other"], true);
     }
 
     #[test]

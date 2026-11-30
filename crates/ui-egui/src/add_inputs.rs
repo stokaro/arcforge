@@ -6,8 +6,10 @@ use std::sync::Arc;
 use std::task::{Context as TaskContext, Poll, Waker};
 
 use arcforge_core::archive::{
-    ArchiveCapability, InputAction, InputPlan, PlanSummary, UpdateMode, escape_display,
+    ArchiveCapability, InputAction, InputPlan, InputSkip, PlanSummary, UpdateMode, escape_display,
 };
+
+use arcforge_core::settings::ZipWriteProfile;
 
 use super::edits::EditAction;
 use super::jobs::Task;
@@ -15,6 +17,7 @@ use super::lifecycle::{
     AlertAction, AlertKind, Dismiss, NativeAlert, NativeAlertAnswer, NativeAlertFuture,
     present_alert,
 };
+use super::preferences::write_profile_summary;
 use super::{ArchiveWorkspace, NativePickerPurpose, PickerRepaint, bounded_display, native_path};
 use raw_window_handle::{HasDisplayHandle, HasWindowHandle};
 
@@ -29,6 +32,7 @@ pub(super) struct AddReview {
     generation: u64,
     plan: InputPlan,
     summary: PlanSummary,
+    write_profile: ZipWriteProfile,
     sync_source: Option<PathBuf>,
     page: usize,
     alert: Option<(NativeAlertFuture, Waker)>,
@@ -116,12 +120,14 @@ impl ArchiveWorkspace {
         plan: InputPlan,
         summary: PlanSummary,
         sync_source: Option<PathBuf>,
+        write_profile: ZipWriteProfile,
     ) {
         self.status = "Review the proposed changes.".into();
         self.add_review = Some(AddReview {
             generation: self.generation,
             plan,
             summary,
+            write_profile,
             sync_source,
             page: 0,
             alert: None,
@@ -256,6 +262,25 @@ impl AddReview {
             summary.deleted,
             summary.skipped,
         );
+        let _ = write!(
+            detail,
+            "\nZIP write limits · {}",
+            write_profile_summary(self.write_profile)
+        );
+        if self.write_profile == ZipWriteProfile::Standard
+            && self.plan.items.iter().any(|item| {
+                matches!(
+                    item.action,
+                    InputAction::Skip {
+                        reason: InputSkip::TooLarge { .. }
+                    }
+                )
+            })
+        {
+            detail.push_str(
+                "\nFor larger files, open ZIP Write Limits… and review the inputs again.",
+            );
+        }
         if let Some(source) = &self.sync_source {
             let _ = write!(detail, "\nDisk folder · {}", native_path::bounded(source));
         }
