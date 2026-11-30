@@ -312,6 +312,7 @@ fn evidence_requires_the_actual_native_command_contract() -> Result<()> {
         "preview",
         "create",
         "extract",
+        "portable-cleanup",
         "test",
         "update",
         "convert",
@@ -337,7 +338,12 @@ fn evidence_requires_the_actual_native_command_contract() -> Result<()> {
     .collect();
     let mut commands = json!({"kind":"commands", "data": command_rows});
     validate_smoke_output(1, &serde_json::to_vec(&commands)?)?;
-    for name in ["filename-preview", "filename-profile", "convert-filenames"] {
+    for name in [
+        "filename-preview",
+        "filename-profile",
+        "convert-filenames",
+        "portable-cleanup",
+    ] {
         let mut missing = commands.clone();
         missing["data"]
             .as_array_mut()

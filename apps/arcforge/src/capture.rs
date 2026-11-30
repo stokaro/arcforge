@@ -1041,6 +1041,21 @@ fn scene_metadata(
             value["archive_open"] = json!(false);
             value["native_picker_pending"] = json!(false);
         }
+        ReadyScene::Add(add) => {
+            value["archive_open"] = json!(true);
+            value["archive_name"] = json!("workspace-demo.zip");
+            value["snapshot_id"] = json!(add.snapshot_id);
+            value["outline_rows"] = json!(add.rows);
+            value["workspace_status"] = json!(add.status);
+            if let Some(alert) = &add.alert {
+                value["add_review"] = json!({
+                    "question": alert.question,
+                    "detail": alert.detail,
+                    "details": alert.details,
+                    "actions": alert.actions,
+                });
+            }
+        }
         ReadyScene::TestFailure(failure) => {
             value["archive_open"] = json!(true);
             value["native_picker_pending"] = json!(false);

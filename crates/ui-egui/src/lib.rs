@@ -454,6 +454,8 @@ pub struct ArchiveWorkspace {
     /// Scene 46 has started its test.
     #[cfg(feature = "native-capture")]
     capture_test_requested: bool,
+    #[cfg(feature = "native-capture")]
+    capture_add_requested: bool,
     style_initialized: bool,
     extraction: ExtractionDialog,
     extraction_defaults: extract_into::ExtractionDefaults,
@@ -615,6 +617,8 @@ impl ArchiveWorkspace {
             capture_open_failure_requested: false,
             #[cfg(feature = "native-capture")]
             capture_test_requested: false,
+            #[cfg(feature = "native-capture")]
+            capture_add_requested: false,
             style_initialized: false,
             extraction: ExtractionDialog::default(),
             extraction_defaults: extract_into::ExtractionDefaults::default(),

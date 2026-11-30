@@ -250,14 +250,20 @@ fn the_drawn_menu_follows_the_arrow_keys_and_runs_the_item_on_return() {
     native_workspace_frame(&context, &mut workspace, size, 1, vec![]);
     // The input commands are enabled. Paste stays disabled when the
     // collection is empty, so the highlight skips it.
-    for (frame, expected) in [
-        (2, "New Folder"),
-        (3, "Add Files…"),
-        (4, "Add Folder…"),
-        (5, "Update from Disk"),
-        (6, "Extract All…"),
-        (7, "Select All"),
-    ] {
+    let mut enabled_items = vec!["New Folder"];
+    if cfg!(not(target_os = "macos")) {
+        enabled_items.extend(["New Archive…", "Portable Cleanup…"]);
+    }
+    enabled_items.extend([
+        "Add Files…",
+        "Add Folder…",
+        "Update from Disk",
+        "Extract All…",
+        "Select All",
+    ]);
+    let enter_frame = u32::try_from(enabled_items.len()).unwrap() + 2;
+    for (index, expected) in enabled_items.into_iter().enumerate() {
+        let frame = u32::try_from(index).unwrap() + 2;
         native_workspace_frame(
             &context,
             &mut workspace,
@@ -274,7 +280,7 @@ fn the_drawn_menu_follows_the_arrow_keys_and_runs_the_item_on_return() {
         &context,
         &mut workspace,
         size,
-        8,
+        enter_frame,
         vec![key(egui::Key::Enter)],
     );
     assert!(workspace.drawn_menu.is_none());

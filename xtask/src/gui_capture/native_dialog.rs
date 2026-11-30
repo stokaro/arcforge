@@ -163,6 +163,9 @@ fn alert_buttons(observed: &Value) -> Vec<String> {
             .map(str::to_owned)
             .collect()
     };
+    if let Some(actions) = observed["add_review"]["actions"].as_array() {
+        return listed(actions, "Cancel");
+    }
     if let Some(actions) = observed["test_failure"]["actions"].as_array() {
         return listed(actions, "OK");
     }
@@ -181,7 +184,8 @@ fn alert_title(value: &Value, title: &str) -> bool {
             && (value["archive_name"].as_str().is_some_and(|name| {
                 title == format!("Do you want to save the changes you made to “{name}”?")
             }) || value["open_failure"]["question"] == title
-                || value["test_failure"]["question"] == title))
+                || value["test_failure"]["question"] == title
+                || value["add_review"]["question"] == title))
 }
 
 fn validate_report(

@@ -67,7 +67,7 @@ software OpenGL is recorded as part of the runtime evidence.
 
 Every completed capture contains these client scenes and the native listing
 Save dialog on all three OSes. The harness sets the light appearance whatever
-the runner's system uses; scenes 41 to 43 switch to dark, and each scene's
+the runner's system uses. Scenes 41–43 switch to dark, and each scene's
 metadata records the theme it was drawn in. A dark scene's client image, its
 native menu and, on macOS and Linux, its alert must have a mean luma below 100
 of 255, which a light capture cannot meet; the run records each value. The
@@ -90,6 +90,9 @@ macOS-specific.
 | `client/03-empty-window.png` | None | Closed document, cleared selection/preview, no pending picker, back in the light appearance |
 | `45-open-failure-alert-native-window.png` (all OSes) | None | From the empty window, opening `Download.zip`, which the harness cuts from the demo archive before its central directory, presents the native alert “Download.zip” is incomplete. with Scan for Entries first and the technical reason attached; the harness captures it and answers Cancel |
 | `46-test-damaged-alert-native-window.png` (all OSes) | None | Opening `Damaged.zip`, which the harness derives from the demo archive by inverting one byte in the middle of `Documents/Guide.txt`'s data, and choosing Test Archive presents the native alert “Damaged.zip” has a damaged entry. with Select Damaged Entries and OK; the readiness record names the entry in the details, the error kind (the icon the Windows task dialog shows) and OK as the last button, and the harness captures the alert and answers OK |
+| `client/47-before-add.png` | None | The original light archive outline before the review |
+| `48-add-review-native-window.png` (all OSes) | None | The native Add and Replace dialog shows the root scope and a synthetic Agenda.txt. The harness passes the file to the production drop handler, waits for the disk scan, and cancels the verified owned dialog. On macOS, `48-add-workspace-native-window.png` captures the visible parent window with the AppKit sheet open. |
+| `client/49-add-cancelled.png` | None | Cancel returns to the same outline and reports that staged changes are unchanged. All three readiness records show the same original rows, and the harness verifies the ZIP bytes throughout. |
 | `04-open-panel-native-window.png` (macOS) | None | Actual owned `NSOpenPanel`, active native picker and verified window identity |
 | `client/05-staged-delete.png` | None | Original document with a staged rename and image deletion |
 | `06-discard-prompt-native-window.png` (all OSes) | None | Close Archive with staged edits presents the native unsaved-changes alert. The harness captures the owned AppKit sheet, Windows TaskDialog or the GTK alert helper's dialog and answers Cancel; the next scene requires both edits to remain staged |

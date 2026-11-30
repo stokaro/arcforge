@@ -2469,18 +2469,12 @@ fn private_cleanup_parent(parent: &Dir) -> io::Result<bool> {
     use cap_std::fs::MetadataExt;
 
     let meta = parent.dir_metadata()?;
-    if meta.uid() != rustix::process::geteuid().as_raw()
-        || meta.mode() & 0o022 != 0
-        || !private_stage_volume(parent)?
-    {
-        return Ok(false);
-    }
+    let private = meta.uid() == rustix::process::geteuid().as_raw()
+        && meta.mode() & 0o022 == 0
+        && private_stage_volume(parent)?;
     #[cfg(target_os = "macos")]
-    return Ok(!arcforge_platform_fs::directory_has_mutating_grants(
-        parent,
-    )?);
-    #[cfg(not(target_os = "macos"))]
-    Ok(true)
+    let private = private && !arcforge_platform_fs::directory_has_mutating_grants(parent)?;
+    Ok(private)
 }
 
 #[cfg(unix)]
@@ -2596,7 +2590,7 @@ fn set_stage_mode(_parent: &Dir, _leaf: &str, directory: &Dir) -> io::Result<()>
                         "another directory now has the staging name",
                     ));
                 }
-                return Ok(fchmod(&readable, Mode::RWXU)?);
+                Ok(fchmod(&readable, Mode::RWXU)?)
             }
             Err(rustix::io::Errno::ACCESS) => {
                 use std::os::fd::{AsFd, AsRawFd};
@@ -2604,14 +2598,14 @@ fn set_stage_mode(_parent: &Dir, _leaf: &str, directory: &Dir) -> io::Result<()>
                 // descriptor. This works without fchmodat2 on older kernels.
                 let proc_fd = rustix_linux_procfs::proc_self_fd()?;
                 let entry = directory.as_fd().as_raw_fd().to_string();
-                return Ok(chmodat(
+                Ok(chmodat(
                     proc_fd,
                     entry.as_str(),
                     Mode::RWXU,
                     AtFlags::empty(),
-                )?);
+                )?)
             }
-            Err(error) => return Err(error.into()),
+            Err(error) => Err(error.into()),
         }
     }
     #[cfg(not(target_os = "linux"))]

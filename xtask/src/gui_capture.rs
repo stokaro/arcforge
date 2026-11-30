@@ -63,6 +63,9 @@ const SCENES: &[(&str, Option<&str>)] = &[
     ("03-empty-window", None),
     ("45-open-failure-alert", None),
     ("46-test-damaged-alert", None),
+    ("47-before-add", None),
+    ("48-add-review", None),
+    ("49-add-cancelled", None),
     #[cfg(target_os = "macos")]
     ("04-open-panel", None),
 ];
@@ -77,6 +80,7 @@ pub(super) fn alert_scene(scene: &str) -> bool {
             | "42-dark-discard-prompt"
             | "45-open-failure-alert"
             | "46-test-damaged-alert"
+            | "48-add-review"
     )
 }
 
@@ -291,6 +295,7 @@ fn capture(
         .arg("--images");
     crate::run(&mut generate)?;
     let fixture_hash = file_sha256(&fixture)?;
+    fs::write(directory.join("Agenda.txt"), b"Synthetic meeting agenda.\n")?;
     evidence["fixture"] = json!({
         "file": "workspace-demo.zip",
         "generator": "scripts/generate_ui_fixture.py --images",
@@ -449,7 +454,30 @@ fn capture(
                         scene,
                         child.0.id(),
                         Some(alert_id),
+                        None,
                     );
+                    if *scene == "48-add-review" && report["status"] == "captured" {
+                        let parent = observed["native_window_id"]
+                            .as_u64()
+                            .and_then(|id| u32::try_from(id).ok());
+                        let workspace = capture_mac_window(
+                            &mac_helper,
+                            directory,
+                            "48-add-workspace",
+                            child.0.id(),
+                            parent,
+                            Some(alert_id),
+                        );
+                        if workspace["status"] != "captured"
+                            || workspace["capture_presentation"] != "workspace-with-sheet"
+                            || workspace["window_id"].as_u64() != parent.map(u64::from)
+                            || workspace["visible_sheet_id"].as_u64() != Some(u64::from(alert_id))
+                            || workspace["process_id"].as_u64() != Some(u64::from(child.0.id()))
+                        {
+                            return Err(format!("the Add workspace and native sheet could not be captured together: {workspace}").into());
+                        }
+                        recorded["workspace_with_alert"] = workspace;
+                    }
                     if report["status"] == "captured"
                         && report["capture_presentation"] == "sheet"
                         && report["window_id"].as_u64() == Some(u64::from(alert_id))
@@ -497,6 +525,7 @@ fn capture(
                         scene,
                         child.0.id(),
                         Some(panel_id),
+                        None,
                     );
                     if report["status"] == "captured"
                         && report["capture_presentation"] == "sheet"
@@ -625,8 +654,14 @@ fn capture(
                 let window_id = observed["native_window_id"]
                     .as_u64()
                     .and_then(|id| u32::try_from(id).ok());
-                recorded["native_window"] =
-                    capture_mac_window(&mac_helper, directory, scene, child.0.id(), window_id);
+                recorded["native_window"] = capture_mac_window(
+                    &mac_helper,
+                    directory,
+                    scene,
+                    child.0.id(),
+                    window_id,
+                    None,
+                );
                 if let Some(menu_scene) = native_menu::menu_scene(scene)
                     && let Some(menu) = native_menu::capture(
                         root,
@@ -639,6 +674,21 @@ fn capture(
                 {
                     recorded["native_menu"] = menu;
                 }
+            }
+            if matches!(
+                *scene,
+                "47-before-add" | "48-add-review" | "49-add-cancelled"
+            ) {
+                let before = read_json(&clients.join("47-before-add.json"))?;
+                if observed["outline_rows"] != before["outline_rows"]
+                    || observed["snapshot_id"] != before["snapshot_id"]
+                    || file_sha256(&fixture)? != fixture_hash
+                {
+                    return Err(
+                        "the native Add review changed the visible outline or source ZIP".into(),
+                    );
+                }
+                recorded["fixture_sha256"] = json!(fixture_hash);
             }
             captured.push(recorded);
             // The application advances only after the exact scene's native
@@ -1092,6 +1142,8 @@ fn validate_scene(
         validate_listing_state(value, true)?;
     } else if scene == "44-open-with-submenu" {
         validate_open_with_state(value)?;
+    } else if matches!(scene, "47-before-add" | "49-add-cancelled") {
+        validate_add_state(value, scene)?;
     } else if scene != "03-empty-window"
         || value["archive_open"] != false
         || value["native_picker_pending"] != false
@@ -1645,12 +1697,52 @@ pub(super) fn validate_alert_state(value: &Value, scene: &str) -> Result<()> {
     if scene == "46-test-damaged-alert" {
         return validate_test_failure_state(value);
     }
+    if scene == "48-add-review" {
+        return validate_add_state(value, scene);
+    }
     if scene != "42-dark-discard-prompt" {
         return validate_edit_state(value, scene);
     }
     validate_staged_changes_state(value)?;
     if value["discard_prompt"] != true {
         return Err("the dark alert capture has no pending unsaved-changes alert".into());
+    }
+    Ok(())
+}
+
+fn validate_add_state(value: &Value, scene: &str) -> Result<()> {
+    if value["archive_open"] != true
+        || value["archive_name"] != "workspace-demo.zip"
+        || value["snapshot_id"].as_str().is_none_or(str::is_empty)
+        || !value["outline_rows"].as_array().is_some_and(|rows| {
+            rows.iter().any(|row| row == "README.txt")
+                && rows
+                    .iter()
+                    .all(|row| row.is_string() && row != "Agenda.txt")
+        })
+    {
+        return Err("Add capture lost the visible, unedited archive outline".into());
+    }
+    let review = &value["add_review"];
+    if scene == "48-add-review" {
+        if review["question"] != "Add and Replace"
+            || review["actions"] != json!(["Stage Changes"])
+            || !review["detail"].as_str().is_some_and(|detail| {
+                detail.contains("Archive root") && detail.contains("1 added, 0 replaced")
+            })
+            || !["detail", "details"].iter().any(|key| {
+                review[*key]
+                    .as_str()
+                    .is_some_and(|text| text.contains("Add · Agenda.txt"))
+            })
+        {
+            return Err("native Add review lacks the previewed archive scope and input".into());
+        }
+    } else if !review.is_null()
+        || (scene == "49-add-cancelled"
+            && value["workspace_status"] != "Your staged changes are unchanged.")
+    {
+        return Err("the Add capture retained the review or missed the Cancel result".into());
     }
     Ok(())
 }
@@ -1982,6 +2074,7 @@ fn capture_mac_window(
     scene: &str,
     pid: u32,
     window_id: Option<u32>,
+    sheet_in_region: Option<u32>,
 ) -> Value {
     let binary = match helper {
         Ok(binary) => binary,
@@ -1994,13 +2087,16 @@ fn capture_mac_window(
     if let Some(window_id) = window_id {
         command.arg(window_id.to_string());
         // Sheets are smaller than an ordinary window and attach to it.
-        if matches!(
+        if let Some(sheet) = sheet_in_region {
+            command.arg("--with-sheet").arg(sheet.to_string());
+        } else if matches!(
             scene,
             "04-open-panel"
                 | "06-discard-prompt"
                 | "42-dark-discard-prompt"
                 | "45-open-failure-alert"
                 | "46-test-damaged-alert"
+                | "48-add-review"
                 | "07-save-panel"
                 | "14-listing-save-panel"
                 | "26-filename-conversion-save-panel"
@@ -2243,6 +2339,33 @@ fn write_json(path: &Path, value: &Value) -> Result<()> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn add_review_requires_the_original_outline_and_the_native_cancel_result() {
+        let mut outline = json!({
+            "archive_open": true,
+            "archive_name": "workspace-demo.zip",
+            "snapshot_id": "fixture",
+            "outline_rows": ["Documents/", "README.txt"],
+        });
+        assert!(validate_add_state(&outline, "47-before-add").is_ok());
+        assert!(validate_add_state(&outline, "49-add-cancelled").is_err());
+
+        outline["workspace_status"] = json!("Your staged changes are unchanged.");
+        assert!(validate_add_state(&outline, "49-add-cancelled").is_ok());
+
+        outline["add_review"] = json!({
+            "question": "Add and Replace",
+            "detail": "Archive folder · Archive root\n1 added, 0 replaced",
+            "details": "Add · Agenda.txt",
+            "actions": ["Stage Changes"],
+        });
+        assert!(validate_add_state(&outline, "48-add-review").is_ok());
+        assert!(validate_add_state(&outline, "49-add-cancelled").is_err());
+
+        outline["outline_rows"] = json!(["Agenda.txt"]);
+        assert!(validate_add_state(&outline, "48-add-review").is_err());
+    }
 
     #[test]
     fn the_open_with_submenu_is_the_desktops_list_with_the_keyboard_on_top() {

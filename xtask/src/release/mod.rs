@@ -600,6 +600,7 @@ fn validate_smoke_output(index: usize, stdout: &[u8]) -> Result<()> {
                 "filename-profile",
                 "convert-filenames",
                 "create",
+                "portable-cleanup",
             ];
             let planned = ["convert"];
             let mut names = BTreeSet::new();
