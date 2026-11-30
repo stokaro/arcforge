@@ -22,6 +22,30 @@ def entry(name: str, method: int = ZIP_DEFLATED) -> ZipInfo:
     return info
 
 
+def clear_dos_time(path: Path, name: str) -> None:
+    """Keep the original extended timestamp and clear only the DOS fields."""
+    with ZipFile(path) as archive:
+        local = archive.getinfo(name).header_offset
+        central = archive.start_dir
+    with path.open("r+b") as output:
+        output.seek(local)
+        if output.read(4) != b"PK\x03\x04":
+            raise ValueError("the UTC specimen must have a local ZIP header")
+        output.seek(local + 10)
+        output.write(bytes(4))
+        while True:
+            output.seek(central)
+            header = output.read(46)
+            if header[:4] != b"PK\x01\x02":
+                raise ValueError("the UTC specimen must have a central ZIP header")
+            name_len, extra_len, comment_len = struct.unpack_from("<HHH", header, 28)
+            if output.read(name_len) == name.encode("ascii"):
+                output.seek(central + 12)
+                output.write(bytes(4))
+                return
+            central += 46 + name_len + extra_len + comment_len
+
+
 def color_study_png() -> bytes:
     """Original RGB test artwork; no reference-application assets or libraries."""
     width, height = 960, 640
@@ -59,6 +83,7 @@ def main() -> None:
     parser.add_argument("output", type=Path)
     parser.add_argument("--large-mib", type=int, default=0, choices=range(0, 513), metavar="0..512")
     parser.add_argument("--images", action="store_true", help="include original PNG preview artwork")
+    parser.add_argument("--utc-only", action="store_true", help="give README.txt an exact pre-DOS UTC modification time")
     args = parser.parse_args()
     contents = [
         ("Documents/", b""),
@@ -83,13 +108,18 @@ def main() -> None:
     with ZipFile(args.output, "x") as archive:
         archive.comment = b"ArcForge native interface fixture, original MIT content"
         for name, data in contents:
-            archive.writestr(entry(name), data)
+            info = entry(name)
+            if args.utc_only and name == "README.txt":
+                info.extra = struct.pack("<HHBI", 0x5455, 5, 1, 1000)
+            archive.writestr(info, data)
         if args.large_mib:
             # Stream repeated original bytes; no large in-memory allocation.
             chunk = bytes(range(256)) * 4096
             with archive.open(entry("Data/large-progress.bin"), "w") as output:
                 for _ in range(args.large_mib):
                     output.write(chunk)
+    if args.utc_only:
+        clear_dos_time(args.output, "README.txt")
     data = args.output.read_bytes()
     print(f"{args.output}: {len(data)} ZIP bytes; sha256 {sha256(data).hexdigest()}")
 

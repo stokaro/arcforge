@@ -139,3 +139,5 @@ chrome capture, and the distinction between native client pixels and a full OS w
 and fails when the text's cap height or crispness differs; it needs the same
 display session, plus Swift on macOS and GTK 4 with PyGObject on Linux. See
 [the type comparison](native-captures.md#type-comparison-with-the-native-list).
+The same specimen checks that the full UTC modification label fits inside the
+Modified cell. The captured report includes the text and clipping bounds in pixels.

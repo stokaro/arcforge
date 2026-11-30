@@ -85,7 +85,8 @@ fn capture(root: &Path, output: &Output, evidence: &mut Value) -> Result<()> {
     generate
         .current_dir(root)
         .arg(root.join("scripts/generate_ui_fixture.py"))
-        .arg(&fixture);
+        .arg(&fixture)
+        .arg("--utc-only");
     crate::run(&mut generate)?;
     evidence["fixture"] = json!({
         "file": "type-demo.zip",
@@ -258,6 +259,7 @@ fn capture_run(
     let mut appearances = serde_json::Map::new();
     for appearance in APPEARANCES {
         let app = read_json(&app_directory.join(format!("arcforge-{appearance}.json")))?;
+        verify_utc_cell(&app)?;
         let app_png = app_directory.join(format!("arcforge-{appearance}.png"));
         let native_png = directory.join(format!("native-{appearance}.png"));
         let native = reference.capture(
@@ -315,6 +317,27 @@ fn capture_run(
         })),
         "appearances": appearances,
     }))
+}
+
+fn verify_utc_cell(report: &Value) -> Result<()> {
+    let modified = &report["readme_modified"];
+    if modified["text"] != "1970-01-01 00:16:40 UTC" {
+        return Err("ArcForge did not render the type fixture's exact UTC date".into());
+    }
+    let bounds = |key| -> Result<[f64; 4]> {
+        let value = &modified[key];
+        let rect: [f64; 4] = serde_json::from_value(value.clone())?;
+        if rect[0] >= rect[2] || rect[1] >= rect[3] {
+            return Err(format!("invalid Modified cell bounds for {key}").into());
+        }
+        Ok(rect)
+    };
+    let [left, top, right, bottom] = bounds("text_bounds_px")?;
+    let [clip_left, clip_top, clip_right, clip_bottom] = bounds("clip_bounds_px")?;
+    if clip_left > left || clip_top > top || right > clip_right || bottom > clip_bottom {
+        return Err("the Modified column clipped the UTC label".into());
+    }
+    Ok(())
 }
 
 /// The Pango description of ArcForge's body font, so GTK draws the same
@@ -589,6 +612,30 @@ fn compose(path: &Path, parts: [(&Raster, &Glyph); 2]) -> Result<()> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn the_utc_specimen_requires_the_exact_label_inside_the_modified_clip() {
+        let mut frame = json!({"readme_modified": {
+            "text": "1970-01-01 00:16:40 UTC",
+            "text_bounds_px": [430, 80, 590, 96],
+            "clip_bounds_px": [425, 76, 604, 100],
+        }});
+        verify_utc_cell(&frame).unwrap();
+        frame["readme_modified"]["clip_bounds_px"][2] = json!(578);
+        assert!(
+            verify_utc_cell(&frame)
+                .unwrap_err()
+                .to_string()
+                .contains("clipped")
+        );
+        frame["readme_modified"]["text"] = json!("1970-01-01 00:16:40");
+        assert!(
+            verify_utc_cell(&frame)
+                .unwrap_err()
+                .to_string()
+                .contains("exact UTC")
+        );
+    }
 
     /// A light image with a "D"-like glyph: a stem and a closed bowl, `cap`
     /// rows tall from row 10, and an "o" after a gap. `soft` spreads every
