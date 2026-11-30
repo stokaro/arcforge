@@ -36,9 +36,17 @@ fn capture_checked(
     let title = validate_request(observed, scene, app_pid)?;
     let alert = super::alert_scene(scene);
     let wait_for_expiry = scene == "50-save-review";
+    let open_agenda = scene == "52-add-picker";
+    let stage_changes = scene == "53-add-picked-review";
     let buttons = alert_buttons(observed);
-    let kind = if alert { "message-box" } else { "save-panel" };
-    let role = if alert { "alert" } else { "save-panel" };
+    let role = if alert {
+        "alert"
+    } else if open_agenda {
+        "open-panel"
+    } else {
+        "save-panel"
+    };
+    let kind = if alert { "message-box" } else { role };
     let stem = format!("{scene}-native-window");
     let png = directory.join(format!("{stem}.png"));
     let helper = if cfg!(windows) {
@@ -86,6 +94,11 @@ fn capture_checked(
             "--wait-for-expiry"
         });
     }
+    if open_agenda {
+        command.arg("-OpenAgenda");
+    } else if stage_changes {
+        command.arg("-StageChanges");
+    }
     command.current_dir(root);
     logged_command(&mut command, directory, &stem, Duration::from_secs(35))?;
     let mut report = read_json(&directory.join(format!("{stem}.stdout.log")))?;
@@ -110,6 +123,13 @@ fn capture_checked(
         if cfg!(windows) && !windows_expiry_owner_ready(&report) {
             return Err("Windows did not observe the native archive owner recover".into());
         }
+    }
+    if (open_agenda
+        && (report["selected_fixture"] != "Agenda.txt"
+            || report["cancellation"]["method"] != "IFileOpenDialog Open"))
+        || (stage_changes && report["cancellation"]["method"] != "TaskDialog Stage Changes")
+    {
+        return Err("the observer did not invoke the expected native Add control".into());
     }
     report["png"] = json!(format!("{stem}.png"));
     report["sha256"] = json!(file_sha256(&png)?);
@@ -144,7 +164,7 @@ fn validate_request<'a>(value: &'a Value, scene: &str, app_pid: u32) -> Result<&
     if !(alert
         || matches!(
             scene,
-            "14-listing-save-panel" | "26-filename-conversion-save-panel"
+            "14-listing-save-panel" | "26-filename-conversion-save-panel" | "52-add-picker"
         ))
         || value["theme"] != super::expected_theme(scene)
         || !matches!(std::env::consts::OS, "windows" | "linux")
@@ -167,6 +187,11 @@ fn validate_request<'a>(value: &'a Value, scene: &str, app_pid: u32) -> Result<&
     }
     if alert {
         super::validate_alert_state(value, scene)?;
+    } else if scene == "52-add-picker" {
+        if !cfg!(windows) || title != Some("Add Files") {
+            return Err("the archive did not request the Windows Add Files picker".into());
+        }
+        super::validate_add_state(value, scene)?;
     } else if scene == "26-filename-conversion-save-panel" {
         validate_filename_workflow(value, scene)?;
     } else {
@@ -239,7 +264,7 @@ fn validate_report(
         || value["os"] != os
         || value["capture_kind"] != "native-window"
         || value["native_window_chrome"] != true
-        || !matches!(role, "save-panel" | "alert")
+        || !matches!(role, "save-panel" | "open-panel" | "alert")
         || value["window_role"] != role
         || value["ownership_verified"] != true
         || value["app_process_id"].as_u64() != Some(u64::from(app_pid))
@@ -268,6 +293,7 @@ fn validate_report(
             if process == Some(u64::from(app_pid))
                 && value["window_class"] == "#32770"
                 && value["native_controls_verified"] == true
+                && (role != "open-panel" || value["dialog_backend"] == "IFileOpenDialog")
                 && (role != "alert"
                     || (value["dialog_backend"] == "TaskDialogIndirect"
                         && value["button_labels"] == json!(buttons)

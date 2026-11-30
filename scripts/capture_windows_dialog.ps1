@@ -20,10 +20,12 @@ param(
     [uint32]$AppProcessId = 0,
     [string]$Title = '',
     [string]$Output = '',
-    [ValidateSet('save-panel', 'message-box')]
+    [ValidateSet('save-panel', 'open-panel', 'message-box')]
     [string]$Kind = 'save-panel',
     [string]$Buttons = "Save|Don't Save|Cancel",
-    [switch]$WaitForExpiry
+    [switch]$WaitForExpiry,
+    [switch]$OpenAgenda,
+    [switch]$StageChanges
 )
 
 $ErrorActionPreference = 'Stop'
@@ -44,6 +46,19 @@ try {
         throw 'Output must be an absolute PNG path.'
     }
     $CapturePath = [IO.Path]::GetFullPath($Output)
+    if ([bool]$OpenAgenda -ne ($Kind -eq 'open-panel') -or
+        ($OpenAgenda -and $Title -cne 'Add Files') -or
+        ($StageChanges -and ($Kind -ne 'message-box' -or $WaitForExpiry -or $Buttons -cne 'Stage Changes|Cancel'))) {
+        throw 'The native Add actions require their exact picker or review request.'
+    }
+    $AgendaPath = ''
+    if ($OpenAgenda) {
+        $AgendaPath = [IO.Path]::Combine([IO.Path]::GetDirectoryName($CapturePath), 'Agenda.txt')
+        if (-not [IO.File]::Exists($AgendaPath) -or
+            (([IO.File]::GetAttributes($AgendaPath)) -band [IO.FileAttributes]::ReparsePoint)) {
+            throw 'The capture requires its own ordinary Agenda.txt fixture.'
+        }
+    }
     $AlertLabels = [string[]]$Buttons.Split('|')
     if ($AlertLabels.Count -lt 1 -or $AlertLabels.Count -gt 8 -or $AlertLabels[-1] -cnotin @('Cancel', 'OK') -or
         @($AlertLabels | Where-Object { $_.Length -eq 0 -or $_.Length -gt 64 -or $_ -match '\p{Cc}' }).Count -ne 0) {
@@ -117,7 +132,7 @@ namespace ArcForge.Capture
         public string[] ControlClasses;
         public bool ScreenCopy;
         public string ScreenCaptureUnavailableReason;
-        public string DialogBackend, Cancellation;
+        public string DialogBackend, Cancellation, SelectedFixture;
         public bool OwnerDisabledDuringReview, OwnerEnabledAfterClose, OwnerForegroundAfterClose;
         public bool DialogWasForeground, ForeignForegroundUnchanged;
         public string[] ButtonLabels;
@@ -149,7 +164,7 @@ namespace ArcForge.Capture
 
         private sealed class Dialog
         {
-            public IntPtr Window, Owner, CancelButton;
+            public IntPtr Window, Owner, AcceptButton, CancelButton;
             public uint ProcessId, OwnerProcessId, ThreadId;
             public string[] ControlClasses;
             public bool TaskDialog;
@@ -323,7 +338,7 @@ namespace ArcForge.Capture
 
             var classes = new HashSet<string>(StringComparer.Ordinal);
             var cancelButtons = new List<IntPtr>();
-            bool saveButton = false;
+            var acceptButtons = new List<IntPtr>();
             bool foreignControl = false;
             int childCount = 0;
             EnumChildWindows(window, delegate(IntPtr child, IntPtr ignored) {
@@ -339,7 +354,7 @@ namespace ArcForge.Capture
                     GetAncestor(child, 2) == window)
                 {
                     int id = GetDlgCtrlID(child);
-                    if (id == 1) saveButton = true;
+                    if (id == 1) acceptButtons.Add(child);
                     if (id == 2 && IsWindowEnabled(child)) cancelButtons.Add(child);
                 }
                 return true;
@@ -365,12 +380,13 @@ namespace ArcForge.Capture
             }
             else if (!classes.Contains("DirectUIHWND") ||
                 !(classes.Contains("DUIViewWndClassName") || classes.Contains("SHELLDLL_DefView")) ||
-                !classes.Contains("Edit") || !saveButton || cancelButtons.Count != 1)
+                !classes.Contains("Edit") || acceptButtons.Count != 1 || cancelButtons.Count != 1)
                 throw new InvalidOperationException("Common Item Dialog controls are not ready or verified: " + String.Join(",", classes));
             var sortedClasses = new List<string>(classes);
             sortedClasses.Sort(StringComparer.Ordinal);
             return new Dialog {
                 Window = window, Owner = owner, CancelButton = cancelButtons[0],
+                AcceptButton = alert ? IntPtr.Zero : acceptButtons[0],
                 ProcessId = processId, OwnerProcessId = WindowProcess(owner),
                 ThreadId = threadId, ControlClasses = sortedClasses.ToArray(),
                 TaskDialog = taskDialog, ButtonLabels = buttonLabels, ButtonIds = buttonIds,
@@ -527,12 +543,52 @@ namespace ArcForge.Capture
         {
             Dialog current = Inspect(expected.Window, appProcessId, title, alert);
             if (current.Owner != expected.Owner || current.CancelButton != expected.CancelButton ||
+                current.AcceptButton != expected.AcceptButton ||
                 current.ThreadId != expected.ThreadId || current.ProcessId != expected.ProcessId)
                 throw new InvalidOperationException("Native dialog handles or ownership changed during capture.");
         }
 
+        private static void SetOpenFileName(Dialog dialog, string path)
+        {
+            if (dialog.AcceptButton == IntPtr.Zero)
+                throw new InvalidOperationException("The owned picker has no native accept button.");
+            var accept = AutomationElement.FromHandle(dialog.AcceptButton).Current;
+            if (accept.ControlType != ControlType.Button || accept.ProcessId != dialog.ProcessId ||
+                accept.IsOffscreen || !String.Equals(accept.Name.Replace("&", ""), "Open", StringComparison.Ordinal))
+                throw new InvalidOperationException("The native picker does not expose its Open button.");
+
+            var fileNameFields = new List<ValuePattern>();
+            var availableFields = new List<string>();
+            var root = AutomationElement.FromHandle(dialog.Window);
+            var editFields = root.FindAll(TreeScope.Descendants,
+                new PropertyCondition(AutomationElement.ControlTypeProperty, ControlType.Edit));
+            foreach (AutomationElement field in editFields)
+            {
+                var info = field.Current;
+                if (info.ProcessId != dialog.ProcessId || !info.IsEnabled || info.IsOffscreen)
+                    continue;
+                var parent = TreeWalker.RawViewWalker.GetParent(field);
+                availableFields.Add(info.AutomationId + "|" + info.Name);
+                bool fileName = info.AutomationId == "1148" || info.Name == "File name:" ||
+                    info.Name == "File name" || (parent != null && parent.Current.AutomationId == "1148");
+                object value;
+                if (fileName && field.TryGetCurrentPattern(ValuePattern.Pattern, out value))
+                {
+                    var pattern = (ValuePattern)value;
+                    if (!pattern.Current.IsReadOnly) fileNameFields.Add(pattern);
+                }
+            }
+            if (fileNameFields.Count != 1)
+                throw new InvalidOperationException("The owned picker does not have a unique writable File name field: " +
+                    String.Join(", ", availableFields));
+            var fileNameField = fileNameFields[0];
+            fileNameField.SetValue(path);
+            if (!String.Equals(fileNameField.Current.Value, path, StringComparison.Ordinal))
+                throw new InvalidOperationException("The native File name field did not retain the fixture path.");
+        }
+
         public static DialogCaptureResult Capture(uint appProcessId, string title, string output, bool alert,
-            string[] alertLabels, bool waitForExpiry)
+            string[] alertLabels, bool waitForExpiry, string agendaPath, bool stageChanges)
         {
             if (waitForExpiry && !alert)
                 throw new ArgumentException("Expiry observation requires a native alert.");
@@ -628,13 +684,27 @@ namespace ArcForge.Capture
                     // TaskDialog buttons use the documented TDM_CLICK_BUTTON.
                     // Other dialogs use WM_COMMAND/IDCANCEL.
                     // Neither sends global input or targets another window.
+                    string completion = "observed application dismissal";
                     if (!waitForExpiry)
                     {
-                        Console.Error.WriteLine("Native capture stage: native Cancel request");
-                        uint cancelMessage = dialog.TaskDialog ? 0x0400u + 102u : 0x0111u;
-                        if (!PostMessageW(dialog.Window, cancelMessage, new UIntPtr(2u),
-                            dialog.TaskDialog ? IntPtr.Zero : dialog.CancelButton))
-                            throw new Win32Exception(Marshal.GetLastWin32Error(), "Could not request native dialog cancellation.");
+                        bool openAgenda = !String.IsNullOrEmpty(agendaPath);
+                        uint message = dialog.TaskDialog ? 0x0400u + 102u : 0x0111u;
+                        uint buttonId = stageChanges ? 100u : openAgenda ? 1u : 2u;
+                        IntPtr nativeButton = dialog.TaskDialog ? IntPtr.Zero :
+                            openAgenda ? dialog.AcceptButton : dialog.CancelButton;
+                        if (openAgenda)
+                        {
+                            SetOpenFileName(dialog, agendaPath);
+                            Revalidate(dialog, appProcessId, title, alert);
+                            if (!IsWindowEnabled(dialog.AcceptButton))
+                                throw new InvalidOperationException("Open is unavailable after entering the fixture path.");
+                        }
+                        completion = stageChanges ? "TaskDialog Stage Changes" : openAgenda ? "IFileOpenDialog Open" :
+                            dialog.TaskDialog ? "TDM_CLICK_BUTTON (verified Cancel button 2)" :
+                            "WM_COMMAND/IDCANCEL (verified native Cancel button)";
+                        Console.Error.WriteLine("Native capture stage: " + completion);
+                        if (!PostMessageW(dialog.Window, message, new UIntPtr(buttonId), nativeButton))
+                            throw new Win32Exception(Marshal.GetLastWin32Error(), "Could not invoke the verified native dialog control.");
                     }
                     var closing = Stopwatch.StartNew();
                     int waitMilliseconds = waitForExpiry ? 22000 : 5000;
@@ -682,7 +752,9 @@ namespace ArcForge.Capture
                         Width = bounds.Width, Height = bounds.Height, Dpi = dpi,
                         ControlClasses = dialog.ControlClasses, ScreenCopy = screenCopy,
                         ScreenCaptureUnavailableReason = screenCaptureUnavailableReason,
-                        DialogBackend = dialog.TaskDialog ? "TaskDialogIndirect" : "IFileSaveDialog",
+                        DialogBackend = dialog.TaskDialog ? "TaskDialogIndirect" :
+                            !String.IsNullOrEmpty(agendaPath) ? "IFileOpenDialog" : "IFileSaveDialog",
+                        SelectedFixture = String.IsNullOrEmpty(agendaPath) ? null : Path.GetFileName(agendaPath),
                         ButtonLabels = dialog.ButtonLabels, ButtonIds = dialog.ButtonIds,
                         ButtonAutomationIds = dialog.ButtonAutomationIds,
                         OwnerDisabledDuringReview = ownerDisabled,
@@ -690,8 +762,7 @@ namespace ArcForge.Capture
                         OwnerForegroundAfterClose = ownerForeground,
                         DialogWasForeground = dialogWasForeground,
                         ForeignForegroundUnchanged = foreignForegroundUnchanged,
-                        Cancellation = waitForExpiry ? "observed application dismissal" :
-                            dialog.TaskDialog ? "TDM_CLICK_BUTTON (verified Cancel button 2)" : "WM_COMMAND/IDCANCEL (verified native Cancel button)"
+                        Cancellation = completion
                     };
                 }
             }
@@ -703,7 +774,7 @@ namespace ArcForge.Capture
     [Console]::Error.WriteLine('Native capture stage: compiling helper')
     Add-Type -TypeDefinition $CaptureSource -ReferencedAssemblies $CompilationReferences
     [Console]::Error.WriteLine('Native capture stage: helper compiled')
-    $Captured = [ArcForge.Capture.WindowsNativeDialog]::Capture($AppProcessId, $Title, $CapturePath, $Kind -eq 'message-box', $AlertLabels, [bool]$WaitForExpiry)
+    $Captured = [ArcForge.Capture.WindowsNativeDialog]::Capture($AppProcessId, $Title, $CapturePath, $Kind -eq 'message-box', $AlertLabels, [bool]$WaitForExpiry, $AgendaPath, [bool]$StageChanges)
     $Evidence = [ordered]@{
         status = 'captured'
         os = 'windows'
@@ -718,7 +789,8 @@ namespace ArcForge.Capture
         print_window_flags = if ($Captured.ScreenCopy) { $null } else { 0 }
         native_window_chrome = $true
         native_controls_verified = $true
-        window_role = if ($Kind -eq 'message-box') { 'alert' } else { 'save-panel' }
+        window_role = if ($Kind -eq 'message-box') { 'alert' } else { $Kind }
+        selected_fixture = $Captured.SelectedFixture
         dialog_backend = $Captured.DialogBackend
         button_labels = $Captured.ButtonLabels
         button_ids = $Captured.ButtonIds

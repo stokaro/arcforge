@@ -99,6 +99,9 @@ pub enum Scene {
     AddCancelled,
     SaveReview,
     SaveReviewExpired,
+    AddPicker,
+    AddPickedReview,
+    AddStaged,
     #[cfg(target_os = "macos")]
     OpenPanel,
 }
@@ -157,6 +160,12 @@ impl Scene {
         Self::AddCancelled,
         Self::SaveReview,
         Self::SaveReviewExpired,
+        #[cfg(windows)]
+        Self::AddPicker,
+        #[cfg(windows)]
+        Self::AddPickedReview,
+        #[cfg(windows)]
+        Self::AddStaged,
         #[cfg(target_os = "macos")]
         Self::OpenPanel,
     ];
@@ -215,6 +224,9 @@ impl Scene {
             Self::AddCancelled => "49-add-cancelled",
             Self::SaveReview => "50-save-review",
             Self::SaveReviewExpired => "51-save-review-expired",
+            Self::AddPicker => "52-add-picker",
+            Self::AddPickedReview => "53-add-picked-review",
+            Self::AddStaged => "54-add-staged",
             #[cfg(target_os = "macos")]
             Self::OpenPanel => "04-open-panel",
         }
@@ -247,6 +259,7 @@ impl Scene {
                 | Self::OpenFailure
                 | Self::TestFailure
                 | Self::AddReview
+                | Self::AddPickedReview
                 | Self::SaveReview
         )
     }
@@ -262,6 +275,7 @@ impl Scene {
     pub fn is_panel(self) -> bool {
         match self {
             Self::ListingSavePanel | Self::FilenameConversionSavePanel => true,
+            Self::AddPicker => true,
             #[cfg(target_os = "macos")]
             Self::OpenPanel | Self::SavePanel => true,
             _ => false,
@@ -301,6 +315,7 @@ pub enum ReadyScene {
     OpenFailure(ReadyOpenFailure),
     TestFailure(ReadyTestFailure),
     Add(ReadyAdd),
+    AddPicker(ReadyAdd),
     SaveReview(ReadySaveReview),
     #[cfg(target_os = "macos")]
     OpenPanelRequested,
@@ -313,6 +328,7 @@ pub struct ReadyAdd {
     pub rows: Vec<String>,
     pub alert: Option<ReadyInputAlert>,
     pub status: String,
+    pub staged: bool,
 }
 
 #[derive(Clone, Debug, Eq, PartialEq)]
@@ -1100,6 +1116,9 @@ impl ArchiveWorkspace {
             Scene::SaveReview | Scene::SaveReviewExpired => {
                 return self.prepare_save_review_capture(scene, context, saved_copy);
             }
+            Scene::AddPicker | Scene::AddPickedReview | Scene::AddStaged => {
+                return self.prepare_add_picker_capture(scene, context, saved_copy);
+            }
             _ => {}
         }
         // The open-failure alert closes before the next scene starts.
@@ -1414,7 +1433,110 @@ impl ArchiveWorkspace {
             rows,
             alert,
             status: self.status.clone(),
+            staged: false,
         })))
+    }
+
+    fn prepare_add_picker_capture(
+        &mut self,
+        scene: Scene,
+        context: &egui::Context,
+        saved_copy: &Path,
+    ) -> Result<Option<ReadyScene>, String> {
+        if self.current.is_some() || (scene == Scene::AddStaged && self.add_review.is_some()) {
+            return Ok(None);
+        }
+        let document = self
+            .document
+            .as_ref()
+            .ok_or("Add picker lost the open ZIP")?;
+        if document.snapshot.path() != saved_copy.with_file_name(DEMO_FIXTURE)
+            || self.view_mode != ViewMode::Outline
+            || self.folder.is_some()
+        {
+            return Err("Add picker did not retain the original ZIP root".into());
+        }
+        if scene == Scene::AddPicker && document.renamed_count == 1 && document.staged.is_empty() {
+            // The preceding expiration scene proves the rename is still
+            // staged. Restore the original outline for this separate flow.
+            self.edit(super::edits::EditAction::Undo, context);
+            return Ok(None);
+        }
+        if let Some(error) = &self.error {
+            return Err(format!("native Add picker or review failed: {error}"));
+        }
+        let staged = scene == Scene::AddStaged;
+        if document.edits.is_dirty() != staged
+            || (staged
+                && (document.staged.len() != 1
+                    || document.staged[0].name.display != ADD_INPUT
+                    || !document
+                        .edits
+                        .files()
+                        .added
+                        .get(ADD_INPUT)
+                        .is_some_and(|input| input.source == saved_copy.with_file_name(ADD_INPUT))))
+        {
+            return Err("native Add capture did not reach the expected staged state".into());
+        }
+        let rows: Vec<_> = self
+            .capture_rows
+            .iter()
+            .map(|(path, _)| path.clone())
+            .collect();
+        if !rows.iter().any(|path| path == "README.txt")
+            || rows.iter().any(|path| path == ADD_INPUT) != staged
+        {
+            return Ok(None);
+        }
+        let mut alert = None;
+        match scene {
+            Scene::AddPicker => {
+                if !self.native_picker_pending() {
+                    self.dispatch_command(
+                        WorkspaceCommand::AddFiles(arcforge_core::archive::UpdateMode::AddReplace),
+                        context,
+                    );
+                    return Ok(None);
+                }
+                if !self.native_picker.as_ref().is_some_and(|picker| {
+                    matches!(&picker.purpose, NativePickerPurpose::Add(target)
+                        if !target.folder_picker && target.destination.is_empty())
+                }) {
+                    return Ok(None);
+                }
+            }
+            Scene::AddPickedReview => {
+                if self.native_picker_pending() {
+                    return Ok(None);
+                }
+                let review = self
+                    .capture_add_alert()
+                    .ok_or("the native Add picker returned no review")?;
+                if !self.add_confirmation_open() {
+                    return Ok(None);
+                }
+                alert = Some(review.into());
+            }
+            Scene::AddStaged => {
+                if !self.toolbar_state().can_save {
+                    return Err("native Stage Changes left Save unavailable".into());
+                }
+            }
+            _ => unreachable!("only the Add picker scenes use this capture"),
+        }
+        let state = ReadyAdd {
+            snapshot_id: document.snapshot.id.clone(),
+            rows,
+            alert,
+            status: self.status.clone(),
+            staged,
+        };
+        Ok(Some(if scene == Scene::AddPicker {
+            ReadyScene::AddPicker(state)
+        } else {
+            ReadyScene::Add(state)
+        }))
     }
 
     fn prepare_save_review_capture(

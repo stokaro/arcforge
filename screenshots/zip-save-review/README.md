@@ -97,14 +97,19 @@ the production Glow renderer at 1280 × 800 and 1× scale in light appearance.
 
 ### Windows 11
 
-Windows x86-64 build 26100.33828 at 96 DPI and 1× scale. The window
-shown below is the production 1024 × 768 client area in light appearance,
-from the same clean merge snapshot as the macOS and Linux captures.
-[Native Windows x86-64 capture](https://github.com/stokaro/arcforge/actions/runs/46465749685/artifacts/15401825541)
+Windows x64 and ARM64 at 96 DPI and 1× scale in light appearance.
+The unaltered PNGs use source snapshot
+`0c44c7e19806a3a7ce4910a5dab78d55be06a497` at PR head
+`8e1329b261faa228816d190da570b80492002c96`. The workspace images show the
+production 1024 × 768 client area. The native TaskDialog images include
+dialog chrome. Both show each component of the synthetic destination.
+[Windows x64 capture](https://github.com/stokaro/arcforge/actions/runs/46470050411/artifacts/15403467277) · [Windows ARM64 capture](https://github.com/stokaro/arcforge/actions/runs/46470050411/artifacts/15402689939)
 
-The [expired review](x86_64-pc-windows-msvc/02-expired.png) restores focus
-with the original outline, staged Revised.txt, and the retry message visible.
-The observer records closure of the owned TaskDialog without issuing a
-button response. Both ZIP byte streams match their separate originals and
-the private stage is gone. The initial Windows capture showed a shortened
-destination in the open TaskDialog. [#264](https://github.com/stokaro/arcforge/issues/264)
+| Target | Open native review | After deadline |
+| --- | --- | --- |
+| Windows x64 | [407 × 314 TaskDialog](x86_64-pc-windows-msvc/01-save-as-review.png) via CopyFromScreen with readable destination, proposal, and buttons | [Archive client](x86_64-pc-windows-msvc/02-expired.png) with the staged row, idle inspector, and retry instruction. The native observer verified that the owner regained foreground focus. |
+| Windows ARM64 | [421 × 321 TaskDialog](aarch64-pc-windows-msvc/01-save-as-review.png) rendered from the verified native HWND by PrintWindow while another window held foreground | [Archive client](aarch64-pc-windows-msvc/02-expired.png) shows the same staged rename and retry instruction. Win32 confirmed that the owner became enabled while the same foreign window remained foreground. |
+
+In both cases the observer saw the exact dialog close without sending a
+button response. The private stage was removed, and the two ZIP byte
+streams match their separate originals. [#255](https://github.com/stokaro/arcforge/issues/255) · [#264](https://github.com/stokaro/arcforge/issues/264) · [#265](https://github.com/stokaro/arcforge/issues/265)

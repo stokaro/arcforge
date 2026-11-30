@@ -68,6 +68,12 @@ const SCENES: &[(&str, Option<&str>)] = &[
     ("49-add-cancelled", None),
     ("50-save-review", None),
     ("51-save-review-expired", None),
+    #[cfg(windows)]
+    ("52-add-picker", None),
+    #[cfg(windows)]
+    ("53-add-picked-review", None),
+    #[cfg(windows)]
+    ("54-add-staged", None),
     #[cfg(target_os = "macos")]
     ("04-open-panel", None),
 ];
@@ -84,6 +90,7 @@ pub(super) fn alert_scene(scene: &str) -> bool {
             | "46-test-damaged-alert"
             | "48-add-review"
             | "50-save-review"
+            | "53-add-picked-review"
     )
 }
 
@@ -537,6 +544,7 @@ fn capture(
                     | "07-save-panel"
                     | "14-listing-save-panel"
                     | "26-filename-conversion-save-panel"
+                    | "52-add-picker"
             ) {
                 let mut panel = if cfg!(target_os = "macos") {
                     let panel_id = validate_file_panel(&observed, scene)?;
@@ -566,11 +574,12 @@ fn capture(
                     evidence["scenes"] = json!(captured);
                     return Err(format!("the actual native {scene} could not be captured; inspect its native-window logs").into());
                 }
-                panel["window_role"] = json!(if *scene == "04-open-panel" {
-                    "open-panel"
-                } else {
-                    "save-panel"
-                });
+                panel["window_role"] =
+                    json!(if matches!(*scene, "04-open-panel" | "52-add-picker") {
+                        "open-panel"
+                    } else {
+                        "save-panel"
+                    });
                 recorded["native_window"] = panel;
             } else {
                 let png = clients.join(format!("{scene}.png"));
@@ -728,14 +737,36 @@ fn capture(
                     if cfg!(windows) {
                         let review =
                             &captured.last().ok_or("missing owned Save review")?["native_window"];
-                        recorded["focus_evidence"] =
-                            json!(if review["owner_foreground_after_close"] == true {
+                        recorded["focus_evidence"] = json!(
+                            if review["owner_foreground_after_close"] == true {
                                 "verified foreground archive window"
                             } else {
-                                "archive window enabled; another application remained foreground"
-                            });
+                                "archive window enabled while another application remained foreground"
+                            }
+                        );
                     }
                 }
+            }
+            if matches!(
+                *scene,
+                "52-add-picker" | "53-add-picked-review" | "54-add-staged"
+            ) {
+                let before = read_json(&clients.join("47-before-add.json"))?;
+                let original_outline: Vec<_> = observed["outline_rows"]
+                    .as_array()
+                    .ok_or("the native picker capture has no archive outline")?
+                    .iter()
+                    .filter(|row| *row != "Agenda.txt")
+                    .cloned()
+                    .collect();
+                if json!(original_outline) != before["outline_rows"]
+                    || observed["snapshot_id"] != before["snapshot_id"]
+                    || file_sha256(&fixture)? != fixture_hash
+                    || fs::read(directory.join("Agenda.txt"))? != b"Synthetic meeting agenda.\n"
+                {
+                    return Err("the native Add picker changed the original archive, outline, or disk input".into());
+                }
+                recorded["archive_and_input_bytes_unchanged"] = json!(true);
             }
             captured.push(recorded);
             // The application advances only after the exact scene's native
@@ -1193,6 +1224,8 @@ fn validate_scene(
         validate_add_state(value, scene)?;
     } else if scene == "51-save-review-expired" {
         validate_save_review(value, true)?;
+    } else if scene == "54-add-staged" {
+        validate_add_state(value, scene)?;
     } else if scene != "03-empty-window"
         || value["archive_open"] != false
         || value["native_picker_pending"] != false
@@ -1753,7 +1786,7 @@ pub(super) fn validate_alert_state(value: &Value, scene: &str) -> Result<()> {
     if scene == "46-test-damaged-alert" {
         return validate_test_failure_state(value);
     }
-    if scene == "48-add-review" {
+    if matches!(scene, "48-add-review" | "53-add-picked-review") {
         return validate_add_state(value, scene);
     }
     if scene == "50-save-review" {
@@ -1801,20 +1834,20 @@ fn validate_save_review(value: &Value, expired: bool) -> Result<()> {
 }
 
 fn validate_add_state(value: &Value, scene: &str) -> Result<()> {
+    let staged = scene == "54-add-staged";
     if value["archive_open"] != true
         || value["archive_name"] != "workspace-demo.zip"
         || value["snapshot_id"].as_str().is_none_or(str::is_empty)
         || !value["outline_rows"].as_array().is_some_and(|rows| {
             rows.iter().any(|row| row == "README.txt")
-                && rows
-                    .iter()
-                    .all(|row| row.is_string() && row != "Agenda.txt")
+                && rows.iter().all(Value::is_string)
+                && rows.iter().filter(|row| *row == "Agenda.txt").count() == usize::from(staged)
         })
     {
         return Err("Add capture lost the visible, unedited archive outline".into());
     }
     let review = &value["add_review"];
-    if scene == "48-add-review" {
+    if matches!(scene, "48-add-review" | "53-add-picked-review") {
         if review["question"] != "Add and Replace"
             || review["actions"] != json!(["Stage Changes"])
             || !review["detail"].as_str().is_some_and(|detail| {
@@ -1829,6 +1862,8 @@ fn validate_add_state(value: &Value, scene: &str) -> Result<()> {
             return Err("native Add review lacks the previewed archive scope and input".into());
         }
     } else if !review.is_null()
+        || (staged && value["disk_input_staged"] != true)
+        || (scene == "52-add-picker" && value["native_picker_pending"] != true)
         || (scene == "49-add-cancelled"
             && value["workspace_status"] != "Your staged changes are unchanged.")
     {
@@ -2456,6 +2491,27 @@ mod tests {
         assert!(validate_save_review(&scene, true).is_ok());
         scene["viewport"]["focused"] = json!(false);
         assert!(validate_save_review(&scene, true).is_err());
+    }
+
+    #[test]
+    fn a_native_picker_needs_a_live_request_and_staging_needs_the_new_row() {
+        let mut outline = json!({
+            "archive_open": true,
+            "archive_name": "workspace-demo.zip",
+            "snapshot_id": "fixture",
+            "outline_rows": ["Documents/", "README.txt"],
+            "native_picker_pending": true,
+        });
+        assert!(validate_add_state(&outline, "52-add-picker").is_ok());
+        outline["native_picker_pending"] = json!(false);
+        assert!(validate_add_state(&outline, "52-add-picker").is_err());
+        assert!(validate_add_state(&outline, "54-add-staged").is_err());
+        outline["outline_rows"] = json!(["Agenda.txt", "Documents/", "README.txt"]);
+        assert!(validate_add_state(&outline, "54-add-staged").is_err());
+        outline["disk_input_staged"] = json!(true);
+        assert!(validate_add_state(&outline, "54-add-staged").is_ok());
+        outline["outline_rows"] = json!(["Agenda.txt", "Agenda.txt", "README.txt"]);
+        assert!(validate_add_state(&outline, "54-add-staged").is_err());
     }
 
     #[test]
