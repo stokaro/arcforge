@@ -134,6 +134,31 @@ fn planned_operation_fails_without_success_output() {
 }
 
 #[test]
+fn planned_operation_returns_a_machine_error_when_requested() {
+    for command in ["create", "convert"] {
+        let output = cli(&[command, "does-not-exist.zip", "--json"]);
+        assert_eq!(output.status.code(), Some(3));
+        assert!(output.stdout.is_empty());
+        let error: serde_json::Value = serde_json::from_slice(&output.stderr).unwrap();
+        assert_eq!(error["kind"], "error");
+        assert_eq!(error["data"]["exit_code"], 3);
+        assert_eq!(error["data"]["error"]["kind"], "not_implemented");
+        assert_eq!(error["data"]["error"]["command"], command);
+        assert!(
+            error["data"]["error"]["message"]
+                .as_str()
+                .unwrap()
+                .contains("not implemented")
+        );
+    }
+
+    let literal = cli(&["create", "--", "--json"]);
+    assert_eq!(literal.status.code(), Some(3));
+    assert!(literal.stdout.is_empty());
+    assert!(String::from_utf8_lossy(&literal.stderr).starts_with("arcforge-cli:"));
+}
+
+#[test]
 fn invalid_usage_and_unknown_commands_have_distinct_failure_code() {
     for args in [
         vec!["unknown"],

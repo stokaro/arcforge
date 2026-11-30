@@ -45,6 +45,8 @@ cargo xtask package
 
 `doctor --json` reports compiled capabilities per format variant. `info ARCHIVE --json` reports the provider and operations for that archive. ZIP64 supports browsing and extraction. Classic ZIP also supports staged delete, rename, Save and Save As (`replace_archive` and `save_copy`). Creating new archives and adding or replacing entries remain in the M1 roadmap. [Provider architecture](docs/architecture.md#shared-operations) · [Filename encoding roadmap](https://github.com/stokaro/arcforge/issues/7)
 
+Scripts can use the headless CLI with native arguments and structured results. See the [automation examples and architecture decision](docs/automation.md).
+
 ## Workspace
 
 | Path | Responsibility |
