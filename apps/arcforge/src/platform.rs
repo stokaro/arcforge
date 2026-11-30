@@ -8,7 +8,15 @@ pub(crate) fn install_file_icons(
 ) {
     #[cfg(target_os = "macos")]
     workspace.set_file_type_icon_resolver(context, arcforge_platform_macos::file_type_icon);
-    #[cfg(not(target_os = "macos"))]
+    #[cfg(windows)]
+    workspace.set_file_type_icon_resolver(context, arcforge_platform_windows::file_type_icon);
+    #[cfg(target_os = "linux")]
+    if let Some(helper) = arcforge_ui_egui::gtk_alert::helper() {
+        workspace.set_file_type_icon_resolver(context, move |extension, pixels| {
+            arcforge_platform_linux::file_type_icon(&helper, extension, pixels)
+        });
+    }
+    #[cfg(not(any(target_os = "macos", windows, target_os = "linux")))]
     let _ = (workspace, context);
 }
 
@@ -795,8 +803,8 @@ pub(crate) fn native_options(
         .with_icon(eframe::egui::IconData::default())
         .with_decorations(true);
 
-    // AppKit owns the titlebar and toolbar. Keep egui's content below their
-    // layout rectangle instead of painting an imitation over native controls.
+    // AppKit owns the titlebar and toolbar. The outline and both sliding panes
+    // begin below their layout rectangle.
     #[cfg(target_os = "macos")]
     let viewport = viewport
         .with_fullsize_content_view(false)
@@ -809,4 +817,12 @@ pub(crate) fn native_options(
         viewport,
         ..Default::default()
     }
+}
+
+#[cfg(all(test, target_os = "macos"))]
+#[test]
+fn the_workspace_uses_the_content_area_below_the_native_toolbar() {
+    let viewport = native_options(None).viewport;
+    assert_eq!(viewport.fullsize_content_view, Some(false));
+    assert_eq!(viewport.titlebar_shown, Some(true));
 }

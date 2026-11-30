@@ -13,6 +13,8 @@
 //! X11 window ID, or a handle exported with xdg-foreign on Wayland.
 
 pub mod applications;
+#[cfg(target_os = "linux")]
+mod file_icons;
 #[cfg(any(target_os = "linux", target_os = "freebsd"))]
 mod portal;
 mod window;
@@ -20,6 +22,8 @@ mod window;
 pub use window::{WindowExport, export_window};
 
 pub use applications::{Application, Environment, applications_for};
+#[cfg(target_os = "linux")]
+pub use file_icons::file_type_icon;
 
 /// Open `file` with the application its desktop file describes, as GIO
 /// launches it: field codes, D-Bus activation and terminal applications

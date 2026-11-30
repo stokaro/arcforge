@@ -780,6 +780,15 @@ impl ArchiveWorkspace {
             .map(|(_, rect)| *rect)
     }
 
+    /// Bounds and source of a painted and fully visible icon after lookup.
+    /// False means the row used its fallback artwork.
+    pub fn capture_file_type_icon(&self, path: &str) -> Option<(egui::Rect, bool)> {
+        self.capture_icon_rows
+            .iter()
+            .find(|(row, _, _)| row == path)
+            .map(|(_, rect, native)| (*rect, *native))
+    }
+
     /// The rendered date and its clip on the type specimen's README row.
     pub fn capture_readme_modified(&self) -> Option<(&str, egui::Rect, egui::Rect)> {
         self.capture_readme_modified

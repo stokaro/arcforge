@@ -979,3 +979,5 @@ pub(super) fn choose_application(
         error => Err(format!("The chooser could not open ({error:#010x})")),
     }
 }
+mod file_icons;
+pub use file_icons::file_type_icon;

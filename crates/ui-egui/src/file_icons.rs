@@ -79,9 +79,7 @@ impl FileIcons {
     }
 
     pub(super) fn paint(&mut self, ui: &egui::Ui, rect: egui::Rect, name: Option<&str>) -> bool {
-        let pixels = (rect.width() * ui.ctx().pixels_per_point())
-            .round()
-            .clamp(8.0, 64.0) as u16;
+        let pixels = backing_size(rect.width(), ui.ctx().pixels_per_point());
         let Some(key) = Key::for_row(name, pixels) else {
             return false;
         };
@@ -95,6 +93,12 @@ impl FileIcons {
             egui::Color32::WHITE,
         );
         true
+    }
+
+    #[cfg(feature = "native-capture")]
+    pub(super) fn completed(&self, width: f32, scale: f32, name: Option<&str>) -> Option<bool> {
+        let key = Key::for_row(name, backing_size(width, scale))?;
+        self.textures.get(&key).map(Option::is_some)
     }
 
     fn request_texture(&mut self, key: Key) -> Option<egui::TextureId> {
@@ -144,6 +148,10 @@ impl FileIcons {
             self.textures.insert(key, texture);
         }
     }
+}
+
+fn backing_size(width: f32, scale: f32) -> u16 {
+    (width * scale).round().clamp(8.0, 64.0) as u16
 }
 
 #[cfg(test)]

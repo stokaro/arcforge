@@ -398,6 +398,8 @@ pub struct ArchiveWorkspace {
     #[cfg(feature = "native-capture")]
     capture_names: Vec<(String, egui::Rect)>,
     #[cfg(feature = "native-capture")]
+    capture_icon_rows: Vec<(String, egui::Rect, bool)>,
+    #[cfg(feature = "native-capture")]
     capture_readme_modified: Option<(String, egui::Rect, egui::Rect)>,
     /// The folder that showed drop feedback this frame.
     #[cfg(feature = "native-capture")]
@@ -578,6 +580,8 @@ impl ArchiveWorkspace {
             capture_rows: Vec::new(),
             #[cfg(feature = "native-capture")]
             capture_names: Vec::new(),
+            #[cfg(feature = "native-capture")]
+            capture_icon_rows: Vec::new(),
             #[cfg(feature = "native-capture")]
             capture_readme_modified: None,
             #[cfg(feature = "native-capture")]
@@ -4521,6 +4525,7 @@ impl ArchiveWorkspace {
             self.capture_entry_menu = None;
             self.capture_rows.clear();
             self.capture_names.clear();
+            self.capture_icon_rows.clear();
             self.capture_readme_modified = None;
             self.capture_drop_target = None;
             self.capture_drop_group.clear();
@@ -4644,7 +4649,14 @@ impl ArchiveWorkspace {
                                 let entry = row.entry.map(|entry| document.row_entry(entry));
                                 let icon_name = entry.filter(|entry| row.folder.is_none() && !entry.is_directory)
                                     .map(|entry| entry.name.display.as_str());
-                                paint_file_type_icon(&mut self.file_icons, ui, icon_rect, icon_name);
+                                let _native_icon = paint_file_type_icon(&mut self.file_icons, ui, icon_rect, icon_name);
+                                #[cfg(feature = "native-capture")]
+                                if ui.clip_rect().contains_rect(icon_rect) && self.file_icons.as_ref()
+                                    .and_then(|icons| icons.completed(icon_rect.width(), ui.ctx().pixels_per_point(), icon_name))
+                                    .is_some()
+                                {
+                                    self.capture_icon_rows.push((row_full_path(&document, row), icon_rect, _native_icon));
+                                }
                                 if let Some(mark) = &mark {
                                     // On a selected row the list's own background rings the
                                     // marker, so it stands apart from the selection.
@@ -6370,18 +6382,19 @@ fn paint_file_type_icon(
     ui: &egui::Ui,
     rect: egui::Rect,
     name: Option<&str>,
-) {
+) -> bool {
     if icons
         .as_mut()
         .is_some_and(|icons| icons.paint(ui, rect, name))
     {
-        return;
+        return true;
     }
     if let Some(name) = name {
         paint_archive_icon(ui.painter(), rect, is_image_name(name));
     } else {
         paint_folder_icon(ui.painter(), rect);
     }
+    false
 }
 
 fn paint_folder_icon(painter: &egui::Painter, rect: egui::Rect) {

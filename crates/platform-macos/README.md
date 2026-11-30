@@ -3,7 +3,8 @@
 This crate installs a real AppKit `NSToolbar`, `NSSearchToolbarItem`, and application
 `NSMenu` on the existing eframe window. AppKit draws and positions the real window
 controls, native toolbar materials, grouped controls, search field, menus and
-overflow. The renderer draws the archive workspace below that chrome. This is a
+overflow. The outline, Favorites and inspector start at the toolbar's lower edge.
+Pane animations stay inside the content area. This is a
 native shell adapter, not a claim that the remaining egui table and inspector are
 native AppKit controls or that the design review is complete.
 
