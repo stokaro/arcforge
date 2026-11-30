@@ -77,6 +77,8 @@ macOS-specific.
 | Scene | Actual selected entry | Required worker result |
 | --- | --- | --- |
 | `client/01-text-preview.png` | `Documents/Guide.txt` | Complete UTF-8 text preview with verified CRC32 |
+| `61-compact-toolbar-native-window.png` (macOS) | `Documents/Guide.txt` | The same AppKit window and archive at 900 points wide. The controller checks that the content spans the full width below the toolbar in this and the 1280-point text scene. |
+| `62-zoomed-workspace-native-window.png` (macOS) | `Documents/Guide.txt` | The 900-point window at 2x ArcForge UI zoom, with both panes still visible and the archive viewport at least 280 UI points wide (within one point for rounding). The controller restores the original zoom, window width, and pane widths before opening the row menu. |
 | `client/11-entry-context-menu.png` | `Documents/Guide.txt` | Secondary-button input opens the selected row's menu: drawn in the client image on Linux; on macOS and Windows the platform's own menu, captured as `11-entry-context-menu-native-menu.png` |
 | `client/12-rename-editor.png` | `Documents/Guide.txt` | The focused inline editor presents the original basename |
 | `client/13-staged-rename.png` | `Documents/Handbook.txt` | The renamed item retains its identity and the workspace reports one pending rename |
@@ -420,6 +422,10 @@ separately from a file chooser:
   by the control ID. A failed check lists every button UI Automation
   reported. The helper records labels, automation IDs and control IDs, and
   sends `TDM_CLICK_BUTTON` for the verified Cancel control (ID 2) only.
+  The Save expiry scene reads the buttons before drawing. After drawing it
+  checks the same HWND, owner and bounds through Win32, then observes the
+  dialog closing and its owner recovering. An expiring UI Automation server
+  can disconnect while those Win32 checks are still available.
   Standard Save dialogs retain their existing checks.
 - Linux requires an `arcforge-alert-gtk` process installed in the same
   directory as the launched ArcForge executable, whose `/proc` parent is that
@@ -540,7 +546,7 @@ screenshot's pixels. A helper draws the same name in the platform's list:
 
 | Platform | Reference list | Pixels |
 | --- | --- | --- |
-| macOS | `scripts/native_list_macos.swift`: `NSTableView`, 13 pt system font, 24 pt rows | `screencapture -l` of its window |
+| macOS | `scripts/native_list_macos.swift`: `NSTableView`, 13 pt system font, 24 pt rows | Window capture with existing authorization, or AppKit content-view render at the window's backing scale |
 | Windows | `scripts/native_list_windows.ps1`: `SysListView32` in report view with the Explorer theme (`DarkMode_Explorer` when dark), message font, focus cues hidden as Explorer hides them until the keyboard is used | `CopyFromScreen` of the list; `PrintWindow` with `PW_RENDERFULLCONTENT` when another process's window covers it, with that window's class recorded |
 | Linux | `scripts/native_list_gtk.py`: GTK 4 `ColumnView`, the widget GNOME Files uses, with ArcForge's face and pixel size | `XGetImage` of its window |
 

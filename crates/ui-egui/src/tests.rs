@@ -197,7 +197,7 @@ fn filename_surfaces_paint_opaque_theme_backgrounds() {
         });
         let expected = Palette::of(dark).content;
         let mut workspace = ArchiveWorkspace {
-            style_initialized: true,
+            style_retina: Some(false),
             filename_preferences_path: None,
             ..Default::default()
         };
@@ -3774,6 +3774,87 @@ fn painted_text_rect(
         .shapes
         .iter()
         .find_map(|shape| find(&shape.shape, expected).map(|rect| (rect, shape.clip_rect)))
+}
+
+#[test]
+fn archive_rows_stop_at_both_ends_of_trackpad_scrolling() {
+    let fixture = Fixture::new(b"unused.txt");
+    let names: Vec<_> = (0..100)
+        .map(|index| format!("row-{index:02}.txt"))
+        .collect();
+    let entries: Vec<_> = names
+        .iter()
+        .map(|name| (name.as_bytes(), b"x".as_slice()))
+        .collect();
+    fs::write(&fixture.path, stored_zip_entries(&entries)).unwrap();
+    let context = egui::Context::default();
+    configure_style(&context);
+    let mut workspace = opened_workspace(&fixture, &context);
+    let size = egui::vec2(1280.0, 800.0);
+    let initial = native_workspace_frame(&context, &mut workspace, size, 0, vec![]);
+    let (first, _) = painted_text_rect(&initial, &names[0]).expect("first row at the top");
+    let viewport = workspace.list_rect.expect("archive row viewport");
+    let wheel = |delta, source, phase| egui::Event::MouseWheel {
+        unit: egui::MouseWheelUnit::Point,
+        delta: egui::vec2(0.0, delta),
+        phase,
+        source,
+        modifiers: egui::Modifiers::NONE,
+    };
+    use egui::{MouseWheelSource as Source, TouchPhase as Phase};
+    let mut render =
+        |index, events| native_workspace_frame(&context, &mut workspace, size, index, events);
+    render(
+        1,
+        vec![
+            egui::Event::PointerMoved(viewport.center()),
+            wheel(0.0, Source::Trackpad, Phase::Start),
+            wheel(-10_000.0, Source::Trackpad, Phase::Move),
+        ],
+    );
+    let bottom = render(2, vec![]);
+    let (last, clip) = painted_text_rect(&bottom, &names[99]).expect("last row at the bottom");
+    assert!(
+        clip.contains_rect(last)
+            && (last.center().y - (viewport.bottom() - METRICS.list_row / 2.0)).abs() < 2.0,
+        "last row must stop at the viewport edge: {last:?}, {viewport:?}"
+    );
+    render(
+        3,
+        vec![
+            wheel(0.0, Source::Trackpad, Phase::End),
+            wheel(-250.0, Source::Momentum, Phase::Move),
+        ],
+    );
+    for index in 4..8 {
+        let frame = render(index, vec![]);
+        assert_eq!(
+            painted_text_rect(&frame, &names[99]).map(|(rect, _)| rect),
+            Some(last),
+            "continued momentum at the bottom must not move the last row"
+        );
+    }
+
+    render(
+        8,
+        vec![
+            wheel(0.0, Source::Trackpad, Phase::Start),
+            wheel(35.0, Source::Trackpad, Phase::Move),
+        ],
+    );
+    let reverse = render(9, vec![]);
+    assert!(
+        painted_text_rect(&reverse, &names[98]).is_some_and(|(rect, _)| rect.top() > last.top()),
+        "reversing the gesture must move the viewport immediately"
+    );
+
+    render(10, vec![wheel(10_000.0, Source::Trackpad, Phase::Move)]);
+    let top = render(11, vec![]);
+    assert_eq!(
+        painted_text_rect(&top, &names[0]).map(|(rect, _)| rect),
+        Some(first),
+        "scrolling past the other end must also stop at the first row"
+    );
 }
 
 #[test]

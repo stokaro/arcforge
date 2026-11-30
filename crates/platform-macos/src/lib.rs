@@ -1,15 +1,16 @@
 //! Native macOS presentation, independent of the archive model and renderer.
 //!
-//! Commands cross the boundary as owned Rust values. AppKit objects and callbacks
-//! stay on the main thread in the private implementation. See the crate README
-//! for the audited Objective-C boundary and ownership requirements.
+//! Commands cross the boundary as owned Rust values. AppKit windows and callbacks
+//! stay on the main thread. The file-type icon lookup uses an isolated bitmap
+//! context on its caller's worker thread. See the crate README for the audited
+//! Objective-C boundary and ownership requirements.
 
 #[cfg(target_os = "macos")]
 #[allow(unsafe_code)]
 mod macos;
 
 #[cfg(target_os = "macos")]
-pub use macos::{NativeShell, review_inputs};
+pub use macos::{NativeShell, file_type_icon, reduce_motion, review_inputs};
 
 /// A native document sheet for reviewing archive changes.
 #[cfg(target_os = "macos")]

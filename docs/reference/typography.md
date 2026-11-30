@@ -114,6 +114,17 @@ draws its list with ClearType, which egui cannot: egui anti-aliases in gray.
 The measurements after the choice are in the
 [screenshot evidence](../../screenshots/native-type-metrics/README.md#comparison-with-the-native-list).
 
+At a native macOS backing scale of 2x, both appearances use gamma 0.2.
+The workspace chooses the curve again when the window moves between display
+scales. ArcForge's UI zoom uses the curve for the window's native backing scale.
+On macOS 27.2.1, the native 2x comparison at `dc250ea` measured these values
+from the ArcForge client and the AppKit list's own content view.
+
+| Appearance | Cap height, ArcForge / AppKit (px) | Stem edge, ArcForge / AppKit (px) | Stem strength, ArcForge / AppKit |
+| --- | ---: | ---: | ---: |
+| Light | 18.00 / 18.80 | 0.00 / 0.00 | 1.00 / 1.00 |
+| Dark | 18.00 / 18.97 | 0.00 / 0.00 | 1.00 / 1.00 |
+
 `cargo xtask type-capture` compares the list text with an AppKit, Win32 or
 GTK 4 list on the same display and fails when the cap height, the width of a
 stem's edge or the stem's strength (weaker or heavier) differ beyond set tolerances, in the light
@@ -122,20 +133,15 @@ and dark appearances and, on Linux, at 1x and 2x. The method is in
 
 ## Native macOS titlebar
 
-`apps/arcforge/src/platform.rs` uses the pinned egui/eframe 0.37 viewport API:
-full-size content, transparent native titlebar, hidden duplicated native title,
-visible native titlebar buttons, and native decorations. egui-winit maps these
-settings to the corresponding winit macOS window attributes. The workspace
-reserves leading space for the real close/minimize/zoom buttons and owns only its
-content and explicit header drag area. Background dragging is disabled so that
+`apps/arcforge/src/platform.rs` uses the pinned egui/eframe 0.37 viewport API
+for a titled, decorated window. AppKit owns the titlebar, window buttons, and
+customizable `NSToolbar` (#211). The content view starts below the toolbar.
+Favorites and the inspector slide horizontally inside the content view while
 ordinary content gestures retain their own meaning.
 
-Windows and Linux retain their native window decorations. ArcForge does not draw
-macOS traffic lights on those platforms. Transparent titlebar integration alone
-does not implement AppKit Liquid Glass/vibrancy or every BetterZip window
-behavior; toolbar customization comes from the native `NSToolbar` (#211). A
-renderer capture establishes client pixels; native macOS window chrome still
-requires an actual full-window macOS capture.
+Windows and Linux use their own window decorations. The client-area frames
+measure workspace text and icons. Full-window native captures record the
+titlebar, toolbar, and top edge of the panes together.
 
 References:
 

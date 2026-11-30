@@ -3,7 +3,8 @@
 This crate installs a real AppKit `NSToolbar`, `NSSearchToolbarItem`, and application
 `NSMenu` on the existing eframe window. AppKit draws and positions the real window
 controls, native toolbar materials, grouped controls, search field, menus and
-overflow. The renderer draws the archive workspace below that chrome. This is a
+overflow. The outline, Favorites and inspector start at the toolbar's lower edge.
+Pane animations stay inside the content area. This is a
 native shell adapter, not a claim that the remaining egui table and inspector are
 native AppKit controls or that the design review is complete.
 
@@ -16,9 +17,15 @@ from the installed operating system at runtime.
 
 ## Audited unsafe scope
 
-All unsafe code is confined to `src/macos.rs`. Other modules deny unsafe code;
-other workspace crates continue to forbid it. The exception is needed for objc2's
-explicit declarations of Objective-C callback ABI and target-action selectors.
+All unsafe code is confined to the private `macos` module. The rest of the crate
+denies unsafe code. The module supplies objc2 callback and target-action declarations
+and copies the AppKit file-type bitmap into an owned Rust buffer.
+
+- File-type icons use `NSWorkspace` with a uniform type derived from a suffix or
+  `public.folder`. The worker renders each icon in a bounded AppKit-owned RGBA
+  bitmap, restores its thread's previous graphics context, then copies the bytes
+  while the native bitmap is retained. The renderer receives only owned bytes.
+  [NSWorkspace icon lookup](https://developer.apple.com/documentation/appkit/nsworkspace/icon(for:))
 
 - The custom class subclasses `NSObject`, has no custom `Drop`, and is
   `MainThreadOnly`. Its toolbar delegate methods have the exact signatures in

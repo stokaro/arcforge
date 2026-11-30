@@ -83,6 +83,7 @@ def main() -> None:
     parser.add_argument("output", type=Path)
     parser.add_argument("--large-mib", type=int, default=0, choices=range(0, 513), metavar="0..512")
     parser.add_argument("--images", action="store_true", help="include original PNG preview artwork")
+    parser.add_argument("--file-types", action="store_true", help="include rows for native icon comparison")
     parser.add_argument("--utc-only", action="store_true", help="give README.txt an exact pre-DOS UTC modification time")
     args = parser.parse_args()
     contents = [
@@ -103,6 +104,11 @@ def main() -> None:
         contents.extend([
             ("Photos/", b""),
             ("Photos/Color-study.png", color_study_png()),
+        ])
+    if args.file_types:
+        contents.extend([
+            ("Image.png", color_study_png()),
+            ("Unknown.arcforge-unknown-type-test", b"Archive icon test fixture\n"),
         ])
     # Exclusive creation keeps reruns from overwriting a user's existing file.
     with ZipFile(args.output, "x") as archive:

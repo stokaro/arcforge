@@ -86,7 +86,7 @@ fn capture(root: &Path, output: &Output, evidence: &mut Value) -> Result<()> {
         .current_dir(root)
         .arg(root.join("scripts/generate_ui_fixture.py"))
         .arg(&fixture)
-        .arg("--utc-only");
+        .args(["--utc-only", "--file-types"]);
     crate::run(&mut generate)?;
     evidence["fixture"] = json!({
         "file": "type-demo.zip",
@@ -260,6 +260,7 @@ fn capture_run(
     for appearance in APPEARANCES {
         let app = read_json(&app_directory.join(format!("arcforge-{appearance}.json")))?;
         verify_utc_cell(&app)?;
+        verify_file_type_icons(&app)?;
         let app_png = app_directory.join(format!("arcforge-{appearance}.png"));
         let native_png = directory.join(format!("native-{appearance}.png"));
         let native = reference.capture(
@@ -317,6 +318,29 @@ fn capture_run(
         })),
         "appearances": appearances,
     }))
+}
+
+fn verify_file_type_icons(report: &Value) -> Result<()> {
+    let [width, height]: [f64; 2] = serde_json::from_value(report["pixel_dimensions"].clone())?;
+    for kind in ["text", "image", "folder", "unknown"] {
+        let icon = &report["file_type_icons"][kind];
+        let [left, top, right, bottom]: [f64; 4] =
+            serde_json::from_value(icon["bounds_px"].clone())?;
+        if !(0.0 <= left
+            && left < right
+            && right <= width
+            && 0.0 <= top
+            && top < bottom
+            && bottom <= height)
+            || !icon["native"].is_boolean()
+            || (kind != "unknown" && icon["native"] != true)
+        {
+            return Err(
+                format!("the file type specimen has no visible {kind} icon: {icon}").into(),
+            );
+        }
+    }
+    Ok(())
 }
 
 fn verify_utc_cell(report: &Value) -> Result<()> {
@@ -612,6 +636,22 @@ fn compose(path: &Path, parts: [(&Raster, &Glyph); 2]) -> Result<()> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn the_icon_specimen_requires_visible_native_artwork_for_known_types() {
+        let native = json!({"native": true, "bounds_px": [244, 140, 260, 156]});
+        let generic = json!({"native": false, "bounds_px": [244, 164, 260, 180]});
+        let mut frame = json!({
+            "pixel_dimensions": [1280, 800],
+            "file_type_icons": {"text": native, "image": native, "folder": native, "unknown": generic},
+        });
+        verify_file_type_icons(&frame).unwrap();
+        frame["file_type_icons"]["image"]["native"] = json!(false);
+        assert!(verify_file_type_icons(&frame).is_err());
+        frame["file_type_icons"]["image"]["native"] = json!(true);
+        frame["file_type_icons"]["image"]["bounds_px"][2] = json!(1300);
+        assert!(verify_file_type_icons(&frame).is_err());
+    }
 
     #[test]
     fn the_utc_specimen_requires_the_exact_label_inside_the_modified_clip() {

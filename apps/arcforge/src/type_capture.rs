@@ -43,6 +43,7 @@ pub(crate) fn run(options: Options) -> ExitCode {
         super::platform::native_options(None),
         Box::new(move |context| {
             let mut workspace = ArchiveWorkspace::new(Some(options.archive));
+            super::platform::install_file_icons(&mut workspace, &context.egui_ctx);
             workspace.show_appearance(Appearance::Light, &context.egui_ctx);
             Ok(Box::new(super::DesktopApp {
                 workspace,
@@ -143,6 +144,14 @@ impl Session {
                 let appearance = *appearance;
                 let dark = appearance == Appearance::Dark;
                 let label = workspace.capture_name_rect(LABEL_ROW);
+                let scale = context.pixels_per_point();
+                let file_icons = [
+                    ("text", "README.txt"),
+                    ("image", "Image.png"),
+                    ("folder", LABEL_ROW),
+                    ("unknown", "Unknown.arcforge-unknown-type-test"),
+                ]
+                .map(|(kind, name)| (kind, workspace.capture_file_type_icon(name)));
                 let waiting = [
                     (!workspace.capture_idle(), "the workspace to be idle"),
                     (
@@ -151,6 +160,10 @@ impl Session {
                         "the appearance",
                     ),
                     (label.is_none(), "the Documents row"),
+                    (
+                        file_icons.iter().any(|(_, icon)| icon.is_none()),
+                        "the file-type icons",
+                    ),
                 ]
                 .into_iter()
                 .filter_map(|(missing, what)| missing.then_some(what))
@@ -165,11 +178,22 @@ impl Session {
                     return;
                 }
                 let mut metadata = metadata(appearance, label.expect("checked above"), context);
+                let pixel_rect = |rect: egui::Rect| {
+                    [rect.left(), rect.top(), rect.right(), rect.bottom()].map(|v| v * scale)
+                };
+                metadata["file_type_icons"] = Value::Object(
+                    file_icons
+                        .into_iter()
+                        .map(|(kind, icon)| {
+                            let (rect, native) = icon.expect("checked above");
+                            (
+                                kind.into(),
+                                json!({"native": native, "bounds_px": pixel_rect(rect)}),
+                            )
+                        })
+                        .collect(),
+                );
                 if let Some((value, text, clip)) = workspace.capture_readme_modified() {
-                    let scale = context.pixels_per_point();
-                    let pixel_rect = |rect: egui::Rect| {
-                        [rect.left(), rect.top(), rect.right(), rect.bottom()].map(|v| v * scale)
-                    };
                     metadata["readme_modified"] = json!({
                         "text": value,
                         "text_bounds_px": pixel_rect(text),

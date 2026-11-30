@@ -325,7 +325,8 @@ namespace ArcForge.Capture
             return unchecked((ulong)handle.ToInt64());
         }
 
-        private static Dialog Inspect(IntPtr window, uint appProcessId, string title, bool alert)
+        private static Dialog Inspect(IntPtr window, uint appProcessId, string title, bool alert,
+            bool inspectAlertButtons = true)
         {
             uint processId;
             uint threadId = GetWindowThreadProcessId(window, out processId);
@@ -391,7 +392,8 @@ namespace ArcForge.Capture
                 // handle is needed.
                 if (!classes.Contains("DirectUIHWND"))
                     throw new InvalidOperationException("The alert is not a TaskDialog: " + String.Join(",", classes));
-                AlertButtons(window, appProcessId, out buttonLabels, out buttonAutomationIds, out buttonIds);
+                if (inspectAlertButtons)
+                    AlertButtons(window, appProcessId, out buttonLabels, out buttonAutomationIds, out buttonIds);
                 taskDialog = true;
                 cancelButtons.Clear();
                 cancelButtons.Add(IntPtr.Zero);
@@ -557,9 +559,10 @@ namespace ArcForge.Capture
             throw new TimeoutException("Native dialog did not become ready within 20 seconds. " + lastReason);
         }
 
-        private static void Revalidate(Dialog expected, uint appProcessId, string title, bool alert)
+        private static void Revalidate(Dialog expected, uint appProcessId, string title, bool alert,
+            bool inspectAlertButtons = true)
         {
-            Dialog current = Inspect(expected.Window, appProcessId, title, alert);
+            Dialog current = Inspect(expected.Window, appProcessId, title, alert, inspectAlertButtons);
             if (current.Owner != expected.Owner || current.CancelButton != expected.CancelButton ||
                 current.AcceptButton != expected.AcceptButton ||
                 current.ThreadId != expected.ThreadId || current.ProcessId != expected.ProcessId)
@@ -677,7 +680,10 @@ namespace ArcForge.Capture
                             }
                         }
                         Console.Error.WriteLine("Native capture stage: pixels returned");
-                        Revalidate(dialog, appProcessId, title, alert);
+                        // The expiring Save review's buttons were verified before drawing.
+                        // Its UIA server can disconnect during another round trip even
+                        // while the captured HWND is still available for identity checks.
+                        Revalidate(dialog, appProcessId, title, alert, inspectAlertButtons: !waitForExpiry);
                         if (!Bounds(dialog.Window, screenCopy, alert).Same(bounds) ||
                             (screenCopy && !Unobscured(dialog.Window, bounds)))
                             throw new InvalidOperationException("Native dialog bounds or required desktop visibility changed during capture.");

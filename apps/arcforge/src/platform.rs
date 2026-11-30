@@ -2,6 +2,24 @@
 
 use arcforge_ui_egui::ArchiveWorkspace;
 
+pub(crate) fn install_file_icons(
+    workspace: &mut ArchiveWorkspace,
+    context: &eframe::egui::Context,
+) {
+    #[cfg(target_os = "macos")]
+    workspace.set_file_type_icon_resolver(context, arcforge_platform_macos::file_type_icon);
+    #[cfg(windows)]
+    workspace.set_file_type_icon_resolver(context, arcforge_platform_windows::file_type_icon);
+    #[cfg(target_os = "linux")]
+    if let Some(helper) = arcforge_ui_egui::gtk_alert::helper() {
+        workspace.set_file_type_icon_resolver(context, move |extension, pixels| {
+            arcforge_platform_linux::file_type_icon(&helper, extension, pixels)
+        });
+    }
+    #[cfg(not(any(target_os = "macos", windows, target_os = "linux")))]
+    let _ = (workspace, context);
+}
+
 /// Ask document questions with ArcForge's own platform dialog: the Windows
 /// task dialog, or on Linux the libadwaita dialog of ArcForge's GTK helper
 /// (zenity when the helper is missing). macOS keeps rfd's AppKit sheet. Open With lists the platform's applications.
@@ -129,6 +147,8 @@ mod windows_alerts {
 /// Other platforms retain the portable toolbar and their real OS decorations.
 #[derive(Default)]
 pub(crate) struct NativeShell {
+    #[cfg(any(target_os = "macos", windows))]
+    reduce_motion: bool,
     #[cfg(target_os = "macos")]
     attempted: bool,
     #[cfg(target_os = "macos")]
@@ -239,6 +259,10 @@ impl NativeShell {
         frame: &eframe::Frame,
     ) {
         #[cfg(target_os = "macos")]
+        self.apply_motion_preference(context, arcforge_platform_macos::reduce_motion());
+        #[cfg(windows)]
+        self.apply_motion_preference(context, arcforge_platform_windows::reduce_motion());
+        #[cfg(target_os = "macos")]
         {
             if !self.attempted {
                 self.attempted = true;
@@ -314,6 +338,19 @@ impl NativeShell {
         }
         #[cfg(not(target_os = "macos"))]
         let _ = (workspace, context, frame);
+    }
+
+    #[cfg(any(target_os = "macos", windows))]
+    fn apply_motion_preference(&mut self, context: &eframe::egui::Context, reduce_motion: bool) {
+        if self.reduce_motion != reduce_motion {
+            self.reduce_motion = reduce_motion;
+            let duration = if reduce_motion {
+                0.0
+            } else {
+                eframe::egui::Style::default().animation_time
+            };
+            context.all_styles_mut(|style| style.animation_time = duration);
+        }
     }
 
     /// Jobs and the portable content may have changed capabilities this frame.
@@ -766,8 +803,8 @@ pub(crate) fn native_options(
         .with_icon(eframe::egui::IconData::default())
         .with_decorations(true);
 
-    // AppKit owns the titlebar and toolbar. Keep egui's content below their
-    // layout rectangle instead of painting an imitation over native controls.
+    // AppKit owns the titlebar and toolbar. The outline and both sliding panes
+    // begin below their layout rectangle.
     #[cfg(target_os = "macos")]
     let viewport = viewport
         .with_fullsize_content_view(false)
@@ -780,4 +817,12 @@ pub(crate) fn native_options(
         viewport,
         ..Default::default()
     }
+}
+
+#[cfg(all(test, target_os = "macos"))]
+#[test]
+fn the_workspace_uses_the_content_area_below_the_native_toolbar() {
+    let viewport = native_options(None).viewport;
+    assert_eq!(viewport.fullsize_content_view, Some(false));
+    assert_eq!(viewport.titlebar_shown, Some(true));
 }

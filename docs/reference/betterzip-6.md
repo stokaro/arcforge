@@ -21,6 +21,8 @@ Evidence has four distinct meanings:
 
 The native BetterZip and OpenZip applications had not been run for the 2026-11-28 baseline; the owner installed BetterZip 6.1 for inspection on 2026-11-29. The official image and the owner-supplied images inventoried below were visually inspected. ArcForge captures are separate evidence from actual ArcForge builds. The owner's later captures take priority where they show a clearer version-6 appearance than the earlier beta image.
 
+The [November 30 live BetterZip 6.1 audit](betterzip-6-live-audit.md) compares the same archive and preview payload with the native ArcForge CI workspace. It records the measured row density, visual differences, and the backlog for features seen in the running app.
+
 ## Primary evidence
 
 Reviewed 2026-11-28:
@@ -125,6 +127,33 @@ The owner subsequently rejected ArcForge's empty-window/Open scene in `Screensho
 Normal archive opening must use the native platform file picker. Manual path entry may remain an explicit advanced fallback, not the first user-facing workflow. macOS titlebar controls, toolbar placement/materials and window interaction must be evaluated as one native shell. The renderer choice is an implementation detail and cannot waive that requirement; introduce an appropriate native presentation boundary when necessary while preserving the shared Rust archive core. Include actual empty startup and Open-panel captures alongside loaded text/image scenes. Compare equivalent window sizes and retain constrained-runner scenes as separate narrow-window evidence.
 
 ## Workspace contract
+
+### macOS toolbar defaults and pane motion — 2026-11-30
+
+The [default macOS toolbar](https://github.com/stokaro/arcforge/issues/275)
+uses AppKit flexible space on both sides of the available Archive and Files
+groups. Search prefers 168 points on focus and has a 208-point natural width
+limit. AppKit handles its compact state and overflow. Older saved layouts can
+retain the Modes and Share identifiers.
+
+[Favorites and the inspector](https://github.com/stokaro/arcforge/issues/273)
+slide at their full wrapping width. The outline follows the visible pane
+width, and reversing direction keeps the current position. On macOS, the
+toolbar spans the full window above the workspace. Both side panes and the
+outline start at its lower edge, at every window width and throughout the
+animation. The pane backgrounds and separators are confined to the content
+area. macOS Reduce Motion and the Windows client-area animation setting
+switch directly between the two layouts when motion is disabled.
+The archive navigation row reserves space for the view label and Show All.
+At compact widths the breadcrumbs shorten and their hover text gives the
+full names. The side panes share a width limit that gives the archive at
+least 280 UI points when the workspace has room. At smaller effective widths
+the archive gets at least two thirds of the available space. This limit
+clamps displayed widths while keeping each pane's preferred width for the
+return to a larger window. Favorites and the inspector wrap their controls
+when they are narrow.
+[The archive outline](https://github.com/stokaro/arcforge/issues/272)
+stops at either end of scrolling and accepts reverse input immediately.
 
 ### Native document alert labels — 2026-11-29
 

@@ -145,3 +145,8 @@ display session, plus Swift on macOS and GTK 4 with PyGObject on Linux. See
 [the type comparison](native-captures.md#type-comparison-with-the-native-list).
 The same specimen checks that the full UTC modification label fits inside the
 Modified cell. The captured report includes the text and clipping bounds in pixels.
+The type specimen also waits for the visible text, image, unknown type, and folder
+icons. Known types must resolve from AppKit, the Windows Shell, or the Linux GTK
+helper. The unknown type uses the platform's generic document or ArcForge's fallback.
+The type lookup uses each row's suffix or the folder type. It does not open or
+extract an archive member.

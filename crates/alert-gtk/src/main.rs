@@ -12,11 +12,16 @@
 //! It prints the chosen response's ID and exits with 0. Exit code 2 is a
 //! malformed request and 3 means the dialog could not be shown at all (no
 //! display, or GTK failed to start); the caller then asks another way.
+//!
+//! The file-type icon command uses GIO and the current GTK icon theme without
+//! presenting a window. It writes one bounded premultiplied RGBA bitmap to stdout.
 
 mod request;
 
 #[cfg(target_os = "linux")]
 mod dialog;
+#[cfg(target_os = "linux")]
+mod file_icons;
 
 use std::process::ExitCode;
 
@@ -24,7 +29,17 @@ use std::process::ExitCode;
 const UNAVAILABLE: u8 = 3;
 
 fn main() -> ExitCode {
-    let request = match request::parse(std::env::args().skip(1)) {
+    let mut arguments = std::env::args().skip(1).peekable();
+    if arguments
+        .next_if(|argument| argument == "--file-type-icon")
+        .is_some()
+    {
+        #[cfg(target_os = "linux")]
+        return file_icons::run(arguments);
+        #[cfg(not(target_os = "linux"))]
+        return ExitCode::from(UNAVAILABLE);
+    }
+    let request = match request::parse(arguments) {
         Ok(request) => request,
         Err(error) => {
             eprintln!("arcforge-alert-gtk: {error}\n{}", request::USAGE);

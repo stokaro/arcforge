@@ -96,6 +96,176 @@ fn hidden_panes_stay_hidden_after_a_restart() {
 }
 
 #[test]
+fn toggling_side_panes_animates_the_archive_viewport() {
+    let fixture = Fixture::new(b"guide.txt");
+    let context = egui::Context::default();
+    let mut workspace = opened_workspace(&fixture, &context);
+    workspace.set_native_toolbar_attached(true);
+    let bounds = |workspace: &mut ArchiveWorkspace, time| {
+        let mut output = context.run_ui(
+            egui::RawInput {
+                screen_rect: Some(egui::Rect::from_min_size(
+                    egui::Pos2::ZERO,
+                    egui::vec2(1280.0, 800.0),
+                )),
+                time: Some(time),
+                ..Default::default()
+            },
+            |ui| workspace.show(ui),
+        );
+        output.textures_delta.clear();
+        workspace.list_rect.expect("archive list bounds")
+    };
+    let toggle = |workspace: &mut ArchiveWorkspace| {
+        workspace.dispatch_command(WorkspaceCommand::ToggleFavorites, &context);
+        workspace.dispatch_command(WorkspaceCommand::ToggleInspector, &context);
+    };
+    let open = bounds(&mut workspace, 0.0);
+    #[cfg(feature = "native-capture")]
+    assert!(workspace.capture_panes_settled());
+    toggle(&mut workspace);
+    #[cfg(feature = "native-capture")]
+    assert!(!workspace.capture_panes_settled());
+    bounds(&mut workspace, 0.05);
+    let closing = bounds(&mut workspace, 0.10);
+    #[cfg(feature = "native-capture")]
+    assert!(!workspace.capture_panes_settled());
+    toggle(&mut workspace);
+    let reversing = bounds(&mut workspace, 0.12);
+    assert!(closing.left() < reversing.left() && reversing.left() < open.left());
+    assert!(open.right() < reversing.right() && reversing.right() < closing.right());
+    assert!((reversing.left() - closing.left()) < open.left() / 4.0);
+
+    toggle(&mut workspace);
+    let closing = bounds(&mut workspace, 0.17);
+    bounds(&mut workspace, 0.25);
+    let closed = bounds(&mut workspace, 0.4);
+    assert!(closed.left() < closing.left() && closing.left() < open.left());
+    assert!(open.right() < closing.right() && closing.right() < closed.right());
+
+    toggle(&mut workspace);
+    let opening = bounds(&mut workspace, 0.45);
+    bounds(&mut workspace, 0.55);
+    let reopened = bounds(&mut workspace, 0.7);
+    #[cfg(feature = "native-capture")]
+    assert!(workspace.capture_panes_settled());
+    assert!(closed.left() < opening.left() && opening.left() < open.left());
+    assert!(open.right() < opening.right() && opening.right() < closed.right());
+    assert_eq!(open.x_range(), reopened.x_range());
+
+    context.all_styles_mut(|style| style.animation_time = 0.0);
+    toggle(&mut workspace);
+    assert_eq!(closed.x_range(), bounds(&mut workspace, 0.72).x_range());
+}
+
+#[test]
+fn a_zoomed_compact_workspace_reserves_archive_space_and_restores_pane_widths() {
+    let fixture = Fixture::new(b"guide.txt");
+    let context = egui::Context::default();
+    let mut workspace = opened_workspace(&fixture, &context);
+    workspace.set_native_toolbar_attached(true);
+    workspace.select_row(0, egui::Modifiers::NONE);
+    let selected = workspace.selected.expect("fixture entry selected");
+    let mut preferred = Some([("favorites", 450.0), ("inspector", 740.0)]);
+    let mut frame = |workspace: &mut ArchiveWorkspace, window_width, zoom| {
+        context.set_zoom_factor(zoom);
+        let size = egui::vec2(window_width, 800.0) / zoom;
+        // A zoom change takes effect on the next pass. Give the window the
+        // same logical bounds on the following pass, as winit does.
+        let mut archive = None;
+        for _ in 0..2 {
+            let mut output = context.run_ui(
+                egui::RawInput {
+                    screen_rect: Some(egui::Rect::from_min_size(egui::Pos2::ZERO, size)),
+                    ..Default::default()
+                },
+                |ui| {
+                    if let Some(widths) = preferred.take() {
+                        for (name, width) in widths {
+                            let id = ui.scope_id().with(name);
+                            let outer_rect = egui::Rect::from_min_size(
+                                egui::Pos2::ZERO,
+                                egui::vec2(width, size.y),
+                            );
+                            ui.ctx().data_mut(|data| {
+                                data.insert_persisted(id, egui::PanelState { outer_rect });
+                            });
+                        }
+                    }
+                    workspace.show(ui);
+                    // The side panels advance the workspace's left and
+                    // right cursors. The horizontally scrollable table itself
+                    // can be wider than the visible region between them.
+                    archive = Some(ui.cursor().x_range());
+                },
+            );
+            output.textures_delta.clear();
+        }
+        archive.expect("archive viewport")
+    };
+
+    let wide = frame(&mut workspace, 1600.0, 1.0);
+    assert!((wide.span() - 410.0).abs() <= 2.0, "{wide:?}");
+    let compact = frame(&mut workspace, 900.0, 2.0);
+    assert!(compact.span() >= 280.0, "{compact:?}");
+    assert_eq!(workspace.selected, Some(selected));
+    assert_eq!(frame(&mut workspace, 1600.0, 1.0), wide);
+}
+
+#[test]
+fn archive_breadcrumbs_fit_beside_the_view_and_staged_filter_controls() {
+    let folder = "A folder with a deliberately long name in the archive";
+    let mut fixture = Fixture::new(format!("{folder}/guide.txt").as_bytes());
+    let name = "A long archive name for the compact breadcrumb layout regression.zip";
+    let path = fixture.path.with_file_name(name);
+    fs::rename(&fixture.path, &path).unwrap();
+    fixture.path = path;
+    let context = egui::Context::default();
+    configure_style(&context);
+    let mut workspace = opened_workspace(&fixture, &context);
+    workspace.folder = Some(format!("{folder}/"));
+    workspace.applied_show_changes = true;
+    let document = workspace.document.clone().unwrap();
+
+    for width in [168.0, 245.0, 620.0] {
+        let mut output = context.run_ui(
+            egui::RawInput {
+                screen_rect: Some(egui::Rect::from_min_size(
+                    egui::Pos2::ZERO,
+                    egui::vec2(width, 120.0),
+                )),
+                ..Default::default()
+            },
+            |ui| workspace.navigation_bar(ui, &document),
+        );
+        output.textures_delta.clear();
+        let text = |value| {
+            let (bounds, clip) = painted_text_rect(&output, value).expect(value);
+            let visible = bounds.intersect(clip);
+            assert!(
+                visible.width() > 5.0,
+                "{value} is clipped at {width} points"
+            );
+            visible
+        };
+        let (archive, folder, show_all, view) =
+            (text(name), text(folder), text("Show All"), text("Outline"));
+        assert!(
+            archive.right() <= folder.left(),
+            "archive and folder overlap at {width} points"
+        );
+        assert!(
+            !folder.intersects(show_all),
+            "breadcrumb {folder:?} and Show All {show_all:?} overlap at {width} points"
+        );
+        assert!(
+            show_all.right() <= view.left(),
+            "Show All and Outline overlap at {width} points"
+        );
+    }
+}
+
+#[test]
 fn the_list_view_chosen_last_opens_the_next_archive() {
     let folder = Folder::new();
     let context = egui::Context::default();
@@ -115,6 +285,41 @@ fn the_list_view_chosen_last_opens_the_next_archive() {
     again.reset_document_view();
     assert_eq!(again.view_mode, ViewMode::Flat);
     assert_eq!(again.applied_view_mode, ViewMode::Flat);
+}
+
+#[cfg(target_os = "macos")]
+#[test]
+fn macos_text_transfer_follows_the_backing_scale_in_both_themes() {
+    use egui::epaint::FontColorTransferFunction as Transfer;
+
+    let context = egui::Context::default();
+    let mut workspace = ArchiveWorkspace::default();
+    for (native_scale, zoom, light, dark) in [
+        (1.0, 1.0, Transfer::Gamma(0.5), Transfer::DARK_MODE_DEFAULT),
+        (2.0, 1.0, Transfer::Gamma(0.2), Transfer::Gamma(0.2)),
+        (1.0, 2.0, Transfer::Gamma(0.5), Transfer::DARK_MODE_DEFAULT),
+    ] {
+        context.set_zoom_factor(zoom);
+        let mut input = egui::RawInput::default();
+        input
+            .viewports
+            .get_mut(&egui::ViewportId::ROOT)
+            .unwrap()
+            .native_pixels_per_point = Some(native_scale);
+        let mut output = context.run_ui(input, |ui| workspace.show(ui));
+        output.textures_delta.clear();
+
+        for (theme, expected) in [(egui::Theme::Light, light), (egui::Theme::Dark, dark)] {
+            assert_eq!(
+                context
+                    .style_of(theme)
+                    .visuals
+                    .text_options
+                    .color_transfer_function,
+                expected
+            );
+        }
+    }
 }
 
 #[test]

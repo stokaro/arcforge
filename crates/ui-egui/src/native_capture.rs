@@ -38,6 +38,8 @@ const SAVE_REVIEW_RENAMED_ENTRY: &str = "Revised.txt";
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub enum Scene {
     Text,
+    CompactToolbar,
+    ZoomedWorkspace,
     EntryMenu,
     /// Scene 11's menu with its Open With submenu opened by the keyboard.
     /// Only Linux draws it; macOS and Windows show their own cascading menu.
@@ -116,6 +118,10 @@ pub enum Scene {
 impl Scene {
     pub const ALL: &'static [Self] = &[
         Self::Text,
+        #[cfg(target_os = "macos")]
+        Self::CompactToolbar,
+        #[cfg(target_os = "macos")]
+        Self::ZoomedWorkspace,
         Self::EntryMenu,
         #[cfg(not(any(target_os = "macos", windows)))]
         Self::OpenWithSubmenu,
@@ -186,6 +192,8 @@ impl Scene {
     pub fn name(self) -> &'static str {
         match self {
             Self::Text => "01-text-preview",
+            Self::CompactToolbar => "61-compact-toolbar",
+            Self::ZoomedWorkspace => "62-zoomed-workspace",
             Self::EntryMenu => "11-entry-context-menu",
             #[cfg(not(any(target_os = "macos", windows)))]
             Self::OpenWithSubmenu => "44-open-with-submenu",
@@ -253,7 +261,11 @@ impl Scene {
 
     pub fn entry_name(self) -> &'static str {
         match self {
-            Self::Text | Self::EntryMenu | Self::RenameEditor => ORIGINAL_ENTRY,
+            Self::Text
+            | Self::CompactToolbar
+            | Self::ZoomedWorkspace
+            | Self::EntryMenu
+            | Self::RenameEditor => ORIGINAL_ENTRY,
             Self::StagedRename | Self::OpenFile => RENAMED_ENTRY,
             Self::Image => REMOVED_ENTRY,
             _ => "",
@@ -678,6 +690,11 @@ pub struct ReadyPreview {
 }
 
 impl ArchiveWorkspace {
+    /// Widths of the rendered Favorites, archive, and inspector in egui points.
+    pub fn capture_pane_widths(&self) -> [f32; 3] {
+        self.capture_pane_widths
+    }
+
     /// The document alert that is being asked, for the external observer.
     pub fn capture_pending_alert(&self) -> Option<super::NativeAlert> {
         self.transition_alert()
@@ -718,6 +735,16 @@ impl ArchiveWorkspace {
     /// No job or edit is running, so input reaches the list.
     pub fn capture_idle(&self) -> bool {
         self.workspace_idle() && self.current.is_none()
+    }
+
+    /// Hit targets and screenshots must use a frame with the requested layout.
+    pub fn capture_panes_settled(&self) -> bool {
+        let visible = |open| if open { 1.0 } else { 0.0 };
+        self.capture_pane_fractions
+            == Some([
+                visible(self.show_sidebar),
+                visible(self.show_inspector && !self.filename_review.open),
+            ])
     }
 
     /// A point in the empty part of the list, two rows below the last row,
@@ -768,6 +795,15 @@ impl ArchiveWorkspace {
             .iter()
             .find(|(row, _)| row == path)
             .map(|(_, rect)| *rect)
+    }
+
+    /// Bounds and source of a painted and fully visible icon after lookup.
+    /// False means the row used its fallback artwork.
+    pub fn capture_file_type_icon(&self, path: &str) -> Option<(egui::Rect, bool)> {
+        self.capture_icon_rows
+            .iter()
+            .find(|(row, _, _)| row == path)
+            .map(|(_, rect, native)| (*rect, *native))
     }
 
     /// The rendered date and its clip on the type specimen's README row.
@@ -1276,12 +1312,20 @@ impl ArchiveWorkspace {
             return Err("capture preview does not match the CRC-checked selection".into());
         }
         let image_size = match scene {
-            Scene::Text | Scene::EntryMenu | Scene::OpenFile
+            Scene::Text
+            | Scene::CompactToolbar
+            | Scene::ZoomedWorkspace
+            | Scene::EntryMenu
+            | Scene::OpenFile
                 if preview.text_rows.is_some() && !self.preview_hex =>
             {
                 None
             }
-            Scene::Text | Scene::EntryMenu | Scene::OpenFile => {
+            Scene::Text
+            | Scene::CompactToolbar
+            | Scene::ZoomedWorkspace
+            | Scene::EntryMenu
+            | Scene::OpenFile => {
                 return Err("text capture did not produce a text preview".into());
             }
             Scene::Image => {

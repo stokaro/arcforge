@@ -19,8 +19,15 @@ file that did not open or a test that found damaged entries (#191).
 
 ## Audited unsafe scope
 
-All unsafe code is confined to `src/windows.rs`, compiled only on Windows.
+All unsafe code is confined to the private `windows` module, compiled only on Windows.
 Other modules deny unsafe code; other workspace crates continue to forbid it.
+
+File-type icons call `SHGetFileInfoW` with `SHGFI_USEFILEATTRIBUTES` on a worker.
+The input is a generated suffix or directory hint. The Shell does not need an
+archive member on disk. Windows Imaging Component converts and scales the owned
+icon before returning a bounded RGBA bitmap. The worker releases the native icon
+and COM interfaces on the same thread.
+[Shell icon lookup](https://learn.microsoft.com/en-us/windows/win32/api/shellapi/nf-shellapi-shgetfileinfow) · [Windows Imaging Component](https://learn.microsoft.com/en-us/windows/win32/api/wincodec/nn-wincodec-iwicimagingfactory)
 
 - The module makes one call, `TaskDialogIndirect`, with a `TASKDIALOGCONFIG`
   built on the stack. Every string is a NUL-terminated UTF-16 buffer and the
