@@ -233,6 +233,7 @@ if CommandLine.arguments.count == 2 && CommandLine.arguments[1] == "--describe-d
 
 let captureSheet = CommandLine.arguments.count == 5 && CommandLine.arguments[4] == "--sheet"
 let captureWorkspace = CommandLine.arguments.count == 6 && CommandLine.arguments[4] == "--with-sheet"
+let captureSheetRegion = captureSheet && ProcessInfo.processInfo.operatingSystemVersion.majorVersion >= 26
 // A context menu has no window number the app can report: AppKit owns the
 // menu window. Select the process's one window at the pop-up menu level.
 let captureMenu = CommandLine.arguments.count == 4 && CommandLine.arguments[3] == "--menu"
@@ -277,6 +278,22 @@ func showsSheet(over parent: [String: Any], in windows: [[String: Any]]) -> Bool
     }
     return false
 }
+// A region is composed by the display. Require that no other process's
+// visible window overlaps it above the requested ArcForge surface.
+func regionIsClear(_ target: [String: Any], in windows: [[String: Any]]) -> Bool {
+    guard let bounds = windowBounds(target) else { return false }
+    for window in windows {
+        if (window[kCGWindowNumber as String] as? NSNumber)?.uint32Value == requestedWindowID {
+            return true
+        }
+        if (window[kCGWindowOwnerPID as String] as? NSNumber)?.int32Value != pid,
+           ((window[kCGWindowAlpha as String] as? NSNumber)?.doubleValue ?? 0) > 0,
+           let otherBounds = windowBounds(window), bounds.intersects(otherBounds) {
+            return false
+        }
+    }
+    return false
+}
 guard CGPreflightScreenCaptureAccess() else {
     output(["status": "unavailable", "reason": "existing screen-recording permission is absent"])
     exit(0)
@@ -316,6 +333,7 @@ while ProcessInfo.processInfo.systemUptime < visibilityDeadline {
        let width = bounds["Width"]?.doubleValue, let height = bounds["Height"]?.doubleValue,
        (captureSheet || captureMenu ? width > 0 && height > 0 : width >= 320 && height >= 200),
        (!captureWorkspace || showsSheet(over: candidate, in: windows)),
+       (!(captureWorkspace || captureSheetRegion) || regionIsClear(candidate, in: windows)),
        (candidate[kCGWindowAlpha as String] as? NSNumber)?.doubleValue ?? 0 >= 0.99 {
         let observed = [x, y, width, height]
         if observed != previousBounds {
@@ -346,15 +364,14 @@ guard let window = selectedWindow,
 var captureArguments = ["-x", "-o", "-l", windowID.stringValue, CommandLine.arguments[2]]
 var captureAPI = "/usr/sbin/screencapture -x -o -l"
 var captureRegion: Any = NSNull()
-if captureMenu || captureWorkspace {
-    // Composed workspace evidence requires the actual visible display region.
-    // On macOS 26 `screencapture -l` with the menu's window number returns
-    // the document window's image rather than the menu's. The menu is the
-    // topmost window inside its own bounds, so capture exactly that region.
+if captureMenu || captureSheetRegion || captureWorkspace {
+    // On macOS 26 a sheet or menu window number can return the document
+    // window's image. Capture the observed bounds of the requested surface.
+    // For composed workspace evidence those bounds belong to the parent.
     guard let bounds = window[kCGWindowBounds as String] as? [String: NSNumber],
           let x = bounds["X"], let y = bounds["Y"],
           let width = bounds["Width"], let height = bounds["Height"] else {
-        output(["status": "unavailable", "reason": "the menu window has no bounds", "process_id": pid])
+        output(["status": "unavailable", "reason": "the requested display region has no bounds", "process_id": pid])
         exit(0)
     }
     let region = [x, y, width, height].map { Int($0.doubleValue.rounded()) }

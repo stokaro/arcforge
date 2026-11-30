@@ -258,6 +258,10 @@ application for a native dialog. It still requires the requested window to be
 on-screen and owned by the launched application's PID. An identified sheet can
 be smaller than the minimum document window size, as with the compact Save As
 panel on macOS 15. The same ownership, opacity and stable-bounds checks apply.
+On macOS 26, a window-ID capture of an attached sheet can return the entire
+parent. The observer uses `screencapture -R` for the owned sheet or composed
+Add workspace after verifying the visible bounds and checking for overlapping
+windows from other processes.
 Without an explicit ID,
 the ordinary workspace capture continues to require one unambiguous ordinary
 window. A native panel must be captured as an OS window; a client framebuffer

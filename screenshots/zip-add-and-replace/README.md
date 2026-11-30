@@ -1,5 +1,7 @@
 # Add and Replace review
 
+## Linux
+
 Scenes 01 and 02 used source commit `f3f3d76842e54a3644e8b218a138b8d62bbf4b38`.
 Scene 03 used the application code in `985ed00466166dc249d9492831754764a5085854`.
 Scenes 04–07 used source commit `13be5557ea2d5683ae938b70c15fc3ccde975463` with
@@ -23,7 +25,7 @@ at 1×. Scenes 01–03 use the light appearance. Scenes 04–09 use the dark app
 | [08 Dark metadata policy](x86_64-unknown-linux-gnu/08-dark-review-policy.png) | The 382 × 324 libadwaita dialog states which disk metadata ZIP uses and lists Agenda's UTC time and mode. The title, policy, input row, and both actions fit. The archive rows, toolbar, and inspector remain visible behind the dialog. |
 | [09 Dark after canceling the metadata review](x86_64-unknown-linux-gnu/09-dark-after-cancel-policy.png) | The archive regains focus, shows the original three rows and unedited title, and reports that staged changes are unchanged. The ZIP bytes match the original fixture. |
 
-## Reproduce
+### Reproduce
 
 Build with `cargo build --locked -p arcforge -p arcforge-alert-gtk` and
 place the helper beside `arcforge`. Create a synthetic ZIP and disk input.
@@ -92,9 +94,53 @@ UTC timestamp (Unix second `1700000000`), DOS creator and attributes
 ownership fields are absent. This sequence passed on Linux. [#241](https://github.com/stokaro/arcforge/issues/241)
 
 Controller tests cover the ordinary archive background in light and dark
-appearances, staging, and Undo. The container's GTK picker was
-unavailable because the portal could not open the requesting process's
-`/proc/<pid>/root`. The frames use the native file drop path. A prior macOS
-walkthrough exercised the system picker, AppKit sheet and staging. Its sheet
-capture did not retain usable pixels. Current macOS and Windows captures
-remain pending. [#230](https://github.com/stokaro/arcforge/issues/230)
+appearances, staging, and Undo. The container's GTK picker was unavailable
+because the portal could not open the requesting process's `/proc/<pid>/root`.
+The Linux frames above use the native file drop path. The CI run for clean
+merge snapshot `216efb54a106ae4ea1601a71ccc5c5af7237358f` also passed
+scenes 47–49 on Linux x86-64 with the native GTK dialog and identical ZIP bytes.
+[Linux x86-64 artifact](https://github.com/stokaro/arcforge/actions/runs/46458228932/artifacts/15395749484)
+
+## macOS 26
+
+Apple Silicon, macOS 26.7.2 (25G332), light appearance, 1× scale. The
+unaltered 1280 × 884 PNGs include the native window chrome. The first and
+last frames capture the window by its verified CoreGraphics ID. The middle
+frame captures its visible screen region with the matching AppKit sheet
+attached. The build ran the production Glow renderer from clean PR merge
+snapshot `216efb54a106ae4ea1601a71ccc5c5af7237358f` at head
+`6ef3df5aa2abe05537f9b11feee25a80b8dbe34c`.
+[Native macOS job and fixture metadata](https://github.com/stokaro/arcforge/actions/runs/46458228932/artifacts/15397875974)
+
+| Scene | What to verify |
+| --- | --- |
+| [01 Before Add](aarch64-apple-darwin/01-before-add.png) | The toolbar, five root rows, pane dividers, and idle inspector are visible. The light archive area keeps full-height stripes and the filename and column labels fit. |
+| [02 Native review](aarch64-apple-darwin/02-with-native-review.png) | The system dims the workspace evenly. The same outline, columns, and inspector remain visible. The centered AppKit dialog fits the archive scope, metadata wording, Agenda row, and both native actions. |
+| [03 After Cancel](aarch64-apple-darwin/03-after-cancel.png) | The archive regains focus, showing the same title, outline, and pane positions. The status confirms that staged edits are unchanged. The 615 × 730-pixel outline region matches scene 01 exactly. The capture driver independently verifies that the ZIP bytes remain identical. |
+
+Reproduce scenes 47–49 with `cargo xtask gui-capture --target aarch64-apple-darwin`.
+The driver generates `workspace-demo.zip` with
+`scripts/generate_ui_fixture.py --images`, creates a synthetic `Agenda.txt`,
+and passes it to the production drop handler. These frames capture Cancel.
+A prior manual AppKit walkthrough also exercised the file picker and
+Stage Changes.
+
+## Windows 11
+
+Windows x86-64 build 26100.33828, light appearance, 96 DPI at 1× scale.
+The 1024 × 768 before and after PNGs contain the ArcForge client area. The
+385 × 284 TaskDialog PNG captures the visible dialog with its native frame
+using `CopyFromScreen`. The capture verifies the owning HWND and the
+Stage Changes and Cancel button labels and IDs. It exercises the same
+scenes and clean merge snapshot as the macOS capture.
+[Windows x86-64 artifact](https://github.com/stokaro/arcforge/actions/runs/46458228932/artifacts/15398640771)
+
+| Scene | What to verify |
+| --- | --- |
+| [01 Before Add](x86_64-pc-windows-msvc/01-before-add.png) | The toolbar, five original rows, full-height stripes, and inspector are visible. At this viewport width the right edge of the Kind column scrolls out of view. |
+| [02 Native TaskDialog](x86_64-pc-windows-msvc/02-native-task-dialog.png) | The system dialog fits the title, archive scope, Agenda metadata, and both buttons. Its pixels show the dialog separately from the owner. |
+| [03 After Cancel](x86_64-pc-windows-msvc/03-after-cancel.png) | The same outline and inspector return. The 490 × 595-pixel outline region matches scene 01 exactly. The status confirms that staged edits are unchanged, and the driver independently verifies the ZIP bytes. |
+
+These Windows captures exercise the production drop handler and the native
+Cancel button. The Windows file picker and Stage Changes remain to be
+verified in this flow. [#230](https://github.com/stokaro/arcforge/issues/230)
