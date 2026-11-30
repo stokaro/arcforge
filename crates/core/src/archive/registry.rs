@@ -38,6 +38,13 @@ impl ProviderSource {
                 ))
             }
         }
+        #[cfg(windows)]
+        let path = if path.is_absolute() {
+            path.to_owned()
+        } else {
+            std::path::absolute(path)?
+        };
+        #[cfg(not(windows))]
         let path = if path.is_absolute() {
             path.to_owned()
         } else {

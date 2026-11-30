@@ -47,6 +47,11 @@ pub const COMMANDS: &[CommandDescriptor] = &[
         availability: Availability::Implemented,
     },
     CommandDescriptor {
+        name: "inventory",
+        description: "Write a versioned archive inventory for external adapters",
+        availability: Availability::Implemented,
+    },
+    CommandDescriptor {
         name: "info",
         description: "Inspect ZIP metadata and filename diagnostics",
         availability: Availability::Implemented,
@@ -146,6 +151,7 @@ pub const COMMANDS: &[CommandDescriptor] = &[
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub enum ArchiveOperation {
     List,
+    Inventory,
     Info,
     ExportListing,
     Preview,
@@ -170,7 +176,7 @@ pub enum ArchiveOperation {
 impl ArchiveOperation {
     pub const fn capability(self) -> Option<ArchiveCapability> {
         match self {
-            Self::List => Some(ArchiveCapability::List),
+            Self::List | Self::Inventory => Some(ArchiveCapability::List),
             Self::Info | Self::ExportListing => Some(ArchiveCapability::Info),
             Self::Preview => Some(ArchiveCapability::Preview),
             Self::FilenamePreview | Self::FilenameProfile => {
@@ -195,6 +201,7 @@ impl ArchiveOperation {
     pub const fn name(self) -> &'static str {
         match self {
             Self::List => "list",
+            Self::Inventory => "inventory",
             Self::Info => "info",
             Self::ExportListing => "export-listing",
             Self::Preview => "preview",
@@ -233,6 +240,7 @@ impl Command {
             "commands" => Ok(Self::Commands),
             "doctor" => Ok(Self::Doctor),
             "list" => Ok(Self::Archive(ArchiveOperation::List)),
+            "inventory" => Ok(Self::Archive(ArchiveOperation::Inventory)),
             "info" => Ok(Self::Archive(ArchiveOperation::Info)),
             "export-listing" => Ok(Self::Archive(ArchiveOperation::ExportListing)),
             "preview" => Ok(Self::Archive(ArchiveOperation::Preview)),

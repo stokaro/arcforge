@@ -228,6 +228,183 @@ fn hash_streams_entry_bytes_and_checks_the_expected_sha256() {
 }
 
 #[test]
+fn inventory_reopens_the_same_view_and_emits_protocol_data_only() {
+    let fixture = Fixture::new();
+    let path = fixture.path();
+    let first = cli("inventory", &path, &[]);
+    let repeated = cli("inventory", &path, &[]);
+    assert_eq!(
+        first.stdout, repeated.stdout,
+        "same archive and filename policy"
+    );
+    assert_eq!(
+        first.stdout.iter().filter(|&&byte| byte == b'\n').count(),
+        1
+    );
+    let result = success(first);
+    assert_eq!(result["schema"], "arcforge.archive-inventory");
+    assert_eq!(result["version"], 1);
+    assert_eq!(result["entries"][0]["id"], 0);
+    assert_eq!(result["entries"][0]["name"]["path"], "hello.txt");
+    assert_eq!(
+        result["entries"][0]["name"]["raw_hex"],
+        "68656c6c6f2e747874"
+    );
+    assert_eq!(result["entries"][1]["id"], 1);
+    assert_eq!(result["entries"][0]["kind"], "file");
+    assert!(result["source"]["native_path"]["hex"].is_string());
+    assert_eq!(result["view_revision"].as_str().unwrap().len(), 64);
+    assert!(
+        result["capabilities"]["operations"]
+            .as_array()
+            .unwrap()
+            .contains(&json!("list"))
+    );
+
+    let other_policy = success(cli("inventory", &path, &["--filename-encoding", "cp850"]));
+    assert_ne!(result["view_revision"], other_policy["view_revision"]);
+    assert_eq!(
+        result["source"]["metadata_revision"],
+        other_policy["source"]["metadata_revision"]
+    );
+}
+
+#[test]
+fn inventory_retains_duplicate_records_and_unknown_metadata() {
+    let fixture = Fixture::new();
+    let path = fixture.path();
+    // Python zipfile wrote three stored records with DOS dates and a DOS
+    // creator, including two same.txt records with different payloads.
+    let bytes = fixture_bytes(include_str!(
+        "../../../tests/fixtures/adapter-inventory.hex"
+    ));
+    fs::write(&path, bytes).unwrap();
+    let result = success(cli("inventory", &path, &[]));
+    let entries = result["entries"].as_array().unwrap();
+    assert_eq!(entries.len(), 3);
+    assert_eq!(entries[0]["name"]["path"], "same.txt");
+    assert_eq!(entries[1]["name"]["path"], "same.txt");
+    assert_eq!(entries[2]["name"]["path"], "folder/same.txt");
+    assert_eq!(entries[0]["id"], 0);
+    assert_eq!(entries[1]["id"], 1);
+    assert_eq!(entries[2]["id"], 2);
+    assert_ne!(entries[0]["crc32"], entries[1]["crc32"]);
+    assert!(entries[0]["posix_permissions"].is_null());
+    assert!(entries[0]["modified"]["utc_seconds"].is_null());
+    assert!(entries[0]["modified"]["dos_seconds"].is_number());
+}
+
+#[test]
+fn inventory_round_trips_the_native_archive_path() {
+    let fixture = Fixture::new();
+    let name = "архив 資料 𐐷.zip";
+    #[cfg(target_os = "linux")]
+    let name = {
+        use std::os::unix::ffi::OsStringExt;
+        let mut bytes = name.as_bytes().to_vec();
+        bytes.extend_from_slice(b"-\xff");
+        std::ffi::OsString::from_vec(bytes)
+    };
+    let path = fixture.0.join(name);
+    fs::rename(fixture.path(), &path).expect("rename archive to native test path");
+    let result = success(cli("inventory", &path, &[]));
+    let round_trip = decode_inventory_path(&result["source"]["native_path"]);
+    assert_eq!(
+        fs::canonicalize(&round_trip).unwrap(),
+        fs::canonicalize(&path).unwrap()
+    );
+    let reopened = success(cli("inventory", Path::new(&round_trip), &[]));
+    assert_eq!(reopened["view_revision"], result["view_revision"]);
+}
+
+fn decode_inventory_path(encoded: &Value) -> std::ffi::OsString {
+    let bytes = fixture_bytes(encoded["hex"].as_str().unwrap());
+    #[cfg(unix)]
+    {
+        use std::os::unix::ffi::OsStringExt;
+        assert_eq!(encoded["encoding"], "unix-bytes");
+        std::ffi::OsString::from_vec(bytes)
+    }
+    #[cfg(windows)]
+    {
+        use std::os::windows::ffi::OsStringExt;
+        assert_eq!(encoded["encoding"], "windows-utf16le");
+        assert_eq!(bytes.len() % 2, 0);
+        let units: Vec<_> = bytes
+            .chunks_exact(2)
+            .map(|pair| u16::from_le_bytes([pair[0], pair[1]]))
+            .collect();
+        std::ffi::OsString::from_wide(&units)
+    }
+}
+
+#[cfg(windows)]
+#[test]
+fn inventory_anchors_a_drive_relative_source_across_working_directories() {
+    use std::path::{Component, Prefix};
+
+    let fixture = Fixture::new();
+    let original = fixture.path();
+    let canonical = fs::canonicalize(&original).unwrap();
+    let Some(Component::Prefix(prefix)) = canonical.components().next() else {
+        panic!("the test ZIP must have a Windows volume");
+    };
+    let drive = match prefix.kind() {
+        Prefix::Disk(letter) | Prefix::VerbatimDisk(letter) => char::from(letter),
+        _ => panic!("the test ZIP must be on a local drive"),
+    };
+    let relative = format!("{drive}:sample.zip");
+    let run_from = |path: &Path, working: &Path| {
+        success(
+            Command::new(env!("CARGO_BIN_EXE_arcforge-cli"))
+                .current_dir(working)
+                .arg("inventory")
+                .arg("--")
+                .arg(path)
+                .output()
+                .unwrap(),
+        )
+    };
+    let inventory = run_from(Path::new(&relative), &fixture.0);
+    let absolute = PathBuf::from(decode_inventory_path(&inventory["source"]["native_path"]));
+    assert!(absolute.is_absolute(), "{absolute:?}");
+    let other = fixture.0.join("other");
+    fs::create_dir(&other).unwrap();
+    let reopened = run_from(&absolute, &other);
+    assert_eq!(reopened["view_revision"], inventory["view_revision"]);
+    assert_eq!(fs::canonicalize(absolute).unwrap(), canonical);
+}
+
+#[test]
+fn inventory_keeps_lossless_names_and_escapes_display_controls() {
+    let fixture = Fixture::new();
+    let path = fixture.path();
+    let mut bytes = fs::read(&path).unwrap();
+    let original = b"hello.txt";
+    let name = b"line\n\x1b.tx";
+    let offsets: Vec<_> = bytes
+        .windows(original.len())
+        .enumerate()
+        .filter_map(|(offset, window)| (window == original).then_some(offset))
+        .collect();
+    assert_eq!(offsets.len(), 2);
+    for offset in offsets {
+        bytes[offset..offset + original.len()].copy_from_slice(name);
+    }
+    fs::write(&path, bytes).unwrap();
+    let inventory = success(cli("inventory", &path, &[]));
+    let name = &inventory["entries"][0]["name"];
+    assert_eq!(name["path"], "line\n\u{1b}.tx");
+    assert!(
+        !name["display"]
+            .as_str()
+            .unwrap()
+            .chars()
+            .any(char::is_control)
+    );
+}
+
+#[test]
 fn list_csv_preserves_the_ordinal_revision_and_quoted_multiline_name() {
     let fixture = Fixture::new();
     let path = fixture.path();

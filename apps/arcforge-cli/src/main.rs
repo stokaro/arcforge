@@ -14,14 +14,14 @@ use arcforge_core::archive::{
     CancellationToken, CommentChoice, ConflictChoice, EntryId, ExtractionLimits, ExtractionOptions,
     ExtractionPreview, ExtractionReport, ExtractionSelection, ExtractionStatus, FilenameChoice,
     FilenameEncoding, FilenamePolicy, InputAction, InputLimits, InputPlan, InputRequest,
-    IntegrityMode, ListedChecksum, ListingFormat, ListingLimits, ListingRequest, ListingScope,
-    MAX_ARCHIVE_COMMENT_BYTES, MAX_LIST_BYTES, MetadataAction, MetadataPolicy, MetadataScope,
-    NameCandidateId, NameState, NewFolders, OutputAction, Placement, PlanSummary, Publication,
-    RenameTarget, RewriteMetadataPreview, SaveTarget, StagedFiles, StreamLimits, UpdateMode,
-    archive_properties, diagnose_open, entry_properties, escape_display, export_listing,
-    extract_archive_with, open_archive, parse_checksum_list, plan_copy, plan_inputs, plan_move,
-    plan_new_folder, plan_rename, preview_archive_rewrite, preview_entry, preview_extraction,
-    scan_entries, supports_zip_removal,
+    IntegrityMode, InventoryError, ListedChecksum, ListingFormat, ListingLimits, ListingRequest,
+    ListingScope, MAX_ARCHIVE_COMMENT_BYTES, MAX_LIST_BYTES, MetadataAction, MetadataPolicy,
+    MetadataScope, NameCandidateId, NameState, NewFolders, OutputAction, Placement, PlanSummary,
+    Publication, RenameTarget, RewriteMetadataPreview, SaveTarget, StagedFiles, StreamLimits,
+    UpdateMode, archive_properties, diagnose_open, entry_properties, escape_display,
+    export_listing, extract_archive_with, open_archive, parse_checksum_list, plan_copy,
+    plan_inputs, plan_move, plan_new_folder, plan_rename, preview_archive_rewrite, preview_entry,
+    preview_extraction, scan_entries, supports_zip_removal, write_archive_inventory,
 };
 use arcforge_core::{
     ArchiveOperation, Availability, Command, CommandError, CommandResult, diagnostics, execute,
@@ -35,6 +35,7 @@ Usage: arcforge-cli <command> [arguments]
   commands                   List commands and implementation status
   doctor                     Report compiled capabilities (no system probes)
   list ZIP [--csv]           List every ZIP central-directory entry
+  inventory ZIP              Write a versioned archive inventory as JSON
   info ZIP                   Inspect ZIP metadata and filename diagnostics
   export-listing ZIP --output FILE [--format csv|text] [--entry ID]
   preview ZIP --entry ID     Read a small Stored/Deflate entry and verify its CRC
@@ -354,7 +355,7 @@ fn archive_options(
     args: &[OsString],
 ) -> Result<ArchiveOptions, String> {
     let mut path = None;
-    let mut json = false;
+    let mut json = operation == ArchiveOperation::Inventory;
     let mut csv = false;
     let mut policy = FilenamePolicy::default();
     let mut entries = Vec::new();
@@ -786,6 +787,7 @@ fn archive_options(
             );
         }
         ArchiveOperation::List
+        | ArchiveOperation::Inventory
         | ArchiveOperation::FilenameProfile
         | ArchiveOperation::Comment
         | ArchiveOperation::NewFolder
@@ -1346,6 +1348,22 @@ fn archive_operation(
         }
         ArchiveOperation::ConvertFilenames => {
             filename_commands::convert(&snapshot, &options, &cancel)
+        }
+        ArchiveOperation::Inventory => {
+            match write_archive_inventory(&snapshot, &options.limits, &cancel, stdout) {
+                Ok(()) => Output {
+                    code: 0,
+                    text: String::new(),
+                },
+                Err(InventoryError::Archive(error)) => archive_error(error, true),
+                Err(InventoryError::Output(error)) => Output {
+                    code: 1,
+                    text: format!(
+                        "arcforge-cli: inventory output failed: {}\n",
+                        escape_display(&error.to_string())
+                    ),
+                },
+            }
         }
         ArchiveOperation::List if options.csv => {
             match listing_csv::write_listing(&snapshot, stdout) {

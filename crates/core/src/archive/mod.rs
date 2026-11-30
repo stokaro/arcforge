@@ -11,6 +11,7 @@ mod filename_decisions;
 mod filename_profiles;
 mod inputs;
 mod integrity;
+mod inventory;
 mod listing;
 mod metadata_policy;
 mod names;
@@ -57,6 +58,7 @@ pub use integrity::{
     EntryVerdict, IntegrityMode, TestOutcome, TestProgress, TestReport, TestedEntry, test_archive,
     test_limits,
 };
+pub use inventory::{InventoryError, write_archive_inventory};
 pub use listing::*;
 pub use metadata_policy::*;
 pub use names::*;

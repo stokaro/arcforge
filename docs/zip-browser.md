@@ -120,6 +120,7 @@ On Windows and Linux the toolbar's menu is still drawn by ArcForge until the nat
 ```sh
 arcforge-cli list archive.zip --json
 arcforge-cli list archive.zip --csv > listing.csv
+arcforge-cli inventory archive.zip > mc-inventory.json
 arcforge-cli info archive.zip --json
 arcforge-cli test archive.zip --json
 arcforge-cli test archive.zip --entry 0 --entry 3 --json
@@ -153,6 +154,32 @@ arcforge-cli list -- -option-like-filename.zip
 ```
 
 Entry IDs are zero-based central-directory ordinals. They are scoped to an opened snapshot, not derived from decoded paths. `list` includes both an ephemeral `id` for the open snapshot and a reproducible `metadata_revision`; `info` and `preview` expose `snapshot_id` and `metadata_revision`. A revision is SHA-256 over source length, directory location, original central records, footer/comment, and every retained original local fixed header, filename and extra field. It binds entry ordering and the full collected filename evidence independently of decoding policy. It is not a hash of every payload byte.
+
+### Inventory for external adapters
+
+`inventory` writes one compact UTF-8 JSON object followed by LF. The envelope
+has schema `arcforge.archive-inventory` and integer version `1`. Readers can
+ignore fields they do not recognize within that version and must check the
+schema and version before using the data. A successful inventory uses stdout.
+Usage and archive failures use stderr with the documented CLI exit codes.
+Discard any incomplete stdout object if the process or output stream fails.
+
+| Field | Contract |
+| --- | --- |
+| `source` | `metadata_revision`, a display label, and the original native path. Decode the path's `hex` as raw bytes for `unix-bytes` or little-endian 16-bit code units for `windows-utf16le`. Pass the reconstructed OS path directly as an argument. |
+| `view_revision` | Reproducible SHA-256 over this protocol version, native path, provider identity and variant, metadata revision, and explicit filename policy. Retain the view revision when retaining entry IDs. It guards metadata and interpretation. Payload integrity is checked when bytes are read. |
+| `filename_policy` | Effective archive and per-entry decisions. The policy can come from the normal explicit filename options or a metadata-bound filename profile. |
+| `capabilities` | The opened provider, format variant, and effective supported operations and codecs. Planned operations stay unadvertised. Entry-level encryption and compression can restrict an otherwise supported operation. |
+| `entries` | Central-directory order, with a separate ID for every record, including duplicate names. Each record includes interpreted name and state, raw central-name hex, kind, sizes, ZIP compression method, CRC32, encryption flag, modification-time fields, and POSIX permissions. Unknown time or permissions remain JSON null. |
+
+`name.display` is suitable for display. `name.path` contains the exact
+interpreted name for resolved entries and JSON null for provisional,
+conflicting, or invalid names. Adapters still validate path safety, representability, and
+uniqueness before exposing a filesystem view. The versioned inventory
+contains metadata only. Bulk extraction continues to apply its own selection,
+path, conflict, and publication rules.
+
+### Filename policy and metadata revisions
 
 For a per-entry override in another invocation, pass the revision from `list` or `info`:
 
