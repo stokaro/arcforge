@@ -1,6 +1,7 @@
 // Actual macOS window evidence, including native chrome or an owned native panel.
 // This tool never requests or changes screen-recording permission. Workspace
 // client pixels are separate; the Open-panel scene requires a real OS capture.
+import AppKit
 import CoreGraphics
 import Darwin
 import Foundation
@@ -278,17 +279,19 @@ func showsSheet(over parent: [String: Any], in windows: [[String: Any]]) -> Bool
     }
     return false
 }
-// A region is composed by the display. Require that no other process's
-// visible window overlaps it above the requested ArcForge surface.
+// The window list also contains transparent system compositor surfaces.
+// Reject overlapping windows from other regular desktop apps above ArcForge.
 func regionIsClear(_ target: [String: Any], in windows: [[String: Any]]) -> Bool {
     guard let bounds = windowBounds(target) else { return false }
     for window in windows {
         if (window[kCGWindowNumber as String] as? NSNumber)?.uint32Value == requestedWindowID {
             return true
         }
-        if (window[kCGWindowOwnerPID as String] as? NSNumber)?.int32Value != pid,
+        if let owner = (window[kCGWindowOwnerPID as String] as? NSNumber)?.int32Value,
+           owner != pid,
            ((window[kCGWindowAlpha as String] as? NSNumber)?.doubleValue ?? 0) > 0,
-           let otherBounds = windowBounds(window), bounds.intersects(otherBounds) {
+           let otherBounds = windowBounds(window), bounds.intersects(otherBounds),
+           NSRunningApplication(processIdentifier: owner)?.activationPolicy == .regular {
             return false
         }
     }
@@ -309,6 +312,7 @@ var stableSince = visibilityStarted
 var matchingWindows = 0
 var lastCandidateBounds: Any = NSNull()
 var lastCandidateAlpha: Any = NSNull()
+var lastRegionClear: Bool?
 while ProcessInfo.processInfo.systemUptime < visibilityDeadline {
     let now = ProcessInfo.processInfo.systemUptime
     let windows = CGWindowListCopyWindowInfo(
@@ -327,13 +331,16 @@ while ProcessInfo.processInfo.systemUptime < visibilityDeadline {
     matchingWindows = candidates.count
     lastCandidateBounds = candidates.first?[kCGWindowBounds as String] ?? NSNull()
     lastCandidateAlpha = candidates.first?[kCGWindowAlpha as String] ?? NSNull()
+    if captureWorkspace || captureSheetRegion {
+        lastRegionClear = candidates.first.map { regionIsClear($0, in: windows) }
+    }
     if candidates.count == 1, let candidate = candidates.first,
        let bounds = candidate[kCGWindowBounds as String] as? [String: NSNumber],
        let x = bounds["X"]?.doubleValue, let y = bounds["Y"]?.doubleValue,
        let width = bounds["Width"]?.doubleValue, let height = bounds["Height"]?.doubleValue,
        (captureSheet || captureMenu ? width > 0 && height > 0 : width >= 320 && height >= 200),
        (!captureWorkspace || showsSheet(over: candidate, in: windows)),
-       (!(captureWorkspace || captureSheetRegion) || regionIsClear(candidate, in: windows)),
+       lastRegionClear != false,
        (candidate[kCGWindowAlpha as String] as? NSNumber)?.doubleValue ?? 0 >= 0.99 {
         let observed = [x, y, width, height]
         if observed != previousBounds {
@@ -358,6 +365,7 @@ guard let window = selectedWindow,
         "process_id": pid,
         "last_candidate_bounds": lastCandidateBounds,
         "last_candidate_alpha": lastCandidateAlpha,
+        "last_region_clear_of_other_app_windows": lastRegionClear.map { $0 as Any } ?? NSNull(),
     ])
     exit(0)
 }

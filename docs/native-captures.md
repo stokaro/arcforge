@@ -261,7 +261,7 @@ panel on macOS 15. The same ownership, opacity and stable-bounds checks apply.
 On macOS 26, a window-ID capture of an attached sheet can return the entire
 parent. The observer uses `screencapture -R` for the owned sheet or composed
 Add workspace after verifying the visible bounds and checking for overlapping
-windows from other processes.
+windows from other desktop apps.
 Without an explicit ID,
 the ordinary workspace capture continues to require one unambiguous ordinary
 window. A native panel must be captured as an OS window; a client framebuffer
