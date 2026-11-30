@@ -60,6 +60,24 @@ pane transitions through the installed controls. A local macOS 27.2.1
 Retina run at the same commit, with Reduce Motion off, recorded 65 samples
 and restored both panel widths. See the [scene protocol](../../docs/native-captures.md).
 
+## Outline scroll boundaries
+
+| Scene | Platform and capture area | Image |
+| --- | --- | --- |
+| First row at the upper edge | macOS 26.7.2 ARM64, AppKit window, 1280 × 884 | [PNG](macos-26-aarch64-apple-darwin/07-outline-top.png) |
+| Last row at the lower edge | macOS 26.7.2 ARM64, AppKit window, 1280 × 884 | [PNG](macos-26-aarch64-apple-darwin/08-outline-bottom.png) |
+
+These original frames and the 19-phase input trace are from
+`e8a106479789cd71ef1916df213169e7a4b39b58` on a 1× macOS 26 desktop.
+The driver used Quartz HID events in the owned window with
+`workspace-scroll.zip`, a synthetic archive containing 100 numbered entries.
+Both frames use the same owned window and bounds. The measured scroll limit
+stayed at 1681 points. Outward momentum held the outline at 0 and 1681 points,
+respectively.
+The first updated frame after reversal moved to 70 and 1611 points. The
+following frames held those offsets. The fixture remained byte-identical.
+[Native scroll artifact](https://github.com/stokaro/arcforge/actions/runs/46539804562/artifacts/15435443443).
+
 ## Reproduce
 
 On the recorded source commit, `cargo xtask gui-capture --target
