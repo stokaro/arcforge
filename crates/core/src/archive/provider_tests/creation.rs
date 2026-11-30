@@ -65,6 +65,63 @@ fn creates_a_verified_archive_with_an_empty_folder_and_preserved_input() {
 }
 
 #[test]
+fn creating_zip_leaves_unavailable_modification_times_unknown() {
+    let scratch = scratch();
+    let folder = scratch.directory.join("project");
+    write_file(&folder.join("report.txt"), b"report", None);
+    let first_dos_year = 315_576_000; // January 1, 1980 at noon UTC.
+    write_file(&folder.join("dated.txt"), b"dated", Some(first_dos_year));
+    let cancel = CancellationToken::new();
+    let mut plan = plan_new_archive_inputs(&[folder], &InputLimits::default(), &cancel).unwrap();
+    plan.forget_modified_time("project/");
+    plan.forget_modified_time("project/report.txt");
+    let destination = scratch.directory.join("unknown.zip");
+    let saved = create_archive(
+        &plan,
+        &destination,
+        &CreateOptions::default(),
+        &StreamLimits::default(),
+        &cancel,
+        &mut |_| {},
+    )
+    .unwrap();
+    for name in ["project/", "project/report.txt"] {
+        let entry = saved
+            .snapshot
+            .entries
+            .iter()
+            .find(|entry| entry.name.display == name)
+            .unwrap();
+        assert_eq!(entry.modified_time, ModifiedTime::default(), "{name}");
+        assert!(entry.modified.is_none());
+    }
+    assert!(
+        saved
+            .snapshot
+            .entries
+            .iter()
+            .any(|entry| entry.name.display == "project/dated.txt"
+                && entry.modified_time.utc_seconds == Some(i64::try_from(first_dos_year).unwrap())
+                && entry.modified_time.dos_seconds.is_some())
+    );
+    assert_unknown_zip_dates(&destination, &["project/", "project/report.txt"]);
+}
+
+pub(super) fn assert_unknown_zip_dates(path: &Path, names: &[&str]) {
+    // Check the raw headers and the standalone ZIP reader's interpretation.
+    let bytes = fs::read(path).unwrap();
+    let mut zip = zip::ZipArchive::new(File::open(path).unwrap()).unwrap();
+    for name in names {
+        let entry = zip.by_name(name).unwrap();
+        let local = entry.header_start() as usize;
+        let central = entry.central_header_start() as usize;
+        assert_eq!(bytes[local + 10..local + 14], [0; 4], "{name}");
+        assert_eq!(bytes[central + 12..central + 16], [0; 4], "{name}");
+        assert!(entry.last_modified().is_none(), "{name}");
+    }
+}
+
+#[test]
 fn creates_an_empty_archive_and_refuses_to_overwrite() {
     let scratch = scratch();
     let cancel = CancellationToken::new();

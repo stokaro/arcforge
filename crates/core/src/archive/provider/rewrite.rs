@@ -351,7 +351,7 @@ fn rewrite_from_reader(
     let mut added_files = Vec::new();
     for (path, input) in &files.added {
         if input.directory {
-            directories.push(NewDirectory::from_disk(path, input, now, &zone)?);
+            directories.push(NewDirectory::from_disk(path, input, &zone)?);
         } else {
             if path.is_empty()
                 || path.ends_with('/')
@@ -564,7 +564,7 @@ fn rewrite_from_reader(
             edits,
         )?;
         if let Some(input) = files.replaced.get(&(index as u64)) {
-            let time = EntryTime::of(input.modified.unwrap_or(now), &zone);
+            let time = EntryTime::from_modified(input.modified, &zone);
             let extra = with_time(representation::replaced_extra(&encoded.local_extra)?, &time)?;
             let fields = LocalFields {
                 flags: encoded.local_flags & UTF8_FLAG,
@@ -601,7 +601,7 @@ fn rewrite_from_reader(
     }
     let mut added_records = Vec::with_capacity(added_files.len());
     for &(name, input) in &added_files {
-        let time = EntryTime::of(input.modified.unwrap_or(now), &zone);
+        let time = EntryTime::from_modified(input.modified, &zone);
         let extra = time.extra();
         let fields = LocalFields {
             flags: UTF8_FLAG,
@@ -1036,8 +1036,8 @@ fn rewrite_from_reader(
 }
 
 /// The modification time of a written entry: the local time in the MS-DOS
-/// fields, as every ZIP tool writes them, and, while it fits, the UTC time
-/// in an extended timestamp.
+/// fields and, while it fits, the UTC time in an extended timestamp. An
+/// unknown time has empty MS-DOS fields and no extended timestamp.
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub(super) struct EntryTime {
     dos_time: u16,
@@ -1047,7 +1047,17 @@ pub(super) struct EntryTime {
 
 impl EntryTime {
     pub(super) fn of(time: SystemTime, zone: &TimeZone) -> Self {
-        let timestamp = Timestamp::try_from(time).unwrap_or(Timestamp::UNIX_EPOCH);
+        Self::from_modified(Some(time), zone)
+    }
+
+    pub(super) fn from_modified(modified: Option<SystemTime>, zone: &TimeZone) -> Self {
+        let Some(timestamp) = modified.and_then(|time| Timestamp::try_from(time).ok()) else {
+            return Self {
+                dos_time: 0,
+                dos_date: 0,
+                unix_time: None,
+            };
+        };
         let local = zone.to_datetime(timestamp);
         let (dos_time, dos_date) = dos_fields(
             i64::from(local.year()),
@@ -1075,6 +1085,10 @@ impl EntryTime {
 
     pub(super) fn utc_seconds(self) -> Option<u32> {
         self.unix_time
+    }
+
+    pub(super) fn is_unknown(self) -> bool {
+        self.dos_date == 0
     }
 
     /// The 0x5455 extra field with only the modification time, if any.
@@ -1192,13 +1206,8 @@ impl NewDirectory {
     }
 
     /// A folder added from disk keeps its modification time and permissions.
-    fn from_disk(
-        folder: &str,
-        input: &StagedInput,
-        now: SystemTime,
-        zone: &TimeZone,
-    ) -> Result<Self, ArchiveError> {
-        let time = EntryTime::of(input.modified.unwrap_or(now), zone);
+    fn from_disk(folder: &str, input: &StagedInput, zone: &TimeZone) -> Result<Self, ArchiveError> {
+        let time = EntryTime::from_modified(input.modified, zone);
         Self::new(folder, time, input.mode)
     }
 
@@ -1595,6 +1604,21 @@ impl<'a> StagingZip<'a> {
         Ok(())
     }
 
+    pub(super) fn open_file_to_patch(
+        &self,
+        identity: &Handle,
+        expected_stamp: &SourceStamp,
+    ) -> Result<Handle, ArchiveError> {
+        self.verify()?;
+        let file = open_regular_nofollow_with_write(&self.directory, Path::new(STAGED_FILE), true)?;
+        let stamp = SourceStamp::from_metadata(file.metadata()?)?;
+        let handle = Handle::from_file(file)?;
+        if handle != *identity || stamp != *expected_stamp {
+            return Err(ArchiveError::DestinationChanged);
+        }
+        Ok(handle)
+    }
+
     pub(super) fn finish_publication(
         &self,
         source: &mut SourceState,
@@ -1696,13 +1720,20 @@ impl<'a> StagingZip<'a> {
 }
 
 fn open_regular_nofollow(directory: &Dir, path: impl AsRef<Path>) -> io::Result<std::fs::File> {
-    let path = path.as_ref();
+    open_regular_nofollow_with_write(directory, path.as_ref(), false)
+}
+
+fn open_regular_nofollow_with_write(
+    directory: &Dir,
+    path: &Path,
+    write: bool,
+) -> io::Result<std::fs::File> {
     let not_regular = || io::Error::new(io::ErrorKind::InvalidInput, "expected a regular ZIP file");
     if !directory.symlink_metadata(path)?.is_file() {
         return Err(not_regular());
     }
     let mut options = OpenOptions::new();
-    options.read(true).follow(FollowSymlinks::No);
+    options.read(true).write(write).follow(FollowSymlinks::No);
     // A FIFO can appear after the metadata check. Its open must never block
     // publication, recovery, or the operation's cancellation deadline.
     #[cfg(unix)]

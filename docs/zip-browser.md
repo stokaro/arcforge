@@ -254,8 +254,11 @@ Each file is reopened and checked against the planned identity, size and
 modification time. The new archive is staged next to its destination. ArcForge
 opens the staged archive, checks the inventory and metadata, and streams its
 entries to verify CRC32 before publishing. Creation stores permission bits and
-modification time, including UTC when it fits the extended timestamp. Devices,
-links and other unsupported inputs are reported as skips. `create --json`
+modification time, including UTC when it fits the extended timestamp. When a
+disk item's modification time is unavailable, both ZIP headers have zero
+MS-DOS date and time fields and no extended timestamp. ArcForge and 7-Zip show
+an unknown time. Some readers, including macOS `tar`, display a fallback date.
+Devices, links and other unsupported inputs are reported as skips. `create --json`
 reports the verified format, file and folder counts, skipped inputs and output
 size. See the [independent verification](#verify-new-zip-creation).
 
@@ -404,6 +407,10 @@ Names come from the disk names in Unicode NFC and follow the portable path rules
 Update and Freshen compare the disk file's modification time with the archive's. With an extended timestamp the archive's time is in UTC, and the disk copy replaces it when it is more than two seconds newer, the precision of MS-DOS times. An entry with only MS-DOS fields does not record its time zone, so the disk copy replaces it only when it is newer in every zone, and an archive copy that could be newer is kept with the reason "time unknown", as extraction's Keep Newer does. `zip -u` reads those fields in the local zone instead and can replace a newer copy made in another zone. Equal or missing times keep the archive's copy. Sync keeps a file whose size matches and whose time matches, reading MS-DOS fields in the system time zone; a misreading only rewrites an unchanged file.
 
 The plan does not copy the files. The save opens each one again without following a link and writes it only if it is still the same file, with the length and modification time it had when it was planned, both before and after reading it. On Linux and macOS the inode change time must also stay the same while the file is read, which catches a write that sets the modification time back. A file that was removed, renamed, replaced by another file, a link or a pipe, or changed in the meantime stops the save, which then writes nothing; plan it again to save its current content. A device or pipe is never opened. A copy at planning time would let the save go ahead in those cases, but it would double the disk space and time of a large addition before anything is saved.
+
+Added folders, added files and replaced files with an unavailable disk
+modification time store it as unknown, just like new ZIP creation. A folder
+created inside the archive with New Folder uses the save time.
 
 Each file is compressed with Deflate when that makes it smaller and stored otherwise; an empty file is stored. New entries have UTF-8 names, the Unix permission bits of the disk item (0644 or 0755 on Windows, 0444 for a read-only file), the modification time in the MS-DOS fields in the system time zone and in an extended timestamp, as New Folder writes them. They follow the retained entries and new folders. A replaced entry keeps its place, name bytes and comment; it gets the new data, time and permissions, and of its extra fields keeps only the Unicode name and comment fields, because times and owner described the old content. When its name is not marked UTF-8 it also keeps the system recorded as having made it, because readers choose a legacy name's code page by that system; on a system other than Unix only the read-only attribute follows the disk file. One save adds files of up to 1 GiB each and 4 GiB in total, the limits within which it reads every written entry back to verify it; larger files are skipped as problems. The five-minute save deadline does not count the time spent reading files from disk. Files planned for adding follow a move or rename of their folder, and one can itself be moved or renamed before the save, under the same name rules. The JSON report adds `files_added`, `files_replaced` and `folders_added`.
 

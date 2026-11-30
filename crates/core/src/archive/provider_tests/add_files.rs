@@ -114,6 +114,62 @@ fn actions(plan: &InputPlan) -> Vec<(String, String)> {
         .collect()
 }
 
+#[test]
+fn saving_zip_leaves_unavailable_disk_modification_times_unknown() {
+    let original =
+        TempArchive::new(&zip_fixture(&[timed(b"replace.txt", b"old", 1_700_000_000)], b"").bytes);
+    let source = original.open();
+    let disk = original.directory.join("disk");
+    let replacement = disk.join("replace.txt");
+    let folder = disk.join("Folder");
+    write_file(&replacement, b"replacement", None);
+    write_file(&folder.join("notes.txt"), b"notes", None);
+    let plan = plan(&source, &[replacement, folder], "", UpdateMode::AddReplace);
+    let mut removed = BTreeSet::new();
+    let mut files = StagedFiles::new();
+    let mut new_folders = NewFolders::new();
+    plan.stage(&mut removed, &mut files, &mut new_folders);
+    for input in files.added.values_mut().chain(files.replaced.values_mut()) {
+        input.modified = None;
+    }
+    new_folders.insert(Arc::from("Authored/"));
+    let destination = original.directory.join("saved.zip");
+    let saved = save_archive(
+        &source,
+        ArchiveEdits {
+            new_folders: &new_folders,
+            ..no_edits(&removed, &files)
+        },
+        SaveTarget::NewFile(&destination),
+        &StreamLimits::default(),
+        &CancellationToken::new(),
+    )
+    .unwrap();
+    for name in ["replace.txt", "Folder/", "Folder/notes.txt"] {
+        let entry = saved
+            .snapshot
+            .entries
+            .iter()
+            .find(|entry| entry.name.display == name)
+            .unwrap();
+        assert_eq!(entry.modified_time, ModifiedTime::default(), "{name}");
+    }
+    assert!(saved.snapshot.entries.iter().any(
+        |entry| entry.name.display == "Authored/" && entry.modified_time.dos_seconds.is_some()
+    ));
+    super::creation::assert_unknown_zip_dates(
+        &destination,
+        &["replace.txt", "Folder/", "Folder/notes.txt"],
+    );
+    let mut zip = zip::ZipArchive::new(File::open(&destination).unwrap()).unwrap();
+    let mut data = Vec::new();
+    zip.by_name("replace.txt")
+        .unwrap()
+        .read_to_end(&mut data)
+        .unwrap();
+    assert_eq!(data, b"replacement");
+}
+
 fn pairs(expected: &[(&str, &str)]) -> Vec<(String, String)> {
     expected
         .iter()

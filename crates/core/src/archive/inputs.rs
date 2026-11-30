@@ -604,6 +604,17 @@ impl NewArchiveInputs {
         &self.0
     }
 
+    #[cfg(test)]
+    pub(super) fn forget_modified_time(&mut self, name: &str) {
+        self.0
+            .items
+            .iter_mut()
+            .find(|item| item.path == name)
+            .and_then(|item| item.staged.as_mut())
+            .expect("planned input")
+            .modified = None;
+    }
+
     pub(super) fn staged(&self) -> impl Iterator<Item = (&str, &StagedInput)> {
         self.0.items.iter().filter_map(|item| {
             item.staged

@@ -1,11 +1,12 @@
 //! The ZIP writer shares disk-input validation and the Save publication boundary.
 
-use std::io::{self, BufWriter, Write};
+use std::io::{self, BufWriter, Seek, SeekFrom, Write};
 use std::path::Path;
 use std::sync::Arc;
-use std::time::{Duration, Instant, SystemTime};
+use std::time::{Duration, Instant};
 
 use jiff::tz::TimeZone;
+use same_file::Handle;
 use zip::result::ZipError;
 use zip::write::FullFileOptions;
 use zip::{CompressionMethod, DateTime, ZipWriter};
@@ -17,6 +18,7 @@ use super::super::{
     CreatedArchive, FilenamePolicy, MAX_CLASSIC_FILE_BYTES, NameState, NewArchiveInputs,
     StagedInput, StreamLimits, ZIP_DEFLATE_LEVELS, ZipSizeMode,
 };
+use super::headers::checked_write_end;
 use super::rewrite::{EntryTime, StagingZip, external_attributes};
 use super::stream::begin_zip_stream;
 use super::{OpenedZip, ZipProvider, added, hex, read_zip};
@@ -53,7 +55,7 @@ pub(in crate::archive) fn create_zip_at(
     let id = snapshot_id()?;
     let descriptor = ZipProvider.descriptor();
     let staging = StagingZip::new(target)?;
-    let (file, identity) = staging.create_file()?;
+    let (file, written_identity) = staging.create_file()?;
     let mut progress_sample = CreateProgress {
         phase: CreatePhase::Writing,
         entries_done: 0,
@@ -71,13 +73,12 @@ pub(in crate::archive) fn create_zip_at(
     } else {
         writer
     };
-    let now = SystemTime::now();
     let zone = TimeZone::system();
     let mut checksums = Vec::with_capacity(entries.len());
     for &(name, input) in &entries {
         cancel.check()?;
         remaining_time(started, limits)?;
-        let time = EntryTime::of(input.modified.unwrap_or(now), &zone);
+        let time = EntryTime::from_modified(input.modified, &zone);
         let file_options = entry_options(input, options, time)?;
         let crc32 = if input.directory {
             verify_directory_input(input)?;
@@ -106,7 +107,7 @@ pub(in crate::archive) fn create_zip_at(
         checksums.push(EntryVerification {
             crc32,
             method,
-            utc_seconds: time.utc_seconds().map(i64::from),
+            time,
         });
         progress_sample.entries_done += 1;
         progress(progress_sample);
@@ -117,26 +118,40 @@ pub(in crate::archive) fn create_zip_at(
     file.flush()?;
     file.get_ref().sync_all()?;
     let bytes_written = file.get_ref().metadata()?.len();
+    let identity = Handle::from_file(staging.open_file()?)?;
+    if identity != written_identity {
+        return Err(ArchiveError::DestinationChanged);
+    }
+    // Windows may defer updating modification time until write handles close.
+    // Keep the file identity pinned through a read-only handle during proof.
+    drop(written_identity);
     drop(file);
 
+    progress_sample.phase = CreatePhase::Verifying;
+    progress_sample.entries_done = 0;
+    progress_sample.bytes_done = 0;
+    progress(progress_sample);
+
     let policy = FilenamePolicy::default();
-    let opened = read_zip(
-        super::ProviderSource {
-            path: staging.path(),
-            file: staging.open_file()?,
-        },
-        &policy,
-        &ArchiveLimits {
-            max_entries: limits.max_entries,
-            max_read_bytes: limits.max_read_bytes,
-            operation_timeout: remaining_time(started, limits)?,
-            ..ArchiveLimits::default()
-        },
-        cancel,
-        #[cfg(test)]
-        None,
-    )
-    .map_err(staged_error)?;
+    let mut remaining_reads = limits.max_read_bytes;
+    if checksums.iter().any(|entry| entry.time.is_unknown()) {
+        let draft = read_staged_zip(&staging, &policy, limits, remaining_reads, started, cancel)?;
+        if draft.source.identity != identity {
+            return Err(ArchiveError::DestinationChanged);
+        }
+        remaining_reads = verification_remaining(remaining_reads, draft.bytes_read)?;
+        // The streaming writer requires a valid DOS date. Clear its placeholder
+        // in both verified headers while the output is still private.
+        let mut patch = staging.open_file_to_patch(&identity, &draft.source.stamp)?;
+        let file = patch.as_file_mut();
+        clear_unknown_dates(file, &draft, &entries, &checksums, || {
+            cancel.check()?;
+            remaining_time(started, limits).map(|_| ())
+        })?;
+        file.sync_all()?;
+    }
+
+    let mut opened = read_staged_zip(&staging, &policy, limits, remaining_reads, started, cancel)?;
     let zip64 = opened.source.uses_zip64();
     if options.size_mode == ZipSizeMode::Classic
         && (zip64 || bytes_written > MAX_CLASSIC_FILE_BYTES)
@@ -145,7 +160,6 @@ pub(in crate::archive) fn create_zip_at(
             "archive would require ZIP64".into(),
         ));
     }
-    let mut opened = opened;
     if opened.source.identity != identity {
         return Err(ArchiveError::DestinationChanged);
     }
@@ -159,14 +173,7 @@ pub(in crate::archive) fn create_zip_at(
 
     let mut verifier_limits = limits.clone();
     verifier_limits.operation_timeout = remaining_time(started, limits)?;
-    verifier_limits.max_read_bytes = limits
-        .max_read_bytes
-        .checked_sub(opened.bytes_read)
-        .ok_or_else(|| ArchiveError::LimitExceeded("new ZIP verification reads".into()))?;
-    progress_sample.phase = CreatePhase::Verifying;
-    progress_sample.entries_done = 0;
-    progress_sample.bytes_done = 0;
-    progress(progress_sample);
+    verifier_limits.max_read_bytes = verification_remaining(remaining_reads, opened.bytes_read)?;
     let verification_reads = verify_contents(
         &opened,
         &entries,
@@ -197,7 +204,8 @@ pub(in crate::archive) fn create_zip_at(
         bytes_written,
         post_commit_warnings: post_commit_warnings.into_iter().collect(),
     };
-    let total_reads = opened.bytes_read + verification_reads;
+    let metadata_reads = limits.max_read_bytes - verifier_limits.max_read_bytes;
+    let total_reads = metadata_reads + verification_reads;
     Ok((
         CreatedArchive {
             report,
@@ -213,6 +221,75 @@ pub(in crate::archive) fn create_zip_at(
         },
         total_reads,
     ))
+}
+
+fn read_staged_zip(
+    staging: &StagingZip,
+    policy: &FilenamePolicy,
+    limits: &StreamLimits,
+    max_read_bytes: u64,
+    started: Instant,
+    cancel: &CancellationToken,
+) -> Result<OpenedZip, ArchiveError> {
+    read_zip(
+        super::ProviderSource {
+            path: staging.path(),
+            file: staging.open_file()?,
+        },
+        policy,
+        &ArchiveLimits {
+            max_entries: limits.max_entries,
+            max_read_bytes,
+            operation_timeout: remaining_time(started, limits)?,
+            ..ArchiveLimits::default()
+        },
+        cancel,
+        #[cfg(test)]
+        None,
+    )
+    .map_err(staged_error)
+}
+
+fn verification_remaining(available: u64, used: u64) -> Result<u64, ArchiveError> {
+    available
+        .checked_sub(used)
+        .ok_or_else(|| ArchiveError::LimitExceeded("new ZIP verification reads".into()))
+}
+
+fn clear_unknown_dates(
+    file: &mut (impl Seek + Write),
+    opened: &OpenedZip,
+    entries: &[(&str, &StagedInput)],
+    checksums: &[EntryVerification],
+    check_limits: impl Fn() -> Result<(), ArchiveError>,
+) -> Result<(), ArchiveError> {
+    if opened.source.records.len() != entries.len() {
+        return Err(ArchiveError::InvalidArchive(
+            "written ZIP entry count differs from the plan".into(),
+        ));
+    }
+    let mut central_offset = opened.source.footer.directory_offset;
+    for ((record, &(name, _)), expected) in opened.source.records.iter().zip(entries).zip(checksums)
+    {
+        check_limits()?;
+        if expected.time.is_unknown() {
+            if record.raw.name != name.as_bytes() || record.local.name != name.as_bytes() {
+                return Err(ArchiveError::InvalidArchive(format!(
+                    "written ZIP entry differs from the plan: {name:?}"
+                )));
+            }
+            // Discovery bounded and validated both fixed headers.
+            for offset in [
+                checked_write_end(record.raw.local_offset, 10)?,
+                checked_write_end(central_offset, 12)?,
+            ] {
+                file.seek(SeekFrom::Start(offset))?;
+                file.write_all(&[0; 4])?;
+            }
+        }
+        central_offset = record.raw.next_offset;
+    }
+    Ok(())
 }
 
 pub(in crate::archive) fn new_zip_destination(
@@ -307,9 +384,13 @@ fn entry_options(
     time: EntryTime,
 ) -> Result<FullFileOptions<'static, 'static>, ArchiveError> {
     let (date, clock) = time.dos_datetime();
-    let modified = DateTime::try_from_msdos(date, clock).map_err(|error| {
-        ArchiveError::Unsupported(format!("ZIP entry modification time: {error}"))
-    })?;
+    let modified = if time.is_unknown() {
+        DateTime::default()
+    } else {
+        DateTime::try_from_msdos(date, clock).map_err(|error| {
+            ArchiveError::Unsupported(format!("ZIP entry modification time: {error}"))
+        })?
+    };
     let (method, level) = match options.compression {
         CreateCompression::Stored => (CompressionMethod::Stored, None),
         CreateCompression::Deflate { level } => {
@@ -338,7 +419,7 @@ fn entry_options(
 struct EntryVerification {
     crc32: u32,
     method: u16,
-    utc_seconds: Option<i64>,
+    time: EntryTime,
 }
 
 fn verify_contents(
@@ -358,8 +439,13 @@ fn verify_contents(
     let mut stream =
         begin_zip_stream(&opened.source, &policy, limits, cancel).map_err(staged_error)?;
     let mut checked_bytes = 0;
-    for ((entry, &(name, input)), expected) in
-        opened.contents.entries.iter().zip(entries).zip(checksums)
+    for (((entry, record), &(name, input)), expected) in opened
+        .contents
+        .entries
+        .iter()
+        .zip(&opened.source.records)
+        .zip(entries)
+        .zip(checksums)
     {
         if entry.name.state != NameState::Resolved
             || entry.name.display != name
@@ -367,7 +453,9 @@ fn verify_contents(
             || entry.size != input.size
             || entry.crc32 != expected.crc32
             || entry.compression_method != expected.method
-            || entry.modified_time.utc_seconds != expected.utc_seconds
+            || entry.modified_time.utc_seconds != expected.time.utc_seconds().map(i64::from)
+            || (expected.time.is_unknown()
+                && (record.raw.header[12..16] != [0; 4] || record.local.header[10..14] != [0; 4]))
             || entry.unix_mode != Some(external_attributes(input.mode, input.directory) >> 16)
         {
             return Err(ArchiveError::InvalidArchive(format!(
