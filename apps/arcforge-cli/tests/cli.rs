@@ -61,7 +61,7 @@ fn doctor_reports_supported_archive_operations() {
 }
 
 #[test]
-fn doctor_distinguishes_zip_and_zip64_operations() {
+fn doctor_reports_single_disk_zip_and_zip64_operations() {
     let output = cli(&["doctor", "--json"]);
     assert!(output.status.success());
     let report: serde_json::Value = serde_json::from_slice(&output.stdout).expect("valid JSON");
@@ -70,46 +70,35 @@ fn doctor_distinguishes_zip_and_zip64_operations() {
         .expect("per-format capabilities");
     assert_eq!(variants[0]["id"], "zip");
     assert_eq!(variants[1]["id"], "zip64");
-    for operation in [
-        "list",
-        "info",
-        "preview",
-        "extract",
-        "create",
-        "reinterpret_names",
-        "test",
-        "hash",
-    ] {
-        assert!(variants.iter().all(|format| {
-            format["operations"]
-                .as_array()
-                .unwrap()
-                .iter()
-                .any(|value| value == operation)
-        }));
-    }
-    for operation in [
-        "delete",
-        "rename",
-        "new_folder",
-        "edit_comment",
-        "save_copy",
-        "convert_filenames",
-    ] {
-        assert!(
-            variants[0]["operations"]
-                .as_array()
-                .unwrap()
-                .iter()
-                .any(|value| value == operation)
-        );
-        assert!(
-            !variants[1]["operations"]
-                .as_array()
-                .unwrap()
-                .iter()
-                .any(|value| value == operation)
-        );
+    for variant in variants {
+        assert_eq!(variant["multi_disk"], false);
+        for operation in [
+            "list",
+            "info",
+            "preview",
+            "extract",
+            "create",
+            "reinterpret_names",
+            "test",
+            "hash",
+            "delete",
+            "rename",
+            "new_folder",
+            "edit_comment",
+            "add_files",
+            "copy_entries",
+            "save_copy",
+            "convert_filenames",
+            "replace_archive",
+        ] {
+            assert!(
+                variant["operations"]
+                    .as_array()
+                    .unwrap()
+                    .iter()
+                    .any(|value| value == operation)
+            );
+        }
     }
 }
 

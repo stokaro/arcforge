@@ -88,32 +88,32 @@ pub const COMMANDS: &[CommandDescriptor] = &[
     },
     CommandDescriptor {
         name: "delete",
-        description: "Delete selected entries by saving a verified classic ZIP copy",
+        description: "Delete selected entries by saving a verified ZIP or ZIP64 copy",
         availability: Availability::Implemented,
     },
     CommandDescriptor {
         name: "rename",
-        description: "Rename a file or folder by saving a verified classic ZIP copy",
+        description: "Rename a file or folder by saving a verified ZIP or ZIP64 copy",
         availability: Availability::Implemented,
     },
     CommandDescriptor {
         name: "move",
-        description: "Move files and folders into another folder by saving a verified classic ZIP copy",
+        description: "Move files and folders into another folder by saving a verified ZIP or ZIP64 copy",
         availability: Availability::Implemented,
     },
     CommandDescriptor {
         name: "copy",
-        description: "Copy files and folders inside the archive by saving a verified classic ZIP copy",
+        description: "Copy files and folders inside the archive by saving a verified ZIP or ZIP64 copy",
         availability: Availability::Implemented,
     },
     CommandDescriptor {
         name: "new-folder",
-        description: "Add an empty folder by saving a verified classic ZIP copy",
+        description: "Add an empty folder by saving a verified ZIP or ZIP64 copy",
         availability: Availability::Implemented,
     },
     CommandDescriptor {
         name: "comment",
-        description: "Set or remove the archive comment by saving a verified classic ZIP copy",
+        description: "Set or remove the archive comment by saving a verified ZIP or ZIP64 copy",
         availability: Availability::Implemented,
     },
     CommandDescriptor {
@@ -123,7 +123,7 @@ pub const COMMANDS: &[CommandDescriptor] = &[
     },
     CommandDescriptor {
         name: "update",
-        description: "Add or replace files from disk, or synchronize a folder, by saving a verified classic ZIP copy",
+        description: "Add or replace files from disk, or synchronize a folder, by saving a verified ZIP or ZIP64 copy",
         availability: Availability::Implemented,
     },
     CommandDescriptor {
@@ -342,7 +342,7 @@ pub fn diagnostics() -> DiagnosticReport {
         providers,
         os: std::env::consts::OS,
         architecture: std::env::consts::ARCH,
-        scope: "ZIP creation, listing, metadata, bounded previews and streamed extraction into a new or an existing directory with explicit conflict choices. Delete and rename save a verified classic ZIP copy to a new filename. Extraction requires resolved safe paths and rejects links, special files, collisions and encrypted content. Compiled capabilities only.",
+        scope: "ZIP creation, listing, metadata, bounded previews and streamed extraction into a new or an existing directory with explicit conflict choices. Delete and rename save a verified ZIP or ZIP64 copy to a new filename. Extraction requires resolved safe paths and rejects links, special files, collisions and encrypted content. Compiled capabilities only.",
     }
 }
 

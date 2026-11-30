@@ -7,7 +7,7 @@ use std::time::{SystemTime, UNIX_EPOCH};
 use arcforge_core::archive::{
     ArchiveEdits, ArchiveError, ArchiveSnapshot, CancellationToken, FilenameDecisionLimits,
     FilenameDecisionScope, FilenameEncoding, FilenameProfile, FilenameProfileError, NameState,
-    StreamLimits, escape_display, plan_utf8_conversion, preview_filename_policy, save_archive,
+    escape_display, plan_utf8_conversion, preview_filename_policy, save_archive,
     write_filename_profile,
 };
 
@@ -218,7 +218,7 @@ pub(super) fn convert(
             files: &arcforge_core::archive::NO_STAGED_FILES,
         },
         options.save_target(),
-        &StreamLimits::default(),
+        &options.stream_limits,
         cancel,
     );
     match result {

@@ -1,4 +1,4 @@
-//! Write files staged from disk as entries of a classic ZIP copy.
+//! Write files staged from disk as entries of a ZIP copy.
 //!
 //! Adding a file does not copy it. The save opens it again without following
 //! a link, and writes it only while it is the file that was staged, with the
@@ -18,7 +18,9 @@ use crc32fast::Hasher;
 use flate2::Compression;
 use flate2::write::DeflateEncoder;
 
-use super::super::{ArchiveError, CancellationToken, MAX_CLASSIC_FILE_BYTES, StagedInput};
+use super::super::{ArchiveError, CancellationToken, StagedInput};
+use super::headers::{checked_write_end, classic_u32};
+use super::representation::zip64_fields;
 
 pub(super) const STORED: u16 = 0;
 pub(super) const DEFLATED: u16 = 8;
@@ -29,8 +31,8 @@ const CHUNK: usize = 64 * 1024;
 pub(super) struct WrittenData {
     pub method: u16,
     pub crc32: u32,
-    pub compressed: u32,
-    pub size: u32,
+    pub compressed: u64,
+    pub size: u64,
 }
 
 /// The local header fields that do not depend on the data.
@@ -51,30 +53,43 @@ pub(super) fn write_file<W: Write + Seek>(
     offset: u64,
     header: &LocalFields<'_>,
     input: &StagedInput,
-    cancel: &CancellationToken,
+    check_control: impl Fn() -> Result<(), ArchiveError>,
 ) -> Result<(WrittenData, u64), ArchiveError> {
-    if input.directory || input.size > MAX_CLASSIC_FILE_BYTES {
-        return Err(ArchiveError::Unsupported(format!(
-            "{:?} does not fit in a classic ZIP entry",
-            input.source
-        )));
+    if input.directory {
+        return Err(unavailable(input, "is a folder".into()));
     }
     let (mut file, opened) = open_input(input)?;
     let mut local = [0_u8; 30];
     local[..4].copy_from_slice(b"PK\x03\x04");
-    local[4..6].copy_from_slice(&20_u16.to_le_bytes());
+    // The stored fallback ensures the final compressed size is at most
+    // the input size. The latter determines whether to reserve local
+    // ZIP64 sizes before writing any payload.
+    let wide = classic_u32(input.size) == u32::MAX;
+    let extra = if wide {
+        zip64_fields(&[], &[0; 16])?
+    } else {
+        Vec::new()
+    };
+    let extra_len = u16::try_from(header.extra.len() + extra.len())
+        .map_err(|_| ArchiveError::LimitExceeded("ZIP local extra-field bytes".into()))?;
+    let version = if wide { 45_u16 } else { 20_u16 };
+    local[4..6].copy_from_slice(&version.to_le_bytes());
     local[6..8].copy_from_slice(&header.flags.to_le_bytes());
     local[10..12].copy_from_slice(&header.dos_time.to_le_bytes());
     local[12..14].copy_from_slice(&header.dos_date.to_le_bytes());
     local[26..28].copy_from_slice(&(header.name.len() as u16).to_le_bytes());
-    local[28..30].copy_from_slice(&(header.extra.len() as u16).to_le_bytes());
+    local[28..30].copy_from_slice(&extra_len.to_le_bytes());
     writer.write_all(&local)?;
     writer.write_all(header.name)?;
     writer.write_all(header.extra)?;
-    let data_start = offset + (local.len() + header.name.len() + header.extra.len()) as u64;
-    let size = input.size as u32; // Checked against the classic limit above.
+    writer.write_all(&extra)?;
+    let size = input.size;
+    let data_start = checked_write_end(
+        offset,
+        (local.len() + header.name.len() + usize::from(extra_len)) as u64,
+    )?;
     let data = if input.size == 0 {
-        let crc32 = read_all(&mut file, input, cancel, |_| Ok(()))?;
+        let crc32 = read_all(&mut file, input, &check_control, |_| Ok(()))?;
         WrittenData {
             method: STORED,
             crc32,
@@ -82,12 +97,12 @@ pub(super) fn write_file<W: Write + Seek>(
             size: 0,
         }
     } else {
-        let (crc32, compressed) = deflate(&mut file, writer, input, cancel)?;
+        let (crc32, compressed) = deflate(&mut file, writer, input, &check_control)?;
         if compressed < input.size {
             WrittenData {
                 method: DEFLATED,
                 crc32,
-                compressed: compressed as u32,
+                compressed,
                 size,
             }
         } else {
@@ -96,7 +111,9 @@ pub(super) fn write_file<W: Write + Seek>(
             writer.seek(SeekFrom::Start(data_start))?;
             file.seek(SeekFrom::Start(0))
                 .map_err(|error| unreadable(input, &error))?;
-            let stored = read_all(&mut file, input, cancel, |chunk| writer.write_all(chunk))?;
+            let stored = read_all(&mut file, input, &check_control, |chunk| {
+                writer.write_all(chunk)
+            })?;
             if stored != crc32 {
                 return Err(changed(input));
             }
@@ -111,13 +128,23 @@ pub(super) fn write_file<W: Write + Seek>(
     if change_time(&check_unchanged(&file, input)?) != opened {
         return Err(changed(input));
     }
-    let end = data_start + u64::from(data.compressed);
-    writer.seek(SeekFrom::Start(offset + 8))?;
+    let end = checked_write_end(data_start, data.compressed)?;
+    writer.seek(SeekFrom::Start(checked_write_end(offset, 8)?))?;
     writer.write_all(&data.method.to_le_bytes())?;
-    writer.seek(SeekFrom::Start(offset + 14))?;
+    writer.seek(SeekFrom::Start(checked_write_end(offset, 14)?))?;
     writer.write_all(&data.crc32.to_le_bytes())?;
-    writer.write_all(&data.compressed.to_le_bytes())?;
-    writer.write_all(&data.size.to_le_bytes())?;
+    if wide {
+        // Local ZIP64 fields always carry both sizes in this order,
+        // even when only the uncompressed size exceeded classic ZIP.
+        writer.write_all(&u32::MAX.to_le_bytes())?;
+        writer.write_all(&u32::MAX.to_le_bytes())?;
+        writer.seek(SeekFrom::Start(data_start - 16))?;
+        writer.write_all(&data.size.to_le_bytes())?;
+        writer.write_all(&data.compressed.to_le_bytes())?;
+    } else {
+        writer.write_all(&classic_u32(data.compressed).to_le_bytes())?;
+        writer.write_all(&classic_u32(data.size).to_le_bytes())?;
+    }
     writer.seek(SeekFrom::Start(end))?;
     Ok((data, end - offset))
 }
@@ -171,7 +198,7 @@ pub(super) fn copy_verified(
     sink: impl FnMut(&[u8]) -> io::Result<()>,
 ) -> Result<u32, ArchiveError> {
     let (mut file, opened) = open_input(input)?;
-    let crc32 = read_all(&mut file, input, cancel, sink)?;
+    let crc32 = read_all(&mut file, input, &|| cancel.check(), sink)?;
     if change_time(&check_unchanged(&file, input)?) != opened {
         return Err(changed(input));
     }
@@ -215,7 +242,7 @@ fn check_unchanged(file: &File, input: &StagedInput) -> Result<std::fs::Metadata
 fn read_all(
     file: &mut File,
     input: &StagedInput,
-    cancel: &CancellationToken,
+    check_control: &impl Fn() -> Result<(), ArchiveError>,
     mut sink: impl FnMut(&[u8]) -> io::Result<()>,
 ) -> Result<u32, ArchiveError> {
     let mut hasher = Hasher::new();
@@ -228,7 +255,7 @@ fn read_all(
         .ok_or_else(|| ArchiveError::LimitExceeded("staged file length".into()))?;
     let mut limited = Read::by_ref(file).take(allowance);
     loop {
-        cancel.check()?;
+        check_control()?;
         let read = match limited.read(&mut buffer) {
             Ok(0) => break,
             Ok(read) => read,
@@ -252,14 +279,14 @@ fn deflate<W: Write>(
     file: &mut File,
     writer: &mut W,
     input: &StagedInput,
-    cancel: &CancellationToken,
+    check_control: &impl Fn() -> Result<(), ArchiveError>,
 ) -> Result<(u32, u64), ArchiveError> {
     let mut counted = Counted {
         inner: writer,
         count: 0,
     };
     let mut encoder = DeflateEncoder::new(&mut counted, Compression::default());
-    let crc32 = read_all(file, input, cancel, |chunk| encoder.write_all(chunk))?;
+    let crc32 = read_all(file, input, check_control, |chunk| encoder.write_all(chunk))?;
     encoder.finish()?;
     Ok((crc32, counted.count))
 }
@@ -272,7 +299,7 @@ struct Counted<'a, W> {
 impl<W: Write> Write for Counted<'_, W> {
     fn write(&mut self, bytes: &[u8]) -> io::Result<usize> {
         let written = self.inner.write(bytes)?;
-        self.count += written as u64;
+        self.count = checked_write_end(self.count, written as u64).map_err(io::Error::other)?;
         Ok(written)
     }
 
@@ -314,14 +341,14 @@ mod tests {
         let cancel = CancellationToken::new();
         let mut file = File::open(&path).unwrap();
         assert_eq!(
-            read_all(&mut file, &input, &cancel, |_| Ok(())).unwrap(),
+            read_all(&mut file, &input, &|| cancel.check(), |_| Ok(())).unwrap(),
             crc32fast::hash(&data)
         );
         // The file grew or shrank after it was opened.
         for size in [99, 101] {
             input.size = size;
             file.seek(SeekFrom::Start(0)).unwrap();
-            let error = read_all(&mut file, &input, &cancel, |_| Ok(())).unwrap_err();
+            let error = read_all(&mut file, &input, &|| cancel.check(), |_| Ok(())).unwrap_err();
             assert!(
                 matches!(&error, ArchiveError::InputUnavailable { reason, .. } if reason.starts_with("changed after it was added")),
                 "{error}"

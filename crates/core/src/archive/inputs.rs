@@ -20,13 +20,11 @@ use super::extraction::{portable_collision_key, validate_portable_path};
 use super::placement::{TIME_PRECISION, disk_is_newer, unix_seconds};
 use super::{
     ArchiveCapability, ArchiveEdits, ArchiveError, ArchiveSnapshot, CancellationToken, EntryId,
-    EntryKind, ExtractionLimits, ModifiedTime, NameState, NewFolders,
+    EntryKind, ExtractionLimits, ModifiedTime, NameState, NewFolders, StreamLimits,
 };
 
-/// The largest file a classic ZIP entry holds. ZIP64 writing is #93.
+/// The largest file a classic ZIP entry holds.
 pub const MAX_CLASSIC_FILE_BYTES: u64 = u32::MAX as u64 - 1;
-/// The most entries the classic ZIP rewrite writes.
-const MAX_CLASSIC_ENTRIES: usize = u16::MAX as usize - 1;
 
 /// A file or folder on disk that the next save writes into the archive.
 ///
@@ -244,6 +242,8 @@ impl UpdateMode {
 pub struct InputLimits {
     /// Files and folders the scan may visit, including those it skips.
     pub max_items: usize,
+    /// The maximum number of entries in the resulting archive.
+    pub max_archive_entries: u64,
     /// The largest file to add or replace. A larger one is skipped.
     pub max_file_bytes: u64,
     /// Total size of the files to add or replace.
@@ -251,13 +251,17 @@ pub struct InputLimits {
 }
 
 impl Default for InputLimits {
-    /// The save verifies every written entry by reading it back, within the
-    /// default stream limits, so a plan does not go past them.
     fn default() -> Self {
-        let save = super::StreamLimits::default();
+        Self::from(&StreamLimits::default())
+    }
+}
+
+impl From<&StreamLimits> for InputLimits {
+    fn from(save: &StreamLimits) -> Self {
         Self {
-            max_items: 100_000,
-            max_file_bytes: save.max_entry_bytes.min(MAX_CLASSIC_FILE_BYTES),
+            max_items: usize::try_from(save.max_entries).unwrap_or(usize::MAX),
+            max_archive_entries: save.max_entries,
+            max_file_bytes: save.max_entry_bytes,
             max_total_bytes: save.max_total_bytes,
         }
     }
@@ -355,8 +359,7 @@ pub enum InputSkip {
     /// Another input has the same archive name, or one that differs only in
     /// case or Unicode form.
     Duplicate,
-    /// Larger than one save adds as a file, in bytes; never above what a
-    /// classic ZIP entry holds.
+    /// Larger than the configured per-entry verification limit, in bytes.
     TooLarge {
         limit: u64,
     },
@@ -655,11 +658,7 @@ pub(super) fn plan_inputs_in(
         ));
     }
     let index = Index::build(snapshot, edits, cancel)?;
-    let limits = InputLimits {
-        max_file_bytes: limits.max_file_bytes.min(MAX_CLASSIC_FILE_BYTES),
-        ..limits.clone()
-    };
-    let mut planner = Planner::new(index, request.mode, zone, &limits, cancel);
+    let mut planner = Planner::new(index, request.mode, zone, limits, cancel);
     let destination = planner.destination(request.destination)?;
     if request.mode == UpdateMode::Synchronize {
         let [source] = request.sources else {
@@ -685,7 +684,7 @@ pub(super) fn plan_inputs_in(
         )?;
     }
     let plan = planner.finish(destination)?;
-    check_entry_count(snapshot, edits, &plan)?;
+    check_entry_count(snapshot, edits, &plan, limits.max_archive_entries)?;
     Ok(plan)
 }
 
@@ -714,20 +713,19 @@ fn check_entry_count(
     snapshot: &ArchiveSnapshot,
     edits: ArchiveEdits<'_>,
     plan: &InputPlan,
+    maximum: u64,
 ) -> Result<(), ArchiveError> {
-    let mut count = snapshot.entries.len() - edits.removed.len().min(snapshot.entries.len())
-        + edits.new_folders.len()
-        + edits.files.added.len();
-    for item in &plan.items {
-        match &item.action {
-            InputAction::Add => count += 1,
-            InputAction::Delete { .. } => count = count.saturating_sub(1),
-            _ => {}
-        }
-    }
-    if count > MAX_CLASSIC_ENTRIES {
+    let summary = plan.summary();
+    let count = (snapshot.entries.len() as u64)
+        .saturating_sub(edits.removed.len() as u64)
+        .checked_add(edits.new_folders.len() as u64)
+        .and_then(|count| count.checked_add(edits.files.added.len() as u64))
+        .and_then(|count| count.checked_add(edits.files.copied.len() as u64))
+        .and_then(|count| count.checked_add(summary.added as u64))
+        .and_then(|count| count.checked_sub(summary.deleted as u64));
+    if count.is_none_or(|count| count > maximum) {
         return Err(ArchiveError::LimitExceeded(format!(
-            "the archive would have more than {MAX_CLASSIC_ENTRIES} entries, the classic ZIP limit"
+            "the archive would exceed the configured limit of {maximum} entries"
         )));
     }
     Ok(())

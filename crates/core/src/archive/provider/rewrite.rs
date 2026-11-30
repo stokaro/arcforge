@@ -1,12 +1,12 @@
-//! Publish a classic ZIP copy with staged deletions, names and representations.
+//! Publish a ZIP or ZIP64 copy with staged deletions, names and representations.
 
 use std::collections::BTreeMap;
 #[cfg(test)]
 use std::collections::BTreeSet;
-use std::io::{self, BufWriter, Read, Write};
+use std::io::{self, BufWriter, Read, Seek, SeekFrom, Write};
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
-use std::time::SystemTime;
+use std::time::{Instant, SystemTime};
 
 use cap_fs_ext::{DirExt, FollowSymlinks, OpenOptionsFollowExt};
 use cap_std::fs::{Dir, OpenOptions};
@@ -25,12 +25,13 @@ use super::super::{
 use super::super::{EntryId, NO_STAGED_FILES, Renames, Utf8Conversions};
 use super::added::{self, LocalFields, WrittenData};
 use super::file_metadata;
-use super::headers::invalid;
+use super::headers::{checked_write_end, classic_u32, invalid, u16_at, u32_at};
+use super::io::BudgetReader;
 use super::representation::{self, CommentWrite, NameWrite, SerializedRepresentation, UTF8_FLAG};
 use super::stream::{begin_zip_stream, check_streamable};
 use super::{
-    ProviderRecord, SourceStamp, SourceState, check_source_identity, entry_edit_error, hex,
-    open_source_reader, read_zip, validate_descriptor, validate_local, verify_source,
+    ProviderRecord, SourceStamp, SourceState, ZipProvider, check_source_identity, entry_edit_error,
+    hex, open_source_reader, read_zip, validate_descriptor, validate_local, verify_source,
 };
 
 const STAGED_FILE: &str = "archive.zip";
@@ -80,16 +81,19 @@ pub(in crate::archive) fn rewrite_edits_for_test(
         cancel,
         None,
     )?;
-    rewrite(
+    rewrite_attempt(
         &opened.source,
-        policy,
-        edits,
-        destination,
-        Publication::NewFile,
+        SaveRequest {
+            policy,
+            edits,
+            destination,
+            publication: Publication::NewFile,
+        },
         limits,
         cancel,
         before_publish,
     )
+    .0
 }
 
 /// Run a replacing or new-file save with a hook immediately before commit.
@@ -111,6 +115,45 @@ pub(in crate::archive) fn rewrite_publication_for_test(
         cancel,
         None,
     )?;
+    rewrite_attempt(
+        &opened.source,
+        SaveRequest {
+            policy: &policy,
+            edits: ArchiveEdits {
+                removed,
+                renamed: &Renames::new(),
+                utf8: &Utf8Conversions::new(),
+                archive_comment: None,
+                new_folders: &NewFolders::new(),
+                files: &NO_STAGED_FILES,
+            },
+            destination,
+            publication,
+        },
+        limits,
+        cancel,
+        before_publish,
+    )
+    .0
+}
+
+#[cfg(test)]
+pub(in crate::archive) fn rewrite_revalidated_for_test(
+    source: &Path,
+    removed: &BTreeSet<EntryId>,
+    destination: &Path,
+    limits: &StreamLimits,
+    before_publish: impl FnMut(),
+) -> Result<WrittenArchive, ArchiveError> {
+    let policy = FilenamePolicy::default();
+    let cancel = CancellationToken::new();
+    let opened = read_zip(
+        ProviderSource::open(source)?,
+        &policy,
+        &ArchiveLimits::default(),
+        &cancel,
+        None,
+    )?;
     rewrite(
         &opened.source,
         &policy,
@@ -123,24 +166,141 @@ pub(in crate::archive) fn rewrite_publication_for_test(
             files: &NO_STAGED_FILES,
         },
         destination,
-        publication,
+        Publication::NewFile,
         limits,
-        cancel,
+        &cancel,
         before_publish,
     )
 }
 
-#[allow(clippy::too_many_arguments)] // One transaction; test builds add a hook.
+#[derive(Clone, Copy)]
+struct SaveRequest<'a> {
+    policy: &'a FilenamePolicy,
+    edits: ArchiveEdits<'a>,
+    destination: &'a Path,
+    publication: Publication,
+}
+
+#[allow(clippy::too_many_arguments)] // Test builds add a hook for the commit boundary.
 pub(super) fn rewrite(
     source: &SourceState,
-    original_policy: &FilenamePolicy,
+    policy: &FilenamePolicy,
     edits: ArchiveEdits<'_>,
     destination: &Path,
     publication: Publication,
     limits: &StreamLimits,
     cancel: &CancellationToken,
+    #[cfg(test)] mut before_publish: impl FnMut(),
+) -> Result<WrittenArchive, ArchiveError> {
+    let started = Instant::now();
+    let request = SaveRequest {
+        policy,
+        edits,
+        destination,
+        publication,
+    };
+    let (result, used) = rewrite_attempt(
+        source,
+        request,
+        limits,
+        cancel,
+        #[cfg(test)]
+        &mut before_publish,
+    );
+    if !matches!(result, Err(ArchiveError::SourceChanged)) {
+        return result;
+    }
+
+    // A touched or byte-identical file still matches the staged edits.
+    // Charge both attempts and the metadata refresh to a shared budget.
+    let remaining_time = || limits.operation_timeout.saturating_sub(started.elapsed());
+    let defaults = ArchiveLimits::default();
+    let metadata_limits = ArchiveLimits {
+        max_entries: limits.max_entries,
+        max_read_bytes: limits.max_read_bytes - used,
+        operation_timeout: remaining_time().min(defaults.operation_timeout),
+        ..defaults
+    };
+    cancel.check()?;
+    let changed_or_limit = |error| match error {
+        ArchiveError::Cancelled | ArchiveError::LimitExceeded(_) => error,
+        _ => ArchiveError::SourceChanged,
+    };
+    let current = read_zip(
+        ProviderSource::open(&source.path).map_err(changed_or_limit)?,
+        policy,
+        &metadata_limits,
+        cancel,
+        #[cfg(test)]
+        None,
+    )
+    .map_err(changed_or_limit)?;
+    if current.source.metadata_revision != source.metadata_revision {
+        return Err(ArchiveError::SourceChanged);
+    }
+    let limits = StreamLimits {
+        max_read_bytes: metadata_limits.max_read_bytes - current.bytes_read,
+        operation_timeout: remaining_time(),
+        ..limits.clone()
+    };
+    let (result, _) = rewrite_attempt(
+        &current.source,
+        request,
+        &limits,
+        cancel,
+        #[cfg(test)]
+        before_publish,
+    );
+    let mut written = result?;
+    written.report.source_revalidated = true;
+    Ok(written)
+}
+
+fn rewrite_attempt(
+    source: &SourceState,
+    request: SaveRequest<'_>,
+    limits: &StreamLimits,
+    cancel: &CancellationToken,
+    #[cfg(test)] before_publish: impl FnOnce(),
+) -> (Result<WrittenArchive, ArchiveError>, u64) {
+    let read_limits = ArchiveLimits {
+        max_read_bytes: limits.max_read_bytes,
+        operation_timeout: limits.operation_timeout,
+        ..ArchiveLimits::default()
+    };
+    let mut reader = match cancel
+        .check()
+        .and_then(|()| open_source_reader(source, &read_limits, cancel))
+    {
+        Ok(reader) => reader,
+        Err(error) => return (Err(error), 0),
+    };
+    let result = rewrite_from_reader(
+        source,
+        request,
+        limits,
+        cancel,
+        &mut reader,
+        #[cfg(test)]
+        before_publish,
+    );
+    (result, reader.bytes_read())
+}
+
+fn rewrite_from_reader(
+    source: &SourceState,
+    request: SaveRequest<'_>,
+    limits: &StreamLimits,
+    cancel: &CancellationToken,
+    reader: &mut BudgetReader,
     #[cfg(test)] before_publish: impl FnOnce(),
 ) -> Result<WrittenArchive, ArchiveError> {
+    let SaveRequest {
+        policy: original_policy,
+        edits,
+        destination,
+        publication,
+    } = request;
     cancel.check()?;
     let ArchiveEdits {
         removed,
@@ -150,9 +310,9 @@ pub(super) fn rewrite(
         new_folders,
         files,
     } = edits;
-    if !source.can_save_copy() {
+    if !source.disabled_edits().is_empty() {
         return Err(ArchiveError::Unsupported(
-            "Save As currently supports classic ZIP only".into(),
+            "rewriting a ZIP64 extensible data sector is unsupported".into(),
         ));
     }
     if edits.is_empty() {
@@ -250,13 +410,7 @@ pub(super) fn rewrite(
     } else {
         Some(ExistingTarget::inspect(&target, source, publication)?)
     };
-    let read_limits = ArchiveLimits {
-        max_read_bytes: limits.max_read_bytes,
-        operation_timeout: limits.operation_timeout,
-        ..ArchiveLimits::default()
-    };
-    let mut reader = open_source_reader(source, &read_limits, cancel)?;
-    verify_source(&mut reader, source)?;
+    verify_source(reader, source)?;
 
     // Physical order defines the exact extent of each local record. Central
     // directory ordering and IDs are independent of that order.
@@ -281,20 +435,21 @@ pub(super) fn rewrite(
         // user-visible path. A qualified raw candidate lets conflicting names
         // remain byte-for-byte intact without forcing a display decision.
         let local = validate_local(
-            &mut reader,
+            reader,
             record,
             source.footer.directory_offset,
             Some(raw_verification_choice()),
         )?;
-        let end = if raw.flags() & 8 == 0 {
-            local.data_end
+        let (end, needs_central_sizes) = if raw.flags() & 8 == 0 {
+            (local.data_end, false)
         } else {
-            validate_descriptor(
-                &mut reader,
+            let descriptor = validate_descriptor(
+                reader,
                 record,
                 local.data_end,
                 source.footer.directory_offset,
-            )?
+            )?;
+            (descriptor.end, descriptor.needs_central_sizes)
         };
         if kept || copied {
             // A replaced entry's old data is not read again, but its copies
@@ -333,7 +488,12 @@ pub(super) fn rewrite(
                     "retained entry uses ZIP flags that cannot be saved".into(),
                 ));
             }
-            regions[index] = Some((local.data_start, local.fingerprint, end));
+            regions[index] = Some((
+                local.data_start,
+                local.fingerprint,
+                end,
+                needs_central_sizes,
+            ));
         }
         expected_start = end;
     }
@@ -352,15 +512,16 @@ pub(super) fn rewrite(
             ));
         }
     }
-    let entries = source.footer.count - removed.len() as u64;
-    if entries + (directories.len() + added_files.len() + copies.len()) as u64
-        >= u64::from(u16::MAX)
-    {
-        return Err(ArchiveError::LimitExceeded(
-            "edited archive exceeds the classic ZIP entry count".into(),
-        ));
+    let mut output_count = source.footer.count - removed.len() as u64;
+    for additional in [directories.len(), added_files.len(), copies.len()] {
+        output_count = output_count
+            .checked_add(additional as u64)
+            .ok_or_else(|| ArchiveError::LimitExceeded("edited ZIP entry count".into()))?;
     }
-    check_source_identity(&reader, &source.path, &source.identity, &source.stamp)?;
+    if output_count > limits.max_entries {
+        return Err(ArchiveError::LimitExceeded("edited ZIP entry count".into()));
+    }
+    check_source_identity(reader, &source.path, &source.identity, &source.stamp)?;
 
     let mut staging = StagingZip::new(&target)?;
     let (file, identity) = staging.create_file()?;
@@ -373,7 +534,7 @@ pub(super) fn rewrite(
     let mut replaced_data = vec![None; regions.len()];
     let mut local_header = Vec::new();
     for &index in &physical {
-        let Some((data_start, fingerprint, end)) = regions[index] else {
+        let Some((data_start, fingerprint, end, _)) = regions[index] else {
             continue;
         };
         if removed.contains(&(index as u64)) {
@@ -404,30 +565,31 @@ pub(super) fn rewrite(
                 name: &encoded.local_name,
                 extra: &extra,
             };
-            let started = std::time::Instant::now();
             let (data, written) =
-                added::write_file(&mut writer, directory_offset, &fields, input, cancel)?;
-            reader.exclude_time(started.elapsed());
+                added::write_file(&mut writer, directory_offset, &fields, input, || {
+                    reader.check()
+                })?;
             replaced_data[index] = Some((data, time, input.mode));
-            new_offsets[index] = Some(classic_field(directory_offset)?);
-            directory_offset += written;
-            classic_field(directory_offset)?;
+            new_offsets[index] = Some(directory_offset);
+            directory_offset = checked_write_end(directory_offset, written)?;
             continue;
         }
         let written_header = write_local(&mut writer, &mut local_header, &encoded)?;
         let remaining = end - data_start;
-        if io::copy(&mut (&mut reader).take(remaining), &mut writer)? != remaining {
+        if io::copy(&mut (&mut *reader).take(remaining), &mut writer)? != remaining {
             return Err(ArchiveError::SourceChanged);
         }
-        new_offsets[index] = Some(classic_field(directory_offset)?);
-        directory_offset += remaining + written_header as u64;
-        classic_field(directory_offset)?;
+        new_offsets[index] = Some(directory_offset);
+        directory_offset = checked_write_end(
+            checked_write_end(directory_offset, written_header as u64)?,
+            remaining,
+        )?;
     }
     let mut directory_offsets = Vec::with_capacity(directories.len());
     for directory in &directories {
-        directory_offsets.push(classic_field(directory_offset)?);
-        directory_offset += directory.write_local(&mut writer)? as u64;
-        classic_field(directory_offset)?;
+        directory_offsets.push(directory_offset);
+        directory_offset =
+            checked_write_end(directory_offset, directory.write_local(&mut writer)? as u64)?;
     }
     let mut added_records = Vec::with_capacity(added_files.len());
     for &(name, input) in &added_files {
@@ -440,19 +602,18 @@ pub(super) fn rewrite(
             name,
             extra: &extra,
         };
-        let offset = classic_field(directory_offset)?;
-        let started = std::time::Instant::now();
+        let offset = directory_offset;
         let (data, written) =
-            added::write_file(&mut writer, directory_offset, &fields, input, cancel)?;
-        reader.exclude_time(started.elapsed());
-        directory_offset += written;
-        classic_field(directory_offset)?;
+            added::write_file(&mut writer, directory_offset, &fields, input, || {
+                reader.check()
+            })?;
+        directory_offset = checked_write_end(directory_offset, written)?;
         added_records.push((offset, data, time));
     }
     let mut copy_records = Vec::with_capacity(copies.len());
     for &(path, index) in &copies {
         reader.check()?;
-        let (data_start, fingerprint, end) =
+        let (data_start, fingerprint, end, needs_central_sizes) =
             regions[index].ok_or(ArchiveError::EntryNotFound(index as u64))?;
         let start = source.records[index].raw.local_offset;
         local_header.resize((data_start - start) as usize, 0);
@@ -471,15 +632,17 @@ pub(super) fn rewrite(
         let written_header = write_local(&mut writer, &mut local_header, &encoded)?;
         // The compressed data and any data descriptor, unchanged.
         let remaining = end - data_start;
-        if io::copy(&mut (&mut reader).take(remaining), &mut writer)? != remaining {
+        if io::copy(&mut (&mut *reader).take(remaining), &mut writer)? != remaining {
             return Err(ArchiveError::SourceChanged);
         }
-        copy_records.push((classic_field(directory_offset)?, encoded));
-        directory_offset += remaining + written_header as u64;
-        classic_field(directory_offset)?;
+        copy_records.push((directory_offset, encoded, needs_central_sizes));
+        directory_offset = checked_write_end(
+            checked_write_end(directory_offset, written_header as u64)?,
+            remaining,
+        )?;
     }
     let mut directory_size = 0_u64;
-    let mut count = 0_u16;
+    let mut count = 0_u64;
     let mut renamed_count = 0;
     let mut converted_count = 0;
     let mut policy = original_policy.clone();
@@ -487,7 +650,8 @@ pub(super) fn rewrite(
     for (index, offset) in new_offsets.into_iter().enumerate() {
         reader.check()?;
         let Some(offset) = offset else { continue };
-        let raw = &source.records[index].raw;
+        let record = &source.records[index];
+        let raw = &record.raw;
         let encoded = serialized_entry(
             &source.records[index],
             index as u64,
@@ -497,24 +661,24 @@ pub(super) fn rewrite(
         let mut header = raw.header;
         let mut central_extra = encoded.central_extra.clone();
         let mut central_flags = encoded.central_flags;
+        let mut sizes = (raw.size, raw.compressed_size);
+        let mut needs_central_sizes = regions[index].is_some_and(|(_, _, _, needed)| needed);
+        let mut local_version = u16_at(&record.local.header, 4);
         if let Some((data, time, mode)) = replaced_data[index] {
             central_extra = with_time(representation::replaced_extra(&central_extra)?, &time)?;
             central_flags &= UTF8_FLAG;
             header = file_central_header(data, &time, mode);
+            sizes = (data.size, data.compressed);
+            needs_central_sizes = false;
+            local_version = if classic_u32(data.size) == u32::MAX {
+                45
+            } else {
+                20
+            };
             if central_flags & UTF8_FLAG == 0 {
                 keep_legacy_host(&mut header, &raw.header, mode);
             }
         }
-        header[42..46].copy_from_slice(&offset.to_le_bytes());
-        set_name_fields(
-            &mut header,
-            8,
-            28,
-            central_flags,
-            &encoded.central_name,
-            &central_extra,
-        );
-        header[32..34].copy_from_slice(&(encoded.comment.len() as u16).to_le_bytes());
         let renamed_entry = renamed.contains_key(&(index as u64));
         let converted_entry = utf8.contains_key(&(index as u64));
         renamed_count += usize::from(renamed_entry);
@@ -523,136 +687,132 @@ pub(super) fn rewrite(
             // New declarations replace any old entry-qualified candidate and
             // override archive-level raw recovery for this output entry only.
             if policy.archive.recovery {
-                policy
-                    .entries
-                    .insert(u64::from(count), FilenameChoice::default());
+                policy.entries.insert(count, FilenameChoice::default());
             }
         } else {
             if let Some(choice) = original_policy.entries.get(&(index as u64)) {
-                policy.entries.insert(u64::from(count), *choice);
+                policy.entries.insert(count, *choice);
             }
         }
-        for bytes in [
-            &header[..],
-            &encoded.central_name,
-            &central_extra,
-            &encoded.comment,
-        ] {
-            writer.write_all(bytes)?;
-            directory_size += bytes.len() as u64;
-        }
-        count += 1; // Bounded by the classic ZIP count validated on open.
+        let written = write_central(
+            &mut writer,
+            header,
+            &CentralFields {
+                flags: central_flags,
+                sizes,
+                offset,
+                needs_central_sizes,
+                local_version,
+                name: &encoded.central_name,
+                extra: &central_extra,
+                comment: &encoded.comment,
+            },
+        )?;
+        directory_size = checked_write_end(directory_size, written)?;
+        count += 1;
     }
     for (directory, offset) in directories.iter().zip(directory_offsets) {
         reader.check()?;
         if policy.archive.recovery {
-            policy
-                .entries
-                .insert(u64::from(count), FilenameChoice::default());
+            policy.entries.insert(count, FilenameChoice::default());
         }
-        directory_size += directory.write_central(&mut writer, offset)? as u64;
-        count = count
-            .checked_add(1)
-            .filter(|&count| count < u16::MAX)
-            .ok_or_else(|| {
-                ArchiveError::LimitExceeded(
-                    "edited archive exceeds the classic ZIP entry count".into(),
-                )
-            })?;
+        let written = directory.write_central(&mut writer, offset)?;
+        directory_size = checked_write_end(directory_size, written)?;
+        count += 1;
     }
     for (&(name, input), &(offset, data, time)) in added_files.iter().zip(&added_records) {
         reader.check()?;
         if policy.archive.recovery {
-            policy
-                .entries
-                .insert(u64::from(count), FilenameChoice::default());
+            policy.entries.insert(count, FilenameChoice::default());
         }
-        let mut header = file_central_header(data, &time, input.mode);
-        let extra = time.extra();
-        header[42..46].copy_from_slice(&offset.to_le_bytes());
-        set_name_fields(&mut header, 8, 28, UTF8_FLAG, name, &extra);
-        for bytes in [&header[..], name, &extra] {
-            writer.write_all(bytes)?;
-            directory_size += bytes.len() as u64;
-        }
-        count = count
-            .checked_add(1)
-            .filter(|&count| count < u16::MAX)
-            .ok_or_else(|| {
-                ArchiveError::LimitExceeded(
-                    "edited archive exceeds the classic ZIP entry count".into(),
-                )
-            })?;
+        let written = write_central(
+            &mut writer,
+            file_central_header(data, &time, input.mode),
+            &CentralFields {
+                flags: UTF8_FLAG,
+                sizes: (data.size, data.compressed),
+                offset,
+                needs_central_sizes: false,
+                local_version: if classic_u32(data.size) == u32::MAX {
+                    45
+                } else {
+                    20
+                },
+                name,
+                extra: &time.extra(),
+                comment: &[],
+            },
+        )?;
+        directory_size = checked_write_end(directory_size, written)?;
+        count += 1;
     }
-    for (&(_, index), (offset, encoded)) in copies.iter().zip(&copy_records) {
+    for (&(_, index), (offset, encoded, needs_central_sizes)) in copies.iter().zip(&copy_records) {
         reader.check()?;
         if policy.archive.recovery {
-            policy
-                .entries
-                .insert(u64::from(count), FilenameChoice::default());
+            policy.entries.insert(count, FilenameChoice::default());
         }
-        // The source's central record with the copy's name fields.
-        let mut header = source.records[index].raw.header;
-        header[42..46].copy_from_slice(&offset.to_le_bytes());
-        set_name_fields(
-            &mut header,
-            8,
-            28,
-            encoded.central_flags,
-            &encoded.central_name,
-            &encoded.central_extra,
-        );
-        header[32..34].copy_from_slice(&(encoded.comment.len() as u16).to_le_bytes());
-        for bytes in [
-            &header[..],
-            &encoded.central_name,
-            &encoded.central_extra,
-            &encoded.comment,
-        ] {
-            writer.write_all(bytes)?;
-            directory_size += bytes.len() as u64;
-        }
-        count = count
-            .checked_add(1)
-            .filter(|&count| count < u16::MAX)
-            .ok_or_else(|| {
-                ArchiveError::LimitExceeded(
-                    "edited archive exceeds the classic ZIP entry count".into(),
-                )
-            })?;
-    }
-    classic_field(directory_offset + directory_size + 22 + footer_comment.len() as u64)?;
-    if archive_comment.is_some_and(|comment| !comment.is_empty()) {
-        // With the final offsets known, refuse a new comment that would put
-        // a second end-record signature after the real one.
-        let mut footer = Vec::with_capacity(22 + footer_comment.len());
-        write_footer(
-            &mut footer,
-            directory_offset,
-            directory_size,
-            count,
-            footer_comment,
+        let raw = &source.records[index].raw;
+        let written = write_central(
+            &mut writer,
+            raw.header,
+            &CentralFields {
+                flags: encoded.central_flags,
+                sizes: (raw.size, raw.compressed_size),
+                offset: *offset,
+                needs_central_sizes: *needs_central_sizes,
+                local_version: u16_at(&source.records[index].local.header, 4),
+                name: &encoded.central_name,
+                extra: &encoded.central_extra,
+                comment: &encoded.comment,
+            },
         )?;
-        if super::super::editing::contains_end_signature(&footer[1..]) {
+        directory_size = checked_write_end(directory_size, written)?;
+        count += 1;
+    }
+    if count != output_count {
+        return invalid("written ZIP entry count differs from the planned count");
+    }
+
+    let central_end = checked_write_end(directory_offset, directory_size)?;
+    let locator_lookalike = if directory_size >= 20 {
+        // A classic EOCD follows this suffix directly. A real ZIP64
+        // locator masks the same signature inside retained metadata.
+        let mut signature = [0; 4];
+        reader.account_archive_reads(signature.len() as u64)?;
+        writer.seek(SeekFrom::Start(central_end - 20))?;
+        writer.get_mut().read_exact(&mut signature)?;
+        writer.seek(SeekFrom::Start(central_end))?;
+        signature == *b"PK\x06\x07"
+    } else {
+        false
+    };
+    let footer = archive_footer(
+        directory_offset,
+        directory_size,
+        count,
+        footer_comment,
+        locator_lookalike,
+    )?;
+    if archive_comment.is_some_and(|comment| !comment.is_empty()) {
+        // A changed comment or its new length must not hide a second end
+        // signature at or after the classic EOCD. The earlier ZIP64 record
+        // is part of the structure and is allowed here.
+        let classic = &footer[footer.len() - 22 - footer_comment.len()..];
+        if super::super::editing::contains_end_signature(&classic[1..]) {
             return Err(ArchiveError::Unsupported(
                 "with this length, the comment would form a second ZIP end-record signature; change its length"
                     .into(),
             ));
         }
     }
-    write_footer(
-        &mut writer,
-        directory_offset,
-        directory_size,
-        count,
-        footer_comment,
-    )?;
+    writer.write_all(&footer)?;
     writer.flush()?;
     // A file stored after a larger compressed attempt can leave bytes past
     // the end record.
-    writer
-        .get_ref()
-        .set_len(directory_offset + directory_size + 22 + footer_comment.len() as u64)?;
+    writer.get_ref().set_len(checked_write_end(
+        checked_write_end(directory_offset, directory_size)?,
+        footer.len() as u64,
+    )?)?;
     let staged_path = staging.path();
     let mut metadata_warnings = match &existing {
         Some(existing) => existing.preserve_metadata(writer.get_ref(), &staged_path, &target)?,
@@ -690,6 +850,8 @@ pub(super) fn rewrite(
         error => error,
     };
     let metadata_limits = ArchiveLimits {
+        max_entries: limits.max_entries,
+        max_read_bytes: limits.max_read_bytes - reader.bytes_read(),
         operation_timeout: reader.remaining_time(),
         ..ArchiveLimits::default()
     };
@@ -702,7 +864,7 @@ pub(super) fn rewrite(
         None,
     )
     .map_err(staged_changed)?;
-    if saved.source.identity != identity || saved.contents.entries.len() != usize::from(count) {
+    if saved.source.identity != identity || saved.contents.entries.len() as u64 != count {
         return Err(ArchiveError::DestinationChanged);
     }
     if saved.source.footer.comment != footer_comment {
@@ -770,14 +932,16 @@ pub(super) fn rewrite(
             return invalid("written ZIP entry differs from the planned replacement");
         }
     }
+    reader.account_archive_reads(saved.bytes_read)?;
     let verify_limits = StreamLimits {
+        max_read_bytes: limits.max_read_bytes - reader.bytes_read(),
         operation_timeout: reader.remaining_time(),
         ..limits.clone()
     };
     // This policy is private to byte/CRC verification. It never changes the
     // returned document's names and never supplies a filesystem destination.
     let verification_policy = FilenamePolicy {
-        entries: (0..u64::from(count))
+        entries: (0..count)
             .map(|id| (id, raw_verification_choice()))
             .collect(),
         ..FilenamePolicy::default()
@@ -789,11 +953,12 @@ pub(super) fn rewrite(
             .copy_entry(entry.id, &mut io::sink(), &mut |_| {})
             .map_err(staged_changed)?;
     }
-    stream.finish().map_err(staged_changed)?;
+    reader.account_archive_reads(stream.finish().map_err(staged_changed)?.bytes_read)?;
 
+    let capabilities = ZipProvider::written_capabilities(&saved.source);
     #[cfg(test)]
     before_publish();
-    verify_source(&mut reader, source)?;
+    verify_source(reader, source)?;
     // Verify the name still references the validated inode. All writes and
     // publication are relative to the initially opened destination handles.
     staging.verify_file(&identity, &saved.source.stamp)?;
@@ -824,11 +989,7 @@ pub(super) fn rewrite(
             files_replaced: files.replaced.len(),
             folders_added,
             entries_copied: copy_records.len(),
-            entries_retained: usize::from(count)
-                - directories.len()
-                - added_records.len()
-                - copy_records.len()
-                - files.replaced.len(),
+            entries_retained: retained - files.replaced.len(),
             bytes_written,
             retained_crc32_verified: true,
             source_revalidated: false,
@@ -837,7 +998,7 @@ pub(super) fn rewrite(
         metadata_revision: hex(&saved.source.metadata_revision),
         contents: saved.contents,
         policy,
-        disabled: Vec::new(), // The checked output uses the classic ZIP layout.
+        capabilities,
         session: Arc::new(saved.source),
     })
 }
@@ -931,8 +1092,6 @@ fn file_central_header(data: WrittenData, time: &EntryTime, permissions: u32) ->
     header[12..14].copy_from_slice(&time.dos_time.to_le_bytes());
     header[14..16].copy_from_slice(&time.dos_date.to_le_bytes());
     header[16..20].copy_from_slice(&data.crc32.to_le_bytes());
-    header[20..24].copy_from_slice(&data.compressed.to_le_bytes());
-    header[24..28].copy_from_slice(&data.size.to_le_bytes());
     header[38..42].copy_from_slice(&external_attributes(permissions, false).to_le_bytes());
     header
 }
@@ -956,8 +1115,8 @@ fn keep_legacy_host(header: &mut [u8; 46], original: &[u8; 46], permissions: u32
 
 /// Whether a re-read entry holds the data that was written.
 fn written_matches(entry: &super::super::ArchiveEntry, data: &WrittenData) -> bool {
-    entry.size == u64::from(data.size)
-        && entry.compressed_size == u64::from(data.compressed)
+    entry.size == data.size
+        && entry.compressed_size == data.compressed
         && entry.crc32 == data.crc32
         && entry.compression_method == data.method
 }
@@ -1027,24 +1186,29 @@ impl NewDirectory {
         Ok(header.len() + self.name.len() + extra.len())
     }
 
-    fn write_central(&self, writer: &mut impl Write, offset: u32) -> io::Result<usize> {
+    fn write_central(&self, writer: &mut impl Write, offset: u64) -> Result<u64, ArchiveError> {
         let mut header = [0_u8; 46];
         header[..4].copy_from_slice(b"PK\x01\x02");
         // Made by Unix, ZIP 3.0, so readers apply the mode bits.
         header[4..6].copy_from_slice(&0x031e_u16.to_le_bytes());
         header[6..8].copy_from_slice(&20_u16.to_le_bytes());
-        header[8..10].copy_from_slice(&UTF8_FLAG.to_le_bytes());
         header[12..14].copy_from_slice(&self.time.dos_time.to_le_bytes());
         header[14..16].copy_from_slice(&self.time.dos_date.to_le_bytes());
-        header[28..30].copy_from_slice(&(self.name.len() as u16).to_le_bytes());
-        let extra = self.time.extra();
-        header[30..32].copy_from_slice(&(extra.len() as u16).to_le_bytes());
         header[38..42].copy_from_slice(&external_attributes(self.permissions, true).to_le_bytes());
-        header[42..46].copy_from_slice(&offset.to_le_bytes());
-        writer.write_all(&header)?;
-        writer.write_all(&self.name)?;
-        writer.write_all(&extra)?;
-        Ok(header.len() + self.name.len() + extra.len())
+        write_central(
+            writer,
+            header,
+            &CentralFields {
+                flags: UTF8_FLAG,
+                sizes: (0, 0),
+                offset,
+                needs_central_sizes: false,
+                local_version: 20,
+                name: &self.name,
+                extra: &self.time.extra(),
+                comment: &[],
+            },
+        )
     }
 }
 
@@ -1060,15 +1224,6 @@ fn dos_fields(year: i64, month: i64, day: i64, hour: i64, minute: i64, second: i
     let time = (hour << 11) | (minute << 5) | (second / 2);
     let date = ((year - 1980) << 9) | (month << 5) | day;
     (time as u16, date as u16)
-}
-
-fn classic_field(value: u64) -> Result<u32, ArchiveError> {
-    u32::try_from(value)
-        .ok()
-        .filter(|&field| field < u32::MAX)
-        .ok_or_else(|| {
-            ArchiveError::LimitExceeded("edited archive exceeds the classic ZIP size limit".into())
-        })
 }
 
 /// Verify payloads by source ordinal while preserving unresolved name metadata.
@@ -1175,22 +1330,166 @@ fn set_name_fields(
         .copy_from_slice(&(extra.len() as u16).to_le_bytes());
 }
 
-fn write_footer(
+struct CentralFields<'a> {
+    flags: u16,
+    /// Uncompressed size, compressed size.
+    sizes: (u64, u64),
+    offset: u64,
+    needs_central_sizes: bool,
+    local_version: u16,
+    name: &'a [u8],
+    extra: &'a [u8],
+    comment: &'a [u8],
+}
+
+fn write_central(
     writer: &mut impl Write,
+    mut header: [u8; 46],
+    fields: &CentralFields<'_>,
+) -> Result<u64, ArchiveError> {
+    let had_zip64_fields = [20, 24, 42]
+        .iter()
+        .any(|&index| u32_at(&header, index) == u32::MAX)
+        || u16_at(&header, 34) == u16::MAX;
+    let mut wide = [0_u8; 24];
+    let mut length = 0;
+    // The ZIP64 field contains values only for sentinel fields and in the
+    // specification's order, which differs from their central header order.
+    for (index, value) in [
+        (24, fields.sizes.0),
+        (20, fields.sizes.1),
+        (42, fields.offset),
+    ] {
+        let classic = if index != 42 && fields.needs_central_sizes {
+            u32::MAX
+        } else {
+            classic_u32(value)
+        };
+        header[index..index + 4].copy_from_slice(&classic.to_le_bytes());
+        if classic == u32::MAX {
+            wide[length..length + 8].copy_from_slice(&value.to_le_bytes());
+            length += 8;
+        }
+    }
+    // All output records belong to this single disk.
+    header[34..36].fill(0);
+    if length != 0 {
+        let needed = u16_at(&header, 6).max(45);
+        header[6..8].copy_from_slice(&needed.to_le_bytes());
+    } else if had_zip64_fields && u16_at(&header, 6) == 45 && fields.local_version < 45 {
+        header[6..8].copy_from_slice(&fields.local_version.max(20).to_le_bytes());
+    }
+    let extra = representation::zip64_fields(fields.extra, &wide[..length])?;
+    set_name_fields(&mut header, 8, 28, fields.flags, fields.name, &extra);
+    header[32..34].copy_from_slice(&(fields.comment.len() as u16).to_le_bytes());
+    for bytes in [&header[..], fields.name, &extra, fields.comment] {
+        writer.write_all(bytes)?;
+    }
+    Ok((header.len() + fields.name.len() + extra.len() + fields.comment.len()) as u64)
+}
+
+fn archive_footer(
     offset: u64,
     size: u64,
-    count: u16,
+    count: u64,
     comment: &[u8],
-) -> io::Result<()> {
+    locator_lookalike: bool,
+) -> Result<Vec<u8>, ArchiveError> {
+    let classic_count = u16::try_from(count).unwrap_or(u16::MAX);
+    let central_end = checked_write_end(offset, size)?;
+    let classic_end = checked_write_end(central_end, 22 + comment.len() as u64)?;
+    let zip64 =
+        locator_lookalike || classic_count == u16::MAX || classic_u32(classic_end) == u32::MAX;
+    let mut bytes = Vec::with_capacity(if zip64 { 98 } else { 22 } + comment.len());
+    if zip64 {
+        checked_write_end(classic_end, 76)?;
+        let mut end = [0_u8; 56];
+        end[..4].copy_from_slice(b"PK\x06\x06");
+        end[4..12].copy_from_slice(&44_u64.to_le_bytes());
+        end[12..14].copy_from_slice(&0x032d_u16.to_le_bytes());
+        end[14..16].copy_from_slice(&45_u16.to_le_bytes());
+        end[24..32].copy_from_slice(&count.to_le_bytes());
+        end[32..40].copy_from_slice(&count.to_le_bytes());
+        end[40..48].copy_from_slice(&size.to_le_bytes());
+        end[48..56].copy_from_slice(&offset.to_le_bytes());
+        bytes.extend_from_slice(&end);
+        let mut locator = [0_u8; 20];
+        locator[..4].copy_from_slice(b"PK\x06\x07");
+        locator[8..16].copy_from_slice(&central_end.to_le_bytes());
+        locator[16..20].copy_from_slice(&1_u32.to_le_bytes());
+        bytes.extend_from_slice(&locator);
+    }
     let mut footer = [0; 22];
     footer[..4].copy_from_slice(b"PK\x05\x06");
-    footer[8..10].copy_from_slice(&count.to_le_bytes());
-    footer[10..12].copy_from_slice(&count.to_le_bytes());
-    footer[12..16].copy_from_slice(&(size as u32).to_le_bytes());
-    footer[16..20].copy_from_slice(&(offset as u32).to_le_bytes());
+    footer[8..10].copy_from_slice(&classic_count.to_le_bytes());
+    footer[10..12].copy_from_slice(&classic_count.to_le_bytes());
+    footer[12..16].copy_from_slice(&classic_u32(size).to_le_bytes());
+    footer[16..20].copy_from_slice(&classic_u32(offset).to_le_bytes());
     footer[20..22].copy_from_slice(&(comment.len() as u16).to_le_bytes());
-    writer.write_all(&footer)?;
-    writer.write_all(comment)
+    bytes.extend_from_slice(&footer);
+    bytes.extend_from_slice(comment);
+    Ok(bytes)
+}
+
+#[cfg(test)]
+mod field_tests {
+    use super::*;
+    use crate::archive::provider::headers::{u32_at, u64_at};
+
+    #[test]
+    fn central_zip64_fields_contain_only_sentinels_in_size_size_offset_order() {
+        let limit = u64::from(u32::MAX);
+        let mut bytes = Vec::new();
+        let mut header = [0; 46];
+        header[6..8].copy_from_slice(&20_u16.to_le_bytes());
+        let comment = b"legacy \x82";
+        let other = b"UT\x05\x00\x01\x40\x32\x65\x00";
+        write_central(
+            &mut bytes,
+            header,
+            &CentralFields {
+                flags: 2,
+                sizes: (limit + 1, limit - 1),
+                offset: limit,
+                needs_central_sizes: false,
+                local_version: 20,
+                name: b"a",
+                extra: other,
+                comment,
+            },
+        )
+        .unwrap();
+        assert_eq!(u16_at(&bytes, 6), 45);
+        assert_eq!(u32_at(&bytes, 20), u32::MAX - 1);
+        assert_eq!(u32_at(&bytes, 24), u32::MAX);
+        assert_eq!(u32_at(&bytes, 42), u32::MAX);
+        let zip64 = 47 + other.len();
+        assert_eq!(&bytes[47..zip64], other);
+        assert_eq!(u16_at(&bytes, zip64), 1);
+        assert_eq!(u16_at(&bytes, zip64 + 2), 16);
+        assert_eq!(u64_at(&bytes, zip64 + 4), limit + 1);
+        assert_eq!(u64_at(&bytes, zip64 + 12), limit);
+        assert_eq!(&bytes[zip64 + 20..], comment);
+    }
+
+    #[test]
+    fn footer_uses_checked_directory_offsets_and_reserved_count_sentinels() {
+        let limit = u64::from(u32::MAX);
+        let classic = archive_footer(limit - 69, 46, 65_534, b"", false).unwrap();
+        assert_eq!(classic.len(), 22);
+        assert_eq!(u16_at(&classic, 10), 65_534);
+        let large_offset = archive_footer(limit, 46, 1, b"archive comment", false).unwrap();
+        assert_eq!(u64_at(&large_offset, 48), limit);
+        assert_eq!(u64_at(&large_offset, 64), limit + 46);
+        assert_eq!(u32_at(&large_offset, 92), u32::MAX);
+        let large_count = archive_footer(0, 46 * 65_535, 65_535, b"", false).unwrap();
+        assert_eq!(u64_at(&large_count, 32), 65_535);
+        assert_eq!(u16_at(&large_count, 86), u16::MAX);
+        assert!(matches!(
+            archive_footer(u64::MAX, 46, 1, b"", false),
+            Err(ArchiveError::LimitExceeded(_))
+        ));
+    }
 }
 
 pub(super) struct StagingZip<'a> {

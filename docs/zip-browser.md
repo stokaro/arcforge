@@ -1,6 +1,6 @@
 # ZIP browsing, extraction, and staged editing
 
-ArcForge supports ZIP/ZIP64 browsing, reviewed filename interpretation, opt-in remembered choices, bounded previews, and extraction into a new or an existing folder. Classic ZIP also supports staged rename, moving between folders, deletion, archive comments and explicit UTF-8 filename conversion with Undo, Redo, Save and Save As. The [M1 epic](https://github.com/stokaro/arcforge/issues/1) and [filename-policy issue](https://github.com/stokaro/arcforge/issues/7) track the remaining work.
+ArcForge supports ZIP/ZIP64 browsing, reviewed filename interpretation, opt-in remembered choices, bounded previews, and extraction into a new or an existing folder. Single-disk ZIP and ZIP64 also support staged rename, moving between folders, deletion, archive comments and explicit UTF-8 filename conversion with Undo, Redo, Save and Save As. The [M1 epic](https://github.com/stokaro/arcforge/issues/1) and [filename-policy issue](https://github.com/stokaro/arcforge/issues/7) track the remaining work.
 
 ## Desktop use
 
@@ -384,15 +384,15 @@ Opening another archive, Close Archive, closing the window and Quit all go throu
 
 Choose **Save** (Command-S on macOS, Ctrl+S on Windows and Linux) to replace the opened archive with the edited one. No panel appears. **Save As…** (Shift-Command-S, Ctrl+Shift+S) asks for a name in the system file panel. The system panel asks before it returns an existing name, so a confirmed name is replaced. ArcForge checks whether the name exists when the save starts, not when the panel closes: a file that another process creates at that name in between is replaced too, and one created after the check is refused. After either save the workspace opens the saved archive with a fresh undo history. A failure or cancellation before the commit keeps the staged edits and leaves the source and the chosen file unchanged.
 
-When the archive's date or file identity changed after it was opened, ArcForge rereads it before giving up. If its metadata revision (length, central and local headers, footer) is unchanged, the staged edits still apply: Save goes ahead and the CLI report sets `source_revalidated`. Payload bytes are checked by CRC while the new archive is written, so a payload changed behind unchanged headers still stops the save.
+When the archive's date or file identity changed after it was opened, ArcForge rereads it before giving up. If its metadata revision (length, central and local headers, footer) is unchanged, the staged edits still apply. Save can retry with the remaining read and time budgets, and a successful retry sets `source_revalidated` in the CLI report. Payload bytes are checked by CRC while the new archive is written, so a payload changed behind unchanged headers still stops the save.
 
 When the contents really changed, Save refuses to overwrite them. The status bar says so and offers **Reopen**. Reopen in that state keeps the staged edits when the metadata revision is unchanged; when the file is gone or its headers changed, it asks before it discards them. A file that cannot be read for another reason (permissions, a sharing violation, a limit) is reported as that error, and the edits stay staged. Revert to Saved does the same in that state.
 
-The CLI never replaces a file unless asked. `--output NEW.zip` requires a new name, `--output PATH --overwrite` replaces that file or creates it when it does not exist, and `--in-place` replaces the opened archive. Text output prints each post-commit warning on its own `Warning:` line. The JSON report includes `publication` (`new_file`, `replace_existing` or `replace_source`), the destination, changed and retained counts, byte length, retained CRC status and `post_commit_warnings`. Every save error carries `outcome`: `unchanged` when nothing was published, or `recoverable` when the verified output was kept beside the target after the final rename failed.
+The CLI never replaces a file unless asked. `--output NEW.zip` requires a new name, `--output PATH --overwrite` replaces that file or creates it when it does not exist, and `--in-place` replaces the opened archive. Prefix a destination whose filename looks like a command-line option with `./`. Text output prints each post-commit warning on its own `Warning:` line. The JSON report includes `publication` (`new_file`, `replace_existing` or `replace_source`), the destination, changed and retained counts, byte length, retained CRC status and `post_commit_warnings`. Every save error carries `outcome`: `unchanged` when nothing was published, or `recoverable` when the verified output was kept beside the target after the final rename failed.
 
-The writer accepts single-volume classic ZIP with contiguous local records and a classic end record below 4 GiB. Retained records must be regular unencrypted Stored/Deflate files or empty directory records and use supported, position-independent extra fields. Compressed payloads, descriptors, unchanged local records, central metadata and archive comments retain their original bytes outside the fields required by the edit; a staged archive comment replaces only the end record's comment and its length. A renamed record has a UTF-8 name and EFS flag in both headers, with obsolete Unicode Path extras removed. The rename requires entry comments that already have a compatible representation. Legacy comment bytes requiring conversion or a different valid Unicode Comment interpretation cause an explicit error. Central offsets and the archive footer are rebuilt.
+The writer accepts single-disk ZIP and ZIP64 with contiguous local records. It preserves existing local ZIP64 sizes and descriptors, and recomputes the central ZIP64 extra fields, offsets, and end records from the written layout. A copy can become ZIP64 as entries are added or return to classic ZIP once it fits. Retained records must be regular unencrypted Stored/Deflate files or empty directory records and use supported, position-independent extra fields. Compressed payloads, descriptors, unchanged local records, central metadata and archive comments retain their original bytes outside the fields required by the edit; a staged archive comment replaces only the end record's comment and its length. A renamed record has a UTF-8 name and EFS flag in both headers, with obsolete Unicode Path extras removed. The rename requires entry comments that already have a compatible representation. Legacy comment bytes requiring conversion or a different valid Unicode Comment interpretation cause an explicit error. Central offsets and the archive footer are rebuilt.
 
-ZIP64, unfamiliar retained fields, ambiguous record extents, and totals above the streaming budgets report explicit errors. The verification limits are 1 GiB per retained entry, 4 GiB total decompressed data, and a five-minute cooperative deadline.
+ZIP64 extensible data sectors, unfamiliar retained fields, ambiguous record extents, and totals above the streaming budgets report explicit errors. The defaults are 100,000 entries, 1 GiB per output entry, 4 GiB total uncompressed data, 8 GiB of physical archive reads across the source and validation copy, and a five-minute cooperative deadline. Edit commands accept `--max-entries`, `--max-entry-bytes`, `--max-total-bytes`, `--max-read-bytes`, and `--time-limit-seconds`. Disk-input scans independently count each visited input against the entry limit. The desktop currently uses the defaults.
 
 Every save writes and flushes a private staging archive in the target's directory, reopens it, and verifies the length and CRC of every retained payload. It then rechecks the source identity, observed length/mtime and central-directory fingerprint.
 
@@ -404,7 +404,14 @@ Every save writes and flushes a private staging archive in the target's director
 
 A failure before the commit leaves the target unchanged and removes the staging directory. If the final rename fails, the verified archive stays in the hidden `.arcforge-save-*` directory and the error names its path. A late cancel after the commit reports success. Process termination may leave a staging directory. ArcForge does not lock the source, so these checks narrow the race with other applications but do not exclude it. On Windows the rename relies on the platform's replace semantics. ArcForge itself keeps the source open while a document is open; NTFS allows the replacement, but FAT, exFAT and some network shares refuse to replace an open file, so Save there ends with the verified output kept as above. Use Save As to a new name on those volumes. A network file system may report an error for a rename that took effect; ArcForge then checks the name and reports success when it holds the verified archive.
 
-Save As is not offered after a real content change: the staged edits refer to bytes that may no longer exist. ZIP64 archives offer neither Save nor Save As. The headless `create` command writes new ZIP and ZIP64 archives.
+Save As is not offered after a real content change: the staged edits refer to bytes that may no longer exist. The headless `create` command writes new ZIP and ZIP64 archives.
+
+The [independent ZIP verifier](../scripts/verify_zip_creation.py) runs a
+65,536-entry source through Save As and in-place CLI editing across the
+count boundary. It checks payloads and retained comments and timestamp
+extras with Python's ZIP reader. Its optional large-entry run writes both
+sides of the 4 GiB boundary, then verifies a ZIP64 Save As and an in-place
+replacement with a different payload by streaming SHA-256.
 
 ### Explicit UTF-8 filename conversion
 
@@ -506,7 +513,7 @@ The desktop offers cooperative Cancel, shows actual progress, and retains the ex
 | Explicit and implicit output paths | 100,000 |
 | Stored plan paths and collision keys | 64 MiB, plus bounded record overhead |
 
-The core accepts explicit limit objects; this CLI slice uses the defaults. ZIP64 metadata support does not imply that the default extractor accepts a single file larger than 1 GiB. Link extraction, archive writing, encrypted payloads, other compression methods, restoration of metadata, and independent queued jobs remain planned.
+The shared extraction operation accepts explicit limits. The CLI and desktop extractor use the defaults, including a 1 GiB per-file limit for both ZIP and ZIP64. Link extraction, encrypted payloads, other compression methods, metadata restoration, and independent queued jobs remain planned.
 
 ## Verification
 

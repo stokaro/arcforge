@@ -922,19 +922,6 @@ fn unsupported_method_or_encryption_stops_conversion_without_creating_output() {
         assert_eq!(fs::read_dir(&file.directory).unwrap().count(), 1);
         assert_eq!(fs::read(&file.path).unwrap(), fixture.bytes);
     }
-    let fixture = zip64_fixture();
-    let file = TempArchive::new(&fixture.bytes);
-    assert!(matches!(
-        plan_utf8_conversion(
-            &file.open(),
-            edits(&BTreeSet::new(), &Utf8Conversions::new()),
-            &BTreeSet::new(),
-            CommentChoice::default(),
-            &CancellationToken::new()
-        ),
-        Err(ArchiveError::Unsupported(_))
-    ));
-    assert_eq!(fs::read_dir(&file.directory).unwrap().count(), 1);
 }
 
 #[test]

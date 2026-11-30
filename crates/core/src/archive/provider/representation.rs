@@ -49,7 +49,7 @@ pub(super) fn check_extra_fields(fields: &[u8]) -> Result<(), ArchiveError> {
         let id = u16_at(field, 0);
         if !matches!(
             id,
-            0x000a | 0x5455 | 0x5855 | 0x6375 | 0x7075 | 0x7855 | 0x7875
+            0x0001 | 0x000a | 0x5455 | 0x5855 | 0x6375 | 0x7075 | 0x7855 | 0x7875
         ) {
             return Err(ArchiveError::Unsupported(format!(
                 "retained entry has unverified ZIP extra field 0x{id:04x}",
@@ -181,6 +181,36 @@ fn filtered_extra(bytes: &[u8], name: bool, comment: bool) -> Result<Vec<u8>, Ar
         kept.extend_from_slice(field);
     }
     Ok(kept)
+}
+
+/// Replace the structural ZIP64 field in place, preserving the order and
+/// bytes of every other extra field.
+pub(super) fn zip64_fields(bytes: &[u8], payload: &[u8]) -> Result<Vec<u8>, ArchiveError> {
+    if bytes.is_empty() && payload.is_empty() {
+        return Ok(Vec::new());
+    }
+    let mut fields = Vec::with_capacity(bytes.len());
+    let mut written = false;
+    let append = |fields: &mut Vec<u8>| {
+        if !payload.is_empty() {
+            fields.extend_from_slice(&1_u16.to_le_bytes());
+            fields.extend_from_slice(&(payload.len() as u16).to_le_bytes());
+            fields.extend_from_slice(payload);
+        }
+    };
+    for field in extra_fields(bytes)? {
+        if u16_at(field, 0) == 1 {
+            append(&mut fields);
+            written = true;
+        } else {
+            fields.extend_from_slice(field);
+        }
+    }
+    if !written {
+        append(&mut fields);
+    }
+    length(&fields, "extra fields")?;
+    Ok(fields)
 }
 
 /// The extra fields a replaced entry keeps: the Unicode name and comment

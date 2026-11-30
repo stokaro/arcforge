@@ -67,14 +67,14 @@ pub struct OpenedArchive {
     pub session: Arc<dyn ArchiveSession>,
 }
 
-/// A provider-verified, published copy in the same format variant.
+/// A provider-verified, published copy with the capabilities of the written variant.
 #[derive(Debug)]
 pub struct WrittenArchive {
     pub report: EditReport,
     pub metadata_revision: String,
     pub contents: ArchiveContents,
     pub policy: FilenamePolicy,
-    pub disabled: Vec<ArchiveCapability>,
+    pub capabilities: ArchiveCapabilities,
     pub session: Arc<dyn ArchiveSession>,
 }
 
@@ -577,49 +577,23 @@ pub fn save_archive(
         destination =
             std::fs::canonicalize(&destination).map_err(|_| ArchiveError::SourceChanged)?;
     }
-    let save = |snapshot: &ArchiveSnapshot| {
-        snapshot.session.save_copy(
-            &snapshot.policy,
-            edits,
-            &destination,
-            publication,
-            limits,
-            cancel,
-        )
-    };
-    // A touched or byte-identical file still matches the staged edits. Retry
-    // once against it; any other change keeps the refusal.
-    let (saved, revalidated) = match save(snapshot) {
-        Err(ArchiveError::SourceChanged) => {
-            let defaults = ArchiveLimits::default();
-            let metadata_limits = ArchiveLimits {
-                operation_timeout: defaults.operation_timeout.min(limits.operation_timeout),
-                ..defaults
-            };
-            // Any failure to revalidate keeps the original refusal.
-            let current =
-                revalidate_archive(snapshot, &metadata_limits, cancel).map_err(|error| {
-                    if error == ArchiveError::Cancelled {
-                        error
-                    } else {
-                        ArchiveError::SourceChanged
-                    }
-                })?;
-            (save(&current)?, true)
-        }
-        result => (result?, false),
-    };
-    let mut report = saved.report;
-    report.source_revalidated = revalidated;
+    let saved = snapshot.session.save_copy(
+        &snapshot.policy,
+        edits,
+        &destination,
+        publication,
+        limits,
+        cancel,
+    )?;
     Ok(SavedArchive {
-        report,
+        report: saved.report,
         snapshot: ArchiveSnapshot::from_parts(
             id,
             destination,
             saved.metadata_revision,
             saved.contents,
             saved.policy,
-            snapshot.capabilities.clone().with_disabled(&saved.disabled),
+            saved.capabilities,
             saved.session,
         ),
     })

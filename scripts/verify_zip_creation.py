@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Verify newly created ZIPs with Python's independent ZIP reader."""
+"""Verify ZIP creation and ZIP64 rewrites with Python's independent ZIP reader."""
 
 import argparse
 import hashlib
@@ -9,6 +9,7 @@ import stat
 import struct
 import subprocess
 import zipfile
+import zlib
 from pathlib import Path
 
 CLASSIC_ENTRY_BYTES = (1 << 32) - 2
@@ -33,6 +34,180 @@ def create(cli, destination, inputs=(), *, options=(), expected=0):
         return json.loads(process.stderr)["data"]["error"]
     assert not process.stderr
     return json.loads(process.stdout)["data"]
+
+
+def edit(cli, command, source, *options, inputs=(), expected=0):
+    args = [cli, command, source, "--json", *options]
+    if inputs:
+        args += ["--", *inputs]
+    process = subprocess.run(args, capture_output=True, timeout=300, check=False)
+    if process.returncode != expected:
+        raise RuntimeError(
+            f"{command} exited {process.returncode}, expected {expected}\n"
+            f"{process.stderr.decode(errors='replace')}"
+        )
+    if expected:
+        assert not process.stdout
+        return json.loads(process.stderr)["data"]["error"]
+    assert not process.stderr
+    return json.loads(process.stdout)["data"]
+
+
+def sha256_file(path):
+    digest = hashlib.sha256()
+    with path.open("rb") as stream:
+        while chunk := stream.read(1024 * 1024):
+            digest.update(chunk)
+    return digest.hexdigest()
+
+
+def read_large(archive, name, size):
+    digest = hashlib.sha256()
+    bytes_read = 0
+    with zipfile.ZipFile(archive) as result:
+        entry = result.getinfo(name)
+        assert entry.file_size == size
+        assert entry.compress_size < size // 16
+        with result.open(entry) as stream:
+            while chunk := stream.read(1024 * 1024):
+                digest.update(chunk)
+                bytes_read += len(chunk)
+    assert bytes_read == size
+    return digest.hexdigest()
+
+
+def verify_large_rewrite(cli, archive, source, size, initial_digest):
+    original = sha256_file(archive)
+    copy = archive.with_name("renamed-zip64.zip")
+    args = ("--entry", "0", "--name", "renamed.bin", "--output", copy)
+    failure = edit(cli, "rename", archive, *args, expected=4)
+    assert failure["kind"] == "limit_exceeded" and not copy.exists()
+    limits = (
+        "--max-entry-bytes", str(size),
+        "--max-total-bytes", str(size),
+        "--time-limit-seconds", "240",
+    )
+    report = edit(cli, "rename", archive, *args, *limits)
+    assert report["entries_renamed"] == 1 and report["retained_crc32_verified"]
+    assert sha256_file(archive) == original
+    assert read_large(copy, "renamed.bin", size) == initial_digest
+
+    # Replace the large entry with different bytes and publish in place.
+    with source.open("r+b") as stream:
+        stream.seek(-1, os.SEEK_END)
+        stream.write(b"\xa5")
+    replacement_digest = sha256_file(source)
+    report = edit(cli, "update", archive, "--in-place", *limits, inputs=[source])["report"]
+    assert report["publication"] == "replace_source" and report["files_replaced"] == 1
+    assert report["retained_crc32_verified"]
+    assert replacement_digest != initial_digest
+    assert read_large(archive, source.name, size) == replacement_digest
+    assert sha256_file(source) == replacement_digest
+    return {"save_as_sha256": initial_digest, "in_place_and_input_sha256": replacement_digest}
+
+
+def has_zip64_footer(path):
+    with path.open("rb") as stream:
+        stream.seek(-42, os.SEEK_END)
+        return stream.read(4) == b"PK\x06\x07"
+
+
+def verify_zip64_rewrite_count(cli, directory):
+    # One archive with entries from an independent writer, without 65,536
+    # filesystem inputs. This case also runs in the native Windows jobs.
+    source = directory / "count-source.zip"
+    with zipfile.ZipFile(source, "x", strict_timestamps=True) as archive:
+        retained = zipfile.ZipInfo("a.txt", (2023, 11, 14, 12, 0, 0))
+        retained.comment = b"raw comment \x82"
+        retained.extra = b"UT\x05\x00\x01" + struct.pack("<I", 1_700_000_000)
+        archive.writestr(retained, b"retained data")
+        for index in range(ZIP64_ENTRY_COUNT - 1):
+            archive.writestr(f"item-{index:05}.txt", b"")
+    assert has_zip64_footer(source)
+    original = sha256_file(source)
+    copy = directory / "count-copy.zip"
+    report = edit(cli, "delete", source, "--entry", str(ZIP64_ENTRY_COUNT - 1), "--output", copy)
+    assert report["entries_removed"] == 1 and report["retained_crc32_verified"]
+    assert report["entries_retained"] == ZIP64_ENTRY_COUNT - 1
+    assert has_zip64_footer(copy)
+    with zipfile.ZipFile(copy) as result:
+        assert len(result.infolist()) == ZIP64_ENTRY_COUNT - 1
+        entry = result.getinfo(retained.filename)
+        assert entry.comment == retained.comment
+        assert entry.extra == retained.extra
+        assert entry.date_time == retained.date_time
+        assert result.read(entry) == b"retained data"
+        assert result.testzip() is None
+    report = edit(cli, "delete", copy, "--entry", str(ZIP64_ENTRY_COUNT - 2), "--in-place")
+    assert report["publication"] == "replace_source" and report["retained_crc32_verified"]
+    assert not has_zip64_footer(copy)
+    with zipfile.ZipFile(copy) as result:
+        assert len(result.infolist()) == ZIP64_ENTRY_COUNT - 2
+        assert result.read(retained.filename) == b"retained data"
+        assert result.testzip() is None
+    assert sha256_file(source) == original
+    return {
+        "source_entries": ZIP64_ENTRY_COUNT,
+        "zip64_save_as_entries": ZIP64_ENTRY_COUNT - 1,
+        "classic_in_place_entries": ZIP64_ENTRY_COUNT - 2,
+        "raw_comment_and_extra": "verified",
+    }
+
+
+def verify_zip64_interop(cli, directory):
+    data = b"retained payload"
+    name = b"original"
+    crc = zlib.crc32(data)
+    size = len(data)
+    for signed in (False, True):
+        entry = struct.pack(
+            "<4s5H3I2H", b"PK\x03\x04", 45, 8, 0, 0, 33, 0, 0, 0, len(name), 0
+        ) + name + data
+        descriptor = (b"PK\x07\x08" if signed else b"") + struct.pack("<IQQ", crc, size, size)
+        extra = struct.pack("<HHQQ", 1, 16, size, size)
+        central = struct.pack(
+            "<4s6H3I5H2I", b"PK\x01\x02", 0x032D, 45, 8, 0, 0, 33, crc,
+            0xFFFFFFFF, 0xFFFFFFFF, len(name), len(extra), 0, 0, 0, 0, 0,
+        ) + name + extra
+        footer = struct.pack(
+            "<4s4H2IH", b"PK\x05\x06", 0, 0, 1, 1, len(central), len(entry + descriptor), 0
+        )
+        source = directory / f"descriptor-{signed}.zip"
+        source.write_bytes(entry + descriptor + central + footer)
+        with zipfile.ZipFile(source) as result:
+            assert result.read(name.decode("ascii")) == data
+        copy = directory / f"descriptor-{signed}-copy.zip"
+        report = edit(cli, "rename", source, "--entry", "0", "--name", "renamed", "--output", copy)
+        assert report["retained_crc32_verified"]
+        with zipfile.ZipFile(copy) as result:
+            assert result.read("renamed") == data and result.testzip() is None
+        descriptor_start = 30 + len("renamed") + size
+        assert copy.read_bytes()[descriptor_start:descriptor_start + len(descriptor)] == descriptor
+
+    source = directory / "locator-comment.zip"
+    comment = b"PK\x06\x07raw comment tail"
+    retained = zipfile.ZipInfo("original")
+    retained.comment = comment
+    with zipfile.ZipFile(source, "x") as archive:
+        archive.writestr(retained, data)
+    written = source.read_bytes()
+    end = len(written) - 22
+    central_size, central_offset = struct.unpack_from("<2I", written, end + 12)
+    zip64_end = struct.pack(
+        "<4sQ2H2I4Q", b"PK\x06\x06", 44, 45, 45, 0, 0, 1, 1, central_size, central_offset
+    )
+    locator = struct.pack("<4sIQI", b"PK\x06\x07", 0, end, 1)
+    source.write_bytes(written[:end] + zip64_end + locator + written[end:])
+    with zipfile.ZipFile(source) as archive:
+        assert archive.getinfo("original").comment == comment
+    copy = directory / "locator-comment-copy.zip"
+    report = edit(cli, "rename", source, "--entry", "0", "--name", "renamed", "--output", copy)
+    assert report["retained_crc32_verified"] and has_zip64_footer(copy)
+    with zipfile.ZipFile(copy) as archive:
+        assert archive.getinfo("renamed").comment == comment
+        assert archive.read("renamed") == data
+    return {"signed_and_unsigned_wide_descriptors": "verified",
+            "retained_locator_shaped_comment": "verified"}
 
 
 def verify_small(cli, directory):
@@ -102,8 +277,13 @@ def verify_large_entry(cli, directory, size, expected_format):
                 bytes_read += len(chunk)
         assert bytes_read == size and actual_hash.digest() == expected_hash.digest()
     assert source.stat().st_size == size
-    return {"logical_bytes": size, "compressed_archive_bytes": destination.stat().st_size,
-            "sha256": actual_hash.hexdigest()}
+    evidence = {"logical_bytes": size, "compressed_archive_bytes": destination.stat().st_size,
+                "sha256": actual_hash.hexdigest()}
+    if expected_format == "zip64":
+        evidence["rewrite"] = verify_large_rewrite(
+            cli, destination, source, size, actual_hash.hexdigest()
+        )
+    return evidence
 
 
 def verify_entry_count(cli, directory):
@@ -141,7 +321,11 @@ def main():
     directory = args.directory.absolute()
     directory.mkdir()
     verify_small(cli, directory)
-    evidence = {"classic": "verified"}
+    evidence = {
+        "classic": "verified",
+        "zip64_rewrite_count": verify_zip64_rewrite_count(cli, directory),
+        "zip64_interop": verify_zip64_interop(cli, directory),
+    }
     if args.large_entry:
         evidence["classic_boundary_entry"] = verify_large_entry(
             cli, directory, CLASSIC_ENTRY_BYTES, "zip"

@@ -76,7 +76,7 @@ jobs:
         if: runner.os == 'Linux'
         # -B keeps the worktree clean: bundles and captures refuse a dirty source.
         run: python3 -B -m unittest discover -s scripts -p test_capture_linux_dialog.py -v
-      - name: Verify automation and new ZIP creation
+      - name: Verify automation, ZIP creation, and ZIP64 rewrites
         run: |
           cargo build --locked --target "$TARGET" -p arcforge-cli
           cargo build --locked --target "$TARGET" -p arcforge-core --example automation_probe
@@ -98,6 +98,13 @@ jobs:
         with:
           name: automation-research-${{ matrix.target }}
           path: ${{ runner.temp }}/arcforge-automation/metrics.json
+          if-no-files-found: error
+          retention-days: 14
+      - name: Upload ZIP write evidence
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: zip-write-evidence-${{ matrix.target }}
+          path: ${{ runner.temp }}/arcforge-zip-creation/evidence.json
           if-no-files-found: error
           retention-days: 14
       - name: Package unsigned development bundle

@@ -1,8 +1,7 @@
 use std::collections::BTreeSet;
-use std::ffi::{OsStr, OsString};
+use std::ffi::OsString;
 use std::fmt::Write as _;
 use std::path::PathBuf;
-use std::time::Duration;
 
 use arcforge_core::archive::{
     CancellationToken, CreateCompression, CreateOptions, InputLimits, StreamLimits,
@@ -10,7 +9,10 @@ use arcforge_core::archive::{
     plan_new_archive_inputs,
 };
 
-use super::{Output, archive_error, json_output, plan_text, usage_error};
+use super::{
+    Output, STREAM_LIMIT_OPTIONS, archive_error, json_output, plan_text, set_stream_limit,
+    usage_error,
+};
 
 struct Request {
     sources: Vec<PathBuf>,
@@ -26,11 +28,7 @@ pub(super) fn run(args: &[OsString]) -> Output {
         Ok(request) => request,
         Err(error) => return usage_error(&error),
     };
-    let input_limits = InputLimits {
-        max_items: usize::try_from(request.limits.max_entries).unwrap_or(usize::MAX),
-        max_file_bytes: request.limits.max_entry_bytes,
-        max_total_bytes: request.limits.max_total_bytes,
-    };
+    let input_limits = InputLimits::from(&request.limits);
     let cancel = CancellationToken::new();
     let sources = match plan_new_archive_inputs(&request.sources, &input_limits, &cancel) {
         Ok(plan) => plan,
@@ -163,12 +161,8 @@ fn parse(args: &[OsString]) -> Result<Request, String> {
                     _ => return Err("--size must be classic or auto".into()),
                 };
             }
-            "--max-entries" => limits.max_entries = positive_integer(flag, value()?)?,
-            "--max-entry-bytes" => limits.max_entry_bytes = positive_integer(flag, value()?)?,
-            "--max-total-bytes" => limits.max_total_bytes = positive_integer(flag, value()?)?,
-            "--max-read-bytes" => limits.max_read_bytes = positive_integer(flag, value()?)?,
-            "--time-limit-seconds" => {
-                limits.operation_timeout = Duration::from_secs(positive_integer(flag, value()?)?);
+            _ if STREAM_LIMIT_OPTIONS.contains(&flag) => {
+                set_stream_limit(&mut limits, flag, value()?)?
             }
             _ => return Err(format!("unknown create option {flag:?}")),
         }
@@ -194,12 +188,4 @@ fn parse(args: &[OsString]) -> Result<Request, String> {
         json,
         dry_run,
     })
-}
-
-fn positive_integer(flag: &str, value: &OsStr) -> Result<u64, String> {
-    value
-        .to_str()
-        .and_then(|text| text.parse().ok())
-        .filter(|&number| number > 0)
-        .ok_or_else(|| format!("{flag} must be a positive integer"))
 }

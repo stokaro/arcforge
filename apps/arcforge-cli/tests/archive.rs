@@ -268,6 +268,38 @@ fn list_csv_preserves_the_ordinal_revision_and_quoted_multiline_name() {
 }
 
 #[test]
+fn an_omitted_output_is_not_a_command_line_flag_used_as_a_filename() {
+    let fixture = Fixture::new();
+    let run = |destination: &str| {
+        Command::new(env!("CARGO_BIN_EXE_arcforge-cli"))
+            .current_dir(&fixture.0)
+            .args([
+                "rename",
+                "sample.zip",
+                "--entry",
+                "0",
+                "--name",
+                "renamed",
+                "--output",
+                destination,
+            ])
+            .output()
+            .unwrap()
+    };
+    let ambiguous = run("--json");
+    assert_eq!(ambiguous.status.code(), Some(2));
+    assert!(String::from_utf8_lossy(&ambiguous.stderr).contains("--output requires a path"));
+    assert!(!fixture.0.join("--json").exists());
+    let explicit = run("./--json");
+    assert!(
+        explicit.status.success(),
+        "{}",
+        String::from_utf8_lossy(&explicit.stderr)
+    );
+    assert!(fixture.0.join("--json").is_file());
+}
+
+#[test]
 fn info_and_commands_use_zip64_capabilities_from_the_opened_bytes() {
     let fixture = Fixture::new();
     let path = fixture.0.join("container.bin");
@@ -276,19 +308,12 @@ fn info_and_commands_use_zip64_capabilities_from_the_opened_bytes() {
     let info = success(cli("info", &path, &["--json"]));
     assert_eq!(info["data"]["format"], "zip64");
     assert_eq!(info["data"]["capabilities"]["provider"], "zip-rs");
-    assert_eq!(
-        info["data"]["capabilities"]["operations"],
-        json!([
-            "list",
-            "info",
-            "preview",
-            "extract",
-            "create",
-            "reinterpret_names",
-            "test",
-            "hash"
-        ])
-    );
+    let operations = info["data"]["capabilities"]["operations"]
+        .as_array()
+        .unwrap();
+    assert!(operations.contains(&json!("save_copy")));
+    assert!(operations.contains(&json!("replace_archive")));
+    assert_eq!(info["data"]["capabilities"]["multi_disk"], false);
     assert_eq!(info["data"]["classic_zip_delete_copy"], false);
     let listing = success(cli("list", &path, &["--json"]));
     assert_eq!(
@@ -306,29 +331,44 @@ fn info_and_commands_use_zip64_capabilities_from_the_opened_bytes() {
     );
     let copy = fixture.0.join("copy.zip");
     let output = copy.to_str().unwrap();
-    for (operation, args) in [
-        ("delete", vec!["--json", "--entry", "0", "--output", output]),
-        (
-            "rename",
-            vec![
-                "--json",
-                "--entry",
-                "0",
-                "--name",
-                "other.txt",
-                "--output",
-                output,
-            ],
-        ),
-    ] {
-        let failure = archive_failure(cli(operation, &path, &args));
-        assert_eq!(failure["data"]["error"]["kind"], "unsupported");
-        assert_eq!(
-            failure["data"]["error"]["detail"],
-            format!("ZIP64 does not support {operation}")
-        );
-        assert!(!copy.exists());
-    }
+    let failed = archive_failure(cli(
+        "rename",
+        &path,
+        &[
+            "--json",
+            "--entry",
+            "0",
+            "--name",
+            "other.txt",
+            "--output",
+            output,
+            "--max-entry-bytes",
+            "2",
+        ],
+    ));
+    assert_eq!(failed["data"]["error"]["kind"], "limit_exceeded");
+    assert!(!copy.exists());
+    let saved = success(cli(
+        "rename",
+        &path,
+        &[
+            "--json",
+            "--entry",
+            "0",
+            "--name",
+            "other.txt",
+            "--output",
+            output,
+            "--max-entry-bytes",
+            "19",
+        ],
+    ));
+    assert_eq!(saved["data"]["retained_crc32_verified"], true);
+    let saved_preview = success(cli("preview", &copy, &["--json", "--entry", "0"]));
+    assert_eq!(
+        saved_preview["data"]["preview"]["text"],
+        "Hello from ZIP64.\n"
+    );
     assert_eq!(fs::read(&path).unwrap(), bytes);
 }
 

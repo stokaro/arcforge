@@ -607,7 +607,7 @@ fn same_display_utf8_conversion_is_one_undoable_representation_edit_and_uses_sav
 }
 
 #[test]
-fn zip64_workspace_exposes_reads_and_keeps_edit_commands_disabled() {
+fn zip64_workspace_renames_and_saves_through_the_regular_edit_worker() {
     let fixture = Fixture::new(b"before.txt");
     let hex: String = include_str!("../../../tests/fixtures/python-zip64.hex")
         .split_whitespace()
@@ -624,15 +624,20 @@ fn zip64_workspace_exposes_reads_and_keeps_edit_commands_disabled() {
     workspace.select_row(0, egui::Modifiers::NONE);
     let state = workspace.toolbar_state();
     assert!(state.can_preview && state.can_extract_all && state.can_extract_selected);
-    assert!(!state.can_delete && !state.can_rename && !state.can_save_as && !state.can_save);
-    assert!(!state.can_new_folder);
-    workspace.dispatch_command(WorkspaceCommand::DeleteSelected, &context);
+    assert!(state.can_delete && state.can_rename && state.can_new_folder);
+    assert!(!state.can_save_as && !state.can_save);
     workspace.dispatch_command(WorkspaceCommand::RenameSelected, &context);
-    workspace.dispatch_command(WorkspaceCommand::NewFolder, &context);
-    workspace.dispatch_command(WorkspaceCommand::SaveAs, &context);
-    assert!(workspace.current.is_none());
-    assert!(workspace.inline_rename.is_none());
-    assert!(workspace.native_picker_request.is_none());
+    let rename = workspace.inline_rename.as_mut().expect("rename field");
+    rename.text = "renamed.txt".into();
+    workspace.finish_inline_rename(&context, true);
+    finish_job(&mut workspace);
+    assert!(workspace.toolbar_state().dirty);
+    let output = fixture.directory.join("copy.zip");
+    workspace.start_save_as(output.clone(), &context);
+    finish_job(&mut workspace);
+    let document = workspace.document.as_ref().unwrap();
+    assert_eq!(document.snapshot.path(), output);
+    assert_eq!(document.entry(0).unwrap().name.display, "renamed.txt");
     assert!(!workspace.toolbar_state().dirty);
     assert_eq!(fs::read(&fixture.path).unwrap(), bytes);
 }

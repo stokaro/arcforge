@@ -56,10 +56,14 @@ impl BudgetReader {
         Ok(())
     }
 
-    /// Leave `elapsed` out of the time budget: time spent on work that the
-    /// budget does not cover, such as reading files added from disk.
-    pub fn exclude_time(&mut self, elapsed: std::time::Duration) {
-        self.timeout = self.timeout.saturating_add(elapsed);
+    /// Share the physical archive read budget with the staged-output checks.
+    pub fn account_archive_reads(&mut self, count: u64) -> Result<(), ArchiveError> {
+        self.bytes_read = self
+            .bytes_read
+            .checked_add(count)
+            .filter(|&total| total <= self.max_read)
+            .ok_or_else(|| ArchiveError::LimitExceeded("actual archive bytes read".into()))?;
+        Ok(())
     }
 
     pub fn remaining_time(&self) -> std::time::Duration {

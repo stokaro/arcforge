@@ -1,10 +1,11 @@
 mod create;
 
 use std::collections::BTreeSet;
-use std::ffi::OsString;
+use std::ffi::{OsStr, OsString};
 use std::io::{self, Write};
 use std::path::{Path, PathBuf};
 use std::process::ExitCode;
+use std::time::Duration;
 
 use arcforge_core::archive::{
     ArchiveCapability, ArchiveEdits, ArchiveError, ArchiveLimits, ArchiveSnapshot,
@@ -42,7 +43,7 @@ Usage: arcforge-cli <command> [arguments]
   extract ZIP --output DIR   Extract all entries into a new directory
   extract ZIP --into DIR [--if-exists ACTION] [--folders ACTION] [--choice PATH=ACTION]...
                              Extract into an existing directory
-  delete ZIP --entry ID (--output ZIP | --in-place)   Save a classic ZIP without selected records
+  delete ZIP --entry ID (--output ZIP | --in-place)   Save a ZIP without selected records
   rename ZIP (--entry ID | --folder PATH) --name BASENAME (--output ZIP | --in-place)
   move ZIP (--entry ID | --folder PATH)... --to FOLDER (--output ZIP | --in-place)
   copy ZIP (--entry ID | --folder PATH)... --to FOLDER (--output ZIP | --in-place)
@@ -82,11 +83,11 @@ Options:
                              sync makes FOLDER match one disk folder, deleting what it lacks
   --skip-problems            Create or update using the inputs without problems
   --size classic|auto        create: require classic ZIP or allow ZIP64 (default: auto)
-  --max-entries N            create: maximum number of disk items to scan
-  --max-entry-bytes N        create: maximum input bytes for one file
-  --max-total-bytes N        create: maximum uncompressed bytes across the inputs
-  --max-read-bytes N         create: maximum output verification read bytes
-  --time-limit-seconds N     create: cooperative write and verification deadline
+  --max-entries N            create/edit: maximum entries processed
+  --max-entry-bytes N        create/edit: maximum uncompressed bytes per entry
+  --max-total-bytes N        create/edit: maximum uncompressed bytes in total
+  --max-read-bytes N         create/edit: maximum physical archive read bytes
+  --time-limit-seconds N     create/edit: cooperative write and verification deadline
   --parent FOLDER            Existing folder that new-folder adds to (default: the root)
   --text TEXT                New archive comment, saved as UTF-8 (comment)
   --text-file FILE           Read the new archive comment from a UTF-8 text file
@@ -274,6 +275,31 @@ fn run(args: &[OsString], stdout: &mut dyn Write) -> Output {
     }
 }
 
+const STREAM_LIMIT_OPTIONS: [&str; 5] = [
+    "--max-entries",
+    "--max-entry-bytes",
+    "--max-total-bytes",
+    "--max-read-bytes",
+    "--time-limit-seconds",
+];
+
+fn set_stream_limit(limits: &mut StreamLimits, flag: &str, value: &OsStr) -> Result<(), String> {
+    let number = value
+        .to_str()
+        .and_then(|text| text.parse::<u64>().ok())
+        .filter(|&number| number > 0)
+        .ok_or_else(|| format!("{flag} must be a positive integer"))?;
+    match flag {
+        "--max-entries" => limits.max_entries = number,
+        "--max-entry-bytes" => limits.max_entry_bytes = number,
+        "--max-total-bytes" => limits.max_total_bytes = number,
+        "--max-read-bytes" => limits.max_read_bytes = number,
+        "--time-limit-seconds" => limits.operation_timeout = Duration::from_secs(number),
+        _ => unreachable!("checked stream limit option"),
+    }
+    Ok(())
+}
+
 struct ArchiveOptions {
     path: PathBuf,
     json: bool,
@@ -288,6 +314,7 @@ struct ArchiveOptions {
     output: Option<PathBuf>,
     metadata_revision: Option<String>,
     limits: ArchiveLimits,
+    stream_limits: StreamLimits,
     format: ListingFormat,
     expected_sha256: Option<String>,
     /// The sha256sum list `hash --check` verifies.
@@ -324,6 +351,7 @@ fn archive_options(
     let mut output = None;
     let mut metadata_revision = None;
     let mut limits = ArchiveLimits::default();
+    let mut stream_limits = StreamLimits::default();
     let mut format = ListingFormat::default();
     let mut expected_sha256 = None;
     let mut filename_profile = None;
@@ -417,6 +445,13 @@ fn archive_options(
             ) {
                 policy_supplied = true;
             }
+            if STREAM_LIMIT_OPTIONS.contains(&option) {
+                let value = args
+                    .next()
+                    .ok_or_else(|| format!("{option} requires a value"))?;
+                set_stream_limit(&mut stream_limits, option, value)?;
+                continue;
+            }
             if !matches!(
                 option,
                 "--filename-encoding"
@@ -469,6 +504,13 @@ fn archive_options(
                 continue;
             }
             if matches!(option, "--output" | "--filename-profile" | "--into") {
+                if matches!(option, "--output" | "--into")
+                    && value.as_encoded_bytes().starts_with(b"--")
+                {
+                    return Err(format!(
+                        "{option} requires a path. Prefix an option-like name with './'."
+                    ));
+                }
                 if value.is_empty() {
                     return Err(format!("{option} path must not be empty"));
                 }
@@ -641,6 +683,18 @@ fn archive_options(
             | ArchiveOperation::ConvertFilenames
             | ArchiveOperation::Update
     );
+    if !saves
+        && let Some(option) = STREAM_LIMIT_OPTIONS
+            .iter()
+            .find(|option| seen.contains(**option))
+    {
+        return Err(format!("{option} is an archive creation or editing option"));
+    }
+    // Use the same record count for metadata opening and for committing
+    // an edit, including when reopening a copy above the default count.
+    if saves {
+        limits.max_entries = stream_limits.max_entries;
+    }
     if (in_place || overwrite) && !saves {
         return Err(
             "--in-place and --overwrite are delete, rename, move, copy, new-folder, comment, convert-filenames and update options"
@@ -910,6 +964,7 @@ fn archive_options(
         output,
         metadata_revision,
         limits,
+        stream_limits,
         format,
         expected_sha256,
         checksums,
@@ -957,7 +1012,7 @@ fn update_archive(
         snapshot,
         no_edits,
         &request,
-        &InputLimits::default(),
+        &InputLimits::from(&options.stream_limits),
         cancel,
     ) {
         Ok(plan) => plan,
@@ -1028,7 +1083,7 @@ fn update_archive(
         snapshot,
         edits,
         options.save_target(),
-        &StreamLimits::default(),
+        &options.stream_limits,
         cancel,
     ) {
         Ok(saved) if options.json => json_output(&serde_json::json!({
@@ -1434,7 +1489,7 @@ fn archive_operation(
                     files: &arcforge_core::archive::NO_STAGED_FILES,
                 },
                 options.save_target(),
-                &StreamLimits::default(),
+                &options.stream_limits,
                 &cancel,
             );
             match result {
@@ -1486,7 +1541,7 @@ fn archive_operation(
                         files: &arcforge_core::archive::NO_STAGED_FILES,
                     },
                     options.save_target(),
-                    &StreamLimits::default(),
+                    &options.stream_limits,
                     &cancel,
                 )
             });
@@ -1554,7 +1609,7 @@ fn archive_operation(
                         ..no_edits
                     },
                     options.save_target(),
-                    &StreamLimits::default(),
+                    &options.stream_limits,
                     &cancel,
                 )
             });
@@ -1611,7 +1666,7 @@ fn archive_operation(
                         ..no_edits
                     },
                     options.save_target(),
-                    &StreamLimits::default(),
+                    &options.stream_limits,
                     &cancel,
                 )
             });
@@ -1656,7 +1711,7 @@ fn archive_operation(
                     files: &arcforge_core::archive::NO_STAGED_FILES,
                 },
                 options.save_target(),
-                &StreamLimits::default(),
+                &options.stream_limits,
                 &cancel,
             );
             match result {
@@ -2298,7 +2353,7 @@ fn copy_entries(
                 ..no_edits
             },
             options.save_target(),
-            &StreamLimits::default(),
+            &options.stream_limits,
             cancel,
         )?;
         Ok((saved, plan.top))
