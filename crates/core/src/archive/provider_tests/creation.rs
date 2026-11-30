@@ -114,6 +114,45 @@ fn create_review_distinguishes_source_permissions_from_the_zip_mode() {
     assert_eq!(created.snapshot.entries[0].posix_permissions, Some(0o755));
 }
 
+#[cfg(windows)]
+#[test]
+fn creation_marks_windows_read_only_inputs_with_portable_zip_permissions() {
+    let scratch = scratch();
+    let source = scratch.directory.join("read-only.txt");
+    write_file(&source, b"read-only input", None);
+    let original_permissions = fs::metadata(&source).unwrap().permissions();
+    let mut read_only = original_permissions.clone();
+    read_only.set_readonly(true);
+    fs::set_permissions(&source, read_only).unwrap();
+    let cancel = CancellationToken::new();
+    let plan = plan_new_archive_inputs(
+        std::slice::from_ref(&source),
+        &InputLimits::default(),
+        &cancel,
+    )
+    .unwrap();
+    let destination = scratch.directory.join("portable.zip");
+    let result = create_archive(
+        &plan,
+        &destination,
+        &CreateOptions::default(),
+        &StreamLimits::default(),
+        &cancel,
+        &mut |_| {},
+    );
+    assert!(fs::metadata(&source).unwrap().permissions().readonly());
+    fs::set_permissions(&source, original_permissions).unwrap();
+    let created = result.unwrap();
+    assert_eq!(created.snapshot.entries[0].posix_permissions, Some(0o444));
+    let mut archive = zip::ZipArchive::new(File::open(destination).unwrap()).unwrap();
+    let entry = archive.by_name("read-only.txt").unwrap();
+    assert_eq!(entry.system(), zip::System::Unix);
+    assert_eq!(entry.unix_mode().unwrap() & 0o7777, 0o444);
+    let central = usize::try_from(entry.central_header_start()).unwrap();
+    let bytes = fs::read(created.snapshot.path()).unwrap();
+    assert_ne!(bytes[central + 38] & 1, 0, "DOS read-only bit");
+}
+
 #[test]
 fn create_refuses_a_permission_change_after_metadata_review() {
     let cases: &[bool] = if cfg!(unix) { &[false, true] } else { &[false] };
