@@ -406,6 +406,8 @@ pub struct ArchiveWorkspace {
     capture_filename_control: Option<(egui::Rect, egui::Rect)>,
     #[cfg(feature = "native-capture")]
     capture_filename_workflow: native_capture::WorkflowState,
+    #[cfg(feature = "native-capture")]
+    capture_pane_fractions: Option<[f32; 2]>,
     view_mode: ViewMode,
     expanded_folders: BTreeSet<String>,
     applied_view_mode: ViewMode,
@@ -580,6 +582,8 @@ impl ArchiveWorkspace {
             capture_filename_control: None,
             #[cfg(feature = "native-capture")]
             capture_filename_workflow: native_capture::WorkflowState::default(),
+            #[cfg(feature = "native-capture")]
+            capture_pane_fractions: None,
             view_mode: ViewMode::Outline,
             expanded_folders: BTreeSet::new(),
             applied_view_mode: ViewMode::Outline,
@@ -1692,6 +1696,10 @@ impl ArchiveWorkspace {
         }
         let inspector = side_pane::SidePane::Inspector
             .fraction(ui, self.show_inspector && !self.filename_review.open);
+        #[cfg(feature = "native-capture")]
+        {
+            self.capture_pane_fractions = Some([sidebar, inspector]);
+        }
         self.status_bar(ui);
         self.favorites(ui, workspace_width, sidebar);
         self.inspector(ui, workspace_width, inspector);

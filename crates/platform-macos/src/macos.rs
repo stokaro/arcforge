@@ -931,6 +931,12 @@ impl ShellTarget {
         item.setAutovalidates(false);
         item.setPreferredWidthForSearchField(168.0);
         let field = item.searchField();
+        // The preferred width applies on focus. Cap the natural width too,
+        // so an idle search field does not fill the flexible toolbar space.
+        field
+            .widthAnchor()
+            .constraintLessThanOrEqualToConstant(208.0)
+            .setActive(true);
         field.setPlaceholderString(Some(&NSString::from_str("Search")));
         field.setSendsWholeSearchString(false);
         field.setSendsSearchStringImmediately(true);

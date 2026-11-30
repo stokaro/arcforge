@@ -160,7 +160,6 @@ pub(crate) struct Session {
     /// Where the move drag is held; the button is released there after the
     /// drag scene is saved.
     move_drop_position: Option<egui::Pos2>,
-    encoding_clicks: u8,
     filename_selection_sent: bool,
     pending_input: VecDeque<egui::Event>,
     native_history_shortcut: Option<bool>,
@@ -219,7 +218,6 @@ impl Session {
             unselected_menu_row: None,
             rename_input_sent: false,
             move_drop_position: None,
-            encoding_clicks: 0,
             filename_selection_sent: false,
             pending_input: VecDeque::new(),
             native_history_shortcut: None,
@@ -264,7 +262,13 @@ impl Session {
             return;
         }
         if self.started.elapsed() > DEADLINE {
-            self.finish(Err("native capture exceeded 180 seconds".into()), context);
+            self.finish(
+                Err(format!(
+                    "native capture exceeded 180 seconds at {}",
+                    Scene::ALL[self.scene_index].name()
+                )),
+                context,
+            );
             return;
         }
         while let Ok(event) = self.events.try_recv() {
@@ -347,6 +351,10 @@ impl Session {
             return;
         }
         let scene = Scene::ALL[self.scene_index];
+        if !workspace.capture_panes_settled() {
+            context.request_repaint_after(Duration::from_millis(25));
+            return;
+        }
         if scene == Scene::SaveReviewExpired && alert_sheet.is_some() {
             context.request_repaint_after(Duration::from_millis(25));
             return;
@@ -372,6 +380,10 @@ impl Session {
             _ => true,
         };
         let prepared = match workspace.prepare_native_capture(scene, context, &self.saved_copy) {
+            Ok(_) if !workspace.capture_panes_settled() => {
+                context.request_repaint_after(Duration::from_millis(25));
+                return;
+            }
             Ok(Some(_)) if !menu_clicked => Ok(None),
             prepared => prepared,
         };
@@ -474,17 +486,6 @@ impl Session {
                         }
                         Some(_) => {}
                     }
-                }
-                if scene == Scene::Cp850Fallback
-                    && self.encoding_clicks < 2
-                    && self.pending_input.is_empty()
-                    && let Some(position) = arcforge_ui_egui::native_capture::cp850_click_position(
-                        context,
-                        self.encoding_clicks == 1,
-                    )
-                {
-                    self.queue_click(position, egui::PointerButton::Primary);
-                    self.encoding_clicks += 1;
                 }
                 // Press on the row, then move in steps so egui sees a drag
                 // and the folder row reports the hovered payload.

@@ -132,8 +132,9 @@ Normal archive opening must use the native platform file picker. Manual path ent
 
 The [default macOS toolbar](https://github.com/stokaro/arcforge/issues/275)
 uses AppKit flexible space on both sides of the available Archive and Files
-groups. Search prefers 168 points and AppKit handles its compact state and
-overflow. Older saved layouts can retain the Modes and Share identifiers.
+groups. Search prefers 168 points on focus and has a 208-point natural width
+limit. AppKit handles its compact state and overflow. Older saved layouts can
+retain the Modes and Share identifiers.
 
 [Favorites and the inspector](https://github.com/stokaro/arcforge/issues/273)
 slide at their full wrapping width. The outline follows the visible pane

@@ -121,9 +121,15 @@ fn toggling_side_panes_animates_the_archive_viewport() {
         workspace.dispatch_command(WorkspaceCommand::ToggleInspector, &context);
     };
     let open = bounds(&mut workspace, 0.0);
+    #[cfg(feature = "native-capture")]
+    assert!(workspace.capture_panes_settled());
     toggle(&mut workspace);
+    #[cfg(feature = "native-capture")]
+    assert!(!workspace.capture_panes_settled());
     bounds(&mut workspace, 0.05);
     let closing = bounds(&mut workspace, 0.10);
+    #[cfg(feature = "native-capture")]
+    assert!(!workspace.capture_panes_settled());
     toggle(&mut workspace);
     let reversing = bounds(&mut workspace, 0.12);
     assert!(closing.left() < reversing.left() && reversing.left() < open.left());
@@ -141,6 +147,8 @@ fn toggling_side_panes_animates_the_archive_viewport() {
     let opening = bounds(&mut workspace, 0.45);
     bounds(&mut workspace, 0.55);
     let reopened = bounds(&mut workspace, 0.7);
+    #[cfg(feature = "native-capture")]
+    assert!(workspace.capture_panes_settled());
     assert!(closed.left() < opening.left() && opening.left() < open.left());
     assert!(open.right() < opening.right() && opening.right() < closed.right());
     assert_eq!(open.x_range(), reopened.x_range());

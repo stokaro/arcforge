@@ -720,6 +720,16 @@ impl ArchiveWorkspace {
         self.workspace_idle() && self.current.is_none()
     }
 
+    /// Hit targets and screenshots must use a frame with the requested layout.
+    pub fn capture_panes_settled(&self) -> bool {
+        let visible = |open| if open { 1.0 } else { 0.0 };
+        self.capture_pane_fractions
+            == Some([
+                visible(self.show_sidebar),
+                visible(self.show_inspector && !self.filename_review.open),
+            ])
+    }
+
     /// A point in the empty part of the list, two rows below the last row,
     /// so the menu opening there fits on the screen.
     pub fn capture_background_menu_position(&self) -> Option<egui::Pos2> {

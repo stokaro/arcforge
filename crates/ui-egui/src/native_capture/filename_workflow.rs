@@ -29,13 +29,17 @@ impl ArchiveWorkspace {
         let accept = || FilenameInteraction::Key(egui::Key::Enter, egui::Modifiers::COMMAND);
         match scene {
             Scene::Cp850Fallback | Scene::FilenameSelected if self.filename_review.open => {
+                if scene == Scene::Cp850Fallback
+                    && self.filename_review.choice.encoding != Some(FilenameEncoding::Cp850)
+                {
+                    return cp850_click_position(context, egui::Popup::is_any_open(context))
+                        .map(FilenameInteraction::Click);
+                }
                 if self
                     .filename_review
                     .prepared
                     .as_ref()
                     .is_some_and(|prepared| prepared.can_apply())
-                    && (scene == Scene::FilenameSelected
-                        || self.filename_review.choice.encoding == Some(FilenameEncoding::Cp850))
                 {
                     return Some(accept());
                 }
