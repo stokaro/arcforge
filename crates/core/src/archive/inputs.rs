@@ -24,7 +24,7 @@ use super::zip_metadata::EntryTime;
 use super::{
     ArchiveCapability, ArchiveEdits, ArchiveError, ArchiveSnapshot, CancellationToken, EntryId,
     EntryKind, ExtractionLimits, ModifiedTime, NameState, NewFolders, StreamLimits,
-    ZipInputMetadata, ZipReplacementMetadata,
+    ZipInputMetadata, ZipInputPermissions, ZipReplacementMetadata,
 };
 
 /// The largest file a classic ZIP entry holds.
@@ -46,6 +46,7 @@ pub struct StagedInput {
     pub modified: Option<SystemTime>,
     /// Unix permission bits for the archive entry, at most `0o777`.
     pub mode: u32,
+    permissions: ZipInputPermissions,
     zone: TimeZone,
     pub(crate) stamp: InputStamp,
 }
@@ -89,12 +90,14 @@ impl InputStamp {
 impl StagedInput {
     pub(super) fn new(source: PathBuf, metadata: &Metadata, zone: &TimeZone) -> Self {
         let directory = metadata.is_dir();
+        let permissions = ZipInputPermissions::capture(metadata);
         Self {
             source,
             directory,
             size: if directory { 0 } else { metadata.len() },
             modified: metadata.modified().ok(),
-            mode: permission_bits(metadata, directory),
+            mode: permissions.stored_mode(directory),
+            permissions,
             zone: zone.clone(),
             stamp: InputStamp::of(metadata),
         }
@@ -111,6 +114,17 @@ impl StagedInput {
         InputStamp::of(metadata) == self.stamp
     }
 
+    pub(super) fn verify_permissions(&self, metadata: &Metadata) -> Result<(), ArchiveError> {
+        if ZipInputPermissions::capture(metadata) == self.permissions {
+            Ok(())
+        } else {
+            Err(ArchiveError::InputUnavailable {
+                path: self.source.to_string_lossy().into_owned(),
+                reason: "has different permissions from the review. Review the input again".into(),
+            })
+        }
+    }
+
     pub(super) fn zip_time(&self) -> EntryTime {
         EntryTime::from_modified(self.modified, &self.zone)
     }
@@ -119,24 +133,7 @@ impl StagedInput {
         ZipInputMetadata {
             modification_time: self.zip_time().preview(self.modified.is_some()),
             disk_mode: self.mode,
-        }
-    }
-}
-
-fn permission_bits(metadata: &Metadata, directory: bool) -> u32 {
-    #[cfg(unix)]
-    {
-        use std::os::unix::fs::PermissionsExt;
-        let _ = directory;
-        metadata.permissions().mode() & 0o777
-    }
-    #[cfg(not(unix))]
-    {
-        let base = if directory { 0o755 } else { 0o644 };
-        if metadata.permissions().readonly() {
-            base & !0o222
-        } else {
-            base
+            permissions: self.permissions,
         }
     }
 }
@@ -499,7 +496,11 @@ impl PlannedInput {
     pub fn metadata_description(&self) -> Option<String> {
         let input = self.metadata()?;
         Some(match &self.replacement_metadata {
-            Some(replacement) => format!("{} · {replacement}", input.modification_time),
+            Some(replacement) => format!(
+                "{} · {} · {replacement}",
+                input.modification_time,
+                input.permission_evidence(),
+            ),
             None => input.to_string(),
         })
     }

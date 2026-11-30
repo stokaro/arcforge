@@ -64,6 +64,132 @@ fn creates_a_verified_archive_with_an_empty_folder_and_preserved_input() {
     assert_eq!(bytes, b"original report");
 }
 
+#[cfg(unix)]
+#[test]
+fn create_review_distinguishes_source_permissions_from_the_zip_mode() {
+    use std::os::unix::fs::PermissionsExt;
+
+    let scratch = scratch();
+    let source = scratch.directory.join("reviewed.txt");
+    write_file(&source, b"non-executable test data", None);
+    fs::set_permissions(&source, fs::Permissions::from_mode(0o4755)).unwrap();
+    let source_mode = fs::metadata(&source).unwrap().permissions().mode() & 0o7777;
+    assert_eq!(source_mode & 0o777, 0o755);
+    let cancel = CancellationToken::new();
+    let plan = plan_new_archive_inputs(&[source], &InputLimits::default(), &cancel).unwrap();
+    let item = &plan.preview().items[0];
+    let metadata = serde_json::to_value(item).unwrap();
+    assert_eq!(metadata["metadata"]["disk_mode"], 0o755);
+    assert_eq!(metadata["metadata"]["permissions"]["source"], "posix_mode");
+    assert_eq!(metadata["metadata"]["permissions"]["mode"], source_mode);
+    let description = item.metadata_description().unwrap();
+    if source_mode != 0o755 {
+        assert!(
+            description.contains(&format!("Disk mode {source_mode:04o}")),
+            "{description}"
+        );
+    }
+    let expected = if source_mode == 0o755 {
+        "Keep disk mode 0755"
+    } else {
+        "ZIP mode 0755"
+    };
+    assert!(description.contains(expected), "{description}");
+
+    let destination = scratch.directory.join("safe.zip");
+    let created = create_archive(
+        &plan,
+        &destination,
+        &CreateOptions::default(),
+        &StreamLimits::default(),
+        &cancel,
+        &mut |_| {},
+    )
+    .unwrap();
+    let mut zip = zip::ZipArchive::new(File::open(created.snapshot.path()).unwrap()).unwrap();
+    assert_eq!(
+        zip.by_name("reviewed.txt").unwrap().unix_mode().unwrap() & 0o7777,
+        0o755
+    );
+    assert_eq!(created.snapshot.entries[0].posix_permissions, Some(0o755));
+}
+
+#[test]
+fn create_refuses_a_permission_change_after_metadata_review() {
+    let cases: &[bool] = if cfg!(unix) { &[false, true] } else { &[false] };
+    for &directory in cases {
+        let scratch = scratch();
+        let source = scratch.directory.join("reviewed");
+        if directory {
+            fs::create_dir(&source).unwrap();
+        } else {
+            write_file(&source, b"reviewed data", Some(1_700_000_000));
+        }
+        let cancel = CancellationToken::new();
+        let plan = plan_new_archive_inputs(
+            std::slice::from_ref(&source),
+            &InputLimits::default(),
+            &cancel,
+        )
+        .unwrap();
+        let destination = scratch.directory.join("new.zip");
+        let permissions = fs::metadata(&source).unwrap().permissions();
+        assert!(!permissions.readonly());
+        let mut changed = permissions.clone();
+        changed.set_readonly(true);
+        fs::set_permissions(&source, changed).unwrap();
+        let result = create_archive(
+            &plan,
+            &destination,
+            &CreateOptions::default(),
+            &StreamLimits::default(),
+            &cancel,
+            &mut |_| {},
+        );
+        fs::set_permissions(&source, permissions).unwrap();
+
+        let error = result.expect_err("the previewed permissions must remain valid");
+        assert!(
+            matches!(&error, ArchiveError::InputUnavailable { reason, .. } if reason.contains("permissions")),
+            "{error}"
+        );
+        assert!(!destination.exists());
+    }
+}
+
+#[test]
+fn a_reviewed_folder_can_contain_the_new_zip() {
+    let scratch = scratch();
+    let source = scratch.directory.join("reviewed");
+    fs::create_dir(&source).unwrap();
+    write_file(&source.join("notes.txt"), b"reviewed contents", None);
+    let cancel = CancellationToken::new();
+    let plan = plan_new_archive_inputs(
+        std::slice::from_ref(&source),
+        &InputLimits::default(),
+        &cancel,
+    )
+    .unwrap();
+    let destination = source.join("new.zip");
+    let archive = create_archive(
+        &plan,
+        &destination,
+        &CreateOptions::default(),
+        &StreamLimits::default(),
+        &cancel,
+        &mut |_| {},
+    )
+    .unwrap();
+
+    let paths: Vec<_> = archive
+        .snapshot
+        .entries
+        .iter()
+        .map(|entry| entry.name.display.as_str())
+        .collect();
+    assert_eq!(paths, ["reviewed/", "reviewed/notes.txt"]);
+}
+
 #[test]
 fn creating_zip_leaves_unavailable_modification_times_unknown() {
     let scratch = scratch();

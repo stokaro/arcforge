@@ -86,7 +86,7 @@ pub(in crate::archive) fn create_zip_at(
         let time = input.zip_time();
         let file_options = entry_options(input, options, time)?;
         let crc32 = if input.directory {
-            verify_directory_input(input)?;
+            added::verify_directory(input)?;
             writer
                 .add_directory(name, file_options)
                 .map_err(zip_error)?;
@@ -569,9 +569,6 @@ fn verify_contents(
         .zip(entries)
         .zip(checksums)
     {
-        let mut dos_time = [0; 4];
-        dos_time[..2].copy_from_slice(&expected.time.dos_time.to_le_bytes());
-        dos_time[2..].copy_from_slice(&expected.time.dos_date.to_le_bytes());
         if entry.name.state != NameState::Resolved
             || entry.name.display != name
             || entry.is_directory != input.directory
@@ -579,10 +576,7 @@ fn verify_contents(
             || entry.crc32 != expected.crc32
             || entry.compression_method != expected.method
             || creation_versions(record).needs_patch()
-            || entry.modified_time.utc_seconds != expected.time.utc_seconds().map(i64::from)
-            || record.raw.header[12..16] != dos_time
-            || record.local.header[10..14] != dos_time
-            || entry.unix_mode != Some(external_attributes(input.mode, input.directory) >> 16)
+            || !added::metadata_matches(entry, record, expected.time, input.mode)
         {
             return Err(ArchiveError::InvalidArchive(format!(
                 "written ZIP entry differs from the plan: {name:?}"
@@ -600,19 +594,6 @@ fn verify_contents(
         .finish()
         .map(|totals| totals.bytes_read)
         .map_err(staged_error)
-}
-
-fn verify_directory_input(input: &StagedInput) -> Result<(), ArchiveError> {
-    if std::fs::symlink_metadata(&input.source)
-        .is_ok_and(|metadata| metadata.is_dir() && input.same_file(&metadata))
-    {
-        Ok(())
-    } else {
-        Err(ArchiveError::InputUnavailable {
-            path: input.source.to_string_lossy().into_owned(),
-            reason: "directory was removed or replaced after planning".into(),
-        })
-    }
 }
 
 fn remaining_time(started: Instant, limits: &StreamLimits) -> Result<Duration, ArchiveError> {

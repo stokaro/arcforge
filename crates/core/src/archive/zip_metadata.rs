@@ -1,6 +1,7 @@
 //! Metadata a disk input can contribute to a ZIP record.
 
 use std::fmt;
+use std::fs::Metadata;
 use std::time::SystemTime;
 
 use jiff::Timestamp;
@@ -64,6 +65,42 @@ impl fmt::Display for ZipInputTime {
     }
 }
 
+/// The permission evidence available on the input filesystem.
+#[derive(Clone, Copy, Debug, Eq, PartialEq, Serialize)]
+#[serde(tag = "source", rename_all = "snake_case")]
+pub enum ZipInputPermissions {
+    PosixMode { mode: u32 },
+    ReadOnlyAttribute { read_only: bool },
+}
+
+impl ZipInputPermissions {
+    pub(super) fn capture(metadata: &Metadata) -> Self {
+        #[cfg(unix)]
+        {
+            use std::os::unix::fs::PermissionsExt;
+            Self::PosixMode {
+                mode: metadata.permissions().mode() & 0o7777,
+            }
+        }
+        #[cfg(not(unix))]
+        {
+            Self::ReadOnlyAttribute {
+                read_only: metadata.permissions().readonly(),
+            }
+        }
+    }
+
+    pub(super) fn stored_mode(self, directory: bool) -> u32 {
+        match self {
+            Self::PosixMode { mode } => mode & 0o777,
+            Self::ReadOnlyAttribute { read_only } => {
+                let base = if directory { 0o755 } else { 0o644 };
+                if read_only { base & !0o222 } else { base }
+            }
+        }
+    }
+}
+
 /// The disk metadata reviewed by the caller before writing an entry.
 #[derive(Clone, Copy, Debug, Eq, PartialEq, Serialize)]
 pub struct ZipInputMetadata {
@@ -71,15 +108,37 @@ pub struct ZipInputMetadata {
     /// The portable mode projected from the disk input. A rewrite that
     /// retains a non-Unix legacy creator applies only its read-only bit.
     pub disk_mode: u32,
+    pub permissions: ZipInputPermissions,
 }
 
 impl fmt::Display for ZipInputMetadata {
     fn fmt(&self, output: &mut fmt::Formatter<'_>) -> fmt::Result {
-        write!(
-            output,
-            "{} · Input mode {:04o}",
-            self.modification_time, self.disk_mode
-        )
+        write!(output, "{}", self.modification_time)?;
+        match self.permissions {
+            ZipInputPermissions::PosixMode { mode } if mode == self.disk_mode => {
+                write!(output, " · Keep disk mode {mode:04o}")
+            }
+            _ => write!(
+                output,
+                " · {} · ZIP mode {:04o}",
+                self.permission_evidence(),
+                self.disk_mode,
+            ),
+        }
+    }
+}
+
+impl ZipInputMetadata {
+    pub(super) fn permission_evidence(self) -> std::borrow::Cow<'static, str> {
+        match self.permissions {
+            ZipInputPermissions::PosixMode { mode } => format!("Disk mode {mode:04o}").into(),
+            ZipInputPermissions::ReadOnlyAttribute { read_only: true } => {
+                "Disk read-only flag is set".into()
+            }
+            ZipInputPermissions::ReadOnlyAttribute { read_only: false } => {
+                "Disk read-only flag is clear".into()
+            }
+        }
     }
 }
 
@@ -232,4 +291,47 @@ fn dos_fields(year: i64, month: i64, day: i64, hour: i64, minute: i64, second: i
     let time = (hour << 11) | (minute << 5) | (second / 2);
     let date = ((year - 1980) << 9) | (month << 5) | day;
     (time as u16, date as u16)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn permission_projections_label_the_evidence_and_the_stored_mode() {
+        for (permissions, directory, stored, source) in [
+            (
+                ZipInputPermissions::PosixMode { mode: 0o4755 },
+                false,
+                0o755,
+                "Disk mode 4755",
+            ),
+            (
+                ZipInputPermissions::ReadOnlyAttribute { read_only: true },
+                false,
+                0o444,
+                "Disk read-only flag is set",
+            ),
+            (
+                ZipInputPermissions::ReadOnlyAttribute { read_only: false },
+                true,
+                0o755,
+                "Disk read-only flag is clear",
+            ),
+        ] {
+            let disk_mode = permissions.stored_mode(directory);
+            assert_eq!(disk_mode, stored);
+            let metadata = ZipInputMetadata {
+                modification_time: ZipInputTime::Unknown,
+                disk_mode,
+                permissions,
+            };
+            let description = metadata.to_string();
+            assert!(description.contains(source), "{description}");
+            assert!(
+                description.contains(&format!("ZIP mode {stored:04o}")),
+                "{description}"
+            );
+        }
+    }
 }

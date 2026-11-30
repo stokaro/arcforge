@@ -2,8 +2,8 @@
 //!
 //! Adding a file does not copy it. The save opens it again without following
 //! a link, and writes it only while it is the file that was staged, with the
-//! same length and modification time, before and after it is read. Anything
-//! else stops the save before it publishes. On Unix the inode change time
+//! same length, modification time and permissions before and after reading.
+//! A mismatch stops the save before it publishes. On Unix the inode change time
 //! must also stay the same while the file is read, which catches a write
 //! that sets the modification time back.
 
@@ -18,9 +18,28 @@ use crc32fast::Hasher;
 use flate2::Compression;
 use flate2::write::DeflateEncoder;
 
-use super::super::{ArchiveError, CancellationToken, StagedInput};
+use super::super::zip_metadata::EntryTime;
+use super::super::{ArchiveEntry, ArchiveError, CancellationToken, StagedInput};
+use super::ProviderRecord;
 use super::headers::{checked_write_end, classic_u32};
 use super::representation::zip64_fields;
+
+/// Compare the supported disk metadata with both headers of a new ZIP entry.
+pub(super) fn metadata_matches(
+    entry: &ArchiveEntry,
+    record: &ProviderRecord,
+    time: EntryTime,
+    permissions: u32,
+) -> bool {
+    let mut dos_time = [0; 4];
+    dos_time[..2].copy_from_slice(&time.dos_time.to_le_bytes());
+    dos_time[2..].copy_from_slice(&time.dos_date.to_le_bytes());
+    entry.modified_time.utc_seconds == time.utc_seconds().map(i64::from)
+        && record.local.header[10..14] == dos_time
+        && record.raw.header[12..16] == dos_time
+        && entry.unix_mode
+            == Some(super::rewrite::external_attributes(permissions, entry.is_directory) >> 16)
+}
 
 pub(super) const STORED: u16 = 0;
 pub(super) const DEFLATED: u16 = 8;
@@ -234,6 +253,21 @@ fn change_time(_: &std::fs::Metadata) -> Option<(i64, i64)> {
     None
 }
 
+/// Validate folder identity and permissions without reading its descendants.
+/// The folder time was captured in the review. Its live time can change as
+/// the archive's own staging directory is created inside it.
+pub(super) fn verify_directory(input: &StagedInput) -> Result<(), ArchiveError> {
+    let metadata =
+        std::fs::symlink_metadata(&input.source).map_err(|error| unreadable(input, &error))?;
+    if !metadata.is_dir() || !input.same_file(&metadata) {
+        return Err(unavailable(
+            input,
+            "is no longer the directory selected for review".into(),
+        ));
+    }
+    input.verify_permissions(&metadata)
+}
+
 fn check_unchanged(file: &File, input: &StagedInput) -> Result<std::fs::Metadata, ArchiveError> {
     let metadata = file.metadata().map_err(|error| unreadable(input, &error))?;
     if !metadata.is_file() {
@@ -245,6 +279,7 @@ fn check_unchanged(file: &File, input: &StagedInput) -> Result<std::fs::Metadata
             "was replaced by another file after it was added".into(),
         ));
     }
+    input.verify_permissions(&metadata)?;
     if !input.unchanged(&metadata) {
         return Err(changed(input));
     }

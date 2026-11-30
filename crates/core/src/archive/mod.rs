@@ -69,7 +69,8 @@ pub use registry::{
 pub use relocation::{MovedFile, move_file};
 pub use utf8::*;
 pub use zip_metadata::{
-    ZipInputMetadata, ZipInputTime, ZipReplacementMetadata, ZipReplacementPermissions,
+    ZipInputMetadata, ZipInputPermissions, ZipInputTime, ZipReplacementMetadata,
+    ZipReplacementPermissions,
 };
 
 use std::fmt;

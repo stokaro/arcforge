@@ -286,6 +286,20 @@ fn added_files_and_folders_are_written_after_the_retained_entries() {
     write_file(&disk.join("reports/empty.txt"), b"", None);
     fs::create_dir_all(disk.join("reports/empty folder")).unwrap();
     write_file(&disk.join("readme.md"), b"readme", None);
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::PermissionsExt;
+        fs::set_permissions(
+            disk.join("reports/summary.txt"),
+            fs::Permissions::from_mode(0o640),
+        )
+        .unwrap();
+        fs::set_permissions(
+            disk.join("reports/empty folder"),
+            fs::Permissions::from_mode(0o750),
+        )
+        .unwrap();
+    }
 
     let plan = plan(
         &source,
@@ -306,6 +320,22 @@ fn added_files_and_folders_are_written_after_the_retained_entries() {
     );
     let destination = archive.directory.join("added.zip");
     let saved = save_plan(&source, &plan, &destination).unwrap();
+    let mut independent = zip::ZipArchive::new(File::open(&destination).unwrap()).unwrap();
+    for path in ["docs/reports/summary.txt", "docs/reports/empty folder/"] {
+        let mode = plan
+            .items
+            .iter()
+            .find(|item| item.path == path)
+            .unwrap()
+            .metadata()
+            .unwrap()
+            .disk_mode;
+        assert_eq!(
+            independent.by_name(path).unwrap().unix_mode().unwrap() & 0o7777,
+            mode
+        );
+    }
+
     assert_eq!(
         (
             saved.report.files_added,
@@ -403,6 +433,56 @@ fn a_replaced_entry_keeps_its_place_name_and_comment() {
             ("other.txt".to_owned(), b"other".to_vec()),
         ]
     );
+}
+
+#[test]
+fn save_refuses_a_permission_change_after_metadata_review() {
+    let cases: &[bool] = if cfg!(unix) { &[false, true] } else { &[false] };
+    for &directory in cases {
+        let fixture = zip_fixture(&[EntryFixture::stored(b"a.txt", b"a")], b"");
+        let archive = TempArchive::new(&fixture.bytes);
+        let source = archive.open();
+        let disk = archive.directory.join("reviewed");
+        if directory {
+            fs::create_dir(&disk).unwrap();
+        } else {
+            write_file(&disk, b"reviewed data", Some(1_700_000_000));
+        }
+        let plan = plan(
+            &source,
+            std::slice::from_ref(&disk),
+            "",
+            UpdateMode::AddReplace,
+        );
+        let mut removed = BTreeSet::new();
+        let mut files = StagedFiles::new();
+        let mut new_folders = NewFolders::new();
+        plan.stage(&mut removed, &mut files, &mut new_folders);
+
+        let permissions = fs::metadata(&disk).unwrap().permissions();
+        assert!(!permissions.readonly());
+        let mut changed = permissions.clone();
+        changed.set_readonly(true);
+        fs::set_permissions(&disk, changed).unwrap();
+        let result = save_archive(
+            &source,
+            ArchiveEdits {
+                new_folders: &new_folders,
+                ..no_edits(&removed, &files)
+            },
+            SaveTarget::ReplaceSource,
+            &StreamLimits::default(),
+            &CancellationToken::new(),
+        );
+        fs::set_permissions(&disk, permissions).unwrap();
+
+        let error = result.expect_err("the previewed permissions must remain valid");
+        assert!(
+            matches!(&error, ArchiveError::InputUnavailable { reason, .. } if reason.contains("permissions")),
+            "{error}"
+        );
+        assert_eq!(fs::read(&archive.path).unwrap(), fixture.bytes);
+    }
 }
 
 #[test]

@@ -595,6 +595,9 @@ fn rewrite_from_reader(
     }
     let mut directory_offsets = Vec::with_capacity(directories.len());
     for directory in &directories {
+        if let Some(input) = files.added.get(directory.name.as_str()) {
+            added::verify_directory(input)?;
+        }
         directory_offsets.push(directory_offset);
         directory_offset =
             checked_write_end(directory_offset, directory.write_local(&mut writer)? as u64)?;
@@ -902,19 +905,31 @@ fn rewrite_from_reader(
     {
         if !entry.is_directory
             || entry.name.state != NameState::Resolved
-            || entry.name.display.as_bytes() != directory.name
+            || entry.name.display != directory.name
+            || !added::metadata_matches(
+                entry,
+                &saved.source.records[entry.id as usize],
+                directory.time,
+                directory.permissions,
+            )
         {
             return invalid("written ZIP folder differs from the planned new folder");
         }
     }
     let written = added_files.iter().zip(&added_records);
-    for (((name, _), (_, data, _)), entry) in
+    for (((name, input), (_, data, time)), entry) in
         written.zip(&saved.contents.entries[added_start..copies_start])
     {
         if entry.is_directory
             || entry.name.state != NameState::Resolved
             || entry.name.display.as_bytes() != *name
             || !written_matches(entry, data)
+            || !added::metadata_matches(
+                entry,
+                &saved.source.records[entry.id as usize],
+                *time,
+                input.mode,
+            )
         {
             return invalid("written ZIP file differs from the planned added file");
         }
@@ -1215,7 +1230,7 @@ fn written_matches(entry: &super::super::ArchiveEntry, data: &WrittenData) -> bo
 /// An explicit directory record: a staged new folder, or a folder from disk.
 /// Stored, empty, with a UTF-8 name and Unix directory mode.
 struct NewDirectory {
-    name: Vec<u8>,
+    name: String,
     time: EntryTime,
     /// Unix permission bits.
     permissions: u32,
@@ -1244,7 +1259,7 @@ impl NewDirectory {
             )));
         }
         Ok(Self {
-            name: folder.as_bytes().to_vec(),
+            name: folder.to_owned(),
             time,
             permissions,
         })
@@ -1266,7 +1281,7 @@ impl NewDirectory {
         let extra = self.time.extra();
         header[28..30].copy_from_slice(&(extra.len() as u16).to_le_bytes());
         writer.write_all(&header)?;
-        writer.write_all(&self.name)?;
+        writer.write_all(self.name.as_bytes())?;
         writer.write_all(&extra)?;
         Ok(header.len() + self.name.len() + extra.len())
     }
@@ -1289,7 +1304,7 @@ impl NewDirectory {
                 offset,
                 needs_central_sizes: false,
                 local_version: 20,
-                name: &self.name,
+                name: self.name.as_bytes(),
                 extra: &self.time.extra(),
                 comment: &[],
             },
