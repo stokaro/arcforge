@@ -63,6 +63,58 @@ fn completed(report: ExtractionReport) -> ExtractionReport {
     report
 }
 
+#[cfg(target_os = "macos")]
+#[test]
+fn staging_requires_local_native_permissions_on_darwin() {
+    const LOCAL: u32 = 0x0000_1000;
+    const IGNORE_OWNERSHIP: u32 = 0x0020_0000;
+    for (flags, name, allowed) in [
+        (LOCAL, b"apfs\0".as_slice(), true),
+        (LOCAL, b"hfs\0", true),
+        (LOCAL | IGNORE_OWNERSHIP, b"apfs\0", false),
+        (LOCAL | IGNORE_OWNERSHIP, b"hfs\0", false),
+        (0, b"apfs\0", false),
+        (LOCAL, b"exfat\0", false),
+        (LOCAL, b"smbfs\0", false),
+    ] {
+        let filesystem: Vec<std::ffi::c_char> = name.iter().map(|&byte| byte as _).collect();
+        assert_eq!(macos_stage_permissions(flags, &filesystem), allowed);
+    }
+}
+
+#[cfg(target_os = "linux")]
+#[test]
+fn staging_requires_a_known_linux_permissions_model() {
+    for filesystem in [0xef53, 0x0102_1994, 0x794c_7630] {
+        assert!(linux_stage_permissions(filesystem), "{filesystem:#x}");
+    }
+    for filesystem in [0x6969, 0xff53_4d42, 0x6573_5546, 0x2011_bab0] {
+        assert!(!linux_stage_permissions(filesystem), "{filesystem:#x}");
+    }
+}
+
+#[cfg(target_os = "linux")]
+#[test]
+fn staging_on_procfs_fails_at_the_permissions_check() {
+    let Ok(procfs) = Dir::open_ambient_dir("/proc", ambient_authority()) else {
+        eprintln!("skipped: /proc is unavailable");
+        return;
+    };
+    if rustix::fs::fstatfs(&procfs).unwrap().f_type != 0x9fa0 {
+        eprintln!("skipped: /proc is not procfs");
+        return;
+    }
+    let error = PrivateStage::new(&procfs, "proc", ".arcforge-extract-")
+        .map(|_| ())
+        .unwrap_err();
+    assert_eq!(error.kind(), io::ErrorKind::Unsupported);
+    let error = ArchiveError::from(error);
+    assert!(matches!(
+        error,
+        ArchiveError::Unsupported(message) if message.contains("privacy")
+    ));
+}
+
 fn action(preview: &ExtractionPreview, path: &str) -> OutputAction {
     preview
         .items

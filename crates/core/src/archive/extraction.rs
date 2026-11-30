@@ -885,30 +885,27 @@ pub fn preview_extraction(
     let mut stream = begin_stream(snapshot, &stream_limits, cancel)?;
     stream.preflight_entries(&mut plan.entries.iter().map(|entry| entry.entry_id))?;
     stream.finish()?;
-    let (path, root) = match options.placement {
+    let (path, root, source) = match options.placement {
         Placement::NewDirectory => {
             let target = DestinationParent::open(
                 destination,
                 "choose a new directory under an existing parent",
             )?;
-            match target.parent.symlink_metadata(&target.leaf) {
-                Ok(_) => return Err(target.exists_error()),
-                Err(error) if error.kind() == io::ErrorKind::NotFound => {}
-                Err(error) => return Err(error.into()),
-            }
-            (target.path, None)
+            require_absent_extraction_target(&target)?;
+            (target.path, target.parent, None)
         }
         Placement::ExistingDirectory => {
             let existing = ExistingRoot::open(destination)?;
             (
                 existing.path,
-                Some((existing.dir, source_identity(snapshot)?)),
+                existing.dir,
+                Some(source_identity(snapshot)?),
             )
         }
     };
     let walk = preflight(
         &plan,
-        root.as_ref().map(|(dir, source)| (dir, source)),
+        (&root, source.as_ref()),
         options,
         snapshot,
         limits,
@@ -1005,6 +1002,14 @@ fn check_choices(plan: &ExtractionPlan, options: &ExtractionOptions) -> Result<(
         }
     }
     Ok(())
+}
+
+fn require_absent_extraction_target(target: &DestinationParent) -> Result<(), ArchiveError> {
+    match target.parent.symlink_metadata(&target.leaf) {
+        Ok(_) => Err(target.exists_error()),
+        Err(error) if error.kind() == io::ErrorKind::NotFound => Ok(()),
+        Err(error) => Err(error.into()),
+    }
 }
 
 /// An existing destination directory and the identity it had when opened.
@@ -1122,19 +1127,60 @@ struct Walk {
     blocked: u64,
 }
 
-#[derive(Clone)]
-enum PlannedFolder {
-    /// An existing folder at this actual path, written into.
-    Existing(String),
-    /// A folder the extraction creates; nothing below it can exist yet.
-    New,
+#[derive(Clone, Copy)]
+enum PlannedFolder<'a> {
+    Existing,
+    /// A new folder on the same volume as this nearest existing ancestor.
+    New(&'a str),
     Skipped,
+}
+
+fn preview_parent<'a>(
+    root: &Dir,
+    parent: &str,
+    opened: &'a mut Option<(String, Dir)>,
+) -> Result<&'a Dir, ArchiveError> {
+    if opened.as_ref().is_none_or(|(path, _)| path != parent) {
+        *opened = Some((parent.to_owned(), open_path(root, parent)?));
+    }
+    Ok(&opened.as_ref().expect("opened above").1)
+}
+
+fn directory_needs_staging(
+    options: &ExtractionOptions,
+    snapshot: &ArchiveSnapshot,
+    entry: Option<EntryId>,
+) -> bool {
+    options.preserve_metadata
+        && entry
+            .and_then(|id| snapshot.entry(id))
+            .is_some_and(|entry| ExtractionEntryMetadata::from_entry(entry).has_restorable_fields())
+}
+
+#[cfg(unix)]
+fn check_new_directory_staging(
+    plan: &ExtractionPlan,
+    parent: &Dir,
+    options: &ExtractionOptions,
+    snapshot: &ArchiveSnapshot,
+    check: impl Fn() -> Result<(), ArchiveError>,
+) -> Result<(), ArchiveError> {
+    if options.preserve_metadata {
+        for node in &plan.outputs {
+            check()?;
+            if node.directory && directory_needs_staging(options, snapshot, node.entry) {
+                require_private_stage_volume(parent, "")?;
+                break;
+            }
+        }
+    }
+    Ok(())
 }
 
 /// Check every output against the destination as it is now.
 fn preflight(
     plan: &ExtractionPlan,
-    root: Option<(&Dir, &Handle)>,
+    root: (&Dir, Option<&Handle>),
     options: &ExtractionOptions,
     snapshot: &ArchiveSnapshot,
     limits: &ExtractionLimits,
@@ -1162,7 +1208,12 @@ fn preflight(
             .collect(),
         blocked: 0,
     };
-    let Some((root, source)) = root else {
+    let (root, source) = root;
+    let Some(source) = source else {
+        #[cfg(unix)]
+        check_new_directory_staging(plan, root, options, snapshot, || {
+            check_job(started, limits, cancel)
+        })?;
         walk.created = plan.outputs.len() as u64;
         return Ok(walk);
     };
@@ -1171,17 +1222,17 @@ fn preflight(
         .iter()
         .map(|node| portable_collision_key(&node.path))
         .collect();
-    let mut folders = HashMap::<&str, PlannedFolder>::new();
+    let mut folders = HashMap::<&str, PlannedFolder<'_>>::new();
     let mut opened: Option<(String, Dir)> = None;
     for node in &plan.outputs {
         check_job(started, limits, cancel)?;
         let (parent, name) = split_path(&node.path);
         let parent_state = if parent.is_empty() {
-            PlannedFolder::Existing(String::new())
+            PlannedFolder::Existing
         } else {
             folders
                 .get(parent)
-                .cloned()
+                .copied()
                 .expect("outputs list parents before children")
         };
         let item = |existing, action| PreviewItem {
@@ -1191,6 +1242,8 @@ fn preflight(
             existing,
             action,
         };
+        #[cfg(unix)]
+        let pinned = node.directory && directory_needs_staging(options, snapshot, node.entry);
         let state = match parent_state {
             PlannedFolder::Skipped => {
                 walk.items.push(item(
@@ -1201,22 +1254,25 @@ fn preflight(
                 ));
                 PlannedFolder::Skipped
             }
-            PlannedFolder::New => {
-                walk.created += 1;
-                PlannedFolder::New
-            }
-            PlannedFolder::Existing(parent_actual) => {
-                if opened
-                    .as_ref()
-                    .is_none_or(|(path, _)| *path != parent_actual)
-                {
-                    opened = Some((parent_actual.clone(), open_path(root, &parent_actual)?));
+            PlannedFolder::New(_volume_at) => {
+                #[cfg(unix)]
+                if pinned {
+                    let directory = preview_parent(root, _volume_at, &mut opened)?;
+                    require_private_stage_volume(directory, parent)?;
                 }
-                let directory = &opened.as_ref().expect("opened above").1;
+                walk.created += 1;
+                parent_state
+            }
+            PlannedFolder::Existing => {
+                let directory = preview_parent(root, parent, &mut opened)?;
                 match probe(directory, name)? {
                     None => {
+                        #[cfg(unix)]
+                        if pinned {
+                            require_private_stage_volume(directory, parent)?;
+                        }
                         walk.created += 1;
-                        PlannedFolder::New
+                        PlannedFolder::New(parent)
                     }
                     Some(existing) => {
                         let time = node
@@ -1230,29 +1286,34 @@ fn preflight(
                         match guard_source(decision, directory, name, source)? {
                             Decision::Merge => {
                                 walk.items.push(item(found, OutputAction::Merge));
-                                PlannedFolder::Existing(join(&parent_actual, name))
+                                PlannedFolder::Existing
                             }
                             Decision::Replace => {
+                                #[cfg(unix)]
+                                require_private_stage_volume(directory, parent)?;
                                 walk.items.push(item(found, OutputAction::Replace));
                                 PlannedFolder::Skipped
                             }
                             Decision::KeepBoth => {
+                                #[cfg(unix)]
+                                if pinned {
+                                    require_private_stage_volume(directory, parent)?;
+                                }
                                 let candidate = keep_both_candidate(
                                     directory,
                                     name,
                                     node.directory,
                                     |candidate| {
                                         !reserved.contains(&portable_collision_key(&join(
-                                            &parent_actual,
-                                            candidate,
+                                            parent, candidate,
                                         )))
                                     },
                                 )?;
-                                let written = join(&parent_actual, &candidate);
+                                let written = join(parent, &candidate);
                                 reserved.insert(portable_collision_key(&written));
                                 walk.items
                                     .push(item(found, OutputAction::KeepBoth { written }));
-                                PlannedFolder::New
+                                PlannedFolder::New(parent)
                             }
                             Decision::Skip(reason) => {
                                 walk.items.push(item(found, OutputAction::Skip { reason }));
@@ -1428,6 +1489,11 @@ fn extract_impl(
     }
     let root = if let Some(target) = new_target {
         target.verify_parent()?;
+        require_absent_extraction_target(&target)?;
+        #[cfg(unix)]
+        check_new_directory_staging(&plan, &target.parent, options, snapshot, || {
+            check_job(started, limits, cancel)
+        })?;
         target
             .parent
             .create_dir_with(&target.leaf, &private_directory_builder())
@@ -1444,7 +1510,7 @@ fn extract_impl(
         let source = source_identity(snapshot)?;
         let walk = preflight(
             &plan,
-            Some((&existing.dir, &source)),
+            (&existing.dir, Some(&source)),
             options,
             snapshot,
             limits,
@@ -1964,12 +2030,7 @@ impl<'a> Placer<'a> {
         report: &mut ExtractionReport,
         marker: &mut Marker<'_>,
     ) -> Result<Option<String>, ArchiveError> {
-        let pin = self.options.preserve_metadata
-            && entry_id
-                .and_then(|id| self.snapshot.entry(id))
-                .is_some_and(|entry| {
-                    ExtractionEntryMetadata::from_entry(entry).has_restorable_fields()
-                });
+        let pin = directory_needs_staging(self.options, self.snapshot, entry_id);
         for _ in 0..3 {
             let Some(existing) = probe(directory, name)? else {
                 match create_output_directory(
@@ -2286,6 +2347,7 @@ struct PrivateStage {
 #[cfg(unix)]
 impl PrivateStage {
     fn new(parent: &Dir, parent_path: &str, prefix: &str) -> io::Result<Self> {
+        require_private_stage_volume(parent, parent_path)?;
         let leaf = random_stage_name(prefix, "")?;
         let path = join(parent_path, &leaf);
         parent
@@ -2331,6 +2393,12 @@ impl PrivateStage {
         if !named.is_dir() || named.dev() != open.dev() || named.ino() != open.ino() {
             return Err(io::Error::other("another folder now has the staging name"));
         }
+        if open.dev() != parent.dir_metadata()?.dev() {
+            return Err(io::Error::other(
+                "the extraction staging folder is on a different filesystem",
+            ));
+        }
+        require_private_stage_volume(&self.directory, &self.path)?;
         if open.uid() != rustix::process::geteuid().as_raw() || open.mode() & 0o077 != 0 {
             return Err(io::Error::other(
                 "the extraction staging folder is no longer private",
@@ -2379,44 +2447,93 @@ fn private_cleanup_parent(parent: &Dir) -> io::Result<bool> {
     use cap_std::fs::MetadataExt;
 
     let meta = parent.dir_metadata()?;
-    if meta.uid() != rustix::process::geteuid().as_raw() || meta.mode() & 0o022 != 0 {
+    if meta.uid() != rustix::process::geteuid().as_raw()
+        || meta.mode() & 0o022 != 0
+        || !private_stage_volume(parent)?
+    {
         return Ok(false);
     }
     #[cfg(target_os = "macos")]
+    return Ok(!arcforge_platform_fs::directory_has_mutating_grants(
+        parent,
+    )?);
+    #[cfg(not(target_os = "macos"))]
+    Ok(true)
+}
+
+#[cfg(unix)]
+fn require_private_stage_volume(directory: &Dir, path: &str) -> io::Result<()> {
+    if private_stage_volume(directory)? {
+        return Ok(());
+    }
+    let location = if path.is_empty() {
+        "the extraction destination".to_owned()
+    } else {
+        format!("destination folder {path:?}")
+    };
+    Err(io::Error::new(
+        io::ErrorKind::Unsupported,
+        ArchiveError::Unsupported(format!(
+            "extraction staging privacy cannot be verified in {location}. Choose a volume that enforces file ownership and permissions."
+        )),
+    ))
+}
+
+#[cfg(unix)]
+fn private_stage_volume(_directory: &Dir) -> io::Result<bool> {
+    #[cfg(target_os = "macos")]
     {
-        // Darwin sys/mount.h. A server can enforce permissions the local
-        // mode and ACL cannot establish.
-        const MNT_LOCAL: u32 = 0x1000;
-        const MNT_IGNORE_OWNERSHIP: u32 = 0x0020_0000;
-        let flags = rustix::fs::fstatfs(parent)?.f_flags;
-        Ok(flags & (MNT_LOCAL | MNT_IGNORE_OWNERSHIP) == MNT_LOCAL
-            && !arcforge_platform_fs::directory_has_mutating_grants(parent)?)
+        let volume = rustix::fs::fstatfs(_directory)?;
+        Ok(macos_stage_permissions(
+            volume.f_flags,
+            &volume.f_fstypename,
+        ))
     }
     #[cfg(target_os = "linux")]
     {
-        // Linux UAPI linux/magic.h. These local drivers represent the
-        // effective POSIX ACL mask with the group permission bits. Remote
-        // drivers and unknown permission models retain the stage.
-        const EXT_SUPER_MAGIC: u32 = 0xef53;
-        const BTRFS_SUPER_MAGIC: u32 = 0x9123_683e;
-        const XFS_SUPER_MAGIC: u32 = 0x5846_5342;
-        const F2FS_SUPER_MAGIC: u32 = 0xf2f5_2010;
-        const TMPFS_MAGIC: u32 = 0x0102_1994;
-        const RAMFS_MAGIC: u32 = 0x8584_58f6;
-        const OVERLAYFS_SUPER_MAGIC: u32 = 0x794c_7630;
-        Ok(matches!(
-            rustix::fs::fstatfs(parent)?.f_type as u32,
-            EXT_SUPER_MAGIC
-                | BTRFS_SUPER_MAGIC
-                | XFS_SUPER_MAGIC
-                | F2FS_SUPER_MAGIC
-                | TMPFS_MAGIC
-                | RAMFS_MAGIC
-                | OVERLAYFS_SUPER_MAGIC
+        Ok(linux_stage_permissions(
+            rustix::fs::fstatfs(_directory)?.f_type as u32,
         ))
     }
     #[cfg(not(any(target_os = "macos", target_os = "linux")))]
     Ok(false)
+}
+
+#[cfg(target_os = "macos")]
+fn macos_stage_permissions(flags: u32, filesystem: &[std::ffi::c_char]) -> bool {
+    // Darwin sys/mount.h. A local FAT mount can still synthesize modes and
+    // ownership, so require a filesystem with native permissions as well.
+    const MNT_LOCAL: u32 = 0x1000;
+    const MNT_IGNORE_OWNERSHIP: u32 = 0x0020_0000;
+    let name = filesystem
+        .iter()
+        .map(|&byte| byte as u8)
+        .take_while(|&byte| byte != 0);
+    flags & (MNT_LOCAL | MNT_IGNORE_OWNERSHIP) == MNT_LOCAL
+        && (name.clone().eq(b"apfs".iter().copied()) || name.eq(b"hfs".iter().copied()))
+}
+
+#[cfg(target_os = "linux")]
+fn linux_stage_permissions(filesystem: u32) -> bool {
+    // Linux UAPI linux/magic.h. These drivers enforce local permissions
+    // and represent the effective POSIX ACL mask with the group mode bits.
+    const EXT_SUPER_MAGIC: u32 = 0xef53;
+    const BTRFS_SUPER_MAGIC: u32 = 0x9123_683e;
+    const XFS_SUPER_MAGIC: u32 = 0x5846_5342;
+    const F2FS_SUPER_MAGIC: u32 = 0xf2f5_2010;
+    const TMPFS_MAGIC: u32 = 0x0102_1994;
+    const RAMFS_MAGIC: u32 = 0x8584_58f6;
+    const OVERLAYFS_SUPER_MAGIC: u32 = 0x794c_7630;
+    matches!(
+        filesystem,
+        EXT_SUPER_MAGIC
+            | BTRFS_SUPER_MAGIC
+            | XFS_SUPER_MAGIC
+            | F2FS_SUPER_MAGIC
+            | TMPFS_MAGIC
+            | RAMFS_MAGIC
+            | OVERLAYFS_SUPER_MAGIC
+    )
 }
 
 #[cfg(unix)]
