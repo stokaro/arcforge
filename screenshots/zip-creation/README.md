@@ -14,6 +14,28 @@ boundary. The native dialog observer drives the review and options. Window
 captures show their actual platform dialogs, and client images show the
 application's rendered inner area.
 
+## macOS 26
+
+Apple Silicon with macOS 26.7.2 (25G332) at 1× in light appearance. The
+clean source was PR merge snapshot `46669a72ec8cf19609791165749277a1b09eeadf`
+at head `2a68db6` with Rust 1.100.1 and locked dependencies. CoreGraphics
+identified the exact AppKit sheets and their owner. The first five PNGs
+capture each sheet's visible screen region. The final 1280 × 884 PNG includes
+the native window frame and toolbar. The error path belongs to the public
+CI fixture.
+[macOS 26 capture manifest and original frames](https://github.com/stokaro/arcforge/actions/runs/46482799653/artifacts/15408541935)
+
+| Scene | What to verify |
+| --- | --- |
+| [01 Review](aarch64-apple-darwin/01-review.png) | The 492 × 424 AppKit sheet shows the default settings, metadata policy and complete Agenda entry in the native read-only list. All five native buttons fit. |
+| [02 Compression](aarch64-apple-darwin/02-compression.png) | The 260 × 222 AppKit sheet fits the method descriptions and the Deflate, Store and Cancel actions. The observer selects Store. |
+| [03 Compatibility](aarch64-apple-darwin/03-compatibility.png) | The 260 × 222 AppKit sheet fits Automatic, Classic ZIP and Cancel. The observer chooses Automatic. |
+| [04 Selected settings](aarch64-apple-darwin/04-selected-settings.png) | The read-only list and five actions remain visible. The review shows Store and ZIP64 when needed before choosing a destination. |
+| [05 Occupied destination](aarch64-apple-darwin/05-occupied-destination.png) | The 492 × 472 native sheet wraps the full path and keeps the Agenda entry and retry action visible. The prior workspace still holds the exact staged rename to Revised.txt. |
+| [06 Created](aarch64-apple-darwin/06-created.png) | The native titlebar and toolbar remain aligned. The outline has one unmarked Agenda entry, readable column labels and full-height stripes. The idle inspector confirms one entry. The status reports successful creation. |
+
+Reproduce in an interactive macOS desktop with `cargo xtask gui-capture --target aarch64-apple-darwin`.
+
 ## Linux
 
 Ubuntu 24.04 x86-64 at 1× in light appearance, with Openbox 3.6.1, Xvfb,
@@ -50,6 +72,7 @@ The five TaskDialog images show the visible desktop pixels from
 ArcForge client area. The clean merge snapshot and build match the Linux run.
 The path in the error belongs to the public Windows CI fixture.
 [Windows x86-64 capture manifest and original frames](https://github.com/stokaro/arcforge/actions/runs/46481006164/artifacts/15409230456)
+[Windows ARM64 capture manifest and window-rendered frames](https://github.com/stokaro/arcforge/actions/runs/46481006164/artifacts/15408362294)
 
 | Scene | What to verify |
 | --- | --- |
