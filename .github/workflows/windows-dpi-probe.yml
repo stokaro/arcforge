@@ -9,10 +9,11 @@ permissions:
 
 jobs:
   desktop-scale:
-    runs-on: windows-2025
+    runs-on: windows-11-arm
     timeout-minutes: 20
     env:
-      RUSTUP_TOOLCHAIN: 1.100.1-x86_64-pc-windows-msvc
+      TARGET: aarch64-pc-windows-msvc
+      RUSTUP_TOOLCHAIN: 1.100.1-aarch64-pc-windows-msvc
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -24,17 +25,17 @@ jobs:
           .\scripts\probe_windows_desktop_scale.ps1
           -Report (Join-Path $env:RUNNER_TEMP 'native-dpi-probe/scale.json')
       - name: Prepare the pinned toolchain
-        run: rustup toolchain install 1.100.1-x86_64-pc-windows-msvc --profile minimal
+        run: rustup toolchain install $env:RUSTUP_TOOLCHAIN --profile minimal
       - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
         with:
-          key: x86_64-pc-windows-msvc
+          key: ${{ env.TARGET }}
       - name: Build the native capture application
-        run: cargo build --locked --target x86_64-pc-windows-msvc -p arcforge --features native-capture
+        run: cargo build --locked --target $env:TARGET -p arcforge --features native-capture
       - name: Prepare the pinned software OpenGL driver
-        run: ./scripts/prepare_windows_capture_driver.ps1 -Target x86_64-pc-windows-msvc
+        run: ./scripts/prepare_windows_capture_driver.ps1 -Target $env:TARGET
       - name: Compare both lists and themes at the desktop scale
         run: >-
-          cargo xtask type-capture --target x86_64-pc-windows-msvc
+          cargo xtask type-capture --target $env:TARGET
           --directory "$env:RUNNER_TEMP/native-dpi-probe/type-capture"
       - name: Require 192 DPI on the Win32 list and a real 2x ArcForge window
         if: ${{ !cancelled() && steps.scale.outcome == 'success' }}
