@@ -2,6 +2,7 @@
 
 mod capabilities;
 mod checksums;
+mod creation;
 mod destination;
 mod diagnosis;
 mod editing;
@@ -11,14 +12,18 @@ mod filename_profiles;
 mod inputs;
 mod integrity;
 mod listing;
+mod metadata_policy;
 mod names;
 mod placement;
+mod portable_cleanup;
 mod preview_model;
 mod provider;
 mod recovery;
 mod registry;
 mod relocation;
+mod rewrite_metadata;
 mod utf8;
+mod zip_metadata;
 
 #[cfg(test)]
 mod provider_tests;
@@ -29,6 +34,7 @@ pub use checksums::{
     MAX_LIST_BYTES, MAX_LIST_LINES, checksum_list, list_line, parse_checksum_list,
     verify_checksums,
 };
+pub use creation::*;
 pub use diagnosis::{OpenDiagnosis, OpenFailure, diagnose_open};
 pub use editing::{
     ArchiveEdits, CopyPlan, MAX_ARCHIVE_COMMENT_BYTES, NewFolders, PathPlan, RenameTarget, Renames,
@@ -44,16 +50,18 @@ pub use filename_decisions::*;
 pub use filename_profiles::*;
 pub use inputs::{
     ArchiveItem, InputAction, InputLimits, InputPlan, InputRequest, InputSkip, KeepReason,
-    MAX_CLASSIC_FILE_BYTES, NO_STAGED_FILES, PlanSummary, PlannedInput, StagedFiles, StagedInput,
-    UpdateMode, plan_inputs,
+    MAX_CLASSIC_FILE_BYTES, NO_STAGED_FILES, NewArchiveInputs, PlanSummary, PlannedInput,
+    StagedFiles, StagedInput, UpdateMode, plan_inputs, plan_new_archive_inputs,
 };
 pub use integrity::{
     EntryVerdict, IntegrityMode, TestOutcome, TestProgress, TestReport, TestedEntry, test_archive,
     test_limits,
 };
 pub use listing::*;
+pub use metadata_policy::*;
 pub use names::*;
 pub use placement::{BlockReason, ConflictChoice, ExistingKind, SkipReason};
+pub use portable_cleanup::*;
 pub use preview_model::*;
 pub use provider::DownloadMark;
 pub use recovery::{RECOVERED, RECOVERED_FORMAT, scan_entries};
@@ -62,7 +70,12 @@ pub use registry::{
     save_archive_copy as save_zip_edits, save_without_entries as save_zip_without_entries,
 };
 pub use relocation::{MovedFile, move_file};
+pub use rewrite_metadata::*;
 pub use utf8::*;
+pub use zip_metadata::{
+    ZipInputMetadata, ZipInputPermissions, ZipInputTime, ZipReplacementMetadata,
+    ZipReplacementPermissions,
+};
 
 use std::fmt;
 use std::path::{Path, PathBuf};
@@ -103,6 +116,9 @@ pub struct ArchiveEntry {
     /// Original nonzero high 16 bits of central external attributes. No
     /// permissions, including privileged bits, are applied during streaming.
     pub unix_mode: Option<u32>,
+    /// Permission bits from a central header whose creator uses Unix modes.
+    #[serde(skip)]
+    pub posix_permissions: Option<u32>,
     pub is_directory: bool,
     pub encrypted: bool,
     pub local_header_offset: u64,
@@ -223,6 +239,9 @@ pub enum Publication {
 #[derive(Clone, Debug, Serialize)]
 pub struct EditReport {
     pub destination: String,
+    /// Rules for the written ZIP records. Counts below describe this save.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub metadata_policy: Option<MetadataPolicy>,
     /// The committed publication. `ReplaceExisting` naming the opened source is
     /// reported as `ReplaceSource`.
     pub publication: Publication,
@@ -389,6 +408,9 @@ pub enum ArchiveError {
     LimitExceeded(String),
     Cancelled,
     SourceChanged,
+    RewriteReviewChanged {
+        stage_warnings: Vec<String>,
+    },
     EntryNotFound(EntryId),
     HashMismatch {
         entry_id: EntryId,
@@ -426,6 +448,12 @@ pub enum ArchiveError {
         reason: String,
         recovery_path: String,
     },
+    /// An error interrupted per-input creation after verified files were saved.
+    CreateBatchIncomplete {
+        published: Vec<CreateReport>,
+        destination_verified: bool,
+        cause: Box<ArchiveError>,
+    },
     /// A file or folder to add is missing, unreadable, or not the version
     /// that was staged. Nothing was published.
     InputUnavailable {
@@ -444,6 +472,17 @@ impl fmt::Display for ArchiveError {
             Self::Cancelled => f.write_str("archive operation cancelled"),
             Self::SourceChanged => {
                 f.write_str("archive source changed; reopen it before continuing")
+            }
+            Self::RewriteReviewChanged { stage_warnings } => {
+                if stage_warnings.is_empty() {
+                    f.write_str("ZIP rewrite review changed. Run --dry-run again with the intended destination and edits")
+                } else {
+                    write!(
+                        f,
+                        "The verified ZIP stage has metadata losses that were unavailable in the dry run. {}",
+                        stage_warnings.join(". ")
+                    )
+                }
             }
             Self::EntryNotFound(id) => {
                 write!(f, "entry {id} does not belong to this archive snapshot")
@@ -504,6 +543,33 @@ impl fmt::Display for ArchiveError {
                 f,
                 "the verified archive was not published ({reason}); it was kept at {recovery_path:?}"
             ),
+            Self::CreateBatchIncomplete {
+                published,
+                destination_verified,
+                cause,
+            } => {
+                let label = if published.len() == 1 {
+                    "archive"
+                } else {
+                    "archives"
+                };
+                write!(f, "saved {} ZIP {label} before stopping. ", published.len())?;
+                match cause.as_ref() {
+                    Self::InputUnavailable { path, reason } => write!(f, "{path:?} {reason}.")?,
+                    cause => write!(f, "{cause}.")?,
+                }
+                if !destination_verified {
+                    f.write_str(" The destination folder could no longer be verified.")?;
+                }
+                f.write_str(" Paths at the time of saving:")?;
+                for report in published {
+                    write!(f, "\n  {:?}", report.destination)?;
+                    for warning in &report.post_commit_warnings {
+                        write!(f, "\n    {warning}")?;
+                    }
+                }
+                Ok(())
+            }
         }
     }
 }

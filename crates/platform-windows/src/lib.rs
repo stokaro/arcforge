@@ -398,7 +398,11 @@ pub fn set_menu_appearance(appearance: MenuAppearance) -> bool {
 
 /// Show `alert` modal to `owner` and wait for the answer. Blocks the calling
 /// thread, so run it off the event loop, as rfd does.
-pub fn show_alert(alert: &Alert, owner: Option<OwnerWindow>) -> Answer {
+pub fn show_alert(
+    alert: &Alert,
+    owner: Option<OwnerWindow>,
+    close_requested: Option<&std::sync::atomic::AtomicBool>,
+) -> Answer {
     if alert.buttons.is_empty()
         || alert.cancel.is_empty()
         || alert
@@ -409,11 +413,11 @@ pub fn show_alert(alert: &Alert, owner: Option<OwnerWindow>) -> Answer {
     }
     #[cfg(windows)]
     {
-        windows::show_alert(alert, owner)
+        windows::show_alert(alert, owner, close_requested)
     }
     #[cfg(not(windows))]
     {
-        let _ = owner;
+        let _ = (owner, close_requested);
         Answer::Unavailable("task dialogs exist only on Windows".into())
     }
 }
@@ -606,13 +610,22 @@ mod tests {
             icon: AlertIcon::None,
             details: None,
         };
-        assert!(matches!(show_alert(&alert, None), Answer::Unavailable(_)));
+        assert!(matches!(
+            show_alert(&alert, None, None),
+            Answer::Unavailable(_)
+        ));
         alert.default_button = Some(0);
         alert.cancel.clear();
-        assert!(matches!(show_alert(&alert, None), Answer::Unavailable(_)));
+        assert!(matches!(
+            show_alert(&alert, None, None),
+            Answer::Unavailable(_)
+        ));
         alert.cancel = "Cancel".into();
         alert.buttons.clear();
         alert.default_button = None;
-        assert!(matches!(show_alert(&alert, None), Answer::Unavailable(_)));
+        assert!(matches!(
+            show_alert(&alert, None, None),
+            Answer::Unavailable(_)
+        ));
     }
 }

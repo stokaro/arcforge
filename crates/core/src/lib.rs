@@ -78,8 +78,8 @@ pub const COMMANDS: &[CommandDescriptor] = &[
     },
     CommandDescriptor {
         name: "create",
-        description: "Create an archive",
-        availability: Availability::Planned,
+        description: "Create a verified ZIP from disk inputs",
+        availability: Availability::Implemented,
     },
     CommandDescriptor {
         name: "extract",
@@ -87,33 +87,38 @@ pub const COMMANDS: &[CommandDescriptor] = &[
         availability: Availability::Implemented,
     },
     CommandDescriptor {
+        name: "portable-cleanup",
+        description: "Review and remove verified macOS metadata artifacts from a ZIP",
+        availability: Availability::Implemented,
+    },
+    CommandDescriptor {
         name: "delete",
-        description: "Delete selected entries by saving a verified classic ZIP copy",
+        description: "Delete selected entries by saving a verified ZIP or ZIP64 copy",
         availability: Availability::Implemented,
     },
     CommandDescriptor {
         name: "rename",
-        description: "Rename a file or folder by saving a verified classic ZIP copy",
+        description: "Rename a file or folder by saving a verified ZIP or ZIP64 copy",
         availability: Availability::Implemented,
     },
     CommandDescriptor {
         name: "move",
-        description: "Move files and folders into another folder by saving a verified classic ZIP copy",
+        description: "Move files and folders into another folder by saving a verified ZIP or ZIP64 copy",
         availability: Availability::Implemented,
     },
     CommandDescriptor {
         name: "copy",
-        description: "Copy files and folders inside the archive by saving a verified classic ZIP copy",
+        description: "Copy files and folders inside the archive by saving a verified ZIP or ZIP64 copy",
         availability: Availability::Implemented,
     },
     CommandDescriptor {
         name: "new-folder",
-        description: "Add an empty folder by saving a verified classic ZIP copy",
+        description: "Add an empty folder by saving a verified ZIP or ZIP64 copy",
         availability: Availability::Implemented,
     },
     CommandDescriptor {
         name: "comment",
-        description: "Set or remove the archive comment by saving a verified classic ZIP copy",
+        description: "Set or remove the archive comment by saving a verified ZIP or ZIP64 copy",
         availability: Availability::Implemented,
     },
     CommandDescriptor {
@@ -123,7 +128,7 @@ pub const COMMANDS: &[CommandDescriptor] = &[
     },
     CommandDescriptor {
         name: "update",
-        description: "Add or replace files from disk, or synchronize a folder, by saving a verified classic ZIP copy",
+        description: "Add or replace files from disk, or synchronize a folder, by saving a verified ZIP or ZIP64 copy",
         availability: Availability::Implemented,
     },
     CommandDescriptor {
@@ -149,6 +154,7 @@ pub enum ArchiveOperation {
     ConvertFilenames,
     Create,
     Extract,
+    PortableCleanup,
     Delete,
     Rename,
     Move,
@@ -172,7 +178,7 @@ impl ArchiveOperation {
             }
             Self::ConvertFilenames => Some(ArchiveCapability::ConvertFilenames),
             Self::Extract => Some(ArchiveCapability::Extract),
-            Self::Delete => Some(ArchiveCapability::Delete),
+            Self::Delete | Self::PortableCleanup => Some(ArchiveCapability::Delete),
             // A move changes entry paths through the rename writer.
             Self::Rename | Self::Move => Some(ArchiveCapability::Rename),
             Self::Copy => Some(ArchiveCapability::CopyEntries),
@@ -181,7 +187,8 @@ impl ArchiveOperation {
             Self::Test => Some(ArchiveCapability::Test),
             Self::Hash => Some(ArchiveCapability::Hash),
             Self::Update => Some(ArchiveCapability::AddFiles),
-            Self::Create | Self::Convert => None,
+            Self::Create => Some(ArchiveCapability::Create),
+            Self::Convert => None,
         }
     }
 
@@ -196,6 +203,7 @@ impl ArchiveOperation {
             Self::ConvertFilenames => "convert-filenames",
             Self::Create => "create",
             Self::Extract => "extract",
+            Self::PortableCleanup => "portable-cleanup",
             Self::Delete => "delete",
             Self::Rename => "rename",
             Self::Move => "move",
@@ -233,6 +241,7 @@ impl Command {
             "convert-filenames" => Ok(Self::Archive(ArchiveOperation::ConvertFilenames)),
             "create" => Ok(Self::Archive(ArchiveOperation::Create)),
             "extract" => Ok(Self::Archive(ArchiveOperation::Extract)),
+            "portable-cleanup" => Ok(Self::Archive(ArchiveOperation::PortableCleanup)),
             "delete" => Ok(Self::Archive(ArchiveOperation::Delete)),
             "rename" => Ok(Self::Archive(ArchiveOperation::Rename)),
             "move" => Ok(Self::Archive(ArchiveOperation::Move)),
@@ -341,7 +350,7 @@ pub fn diagnostics() -> DiagnosticReport {
         providers,
         os: std::env::consts::OS,
         architecture: std::env::consts::ARCH,
-        scope: "ZIP listing, metadata, bounded previews and streamed extraction into a new or an existing directory with explicit conflict choices. Delete and rename save a verified classic ZIP copy to a new filename. Extraction requires resolved safe paths and rejects links, special files, collisions and encrypted content. Compiled capabilities only.",
+        scope: "ZIP creation, listing, metadata, bounded previews and streamed extraction into a new or an existing directory with explicit conflict choices. Delete and rename save a verified ZIP or ZIP64 copy to a new filename. Extraction requires resolved safe paths and rejects links, special files, collisions and encrypted content. Compiled capabilities only.",
     }
 }
 
@@ -423,7 +432,7 @@ mod tests {
     }
 
     #[test]
-    fn discovery_advertises_extraction_without_archive_modification() {
+    fn discovery_advertises_extraction_and_creation_without_encryption() {
         let report = diagnostics();
         assert!(report.ready_for_archive_operations);
         assert_eq!(report.archive_provider_count, 1);
@@ -436,6 +445,7 @@ mod tests {
                 "preview",
                 "reinterpret_names",
                 "convert_filenames",
+                "create",
                 "extract",
                 "delete",
                 "rename",
@@ -451,7 +461,7 @@ mod tests {
             report.providers[0].extraction_compression,
             ["stored", "deflate"]
         );
-        assert!(!report.providers[0].write);
+        assert!(report.providers[0].write);
         assert!(!report.providers[0].encrypted_content);
     }
 }

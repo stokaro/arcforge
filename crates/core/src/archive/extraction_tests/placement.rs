@@ -63,6 +63,58 @@ fn completed(report: ExtractionReport) -> ExtractionReport {
     report
 }
 
+#[cfg(target_os = "macos")]
+#[test]
+fn staging_requires_local_native_permissions_on_darwin() {
+    const LOCAL: u32 = 0x0000_1000;
+    const IGNORE_OWNERSHIP: u32 = 0x0020_0000;
+    for (flags, name, allowed) in [
+        (LOCAL, b"apfs\0".as_slice(), true),
+        (LOCAL, b"hfs\0", true),
+        (LOCAL | IGNORE_OWNERSHIP, b"apfs\0", false),
+        (LOCAL | IGNORE_OWNERSHIP, b"hfs\0", false),
+        (0, b"apfs\0", false),
+        (LOCAL, b"exfat\0", false),
+        (LOCAL, b"smbfs\0", false),
+    ] {
+        let filesystem: Vec<std::ffi::c_char> = name.iter().map(|&byte| byte as _).collect();
+        assert_eq!(macos_stage_permissions(flags, &filesystem), allowed);
+    }
+}
+
+#[cfg(target_os = "linux")]
+#[test]
+fn staging_requires_a_known_linux_permissions_model() {
+    for filesystem in [0xef53, 0x0102_1994, 0x794c_7630] {
+        assert!(linux_stage_permissions(filesystem), "{filesystem:#x}");
+    }
+    for filesystem in [0x6969, 0xff53_4d42, 0x6573_5546, 0x2011_bab0] {
+        assert!(!linux_stage_permissions(filesystem), "{filesystem:#x}");
+    }
+}
+
+#[cfg(target_os = "linux")]
+#[test]
+fn staging_on_procfs_fails_at_the_permissions_check() {
+    let Ok(procfs) = Dir::open_ambient_dir("/proc", ambient_authority()) else {
+        eprintln!("skipped: /proc is unavailable");
+        return;
+    };
+    if rustix::fs::fstatfs(&procfs).unwrap().f_type != 0x9fa0 {
+        eprintln!("skipped: /proc is not procfs");
+        return;
+    }
+    let error = PrivateStage::new(&procfs, "proc", ".arcforge-extract-")
+        .map(|_| ())
+        .unwrap_err();
+    assert_eq!(error.kind(), io::ErrorKind::Unsupported);
+    let error = ArchiveError::from(error);
+    assert!(matches!(
+        error,
+        ArchiveError::Unsupported(message) if message.contains("privacy")
+    ));
+}
+
 fn action(preview: &ExtractionPreview, path: &str) -> OutputAction {
     preview
         .items
@@ -85,6 +137,28 @@ fn assert_no_temporary_files(directory: &Path) {
     }
 }
 
+fn staged_replacement(parent: &Path) -> PathBuf {
+    let stage = fs::read_dir(parent)
+        .unwrap()
+        .map(|entry| entry.unwrap())
+        .find(|entry| {
+            entry
+                .file_name()
+                .to_string_lossy()
+                .starts_with(".arcforge-extract-")
+        })
+        .expect("one replacement stage");
+    #[cfg(unix)]
+    {
+        assert!(stage.file_type().unwrap().is_dir());
+        stage.path().join(ReplacementStage::PAYLOAD)
+    }
+    #[cfg(not(unix))]
+    {
+        stage.path()
+    }
+}
+
 fn keep_both(name: &str, number: u32) -> String {
     keep_both_name(name, number, false)
 }
@@ -94,6 +168,393 @@ fn extended_time(seconds: u32) -> Vec<u8> {
     let mut extra = vec![0x55, 0x54, 5, 0, 1];
     extra.extend_from_slice(&seconds.to_le_bytes());
     extra
+}
+
+#[test]
+fn preserve_metadata_restores_known_times_after_descendants_and_limits_permissions() {
+    let date = 1_600_000_000;
+    let fixture = Fixture::new(&[
+        Entry {
+            mode: 0o107777,
+            extra: extended_time(date + 2),
+            ..Entry::file("new/deep/tool.sh", b"data")
+        },
+        Entry {
+            extra: extended_time(date),
+            ..Entry::directory("new/")
+        },
+        Entry {
+            mode: 0o040000,
+            extra: extended_time(date + 4),
+            ..Entry::directory("new/deep/")
+        },
+        Entry {
+            extra: extended_time(date + 6),
+            ..Entry::directory("merged/")
+        },
+        Entry {
+            dos: dos_fields(i64::from(date + 8)),
+            ..Entry::file("merged/local.txt", b"local")
+        },
+        Entry {
+            dos: dos_fields(i64::from(date + 8)),
+            ..Entry::file("local-only.txt", b"local")
+        },
+        Entry::file("unknown.txt", b"unknown"),
+    ]);
+    let source = fs::read(fixture.archive()).unwrap();
+    let root = fixture.existing_root();
+    let merged = fixture
+        .existing("merged/local.txt", b"old")
+        .parent()
+        .unwrap()
+        .to_owned();
+    let existing_time = UNIX_EPOCH + Duration::from_secs(u64::from(date - 100));
+    let directory = Dir::open_ambient_dir(&merged, ambient_authority()).unwrap();
+    directory
+        .set_mtime(
+            ".",
+            cap_fs_ext::SystemTimeSpec::Absolute(cap_std::time::SystemTime::from_std(
+                existing_time,
+            )),
+        )
+        .unwrap();
+    let options = ExtractionOptions {
+        preserve_metadata: true,
+        ..options(ConflictChoice::Skip, ConflictChoice::Merge)
+    };
+    let preview = fixture.preview(&options);
+    let metadata = preview.metadata.unwrap();
+    let directory_times = cfg!(any(target_os = "macos", target_os = "linux", windows));
+    let parent_time = metadata
+        .iter()
+        .find(|entry| entry.path == "new")
+        .unwrap()
+        .metadata
+        .modification_time;
+    assert_eq!(
+        parent_time,
+        if directory_times {
+            ExtractionTimeAction::Restore {
+                utc_seconds: i64::from(date),
+            }
+        } else {
+            ExtractionTimeAction::Unsupported {
+                utc_seconds: i64::from(date),
+            }
+        }
+    );
+    assert!(
+        !metadata
+            .iter()
+            .any(|entry| entry.path.starts_with("merged"))
+    );
+    assert_eq!(
+        metadata
+            .iter()
+            .find(|entry| entry.path == "local-only.txt")
+            .unwrap()
+            .metadata
+            .modification_time,
+        ExtractionTimeAction::TimeZoneUnknown,
+    );
+    assert_eq!(
+        metadata
+            .iter()
+            .find(|entry| entry.path == "unknown.txt")
+            .unwrap()
+            .metadata
+            .modification_time,
+        ExtractionTimeAction::Unknown,
+    );
+    let report = completed(fixture.extract_with(&options).unwrap());
+    let mut exact_times = vec![("new/deep/tool.sh", date + 2), ("merged", date - 100)];
+    if directory_times {
+        exact_times.extend([("new", date), ("new/deep", date + 4)]);
+    }
+    for (path, seconds) in exact_times {
+        let actual = fs::metadata(root.join(path)).unwrap().modified().unwrap();
+        assert_eq!(
+            actual,
+            UNIX_EPOCH + Duration::from_secs(u64::from(seconds)),
+            "{path}"
+        );
+    }
+    assert_eq!(fs::read(root.join("merged/local.txt")).unwrap(), b"old");
+    for path in ["unknown.txt", "local-only.txt"] {
+        assert!(
+            fs::metadata(root.join(path)).unwrap().modified().unwrap() > existing_time,
+            "{path}"
+        );
+    }
+    assert_eq!(fs::read(fixture.archive()).unwrap(), source);
+    assert!(report.warnings.is_empty(), "{:?}", report.warnings);
+    assert_eq!(
+        report.metadata.unwrap(),
+        ExtractionMetadataReport {
+            modification_times_restored: if directory_times { 3 } else { 1 },
+            permissions_restored: if cfg!(unix) {
+                if directory_times { 5 } else { 3 }
+            } else {
+                0
+            },
+        }
+    );
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::PermissionsExt;
+        assert_eq!(
+            fs::metadata(root.join("new/deep/tool.sh"))
+                .unwrap()
+                .permissions()
+                .mode()
+                & 0o7777,
+            0o755
+        );
+        assert_eq!(
+            fs::metadata(root.join("new/deep"))
+                .unwrap()
+                .permissions()
+                .mode()
+                & 0o7777,
+            0o700
+        );
+    }
+}
+
+#[cfg(any(target_os = "macos", target_os = "linux"))]
+#[test]
+fn preserve_metadata_refuses_a_replaced_directory_at_finalization() {
+    let archive_time = 1_600_000_000;
+    let fixture = Fixture::new(&[
+        Entry {
+            extra: extended_time(archive_time),
+            ..Entry::directory("docs/")
+        },
+        Entry::file("docs/item", b"written"),
+    ]);
+    let candidate = fixture.0.join("other-directory");
+    fs::create_dir(&candidate).unwrap();
+    let candidate_time = fs::metadata(&candidate).unwrap().modified().unwrap();
+    let mut switched = false;
+    let report = extract_archive_with(
+        &fixture.snapshot(),
+        &ExtractionSelection::All,
+        &fixture.output(),
+        &ExtractionOptions {
+            preserve_metadata: true,
+            ..ExtractionOptions::default()
+        },
+        &ExtractionLimits::default(),
+        &CancellationToken::new(),
+        &mut |progress| {
+            if progress.phase == ExtractionPhase::Finalizing && !switched {
+                let docs = fixture.output().join("docs");
+                fs::rename(&docs, fixture.0.join("moved-docs")).unwrap();
+                fs::rename(&candidate, docs).unwrap();
+                switched = true;
+            }
+        },
+    )
+    .unwrap();
+    assert!(switched);
+    assert_eq!(report.status, ExtractionStatus::Failed);
+    assert_eq!(report.error, Some(ArchiveError::DestinationChanged));
+    assert_eq!(
+        fs::metadata(fixture.output().join("docs"))
+            .unwrap()
+            .modified()
+            .unwrap(),
+        candidate_time
+    );
+    let written = fixture.0.join("moved-docs/item");
+    assert_eq!(fs::read(&written).unwrap(), b"written");
+    assert_ne!(
+        fs::metadata(written.parent().unwrap())
+            .unwrap()
+            .modified()
+            .unwrap(),
+        UNIX_EPOCH + Duration::from_secs(u64::from(archive_time))
+    );
+}
+
+#[cfg(any(target_os = "macos", target_os = "linux"))]
+#[test]
+fn preserve_metadata_refuses_to_write_into_a_replacement_folder() {
+    let fixture = Fixture::new(&[
+        Entry {
+            extra: extended_time(1_600_000_000),
+            ..Entry::directory("docs/")
+        },
+        Entry::file("docs/nested/item", b"payload"),
+    ]);
+    let moved = fixture.0.join("moved-docs");
+    let mut switched = false;
+    let report = extract_archive_with(
+        &fixture.snapshot(),
+        &ExtractionSelection::All,
+        &fixture.output(),
+        &ExtractionOptions {
+            preserve_metadata: true,
+            ..ExtractionOptions::default()
+        },
+        &ExtractionLimits::default(),
+        &CancellationToken::new(),
+        &mut |progress| {
+            if progress.current_entry == Some(1) && !switched {
+                let docs = fixture.output().join("docs");
+                fs::rename(&docs, &moved).unwrap();
+                fs::create_dir(docs).unwrap();
+                switched = true;
+            }
+        },
+    )
+    .unwrap();
+    assert!(switched);
+    assert_eq!(report.status, ExtractionStatus::Failed);
+    assert_eq!(report.files_written, 0);
+    assert_eq!(report.error, Some(ArchiveError::DestinationChanged));
+    assert!(!fixture.output().join("docs/nested").exists());
+    assert!(!moved.join("nested").exists());
+}
+
+#[cfg(windows)]
+#[test]
+fn preserve_metadata_locks_a_windows_directory_until_its_time_is_restored() {
+    let seconds = 1_600_000_000;
+    let fixture = Fixture::new(&[
+        Entry {
+            extra: extended_time(seconds),
+            ..Entry::directory("docs/")
+        },
+        Entry::file("docs/item", b"payload"),
+    ]);
+    let directory = fixture.output().join("docs");
+    let moved = fixture.0.join("moved-docs");
+    let mut during_extraction = false;
+    let mut during_finalization = false;
+    let report = extract_archive_with(
+        &fixture.snapshot(),
+        &ExtractionSelection::All,
+        &fixture.output(),
+        &ExtractionOptions {
+            preserve_metadata: true,
+            ..ExtractionOptions::default()
+        },
+        &ExtractionLimits::default(),
+        &CancellationToken::new(),
+        &mut |progress| {
+            if progress.current_entry == Some(1)
+                && progress.phase == ExtractionPhase::Extracting
+                && !during_extraction
+            {
+                assert!(fs::rename(&directory, &moved).is_err());
+                during_extraction = true;
+            }
+            if progress.phase == ExtractionPhase::Finalizing {
+                assert!(fs::rename(&directory, &moved).is_err());
+                during_finalization = true;
+            }
+        },
+    )
+    .unwrap();
+    assert!(during_extraction);
+    assert!(during_finalization);
+    assert!(!moved.exists());
+    assert_eq!(fs::read(directory.join("item")).unwrap(), b"payload");
+    assert_eq!(
+        fs::metadata(directory).unwrap().modified().unwrap(),
+        UNIX_EPOCH + Duration::from_secs(u64::from(seconds))
+    );
+    let report = completed(report);
+    assert_eq!(report.metadata.unwrap().modification_times_restored, 1);
+}
+
+#[cfg(any(target_os = "macos", target_os = "linux", windows))]
+#[test]
+fn preserve_metadata_publishes_folders_exclusively_and_preserves_keep_both_metadata() {
+    let seconds = 1_600_000_000;
+    let fixture = Fixture::new(&[
+        Entry {
+            extra: extended_time(seconds),
+            ..Entry::directory("docs/")
+        },
+        Entry::file("docs/item", b"new"),
+    ]);
+    let existing = fixture.existing("docs/old", b"old");
+    let old_dir = existing.parent().unwrap();
+    let old_time = fs::metadata(old_dir).unwrap().modified().unwrap();
+    let root = Dir::open_ambient_dir(fixture.output(), ambient_authority()).unwrap();
+    let mut warnings = Vec::new();
+    let error = match create_output_directory(&root, "", "docs", true, &mut warnings) {
+        Ok(_) => panic!("an existing folder was overwritten"),
+        Err(error) => error,
+    };
+    assert_eq!(error.kind(), io::ErrorKind::AlreadyExists);
+    assert!(warnings.is_empty());
+    assert_eq!(fs::read_dir(fixture.output()).unwrap().count(), 1);
+    let report = completed(
+        fixture
+            .extract_with(&ExtractionOptions {
+                preserve_metadata: true,
+                ..options(ConflictChoice::Stop, ConflictChoice::KeepBoth)
+            })
+            .unwrap(),
+    );
+    let renamed = fixture.output().join(&report.kept_both[0].written);
+    assert_eq!(fs::read(renamed.join("item")).unwrap(), b"new");
+    assert_eq!(
+        fs::metadata(&renamed).unwrap().modified().unwrap(),
+        UNIX_EPOCH + Duration::from_secs(u64::from(seconds))
+    );
+    assert_eq!(fs::metadata(old_dir).unwrap().modified().unwrap(), old_time);
+    assert_eq!(fs::read(existing).unwrap(), b"old");
+    assert_eq!(fs::read_dir(fixture.output()).unwrap().count(), 2);
+}
+
+#[cfg(windows)]
+#[test]
+fn metadata_directory_creation_refuses_existing_files_and_junctions() {
+    let fixture = Fixture::new(&[]);
+    let file = fixture.existing("file", b"existing");
+    let outside = fixture.0.join("outside");
+    fs::create_dir(&outside).unwrap();
+    let missing = fixture.0.join("missing");
+    fs::create_dir(&missing).unwrap();
+    let output = fixture.existing_root();
+    let links = ["junction", "dangling"];
+    let mut original_targets = Vec::new();
+    for (name, target) in links.into_iter().zip([&outside, &missing]) {
+        let junction = output.join(name);
+        let status = std::process::Command::new("cmd")
+            .args(["/C", "mklink", "/J"])
+            .arg(&junction)
+            .arg(target)
+            .status()
+            .unwrap();
+        assert!(status.success());
+        original_targets.push(fs::read_link(junction).unwrap());
+    }
+    fs::remove_dir(&missing).unwrap();
+    let root = Dir::open_ambient_dir(&output, ambient_authority()).unwrap();
+    let mut warnings = Vec::new();
+    for name in ["file", "junction", "dangling"] {
+        let error = create_output_directory(&root, "", name, true, &mut warnings)
+            .map(|_| ())
+            .unwrap_err();
+        assert_eq!(
+            error.kind(),
+            io::ErrorKind::AlreadyExists,
+            "{name}: {error}"
+        );
+    }
+    assert_eq!(fs::read(file).unwrap(), b"existing");
+    for (name, target) in links.into_iter().zip(original_targets) {
+        assert_eq!(fs::read_link(output.join(name)).unwrap(), target);
+    }
+    assert!(!missing.exists());
+    assert_eq!(fs::read_dir(outside).unwrap().count(), 0);
+    assert!(warnings.is_empty(), "{warnings:?}");
 }
 
 /// MS-DOS time and date fields that hold the civil time of `seconds` in UTC.
@@ -400,18 +861,7 @@ fn storage_full_during_replacement_keeps_the_old_file_and_removes_the_partial_co
         Some(&|stage| {
             if let Err(error) = storage_full_on_second_write(stage) {
                 assert_eq!(fs::read(&failed).unwrap(), b"old second file");
-                let partials: Vec<_> = fs::read_dir(failed.parent().unwrap())
-                    .unwrap()
-                    .map(|entry| entry.unwrap())
-                    .filter(|entry| {
-                        entry
-                            .file_name()
-                            .to_string_lossy()
-                            .starts_with(".arcforge-extract-")
-                    })
-                    .collect();
-                assert_eq!(partials.len(), 1);
-                let partial = fs::read(partials[0].path()).unwrap();
+                let partial = fs::read(staged_replacement(failed.parent().unwrap())).unwrap();
                 assert!(!partial.is_empty() && partial.len() < data.len());
                 assert_eq!(partial, data[..partial.len()]);
                 partial_bytes.set(partial.len() as u64);
@@ -446,6 +896,506 @@ fn storage_full_during_replacement_keeps_the_old_file_and_removes_the_partial_co
     assert!(!fixture.output().join("docs/unreached.txt").exists());
     assert_eq!(fs::read(fixture.archive()).unwrap(), source);
     assert_no_temporary_files(&fixture.output());
+}
+
+#[cfg(unix)]
+#[test]
+fn replacement_retains_and_reports_the_empty_stage_in_a_shared_parent() {
+    use std::os::unix::fs::PermissionsExt;
+
+    let fixture = Fixture::new(&[Entry::file("docs/target", b"verified replacement")]);
+    let destination = fixture.existing("docs/target", b"old destination");
+    let parent = destination.parent().unwrap();
+    let unrelated = parent.join("unrelated");
+    fs::create_dir(&unrelated).unwrap();
+    fs::set_permissions(parent, fs::Permissions::from_mode(0o777)).unwrap();
+    let report = completed(
+        fixture
+            .extract_with(&options(ConflictChoice::Replace, ConflictChoice::Merge))
+            .unwrap(),
+    );
+    assert_eq!(fs::read(&destination).unwrap(), b"verified replacement");
+    assert!(unrelated.is_dir());
+    let stage = staged_replacement(parent);
+    let stage_dir = stage.parent().unwrap();
+    assert_eq!(fs::read_dir(stage_dir).unwrap().count(), 0);
+    let retained = format!("docs/{}", stage_dir.file_name().unwrap().to_str().unwrap());
+    assert!(
+        report
+            .warnings
+            .iter()
+            .any(|warning| warning.contains(&retained) && warning.contains("shared")),
+        "{:?}",
+        report.warnings
+    );
+}
+
+#[cfg(unix)]
+#[test]
+fn failed_staging_setup_reports_the_retained_directory() {
+    use std::os::unix::fs::PermissionsExt;
+
+    let fixture = Fixture::new(&[]);
+    let root = fixture.existing_root();
+    let parent = Dir::open_ambient_dir(&root, ambient_authority()).unwrap();
+    let stage = PrivateStage::new(&parent, "docs", ".arcforge-extract-").unwrap();
+    fs::set_permissions(&root, fs::Permissions::from_mode(0o777)).unwrap();
+    let setup = stage.setup_error(&parent, io::Error::other("fixture setup failed"));
+    assert!(setup.to_string().contains(&format!("docs/{}", stage.leaf)));
+    assert!(setup.to_string().contains("fixture setup failed"));
+    assert!(root.join(&stage.leaf).is_dir());
+}
+
+#[cfg(unix)]
+#[test]
+fn replacement_keeps_staged_data_inside_a_private_directory() {
+    use std::os::unix::fs::PermissionsExt;
+
+    let fixture = Fixture::new(&[Entry::file("target", b"verified replacement")]);
+    let destination = fixture.existing("target", b"old destination");
+    let inspected = std::cell::Cell::new(false);
+    let report = extract_impl(
+        &fixture.snapshot(),
+        &ExtractionSelection::All,
+        &fixture.output(),
+        &options(ConflictChoice::Replace, ConflictChoice::Merge),
+        &ExtractionLimits::default(),
+        &CancellationToken::new(),
+        &mut |_| {},
+        Some(&|stage| {
+            if let TestStage::BeforeReplace(_) = stage {
+                let temporary = fs::read_dir(fixture.output())?
+                    .map(|entry| entry.unwrap())
+                    .find(|entry| entry.path() != destination)
+                    .unwrap();
+                assert!(temporary.file_type()?.is_dir());
+                assert_eq!(temporary.metadata()?.permissions().mode() & 0o077, 0);
+                let staged = fs::read_dir(temporary.path())?.next().unwrap()?.path();
+                assert_eq!(fs::read(staged)?, b"verified replacement");
+                assert_eq!(fs::read(&destination)?, b"old destination");
+                inspected.set(true);
+            }
+            Ok(())
+        }),
+    )
+    .unwrap();
+    assert!(inspected.get());
+    assert_eq!(completed(report).files_written, 1);
+    assert_eq!(fs::read(destination).unwrap(), b"verified replacement");
+    assert_no_temporary_files(&fixture.output());
+}
+
+#[cfg(unix)]
+#[test]
+fn replacement_refuses_a_swapped_temporary_file() {
+    let fixture = Fixture::new(&[Entry::file("target", b"verified replacement")]);
+    let destination = fixture.existing("target", b"old destination");
+    let moved_stage = fixture.0.join("moved-stage");
+    let report = extract_impl(
+        &fixture.snapshot(),
+        &ExtractionSelection::All,
+        &fixture.output(),
+        &options(ConflictChoice::Replace, ConflictChoice::Merge),
+        &ExtractionLimits::default(),
+        &CancellationToken::new(),
+        &mut |_| {},
+        Some(&|stage| {
+            if let TestStage::BeforeReplace(_) = stage {
+                let staged = staged_replacement(&fixture.output());
+                fs::rename(&staged, &moved_stage)?;
+                fs::write(staged, b"unrelated file")?;
+            }
+            Ok(())
+        }),
+    )
+    .unwrap();
+    assert_eq!(report.status, ExtractionStatus::Failed);
+    assert_eq!(report.error, Some(ArchiveError::DestinationChanged));
+    assert!(report.replaced.is_empty());
+    assert_eq!(fs::read(destination).unwrap(), b"old destination");
+    assert_eq!(fs::read(moved_stage).unwrap(), b"verified replacement");
+}
+
+#[cfg(unix)]
+#[test]
+fn replacement_refuses_a_replaced_stage_directory_and_preserves_unrelated_data() {
+    let fixture = Fixture::new(&[Entry::file("target", b"verified replacement")]);
+    let destination = fixture.existing("target", b"old destination");
+    let moved = fixture.0.join("moved-stage");
+    let replacement = std::cell::RefCell::new(None);
+    let report = extract_impl(
+        &fixture.snapshot(),
+        &ExtractionSelection::All,
+        &fixture.output(),
+        &options(ConflictChoice::Replace, ConflictChoice::Merge),
+        &ExtractionLimits::default(),
+        &CancellationToken::new(),
+        &mut |_| {},
+        Some(&|stage| {
+            if let TestStage::BeforeReplace(_) = stage {
+                let staged = staged_replacement(&fixture.output());
+                let folder = staged.parent().unwrap();
+                fs::rename(folder, &moved)?;
+                fs::create_dir(folder)?;
+                fs::write(&staged, b"unrelated file")?;
+                replacement.replace(Some(staged));
+            }
+            Ok(())
+        }),
+    )
+    .unwrap();
+    assert_eq!(report.error, Some(ArchiveError::DestinationChanged));
+    assert!(report.replaced.is_empty());
+    assert_eq!(fs::read(destination).unwrap(), b"old destination");
+    assert_eq!(
+        fs::read(replacement.into_inner().unwrap()).unwrap(),
+        b"unrelated file"
+    );
+    assert!(
+        report
+            .warnings
+            .iter()
+            .any(|warning| warning.contains("Could not confirm cleanup")
+                && warning.contains("another folder")),
+        "{:?}",
+        report.warnings
+    );
+    assert!(
+        report
+            .warnings
+            .iter()
+            .all(|warning| !warning.contains("Retained extraction staging"))
+    );
+}
+
+#[cfg(windows)]
+#[test]
+fn replacement_keeps_its_source_handle_locked_and_publishes_that_file() {
+    let fixture = Fixture::new(&[Entry::file("target", b"verified replacement")]);
+    let destination = fixture.existing("target", b"old destination");
+    let displaced = fixture.0.join("displaced");
+    let inspected = std::cell::Cell::new(false);
+    let report = extract_impl(
+        &fixture.snapshot(),
+        &ExtractionSelection::All,
+        &fixture.output(),
+        &options(ConflictChoice::Replace, ConflictChoice::Merge),
+        &ExtractionLimits::default(),
+        &CancellationToken::new(),
+        &mut |_| {},
+        Some(&|stage| {
+            if let TestStage::BeforeReplace(_) = stage {
+                let staged = staged_replacement(&fixture.output());
+                assert!(fs::rename(&staged, &displaced).is_err());
+                assert_eq!(fs::read(&staged)?, b"verified replacement");
+                assert_eq!(fs::read(&destination)?, b"old destination");
+                inspected.set(true);
+            }
+            Ok(())
+        }),
+    )
+    .unwrap();
+    assert!(inspected.get());
+    assert_eq!(completed(report).files_written, 1);
+    assert_eq!(fs::read(destination).unwrap(), b"verified replacement");
+    assert!(!displaced.exists());
+    assert_no_temporary_files(&fixture.output());
+}
+
+#[cfg(windows)]
+#[test]
+fn replacement_keeps_the_download_mark_on_the_published_file() {
+    let fixture = Fixture::new(&[Entry::file("target", b"replacement")]);
+    let destination = fixture.existing("target", b"old destination");
+    if !marks::set(&fixture.archive()) {
+        eprintln!("skipped: temporary file system cannot store a download mark");
+        return;
+    }
+    let report = completed(
+        fixture
+            .extract_with(&options(ConflictChoice::Replace, ConflictChoice::Merge))
+            .unwrap(),
+    );
+    assert_eq!(report.download_mark, DownloadMarkOutcome::Kept);
+    assert_eq!(marks::get(&destination).as_deref(), Some(marks::VALUE));
+    assert_eq!(fs::read(destination).unwrap(), b"replacement");
+    assert_no_temporary_files(&fixture.output());
+}
+
+#[cfg(target_os = "macos")]
+#[test]
+fn replacement_private_directory_does_not_keep_inherited_acl_grants() {
+    use std::process::Command;
+
+    let fixture = Fixture::new(&[Entry::file("target", b"replacement")]);
+    let destination = fixture.existing("target", b"old destination");
+    let granted = Command::new("/bin/chmod")
+        .args([
+            "+a",
+            "everyone allow list,search,add_file,delete_child,file_inherit,directory_inherit",
+        ])
+        .arg(fixture.output())
+        .output()
+        .unwrap();
+    assert!(
+        granted.status.success(),
+        "{}",
+        String::from_utf8_lossy(&granted.stderr)
+    );
+    let inspected = std::cell::Cell::new(false);
+    let report = extract_impl(
+        &fixture.snapshot(),
+        &ExtractionSelection::All,
+        &fixture.output(),
+        &options(ConflictChoice::Replace, ConflictChoice::Merge),
+        &ExtractionLimits::default(),
+        &CancellationToken::new(),
+        &mut |_| {},
+        Some(&|stage| {
+            if let TestStage::BeforeReplace(_) = stage {
+                let staged = staged_replacement(&fixture.output());
+                let listing = Command::new("/bin/ls")
+                    .arg("-lde")
+                    .arg(staged.parent().unwrap())
+                    .output()?;
+                assert!(listing.status.success());
+                assert_eq!(String::from_utf8_lossy(&listing.stdout).lines().count(), 1);
+                inspected.set(true);
+            }
+            Ok(())
+        }),
+    )
+    .unwrap();
+    assert!(inspected.get());
+    let report = completed(report);
+    assert_eq!(report.files_written, 1);
+    assert_eq!(fs::read(destination).unwrap(), b"replacement");
+    let staged = staged_replacement(&fixture.output());
+    assert_eq!(fs::read_dir(staged.parent().unwrap()).unwrap().count(), 0);
+    assert!(
+        report
+            .warnings
+            .iter()
+            .any(|warning| warning.contains("shared")),
+        "{:?}",
+        report.warnings
+    );
+}
+
+#[cfg(target_os = "macos")]
+#[test]
+fn staged_outputs_match_darwin_child_acl_inheritance() {
+    use std::process::Command;
+
+    let fixture = Fixture::new(&[
+        Entry::file("target", b"replacement"),
+        Entry {
+            extra: extended_time(1_600_000_000),
+            ..Entry::directory("folder/")
+        },
+        Entry::file("folder/file", b"contents"),
+    ]);
+    let root = fixture.existing_root();
+    let target = fixture.existing("target", b"old destination");
+    for ace in [
+        "everyone deny execute,file_inherit,only_inherit",
+        "everyone allow read,readattr,file_inherit,directory_inherit,only_inherit",
+        "everyone allow readextattr,file_inherit,directory_inherit,limit_inherit,only_inherit",
+        "everyone allow readsecurity,directory_inherit,only_inherit",
+        "everyone allow readattr",
+    ] {
+        let command = Command::new("/bin/chmod")
+            .args(["+a", ace])
+            .arg(&root)
+            .output()
+            .unwrap();
+        assert!(
+            command.status.success(),
+            "{ace}: {}",
+            String::from_utf8_lossy(&command.stderr)
+        );
+    }
+    let reference_file = root.join("reference-file");
+    fs::write(&reference_file, b"").unwrap();
+    let reference_dir = root.join("reference-directory");
+    fs::create_dir(&reference_dir).unwrap();
+    fs::write(reference_dir.join("file"), b"").unwrap();
+
+    fn entries_at(path: &Path) -> Vec<String> {
+        let listing = Command::new("/bin/ls")
+            .arg("-lde")
+            .arg(path)
+            .output()
+            .unwrap();
+        assert!(listing.status.success());
+        String::from_utf8(listing.stdout)
+            .unwrap()
+            .lines()
+            .skip(1)
+            .map(str::to_owned)
+            .collect()
+    }
+    let options = ExtractionOptions {
+        preserve_metadata: true,
+        ..options(ConflictChoice::Replace, ConflictChoice::Merge)
+    };
+    let report = completed(fixture.extract_with(&options).unwrap());
+    assert_eq!(report.files_written, 2);
+    for (placed, direct) in [
+        (target.clone(), reference_file),
+        (root.join("folder"), reference_dir.clone()),
+        (root.join("folder/file"), reference_dir.join("file")),
+    ] {
+        let expected = entries_at(&direct);
+        assert!(!expected.is_empty(), "reference ACL {direct:?}");
+        assert_eq!(entries_at(&placed), expected, "{placed:?}");
+    }
+    assert_eq!(fs::read(target).unwrap(), b"replacement");
+}
+
+#[cfg(target_os = "macos")]
+#[test]
+fn staged_directory_receives_an_inherited_deny_delete_after_publication() {
+    use std::process::Command;
+
+    let fixture = Fixture::new(&[Entry {
+        extra: extended_time(1_600_000_000),
+        ..Entry::directory("folder/")
+    }]);
+    let parent = fixture.existing_root();
+    let rule = Command::new("/bin/chmod")
+        .args(["+a", "everyone deny delete,directory_inherit,only_inherit"])
+        .arg(&parent)
+        .output()
+        .unwrap();
+    assert!(
+        rule.status.success(),
+        "{}",
+        String::from_utf8_lossy(&rule.stderr)
+    );
+    let direct = parent.join("direct");
+    fs::create_dir(&direct).unwrap();
+    assert_eq!(
+        fs::remove_dir(&direct).unwrap_err().kind(),
+        io::ErrorKind::PermissionDenied
+    );
+    let report = fixture
+        .extract_with(&ExtractionOptions {
+            preserve_metadata: true,
+            ..options(ConflictChoice::Stop, ConflictChoice::Merge)
+        })
+        .unwrap();
+    let output = parent.join("folder");
+    let removal = fs::remove_dir(&output);
+    // Remove the test-only ACLs so the fixture can clean itself up even if
+    // the production path failed and retained its staged directory.
+    for path in [direct, output] {
+        if let Ok(directory) = Dir::open_ambient_dir(path, ambient_authority()) {
+            arcforge_platform_fs::clear_staging_acl(&directory).unwrap();
+        }
+    }
+    for entry in fs::read_dir(&parent).unwrap() {
+        let entry = entry.unwrap();
+        let staged = entry.path().join("output");
+        if entry
+            .file_name()
+            .to_string_lossy()
+            .starts_with(".arcforge-folder-")
+            && let Ok(directory) = Dir::open_ambient_dir(staged, ambient_authority())
+        {
+            arcforge_platform_fs::clear_staging_acl(&directory).unwrap();
+        }
+    }
+    let report = completed(report);
+    assert!(report.warnings.is_empty(), "{:?}", report.warnings);
+    assert_eq!(removal.unwrap_err().kind(), io::ErrorKind::PermissionDenied);
+}
+
+#[cfg(target_os = "macos")]
+#[test]
+fn darwin_directory_acl_failure_stops_before_writing_children() {
+    use std::os::unix::fs::PermissionsExt;
+    use std::process::Command;
+
+    let fixture = Fixture::new(&[
+        Entry {
+            extra: extended_time(1_600_000_000),
+            ..Entry::directory("folder/")
+        },
+        Entry::file("folder/file", b"contents"),
+    ]);
+    let root = fixture.existing_root();
+    let existing = fixture.existing("folder/keep", b"existing output");
+    let source_marked = marks::set(&fixture.archive());
+    let rule = Command::new("/bin/chmod")
+        .args([
+            "+a",
+            "everyone allow readattr,directory_inherit,only_inherit",
+        ])
+        .arg(&root)
+        .output()
+        .unwrap();
+    assert!(
+        rule.status.success(),
+        "{}",
+        String::from_utf8_lossy(&rule.stderr)
+    );
+
+    FAIL_PUBLISHED_DIRECTORY_ACL.set(true);
+    let report = fixture
+        .extract_with(&ExtractionOptions {
+            preserve_metadata: true,
+            ..options(ConflictChoice::Stop, ConflictChoice::KeepBoth)
+        })
+        .unwrap();
+    assert_eq!(report.status, ExtractionStatus::Failed);
+    assert_eq!(report.directories_created, 1);
+    assert_eq!(report.files_written, 0);
+    assert_eq!(report.kept_both.len(), 1);
+    assert_eq!(report.kept_both[0].path, "folder");
+    assert_eq!(fs::read(existing).unwrap(), b"existing output");
+    let error = report.error.unwrap().to_string();
+    assert!(error.contains("fixture ACL write failure"), "{error}");
+    assert!(error.contains(&report.kept_both[0].written), "{error}");
+    let folder = root.join(&report.kept_both[0].written);
+    assert_eq!(
+        fs::metadata(&folder).unwrap().permissions().mode() & 0o077,
+        0
+    );
+    if source_marked {
+        assert_eq!(report.download_mark, DownloadMarkOutcome::Kept);
+        assert_eq!(marks::get(&folder).as_deref(), Some(marks::VALUE));
+    }
+    assert_eq!(fs::read_dir(folder).unwrap().count(), 0);
+    assert_eq!(fs::read_dir(root).unwrap().count(), 2);
+    assert!(report.warnings.is_empty(), "{:?}", report.warnings);
+}
+
+#[cfg(target_os = "macos")]
+#[test]
+fn rejected_darwin_replacement_discards_a_staged_deny_delete_file() {
+    use std::process::Command;
+
+    let fixture = Fixture::new(&[Entry::file("target", b"new payload")]);
+    let target = fixture.existing("target", b"old payload");
+    let rule = Command::new("/bin/chmod")
+        .args(["+a", "everyone deny delete,file_inherit,only_inherit"])
+        .arg(fixture.output())
+        .output()
+        .unwrap();
+    assert!(
+        rule.status.success(),
+        "{}",
+        String::from_utf8_lossy(&rule.stderr)
+    );
+    let report = fixture
+        .extract_with(&options(ConflictChoice::Replace, ConflictChoice::Merge))
+        .unwrap();
+    assert_eq!(report.status, ExtractionStatus::Failed);
+    assert!(report.replaced.is_empty());
+    assert_eq!(fs::read(target).unwrap(), b"old payload");
+    assert_no_temporary_files(&fixture.output());
+    assert!(report.warnings.is_empty(), "{:?}", report.warnings);
 }
 
 #[test]

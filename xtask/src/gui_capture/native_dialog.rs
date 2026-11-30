@@ -11,8 +11,8 @@ use std::time::Duration;
 use serde_json::{Value, json};
 
 use super::{
-    ALERT_MINIMUM, Result, file_sha256, logged_command, png_dimensions, png_dimensions_at_least,
-    read_json, valid_source, validate_filename_workflow, validate_listing_state,
+    Result, file_sha256, logged_command, native_png_dimensions, read_json, valid_source,
+    validate_filename_workflow, validate_listing_state,
 };
 
 pub(super) fn capture(
@@ -35,9 +35,27 @@ fn capture_checked(
 ) -> Result<Value> {
     let title = validate_request(observed, scene, app_pid)?;
     let alert = super::alert_scene(scene);
+    let wait_for_expiry = scene == "50-save-review";
+    let open_agenda = scene == "52-add-picker";
+    let stage_changes = scene == "53-add-picked-review";
+    let creation_action = match scene {
+        "55-new-archive-review" => Some(("CompressionOptions", "Compression Options…")),
+        "56-new-archive-compression" => Some(("Store", "Store")),
+        "57-new-archive-compatibility" => Some(("Automatic", "Automatic")),
+        "58-new-archive-destination" | "59-new-archive-error" => {
+            Some(("ChooseDestination", "Choose Destination…"))
+        }
+        _ => None,
+    };
     let buttons = alert_buttons(observed);
-    let kind = if alert { "message-box" } else { "save-panel" };
-    let role = if alert { "alert" } else { "save-panel" };
+    let role = if alert {
+        "alert"
+    } else if open_agenda {
+        "open-panel"
+    } else {
+        "save-panel"
+    };
+    let kind = if alert { "message-box" } else { role };
     let stem = format!("{scene}-native-window");
     let png = directory.join(format!("{stem}.png"));
     let helper = if cfg!(windows) {
@@ -78,14 +96,38 @@ fn capture_checked(
             .arg(&png);
         command
     };
+    if wait_for_expiry {
+        command.arg(if cfg!(windows) {
+            "-WaitForExpiry"
+        } else {
+            "--wait-for-expiry"
+        });
+    }
+    if open_agenda {
+        command.arg(if cfg!(windows) {
+            "-OpenAgenda"
+        } else {
+            "--open-agenda"
+        });
+    } else if stage_changes {
+        command.arg(if cfg!(windows) {
+            "-StageChanges"
+        } else {
+            "--stage-changes"
+        });
+    } else if let Some((action, _)) = creation_action {
+        command
+            .arg(if cfg!(windows) {
+                "-CreationAction"
+            } else {
+                "--creation-action"
+            })
+            .arg(action);
+    }
     command.current_dir(root);
     logged_command(&mut command, directory, &stem, Duration::from_secs(35))?;
     let mut report = read_json(&directory.join(format!("{stem}.stdout.log")))?;
-    let dimensions = if role == "alert" {
-        png_dimensions_at_least(&png, ALERT_MINIMUM)?
-    } else {
-        png_dimensions(&png)?
-    };
+    let dimensions = native_png_dimensions(&png, alert)?;
     validate_report(
         &report,
         app_pid,
@@ -95,11 +137,52 @@ fn capture_checked(
         role,
         &buttons,
     )?;
+    if wait_for_expiry {
+        if report["cancellation"]["method"] != "observed application dismissal" {
+            return Err("the Save review observer did not let the dialog expire".into());
+        }
+        if cfg!(windows) && !windows_expiry_owner_ready(&report) {
+            return Err("Windows did not observe the native archive owner recover".into());
+        }
+    }
+    let open_method = if cfg!(windows) {
+        "IFileOpenDialog Open"
+    } else {
+        "GTK FileChooser Open"
+    };
+    let stage_method = if cfg!(windows) {
+        "TaskDialog Stage Changes"
+    } else {
+        "GTK Stage Changes mnemonic"
+    };
+    if (open_agenda
+        && (report["selected_fixture"] != "Agenda.txt"
+            || report["cancellation"]["method"] != open_method))
+        || (stage_changes && report["cancellation"]["method"] != stage_method)
+    {
+        return Err("the observer did not invoke the expected native Add control".into());
+    }
+    if let Some((_, label)) = creation_action {
+        let platform = if cfg!(windows) { "TaskDialog" } else { "GTK" };
+        if report["cancellation"]["method"] != format!("{platform} {label}") {
+            return Err(
+                "the observer did not invoke the expected native New Archive control".into(),
+            );
+        }
+    }
     report["png"] = json!(format!("{stem}.png"));
     report["sha256"] = json!(file_sha256(&png)?);
     report["helper"] = json!(helper);
     report["helper_sha256"] = json!(file_sha256(&root.join(helper))?);
     Ok(report)
+}
+
+fn windows_expiry_owner_ready(report: &Value) -> bool {
+    report["owner_disabled_during_review"] == true
+        && report["owner_enabled_after_close"] == true
+        && (report["owner_foreground_after_close"] == true
+            || (report["dialog_was_foreground"] == false
+                && report["foreign_foreground_unchanged"] == true))
 }
 
 fn validate_request<'a>(value: &'a Value, scene: &str, app_pid: u32) -> Result<&'a str> {
@@ -120,7 +203,7 @@ fn validate_request<'a>(value: &'a Value, scene: &str, app_pid: u32) -> Result<&
     if !(alert
         || matches!(
             scene,
-            "14-listing-save-panel" | "26-filename-conversion-save-panel"
+            "14-listing-save-panel" | "26-filename-conversion-save-panel" | "52-add-picker"
         ))
         || value["theme"] != super::expected_theme(scene)
         || !matches!(std::env::consts::OS, "windows" | "linux")
@@ -143,6 +226,11 @@ fn validate_request<'a>(value: &'a Value, scene: &str, app_pid: u32) -> Result<&
     }
     if alert {
         super::validate_alert_state(value, scene)?;
+    } else if scene == "52-add-picker" {
+        if title != Some("Add Files") {
+            return Err("the archive did not request the native Add Files picker".into());
+        }
+        super::validate_add_state(value, scene)?;
     } else if scene == "26-filename-conversion-save-panel" {
         validate_filename_workflow(value, scene)?;
     } else {
@@ -163,6 +251,15 @@ fn alert_buttons(observed: &Value) -> Vec<String> {
             .map(str::to_owned)
             .collect()
     };
+    if let Some(actions) = observed["save_review"]["actions"].as_array() {
+        return listed(actions, "Cancel");
+    }
+    if let Some(actions) = observed["new_archive_review"]["actions"].as_array() {
+        return listed(actions, "Cancel");
+    }
+    if let Some(actions) = observed["add_review"]["actions"].as_array() {
+        return listed(actions, "Cancel");
+    }
     if let Some(actions) = observed["test_failure"]["actions"].as_array() {
         return listed(actions, "OK");
     }
@@ -181,7 +278,10 @@ fn alert_title(value: &Value, title: &str) -> bool {
             && (value["archive_name"].as_str().is_some_and(|name| {
                 title == format!("Do you want to save the changes you made to “{name}”?")
             }) || value["open_failure"]["question"] == title
-                || value["test_failure"]["question"] == title))
+                || value["test_failure"]["question"] == title
+                || value["add_review"]["question"] == title
+                || value["save_review"]["question"] == title
+                || value["new_archive_review"]["question"] == title))
 }
 
 fn validate_report(
@@ -207,7 +307,7 @@ fn validate_report(
         || value["os"] != os
         || value["capture_kind"] != "native-window"
         || value["native_window_chrome"] != true
-        || !matches!(role, "save-panel" | "alert")
+        || !matches!(role, "save-panel" | "open-panel" | "alert")
         || value["window_role"] != role
         || value["ownership_verified"] != true
         || value["app_process_id"].as_u64() != Some(u64::from(app_pid))
@@ -236,6 +336,7 @@ fn validate_report(
             if process == Some(u64::from(app_pid))
                 && value["window_class"] == "#32770"
                 && value["native_controls_verified"] == true
+                && (role != "open-panel" || value["dialog_backend"] == "IFileOpenDialog")
                 && (role != "alert"
                     || (value["dialog_backend"] == "TaskDialogIndirect"
                         && value["button_labels"] == json!(buttons)
@@ -245,7 +346,7 @@ fn validate_report(
         }
         "linux"
             if process != Some(u64::from(app_pid))
-                && ((role == "save-panel"
+                && ((matches!(role, "save-panel" | "open-panel")
                     && value["dialog_backend"] == "xdg-desktop-portal-gtk"
                     && value["transient_for_verified"] == true)
                     || (role == "alert"
@@ -405,6 +506,34 @@ mod tests {
             }
             assert!(validate(&alert).is_err());
         }
+    }
+
+    #[test]
+    fn expiry_requires_windows_foreground_recovery_when_the_dialog_was_foreground() {
+        let mut report = json!({
+            "owner_disabled_during_review": true,
+            "owner_enabled_after_close": true,
+            "owner_foreground_after_close": false,
+            "dialog_was_foreground": true,
+            "foreign_foreground_unchanged": true,
+            "capture_mode": "window-render",
+        });
+        assert!(!windows_expiry_owner_ready(&report));
+        report["dialog_was_foreground"] = json!(false);
+        assert!(windows_expiry_owner_ready(&report));
+        report["foreign_foreground_unchanged"] = json!(false);
+        assert!(!windows_expiry_owner_ready(&report));
+        report["foreign_foreground_unchanged"] = json!(true);
+        report["owner_enabled_after_close"] = json!(false);
+        assert!(!windows_expiry_owner_ready(&report));
+        report["owner_enabled_after_close"] = json!(true);
+        report["owner_foreground_after_close"] = json!(true);
+        report["foreign_foreground_unchanged"] = json!(false);
+        report["dialog_was_foreground"] = json!(true);
+        report["capture_mode"] = json!("desktop-copy");
+        assert!(windows_expiry_owner_ready(&report));
+        report["owner_disabled_during_review"] = json!(false);
+        assert!(!windows_expiry_owner_ready(&report));
     }
 
     #[test]

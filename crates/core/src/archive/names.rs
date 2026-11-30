@@ -225,6 +225,7 @@ pub enum NameProvenance {
     ProvisionalCp437,
     Recovery,
     StagedRename,
+    StagedDiskInput,
     StagedUtf8Conversion,
     EscapedBytes,
 }

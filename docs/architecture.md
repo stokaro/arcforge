@@ -12,6 +12,7 @@ The Rust workspace provides ZIP/ZIP64 metadata, bounded Stored/Deflate previews,
 | `crates/ui-egui` | `arcforge-ui-egui` | Rust desktop presentation and interaction over the shared core |
 | `crates/platform-macos` | `arcforge-platform-macos` | macOS AppKit toolbar, menus and typed native command/state boundary |
 | `crates/platform-windows` | `arcforge-platform-windows` | Windows task dialog for document alerts, Win32 context menus and their appearance, behind typed request/answer boundaries |
+| `crates/platform-fs` | `arcforge-platform-fs` | Headless filesystem operations that require macOS or Windows system calls on an already-open handle |
 | `crates/platform-linux` | `arcforge-platform-linux` | The Linux desktop's light or dark preference from the XDG Settings portal over D-Bus, and the window identifier another process uses to attach a dialog to the ArcForge window, without unsafe code |
 | `crates/alert-gtk` | `arcforge-alert-gtk` | Linux-only helper executable that shows a document alert as a libadwaita message dialog, transient for the window it is given |
 | `apps/arcforge` | `arcforge` | Desktop executable and platform entry point |
@@ -33,7 +34,7 @@ The core must not depend on `egui`, `eframe`, windowing, or native dialog librar
 
 On macOS, the desktop entry point attaches an actual `NSToolbar` and `NSMenu` to its own `NSWindow`. AppKit owns window controls, toolbar layout/materials, menu interaction, search and overflow; egui renders the document contents below it. The adapter has no core or egui dependency. The executable maps its typed commands to the same UI command dispatcher used by portable controls, and mirrors availability, selection, navigation and search state back to AppKit. Unsupported operations remain disabled. The portable toolbar remains available on Windows/Linux and as an explicit attach-failure fallback; a fallback cannot pass macOS native-shell capture acceptance.
 
-The only application-owned unsafe code is in two private modules. The macOS interoperation module uses typed `objc2` bindings and main-thread-only retained objects; its [safety contract](../crates/platform-macos/README.md) covers target/action ABI, weak native delegate ownership, teardown and owned-window identification. The Windows module makes one `TaskDialogIndirect` call with buffers that outlive it and no callback; its [audit](../crates/platform-windows/README.md) records the scope. Core, CLI, UI and all other workspace packages retain the unsafe-code prohibition.
+The macOS presentation module uses typed `objc2` bindings and main-thread-only retained objects. Its [safety contract](../crates/platform-macos/README.md) covers target/action ABI, weak native delegate ownership, teardown and owned-window identification. Windows presentation keeps its Win32 calls in its private module and records their [audit](../crates/platform-windows/README.md). The separate headless filesystem crate compiles the private filesystem modules under the respective platform directories. Its [safety contract](../crates/platform-fs/README.md) covers borrowed handles, the Win32 rename buffer and the Darwin ACL lifetime. The archive core, CLI and renderer retain the unsafe-code prohibition.
 
 Document alerts go through `NativeAlert`, a toolkit-free description of the question, the consequence and the buttons, and a presenter the desktop installs. On Windows the presenter shows the task dialog through `arcforge-platform-windows`. On Linux it runs `arcforge-alert-gtk`, a helper executable installed next to `arcforge`, which shows a libadwaita message dialog transient for the ArcForge window; the window is named to it as an X11 window ID, or exported through `xdg-foreign` under Wayland by `arcforge-platform-linux`. GTK is loaded only in the helper's process, never in the window's. Under KDE Plasma on X11 a question kdialog can ask exactly goes to kdialog instead. When the helper cannot start, the presenter falls back to zenity. Each dialog runs on a thread of its own and answers through a future that the UI polls, so the event loop keeps running. macOS keeps rfd's AppKit sheet. A dialog that cannot be shown is logged and reported as unavailable, which keeps the document.
 
@@ -53,6 +54,20 @@ payload reads. It performs no payload I/O or filesystem mutation; native host
 extensions remain separate work.
 
 The command catalog reports features implemented by ArcForge. `ProviderRegistry` supplies the capabilities for each format variant. When a file opens, the provider can narrow the capabilities for that document. The GUI uses the resulting snapshot to enable its controls, and the shared operations enforce the same capabilities before reading or writing. The CLI returns a structured `unsupported` error for an available command that the opened archive cannot perform.
+
+Format capabilities include platform-specific metadata rules for supported
+operations. Open snapshots remove the rules for disabled operations.
+Creation, update, rewrite, extraction, and UTF-8 conversion expose those
+rules through their plans and reports. Per-entry changes remain bound to
+the operation's plan and source evidence. The ZIP policy also supplies the
+rewrite extra-field classification and extraction permission rules.
+
+ZIP rewrite previews share the writable-record and destination preflight
+with Save. The reviewed-save API prepares and verifies a private stage,
+then delivers the record changes and actual stage warnings to the
+decision handler before publication. The approval applies to this stage.
+The transaction rechecks the source, destination, and observed outer-file
+metadata after the decision. Cancellation discards the stage.
 
 | Scope | Source | Example |
 | --- | --- | --- |
@@ -110,7 +125,11 @@ A staged edit uses original entry IDs and rebuilds the active view off-thread. A
 flowchart LR
   A[Staged edits] --> B[Write private staging archive]
   B --> C[Reopen and verify CRC]
-  C --> D{Source and target unchanged?}
+  C --> R{Desktop review needed?}
+  R -- yes --> S{Approve this stage?}
+  S -- cancel --> E
+  S -- save --> D
+  R -- no --> D{Stage, source and target unchanged?}
   D -- no --> E[Refuse; remove staging]
   D -- yes --> F{Target}
   F -- new file --> G[Exclusive hard link]
@@ -120,7 +139,34 @@ flowchart LR
   H --> J
 ```
 
-The desktop passes a path from the native Save panel as a confirmed name: the panel already asked about an existing file. The CLI replaces a file only with `--overwrite` or `--in-place`. Before the staged archive is flushed, the transaction copies the replaced file's group, permission bits and extended attributes, and every save keeps the download mark (macOS quarantine, Windows `Zone.Identifier`) of the file it replaces or copies. A source whose identity or stamp changed is reread with `revalidate_archive`; when its metadata revision is unchanged, the save retries once against the current file, because entry IDs and staged edits still apply and payloads are CRC-checked while writing. A real change stops Save before the commit; the workspace keeps the staged edits, disables saving and offers Reopen. Reopen first tries the same revalidation and rebinds the document with its edits; only a real change goes through the discard decision.
+The native Save panel returns a path. The worker examines that path when it
+starts the transaction. An existing target requires approval of the verified
+stage, regardless of the picker's overwrite prompt. The same review appears
+when a verified rewrite would lose stored metadata. The UI sends the decision
+to the worker through a one-shot reply tied to its exclusive ticket. The
+worker owns the stage during review and discards it if canceled or expired.
+Each review has its own dismissal signal. The presenter closes that dialog,
+and the workspace waits for dismissal before allowing another Save. An
+expired review reports its outcome and keeps the staged edits. The CLI
+replaces a file only with `--overwrite` or `--in-place`.
+
+CLI rewrite previews can include a local review identifier. It binds the
+prepared observation of the source and destination, the destination
+directory identity, the filename policy, and the requested edits and disk
+input observations. A later CLI save with that identifier asks the shared
+rewrite transaction to compare it with the verified stage. Any newly
+observed metadata loss rejects the approval. The transaction still
+revalidates the stage and filesystem identities before publishing.
+
+Before flushing the stage, the transaction attempts to carry forward the
+replaced file's group, permissions and extended attributes, and preserves the
+applicable download mark (macOS quarantine or Windows `Zone.Identifier`)
+where the destination supports it. A touched source with the same metadata
+revision can be retried once if the user has yet to approve a stage. An
+approved stage and its decision are bound to the original verified identities.
+A changed source stops publication and the workspace keeps the staged edits.
+Reopen can rebind the document and keep its edits if the metadata revision is
+unchanged. Otherwise it asks what to do with the edits.
 
 Desktop opening takes an exact visible entry ID, plans it through the core extraction checks and streams it into a private temporary directory. The same exclusive worker ticket spans extraction and OS dispatch, keeping the temp directory alive through the terminal result. Before dispatch, errors and cancellation drop the temporary copy. After a successful dispatch, the application retains the copy beyond the lifetime of the document. macOS uses `/usr/bin/open`, Windows uses `ShellExecuteExW` through the `open` dependency, and Linux uses `gio open`. The launcher receives the absolute file path as a native argument.
 
@@ -129,6 +175,14 @@ Filename review is a prepare/apply transaction on this same worker. The preview 
 Remember/Forget use explicit, bounded profile-store requests on the worker, with the exclusive operation ticket retained through atomic publication. A completed preference commit remains completed after a late cancel. Profiles contain provider/format, the full metadata revision, entry count and explicit choices, not source paths or payloads. Startup lookup diagnoses invalid stores without preventing browsing; the CLI reads a profile only when explicitly named. See [profile identity and retention](filename-profiles.md).
 
 UTF-8 conversion is a distinct edit-map intent bound to the original snapshot/revision/entry ID. Its full intended name and comment survive later reading-policy changes; a later rename takes precedence over its name. Conversion confirmation adds one bounded Undo/Redo batch even when the visible name is unchanged. The provider validates EFS/comment/Unicode-extra consistency, and the ordinary Save As writer consumes those intents. This adds no second writer or publication boundary. Representation primitives support preserving metadata for future payload edits without advertising those future operations.
+
+The disk-input review keeps the destination chosen when the native picker
+opens. The worker builds the plan against the current original snapshot and
+its edit history. The workspace shows the result only for its current ticket
+and accepts confirmation only in the same document generation. Applying the
+plan creates one edit batch with the staged file changes and any
+synchronized deletions. Providers continue to receive real archive entry
+IDs and do not see provisional list rows.
 
 ## Large files and checked offsets
 
@@ -140,7 +194,7 @@ The following boundaries apply to the current ZIP reader and future providers:
 - Stream or page data as the provider allows. Report seek/preview capabilities truthfully: compressed or solid archives may require sequential decoding or a bounded temporary spool. Do not assume constant-time random access or import a hex editor's piece-table model into compressed archive storage.
 - Keep metadata and read handles associated with the source snapshot above. Handle an external truncate/replace as a source consistency event rather than continuing with offsets derived from different bytes.
 
-Provider acceptance tests must include files/ranges beyond 4 GiB, boundary arithmetic near `u64::MAX`, malformed declared lengths, truncated sources, and cancellation/resource-limit exits. Use sparse files or synthetic bounded readers where appropriate; test streaming memory behavior without requiring enormous committed fixtures. ZIP64 metadata support does not imply an unbounded preview: the current preview reads only complete small Stored/Deflate entries and verifies CRC32. Streaming extraction has separate output/read/time budgets; its default per-file limit is 1 GiB even for ZIP64. Files added from disk are written as classic records: the plan skips a file above the save's per-entry verification limit (1 GiB by default, never above `MAX_CLASSIC_FILE_BYTES`), the writer reads each file with a length bound one byte past its planned size, and every output offset is checked against the classic 4 GiB limit as it is written. ZIP64 writing is #93. Broader providers remain future work.
+Provider acceptance tests must include files/ranges beyond 4 GiB, boundary arithmetic near `u64::MAX`, malformed declared lengths, truncated sources, and cancellation/resource-limit exits. Use sparse files or synthetic bounded readers where appropriate; test streaming memory behavior without requiring enormous committed fixtures. ZIP64 metadata support does not imply an unbounded preview: the current preview reads only complete small Stored/Deflate entries and verifies CRC32. Streaming extraction has separate output/read/time budgets; its default per-file limit is 1 GiB even for ZIP64. When adding files from disk, the plan and save enforce the configured entry and byte limits. The writer reads each file with a length bound one byte past its planned size and checks cancellation and the deadline between reads. New local headers reserve ZIP64 sizes only when the staged file's uncompressed size requires them. The rewrite retains verified local headers and descriptors, recalculates central ZIP64 sizes and offsets as needed, and verifies the entire staged archive under the remaining read and time budgets before publishing. The creation and rewrite writers publish through the same staging transaction. Broader providers remain future work.
 
 ## Extraction placement and partial outcomes
 

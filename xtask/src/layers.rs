@@ -26,8 +26,9 @@ struct Graph {
     members: BTreeSet<String>,
 }
 
-fn layer(name: &str) -> Option<u8> {
+fn layer(name: &str) -> Option<i8> {
     match name {
+        "arcforge-platform-fs" => Some(-1),
         "arcforge-core" => Some(0),
         "arcforge-ui-egui"
         | "arcforge-platform-macos"

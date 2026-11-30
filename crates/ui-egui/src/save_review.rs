@@ -1,0 +1,563 @@
+//! A native review for the private stage owned by the active Save job.
+
+use std::fmt::Write as _;
+use std::sync::Arc;
+use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::mpsc::{self, RecvTimeoutError, SyncSender};
+use std::task::{Context as TaskContext, Poll, Waker};
+use std::time::{Duration, Instant};
+
+use arcforge_core::archive::{
+    ArchiveError, CancellationToken, Publication, RewriteAttribute, RewriteAttributeAction,
+    RewriteDownloadMark, RewriteEntryMetadata, RewriteMetadataPreview, RewriteReviewDecision,
+    ZipReplacementPermissions,
+};
+use raw_window_handle::{HasDisplayHandle, HasWindowHandle};
+
+use super::jobs::{JobProgress, Ticket};
+use super::lifecycle::{
+    AlertAction, AlertKind, AlertParent, Dismiss, NativeAlert, NativeAlertAnswer, NativeAlertFuture,
+};
+use super::{Appearance, ArchiveWorkspace, PickerRepaint, bounded_display, native_path};
+
+type Answer = Result<(), ArchiveError>;
+
+pub(super) const REVIEW_TIME_LIMIT: &str = "time to review the ZIP save";
+
+pub(super) struct Request {
+    report: RewriteMetadataPreview,
+    answer: SyncSender<Answer>,
+    close_requested: Arc<AtomicBool>,
+}
+
+/// Keep the exclusive worker ticket and its verified stage until a decision.
+/// The wait owns no workspace state and never blocks the UI thread.
+pub(super) fn request(
+    report: &RewriteMetadataPreview,
+    cancel: &CancellationToken,
+    deadline: Instant,
+    progress: &mut dyn FnMut(JobProgress),
+) -> Result<RewriteReviewDecision, ArchiveError> {
+    if !report.needs_confirmation() {
+        return Ok(RewriteReviewDecision::Proceed);
+    }
+    super::jobs::check_cancel(cancel)?;
+    let (answer, incoming) = mpsc::sync_channel(1);
+    let close_requested = Arc::<AtomicBool>::default();
+    progress(JobProgress::SaveReview(Box::new(Request {
+        report: report.clone(),
+        answer,
+        close_requested: close_requested.clone(),
+    })));
+    let result = wait_for_answer(&incoming, cancel, deadline);
+    close_requested.store(true, Ordering::Release);
+    result.map(|()| RewriteReviewDecision::Approved)
+}
+
+fn wait_for_answer(
+    incoming: &mpsc::Receiver<Answer>,
+    cancel: &CancellationToken,
+    deadline: Instant,
+) -> Answer {
+    loop {
+        super::jobs::check_cancel(cancel)?;
+        let remaining = deadline.saturating_duration_since(Instant::now());
+        if remaining.is_zero() {
+            return Err(ArchiveError::LimitExceeded(REVIEW_TIME_LIMIT.into()));
+        }
+        match incoming.recv_timeout(remaining.min(Duration::from_millis(100))) {
+            Ok(decision) => {
+                super::jobs::check_cancel(cancel)?;
+                if Instant::now() >= deadline {
+                    return Err(ArchiveError::LimitExceeded(REVIEW_TIME_LIMIT.into()));
+                }
+                return decision;
+            }
+            Err(RecvTimeoutError::Disconnected) => return Err(ArchiveError::Cancelled),
+            Err(RecvTimeoutError::Timeout) => {}
+        }
+    }
+}
+
+pub(super) struct Review {
+    ticket: Ticket,
+    report: RewriteMetadataPreview,
+    answer: Option<SyncSender<Answer>>,
+    close_requested: Arc<AtomicBool>,
+    page: usize,
+    alert: Option<(NativeAlertFuture, Waker)>,
+}
+
+impl Drop for Review {
+    fn drop(&mut self) {
+        self.close_requested.store(true, Ordering::Release);
+    }
+}
+
+impl Review {
+    fn pages(&self, scroll: bool) -> usize {
+        let path = self.report.destination_path();
+        let path_rows = windows_destination(&native_path::display(path))
+            .map_or(0, |destination| destination.path_rows.len());
+        self.pages_with_path_rows(scroll, path_rows)
+    }
+
+    fn pages_with_path_rows(&self, scroll: bool, path_rows: usize) -> usize {
+        let file = &self.report.file_metadata;
+        let count = self.report.entries.len()
+            + file.attributes.as_ref().map_or(0, Vec::len)
+            + file.stage_warnings.len()
+            + path_rows;
+        count.div_ceil(page_size(scroll)).max(1)
+    }
+
+    fn native_alert(&self, appearance: Appearance, scroll: bool) -> NativeAlert {
+        let report = &self.report;
+        let (question, action) = match report.publication {
+            Publication::NewFile => ("Save this ZIP copy?", "Save Copy"),
+            Publication::ReplaceSource => ("Save these archive changes?", "Save"),
+            Publication::ReplaceExisting => ("Replace this file?", "Replace File"),
+        };
+        let path = report.destination_path();
+        let target = native_path::display(path);
+        let windows_target = windows_destination(&target);
+        let path_rows = windows_target
+            .as_ref()
+            .map_or(&[][..], |target| target.path_rows.as_slice());
+        let long_target = windows_target.as_ref().map_or_else(
+            || native_path::bounded_label(&target) != target,
+            |_| !path_rows.is_empty(),
+        );
+        let mut detail = if long_target {
+            let name = path.file_name().map_or(path, std::path::Path::new);
+            let name = native_path::display(name);
+            let name = if cfg!(windows) {
+                wrap_task_dialog_path(&name)
+            } else {
+                name
+            };
+            format!("Destination file\n{name}")
+        } else {
+            let path = windows_target
+                .as_ref()
+                .map_or(target.as_str(), |target| target.path.as_str());
+            format!("Destination\n{path}")
+        };
+        if report.publication == Publication::ReplaceExisting {
+            detail.push_str("\n\nThis save replaces the existing file at this location.");
+        }
+        let file = &report.file_metadata;
+        if let Some(mode) = &file.mode
+            && mode.original != mode.output
+        {
+            let _ = write!(
+                detail,
+                "\nArchive file permissions change from {:04o} to {:04o}.",
+                mode.original, mode.output
+            );
+        }
+        if let Some(comment) = &report.archive_comment {
+            let _ = write!(
+                detail,
+                "\nArchive comment changes from {} to {} bytes.",
+                comment.original_bytes, comment.output_bytes
+            );
+        }
+        if file.attributes.is_none() {
+            detail.push_str("\nArchive file attributes could not be fully inventoried.");
+        }
+        match file.download_mark {
+            RewriteDownloadMark::NotPresent => {}
+            RewriteDownloadMark::CarryFromSource => {
+                detail.push_str("\nDownload mark source · Opened archive");
+            }
+            RewriteDownloadMark::CarryFromReplacedFile => {
+                detail.push_str("\nDownload mark source · File being replaced");
+            }
+            RewriteDownloadMark::Unverified => {
+                detail.push_str("\nArcForge could not verify the download mark.");
+            }
+        }
+        let mut actions = vec![AlertAction {
+            label: action,
+            access_key: action.chars().next().unwrap_or('S'),
+        }];
+        let pages = self.pages_with_path_rows(scroll, path_rows.len());
+        if pages > 1 {
+            let _ = write!(detail, "\n\nPage {} of {pages}", self.page + 1);
+            actions.push(if self.page + 1 == pages {
+                AlertAction {
+                    label: "First Page",
+                    access_key: 'F',
+                }
+            } else {
+                AlertAction {
+                    label: "Next Page",
+                    access_key: 'N',
+                }
+            });
+        }
+        let size = page_size(scroll);
+        let rows = path_rows
+            .iter()
+            .map(|row| Row::Destination(row))
+            .chain(
+                file.stage_warnings
+                    .iter()
+                    .map(|warning| Row::Warning(warning)),
+            )
+            .chain(report.entries.iter().map(Row::Entry))
+            .chain(file.attributes.iter().flatten().map(Row::Attribute))
+            .skip(self.page * size)
+            .take(size)
+            .map(Row::text)
+            .collect::<Vec<_>>()
+            .join("\n\n");
+        let details = if scroll {
+            if long_target && self.page == 0 {
+                Some(format!("Full destination path\n{target}\n\n{rows}"))
+            } else {
+                (!rows.is_empty()).then_some(rows)
+            }
+        } else {
+            if long_target && windows_target.is_none() {
+                let _ = write!(detail, "\n\nFull destination path\n{target}");
+            }
+            if !rows.is_empty() {
+                let _ = write!(detail, "\n\n{rows}");
+            }
+            None
+        };
+        NativeAlert {
+            question: question.into(),
+            detail,
+            details,
+            actions,
+            loses_data: true,
+            destructive: Some(0),
+            kind: AlertKind::Warning,
+            dismiss: Dismiss::Cancel,
+            appearance,
+            close_requested: Some(self.close_requested.clone()),
+        }
+    }
+}
+
+struct WindowsDestination {
+    path: String,
+    path_rows: Vec<String>,
+}
+
+fn windows_destination(value: &str) -> Option<WindowsDestination> {
+    cfg!(windows).then(|| task_dialog_destination(value))
+}
+
+fn task_dialog_destination(value: &str) -> WindowsDestination {
+    let path = wrap_task_dialog_path(value);
+    let lines: Vec<_> = path.lines().collect();
+    let path_rows = if lines.len() <= 6 {
+        Vec::new()
+    } else {
+        let chunks = lines.chunks(3);
+        let total = chunks.len();
+        chunks
+            .enumerate()
+            .map(|(index, lines)| {
+                format!(
+                    "Full destination path · Part {} of {total}\n{}",
+                    index + 1,
+                    lines.join("\n")
+                )
+            })
+            .collect()
+    };
+    WindowsDestination { path, path_rows }
+}
+
+fn path_columns(grapheme: &str) -> usize {
+    if grapheme.is_ascii() {
+        grapheme.len()
+    } else {
+        2
+    }
+}
+
+/// TaskDialog can ellipsize one long path run. Prefer breaks after native
+/// separators, and split a long component only across grapheme boundaries.
+fn wrap_task_dialog_path(value: &str) -> String {
+    use unicode_segmentation::UnicodeSegmentation as _;
+
+    const LINE_COLUMNS: usize = 32;
+    let mut display = String::with_capacity(value.len());
+    let mut columns = 0;
+    for component in value.split_inclusive(['/', '\\']) {
+        let component_columns = component.graphemes(true).map(path_columns).sum::<usize>();
+        if columns != 0 && columns + component_columns > LINE_COLUMNS {
+            display.push('\n');
+            columns = 0;
+        }
+        for grapheme in component.graphemes(true) {
+            let width = path_columns(grapheme);
+            if columns + width > LINE_COLUMNS {
+                display.push('\n');
+                columns = 0;
+            }
+            display.push_str(grapheme);
+            columns += width;
+        }
+    }
+    display
+}
+
+fn page_size(scroll: bool) -> usize {
+    if scroll { 64 } else { 4 }
+}
+
+enum Row<'a> {
+    Destination(&'a str),
+    Warning(&'a str),
+    Entry(&'a RewriteEntryMetadata),
+    Attribute(&'a RewriteAttribute),
+}
+
+impl Row<'_> {
+    fn text(self) -> String {
+        match self {
+            Self::Destination(path) => path.to_owned(),
+            Self::Warning(warning) => bounded_display(warning),
+            Self::Entry(entry) => {
+                let action = if entry.copy { "Copy" } else { "Entry" };
+                let mut row = format!("{action} · {}", bounded_display(&entry.output_path));
+                if let Some(replacement) = &entry.replacement {
+                    let _ = write!(
+                        row,
+                        "\nDisk modification time · {}",
+                        replacement.input.modification_time
+                    );
+                    match replacement.output.permissions {
+                        ZipReplacementPermissions::UnixMode { mode } => {
+                            let _ = write!(row, "\nStored ZIP mode {mode:04o}");
+                        }
+                        ZipReplacementPermissions::ReadOnlyFlag { read_only } => {
+                            row.push_str(if read_only {
+                                "\nSets the read-only flag"
+                            } else {
+                                "\nClears the read-only flag"
+                            });
+                        }
+                    }
+                }
+                for (header, fields) in [("Local", &entry.local), ("Central", &entry.central)] {
+                    if fields.utf8 == Some(true) {
+                        let _ = write!(row, "\n{header} header uses UTF-8");
+                    }
+                    let mut counts = std::collections::BTreeMap::<_, usize>::new();
+                    for id in &fields.removed_extra_fields {
+                        *counts.entry(id).or_default() += 1;
+                    }
+                    if !counts.is_empty() {
+                        let _ = write!(row, "\n{header} header drops fields");
+                        for (id, count) in counts {
+                            let _ = write!(row, " {id:#06x}");
+                            if count > 1 {
+                                let _ = write!(row, " (×{count})");
+                            }
+                        }
+                    }
+                }
+                if let Some(comment) = &entry.comment {
+                    let _ = write!(
+                        row,
+                        "\nEntry comment changes from {} to {} bytes",
+                        comment.original_bytes, comment.output_bytes
+                    );
+                }
+                row
+            }
+            Self::Attribute(attribute) => {
+                let name = attribute.raw_name_hex.as_ref().map_or_else(
+                    || bounded_display(&attribute.name),
+                    |bytes| format!("0x{}", bounded_display(bytes)),
+                );
+                let action = match attribute.action {
+                    RewriteAttributeAction::LeaveOnSource => "stays on the source",
+                    RewriteAttributeAction::PreserveIfSupported => "carried where supported",
+                    RewriteAttributeAction::SystemManaged => "system managed",
+                };
+                format!("Archive file attribute · {name} · {action}")
+            }
+        }
+    }
+}
+
+impl ArchiveWorkspace {
+    #[cfg(feature = "native-capture")]
+    pub(super) fn capture_save_review_alert(&self) -> Option<NativeAlert> {
+        let review = self.save_review.as_ref()?;
+        review.alert.as_ref()?;
+        Some(review.native_alert(self.appearance, self.native_input_review.is_some()))
+    }
+
+    pub(super) fn receive_save_review(&mut self, ticket: Ticket, request: Request) {
+        if self.current != Some(ticket)
+            || self.saving != Some(false)
+            || self.save_review.is_some()
+            || request.close_requested.load(Ordering::Acquire)
+        {
+            return;
+        }
+        self.save_review = Some(Review {
+            ticket,
+            report: request.report,
+            answer: Some(request.answer),
+            close_requested: request.close_requested,
+            page: 0,
+            alert: None,
+        });
+        self.status = "Review the ZIP metadata before saving.".into();
+    }
+
+    /// Revoke approval and wait for the platform to acknowledge dismissal.
+    pub(super) fn finish_save_review(&mut self) {
+        if let Some(review) = &mut self.save_review {
+            review.answer = None;
+            review.close_requested.store(true, Ordering::Release);
+            if review.alert.is_none() {
+                self.save_review = None;
+            }
+        }
+    }
+
+    pub(super) fn service_save_review<W: HasWindowHandle + HasDisplayHandle + ?Sized>(
+        &mut self,
+        parent: &W,
+        context: &egui::Context,
+    ) {
+        let Some(review) = &mut self.save_review else {
+            return;
+        };
+        let scroll = self.native_input_review.is_some();
+        if review.alert.is_none() {
+            if review.close_requested.load(Ordering::Acquire) {
+                self.save_review = None;
+                return;
+            }
+            let presenter = if scroll {
+                &mut self.native_input_review
+            } else {
+                &mut self.native_alerts
+            };
+            let alert = review.native_alert(self.appearance, scroll);
+            let Some(present) = presenter.as_mut() else {
+                self.answer_save_review(
+                    NativeAlertAnswer::Unavailable("a native save review is unavailable".into()),
+                    context,
+                );
+                return;
+            };
+            let future = present(alert, AlertParent::of(parent));
+            review.alert = Some((
+                future,
+                Waker::from(Arc::new(PickerRepaint(context.clone()))),
+            ));
+        }
+        let (future, waker) = review.alert.as_mut().expect("review is presented");
+        if let Poll::Ready(answer) = future.as_mut().poll(&mut TaskContext::from_waker(waker)) {
+            self.answer_save_review(answer, context);
+        }
+    }
+
+    pub(super) fn answer_save_review(
+        &mut self,
+        answer: NativeAlertAnswer,
+        context: &egui::Context,
+    ) {
+        let Some(mut review) = self.save_review.take() else {
+            return;
+        };
+        if self.current != Some(review.ticket)
+            || self.saving != Some(false)
+            || review.close_requested.load(Ordering::Acquire)
+        {
+            return;
+        }
+        let Some(respond) = review.answer.take() else {
+            return;
+        };
+        let pages = review.pages(self.native_input_review.is_some());
+        let decision = match answer {
+            NativeAlertAnswer::Action(0) => Ok(()),
+            NativeAlertAnswer::Action(1) if pages > 1 => {
+                review.page = (review.page + 1) % pages;
+                review.answer = Some(respond);
+                review.alert = None;
+                self.save_review = Some(review);
+                context.request_repaint();
+                return;
+            }
+            NativeAlertAnswer::Unavailable(reason) => Err(ArchiveError::Io(format!(
+                "Could not show the native save review: {reason}"
+            ))),
+            _ => Err(ArchiveError::Cancelled),
+        };
+        let approved = decision.is_ok();
+        if respond.try_send(decision).is_ok() && approved {
+            self.status = "Publishing the verified ZIP…".into();
+        }
+        context.request_repaint();
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn task_dialog_path_breaks_preserve_every_destination_character() {
+        use unicode_segmentation::UnicodeSegmentation as _;
+
+        let destination = r"C:\Work\project-folder-0123456789\docs\save-review-target.zip";
+        let lines = wrap_task_dialog_path(destination);
+        assert!(lines.contains("\nsave-review-target.zip"));
+        assert_eq!(lines.lines().collect::<String>(), destination);
+
+        let destination = format!(r"\\server\share\{}.zip", "文件🗃".repeat(25));
+        let lines = wrap_task_dialog_path(&destination);
+        assert_eq!(lines.lines().collect::<String>(), destination);
+        assert!(
+            lines
+                .lines()
+                .all(|line| line.graphemes(true).map(path_columns).sum::<usize>() <= 32)
+        );
+    }
+
+    #[test]
+    fn long_task_dialog_paths_use_numbered_rows_and_keep_graphemes_together() {
+        let component = format!("{}e\u{301}", "a".repeat(31));
+        let destination = format!(r"C:\{}", vec![component; 20].join("\\"));
+        let label = task_dialog_destination(&destination);
+        assert_eq!(label.path.lines().collect::<String>(), destination);
+        assert!(label.path.lines().all(|line| !line.starts_with('\u{301}')));
+        assert!(label.path_rows.len() > 4);
+        assert_eq!(
+            label
+                .path_rows
+                .iter()
+                .flat_map(|part| part.lines().skip(1))
+                .collect::<String>(),
+            destination
+        );
+        assert!(label.path_rows.iter().all(|part| part.lines().count() <= 4));
+    }
+
+    #[test]
+    fn a_ready_approval_cannot_win_after_the_review_deadline() {
+        let (send, incoming) = mpsc::sync_channel(1);
+        send.send(Ok(())).unwrap();
+        let result = wait_for_answer(&incoming, &CancellationToken::new(), Instant::now());
+        assert_eq!(
+            result,
+            Err(ArchiveError::LimitExceeded(REVIEW_TIME_LIMIT.into()))
+        );
+    }
+}

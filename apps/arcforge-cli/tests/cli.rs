@@ -26,7 +26,7 @@ fn doctor_reports_supported_archive_operations() {
     assert!(output.status.success());
     let report: serde_json::Value = serde_json::from_slice(&output.stdout).expect("valid JSON");
     assert_eq!(report["kind"], "doctor");
-    assert_eq!(report["data"]["providers"][0]["write"], false);
+    assert_eq!(report["data"]["providers"][0]["write"], true);
     assert_eq!(report["data"]["providers"][0]["encrypted_content"], false);
     assert_eq!(report["data"]["ready_for_archive_operations"], true);
     assert_eq!(report["data"]["archive_provider_count"], 1);
@@ -38,6 +38,7 @@ fn doctor_reports_supported_archive_operations() {
             "preview",
             "reinterpret_names",
             "convert_filenames",
+            "create",
             "extract",
             "delete",
             "rename",
@@ -60,7 +61,7 @@ fn doctor_reports_supported_archive_operations() {
 }
 
 #[test]
-fn doctor_distinguishes_zip_and_zip64_operations() {
+fn doctor_reports_single_disk_zip_and_zip64_operations() {
     let output = cli(&["doctor", "--json"]);
     assert!(output.status.success());
     let report: serde_json::Value = serde_json::from_slice(&output.stdout).expect("valid JSON");
@@ -69,45 +70,70 @@ fn doctor_distinguishes_zip_and_zip64_operations() {
         .expect("per-format capabilities");
     assert_eq!(variants[0]["id"], "zip");
     assert_eq!(variants[1]["id"], "zip64");
-    for operation in [
-        "list",
-        "info",
-        "preview",
-        "extract",
-        "reinterpret_names",
-        "test",
-        "hash",
-    ] {
-        assert!(variants.iter().all(|format| {
-            format["operations"]
-                .as_array()
-                .unwrap()
+    for variant in variants {
+        assert_eq!(variant["multi_disk"], false);
+        let policies = variant["metadata_policies"].as_array().unwrap();
+        assert_eq!(
+            policies
                 .iter()
-                .any(|value| value == operation)
-        }));
-    }
-    for operation in [
-        "delete",
-        "rename",
-        "new_folder",
-        "edit_comment",
-        "save_copy",
-        "convert_filenames",
-    ] {
-        assert!(
-            variants[0]["operations"]
-                .as_array()
-                .unwrap()
-                .iter()
-                .any(|value| value == operation)
+                .map(|policy| policy["operation"].as_str().unwrap())
+                .collect::<Vec<_>>(),
+            [
+                "create",
+                "update",
+                "rewrite",
+                "convert_filenames",
+                "extract",
+                "extract_with_metadata"
+            ]
         );
         assert!(
-            !variants[1]["operations"]
-                .as_array()
-                .unwrap()
+            policies
                 .iter()
-                .any(|value| value == operation)
+                .all(|policy| policy["platform"] == std::env::consts::OS)
         );
+        let restore = policies[5]["groups"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .flat_map(|group| group["rules"].as_array().unwrap())
+            .find(|rule| rule["field"] == "permissions")
+            .unwrap();
+        assert_eq!(
+            restore["action"],
+            if cfg!(unix) {
+                "transform"
+            } else {
+                "unsupported"
+            }
+        );
+        for operation in [
+            "list",
+            "info",
+            "preview",
+            "extract",
+            "create",
+            "reinterpret_names",
+            "test",
+            "hash",
+            "delete",
+            "rename",
+            "new_folder",
+            "edit_comment",
+            "add_files",
+            "copy_entries",
+            "save_copy",
+            "convert_filenames",
+            "replace_archive",
+        ] {
+            assert!(
+                variant["operations"]
+                    .as_array()
+                    .unwrap()
+                    .iter()
+                    .any(|value| value == operation)
+            );
+        }
     }
 }
 
@@ -127,7 +153,7 @@ fn discovery_reports_extraction_as_implemented() {
 
 #[test]
 fn planned_operation_fails_without_success_output() {
-    let output = cli(&["create", "does-not-exist.zip"]);
+    let output = cli(&["convert", "does-not-exist.zip"]);
     assert_eq!(output.status.code(), Some(3));
     assert!(output.stdout.is_empty());
     assert!(String::from_utf8_lossy(&output.stderr).contains("not implemented"));
@@ -135,15 +161,18 @@ fn planned_operation_fails_without_success_output() {
 
 #[test]
 fn planned_operation_returns_a_machine_error_when_requested() {
-    for command in ["create", "convert"] {
-        let output = cli(&[command, "does-not-exist.zip", "--json"]);
+    for arguments in [
+        ["convert", "does-not-exist.zip", "--json"],
+        ["convert", "--json", "does-not-exist.zip"],
+    ] {
+        let output = cli(&arguments);
         assert_eq!(output.status.code(), Some(3));
         assert!(output.stdout.is_empty());
         let error: serde_json::Value = serde_json::from_slice(&output.stderr).unwrap();
         assert_eq!(error["kind"], "error");
         assert_eq!(error["data"]["exit_code"], 3);
         assert_eq!(error["data"]["error"]["kind"], "not_implemented");
-        assert_eq!(error["data"]["error"]["command"], command);
+        assert_eq!(error["data"]["error"]["command"], "convert");
         assert!(
             error["data"]["error"]["message"]
                 .as_str()
@@ -152,7 +181,7 @@ fn planned_operation_returns_a_machine_error_when_requested() {
         );
     }
 
-    let literal = cli(&["create", "--", "--json"]);
+    let literal = cli(&["convert", "--", "--json"]);
     assert_eq!(literal.status.code(), Some(3));
     assert!(literal.stdout.is_empty());
     assert!(String::from_utf8_lossy(&literal.stderr).starts_with("arcforge-cli:"));
@@ -182,7 +211,7 @@ fn command_failure_survives_a_closed_stderr_reader() {
 
     for (args, expected_code) in [
         (vec!["unknown"], 2),
-        (vec!["create", "does-not-exist.zip"], 3),
+        (vec!["convert", "does-not-exist.zip"], 3),
     ] {
         // Give stderr a real OS stream whose consumer has already closed. The
         // child receives EPIPE when reporting its error, without a timing race.

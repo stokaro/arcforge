@@ -38,7 +38,7 @@ an isolated session D-Bus and the GTK XDG FileChooser portal. It requests Mesa
 software OpenGL and selects GTK through a temporary `portals.conf`; it does not
 replace services or settings in the host login session. CI installs `xvfb`,
 `xauth`, `dbus-x11`, `openbox`, `xdg-desktop-portal`, `xdg-desktop-portal-gtk`,
-`libglib2.0-bin`, `python3-xlib` and `python3-pil`. The session retains its service
+`libglib2.0-bin`, `python3-xlib`, `python3-pil` and `xdotool`. The session retains its service
 logs, portal configuration, observed FileChooser version and installed package
 versions under `linux-session/` in the evidence directory.
 
@@ -67,7 +67,7 @@ software OpenGL is recorded as part of the runtime evidence.
 
 Every completed capture contains these client scenes and the native listing
 Save dialog on all three OSes. The harness sets the light appearance whatever
-the runner's system uses; scenes 41 to 43 switch to dark, and each scene's
+the runner's system uses. Scenes 41–43 switch to dark, and each scene's
 metadata records the theme it was drawn in. A dark scene's client image, its
 native menu and, on macOS and Linux, its alert must have a mean luma below 100
 of 255, which a light capture cannot meet; the run records each value. The
@@ -90,6 +90,18 @@ macOS-specific.
 | `client/03-empty-window.png` | None | Closed document, cleared selection/preview, no pending picker, back in the light appearance |
 | `45-open-failure-alert-native-window.png` (all OSes) | None | From the empty window, opening `Download.zip`, which the harness cuts from the demo archive before its central directory, presents the native alert “Download.zip” is incomplete. with Scan for Entries first and the technical reason attached; the harness captures it and answers Cancel |
 | `46-test-damaged-alert-native-window.png` (all OSes) | None | Opening `Damaged.zip`, which the harness derives from the demo archive by inverting one byte in the middle of `Documents/Guide.txt`'s data, and choosing Test Archive presents the native alert “Damaged.zip” has a damaged entry. with Select Damaged Entries and OK; the readiness record names the entry in the details, the error kind (the icon the Windows task dialog shows) and OK as the last button, and the harness captures the alert and answers OK |
+| `client/47-before-add.png` | None | The original light archive outline before the review |
+| `48-add-review-native-window.png` (all OSes) | None | The native Add and Replace dialog shows the root scope and a synthetic Agenda.txt. The harness passes the file to the production drop handler, waits for the disk scan, and cancels the verified owned dialog. On macOS, `48-add-workspace-native-window.png` captures the visible parent window with the AppKit sheet open. |
+| `client/49-add-cancelled.png` | None | Cancel returns to the same outline and reports that staged changes are unchanged. All three readiness records show the same original rows, and the harness verifies the ZIP bytes throughout. |
+| `50-save-review-native-window.png` (all OSes) | None | Save As to an existing synthetic ZIP asks the native Replace File question after the worker verifies the candidate. The fixture caps the review wait at 18 seconds. The observer captures the owned dialog and lets it expire. |
+| `client/51-save-review-expired.png` | None | The dialog is gone and the rename remains staged. The driver verifies the source and target ZIP bytes and checks that the private stage was removed. Windows observes the exact native owner becoming enabled and verifies foreground restoration for a foreground dialog. When the same unrelated window retains foreground ownership, the runner records the archive recovery separately. |
+| `52-add-picker-native-window.png` (Windows and Linux) | None | ArcForge asks the owned Add Files picker. The observer verifies the native picker and selects the fixture Agenda.txt through the Windows File name field or the GTK location entry. |
+| `53-add-picked-review-native-window.png` (Windows and Linux) | None | The real disk-input worker presents the owned native review with Archive root, Agenda.txt, and Stage Changes. The observer invokes the verified Windows button or GTK mnemonic. |
+| `client/54-add-staged.png` (Windows and Linux) | None | The native answer stages Agenda.txt and enables Save. The source archive and disk input retain their original bytes. |
+| `55-new-archive-review-native-window.png` (all OSes) | None | The New Archive worker plans the synthetic Agenda.txt. The owned dialog shows its proposed entry and default ZIP settings. The observer chooses Compression Options. |
+| `56-new-archive-compression-native-window.png` and `57-new-archive-compatibility-native-window.png` (all OSes) | None | The native dialogs offer Store and Deflate, then Automatic and Classic ZIP. The observer selects Store and Automatic. |
+| `58-new-archive-destination-native-window.png` and `59-new-archive-error-native-window.png` (all OSes) | None | The review shows Store and ZIP64 when needed. After the observer chooses a destination, the capture supplies a fixture path that already exists. The ZIP worker refuses it, and the same review offers retry with the original document and staged edits intact. |
+| `client/60-new-archive-created.png` (all OSes) | None | The retry supplies a fresh path. ArcForge opens the verified Meeting Pack.zip with Agenda.txt and no unsaved changes. The driver checks the prior ZIP, input, and occupied name throughout. Python zipfile verifies the new ZIP and a CLI archive using the same options. |
 | `04-open-panel-native-window.png` (macOS) | None | Actual owned `NSOpenPanel`, active native picker and verified window identity |
 | `client/05-staged-delete.png` | None | Original document with a staged rename and image deletion |
 | `06-discard-prompt-native-window.png` (all OSes) | None | Close Archive with staged edits presents the native unsaved-changes alert. The harness captures the owned AppKit sheet, Windows TaskDialog or the GTK alert helper's dialog and answers Cancel; the next scene requires both edits to remain staged |
@@ -255,6 +267,11 @@ application for a native dialog. It still requires the requested window to be
 on-screen and owned by the launched application's PID. An identified sheet can
 be smaller than the minimum document window size, as with the compact Save As
 panel on macOS 15. The same ownership, opacity and stable-bounds checks apply.
+On macOS 26, a window-ID capture of the Add review sheet returned the
+entire parent. Scenes for the Add review ask `screencapture -R` for two
+visible regions with verified window IDs and stable bounds. One region
+covers the review itself and the other covers its parent while the sheet
+is open. Review these display-region images for overlap as well as layout.
 Without an explicit ID,
 the ordinary workspace capture continues to require one unambiguous ordinary
 window. A native panel must be captured as an OS window; a client framebuffer
@@ -300,6 +317,18 @@ opens the menu once that frame ends. `xtask` then captures the menu window:
 Neither helper sends input. The application closes the menu itself: its shell
 polls for the scene's `.continue` file while the menu is open, then calls
 `cancelTracking` on macOS or `EndMenu` on Windows.
+
+### New Archive
+
+Scenes 55–60 supply a synthetic input at the file picker callback and two
+synthetic destination paths after the regular ZIP settings check. These scenes
+exercise the native review and settings actions and the ordinary ZIP worker.
+On Windows the observer invokes verified TaskDialog buttons by ID. On Linux
+it checks the GTK helper's exact heading, response and focus before sending
+each mnemonic on the isolated display. On macOS it completes the verified
+AppKit sheet with its native button response. The destination callback waits
+until the driver has acknowledged the preceding review. Scene 60 also captures
+the native application window on macOS.
 
 ### Windows and Linux native dialog observers
 

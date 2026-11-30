@@ -344,7 +344,7 @@ pub fn load_remembered_filename_policy(
             return Ok(None);
         }
         require_private_parent(path)?;
-        let target = DestinationParent::open(path, "filename preference file")?;
+        let target = DestinationParent::open_file(path, "filename preference file")?;
         let Some(bytes) = read_bounded(&target)? else {
             return Ok(None);
         };
@@ -425,7 +425,7 @@ pub fn load_filename_profile(
     cancel: &CancellationToken,
 ) -> Result<FilenamePolicy, FilenameProfileError> {
     check_cancel(cancel)?;
-    let target = DestinationParent::open(path, "explicit filename profile file")?;
+    let target = DestinationParent::open_file(path, "explicit filename profile file")?;
     let bytes = read_bounded(&target)?
         .ok_or_else(|| FilenameProfileError::Invalid("profile file does not exist".into()))?;
     let profile: FilenameProfile = serde_json::from_slice(&bytes)
@@ -443,7 +443,8 @@ pub fn write_filename_profile(
     check_cancel(cancel)?;
     profile.decode_policy()?;
     let bytes = encode(profile)?;
-    let target = DestinationParent::open(path, "new filename profile under an existing parent")?;
+    let target =
+        DestinationParent::open_file(path, "new filename profile under an existing parent")?;
     atomic_write(&target, &bytes, None, false, cancel, || {})
 }
 
@@ -467,7 +468,7 @@ fn update_store(
     }
     builder.create(parent)?;
     require_private_parent(path)?;
-    let target = DestinationParent::open(path, "filename preference file")?;
+    let target = DestinationParent::open_file(path, "filename preference file")?;
     let _lock = lock_store(&target)?;
     let original = read_bounded(&target)?;
     let mut store = original
@@ -500,7 +501,17 @@ fn require_private_parent(path: &Path) -> Result<(), FilenameProfileError> {
     Ok(())
 }
 
-fn lock_store(target: &DestinationParent) -> Result<File, FilenameProfileError> {
+struct StoreLock(File);
+
+impl Drop for StoreLock {
+    fn drop(&mut self) {
+        // A child may briefly inherit the open file description during a
+        // concurrent spawn. Release the lock at the end of this operation.
+        let _ = self.0.unlock();
+    }
+}
+
+fn lock_store(target: &DestinationParent) -> Result<StoreLock, FilenameProfileError> {
     let mut name = target.leaf.clone();
     name.push(".lock");
     let mut options = private_options();
@@ -512,7 +523,7 @@ fn lock_store(target: &DestinationParent) -> Result<File, FilenameProfileError> 
         ));
     }
     match file.try_lock() {
-        Ok(()) => Ok(file),
+        Ok(()) => Ok(StoreLock(file)),
         Err(TryLockError::WouldBlock) => Err(FilenameProfileError::Busy),
         Err(TryLockError::Error(error)) => Err(error.into()),
     }

@@ -2,13 +2,17 @@
 
 use std::cell::{Cell, OnceCell, RefCell};
 use std::collections::VecDeque;
+use std::sync::Arc;
+use std::sync::atomic::{AtomicBool, Ordering};
 
+use block2::RcBlock;
 use objc2::rc::Retained;
 use objc2::runtime::{AnyObject, ProtocolObject, Sel};
 use objc2::{DefinedClass, MainThreadOnly, define_class, msg_send, sel};
 use objc2_app_kit::{
-    NSApplication, NSControlStateValueOn, NSEventModifierFlags, NSImage, NSMenu, NSMenuItem,
-    NSMenuToolbarItem, NSSearchField, NSSearchToolbarItem, NSToolbar, NSToolbarDelegate,
+    NSAlert, NSAlertStyle, NSApplication, NSControlStateValueOn, NSEventModifierFlags, NSFont,
+    NSImage, NSMenu, NSMenuItem, NSMenuToolbarItem, NSModalResponseCancel, NSScrollView,
+    NSSearchField, NSSearchToolbarItem, NSTextView, NSToolbar, NSToolbarDelegate,
     NSToolbarDisplayMode, NSToolbarFlexibleSpaceItemIdentifier, NSToolbarItem, NSToolbarItemGroup,
     NSToolbarItemGroupControlRepresentation, NSToolbarItemIdentifier, NSToolbarSpaceItemIdentifier,
     NSView, NSWindow, NSWindowTitleVisibility, NSWindowToolbarStyle,
@@ -16,14 +20,174 @@ use objc2_app_kit::{
 #[cfg(feature = "native-capture")]
 use objc2_app_kit::{NSOpenPanel, NSSavePanel};
 use objc2_foundation::{
-    MainThreadMarker, NSArray, NSObject, NSObjectProtocol, NSPoint, NSRunLoop,
-    NSRunLoopCommonModes, NSString, NSTimer,
+    MainThreadMarker, NSArray, NSObject, NSObjectProtocol, NSPoint, NSRect, NSRunLoop,
+    NSRunLoopCommonModes, NSSize, NSString, NSTimer,
 };
 use raw_window_handle::{HasWindowHandle, RawWindowHandle};
 
 #[cfg(feature = "native-capture")]
 use crate::{AlertSheetInfo, FilePanelInfo};
-use crate::{Appearance, AttachError, Command, HelpItem, MenuItem, MoveItem, State};
+use crate::{Appearance, AttachError, Command, HelpItem, InputReview, MenuItem, MoveItem, State};
+
+/// Present a native sheet with a read-only, scrollable list. Buttons are
+/// installed in AppKit order and mapped back to the caller's action index.
+pub fn review_inputs(
+    parent: RawWindowHandle,
+    review: InputReview<'_>,
+    answer: impl FnOnce(Option<usize>) + 'static,
+) -> Result<(), String> {
+    let mtm = MainThreadMarker::new().ok_or("input review requires the main thread")?;
+    if review
+        .close_requested
+        .as_ref()
+        .is_some_and(|closed| closed.load(Ordering::Acquire))
+    {
+        answer(None);
+        return Ok(());
+    }
+    let RawWindowHandle::AppKit(handle) = parent else {
+        return Err("input review requires an AppKit window".into());
+    };
+    let window = NSApplication::sharedApplication(mtm)
+        .windows()
+        .into_iter()
+        .find(|window| {
+            window.contentView().is_some_and(|view| {
+                Retained::as_ptr(&view).cast::<std::ffi::c_void>()
+                    == handle.ns_view.as_ptr().cast_const()
+            })
+        })
+        .ok_or("could not find the archive window")?;
+    let alert = NSAlert::new(mtm);
+    alert.setMessageText(&NSString::from_str(review.heading));
+    alert.setInformativeText(&NSString::from_str(review.summary));
+    alert.setAlertStyle(if review.warning {
+        NSAlertStyle::Warning
+    } else {
+        NSAlertStyle::Informational
+    });
+
+    if !review.entries.is_empty() {
+        let width = 460.0;
+        let height = (review.entries.lines().count() as f64 * 21.0 + 14.0).clamp(64.0, 250.0);
+        let frame = NSRect::new(NSPoint::new(0.0, 0.0), NSSize::new(width, height));
+        let scroll = NSScrollView::initWithFrame(NSScrollView::alloc(mtm), frame);
+        scroll.setHasVerticalScroller(true);
+        scroll.setAutohidesScrollers(true);
+        let text = NSTextView::initWithFrame(NSTextView::alloc(mtm), frame);
+        text.setEditable(false);
+        text.setSelectable(true);
+        text.setVerticallyResizable(true);
+        text.setHorizontallyResizable(false);
+        text.setMaxSize(NSSize::new(width, 1_000_000.0));
+        text.setTextContainerInset(NSSize::new(5.0, 5.0));
+        text.setFont(Some(&NSFont::systemFontOfSize(13.0)));
+        text.setString(&NSString::from_str(review.entries));
+        scroll.setDocumentView(Some(&text));
+        alert.setAccessoryView(Some(&scroll));
+    }
+
+    let mut order = Vec::new();
+    let default_action = review.actions.first().filter(|_| !review.cancel_is_default);
+    if let Some(first) = default_action {
+        alert.addButtonWithTitle(&NSString::from_str(first));
+        order.push(Some(0));
+    }
+    alert.addButtonWithTitle(&NSString::from_str(review.dismiss));
+    order.push(None);
+    for (index, title) in review
+        .actions
+        .iter()
+        .enumerate()
+        .skip(usize::from(default_action.is_some()))
+    {
+        alert.addButtonWithTitle(&NSString::from_str(title));
+        order.push(Some(index));
+    }
+    let answer = RefCell::new(Some(answer));
+    let held = alert.clone();
+    let dismissal = review
+        .close_requested
+        .map(|requested| sheet_dismissal_timer(mtm, window.clone(), alert.window(), requested));
+    let stop = dismissal.clone();
+    let handler = RcBlock::new(move |response: isize| {
+        // AppKit retains the block until it ends the sheet. Keep the alert
+        // and its accessory controls alive through the response.
+        let _held = &held;
+        if let Some(timer) = &stop {
+            timer.invalidate();
+        }
+        let index = response
+            .checked_sub(1000)
+            .and_then(|index| usize::try_from(index).ok())
+            .and_then(|index| order.get(index).copied().flatten());
+        if let Some(answer) = answer.borrow_mut().take() {
+            answer(index);
+        }
+    });
+    alert.beginSheetModalForWindow_completionHandler(&window, Some(&handler));
+    if let Some(timer) = dismissal {
+        // SAFETY: Scheduled only on the AppKit main thread in the common modes.
+        unsafe { NSRunLoop::currentRunLoop().addTimer_forMode(&timer, NSRunLoopCommonModes) };
+    }
+    Ok(())
+}
+
+struct SheetDismissal {
+    parent: Retained<NSWindow>,
+    sheet: Retained<NSWindow>,
+    requested: Arc<AtomicBool>,
+}
+
+define_class!(
+    // SAFETY: NSObject has no subclass invariants. State stays on the main thread.
+    #[unsafe(super = NSObject)]
+    #[thread_kind = MainThreadOnly]
+    #[ivars = SheetDismissal]
+    struct SheetDismissalTarget;
+
+    impl SheetDismissalTarget {
+        // SAFETY: NSTimer sends this selector with itself as the sole argument.
+        #[unsafe(method(pollSheetDismissal:))]
+        fn poll_sheet_dismissal(&self, timer: &NSTimer) {
+            let state = self.ivars();
+            if state.requested.load(Ordering::Acquire)
+                && state.parent.sheets().into_iter().any(|sheet| std::ptr::eq(&*sheet, &*state.sheet))
+            {
+                let parent = state.parent.clone();
+                let sheet = state.sheet.clone();
+                timer.invalidate();
+                parent.endSheet_returnCode(&sheet, NSModalResponseCancel);
+            }
+        }
+    }
+);
+
+fn sheet_dismissal_timer(
+    mtm: MainThreadMarker,
+    parent: Retained<NSWindow>,
+    sheet: Retained<NSWindow>,
+    requested: Arc<AtomicBool>,
+) -> Retained<NSTimer> {
+    let allocated = SheetDismissalTarget::alloc(mtm).set_ivars(SheetDismissal {
+        parent,
+        sheet,
+        requested,
+    });
+    // SAFETY: NSObject's initializer takes no arguments and preserves the subclass.
+    let target: Retained<SheetDismissalTarget> = unsafe { msg_send![super(allocated), init] };
+    // SAFETY: The timer retains the target and calls its one-argument NSTimer
+    // selector above. This timer is scheduled on the main thread only.
+    unsafe {
+        NSTimer::timerWithTimeInterval_target_selector_userInfo_repeats(
+            0.05,
+            &target,
+            sel!(pollSheetDismissal:),
+            None,
+            true,
+        )
+    }
+}
 
 const SIDEBAR: &str = "org.stokaro.arcforge.sidebar";
 const ARCHIVE_GROUP: &str = "org.stokaro.arcforge.archive";
@@ -96,6 +260,16 @@ enum Action {
     TextOnly,
     CustomizeToolbar,
     ToggleToolbar,
+    AddFiles,
+    AddFolder,
+    UpdateFiles,
+    UpdateFolder,
+    FreshenFiles,
+    FreshenFolder,
+    SynchronizeFolder,
+    NewArchive,
+    PortableCleanup,
+    ZipWriteLimits,
 }
 
 impl Action {
@@ -161,6 +335,16 @@ impl Action {
             57 => Self::TextOnly,
             58 => Self::CustomizeToolbar,
             59 => Self::ToggleToolbar,
+            60 => Self::AddFiles,
+            61 => Self::AddFolder,
+            62 => Self::UpdateFiles,
+            63 => Self::UpdateFolder,
+            64 => Self::FreshenFiles,
+            65 => Self::FreshenFolder,
+            66 => Self::SynchronizeFolder,
+            67 => Self::NewArchive,
+            68 => Self::PortableCleanup,
+            69 => Self::ZipWriteLimits,
             _ => return None,
         })
     }
@@ -168,7 +352,8 @@ impl Action {
     fn enabled(self, state: &State) -> bool {
         match self {
             Self::Unavailable => false,
-            Self::Open | Self::OpenByPath | Self::Settings => state.can_open,
+            Self::NewArchive | Self::Open | Self::OpenByPath | Self::Settings => state.can_open,
+            Self::ZipWriteLimits => state.can_choose_write_limits,
             Self::Close => state.can_close,
             Self::ExtractAll => state.can_extract_all,
             Self::ExtractSelected => state.can_extract_selected,
@@ -176,6 +361,13 @@ impl Action {
             Self::Delete => state.can_delete,
             Self::Rename => state.can_rename,
             Self::NewFolder => state.can_new_folder,
+            Self::AddFiles
+            | Self::AddFolder
+            | Self::UpdateFiles
+            | Self::UpdateFolder
+            | Self::FreshenFiles
+            | Self::FreshenFolder
+            | Self::SynchronizeFolder => state.can_add,
             Self::StagedChanges => state.can_show_changes,
             Self::Undo => state.can_undo,
             Self::Redo => state.can_redo,
@@ -184,6 +376,7 @@ impl Action {
             Self::SaveAs => state.can_save_as,
             Self::Reopen => state.can_reopen,
             Self::FilenameEncoding => state.can_filename_encoding,
+            Self::PortableCleanup => state.can_cleanup,
             Self::ConvertFilenamesToUtf8 => state.can_convert_filenames,
             Self::ExportArchiveCsv
             | Self::ExportViewCsv
@@ -233,13 +426,23 @@ impl Action {
 
     fn command(self) -> Option<Command> {
         Some(match self {
+            Self::NewArchive => Command::NewArchive,
+            Self::PortableCleanup => Command::PortableCleanup,
             Self::Open => Command::OpenArchive,
             Self::OpenByPath => Command::OpenByPath,
             Self::Settings => Command::OpenSettings,
+            Self::ZipWriteLimits => Command::ZipWriteLimits,
             Self::Close => Command::CloseArchive,
             Self::Delete => Command::DeleteSelected,
             Self::Rename => Command::RenameSelected,
             Self::NewFolder => Command::NewFolder,
+            Self::AddFiles => Command::AddFiles,
+            Self::AddFolder => Command::AddFolder,
+            Self::UpdateFiles => Command::UpdateFiles,
+            Self::UpdateFolder => Command::UpdateFolder,
+            Self::FreshenFiles => Command::FreshenFiles,
+            Self::FreshenFolder => Command::FreshenFolder,
+            Self::SynchronizeFolder => Command::SynchronizeFolder,
             Self::StagedChanges => Command::ToggleStagedChanges,
             Self::Undo => Command::Undo,
             Self::Redo => Command::Redo,
@@ -580,7 +783,7 @@ impl ShellTarget {
                 EDIT_GROUP,
                 "Files",
                 &[
-                    self.button("add", "Add", "archivebox", Action::Unavailable),
+                    self.button("add", "Add", "archivebox", Action::AddFiles),
                     self.button("view", "View", "doc.text.magnifyingglass", Action::Preview),
                     self.button("delete", "Delete", "trash", Action::Delete),
                     self.button(
@@ -907,6 +1110,7 @@ fn build_menus(target: &ShellTarget) -> (Retained<NSMenu>, Retained<NSMenu>, Ret
     add_submenu(&main, "ArcForge", &application, mtm);
 
     let file = new_menu(mtm, "File");
+    target.add_menu_item(&file, "New Archive…", "n", Action::NewArchive);
     target.add_menu_item(&file, "Open…", "o", Action::Open);
     target.add_menu_item(&file, "Open by Path…", "", Action::OpenByPath);
     target.add_menu_item(&file, "Close Archive", "w", Action::Close);
@@ -919,6 +1123,7 @@ fn build_menus(target: &ShellTarget) -> (Retained<NSMenu>, Retained<NSMenu>, Ret
     let save_as = target.add_menu_item(&file, "Save As…", "s", Action::SaveAs);
     save_as
         .setKeyEquivalentModifierMask(NSEventModifierFlags::Command | NSEventModifierFlags::Shift);
+    target.add_menu_item(&file, "ZIP Write Limits…", "", Action::ZipWriteLimits);
     // The document Rename… and Move To… of the macOS File menu, for the
     // archive file; Edit > Rename… renames entries.
     target.add_menu_item(&file, "Rename…", "", Action::RenameArchive);
@@ -928,6 +1133,25 @@ fn build_menus(target: &ShellTarget) -> (Retained<NSMenu>, Retained<NSMenu>, Ret
     let new_folder = target.add_menu_item(&file, "New Folder", "n", Action::NewFolder);
     new_folder
         .setKeyEquivalentModifierMask(NSEventModifierFlags::Command | NSEventModifierFlags::Shift);
+    target.add_menu_item(&file, "Add Files…", "d", Action::AddFiles);
+    target.add_menu_item(&file, "Add Folder…", "", Action::AddFolder);
+    let updating = new_menu(mtm, "Update from Disk");
+    for (label, action) in [
+        ("Update Files…", Action::UpdateFiles),
+        ("Update Folder…", Action::UpdateFolder),
+        ("Freshen Files…", Action::FreshenFiles),
+        ("Freshen Folder…", Action::FreshenFolder),
+    ] {
+        target.add_menu_item(&updating, label, "", action);
+    }
+    updating.addItem(&NSMenuItem::separatorItem(mtm));
+    target.add_menu_item(
+        &updating,
+        "Synchronize Folder…",
+        "",
+        Action::SynchronizeFolder,
+    );
+    add_submenu(&file, "Update from Disk", &updating, mtm);
     let listing = new_menu(mtm, "Export Listing");
     for (title, csv, text) in [
         (
@@ -953,6 +1177,7 @@ fn build_menus(target: &ShellTarget) -> (Retained<NSMenu>, Retained<NSMenu>, Ret
     }
     add_submenu(&file, "Export Listing", &listing, mtm);
     target.add_menu_item(&file, "Test Archive", "", Action::Test);
+    target.add_menu_item(&file, "Portable Cleanup…", "", Action::PortableCleanup);
     file.addItem(&NSMenuItem::separatorItem(mtm));
     let encoding = target.add_menu_item(&file, "Filename Encoding…", "e", Action::FilenameEncoding);
     encoding

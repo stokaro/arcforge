@@ -114,6 +114,121 @@ fn actions(plan: &InputPlan) -> Vec<(String, String)> {
         .collect()
 }
 
+#[test]
+fn saving_zip_leaves_unavailable_disk_modification_times_unknown() {
+    let original =
+        TempArchive::new(&zip_fixture(&[timed(b"replace.txt", b"old", 1_700_000_000)], b"").bytes);
+    let source = original.open();
+    let disk = original.directory.join("disk");
+    let replacement = disk.join("replace.txt");
+    let folder = disk.join("Folder");
+    write_file(&replacement, b"replacement", None);
+    write_file(&folder.join("notes.txt"), b"notes", None);
+    let plan = plan(&source, &[replacement, folder], "", UpdateMode::AddReplace);
+    let mut removed = BTreeSet::new();
+    let mut files = StagedFiles::new();
+    let mut new_folders = NewFolders::new();
+    plan.stage(&mut removed, &mut files, &mut new_folders);
+    for input in files.added.values_mut().chain(files.replaced.values_mut()) {
+        input.modified = None;
+    }
+    new_folders.insert(Arc::from("Authored/"));
+    let destination = original.directory.join("saved.zip");
+    let saved = save_archive(
+        &source,
+        ArchiveEdits {
+            new_folders: &new_folders,
+            ..no_edits(&removed, &files)
+        },
+        SaveTarget::NewFile(&destination),
+        &StreamLimits::default(),
+        &CancellationToken::new(),
+    )
+    .unwrap();
+    for name in ["replace.txt", "Folder/", "Folder/notes.txt"] {
+        let entry = saved
+            .snapshot
+            .entries
+            .iter()
+            .find(|entry| entry.name.display == name)
+            .unwrap();
+        assert_eq!(entry.modified_time, ModifiedTime::default(), "{name}");
+    }
+    assert!(saved.snapshot.entries.iter().any(
+        |entry| entry.name.display == "Authored/" && entry.modified_time.dos_seconds.is_some()
+    ));
+    super::creation::assert_absent_dos_dates(
+        &destination,
+        &["replace.txt", "Folder/", "Folder/notes.txt"],
+    );
+    let mut zip = zip::ZipArchive::new(File::open(&destination).unwrap()).unwrap();
+    let mut data = Vec::new();
+    zip.by_name("replace.txt")
+        .unwrap()
+        .read_to_end(&mut data)
+        .unwrap();
+    assert_eq!(data, b"replacement");
+}
+
+#[test]
+fn saved_zip_uses_the_times_reviewed_for_added_and_replaced_files() {
+    use crate::archive::ZipInputTime;
+
+    let fixture = zip_fixture(&[timed(b"replace.txt", b"old", 1_700_000_000)], b"");
+    let original = TempArchive::new(&fixture.bytes);
+    let source = original.open();
+    let replacement = original.directory.join("disk/replace.txt");
+    let addition = original.directory.join("disk/early.txt");
+    write_file(&replacement, b"replacement", Some(7_258_118_400));
+    write_file(&addition, b"early", Some(1_000));
+    let plan = plan(
+        &source,
+        &[replacement, addition],
+        "",
+        UpdateMode::AddReplace,
+    );
+    let expected = [
+        (
+            "early.txt",
+            ZipInputTime::Utc {
+                utc_seconds: 1_000,
+                has_dos_date: false,
+            },
+            ModifiedTime {
+                utc_seconds: Some(1_000),
+                dos_seconds: None,
+            },
+        ),
+        (
+            "replace.txt",
+            ZipInputTime::UnsupportedRange,
+            ModifiedTime::default(),
+        ),
+    ];
+    let destination = original.directory.join("saved.zip");
+    let saved = save_plan(&source, &plan, &destination).unwrap();
+    for (name, previewed, written) in expected {
+        let item = plan.items.iter().find(|item| item.path == name).unwrap();
+        assert_eq!(
+            item.metadata().unwrap().modification_time,
+            previewed,
+            "{name}"
+        );
+        let entry = saved
+            .snapshot
+            .entries
+            .iter()
+            .find(|entry| entry.name.display == name)
+            .unwrap();
+        assert_eq!(entry.modified_time, written, "{name}");
+    }
+    super::creation::assert_absent_dos_dates(&destination, &["early.txt", "replace.txt"]);
+    let contents: BTreeMap<_, _> = independent_contents(&destination).into_iter().collect();
+    assert_eq!(contents["early.txt"], b"early");
+    assert_eq!(contents["replace.txt"], b"replacement");
+    assert_eq!(fs::read(source.path()).unwrap(), fixture.bytes);
+}
+
 fn pairs(expected: &[(&str, &str)]) -> Vec<(String, String)> {
     expected
         .iter()
@@ -171,6 +286,20 @@ fn added_files_and_folders_are_written_after_the_retained_entries() {
     write_file(&disk.join("reports/empty.txt"), b"", None);
     fs::create_dir_all(disk.join("reports/empty folder")).unwrap();
     write_file(&disk.join("readme.md"), b"readme", None);
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::PermissionsExt;
+        fs::set_permissions(
+            disk.join("reports/summary.txt"),
+            fs::Permissions::from_mode(0o640),
+        )
+        .unwrap();
+        fs::set_permissions(
+            disk.join("reports/empty folder"),
+            fs::Permissions::from_mode(0o750),
+        )
+        .unwrap();
+    }
 
     let plan = plan(
         &source,
@@ -191,6 +320,22 @@ fn added_files_and_folders_are_written_after_the_retained_entries() {
     );
     let destination = archive.directory.join("added.zip");
     let saved = save_plan(&source, &plan, &destination).unwrap();
+    let mut independent = zip::ZipArchive::new(File::open(&destination).unwrap()).unwrap();
+    for path in ["docs/reports/summary.txt", "docs/reports/empty folder/"] {
+        let mode = plan
+            .items
+            .iter()
+            .find(|item| item.path == path)
+            .unwrap()
+            .metadata()
+            .unwrap()
+            .disk_mode;
+        assert_eq!(
+            independent.by_name(path).unwrap().unix_mode().unwrap() & 0o7777,
+            mode
+        );
+    }
+
     assert_eq!(
         (
             saved.report.files_added,
@@ -288,6 +433,56 @@ fn a_replaced_entry_keeps_its_place_name_and_comment() {
             ("other.txt".to_owned(), b"other".to_vec()),
         ]
     );
+}
+
+#[test]
+fn save_refuses_a_permission_change_after_metadata_review() {
+    let cases: &[bool] = if cfg!(unix) { &[false, true] } else { &[false] };
+    for &directory in cases {
+        let fixture = zip_fixture(&[EntryFixture::stored(b"a.txt", b"a")], b"");
+        let archive = TempArchive::new(&fixture.bytes);
+        let source = archive.open();
+        let disk = archive.directory.join("reviewed");
+        if directory {
+            fs::create_dir(&disk).unwrap();
+        } else {
+            write_file(&disk, b"reviewed data", Some(1_700_000_000));
+        }
+        let plan = plan(
+            &source,
+            std::slice::from_ref(&disk),
+            "",
+            UpdateMode::AddReplace,
+        );
+        let mut removed = BTreeSet::new();
+        let mut files = StagedFiles::new();
+        let mut new_folders = NewFolders::new();
+        plan.stage(&mut removed, &mut files, &mut new_folders);
+
+        let permissions = fs::metadata(&disk).unwrap().permissions();
+        assert!(!permissions.readonly());
+        let mut changed = permissions.clone();
+        changed.set_readonly(true);
+        fs::set_permissions(&disk, changed).unwrap();
+        let result = save_archive(
+            &source,
+            ArchiveEdits {
+                new_folders: &new_folders,
+                ..no_edits(&removed, &files)
+            },
+            SaveTarget::ReplaceSource,
+            &StreamLimits::default(),
+            &CancellationToken::new(),
+        );
+        fs::set_permissions(&disk, permissions).unwrap();
+
+        let error = result.expect_err("the previewed permissions must remain valid");
+        assert!(
+            matches!(&error, ArchiveError::InputUnavailable { reason, .. } if reason.contains("permissions")),
+            "{error}"
+        );
+        assert_eq!(fs::read(&archive.path).unwrap(), fixture.bytes);
+    }
 }
 
 #[test]
@@ -798,6 +993,73 @@ fn a_file_above_the_save_limit_is_skipped_as_a_problem() {
 }
 
 #[test]
+fn replacement_plan_previews_loss_of_old_metadata_and_the_written_permissions() {
+    let mut entry = timed(b"note.txt", b"old", 1_600_000_000);
+    entry.local_extra = Some(utc_time(1_600_000_000));
+    // Info-ZIP New Unix field, with one-byte user and group IDs.
+    entry
+        .extra
+        .extend_from_slice(&[0x75, 0x78, 5, 0, 1, 1, 100, 1, 101]);
+    entry.comment = b"Retain this comment".to_vec();
+    let mut fixture = zip_fixture(&[entry], b"");
+    let central = fixture.central_headers[0];
+    fixture.bytes[central + 4..central + 6].copy_from_slice(&0x0014_u16.to_le_bytes());
+    fixture.bytes[central + 38..central + 42].copy_from_slice(&0x20_u32.to_le_bytes());
+    let archive = TempArchive::new(&fixture.bytes);
+    let source = archive.open();
+    let replacement = archive.directory.join("disk/note.txt");
+    write_file(&replacement, b"new payload", Some(1_700_000_000));
+    let mut permissions = fs::metadata(&replacement).unwrap().permissions();
+    permissions.set_readonly(true);
+    fs::set_permissions(&replacement, permissions).unwrap();
+    let plan = plan(
+        &source,
+        std::slice::from_ref(&replacement),
+        "",
+        UpdateMode::AddReplace,
+    );
+    let reviewed = plan.items[0].metadata_description().unwrap();
+    assert!(reviewed.contains("Sets the read-only flag"), "{reviewed}");
+    assert!(
+        reviewed.contains("local ZIP fields extended times (0x5455)"),
+        "{reviewed}"
+    );
+    assert!(reviewed.contains("Unix ownership (0x7875)"), "{reviewed}");
+    let plan_json = serde_json::to_value(&plan).unwrap();
+    assert_eq!(plan_json["items"][0]["action"], "replace");
+    assert_eq!(
+        plan_json["items"][0]["replacement_metadata"],
+        serde_json::json!({
+            "permissions": {"action": "read_only_flag", "read_only": true},
+            "discarded_local_extra_fields": [0x5455],
+            "discarded_central_extra_fields": [0x5455, 0x7875]
+        })
+    );
+
+    let destination = archive.directory.join("saved.zip");
+    let saved = save_plan(&source, &plan, &destination).unwrap();
+    let entry = saved.snapshot.entry(0).unwrap();
+    assert_eq!(entry.raw_local_extra_hex, "555405000100f15365");
+    assert_eq!(entry.raw_extra_hex, entry.raw_local_extra_hex);
+    assert_eq!(
+        entry.raw_comment_hex,
+        "52657461696e207468697320636f6d6d656e74"
+    );
+    let bytes = fs::read(&destination).unwrap();
+    let central = bytes
+        .windows(4)
+        .position(|sig| sig == b"PK\x01\x02")
+        .unwrap();
+    assert_eq!(bytes[central + 38..central + 42], 0x21_u32.to_le_bytes());
+    assert_eq!(independent_contents(&destination)[0].1, b"new payload");
+    assert_eq!(fs::read(source.path()).unwrap(), fixture.bytes);
+    let mut permissions = fs::metadata(&replacement).unwrap().permissions();
+    #[allow(clippy::permissions_set_readonly_false)]
+    permissions.set_readonly(false);
+    fs::set_permissions(replacement, permissions).unwrap();
+}
+
+#[test]
 fn a_replaced_entry_with_a_legacy_name_keeps_the_system_that_made_it() {
     // A name in a DOS code page, made on FAT, with the archive attribute.
     let mut fixture = zip_fixture(
@@ -820,10 +1082,9 @@ fn a_replaced_entry_with_a_legacy_name_keeps_the_system_that_made_it() {
     permissions.set_readonly(true);
     fs::set_permissions(&file, permissions).unwrap();
     let mut files = StagedFiles::new();
-    files.replaced.insert(
-        entry.id,
-        StagedInput::new(file.clone(), &fs::metadata(&file).unwrap()),
-    );
+    files
+        .replaced
+        .insert(entry.id, StagedInput::new_for_test(file.clone()));
     let destination = archive.directory.join("legacy.zip");
     save_archive(
         &source,
@@ -881,4 +1142,196 @@ fn a_new_destination_folder_is_not_planned_when_nothing_goes_into_it() {
             ("new/present.txt", "add")
         ])
     );
+}
+
+#[test]
+fn add_and_synchronize_apply_the_item_budget_to_directory_contents() {
+    let fixture = zip_fixture(&[EntryFixture::stored(b"existing.txt", b"old")], b"");
+    let archive = TempArchive::new(&fixture.bytes);
+    let source = archive.open();
+    let disk = archive.directory.join("disk");
+    write_file(&disk.join("left.txt"), b"left", None);
+    write_file(&disk.join("right.txt"), b"right", None);
+
+    for (mode, minimum_items) in [(UpdateMode::AddReplace, 3), (UpdateMode::Synchronize, 2)] {
+        let sources = [disk.clone()];
+        let request = InputRequest {
+            sources: &sources,
+            destination: "",
+            mode,
+        };
+        let plan = |max_items| {
+            plan_inputs(
+                &source,
+                no_edits(&BTreeSet::new(), &StagedFiles::new()),
+                &request,
+                &InputLimits {
+                    max_items,
+                    ..InputLimits::default()
+                },
+                &CancellationToken::new(),
+            )
+        };
+
+        assert!(matches!(
+            plan(minimum_items - 1),
+            Err(ArchiveError::LimitExceeded(_))
+        ));
+        assert_eq!(plan(minimum_items).unwrap().summary().added, minimum_items);
+    }
+}
+
+#[test]
+fn new_archive_input_plan_needs_no_archive_and_accepts_empty_inputs() {
+    let fixture = zip_fixture(&[EntryFixture::stored(b"fixture.txt", b"old")], b"");
+    let scratch = TempArchive::new(&fixture.bytes);
+    let inputs = scratch.directory.join("inputs");
+    let file = inputs.join("notes.txt");
+    write_file(&file, b"notes", None);
+    let empty = inputs.join("empty");
+    fs::create_dir(&empty).unwrap();
+    let limits = InputLimits::default();
+    let cancel = CancellationToken::new();
+
+    let plan = plan_new_archive_inputs(&[file, empty], &limits, &cancel).unwrap();
+    assert_eq!(
+        actions(plan.preview()),
+        pairs(&[("empty/", "add"), ("notes.txt", "add")])
+    );
+    assert_eq!(plan.preview().summary().bytes, 5);
+    assert!(
+        plan_new_archive_inputs(&[], &limits, &cancel)
+            .unwrap()
+            .preview()
+            .items
+            .is_empty()
+    );
+}
+
+#[test]
+fn new_archive_input_plan_exposes_ambiguous_output_names() {
+    let fixture = zip_fixture(&[EntryFixture::stored(b"fixture.txt", b"old")], b"");
+    let scratch = TempArchive::new(&fixture.bytes);
+    let left = scratch.directory.join("left/same.txt");
+    let right = scratch.directory.join("right/SAME.txt");
+    write_file(&left, b"left", None);
+    write_file(&right, b"right", None);
+    let plan = plan_new_archive_inputs(
+        &[left, right],
+        &InputLimits::default(),
+        &CancellationToken::new(),
+    )
+    .unwrap();
+    assert_eq!(plan.preview().summary().problems, 2);
+    assert_eq!(plan.preview().summary().bytes, 0);
+}
+
+#[test]
+fn synchronizing_replaces_and_removes_staged_archive_copies_in_scope() {
+    let fixture = zip_fixture(&[EntryFixture::stored(b"origin.txt", b"original")], b"");
+    let archive = TempArchive::new(&fixture.bytes);
+    let source = archive.open();
+    let disk = archive.directory.join("disk");
+    write_file(&disk.join("replace.txt"), b"new content", None);
+    let mut files = StagedFiles {
+        copied: std::collections::BTreeMap::from([
+            (Arc::from("scope/replace.txt"), 0),
+            (Arc::from("scope/remove.txt"), 0),
+            (Arc::from("outside.txt"), 0),
+        ]),
+        ..StagedFiles::new()
+    };
+    let mut removed = BTreeSet::new();
+    let mut folders = NewFolders::new();
+    let plan = plan_inputs(
+        &source,
+        no_edits(&removed, &files),
+        &InputRequest {
+            sources: &[disk],
+            destination: "scope",
+            mode: UpdateMode::Synchronize,
+        },
+        &InputLimits::default(),
+        &CancellationToken::new(),
+    )
+    .unwrap();
+    assert_eq!(
+        actions(&plan),
+        pairs(&[
+            ("scope/replace.txt", "replace"),
+            ("scope/remove.txt", "delete")
+        ])
+    );
+    plan.stage(&mut removed, &mut files, &mut folders);
+    assert_eq!(
+        files.copied,
+        std::collections::BTreeMap::from([(Arc::from("outside.txt"), 0)])
+    );
+    assert!(files.added.contains_key("scope/replace.txt"));
+    assert!(removed.is_empty());
+}
+
+#[test]
+fn synchronize_refuses_different_stored_spellings_of_one_folder() {
+    let mut composed = EntryFixture::stored("Café/nfc.txt".as_bytes(), b"one");
+    let mut decomposed = EntryFixture::stored("Cafe\u{301}/nfd.txt".as_bytes(), b"two");
+    composed.flags = 0x0800;
+    decomposed.flags = 0x0800;
+    let fixture = zip_fixture(&[composed, decomposed], b"");
+    let archive = TempArchive::new(&fixture.bytes);
+    let disk = archive.directory.join("empty");
+    fs::create_dir(&disk).unwrap();
+    let source = archive.open();
+    for spelling in ["Café", "Cafe\u{301}"] {
+        let result = plan_inputs(
+            &source,
+            no_edits(&BTreeSet::new(), &StagedFiles::new()),
+            &InputRequest {
+                sources: std::slice::from_ref(&disk),
+                destination: spelling,
+                mode: UpdateMode::Synchronize,
+            },
+            &InputLimits::default(),
+            &CancellationToken::new(),
+        );
+        assert!(
+            matches!(result, Err(ArchiveError::Unsupported(reason)) if reason.contains("several spellings"))
+        );
+    }
+    assert_eq!(fs::read(&archive.path).unwrap(), fixture.bytes);
+}
+
+#[cfg(unix)]
+#[test]
+fn a_trailing_slash_or_dot_cannot_follow_a_directory_link() {
+    let fixture = zip_fixture(&[EntryFixture::stored(b"original.txt", b"original")], b"");
+    let archive = TempArchive::new(&fixture.bytes);
+    let source = archive.open();
+    let disk = archive.directory.join("input");
+    write_file(&disk.join("child.txt"), b"child", None);
+    let link = archive.directory.join("link");
+    std::os::unix::fs::symlink(&disk, &link).unwrap();
+    for stem in [link.clone(), link.join(""), link.join(".")] {
+        let preview = plan(
+            &source,
+            std::slice::from_ref(&stem),
+            "",
+            UpdateMode::AddReplace,
+        );
+        assert_eq!(actions(&preview), pairs(&[("link", "skip:Link")]));
+        let result = plan_inputs(
+            &source,
+            no_edits(&BTreeSet::new(), &StagedFiles::new()),
+            &InputRequest {
+                sources: &[stem],
+                destination: "",
+                mode: UpdateMode::Synchronize,
+            },
+            &InputLimits::default(),
+            &CancellationToken::new(),
+        );
+        assert!(matches!(result, Err(ArchiveError::Unsupported(_))));
+    }
+    let real = plan(&source, &[disk.join(".")], "", UpdateMode::Synchronize);
+    assert!(real.items.iter().any(|item| item.path == "child.txt"));
 }

@@ -268,6 +268,38 @@ fn list_csv_preserves_the_ordinal_revision_and_quoted_multiline_name() {
 }
 
 #[test]
+fn an_omitted_output_is_not_a_command_line_flag_used_as_a_filename() {
+    let fixture = Fixture::new();
+    let run = |destination: &str| {
+        Command::new(env!("CARGO_BIN_EXE_arcforge-cli"))
+            .current_dir(&fixture.0)
+            .args([
+                "rename",
+                "sample.zip",
+                "--entry",
+                "0",
+                "--name",
+                "renamed",
+                "--output",
+                destination,
+            ])
+            .output()
+            .unwrap()
+    };
+    let ambiguous = run("--json");
+    assert_eq!(ambiguous.status.code(), Some(2));
+    assert!(String::from_utf8_lossy(&ambiguous.stderr).contains("--output requires a path"));
+    assert!(!fixture.0.join("--json").exists());
+    let explicit = run("./--json");
+    assert!(
+        explicit.status.success(),
+        "{}",
+        String::from_utf8_lossy(&explicit.stderr)
+    );
+    assert!(fixture.0.join("--json").is_file());
+}
+
+#[test]
 fn info_and_commands_use_zip64_capabilities_from_the_opened_bytes() {
     let fixture = Fixture::new();
     let path = fixture.0.join("container.bin");
@@ -276,18 +308,12 @@ fn info_and_commands_use_zip64_capabilities_from_the_opened_bytes() {
     let info = success(cli("info", &path, &["--json"]));
     assert_eq!(info["data"]["format"], "zip64");
     assert_eq!(info["data"]["capabilities"]["provider"], "zip-rs");
-    assert_eq!(
-        info["data"]["capabilities"]["operations"],
-        json!([
-            "list",
-            "info",
-            "preview",
-            "extract",
-            "reinterpret_names",
-            "test",
-            "hash"
-        ])
-    );
+    let operations = info["data"]["capabilities"]["operations"]
+        .as_array()
+        .unwrap();
+    assert!(operations.contains(&json!("save_copy")));
+    assert!(operations.contains(&json!("replace_archive")));
+    assert_eq!(info["data"]["capabilities"]["multi_disk"], false);
     assert_eq!(info["data"]["classic_zip_delete_copy"], false);
     let listing = success(cli("list", &path, &["--json"]));
     assert_eq!(
@@ -305,29 +331,44 @@ fn info_and_commands_use_zip64_capabilities_from_the_opened_bytes() {
     );
     let copy = fixture.0.join("copy.zip");
     let output = copy.to_str().unwrap();
-    for (operation, args) in [
-        ("delete", vec!["--json", "--entry", "0", "--output", output]),
-        (
-            "rename",
-            vec![
-                "--json",
-                "--entry",
-                "0",
-                "--name",
-                "other.txt",
-                "--output",
-                output,
-            ],
-        ),
-    ] {
-        let failure = archive_failure(cli(operation, &path, &args));
-        assert_eq!(failure["data"]["error"]["kind"], "unsupported");
-        assert_eq!(
-            failure["data"]["error"]["detail"],
-            format!("ZIP64 does not support {operation}")
-        );
-        assert!(!copy.exists());
-    }
+    let failed = archive_failure(cli(
+        "rename",
+        &path,
+        &[
+            "--json",
+            "--entry",
+            "0",
+            "--name",
+            "other.txt",
+            "--output",
+            output,
+            "--max-entry-bytes",
+            "2",
+        ],
+    ));
+    assert_eq!(failed["data"]["error"]["kind"], "limit_exceeded");
+    assert!(!copy.exists());
+    let saved = success(cli(
+        "rename",
+        &path,
+        &[
+            "--json",
+            "--entry",
+            "0",
+            "--name",
+            "other.txt",
+            "--output",
+            output,
+            "--max-entry-bytes",
+            "19",
+        ],
+    ));
+    assert_eq!(saved["data"]["retained_crc32_verified"], true);
+    let saved_preview = success(cli("preview", &copy, &["--json", "--entry", "0"]));
+    assert_eq!(
+        saved_preview["data"]["preview"]["text"],
+        "Hello from ZIP64.\n"
+    );
     assert_eq!(fs::read(&path).unwrap(), bytes);
 }
 
@@ -473,8 +514,8 @@ fn replacing_saves_report_unchanged_outcomes_and_reject_ambiguous_targets() {
         ("delete", vec!["--entry", "0"], "or --in-place"),
         (
             "convert-filenames",
-            vec!["--dry-run", "--in-place"],
-            "--dry-run",
+            vec!["--dry-run", "--in-place", "--output", missing],
+            "cannot be combined with --output",
         ),
     ] {
         let output = cli(operation, &source, &args);
@@ -1238,6 +1279,232 @@ fn empty_entries_zip(names: &[&str]) -> Vec<u8> {
 }
 
 #[test]
+fn ordinary_rename_and_copy_can_preview_the_selected_publication_without_writes() {
+    let fixture = Fixture::new();
+    let source = fixture.path();
+    let original = empty_entries_zip(&["old.txt", "dest/"]);
+    fs::write(&source, &original).unwrap();
+    let output = fixture.0.join("copy.zip");
+    let rename = success(cli(
+        "rename",
+        &source,
+        &[
+            "--entry",
+            "0",
+            "--name",
+            "new.txt",
+            "--in-place",
+            "--dry-run",
+            "--json",
+        ],
+    ));
+    assert_eq!(rename["kind"], "rewrite_metadata_preview");
+    assert_eq!(rename["data"]["publication"], "replace_source");
+    assert_eq!(rename["data"]["file_metadata"]["stage_verified"], false);
+    let copy = success(cli(
+        "copy",
+        &source,
+        &[
+            "--entry",
+            "0",
+            "--to",
+            "dest",
+            "--output",
+            output.to_str().unwrap(),
+            "--dry-run",
+            "--json",
+        ],
+    ));
+    assert_eq!(copy["kind"], "rewrite_metadata_preview");
+    assert_eq!(copy["data"]["publication"], "new_file");
+    assert!(copy["data"]["entries"].as_array().unwrap().is_empty());
+    assert!(!output.exists());
+    assert_eq!(fs::read(&source).unwrap(), original);
+    assert_eq!(fs::read_dir(&fixture.0).unwrap().count(), 1);
+}
+
+#[test]
+fn ordinary_rewrites_plan_the_existing_destination_without_writing_either_file() {
+    let fixture = Fixture::new();
+    let source = fixture.path();
+    let original = empty_entries_zip(&["old.txt"]);
+    fs::write(&source, &original).unwrap();
+    let target = fixture.0.join("target.zip");
+    let previous = b"previous destination";
+    fs::write(&target, previous).unwrap();
+    #[cfg(unix)]
+    let reviewed_mode = {
+        use std::os::unix::fs::PermissionsExt;
+        fs::set_permissions(&target, fs::Permissions::from_mode(0o6754)).unwrap();
+        fs::metadata(&target).unwrap().permissions().mode() & 0o7777
+    };
+    let common = [
+        "--output",
+        target.to_str().unwrap(),
+        "--overwrite",
+        "--dry-run",
+        "--json",
+    ];
+    for (command, operands) in [
+        ("delete", ["--entry", "0"]),
+        ("new-folder", ["--name", "fresh"]),
+        ("comment", ["--text", "new archive comment"]),
+    ] {
+        let args = [common.as_slice(), &operands].concat();
+        let preview = success(cli(command, &source, &args));
+        assert_eq!(preview["kind"], "rewrite_metadata_preview", "{command}");
+        assert_eq!(preview["data"]["publication"], "replace_existing");
+        assert_eq!(preview["data"]["file_metadata"]["stage_verified"], false);
+        assert_eq!(
+            preview["data"]["file_metadata"]["stage_warnings"],
+            json!([])
+        );
+        #[cfg(unix)]
+        assert_eq!(
+            preview["data"]["file_metadata"]["mode"],
+            json!({"original": reviewed_mode, "output": 0o754})
+        );
+        if command == "comment" {
+            assert_eq!(
+                preview["data"]["archive_comment"],
+                json!({"original_bytes": 0, "output_bytes": 19})
+            );
+        }
+        assert_eq!(fs::read(&source).unwrap(), original);
+        assert_eq!(fs::read(&target).unwrap(), previous);
+        assert_eq!(fs::read_dir(&fixture.0).unwrap().count(), 2);
+    }
+}
+
+#[test]
+fn rewrite_approval_rejects_changed_edits_and_replaced_files_then_accepts_a_fresh_review() {
+    let fixture = Fixture::new();
+    let source = fixture.path();
+    let original = empty_entries_zip(&["old.txt"]);
+    fs::write(&source, &original).unwrap();
+    let target = fixture.0.join("target.zip");
+    let previous = b"previous destination";
+    fs::write(&target, previous).unwrap();
+    let replacement = fixture.0.join("replacement.zip");
+    let common = [
+        "--entry",
+        "0",
+        "--output",
+        target.to_str().unwrap(),
+        "--overwrite",
+        "--json",
+    ];
+    let review = || {
+        let args = [common.as_slice(), &["--name", "new.txt", "--dry-run"]].concat();
+        success(cli("rename", &source, &args))["data"]["review_id"]
+            .as_str()
+            .unwrap()
+            .to_owned()
+    };
+    let write = |name, id: &str| {
+        let args = [common.as_slice(), &["--name", name, "--expect-rewrite", id]].concat();
+        cli("rename", &source, &args)
+    };
+    let assert_stale = |out| {
+        let result = archive_failure(out);
+        assert_eq!(result["data"]["error"]["kind"], "rewrite_review_changed");
+        assert_eq!(result["data"]["outcome"], "unchanged");
+        assert_eq!(fs::read(&source).unwrap(), original);
+        assert_eq!(fs::read(&target).unwrap(), previous);
+        assert_eq!(fs::read_dir(&fixture.0).unwrap().count(), 2);
+    };
+
+    let first = review();
+    assert_eq!(first.len(), 64);
+    assert_stale(write("alt.txt", &first));
+    fs::write(&replacement, previous).unwrap();
+    fs::remove_file(&target).unwrap();
+    fs::rename(&replacement, &target).unwrap();
+    assert_stale(write("new.txt", &first));
+
+    let second = review();
+    assert_ne!(first, second);
+    fs::write(&replacement, &original).unwrap();
+    fs::remove_file(&source).unwrap();
+    fs::rename(&replacement, &source).unwrap();
+    assert_stale(write("new.txt", &second));
+
+    let fresh = review();
+    assert_ne!(fresh, second);
+    let saved = success(write("new.txt", &fresh));
+    assert_eq!(saved["data"]["entries_renamed"], 1);
+    let listed = success(cli("list", &target, &["--json"]));
+    assert_eq!(listed["data"]["entries"][0]["name"]["display"], "new.txt");
+    assert_eq!(fs::read(&source).unwrap(), original);
+    assert_eq!(fs::read_dir(&fixture.0).unwrap().count(), 2);
+}
+
+#[test]
+fn update_dry_run_keeps_the_input_plan_and_reports_the_selected_replacement() {
+    let fixture = Fixture::new();
+    let source = fixture.path();
+    let original = empty_entries_zip(&["old.txt"]);
+    fs::write(&source, &original).unwrap();
+    let target = fixture.0.join("target.zip");
+    fs::write(&target, b"previous destination").unwrap();
+    let disk = fixture.0.join("old.txt");
+    fs::write(&disk, b"replacement payload").unwrap();
+    let preview = success(update(
+        &source,
+        &[&disk],
+        &[
+            "--output",
+            target.to_str().unwrap(),
+            "--overwrite",
+            "--dry-run",
+            "--json",
+        ],
+    ));
+    assert_eq!(preview["kind"], "update-plan");
+    assert_eq!(preview["data"]["summary"]["replaced"], 1);
+    assert_eq!(preview["data"]["plan"]["items"][0]["action"], "replace");
+    let rewrite = &preview["data"]["rewrite"];
+    assert_eq!(rewrite["publication"], "replace_existing");
+    assert_eq!(rewrite["file_metadata"]["stage_verified"], false);
+    assert_eq!(rewrite["entries"][0]["output_path"], "old.txt");
+    assert!(rewrite["entries"][0]["replacement"].is_object());
+    assert_eq!(fs::read(&source).unwrap(), original);
+    assert_eq!(fs::read(&target).unwrap(), b"previous destination");
+    assert_eq!(fs::read_dir(&fixture.0).unwrap().count(), 3);
+
+    let review_without_target = success(update(&source, &[&disk], &["--dry-run", "--json"]));
+    assert!(review_without_target["data"].get("rewrite").is_none());
+
+    let original_modified = fs::metadata(&disk).unwrap().modified().unwrap();
+    let new_disk = fixture.0.join("new-disk-file");
+    fs::write(&new_disk, b"replacement payload").unwrap();
+    fs::File::options()
+        .write(true)
+        .open(&new_disk)
+        .unwrap()
+        .set_modified(original_modified)
+        .unwrap();
+    fs::remove_file(&disk).unwrap();
+    fs::rename(new_disk, &disk).unwrap();
+    let stale = archive_failure(update(
+        &source,
+        &[&disk],
+        &[
+            "--output",
+            target.to_str().unwrap(),
+            "--overwrite",
+            "--expect-rewrite",
+            rewrite["review_id"].as_str().unwrap(),
+            "--json",
+        ],
+    ));
+    assert_eq!(stale["data"]["error"]["kind"], "rewrite_review_changed");
+    assert_eq!(fs::read(&source).unwrap(), original);
+    assert_eq!(fs::read(&target).unwrap(), b"previous destination");
+    assert_eq!(fs::read_dir(&fixture.0).unwrap().count(), 3);
+}
+
+#[test]
 fn move_takes_repeated_folders_and_can_replace_the_archive_in_place() {
     let fixture = Fixture::new();
     let source = fixture.path();
@@ -1521,6 +1788,12 @@ fn update_plans_then_adds_and_replaces_files_from_disk() {
     fs::create_dir(&disk).unwrap();
     fs::write(disk.join("a.txt"), "replacement").unwrap();
     fs::write(disk.join("new.txt"), "new").unwrap();
+    fs::OpenOptions::new()
+        .write(true)
+        .open(disk.join("new.txt"))
+        .unwrap()
+        .set_modified(std::time::UNIX_EPOCH + std::time::Duration::from_secs(1_000))
+        .unwrap();
     let paths = [disk.join("a.txt"), disk.join("new.txt")];
     let paths = paths.iter().map(PathBuf::as_path).collect::<Vec<_>>();
     let output = fixture.0.join("updated.zip");
@@ -1533,13 +1806,47 @@ fn update_plans_then_adds_and_replaces_files_from_disk() {
     assert_eq!(plan["kind"], "update-plan");
     assert_eq!(plan["data"]["summary"]["added"], 1);
     assert_eq!(plan["data"]["summary"]["replaced"], 1);
+    let policy = &plan["data"]["plan"]["metadata_policy"];
+    assert_eq!(policy["operation"], "update");
+    assert!(policy["groups"].as_array().unwrap().iter().any(|group| {
+        group["scope"] == "replaced_entries"
+            && group["rules"]
+                .as_array()
+                .unwrap()
+                .iter()
+                .any(|rule| rule["field"] == "extra_fields" && rule["action"] == "drop")
+    }));
     assert_eq!(plan["data"]["plan"]["items"][0]["path"], "docs/a.txt");
     assert_eq!(plan["data"]["plan"]["items"][0]["action"], "replace");
+    let replacement = &plan["data"]["plan"]["items"][0];
+    assert_eq!(
+        replacement["replacement_metadata"]["permissions"],
+        serde_json::json!({"action": "unix_mode", "mode": replacement["metadata"]["disk_mode"]})
+    );
+    assert!(
+        replacement["replacement_metadata"]["discarded_central_extra_fields"]
+            .as_array()
+            .unwrap()
+            .is_empty()
+    );
+    let addition = &plan["data"]["plan"]["items"][1];
+    assert!(addition.get("replacement_metadata").is_none());
+    assert_eq!(addition["path"], "docs/new.txt");
+    assert_eq!(
+        addition["metadata"]["modification_time"],
+        serde_json::json!({"action": "utc", "utc_seconds": 1000, "has_dos_date": false})
+    );
     let text = update(&source, &paths, &["--to", "docs", "--dry-run"]);
     assert!(text.status.success());
     let text = String::from_utf8_lossy(&text.stdout);
     assert!(text.contains("add      docs/new.txt"), "{text}");
+    assert!(text.contains("1970-01-01 00:16:40 UTC only"), "{text}");
+    assert!(
+        text.lines()
+            .any(|row| row.starts_with("replace") && row.contains("Stored mode "))
+    );
     assert!(text.contains("1 to add, 1 to replace"), "{text}");
+    assert!(text.contains("Metadata for replaced ZIP records"), "{text}");
     assert_eq!(fs::read(&source).unwrap(), original);
 
     let saved = success(update(
@@ -1557,6 +1864,10 @@ fn update_plans_then_adds_and_replaces_files_from_disk() {
     assert_eq!(saved["data"]["changed"], true);
     assert_eq!(saved["data"]["report"]["files_added"], 1);
     assert_eq!(saved["data"]["report"]["files_replaced"], 1);
+    assert_eq!(
+        saved["data"]["report"]["metadata_policy"]["operation"],
+        "rewrite"
+    );
     let listed = success(cli("list", &output, &["--json"]));
     let names = listed["data"]["entries"]
         .as_array()
@@ -1565,6 +1876,10 @@ fn update_plans_then_adds_and_replaces_files_from_disk() {
         .map(|entry| entry["name"]["display"].as_str().unwrap().to_owned())
         .collect::<Vec<_>>();
     assert_eq!(names, ["docs/", "docs/a.txt", "docs/new.txt"]);
+    assert_eq!(
+        listed["data"]["entries"][2]["modified"],
+        "1970-01-01 00:16:40 UTC"
+    );
     assert_eq!(fs::read(&source).unwrap(), original);
 }
 
@@ -1638,8 +1953,8 @@ fn update_rejects_incomplete_or_conflicting_options() {
         (vec![file.as_path()], vec![], "--in-place or --dry-run"),
         (
             vec![file.as_path()],
-            vec!["--dry-run", "--output", never],
-            "--in-place or --dry-run",
+            vec!["--dry-run", "--output", never, "--in-place"],
+            "cannot be combined with --output",
         ),
         (
             vec![file.as_path()],
@@ -1738,4 +2053,331 @@ fn copy_duplicates_entries_and_folders_and_names_copies_like_the_file_manager() 
     );
     assert_eq!(result.status.code(), Some(2));
     assert!(String::from_utf8_lossy(&result.stderr).contains("copy requires"));
+}
+
+#[test]
+fn portable_cleanup_previews_and_removes_verified_sidecars_only() {
+    let fixture = Fixture::new();
+    let folder = fixture.0.join("Input");
+    fs::create_dir(&folder).unwrap();
+    fs::write(folder.join("notes.txt"), b"document").unwrap();
+    fs::write(folder.join(".DS_Store"), b"a user file").unwrap();
+    let mut apple_double = vec![0; 26];
+    apple_double[..4].copy_from_slice(&0x0005_1607_u32.to_be_bytes());
+    apple_double[4..8].copy_from_slice(&0x0002_0000_u32.to_be_bytes());
+    apple_double[24..26].copy_from_slice(&1_u16.to_be_bytes());
+    for value in [2_u32, 38, 4] {
+        apple_double.extend_from_slice(&value.to_be_bytes());
+    }
+    apple_double.extend_from_slice(b"fork");
+    fs::write(folder.join("._notes.txt"), &apple_double).unwrap();
+    fs::write(folder.join("._standalone.txt"), &apple_double).unwrap();
+    let source = fixture.0.join("source.zip");
+    let output = fixture.0.join("clean.zip");
+    let created = Command::new(env!("CARGO_BIN_EXE_arcforge-cli"))
+        .args(["create", "--json", "--output"])
+        .arg(&source)
+        .arg("--")
+        .arg(&folder)
+        .output()
+        .unwrap();
+    success(created);
+    let original = fs::read(&source).unwrap();
+    let preview = success(cli("portable-cleanup", &source, &["--dry-run", "--json"]));
+    assert_eq!(preview["kind"], "portable-cleanup-plan");
+    let plan = &preview["data"];
+    assert_eq!(plan["removals"].as_array().unwrap().len(), 1);
+    assert_eq!(plan["removals"][0]["path"], "Input/._notes.txt");
+    assert_eq!(plan["retained_candidates"].as_array().unwrap().len(), 2);
+    assert!(!output.exists());
+    let targeted = success(cli(
+        "portable-cleanup",
+        &source,
+        &["--dry-run", "--output", output.to_str().unwrap(), "--json"],
+    ));
+    assert_eq!(targeted["data"]["id"], plan["id"]);
+    assert_eq!(targeted["data"]["removals"], plan["removals"]);
+    assert_eq!(targeted["data"]["rewrite"]["publication"], "new_file");
+    assert_eq!(
+        targeted["data"]["rewrite"]["file_metadata"]["stage_verified"],
+        false
+    );
+    assert!(!output.exists());
+    assert_eq!(fs::read(&source).unwrap(), original);
+    let wrong = "0".repeat(64);
+    let stale = archive_failure(cli(
+        "portable-cleanup",
+        &source,
+        &[
+            "--output",
+            output.to_str().unwrap(),
+            "--expect-plan",
+            &wrong,
+            "--json",
+        ],
+    ));
+    assert_eq!(stale["data"]["error"]["kind"], "unsupported");
+    assert!(!output.exists());
+    let args = [
+        "--output",
+        output.to_str().unwrap(),
+        "--expect-plan",
+        plan["id"].as_str().unwrap(),
+        "--expect-rewrite",
+        targeted["data"]["rewrite"]["review_id"].as_str().unwrap(),
+        "--json",
+    ];
+    success(cli("portable-cleanup", &source, &args));
+    let listed = success(cli("list", &output, &["--json"]));
+    let paths: Vec<_> = listed["data"]["entries"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|entry| entry["name"]["display"].as_str().unwrap())
+        .collect();
+    assert_eq!(
+        paths,
+        [
+            "Input/",
+            "Input/.DS_Store",
+            "Input/._standalone.txt",
+            "Input/notes.txt"
+        ]
+    );
+    assert_eq!(fs::read(&source).unwrap(), original);
+}
+
+#[test]
+fn create_separate_names_duplicate_inputs_and_leaves_sources_in_place() {
+    let fixture = Fixture::new();
+    let first = fixture.0.join("first");
+    let second = fixture.0.join("second");
+    let output = fixture.0.join("outputs");
+    fs::create_dir(&first).unwrap();
+    fs::create_dir(&second).unwrap();
+    fs::create_dir(&output).unwrap();
+    let one = first.join("notes.txt");
+    let two = second.join("notes.txt");
+    fs::write(&one, b"first").unwrap();
+    fs::write(&two, b"second").unwrap();
+    let run = |preview| {
+        let mut command = Command::new(env!("CARGO_BIN_EXE_arcforge-cli"));
+        command
+            .args(["create", "--json", "--separate-into"])
+            .arg(&output);
+        if preview {
+            command.arg("--dry-run");
+        }
+        command.arg("--").arg(&two).arg(&one).output().unwrap()
+    };
+    let preview = success(run(true));
+    assert_eq!(preview["kind"], "create-batch-plan");
+    assert_eq!(
+        preview["data"]["plan"]["archives"][0]["filename"],
+        "notes.txt.zip"
+    );
+    assert_eq!(
+        preview["data"]["plan"]["archives"][1]["filename"],
+        "notes.txt (2).zip"
+    );
+    assert!(fs::read_dir(&output).unwrap().next().is_none());
+    let created = success(run(false));
+    assert_eq!(created["kind"], "create-batch");
+    assert_eq!(created["data"]["archives"].as_array().unwrap().len(), 2);
+    for (name, expected) in [("notes.txt.zip", "first"), ("notes.txt (2).zip", "second")] {
+        let entry = success(cli("list", &output.join(name), &["--json"]));
+        assert_eq!(entry["data"]["entries"].as_array().unwrap().len(), 1);
+        assert_eq!(entry["data"]["entries"][0]["name"]["display"], "notes.txt");
+        let preview = success(cli(
+            "preview",
+            &output.join(name),
+            &["--entry", "0", "--json"],
+        ));
+        assert_eq!(preview["data"]["preview"]["text"], expected);
+    }
+    assert_eq!(fs::read(one).unwrap(), b"first");
+    assert_eq!(fs::read(two).unwrap(), b"second");
+}
+
+#[test]
+fn create_previews_then_writes_a_selected_native_folder() {
+    let fixture = Fixture::new();
+    let inputs = fixture.0.join("-inputs");
+    fs::create_dir(&inputs).unwrap();
+    fs::create_dir(inputs.join("empty")).unwrap();
+    fs::write(inputs.join("café.txt"), b"native input").unwrap();
+    let output = fixture.0.join("created.zip");
+    let output_argument = output.to_str().unwrap();
+    let options = [
+        "--json",
+        "--compression",
+        "stored",
+        "--output",
+        output_argument,
+    ];
+
+    let planned = success(cli(
+        "create",
+        &inputs,
+        &[&options[..], &["--dry-run"]].concat(),
+    ));
+    assert_eq!(planned["kind"], "create-plan");
+    assert_eq!(planned["data"]["summary"]["added"], 3);
+    let policy = &planned["data"]["plan"]["metadata_policy"];
+    assert_eq!(policy["operation"], "create");
+    assert!(
+        policy["groups"][0]["rules"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .any(
+                |rule| rule["field"] == "extended_attributes_and_resource_forks"
+                    && rule["action"] == "unsupported"
+            )
+    );
+    assert!(!output.exists());
+
+    let created = success(cli("create", &inputs, &options));
+    assert_eq!(created["kind"], "create");
+    assert_eq!(created["data"]["metadata_policy"], *policy);
+    assert_eq!(created["data"]["report"]["files"], 1);
+    assert_eq!(created["data"]["report"]["folders"], 2);
+    let extraction = fixture.0.join("extracted");
+    success(extract(&output, &extraction, &[]));
+    assert_eq!(
+        fs::read(extraction.join("-inputs/café.txt")).unwrap(),
+        b"native input"
+    );
+    assert!(extraction.join("-inputs/empty").is_dir());
+
+    let original = fs::read(&output).unwrap();
+    let failure = archive_failure(cli("create", &inputs, &options));
+    assert_eq!(failure["data"]["error"]["kind"], "destination_exists");
+    assert_eq!(fs::read(&output).unwrap(), original);
+    assert_eq!(fs::read(inputs.join("café.txt")).unwrap(), b"native input");
+}
+
+#[test]
+fn create_requires_explicit_skipping_and_valid_compression_options() {
+    let fixture = Fixture::new();
+    let existing = fixture.path();
+    let output = fixture.0.join("out.zip");
+    let missing = fixture.0.join("missing");
+    let execute = |extra: &[&str]| {
+        Command::new(env!("CARGO_BIN_EXE_arcforge-cli"))
+            .args(["create", "--json", "--output"])
+            .arg(&output)
+            .args(extra)
+            .arg("--")
+            .args([&existing, &missing])
+            .output()
+            .unwrap()
+    };
+
+    let invalid = execute(&["--compression", "stored", "--level", "9"]);
+    assert_eq!(invalid.status.code(), Some(2));
+    assert!(!output.exists());
+    let rejected = archive_failure(execute(&[]));
+    assert_eq!(rejected["data"]["error"]["kind"], "input_unavailable");
+    assert!(!output.exists());
+    let created = success(execute(&["--skip-problems"]));
+    assert_eq!(created["data"]["report"]["skipped"], 1);
+    assert_eq!(created["data"]["report"]["files"], 1);
+}
+
+#[test]
+fn create_uses_the_supported_deflate_levels_on_actual_files() {
+    let fixture = Fixture::new();
+    let input = fixture.0.join("compress.txt");
+    fs::write(&input, "input to compress".repeat(500)).unwrap();
+    for level in ["0", "1", "9"] {
+        let output = fixture.0.join(format!("level-{level}.zip"));
+        let run = cli(
+            "create",
+            &input,
+            &[
+                "--json",
+                "--output",
+                output.to_str().unwrap(),
+                "--level",
+                level,
+            ],
+        );
+        if level == "0" {
+            assert_eq!(run.status.code(), Some(2));
+            assert!(!output.exists());
+        } else {
+            success(run);
+            let list = success(cli("list", &output, &["--json"]));
+            assert_eq!(list["data"]["entries"][0]["compression_method"], 8);
+        }
+    }
+}
+
+#[test]
+fn create_does_not_consume_an_option_as_the_destination() {
+    let fixture = Fixture::new();
+    let run = |arguments: &[&str]| {
+        Command::new(env!("CARGO_BIN_EXE_arcforge-cli"))
+            .args(arguments)
+            .current_dir(&fixture.0)
+            .output()
+            .unwrap()
+    };
+    let missing_path = run(&["create", "--output", "--json"]);
+    assert_eq!(missing_path.status.code(), Some(2));
+    assert!(!fixture.0.join("--json").exists());
+    success(run(&["create", "--json", "--output", "./--json"]));
+    assert!(fixture.0.join("--json").is_file());
+}
+
+#[test]
+fn file_outputs_reject_directory_spellings_without_publishing_sibling_files() {
+    let fixture = Fixture::new();
+    let input = fixture.path();
+    let old = fs::read(&input).unwrap();
+    for suffix in ["/", "/."] {
+        let output = fixture.0.join("wanted.zip");
+        let raw_output = format!("{}{suffix}", output.to_str().unwrap());
+        for operation in ["create", "delete"] {
+            let mut args = vec!["--json", "--output", &raw_output];
+            if operation == "delete" {
+                args.extend(["--entry", "0"]);
+            }
+            let error = archive_failure(cli(operation, &input, &args));
+            assert_eq!(error["data"]["error"]["kind"], "invalid_destination");
+            assert!(!output.exists());
+        }
+    }
+    assert_eq!(fs::read(input).unwrap(), old);
+}
+
+#[test]
+fn create_preflight_reports_an_occupied_destination_and_bounds_all_verification_reads() {
+    let fixture = Fixture::new();
+    let input = fixture.path();
+    let occupied = fixture.0.join("occupied.zip");
+    fs::write(&occupied, b"existing").unwrap();
+    let preview = success(cli(
+        "create",
+        &input,
+        &[
+            "--json",
+            "--dry-run",
+            "--output",
+            occupied.to_str().unwrap(),
+        ],
+    ));
+    assert_eq!(preview["data"]["blocked"]["kind"], "destination_exists");
+    assert_eq!(fs::read(occupied).unwrap(), b"existing");
+
+    let output = fixture.0.join("too-little.zip");
+    let rejected = Command::new(env!("CARGO_BIN_EXE_arcforge-cli"))
+        .args(["create", "--json", "--max-read-bytes", "70", "--output"])
+        .arg(&output)
+        .output()
+        .unwrap();
+    let error = archive_failure(rejected);
+    assert_eq!(error["data"]["error"]["kind"], "limit_exceeded");
+    assert!(!output.exists());
 }

@@ -9,7 +9,20 @@
 mod macos;
 
 #[cfg(target_os = "macos")]
-pub use macos::NativeShell;
+pub use macos::{NativeShell, review_inputs};
+
+/// A native document sheet for reviewing archive changes.
+#[cfg(target_os = "macos")]
+pub struct InputReview<'a> {
+    pub heading: &'a str,
+    pub summary: &'a str,
+    pub entries: &'a str,
+    pub actions: &'a [&'a str],
+    pub dismiss: &'a str,
+    pub cancel_is_default: bool,
+    pub warning: bool,
+    pub close_requested: Option<std::sync::Arc<std::sync::atomic::AtomicBool>>,
+}
 
 /// An application Launch Services offers for a file type, as Finder's
 /// Open With lists it.
@@ -97,14 +110,24 @@ pub fn reveal(path: &std::path::Path) -> Result<(), String> {
 /// Intent from an actual AppKit menu, toolbar control, or search field.
 #[derive(Clone, Debug, Eq, PartialEq)]
 pub enum Command {
+    PortableCleanup,
+    NewArchive,
     OpenArchive,
     OpenByPath,
     OpenSettings,
+    ZipWriteLimits,
     CloseArchive,
     CloseWindow,
     DeleteSelected,
     RenameSelected,
     NewFolder,
+    AddFiles,
+    AddFolder,
+    UpdateFiles,
+    UpdateFolder,
+    FreshenFiles,
+    FreshenFolder,
+    SynchronizeFolder,
     Undo,
     Redo,
     Save,
@@ -237,6 +260,7 @@ pub struct State {
     pub can_delete: bool,
     pub can_rename: bool,
     pub can_new_folder: bool,
+    pub can_add: bool,
     pub can_undo: bool,
     pub can_redo: bool,
     /// Save over the opened archive without a panel.
@@ -245,10 +269,12 @@ pub struct State {
     /// Reopen the current archive from disk (asks before discarding edits).
     pub can_reopen: bool,
     pub can_filename_encoding: bool,
+    pub can_cleanup: bool,
     pub can_convert_filenames: bool,
     pub can_export_listing: bool,
     pub can_export_listing_selection: bool,
     pub can_open: bool,
+    pub can_choose_write_limits: bool,
     pub can_close: bool,
     pub can_extract_all: bool,
     pub can_extract_selected: bool,
@@ -284,16 +310,19 @@ impl Default for State {
             can_delete: false,
             can_rename: false,
             can_new_folder: false,
+            can_add: false,
             can_undo: false,
             can_redo: false,
             can_save: false,
             can_save_as: false,
             can_reopen: false,
             can_filename_encoding: false,
+            can_cleanup: false,
             can_convert_filenames: false,
             can_export_listing: false,
             can_export_listing_selection: false,
             can_open: true,
+            can_choose_write_limits: true,
             can_close: false,
             can_extract_all: false,
             can_extract_selected: false,

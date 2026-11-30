@@ -1,12 +1,13 @@
 #!/usr/bin/env python3
-"""Capture and cancel ArcForge's GTK portal Save dialog or its alert under X11.
+"""Observe ArcForge's GTK portal file chooser or native alert under X11.
 
 The caller supplies the running application's PID and exact dialog title. This
 helper never creates a chooser or an archive request. It reads visible pixels
 from the X server after checking the portal process, transient parent, focus,
-window-manager frame and stable bounds. Only that verified dialog is cancelled.
+window-manager frame and stable bounds. Native input targets that verified dialog.
 
 Requires the distribution's python3-xlib/python3-pil and a real session portal.
+The Add scenario also uses xdotool on the owned X11 dialog.
 Protocol references:
 https://flatpak.github.io/xdg-desktop-portal/docs/window-identifiers.html
 https://specifications.freedesktop.org/wm/latest-single/
@@ -16,6 +17,14 @@ import argparse
 import json
 import os
 from pathlib import Path
+
+
+CREATION_ACTIONS = {
+    "CompressionOptions": ("Review New ZIP Archive", "action-1:default:Compression _Options…", "o", "Compression Options…"),
+    "Store": ("Compression Method", "action-1:default:_Store", "s", "Store"),
+    "Automatic": ("ZIP Compatibility", "action-0:suggested:_Automatic", "a", "Automatic"),
+    "ChooseDestination": ("Review New ZIP Archive", "action-0:suggested:Choose _Destination…", "d", "Choose Destination…"),
+}
 import re
 import subprocess
 import sys
@@ -102,7 +111,7 @@ class X11Capture:
         self.root = self.screen.root
         self.app = process_identity(app_pid)
         self.kind = kind
-        self.portal = portal_identity() if kind == "save-panel" else None
+        self.portal = None if kind == "message-box" else portal_identity()
         self.backend = self.portal
         self.title = title
         self.atoms = {}
@@ -383,6 +392,41 @@ class X11Capture:
                 or self.observe(window) != observed):
             raise CaptureError("native dialog ownership, focus or bounds changed during capture")
 
+    def press(self, window, observed, *arguments):
+        # The native GUI runner has its own X11 display. Recheck the exact
+        # dialog, process, and keyboard focus immediately before each input.
+        if self.portal is not None and portal_identity() != self.portal:
+            raise CaptureError("the native picker backend changed before input")
+        parent = self.verify_owner(window)
+        if parent.id != observed["parent_window_id"] or not self.focused(window):
+            raise CaptureError("the captured dialog lost its verified input target")
+        subprocess.run(["xdotool", *arguments], check=True, timeout=5,
+                       stdout=subprocess.DEVNULL, stderr=subprocess.PIPE)
+
+    def open_agenda(self, window, observed, path):
+        self.press(window, observed, "key", "--clearmodifiers", "ctrl+l")
+        self.press(window, observed, "type", "--clearmodifiers", "--", str(path))
+        self.press(window, observed, "key", "--clearmodifiers", "Return")
+        return self.wait_for_close(window, CANCEL_SECONDS, "GTK FileChooser Open")
+
+    def stage_changes(self, window, observed):
+        return self.activate_alert_action(
+            window, observed, "Add and Replace", "action-0:suggested:_Stage Changes",
+            "s", "GTK Stage Changes mnemonic",
+        )
+
+    def activate_alert_action(self, window, observed, heading, response, key, method):
+        if not is_helper(self.backend):
+            raise CaptureError("the native mnemonic requires ArcForge's GTK alert")
+        with (Path("/proc") / str(self.backend["pid"]) / "cmdline").open("rb") as source:
+            command = source.read(8193)
+        arguments = command.split(b"\0")
+        if (len(command) > 8192 or f"--heading={heading}".encode() not in arguments
+                or f"--response={response}".encode() not in arguments):
+            raise CaptureError("the owned GTK alert does not have the requested heading and action")
+        self.press(window, observed, "key", "--clearmodifiers", f"alt+{key}")
+        return self.wait_for_close(window, CANCEL_SECONDS, method)
+
     def cancel(self, window, observed):
         # WM_DELETE_WINDOW is sent only to the revalidated native dialog. It is
         # the normal GTK close/cancel protocol, not a global Escape or process kill.
@@ -393,18 +437,21 @@ class X11Capture:
         )
         window.send_event(event, event_mask=0, propagate=False)
         self.display.sync()
-        deadline = time.monotonic() + CANCEL_SECONDS
+        return self.wait_for_close(window, CANCEL_SECONDS, "WM_DELETE_WINDOW")
+
+    def wait_for_close(self, window, seconds, method):
+        deadline = time.monotonic() + seconds
         while time.monotonic() < deadline:
             try:
                 if window.get_attributes().map_state != self.X.IsViewable:
-                    return {"method": "WM_DELETE_WINDOW", "window_closed": True,
+                    return {"method": method, "window_closed": True,
                             "closure_observation": "unmapped"}
                 self.verify_owner(window, allow_exited_zenity=True)
             except self.error.BadWindow:
-                return {"method": "WM_DELETE_WINDOW", "window_closed": True,
+                return {"method": method, "window_closed": True,
                         "closure_observation": "destroyed"}
             time.sleep(0.05)
-        raise CaptureError("the owned native dialog did not close within five seconds of cancellation")
+        raise CaptureError(f"the owned native dialog did not close within {seconds} seconds ({method})")
 
 
 def capture(arguments):
@@ -417,8 +464,20 @@ def capture(arguments):
         raise CaptureError("native capture output parent must already exist")
     if sys.platform != "linux" or not os.environ.get("DISPLAY"):
         raise CaptureError("native capture requires Linux X11")
-    if arguments.kind == "save-panel" and not os.environ.get("DBUS_SESSION_BUS_ADDRESS"):
+    if ((arguments.open_agenda or arguments.stage_changes or arguments.creation_action)
+            and os.environ.get("ARCFORGE_CAPTURE_ISOLATED_X11") != "1"):
+        raise CaptureError("native input requires scripts/run_linux_gui_capture.sh")
+    if arguments.kind != "message-box" and not os.environ.get("DBUS_SESSION_BUS_ADDRESS"):
         raise CaptureError("portal capture requires the matching session D-Bus")
+    agenda = None
+    if arguments.open_agenda:
+        agenda = output.parent / "Agenda.txt"
+        expected = b"Synthetic meeting agenda.\n"
+        if not agenda.is_absolute() or agenda.is_symlink() or not agenda.is_file():
+            raise CaptureError("the native Add chooser requires its own Agenda.txt fixture")
+        with agenda.open("rb") as source:
+            if source.read(len(expected) + 1) != expected:
+                raise CaptureError("Agenda.txt does not have the capture fixture content")
     session = X11Capture(arguments.app_pid, arguments.title, arguments.kind)
     try:
         window, observed = session.wait_ready()
@@ -427,14 +486,25 @@ def capture(arguments):
         session.revalidate(window, observed)
         with output.open("xb") as destination:
             image.save(destination, format="PNG")
-        cancellation = session.cancel(window, observed)
+        if arguments.wait_for_expiry:
+            cancellation = session.wait_for_close(window, 22, "observed application dismissal")
+        elif agenda is not None:
+            cancellation = session.open_agenda(window, observed, agenda)
+        elif arguments.stage_changes:
+            cancellation = session.stage_changes(window, observed)
+        elif arguments.creation_action:
+            heading, response, key, label = CREATION_ACTIONS[arguments.creation_action]
+            cancellation = session.activate_alert_action(window, observed, heading, response, key, f"GTK {label}")
+        else:
+            cancellation = session.cancel(window, observed)
         if process_identity(arguments.app_pid) != session.app:
             raise CaptureError("application did not remain open after dialog cancellation")
         return {
             "status": "captured", "os": "linux", "capture_kind": "native-window",
             "capture_api": "X11 XGetImage of visible Openbox frame bounds; Pillow PNG encoding",
             "native_window_chrome": True,
-            "window_role": "alert" if arguments.kind == "message-box" else "save-panel",
+            "window_role": "alert" if arguments.kind == "message-box" else arguments.kind,
+            "selected_fixture": agenda.name if agenda is not None else None,
             "dialog_backend": ("xdg-desktop-portal-gtk" if arguments.kind != "message-box"
                                else ALERT_HELPER if is_helper(session.backend) else "zenity"),
             "portal_bus_name": PORTAL_NAME if session.portal else None,
@@ -456,9 +526,22 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--app-pid", type=int, required=True)
     parser.add_argument("--title", required=True)
-    parser.add_argument("--kind", choices=("save-panel", "message-box"), default="save-panel")
+    parser.add_argument("--kind", choices=("save-panel", "open-panel", "message-box"), default="save-panel")
     parser.add_argument("--output", required=True)
+    completion = parser.add_mutually_exclusive_group()
+    completion.add_argument("--wait-for-expiry", action="store_true")
+    completion.add_argument("--open-agenda", action="store_true")
+    completion.add_argument("--stage-changes", action="store_true")
+    completion.add_argument("--creation-action", choices=CREATION_ACTIONS)
     arguments = parser.parse_args()
+    if (arguments.wait_for_expiry or arguments.stage_changes or arguments.creation_action) and arguments.kind != "message-box":
+        parser.error("expiry observation and native review actions require a native alert")
+    if arguments.open_agenda != (arguments.kind == "open-panel"):
+        parser.error("the Open action is reserved for the native Add Files picker")
+    if arguments.open_agenda and arguments.title != "Add Files":
+        parser.error("the Add Files picker title must match exactly")
+    if (arguments.stage_changes or arguments.creation_action) and arguments.title != "ArcForge":
+        parser.error("native mnemonics require the shipped ArcForge alert")
     try:
         result = capture(arguments)
     except Exception as error:

@@ -195,6 +195,7 @@ fn descriptor() -> ProviderDescriptor {
             extraction_compression: codecs,
             encrypted_content: false,
             multi_disk: false,
+            metadata_policies: super::zip_metadata::policy::RECOVERED_METADATA_POLICIES.to_vec(),
             write: false,
         }],
     }
@@ -714,6 +715,7 @@ fn entries(
                     EntryKind::File
                 },
                 unix_mode: None,
+                posix_permissions: None,
                 is_directory: directory,
                 encrypted: record.encrypted(),
                 local_header_offset: record.header_offset,

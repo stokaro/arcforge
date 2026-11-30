@@ -16,8 +16,15 @@ fn asked(workspace: &ArchiveWorkspace) -> Option<(Transition, Prompt)> {
 
 static NEXT_FIXTURE: AtomicU64 = AtomicU64::new(1);
 
-fn finish_job(workspace: &mut ArchiveWorkspace) {
-    let deadline = std::time::Instant::now() + std::time::Duration::from_secs(10);
+pub(super) fn finish_job(workspace: &mut ArchiveWorkspace) {
+    finish_job_with_timeout(workspace, std::time::Duration::from_secs(10));
+}
+
+pub(super) fn finish_job_with_timeout(
+    workspace: &mut ArchiveWorkspace,
+    timeout: std::time::Duration,
+) {
+    let deadline = std::time::Instant::now() + timeout;
     while workspace.current.is_some() {
         workspace.poll();
         assert!(
@@ -607,7 +614,7 @@ fn same_display_utf8_conversion_is_one_undoable_representation_edit_and_uses_sav
 }
 
 #[test]
-fn zip64_workspace_exposes_reads_and_keeps_edit_commands_disabled() {
+fn zip64_workspace_renames_and_saves_through_the_regular_edit_worker() {
     let fixture = Fixture::new(b"before.txt");
     let hex: String = include_str!("../../../tests/fixtures/python-zip64.hex")
         .split_whitespace()
@@ -624,15 +631,20 @@ fn zip64_workspace_exposes_reads_and_keeps_edit_commands_disabled() {
     workspace.select_row(0, egui::Modifiers::NONE);
     let state = workspace.toolbar_state();
     assert!(state.can_preview && state.can_extract_all && state.can_extract_selected);
-    assert!(!state.can_delete && !state.can_rename && !state.can_save_as && !state.can_save);
-    assert!(!state.can_new_folder);
-    workspace.dispatch_command(WorkspaceCommand::DeleteSelected, &context);
+    assert!(state.can_delete && state.can_rename && state.can_new_folder);
+    assert!(!state.can_save_as && !state.can_save);
     workspace.dispatch_command(WorkspaceCommand::RenameSelected, &context);
-    workspace.dispatch_command(WorkspaceCommand::NewFolder, &context);
-    workspace.dispatch_command(WorkspaceCommand::SaveAs, &context);
-    assert!(workspace.current.is_none());
-    assert!(workspace.inline_rename.is_none());
-    assert!(workspace.native_picker_request.is_none());
+    let rename = workspace.inline_rename.as_mut().expect("rename field");
+    rename.text = "renamed.txt".into();
+    workspace.finish_inline_rename(&context, true);
+    finish_job(&mut workspace);
+    assert!(workspace.toolbar_state().dirty);
+    let output = fixture.directory.join("copy.zip");
+    workspace.start_save_as(output.clone(), &context);
+    finish_job(&mut workspace);
+    let document = workspace.document.as_ref().unwrap();
+    assert_eq!(document.snapshot.path(), output);
+    assert_eq!(document.entry(0).unwrap().name.display, "renamed.txt");
     assert!(!workspace.toolbar_state().dirty);
     assert_eq!(fs::read(&fixture.path).unwrap(), bytes);
 }
@@ -789,7 +801,7 @@ fn save_replaces_the_opened_archive_and_starts_a_clean_generation() {
 }
 
 #[test]
-fn save_as_replaces_a_name_the_native_panel_confirmed() {
+fn save_as_replaces_the_existing_file_after_a_native_review() {
     let fixture = Fixture::new(b"unused.txt");
     let context = egui::Context::default();
     let mut workspace = workspace_with_staged_deletion(&fixture, &context);
@@ -798,6 +810,9 @@ fn save_as_replaces_a_name_the_native_panel_confirmed() {
     fs::write(&existing, b"older file").unwrap();
 
     workspace.start_save_as(existing.clone(), &context);
+    wait_for_save_review(&mut workspace);
+    assert_eq!(fs::read(&existing).unwrap(), b"older file");
+    workspace.answer_save_review(NativeAlertAnswer::Action(0), &context);
     finish_job(&mut workspace);
     assert!(workspace.error.is_none(), "{:?}", workspace.error);
     assert_eq!(
@@ -807,6 +822,147 @@ fn save_as_replaces_a_name_the_native_panel_confirmed() {
     assert!(!workspace.toolbar_state().dirty);
     assert_eq!(fs::read(&fixture.path).unwrap(), original);
     assert_ne!(fs::read(&existing).unwrap(), b"older file");
+}
+
+fn wait_for_save_review(workspace: &mut ArchiveWorkspace) {
+    let deadline = std::time::Instant::now() + std::time::Duration::from_secs(10);
+    while workspace.current.is_some() && workspace.save_review.is_none() {
+        workspace.poll();
+        assert!(
+            std::time::Instant::now() < deadline,
+            "no save review arrived"
+        );
+        std::thread::sleep(std::time::Duration::from_millis(2));
+    }
+    assert!(workspace.save_review.is_some(), "{:?}", workspace.error);
+}
+
+#[test]
+fn canceling_the_native_save_as_review_keeps_the_file_that_appeared_after_the_choice() {
+    let fixture = Fixture::new(b"unused.txt");
+    let context = egui::Context::default();
+    let mut workspace = workspace_with_staged_deletion(&fixture, &context);
+    let original = fs::read(&fixture.path).unwrap();
+    let chosen = fixture.directory.join("chosen.zip");
+    workspace.dispatch_command(WorkspaceCommand::SaveAs, &context);
+    let purpose = workspace
+        .native_picker_request
+        .take()
+        .expect("Save As picker");
+    workspace.native_picker = Some(PendingNativePicker {
+        generation: workspace.generation,
+        purpose,
+        future: Box::pin(std::future::ready(Some(vec![chosen.clone()]))),
+        waker: Waker::from(Arc::new(PickerRepaint(context.clone()))),
+    });
+    fs::write(&chosen, b"another application's file").unwrap();
+    workspace.poll_native_picker(&context);
+    wait_for_save_review(&mut workspace);
+    workspace.set_native_alerts(Box::new(|alert, _| {
+        assert_eq!(alert.question, "Replace this file?");
+        assert!(alert.detail.contains("chosen.zip"));
+        assert_eq!(alert.default_action(), None);
+        Box::pin(std::future::ready(NativeAlertAnswer::Cancel))
+    }));
+    workspace.service_save_review(&NoNativeParent, &context);
+    finish_job(&mut workspace);
+    assert!(workspace.has_staged_edits());
+    assert_eq!(fs::read(&fixture.path).unwrap(), original);
+    assert_eq!(fs::read(&chosen).unwrap(), b"another application's file");
+}
+
+#[test]
+fn aborting_a_save_withdraws_its_dialog_and_a_late_approval_cannot_publish() {
+    use std::sync::atomic::AtomicBool;
+
+    let fixture = Fixture::new(b"unused.txt");
+    let context = egui::Context::default();
+    let mut workspace = workspace_with_staged_deletion(&fixture, &context);
+    let original = fs::read(&fixture.path).unwrap();
+    let destination = fixture.directory.join("existing.zip");
+    fs::write(&destination, b"previous file").unwrap();
+    let observed = Arc::new(std::sync::Mutex::new(None::<Arc<AtomicBool>>));
+    workspace.set_native_alerts(Box::new({
+        let observed = observed.clone();
+        move |alert, _| {
+            let signal = alert.close_requested.expect("dismissal signal");
+            *observed.lock().unwrap() = Some(signal.clone());
+            Box::pin(std::future::poll_fn(move |_| {
+                if signal.load(Ordering::Acquire) {
+                    // Simulate a click that arrived during native dismissal.
+                    Poll::Ready(NativeAlertAnswer::Action(0))
+                } else {
+                    Poll::Pending
+                }
+            }))
+        }
+    }));
+    workspace.start_save_as(destination.clone(), &context);
+    wait_for_save_review(&mut workspace);
+    workspace.service_save_review(&NoNativeParent, &context);
+    let old = observed.lock().unwrap().clone().unwrap();
+    assert!(!old.load(Ordering::Acquire));
+
+    workspace.cancel();
+    finish_job(&mut workspace);
+    assert!(old.load(Ordering::Acquire));
+    workspace.service_save_review(&NoNativeParent, &context);
+    assert!(workspace.save_review.is_none());
+    assert!(workspace.has_staged_edits());
+    assert_eq!(fs::read(&destination).unwrap(), b"previous file");
+    assert_eq!(fs::read(&fixture.path).unwrap(), original);
+
+    workspace.set_native_alerts(Box::new(move |alert, _| {
+        let now = alert.close_requested.expect("new dismissal signal");
+        assert!(!Arc::ptr_eq(&old, &now));
+        assert!(!now.load(Ordering::Acquire));
+        Box::pin(std::future::ready(NativeAlertAnswer::Action(0)))
+    }));
+    workspace.start_save_as(destination.clone(), &context);
+    wait_for_save_review(&mut workspace);
+    workspace.service_save_review(&NoNativeParent, &context);
+    finish_job(&mut workspace);
+    assert!(workspace.error.is_none(), "{:?}", workspace.error);
+    assert!(!workspace.has_staged_edits());
+    assert_ne!(fs::read(&destination).unwrap(), b"previous file");
+    assert_eq!(fs::read(&fixture.path).unwrap(), original);
+}
+
+#[test]
+fn canceling_native_metadata_review_during_close_keeps_the_archive_and_edits() {
+    let fixture = Fixture::new(b"unused.txt");
+    let original = stored_zip_records(&[(b"notes.txt", b"old", 0)], Some((1000, 0o100644)));
+    fs::write(&fixture.path, &original).unwrap();
+    let input = fixture.directory.join("notes.txt");
+    fs::write(&input, b"replacement").unwrap();
+    let context = egui::Context::default();
+    let mut workspace = opened_workspace(&fixture, &context);
+    workspace.add_dropped_inputs(vec![input], &context);
+    finish_job(&mut workspace);
+    workspace.answer_add_alert(NativeAlertAnswer::Action(0), &context);
+    finish_job(&mut workspace);
+    assert!(workspace.has_staged_edits());
+
+    workspace.dispatch_command(WorkspaceCommand::CloseArchive, &context);
+    workspace.answer_transition(Decision::Save, &context);
+    wait_for_save_review(&mut workspace);
+    assert_eq!(fs::read(&fixture.path).unwrap(), original);
+    workspace.set_native_input_review(Box::new(|alert, _| {
+        assert_eq!(alert.question, "Save these archive changes?");
+        assert_eq!(alert.destructive, Some(0));
+        assert_eq!(alert.default_action(), None);
+        let details = alert.details.unwrap();
+        assert!(details.contains("notes.txt"));
+        assert!(details.contains("Local header drops fields 0x5455"));
+        assert!(details.contains("Central header drops fields 0x5455"));
+        Box::pin(std::future::ready(NativeAlertAnswer::Cancel))
+    }));
+    workspace.service_save_review(&NoNativeParent, &context);
+    finish_job(&mut workspace);
+    workspace.resume_transition(&context);
+    assert!(workspace.transition.is_none());
+    assert!(workspace.has_staged_edits());
+    assert_eq!(fs::read(&fixture.path).unwrap(), original);
 }
 
 #[test]
@@ -1400,7 +1556,7 @@ fn extraction_from_an_edited_folder_does_not_restore_removed_descendants() {
     workspace.review_extraction_parent(ExtractionScope::Selected, fixture.directory.clone(), false);
     workspace.extraction.placement = Placement::NewDirectory;
     let destination = workspace.extraction.destination.clone();
-    workspace.start_extraction(&context);
+    start_default_extraction(&mut workspace, &context);
     finish_job(&mut workspace);
     let ExtractionState::Finished(Ok(report)) = &workspace.extraction.state else {
         panic!("staged extraction did not complete");
@@ -1485,7 +1641,7 @@ fn inline_folder_rename_preserves_selection_through_undo_redo_extraction_and_sav
     workspace.review_extraction_parent(ExtractionScope::Selected, fixture.directory.clone(), false);
     workspace.extraction.placement = Placement::NewDirectory;
     let destination = workspace.extraction.destination.clone();
-    workspace.start_extraction(&context);
+    start_default_extraction(&mut workspace, &context);
     finish_job(&mut workspace);
     assert_eq!(
         fs::read(destination.join("manual/guide.txt")).unwrap(),
@@ -1505,6 +1661,33 @@ fn inline_folder_rename_preserves_selection_through_undo_redo_extraction_and_sav
 struct Fixture {
     directory: PathBuf,
     path: PathBuf,
+}
+
+#[test]
+fn extraction_waits_for_the_native_metadata_choice_before_submitting_work() {
+    let fixture = Fixture::new(b"item.txt");
+    let context = egui::Context::default();
+    let mut workspace = opened_workspace(&fixture, &context);
+    workspace.review_extraction_parent(ExtractionScope::All, fixture.directory.clone(), false);
+    workspace.extraction.placement = Placement::NewDirectory;
+    let destination = workspace.extraction.target();
+
+    workspace.start_extraction(&context);
+
+    assert!(
+        workspace.current.is_none(),
+        "the worker started before the choice"
+    );
+    assert!(!destination.exists());
+    assert!(
+        workspace.hold_window_close(),
+        "the native decision owns the window"
+    );
+}
+
+fn start_default_extraction(workspace: &mut ArchiveWorkspace, context: &egui::Context) {
+    workspace.start_extraction(context);
+    workspace.answer_extraction_metadata(NativeAlertAnswer::Action(0), context);
 }
 
 impl Fixture {
@@ -1566,6 +1749,13 @@ fn stored_zip_entries(entries: &[(&[u8], &[u8])]) -> Vec<u8> {
 }
 
 fn stored_zip_entries_with_flags(entries: &[(&[u8], &[u8], u16)]) -> Vec<u8> {
+    stored_zip_records(entries, None)
+}
+
+fn stored_zip_records(
+    entries: &[(&[u8], &[u8], u16)],
+    utc_and_mode: Option<(u32, u32)>,
+) -> Vec<u8> {
     fn u16le(output: &mut Vec<u8>, value: u16) {
         output.extend(value.to_le_bytes());
     }
@@ -1574,6 +1764,16 @@ fn stored_zip_entries_with_flags(entries: &[(&[u8], &[u8], u16)]) -> Vec<u8> {
     }
     let mut bytes = Vec::new();
     let mut directory = Vec::new();
+    let mut extra = Vec::new();
+    if let Some((seconds, _)) = utc_and_mode {
+        u16le(&mut extra, 0x5455);
+        u16le(&mut extra, 5);
+        extra.push(1);
+        u32le(&mut extra, seconds);
+    }
+    let extra_size = u16::try_from(extra.len()).expect("small extra field");
+    let made_by = if utc_and_mode.is_some() { 0x0314 } else { 20 };
+    let attributes = utc_and_mode.map_or(0, |(_, mode)| mode << 16);
     for (name, contents, flags) in entries {
         let size = u32::try_from(contents.len()).expect("small fixture");
         let name_size = u16::try_from(name.len()).expect("small fixture name");
@@ -1594,22 +1794,24 @@ fn stored_zip_entries_with_flags(entries: &[(&[u8], &[u8], u16)]) -> Vec<u8> {
             u32le(&mut bytes, value);
         }
         u16le(&mut bytes, name_size);
-        u16le(&mut bytes, 0);
+        u16le(&mut bytes, extra_size);
         bytes.extend_from_slice(name);
+        bytes.extend_from_slice(&extra);
         bytes.extend_from_slice(contents);
         u32le(&mut directory, 0x0201_4b50);
-        for value in [20, 20, *flags, 0, 0, 0] {
+        for value in [made_by, 20, *flags, 0, 0, 0] {
             u16le(&mut directory, value);
         }
         for value in [crc, size, size] {
             u32le(&mut directory, value);
         }
-        for value in [name_size, 0, 0, 0, 0] {
+        for value in [name_size, extra_size, 0, 0, 0] {
             u16le(&mut directory, value);
         }
-        u32le(&mut directory, 0);
+        u32le(&mut directory, attributes);
         u32le(&mut directory, offset);
         directory.extend_from_slice(name);
+        directory.extend_from_slice(&extra);
     }
     let central_offset = u32::try_from(bytes.len()).expect("small central offset");
     let central_size = u32::try_from(directory.len()).expect("small central size");
@@ -1666,9 +1868,9 @@ fn controlled_picker(
     PendingNativePicker,
     std::sync::mpsc::SyncSender<Option<PathBuf>>,
 ) {
-    let (send, receive) = std::sync::mpsc::sync_channel(1);
+    let (send, receive) = std::sync::mpsc::sync_channel::<Option<PathBuf>>(1);
     let future = std::future::poll_fn(move |_| match receive.try_recv() {
-        Ok(path) => Poll::Ready(path),
+        Ok(path) => Poll::Ready(path.map(|path| vec![path])),
         Err(std::sync::mpsc::TryRecvError::Empty) => Poll::Pending,
         Err(std::sync::mpsc::TryRecvError::Disconnected) => Poll::Ready(None),
     });
@@ -1965,7 +2167,7 @@ fn native_extraction_parent_cancellation_preserves_the_previous_result_and_requi
         "nested\\output",
     ] {
         workspace.extraction.name_input = name.into();
-        workspace.start_extraction(&context);
+        start_default_extraction(&mut workspace, &context);
         assert!(
             incoming.try_recv().is_err(),
             "invalid child name must not start extraction: {name:?}"
@@ -1977,7 +2179,7 @@ fn native_extraction_parent_cancellation_preserves_the_previous_result_and_requi
     }
     workspace.extraction.name_input = "chosen-output".into();
     workspace.extraction.destination = fixture.directory.join("chosen-output");
-    workspace.start_extraction(&context);
+    start_default_extraction(&mut workspace, &context);
     match incoming
         .try_recv()
         .expect("explicitly confirmed extraction")
@@ -2428,7 +2630,7 @@ fn extraction_waits_for_its_terminal_result_and_cannot_be_superseded() {
     };
     let context = egui::Context::default();
     choose_extraction_parent(&mut workspace, ExtractionScope::Selected);
-    workspace.start_extraction(&context);
+    start_default_extraction(&mut workspace, &context);
     let request = incoming.try_recv().expect("extraction request");
     assert!(matches!(request.task, Task::Extract { .. }));
     let ticket = workspace.current.expect("pending extraction");
@@ -2502,6 +2704,8 @@ fn extraction_report(status: ExtractionStatus) -> ExtractionReport {
         incomplete: None,
         error: None,
         download_mark: DownloadMarkOutcome::Absent,
+        metadata: None,
+        metadata_policy: None,
         warnings: Vec::new(),
     }
 }
@@ -2541,13 +2745,16 @@ fn extraction_progress_is_ticket_bound_and_preflight_failure_retains_selection()
             generation: 2,
             request: 1,
         },
-        progress: progress.clone(),
+        progress: jobs::JobProgress::Extraction(progress.clone()),
     });
     assert!(matches!(
         workspace.extraction.state,
         ExtractionState::Running { progress: None, .. }
     ));
-    workspace.apply_progress(ProgressReply { ticket, progress });
+    workspace.apply_progress(ProgressReply {
+        ticket,
+        progress: jobs::JobProgress::Extraction(progress),
+    });
     assert!(matches!(
         workspace.extraction.state,
         ExtractionState::Running {
@@ -2590,6 +2797,7 @@ fn worker_keeps_a_cancelled_pending_extraction_until_its_result() {
         request: 3,
     };
     let open_request = |ticket| Request {
+        zip_write_profile: Default::default(),
         ticket,
         cancel: CancellationToken::new(),
         task: Task::Open {
@@ -2606,6 +2814,7 @@ fn worker_keeps_a_cancelled_pending_extraction_until_its_result() {
     let cancel = CancellationToken::new();
     worker
         .submit(Request {
+            zip_write_profile: Default::default(),
             ticket: extraction,
             cancel: cancel.clone(),
             task: Task::Extract {
@@ -2946,7 +3155,8 @@ fn folder_totals_include_each_nested_payload_once_for_explicit_and_implicit_fold
             FolderTotals {
                 size,
                 compressed_size: size,
-                entries
+                entries,
+                pending_compression: false,
             },
             "totals for {path}"
         );
@@ -3070,7 +3280,7 @@ fn modifier_and_range_selection_include_synthetic_folders_without_checkboxes() {
     let (worker, incoming, _outgoing) = Worker::test_channels();
     workspace.worker = Some(worker);
     choose_extraction_parent(&mut workspace, ExtractionScope::Selected);
-    workspace.start_extraction(&egui::Context::default());
+    start_default_extraction(&mut workspace, &egui::Context::default());
     match incoming.try_recv().expect("selected extraction").task {
         Task::Extract {
             selection, folders, ..
@@ -3564,6 +3774,49 @@ fn painted_text_rect(
         .shapes
         .iter()
         .find_map(|shape| find(&shape.shape, expected).map(|rect| (rect, shape.clip_rect)))
+}
+
+#[test]
+fn the_modified_column_fits_an_exact_utc_time_in_a_real_archive_row() {
+    use arcforge_core::archive::{
+        CreateOptions, InputLimits, StreamLimits, create_archive, plan_new_archive_inputs,
+    };
+
+    let fixture = Fixture::new(b"original.txt");
+    let source = fixture.directory.join("agenda.txt");
+    fs::write(&source, b"agenda").unwrap();
+    fs::OpenOptions::new()
+        .write(true)
+        .open(&source)
+        .unwrap()
+        .set_modified(std::time::UNIX_EPOCH + std::time::Duration::from_secs(1_000))
+        .unwrap();
+    fs::remove_file(&fixture.path).unwrap();
+    let cancel = CancellationToken::new();
+    let inputs = plan_new_archive_inputs(&[source], &InputLimits::default(), &cancel).unwrap();
+    create_archive(
+        &inputs,
+        &fixture.path,
+        &CreateOptions::default(),
+        &StreamLimits::default(),
+        &cancel,
+        &mut |_| {},
+    )
+    .unwrap();
+
+    let context = egui::Context::default();
+    let mut workspace = opened_workspace(&fixture, &context);
+    let size = egui::vec2(1280.0, 800.0);
+    let first = native_workspace_frame(&context, &mut workspace, size, 0, vec![]);
+    let second = native_workspace_frame(&context, &mut workspace, size, 1, vec![]);
+    let label = "1970-01-01 00:16:40 UTC";
+    let (text, clip) = painted_text_rect(&second, label)
+        .or_else(|| painted_text_rect(&first, label))
+        .expect("the exact UTC time is painted in the archive row");
+    assert!(
+        clip.contains_rect(text),
+        "{label} clips at {clip:?}: {text:?}"
+    );
 }
 
 #[test]
@@ -4922,6 +5175,7 @@ mod new_folder {
     }
 }
 
+mod add_inputs;
 mod appearance;
 mod context_menus;
 mod copying;
@@ -4987,6 +5241,60 @@ fn workspace_with_native_alerts(
         Box::pin(std::future::ready(answer.clone()))
     }));
     (workspace, asked)
+}
+
+#[test]
+fn a_native_write_limits_choice_persists_and_cancel_keeps_the_saved_profile() {
+    use arcforge_core::settings::{Settings, ZipWriteProfile};
+
+    let fixture = Fixture::new(b"unused.txt");
+    let path = fixture.directory.join("settings.json");
+    let context = egui::Context::default();
+    let (mut workspace, asked) =
+        workspace_with_native_alerts(&fixture, &context, NativeAlertAnswer::Action(0));
+    workspace.load_settings(path.clone(), &context);
+    workspace.dispatch_command(WorkspaceCommand::ZipWriteLimits, &context);
+    assert!(!workspace.toolbar_state().can_save);
+    assert!(workspace.hold_window_close());
+    workspace.dispatch_command(WorkspaceCommand::Save, &context);
+    assert!(workspace.current.is_none());
+    workspace.service_write_limits(&NoNativeParent, &context);
+    assert!(workspace.has_staged_edits());
+    assert!(workspace.toolbar_state().can_save);
+    assert_eq!(workspace.zip_write_profile, ZipWriteProfile::LargeArchives);
+    let alerts = asked.lock().unwrap();
+    let detail = &alerts[0].detail;
+    assert!(
+        detail.contains("Active · Standard · 1 GiB per entry, 4 GiB total, 8 GiB read, 5 minutes")
+    );
+    assert!(
+        detail
+            .contains("Large Archives · 16 GiB per entry, 64 GiB total, 160 GiB read, 30 minutes")
+    );
+    drop(alerts);
+    drop(workspace);
+    assert_eq!(
+        Settings::load(&path).unwrap().zip_write_profile(),
+        ZipWriteProfile::LargeArchives
+    );
+
+    let (mut workspace, asked) =
+        workspace_with_native_alerts(&fixture, &context, NativeAlertAnswer::Cancel);
+    workspace.load_settings(path.clone(), &context);
+    workspace.dispatch_command(WorkspaceCommand::ZipWriteLimits, &context);
+    workspace.service_write_limits(&NoNativeParent, &context);
+    assert!(workspace.has_staged_edits());
+    assert_eq!(workspace.zip_write_profile, ZipWriteProfile::LargeArchives);
+    assert!(
+        asked.lock().unwrap()[0]
+            .detail
+            .contains("Active · Large Archives")
+    );
+    drop(workspace);
+    assert_eq!(
+        Settings::load(&path).unwrap().zip_write_profile(),
+        ZipWriteProfile::LargeArchives
+    );
 }
 
 #[test]

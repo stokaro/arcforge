@@ -3,6 +3,11 @@
 //! allocation/range boundaries; the dependency owns ZIP metadata and decoding.
 
 mod added;
+mod create;
+
+pub(super) use create::{
+    check_zip_creation, check_zip_destination, create_zip, create_zip_at, new_zip_destination,
+};
 mod file_metadata;
 mod headers;
 mod io;
@@ -16,7 +21,9 @@ pub(super) use rewrite::rewrite_edits_for_test as save_edits_with_publish_hook;
 pub(super) use rewrite::rewrite_for_test as save_with_publish_hook;
 #[cfg(test)]
 pub(super) use rewrite::{
-    fail_next_replace, rewrite_publication_for_test as save_publication_with_hook,
+    fail_next_replace, lose_next_link_reply,
+    rewrite_publication_for_test as save_publication_with_hook,
+    rewrite_revalidated_for_test as save_revalidated_with_hook,
 };
 
 use std::collections::BTreeMap;
@@ -37,11 +44,12 @@ use zip::unstable::read::ZipIterable;
 use zip::{HasZipMetadata, ZipReadOptions};
 
 use super::{
-    ArchiveCapability, ArchiveContents, ArchiveEdits, ArchiveEntry, ArchiveError, ArchiveLimits,
-    ArchiveSession, ArchiveStream, CancellationToken, CommentChoice, EntryAccess, EntryId,
-    EntryKind, EntryPreview, FilenameChoice, FilenamePolicy, FormatCapabilities,
-    HeaderNameEvidence, ModifiedTime, NameState, OpenedArchive, ProviderDescriptor, ProviderSource,
-    Publication, StreamLimits, Utf8EntryMetadata, WrittenArchive, resolve_names,
+    ArchiveCapabilities, ArchiveCapability, ArchiveContents, ArchiveEdits, ArchiveEntry,
+    ArchiveError, ArchiveLimits, ArchiveSession, ArchiveStream, CancellationToken, CommentChoice,
+    EntryAccess, EntryId, EntryKind, EntryPreview, FilenameChoice, FilenamePolicy,
+    FormatCapabilities, HeaderNameEvidence, ModifiedTime, NameState, OpenedArchive,
+    ProviderDescriptor, ProviderSource, Publication, StreamLimits, Utf8EntryMetadata,
+    WrittenArchive, resolve_names,
 };
 use headers::{
     CentralRecord, Footer, LocalRecord, checked_end, invalid, preflight, read_central, read_local,
@@ -64,13 +72,22 @@ const EDITING: &[ArchiveCapability] = &[
 
 pub(super) struct ZipProvider;
 
+impl ZipProvider {
+    fn written_capabilities(source: &SourceState) -> ArchiveCapabilities {
+        let mut descriptor = <Self as super::ArchiveProvider>::descriptor(&Self);
+        let format = descriptor.variants.remove(usize::from(source.uses_zip64()));
+        ArchiveCapabilities::new(&descriptor, format).with_disabled(source.disabled_edits())
+    }
+}
+
 impl super::ArchiveProvider for ZipProvider {
     fn descriptor(&self) -> ProviderDescriptor {
-        let read = vec![
+        let read = [
             ArchiveCapability::List,
             ArchiveCapability::Info,
             ArchiveCapability::Preview,
             ArchiveCapability::Extract,
+            ArchiveCapability::Create,
             ArchiveCapability::ReinterpretNames,
             ArchiveCapability::Test,
             ArchiveCapability::Hash,
@@ -85,12 +102,12 @@ impl super::ArchiveProvider for ZipProvider {
             extraction_compression: codecs,
             encrypted_content: false,
             multi_disk: false,
-            write: false,
+            metadata_policies: super::zip_metadata::policy::ZIP_METADATA_POLICIES.to_vec(),
+            write: true,
         };
         let zip64 = FormatCapabilities {
             id: "zip64".into(),
             label: "ZIP64".into(),
-            operations: read,
             ..zip.clone()
         };
         ProviderDescriptor {
@@ -124,11 +141,7 @@ impl super::ArchiveProvider for ZipProvider {
         )?;
         let zip64 = opened.source.uses_zip64();
         let variant = if zip64 { "zip64" } else { "zip" };
-        let disabled = if !zip64 && opened.source.footer.file_len >= u64::from(u32::MAX) {
-            EDITING.to_vec()
-        } else {
-            Vec::new()
-        };
+        let disabled = opened.source.disabled_edits().to_vec();
         Ok(OpenedArchive {
             format: variant.into(),
             metadata_revision: hex(&opened.source.metadata_revision),
@@ -168,12 +181,21 @@ impl SourceState {
                 [20, 24, 42]
                     .iter()
                     .any(|&field| u32_at(central, field) == u32::MAX)
+                    || [18, 22]
+                        .iter()
+                        .any(|&field| u32_at(&record.local.header, field) == u32::MAX)
                     || u16_at(central, 34) == u16::MAX
             })
     }
 
-    fn can_save_copy(&self) -> bool {
-        self.footer.file_len < u64::from(u32::MAX) && !self.uses_zip64()
+    fn disabled_edits(&self) -> &'static [ArchiveCapability] {
+        // A ZIP64 extensible sector can describe an index or another feature
+        // tied to the original directory. Its semantics aren't verified.
+        if self.footer.has_zip64_extension {
+            EDITING
+        } else {
+            &[]
+        }
     }
 }
 
@@ -185,6 +207,28 @@ struct ProviderRecord {
 }
 
 impl ProviderRecord {
+    fn check_rewrite_payload(&self, id: EntryId, replacing: bool) -> Result<(), ArchiveError> {
+        if !replacing {
+            return stream::check_streamable(self, false)
+                .map_err(|error| entry_edit_error(id, error));
+        }
+        if entry_kind(self) != EntryKind::File || encrypted(self) {
+            return Err(ArchiveError::Unsupported(format!(
+                "entry {id} cannot be replaced by a file",
+            )));
+        }
+        Ok(())
+    }
+
+    fn check_writable_flags(&self, id: EntryId) -> Result<(), ArchiveError> {
+        if self.raw.flags() & !(0x0800 | 0x000e) != 0 {
+            return Err(ArchiveError::Unsupported(format!(
+                "entry {id} uses ZIP flags that cannot be saved",
+            )));
+        }
+        Ok(())
+    }
+
     fn representation(&self) -> representation::OriginalRepresentation<'_> {
         representation::OriginalRepresentation {
             local_name: &self.local.name,
@@ -233,6 +277,7 @@ impl SourceStamp {
 struct OpenedZip {
     source: SourceState,
     contents: ArchiveContents,
+    bytes_read: u64,
 }
 
 #[cfg(test)]
@@ -381,6 +426,7 @@ fn read_zip(
     let (entries, compressed_size, uncompressed_size) =
         build_entries(&records, policy, cancel, name_timeout)?;
     Ok(OpenedZip {
+        bytes_read: files.reader_mut().bytes_read(),
         contents: ArchiveContents {
             entries,
             compressed_size,
@@ -509,18 +555,9 @@ impl ArchiveSession for SourceState {
         name: &str,
         conversion: Option<&super::Utf8Conversion>,
     ) -> Result<(), ArchiveError> {
-        if !self.can_save_copy() {
-            return Err(ArchiveError::Unsupported(
-                "copying entries currently supports classic ZIP only".into(),
-            ));
-        }
         let record = self.record(id)?;
-        stream::check_streamable(record, false).map_err(|error| entry_edit_error(id, error))?;
-        if record.raw.flags() & !(0x0800 | 0x000e) != 0 {
-            return Err(ArchiveError::Unsupported(format!(
-                "entry {id} uses ZIP flags that cannot be saved",
-            )));
-        }
+        record.check_rewrite_payload(id, false)?;
+        record.check_writable_flags(id)?;
         representation::serialize(
             record.representation(),
             representation::NameWrite::Utf8(name),
@@ -532,29 +569,45 @@ impl ArchiveSession for SourceState {
         .map_err(|error| entry_edit_error(id, error))
     }
 
+    fn preview_replacement_metadata(
+        &self,
+        id: EntryId,
+        edits: ArchiveEdits<'_>,
+        mode: u32,
+    ) -> Result<super::ZipReplacementMetadata, ArchiveError> {
+        rewrite::replacement_metadata(
+            self.record(id)?,
+            id,
+            &hex(&self.metadata_revision),
+            edits,
+            mode,
+        )
+    }
+
     fn prepare_utf8_entry(
         &self,
         id: EntryId,
         name: &str,
         choice: CommentChoice,
+        replacing_payload: bool,
     ) -> Result<Utf8EntryMetadata, ArchiveError> {
-        if !self.can_save_copy() {
-            return Err(ArchiveError::Unsupported(
-                "UTF-8 conversion currently supports classic ZIP only".into(),
-            ));
-        }
         let record = self.record(id)?;
-        stream::check_streamable(record, false).map_err(|error| entry_edit_error(id, error))?;
-        if record.raw.flags() & !(0x0800 | 0x000e) != 0 {
-            return Err(ArchiveError::Unsupported(format!(
-                "entry {id} uses ZIP flags that cannot be saved",
-            )));
-        }
+        record.check_rewrite_payload(id, replacing_payload)?;
+        record.check_writable_flags(id)?;
         representation::prepare_utf8(record.representation(), name, choice)
             .map_err(|error| entry_edit_error(id, error))
     }
 
-    fn save_copy(
+    fn check_conversion_output(
+        &self,
+        edits: ArchiveEdits<'_>,
+        deadline: Instant,
+        cancel: &CancellationToken,
+    ) -> Result<(), ArchiveError> {
+        rewrite::check_conversion_output(self, edits, deadline, cancel)
+    }
+
+    fn preview_rewrite(
         &self,
         policy: &FilenamePolicy,
         edits: ArchiveEdits<'_>,
@@ -562,6 +615,27 @@ impl ArchiveSession for SourceState {
         publication: Publication,
         limits: &StreamLimits,
         cancel: &CancellationToken,
+    ) -> Result<super::RewriteMetadataPreview, ArchiveError> {
+        rewrite::preview_rewrite(
+            self,
+            policy,
+            edits,
+            destination,
+            publication,
+            limits,
+            cancel,
+        )
+    }
+
+    fn save_copy_reviewed(
+        &self,
+        policy: &FilenamePolicy,
+        edits: ArchiveEdits<'_>,
+        destination: &Path,
+        publication: Publication,
+        limits: &StreamLimits,
+        cancel: &CancellationToken,
+        review: Option<&super::ReviewRewrite<'_>>,
     ) -> Result<WrittenArchive, ArchiveError> {
         rewrite::rewrite(
             self,
@@ -571,6 +645,7 @@ impl ArchiveSession for SourceState {
             publication,
             limits,
             cancel,
+            review,
             #[cfg(test)]
             || {},
         )
@@ -757,6 +832,19 @@ fn build_entries(
                 "Unsupported or conflicting entry type metadata; extraction is unavailable.".into(),
             );
         }
+        let modified_time = modified_time(record);
+        let modified = record
+            .metadata
+            .last_modified()
+            .map(|date| date.to_string())
+            .or_else(|| {
+                let timestamp = jiff::Timestamp::from_second(modified_time.utc_seconds?).ok()?;
+                Some(
+                    timestamp
+                        .strftime(super::zip_metadata::UTC_DATE_FORMAT)
+                        .to_string(),
+                )
+            });
         entries.push(ArchiveEntry {
             id,
             name: resolve_record_name(record, policy.choice_for(id)),
@@ -773,11 +861,18 @@ fn build_entries(
             crc32: raw.crc32(),
             kind,
             unix_mode: raw_unix_mode(record),
+            // The creator identifiers 3 (Unix) and 19 (Darwin) encode POSIX
+            // modes in the high half of the external attributes.
+            posix_permissions: if matches!(record.raw.header[5], 3 | 19) {
+                raw_unix_mode(record).map(|mode| mode & 0o7777)
+            } else {
+                None
+            },
             is_directory: is_directory(record),
             encrypted: encrypted(record),
             local_header_offset: raw.local_offset,
-            modified: record.metadata.last_modified().map(|date| date.to_string()),
-            modified_time: modified_time(record),
+            modified,
+            modified_time,
             warnings,
         });
     }
@@ -1165,44 +1260,66 @@ fn validate_local<'a>(
     Ok(local)
 }
 
+struct Descriptor {
+    end: u64,
+    needs_central_sizes: bool,
+}
+
 fn validate_descriptor(
     reader: &mut BudgetReader,
     record: &ProviderRecord,
     offset: u64,
     directory_offset: u64,
-) -> Result<u64, ArchiveError> {
+) -> Result<Descriptor, ArchiveError> {
     let raw = &record.raw;
     let mut local_sizes = [0; 8];
     reader.read_at(raw.local_offset + 18, &mut local_sizes)?;
-    let wide = raw.size >= u64::from(u32::MAX)
+    let wide_required = raw.size >= u64::from(u32::MAX)
         || raw.compressed_size >= u64::from(u32::MAX)
         || u32_at(&local_sizes, 0) == u32::MAX
         || u32_at(&local_sizes, 4) == u32::MAX;
-    let minimum = if wide { 20 } else { 12 };
+    let central_sizes = u32_at(&raw.header, 20) == u32::MAX || u32_at(&raw.header, 24) == u32::MAX;
+    // A central size sentinel may be the only width declaration. Do not
+    // treat a ZIP64 offset as evidence about the descriptor sizes.
+    let widths: &[bool] = if wide_required {
+        &[true]
+    } else if central_sizes {
+        &[true, false]
+    } else {
+        &[false]
+    };
+    let minimum = if wide_required { 20 } else { 12 };
     checked_end(offset, minimum, directory_offset, "data descriptor")?;
-    let available = (directory_offset - offset).min(minimum + 4) as usize;
     let mut bytes = [0; 24];
+    let available = (directory_offset - offset).min(if wide_required || central_sizes {
+        24
+    } else {
+        16
+    }) as usize;
     reader.read_at(offset, &mut bytes[..available])?;
-    // A CRC may equal the optional descriptor signature. Accept either complete
-    // matching layout, while always comparing CRC and both sizes to the directory.
-    for start in [0, 4] {
-        if start == 4 && bytes[..4] != *b"PK\x07\x08" {
-            continue;
-        }
-        if available < start + minimum as usize {
-            continue;
-        }
-        let crc = u32_at(&bytes, start);
-        let (compressed, size) = if wide {
-            (u64_at(&bytes, start + 4), u64_at(&bytes, start + 12))
-        } else {
-            (
-                u64::from(u32_at(&bytes, start + 4)),
-                u64::from(u32_at(&bytes, start + 8)),
-            )
-        };
-        if crc == raw.crc32() && compressed == raw.compressed_size && size == raw.size {
-            return Ok(offset + start as u64 + minimum);
+    for &wide in widths {
+        let length = if wide { 20 } else { 12 };
+        // A CRC may equal the optional descriptor signature. Accept either
+        // complete matching layout after comparing CRC and both sizes.
+        for start in [0, 4] {
+            if available < start + length || start == 4 && bytes[..4] != *b"PK\x07\x08" {
+                continue;
+            }
+            let crc = u32_at(&bytes, start);
+            let (compressed, size) = if wide {
+                (u64_at(&bytes, start + 4), u64_at(&bytes, start + 12))
+            } else {
+                (
+                    u64::from(u32_at(&bytes, start + 4)),
+                    u64::from(u32_at(&bytes, start + 8)),
+                )
+            };
+            if crc == raw.crc32() && compressed == raw.compressed_size && size == raw.size {
+                return Ok(Descriptor {
+                    end: offset + (start + length) as u64,
+                    needs_central_sizes: wide && !wide_required,
+                });
+            }
         }
     }
     invalid("selected data descriptor disagrees with central metadata")

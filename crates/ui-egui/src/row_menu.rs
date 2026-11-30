@@ -3,7 +3,7 @@
 //! the platform's own menu (#166); where there is none, as on Linux, egui
 //! draws the same description.
 
-use arcforge_core::archive::{EntryAccess, EntryId, EntryKind};
+use arcforge_core::archive::{EntryAccess, EntryId, EntryKind, UpdateMode};
 
 use super::{ArchiveWorkspace, RowKey, WorkspaceCommand, jobs::PreparedDocument};
 
@@ -20,8 +20,6 @@ pub enum MenuCommand {
     },
     /// Open With > Other…: the platform's application chooser.
     OpenWithOther(EntryId),
-    AddFiles,
-    AddFolder,
     /// Show the inspector for the selection, or for the archive when
     /// nothing is selected.
     ShowInfo,
@@ -394,8 +392,6 @@ impl ArchiveWorkspace {
             MenuCommand::OpenWithOther(entry) => {
                 self.open_file_in(entry, super::open_file::OpenTarget::Chooser, context)
             }
-            MenuCommand::AddFiles => self.request_add(false),
-            MenuCommand::AddFolder => self.request_add(true),
             MenuCommand::ShowInfo => self.show_inspector = true,
         }
     }
@@ -646,21 +642,8 @@ impl ArchiveWorkspace {
             shortcut(command_shift(), egui::Key::N, true),
             MenuCommand::Workspace(WorkspaceCommand::NewFolder),
         ));
-        // Add appears once the desktop can add files from disk (#33); a
-        // context menu leaves out what it cannot do rather than dimming it.
         if single && folder.is_some() && self.can_add() {
-            entries.push(item(
-                "Add Files…",
-                self.can_add(),
-                None,
-                MenuCommand::AddFiles,
-            ));
-            entries.push(item(
-                "Add Folder…",
-                self.can_add(),
-                None,
-                MenuCommand::AddFolder,
-            ));
+            entries.extend(add_entries());
         }
         entries.push(MenuEntry::Separator);
         let selected = self.selection_count() > 0;
@@ -713,9 +696,22 @@ impl ArchiveWorkspace {
             shortcut(command_shift(), egui::Key::N, true),
             MenuCommand::Workspace(WorkspaceCommand::NewFolder),
         )];
+        if cfg!(not(target_os = "macos")) {
+            entries.push(item(
+                "New Archive…",
+                state.can_open,
+                shortcut(COMMAND, egui::Key::N, true),
+                MenuCommand::Workspace(WorkspaceCommand::NewArchive),
+            ));
+            entries.push(item(
+                "Portable Cleanup…",
+                state.can_cleanup,
+                None,
+                MenuCommand::Workspace(WorkspaceCommand::PortableCleanup),
+            ));
+        }
         if self.can_add() {
-            entries.push(item("Add Files…", true, None, MenuCommand::AddFiles));
-            entries.push(item("Add Folder…", true, None, MenuCommand::AddFolder));
+            entries.extend(add_entries());
         }
         entries.extend([
             item(
@@ -1214,12 +1210,43 @@ impl DrawnLayout {
     }
 }
 
-impl ArchiveWorkspace {
-    /// Files and folders from disk can be staged into the archive.
-    pub(super) fn can_add(&self) -> bool {
-        false
-    }
-
-    /// Ask for files (or one folder) to add to the selected or open folder.
-    pub(super) fn request_add(&mut self, _folder: bool) {}
+fn add_entries() -> [MenuEntry; 3] {
+    let command = |title, command| item(title, true, None, MenuCommand::Workspace(command));
+    [
+        command(
+            "Add Files…",
+            WorkspaceCommand::AddFiles(UpdateMode::AddReplace),
+        ),
+        command(
+            "Add Folder…",
+            WorkspaceCommand::AddFolder(UpdateMode::AddReplace),
+        ),
+        MenuEntry::Submenu {
+            title: "Update from Disk".into(),
+            enabled: true,
+            entries: vec![
+                command(
+                    "Update Files…",
+                    WorkspaceCommand::AddFiles(UpdateMode::UpdateNewer),
+                ),
+                command(
+                    "Update Folder…",
+                    WorkspaceCommand::AddFolder(UpdateMode::UpdateNewer),
+                ),
+                command(
+                    "Freshen Files…",
+                    WorkspaceCommand::AddFiles(UpdateMode::Freshen),
+                ),
+                command(
+                    "Freshen Folder…",
+                    WorkspaceCommand::AddFolder(UpdateMode::Freshen),
+                ),
+                MenuEntry::Separator,
+                command(
+                    "Synchronize Folder…",
+                    WorkspaceCommand::AddFolder(UpdateMode::Synchronize),
+                ),
+            ],
+        },
+    ]
 }

@@ -7,6 +7,7 @@ use std::io::Read;
 use std::path::Path;
 
 mod filename_workflow;
+mod new_archive;
 
 use super::lifecycle::{Decision, Transition};
 use super::{
@@ -30,6 +31,9 @@ const COMMENT_DRAFT: &str = "Spring release\nBuilt from the workspace demo sourc
 /// The demo entry the move scenes drag, and the folder it is dropped on.
 const MOVED_ENTRY: &str = "README.txt";
 const MOVE_TARGET: &str = "Documents";
+const ADD_INPUT: &str = "Agenda.txt";
+const SAVE_REVIEW_TARGET: &str = "save-review-target.zip";
+const SAVE_REVIEW_RENAMED_ENTRY: &str = "Revised.txt";
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub enum Scene {
@@ -91,6 +95,20 @@ pub enum Scene {
     /// Testing a copy of the demo archive with a damaged entry reports it
     /// in a native alert with the error icon.
     TestFailure,
+    BeforeAddReview,
+    AddReview,
+    AddCancelled,
+    SaveReview,
+    SaveReviewExpired,
+    AddPicker,
+    AddPickedReview,
+    AddStaged,
+    NewArchiveReview,
+    NewArchiveCompression,
+    NewArchiveCompatibility,
+    NewArchiveDestination,
+    NewArchiveError,
+    NewArchiveCreated,
     #[cfg(target_os = "macos")]
     OpenPanel,
 }
@@ -144,6 +162,23 @@ impl Scene {
         Self::Empty,
         Self::OpenFailure,
         Self::TestFailure,
+        Self::BeforeAddReview,
+        Self::AddReview,
+        Self::AddCancelled,
+        Self::SaveReview,
+        Self::SaveReviewExpired,
+        #[cfg(any(windows, target_os = "linux"))]
+        Self::AddPicker,
+        #[cfg(any(windows, target_os = "linux"))]
+        Self::AddPickedReview,
+        #[cfg(any(windows, target_os = "linux"))]
+        Self::AddStaged,
+        Self::NewArchiveReview,
+        Self::NewArchiveCompression,
+        Self::NewArchiveCompatibility,
+        Self::NewArchiveDestination,
+        Self::NewArchiveError,
+        Self::NewArchiveCreated,
         #[cfg(target_os = "macos")]
         Self::OpenPanel,
     ];
@@ -197,6 +232,20 @@ impl Scene {
             Self::Empty => "03-empty-window",
             Self::OpenFailure => "45-open-failure-alert",
             Self::TestFailure => "46-test-damaged-alert",
+            Self::BeforeAddReview => "47-before-add",
+            Self::AddReview => "48-add-review",
+            Self::AddCancelled => "49-add-cancelled",
+            Self::SaveReview => "50-save-review",
+            Self::SaveReviewExpired => "51-save-review-expired",
+            Self::AddPicker => "52-add-picker",
+            Self::AddPickedReview => "53-add-picked-review",
+            Self::AddStaged => "54-add-staged",
+            Self::NewArchiveReview => "55-new-archive-review",
+            Self::NewArchiveCompression => "56-new-archive-compression",
+            Self::NewArchiveCompatibility => "57-new-archive-compatibility",
+            Self::NewArchiveDestination => "58-new-archive-destination",
+            Self::NewArchiveError => "59-new-archive-error",
+            Self::NewArchiveCreated => "60-new-archive-created",
             #[cfg(target_os = "macos")]
             Self::OpenPanel => "04-open-panel",
         }
@@ -224,7 +273,18 @@ impl Scene {
     pub fn is_alert(self) -> bool {
         matches!(
             self,
-            Self::DiscardPrompt | Self::DarkDiscardPrompt | Self::OpenFailure | Self::TestFailure
+            Self::DiscardPrompt
+                | Self::DarkDiscardPrompt
+                | Self::OpenFailure
+                | Self::TestFailure
+                | Self::AddReview
+                | Self::AddPickedReview
+                | Self::SaveReview
+                | Self::NewArchiveReview
+                | Self::NewArchiveCompression
+                | Self::NewArchiveCompatibility
+                | Self::NewArchiveDestination
+                | Self::NewArchiveError
         )
     }
 
@@ -239,6 +299,7 @@ impl Scene {
     pub fn is_panel(self) -> bool {
         match self {
             Self::ListingSavePanel | Self::FilenameConversionSavePanel => true,
+            Self::AddPicker => true,
             #[cfg(target_os = "macos")]
             Self::OpenPanel | Self::SavePanel => true,
             _ => false,
@@ -277,8 +338,66 @@ pub enum ReadyScene {
     Empty,
     OpenFailure(ReadyOpenFailure),
     TestFailure(ReadyTestFailure),
+    Add(ReadyAdd),
+    AddPicker(ReadyAdd),
+    SaveReview(ReadySaveReview),
+    NewArchive(ReadyNewArchive),
     #[cfg(target_os = "macos")]
     OpenPanelRequested,
+}
+
+/// The drawn archive outline and the native disk-input review, when open.
+#[derive(Clone, Debug, Eq, PartialEq)]
+pub struct ReadyAdd {
+    pub snapshot_id: String,
+    pub rows: Vec<String>,
+    pub alert: Option<ReadyInputAlert>,
+    pub status: String,
+    pub staged: bool,
+}
+
+#[derive(Clone, Debug, Eq, PartialEq)]
+pub struct ReadySaveReview {
+    pub archive_name: String,
+    pub snapshot_id: String,
+    pub staged_path: &'static str,
+    pub alert: Option<ReadyInputAlert>,
+    pub error: Option<String>,
+    pub status: String,
+}
+
+#[derive(Clone, Debug, Eq, PartialEq)]
+pub struct ReadyNewArchive {
+    pub archive_name: String,
+    pub snapshot_id: String,
+    pub document_dirty: bool,
+    pub staged_path: Option<&'static str>,
+    pub alert: Option<ReadyInputAlert>,
+    pub error: Option<String>,
+    pub status: String,
+}
+
+#[derive(Clone, Debug, Eq, PartialEq)]
+pub struct ReadyInputAlert {
+    pub question: String,
+    pub detail: String,
+    pub details: Option<String>,
+    pub actions: Vec<String>,
+}
+
+impl From<super::NativeAlert> for ReadyInputAlert {
+    fn from(alert: super::NativeAlert) -> Self {
+        Self {
+            question: alert.question,
+            detail: alert.detail,
+            details: alert.details,
+            actions: alert
+                .actions
+                .iter()
+                .map(|action| action.label.to_owned())
+                .collect(),
+        }
+    }
 }
 
 /// Scene 46: the alert about damaged entries after File > Test Archive.
@@ -564,6 +683,15 @@ impl ArchiveWorkspace {
         self.transition_alert()
             .or_else(|| self.open_failure_alert())
             .or_else(|| self.test_alert())
+            .or_else(|| self.capture_add_alert())
+            .or_else(|| self.capture_save_review_alert())
+            .or_else(|| self.capture_creation_alert())
+    }
+
+    fn capture_add_alert(&self) -> Option<super::NativeAlert> {
+        self.add_review
+            .as_ref()
+            .map(|review| review.native_alert(self.appearance, self.native_input_review.is_some()))
     }
 
     pub fn capture_filename_preferences(&mut self, path: std::path::PathBuf) {
@@ -1019,6 +1147,23 @@ impl ArchiveWorkspace {
                 return self
                     .prepare_test_capture(context, &saved_copy.with_file_name(DAMAGED_FIXTURE));
             }
+            Scene::BeforeAddReview | Scene::AddReview | Scene::AddCancelled => {
+                return self.prepare_add_capture(scene, context, saved_copy);
+            }
+            Scene::SaveReview | Scene::SaveReviewExpired => {
+                return self.prepare_save_review_capture(scene, context, saved_copy);
+            }
+            Scene::AddPicker | Scene::AddPickedReview | Scene::AddStaged => {
+                return self.prepare_add_picker_capture(scene, context, saved_copy);
+            }
+            Scene::NewArchiveReview
+            | Scene::NewArchiveCompression
+            | Scene::NewArchiveCompatibility
+            | Scene::NewArchiveDestination
+            | Scene::NewArchiveError
+            | Scene::NewArchiveCreated => {
+                return self.prepare_new_archive_capture(scene, context, saved_copy);
+            }
             _ => {}
         }
         // The open-failure alert closes before the next scene starts.
@@ -1267,6 +1412,262 @@ impl ArchiveWorkspace {
             details: alert.details.is_some(),
             status: self.status.clone(),
             error: self.error.clone(),
+        })))
+    }
+
+    fn prepare_add_capture(
+        &mut self,
+        scene: Scene,
+        context: &egui::Context,
+        saved_copy: &Path,
+    ) -> Result<Option<ReadyScene>, String> {
+        if self.current.is_some() || self.test_alert_on_screen() {
+            return Ok(None);
+        }
+        if let Some(error) = &self.error {
+            return Err(format!("Add and Replace capture failed: {error}"));
+        }
+        let fixture = saved_copy.with_file_name(DEMO_FIXTURE);
+        let Some(document) = self
+            .document
+            .as_ref()
+            .filter(|document| document.snapshot.path() == fixture)
+        else {
+            self.open(fixture, context);
+            return Ok(None);
+        };
+        if document.edits.is_dirty() || self.view_mode != ViewMode::Outline {
+            return Err("Add and Replace capture must keep the original archive outline".into());
+        }
+        let rows: Vec<_> = self
+            .capture_rows
+            .iter()
+            .map(|(path, _)| path.clone())
+            .collect();
+        if !rows.iter().any(|path| path == "README.txt") || context.global_style().visuals.dark_mode
+        {
+            return Ok(None);
+        }
+        if scene == Scene::AddReview && !self.capture_add_requested {
+            if !self.can_add() {
+                return Ok(None);
+            }
+            self.capture_add_requested = true;
+            self.add_dropped_inputs(vec![saved_copy.with_file_name(ADD_INPUT)], context);
+            return Ok(None);
+        }
+        let alert = if scene == Scene::AddReview {
+            let alert = self
+                .capture_add_alert()
+                .ok_or("the disk scan did not ask for an Add review")?;
+            if !self.add_confirmation_open() {
+                return Ok(None);
+            }
+            Some(alert.into())
+        } else {
+            if self.add_review.is_some() {
+                return Ok(None);
+            }
+            if scene == Scene::AddCancelled && self.status != "Your staged changes are unchanged." {
+                return Err("native Cancel did not leave the archive edits unchanged".into());
+            }
+            None
+        };
+        Ok(Some(ReadyScene::Add(ReadyAdd {
+            snapshot_id: document.snapshot.id.clone(),
+            rows,
+            alert,
+            status: self.status.clone(),
+            staged: false,
+        })))
+    }
+
+    fn prepare_add_picker_capture(
+        &mut self,
+        scene: Scene,
+        context: &egui::Context,
+        saved_copy: &Path,
+    ) -> Result<Option<ReadyScene>, String> {
+        if self.current.is_some() || (scene == Scene::AddStaged && self.add_review.is_some()) {
+            return Ok(None);
+        }
+        let document = self
+            .document
+            .as_ref()
+            .ok_or("Add picker lost the open ZIP")?;
+        if document.snapshot.path() != saved_copy.with_file_name(DEMO_FIXTURE)
+            || self.view_mode != ViewMode::Outline
+            || self.folder.is_some()
+        {
+            return Err("Add picker did not retain the original ZIP root".into());
+        }
+        if scene == Scene::AddPicker && document.renamed_count == 1 && document.staged.is_empty() {
+            // The preceding expiration scene proves the rename is still
+            // staged. Restore the original outline for this separate flow.
+            self.edit(super::edits::EditAction::Undo, context);
+            return Ok(None);
+        }
+        if let Some(error) = &self.error {
+            return Err(format!("native Add picker or review failed: {error}"));
+        }
+        let staged = scene == Scene::AddStaged;
+        if document.edits.is_dirty() != staged
+            || (staged
+                && (document.staged.len() != 1
+                    || document.staged[0].name.display != ADD_INPUT
+                    || !document
+                        .edits
+                        .files()
+                        .added
+                        .get(ADD_INPUT)
+                        .is_some_and(|input| input.source == saved_copy.with_file_name(ADD_INPUT))))
+        {
+            return Err("native Add capture did not reach the expected staged state".into());
+        }
+        let rows: Vec<_> = self
+            .capture_rows
+            .iter()
+            .map(|(path, _)| path.clone())
+            .collect();
+        if !rows.iter().any(|path| path == "README.txt")
+            || rows.iter().any(|path| path == ADD_INPUT) != staged
+        {
+            return Ok(None);
+        }
+        let mut alert = None;
+        match scene {
+            Scene::AddPicker => {
+                if !self.native_picker_pending() {
+                    self.dispatch_command(
+                        WorkspaceCommand::AddFiles(arcforge_core::archive::UpdateMode::AddReplace),
+                        context,
+                    );
+                    return Ok(None);
+                }
+                if !self.native_picker.as_ref().is_some_and(|picker| {
+                    matches!(&picker.purpose, NativePickerPurpose::Add(target)
+                        if !target.folder_picker && target.destination.is_empty())
+                }) {
+                    return Ok(None);
+                }
+            }
+            Scene::AddPickedReview => {
+                if self.native_picker_pending() {
+                    return Ok(None);
+                }
+                let review = self
+                    .capture_add_alert()
+                    .ok_or("the native Add picker returned no review")?;
+                if !self.add_confirmation_open() {
+                    return Ok(None);
+                }
+                alert = Some(review.into());
+            }
+            Scene::AddStaged => {
+                if !self.toolbar_state().can_save {
+                    return Err("native Stage Changes left Save unavailable".into());
+                }
+            }
+            _ => unreachable!("only the Add picker scenes use this capture"),
+        }
+        let state = ReadyAdd {
+            snapshot_id: document.snapshot.id.clone(),
+            rows,
+            alert,
+            status: self.status.clone(),
+            staged,
+        };
+        Ok(Some(if scene == Scene::AddPicker {
+            ReadyScene::AddPicker(state)
+        } else {
+            ReadyScene::Add(state)
+        }))
+    }
+
+    fn prepare_save_review_capture(
+        &mut self,
+        scene: Scene,
+        context: &egui::Context,
+        saved_copy: &Path,
+    ) -> Result<Option<ReadyScene>, String> {
+        use super::{edits::EditAction, jobs::SaveDestination};
+
+        let document = self
+            .document
+            .as_ref()
+            .ok_or("Save review lost the open ZIP")?;
+        if document.snapshot.path() != saved_copy.with_file_name(DEMO_FIXTURE) {
+            return Err("Save review lost the source fixture".into());
+        }
+        let alert = if scene == Scene::SaveReview {
+            if let Some(error) = &self.error {
+                return Err(format!("could not show the ZIP Save review: {error}"));
+            }
+            if let Some(alert) = self.capture_save_review_alert() {
+                Some(alert.into())
+            } else {
+                if self.current.is_some() {
+                    return Ok(None);
+                }
+                if !document.edits.is_dirty() {
+                    let entry = document
+                        .snapshot
+                        .entries
+                        .iter()
+                        .find(|entry| entry.name.display == "README.txt")
+                        .ok_or("the ZIP fixture is missing README.txt")?;
+                    let key = super::RowKey::Entry(entry.id);
+                    self.edit(
+                        EditAction::Rename {
+                            key,
+                            name: SAVE_REVIEW_RENAMED_ENTRY.into(),
+                        },
+                        context,
+                    );
+                } else {
+                    if !self.toolbar_state().can_save_as {
+                        return Err("Save As is unavailable for the staged rename".into());
+                    }
+                    self.start_save_with_review_timeout(
+                        SaveDestination::Chosen(saved_copy.with_file_name(SAVE_REVIEW_TARGET)),
+                        context,
+                        Some(std::time::Duration::from_secs(18)),
+                    );
+                }
+                return Ok(None);
+            }
+        } else {
+            // Windows checks focus through the owned HWND after TaskDialog
+            // exits. A hosted desktop can keep another application in front.
+            if !self.capture_idle()
+                || (!cfg!(windows) && context.input(|input| input.viewport().focused != Some(true)))
+            {
+                return Ok(None);
+            }
+            if self.error.as_deref()
+                != Some("The save review expired. Repeat the original save command.")
+                || !self.toolbar_state().can_save_as
+            {
+                return Err(format!(
+                    "Save review did not expire with a retry available: {:?}",
+                    self.error
+                ));
+            }
+            None
+        };
+        if document.renamed_count != 1 || !document.edits.is_dirty() {
+            return Err("Save review did not retain the staged rename".into());
+        }
+        if self.capture_row_center(SAVE_REVIEW_RENAMED_ENTRY).is_none() {
+            return Ok(None);
+        }
+        Ok(Some(ReadyScene::SaveReview(ReadySaveReview {
+            archive_name: super::archive_label(document.snapshot.path()),
+            snapshot_id: document.snapshot.id.clone(),
+            staged_path: SAVE_REVIEW_RENAMED_ENTRY,
+            alert,
+            error: self.error.clone(),
+            status: self.status.clone(),
         })))
     }
 
@@ -2394,6 +2795,7 @@ impl ArchiveWorkspace {
             match &mut self.extraction.state {
                 ExtractionState::Editing if !self.extraction.recheck => {
                     self.start_extraction(context);
+                    self.answer_extraction_metadata(super::NativeAlertAnswer::Action(0), context);
                     return Ok(None);
                 }
                 ExtractionState::Editing | ExtractionState::Running { .. } => return Ok(None),

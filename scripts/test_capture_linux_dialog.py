@@ -102,6 +102,64 @@ class ZenityCancellationTests(unittest.TestCase):
         self.window.get_attributes.side_effect = [SimpleNamespace(map_state=2), self.session.error.BadWindow()]
         self.assertEqual(self.cancel_after_exit()["closure_observation"], "destroyed")
 
+    def test_native_open_enters_the_fixture_and_waits_for_the_same_window(self):
+        fixture = Path("/capture/Agenda.txt")
+        observed = {"parent_window_id": self.parent.id}
+        with patch.object(self.session, "press") as press, patch.object(self.session, "wait_for_close") as wait:
+            self.session.open_agenda(self.window, observed, fixture)
+        self.assertEqual([operation.args[2:] for operation in press.call_args_list], [
+            ("key", "--clearmodifiers", "ctrl+l"),
+            ("type", "--clearmodifiers", "--", str(fixture)),
+            ("key", "--clearmodifiers", "Return"),
+        ])
+        wait.assert_called_once_with(self.window, capture.CANCEL_SECONDS, "GTK FileChooser Open")
+
+    def test_stage_mnemonic_is_rejected_for_the_unverified_backend(self):
+        with patch.object(self.session, "press") as press:
+            with self.assertRaisesRegex(capture.CaptureError, "requires ArcForge"):
+                self.session.stage_changes(self.window, {})
+        press.assert_not_called()
+
+    def test_stage_mnemonic_rejects_other_owned_gtk_reviews(self):
+        self.session.backend["executable"] = "/build/arcforge-alert-gtk"
+        with patch.object(self.session, "press") as press, patch.object(
+            Path, "open", return_value=io.BytesIO(
+                b"--heading=Save this ZIP copy?\0--response=action-0:suggested:_Save Copy\0"
+            )
+        ):
+            with self.assertRaisesRegex(capture.CaptureError, "requested heading and action"):
+                self.session.stage_changes(self.window, {})
+        press.assert_not_called()
+
+    def test_new_archive_mnemonic_checks_exact_native_review_and_button(self):
+        self.session.backend["executable"] = "/build/arcforge-alert-gtk"
+        heading, response, key, label = capture.CREATION_ACTIONS["CompressionOptions"]
+        for actual_heading, actual_id, valid in (
+            ("Compression Method", "action-1", False),
+            ("Review New ZIP Archive", "action-0", False),
+            ("Review New ZIP Archive", "action-1", True),
+        ):
+            command = f"--heading={actual_heading}\0--response={actual_id}:default:Compression _Options…\0".encode()
+            with self.subTest(command=command), patch.object(Path, "open", return_value=io.BytesIO(command)), \
+                    patch.object(self.session, "press") as press, patch.object(self.session, "wait_for_close") as wait:
+                observed = {"parent_window_id": self.parent.id}
+                if valid:
+                    self.session.activate_alert_action(self.window, observed, heading, response, key, f"GTK {label}")
+                    press.assert_called_once_with(self.window, observed, "key", "--clearmodifiers", "alt+o")
+                    wait.assert_called_once_with(self.window, capture.CANCEL_SECONDS, "GTK Compression Options…")
+                else:
+                    with self.assertRaisesRegex(capture.CaptureError, "requested heading and action"):
+                        self.session.activate_alert_action(self.window, observed, heading, response, key, f"GTK {label}")
+                    press.assert_not_called()
+                    wait.assert_not_called()
+
+    def test_expiry_observation_closes_without_sending_input(self):
+        self.window.get_attributes.return_value = SimpleNamespace(map_state=0)
+        result = self.session.wait_for_close(self.window, 22, "observed application dismissal")
+        self.assertEqual(result["method"], "observed application dismissal")
+        self.assertTrue(result["window_closed"])
+        self.window.send_event.assert_not_called()
+
     def test_process_disappearance_alone_is_not_window_closure(self):
         self.window.get_attributes.return_value = SimpleNamespace(map_state=2)
         with patch.object(capture, "process_identity", return_value=self.session.app), \

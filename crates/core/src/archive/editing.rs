@@ -1072,7 +1072,7 @@ pub(super) fn validate_names(
             .or_else(|| conversion.map(|value| value.name()))
             .expect("entry came from an edit map");
         if let Some(conversion) = conversion {
-            conversion.validate(snapshot, id, name)?;
+            conversion.validate(snapshot, id, name, edits.files.replaced.contains_key(&id))?;
         } else {
             snapshot.session.check_rename(id, name)?;
         }

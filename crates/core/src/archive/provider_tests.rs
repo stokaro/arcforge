@@ -21,12 +21,17 @@ use super::*;
 mod add_files;
 mod archive_comment;
 mod copies;
+mod creation;
 mod integrity;
 mod local_name_evidence;
 mod move_entries;
 mod new_folders;
+mod portable_cleanup;
 mod recovery;
 mod replacement;
+mod rewrite_metadata;
+#[cfg(windows)]
+mod windows_inputs;
 
 static NEXT_TEMP: AtomicU64 = AtomicU64::new(0);
 
@@ -283,6 +288,31 @@ fn unicode_path(raw_name: &[u8], unicode: &str) -> Vec<u8> {
     push32(&mut extra, crc32fast::hash(raw_name));
     extra.extend_from_slice(unicode.as_bytes());
     extra
+}
+
+#[test]
+fn displays_extended_utc_time_when_the_dos_date_is_absent() {
+    let mut entry = EntryFixture::stored(b"report.txt", b"archive entry");
+    push16(&mut entry.extra, 0x5455);
+    push16(&mut entry.extra, 5);
+    entry.extra.push(1);
+    push32(&mut entry.extra, 1_000);
+    let mut fixture = zip_fixture(&[entry], b"");
+    let central = fixture.central_headers[0];
+    fixture.bytes[10..14].fill(0);
+    fixture.bytes[central + 12..central + 16].fill(0);
+
+    let archive = TempArchive::new(&fixture.bytes);
+    let snapshot = archive.open();
+    let entry = snapshot.entry(0).unwrap();
+    assert_eq!(
+        entry.modified_time,
+        ModifiedTime {
+            utc_seconds: Some(1_000),
+            dos_seconds: None,
+        }
+    );
+    assert_eq!(entry.modified.as_deref(), Some("1970-01-01 00:16:40 UTC"));
 }
 
 #[test]
@@ -861,14 +891,149 @@ fn zip64_metadata_and_small_payloads_are_supported() {
     assert_eq!(snapshot.capabilities().format.id, "zip64");
     assert!(snapshot.capabilities().supports(ArchiveCapability::Extract));
     assert!(
-        !snapshot
+        snapshot
             .capabilities()
             .supports(ArchiveCapability::SaveCopy)
     );
 }
 
 #[test]
-fn classic_directory_with_local_zip64_can_remove_but_cannot_retain_that_record() {
+fn rewrite_zip64_as_a_verified_copy_with_a_recomputed_format() {
+    let fixture = zip64_fixture();
+    let archive = TempArchive::new(&fixture.bytes);
+    let source = archive.open();
+    let removed = BTreeSet::new();
+    let cancel = CancellationToken::new();
+    let renamed = plan_zip_rename(
+        &source,
+        &removed,
+        ZipRenameTarget::Entry(0),
+        "new-name.txt",
+        &cancel,
+    )
+    .unwrap();
+    let destination = archive.directory.join("copy.zip");
+    let saved = save_zip_edits(
+        &source,
+        ZipEdits {
+            removed: &removed,
+            renamed: &renamed,
+            utf8: &Utf8Conversions::new(),
+            archive_comment: None,
+            new_folders: &NewFolders::new(),
+            files: &NO_STAGED_FILES,
+        },
+        &destination,
+        &StreamLimits::default(),
+        &cancel,
+    )
+    .unwrap();
+    let reopened = open_with_limits(&destination, &ArchiveLimits::default()).unwrap();
+    assert_eq!(saved.snapshot.capabilities(), reopened.capabilities());
+    assert_eq!(reopened.capabilities().format.id, "zip");
+    assert_eq!(reopened.entries[0].name.display, "new-name.txt");
+    assert_eq!(preview(&reopened, 0).bytes, b"small ZIP64 payload");
+    assert_eq!(fs::read(&archive.path).unwrap(), fixture.bytes);
+}
+
+#[test]
+fn central_zip64_sizes_can_identify_a_small_wide_descriptor() {
+    for signed in [false, true] {
+        let data = b"wide descriptor";
+        let size = data.len() as u64;
+        let mut entry = EntryFixture::stored(b"original", data);
+        entry.descriptor = Some(signed);
+        push16(&mut entry.extra, 1);
+        push16(&mut entry.extra, 16);
+        push64(&mut entry.extra, size);
+        push64(&mut entry.extra, size);
+        entry.local_extra = Some(Vec::new());
+        let mut fixture = zip_fixture(&[entry], b"");
+        let sizes = fixture.central_offset - 8;
+        fixture.bytes.splice(
+            sizes..sizes + 8,
+            size.to_le_bytes().into_iter().chain(size.to_le_bytes()),
+        );
+        let central = fixture.central_offset + 8;
+        fixture.bytes[central + 20..central + 28].fill(0xff);
+        fixture.bytes[central + 6..central + 8].copy_from_slice(&45_u16.to_le_bytes());
+        fixture.bytes[4..6].copy_from_slice(&45_u16.to_le_bytes());
+        let eocd = fixture.eocd_offset + 8;
+        fixture.bytes[eocd + 16..eocd + 20].copy_from_slice(&(central as u32).to_le_bytes());
+        let archive = TempArchive::new(&fixture.bytes);
+        let source = archive.open();
+        let retained_descriptor = &fixture.bytes[fixture.data_offsets[0] + data.len()..central];
+
+        let saved = save_test_rename(&source, &archive.directory.join("copy.zip")).unwrap();
+        assert_eq!(saved.snapshot.capabilities().format.id, "zip64");
+        let entry = &saved.snapshot.entries[0];
+        let written = fs::read(saved.snapshot.path()).unwrap();
+        let start = 30 + entry.name.display.len() + data.len();
+        assert_eq!(
+            &written[start..start + retained_descriptor.len()],
+            retained_descriptor
+        );
+        assert_eq!(preview(&saved.snapshot, 0).bytes, data);
+        assert_eq!(fs::read(&archive.path).unwrap(), fixture.bytes);
+    }
+}
+
+#[test]
+fn a_retained_comment_that_looks_like_a_locator_keeps_a_real_zip64_footer() {
+    let mut fixture = zip64_fixture();
+    let comment = b"PK\x06\x07raw comment tail";
+    assert_eq!(comment.len(), 20);
+    let central = fixture.central_headers[0];
+    fixture.bytes[central + 32..central + 34].copy_from_slice(&20_u16.to_le_bytes());
+    let original_zip64_end = fixture.eocd_offset - 76;
+    fixture.bytes.splice(
+        original_zip64_end..original_zip64_end,
+        comment.iter().copied(),
+    );
+    let end = original_zip64_end + comment.len();
+    fixture.bytes[end + 40..end + 48].copy_from_slice(&((end - central) as u64).to_le_bytes());
+    fixture.bytes[end + 64..end + 72].copy_from_slice(&(end as u64).to_le_bytes());
+    let archive = TempArchive::new(&fixture.bytes);
+    let source = archive.open();
+    let destination = archive.directory.join("copy.zip");
+    let saved = save_test_rename(&source, &destination).unwrap();
+    assert_eq!(saved.snapshot.capabilities().format.id, "zip64");
+    assert_eq!(saved.snapshot.entries[0].raw_comment_hex, hex(comment));
+    assert_eq!(preview(&saved.snapshot, 0).bytes, b"small ZIP64 payload");
+    assert_eq!(fs::read(&archive.path).unwrap(), fixture.bytes);
+}
+
+fn save_test_rename(
+    source: &ArchiveSnapshot,
+    destination: &Path,
+) -> Result<SavedArchive, ArchiveError> {
+    let removed = BTreeSet::new();
+    let cancel = CancellationToken::new();
+    let renamed = plan_rename(
+        source,
+        &removed,
+        RenameTarget::Entry(0),
+        "new-name.txt",
+        &cancel,
+    )?;
+    save_archive(
+        source,
+        ArchiveEdits {
+            removed: &removed,
+            renamed: &renamed,
+            utf8: &Utf8Conversions::new(),
+            archive_comment: None,
+            new_folders: &NewFolders::new(),
+            files: &NO_STAGED_FILES,
+        },
+        SaveTarget::NewFile(destination),
+        &StreamLimits::default(),
+        &cancel,
+    )
+}
+
+#[test]
+fn local_only_zip64_fields_survive_a_copy_and_disappear_when_the_entry_is_deleted() {
     let mut entry = EntryFixture::stored(b"local64.txt", b"data");
     let mut extra = Vec::new();
     push16(&mut extra, 0x0001);
@@ -884,7 +1049,7 @@ fn classic_directory_with_local_zip64_can_remove_but_cannot_retain_that_record()
     fixture.bytes[central + 6..central + 8].copy_from_slice(&45_u16.to_le_bytes());
     let file = TempArchive::new(&fixture.bytes);
     let snapshot = file.open();
-    assert_eq!(snapshot.capabilities().format.id, "zip");
+    assert_eq!(snapshot.capabilities().format.id, "zip64");
     assert!(
         snapshot
             .capabilities()
@@ -895,20 +1060,25 @@ fn classic_directory_with_local_zip64_can_remove_but_cannot_retain_that_record()
     let cancel = CancellationToken::new();
     let limits = StreamLimits::default();
     let destination = file.directory.join("edited.zip");
-    let result = save_without_entries(
+    let retained = save_without_entries(
         &snapshot,
         &BTreeSet::from([1]),
         &destination,
         &limits,
         &cancel,
+    )
+    .unwrap();
+    assert_eq!(retained.snapshot.capabilities().format.id, "zip64");
+    assert_eq!(preview(&retained.snapshot, 0).bytes, b"data");
+    assert_eq!(
+        retained.snapshot.entries[0].raw_local_extra_hex,
+        snapshot.entries[0].raw_local_extra_hex
     );
-    assert!(matches!(result, Err(ArchiveError::Unsupported(_))));
-    assert!(!destination.exists());
 
     let removed = save_without_entries(
         &snapshot,
         &BTreeSet::from([0]),
-        &destination,
+        &file.directory.join("classic.zip"),
         &limits,
         &cancel,
     )
@@ -2031,7 +2201,7 @@ fn rewrite_preserves_retained_raw_headers_payloads_and_comments_and_remaps_entry
 }
 
 #[test]
-fn rewrite_can_remove_every_record_but_refuses_zip64_and_corrupt_retained_data() {
+fn rewrite_can_remove_every_record_but_refuses_corrupt_retained_data() {
     let fixture = zip_fixture(
         &[
             EntryFixture::stored(b"damaged", b"data"),
@@ -2070,19 +2240,6 @@ fn rewrite_can_remove_every_record_but_refuses_zip64_and_corrupt_retained_data()
     assert_eq!(saved.snapshot.comment_hex, snapshot.comment_hex);
     assert_eq!(fs::read(&file.path).unwrap(), corrupt);
     assert_eq!(fs::read_dir(&file.directory).unwrap().count(), 2);
-    let zip64 = TempArchive::new(&zip64_fixture().bytes);
-    let snapshot = zip64.open();
-    assert!(!supports_zip_removal(&snapshot));
-    assert!(matches!(
-        save_zip_without_entries(
-            &snapshot,
-            &BTreeSet::from([0]),
-            &zip64.directory.join("copy.zip"),
-            &limits,
-            &cancel
-        ),
-        Err(ArchiveError::Unsupported(_))
-    ));
 }
 
 #[test]
@@ -2162,6 +2319,7 @@ impl ArchiveProvider for FixtureProvider {
                 extraction_compression: vec!["fixture-store".into()],
                 encrypted_content: false,
                 multi_disk: false,
+                metadata_policies: Vec::new(),
                 write: false,
             }],
         }
@@ -2209,6 +2367,7 @@ impl ArchiveProvider for FixtureProvider {
                     crc32,
                     kind: EntryKind::File,
                     unix_mode: None,
+                    posix_permissions: None,
                     is_directory: false,
                     encrypted: false,
                     local_header_offset: 0,

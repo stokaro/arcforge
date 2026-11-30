@@ -3,6 +3,7 @@
 //! Payload replacement can retain `Preserve` for both fields. Serialization
 //! never derives a raw name from display text unless an explicit edit requests it.
 
+use super::super::zip_metadata::policy::{RewritableExtra, rewritable_extra};
 use super::super::{ArchiveError, CommentChoice, Utf8EntryMetadata};
 use super::headers::{u16_at, u32_at};
 
@@ -47,10 +48,7 @@ pub(super) struct SerializedRepresentation {
 pub(super) fn check_extra_fields(fields: &[u8]) -> Result<(), ArchiveError> {
     for field in extra_fields(fields)? {
         let id = u16_at(field, 0);
-        if !matches!(
-            id,
-            0x000a | 0x5455 | 0x5855 | 0x6375 | 0x7075 | 0x7855 | 0x7875
-        ) {
+        if rewritable_extra(id).is_none() {
             return Err(ArchiveError::Unsupported(format!(
                 "retained entry has unverified ZIP extra field 0x{id:04x}",
             )));
@@ -81,6 +79,28 @@ fn extra_fields(mut bytes: &[u8]) -> Result<Vec<&[u8]>, ArchiveError> {
         bytes = remaining;
     }
     Ok(fields)
+}
+
+/// Differences in optional metadata fields. ZIP64 addressing is regenerated
+/// by the layout writer and reported by the general policy.
+pub(super) fn removed_extra_fields(before: &[u8], after: &[u8]) -> Result<Vec<u16>, ArchiveError> {
+    use std::collections::BTreeMap;
+
+    let mut output_counts = BTreeMap::<&[u8], usize>::new();
+    for field in extra_fields(after)? {
+        *output_counts.entry(field).or_default() += 1;
+    }
+    let mut removed = Vec::new();
+    for field in extra_fields(before)? {
+        let id = u16_at(field, 0);
+        if id != 0x0001 {
+            match output_counts.get_mut(field) {
+                Some(count) if *count != 0 => *count -= 1,
+                _ => removed.push(id),
+            }
+        }
+    }
+    Ok(removed)
 }
 
 fn length(bytes: &[u8], field: &str) -> Result<(), ArchiveError> {
@@ -183,17 +203,75 @@ fn filtered_extra(bytes: &[u8], name: bool, comment: bool) -> Result<Vec<u8>, Ar
     Ok(kept)
 }
 
+/// Replace the structural ZIP64 field in place, preserving the order and
+/// bytes of every other extra field.
+pub(super) fn zip64_fields(bytes: &[u8], payload: &[u8]) -> Result<Vec<u8>, ArchiveError> {
+    if bytes.is_empty() && payload.is_empty() {
+        return Ok(Vec::new());
+    }
+    let mut fields = Vec::with_capacity(bytes.len());
+    let mut written = false;
+    let append = |fields: &mut Vec<u8>| {
+        if !payload.is_empty() {
+            fields.extend_from_slice(&1_u16.to_le_bytes());
+            fields.extend_from_slice(&(payload.len() as u16).to_le_bytes());
+            fields.extend_from_slice(payload);
+        }
+    };
+    for field in extra_fields(bytes)? {
+        if u16_at(field, 0) == 1 {
+            append(&mut fields);
+            written = true;
+        } else {
+            fields.extend_from_slice(field);
+        }
+    }
+    if !written {
+        append(&mut fields);
+    }
+    length(&fields, "extra fields")?;
+    Ok(fields)
+}
+
 /// The extra fields a replaced entry keeps: the Unicode name and comment
 /// fields, which still describe its name and comment. Times, ownership and
 /// sizes described the old content.
 pub(super) fn replaced_extra(bytes: &[u8]) -> Result<Vec<u8>, ArchiveError> {
     let mut kept = Vec::with_capacity(bytes.len());
     for field in extra_fields(bytes)? {
-        if matches!(u16_at(field, 0), 0x7075 | 0x6375) {
+        if replacement_extra(u16_at(field, 0)) == ReplacementExtra::Keep {
             kept.extend_from_slice(field);
         }
     }
     Ok(kept)
+}
+
+#[derive(PartialEq)]
+enum ReplacementExtra {
+    Keep,
+    Rebuild,
+    Discard,
+}
+
+fn replacement_extra(id: u16) -> ReplacementExtra {
+    match rewritable_extra(id) {
+        Some(RewritableExtra::Unicode) => ReplacementExtra::Keep,
+        Some(RewritableExtra::Structure) => ReplacementExtra::Rebuild,
+        Some(RewritableExtra::TimeOrOwnership) | None => ReplacementExtra::Discard,
+    }
+}
+
+/// Kinds of old metadata discarded by payload replacement. Structural sizes
+/// are regenerated and Unicode fields still describe the selected name/comment.
+pub(super) fn discarded_replacement_fields(bytes: &[u8]) -> Result<Vec<u16>, ArchiveError> {
+    let mut discarded = extra_fields(bytes)?
+        .into_iter()
+        .map(|field| u16_at(field, 0))
+        .filter(|&id| replacement_extra(id) == ReplacementExtra::Discard)
+        .collect::<Vec<_>>();
+    discarded.sort_unstable();
+    discarded.dedup();
+    Ok(discarded)
 }
 
 fn removed_unicode_fields(bytes: &[u8]) -> Result<Vec<u16>, ArchiveError> {

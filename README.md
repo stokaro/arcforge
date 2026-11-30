@@ -19,6 +19,7 @@ cargo run --locked -p arcforge-cli -- test example.zip --json
 cargo run --locked -p arcforge-cli -- hash example.zip --entry 0 --json
 cargo run --locked -p arcforge-cli -- preview example.zip --entry 0 --json
 cargo run --locked -p arcforge-cli -- extract example.zip --output new-output --json
+cargo run --locked -p arcforge-cli -- create --output new.zip -- notes.txt
 cargo run --locked -p arcforge-cli -- delete example.zip --entry 0 --output edited.zip --json
 cargo run --locked -p arcforge-cli -- rename example.zip --entry 0 --name new.txt --output renamed.zip --json
 cargo run --locked -p arcforge-cli -- export-listing example.zip --format csv --output listing.csv --json
@@ -43,7 +44,7 @@ cargo xtask package
 - CLI command discovery, capability diagnostics, listing, previews, extraction, deletion, rename, copying inside the archive, adding files from disk and scoped listing export. The CLI also checks entry integrity, computes and verifies entry SHA-256 digests, and streams a CSV listing. [CLI contracts](docs/zip-browser.md#cli-use)
 - Rust build orchestration, enforced dependency boundaries, portable packaging, and a six-target native CI matrix.
 
-`doctor --json` reports compiled capabilities per format variant. `info ARCHIVE --json` reports the provider and operations for that archive. ZIP64 supports browsing and extraction. Classic ZIP also supports staged delete, rename, Save and Save As (`replace_archive` and `save_copy`). Creating new archives and adding or replacing entries remain in the M1 roadmap. [Provider architecture](docs/architecture.md#shared-operations) · [Filename encoding roadmap](https://github.com/stokaro/arcforge/issues/7)
+`doctor --json` reports compiled capabilities per format variant. `info ARCHIVE --json` reports the provider and operations for that archive. ZIP64 supports browsing and extraction. Classic ZIP also supports staged delete, rename, Save and Save As (`replace_archive` and `save_copy`). The CLI creates verified ZIP and ZIP64 archives from disk inputs. Desktop creation and adding or replacing entries are tracked in the M1 roadmap. [Provider architecture](docs/architecture.md#shared-operations) · [Filename encoding roadmap](https://github.com/stokaro/arcforge/issues/7)
 
 Scripts can use the headless CLI with native arguments and structured results. See the [automation examples and architecture decision](docs/automation.md).
 

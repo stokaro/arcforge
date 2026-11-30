@@ -17,6 +17,14 @@ Document alerts (the unsaved-changes question with Save, Don't Save or Cancel, t
 
 A report's details (the damaged entries, or the technical reason a file did not open) sit under a collapsed **Details** expander, as under See details on Windows.
 
+A ZIP Save confirmation that can expire requires the GTK helper shipped with
+ArcForge. The application keeps one pipe open for that dialog. Closing the
+pipe tells the helper to choose Cancel in its GTK event loop. This review
+uses the helper beside the executable. `ARCFORGE_ALERT_GTK` continues to
+select the helper for ordinary alerts.
+When the helper is unavailable, ArcForge keeps the edits staged and reports
+that it could not open the review.
+
 Under KDE Plasma (`KDE` in `XDG_CURRENT_DESKTOP`) the unsaved-changes question is asked with `kdialog` instead, so it has the Plasma style: Save, Don't Save and Cancel with Save as the default, transient for the ArcForge window. kdialog is used only on X11, only for questions it can ask exactly (two actions and Cancel, or one action and Cancel, where Return chooses the first action and there are no details), and only when its `--help` lists every option ArcForge passes, because kdialog exits 1 both for "No" and for an option it does not know. An exit 1 whose output says Qt lost or could not open its X connection (the dialog's client killed, as xkill does) is not taken as "No" either; the GTK helper asks again. kdialog runs on Qt's X11 backend, so it can attach under XWayland too. The Discard and Revert questions, where Return must choose Cancel, the reports with details, and every alert under Wayland still use the GTK helper on Plasma. The kdialog path was checked by hand with kdialog 22.12 under Xvfb and Openbox; no CI job runs Plasma.
 
 The helper needs the GTK 4 and libadwaita runtime libraries (`libgtk-4-1` and `libadwaita-1-0`). When it is missing or cannot start, the alert falls back to `zenity`, which asks the same question without the button styles. zenity 3 is made modal to the ArcForge window with `--attach` under X11, and asked again without it if it refuses the option; zenity 4 has no option for a parent, so its question is a window of its own. Without either of them ArcForge cannot ask: it keeps the archive or window open and says that the question needs `zenity`. Repeating the same action (closing the window again, for example) then discards the staged edits; any new edit in between makes ArcForge try to ask again.
@@ -115,7 +123,7 @@ After dependencies or features change, follow [license bundle regeneration](../l
 
 ## Verification
 
-Tests use synthetic archives and isolated temporary directories for archive behavior. Test the same shared operation through core and CLI contracts, and add UI/native integration tests for behavior that the core cannot prove. The committed [classic ZIP fixture](../tests/fixtures/python-zipfile.hex) supplies independent Stored/Deflate input to tests and package smoke verification. The [ZIP64 fixture](../tests/fixtures/python-zip64.hex) exercises the different read and copy-edit capabilities in the CLI and desktop controller. The optional [Python generator](../scripts/generate_zip_fixture.py) regenerates both. Normal tests, builds and package verification consume the committed bytes.
+Tests use synthetic archives and isolated temporary directories for archive behavior. Test the same shared operation through core and CLI contracts, and add UI/native integration tests for behavior that the core cannot prove. The committed [classic ZIP fixture](../tests/fixtures/python-zipfile.hex) supplies independent Stored/Deflate input to tests and package smoke verification. The [ZIP64 fixture](../tests/fixtures/python-zip64.hex) exercises read access and transactional editing in the CLI and desktop controller. The optional [Python generator](../scripts/generate_zip_fixture.py) regenerates both. Normal tests, builds and package verification consume the committed bytes.
 
 For visual work, record the fixture, window size, scale, theme, OS, and reference version. Compare repeatable states rather than unrelated screenshots. Report the commands and platforms actually verified in the PR, along with any pending checks.
 

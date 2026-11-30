@@ -67,6 +67,7 @@ fn saved_but_unavailable_view_reports_the_native_destination() {
     let path = destination();
     let report = arcforge_core::archive::EditReport {
         destination: "lossy report label".into(),
+        metadata_policy: None,
         publication: arcforge_core::archive::Publication::NewFile,
         entries_removed: 1,
         entries_renamed: 0,

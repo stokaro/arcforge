@@ -230,14 +230,19 @@ impl Session {
         &mut self,
         workspace: &mut arcforge_ui_egui::ArchiveWorkspace,
         context: &egui::Context,
-    ) {
-        if matches!(self.phase, Phase::Preparing)
-            && Scene::ALL.get(self.scene_index) == Some(&Scene::ListingExported)
+    ) -> bool {
+        let Some(&scene) = Scene::ALL.get(self.scene_index) else {
+            return true;
+        };
+        let preparing = matches!(self.phase, Phase::Preparing);
+        if preparing
+            && scene == Scene::ListingExported
             && let Err(error) = workspace
                 .capture_listing_destination(&self.saved_copy.with_extension("csv"), context)
         {
             self.finish(Err(error), context);
         }
+        workspace.capture_creation_destination(scene, preparing, &self.saved_copy, context)
     }
 
     pub(crate) fn after_frame(
@@ -342,6 +347,10 @@ impl Session {
             return;
         }
         let scene = Scene::ALL[self.scene_index];
+        if scene == Scene::SaveReviewExpired && alert_sheet.is_some() {
+            context.request_repaint_after(Duration::from_millis(25));
+            return;
+        }
         // A visible radio can still move while egui smooths an earlier wheel
         // event. Drain queued input and finish that scroll action before using
         // its rectangle for another wheel, a click, or screenshot readiness.
@@ -549,8 +558,18 @@ impl Session {
                     "window_id": alert.window_id,
                     "parent_window_id": alert.parent_window_id,
                 });
-                self.alert_window_id = Some(alert.window_id);
-                self.alert_close_button = if scene == Scene::TestFailure { 0 } else { 1 };
+                if scene != Scene::SaveReview {
+                    self.alert_window_id = Some(alert.window_id);
+                }
+                self.alert_close_button = match scene {
+                    // AppKit inserts Cancel after the first action.
+                    Scene::NewArchiveReview | Scene::NewArchiveCompression => 2,
+                    Scene::NewArchiveCompatibility
+                    | Scene::NewArchiveDestination
+                    | Scene::NewArchiveError
+                    | Scene::TestFailure => 0,
+                    _ => 1,
+                };
             } else {
                 metadata["capture_api"] = json!(
                     "native alert request; external OS ownership and pixel observation required"
@@ -720,8 +739,7 @@ impl Session {
         self.panel_to_cancel.take()
     }
 
-    /// The alert sheet to close after its capture, and the button that
-    /// closes it: Cancel, or OK for a report.
+    /// The alert sheet and its completion button after capture.
     pub(crate) fn take_alert_to_cancel(&mut self) -> Option<(u32, isize)> {
         self.alert_to_cancel
             .take()
@@ -1040,6 +1058,62 @@ fn scene_metadata(
         ReadyScene::Empty => {
             value["archive_open"] = json!(false);
             value["native_picker_pending"] = json!(false);
+        }
+        ReadyScene::SaveReview(review) => {
+            value["archive_open"] = json!(true);
+            value["archive_name"] = json!(review.archive_name);
+            value["snapshot_id"] = json!(review.snapshot_id);
+            value["staged_rename"] = json!(review.staged_path);
+            value["workspace_status"] = json!(review.status);
+            value["workspace_error"] = json!(review.error);
+            if let Some(alert) = &review.alert {
+                value["save_review"] = json!({
+                    "question": alert.question,
+                    "detail": alert.detail,
+                    "actions": alert.actions,
+                });
+            }
+        }
+        ReadyScene::AddPicker(add) => {
+            value["archive_open"] = json!(true);
+            value["archive_name"] = json!("workspace-demo.zip");
+            value["native_picker_pending"] = json!(true);
+            value["native_picker_title"] = json!("Add Files");
+            value["snapshot_id"] = json!(add.snapshot_id);
+            value["outline_rows"] = json!(add.rows);
+        }
+        ReadyScene::NewArchive(creation) => {
+            value["archive_open"] = json!(true);
+            value["archive_name"] = json!(creation.archive_name);
+            value["snapshot_id"] = json!(creation.snapshot_id);
+            value["document_dirty"] = json!(creation.document_dirty);
+            value["staged_path"] = json!(creation.staged_path);
+            value["workspace_status"] = json!(creation.status);
+            value["workspace_error"] = json!(creation.error);
+            if let Some(alert) = &creation.alert {
+                value["new_archive_review"] = json!({
+                    "question": alert.question,
+                    "detail": alert.detail,
+                    "details": alert.details,
+                    "actions": alert.actions,
+                });
+            }
+        }
+        ReadyScene::Add(add) => {
+            value["archive_open"] = json!(true);
+            value["archive_name"] = json!("workspace-demo.zip");
+            value["snapshot_id"] = json!(add.snapshot_id);
+            value["outline_rows"] = json!(add.rows);
+            value["disk_input_staged"] = json!(add.staged);
+            value["workspace_status"] = json!(add.status);
+            if let Some(alert) = &add.alert {
+                value["add_review"] = json!({
+                    "question": alert.question,
+                    "detail": alert.detail,
+                    "details": alert.details,
+                    "actions": alert.actions,
+                });
+            }
         }
         ReadyScene::TestFailure(failure) => {
             value["archive_open"] = json!(true);

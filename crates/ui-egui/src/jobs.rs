@@ -1,5 +1,6 @@
 //! One bounded worker for archive I/O and prepared views.
 
+use std::cell::RefCell;
 use std::collections::BTreeSet;
 use std::path::PathBuf;
 use std::sync::mpsc::{self, Receiver, SyncSender, TryRecvError, TrySendError};
@@ -7,18 +8,23 @@ use std::sync::{Arc, Mutex};
 
 use arcforge_core::archive::{
     ArchiveCapability, ArchiveEntry, ArchiveError, ArchiveLimits, ArchiveProperties,
-    ArchiveSnapshot, CancellationToken, EditReport, EntryId, EntryPreview, ExtractionLimits,
+    ArchiveSnapshot, CancellationToken, CreateBatchProgress, CreateOptions, CreateProgress,
+    CreateReport, CreatedArchiveBatch, EditReport, EntryId, EntryPreview, ExtractionLimits,
     ExtractionOptions, ExtractionPhase, ExtractionPreview, ExtractionProgress, ExtractionReport,
-    ExtractionSelection, FilenamePolicy, IntegrityMode, ListingFormat, ListingLimits,
-    ListingReport, ListingRequest, NewFolders, RenameTarget, SaveTarget, StagedFiles, StreamLimits,
-    archive_properties, export_listing, extract_archive_with, open_archive, plan_copy, plan_move,
+    ExtractionSelection, FilenamePolicy, InputLimits, InputPlan, InputRequest, IntegrityMode,
+    ListingFormat, ListingLimits, ListingReport, ListingRequest, ModifiedTime, NameProvenance,
+    NameResolution, NameState, NewFolders, PlanSummary, RenameTarget, SaveTarget, StagedFiles,
+    StreamLimits, archive_properties, check_create_batch_options, check_creation_options,
+    check_staged_files, create_archive, create_archive_batch, export_listing, extract_archive_with,
+    open_archive, plan_copy, plan_create_batch, plan_inputs, plan_move, plan_new_archive_inputs,
     plan_new_folder, plan_rename_with_edits, preview_entry, preview_extraction, project_names,
-    reinterpret, revalidate_archive, save_archive, test_archive, test_limits,
+    reinterpret, revalidate_archive, save_archive_reviewed, test_archive, test_limits,
     validate_archive_comment,
 };
 
 use super::RowKey;
 use super::edits::{EditAction, EditHistory, FolderRelocation};
+use super::new_archive::CreationPlan;
 
 const MAX_VIEW_BYTES: usize = 64 * 1024 * 1024;
 const MAX_FOLDER_BYTES: usize = 8 * 1024 * 1024;
@@ -50,6 +56,7 @@ pub(super) struct FolderTotals {
     pub size: u64,
     pub compressed_size: u64,
     pub entries: u64,
+    pub pending_compression: bool,
 }
 
 impl FolderTotals {
@@ -80,15 +87,60 @@ pub(super) struct PreparedDocument {
     pub folders: Vec<String>,
     pub folder_totals: Vec<FolderTotals>,
     pub folders_limited: bool,
-    /// Rows for staged copies, after the snapshot's entries: a row's entry
-    /// index past the snapshot indexes this list. Each is the copied entry
-    /// under its new path. Core operations never see these rows.
+    /// Rows for staged copies and disk inputs. Their row indices follow the
+    /// snapshot's entries. Only saved snapshot entries reach providers.
     pub staged: Vec<ArchiveEntry>,
     /// The rows staged renames and moves change, and the folders holding
     /// any staged change.
     pub changes: super::changes::Changes,
     search_keys: Vec<String>,
     outline: Vec<ViewRow>,
+}
+
+fn displayed_sizes(edits: &EditHistory, entry: &ArchiveEntry) -> FolderTotals {
+    let replacement = edits.files().replaced.get(&entry.id);
+    FolderTotals {
+        size: replacement.map_or(entry.size, |input| input.size),
+        compressed_size: replacement.map_or(entry.compressed_size, |_| 0),
+        pending_compression: replacement.is_some(),
+        entries: 0,
+    }
+}
+
+/// A list row only. ZIP-only fields have no value until the entry is written.
+fn staged_disk_row(path: &str, size: u64) -> ArchiveEntry {
+    ArchiveEntry {
+        id: EntryId::MAX,
+        name: NameResolution {
+            display: path.to_owned(),
+            encoding: None,
+            provenance: NameProvenance::StagedDiskInput,
+            state: NameState::Resolved,
+            diagnostics: Vec::new(),
+            candidates: Vec::new(),
+            selected_candidate: None,
+        },
+        raw_name_hex: String::new(),
+        raw_extra_hex: String::new(),
+        raw_comment_hex: String::new(),
+        flags: 0,
+        raw_local_name_hex: String::new(),
+        raw_local_extra_hex: String::new(),
+        local_flags: 0,
+        compressed_size: 0,
+        size,
+        compression_method: 0,
+        crc32: 0,
+        kind: arcforge_core::archive::EntryKind::File,
+        unix_mode: None,
+        posix_permissions: None,
+        is_directory: false,
+        encrypted: false,
+        local_header_offset: 0,
+        modified: None,
+        modified_time: ModifiedTime::default(),
+        warnings: Vec::new(),
+    }
 }
 
 impl PreparedDocument {
@@ -121,8 +173,7 @@ impl PreparedDocument {
             }
             totals.add(FolderTotals {
                 entries: 1,
-                size: entry.size,
-                compressed_size: entry.compressed_size,
+                ..displayed_sizes(&edits, entry)
             })?;
             renamed_count += usize::from(edits.changes().renamed.contains_key(&entry.id));
             unresolved_names +=
@@ -150,9 +201,6 @@ impl PreparedDocument {
                 folders.insert(folder.to_owned());
             }
         }
-        // Staged copies: files get rows of their own, copied folder records
-        // give their folders rows. Files from disk get rows with the desktop
-        // Add command (#33).
         let mut staged = Vec::new();
         let mut staged_folders = Vec::new();
         for (path, &id) in &edits.files().copied {
@@ -166,6 +214,19 @@ impl PreparedDocument {
             };
             let mut entry = original.clone();
             entry.name.display = path.to_string();
+            staged.push(entry);
+        }
+        for (path, input) in &edits.files().added {
+            check_cancel(cancel)?;
+            if input.directory {
+                staged_folders.push(path.clone());
+            } else {
+                staged.push(staged_disk_row(path, input.size));
+            }
+        }
+        staged.sort_unstable_by(|a, b| a.name.display.cmp(&b.name.display));
+        for entry in &staged {
+            check_cancel(cancel)?;
             let key = entry.name.display.to_lowercase();
             key_bytes = key_bytes.checked_add(key.len()).ok_or_else(view_limit)?;
             if key_bytes > MAX_VIEW_BYTES {
@@ -176,8 +237,8 @@ impl PreparedDocument {
                 entries: 1,
                 size: entry.size,
                 compressed_size: entry.compressed_size,
+                pending_compression: entry.name.provenance == NameProvenance::StagedDiskInput,
             })?;
-            staged.push(entry);
         }
         // Staged new folders, copied folders and the parents of staged items
         // have rows even when empty.
@@ -218,9 +279,8 @@ impl PreparedDocument {
                 && let Some(folder) = nearest_folder(&folders, &entry.name.display, cancel)?
             {
                 folder_totals[folder].add(FolderTotals {
-                    size: entry.size,
-                    compressed_size: entry.compressed_size,
                     entries: 1,
+                    ..displayed_sizes(&edits, entry)
                 })?;
             }
         }
@@ -231,6 +291,7 @@ impl PreparedDocument {
                     size: entry.size,
                     compressed_size: entry.compressed_size,
                     entries: 1,
+                    pending_compression: entry.name.provenance == NameProvenance::StagedDiskInput,
                 })?;
             }
         }
@@ -494,10 +555,10 @@ impl PreparedDocument {
     /// Whether the next save changes this row's item: a staged copy, or an
     /// entry the user renamed or moved.
     pub fn row_changed(&self, index: usize) -> bool {
-        self.snapshot
-            .entries
-            .get(index)
-            .is_none_or(|entry| self.changes.entries.contains_key(&entry.id))
+        self.snapshot.entries.get(index).is_none_or(|entry| {
+            self.changes.entries.contains_key(&entry.id)
+                || self.edits.files().replaced.contains_key(&entry.id)
+        })
     }
 
     /// The rows for a query and folder. With `changed_only`, only rows the
@@ -515,9 +576,8 @@ impl PreparedDocument {
         if changed_only {
             matches.retain(|&index| self.row_changed(index));
         }
-        // A staged new folder or a copied folder record has no entry to
-        // match, so it shows when its own path matches; in the outline its
-        // parents show with it. So does a moved or renamed folder when only
+        // Staged directory records have no file row to match. Their own
+        // paths and parent folders still appear in the list. So does a moved or renamed folder when only
         // changed rows are shown.
         let lowered = query.to_lowercase();
         let mut new_folders = Vec::new();
@@ -528,6 +588,13 @@ impl PreparedDocument {
             .keys()
             .filter(|path| path.ends_with('/'))
             .map(|path| &**path);
+        let added_folders = self
+            .edits
+            .files()
+            .added
+            .iter()
+            .filter(|(_, input)| input.directory)
+            .map(|(path, _)| &**path);
         let moved_folders = self
             .changes
             .folders
@@ -540,6 +607,7 @@ impl PreparedDocument {
             .iter()
             .map(|path| &**path)
             .chain(copied_folders)
+            .chain(added_folders)
             .chain(moved_folders)
         {
             check_cancel(cancel)?;
@@ -775,8 +843,8 @@ impl PreparedPreview {
 pub(super) enum SaveDestination {
     /// Save over the opened archive.
     ReplaceSource,
-    /// A path returned by the native Save panel. The panel asked before
-    /// returning an existing name, so an existing file is replaced.
+    /// A name returned by the native Save panel. A replacement still needs
+    /// approval for the actual target after the stage has been verified.
     Chosen(PathBuf),
     /// A name that must not exist yet. Only tests and the capture harness
     /// request it; the desktop always goes through the Save panel.
@@ -785,7 +853,29 @@ pub(super) enum SaveDestination {
 }
 
 pub(super) enum Task {
+    PlanCleanup {
+        document: Arc<PreparedDocument>,
+    },
+    PlanCreation {
+        sources: Vec<PathBuf>,
+        separate: bool,
+    },
+    CheckCreation {
+        inputs: CreationPlan,
+        options: CreateOptions,
+    },
+    Create {
+        inputs: CreationPlan,
+        destination: PathBuf,
+        options: CreateOptions,
+        mode: ViewMode,
+    },
     Filenames(super::filename_review::FilenameTask),
+    PlanInputs {
+        document: Arc<PreparedDocument>,
+        target: super::add_inputs::AddTarget,
+        sources: Vec<PathBuf>,
+    },
     ListingDetails {
         document: Arc<PreparedDocument>,
         rows: Vec<ViewRow>,
@@ -849,6 +939,8 @@ pub(super) enum Task {
         comment: Option<String>,
         /// The view the saved copy's rows are built for.
         mode: ViewMode,
+        /// A shorter review deadline for the native capture fixture.
+        review_timeout: Option<std::time::Duration>,
     },
     Extract {
         document: Arc<PreparedDocument>,
@@ -876,6 +968,7 @@ pub(super) struct Request {
     pub ticket: Ticket,
     pub cancel: CancellationToken,
     pub task: Task,
+    pub zip_write_profile: arcforge_core::settings::ZipWriteProfile,
 }
 
 /// What a `Task::Open` is for, which decides how a failure is reported.
@@ -890,9 +983,25 @@ pub(super) enum OpenAs {
 }
 
 pub(super) enum Completed {
+    CleanupPlanned(arcforge_core::archive::PortableCleanupPlan),
+    CreationPlanned(CreationPlan, PlanSummary),
+    CreationChecked,
+    CreatedBatch(CreatedArchiveBatch),
+    Created {
+        report: CreateReport,
+        path: PathBuf,
+        mode: ViewMode,
+        view: Result<(Arc<PreparedDocument>, Vec<ViewRow>), ArchiveError>,
+    },
     /// The file did not open; why, found from its content.
     OpenFailed(Box<super::open_failure::OpenFailed>),
     Filenames(super::filename_review::FilenameCompleted),
+    InputsPlanned {
+        plan: InputPlan,
+        summary: PlanSummary,
+        sync_source: Option<PathBuf>,
+        write_profile: arcforge_core::settings::ZipWriteProfile,
+    },
     ListingDetails(Box<super::listing::PreparedListing>),
     ListingExported(ListingReport),
     Document {
@@ -945,7 +1054,14 @@ pub(super) struct Reply {
 
 pub(super) struct ProgressReply {
     pub ticket: Ticket,
-    pub progress: ExtractionProgress,
+    pub progress: JobProgress,
+}
+
+pub(super) enum JobProgress {
+    Extraction(ExtractionProgress),
+    Creation(CreateProgress),
+    CreationBatch(CreateBatchProgress),
+    SaveReview(Box<super::save_review::Request>),
 }
 
 pub(super) struct Worker {
@@ -1031,6 +1147,7 @@ impl Worker {
             Task::Extract { .. }
                 | Task::PreviewExtraction { .. }
                 | Task::Save { .. }
+                | Task::Create { .. }
                 | Task::OpenFile { .. }
                 | Task::Test { .. }
         ) || matches!(
@@ -1107,11 +1224,88 @@ impl Drop for Worker {
 
 fn execute(
     request: &Request,
-    progress: &mut dyn FnMut(ExtractionProgress),
+    progress: &mut dyn FnMut(JobProgress),
 ) -> Result<Completed, ArchiveError> {
     check_cancel(&request.cancel)?;
     let limits = ArchiveLimits::default();
+    let write_limits = request.zip_write_profile.limits();
     let result = match &request.task {
+        Task::PlanCleanup { document } => arcforge_core::archive::plan_portable_cleanup(
+            &document.source,
+            document.edits.changes(),
+            &StreamLimits::default(),
+            &request.cancel,
+        )
+        .map(Completed::CleanupPlanned),
+        Task::PlanCreation { sources, separate } => {
+            let input_limits = InputLimits::from(&write_limits);
+            let (plan, summary) = if *separate {
+                let batch = plan_create_batch(sources, &input_limits, &request.cancel)?;
+                let mut summary = PlanSummary::default();
+                for archive in batch.archives() {
+                    summary.added += archive.summary.added;
+                    summary.skipped += archive.summary.skipped;
+                    summary.problems += archive.summary.problems;
+                    summary.bytes += archive.summary.bytes;
+                }
+                (CreationPlan::Separate(Arc::new(batch)), summary)
+            } else {
+                let inputs = plan_new_archive_inputs(sources, &input_limits, &request.cancel)?;
+                let summary = inputs.preview().summary();
+                (CreationPlan::Combined(Arc::new(inputs)), summary)
+            };
+            Ok(Completed::CreationPlanned(plan, summary))
+        }
+        Task::CheckCreation { inputs, options } => {
+            match inputs {
+                CreationPlan::Combined(inputs) => {
+                    check_creation_options(inputs, options, &write_limits, &request.cancel)
+                }
+                CreationPlan::Separate(batch) => {
+                    check_create_batch_options(batch, options, &write_limits, &request.cancel)
+                }
+            }?;
+            Ok(Completed::CreationChecked)
+        }
+        Task::Create {
+            inputs,
+            destination,
+            options,
+            mode,
+        } => {
+            let inputs = match inputs {
+                CreationPlan::Combined(inputs) => inputs,
+                CreationPlan::Separate(batch) => {
+                    return create_archive_batch(
+                        batch,
+                        destination,
+                        options,
+                        &write_limits,
+                        &request.cancel,
+                        &mut |sample| progress(JobProgress::CreationBatch(sample)),
+                    )
+                    .map(Completed::CreatedBatch);
+                }
+            };
+            let created = create_archive(
+                inputs,
+                destination,
+                options,
+                &write_limits,
+                &request.cancel,
+                &mut |sample| progress(JobProgress::Creation(sample)),
+            )?;
+            let path = created.snapshot.path().to_path_buf();
+            // A published archive stays published even if a late cancel
+            // arrives while preparing its first view.
+            let view = prepare_clean_view(created.snapshot, *mode);
+            return Ok(Completed::Created {
+                report: created.report,
+                path,
+                mode: *mode,
+                view,
+            });
+        }
         Task::Filenames(task) => return task.execute(&request.cancel).map(Completed::Filenames),
         Task::ListingDetails {
             document,
@@ -1245,6 +1439,37 @@ fn execute(
             // The OS accepted the handoff. A late cancellation must keep its copy.
             return Ok(Completed::OpenedFile(copy, application));
         }
+        Task::PlanInputs {
+            document,
+            target,
+            sources,
+        } => {
+            let plan = plan_inputs(
+                &document.source,
+                document.edits.changes(),
+                &InputRequest {
+                    sources,
+                    destination: &target.destination,
+                    mode: target.mode,
+                },
+                &InputLimits::from(&write_limits),
+                &request.cancel,
+            )
+            .map_err(|error| match error {
+                ArchiveError::LimitExceeded(reason) => ArchiveError::LimitExceeded(format!(
+                    "{reason}. Review ZIP Write Limits… or choose fewer inputs."
+                )),
+                error => error,
+            })?;
+            let sync_source = plan.scope.as_ref().and_then(|_| sources.first()).cloned();
+            let summary = plan.summary();
+            Ok(Completed::InputsPlanned {
+                plan,
+                summary,
+                sync_source,
+                write_profile: request.zip_write_profile,
+            })
+        }
         Task::Edit {
             document,
             action,
@@ -1360,6 +1585,27 @@ fn execute(
                     created = Some(folder.to_string());
                     None
                 }
+                EditAction::AddInputs(plan) => {
+                    edits.add_inputs(plan)?;
+                    check_staged_files(&document.source, edits.changes(), &request.cancel)?;
+                    None
+                }
+                EditAction::PortableCleanup(approved) => {
+                    let plan = arcforge_core::archive::plan_portable_cleanup(
+                        &document.source,
+                        edits.changes(),
+                        &StreamLimits::default(),
+                        &request.cancel,
+                    )?;
+                    if &plan.id != approved {
+                        return Err(ArchiveError::SourceChanged);
+                    }
+                    let mut newly_removed = edits.removed.clone();
+                    let mut files = edits.files().clone();
+                    plan.stage(&mut newly_removed, &mut files);
+                    edits.delete(newly_removed, edits.new_folders().clone(), files);
+                    None
+                }
                 EditAction::Comment(comment) => {
                     validate_archive_comment(&document.snapshot, comment)?;
                     edits.set_archive_comment(
@@ -1407,6 +1653,14 @@ fn execute(
                     expanded.insert(format!("{destination}/"));
                 }
             }
+            if let EditAction::AddInputs(plan) = action {
+                for (end, _) in plan.destination.match_indices('/') {
+                    expanded.insert(format!("{}/", &plan.destination[..end]));
+                }
+                if !plan.destination.is_empty() {
+                    expanded.insert(format!("{}/", plan.destination));
+                }
+            }
             while let Some(current) = &folder {
                 if updated.folders.binary_search(current).is_ok() {
                     break;
@@ -1442,12 +1696,13 @@ fn execute(
             destination,
             comment,
             mode,
+            review_timeout,
         } => {
             let target = match destination {
                 SaveDestination::ReplaceSource => SaveTarget::ReplaceSource,
                 SaveDestination::NewFile(path) => SaveTarget::NewFile(path),
-                // The native Save panel asked before returning an existing
-                // name. Existence is checked here, when the save starts.
+                // Recheck existence at the worker boundary. The exact
+                // replacement is presented before publication.
                 SaveDestination::Chosen(path) => match std::fs::symlink_metadata(path) {
                     Ok(_) => SaveTarget::ReplaceExisting(path),
                     Err(error) if error.kind() == std::io::ErrorKind::NotFound => {
@@ -1469,22 +1724,30 @@ fn execute(
                 }
                 None => document.edits.changes(),
             };
-            let saved = save_archive(
+            let deadline = std::time::Instant::now() + write_limits.operation_timeout;
+            let progress = RefCell::new(progress);
+            let saved = save_archive_reviewed(
                 &document.source,
                 edits,
                 target,
-                &StreamLimits::default(),
+                &write_limits,
                 &request.cancel,
+                &|review| {
+                    let deadline = review_timeout.map_or(deadline, |limit| {
+                        deadline.min(std::time::Instant::now() + limit)
+                    });
+                    super::save_review::request(
+                        review,
+                        &request.cancel,
+                        deadline,
+                        &mut **progress.borrow_mut(),
+                    )
+                },
             )?;
             // Publication won the race against any late cancel. Always report
             // the committed copy, even if preparing its display should fail.
             let path = saved.snapshot.path().to_path_buf();
-            let view = (|| {
-                let cancel = CancellationToken::new();
-                let updated = Arc::new(PreparedDocument::new(saved.snapshot, &cancel)?);
-                let rows = updated.view_rows("", None, *mode, &BTreeSet::new(), &cancel)?;
-                Ok((updated, rows))
-            })();
+            let view = prepare_clean_view(saved.snapshot, *mode);
             return Ok(Completed::Saved {
                 report: saved.report,
                 path,
@@ -1507,7 +1770,7 @@ fn execute(
                 options,
                 &ExtractionLimits::default(),
                 &request.cancel,
-                progress,
+                &mut |sample| progress(JobProgress::Extraction(sample)),
             )
             .map(Completed::Extraction);
         }
@@ -1525,14 +1788,14 @@ fn execute(
                 &mut |step| {
                     // The progress channel carries extraction progress; a
                     // test fills in its counts.
-                    progress(ExtractionProgress {
+                    progress(JobProgress::Extraction(ExtractionProgress {
                         phase: ExtractionPhase::Extracting,
                         completed_entries: step.entries_done as u64,
                         total_entries: step.entries_total as u64,
                         bytes_written: step.bytes_done,
                         total_bytes,
                         current_entry: None,
-                    });
+                    }));
                 },
             )
             .map(|report| Completed::Tested(Box::new(report)));
@@ -1558,6 +1821,16 @@ fn execute(
     }?;
     check_cancel(&request.cancel)?;
     Ok(result)
+}
+
+fn prepare_clean_view(
+    snapshot: ArchiveSnapshot,
+    mode: ViewMode,
+) -> Result<(Arc<PreparedDocument>, Vec<ViewRow>), ArchiveError> {
+    let cancel = CancellationToken::new();
+    let document = Arc::new(PreparedDocument::new(snapshot, &cancel)?);
+    let rows = document.view_rows("", None, mode, &BTreeSet::new(), &cancel)?;
+    Ok((document, rows))
 }
 
 /// The entries an extraction reads: selected folders expanded to their
@@ -1619,6 +1892,7 @@ mod tests {
                 request: number,
             },
             cancel: CancellationToken::new(),
+            zip_write_profile: Default::default(),
             task: Task::Open {
                 path: "not-opened.zip".into(),
                 policy: FilenamePolicy::default(),

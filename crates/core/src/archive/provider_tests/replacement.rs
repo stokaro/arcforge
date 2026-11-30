@@ -408,15 +408,16 @@ fn a_failed_replacement_keeps_both_the_original_and_the_verified_output() {
 }
 
 #[test]
-fn zip64_documents_do_not_offer_replacement() {
-    let file = TempArchive::new(&zip64_fixture().bytes);
+fn zip64_in_place_failure_preserves_the_source_then_the_same_edit_can_commit() {
+    let original = zip64_fixture().bytes;
+    let file = TempArchive::new(&original);
     let snapshot = file.open();
     assert!(
-        !snapshot
+        snapshot
             .capabilities
             .supports(ArchiveCapability::ReplaceArchive)
     );
-    assert!(matches!(
+    let save = || {
         save_archive(
             &snapshot,
             ArchiveEdits {
@@ -430,10 +431,71 @@ fn zip64_documents_do_not_offer_replacement() {
             SaveTarget::ReplaceSource,
             &StreamLimits::default(),
             &CancellationToken::new(),
-        ),
-        Err(ArchiveError::Unsupported(_))
-    ));
-    assert_eq!(fs::read(&file.path).unwrap(), zip64_fixture().bytes);
+        )
+    };
+    provider::fail_next_replace(std::io::ErrorKind::StorageFull);
+    let Err(ArchiveError::SaveNotPublished { recovery_path, .. }) = save() else {
+        panic!("verified copy should be recoverable after the failed replacement");
+    };
+    assert_eq!(fs::read(&file.path).unwrap(), original);
+    let recovered = open_with_limits(Path::new(&recovery_path), &ArchiveLimits::default()).unwrap();
+    assert!(recovered.entries.is_empty());
+    let saved = save().unwrap();
+    assert_eq!(saved.report.publication, Publication::ReplaceSource);
+    assert!(saved.snapshot.entries.is_empty());
+    assert!(file.open().entries.is_empty());
+}
+
+#[test]
+fn an_automatic_source_retry_shares_the_read_budget_with_the_first_attempt() {
+    const RAW_LEN: usize = 512 * 1024;
+    let fixture = zip_fixture(
+        &[
+            EntryFixture::stored(b"retained.bin", &vec![42; RAW_LEN]),
+            EntryFixture::stored(b"delete.txt", b"delete"),
+        ],
+        b"",
+    );
+    for budget in [3 * RAW_LEN, 6 * RAW_LEN] {
+        let file = TempArchive::new(&fixture.bytes);
+        let path = file.directory.join("copy.zip");
+        let mut touched = false;
+        let result = provider::save_revalidated_with_hook(
+            &file.path,
+            &BTreeSet::from([1]),
+            &path,
+            &StreamLimits {
+                max_read_bytes: budget as u64,
+                ..StreamLimits::default()
+            },
+            || {
+                if !touched {
+                    let descriptor = OpenOptions::new().write(true).open(&file.path).unwrap();
+                    let time = std::time::UNIX_EPOCH + Duration::from_secs(1_700_000_000);
+                    descriptor
+                        .set_times(FileTimes::new().set_modified(time))
+                        .unwrap();
+                    touched = true;
+                }
+            },
+        );
+        assert!(touched, "the first attempt must reach publication");
+        assert_eq!(fs::read(&file.path).unwrap(), fixture.bytes);
+        if budget == 3 * RAW_LEN {
+            assert!(matches!(result, Err(ArchiveError::LimitExceeded(_))));
+            assert!(!path.exists());
+            assert_eq!(
+                directory_names(&file.directory),
+                BTreeSet::from(["fixture.zip".into()])
+            );
+        } else {
+            let report = result.unwrap().report;
+            assert!(report.source_revalidated && report.retained_crc32_verified);
+            assert!(path.is_file());
+            let reopened = open_with_limits(&path, &ArchiveLimits::default()).unwrap();
+            assert_eq!(names(&reopened), ["retained.bin"]);
+        }
+    }
 }
 
 /// Platform attribute helpers for the metadata tests below.
@@ -836,4 +898,85 @@ fn saving_an_unmarked_source_over_a_marked_file_keeps_that_mark() {
         marks::download_mark(&other).as_deref(),
         Some(marks::MARK_VALUE)
     );
+}
+
+#[test]
+fn save_copy_reports_success_when_the_link_exists_after_a_lost_reply() {
+    let original = zip_fixture(&[EntryFixture::stored(b"source", b"data")], b"");
+    let file = TempArchive::new(&original.bytes);
+    let destination = file.directory.join("copy.zip");
+    provider::lose_next_link_reply();
+    let result = provider::save_with_publish_hook(
+        &file.path,
+        &BTreeSet::from([0]),
+        &destination,
+        &StreamLimits::default(),
+        &CancellationToken::new(),
+        || {},
+    )
+    .unwrap();
+    assert_eq!(Path::new(&result.report.destination), destination);
+    let published = open_archive(
+        &destination,
+        &FilenamePolicy::default(),
+        &ArchiveLimits::default(),
+        &CancellationToken::new(),
+    )
+    .unwrap();
+    assert!(published.entries.is_empty());
+    assert!(destination.is_file());
+    assert_eq!(fs::read(file.path.as_path()).unwrap(), original.bytes);
+}
+
+#[cfg(unix)]
+#[test]
+fn a_fifo_claiming_the_save_name_does_not_block_publication() {
+    use std::os::unix::fs::FileTypeExt;
+    let original = zip_fixture(&[EntryFixture::stored(b"source", b"data")], b"");
+    let file = TempArchive::new(&original.bytes);
+    let destination = file.directory.join("pipe.zip");
+    let (ready, finished) = std::sync::mpsc::channel();
+    std::thread::scope(|scope| {
+        let save = scope.spawn(|| {
+            let result = provider::save_with_publish_hook(
+                &file.path,
+                &BTreeSet::from([0]),
+                &destination,
+                &StreamLimits::default(),
+                &CancellationToken::new(),
+                || {
+                    let status = std::process::Command::new("mkfifo")
+                        .arg(&destination)
+                        .status()
+                        .unwrap();
+                    assert!(status.success());
+                },
+            );
+            ready.send(()).unwrap();
+            result
+        });
+        let completed = finished.recv_timeout(Duration::from_secs(5));
+        // If a regression opens the FIFO for blocking reads, release its
+        // waiter before joining the test thread and reporting the failure.
+        let _wake = completed.is_err().then(|| {
+            rustix::fs::open(
+                &destination,
+                rustix::fs::OFlags::RDWR | rustix::fs::OFlags::NONBLOCK,
+                rustix::fs::Mode::empty(),
+            )
+        });
+        let result = save.join().unwrap();
+        assert!(
+            completed.is_ok(),
+            "ZIP publication waited for a FIFO writer"
+        );
+        assert!(matches!(result, Err(ArchiveError::DestinationExists(_))));
+    });
+    assert!(
+        fs::symlink_metadata(&destination)
+            .unwrap()
+            .file_type()
+            .is_fifo()
+    );
+    assert_eq!(fs::read(&file.path).unwrap(), original.bytes);
 }

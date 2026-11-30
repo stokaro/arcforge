@@ -24,7 +24,7 @@ explicit declarations of Objective-C callback ABI and target-action selectors.
   `MainThreadOnly`. Its toolbar delegate methods have the exact signatures in
   pinned objc2-app-kit 0.3.2. It implements no window or application delegate, so
   winit retains ownership of its event loop, window lifecycle and content view.
-- The one `msg_send!` invokes `NSObject.init` on the allocated custom class only
+- Each `msg_send!` invokes `NSObject.init` on an allocated custom class only
   after Rust ivars have been initialized. No raw window pointer is dereferenced.
   Window discovery compares the borrowed raw NSView address with content views
   obtained through safe AppKit calls, then retains the exact matching NSWindow.
@@ -40,6 +40,11 @@ explicit declarations of Objective-C callback ABI and target-action selectors.
 - Standard Edit actions first use AppKit's responder chain, preserving native
   search-field and sheet editing. Only an unhandled action enters the Rust queue
   for egui's clipboard/selection commands.
+- An expiring Save confirmation uses a main-run-loop timer with one retained
+  target. The target checks the specific retained sheet against the document
+  window's sheets before calling `endSheet:returnCode:` with Cancel. The
+  completion handler invalidates the timer even if the user answers first.
+  [AppKit sheet dismissal](https://developer.apple.com/documentation/appkit/nswindow/endsheet(_:returncode:))
 - Capture-only sheet cancellation checks that the attached window is an
   `NSOpenPanel`, that its sheet parent is this exact retained NSWindow, and that
   the requested window number still matches. It sends the documented `cancel:`

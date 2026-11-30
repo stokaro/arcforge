@@ -86,7 +86,7 @@ fn main() -> ExitCode {
         }
         Startup::Help => {
             println!(
-                "Usage: arcforge [ARCHIVE]\n       arcforge -- PATH\n       arcforge --help | --version\n\nLaunch the ArcForge desktop with an optional ZIP path.\nDouble-click a file to open it in the default app. ZIP browsing, previews, and extraction are available.\nClassic ZIP supports staged rename and deletion with Save and Save As. Use arcforge-cli for command discovery.\nPaths may also be entered in the window or dropped into the workspace."
+                "Usage: arcforge [ARCHIVE]\n       arcforge -- PATH\n       arcforge --help | --version\n\nLaunch the ArcForge desktop with an optional ZIP path.\nDouble-click a file to open it in the default app. ZIP browsing, previews, and extraction are available.\nSingle-disk ZIP and ZIP64 support staged edits with Save and Save As. Use arcforge-cli for command discovery.\nPaths may also be entered in the window or dropped into the workspace."
             );
             return ExitCode::SUCCESS;
         }
@@ -188,10 +188,15 @@ impl eframe::App for DesktopApp {
             .before_frame(&mut self.workspace, ui.ctx(), frame);
         self.workspace.show(ui);
         #[cfg(feature = "native-capture")]
-        if let Some(capture) = &mut self.capture {
-            capture.before_native_picker(&mut self.workspace, ui.ctx());
+        let show_native_picker = self
+            .capture
+            .as_mut()
+            .is_none_or(|capture| capture.before_native_picker(&mut self.workspace, ui.ctx()));
+        #[cfg(not(feature = "native-capture"))]
+        let show_native_picker = true;
+        if show_native_picker {
+            self.workspace.service_native_picker(frame, ui.ctx());
         }
-        self.workspace.service_native_picker(frame, ui.ctx());
         self.native_shell
             .after_frame(&mut self.workspace, ui.ctx(), frame);
         #[cfg(not(target_os = "macos"))]

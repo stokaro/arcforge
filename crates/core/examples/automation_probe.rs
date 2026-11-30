@@ -95,6 +95,7 @@ impl Job {
 
         let options = ExtractionOptions {
             placement: Placement::NewDirectory,
+            preserve_metadata: false,
             flatten: false,
             skip_empty_folders: false,
             files: ConflictChoice::Stop,
@@ -402,11 +403,11 @@ fn main() -> Result<(), Box<dyn Error>> {
     assert_eq!(fs::read(&stale_path)?, replaced_bytes);
     assert_eq!(fs::read(output.join("right/é.txt"))?, b"unicode");
 
-    let error = execute(Command::Archive(ArchiveOperation::Create)).unwrap_err();
-    assert_eq!(error, CommandError::NotImplemented("create"));
+    let error = execute(Command::Archive(ArchiveOperation::Convert)).unwrap_err();
+    assert_eq!(error, CommandError::NotImplemented("convert"));
     println!(
         "{}",
-        json!({"event":"unsupported", "operation":"create", "message":error.to_string()})
+        json!({"event":"unsupported", "operation":"convert", "message":error.to_string()})
     );
     Ok(())
 }

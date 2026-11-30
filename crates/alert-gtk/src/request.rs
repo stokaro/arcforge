@@ -51,11 +51,12 @@ pub struct Request {
     pub close: String,
     pub parent: Option<Parent>,
     pub color_scheme: ColorScheme,
+    pub dismiss_on_stdin_eof: bool,
 }
 
 pub const USAGE: &str = "usage: arcforge-alert-gtk --heading=TEXT --body=TEXT [--details=TEXT] \
 --response=ID:default|suggested|destructive:LABEL... --close=ID [--default=ID] \
-[--parent=x11:HEX|wayland:HANDLE] [--color-scheme=light|dark]";
+[--parent=x11:HEX|wayland:HANDLE] [--color-scheme=light|dark] [--dismiss-on-stdin=eof]";
 
 fn response(value: &str) -> Result<Response, String> {
     let mut parts = value.splitn(3, ':');
@@ -125,6 +126,7 @@ pub fn parse(arguments: impl IntoIterator<Item = String>) -> Result<Request, Str
     let mut close = None;
     let mut window = None;
     let mut color_scheme = ColorScheme::System;
+    let mut dismiss_on_stdin_eof = false;
     for argument in arguments {
         let Some((name, value)) = argument.split_once('=') else {
             return Err(format!("{argument}: expected --name=value"));
@@ -143,6 +145,7 @@ pub fn parse(arguments: impl IntoIterator<Item = String>) -> Result<Request, Str
             "--default" => default = Some(value.to_owned()),
             "--close" => close = Some(value.to_owned()),
             "--parent" => window = Some(parent(value)?),
+            "--dismiss-on-stdin" if value == "eof" => dismiss_on_stdin_eof = true,
             "--color-scheme" => {
                 color_scheme = match value {
                     "light" => ColorScheme::Light,
@@ -175,6 +178,7 @@ pub fn parse(arguments: impl IntoIterator<Item = String>) -> Result<Request, Str
         close,
         parent: window,
         color_scheme,
+        dismiss_on_stdin_eof,
     })
 }
 
@@ -198,6 +202,7 @@ mod tests {
             "--close=cancel",
             "--parent=x11:1a00007",
             "--color-scheme=dark",
+            "--dismiss-on-stdin=eof",
             "--details=Guide.txt: the CRC32 does not match\nand 2 more",
         ]))
         .unwrap();
@@ -224,6 +229,7 @@ mod tests {
         assert_eq!(request.close, "cancel");
         assert_eq!(request.parent, Some(Parent::X11(0x1a0_0007)));
         assert_eq!(request.color_scheme, ColorScheme::Dark);
+        assert!(request.dismiss_on_stdin_eof);
     }
 
     #[test]

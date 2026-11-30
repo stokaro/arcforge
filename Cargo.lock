@@ -221,6 +221,7 @@ dependencies = [
 name = "arcforge-core"
 version = "0.1.0-dev"
 dependencies = [
+ "arcforge-platform-fs",
  "cap-fs-ext",
  "cap-std",
  "caseless",
@@ -230,12 +231,20 @@ dependencies = [
  "getrandom",
  "jiff",
  "rustix 1.1.6",
+ "rustix-linux-procfs",
  "same-file",
  "serde",
  "serde_json",
  "sha2",
  "unicode-normalization",
  "zip",
+]
+
+[[package]]
+name = "arcforge-platform-fs"
+version = "0.1.0-dev"
+dependencies = [
+ "windows-sys 0.61.2",
 ]
 
 [[package]]
@@ -253,6 +262,7 @@ dependencies = [
 name = "arcforge-platform-macos"
 version = "0.1.0-dev"
 dependencies = [
+ "block2 0.6.2",
  "objc2 0.6.5",
  "objc2-app-kit 0.3.2",
  "objc2-foundation 0.3.2",
@@ -275,11 +285,13 @@ dependencies = [
  "dirs",
  "egui",
  "image",
+ "jiff",
  "open",
  "raw-window-handle",
  "rfd",
  "skrifa",
  "tempfile",
+ "unicode-segmentation",
 ]
 
 [[package]]

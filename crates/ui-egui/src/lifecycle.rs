@@ -6,6 +6,7 @@
 use std::future::Future;
 use std::path::PathBuf;
 use std::pin::Pin;
+use std::sync::atomic::AtomicBool;
 use std::sync::{Arc, Mutex, PoisonError};
 use std::task::{Context as TaskContext, Poll, Waker};
 
@@ -61,7 +62,7 @@ impl Dismiss {
 /// A document alert described without a toolkit, for a shell that shows it
 /// with the platform's own dialog. Every alert ends with Cancel or OK, which
 /// the shell adds in the platform's place; see `Dismiss` for Escape.
-#[derive(Clone, Debug, Eq, PartialEq)]
+#[derive(Clone, Debug)]
 pub struct NativeAlert {
     /// The question, such as "Do you want to save the changes you made to
     /// “report.zip”?".
@@ -85,6 +86,8 @@ pub struct NativeAlert {
     /// The View > Appearance choice. AppKit sheets follow the window by
     /// themselves; a helper process such as zenity needs to be told.
     pub appearance: arcforge_core::settings::Appearance,
+    /// Requests that the presenter dismiss this exact dialog as Cancel.
+    pub close_requested: Option<Arc<AtomicBool>>,
 }
 
 /// What the user chose in a [`NativeAlert`].
@@ -191,9 +194,25 @@ pub fn answer_on_thread(
     }
 }
 
+/// Adapt a main-thread system dialog's completion callback to the workspace.
+pub fn answer_from_callback(
+    show: impl FnOnce(Box<dyn FnOnce(NativeAlertAnswer)>) -> Result<(), String>,
+) -> NativeAlertFuture {
+    let slot = Arc::new(Mutex::new(AnswerSlot::default()));
+    let answering = Answering {
+        slot: slot.clone(),
+        answer: NativeAlertAnswer::Unavailable("the dialog ended without an answer".into()),
+    };
+    match show(Box::new(move |answer| answering.finish(answer))) {
+        Ok(()) => Box::pin(AnswerReply(slot)),
+        Err(reason) => Box::pin(std::future::ready(NativeAlertAnswer::Unavailable(reason))),
+    }
+}
+
 /// What the user asked to do with the current document.
 #[derive(Clone, Debug, Eq, PartialEq)]
 pub(super) enum Transition {
+    NewArchive,
     Open(PathBuf),
     CloseArchive,
     CloseWindow,
@@ -221,6 +240,7 @@ impl Transition {
     /// What ArcForge did instead of the transition, for status messages.
     fn kept(&self) -> &'static str {
         match self {
+            Self::NewArchive => "kept the archive open",
             Self::Open(_) => "did not open the other archive",
             Self::CloseArchive | Self::Revert => "kept the archive open",
             Self::CloseWindow => "kept the window open",
@@ -376,6 +396,7 @@ impl Prompt {
             details: None,
             actions,
             // Saving loses nothing; discarding and reverting do.
+            close_requested: None,
             loses_data: self != Self::SaveChanges,
             // Don't Save, Discard and Revert each drop the staged edits.
             destructive: Some(usize::from(self == Self::SaveChanges)),
@@ -508,6 +529,7 @@ impl ArchiveWorkspace {
 
     fn run_transition(&mut self, transition: Transition, context: &egui::Context) {
         match transition {
+            Transition::NewArchive => self.begin_new_archive(),
             Transition::Open(path) => self.open_document(path, context),
             Transition::CloseArchive => self.close_document(),
             Transition::CloseWindow => {
@@ -858,6 +880,7 @@ mod tests {
                     access_key: 'x',
                 })
                 .collect(),
+            close_requested: None,
             loses_data: false,
             destructive: None,
             kind: AlertKind::Error,

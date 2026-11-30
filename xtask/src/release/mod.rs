@@ -25,6 +25,9 @@ const SMOKE_STAGE: &str = "zip-staged-editing";
 const SMOKE_RENAMED_ZIP: &str = "arcforge-smoke-renamed.zip";
 const SMOKE_EXTRACT_DIRECTORY: &str = "arcforge-smoke-output";
 const SMOKE_EDITED_ZIP: &str = "arcforge-smoke-edited.zip";
+const SMOKE_CREATED_ZIP: &str = "arcforge-smoke-created.zip";
+const SMOKE_CREATE_INPUT: &str = "arcforge-smoke-create.txt";
+const SMOKE_CREATE_TEXT: &str = "Verified creation from the unpacked CLI.\n";
 const SMOKE_SHA256: &str = "10bc4978287c4ed20b57480eeaa7353c4fa765b6236da396e2d77280c58f642d";
 const SMOKE_EXTRACT_BYTES: u64 =
     (b"Hello from ArcForge.\n".len() + "Привет из ZIP.\n".len()) as u64;
@@ -421,6 +424,23 @@ fn smoke_commands(target: &Target) -> Vec<(&str, Vec<&'static str>)> {
             ],
         ),
         (&target.cli, vec!["list", "arcforge-smoke.zip", "--csv"]),
+        (
+            &target.cli,
+            vec![
+                "create",
+                "--compression",
+                "stored",
+                "--output",
+                SMOKE_CREATED_ZIP,
+                "--json",
+                "--",
+                SMOKE_CREATE_INPUT,
+            ],
+        ),
+        (
+            &target.cli,
+            vec!["preview", SMOKE_CREATED_ZIP, "--entry", "0", "--json"],
+        ),
     ]
 }
 
@@ -454,6 +474,7 @@ fn smoke(directory: &Path, target: &Target) -> Result<Vec<Value>> {
         .map(|index| u8::from_str_radix(&hex[index..index + 2], 16))
         .collect::<std::result::Result<_, _>>()?;
     fs::write(directory.join("arcforge-smoke.zip"), &fixture)?;
+    fs::write(directory.join(SMOKE_CREATE_INPUT), SMOKE_CREATE_TEXT)?;
     let mut checks = Vec::new();
     for (index, (program, arguments)) in smoke_commands(target).iter().enumerate() {
         let stdout_path = directory.join(format!("smoke-{index}.stdout"));
@@ -495,8 +516,16 @@ fn smoke(directory: &Path, target: &Target) -> Result<Vec<Value>> {
         validate_smoke_output(index, &stdout)?;
         if index == 6 {
             validate_extracted_fixture(directory, &fixture)?;
-        } else if matches!(index, 8 | 11 | 14) {
+        } else if matches!(index, 8 | 11 | 14 | 16) {
             validate_smoke_source(directory, &fixture)?;
+            if index == 16
+                && read_small(
+                    &directory.join(SMOKE_CREATE_INPUT),
+                    SMOKE_CREATE_TEXT.len() as u64,
+                )? != SMOKE_CREATE_TEXT.as_bytes()
+            {
+                return Err("unpacked CLI changed the new archive's disk input".into());
+            }
         }
         checks.push(json!({
             "program": program,
@@ -570,8 +599,10 @@ fn validate_smoke_output(index: usize, stdout: &[u8]) -> Result<()> {
                 "filename-preview",
                 "filename-profile",
                 "convert-filenames",
+                "create",
+                "portable-cleanup",
             ];
-            let planned = ["create", "convert"];
+            let planned = ["convert"];
             let mut names = BTreeSet::new();
             if value["kind"] != "commands"
                 || commands.len() != implemented.len() + planned.len()
@@ -613,6 +644,7 @@ fn validate_smoke_output(index: usize, stdout: &[u8]) -> Result<()> {
                         "preview",
                         "reinterpret_names",
                         "convert_filenames",
+                        "create",
                         "extract",
                         "delete",
                         "rename",
@@ -625,7 +657,7 @@ fn validate_smoke_output(index: usize, stdout: &[u8]) -> Result<()> {
                     ])
                 || value["data"]["providers"][0]["extraction_compression"]
                     != json!(["stored", "deflate"])
-                || value["data"]["providers"][0]["write"] != false
+                || value["data"]["providers"][0]["write"] != true
                 || value["data"]["providers"][0]["encrypted_content"] != false)
         {
             return Err("unpacked CLI violated the ZIP capability contract".into());
@@ -720,6 +752,26 @@ fn validate_smoke_output(index: usize, stdout: &[u8]) -> Result<()> {
             {
                 return Err("unpacked CLI did not hash and verify the Stored entry".into());
             }
+        } else if index == 15 {
+            let report = &value["data"]["report"];
+            if value["kind"] != "create"
+                || report["format"] != "zip"
+                || report["files"] != 1
+                || report["folders"] != 0
+                || report["skipped"] != 0
+                || report["bytes_written"]
+                    .as_u64()
+                    .is_none_or(|bytes| bytes < 22)
+            {
+                return Err("unpacked CLI did not create a ZIP from the disk fixture".into());
+            }
+        } else if index == 16
+            && (value["kind"] != "preview"
+                || value["data"]["preview"]["entry_id"] != 0
+                || value["data"]["preview"]["text"] != SMOKE_CREATE_TEXT
+                || value["data"]["preview"]["crc32_verified"] != true)
+        {
+            return Err("unpacked CLI could not verify its created ZIP payload".into());
         }
     }
     Ok(())

@@ -329,7 +329,7 @@ fn saving_rechecks_new_folders_against_the_entries() {
     let fixture = tree();
     let archive = TempArchive::new(&fixture.bytes);
     let source = archive.open();
-    let destination = archive.directory.join("never.zip");
+    let destination = archive.directory.join("count.zip");
     let long = format!("{}/", "x".repeat(4_100));
     for staged in [
         folders(&["notes.txt/"]),
@@ -433,7 +433,7 @@ fn a_folder_spelled_two_ways_in_the_archive_still_takes_new_folders() {
 }
 
 #[test]
-fn a_new_folder_that_exceeds_the_classic_entry_count_is_refused() {
+fn a_new_folder_promotes_the_count_to_zip64_within_the_operation_limit() {
     // 65,534 entries plus one folder reach the classic ZIP maximum of 65,535,
     // which the end record reserves for ZIP64.
     let names: Vec<_> = (0..65_534).map(|index| format!("{index:05}")).collect();
@@ -444,17 +444,33 @@ fn a_new_folder_that_exceeds_the_classic_entry_count_is_refused() {
     let fixture = zip_fixture(&entries, b"");
     let archive = TempArchive::new(&fixture.bytes);
     let source = archive.open();
-    let destination = archive.directory.join("never.zip");
+    let destination = archive.directory.join("count.zip");
     let staged = folders(&["Reports/"]);
     let error = save_archive(
+        &source,
+        edits(&BTreeSet::new(), &Renames::new(), &staged),
+        SaveTarget::NewFile(&destination),
+        &StreamLimits {
+            max_entries: 65_534,
+            ..StreamLimits::default()
+        },
+        &CancellationToken::new(),
+    )
+    .unwrap_err();
+    assert!(error.to_string().contains("entry count"), "{error}");
+    assert!(!destination.exists());
+    let saved = save_archive(
         &source,
         edits(&BTreeSet::new(), &Renames::new(), &staged),
         SaveTarget::NewFile(&destination),
         &StreamLimits::default(),
         &CancellationToken::new(),
     )
-    .unwrap_err();
-    assert!(error.to_string().contains("entry count"), "{error}");
-    assert!(!destination.exists());
+    .unwrap();
+    let reopened = open_with_limits(&destination, &ArchiveLimits::default()).unwrap();
+    assert_eq!(saved.snapshot.capabilities(), reopened.capabilities());
+    assert_eq!(reopened.capabilities().format.id, "zip64");
+    assert_eq!(reopened.entries.len(), 65_535);
+    assert_eq!(reopened.entries.last().unwrap().name.display, "Reports/");
     assert_eq!(fs::read(&archive.path).unwrap(), fixture.bytes);
 }

@@ -14,6 +14,7 @@ Real ArcForge application captures are grouped by feature. This organization fol
 | [ZIP filename evidence](zip-name-evidence/README.md) | Verified conflict and explicit local-name selection across seven OS/architecture variants; representative macOS 26 native windows and Windows/Linux client scenes, with artifact/source/fixture provenance and the full verification matrix |
 | [ZIP filename decisions and UTF-8 copies](zip-filename-workflow/README.md) | 30 committed original PNGs from PR #131 covering ten reviewed scenes on macOS 26, Windows and Linux, including actual native Save As panels; all seven native variants have source-bound manifests and scene metadata |
 | [ZIP Save in place](zip-save-transaction/README.md) | Save replacing the opened archive and the source-changed conflict with Reopen on macOS 26, Windows and Linux |
+| [ZIP Save review expiration](zip-save-review/README.md) | Native Save review expiry on macOS, Windows, and Linux, plus a successful in-place Save retry on Linux |
 | [Archive comment](zip-archive-comment/README.md) | The comment editor in Archive Info with a typed draft on macOS 26, Windows and Linux |
 | [Move items between folders](zip-move-entries/README.md) | A held drag onto a folder row and the staged result on macOS 26, Windows and Linux |
 | [Staged-change markers](zip-staged-changes/README.md) | Moved, copied and new rows marked, and Only Staged Changes, on macOS 26, Windows and Linux |
@@ -22,6 +23,11 @@ Real ArcForge application captures are grouped by feature. This organization fol
 | [Drop targets while dragging](zip-drag-targets/README.md) | A collapsed folder opened under a held drag with its rows outlined, and the staged move, on macOS 26, Windows and Linux |
 | [New Folder](zip-new-folder/README.md) | A staged new folder with its name editor open and the platform default name on macOS 26, Windows and Linux |
 | [Extract into an existing folder](zip-extract-into/README.md) | The proposed Directly in placement and the list of existing items with a choice per row on macOS 26, Windows and Linux |
+| [Add and Replace](zip-add-and-replace/README.md) | The macOS 26 workspace with the AppKit review, the Windows TaskDialog and outline, and the Linux libadwaita review, Cancel, and Stage Changes |
+| [New Archive](zip-creation/README.md) | Native review, compression and compatibility settings, occupied destination, and verified output after retry |
+| [Reviewed ZIP input permissions](zip-input-permissions/README.md) | Actual Linux source and stored mode review and the Save refusal after a disk permission change. macOS and Windows captures pending |
+| [ZIP write limits](zip-write-limits/README.md) | Linux system profile dialog, Add and Replace review, and saved archive with an entry larger than 1 GiB. macOS and Windows captures pending |
+| [Extraction metadata review](extraction-metadata/README.md) | Linux libadwaita choice, per-entry preview, and applied results. macOS and Windows captures pending |
 | [Why a file did not open](zip-open-failure/README.md) | The native alert for an incomplete download with Scan for Entries: the AppKit sheet on macOS 26, the TaskDialog on Windows and the libadwaita message dialog with Details on Linux |
 | [Test an archive](archive-test/README.md) | The native alert for a damaged entry after Test Archive, with OK as the default and Select Damaged Entries: the AppKit sheet on macOS 26, the TaskDialog with the error icon on Windows and the libadwaita message dialog with Details on Linux |
 | [Copy items inside the archive](zip-copy-entries/README.md) | A staged copy with its marker, selected, with the platform copy name on macOS 26, Windows and Linux |

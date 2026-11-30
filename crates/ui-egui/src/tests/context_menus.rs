@@ -171,11 +171,11 @@ fn shortcuts_match_the_menu_bar_on_this_platform() {
 }
 
 #[test]
-fn add_items_are_left_out_until_the_desktop_can_add() {
+fn add_items_appear_in_folder_and_background_menus_only_when_available() {
     let fixture = Fixture::new(b"unused.txt");
     let context = egui::Context::default();
     let mut workspace = moving_workspace(&fixture, &context);
-    assert!(!workspace.can_add());
+    assert!(workspace.can_add());
     let document = workspace.document.clone().unwrap();
     let folder = workspace
         .rows
@@ -184,20 +184,22 @@ fn add_items_are_left_out_until_the_desktop_can_add() {
         .expect("a folder row");
     workspace.select_row(folder, egui::Modifiers::NONE);
     let row = row_key(&document, workspace.rows[folder]);
-    let row_menu = workspace.row_menu(&document, &row);
-    assert_eq!(titles(&row_menu)[0], "Open Folder");
-    for entry in workspace.background_menu().iter().chain(&row_menu) {
-        assert!(
-            !matches!(
-                entry,
-                MenuEntry::Item {
-                    command: MenuCommand::AddFiles | MenuCommand::AddFolder,
-                    ..
-                }
-            ),
-            "{entry:?}"
-        );
+    for menu in [
+        workspace.background_menu(),
+        workspace.row_menu(&document, &row),
+    ] {
+        assert!(titles(&menu).contains(&"Add Files…"));
+        assert!(titles(&menu).contains(&"Add Folder…"));
+        let submenu = menu.iter().find_map(|entry| match entry {
+            MenuEntry::Submenu { title, entries, .. } if title == "Update from Disk" => {
+                Some(entries)
+            }
+            _ => None,
+        });
+        assert!(titles(submenu.unwrap()).contains(&"Synchronize Folder…"));
     }
+    workspace.source_changed = true;
+    assert!(!titles(&workspace.background_menu()).contains(&"Add Files…"));
 }
 
 #[test]
@@ -246,9 +248,22 @@ fn the_drawn_menu_follows_the_arrow_keys_and_runs_the_item_on_return() {
         modifiers: egui::Modifiers::NONE,
     };
     native_workspace_frame(&context, &mut workspace, size, 1, vec![]);
-    // New Folder, then Extract All… (Paste is dimmed with nothing cut or
-    // copied, so the highlight skips it), then Select All.
-    for (frame, expected) in [(2, "New Folder"), (3, "Extract All…"), (4, "Select All")] {
+    // The input commands are enabled. Paste stays disabled when the
+    // collection is empty, so the highlight skips it.
+    let mut enabled_items = vec!["New Folder"];
+    if cfg!(not(target_os = "macos")) {
+        enabled_items.extend(["New Archive…", "Portable Cleanup…"]);
+    }
+    enabled_items.extend([
+        "Add Files…",
+        "Add Folder…",
+        "Update from Disk",
+        "Extract All…",
+        "Select All",
+    ]);
+    let enter_frame = u32::try_from(enabled_items.len()).unwrap() + 2;
+    for (index, expected) in enabled_items.into_iter().enumerate() {
+        let frame = u32::try_from(index).unwrap() + 2;
         native_workspace_frame(
             &context,
             &mut workspace,
@@ -265,7 +280,7 @@ fn the_drawn_menu_follows_the_arrow_keys_and_runs_the_item_on_return() {
         &context,
         &mut workspace,
         size,
-        5,
+        enter_frame,
         vec![key(egui::Key::Enter)],
     );
     assert!(workspace.drawn_menu.is_none());

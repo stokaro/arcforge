@@ -154,6 +154,157 @@ fn same_display_conversion_sets_both_efs_flags_and_preserves_unselected_raw_reco
 }
 
 #[test]
+fn selected_conversion_reports_unverified_metadata_on_a_retained_record() {
+    let selected = EntryFixture::stored(b"S\x9bren.txt", b"selected");
+    let retired = EntryFixture::stored(b"retired.txt", b"unselected");
+    for local in [false, true] {
+        let mut retained = retired.clone();
+        let unknown_field = vec![0xfe, 0xca, 1, 0, 42];
+        if local {
+            retained.local_extra = Some(unknown_field);
+        } else {
+            retained.extra = unknown_field;
+            retained.local_extra = Some(Vec::new());
+        }
+        let fixture = zip_fixture(&[selected.clone(), retained], b"raw archive comment");
+        let file = TempArchive::new(&fixture.bytes);
+        let snapshot = open_with_encoding(&file, FilenameEncoding::Cp850);
+        let cancel = CancellationToken::new();
+        let empty = Utf8Conversions::new();
+        let selected_ids = BTreeSet::from([0]);
+        let error = plan_utf8_conversion(
+            &snapshot,
+            edits(&BTreeSet::new(), &empty),
+            &selected_ids,
+            CommentChoice::default(),
+            &cancel,
+        )
+        .expect_err("the conversion would have to retain the unverified field");
+        assert!(matches!(error, ArchiveError::Unsupported(detail) if
+                detail.contains("entry 1") && detail.contains("0xcafe")));
+
+        let removed = BTreeSet::from([1]);
+        let allowed = plan_utf8_conversion(
+            &snapshot,
+            edits(&removed, &empty),
+            &selected_ids,
+            CommentChoice::default(),
+            &cancel,
+        )
+        .unwrap();
+        let output = file.directory.join("converted.zip");
+        let saved = save_archive_copy(
+            &snapshot,
+            edits(&removed, &allowed.conversions),
+            &output,
+            &StreamLimits::default(),
+            &cancel,
+        )
+        .unwrap();
+        assert_eq!(saved.snapshot.entries.len(), 1);
+        assert_eq!(preview(&saved.snapshot, 0).bytes, b"selected");
+        assert_eq!(fs::read(&file.path).unwrap(), fixture.bytes);
+    }
+}
+
+#[test]
+fn an_unchanged_conversion_can_be_inspected_without_a_supported_rewrite() {
+    let mut selected = EntryFixture::stored("Søren.txt".as_bytes(), b"selected");
+    selected.flags = 1 << 11;
+    let mut retained = EntryFixture::stored(b"retained.txt", b"unselected");
+    retained.extra = vec![0xfe, 0xca, 1, 0, 42];
+    let fixture = zip_fixture(&[selected, retained], b"");
+    let file = TempArchive::new(&fixture.bytes);
+    let plan = plan_utf8_conversion(
+        &file.open(),
+        edits(&BTreeSet::new(), &Utf8Conversions::new()),
+        &BTreeSet::from([0]),
+        CommentChoice::default(),
+        &CancellationToken::new(),
+    )
+    .unwrap();
+    assert!(!plan.rows[0].representation_changed);
+    assert!(plan.conversions.is_empty());
+    assert_eq!(fs::read(&file.path).unwrap(), fixture.bytes);
+}
+
+#[test]
+fn conversion_uses_the_staged_disk_payload_instead_of_the_original_codec() {
+    let mut selected = EntryFixture::stored(b"selected.txt", b"original");
+    selected.method = 12;
+    let fixture = zip_fixture(&[selected], b"keep comment");
+    let file = TempArchive::new(&fixture.bytes);
+    let snapshot = file.open();
+    let disk = file.directory.join("selected.txt");
+    fs::write(&disk, b"replacement").unwrap();
+    let cancel = CancellationToken::new();
+    let mut removed = BTreeSet::new();
+    let mut files = StagedFiles::new();
+    let mut folders = NewFolders::new();
+    let empty = Utf8Conversions::new();
+    let selection = BTreeSet::from([0]);
+    let error = plan_utf8_conversion(
+        &snapshot,
+        edits(&removed, &empty),
+        &selection,
+        CommentChoice::default(),
+        &cancel,
+    )
+    .unwrap_err();
+    assert!(matches!(error, ArchiveError::Unsupported(detail) if detail.contains("method 12")));
+    let plan = plan_inputs(
+        &snapshot,
+        edits(&removed, &empty),
+        &InputRequest {
+            sources: &[disk],
+            destination: "",
+            mode: UpdateMode::AddReplace,
+        },
+        &InputLimits::default(),
+        &cancel,
+    )
+    .unwrap();
+    assert_eq!(plan.summary().replaced, 1);
+    plan.stage(&mut removed, &mut files, &mut folders);
+    let staged = ArchiveEdits {
+        files: &files,
+        ..edits(&removed, &empty)
+    };
+    let replacement_only = save_archive_copy(
+        &snapshot,
+        staged,
+        &file.directory.join("replacement.zip"),
+        &StreamLimits::default(),
+        &cancel,
+    )
+    .unwrap();
+    assert_eq!(preview(&replacement_only.snapshot, 0).bytes, b"replacement");
+    let converted = plan_utf8_conversion(
+        &snapshot,
+        staged,
+        &selection,
+        CommentChoice::default(),
+        &cancel,
+    )
+    .unwrap();
+    assert!(converted.rows[0].representation_changed);
+    let saved = save_archive_copy(
+        &snapshot,
+        ArchiveEdits {
+            utf8: &converted.conversions,
+            ..staged
+        },
+        &file.directory.join("converted.zip"),
+        &StreamLimits::default(),
+        &cancel,
+    )
+    .unwrap();
+    assert_eq!(saved.snapshot.entries[0].flags & (1 << 11), 1 << 11);
+    assert_eq!(preview(&saved.snapshot, 0).bytes, b"replacement");
+    assert_eq!(fs::read(&file.path).unwrap(), fixture.bytes);
+}
+
+#[test]
 fn mixed_cp866_windows1251_cp850_and_declared_unicode_round_trip_with_explicit_comments() {
     let mut dos = EntryFixture::stored(b"866/\xe4\xa0\xa9\xab.txt", b"DOS payload");
     dos.comment = b"\xe4\xa0\xa9\xab".to_vec();
@@ -922,19 +1073,6 @@ fn unsupported_method_or_encryption_stops_conversion_without_creating_output() {
         assert_eq!(fs::read_dir(&file.directory).unwrap().count(), 1);
         assert_eq!(fs::read(&file.path).unwrap(), fixture.bytes);
     }
-    let fixture = zip64_fixture();
-    let file = TempArchive::new(&fixture.bytes);
-    assert!(matches!(
-        plan_utf8_conversion(
-            &file.open(),
-            edits(&BTreeSet::new(), &Utf8Conversions::new()),
-            &BTreeSet::new(),
-            CommentChoice::default(),
-            &CancellationToken::new()
-        ),
-        Err(ArchiveError::Unsupported(_))
-    ));
-    assert_eq!(fs::read_dir(&file.directory).unwrap().count(), 1);
 }
 
 #[test]

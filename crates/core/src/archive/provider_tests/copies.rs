@@ -129,10 +129,7 @@ fn a_folder_is_copied_with_its_records_children_new_folders_and_added_files() {
     let mut files = StagedFiles::new();
     files.added.insert(
         Arc::from("docs/b.txt"),
-        StagedInput::new(
-            disk.join("b.txt"),
-            &fs::metadata(disk.join("b.txt")).unwrap(),
-        ),
+        StagedInput::new_for_test(disk.join("b.txt")),
     );
     let new_folders = NewFolders::from([Arc::<str>::from("docs/sub/")]);
     let removed = BTreeSet::new();
@@ -329,10 +326,9 @@ fn a_copy_of_a_replaced_entry_copies_the_replacement() {
     let disk = archive.directory.join("new.txt");
     write_file(&disk, b"new content", None);
     let mut files = StagedFiles::new();
-    files.replaced.insert(
-        0,
-        StagedInput::new(disk.clone(), &fs::metadata(&disk).unwrap()),
-    );
+    files
+        .replaced
+        .insert(0, StagedInput::new_for_test(disk.clone()));
     let removed = BTreeSet::new();
     let plan = copy_plan(
         &source,

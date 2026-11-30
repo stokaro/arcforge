@@ -2,6 +2,17 @@ use super::super::{ArchiveError, ArchiveLimits};
 use super::io::BudgetReader;
 use sha2::{Digest, Sha256};
 
+/// Classic headers reserve the largest value as a ZIP64 sentinel.
+pub(super) fn classic_u32(value: u64) -> u32 {
+    u32::try_from(value).unwrap_or(u32::MAX)
+}
+
+pub(super) fn checked_write_end(offset: u64, length: u64) -> Result<u64, ArchiveError> {
+    offset
+        .checked_add(length)
+        .ok_or_else(|| ArchiveError::LimitExceeded("ZIP output offset or length".into()))
+}
+
 const MAX_ZIP64_EXTENSION: u64 = 64 * 1024;
 
 #[derive(Clone, Debug, Eq, PartialEq)]
@@ -11,6 +22,7 @@ pub(super) struct Footer {
     pub directory_size: u64,
     pub count: u64,
     pub has_zip64: bool,
+    pub has_zip64_extension: bool,
     pub eocd_offset: u64,
     pub comment: Vec<u8>,
 }
@@ -162,7 +174,8 @@ pub(super) fn preflight(
     } else {
         false
     };
-    let (directory_offset, directory_size, count, footer_start) = if has_zip64 {
+    let (directory_offset, directory_size, count, footer_start, has_zip64_extension) = if has_zip64
+    {
         if u32_at(&locator, 4) != 0 || u32_at(&locator, 16) != 1 {
             return unsupported("multi-volume ZIP64 archives");
         }
@@ -207,7 +220,7 @@ pub(super) fn preflight(
         {
             return invalid("ZIP32 and ZIP64 footer declarations disagree");
         }
-        (offset, size, count, zip64_offset)
+        (offset, size, count, zip64_offset, record_size != 44)
     } else {
         if needs_zip64 {
             return invalid("ZIP64 placeholders require a ZIP64 end record and locator");
@@ -220,6 +233,7 @@ pub(super) fn preflight(
             u64::from(directory_size32),
             u64::from(count32),
             eocd_offset,
+            false,
         )
     };
     if count > limits.max_entries {
@@ -268,6 +282,7 @@ pub(super) fn preflight(
         directory_size,
         count,
         has_zip64,
+        has_zip64_extension,
         eocd_offset,
         comment,
     })

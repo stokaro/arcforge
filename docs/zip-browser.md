@@ -1,6 +1,6 @@
 # ZIP browsing, extraction, and staged editing
 
-ArcForge supports ZIP/ZIP64 browsing, reviewed filename interpretation, opt-in remembered choices, bounded previews, and extraction into a new or an existing folder. Classic ZIP also supports staged rename, moving between folders, deletion, archive comments and explicit UTF-8 filename conversion with Undo, Redo, Save and Save As. The [M1 epic](https://github.com/stokaro/arcforge/issues/1) and [filename-policy issue](https://github.com/stokaro/arcforge/issues/7) track the remaining work.
+ArcForge supports ZIP/ZIP64 browsing, reviewed filename interpretation, opt-in remembered choices, bounded previews, and extraction into a new or an existing folder. Single-disk ZIP and ZIP64 also support staged rename, moving between folders, deletion, archive comments and explicit UTF-8 filename conversion with Undo, Redo, Save and Save As. The [M1 epic](https://github.com/stokaro/arcforge/issues/1) and [filename-policy issue](https://github.com/stokaro/arcforge/issues/7) track the remaining work.
 
 ## Desktop use
 
@@ -40,11 +40,11 @@ The list is looked up once per type on a thread of its own and kept for the sess
 
 The chosen application receives the same temporary copy as Open in Default App, with the same download mark (see [Downloaded-from-the-internet mark](#downloaded-from-the-internet-mark)). On Linux it is started with `gio launch`, which needs GLib 2.72 or later.
 
-Right-click a row in the archive contents, or Control-click on macOS, to open its context menu. A file offers **Open in Default App** and **Preview**. A folder offers **Open Folder**. Every row menu then has **Extract Selected…**; **Rename…** and **New Folder**; **Cut**, **Copy** and **Paste**; **Delete Selected**; and **Show Inspector** on macOS, **Properties** on Windows and Linux, as the macOS menu bar, Explorer and GNOME Files name it. **Add Files…** and **Add Folder…** join the folder menus once the desktop can add files from disk (#33); until then the menus leave them out rather than show them dimmed. Commands apply to the selection. Right-clicking a selected row keeps the whole selection. Right-clicking an unselected row selects that row on Windows and Linux, as Explorer and GNOME Files do. On macOS it keeps the selection and draws a ring around the clicked row, as Finder does; a chosen command then selects that row and acts on it alone, and a dismissed menu leaves the selection as it was. The menu opens when the button is pressed on macOS and Linux, so pressing, moving onto an item and releasing chooses it. On Linux a release within half a second of the press leaves the menu open, and a later release outside the menu closes it, as GTK menus do. On Windows the menu opens on the release. While the Linux menu is open it takes the keyboard. A menu opened with the pointer on another row ends an inline rename as a click elsewhere does (see [Staged editing](#staged-editing-save-and-save-as)). **Escape** dismisses the menu.
+Right-click a row in the archive contents, or Control-click on macOS, to open its context menu. A file offers **Open in Default App** and **Preview**. A folder offers **Open Folder**. Every row menu then has **Extract Selected…**; **Rename…** and **New Folder**; **Cut**, **Copy** and **Paste**; **Delete Selected**; and **Show Inspector** on macOS, **Properties** on Windows and Linux, as the macOS menu bar, Explorer and GNOME Files name it. **Add Files…** and **Add Folder…** are available in editable ZIP and ZIP64 folder menus. The **Update from Disk** submenu offers Update, Freshen, and Synchronize. Commands apply to the selection. Right-clicking a selected row keeps the whole selection. Right-clicking an unselected row selects that row on Windows and Linux, as Explorer and GNOME Files do. On macOS it keeps the selection and draws a ring around the clicked row, as Finder does; a chosen command then selects that row and acts on it alone, and a dismissed menu leaves the selection as it was. The menu opens when the button is pressed on macOS and Linux, so pressing, moving onto an item and releasing chooses it. On Linux a release within half a second of the press leaves the menu open, and a later release outside the menu closes it, as GTK menus do. On Windows the menu opens on the release. While the Linux menu is open it takes the keyboard. A menu opened with the pointer on another row ends an inline rename as a click elsewhere does (see [Staged editing](#staged-editing-save-and-save-as)). **Escape** dismisses the menu.
 
 Right-clicking the empty part of the list clears the selection and opens a menu for the open folder: **New Folder** and **Paste**; **Extract All…** and **Select All**; the view, **as Outline** or **as List**, with the current one marked (a check mark on macOS, a dot on Windows and Linux); and the inspector item. On Windows and Linux, **Shift+F10** or the keyboard's menu key opens the row menu for the selection, at the selected row while it is in view, or the folder menu when nothing is selected. On Linux, where ArcForge draws the menu, the arrow keys move the highlight, **Return** or **Space** chooses and **Escape** dismisses. On Windows each item has an access key, the standard letter where Explorer has one (T for Cut, C for Copy, P for Paste, D for Delete, M for Rename), and Open is the bold default item.
 
-The menus are the platform's own on macOS (AppKit) and Windows (Win32) and are drawn in the window on Linux. Items are enabled with the same state as the toolbar and menu bar; Add Files… and Add Folder… are left out until the desktop can add files from disk (#33). Only the Linux menu shows shortcuts, as GNOME Files does; the macOS and Windows guidelines leave them to the menu bar.
+The menus are the platform's own on macOS (AppKit) and Windows (Win32) and are drawn in the window on Linux. Items use the same command state as the toolbar and menu bar. Add commands are available for an editable document. Only the Linux menu shows shortcuts, as GNOME Files does; the macOS and Windows guidelines leave them to the menu bar.
 
 ArcForge extracts just the clicked entry into a fresh temporary directory, preserving its name and extension. The copy keeps the archive's downloaded-from-the-internet mark (see [Extraction](#downloaded-from-the-internet-mark)). It checks paths, source identity, size limits and CRC32 before sending the file to the desktop. This uses the streaming extraction limits, including 1 GiB per file, so larger files can open even when they exceed the built-in preview limit. The action supports regular, unencrypted Stored or Deflate entries with resolved names. Common executable, script and shortcut formats require explicit extraction for external use.
 
@@ -192,6 +192,155 @@ JSON uses `{ "kind": "list|info|preview|extract|extract_preview|delete|rename|mo
 
 Codes 5 to 9 are given only when the archive does not open; a file that cannot be read, a cancelled open or a limit keeps 4. Before these codes, every failure to open gave 4.
 
+### Metadata policy
+
+ZIP and ZIP64 expose metadata rules for the running platform. The JSON
+variants in `doctor --json` include `metadata_policies`. A plan or result
+returns the applicable `metadata_policy`, and the text dry runs describe
+its actions. The native reviews summarize the same rules next to the
+planned changes. The rules describe supported behavior, and per-entry rows
+report the values and fields the operation actually observed.
+
+| Operation | Metadata policy |
+| --- | --- |
+| Create | Store eligible modification times and map disk permissions to ZIP attributes. Ownership, ACLs, extended attributes, resource forks, and other timestamps stay on disk. Batch creation reports these rules once for the group. |
+| Update and Save | Keep supported fields and raw comment bytes for retained records except where an edit changes them. Disk replacements use the reviewed time and permission mapping. Each replacement row names the old extra fields it removes. Unknown retained extra fields block the rewrite. |
+| Convert filenames | Rewrite selected name and comment representations and list their superseded Unicode fields. Keep other supported ZIP fields and unselected raw records. The preview checks the proposed output before staging. |
+| Extract | Use filesystem times and default output permissions or explicitly restore supported UTC timestamps and safe POSIX modes. On Windows the destination supplies permissions. Comments and extended archive metadata stay in the archive, and the extractor does not create links or special files. |
+| Portable cleanup | The cleanup preview lists verified Finder or AppleDouble artifacts and the metadata each removal would discard. The subsequent Save uses the ordinary rewrite policy. |
+
+These rules cover archive records and extracted entries. Filesystem
+attributes on the ZIP file itself follow the Save or Save As publication
+rules. [Outer ZIP file metadata](https://github.com/stokaro/arcforge/issues/252)
+
+Use `--dry-run` with `delete`, `rename`, `move`, `copy`, `new-folder`, or
+`comment` and the intended `--in-place` or `--output` destination. For
+`update`, `convert-filenames`, and `portable-cleanup`, providing a
+destination adds a `data.rewrite` object to the existing JSON plan when
+there is an applicable rewrite. A plan without a destination keeps its
+existing layout. All of these previews leave the filesystem untouched.
+
+The review lists removed optional extra fields by header, changes to
+UTF-8 flags, and the destination's publication mode. The archive file's
+filesystem attributes appear separately from its ZIP fields. If staging
+is needed to test filesystem support, the report marks the effect as
+conditional or unverified. A dry run always has `stage_verified: false`.
+
+```sh
+arcforge-cli rename legacy.zip --entry 0 --name Guide.txt --in-place --dry-run --json
+arcforge-cli rename legacy.zip --entry 0 --name Guide.txt --in-place --expect-rewrite REVIEW_ID
+arcforge-cli update legacy.zip Guide.txt --output copy.zip --overwrite --dry-run --json
+```
+
+For optional confirmation, pass the plan's `review_id` as
+`--expect-rewrite` with the same command and destination. This local
+identifier binds the edits and the observed source, inputs, and destination.
+An inapplicable or changed review, or a verified metadata loss discovered
+while staging, stops publication. The preview omits the approval
+identifier if stable file identities or disk input change times are
+unavailable. The dry run reads ZIP and filesystem metadata. The Save
+transaction verifies payloads when writing and reopening the private stage.
+Portable cleanup still requires its separate `--expect-plan` content proof.
+[#256](https://github.com/stokaro/arcforge/issues/256)
+
+[Metadata preservation and cleanup](https://github.com/stokaro/arcforge/issues/44)
+
+### Creating an archive
+
+Choose **File > New Archive** on macOS, or press **Ctrl+N** on Windows or
+Linux. You can select files and folders in separate passes and review the
+relative names and any skipped inputs. Choose **One ZIP per Input** in the
+review to preview a separate ZIP for each selected file or folder. Next choose
+an existing folder for those ZIPs. Review without selecting inputs to create an
+empty archive. The review offers Store or Deflate,
+Deflate levels 1 through 9, and automatic ZIP64 or classic ZIP. ArcForge checks
+the selected settings before opening the native Save panel. Choose an unused
+filename. A rejected destination returns to the same review. The existing
+document stays open until ArcForge publishes a combined ZIP, which opens with
+a clean edit history. Per-input creation leaves the current document open and
+reports all ZIPs it saved.
+
+```sh
+arcforge-cli create --output project.zip --dry-run --json -- notes.txt project
+arcforge-cli create --output project.zip --compression deflate --level 6 -- notes.txt project
+arcforge-cli create --separate-into Archives -- notes.txt project
+arcforge-cli create --output empty.zip
+```
+
+The first command previews the planned names, directories, skipped inputs,
+and the modification time and projected ZIP mode for each file or folder to be written.
+Path arguments retain their native representation. The writer uses portable
+ZIP names in NFC and includes empty directories. The plan lists conflicts
+before writing and returns a typed blocker under `data.blocked` in JSON.
+Choose a fresh output filename without a trailing separator or dot path
+component. A file that appears at that name before publication keeps its bytes. Problems stop creation unless `--skip-problems` is supplied
+and at least one selected input can be added.
+
+Per-input creation uses each input's basename plus `.zip`. Duplicate or
+case-equivalent output names get numbered suffixes, such as `notes.txt (2).zip`.
+The plan displays names after any shortening needed for a portable filename.
+All target names are checked before writing. Each ZIP is verified and published
+without replacement. If cancellation or an error interrupts the batch, its
+verified ZIPs remain and the result lists the paths used when they were saved.
+The result indicates whether the destination folder could still be verified
+when the operation ended. Per-input creation shares the file count, input
+bytes, verification reads, and write deadline across the batch.
+
+The `--separate-into DIR --dry-run --json` result is a `create-batch-plan`
+with a per-input plan and any preflight blocker. A completed batch returns
+`create-batch` with the individual archive reports. An interruption after
+publication returns `create_batch_incomplete` inside the error envelope on
+stderr with exit code 4, including the published reports and the cause.
+
+Use `--compression stored` or `--compression deflate`. Deflate accepts levels
+1 through 9 and defaults to 6. `--size classic` requires a classic ZIP.
+The default `--size auto` permits ZIP64 and the report identifies the
+format that was written. A data descriptor declares the actual compressed
+size, so a file below the classic limit keeps classic size fields when its
+compressed data also fits. Input size limits default to 1 GiB per file and
+4 GiB total. Set `--max-entry-bytes` and `--max-total-bytes` deliberately
+for larger inputs. `--max-read-bytes` bounds output verification reads
+and `--time-limit-seconds` sets the cooperative write and verification
+deadline. The disk enumeration and retained ZIP metadata have independent
+bounds.
+
+Each file is reopened and checked against the planned identity, size and
+modification time. The new archive is staged next to its destination. ArcForge
+opens the staged archive, checks the inventory and metadata, and streams its
+entries to verify CRC32 before publishing. Creation stores permission bits and
+uses the same [ZIP modification time rules as updates](#staged-editing-save-and-save-as).
+A missing DOS date leaves zero date and time fields in both ZIP headers.
+Some readers display a fallback date when both time formats are absent.
+Devices, links and other unsupported inputs are reported as skips. `create --json`
+reports the verified format, file and folder counts, skipped inputs and output
+size. See the [independent verification](#verify-new-zip-creation).
+
+#### Verify new ZIP creation
+
+Run the independent Python reader against the built CLI. Use a new evidence
+directory. `--large-entry` creates sparse inputs of 4 GiB − 2 bytes and
+4 GiB + 17 bytes. It checks the ZIP and ZIP64 variants and streams an
+independent SHA-256 comparison for each. `--entry-count` creates 65,536
+empty files and checks ZIP64 creation both at exactly 65,535 records and
+above that count, including the parent directory record.
+
+`--large-offset` writes a Stored archive with local records starting at
+`0xffffffff` and beyond. It checks the raw offset fields, descriptors and
+retained metadata after Save As and in-place Save, and reads all payloads
+through Python's ZIP reader. A failed save with a 5 GiB read budget must leave
+the original bytes and directory contents intact. Allow at least 13 GiB of
+free space after fixture creation, or about 17 GiB total when the input cannot
+be sparse. The script keeps the generated source and saved archive.
+
+```sh
+cargo build --locked -p arcforge-cli
+python3 -B scripts/verify_zip_creation.py --cli target/debug/arcforge-cli \
+  --directory target/zip-creation-proof --large-entry --large-offset --entry-count
+```
+
+See the [large ZIP64 verification record](zip64-verification.md) for tested
+platforms, actual offsets, and source-preservation evidence.
+
 ### Integrity and entry hashes
 
 `test` reads every record when invoked without `--entry`. Repeat `--entry ID` for an exact selection, read in directory order. Each entry is read to its end through the provider's stream, which checks its local metadata, its size and its CRC32. A damaged entry does not stop the test: the stream goes on with the next entry, so an archive with many damaged entries costs about as much to test as an intact one. Each entry gets one result:
@@ -311,15 +460,87 @@ To move files and folders into another folder, drag them onto a folder row, onto
 
 **New Folder** stages an empty folder inside the selected folder, or in the open folder when no single folder is selected. It is on the toolbar, in the File menu with Shift-Command-N on macOS, and in the archive menu with Ctrl+Shift+N on Windows and Linux. The new row is selected with its name editor open. The default name is the platform file manager's: "untitled folder" on macOS, "New folder" on Windows and "Untitled Folder" on Linux, numbered when it is taken. Return or Enter applies a typed name; Escape keeps the default. Creating and naming are separate Undo steps. Files can be moved into a new folder, a new folder follows a move or rename of its parent, and deleting the parent removes it in the same step. The name must be portable and must not match an existing file or folder in any case or Unicode form. The next save writes each new folder as an explicit directory record: Stored, empty, a UTF-8 name, Unix mode 0755, the save time in the system time zone in the MS-DOS date fields (which ZIP readers take as local time; UTC when the zone cannot be determined), and the UTC time in an extended timestamp, left out after January 2038 because many readers treat it as a signed 32-bit count. The save checks each folder path again, so a move or rename cannot stage a path that New Folder would refuse. Extraction before the save does not create staged empty folders. The CLI takes `--name NAME`, an optional `--parent FOLDER` (default: the archive root) and `--output ZIP` or `--in-place`.
 
-**Adding files from disk** is available through the CLI `update` command; the desktop Add command follows in #33. It takes the archive, then one or more files and folders, an optional `--to FOLDER` (created if missing; `/` or nothing is the root) and `--mode`. `add`, the default, adds new items and replaces files the archive already has. `update` adds new items but replaces only files whose archive copy is older. `freshen` only replaces older copies and adds nothing. `sync` takes one folder and makes `--to FOLDER` match it: it adds new items, replaces every file whose size or time differs, and deletes items the disk folder does not have, only inside that folder, and only where the folder that would hold them on disk was read. A `--to` folder that does not exist is created only when something goes into it. `--dry-run` prints the plan, one line per item with what will happen and why, and changes nothing. A folder is added with its contents. A folder that already exists is merged, and the items inside it are planned one by one.
+**Adding files from disk** uses the native picker and review dialog on the
+desktop. The review lists the proposed changes and any skips. The archive
+outline remains visible underneath. **Stage Changes** makes one undoable edit,
+and **Save** commits it to the archive.
+
+When the verified ZIP would lose metadata, **Save** or **Save As** opens a
+system review before publication. The review identifies the destination, the
+affected ZIP headers and entry comments, and archive file metadata that could
+not be carried forward. **Save As** also asks before replacing an existing
+file, even if it appeared after the system picker returned. The ordinary
+archive outline stays visible. **Cancel** leaves the files and staged edits
+intact. If the operation runs out of time while the confirmation is open,
+ArcForge closes the dialog, keeps the edits staged, and reports that the
+review expired. Choose **Save** again to review a fresh write.
+[#252](https://github.com/stokaro/arcforge/issues/252) ·
+[#254](https://github.com/stokaro/arcforge/issues/254) ·
+[#255](https://github.com/stokaro/arcforge/issues/255)
+
+The CLI `update` command takes the archive, then one or more files and folders, an optional `--to FOLDER` (created if missing; `/` or nothing is the root) and `--mode`. `add`, the default, adds new items and replaces files the archive already has. `update` adds new items but replaces only files whose archive copy is older. `freshen` only replaces older copies and adds nothing. `sync` takes one folder and makes `--to FOLDER` match it: it adds new items, replaces every file whose size or time differs, and deletes items the disk folder does not have, only inside that folder, and only where the folder that would hold them on disk was read. A `--to` folder that does not exist is created only when something goes into it. `--dry-run` prints the plan, one line per item with what will happen and why, and changes nothing. A folder is added with its contents. A folder that already exists is merged, and the items inside it are planned one by one. The input budget also bounds directory enumeration. The scan stops at the first child beyond the remaining budget or when canceled, before returning a plan.
 
 Names come from the disk names in Unicode NFC and follow the portable path rules of New Folder. A disk name that differs from an archive item only in Unicode form matches it and keeps the archive's spelling; one that differs in case is skipped, so the archive never holds two items that differ only in case. Symbolic links are not followed or stored, devices, pipes and sockets are skipped, and a macOS package is added as a folder with its contents. Inputs that cannot be added as asked are problems: a missing or unreadable path, a name that is not Unicode or not portable, a file where the archive has a folder or the other way round, two inputs with one archive name, a file above the size limit, and an archive copy that is encrypted, a link, has several entries with that name or a name that needs a reading decision. Problems stop the save before anything is written; `--skip-problems` saves the other changes. Links, special files and Freshen's new files are skipped without stopping it.
 
+The planner reads each child relative to the open directory that supplied its
+name, without following links. It checks the directory again after scanning
+it and refuses a plan if the directory changed. The path-depth limit bounds
+the number of open directories. Sync uses the same scan before it plans
+removals. The plan retains the original disk paths for Save and keeps children
+in name order. [#249](https://github.com/stokaro/arcforge/issues/249)
+
 Update and Freshen compare the disk file's modification time with the archive's. With an extended timestamp the archive's time is in UTC, and the disk copy replaces it when it is more than two seconds newer, the precision of MS-DOS times. An entry with only MS-DOS fields does not record its time zone, so the disk copy replaces it only when it is newer in every zone, and an archive copy that could be newer is kept with the reason "time unknown", as extraction's Keep Newer does. `zip -u` reads those fields in the local zone instead and can replace a newer copy made in another zone. Equal or missing times keep the archive's copy. Sync keeps a file whose size matches and whose time matches, reading MS-DOS fields in the system time zone; a misreading only rewrites an unchanged file.
 
-The plan does not copy the files. The save opens each one again without following a link and writes it only if it is still the same file, with the length and modification time it had when it was planned, both before and after reading it. On Linux and macOS the inode change time must also stay the same while the file is read, which catches a write that sets the modification time back. A file that was removed, renamed, replaced by another file, a link or a pipe, or changed in the meantime stops the save, which then writes nothing; plan it again to save its current content. A device or pipe is never opened. A copy at planning time would let the save go ahead in those cases, but it would double the disk space and time of a large addition before anything is saved.
+The plan does not copy the files. Create and Save open each one again without
+following a link and require the same identity, size, modification time and
+permission evidence before and after reading. On Linux and macOS the inode
+change time must also stay the same while the file is read. A changed input
+stops the write before publication. Review it again to use the current file and
+its permissions. For a disk folder, publication checks its identity and
+permissions and writes the reviewed modification time. Staging an archive
+inside the selected folder can itself change that folder's live time.
+On Windows, ArcForge records the volume serial number and 128-bit file ID
+from the handle used during review. Create and Save compare them on the
+opened input. Matching dates and file sizes alone are insufficient. The
+review also records the read-only attribute. It keeps the identity values
+without keeping an open handle for each item. Reparse points are refused,
+and inputs whose filesystem cannot supply an ID are reported in the review.
+ArcForge never opens a device or pipe as a file input.
+[Windows file identity](https://learn.microsoft.com/en-us/windows/win32/api/winbase/ns-winbase-file_id_info) · [#248](https://github.com/stokaro/arcforge/issues/248)
 
-Each file is compressed with Deflate when that makes it smaller and stored otherwise; an empty file is stored. New entries have UTF-8 names, the Unix permission bits of the disk item (0644 or 0755 on Windows, 0444 for a read-only file), the modification time in the MS-DOS fields in the system time zone and in an extended timestamp, as New Folder writes them. They follow the retained entries and new folders. A replaced entry keeps its place, name bytes and comment; it gets the new data, time and permissions, and of its extra fields keeps only the Unicode name and comment fields, because times and owner described the old content. When its name is not marked UTF-8 it also keeps the system recorded as having made it, because readers choose a legacy name's code page by that system; on a system other than Unix only the read-only attribute follows the disk file. One save adds files of up to 1 GiB each and 4 GiB in total, the limits within which it reads every written entry back to verify it; larger files are skipped as problems. The five-minute save deadline does not count the time spent reading files from disk. Files planned for adding follow a move or rename of their folder, and one can itself be moved or renamed before the save, under the same name rules. The JSON report adds `files_added`, `files_replaced` and `folders_added`.
+The desktop review and CLI dry run show the ZIP modification time for
+each added or replaced input. Creates and updates use the same rules. The
+planner captures the time zone for the ZIP date fields, which cover 1980
+through 2107 at two-second precision. An extended timestamp records UTC for
+nonnegative signed 32-bit Unix seconds. A time that fits only one format
+uses that field alone. A time outside both ranges or unavailable on disk
+leaves both fields absent. For an entry with only a UTC time, the archive
+outline, inspector and listing show it with the UTC zone. JSON plan entries
+report `metadata.modification_time` with an `action` of `utc`, `dos_only`,
+`unsupported_range` or `unknown`. `metadata.permissions` identifies the
+observed POSIX mode or read-only attribute. `metadata.disk_mode` is the
+projected mode to store. Creation and additions strip set-user-ID,
+set-group-ID and sticky bits. Where the source exposes only a read-only
+attribute, ArcForge projects 0644 for a file or 0755 for a folder and
+removes the write bits when the flag is set. The preview labels both the
+source evidence and the ZIP mode when they differ. For an existing ZIP entry,
+the replacement review
+shows the Unix mode that will be stored or the change to the read-only flag
+for a retained legacy creator. It also identifies old fields that will be
+discarded in the local and central headers. JSON puts these effects under
+`replacement_metadata`. ZIP64 fields carry structural sizes and offsets.
+ArcForge generates those fields for the new layout, then reopens the result
+and compares both replacement headers with the planned metadata before
+publication. A folder created inside the archive with New Folder uses
+the save time.
+
+Each file is compressed with Deflate when that makes it smaller and stored otherwise; an empty file is stored. New entries have UTF-8 names and the reviewed modification time and ZIP mode.
+They follow the retained entries and new folders. A replaced entry keeps its
+place, name bytes and comment. It gets the new data, time and permissions and
+retains its Unicode name and comment fields. When its name is not marked
+UTF-8 it retains the original ZIP creator. For a retained legacy creator
+that does not use Unix modes, only the read-only attribute follows the disk
+file. The active [ZIP write limits](#zip-write-limits) apply. Files planned for adding follow a move or rename of their folder, and one can itself be moved or renamed before the save, under the same name rules. The JSON report adds `files_added`, `files_replaced` and `folders_added`.
 
 **Copying inside the archive**: in the desktop, choose **Copy** (Command-C on macOS, Ctrl+C on Windows and Linux) outside a text field, select the destination folder and choose **Paste**; with no folder selected, or with the copied folder itself selected, Paste copies into the open folder. Copied items stay on the clipboard, so each Paste makes another copy, and the archive paths also go to the clipboard as text. While the copies of the last Paste are still the selection, the next Paste goes to the same folder, as in Finder, so pasting a folder twice makes two copies side by side rather than one inside the other. Copy with label text selected, such as part of a preview or an inspector value, copies that text. Dragging with the copy modifier held (Option on macOS, Ctrl on Windows and Linux, as in Finder, Explorer and GNOME Files) copies instead of moving, and the badge next to the pointer says Copy; a copy may be dropped into the folder that holds the items. Each Paste or drop is one Undo/Redo step. The copies become the selection, their destination folder opens, and each copy and new folder carries a green plus at its icon until the save; its tooltip and accessibility text say which item it copies. A staged copy can be renamed (Return, or Rename in its menu), moved, deleted and copied again like any other item. Until the save it has no data of its own: a double-click selects it without opening it, and Extract Selected and Export Listing leave it out and count only the selected items that are in the archive; the extraction sheet says so when copies are selected. The CLI `copy` command takes `--entry ID` and `--folder PATH` (each may be repeated), `--to FOLDER` (`/` is the root) and `--output ZIP` or `--in-place`. A folder is copied with its record, its children, staged new folders and staged added files. A copy keeps its name when the destination has no item with it in any case or Unicode form; otherwise, as when copying into the folder that holds the item, it gets the platform file manager's copy name: "report copy.txt", then "report copy 2.txt" on macOS, "report - Copy.txt" and "report - Copy (2).txt" on Windows, "report (copy).txt" and "report (copy 2).txt" on Linux. A folder cannot be copied into itself. Encrypted entries, links and entries whose name needs a reading decision are refused before anything is staged. The save writes each copy after the added files with the entry's compressed data, data descriptor, times, attributes and extra fields unchanged, under a UTF-8 name as a rename writes it, and reads it back to compare its sizes, method and CRC with the original and to verify its data. A copy of an entry that the same save deletes is still written. The JSON report adds `entries_copied` and lists the new paths under `copies`.
 
@@ -333,15 +554,36 @@ Opening another archive, Close Archive, closing the window and Quit all go throu
 
 Choose **Save** (Command-S on macOS, Ctrl+S on Windows and Linux) to replace the opened archive with the edited one. No panel appears. **Save As…** (Shift-Command-S, Ctrl+Shift+S) asks for a name in the system file panel. The system panel asks before it returns an existing name, so a confirmed name is replaced. ArcForge checks whether the name exists when the save starts, not when the panel closes: a file that another process creates at that name in between is replaced too, and one created after the check is refused. After either save the workspace opens the saved archive with a fresh undo history. A failure or cancellation before the commit keeps the staged edits and leaves the source and the chosen file unchanged.
 
-When the archive's date or file identity changed after it was opened, ArcForge rereads it before giving up. If its metadata revision (length, central and local headers, footer) is unchanged, the staged edits still apply: Save goes ahead and the CLI report sets `source_revalidated`. Payload bytes are checked by CRC while the new archive is written, so a payload changed behind unchanged headers still stops the save.
+#### ZIP write limits
+
+Open **ZIP Write Limits…** from the macOS File menu or the desktop archive
+menu on Windows and Linux. In **New Archive**, the same option appears as you
+choose files and folders. The system dialog shows both sets of limits and
+marks the active one. Cancel keeps your choice. ArcForge remembers an explicit
+change for subsequent ZIP writes.
+
+| Profile | Each entry | Total input | Cumulative reads | Time | Entries |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| Standard | 1 GiB | 4 GiB | 8 GiB | 5 minutes | 100,000 |
+| Large Archives | 16 GiB | 64 GiB | 160 GiB | 30 minutes | 100,000 |
+
+New Archive carries the same profile from the input check through the final
+write. If you change the profile during New Archive, review the inputs again.
+Add and Replace uses the active profile to plan the changes and shows that
+profile in the review. **Save** and **Save As** each use the profile active when
+the write starts. If a lower limit blocks a save, the staged edits stay
+available for another attempt. The ZIP compatibility choice in New Archive
+still determines whether the output may use ZIP64.
+
+When the archive's date or file identity changed after it was opened, ArcForge rereads it before giving up. If its metadata revision (length, central and local headers, footer) is unchanged, the staged edits still apply. Save can retry with the remaining read and time budgets, and a successful retry sets `source_revalidated` in the CLI report. Payload bytes are checked by CRC while the new archive is written, so a payload changed behind unchanged headers still stops the save.
 
 When the contents really changed, Save refuses to overwrite them. The status bar says so and offers **Reopen**. Reopen in that state keeps the staged edits when the metadata revision is unchanged; when the file is gone or its headers changed, it asks before it discards them. A file that cannot be read for another reason (permissions, a sharing violation, a limit) is reported as that error, and the edits stay staged. Revert to Saved does the same in that state.
 
-The CLI never replaces a file unless asked. `--output NEW.zip` requires a new name, `--output PATH --overwrite` replaces that file or creates it when it does not exist, and `--in-place` replaces the opened archive. Text output prints each post-commit warning on its own `Warning:` line. The JSON report includes `publication` (`new_file`, `replace_existing` or `replace_source`), the destination, changed and retained counts, byte length, retained CRC status and `post_commit_warnings`. Every save error carries `outcome`: `unchanged` when nothing was published, or `recoverable` when the verified output was kept beside the target after the final rename failed.
+The CLI never replaces a file unless asked. `--output NEW.zip` requires a new name, `--output PATH --overwrite` replaces that file or creates it when it does not exist, and `--in-place` replaces the opened archive. Prefix a destination whose filename looks like a command-line option with `./`. Text output prints each post-commit warning on its own `Warning:` line. The JSON report includes `publication` (`new_file`, `replace_existing` or `replace_source`), the destination, changed and retained counts, byte length, retained CRC status and `post_commit_warnings`. Every save error carries `outcome`: `unchanged` when nothing was published, or `recoverable` when the verified output was kept beside the target after the final rename failed.
 
-The writer accepts single-volume classic ZIP with contiguous local records and a classic end record below 4 GiB. Retained records must be regular unencrypted Stored/Deflate files or empty directory records and use supported, position-independent extra fields. Compressed payloads, descriptors, unchanged local records, central metadata and archive comments retain their original bytes outside the fields required by the edit; a staged archive comment replaces only the end record's comment and its length. A renamed record has a UTF-8 name and EFS flag in both headers, with obsolete Unicode Path extras removed. The rename requires entry comments that already have a compatible representation. Legacy comment bytes requiring conversion or a different valid Unicode Comment interpretation cause an explicit error. Central offsets and the archive footer are rebuilt.
+The writer accepts single-disk ZIP and ZIP64 with contiguous local records. It preserves existing local ZIP64 sizes and descriptors, and recomputes the central ZIP64 extra fields, offsets, and end records from the written layout. A copy can become ZIP64 as entries are added or return to classic ZIP once it fits. Retained records must be regular unencrypted Stored/Deflate files or empty directory records and use supported, position-independent extra fields. Compressed payloads, descriptors, unchanged local records, central metadata and archive comments retain their original bytes outside the fields required by the edit; a staged archive comment replaces only the end record's comment and its length. A renamed record has a UTF-8 name and EFS flag in both headers, with obsolete Unicode Path extras removed. The rename requires entry comments that already have a compatible representation. Legacy comment bytes requiring conversion or a different valid Unicode Comment interpretation cause an explicit error. Central offsets and the archive footer are rebuilt.
 
-ZIP64, unfamiliar retained fields, ambiguous record extents, and totals above the streaming budgets report explicit errors. The verification limits are 1 GiB per retained entry, 4 GiB total decompressed data, and a five-minute cooperative deadline.
+ZIP64 extensible data sectors, unfamiliar retained fields, ambiguous record extents, and totals above the streaming budgets report explicit errors. The defaults are 100,000 entries, 1 GiB per output entry, 4 GiB total uncompressed data, 8 GiB of physical archive reads across the source and validation copy, and a five-minute cooperative deadline. Edit commands accept `--max-entries`, `--max-entry-bytes`, `--max-total-bytes`, `--max-read-bytes`, and `--time-limit-seconds`. Disk-input scans independently count each visited input against the entry limit. The desktop currently uses the defaults.
 
 Every save writes and flushes a private staging archive in the target's directory, reopens it, and verifies the length and CRC of every retained payload. It then rechecks the source identity, observed length/mtime and central-directory fingerprint.
 
@@ -353,7 +595,69 @@ Every save writes and flushes a private staging archive in the target's director
 
 A failure before the commit leaves the target unchanged and removes the staging directory. If the final rename fails, the verified archive stays in the hidden `.arcforge-save-*` directory and the error names its path. A late cancel after the commit reports success. Process termination may leave a staging directory. ArcForge does not lock the source, so these checks narrow the race with other applications but do not exclude it. On Windows the rename relies on the platform's replace semantics. ArcForge itself keeps the source open while a document is open; NTFS allows the replacement, but FAT, exFAT and some network shares refuse to replace an open file, so Save there ends with the verified output kept as above. Use Save As to a new name on those volumes. A network file system may report an error for a rename that took effect; ArcForge then checks the name and reports success when it holds the verified archive.
 
-Save As is not offered after a real content change: the staged edits refer to bytes that may no longer exist. ZIP64 archives offer neither Save nor Save As. Creating a new archive is planned.
+Save As is not offered after a real content change: the staged edits refer to bytes that may no longer exist. The headless `create` command writes new ZIP and ZIP64 archives.
+
+The [independent ZIP verifier](../scripts/verify_zip_creation.py) runs a
+65,536-entry source through Save As and in-place CLI editing across the
+count boundary. It checks payloads and retained comments and timestamp
+extras with Python's ZIP reader. Its optional large-entry run writes both
+sides of the 4 GiB boundary, then verifies a ZIP64 Save As and an in-place
+replacement with a different payload by streaming SHA-256.
+
+### Add and update from disk
+
+Use **Add Files…** (Command-D on macOS, Ctrl+D on Windows and Linux) or
+**Add Folder…** to pick native paths. The selected archive folder is the
+destination. With no folder selected, the destination is the open folder.
+Dropping items into an editable archive targets the open folder. With an empty
+workspace, a single dropped archive still opens normally.
+
+**Update from Disk** provides the same modes as the CLI. Update adds new
+files and replaces older copies. Freshen updates only files already in the
+archive. Synchronize takes one disk folder and compares its contents with
+the displayed archive scope. A native confirmation shows the plan, including
+additions, replacements, retained items, removals, and skips with their
+reasons. On macOS the AppKit sheet has a scrollable list. Windows and Linux
+use paged system dialogs. The archive list stays visible behind the dialog.
+A single Undo or Redo covers the entire accepted plan.
+
+The review has no filesystem write side effects. Save verifies the selected
+files on disk again and publishes only after validating the new archive.
+Save to include the new disk payloads in preview or extraction. Until the
+save succeeds, compression ratios for pending disk payloads are unavailable.
+
+### Portable cleanup
+
+Choose **Portable Cleanup…** in the macOS File menu or in the archive's
+background menu on Windows and Linux. The system dialog lists the entries
+proposed for removal, the metadata in them, and the reasons for keeping
+unverified candidates. **Stage Removals** is one undoable edit. Save or Save As
+applies it with the archive's normal verified publication rules.
+
+The cleanup checks the contents of `.DS_Store` and AppleDouble `._` entries.
+Finder databases need valid allocator and B-tree evidence. AppleDouble needs
+a matching retained document or folder and a verified metadata-only record
+table. The review identifies resource forks and other AppleDouble fields.
+An explicit `__MACOSX` directory record is removed only if a verified removal
+leaves it empty. Ambiguous names, overlapping records, malformed metadata,
+unpaired sidecars, and candidates over 4 MiB stay in the archive. Filename
+interpretation and the raw spelling of retained entries stay independent of
+cleanup.
+
+```sh
+arcforge-cli portable-cleanup original.zip --dry-run --json
+arcforge-cli portable-cleanup original.zip --output portable.zip --expect-plan "$plan_id"
+arcforge-cli portable-cleanup original.zip --in-place --expect-plan "$plan_id"
+```
+
+Use `data.id` from the reviewed plan. A changed plan requires a new preview.
+The ID binds the inspected payloads and the ZIP metadata revision. Save
+rechecks the approved payloads before publication. A changed source requires
+a new review. Run without `--json` to see the plan and effects as text.
+
+The AppleDouble metadata layout is specified in [RFC 1740](https://www.rfc-editor.org/rfc/rfc1740).
+Apple documents the [Finder's matching sidecar convention](https://developer.apple.com/library/archive/documentation/MacOSX/Conceptual/BPFileSystem/Articles/FilesAndFinder.html).
+The Finder database checks follow the documented [allocator and B-tree layout](https://metacpan.org/release/WIML/Mac-Finder-DSStore-1.00/view/DSStoreFormat.pod#B-Tree).
 
 ### Explicit UTF-8 filename conversion
 
@@ -377,7 +681,9 @@ The dry run returns every affected name/comment/flag/extra effect and creates no
 
 Preflight requires resolved selected names, strict comment decoding, ZIP byte-length limits and portable collision checks. Conversion sets UTF-8 names and EFS in both local and central headers, writes a consistent UTF-8 entry comment, and removes the now-replaced `0x7075`/`0x6375` fields from both headers. Unicode Comment validation independently checks version 1, original-comment CRC32 and strict UTF-8; conflicting/invalid declarations require explicit recovery. Undefined `0x0008` is not an encoding authority and remains an unsupported write field.
 
-Entries outside the conversion set retain original names, flags, extras, comments, compressed data and descriptors, including unresolved names. EOCD archive-comment bytes remain independent and unchanged. The shared serializer has separate Preserve/UTF8 intents for names and comments; future payload replacement can consume Preserve without deriving raw names from display text. Its primitive tests do not claim that the future replacement/add/move/standalone comment-edit workflows are implemented.
+Entries outside the conversion set retain original names, flags, supported extra fields, comments, compressed data and descriptors, including unresolved names. EOCD archive-comment bytes remain independent and unchanged. When a conversion would stage a change, the preview uses the same output metadata checks as Save for retained and copied records, including records outside the selection. It reports unverified fields or unsupported stream capabilities before staging. A removed entry is only subject to those checks if a staged copy still uses it. Save checks the source layout and verifies payloads before publication. The shared serializer keeps the original name and comment bytes unless an explicit edit requests a new representation. [#250](https://github.com/stokaro/arcforge/issues/250)
+
+A regular file with a staged disk replacement can be converted even when ArcForge cannot decode its original compression method. Save writes and verifies the reviewed file from disk. A staged copy of the original still requires a supported original codec. [#251](https://github.com/stokaro/arcforge/issues/251)
 
 Classic-ZIP, encryption, method, extra-field and size limits are the same as Save As. Unsupported combinations fail explicitly instead of repacking or changing encryption. Preview cancellation, source changes and save failure preserve the source and existing staged edits.
 
@@ -406,20 +712,32 @@ Accept only portable relative archive paths. Reject absolute/drive/UNC syntax, b
 Each output path that already exists gets one action. Files take `--if-exists`: `stop` (the default), `skip`, `replace`, `keep-both` or `keep-newer`. Folders take `--folders`: `merge` (the default), `skip`, `keep-both` or `stop`. `--choice PATH=ACTION` sets the action for one output path, as `--dry-run` lists it, and overrides both; a path that is not an output of this extraction, or an action that does not fit a file or folder, is an error. Before writing anything, the extraction checks every output against the folder. If any output is blocked, it stops with `output_conflicts`, which names the first ten paths, and writes nothing. `--dry-run` (`preview_extraction` in the core) shows the same check without writing: each existing path, what is there and the action it gets, the number of new files and folders, and the blocked count. A blocked path names its reason: `exists` when the choice is Stop and the item could be merged or replaced, `folder_in_the_way` for a folder where a file goes, `not_a_folder` for a file, link or special file where a folder goes, and `source_archive` for the archive being extracted. The reason is the same whether the choice was Stop or one that cannot resolve the item.
 
 - **Merge** writes into an existing folder and keeps everything else in it. A link, junction or file where a folder should be is blocked; it is never entered.
-- **Replace** writes the new copy to a temporary `.arcforge-extract-*.part` file in the same folder, flushes it and renames it over the old name. The old file stays intact until the copy is complete and CRC-checked; on failure or Cancel the partial copy is removed and the report marks the entry as `replacing`. A link is replaced itself, never followed, so its target is not touched. A folder is never replaced by a file, and the archive being extracted is never replaced: an existing file that is the source archive, under its own name or another hard link, is blocked with the reason `source_archive`. The new file is created like any other extracted file, so the replaced file's permissions, owner, extended attributes and other hard links are not carried over.
+- **Replace** writes and flushes a complete CRC-checked copy on the same filesystem, then renames it over the old name. On Unix the copy is inside an owner-only `.arcforge-extract-*` directory. macOS clears inherited ACL grants on that staging directory. On Windows ArcForge opens the temporary file with exclusive write and delete access and renames it by its handle. A pre-publication failure or cancellation retains the old destination; the report marks the entry as `replacing` and names any temporary output whose cleanup could not be confirmed. A link is replaced itself, never followed, so its target is not touched. A folder is never replaced by a file, and the archive being extracted is never replaced: an existing file that is the source archive, under its own name or another hard link, is blocked with the reason `source_archive`. The new file uses the normal output mode or the selected metadata restoration policy. The replaced file's ownership, extended attributes and other hard links stay with the old file.
 - **Keep both** writes under the next free name in the platform file manager's style: `report 2.txt` on macOS, `report (2).txt` elsewhere. For a folder, everything inside it goes into the renamed folder. The name is taken with an exclusive create, so a name that appears in the meantime is skipped.
 - **Keep newer** replaces a file only when the archive's modification time is later than the file's. An NTFS or extended-timestamp field gives UTC; an extended timestamp with the high bit set is not used, because writers disagree on whether it is signed. Times are compared with two seconds of tolerance, since MS-DOS times have that precision. With only an MS-DOS time, the archive's time zone is unknown, so the archive copy counts as newer only when it is newer in every zone from UTC-12 to UTC+14 and as older only when it is older in every zone. Anything in between, a missing time or a link is skipped with `time_unknown`, never replaced.
 - **Skip** leaves the existing item alone; a skipped folder skips everything inside it.
 
-The extraction decides again for every path while it writes, because the folder can change after the check. A path that appears in the meantime gets its action; with `stop` the extraction fails with `output_conflicts` and the racing file is left as it is. A replacement is decided once more after its copy is complete and just before the rename, so a file that became newer during the copy is kept under `keep-newer` and the unused copy is removed.
+The extraction decides again for every path while it writes, because the folder can change after the check. A path that appears in the meantime gets its action; with `stop` the extraction fails with `output_conflicts` and the racing file is left as it is. A replacement is decided once more after its copy is complete and just before the rename, so a file that became newer during the copy is kept under `keep-newer` and the unused copy is removed. ArcForge checks the temporary name against the open, verified copy before renaming it and checks the result again before reporting success. A change detected before renaming stops publication. If it cannot confirm the result after a successful rename, the report leaves that output unconfirmed. On Unix, ArcForge removes the public staging directory only when the parent is owned by the current user and its access policy excludes other users from changing its entries. Automatic cleanup uses local filesystem permission evidence. In a shared or unverified parent the report names the retained staging folder, even after successful publication. Removal by name relies on that access policy and does not lock the namespace against another process running under the same account.
 
-On Windows the download mark is written through the file's path, which passes existing folders when extracting into one. The path is checked to name the file just created before the mark is written, and a mismatch fails with `destination_changed`. A folder swapped for a junction between that check and the write is not detected; the same window applies to the rename that finishes a replacement, which Windows performs by path.
+On Windows the download mark is written through the file's path, which passes existing folders when extracting into one. The path is checked to name the file just created before the mark is written, and a mismatch fails with `destination_changed`. A concurrent junction swap between that check and the stream write remains outside the check. Replacement publication itself uses the held file and parent directory handles.
 
 `--flat` writes every file directly into the destination without the archive's folders. Two files with the same name are refused unless `--if-exists` is `skip`, which keeps the first, or `keep-both`, which renames the later ones. `--skip-empty-folders` leaves out folders that would contain no file. Entries the layout leaves out are listed in `skipped` with the reason `layout` or `duplicate`. A plan also reports `single_top_level`, the only top-level output when there is one, so a host can extract an archive with one top-level folder without wrapping it in another.
 
 ### Streaming and placement
 
-Open the explicitly chosen parent as a capability. Create the output root exclusively, then traverse/create individual directories through `cap-std`/`cap-fs-ext` directory handles with no-follow opens. Create regular files exclusively; never truncate an existing leaf or follow a pre-existing hardlink to replace its data. Newly created directories use mode 0700 and files 0600 on Unix, subject to the process umask. Do not restore archive ownership, permissions, executable bits, timestamps, ACLs, or extended attributes in this slice; Windows uses its ordinary inherited creation permissions.
+Open the explicitly chosen parent as a capability. Create the output root exclusively, then traverse/create individual directories through `cap-std`/`cap-fs-ext` directory handles with no-follow opens. Create regular files exclusively; never truncate an existing leaf or follow a pre-existing hardlink to replace its data. The default creates directories with mode 0700 and files with mode 0600 on Unix, subject to the process umask, or with ordinary inherited permissions on Windows. It uses the filesystem's new-file timestamps.
+
+#### Restoring extraction metadata
+
+In the desktop extraction options, **Continue…** opens a system dialog with **Extract** and **Review Metadata…**. Extract uses the destination's usual settings. Review Metadata checks the destination and shows the planned modification time and permission actions by output path. Resolve any conflicts first. The review shows the new path for Keep Both and leaves merged or skipped entries out of the metadata list. Choose **Extract with Metadata** to start, or **Cancel** to return to the options. The archive list remains visible under both system dialogs. The AppKit sheet scrolls through the plan, and Windows and Linux dialogs paginate larger plans. The extraction result counts restored times and permission settings.
+
+The CLI's `--preserve-metadata` option restores file modification times with an explicit UTC value (whole seconds from an extended or NTFS timestamp). macOS, Windows, and Linux also restore such times for explicit directories. With only an MS-DOS date, the original time zone is unknown, so the filesystem's time is kept. On Unix the option restores safe file permissions from ZIP entries authored by Unix or Darwin, and on macOS and Linux those permissions also apply to explicit directories. It strips set-user-ID, set-group-ID, sticky and group/other write bits. Files stay readable by their owner and folders stay accessible and writable by their owner. Windows keeps inherited permissions and directory creation times. ZIP extraction leaves ownership, ACLs, resource forks, extended attributes, archive comments and other timestamps in the archive. Unsupported links and special files still cause preflight to fail.
+
+Use `--dry-run --preserve-metadata` to see the time and permission actions for each output it plans to write, including modes that would change and unavailable values. A merged folder keeps its metadata apart from normal filesystem changes as children are added. The destination wrapper and implicit folders have no archive entry to restore. Files receive attributes through their open output handles after CRC verification. On macOS and Linux, ArcForge opens a metadata-bearing directory in a private stage and publishes it with an exclusive rename, which requires filesystem support. On Windows, exclusive directory creation returns the handle with permission to set its modification time. Extraction uses the held directory handle for the descendants and verifies the directory's identity again before applying metadata. The extraction processes entries in path order in this mode and holds a bounded stack of directory handles. On interruption an unfinished subtree may keep its creation metadata. The final report counts applied times and modes and warns when a destination cannot store them. The source's download mark is handled independently.
+
+On macOS the private stage stays inaccessible while ArcForge verifies the output. It applies the destination's inherited ACL to a replacement file before publication. If Darwin's ACL denies renaming the staged file, the previous file stays in place. A staged directory is published empty with an exclusive rename, then receives its inherited ACL through its open handle before extraction adds descendants. That sequence allows an inherited rule that denies deleting the directory. If applying the ACL fails, extraction stops and reports the newly created empty directory. It neither writes descendants nor restores the directory mode. This inheritance comes from the destination filesystem, independently of the archive metadata policy.
+
+Unix replacement and metadata-bearing directory creation require a volume that enforces staging permissions. macOS accepts local APFS and HFS+ with ownership enabled. Linux accepts ext2/3/4, Btrfs, XFS, F2FS, tmpfs, ramfs, and kernel OverlayFS. Preview and extraction both check the destination volume for planned staged operations. A destination whose permissions cannot be verified, such as a network share or a macOS volume with Ignore Ownership enabled, produces an `unsupported` error. ArcForge checks again before creating a stage and verifies the opened stage before writing. Ordinary exclusive creation continues to use the destination's own permissions.
 
 Use a fresh source cursor for the operation. Validate source identity, the full retained directory/footer and all original local evidence at start and finish; check identity/stamps and local metadata for each entry. Verify output length and CRC for each stream. Write with a 16 KiB buffer and count bytes actually accepted by the sink, including short writes before failure. Any copy error poisons the session so later calls cannot report success. Extraction never clears that state. A test may clear it after damage in one entry's own data, to go on with the next entry; a limit, a cancellation, a changed source or a failed read or write cannot be cleared. Flush each successfully written file before counting it complete.
 
@@ -428,6 +746,10 @@ Directory-relative handles and no-follow opens constrain placement, with parent/
 ### Downloaded-from-the-internet mark
 
 An archive downloaded with a browser carries a mark that makes the system check programs and documents from it before they run: the `com.apple.quarantine` attribute on macOS, read by Gatekeeper, and the `Zone.Identifier` stream (Mark of the Web) on Windows, read by SmartScreen and Office. Extraction reads the mark from the open source after preflight and sets the same value on everything it creates, before a file receives any bytes. On macOS that is every file and folder, including the new destination folder, as Archive Utility does. On Windows it is every file, as Explorer does; folders are not marked. An archive without the mark produces files without it. Linux has no such mark, so nothing is set there.
+
+Windows reads at most 64 KiB of download-mark data. An oversized or
+unreadable mark stops extraction before it creates output. This applies
+to both ordinary ZIPs and recovered listings. [#253](https://github.com/stokaro/arcforge/issues/253)
 
 A destination that cannot store the mark (FAT or exFAT, or a share without extended attributes or streams) does not stop the extraction. The report then has `download_mark: "not_stored"` and a warning, the CLI prints it on a `Warning:` line, and the desktop shows it in the extraction report and the status bar. Otherwise `download_mark` is `kept` for a marked source and `absent` for an unmarked one. On macOS any other failure to set the attribute fails the extraction, with the output written so far retained as for other failures.
 
@@ -455,7 +777,7 @@ The desktop offers cooperative Cancel, shows actual progress, and retains the ex
 | Explicit and implicit output paths | 100,000 |
 | Stored plan paths and collision keys | 64 MiB, plus bounded record overhead |
 
-The core accepts explicit limit objects; this CLI slice uses the defaults. ZIP64 metadata support does not imply that the default extractor accepts a single file larger than 1 GiB. Link extraction, archive writing, encrypted payloads, other compression methods, restoration of metadata, and independent queued jobs remain planned.
+The shared extraction operation accepts explicit limits. The CLI and desktop extractor use the defaults, including a 1 GiB per-file limit for both ZIP and ZIP64. The CLI supports the opt-in restoration described above. Link extraction, encrypted payloads, other compression methods, and independent queued jobs remain planned.
 
 ## Verification
 

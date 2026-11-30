@@ -1,0 +1,21 @@
+//! Native filesystem operations, independent of ArcForge's archive model and UI.
+
+#[cfg(windows)]
+#[allow(unsafe_code)]
+#[path = "../../platform-windows/src/filesystem.rs"]
+mod windows;
+
+#[cfg(windows)]
+pub use windows::{
+    FileIdentity, INPUT_METADATA_ACCESS, REPLACEMENT_ACCESS, REPLACEMENT_SHARING,
+    REVIEWED_STAGE_SHARING, create_metadata_directory, discard_open_file, file_change_time,
+    input_file_identity, open_input_metadata, replace_open_file,
+};
+
+#[cfg(target_os = "macos")]
+#[allow(unsafe_code)]
+#[path = "../../platform-macos/src/filesystem.rs"]
+mod macos;
+
+#[cfg(target_os = "macos")]
+pub use macos::{InheritedAcl, clear_staging_acl, directory_has_mutating_grants, inherited_acl};

@@ -57,12 +57,212 @@ fn conflicts(workspace: &mut ArchiveWorkspace) -> &mut Conflicts {
 /// Start the sheet's extraction and run it, including the check that lists
 /// the items in the way, which the sheet submits on the next frame.
 fn extract(workspace: &mut ArchiveWorkspace, context: &egui::Context) {
-    workspace.start_extraction(context);
+    start_default_extraction(workspace, context);
     finish_job(workspace);
     if workspace.extraction.recheck {
         frame(workspace);
         finish_job(workspace);
     }
+}
+
+#[test]
+fn native_metadata_review_can_cancel_then_restore_the_previewed_time() {
+    let fixture = Fixture::new(b"script.sh");
+    let utc_seconds = 1_600_000_000;
+    fs::write(
+        &fixture.path,
+        stored_zip_records(
+            &[(b"script.sh", b"payload", 0)],
+            Some((utc_seconds, 0o100777)),
+        ),
+    )
+    .unwrap();
+    let parent = folder(&fixture);
+    let source = fs::read(&fixture.path).unwrap();
+    let context = egui::Context::default();
+    let mut workspace = open(&fixture);
+    let alerts = std::rc::Rc::new(std::cell::RefCell::new(Vec::new()));
+    let recorded = alerts.clone();
+    let mut answers = [
+        NativeAlertAnswer::Action(1),
+        NativeAlertAnswer::Cancel,
+        NativeAlertAnswer::Action(1),
+        NativeAlertAnswer::Action(0),
+    ]
+    .into_iter();
+    workspace.set_native_input_review(Box::new(move |alert, _| {
+        recorded.borrow_mut().push(alert);
+        Box::pin(std::future::ready(answers.next().expect("native choice")))
+    }));
+    workspace.review_extraction_parent(ExtractionScope::All, parent.clone(), false);
+    workspace.extraction.placement = Placement::NewDirectory;
+    let target = workspace.extraction.target();
+    for pass in 0..2 {
+        workspace.start_extraction(&context);
+        let text = frame(&mut workspace);
+        assert!(!text.contains("Leave out empty folders"), "{text}");
+        assert!(!target.exists());
+        workspace.service_native_picker(&NoNativeParent, &context);
+        assert_eq!(
+            alerts.borrow()[pass * 2].actions[1].label,
+            "Review Metadata…"
+        );
+        finish_job(&mut workspace);
+        assert!(workspace.extraction.metadata_review.is_some());
+        assert!(!target.exists());
+        workspace.service_native_picker(&NoNativeParent, &context);
+        let recorded = alerts.borrow();
+        let preview = &recorded[pass * 2 + 1];
+        let rows = preview.details.as_deref().expect("scrollable metadata");
+        assert!(rows.contains("script.sh"), "{rows}");
+        assert!(rows.contains("2020-09-13 12:26:40 UTC"), "{rows}");
+        if cfg!(unix) {
+            assert!(rows.contains("0755 from archive mode 0777"), "{rows}");
+        }
+        assert_eq!(preview.actions[0].label, "Extract with Metadata");
+        if pass == 0 {
+            assert!(workspace.extraction.request.is_none());
+            assert!(!target.exists());
+        }
+    }
+    finish_job(&mut workspace);
+    let path = target.join("script.sh");
+    assert_eq!(fs::read(&path).unwrap(), b"payload");
+    assert_eq!(
+        fs::metadata(path).unwrap().modified().unwrap(),
+        std::time::UNIX_EPOCH + std::time::Duration::from_secs(u64::from(utc_seconds))
+    );
+    assert_eq!(
+        report(&workspace)
+            .metadata
+            .as_ref()
+            .unwrap()
+            .modification_times_restored,
+        1
+    );
+    assert_eq!(fs::read(&fixture.path).unwrap(), source);
+}
+
+#[test]
+fn metadata_review_after_keep_both_names_the_copy_and_waits_for_confirmation() {
+    let fixture = Fixture::new(b"guide.txt");
+    fs::write(
+        &fixture.path,
+        stored_zip_records(
+            &[(b"guide.txt", b"new", 0)],
+            Some((1_600_000_000, 0o100644)),
+        ),
+    )
+    .unwrap();
+    let parent = folder(&fixture);
+    let existing = parent.join("guide.txt");
+    fs::write(&existing, b"old").unwrap();
+    let context = egui::Context::default();
+    let mut workspace = open(&fixture);
+    workspace.review_extraction_parent(ExtractionScope::All, parent.clone(), false);
+    workspace.start_extraction(&context);
+    workspace.answer_extraction_metadata(NativeAlertAnswer::Action(1), &context);
+    finish_job(&mut workspace);
+    conflicts(&mut workspace).set(0, ConflictChoice::KeepBoth);
+    workspace.extract_with_choices(&context);
+    finish_job(&mut workspace);
+
+    let copied_name = keep_both_name("guide", ".txt");
+    let alert = workspace
+        .extraction
+        .metadata_review
+        .as_ref()
+        .unwrap()
+        .native_alert(&parent, workspace.appearance, false);
+    assert!(alert.detail.contains(&copied_name), "{}", alert.detail);
+    let copied = parent.join(copied_name);
+    assert!(!copied.exists());
+    workspace.answer_extraction_metadata(NativeAlertAnswer::Action(0), &context);
+    finish_job(&mut workspace);
+    assert_eq!(fs::read(copied).unwrap(), b"new");
+    assert_eq!(fs::read(existing).unwrap(), b"old");
+}
+
+#[test]
+fn canceling_an_extraction_preview_discards_a_queued_success() {
+    let fixture = Fixture::new(b"guide.txt");
+    let parent = folder(&fixture);
+    let context = egui::Context::default();
+    let mut workspace = open(&fixture);
+    let (worker, tasks, _replies) = Worker::test_channels();
+    workspace.worker = Some(worker);
+    workspace.review_extraction_parent(ExtractionScope::All, parent.clone(), false);
+    workspace.start_extraction(&context);
+    workspace.answer_extraction_metadata(NativeAlertAnswer::Action(1), &context);
+    let task = tasks.try_recv().unwrap();
+    let Task::PreviewExtraction {
+        document,
+        selection,
+        destination,
+        options,
+        ..
+    } = task.task
+    else {
+        panic!("expected a preview request");
+    };
+    let preview = arcforge_core::archive::preview_extraction(
+        &document.snapshot,
+        &selection,
+        &destination,
+        &options,
+        &ExtractionLimits::default(),
+        &CancellationToken::new(),
+    )
+    .unwrap();
+
+    workspace.cancel();
+    workspace.apply(Reply {
+        ticket: task.ticket,
+        result: Ok(Completed::ExtractionPreview(Box::new(preview))),
+    });
+    assert!(workspace.extraction.metadata_review.is_none());
+    assert!(workspace.extraction.request.is_none());
+    assert!(matches!(
+        workspace.extraction.state,
+        ExtractionState::Editing
+    ));
+    assert!(workspace.extraction.open);
+    assert!(workspace.current.is_none());
+    assert_eq!(fs::read_dir(parent).unwrap().count(), 0);
+}
+
+#[test]
+fn unavailable_native_review_leaves_explicit_ordinary_extraction_available() {
+    let fixture = Fixture::new(b"guide.txt");
+    let parent = folder(&fixture);
+    let context = egui::Context::default();
+    let mut workspace = open(&fixture);
+    workspace.review_extraction_parent(ExtractionScope::All, parent.clone(), false);
+    workspace.start_extraction(&context);
+    workspace.answer_extraction_metadata(
+        NativeAlertAnswer::Unavailable("No alert backend".into()),
+        &context,
+    );
+    assert!(workspace.current.is_none());
+    assert!(!parent.join("guide.txt").exists());
+    assert!(frame(&mut workspace).contains("The native metadata review is unavailable"));
+
+    // Reopening the options permits a new native attempt, without the
+    // previous backend error behind the new dialog.
+    workspace.review_extraction_parent(ExtractionScope::All, parent.clone(), false);
+    workspace.start_extraction(&context);
+    assert!(workspace.error.is_none());
+    workspace.answer_extraction_metadata(
+        NativeAlertAnswer::Unavailable("No alert backend".into()),
+        &context,
+    );
+    workspace.start_extraction(&context);
+    finish_job(&mut workspace);
+    assert!(report(&workspace).metadata.is_none());
+    assert_eq!(
+        fs::read(parent.join("guide.txt")).unwrap(),
+        b"Fixture preview\n"
+    );
 }
 
 #[test]

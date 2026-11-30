@@ -108,6 +108,12 @@ impl Changes {
                 changes.add_containing(&entry.name.display);
             }
         }
+        for &id in edits.files().replaced.keys() {
+            check(cancel)?;
+            if let Some(entry) = snapshot.entry(id) {
+                changes.add_containing(&entry.name.display);
+            }
+        }
         for entry in staged {
             check(cancel)?;
             changes.add_containing(&entry.name.display);
@@ -116,6 +122,7 @@ impl Changes {
             .new_folders()
             .iter()
             .chain(edits.files().copied.keys())
+            .chain(edits.files().added.keys())
         {
             check(cancel)?;
             changes.add_containing(path.trim_end_matches('/'));

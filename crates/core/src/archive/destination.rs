@@ -17,6 +17,21 @@ pub(super) struct DestinationParent {
 }
 
 impl DestinationParent {
+    pub fn open_file(destination: &Path, description: &str) -> Result<Self, ArchiveError> {
+        // Path's component API removes a trailing separator or dot. A
+        // file transaction must not publish under that stripped spelling.
+        let final_component = destination
+            .as_os_str()
+            .as_encoded_bytes()
+            .rsplit(|&byte| byte == b'/' || (cfg!(windows) && byte == b'\\'))
+            .next()
+            .unwrap_or_default();
+        if matches!(final_component, b"" | b"." | b"..") {
+            return Err(ArchiveError::InvalidDestination(description.into()));
+        }
+        Self::open(destination, description)
+    }
+
     pub fn open(destination: &Path, description: &str) -> Result<Self, ArchiveError> {
         let invalid = || ArchiveError::InvalidDestination(description.into());
         if destination.as_os_str().is_empty() {
@@ -42,6 +57,19 @@ impl DestinationParent {
 
     pub fn exists_error(&self) -> ArchiveError {
         ArchiveError::DestinationExists(self.path.to_string_lossy().into_owned())
+    }
+
+    /// Use another validated filename in the same opened directory.
+    pub fn sibling(&self, filename: &str) -> Result<Self, ArchiveError> {
+        let parent = self.parent.try_clone()?;
+        let identity = directory_identity(&parent)?;
+        Ok(Self {
+            path: self.parent_path.join(filename),
+            parent_path: self.parent_path.clone(),
+            leaf: OsString::from(filename),
+            parent,
+            identity,
+        })
     }
 
     pub fn verify_parent(&self) -> Result<(), ArchiveError> {

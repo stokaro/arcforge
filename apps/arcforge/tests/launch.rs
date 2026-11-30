@@ -38,6 +38,6 @@ fn help_explains_archive_opening_without_a_display() {
     let stdout = String::from_utf8_lossy(&output.stdout);
     assert!(stdout.contains("[ARCHIVE]"));
     assert!(stdout.contains("Double-click a file to open it in the default app"));
-    assert!(stdout.contains("staged rename and deletion with Save and Save As"));
+    assert!(stdout.contains("ZIP and ZIP64 support staged edits with Save and Save As"));
     assert!(output.stderr.is_empty());
 }

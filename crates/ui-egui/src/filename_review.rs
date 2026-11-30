@@ -981,6 +981,8 @@ impl ArchiveWorkspace {
                     ));
                     if plan.conversions.is_empty() {
                         ui.weak("The selected representations already use UTF-8. No conversion is needed.");
+                    } else if let Some(policy) = plan.metadata_policy {
+                        ui.weak(policy.summary);
                     }
                     egui::ScrollArea::both().id_salt("filename_conversion_rows").auto_shrink([false, false]).show_rows(ui, 158.0, plan.rows.len(), |ui, range| {
                         for index in range {

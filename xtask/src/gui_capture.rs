@@ -63,6 +63,23 @@ const SCENES: &[(&str, Option<&str>)] = &[
     ("03-empty-window", None),
     ("45-open-failure-alert", None),
     ("46-test-damaged-alert", None),
+    ("47-before-add", None),
+    ("48-add-review", None),
+    ("49-add-cancelled", None),
+    ("50-save-review", None),
+    ("51-save-review-expired", None),
+    #[cfg(any(windows, target_os = "linux"))]
+    ("52-add-picker", None),
+    #[cfg(any(windows, target_os = "linux"))]
+    ("53-add-picked-review", None),
+    #[cfg(any(windows, target_os = "linux"))]
+    ("54-add-staged", None),
+    ("55-new-archive-review", None),
+    ("56-new-archive-compression", None),
+    ("57-new-archive-compatibility", None),
+    ("58-new-archive-destination", None),
+    ("59-new-archive-error", None),
+    ("60-new-archive-created", None),
     #[cfg(target_os = "macos")]
     ("04-open-panel", None),
 ];
@@ -77,6 +94,14 @@ pub(super) fn alert_scene(scene: &str) -> bool {
             | "42-dark-discard-prompt"
             | "45-open-failure-alert"
             | "46-test-damaged-alert"
+            | "48-add-review"
+            | "50-save-review"
+            | "53-add-picked-review"
+            | "55-new-archive-review"
+            | "56-new-archive-compression"
+            | "57-new-archive-compatibility"
+            | "58-new-archive-destination"
+            | "59-new-archive-error"
     )
 }
 
@@ -107,6 +132,11 @@ const DAMAGED_FIXTURE: &str = "Damaged.zip";
 const DAMAGED_ENTRY: &str = "Documents/Guide.txt";
 /// Copy of the demo archive that the in-place Save scenes replace.
 const IN_PLACE_FIXTURE: &str = "workspace-save.zip";
+const SAVE_REVIEW_TARGET: &str = "save-review-target.zip";
+const CREATED_ZIP: &str = "Meeting Pack.zip";
+const OCCUPIED_ZIP: &str = "Occupied.zip";
+const OCCUPIED_BYTES: &[u8] = b"Existing synthetic output\n";
+const AGENDA_BYTES: &[u8] = b"Synthetic meeting agenda.\n";
 
 pub(crate) fn run(root: &Path, options: &Options) -> Result<()> {
     let output = Output::prepare(root, options, "gui-capture", "native-gui")?;
@@ -291,6 +321,26 @@ fn capture(
         .arg("--images");
     crate::run(&mut generate)?;
     let fixture_hash = file_sha256(&fixture)?;
+    fs::write(directory.join("Agenda.txt"), AGENDA_BYTES)?;
+    OpenOptions::new()
+        .write(true)
+        .create_new(true)
+        .open(directory.join(OCCUPIED_ZIP))?
+        .write_all(OCCUPIED_BYTES)?;
+    if directory.join(CREATED_ZIP).try_exists()? {
+        return Err("the New Archive output already exists before capture".into());
+    }
+    let save_review_target = directory.join(SAVE_REVIEW_TARGET);
+    crate::run(
+        Command::new(generate.get_program())
+            .current_dir(root)
+            .arg(root.join("scripts/generate_ui_fixture.py"))
+            .arg(&save_review_target),
+    )?;
+    let save_review_target_hash = file_sha256(&save_review_target)?;
+    if save_review_target_hash == fixture_hash {
+        return Err("the Save review fixtures must contain different ZIP bytes".into());
+    }
     evidence["fixture"] = json!({
         "file": "workspace-demo.zip",
         "generator": "scripts/generate_ui_fixture.py --images",
@@ -440,6 +490,12 @@ fn capture(
                 "metadata": format!("client/{scene}.json"),
                 "metadata_sha256": file_sha256(&scene_json)?,
             });
+            if *scene == "50-save-review" {
+                if !has_save_staging(directory)? {
+                    return Err("the Save review did not have a private stage while open".into());
+                }
+                recorded["private_staging_observed"] = json!(true);
+            }
             if alert_scene(scene) {
                 let mut alert = if cfg!(target_os = "macos") {
                     let alert_id = validate_alert_sheet(&observed, scene)?;
@@ -449,7 +505,30 @@ fn capture(
                         scene,
                         child.0.id(),
                         Some(alert_id),
+                        None,
                     );
+                    if *scene == "48-add-review" && report["status"] == "captured" {
+                        let parent = observed["native_window_id"]
+                            .as_u64()
+                            .and_then(|id| u32::try_from(id).ok());
+                        let workspace = capture_mac_window(
+                            &mac_helper,
+                            directory,
+                            "48-add-workspace",
+                            child.0.id(),
+                            parent,
+                            Some(alert_id),
+                        );
+                        if workspace["status"] != "captured"
+                            || workspace["capture_presentation"] != "workspace-with-sheet"
+                            || workspace["window_id"].as_u64() != parent.map(u64::from)
+                            || workspace["visible_sheet_id"].as_u64() != Some(u64::from(alert_id))
+                            || workspace["process_id"].as_u64() != Some(u64::from(child.0.id()))
+                        {
+                            return Err(format!("the Add workspace and native sheet could not be captured together: {workspace}").into());
+                        }
+                        recorded["workspace_with_alert"] = workspace;
+                    }
                     if report["status"] == "captured"
                         && report["capture_presentation"] == "sheet"
                         && report["window_id"].as_u64() == Some(u64::from(alert_id))
@@ -488,6 +567,7 @@ fn capture(
                     | "07-save-panel"
                     | "14-listing-save-panel"
                     | "26-filename-conversion-save-panel"
+                    | "52-add-picker"
             ) {
                 let mut panel = if cfg!(target_os = "macos") {
                     let panel_id = validate_file_panel(&observed, scene)?;
@@ -497,6 +577,7 @@ fn capture(
                         scene,
                         child.0.id(),
                         Some(panel_id),
+                        None,
                     );
                     if report["status"] == "captured"
                         && report["capture_presentation"] == "sheet"
@@ -516,11 +597,12 @@ fn capture(
                     evidence["scenes"] = json!(captured);
                     return Err(format!("the actual native {scene} could not be captured; inspect its native-window logs").into());
                 }
-                panel["window_role"] = json!(if *scene == "04-open-panel" {
-                    "open-panel"
-                } else {
-                    "save-panel"
-                });
+                panel["window_role"] =
+                    json!(if matches!(*scene, "04-open-panel" | "52-add-picker") {
+                        "open-panel"
+                    } else {
+                        "save-panel"
+                    });
                 recorded["native_window"] = panel;
             } else {
                 let png = clients.join(format!("{scene}.png"));
@@ -625,8 +707,14 @@ fn capture(
                 let window_id = observed["native_window_id"]
                     .as_u64()
                     .and_then(|id| u32::try_from(id).ok());
-                recorded["native_window"] =
-                    capture_mac_window(&mac_helper, directory, scene, child.0.id(), window_id);
+                recorded["native_window"] = capture_mac_window(
+                    &mac_helper,
+                    directory,
+                    scene,
+                    child.0.id(),
+                    window_id,
+                    None,
+                );
                 if let Some(menu_scene) = native_menu::menu_scene(scene)
                     && let Some(menu) = native_menu::capture(
                         root,
@@ -638,6 +726,86 @@ fn capture(
                     )?
                 {
                     recorded["native_menu"] = menu;
+                }
+            }
+            if matches!(
+                *scene,
+                "47-before-add" | "48-add-review" | "49-add-cancelled"
+            ) {
+                let before = read_json(&clients.join("47-before-add.json"))?;
+                if observed["outline_rows"] != before["outline_rows"]
+                    || observed["snapshot_id"] != before["snapshot_id"]
+                    || file_sha256(&fixture)? != fixture_hash
+                {
+                    return Err(
+                        "the native Add review changed the visible outline or source ZIP".into(),
+                    );
+                }
+                recorded["fixture_sha256"] = json!(fixture_hash);
+            }
+            if matches!(*scene, "50-save-review" | "51-save-review-expired") {
+                let review = read_json(&clients.join("50-save-review.json"))?;
+                if observed["snapshot_id"] != review["snapshot_id"]
+                    || file_sha256(&fixture)? != fixture_hash
+                    || file_sha256(&save_review_target)? != save_review_target_hash
+                {
+                    return Err(
+                        "the Save review changed its source ZIP or replacement target".into(),
+                    );
+                }
+                recorded["source_and_target_bytes_unchanged"] = json!(true);
+                if *scene == "51-save-review-expired" {
+                    reject_save_staging(directory)?;
+                    recorded["staging_removed"] = json!(true);
+                    if cfg!(windows) {
+                        let review =
+                            &captured.last().ok_or("missing owned Save review")?["native_window"];
+                        recorded["focus_evidence"] = json!(
+                            if review["owner_foreground_after_close"] == true {
+                                "verified foreground archive window"
+                            } else {
+                                "archive window enabled while another application remained foreground"
+                            }
+                        );
+                    }
+                }
+            }
+            if matches!(
+                *scene,
+                "52-add-picker" | "53-add-picked-review" | "54-add-staged"
+            ) {
+                let before = read_json(&clients.join("47-before-add.json"))?;
+                let original_outline: Vec<_> = observed["outline_rows"]
+                    .as_array()
+                    .ok_or("the native picker capture has no archive outline")?
+                    .iter()
+                    .filter(|row| *row != "Agenda.txt")
+                    .cloned()
+                    .collect();
+                if json!(original_outline) != before["outline_rows"]
+                    || observed["snapshot_id"] != before["snapshot_id"]
+                    || file_sha256(&fixture)? != fixture_hash
+                    || fs::read(directory.join("Agenda.txt"))? != AGENDA_BYTES
+                {
+                    return Err("the native Add picker changed the original archive, outline, or disk input".into());
+                }
+                recorded["archive_and_input_bytes_unchanged"] = json!(true);
+            }
+            if scene.contains("-new-archive-") {
+                let before = read_json(&clients.join("55-new-archive-review.json"))?;
+                let created = *scene == "60-new-archive-created";
+                if (before["snapshot_id"] != observed["snapshot_id"]) != created
+                    || (before["staged_path"] != observed["staged_path"]) != created
+                    || file_sha256(&fixture)? != fixture_hash
+                    || fs::read(directory.join("Agenda.txt"))? != AGENDA_BYTES
+                    || fs::read(directory.join(OCCUPIED_ZIP))? != OCCUPIED_BYTES
+                    || directory.join(CREATED_ZIP).try_exists()? != created
+                {
+                    return Err("New Archive changed an existing file or published outside the success scene".into());
+                }
+                recorded["prior_archive_input_and_conflict_bytes_unchanged"] = json!(true);
+                if !created {
+                    recorded["prior_staged_path"] = observed["staged_path"].clone();
                 }
             }
             captured.push(recorded);
@@ -699,6 +867,7 @@ fn capture(
     #[cfg(target_os = "linux")]
     verify_capture_file_handler(root, directory, &fixture, evidence)?;
     verify_saved_copy(root, directory, &fixture, evidence)?;
+    verify_new_archive(root, target, target_directory, directory, evidence)?;
     evidence["binary_sha256_after_capture"] = json!(bounded_sha256(&binary, 1024 * 1024 * 1024)?);
     if evidence["binary_sha256"] != evidence["binary_sha256_after_capture"] {
         return Err("native executable changed during capture".into());
@@ -1092,6 +1261,14 @@ fn validate_scene(
         validate_listing_state(value, true)?;
     } else if scene == "44-open-with-submenu" {
         validate_open_with_state(value)?;
+    } else if matches!(scene, "47-before-add" | "49-add-cancelled") {
+        validate_add_state(value, scene)?;
+    } else if scene == "51-save-review-expired" {
+        validate_save_review(value, true)?;
+    } else if scene == "54-add-staged" {
+        validate_add_state(value, scene)?;
+    } else if scene == "60-new-archive-created" {
+        validate_new_archive_state(value, scene)?;
     } else if scene != "03-empty-window"
         || value["archive_open"] != false
         || value["native_picker_pending"] != false
@@ -1569,16 +1746,23 @@ with zipfile.ZipFile(sys.argv[1]) as source, zipfile.ZipFile(sys.argv[2]) as sav
 
 /// A committed or refused save leaves no private staging directory behind.
 fn reject_save_staging(directory: &Path) -> Result<()> {
+    if has_save_staging(directory)? {
+        return Err("a save left its private staging directory behind".into());
+    }
+    Ok(())
+}
+
+fn has_save_staging(directory: &Path) -> Result<bool> {
     for entry in fs::read_dir(directory)? {
         if entry?
             .file_name()
             .as_encoded_bytes()
             .starts_with(b".arcforge-save-")
         {
-            return Err("a save left its private staging directory behind".into());
+            return Ok(true);
         }
     }
-    Ok(())
+    Ok(false)
 }
 
 fn validate_listing_state(value: &Value, exported: bool) -> Result<()> {
@@ -1645,12 +1829,172 @@ pub(super) fn validate_alert_state(value: &Value, scene: &str) -> Result<()> {
     if scene == "46-test-damaged-alert" {
         return validate_test_failure_state(value);
     }
+    if matches!(scene, "48-add-review" | "53-add-picked-review") {
+        return validate_add_state(value, scene);
+    }
+    if scene == "50-save-review" {
+        return validate_save_review(value, false);
+    }
+    if scene.contains("-new-archive-") {
+        return validate_new_archive_state(value, scene);
+    }
     if scene != "42-dark-discard-prompt" {
         return validate_edit_state(value, scene);
     }
     validate_staged_changes_state(value)?;
     if value["discard_prompt"] != true {
         return Err("the dark alert capture has no pending unsaved-changes alert".into());
+    }
+    Ok(())
+}
+
+fn validate_new_archive_state(value: &Value, scene: &str) -> Result<()> {
+    let created = scene == "60-new-archive-created";
+    if value["archive_open"] != true
+        || value["archive_name"]
+            != if created {
+                CREATED_ZIP
+            } else {
+                "workspace-demo.zip"
+            }
+        || value["snapshot_id"].as_str().is_none_or(str::is_empty)
+        || value["document_dirty"] != !created
+    {
+        return Err("New Archive scene has the wrong document or dirty state".into());
+    }
+    let review = &value["new_archive_review"];
+    let problem = &value["workspace_error"];
+    let detail = review["detail"].as_str().unwrap_or_default();
+    let staged_path = match (value["os"].as_str(), created) {
+        (_, true) => Value::Null,
+        (Some("macos"), false) => json!("Revised.txt"),
+        (_, false) => json!("Agenda.txt"),
+    };
+    if value["staged_path"] != staged_path {
+        return Err("New Archive did not retain the expected prior edit until publication".into());
+    }
+    let review_actions = json!([
+        "Choose Destination…",
+        "Compression Options…",
+        "One ZIP per Input…",
+        "Add More Inputs…"
+    ]);
+    let valid = match scene {
+        "55-new-archive-review" | "58-new-archive-destination" | "59-new-archive-error" => {
+            let initial = scene == "55-new-archive-review";
+            let error = scene == "59-new-archive-error";
+            review["question"] == "Review New ZIP Archive"
+                && review["actions"] == review_actions
+                && detail.contains("1 entry")
+                && detail.contains("Encryption is unavailable.")
+                && detail.contains(if initial {
+                    "Deflate level"
+                } else {
+                    "Store · ZIP64 when needed"
+                })
+                && (detail.contains("Agenda.txt")
+                    || review["details"]
+                        .as_str()
+                        .is_some_and(|list| list.contains("Agenda.txt")))
+                && if error {
+                    problem.as_str().is_some_and(|message| {
+                        message.starts_with("destination already exists:")
+                            && message.ends_with(OCCUPIED_ZIP)
+                            && detail.contains(message)
+                    })
+                } else {
+                    problem.is_null()
+                }
+        }
+        "56-new-archive-compression" => {
+            review["question"] == "Compression Method"
+                && review["actions"] == json!(["Deflate…", "Store"])
+        }
+        "57-new-archive-compatibility" => {
+            review["question"] == "ZIP Compatibility"
+                && review["actions"] == json!(["Automatic", "Classic ZIP"])
+        }
+        "60-new-archive-created" => {
+            review.is_null()
+                && problem.is_null()
+                && value["workspace_status"]
+                    .as_str()
+                    .is_some_and(|status| status.starts_with("Created Meeting Pack.zip · 1 entry"))
+        }
+        _ => false,
+    };
+    if !valid {
+        return Err(format!("{scene} did not present the expected New Archive state").into());
+    }
+    Ok(())
+}
+
+fn validate_save_review(value: &Value, expired: bool) -> Result<()> {
+    if value["archive_open"] != true
+        || value["archive_name"] != "workspace-demo.zip"
+        || value["snapshot_id"].as_str().is_none_or(str::is_empty)
+        || value["staged_rename"] != "Revised.txt"
+    {
+        return Err("Save review lost the original ZIP or staged rename".into());
+    }
+    let review = &value["save_review"];
+    if expired {
+        if !review.is_null()
+            || (value["os"] != "windows" && value["viewport"]["focused"] != true)
+            || value["workspace_status"]
+                != "The archive was not saved. Your changes are still staged."
+            || value["workspace_error"]
+                != "The save review expired. Repeat the original save command."
+        {
+            return Err("the parent did not regain focus with the expected Save expiry".into());
+        }
+    } else if review["question"] != "Replace this file?"
+        || review["actions"] != json!(["Replace File"])
+        || !review["detail"]
+            .as_str()
+            .is_some_and(|detail| detail.contains(SAVE_REVIEW_TARGET))
+        || !value["workspace_error"].is_null()
+    {
+        return Err("the native Save review did not identify the replacement target".into());
+    }
+    Ok(())
+}
+
+fn validate_add_state(value: &Value, scene: &str) -> Result<()> {
+    let staged = scene == "54-add-staged";
+    if value["archive_open"] != true
+        || value["archive_name"] != "workspace-demo.zip"
+        || value["snapshot_id"].as_str().is_none_or(str::is_empty)
+        || !value["outline_rows"].as_array().is_some_and(|rows| {
+            rows.iter().any(|row| row == "README.txt")
+                && rows.iter().all(Value::is_string)
+                && rows.iter().filter(|row| *row == "Agenda.txt").count() == usize::from(staged)
+        })
+    {
+        return Err("Add capture lost the visible, unedited archive outline".into());
+    }
+    let review = &value["add_review"];
+    if matches!(scene, "48-add-review" | "53-add-picked-review") {
+        if review["question"] != "Add and Replace"
+            || review["actions"] != json!(["Stage Changes"])
+            || !review["detail"].as_str().is_some_and(|detail| {
+                detail.contains("Archive root") && detail.contains("1 added, 0 replaced")
+            })
+            || !["detail", "details"].iter().any(|key| {
+                review[*key]
+                    .as_str()
+                    .is_some_and(|text| text.contains("Add · Agenda.txt"))
+            })
+        {
+            return Err("native Add review lacks the previewed archive scope and input".into());
+        }
+    } else if !review.is_null()
+        || (staged && value["disk_input_staged"] != true)
+        || (scene == "52-add-picker" && value["native_picker_pending"] != true)
+        || (scene == "49-add-cancelled"
+            && value["workspace_status"] != "Your staged changes are unchanged.")
+    {
+        return Err("the Add capture retained the review or missed the Cancel result".into());
     }
     Ok(())
 }
@@ -1787,6 +2131,77 @@ fn validate_file_panel(value: &Value, scene: &str) -> Result<u32> {
         validate_edit_state(value, scene)?;
     }
     Ok(window.expect("nonzero window ID validated"))
+}
+
+fn verify_new_archive(
+    root: &Path,
+    target: &str,
+    target_directory: &Path,
+    directory: &Path,
+    evidence: &mut Value,
+) -> Result<()> {
+    let created = directory.join(CREATED_ZIP);
+    let cli_copy = directory.join("Meeting Pack-cli.zip");
+    let source = directory.join("Agenda.txt");
+    crate::run(Command::new("cargo").current_dir(root).args([
+        "build",
+        "--locked",
+        "--target",
+        target,
+        "-p",
+        "arcforge-cli",
+    ]))?;
+    let cli = target_directory
+        .join(target)
+        .join("debug")
+        .join(if cfg!(windows) {
+            "arcforge-cli.exe"
+        } else {
+            "arcforge-cli"
+        });
+    crate::run(
+        Command::new(cli)
+            .current_dir(root)
+            .args([
+                "create",
+                "--compression",
+                "stored",
+                "--size",
+                "auto",
+                "--output",
+            ])
+            .arg(&cli_copy)
+            .arg("--")
+            .arg(&source),
+    )?;
+    crate::run(Command::new(if cfg!(windows) { "python" } else { "python3" })
+        .current_dir(root)
+        .arg("-c")
+        .arg(r#"
+import pathlib
+import sys
+import zipfile
+
+payload = pathlib.Path(sys.argv[1]).read_bytes()
+with zipfile.ZipFile(sys.argv[2]) as desktop, zipfile.ZipFile(sys.argv[3]) as cli:
+    for result in (desktop, cli):
+        assert result.namelist() == ['Agenda.txt'], 'unexpected entries in the newly created ZIP'
+        entry = result.getinfo('Agenda.txt')
+        assert entry.compress_type == zipfile.ZIP_STORED, 'the ZIP did not use the selected Store method'
+        assert result.testzip() is None and result.read(entry) == payload, 'the ZIP does not preserve and verify its input'
+    assert desktop.getinfo('Agenda.txt').external_attr == cli.getinfo('Agenda.txt').external_attr
+    assert desktop.getinfo('Agenda.txt').date_time == cli.getinfo('Agenda.txt').date_time
+"#)
+        .arg(&source).arg(&created).arg(&cli_copy))?;
+    evidence["new_archive"] = json!({
+        "file": CREATED_ZIP,
+        "sha256": file_sha256(&created)?,
+        "entry": "Agenda.txt",
+        "compression": "stored",
+        "cli_equivalent_verified_with": "Python zipfile",
+        "destination_paths": "synthetic native picker callbacks",
+    });
+    Ok(())
 }
 
 fn verify_saved_copy(
@@ -1982,6 +2397,7 @@ fn capture_mac_window(
     scene: &str,
     pid: u32,
     window_id: Option<u32>,
+    sheet_in_region: Option<u32>,
 ) -> Value {
     let binary = match helper {
         Ok(binary) => binary,
@@ -1994,7 +2410,13 @@ fn capture_mac_window(
     if let Some(window_id) = window_id {
         command.arg(window_id.to_string());
         // Sheets are smaller than an ordinary window and attach to it.
-        if matches!(
+        if let Some(sheet) = sheet_in_region {
+            command.arg("--with-sheet").arg(sheet.to_string());
+        } else if matches!(scene, "48-add-review" | "50-save-review")
+            || (scene.contains("-new-archive-") && alert_scene(scene))
+        {
+            command.arg("--sheet-region");
+        } else if matches!(
             scene,
             "04-open-panel"
                 | "06-discard-prompt"
@@ -2012,7 +2434,9 @@ fn capture_mac_window(
         .and_then(|()| read_json(&directory.join(format!("{stem}.stdout.log"))));
     match result {
         Ok(mut report) if report["status"] == "captured" => {
-            match png_dimensions(&png).and_then(|dimensions| Ok((dimensions, file_sha256(&png)?))) {
+            match native_png_dimensions(&png, alert_scene(scene))
+                .and_then(|dimensions| Ok((dimensions, file_sha256(&png)?)))
+            {
                 Ok((dimensions, hash)) => {
                     report["png"] = json!(format!("{stem}.png"));
                     report["sha256"] = json!(hash);
@@ -2203,9 +2627,16 @@ fn png_dimensions(path: &Path) -> Result<[u32; 2]> {
     png_dimensions_at_least(path, [320, 240])
 }
 
-/// A Windows TaskDialog alert is shorter than a window or panel; its helper
-/// requires at least 240 by 100 pixels.
+/// Native alerts can be smaller than an ordinary workspace or file panel.
 const ALERT_MINIMUM: [u32; 2] = [240, 100];
+
+fn native_png_dimensions(path: &Path, alert: bool) -> Result<[u32; 2]> {
+    if alert {
+        png_dimensions_at_least(path, ALERT_MINIMUM)
+    } else {
+        png_dimensions(path)
+    }
+}
 
 fn png_dimensions_at_least(path: &Path, minimum: [u32; 2]) -> Result<[u32; 2]> {
     let mut file = File::open(path)?;
@@ -2243,6 +2674,107 @@ fn write_json(path: &Path, value: &Value) -> Result<()> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn save_review_requires_an_unchanged_staged_rename_and_focus_after_expiry() {
+        let mut scene = json!({
+            "archive_open": true,
+            "archive_name": "workspace-demo.zip",
+            "snapshot_id": "fixture",
+            "staged_rename": "Revised.txt",
+            "save_review": {
+                "question": "Replace this file?",
+                "actions": ["Replace File"],
+                "detail": "Destination\nsave-review-target.zip",
+            },
+        });
+        assert!(validate_save_review(&scene, false).is_ok());
+        assert!(validate_save_review(&scene, true).is_err());
+
+        scene["save_review"] = Value::Null;
+        scene["workspace_status"] =
+            json!("The archive was not saved. Your changes are still staged.");
+        scene["workspace_error"] =
+            json!("The save review expired. Repeat the original save command.");
+        scene["viewport"] = json!({"focused": true});
+        assert!(validate_save_review(&scene, true).is_ok());
+        scene["viewport"]["focused"] = json!(false);
+        assert!(validate_save_review(&scene, true).is_err());
+    }
+
+    #[test]
+    fn a_native_picker_needs_a_live_request_and_staging_needs_the_new_row() {
+        let mut outline = json!({
+            "archive_open": true,
+            "archive_name": "workspace-demo.zip",
+            "snapshot_id": "fixture",
+            "outline_rows": ["Documents/", "README.txt"],
+            "native_picker_pending": true,
+        });
+        assert!(validate_add_state(&outline, "52-add-picker").is_ok());
+        outline["native_picker_pending"] = json!(false);
+        assert!(validate_add_state(&outline, "52-add-picker").is_err());
+        assert!(validate_add_state(&outline, "54-add-staged").is_err());
+        outline["outline_rows"] = json!(["Agenda.txt", "Documents/", "README.txt"]);
+        assert!(validate_add_state(&outline, "54-add-staged").is_err());
+        outline["disk_input_staged"] = json!(true);
+        assert!(validate_add_state(&outline, "54-add-staged").is_ok());
+        outline["outline_rows"] = json!(["Agenda.txt", "Agenda.txt", "README.txt"]);
+        assert!(validate_add_state(&outline, "54-add-staged").is_err());
+    }
+
+    #[test]
+    fn new_archive_error_needs_the_occupied_name_and_the_original_staged_path() {
+        let error = "destination already exists: /capture/Occupied.zip";
+        let mut scene = json!({
+            "os": "macos",
+            "archive_open": true,
+            "archive_name": "workspace-demo.zip",
+            "snapshot_id": "prior ZIP",
+            "document_dirty": true,
+            "staged_path": "Revised.txt",
+            "workspace_error": error,
+            "new_archive_review": {
+                "question": "Review New ZIP Archive",
+                "detail": format!("1 entry · Store · ZIP64 when needed\nEncryption is unavailable.\n{error}"),
+                "details": "Agenda.txt",
+                "actions": ["Choose Destination…", "Compression Options…", "One ZIP per Input…", "Add More Inputs…"],
+            },
+        });
+        assert!(validate_new_archive_state(&scene, "59-new-archive-error").is_ok());
+        scene["staged_path"] = json!("Other.txt");
+        assert!(validate_new_archive_state(&scene, "59-new-archive-error").is_err());
+        scene["staged_path"] = json!("Revised.txt");
+        scene["workspace_error"] = json!("destination already exists: /capture/Other.zip");
+        assert!(validate_new_archive_state(&scene, "59-new-archive-error").is_err());
+    }
+
+    #[test]
+    fn add_review_requires_the_original_outline_and_the_native_cancel_result() {
+        let mut outline = json!({
+            "archive_open": true,
+            "archive_name": "workspace-demo.zip",
+            "snapshot_id": "fixture",
+            "outline_rows": ["Documents/", "README.txt"],
+        });
+        assert!(validate_add_state(&outline, "47-before-add").is_ok());
+        assert!(validate_add_state(&outline, "49-add-cancelled").is_err());
+
+        outline["workspace_status"] = json!("Your staged changes are unchanged.");
+        assert!(validate_add_state(&outline, "49-add-cancelled").is_ok());
+
+        outline["add_review"] = json!({
+            "question": "Add and Replace",
+            "detail": "Archive folder · Archive root\n1 added, 0 replaced",
+            "details": "Add · Agenda.txt",
+            "actions": ["Stage Changes"],
+        });
+        assert!(validate_add_state(&outline, "48-add-review").is_ok());
+        assert!(validate_add_state(&outline, "49-add-cancelled").is_err());
+
+        outline["outline_rows"] = json!(["Agenda.txt"]);
+        assert!(validate_add_state(&outline, "48-add-review").is_err());
+    }
 
     #[test]
     fn the_open_with_submenu_is_the_desktops_list_with_the_keyboard_on_top() {
@@ -2357,15 +2889,15 @@ mod tests {
     #[test]
     fn a_short_alert_png_passes_only_with_the_alert_minimum() {
         let path = std::env::temp_dir().join(format!("arcforge-alert-{}.png", std::process::id()));
-        // A PNG signature and IHDR header for the 446 by 148 TaskDialog.
+        // A PNG signature and IHDR header matching the 260 by 222 AppKit sheet.
         let mut header = b"\x89PNG\r\n\x1a\n\0\0\0\x0dIHDR".to_vec();
-        header.extend(446u32.to_be_bytes());
-        header.extend(148u32.to_be_bytes());
+        header.extend(260u32.to_be_bytes());
+        header.extend(222u32.to_be_bytes());
         fs::write(&path, &header).unwrap();
-        assert!(png_dimensions(&path).is_err());
+        assert!(native_png_dimensions(&path, alert_scene("60-new-archive-created")).is_err());
         assert_eq!(
-            png_dimensions_at_least(&path, ALERT_MINIMUM).unwrap(),
-            [446, 148]
+            native_png_dimensions(&path, alert_scene("56-new-archive-compression")).unwrap(),
+            [260, 222]
         );
         fs::remove_file(&path).unwrap();
     }

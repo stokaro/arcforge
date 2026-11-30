@@ -231,14 +231,17 @@ if CommandLine.arguments.count == 2 && CommandLine.arguments[1] == "--describe-d
     exit(0)
 }
 
-let captureSheet = CommandLine.arguments.count == 5 && CommandLine.arguments[4] == "--sheet"
+let captureSheetRegion = CommandLine.arguments.count == 5 && CommandLine.arguments[4] == "--sheet-region"
+let captureSheet = captureSheetRegion
+    || (CommandLine.arguments.count == 5 && CommandLine.arguments[4] == "--sheet")
+let captureWorkspace = CommandLine.arguments.count == 6 && CommandLine.arguments[4] == "--with-sheet"
 // A context menu has no window number the app can report: AppKit owns the
 // menu window. Select the process's one window at the pop-up menu level.
 let captureMenu = CommandLine.arguments.count == 4 && CommandLine.arguments[3] == "--menu"
 let menuLevel = Int(CGWindowLevelForKey(.popUpMenuWindow))
-guard (3...4).contains(CommandLine.arguments.count) || captureSheet,
+guard (3...4).contains(CommandLine.arguments.count) || captureSheet || captureWorkspace,
       let pid = Int32(CommandLine.arguments[1]) else {
-    output(["status": "unavailable", "reason": "expected PID, PNG path and optional window ID [--sheet], or --menu"])
+    output(["status": "unavailable", "reason": "expected PID, PNG path and optional window ID [--sheet | --sheet-region | --with-sheet SHEET_ID], or --menu"])
     exit(2)
 }
 let requestedWindowID: UInt32?
@@ -250,6 +253,31 @@ if CommandLine.arguments.count >= 4 && !captureMenu {
     requestedWindowID = parsed
 } else {
     requestedWindowID = nil
+}
+let workspaceSheetID = captureWorkspace ? UInt32(CommandLine.arguments[5]) : nil
+if captureWorkspace && (workspaceSheetID == nil || workspaceSheetID == kCGNullWindowID
+    || workspaceSheetID == requestedWindowID) {
+    output(["status": "unavailable", "reason": "invalid companion sheet ID"])
+    exit(2)
+}
+func windowBounds(_ window: [String: Any]) -> CGRect? {
+    guard let bounds = window[kCGWindowBounds as String] as? [String: NSNumber],
+          let x = bounds["X"], let y = bounds["Y"],
+          let width = bounds["Width"], let height = bounds["Height"] else { return nil }
+    return CGRect(x: x.doubleValue, y: y.doubleValue, width: width.doubleValue, height: height.doubleValue)
+}
+func showsSheet(over parent: [String: Any], in windows: [[String: Any]]) -> Bool {
+    guard let sheetID = workspaceSheetID, let parentBounds = windowBounds(parent) else { return false }
+    for window in windows {
+        let id = (window[kCGWindowNumber as String] as? NSNumber)?.uint32Value
+        if id == requestedWindowID { return false }
+        if id == sheetID {
+            return (window[kCGWindowOwnerPID as String] as? NSNumber)?.int32Value == pid
+                && ((window[kCGWindowAlpha as String] as? NSNumber)?.doubleValue ?? 0) >= 0.99
+                && windowBounds(window).map { parentBounds.contains($0) } == true
+        }
+    }
+    return false
 }
 guard CGPreflightScreenCaptureAccess() else {
     output(["status": "unavailable", "reason": "existing screen-recording permission is absent"])
@@ -289,6 +317,7 @@ while ProcessInfo.processInfo.systemUptime < visibilityDeadline {
        let x = bounds["X"]?.doubleValue, let y = bounds["Y"]?.doubleValue,
        let width = bounds["Width"]?.doubleValue, let height = bounds["Height"]?.doubleValue,
        (captureSheet || captureMenu ? width > 0 && height > 0 : width >= 320 && height >= 200),
+       (!captureWorkspace || showsSheet(over: candidate, in: windows)),
        (candidate[kCGWindowAlpha as String] as? NSNumber)?.doubleValue ?? 0 >= 0.99 {
         let observed = [x, y, width, height]
         if observed != previousBounds {
@@ -319,14 +348,14 @@ guard let window = selectedWindow,
 var captureArguments = ["-x", "-o", "-l", windowID.stringValue, CommandLine.arguments[2]]
 var captureAPI = "/usr/sbin/screencapture -x -o -l"
 var captureRegion: Any = NSNull()
-if captureMenu {
-    // On macOS 26 `screencapture -l` with the menu's window number returns
-    // the document window's image rather than the menu's. The menu is the
-    // topmost window inside its own bounds, so capture exactly that region.
+if captureMenu || captureWorkspace || captureSheetRegion {
+    // A menu or Add review sheet window number can identify a surface whose
+    // window-ID screenshot returns the document window. For these captures
+    // use the visible display region at the observed bounds.
     guard let bounds = window[kCGWindowBounds as String] as? [String: NSNumber],
           let x = bounds["X"], let y = bounds["Y"],
           let width = bounds["Width"], let height = bounds["Height"] else {
-        output(["status": "unavailable", "reason": "the menu window has no bounds", "process_id": pid])
+        output(["status": "unavailable", "reason": "the requested display region has no bounds", "process_id": pid])
         exit(0)
     }
     let region = [x, y, width, height].map { Int($0.doubleValue.rounded()) }
@@ -373,7 +402,9 @@ do {
         "window_id": windowID,
         "selection": captureMenu ? "single-owned-pop-up-menu-window"
             : requestedWindowID == nil ? "single-ordinary-window" : "explicit-owned-window-id",
-        "capture_presentation": captureMenu ? "menu" : captureSheet ? "sheet" : "window",
+        "capture_presentation": captureWorkspace ? "workspace-with-sheet"
+            : captureMenu ? "menu" : captureSheet ? "sheet" : "window",
+        "visible_sheet_id": workspaceSheetID.map { $0 as Any } ?? NSNull(),
         "window_layer": window[kCGWindowLayer as String] ?? NSNull(),
         "visible_stable_bounds_seconds": 0.15,
         "visibility_wait_seconds": ProcessInfo.processInfo.systemUptime - visibilityStarted,

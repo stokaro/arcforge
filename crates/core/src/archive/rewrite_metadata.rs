@@ -1,0 +1,163 @@
+//! The stored record changes and outer file metadata for a ZIP rewrite.
+
+use std::path::{Path, PathBuf};
+
+use serde::Serialize;
+
+use super::{ArchiveError, EntryId, Publication, ZipInputMetadata, ZipReplacementMetadata};
+
+#[derive(Clone, Debug, Eq, PartialEq, Serialize)]
+pub struct RewriteHeaderMetadata {
+    /// Extra fields of the original record that will not be carried forward.
+    pub removed_extra_fields: Vec<u16>,
+    /// The UTF-8 filename and comment bit, excluding structural flag changes.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub utf8: Option<bool>,
+}
+
+#[derive(Clone, Debug, Eq, PartialEq, Serialize)]
+pub struct RewriteCommentChange {
+    pub original_bytes: usize,
+    pub output_bytes: usize,
+}
+
+#[derive(Clone, Debug, Eq, PartialEq, Serialize)]
+pub struct RewriteEntryMetadata {
+    pub entry_id: EntryId,
+    pub output_path: String,
+    pub copy: bool,
+    pub local: RewriteHeaderMetadata,
+    pub central: RewriteHeaderMetadata,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub comment: Option<RewriteCommentChange>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub replacement: Option<RewriteReplacementMetadata>,
+}
+
+#[derive(Clone, Debug, Eq, PartialEq, Serialize)]
+pub struct RewriteReplacementMetadata {
+    pub input: ZipInputMetadata,
+    pub output: ZipReplacementMetadata,
+}
+
+#[derive(Clone, Copy, Debug, Eq, PartialEq, Serialize)]
+#[serde(rename_all = "snake_case")]
+pub enum RewriteAttributeAction {
+    LeaveOnSource,
+    PreserveIfSupported,
+    SystemManaged,
+}
+
+#[derive(Clone, Debug, Eq, PartialEq, Serialize)]
+pub struct RewriteAttribute {
+    pub name: String,
+    /// Original bytes when the name cannot be displayed as UTF-8.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub raw_name_hex: Option<String>,
+    pub action: RewriteAttributeAction,
+}
+
+#[derive(Clone, Copy, Debug, Eq, PartialEq, Serialize)]
+#[serde(rename_all = "snake_case")]
+pub enum RewriteDownloadMark {
+    NotPresent,
+    CarryFromSource,
+    CarryFromReplacedFile,
+    Unverified,
+}
+
+#[derive(Clone, Debug, Eq, PartialEq, Serialize)]
+pub struct RewriteFileMode {
+    pub original: u32,
+    pub output: u32,
+}
+
+#[derive(Clone, Debug, Eq, PartialEq, Serialize)]
+pub struct RewriteFileMetadata {
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub mode: Option<RewriteFileMode>,
+    /// The inventory is absent if the platform or filesystem could not verify it.
+    pub attributes: Option<Vec<RewriteAttribute>>,
+    pub download_mark: RewriteDownloadMark,
+    /// The private output passed ZIP verification and metadata writes were attempted.
+    /// Inventory items with conditional preservation remain conditional.
+    pub stage_verified: bool,
+    /// Observed metadata losses while preparing that output.
+    pub stage_warnings: Vec<String>,
+}
+
+#[derive(Clone, Debug, Eq, PartialEq, Serialize)]
+pub struct RewriteMetadataPreview {
+    pub metadata_revision: String,
+    /// Binds a CLI confirmation to the same publication, identities and edits.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub review_id: Option<String>,
+    /// Display only. Publication continues to use a validated native path.
+    pub destination: String,
+    #[serde(skip)]
+    pub(super) native_destination: PathBuf,
+    pub publication: Publication,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub archive_comment: Option<RewriteCommentChange>,
+    pub entries: Vec<RewriteEntryMetadata>,
+    pub file_metadata: RewriteFileMetadata,
+}
+
+impl RewriteMetadataPreview {
+    pub fn destination_path(&self) -> &Path {
+        &self.native_destination
+    }
+
+    /// Accept the exact plan only after the writer verifies its private stage.
+    pub fn approve(&self, review_id: &str) -> Result<RewriteReviewDecision, ArchiveError> {
+        if self.file_metadata.stage_verified
+            && self.review_id.as_deref() == Some(review_id)
+            && self.file_metadata.stage_warnings.is_empty()
+        {
+            Ok(RewriteReviewDecision::Approved)
+        } else {
+            Err(ArchiveError::RewriteReviewChanged {
+                stage_warnings: self.file_metadata.stage_warnings.clone(),
+            })
+        }
+    }
+
+    /// Ask before omitting original metadata or publishing over another file.
+    /// An explicit archive-comment edit or a name flag change can save directly.
+    pub fn needs_confirmation(&self) -> bool {
+        self.publication == Publication::ReplaceExisting
+            || self.entries.iter().any(|entry| {
+                !entry.local.removed_extra_fields.is_empty()
+                    || !entry.central.removed_extra_fields.is_empty()
+                    || entry.comment.is_some()
+            })
+            || self
+                .file_metadata
+                .mode
+                .as_ref()
+                .is_some_and(|mode| mode.original != mode.output)
+            || !self.file_metadata.stage_warnings.is_empty()
+            || self
+                .file_metadata
+                .attributes
+                .as_ref()
+                .is_some_and(|attributes| {
+                    attributes
+                        .iter()
+                        .any(|attribute| attribute.action == RewriteAttributeAction::LeaveOnSource)
+                })
+    }
+}
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub enum RewriteReviewDecision {
+    /// The caller allowed publication without a user decision. A safe source
+    /// refresh can stage again and ask the caller to evaluate the new result.
+    Proceed,
+    /// The user approved this particular verified stage.
+    Approved,
+}
+
+/// Receives the exact staged result before publication. Returning an error
+/// cancels the transaction. The provider still verifies the source and target.
+pub type ReviewRewrite<'a> =
+    dyn Fn(&RewriteMetadataPreview) -> Result<RewriteReviewDecision, ArchiveError> + 'a;

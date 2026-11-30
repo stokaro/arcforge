@@ -1,18 +1,26 @@
 //! Choices the user makes in menus, kept in the settings file between
 //! launches: the appearance, whether Favorites show hidden files, which
-//! panes are shown, the list view and, outside macOS, the window size.
+//! panes are shown, the list view, ZIP write limits and, outside macOS, the window size.
 //!
 //! The file is read once at startup, before the first frame. Later changes
 //! are written on a thread of their own, so the UI never waits for the disk.
 
 use std::path::PathBuf;
-use std::sync::mpsc;
+use std::sync::{Arc, mpsc};
+use std::task::{Context as TaskContext, Poll, Waker};
 use std::time::{Duration, Instant};
 
-use arcforge_core::settings::{self, Appearance, ListView, Settings, WindowSize};
+use arcforge_core::archive::{ArchiveError, escape_display};
+use arcforge_core::settings::{self, Appearance, ListView, Settings, WindowSize, ZipWriteProfile};
+use raw_window_handle::{HasDisplayHandle, HasWindowHandle};
 
-use super::ArchiveWorkspace;
+use super::lifecycle::{
+    AlertAction, AlertKind, Dismiss, NativeAlert, NativeAlertAnswer, NativeAlertFuture,
+    present_alert,
+};
+
 use super::jobs::ViewMode;
+use super::{ArchiveWorkspace, PickerRepaint};
 
 /// How long quitting waits for a choice made just before to be written.
 const SAVE_ON_EXIT: Duration = Duration::from_secs(2);
@@ -24,6 +32,7 @@ pub(super) enum Change {
     ShowHiddenFiles(bool),
     Panes { favorites: bool, inspector: bool },
     ListView(ViewMode),
+    ZipWriteProfile(ZipWriteProfile),
     Window(WindowSize),
 }
 
@@ -40,6 +49,7 @@ impl Change {
                 settings.set_inspector_visible(inspector);
             }
             Self::ListView(mode) => settings.set_list_view(list_view(mode)),
+            Self::ZipWriteProfile(profile) => settings.set_zip_write_profile(profile),
             Self::Window(size) => settings.set_window_size(size),
         }
     }
@@ -50,6 +60,7 @@ impl Change {
             Self::ShowHiddenFiles(_) => "hidden files choice",
             Self::Panes { .. } => "pane layout",
             Self::ListView(_) => "list view",
+            Self::ZipWriteProfile(_) => "ZIP write limits",
             Self::Window(_) => "window size",
         }
     }
@@ -129,7 +140,146 @@ pub fn settings_path() -> Option<PathBuf> {
     dirs::config_dir().map(|path| path.join("ArcForge").join("settings.json"))
 }
 
+pub(super) const ZIP_WRITE_LIMITS: &str = "ZIP Write Limits…";
+
+#[derive(Default)]
+pub(super) struct WriteLimitsDialog {
+    alert: Option<(NativeAlertFuture, Waker, ZipWriteProfile)>,
+}
+
+fn profile_name(profile: ZipWriteProfile) -> &'static str {
+    match profile {
+        ZipWriteProfile::Standard => "Standard",
+        ZipWriteProfile::LargeArchives => "Large Archives",
+    }
+}
+
+pub(super) fn write_profile_summary(profile: ZipWriteProfile) -> String {
+    let limit = profile.limits().max_entry_bytes / (1024 * 1024 * 1024);
+    format!("{} · {limit} GiB per entry", profile_name(profile))
+}
+
+pub(super) fn write_limits_alert(
+    current: ZipWriteProfile,
+    appearance: Appearance,
+) -> (NativeAlert, ZipWriteProfile) {
+    fn describe(profile: ZipWriteProfile) -> String {
+        let limits = profile.limits();
+        let gib = 1024 * 1024 * 1024;
+        format!(
+            "{} · {} GiB per entry, {} GiB total, {} GiB read, {} minutes, up to {} entries.",
+            profile_name(profile),
+            limits.max_entry_bytes / gib,
+            limits.max_total_bytes / gib,
+            limits.max_read_bytes / gib,
+            limits.operation_timeout.as_secs() / 60,
+            limits.max_entries,
+        )
+    }
+    let (alternative, action) = match current {
+        ZipWriteProfile::Standard => (
+            ZipWriteProfile::LargeArchives,
+            AlertAction {
+                label: "Use Large Archives",
+                access_key: 'L',
+            },
+        ),
+        ZipWriteProfile::LargeArchives => (
+            ZipWriteProfile::Standard,
+            AlertAction {
+                label: "Use Standard",
+                access_key: 'S',
+            },
+        ),
+    };
+    (
+        NativeAlert {
+            question: "ZIP Write Limits".into(),
+            detail: format!(
+                "Active · {}\n\n{}\n\nApplies to New Archive, Add and Replace, and Save.",
+                describe(current),
+                describe(alternative),
+            ),
+            details: None,
+            actions: vec![action],
+            close_requested: None,
+            loses_data: false,
+            destructive: None,
+            kind: AlertKind::Question,
+            dismiss: Dismiss::Cancel,
+            appearance,
+        },
+        alternative,
+    )
+}
+
+pub(super) fn write_limit_error(error: &ArchiveError) -> String {
+    let message = super::native_path::archive_error(error);
+    match error {
+        ArchiveError::LimitExceeded(reason) if reason.ends_with("would require ZIP64") => {
+            format!("{message}. Choose Automatic under Compression Options… to allow ZIP64.")
+        }
+        ArchiveError::LimitExceeded(_) => {
+            format!("{message}. Review ZIP Write Limits… or reduce the size of the operation.")
+        }
+        _ => message,
+    }
+}
+
 impl ArchiveWorkspace {
+    pub(super) fn set_zip_write_profile(
+        &mut self,
+        profile: ZipWriteProfile,
+        context: &egui::Context,
+    ) {
+        self.zip_write_profile = profile;
+        self.save_setting(Change::ZipWriteProfile(profile), context);
+    }
+
+    pub(super) fn service_write_limits<W: HasWindowHandle + HasDisplayHandle + ?Sized>(
+        &mut self,
+        parent: &W,
+        context: &egui::Context,
+    ) {
+        let Some(dialog) = &mut self.write_limits_dialog else {
+            return;
+        };
+        if dialog.alert.is_none() {
+            let (alert, alternative) = write_limits_alert(self.zip_write_profile, self.appearance);
+            dialog.alert = present_alert(&mut self.native_alerts, alert, parent).map(|future| {
+                (
+                    future,
+                    Waker::from(Arc::new(PickerRepaint(context.clone()))),
+                    alternative,
+                )
+            });
+            if dialog.alert.is_none() {
+                self.write_limits_dialog = None;
+                self.error = Some("Could not show ZIP Write Limits.".into());
+                return;
+            }
+        }
+        let (future, waker, alternative) = dialog.alert.as_mut().expect("alert was presented");
+        if let Poll::Ready(answer) = future.as_mut().poll(&mut TaskContext::from_waker(waker)) {
+            let alternative = *alternative;
+            self.write_limits_dialog = None;
+            match answer {
+                NativeAlertAnswer::Action(0) => {
+                    self.status =
+                        format!("ZIP write limits · {}", write_profile_summary(alternative));
+                    self.set_zip_write_profile(alternative, context);
+                }
+                NativeAlertAnswer::Unavailable(reason) => {
+                    self.error = Some(escape_display(&format!(
+                        "Could not show ZIP Write Limits: {reason}"
+                    )));
+                }
+                _ => {}
+            }
+            context.request_repaint();
+        }
+    }
+
     pub fn hidden_files_shown(&self) -> bool {
         self.show_hidden_files
     }
@@ -151,6 +301,7 @@ impl ArchiveWorkspace {
         match Settings::load(&path) {
             Ok(settings) => {
                 self.appearance = settings.appearance();
+                self.zip_write_profile = settings.zip_write_profile();
                 self.set_hidden_files_shown(settings.show_hidden_files());
                 self.show_sidebar = settings.favorites_visible();
                 self.show_inspector = settings.inspector_visible();

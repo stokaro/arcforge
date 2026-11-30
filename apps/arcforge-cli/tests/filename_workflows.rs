@@ -249,6 +249,22 @@ fn conversion_previews_full_effects_then_saves_a_readable_utf8_copy_with_same_pa
         ],
     ));
     assert_eq!(preview["kind"], "convert_filenames_preview");
+    assert_eq!(
+        preview["data"]["metadata_policy"]["operation"],
+        "convert_filenames"
+    );
+    assert!(
+        preview["data"]["metadata_policy"]["groups"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .any(|group| group["scope"] == "retained_entries"
+                && group["rules"]
+                    .as_array()
+                    .unwrap()
+                    .iter()
+                    .any(|rule| rule["field"] == "comments" && rule["action"] == "preserve"))
+    );
     assert_eq!(preview["data"]["rows"].as_array().unwrap().len(), 2);
     assert_eq!(preview["data"]["rows"][0]["name_after"], "Søren.txt");
     assert_eq!(preview["data"]["rows"][0]["central_flags_before"], 0);
@@ -274,6 +290,10 @@ fn conversion_previews_full_effects_then_saves_a_readable_utf8_copy_with_same_pa
     assert_eq!(converted["data"]["report"]["entries_converted"], 1);
     assert_eq!(converted["data"]["report"]["retained_crc32_verified"], true);
     assert_eq!(converted["data"]["plan"]["rows"], preview["data"]["rows"]);
+    assert_eq!(
+        converted["data"]["plan"]["metadata_policy"],
+        preview["data"]["metadata_policy"]
+    );
     let reopened = success(cli("list", &destination, &["--json"]));
     assert_eq!(
         reopened["data"]["entries"][0]["name"]["display"],
@@ -411,6 +431,27 @@ fn legacy_entry_comments_require_an_independent_explicit_conversion_choice() {
     ));
     assert_eq!(refused["data"]["error"]["kind"], "unsupported");
     assert!(!destination.exists());
+    let preview = success(cli(
+        "convert-filenames",
+        &fixture.source(),
+        &[
+            "--json",
+            "--filename-encoding",
+            "cp850",
+            "--comment-encoding",
+            "cp850",
+            "--output",
+            destination.to_str().unwrap(),
+            "--dry-run",
+        ],
+    ));
+    assert_eq!(preview["kind"], "convert_filenames_preview");
+    assert_eq!(preview["data"]["rows"][0]["comment_before_hex"], "9b");
+    let rewrite = &preview["data"]["rewrite"];
+    assert_eq!(rewrite["publication"], "new_file");
+    assert_eq!(rewrite["entries"][0]["comment"]["output_bytes"], 2);
+    assert!(!destination.exists());
+    assert_eq!(fs::read(fixture.source()).unwrap(), bytes);
     let saved = success(cli(
         "convert-filenames",
         &fixture.source(),
@@ -422,6 +463,8 @@ fn legacy_entry_comments_require_an_independent_explicit_conversion_choice() {
             "cp850",
             "--output",
             destination.to_str().unwrap(),
+            "--expect-rewrite",
+            rewrite["review_id"].as_str().unwrap(),
         ],
     ));
     assert_eq!(saved["data"]["plan"]["rows"][0]["comment_before_hex"], "9b");

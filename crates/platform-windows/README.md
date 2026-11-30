@@ -26,8 +26,12 @@ Other modules deny unsafe code; other workspace crates continue to forbid it.
   built on the stack. Every string is a NUL-terminated UTF-16 buffer and the
   button array is a `Vec`, all owned by the calling function and alive until
   the call returns. The dialog does not keep these pointers afterwards.
-- No callback is registered (`pfCallback` is `None`), so Windows never calls
-  back into Rust.
+- An alert with a dismissal signal registers a task dialog timer callback. The
+  callback borrows the signal until `TaskDialogIndirect` returns and sends
+  Cancel to the dialog HWND passed by that callback on the dialog's own thread.
+  The other dialogs register no callback.
+  [Task dialog timer](https://learn.microsoft.com/en-us/windows/win32/controls/tdn-timer) ·
+  [Task dialog button message](https://learn.microsoft.com/en-us/windows/win32/controls/tdm-click-button)
 - The owner window is the `HWND` value of the app's raw window handle; the
   crate passes it to Windows and never dereferences it. The call blocks in the
   dialog's modal loop, so the app runs it on its own thread, as rfd does.

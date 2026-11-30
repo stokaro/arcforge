@@ -135,10 +135,12 @@ pub fn helper() -> Option<PathBuf> {
     let named = std::env::var_os(HELPER_VARIABLE)
         .map(PathBuf::from)
         .filter(|path| path.is_file());
-    named.or_else(|| {
-        let installed = std::env::current_exe().ok()?.with_file_name(HELPER);
-        installed.is_file().then_some(installed)
-    })
+    named.or_else(installed_helper)
+}
+
+fn installed_helper() -> Option<PathBuf> {
+    let installed = std::env::current_exe().ok()?.with_file_name(HELPER);
+    installed.is_file().then_some(installed)
 }
 
 /// The GDK backend that can attach to `parent`: an X11 window ID means
@@ -165,10 +167,18 @@ fn ask(
     if let Some(backend) = backend(parent) {
         command.env("GDK_BACKEND", backend);
     }
-    let output = command
-        .output()
-        .map_err(|error| format!("could not run the alert helper: {error}"))?;
-    answer(&output, &invocation.responses)
+    let output = match alert.close_requested.as_deref() {
+        Some(close_requested) => {
+            command.arg("--dismiss-on-stdin=eof");
+            super::alert_process::output(&mut command, close_requested)
+        }
+        None => command.output().map(Some),
+    }
+    .map_err(|error| format!("could not run the alert helper: {error}"))?;
+    match output {
+        Some(output) => answer(&output, &invocation.responses),
+        None => Ok(NativeAlertAnswer::Cancel),
+    }
 }
 
 /// Show document alerts with kdialog under Plasma where it can ask them,
@@ -179,12 +189,23 @@ pub fn presenter(parent: impl Fn(AlertParent) -> Option<Parent> + 'static) -> Na
     zenity::warm_up();
     kdialog::warm_up();
     Box::new(move |alert, window| {
-        let helper = helper();
+        let helper = if alert.close_requested.is_some() {
+            installed_helper()
+        } else {
+            helper()
+        };
         // Named on the event loop; kept until the alert is answered, so a
         // Wayland handle stays valid for whichever dialog asks.
         let parent = parent(window);
         answer_on_thread(move || {
             let identifier = parent.as_ref().map(|parent| parent.identifier.as_str());
+            if alert.close_requested.is_some() {
+                return helper
+                    .as_deref()
+                    .ok_or_else(|| "the ArcForge GTK helper is required for this review".to_owned())
+                    .and_then(|helper| ask(helper, &alert, identifier))
+                    .unwrap_or_else(NativeAlertAnswer::Unavailable);
+            }
             match kdialog::ask(&alert, identifier) {
                 Some(Ok(answer)) => return answer,
                 Some(Err(reason)) => eprintln!("arcforge: {reason}; asking with the GTK alert"),
@@ -291,6 +312,7 @@ mod tests {
                 label: "Select Damaged Entries",
                 access_key: 'S',
             }],
+            close_requested: None,
             loses_data: false,
             destructive: None,
             kind: AlertKind::Error,
