@@ -40,6 +40,26 @@ could reach 175%. The comparison at 192 DPI (200%) remains open in [#186](https:
 Static captures record pane placement. The timing and scroll behavior require
 separate interaction evidence.
 
+## Compact Favorites after the fix
+
+| Scene | Platform and capture area | Image |
+| --- | --- | --- |
+| 62 Narrow Favorites at 2× UI zoom | macOS 26.7.2 ARM64, AppKit window, 900 × 884 | [PNG](macos-26-aarch64-apple-darwin/05-zoomed-favorites.png) |
+| 63 Restored panes after the native commands | macOS 26.7.2 ARM64, AppKit window, 1280 × 884 | [PNG](macos-26-aarch64-apple-darwin/06-restored-panes.png) |
+
+These two unmodified captures are from the `6d649f86bf0786e0ae0b228fdfc4cb43a22da027`
+[macOS 26 artifact](https://github.com/stokaro/arcforge/actions/runs/46533680193/artifacts/15433237538).
+They use the same synthetic demo, light appearance and a 1× desktop.
+The 900-point window at 2× UI zoom gives the archive 280 UI points. Favorites
+retains a single heading and disclosure arrows, and shortens long names with
+an ellipsis. At 1280 points and 1× UI zoom, regular icons and counts return.
+The text preview remains verified in both frames.
+
+The hosted trace reports AppKit Reduce Motion enabled and records immediate
+pane transitions through the installed controls. A local macOS 27.2.1
+Retina run at the same commit, with Reduce Motion off, recorded 65 samples
+and restored both panel widths. See the [scene protocol](../../docs/native-captures.md).
+
 ## Reproduce
 
 On the recorded source commit, `cargo xtask gui-capture --target
