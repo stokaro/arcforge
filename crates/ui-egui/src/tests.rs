@@ -3976,15 +3976,43 @@ fn zoomed_favorites_fits_single_line_heading_and_names() {
                 },
             },
         ],
-        favorites_content_width: 250.0,
+        favorites_content_width: 550.0,
         ..Default::default()
     };
     workspace.set_native_toolbar_attached(true);
-    let size = egui::vec2(450.0, 400.0);
-    for frame_index in 0..2 {
-        native_workspace_frame(&context, &mut workspace, size, frame_index, vec![]);
-    }
-    let output = native_workspace_frame(&context, &mut workspace, size, 2, vec![]);
+    let wide = egui::vec2(1280.0, 400.0);
+    native_workspace_frame(&context, &mut workspace, wide, 0, vec![]);
+    let normal = native_workspace_frame(&context, &mut workspace, wide, 1, vec![]);
+    let (home, clip) = painted_text_rect(&normal, "Home").expect("the wide Favorites row");
+    native_workspace_frame(
+        &context,
+        &mut workspace,
+        wide,
+        2,
+        vec![
+            egui::Event::PointerMoved(egui::pos2(clip.center().x, home.center().y)),
+            egui::Event::MouseWheel {
+                unit: egui::MouseWheelUnit::Point,
+                delta: egui::vec2(-180.0, 0.0),
+                phase: egui::TouchPhase::Move,
+                source: egui::MouseWheelSource::Trackpad,
+                modifiers: egui::Modifiers::NONE,
+            },
+        ],
+    );
+    let scrolled = native_workspace_frame(&context, &mut workspace, wide, 3, vec![]);
+    let (shifted, _) = painted_text_rect(&scrolled, "Home").expect("the scrolled Favorites row");
+    assert!(
+        shifted.left() < home.left() - 10.0,
+        "wide Favorites must scroll"
+    );
+    let output = native_workspace_frame(
+        &context,
+        &mut workspace,
+        egui::vec2(450.0, 400.0),
+        4,
+        vec![],
+    );
     let (heading, clip) = painted_text_rect(&output, "Favorites").expect("the Favorites heading");
     assert!(clip.contains_rect(heading));
     for (name, should_elide) in [("Home", false), ("Documents and downloads", true)] {

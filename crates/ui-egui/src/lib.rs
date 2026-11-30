@@ -4311,7 +4311,13 @@ impl ArchiveWorkspace {
                 let mut open = None;
                 let mut refresh = None;
                 ui.spacing_mut().item_spacing.y = 0.0;
-                egui::ScrollArea::new([!prioritize_names, true])
+                let scroll = if prioritize_names {
+                    // Start compact rows at their leading edge on the first frame.
+                    egui::ScrollArea::vertical().horizontal_scroll_offset(0.0)
+                } else {
+                    egui::ScrollArea::both()
+                };
+                scroll
                     .id_salt("filesystem_favorites")
                     .auto_shrink([false, false])
                     .show_rows(
