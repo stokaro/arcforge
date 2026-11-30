@@ -40,6 +40,7 @@ pub enum Scene {
     Text,
     CompactToolbar,
     ZoomedWorkspace,
+    PaneMotion,
     EntryMenu,
     /// Scene 11's menu with its Open With submenu opened by the keyboard.
     /// Only Linux draws it; macOS and Windows show their own cascading menu.
@@ -122,6 +123,8 @@ impl Scene {
         Self::CompactToolbar,
         #[cfg(target_os = "macos")]
         Self::ZoomedWorkspace,
+        #[cfg(target_os = "macos")]
+        Self::PaneMotion,
         Self::EntryMenu,
         #[cfg(not(any(target_os = "macos", windows)))]
         Self::OpenWithSubmenu,
@@ -194,6 +197,7 @@ impl Scene {
             Self::Text => "01-text-preview",
             Self::CompactToolbar => "61-compact-toolbar",
             Self::ZoomedWorkspace => "62-zoomed-workspace",
+            Self::PaneMotion => "63-pane-motion",
             Self::EntryMenu => "11-entry-context-menu",
             #[cfg(not(any(target_os = "macos", windows)))]
             Self::OpenWithSubmenu => "44-open-with-submenu",
@@ -264,6 +268,7 @@ impl Scene {
             Self::Text
             | Self::CompactToolbar
             | Self::ZoomedWorkspace
+            | Self::PaneMotion
             | Self::EntryMenu
             | Self::RenameEditor => ORIGINAL_ENTRY,
             Self::StagedRename | Self::OpenFile => RENAMED_ENTRY,
@@ -690,6 +695,10 @@ pub struct ReadyPreview {
 }
 
 impl ArchiveWorkspace {
+    pub fn capture_pane_fractions(&self) -> Option<[f32; 2]> {
+        self.capture_pane_fractions
+    }
+
     /// Widths of the rendered Favorites, archive, and inspector in egui points.
     pub fn capture_pane_widths(&self) -> [f32; 3] {
         self.capture_pane_widths
@@ -1315,6 +1324,7 @@ impl ArchiveWorkspace {
             Scene::Text
             | Scene::CompactToolbar
             | Scene::ZoomedWorkspace
+            | Scene::PaneMotion
             | Scene::EntryMenu
             | Scene::OpenFile
                 if preview.text_rows.is_some() && !self.preview_hex =>
@@ -1324,6 +1334,7 @@ impl ArchiveWorkspace {
             Scene::Text
             | Scene::CompactToolbar
             | Scene::ZoomedWorkspace
+            | Scene::PaneMotion
             | Scene::EntryMenu
             | Scene::OpenFile => {
                 return Err("text capture did not produce a text preview".into());

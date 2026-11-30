@@ -9,6 +9,8 @@
 #[allow(unsafe_code)]
 mod macos;
 
+#[cfg(all(target_os = "macos", feature = "native-capture"))]
+pub use macos::PaneCaptureInput;
 #[cfg(target_os = "macos")]
 pub use macos::{NativeShell, file_type_icon, reduce_motion, review_inputs};
 

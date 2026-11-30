@@ -20,6 +20,9 @@ use serde_json::{Value, json};
 
 use super::platform::{AlertSheetInfo, FilePanelInfo};
 
+#[cfg(target_os = "macos")]
+mod pane_motion;
+
 const DEADLINE: Duration = Duration::from_secs(180);
 const ACK_DEADLINE: Duration = Duration::from_secs(45);
 const MAX_PIXELS: usize = 16 * 1024 * 1024;
@@ -168,6 +171,8 @@ pub(crate) struct Session {
     wide_toolbar_size: Option<egui::Vec2>,
     #[cfg(target_os = "macos")]
     restore_wide_toolbar: bool,
+    #[cfg(target_os = "macos")]
+    pane_motion: pane_motion::Probe,
 }
 
 impl Session {
@@ -232,6 +237,8 @@ impl Session {
             wide_toolbar_size: None,
             #[cfg(target_os = "macos")]
             restore_wide_toolbar: false,
+            #[cfg(target_os = "macos")]
+            pane_motion: pane_motion::Probe::default(),
         })
     }
 
@@ -287,7 +294,7 @@ impl Session {
     fn toolbar_capture_width_is_ready(&mut self, scene: Scene, context: &egui::Context) -> bool {
         if matches!(
             scene,
-            Scene::Text | Scene::CompactToolbar | Scene::ZoomedWorkspace
+            Scene::Text | Scene::CompactToolbar | Scene::ZoomedWorkspace | Scene::PaneMotion
         ) && !context.input(|input| input.viewport().focused == Some(true))
         {
             return false;
@@ -300,12 +307,12 @@ impl Session {
         };
         if matches!(
             scene,
-            Scene::CompactToolbar | Scene::ZoomedWorkspace | Scene::EntryMenu
+            Scene::CompactToolbar | Scene::ZoomedWorkspace | Scene::PaneMotion | Scene::EntryMenu
         ) && zoom != expected_zoom
         {
             return false;
         }
-        if scene == Scene::EntryMenu && self.restore_wide_toolbar {
+        if scene == Scene::PaneMotion && self.restore_wide_toolbar {
             // The resize command uses egui's current zoom. Restore 1x before
             // sending the original logical width back to the windowing layer.
             if let Some(size) = self.wide_toolbar_size {
@@ -317,7 +324,7 @@ impl Session {
             Scene::CompactToolbar | Scene::ZoomedWorkspace => {
                 Some(crate::window_size::MIN_INNER_SIZE[0])
             }
-            Scene::EntryMenu => self.wide_toolbar_size.map(|size| size.x),
+            Scene::PaneMotion | Scene::EntryMenu => self.wide_toolbar_size.map(|size| size.x),
             _ => None,
         };
         expected.is_none_or(|width| {
@@ -452,6 +459,24 @@ impl Session {
         if !self.toolbar_capture_width_is_ready(scene, context) {
             context.request_repaint_after(Duration::from_millis(25));
             return;
+        }
+        #[cfg(target_os = "macos")]
+        if scene == Scene::PaneMotion {
+            let Some(fractions) = workspace.capture_pane_fractions() else {
+                context.request_repaint();
+                return;
+            };
+            match self
+                .pane_motion
+                .observe(fractions, workspace.capture_pane_widths(), context)
+            {
+                Ok(true) => {}
+                Ok(false) => return,
+                Err(error) => {
+                    self.finish(Err(error), context);
+                    return;
+                }
+            }
         }
         if !workspace.capture_panes_settled() {
             context.request_repaint_after(Duration::from_millis(25));
@@ -795,6 +820,10 @@ impl Session {
             Phase::Painted(previous) if previous == &ready => {
                 let mut metadata = scene_metadata(scene, &ready, context, native_window_id);
                 metadata["pane_widths_points"] = json!(workspace.capture_pane_widths());
+                #[cfg(target_os = "macos")]
+                if scene == Scene::PaneMotion {
+                    metadata["pane_motion"] = self.pane_motion.report();
+                }
                 // Client captures exclude the title bar; record the title it shows.
                 #[cfg(not(target_os = "macos"))]
                 {
@@ -895,11 +924,16 @@ impl Session {
         }
     }
 
-    pub(crate) fn service_native_shortcut(
+    pub(crate) fn service_native_capture_input(
         &mut self,
         shell: &super::platform::NativeShell,
         context: &egui::Context,
     ) {
+        #[cfg(target_os = "macos")]
+        if let Err(error) = self.pane_motion.dispatch(shell) {
+            self.finish(Err(error), context);
+            return;
+        }
         if let Some(redo) = self.native_history_shortcut.take()
             && let Err(error) = shell.capture_history_menu_action(redo)
         {

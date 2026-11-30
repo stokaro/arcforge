@@ -467,6 +467,17 @@ impl NativeShell {
         }
     }
 
+    #[cfg(all(feature = "native-capture", target_os = "macos"))]
+    pub(crate) fn capture_pane_input(
+        &self,
+        input: arcforge_platform_macos::PaneCaptureInput,
+    ) -> Result<(), String> {
+        self.inner
+            .as_ref()
+            .ok_or("native shell is unavailable")?
+            .capture_pane_input(input)
+    }
+
     #[cfg(feature = "native-capture")]
     pub(crate) fn active_alert_sheet(&self) -> Option<AlertSheetInfo> {
         #[cfg(target_os = "macos")]
