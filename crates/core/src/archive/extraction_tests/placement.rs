@@ -85,6 +85,28 @@ fn assert_no_temporary_files(directory: &Path) {
     }
 }
 
+fn staged_replacement(parent: &Path) -> PathBuf {
+    let stage = fs::read_dir(parent)
+        .unwrap()
+        .map(|entry| entry.unwrap())
+        .find(|entry| {
+            entry
+                .file_name()
+                .to_string_lossy()
+                .starts_with(".arcforge-extract-")
+        })
+        .expect("one replacement stage");
+    #[cfg(unix)]
+    {
+        assert!(stage.file_type().unwrap().is_dir());
+        stage.path().join(ReplacementStage::PAYLOAD)
+    }
+    #[cfg(not(unix))]
+    {
+        stage.path()
+    }
+}
+
 fn keep_both(name: &str, number: u32) -> String {
     keep_both_name(name, number, false)
 }
@@ -688,18 +710,7 @@ fn storage_full_during_replacement_keeps_the_old_file_and_removes_the_partial_co
         Some(&|stage| {
             if let Err(error) = storage_full_on_second_write(stage) {
                 assert_eq!(fs::read(&failed).unwrap(), b"old second file");
-                let partials: Vec<_> = fs::read_dir(failed.parent().unwrap())
-                    .unwrap()
-                    .map(|entry| entry.unwrap())
-                    .filter(|entry| {
-                        entry
-                            .file_name()
-                            .to_string_lossy()
-                            .starts_with(".arcforge-extract-")
-                    })
-                    .collect();
-                assert_eq!(partials.len(), 1);
-                let partial = fs::read(partials[0].path()).unwrap();
+                let partial = fs::read(staged_replacement(failed.parent().unwrap())).unwrap();
                 assert!(!partial.is_empty() && partial.len() < data.len());
                 assert_eq!(partial, data[..partial.len()]);
                 partial_bytes.set(partial.len() as u64);
@@ -738,6 +749,45 @@ fn storage_full_during_replacement_keeps_the_old_file_and_removes_the_partial_co
 
 #[cfg(unix)]
 #[test]
+fn replacement_keeps_staged_data_inside_a_private_directory() {
+    use std::os::unix::fs::PermissionsExt;
+
+    let fixture = Fixture::new(&[Entry::file("target", b"verified replacement")]);
+    let destination = fixture.existing("target", b"old destination");
+    let inspected = std::cell::Cell::new(false);
+    let report = extract_impl(
+        &fixture.snapshot(),
+        &ExtractionSelection::All,
+        &fixture.output(),
+        &options(ConflictChoice::Replace, ConflictChoice::Merge),
+        &ExtractionLimits::default(),
+        &CancellationToken::new(),
+        &mut |_| {},
+        Some(&|stage| {
+            if let TestStage::BeforeReplace(_) = stage {
+                let temporary = fs::read_dir(fixture.output())?
+                    .map(|entry| entry.unwrap())
+                    .find(|entry| entry.path() != destination)
+                    .unwrap();
+                assert!(temporary.file_type()?.is_dir());
+                assert_eq!(temporary.metadata()?.permissions().mode() & 0o077, 0);
+                let staged = fs::read_dir(temporary.path())?.next().unwrap()?.path();
+                assert_eq!(fs::read(staged)?, b"verified replacement");
+                assert_eq!(fs::read(&destination)?, b"old destination");
+                inspected.set(true);
+            }
+            Ok(())
+        }),
+    )
+    .unwrap();
+    assert!(inspected.get());
+    assert_eq!(completed(report).files_written, 1);
+    assert_eq!(fs::read(destination).unwrap(), b"verified replacement");
+    assert_no_temporary_files(&fixture.output());
+}
+
+#[cfg(unix)]
+#[test]
 fn replacement_refuses_a_swapped_temporary_file() {
     let fixture = Fixture::new(&[Entry::file("target", b"verified replacement")]);
     let destination = fixture.existing("target", b"old destination");
@@ -752,16 +802,7 @@ fn replacement_refuses_a_swapped_temporary_file() {
         &mut |_| {},
         Some(&|stage| {
             if let TestStage::BeforeReplace(_) = stage {
-                let staged = fs::read_dir(fixture.output())?
-                    .map(|entry| entry.unwrap())
-                    .find(|entry| {
-                        entry
-                            .file_name()
-                            .to_string_lossy()
-                            .starts_with(".arcforge-extract-")
-                    })
-                    .unwrap()
-                    .path();
+                let staged = staged_replacement(&fixture.output());
                 fs::rename(&staged, &moved_stage)?;
                 fs::write(staged, b"unrelated file")?;
             }
@@ -774,6 +815,147 @@ fn replacement_refuses_a_swapped_temporary_file() {
     assert!(report.replaced.is_empty());
     assert_eq!(fs::read(destination).unwrap(), b"old destination");
     assert_eq!(fs::read(moved_stage).unwrap(), b"verified replacement");
+}
+
+#[cfg(unix)]
+#[test]
+fn replacement_refuses_a_replaced_stage_directory_and_preserves_unrelated_data() {
+    let fixture = Fixture::new(&[Entry::file("target", b"verified replacement")]);
+    let destination = fixture.existing("target", b"old destination");
+    let moved = fixture.0.join("moved-stage");
+    let replacement = std::cell::RefCell::new(None);
+    let report = extract_impl(
+        &fixture.snapshot(),
+        &ExtractionSelection::All,
+        &fixture.output(),
+        &options(ConflictChoice::Replace, ConflictChoice::Merge),
+        &ExtractionLimits::default(),
+        &CancellationToken::new(),
+        &mut |_| {},
+        Some(&|stage| {
+            if let TestStage::BeforeReplace(_) = stage {
+                let staged = staged_replacement(&fixture.output());
+                let folder = staged.parent().unwrap();
+                fs::rename(folder, &moved)?;
+                fs::create_dir(folder)?;
+                fs::write(&staged, b"unrelated file")?;
+                replacement.replace(Some(staged));
+            }
+            Ok(())
+        }),
+    )
+    .unwrap();
+    assert_eq!(report.error, Some(ArchiveError::DestinationChanged));
+    assert!(report.replaced.is_empty());
+    assert_eq!(fs::read(destination).unwrap(), b"old destination");
+    assert_eq!(
+        fs::read(replacement.into_inner().unwrap()).unwrap(),
+        b"unrelated file"
+    );
+}
+
+#[cfg(windows)]
+#[test]
+fn replacement_keeps_its_source_handle_locked_and_publishes_that_file() {
+    let fixture = Fixture::new(&[Entry::file("target", b"verified replacement")]);
+    let destination = fixture.existing("target", b"old destination");
+    let displaced = fixture.0.join("displaced");
+    let inspected = std::cell::Cell::new(false);
+    let report = extract_impl(
+        &fixture.snapshot(),
+        &ExtractionSelection::All,
+        &fixture.output(),
+        &options(ConflictChoice::Replace, ConflictChoice::Merge),
+        &ExtractionLimits::default(),
+        &CancellationToken::new(),
+        &mut |_| {},
+        Some(&|stage| {
+            if let TestStage::BeforeReplace(_) = stage {
+                let staged = staged_replacement(&fixture.output());
+                assert!(fs::rename(&staged, &displaced).is_err());
+                assert_eq!(fs::read(&staged)?, b"verified replacement");
+                assert_eq!(fs::read(&destination)?, b"old destination");
+                inspected.set(true);
+            }
+            Ok(())
+        }),
+    )
+    .unwrap();
+    assert!(inspected.get());
+    assert_eq!(completed(report).files_written, 1);
+    assert_eq!(fs::read(destination).unwrap(), b"verified replacement");
+    assert!(!displaced.exists());
+    assert_no_temporary_files(&fixture.output());
+}
+
+#[cfg(windows)]
+#[test]
+fn replacement_keeps_the_download_mark_on_the_published_file() {
+    let fixture = Fixture::new(&[Entry::file("target", b"replacement")]);
+    let destination = fixture.existing("target", b"old destination");
+    if !marks::set(&fixture.archive()) {
+        eprintln!("skipped: temporary file system cannot store a download mark");
+        return;
+    }
+    let report = completed(
+        fixture
+            .extract_with(&options(ConflictChoice::Replace, ConflictChoice::Merge))
+            .unwrap(),
+    );
+    assert_eq!(report.download_mark, DownloadMarkOutcome::Kept);
+    assert_eq!(marks::get(&destination).as_deref(), Some(marks::VALUE));
+    assert_eq!(fs::read(destination).unwrap(), b"replacement");
+    assert_no_temporary_files(&fixture.output());
+}
+
+#[cfg(target_os = "macos")]
+#[test]
+fn replacement_private_directory_does_not_keep_inherited_acl_grants() {
+    use std::process::Command;
+
+    let fixture = Fixture::new(&[Entry::file("target", b"replacement")]);
+    let destination = fixture.existing("target", b"old destination");
+    let granted = Command::new("/bin/chmod")
+        .args([
+            "+a",
+            "everyone allow list,search,add_file,delete_child,file_inherit,directory_inherit",
+        ])
+        .arg(fixture.output())
+        .output()
+        .unwrap();
+    assert!(
+        granted.status.success(),
+        "{}",
+        String::from_utf8_lossy(&granted.stderr)
+    );
+    let inspected = std::cell::Cell::new(false);
+    let report = extract_impl(
+        &fixture.snapshot(),
+        &ExtractionSelection::All,
+        &fixture.output(),
+        &options(ConflictChoice::Replace, ConflictChoice::Merge),
+        &ExtractionLimits::default(),
+        &CancellationToken::new(),
+        &mut |_| {},
+        Some(&|stage| {
+            if let TestStage::BeforeReplace(_) = stage {
+                let staged = staged_replacement(&fixture.output());
+                let listing = Command::new("/bin/ls")
+                    .arg("-lde")
+                    .arg(staged.parent().unwrap())
+                    .output()?;
+                assert!(listing.status.success());
+                assert_eq!(String::from_utf8_lossy(&listing.stdout).lines().count(), 1);
+                inspected.set(true);
+            }
+            Ok(())
+        }),
+    )
+    .unwrap();
+    assert!(inspected.get());
+    assert_eq!(completed(report).files_written, 1);
+    assert_eq!(fs::read(destination).unwrap(), b"replacement");
+    assert_no_temporary_files(&fixture.output());
 }
 
 #[test]

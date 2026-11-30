@@ -1596,7 +1596,7 @@ fn extract_impl(
                     FileTarget::Write { file, name, how } => (file, name, how),
                 };
             let on_disk = match &how {
-                WriteKind::Replace { temp, .. } => join(&parent_actual, temp),
+                WriteKind::Replace { stage, .. } => join(&parent_actual, &stage.relative_path()),
                 _ => join(&parent_actual, &written),
             };
             let output_path = join(&parent_actual, &written);
@@ -1634,7 +1634,11 @@ fn extract_impl(
                 Ok(verified)
             })();
             match how {
-                WriteKind::Replace { temp, choice, time } => {
+                WriteKind::Replace {
+                    stage,
+                    choice,
+                    time,
+                } => {
                     let replaced = copied.and_then(|verified| {
                         #[cfg(test)]
                         if let Some(hook) = hook {
@@ -1642,7 +1646,7 @@ fn extract_impl(
                         }
                         let finished = finish_replace(
                             &directory,
-                            (&temp, &file),
+                            (&stage, &file),
                             name,
                             &entry.path,
                             choice,
@@ -1653,6 +1657,14 @@ fn extract_impl(
                     });
                     let skipped = match replaced {
                         Ok((verified, ReplacementOutcome::Published)) => {
+                            finish_replacement_stage(
+                                &stage,
+                                &directory,
+                                &file,
+                                false,
+                                &on_disk,
+                                &mut report,
+                            );
                             crc32_verified &= verified;
                             report.replaced.push(ReplacedOutput {
                                 entry_id: entry.entry_id,
@@ -1662,6 +1674,14 @@ fn extract_impl(
                         }
                         Ok((_, ReplacementOutcome::Skipped(reason))) => Some(reason),
                         Ok((_, ReplacementOutcome::ChangedAfterRename)) => {
+                            finish_replacement_stage(
+                                &stage,
+                                &directory,
+                                &file,
+                                false,
+                                &on_disk,
+                                &mut report,
+                            );
                             report.incomplete = None;
                             report.warnings.push(format!(
                                 "Could not confirm the verified replacement at {output_path:?} after renaming it."
@@ -1669,24 +1689,28 @@ fn extract_impl(
                             return Err(ArchiveError::DestinationChanged);
                         }
                         Err(error) => {
-                            if let Err(warning) = remove_temporary(&directory, &temp, &file) {
-                                report.warnings.push(format!(
-                                    "The partial copy {} could not be removed: {warning}",
-                                    join(&parent_actual, &temp)
-                                ));
-                            }
+                            finish_replacement_stage(
+                                &stage,
+                                &directory,
+                                &file,
+                                true,
+                                &on_disk,
+                                &mut report,
+                            );
                             return Err(error);
                         }
                     };
                     if let Some(reason) = skipped {
                         // The existing file changed during the copy and is
                         // now as new as the archive's: keep it.
-                        if let Err(warning) = remove_temporary(&directory, &temp, &file) {
-                            report.warnings.push(format!(
-                                "The unused copy {} could not be removed: {warning}",
-                                join(&parent_actual, &temp)
-                            ));
-                        }
+                        finish_replacement_stage(
+                            &stage,
+                            &directory,
+                            &file,
+                            true,
+                            &on_disk,
+                            &mut report,
+                        );
                         report.skipped.push(SkippedOutput {
                             entry_id: Some(entry.entry_id),
                             path: join(&parent_actual, name),
@@ -1848,9 +1872,9 @@ enum FileTarget {
 enum WriteKind {
     New,
     KeepBoth,
-    /// Written to `temp` in the same folder, then renamed over the name.
+    /// Written to a stage on the same filesystem, then renamed over the name.
     Replace {
-        temp: String,
+        stage: ReplacementStage,
         /// The choice and archive time that chose Replace, decided again
         /// just before the rename.
         choice: ConflictChoice,
@@ -2059,11 +2083,15 @@ impl<'a> Placer<'a> {
             return match decision {
                 Decision::Skip(reason) => Ok(FileTarget::Skip(reason)),
                 Decision::Replace => {
-                    let (temp, file) = create_temporary(directory)?;
+                    let (stage, file) = ReplacementStage::new(directory)?;
                     Ok(FileTarget::Write {
                         file,
                         name: name.to_owned(),
-                        how: WriteKind::Replace { temp, choice, time },
+                        how: WriteKind::Replace {
+                            stage,
+                            choice,
+                            time,
+                        },
                     })
                 }
                 Decision::KeepBoth => {
@@ -2155,26 +2183,13 @@ fn create_pinned_directory(parent: &Dir, name: &str) -> io::Result<CreatedDirect
     // Acquire the directory handle before anyone can reach it at its final
     // name. Nothing already at that name can be overwritten by this rename.
     const OUTPUT: &str = "output";
-    let leaf = random_stage_name(".arcforge-folder-", "")?;
-    parent
-        .create_dir_with(&leaf, &private_directory_builder())
-        .map_err(|error| {
-            io::Error::other(format!(
-                "could not create a private extraction folder: {error}"
-            ))
-        })?;
-    let scratch = parent.open_dir_nofollow(&leaf)?;
-    let stamp = scratch.dir_metadata()?;
-    if stamp.uid() != rustix::process::geteuid().as_raw() || stamp.mode() & 0o777 != 0o700 {
-        return Err(io::Error::other(
-            "the extraction staging folder is no longer private",
-        ));
-    }
+    let stage = PrivateStage::new(parent, ".arcforge-folder-")?;
+    let scratch = &stage.directory;
 
     let result = (|| {
         scratch.create_dir_with(OUTPUT, &private_directory_builder())?;
         let pinned = scratch.open_dir_nofollow(OUTPUT)?;
-        if let Err(error) = renameat_with(&scratch, OUTPUT, parent, name, RenameFlags::NOREPLACE) {
+        if let Err(error) = renameat_with(scratch, OUTPUT, parent, name, RenameFlags::NOREPLACE) {
             let same = scratch.open_dir_nofollow(OUTPUT).and_then(|named| {
                 let actual = named.dir_metadata()?;
                 let expected = pinned.dir_metadata()?;
@@ -2187,34 +2202,248 @@ fn create_pinned_directory(parent: &Dir, name: &str) -> io::Result<CreatedDirect
         }
         Ok::<_, io::Error>(pinned)
     })();
-    let clean = parent.open_dir_nofollow(&leaf).and_then(|named| {
-        let named = named.dir_metadata()?;
-        if named.dev() != stamp.dev() || named.ino() != stamp.ino() {
-            return Err(io::Error::other("another folder now has its name"));
-        }
-        parent.remove_dir(&leaf)
-    });
+    let clean = stage.remove(parent);
     Ok(CreatedDirectory {
         pinned: Some(result?),
         cleanup_warning: clean.err().map(|error| {
-            format!("Could not remove the extraction staging folder {leaf:?}: {error}")
+            format!(
+                "Could not remove the extraction staging folder {:?}: {error}",
+                stage.leaf
+            )
         }),
     })
 }
 
-/// A new, exclusively created temporary file in `directory`.
-fn create_temporary(directory: &Dir) -> Result<(String, File), ArchiveError> {
-    for _ in 0..100 {
-        let name = random_stage_name(".arcforge-extract-", ".part")?;
-        match create_file(directory, &name) {
-            Ok(file) => return Ok((name, file)),
-            Err(error) if error.kind() == io::ErrorKind::AlreadyExists => continue,
+#[cfg(unix)]
+struct PrivateStage {
+    leaf: String,
+    directory: Dir,
+}
+
+#[cfg(unix)]
+impl PrivateStage {
+    fn new(parent: &Dir, prefix: &str) -> io::Result<Self> {
+        let leaf = random_stage_name(prefix, "")?;
+        parent
+            .create_dir_with(&leaf, &private_directory_builder())
+            .map_err(|error| {
+                // A collision with an internal name is not a collision with the
+                // requested extraction output.
+                io::Error::other(format!(
+                    "could not create a private extraction stage: {error}"
+                ))
+            })?;
+        let directory = open_private_stage(parent, &leaf)?;
+        let stage = Self { leaf, directory };
+        stage.verify(parent)?;
+        if let Err(error) = stage.prepare(parent) {
+            let _ = stage.remove(parent);
+            return Err(error);
+        }
+        Ok(stage)
+    }
+
+    fn prepare(&self, parent: &Dir) -> io::Result<()> {
+        use cap_std::fs::MetadataExt;
+        #[cfg(target_os = "macos")]
+        arcforge_platform_fs::clear_directory_acl(&self.directory)?;
+        // The private wrapper is internal. Give its owner search and write
+        // access even when the caller's umask masks those bits. The actual
+        // output still uses the ordinary creation mode and umask.
+        if self.directory.dir_metadata()?.mode() & 0o300 != 0o300 {
+            set_stage_mode(parent, &self.leaf, &self.directory)?;
+        }
+        self.verify(parent)
+    }
+
+    fn verify(&self, parent: &Dir) -> io::Result<()> {
+        use cap_std::fs::MetadataExt;
+        let open = self.directory.dir_metadata()?;
+        let named = parent.symlink_metadata(&self.leaf)?;
+        if !named.is_dir() || named.dev() != open.dev() || named.ino() != open.ino() {
+            return Err(io::Error::other("another folder now has the staging name"));
+        }
+        if open.uid() != rustix::process::geteuid().as_raw() || open.mode() & 0o077 != 0 {
+            return Err(io::Error::other(
+                "the extraction staging folder is no longer private",
+            ));
+        }
+        Ok(())
+    }
+
+    fn remove(&self, parent: &Dir) -> io::Result<()> {
+        self.verify(parent)?;
+        parent.remove_dir(&self.leaf)
+    }
+}
+
+#[cfg(unix)]
+fn open_private_stage(parent: &Dir, leaf: &str) -> io::Result<Dir> {
+    let opened = parent.open_dir_nofollow(leaf);
+    #[cfg(target_os = "macos")]
+    if opened
+        .as_ref()
+        .is_err_and(|error| error.kind() == io::ErrorKind::PermissionDenied)
+    {
+        use rustix::fs::{Mode, OFlags, openat};
+        // Darwin's sys/fcntl.h defines O_SEARCH as O_EXEC | O_DIRECTORY.
+        // An inherited umask can remove read permission while allowing an
+        // owner to create and rename files. Search needs no directory listing.
+        const O_EXEC: OFlags = OFlags::from_bits_retain(0x4000_0000);
+        let flags = O_EXEC | OFlags::DIRECTORY | OFlags::NOFOLLOW | OFlags::CLOEXEC;
+        let fd = openat(parent, leaf, flags, Mode::empty())?;
+        return Ok(Dir::from_std_file(fd.into()));
+    }
+    opened
+}
+
+#[cfg(unix)]
+fn set_stage_mode(_parent: &Dir, _leaf: &str, directory: &Dir) -> io::Result<()> {
+    use rustix::fs::{Mode, fchmod};
+    #[cfg(target_os = "linux")]
+    {
+        use rustix::fs::{AtFlags, OFlags, chmodat, fstat, openat};
+        // cap-std pins directories with O_PATH on Linux. Use a readable
+        // handle to the same inode where the filesystem permits it.
+        let flags = OFlags::RDONLY | OFlags::DIRECTORY | OFlags::NOFOLLOW | OFlags::CLOEXEC;
+        match openat(_parent, _leaf, flags, Mode::empty()) {
+            Ok(readable) => {
+                let open = fstat(directory)?;
+                let named = fstat(&readable)?;
+                if open.st_dev != named.st_dev || open.st_ino != named.st_ino {
+                    return Err(io::Error::other(
+                        "another directory now has the staging name",
+                    ));
+                }
+                return Ok(fchmod(&readable, Mode::RWXU)?);
+            }
+            Err(rustix::io::Errno::ACCESS) => {
+                use std::os::fd::{AsFd, AsRawFd};
+                // Follow only the kernel's procfs link to our live O_PATH
+                // descriptor. This works without fchmodat2 on older kernels.
+                let proc_fd = rustix_linux_procfs::proc_self_fd()?;
+                let entry = directory.as_fd().as_raw_fd().to_string();
+                return Ok(chmodat(
+                    proc_fd,
+                    entry.as_str(),
+                    Mode::RWXU,
+                    AtFlags::empty(),
+                )?);
+            }
             Err(error) => return Err(error.into()),
         }
     }
-    Err(ArchiveError::Io(
-        "no free temporary name for a replacement".into(),
-    ))
+    #[cfg(not(target_os = "linux"))]
+    Ok(fchmod(directory, Mode::RWXU)?)
+}
+
+struct ReplacementStage {
+    #[cfg(unix)]
+    scratch: PrivateStage,
+    #[cfg(not(unix))]
+    leaf: String,
+}
+
+impl ReplacementStage {
+    #[cfg(unix)]
+    const PAYLOAD: &str = "payload.part";
+
+    fn new(parent: &Dir) -> Result<(Self, File), ArchiveError> {
+        #[cfg(unix)]
+        {
+            let scratch = PrivateStage::new(parent, ".arcforge-extract-")?;
+            match create_file(&scratch.directory, Self::PAYLOAD) {
+                Ok(file) => Ok((Self { scratch }, file)),
+                Err(error) => {
+                    let _ = scratch.remove(parent);
+                    Err(error.into())
+                }
+            }
+        }
+        #[cfg(not(unix))]
+        {
+            for _ in 0..100 {
+                let leaf = random_stage_name(".arcforge-extract-", ".part")?;
+                let mut options = OpenOptions::new();
+                options
+                    .write(true)
+                    .create_new(true)
+                    .follow(FollowSymlinks::No);
+                #[cfg(windows)]
+                {
+                    use cap_std::fs::OpenOptionsExt;
+                    options
+                        .access_mode(arcforge_platform_fs::REPLACEMENT_ACCESS)
+                        .share_mode(arcforge_platform_fs::REPLACEMENT_SHARING);
+                }
+                match parent.open_with(&leaf, &options) {
+                    Ok(file) => return Ok((Self { leaf }, file)),
+                    Err(error) if error.kind() == io::ErrorKind::AlreadyExists => continue,
+                    Err(error) => return Err(error.into()),
+                }
+            }
+            Err(ArchiveError::Io(
+                "no free temporary name for a replacement".into(),
+            ))
+        }
+    }
+
+    fn relative_path(&self) -> String {
+        #[cfg(unix)]
+        {
+            join(&self.scratch.leaf, Self::PAYLOAD)
+        }
+        #[cfg(not(unix))]
+        {
+            self.leaf.clone()
+        }
+    }
+
+    fn location<'a>(&'a self, _parent: &'a Dir) -> (&'a Dir, &'a str) {
+        #[cfg(unix)]
+        {
+            (&self.scratch.directory, Self::PAYLOAD)
+        }
+        #[cfg(not(unix))]
+        {
+            (_parent, &self.leaf)
+        }
+    }
+
+    fn verify(&self, _parent: &Dir) -> io::Result<()> {
+        #[cfg(unix)]
+        {
+            self.scratch.verify(_parent)
+        }
+        #[cfg(not(unix))]
+        {
+            Ok(())
+        }
+    }
+}
+
+fn finish_replacement_stage(
+    stage: &ReplacementStage,
+    parent: &Dir,
+    file: &File,
+    discard: bool,
+    path: &str,
+    report: &mut ExtractionReport,
+) {
+    let (directory, name) = stage.location(parent);
+    let result = (|| {
+        if discard {
+            remove_temporary(directory, name, file)?;
+        }
+        #[cfg(unix)]
+        stage.scratch.remove(parent)?;
+        Ok::<(), io::Error>(())
+    })();
+    if let Err(error) = result {
+        report.warnings.push(format!(
+            "Could not remove replacement staging at {path:?}: {error}"
+        ));
+    }
 }
 
 fn random_stage_name(prefix: &str, suffix: &str) -> io::Result<String> {
@@ -2237,7 +2466,7 @@ enum ReplacementOutcome {
 /// is replaced itself. The result records whether publication was confirmed.
 fn finish_replace(
     directory: &Dir,
-    staged: (&str, &File),
+    staged: (&ReplacementStage, &File),
     name: &str,
     planned: &str,
     choice: ConflictChoice,
@@ -2255,10 +2484,18 @@ fn finish_replace(
             _ => return Err(conflict_error(1, vec![planned.to_owned()])),
         }
     }
-    let (temp, file) = staged;
+    let (stage, file) = staged;
+    stage
+        .verify(directory)
+        .map_err(|_| ArchiveError::DestinationChanged)?;
+    let (stage_directory, temp) = stage.location(directory);
     let expected = Handle::from_file(file.try_clone()?.into_std())?;
-    verify_named_file(directory, temp, &expected).map_err(|_| ArchiveError::DestinationChanged)?;
-    let renamed = directory.rename(temp, directory, name);
+    verify_named_file(stage_directory, temp, &expected)
+        .map_err(|_| ArchiveError::DestinationChanged)?;
+    #[cfg(windows)]
+    let renamed = arcforge_platform_fs::replace_open_file(file, directory, name);
+    #[cfg(not(windows))]
+    let renamed = stage_directory.rename(temp, directory, name);
     if verify_named_file(directory, name, &expected).is_ok() {
         return Ok(ReplacementOutcome::Published);
     }
@@ -2268,10 +2505,17 @@ fn finish_replace(
 
 /// Remove a temporary copy, but only if the name still holds the file this
 /// job created.
-fn remove_temporary(directory: &Dir, temp: &str, file: &File) -> io::Result<()> {
-    let ours = Handle::from_file(file.try_clone()?.into_std())?;
-    verify_named_file(directory, temp, &ours)?;
-    directory.remove_file(temp)
+fn remove_temporary(_directory: &Dir, _temp: &str, file: &File) -> io::Result<()> {
+    #[cfg(windows)]
+    {
+        arcforge_platform_fs::discard_open_file(file)
+    }
+    #[cfg(not(windows))]
+    {
+        let ours = Handle::from_file(file.try_clone()?.into_std())?;
+        verify_named_file(_directory, _temp, &ours)?;
+        _directory.remove_file(_temp)
+    }
 }
 
 fn verify_named_file(directory: &Dir, name: &str, expected: &Handle) -> io::Result<()> {

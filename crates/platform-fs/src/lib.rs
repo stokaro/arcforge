@@ -1,0 +1,17 @@
+//! Native filesystem operations, independent of ArcForge's archive model and UI.
+
+#[cfg(windows)]
+#[allow(unsafe_code)]
+#[path = "../../platform-windows/src/filesystem.rs"]
+mod windows;
+
+#[cfg(windows)]
+pub use windows::{REPLACEMENT_ACCESS, REPLACEMENT_SHARING, discard_open_file, replace_open_file};
+
+#[cfg(target_os = "macos")]
+#[allow(unsafe_code)]
+#[path = "../../platform-macos/src/filesystem.rs"]
+mod macos;
+
+#[cfg(target_os = "macos")]
+pub use macos::clear_directory_acl;
