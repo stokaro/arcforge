@@ -622,6 +622,12 @@ namespace ArcForge.Capture
                         throw new InvalidOperationException("Native dialog did not remain settled for capture.");
                     uint dpi = GetDpiForWindow(dialog.Window);
                     if (dpi == 0) throw new InvalidOperationException("Native dialog DPI is unavailable.");
+                    IntPtr startingForeground = waitForExpiry ? GetForegroundWindow() : IntPtr.Zero;
+                    uint startingForegroundProcess = startingForeground == IntPtr.Zero ? 0 : WindowProcess(startingForeground);
+                    bool dialogWasForeground = screenCopy || startingForeground == dialog.Window;
+                    bool ownerDisabled = waitForExpiry && !IsWindowEnabled(dialog.Owner);
+                    if (waitForExpiry && !ownerDisabled)
+                        throw new InvalidOperationException("The native Save review did not disable its archive owner.");
                     using (var bitmap = new Bitmap(bounds.Width, bounds.Height, PixelFormat.Format24bppRgb))
                     {
                         using (Graphics graphics = Graphics.FromImage(bitmap))
@@ -674,19 +680,13 @@ namespace ArcForge.Capture
 
                     if (application.HasExited)
                         throw new InvalidOperationException("The application exited during native window capture.");
-                    Revalidate(dialog, appProcessId, title, alert);
-                    IntPtr startingForeground = waitForExpiry ? GetForegroundWindow() : IntPtr.Zero;
-                    uint startingForegroundProcess = startingForeground == IntPtr.Zero ? 0 : WindowProcess(startingForeground);
-                    bool dialogWasForeground = screenCopy || startingForeground == dialog.Window;
-                    bool ownerDisabled = waitForExpiry && !IsWindowEnabled(dialog.Owner);
-                    if (waitForExpiry && !ownerDisabled)
-                        throw new InvalidOperationException("The native Save review did not disable its archive owner.");
                     // TaskDialog buttons use the documented TDM_CLICK_BUTTON.
                     // Other dialogs use WM_COMMAND/IDCANCEL.
                     // Neither sends global input or targets another window.
                     string completion = "observed application dismissal";
                     if (!waitForExpiry)
                     {
+                        Revalidate(dialog, appProcessId, title, alert);
                         bool openAgenda = !String.IsNullOrEmpty(agendaPath);
                         uint message = dialog.TaskDialog ? 0x0400u + 102u : 0x0111u;
                         uint buttonId = stageChanges ? 100u : openAgenda ? 1u : 2u;
@@ -706,6 +706,8 @@ namespace ArcForge.Capture
                         if (!PostMessageW(dialog.Window, message, new UIntPtr(buttonId), nativeButton))
                             throw new Win32Exception(Marshal.GetLastWin32Error(), "Could not invoke the verified native dialog control.");
                     }
+                    // The Save review can expire as soon as the verified frame is
+                    // captured. Observe HWND closure without querying its UIA provider again.
                     var closing = Stopwatch.StartNew();
                     int waitMilliseconds = waitForExpiry ? 22000 : 5000;
                     while (IsWindow(dialog.Window) && closing.ElapsedMilliseconds < waitMilliseconds)
