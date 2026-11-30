@@ -4525,6 +4525,8 @@ impl ArchiveWorkspace {
             let mut row_paths: Vec<(egui::Rect, String)> = Vec::new();
             let mut spring_hover: Option<String> = None;
             let mut spring_open = None;
+            // Trackpad momentum ends at the outline's last row (or column).
+            ui.spacing_mut().scroll.kinetic.rubber_band = false;
             egui::ScrollArea::horizontal().id_salt("contents_horizontal").auto_shrink([false, false]).show(ui, |ui| {
                 let width = ui.available_width().max(600.0);
                 let columns = table_columns(ui, width);

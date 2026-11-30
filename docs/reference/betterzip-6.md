@@ -21,6 +21,8 @@ Evidence has four distinct meanings:
 
 The native BetterZip and OpenZip applications had not been run for the 2026-11-28 baseline; the owner installed BetterZip 6.1 for inspection on 2026-11-29. The official image and the owner-supplied images inventoried below were visually inspected. ArcForge captures are separate evidence from actual ArcForge builds. The owner's later captures take priority where they show a clearer version-6 appearance than the earlier beta image.
 
+The [November 30 live BetterZip 6.1 audit](betterzip-6-live-audit.md) compares the same archive and preview payload with the native ArcForge CI workspace. It records the measured row density, visual differences, and the backlog for features seen in the running app.
+
 ## Primary evidence
 
 Reviewed 2026-11-28:
