@@ -73,26 +73,28 @@ pub(super) fn capture(
     }
     let sender = helper.as_ref().map_err(|error| error.to_string())?;
     use Position::*;
+    // Send a nonzero tick in every phase. Start and End carry the gesture
+    // state, and the outward ticks cannot move the clamped outline.
     let steps = [
-        ("touch-began", 0, Top),
+        ("touch-began", 1, Top),
         ("touch-changed", 180, Top),
         ("touch-changed", -8_000, ReachingBottom),
         ("touch-changed", -180, Bottom),
-        ("touch-ended", 0, Bottom),
-        ("momentum-began", 0, Bottom),
+        ("touch-ended", -1, Bottom),
+        ("momentum-began", -1, Bottom),
         ("momentum-changed", -250, Bottom),
-        ("momentum-ended", 0, Bottom),
-        ("touch-began", 0, Bottom),
+        ("momentum-ended", -1, Bottom),
+        ("touch-began", -1, Bottom),
         ("touch-changed", 70, ReverseFromBottom),
         ("touch-changed", 8_000, ReachingTop),
         ("touch-changed", 180, Top),
-        ("touch-ended", 0, Top),
-        ("momentum-began", 0, Top),
+        ("touch-ended", 1, Top),
+        ("momentum-began", 1, Top),
         ("momentum-changed", 250, Top),
-        ("momentum-ended", 0, Top),
-        ("touch-began", 0, Top),
+        ("momentum-ended", 1, Top),
+        ("touch-began", 1, Top),
         ("touch-changed", -70, ReverseFromTop),
-        ("touch-ended", 0, Hold),
+        ("touch-ended", 1, Hold),
     ];
     let mut report = json!({
         "status": "observing",
@@ -127,7 +129,13 @@ pub(super) fn capture(
             if post["status"] != "posted" {
                 return Err(format!("Quartz could not post frame {frame}: {post}").into());
             }
-            let observed = wait_frame(&client, &mut child, frame)?;
+            let observed = match wait_frame(&client, &mut child, frame) {
+                Ok(observed) => observed,
+                Err(error) => {
+                    report["undelivered"] = json!({"frame": frame, "posted": post});
+                    return Err(error);
+                }
+            };
             report["steps"]
                 .as_array_mut()
                 .expect("scroll steps array")
