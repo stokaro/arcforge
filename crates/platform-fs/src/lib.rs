@@ -6,7 +6,10 @@
 mod windows;
 
 #[cfg(windows)]
-pub use windows::{REPLACEMENT_ACCESS, REPLACEMENT_SHARING, discard_open_file, replace_open_file};
+pub use windows::{
+    REPLACEMENT_ACCESS, REPLACEMENT_SHARING, create_metadata_directory, discard_open_file,
+    replace_open_file,
+};
 
 #[cfg(target_os = "macos")]
 #[allow(unsafe_code)]

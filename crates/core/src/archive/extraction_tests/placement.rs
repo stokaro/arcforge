@@ -225,7 +225,7 @@ fn preserve_metadata_restores_known_times_after_descendants_and_limits_permissio
     };
     let preview = fixture.preview(&options);
     let metadata = preview.metadata.unwrap();
-    let directory_times = cfg!(any(target_os = "macos", target_os = "linux"));
+    let directory_times = cfg!(any(target_os = "macos", target_os = "linux", windows));
     let parent_time = metadata
         .iter()
         .find(|entry| entry.path == "new")
@@ -418,7 +418,59 @@ fn preserve_metadata_refuses_to_write_into_a_replacement_folder() {
     assert!(!moved.join("nested").exists());
 }
 
-#[cfg(any(target_os = "macos", target_os = "linux"))]
+#[cfg(windows)]
+#[test]
+fn preserve_metadata_locks_a_windows_directory_until_its_time_is_restored() {
+    let seconds = 1_600_000_000;
+    let fixture = Fixture::new(&[
+        Entry {
+            extra: extended_time(seconds),
+            ..Entry::directory("docs/")
+        },
+        Entry::file("docs/item", b"payload"),
+    ]);
+    let directory = fixture.output().join("docs");
+    let moved = fixture.0.join("moved-docs");
+    let mut during_extraction = false;
+    let mut during_finalization = false;
+    let report = extract_archive_with(
+        &fixture.snapshot(),
+        &ExtractionSelection::All,
+        &fixture.output(),
+        &ExtractionOptions {
+            preserve_metadata: true,
+            ..ExtractionOptions::default()
+        },
+        &ExtractionLimits::default(),
+        &CancellationToken::new(),
+        &mut |progress| {
+            if progress.current_entry == Some(1)
+                && progress.phase == ExtractionPhase::Extracting
+                && !during_extraction
+            {
+                assert!(fs::rename(&directory, &moved).is_err());
+                during_extraction = true;
+            }
+            if progress.phase == ExtractionPhase::Finalizing {
+                assert!(fs::rename(&directory, &moved).is_err());
+                during_finalization = true;
+            }
+        },
+    )
+    .unwrap();
+    assert!(during_extraction);
+    assert!(during_finalization);
+    assert!(!moved.exists());
+    assert_eq!(fs::read(directory.join("item")).unwrap(), b"payload");
+    assert_eq!(
+        fs::metadata(directory).unwrap().modified().unwrap(),
+        UNIX_EPOCH + Duration::from_secs(u64::from(seconds))
+    );
+    let report = completed(report);
+    assert_eq!(report.metadata.unwrap().modification_times_restored, 1);
+}
+
+#[cfg(any(target_os = "macos", target_os = "linux", windows))]
 #[test]
 fn preserve_metadata_publishes_folders_exclusively_and_preserves_keep_both_metadata() {
     let seconds = 1_600_000_000;
@@ -434,7 +486,7 @@ fn preserve_metadata_publishes_folders_exclusively_and_preserves_keep_both_metad
     let old_time = fs::metadata(old_dir).unwrap().modified().unwrap();
     let root = Dir::open_ambient_dir(fixture.output(), ambient_authority()).unwrap();
     let mut warnings = Vec::new();
-    let error = match create_pinned_directory(&root, "", "docs", &mut warnings) {
+    let error = match create_output_directory(&root, "", "docs", true, &mut warnings) {
         Ok(_) => panic!("an existing folder was overwritten"),
         Err(error) => error,
     };
@@ -458,6 +510,51 @@ fn preserve_metadata_publishes_folders_exclusively_and_preserves_keep_both_metad
     assert_eq!(fs::metadata(old_dir).unwrap().modified().unwrap(), old_time);
     assert_eq!(fs::read(existing).unwrap(), b"old");
     assert_eq!(fs::read_dir(fixture.output()).unwrap().count(), 2);
+}
+
+#[cfg(windows)]
+#[test]
+fn metadata_directory_creation_refuses_existing_files_and_junctions() {
+    let fixture = Fixture::new(&[]);
+    let file = fixture.existing("file", b"existing");
+    let outside = fixture.0.join("outside");
+    fs::create_dir(&outside).unwrap();
+    let missing = fixture.0.join("missing");
+    fs::create_dir(&missing).unwrap();
+    let output = fixture.existing_root();
+    let links = ["junction", "dangling"];
+    let mut original_targets = Vec::new();
+    for (name, target) in links.into_iter().zip([&outside, &missing]) {
+        let junction = output.join(name);
+        let status = std::process::Command::new("cmd")
+            .args(["/C", "mklink", "/J"])
+            .arg(&junction)
+            .arg(target)
+            .status()
+            .unwrap();
+        assert!(status.success());
+        original_targets.push(fs::read_link(junction).unwrap());
+    }
+    fs::remove_dir(&missing).unwrap();
+    let root = Dir::open_ambient_dir(&output, ambient_authority()).unwrap();
+    let mut warnings = Vec::new();
+    for name in ["file", "junction", "dangling"] {
+        let error = create_output_directory(&root, "", name, true, &mut warnings)
+            .map(|_| ())
+            .unwrap_err();
+        assert_eq!(
+            error.kind(),
+            io::ErrorKind::AlreadyExists,
+            "{name}: {error}"
+        );
+    }
+    assert_eq!(fs::read(file).unwrap(), b"existing");
+    for (name, target) in links.into_iter().zip(original_targets) {
+        assert_eq!(fs::read_link(output.join(name)).unwrap(), target);
+    }
+    assert!(!missing.exists());
+    assert_eq!(fs::read_dir(outside).unwrap().count(), 0);
+    assert!(warnings.is_empty(), "{warnings:?}");
 }
 
 /// MS-DOS time and date fields that hold the civil time of `seconds` in UTC.

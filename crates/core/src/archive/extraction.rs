@@ -2108,7 +2108,7 @@ impl<'a> Placer<'a> {
     ) -> Result<(), ArchiveError> {
         match created {
             CreatedDirectory::Direct => marker.directory(&parent.open_dir_nofollow(name)?)?,
-            #[cfg(any(target_os = "macos", target_os = "linux"))]
+            #[cfg(any(target_os = "macos", target_os = "linux", windows))]
             CreatedDirectory::Pinned(directory) => {
                 marker.directory(&directory)?;
                 debug_assert!(self.new_explicit_directory.is_none());
@@ -2236,7 +2236,7 @@ fn create_file(directory: &Dir, name: &str) -> io::Result<File> {
 
 enum CreatedDirectory {
     Direct,
-    #[cfg(any(target_os = "macos", target_os = "linux"))]
+    #[cfg(any(target_os = "macos", target_os = "linux", windows))]
     Pinned(Dir),
     #[cfg(target_os = "macos")]
     PublishedAclFailure(Dir, io::Error),
@@ -2253,7 +2253,12 @@ fn create_output_directory(
     if pin {
         return create_pinned_directory(parent, _parent_path, name, _warnings);
     }
-    #[cfg(not(any(target_os = "macos", target_os = "linux")))]
+    #[cfg(windows)]
+    if pin {
+        let directory = arcforge_platform_fs::create_metadata_directory(parent, name)?;
+        return Ok(CreatedDirectory::Pinned(Dir::from_std_file(directory)));
+    }
+    #[cfg(not(any(target_os = "macos", target_os = "linux", windows)))]
     debug_assert!(!pin);
     parent.create_dir_with(name, &private_directory_builder())?;
     Ok(CreatedDirectory::Direct)
@@ -2692,6 +2697,7 @@ fn finish_replacement_stage(
         report.warnings.push(format!(
             "Could not remove replacement staging at {path:?}: {error}"
         ));
+        #[cfg(unix)]
         return;
     }
     #[cfg(unix)]

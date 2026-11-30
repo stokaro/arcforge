@@ -3,6 +3,7 @@
 use std::io;
 use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
+#[cfg(not(windows))]
 use cap_fs_ext::{DirExt, SystemTimeSpec};
 use cap_std::fs::{Dir, File};
 use serde::Serialize;
@@ -50,9 +51,10 @@ pub struct ExtractionMetadataReport {
 impl ExtractionEntryMetadata {
     pub(super) fn from_entry(entry: &ArchiveEntry) -> Self {
         let directory = entry.kind == EntryKind::Directory;
-        let supports_directory = cfg!(any(target_os = "macos", target_os = "linux"));
+        let directory_mode = cfg!(any(target_os = "macos", target_os = "linux"));
+        let directory_time = directory_mode || cfg!(windows);
         let modification_time = match entry.modified_time.utc_seconds {
-            Some(utc_seconds) if !directory || supports_directory => {
+            Some(utc_seconds) if !directory || directory_time => {
                 ExtractionTimeAction::Restore { utc_seconds }
             }
             Some(utc_seconds) => ExtractionTimeAction::Unsupported { utc_seconds },
@@ -62,7 +64,7 @@ impl ExtractionEntryMetadata {
             None => ExtractionTimeAction::Unknown,
         };
         let permissions = match entry.posix_permissions {
-            Some(source_mode) if cfg!(unix) && (!directory || supports_directory) => {
+            Some(source_mode) if cfg!(unix) && (!directory || directory_mode) => {
                 // Protect the owner and drop privileged and group/other write
                 // bits. Keep an explicit owner-read-only file read-only.
                 let required = if directory { 0o700 } else { 0o400 };
@@ -103,11 +105,20 @@ impl ExtractionEntryMetadata {
         self.apply(
             path,
             |time| {
-                directory.set_mtime(
-                    ".",
-                    SystemTimeSpec::Absolute(cap_std::time::SystemTime::from_std(time)),
-                )?;
-                Ok(directory.dir_metadata()?.modified()?.into_std())
+                #[cfg(windows)]
+                {
+                    let handle = directory.try_clone()?.into_std_file();
+                    handle.set_modified(time)?;
+                    handle.metadata()?.modified()
+                }
+                #[cfg(not(windows))]
+                {
+                    directory.set_mtime(
+                        ".",
+                        SystemTimeSpec::Absolute(cap_std::time::SystemTime::from_std(time)),
+                    )?;
+                    Ok(directory.dir_metadata()?.modified()?.into_std())
+                }
             },
             // Open the same directory for reading. A capability directory
             // handle on Linux can be O_PATH and does not support fchmod.
