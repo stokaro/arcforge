@@ -882,3 +882,40 @@ fn a_new_destination_folder_is_not_planned_when_nothing_goes_into_it() {
         ])
     );
 }
+
+#[test]
+fn add_and_synchronize_apply_the_item_budget_to_directory_contents() {
+    let fixture = zip_fixture(&[EntryFixture::stored(b"existing.txt", b"old")], b"");
+    let archive = TempArchive::new(&fixture.bytes);
+    let source = archive.open();
+    let disk = archive.directory.join("disk");
+    write_file(&disk.join("left.txt"), b"left", None);
+    write_file(&disk.join("right.txt"), b"right", None);
+
+    for (mode, minimum_items) in [(UpdateMode::AddReplace, 3), (UpdateMode::Synchronize, 2)] {
+        let sources = [disk.clone()];
+        let request = InputRequest {
+            sources: &sources,
+            destination: "",
+            mode,
+        };
+        let plan = |max_items| {
+            plan_inputs(
+                &source,
+                no_edits(&BTreeSet::new(), &StagedFiles::new()),
+                &request,
+                &InputLimits {
+                    max_items,
+                    ..InputLimits::default()
+                },
+                &CancellationToken::new(),
+            )
+        };
+
+        assert!(matches!(
+            plan(minimum_items - 1),
+            Err(ArchiveError::LimitExceeded(_))
+        ));
+        assert_eq!(plan(minimum_items).unwrap().summary().added, minimum_items);
+    }
+}

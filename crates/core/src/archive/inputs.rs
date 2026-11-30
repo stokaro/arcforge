@@ -631,11 +631,14 @@ pub(super) fn plan_inputs_in(
                 source.display()
             )));
         }
-        let children = read_children(source).map_err(|error| input_error(source, &error))?;
+        let children = planner.read_children(source)?;
         planner.read.insert(portable_collision_key(&destination));
         planner.visit(&destination, children)?;
         planner.delete_missing(snapshot, edits, &destination)?;
     } else {
+        if request.sources.len() > limits.max_items {
+            return Err(input_item_limit());
+        }
         let mut children = Vec::with_capacity(request.sources.len());
         for source in request.sources {
             let name = source.file_name().ok_or_else(|| {
@@ -715,11 +718,31 @@ fn input_error(source: &Path, error: &io::Error) -> ArchiveError {
     }
 }
 
-fn read_children(folder: &Path) -> io::Result<Vec<(OsString, PathBuf)>> {
+fn input_item_limit() -> ArchiveError {
+    ArchiveError::LimitExceeded("number of files and folders to add".into())
+}
+
+fn directory_read_error(folder: &Path, error: io::Error) -> ArchiveError {
+    ArchiveError::InputUnavailable {
+        path: folder.to_string_lossy().into_owned(),
+        reason: error.to_string(),
+    }
+}
+
+fn collect_children(
+    folder: &Path,
+    mut entries: impl Iterator<Item = io::Result<(OsString, PathBuf)>>,
+    remaining: usize,
+    cancel: &CancellationToken,
+) -> Result<Vec<(OsString, PathBuf)>, ArchiveError> {
     let mut children = Vec::new();
-    for entry in fs::read_dir(folder)? {
-        let entry = entry?;
-        children.push((entry.file_name(), entry.path()));
+    loop {
+        cancel.check()?;
+        let Some(entry) = entries.next() else { break };
+        if children.len() == remaining {
+            return Err(input_item_limit());
+        }
+        children.push(entry.map_err(|error| directory_read_error(folder, error))?);
     }
     children.sort();
     Ok(children)
@@ -927,6 +950,19 @@ struct Planner<'a> {
 }
 
 impl Planner<'_> {
+    fn read_children(&self, folder: &Path) -> Result<Vec<(OsString, PathBuf)>, ArchiveError> {
+        self.cancel.check()?;
+        let entries = fs::read_dir(folder)
+            .map_err(|error| directory_read_error(folder, error))?
+            .map(|entry| entry.map(|entry| (entry.file_name(), entry.path())));
+        collect_children(
+            folder,
+            entries,
+            self.limits.max_items - self.visited,
+            self.cancel,
+        )
+    }
+
     /// The destination as the archive spells it. Folders on its path that
     /// do not exist are planned as new folders.
     fn destination(&mut self, requested: &str) -> Result<String, ArchiveError> {
@@ -996,9 +1032,7 @@ impl Planner<'_> {
             self.cancel.check()?;
             self.visited += 1;
             if self.visited > self.limits.max_items {
-                return Err(ArchiveError::LimitExceeded(
-                    "number of files and folders to add".into(),
-                ));
+                return Err(input_item_limit());
             }
             match name.to_str() {
                 Some(name) => named.push((join(parent, &name.nfc().collect::<String>()), source)),
@@ -1092,13 +1126,13 @@ impl Planner<'_> {
             }
             Some(existing) => (existing.spelling.clone(), InputAction::Merge),
         };
-        let children = match read_children(&source) {
+        let children = match self.read_children(&source) {
             Ok(children) => children,
-            Err(error) => {
-                let reason = error.to_string();
+            Err(ArchiveError::InputUnavailable { reason, .. }) => {
                 self.skip_with(path, source, metadata, InputSkip::Unreadable { reason });
                 return Ok(());
             }
+            Err(error) => return Err(error),
         };
         self.read.insert(portable_collision_key(&path));
         let staged =
@@ -1319,5 +1353,35 @@ fn path_reason(error: ArchiveError) -> String {
     match error {
         ArchiveError::UnsafeEntryPath { reason, .. } => reason,
         other => other.to_string(),
+    }
+}
+
+#[cfg(test)]
+mod child_scan_tests {
+    use std::cell::Cell;
+
+    use super::*;
+
+    #[test]
+    fn directory_budget_stops_enumeration_at_the_first_extra_entry() {
+        let reads = Cell::new(0);
+        let entries = std::iter::from_fn(|| {
+            let next = reads.get() + 1;
+            assert!(next <= 3, "enumeration ran past its remaining budget");
+            reads.set(next);
+            Some(Ok((OsString::from("item"), PathBuf::from("item"))))
+        });
+        let result = collect_children(Path::new("."), entries, 2, &CancellationToken::new());
+        assert!(matches!(result, Err(ArchiveError::LimitExceeded(_))));
+        assert_eq!(reads.get(), 3);
+    }
+
+    #[test]
+    fn canceled_directory_scan_does_not_consume_entries() {
+        let cancel = CancellationToken::new();
+        cancel.cancel();
+        let entries = std::iter::from_fn(|| panic!("a canceled scan read its input"));
+        let result = collect_children(Path::new("."), entries, 2, &cancel);
+        assert_eq!(result, Err(ArchiveError::Cancelled));
     }
 }
