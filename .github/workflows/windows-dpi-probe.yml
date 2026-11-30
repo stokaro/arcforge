@@ -1,0 +1,58 @@
+name: Windows native DPI probe
+
+on:
+  push:
+    branches: [probe/windows-native-dpi]
+
+permissions:
+  contents: read
+
+jobs:
+  desktop-scale:
+    runs-on: windows-2025
+    timeout-minutes: 20
+    env:
+      RUSTUP_TOOLCHAIN: 1.100.1-x86_64-pc-windows-msvc
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Choose 200 percent in the runner's display settings
+        id: scale
+        shell: powershell
+        run: >-
+          .\scripts\probe_windows_desktop_scale.ps1
+          -Report (Join-Path $env:RUNNER_TEMP 'native-dpi-probe/scale.json')
+      - name: Prepare the pinned toolchain
+        run: rustup toolchain install 1.100.1-x86_64-pc-windows-msvc --profile minimal
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
+        with:
+          key: x86_64-pc-windows-msvc
+      - name: Build the native capture application
+        run: cargo build --locked --target x86_64-pc-windows-msvc -p arcforge --features native-capture
+      - name: Prepare the pinned software OpenGL driver
+        run: ./scripts/prepare_windows_capture_driver.ps1 -Target x86_64-pc-windows-msvc
+      - name: Compare both lists and themes at the desktop scale
+        run: >-
+          cargo xtask type-capture --target x86_64-pc-windows-msvc
+          --directory "$env:RUNNER_TEMP/native-dpi-probe/type-capture"
+      - name: Require 192 DPI on the Win32 list and a real 2x ArcForge window
+        if: ${{ !cancelled() && steps.scale.outcome == 'success' }}
+        run: |
+          $path = Join-Path $env:RUNNER_TEMP 'native-dpi-probe/type-capture/desktop/comparison.json'
+          $comparison = Get-Content -Raw -LiteralPath $path | ConvertFrom-Json
+          foreach ($theme in 'light', 'dark') {
+            $result = $comparison.appearances.$theme
+            if ($result.native.report.dpi -ne 192 -or $result.arcforge.report.native_pixels_per_point -ne 2) {
+              throw "The actual $theme list comparison did not happen at 192 DPI."
+            }
+          }
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        if: always()
+        with:
+          name: windows-native-dpi-probe
+          path: ${{ runner.temp }}/native-dpi-probe
+          retention-days: 7
+      - name: Remove the capture driver before caching
+        if: ${{ always() && env.ARCFORGE_CAPTURE_GL_LIBRARY_PATH != '' }}
+        run: ./scripts/prepare_windows_capture_driver.ps1 -Cleanup
