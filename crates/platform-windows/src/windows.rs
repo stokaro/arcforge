@@ -10,8 +10,8 @@
 use windows_sys::Win32::Foundation::HWND;
 use windows_sys::Win32::UI::Controls::{
     TASKDIALOG_BUTTON, TASKDIALOGCONFIG, TASKDIALOGCONFIG_0, TASKDIALOGCONFIG_1, TD_ERROR_ICON,
-    TD_WARNING_ICON, TDF_ALLOW_DIALOG_CANCELLATION, TDF_POSITION_RELATIVE_TO_WINDOW,
-    TaskDialogIndirect,
+    TD_WARNING_ICON, TDF_ALLOW_DIALOG_CANCELLATION, TDF_CALLBACK_TIMER,
+    TDF_POSITION_RELATIVE_TO_WINDOW, TDM_CLICK_BUTTON, TDN_TIMER, TaskDialogIndirect,
 };
 use windows_sys::Win32::UI::WindowsAndMessaging::IDCANCEL;
 use windows_sys::core::BOOL;
@@ -24,9 +24,9 @@ use windows_sys::Win32::UI::WindowsAndMessaging::{
     AppendMenuW, CheckMenuRadioItem, CreatePopupMenu, CreateWindowExW, DefWindowProcW, DestroyMenu,
     EndMenu, GWLP_HINSTANCE, GetSystemMetrics, GetWindowLongPtrW, HMENU, HWND_MESSAGE, KillTimer,
     MF_BYCOMMAND, MF_CHECKED, MF_GRAYED, MF_POPUP, MF_SEPARATOR, MF_STRING, PostMessageW,
-    RegisterClassExW, SM_MENUDROPALIGNMENT, SetMenuDefaultItem, SetTimer, TPM_LEFTALIGN,
-    TPM_NONOTIFY, TPM_RETURNCMD, TPM_RIGHTALIGN, TPM_RIGHTBUTTON, TrackPopupMenuEx, WM_APP,
-    WNDCLASSEXW,
+    RegisterClassExW, SM_MENUDROPALIGNMENT, SendMessageW, SetMenuDefaultItem, SetTimer,
+    TPM_LEFTALIGN, TPM_NONOTIFY, TPM_RETURNCMD, TPM_RIGHTALIGN, TPM_RIGHTBUTTON, TrackPopupMenuEx,
+    WM_APP, WNDCLASSEXW,
 };
 
 use windows_sys::Wdk::System::SystemServices::RtlGetVersion;
@@ -37,6 +37,7 @@ use windows_sys::Win32::System::SystemInformation::OSVERSIONINFOW;
 use windows_sys::core::PCSTR;
 
 use std::cell::{Cell, RefCell};
+use std::sync::atomic::{AtomicBool, Ordering};
 
 use super::{
     Alert, AlertIcon, Answer, Application, MenuAppearance, MenuItem, MenuRequest, OwnerWindow,
@@ -321,7 +322,35 @@ fn wide(text: &str) -> Vec<u16> {
     text.encode_utf16().chain(std::iter::once(0)).collect()
 }
 
-pub(super) fn show_alert(alert: &Alert, owner: Option<OwnerWindow>) -> Answer {
+unsafe extern "system" fn poll_alert_dismissal(
+    window: HWND,
+    notification: u32,
+    _wparam: WPARAM,
+    _lparam: LPARAM,
+    data: isize,
+) -> windows_sys::core::HRESULT {
+    if notification == TDN_TIMER as u32 {
+        // SAFETY: Only TaskDialogIndirect invokes this callback. Its borrowed
+        // dismissal flag stays alive for the whole call.
+        let close_requested = unsafe { &*(data as *const AtomicBool) };
+        if close_requested.load(Ordering::Acquire) {
+            // SAFETY: This notification is on the dialog's own thread and
+            // supplies that dialog's current HWND and a valid Cancel button.
+            unsafe { SendMessageW(window, TDM_CLICK_BUTTON as u32, IDCANCEL as WPARAM, 0) };
+        }
+    }
+    0
+}
+
+pub(super) fn show_alert(
+    alert: &Alert,
+    owner: Option<OwnerWindow>,
+    close_requested: Option<&AtomicBool>,
+) -> Answer {
+    let closing = || close_requested.is_some_and(|flag| flag.load(Ordering::Acquire));
+    if closing() {
+        return Answer::Cancel;
+    }
     let caption = wide(&alert.caption);
     let instruction = wide(&alert.instruction);
     let content = wide(&alert.content);
@@ -356,7 +385,9 @@ pub(super) fn show_alert(alert: &Alert, owner: Option<OwnerWindow>) -> Answer {
         hInstance: std::ptr::null_mut(),
         // Escape and the close box report IDCANCEL; the dialog is centered
         // on its owner rather than on the monitor.
-        dwFlags: TDF_ALLOW_DIALOG_CANCELLATION | TDF_POSITION_RELATIVE_TO_WINDOW,
+        dwFlags: TDF_ALLOW_DIALOG_CANCELLATION
+            | TDF_POSITION_RELATIVE_TO_WINDOW
+            | close_requested.map_or(0, |_| TDF_CALLBACK_TIMER),
         dwCommonButtons: 0,
         pszWindowTitle: caption.as_ptr(),
         Anonymous1: TASKDIALOGCONFIG_0 {
@@ -392,8 +423,8 @@ pub(super) fn show_alert(alert: &Alert, owner: Option<OwnerWindow>) -> Answer {
             pszFooterIcon: std::ptr::null(),
         },
         pszFooter: std::ptr::null(),
-        pfCallback: None,
-        lpCallbackData: 0,
+        pfCallback: close_requested.map(|_| poll_alert_dismissal as _),
+        lpCallbackData: close_requested.map_or(0, |flag| std::ptr::from_ref(flag) as isize),
         cxWidth: 0,
     };
     let mut chosen = 0;
@@ -402,6 +433,9 @@ pub(super) fn show_alert(alert: &Alert, owner: Option<OwnerWindow>) -> Answer {
     // SAFETY: `config` and every buffer it points to live until this call
     // returns; the out pointers refer to local integers.
     let result = unsafe { TaskDialogIndirect(&config, &mut chosen, &mut radio, &mut verification) };
+    if closing() {
+        return Answer::Cancel;
+    }
     if result != 0 {
         return Answer::Unavailable(format!(
             "TaskDialogIndirect failed with HRESULT {result:#010x}"

@@ -22,6 +22,9 @@ jiff.workspace = true
 dirs.workspace = true
 tempfile = "=3.27.0"
 
+[target.'cfg(unix)'.dependencies]
+rustix = { workspace = true, features = ["process"] }
+
 [target.'cfg(target_os = "windows")'.dependencies]
 open = { version = "=5.4.5", default-features = false, features = ["shellexecute-on-windows"] }
 

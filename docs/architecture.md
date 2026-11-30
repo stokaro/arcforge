@@ -145,7 +145,10 @@ stage, regardless of the picker's overwrite prompt. The same review appears
 when a verified rewrite would lose stored metadata. The UI sends the decision
 to the worker through a one-shot reply tied to its exclusive ticket. The
 worker owns the stage during review and discards it if canceled or expired.
-The CLI replaces a file only with `--overwrite` or `--in-place`.
+Each review has its own dismissal signal. The presenter closes that dialog,
+and the workspace waits for dismissal before allowing another Save. An
+expired review reports its outcome and keeps the staged edits. The CLI
+replaces a file only with `--overwrite` or `--in-place`.
 
 Before flushing the stage, the transaction attempts to carry forward the
 replaced file's group, permissions and extended attributes, and preserves the

@@ -289,6 +289,7 @@ dependencies = [
  "open",
  "raw-window-handle",
  "rfd",
+ "rustix 1.1.6",
  "skrifa",
  "tempfile",
 ]

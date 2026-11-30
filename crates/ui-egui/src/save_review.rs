@@ -2,6 +2,7 @@
 
 use std::fmt::Write as _;
 use std::sync::Arc;
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::mpsc::{self, RecvTimeoutError, SyncSender};
 use std::task::{Context as TaskContext, Poll, Waker};
 use std::time::{Duration, Instant};
@@ -21,9 +22,12 @@ use super::{Appearance, ArchiveWorkspace, PickerRepaint, bounded_display, native
 
 type Answer = Result<(), ArchiveError>;
 
+pub(super) const REVIEW_TIME_LIMIT: &str = "time to review the ZIP save";
+
 pub(super) struct Request {
     report: RewriteMetadataPreview,
     answer: SyncSender<Answer>,
+    close_requested: Arc<AtomicBool>,
 }
 
 /// Keep the exclusive worker ticket and its verified stage until a decision.
@@ -39,20 +43,36 @@ pub(super) fn request(
     }
     super::jobs::check_cancel(cancel)?;
     let (answer, incoming) = mpsc::sync_channel(1);
+    let close_requested = Arc::<AtomicBool>::default();
     progress(JobProgress::SaveReview(Box::new(Request {
         report: report.clone(),
         answer,
+        close_requested: close_requested.clone(),
     })));
+    let result = wait_for_answer(&incoming, cancel, deadline);
+    close_requested.store(true, Ordering::Release);
+    result.map(|()| RewriteReviewDecision::Approved)
+}
+
+fn wait_for_answer(
+    incoming: &mpsc::Receiver<Answer>,
+    cancel: &CancellationToken,
+    deadline: Instant,
+) -> Answer {
     loop {
         super::jobs::check_cancel(cancel)?;
         let remaining = deadline.saturating_duration_since(Instant::now());
         if remaining.is_zero() {
-            return Err(ArchiveError::LimitExceeded(
-                "time to review the ZIP save".into(),
-            ));
+            return Err(ArchiveError::LimitExceeded(REVIEW_TIME_LIMIT.into()));
         }
         match incoming.recv_timeout(remaining.min(Duration::from_millis(100))) {
-            Ok(decision) => return decision.map(|()| RewriteReviewDecision::Approved),
+            Ok(decision) => {
+                super::jobs::check_cancel(cancel)?;
+                if Instant::now() >= deadline {
+                    return Err(ArchiveError::LimitExceeded(REVIEW_TIME_LIMIT.into()));
+                }
+                return decision;
+            }
             Err(RecvTimeoutError::Disconnected) => return Err(ArchiveError::Cancelled),
             Err(RecvTimeoutError::Timeout) => {}
         }
@@ -63,8 +83,15 @@ pub(super) struct Review {
     ticket: Ticket,
     report: RewriteMetadataPreview,
     answer: Option<SyncSender<Answer>>,
+    close_requested: Arc<AtomicBool>,
     page: usize,
     alert: Option<(NativeAlertFuture, Waker)>,
+}
+
+impl Drop for Review {
+    fn drop(&mut self) {
+        self.close_requested.store(true, Ordering::Release);
+    }
 }
 
 impl Review {
@@ -184,6 +211,7 @@ impl Review {
             kind: AlertKind::Warning,
             dismiss: Dismiss::Cancel,
             appearance,
+            close_requested: Some(self.close_requested.clone()),
         }
     }
 }
@@ -269,7 +297,10 @@ impl Row<'_> {
 
 impl ArchiveWorkspace {
     pub(super) fn receive_save_review(&mut self, ticket: Ticket, request: Request) {
-        if self.current != Some(ticket) || self.saving != Some(false) || self.save_review.is_some()
+        if self.current != Some(ticket)
+            || self.saving != Some(false)
+            || self.save_review.is_some()
+            || request.close_requested.load(Ordering::Acquire)
         {
             return;
         }
@@ -277,17 +308,18 @@ impl ArchiveWorkspace {
             ticket,
             report: request.report,
             answer: Some(request.answer),
+            close_requested: request.close_requested,
             page: 0,
             alert: None,
         });
         self.status = "Review the ZIP metadata before saving.".into();
     }
 
-    /// A platform dialog can still be open after the worker cancels or times
-    /// out. Retain its future until it closes and drop its authority to save.
+    /// Revoke approval and wait for the platform to acknowledge dismissal.
     pub(super) fn finish_save_review(&mut self) {
         if let Some(review) = &mut self.save_review {
             review.answer = None;
+            review.close_requested.store(true, Ordering::Release);
             if review.alert.is_none() {
                 self.save_review = None;
             }
@@ -304,6 +336,10 @@ impl ArchiveWorkspace {
         };
         let scroll = self.native_input_review.is_some();
         if review.alert.is_none() {
+            if review.close_requested.load(Ordering::Acquire) {
+                self.save_review = None;
+                return;
+            }
             let presenter = if scroll {
                 &mut self.native_input_review
             } else {
@@ -337,7 +373,10 @@ impl ArchiveWorkspace {
         let Some(mut review) = self.save_review.take() else {
             return;
         };
-        if self.current != Some(review.ticket) || self.saving != Some(false) {
+        if self.current != Some(review.ticket)
+            || self.saving != Some(false)
+            || review.close_requested.load(Ordering::Acquire)
+        {
             return;
         }
         let Some(respond) = review.answer.take() else {
@@ -364,5 +403,21 @@ impl ArchiveWorkspace {
             self.status = "Publishing the verified ZIP…".into();
         }
         context.request_repaint();
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_ready_approval_cannot_win_after_the_review_deadline() {
+        let (send, incoming) = mpsc::sync_channel(1);
+        send.send(Ok(())).unwrap();
+        let result = wait_for_answer(&incoming, &CancellationToken::new(), Instant::now());
+        assert_eq!(
+            result,
+            Err(ArchiveError::LimitExceeded(REVIEW_TIME_LIMIT.into()))
+        );
     }
 }

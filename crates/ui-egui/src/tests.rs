@@ -872,6 +872,63 @@ fn canceling_the_native_save_as_review_keeps_the_file_that_appeared_after_the_ch
 }
 
 #[test]
+fn aborting_a_save_withdraws_its_dialog_and_a_late_approval_cannot_publish() {
+    use std::sync::atomic::AtomicBool;
+
+    let fixture = Fixture::new(b"unused.txt");
+    let context = egui::Context::default();
+    let mut workspace = workspace_with_staged_deletion(&fixture, &context);
+    let original = fs::read(&fixture.path).unwrap();
+    let destination = fixture.directory.join("existing.zip");
+    fs::write(&destination, b"previous file").unwrap();
+    let observed = Arc::new(std::sync::Mutex::new(None::<Arc<AtomicBool>>));
+    workspace.set_native_alerts(Box::new({
+        let observed = observed.clone();
+        move |alert, _| {
+            let signal = alert.close_requested.expect("dismissal signal");
+            *observed.lock().unwrap() = Some(signal.clone());
+            Box::pin(std::future::poll_fn(move |_| {
+                if signal.load(Ordering::Acquire) {
+                    // Simulate a click that arrived during native dismissal.
+                    Poll::Ready(NativeAlertAnswer::Action(0))
+                } else {
+                    Poll::Pending
+                }
+            }))
+        }
+    }));
+    workspace.start_save_as(destination.clone(), &context);
+    wait_for_save_review(&mut workspace);
+    workspace.service_save_review(&NoNativeParent, &context);
+    let old = observed.lock().unwrap().clone().unwrap();
+    assert!(!old.load(Ordering::Acquire));
+
+    workspace.cancel();
+    finish_job(&mut workspace);
+    assert!(old.load(Ordering::Acquire));
+    workspace.service_save_review(&NoNativeParent, &context);
+    assert!(workspace.save_review.is_none());
+    assert!(workspace.has_staged_edits());
+    assert_eq!(fs::read(&destination).unwrap(), b"previous file");
+    assert_eq!(fs::read(&fixture.path).unwrap(), original);
+
+    workspace.set_native_alerts(Box::new(move |alert, _| {
+        let now = alert.close_requested.expect("new dismissal signal");
+        assert!(!Arc::ptr_eq(&old, &now));
+        assert!(!now.load(Ordering::Acquire));
+        Box::pin(std::future::ready(NativeAlertAnswer::Action(0)))
+    }));
+    workspace.start_save_as(destination.clone(), &context);
+    wait_for_save_review(&mut workspace);
+    workspace.service_save_review(&NoNativeParent, &context);
+    finish_job(&mut workspace);
+    assert!(workspace.error.is_none(), "{:?}", workspace.error);
+    assert!(!workspace.has_staged_edits());
+    assert_ne!(fs::read(&destination).unwrap(), b"previous file");
+    assert_eq!(fs::read(&fixture.path).unwrap(), original);
+}
+
+#[test]
 fn canceling_native_metadata_review_during_close_keeps_the_archive_and_edits() {
     let fixture = Fixture::new(b"unused.txt");
     let original = stored_zip_records(&[(b"notes.txt", b"old", 0)], Some((1000, 0o100644)));

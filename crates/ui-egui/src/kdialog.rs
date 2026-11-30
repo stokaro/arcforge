@@ -242,16 +242,20 @@ pub(crate) fn ask(
     if !supported() {
         return None;
     }
+    let mut command = Command::new("kdialog");
+    command
+        .args(&invocation.arguments)
+        // --attach takes an X11 window ID, which Qt's Wayland backend
+        // cannot use under Plasma Wayland with ArcForge on XWayland.
+        .env("QT_QPA_PLATFORM", "xcb")
+        .stdin(Stdio::null());
     Some(
-        Command::new("kdialog")
-            .args(&invocation.arguments)
-            // --attach takes an X11 window ID, which Qt's Wayland backend
-            // cannot use under Plasma Wayland with ArcForge on XWayland.
-            .env("QT_QPA_PLATFORM", "xcb")
-            .stdin(Stdio::null())
-            .output()
+        super::alert_process::output(&mut command, alert.close_requested.as_deref())
             .map_err(|error| format!("could not run kdialog: {error}"))
-            .and_then(|output| answer(&output, &invocation.answers)),
+            .and_then(|output| match output {
+                Some(output) => answer(&output, &invocation.answers),
+                None => Ok(NativeAlertAnswer::Cancel),
+            }),
     )
 }
 
@@ -367,6 +371,7 @@ mod tests {
                 label: "Select Damaged Entries",
                 access_key: 'S',
             }],
+            close_requested: None,
             loses_data: false,
             destructive: None,
             kind: AlertKind::Error,
@@ -392,6 +397,7 @@ mod tests {
                 label: "Scan for Entries",
                 access_key: 'S',
             }],
+            close_requested: None,
             loses_data: false,
             destructive: None,
             kind: AlertKind::Error,

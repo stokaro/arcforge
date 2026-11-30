@@ -21,6 +21,7 @@ pub struct InputReview<'a> {
     pub dismiss: &'a str,
     pub cancel_is_default: bool,
     pub warning: bool,
+    pub close_requested: Option<std::sync::Arc<std::sync::atomic::AtomicBool>>,
 }
 
 /// An application Launch Services offers for a file type, as Finder's

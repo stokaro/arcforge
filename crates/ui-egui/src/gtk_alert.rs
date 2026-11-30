@@ -165,10 +165,12 @@ fn ask(
     if let Some(backend) = backend(parent) {
         command.env("GDK_BACKEND", backend);
     }
-    let output = command
-        .output()
+    let output = super::alert_process::output(&mut command, alert.close_requested.as_deref())
         .map_err(|error| format!("could not run the alert helper: {error}"))?;
-    answer(&output, &invocation.responses)
+    match output {
+        Some(output) => answer(&output, &invocation.responses),
+        None => Ok(NativeAlertAnswer::Cancel),
+    }
 }
 
 /// Show document alerts with kdialog under Plasma where it can ask them,
@@ -291,6 +293,7 @@ mod tests {
                 label: "Select Damaged Entries",
                 access_key: 'S',
             }],
+            close_requested: None,
             loses_data: false,
             destructive: None,
             kind: AlertKind::Error,

@@ -363,6 +363,7 @@ impl AddReview {
             detail,
             details,
             actions,
+            close_requested: None,
             loses_data: false,
             destructive: None,
             kind: if summary.deleted != 0 || summary.problems != 0 {

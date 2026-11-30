@@ -90,6 +90,7 @@ impl Review {
             detail,
             details,
             actions,
+            close_requested: None,
             loses_data: false,
             destructive: None,
             kind: AlertKind::Question,

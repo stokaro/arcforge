@@ -6,6 +6,7 @@
 use std::future::Future;
 use std::path::PathBuf;
 use std::pin::Pin;
+use std::sync::atomic::AtomicBool;
 use std::sync::{Arc, Mutex, PoisonError};
 use std::task::{Context as TaskContext, Poll, Waker};
 
@@ -61,7 +62,7 @@ impl Dismiss {
 /// A document alert described without a toolkit, for a shell that shows it
 /// with the platform's own dialog. Every alert ends with Cancel or OK, which
 /// the shell adds in the platform's place; see `Dismiss` for Escape.
-#[derive(Clone, Debug, Eq, PartialEq)]
+#[derive(Clone, Debug)]
 pub struct NativeAlert {
     /// The question, such as "Do you want to save the changes you made to
     /// “report.zip”?".
@@ -85,6 +86,8 @@ pub struct NativeAlert {
     /// The View > Appearance choice. AppKit sheets follow the window by
     /// themselves; a helper process such as zenity needs to be told.
     pub appearance: arcforge_core::settings::Appearance,
+    /// Requests that the presenter dismiss this exact dialog as Cancel.
+    pub close_requested: Option<Arc<AtomicBool>>,
 }
 
 /// What the user chose in a [`NativeAlert`].
@@ -393,6 +396,7 @@ impl Prompt {
             details: None,
             actions,
             // Saving loses nothing; discarding and reverting do.
+            close_requested: None,
             loses_data: self != Self::SaveChanges,
             // Don't Save, Discard and Revert each drop the staged edits.
             destructive: Some(usize::from(self == Self::SaveChanges)),
@@ -876,6 +880,7 @@ mod tests {
                     access_key: 'x',
                 })
                 .collect(),
+            close_requested: None,
             loses_data: false,
             destructive: None,
             kind: AlertKind::Error,

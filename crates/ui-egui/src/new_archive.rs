@@ -335,6 +335,7 @@ impl NewArchive {
                         access_key: *access_key,
                     })
                     .collect(),
+                close_requested: None,
                 loses_data: false,
                 destructive: None,
                 kind: if warning {

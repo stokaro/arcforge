@@ -202,6 +202,7 @@ pub(super) fn write_limits_alert(
             ),
             details: None,
             actions: vec![action],
+            close_requested: None,
             loses_data: false,
             destructive: None,
             kind: AlertKind::Question,

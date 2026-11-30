@@ -2,6 +2,8 @@
 
 use std::cell::{Cell, OnceCell, RefCell};
 use std::collections::VecDeque;
+use std::sync::Arc;
+use std::sync::atomic::{AtomicBool, Ordering};
 
 use block2::RcBlock;
 use objc2::rc::Retained;
@@ -9,9 +11,9 @@ use objc2::runtime::{AnyObject, ProtocolObject, Sel};
 use objc2::{DefinedClass, MainThreadOnly, define_class, msg_send, sel};
 use objc2_app_kit::{
     NSAlert, NSAlertStyle, NSApplication, NSControlStateValueOn, NSEventModifierFlags, NSFont,
-    NSImage, NSMenu, NSMenuItem, NSMenuToolbarItem, NSScrollView, NSSearchField,
-    NSSearchToolbarItem, NSTextView, NSToolbar, NSToolbarDelegate, NSToolbarDisplayMode,
-    NSToolbarFlexibleSpaceItemIdentifier, NSToolbarItem, NSToolbarItemGroup,
+    NSImage, NSMenu, NSMenuItem, NSMenuToolbarItem, NSModalResponseCancel, NSScrollView,
+    NSSearchField, NSSearchToolbarItem, NSTextView, NSToolbar, NSToolbarDelegate,
+    NSToolbarDisplayMode, NSToolbarFlexibleSpaceItemIdentifier, NSToolbarItem, NSToolbarItemGroup,
     NSToolbarItemGroupControlRepresentation, NSToolbarItemIdentifier, NSToolbarSpaceItemIdentifier,
     NSView, NSWindow, NSWindowTitleVisibility, NSWindowToolbarStyle,
 };
@@ -35,6 +37,14 @@ pub fn review_inputs(
     answer: impl FnOnce(Option<usize>) + 'static,
 ) -> Result<(), String> {
     let mtm = MainThreadMarker::new().ok_or("input review requires the main thread")?;
+    if review
+        .close_requested
+        .as_ref()
+        .is_some_and(|closed| closed.load(Ordering::Acquire))
+    {
+        answer(None);
+        return Ok(());
+    }
     let RawWindowHandle::AppKit(handle) = parent else {
         return Err("input review requires an AppKit window".into());
     };
@@ -96,10 +106,17 @@ pub fn review_inputs(
     }
     let answer = RefCell::new(Some(answer));
     let held = alert.clone();
+    let dismissal = review
+        .close_requested
+        .map(|requested| sheet_dismissal_timer(mtm, window.clone(), alert.window(), requested));
+    let stop = dismissal.clone();
     let handler = RcBlock::new(move |response: isize| {
         // AppKit retains the block until it ends the sheet. Keep the alert
         // and its accessory controls alive through the response.
         let _held = &held;
+        if let Some(timer) = &stop {
+            timer.invalidate();
+        }
         let index = response
             .checked_sub(1000)
             .and_then(|index| usize::try_from(index).ok())
@@ -109,7 +126,67 @@ pub fn review_inputs(
         }
     });
     alert.beginSheetModalForWindow_completionHandler(&window, Some(&handler));
+    if let Some(timer) = dismissal {
+        // SAFETY: Scheduled only on the AppKit main thread in the common modes.
+        unsafe { NSRunLoop::currentRunLoop().addTimer_forMode(&timer, NSRunLoopCommonModes) };
+    }
     Ok(())
+}
+
+struct SheetDismissal {
+    parent: Retained<NSWindow>,
+    sheet: Retained<NSWindow>,
+    requested: Arc<AtomicBool>,
+}
+
+define_class!(
+    // SAFETY: NSObject has no subclass invariants. State stays on the main thread.
+    #[unsafe(super = NSObject)]
+    #[thread_kind = MainThreadOnly]
+    #[ivars = SheetDismissal]
+    struct SheetDismissalTarget;
+
+    impl SheetDismissalTarget {
+        // SAFETY: NSTimer sends this selector with itself as the sole argument.
+        #[unsafe(method(pollSheetDismissal:))]
+        fn poll_sheet_dismissal(&self, timer: &NSTimer) {
+            let state = self.ivars();
+            if state.requested.load(Ordering::Acquire)
+                && state.parent.sheets().into_iter().any(|sheet| std::ptr::eq(&*sheet, &*state.sheet))
+            {
+                let parent = state.parent.clone();
+                let sheet = state.sheet.clone();
+                timer.invalidate();
+                parent.endSheet_returnCode(&sheet, NSModalResponseCancel);
+            }
+        }
+    }
+);
+
+fn sheet_dismissal_timer(
+    mtm: MainThreadMarker,
+    parent: Retained<NSWindow>,
+    sheet: Retained<NSWindow>,
+    requested: Arc<AtomicBool>,
+) -> Retained<NSTimer> {
+    let allocated = SheetDismissalTarget::alloc(mtm).set_ivars(SheetDismissal {
+        parent,
+        sheet,
+        requested,
+    });
+    // SAFETY: NSObject's initializer takes no arguments and preserves the subclass.
+    let target: Retained<SheetDismissalTarget> = unsafe { msg_send![super(allocated), init] };
+    // SAFETY: The timer retains the target and calls its one-argument NSTimer
+    // selector above. This timer is scheduled on the main thread only.
+    unsafe {
+        NSTimer::timerWithTimeInterval_target_selector_userInfo_repeats(
+            0.05,
+            &target,
+            sel!(pollSheetDismissal:),
+            None,
+            true,
+        )
+    }
 }
 
 const SIDEBAR: &str = "org.stokaro.arcforge.sidebar";

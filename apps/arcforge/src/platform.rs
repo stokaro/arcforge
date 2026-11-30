@@ -25,6 +25,7 @@ pub(crate) fn install_alerts(workspace: &mut ArchiveWorkspace) {
                     dismiss: alert.dismiss.label(),
                     cancel_is_default: alert.loses_data && alert.dismiss == Dismiss::Cancel,
                     warning: alert.kind != AlertKind::Question,
+                    close_requested: alert.close_requested,
                 },
                 move |index| {
                     answer(index.map_or(NativeAlertAnswer::Cancel, NativeAlertAnswer::Action))
@@ -101,10 +102,12 @@ mod windows_alerts {
             },
         };
         // TaskDialogIndirect runs its own modal loop until the user answers.
-        answer_on_thread(move || match show_alert(&request, owner) {
-            Answer::Button(index) => NativeAlertAnswer::Action(index),
-            Answer::Cancel => NativeAlertAnswer::Cancel,
-            Answer::Unavailable(reason) => NativeAlertAnswer::Unavailable(reason),
+        answer_on_thread(move || {
+            match show_alert(&request, owner, alert.close_requested.as_deref()) {
+                Answer::Button(index) => NativeAlertAnswer::Action(index),
+                Answer::Cancel => NativeAlertAnswer::Cancel,
+                Answer::Unavailable(reason) => NativeAlertAnswer::Unavailable(reason),
+            }
         })
     }
 

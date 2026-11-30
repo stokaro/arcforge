@@ -453,8 +453,12 @@ affected ZIP headers and entry comments, and archive file metadata that could
 not be carried forward. **Save As** also asks before replacing an existing
 file, even if it appeared after the system picker returned. The ordinary
 archive outline stays visible. **Cancel** leaves the files and staged edits
-intact. [#252](https://github.com/stokaro/arcforge/issues/252) ·
-[#254](https://github.com/stokaro/arcforge/issues/254)
+intact. If the operation runs out of time while the confirmation is open,
+ArcForge closes the dialog, keeps the edits staged, and reports that the
+review expired. Choose **Save** again to review a fresh write.
+[#252](https://github.com/stokaro/arcforge/issues/252) ·
+[#254](https://github.com/stokaro/arcforge/issues/254) ·
+[#255](https://github.com/stokaro/arcforge/issues/255)
 
 The CLI `update` command takes the archive, then one or more files and folders, an optional `--to FOLDER` (created if missing; `/` or nothing is the root) and `--mode`. `add`, the default, adds new items and replaces files the archive already has. `update` adds new items but replaces only files whose archive copy is older. `freshen` only replaces older copies and adds nothing. `sync` takes one folder and makes `--to FOLDER` match it: it adds new items, replaces every file whose size or time differs, and deletes items the disk folder does not have, only inside that folder, and only where the folder that would hold them on disk was read. A `--to` folder that does not exist is created only when something goes into it. `--dry-run` prints the plan, one line per item with what will happen and why, and changes nothing. A folder is added with its contents. A folder that already exists is merged, and the items inside it are planned one by one. The input budget also bounds directory enumeration. The scan stops at the first child beyond the remaining budget or when canceled, before returning a plan.
 
