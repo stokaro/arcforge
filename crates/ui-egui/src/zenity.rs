@@ -20,6 +20,7 @@
 //! reverse after Cancel. zenity 3 shows the title only in the window frame,
 //! so there the question goes into the body under the caption "ArcForge".
 
+use std::ffi::OsStr;
 use std::process::{Command, Output, Stdio};
 use std::sync::OnceLock;
 
@@ -184,12 +185,37 @@ fn attach(parent: Option<&str>, modern: bool) -> Vec<String> {
     }
 }
 
+/// Zenity converts text options through its locale. An unconfigured child
+/// inherits the ASCII-only C locale, which rejects Unicode labels before
+/// showing a window. Keep configured locales and other categories intact.
+fn text_locale_key(
+    all: Option<&OsStr>,
+    ctype: Option<&OsStr>,
+    lang: Option<&OsStr>,
+) -> Option<&'static str> {
+    let all = all.filter(|locale| !locale.is_empty());
+    let effective = all
+        .or(ctype.filter(|locale| !locale.is_empty()))
+        .or(lang.filter(|locale| !locale.is_empty()))
+        .unwrap_or(OsStr::new("C"));
+    matches!(effective.as_encoded_bytes(), b"C" | b"POSIX").then_some(if all.is_some() {
+        "LC_ALL"
+    } else {
+        "LC_CTYPE"
+    })
+}
+
 /// Ask with zenity and wait for the answer. Blocking; call it off the
 /// event loop. `parent` names the ArcForge window, as for the GTK helper.
 pub(crate) fn ask(alert: &NativeAlert, parent: Option<&str>) -> NativeAlertAnswer {
     let modern = heading_from_title();
     let invocation = invocation(alert, modern);
     let theme_set = std::env::var_os("GTK_THEME").is_some();
+    let text_locale = text_locale_key(
+        std::env::var_os("LC_ALL").as_deref(),
+        std::env::var_os("LC_CTYPE").as_deref(),
+        std::env::var_os("LANG").as_deref(),
+    );
     let run = |attach: &[String]| {
         let mut command = Command::new("zenity");
         command
@@ -197,6 +223,9 @@ pub(crate) fn ask(alert: &NativeAlert, parent: Option<&str>) -> NativeAlertAnswe
             .args(attach)
             .envs(appearance_environment(alert.appearance, modern, theme_set))
             .stdin(Stdio::null());
+        if let Some(key) = text_locale {
+            command.env(key, "C.UTF-8");
+        }
         if !attach.is_empty() {
             // The window ID is an X11 one.
             command.env("GDK_BACKEND", "x11");
@@ -261,6 +290,23 @@ mod tests {
 
     fn output(code: i32, stdout: &str) -> Output {
         output_with(code, stdout, "")
+    }
+
+    #[test]
+    fn zenity_uses_utf8_text_in_a_c_or_unconfigured_locale() {
+        let key = |all: Option<&str>, ctype: Option<&str>, lang: Option<&str>| {
+            text_locale_key(
+                all.map(OsStr::new),
+                ctype.map(OsStr::new),
+                lang.map(OsStr::new),
+            )
+        };
+        assert_eq!(key(None, None, None), Some("LC_CTYPE"));
+        assert_eq!(key(Some(""), None, Some("POSIX")), Some("LC_CTYPE"));
+        assert_eq!(key(None, Some("C"), Some("cs_CZ.UTF-8")), Some("LC_CTYPE"));
+        assert_eq!(key(Some("C"), Some("en_US.UTF-8"), None), Some("LC_ALL"));
+        assert_eq!(key(None, None, Some("fr_FR.UTF-8")), None);
+        assert_eq!(key(Some("C.UTF-8"), Some("C"), Some("POSIX")), None);
     }
 
     #[test]

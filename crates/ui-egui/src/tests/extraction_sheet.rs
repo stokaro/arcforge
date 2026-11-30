@@ -247,6 +247,15 @@ fn unavailable_native_review_leaves_explicit_ordinary_extraction_available() {
     assert!(!parent.join("guide.txt").exists());
     assert!(frame(&mut workspace).contains("The native metadata review is unavailable"));
 
+    // Reopening the options permits a new native attempt, without the
+    // previous backend error behind the new dialog.
+    workspace.review_extraction_parent(ExtractionScope::All, parent.clone(), false);
+    workspace.start_extraction(&context);
+    assert!(workspace.error.is_none());
+    workspace.answer_extraction_metadata(
+        NativeAlertAnswer::Unavailable("No alert backend".into()),
+        &context,
+    );
     workspace.start_extraction(&context);
     finish_job(&mut workspace);
     assert!(report(&workspace).metadata.is_none());

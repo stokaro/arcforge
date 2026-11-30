@@ -2908,6 +2908,7 @@ impl ArchiveWorkspace {
                 return;
             }
         };
+        self.error = None;
         self.extraction.request = Some(ExtractionRequest {
             document,
             selection,
