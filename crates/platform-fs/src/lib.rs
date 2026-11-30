@@ -14,4 +14,4 @@ pub use windows::{REPLACEMENT_ACCESS, REPLACEMENT_SHARING, discard_open_file, re
 mod macos;
 
 #[cfg(target_os = "macos")]
-pub use macos::clear_directory_acl;
+pub use macos::{InheritedAcl, clear_staging_acl, directory_has_mutating_grants, inherited_acl};

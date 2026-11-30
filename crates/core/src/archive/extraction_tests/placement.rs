@@ -381,11 +381,13 @@ fn preserve_metadata_publishes_folders_exclusively_and_preserves_keep_both_metad
     let old_dir = existing.parent().unwrap();
     let old_time = fs::metadata(old_dir).unwrap().modified().unwrap();
     let root = Dir::open_ambient_dir(fixture.output(), ambient_authority()).unwrap();
-    let error = match create_pinned_directory(&root, "docs") {
+    let mut warnings = Vec::new();
+    let error = match create_pinned_directory(&root, "", "docs", &mut warnings) {
         Ok(_) => panic!("an existing folder was overwritten"),
         Err(error) => error,
     };
     assert_eq!(error.kind(), io::ErrorKind::AlreadyExists);
+    assert!(warnings.is_empty());
     assert_eq!(fs::read_dir(fixture.output()).unwrap().count(), 1);
     let report = completed(
         fixture
@@ -749,6 +751,54 @@ fn storage_full_during_replacement_keeps_the_old_file_and_removes_the_partial_co
 
 #[cfg(unix)]
 #[test]
+fn replacement_retains_and_reports_the_empty_stage_in_a_shared_parent() {
+    use std::os::unix::fs::PermissionsExt;
+
+    let fixture = Fixture::new(&[Entry::file("docs/target", b"verified replacement")]);
+    let destination = fixture.existing("docs/target", b"old destination");
+    let parent = destination.parent().unwrap();
+    let unrelated = parent.join("unrelated");
+    fs::create_dir(&unrelated).unwrap();
+    fs::set_permissions(parent, fs::Permissions::from_mode(0o777)).unwrap();
+    let report = completed(
+        fixture
+            .extract_with(&options(ConflictChoice::Replace, ConflictChoice::Merge))
+            .unwrap(),
+    );
+    assert_eq!(fs::read(&destination).unwrap(), b"verified replacement");
+    assert!(unrelated.is_dir());
+    let stage = staged_replacement(parent);
+    let stage_dir = stage.parent().unwrap();
+    assert_eq!(fs::read_dir(stage_dir).unwrap().count(), 0);
+    let retained = format!("docs/{}", stage_dir.file_name().unwrap().to_str().unwrap());
+    assert!(
+        report
+            .warnings
+            .iter()
+            .any(|warning| warning.contains(&retained) && warning.contains("shared")),
+        "{:?}",
+        report.warnings
+    );
+}
+
+#[cfg(unix)]
+#[test]
+fn failed_staging_setup_reports_the_retained_directory() {
+    use std::os::unix::fs::PermissionsExt;
+
+    let fixture = Fixture::new(&[]);
+    let root = fixture.existing_root();
+    let parent = Dir::open_ambient_dir(&root, ambient_authority()).unwrap();
+    let stage = PrivateStage::new(&parent, "docs", ".arcforge-extract-").unwrap();
+    fs::set_permissions(&root, fs::Permissions::from_mode(0o777)).unwrap();
+    let setup = stage.setup_error(&parent, io::Error::other("fixture setup failed"));
+    assert!(setup.to_string().contains(&format!("docs/{}", stage.leaf)));
+    assert!(setup.to_string().contains("fixture setup failed"));
+    assert!(root.join(&stage.leaf).is_dir());
+}
+
+#[cfg(unix)]
+#[test]
 fn replacement_keeps_staged_data_inside_a_private_directory() {
     use std::os::unix::fs::PermissionsExt;
 
@@ -852,6 +902,21 @@ fn replacement_refuses_a_replaced_stage_directory_and_preserves_unrelated_data()
         fs::read(replacement.into_inner().unwrap()).unwrap(),
         b"unrelated file"
     );
+    assert!(
+        report
+            .warnings
+            .iter()
+            .any(|warning| warning.contains("Could not confirm cleanup")
+                && warning.contains("another folder")),
+        "{:?}",
+        report.warnings
+    );
+    assert!(
+        report
+            .warnings
+            .iter()
+            .all(|warning| !warning.contains("Retained extraction staging"))
+    );
 }
 
 #[cfg(windows)]
@@ -953,9 +1018,235 @@ fn replacement_private_directory_does_not_keep_inherited_acl_grants() {
     )
     .unwrap();
     assert!(inspected.get());
-    assert_eq!(completed(report).files_written, 1);
+    let report = completed(report);
+    assert_eq!(report.files_written, 1);
     assert_eq!(fs::read(destination).unwrap(), b"replacement");
+    let staged = staged_replacement(&fixture.output());
+    assert_eq!(fs::read_dir(staged.parent().unwrap()).unwrap().count(), 0);
+    assert!(
+        report
+            .warnings
+            .iter()
+            .any(|warning| warning.contains("shared")),
+        "{:?}",
+        report.warnings
+    );
+}
+
+#[cfg(target_os = "macos")]
+#[test]
+fn staged_outputs_match_darwin_child_acl_inheritance() {
+    use std::process::Command;
+
+    let fixture = Fixture::new(&[
+        Entry::file("target", b"replacement"),
+        Entry {
+            extra: extended_time(1_600_000_000),
+            ..Entry::directory("folder/")
+        },
+        Entry::file("folder/file", b"contents"),
+    ]);
+    let root = fixture.existing_root();
+    let target = fixture.existing("target", b"old destination");
+    for ace in [
+        "everyone deny execute,file_inherit,only_inherit",
+        "everyone allow read,readattr,file_inherit,directory_inherit,only_inherit",
+        "everyone allow readextattr,file_inherit,directory_inherit,limit_inherit,only_inherit",
+        "everyone allow readsecurity,directory_inherit,only_inherit",
+        "everyone allow readattr",
+    ] {
+        let command = Command::new("/bin/chmod")
+            .args(["+a", ace])
+            .arg(&root)
+            .output()
+            .unwrap();
+        assert!(
+            command.status.success(),
+            "{ace}: {}",
+            String::from_utf8_lossy(&command.stderr)
+        );
+    }
+    let reference_file = root.join("reference-file");
+    fs::write(&reference_file, b"").unwrap();
+    let reference_dir = root.join("reference-directory");
+    fs::create_dir(&reference_dir).unwrap();
+    fs::write(reference_dir.join("file"), b"").unwrap();
+
+    fn entries_at(path: &Path) -> Vec<String> {
+        let listing = Command::new("/bin/ls")
+            .arg("-lde")
+            .arg(path)
+            .output()
+            .unwrap();
+        assert!(listing.status.success());
+        String::from_utf8(listing.stdout)
+            .unwrap()
+            .lines()
+            .skip(1)
+            .map(str::to_owned)
+            .collect()
+    }
+    let options = ExtractionOptions {
+        preserve_metadata: true,
+        ..options(ConflictChoice::Replace, ConflictChoice::Merge)
+    };
+    let report = completed(fixture.extract_with(&options).unwrap());
+    assert_eq!(report.files_written, 2);
+    for (placed, direct) in [
+        (target.clone(), reference_file),
+        (root.join("folder"), reference_dir.clone()),
+        (root.join("folder/file"), reference_dir.join("file")),
+    ] {
+        let expected = entries_at(&direct);
+        assert!(!expected.is_empty(), "reference ACL {direct:?}");
+        assert_eq!(entries_at(&placed), expected, "{placed:?}");
+    }
+    assert_eq!(fs::read(target).unwrap(), b"replacement");
+}
+
+#[cfg(target_os = "macos")]
+#[test]
+fn staged_directory_receives_an_inherited_deny_delete_after_publication() {
+    use std::process::Command;
+
+    let fixture = Fixture::new(&[Entry {
+        extra: extended_time(1_600_000_000),
+        ..Entry::directory("folder/")
+    }]);
+    let parent = fixture.existing_root();
+    let rule = Command::new("/bin/chmod")
+        .args(["+a", "everyone deny delete,directory_inherit,only_inherit"])
+        .arg(&parent)
+        .output()
+        .unwrap();
+    assert!(
+        rule.status.success(),
+        "{}",
+        String::from_utf8_lossy(&rule.stderr)
+    );
+    let direct = parent.join("direct");
+    fs::create_dir(&direct).unwrap();
+    assert_eq!(
+        fs::remove_dir(&direct).unwrap_err().kind(),
+        io::ErrorKind::PermissionDenied
+    );
+    let report = fixture
+        .extract_with(&ExtractionOptions {
+            preserve_metadata: true,
+            ..options(ConflictChoice::Stop, ConflictChoice::Merge)
+        })
+        .unwrap();
+    let output = parent.join("folder");
+    let removal = fs::remove_dir(&output);
+    // Remove the test-only ACLs so the fixture can clean itself up even if
+    // the production path failed and retained its staged directory.
+    for path in [direct, output] {
+        if let Ok(directory) = Dir::open_ambient_dir(path, ambient_authority()) {
+            arcforge_platform_fs::clear_staging_acl(&directory).unwrap();
+        }
+    }
+    for entry in fs::read_dir(&parent).unwrap() {
+        let entry = entry.unwrap();
+        let staged = entry.path().join("output");
+        if entry
+            .file_name()
+            .to_string_lossy()
+            .starts_with(".arcforge-folder-")
+            && let Ok(directory) = Dir::open_ambient_dir(staged, ambient_authority())
+        {
+            arcforge_platform_fs::clear_staging_acl(&directory).unwrap();
+        }
+    }
+    let report = completed(report);
+    assert!(report.warnings.is_empty(), "{:?}", report.warnings);
+    assert_eq!(removal.unwrap_err().kind(), io::ErrorKind::PermissionDenied);
+}
+
+#[cfg(target_os = "macos")]
+#[test]
+fn darwin_directory_acl_failure_stops_before_writing_children() {
+    use std::os::unix::fs::PermissionsExt;
+    use std::process::Command;
+
+    let fixture = Fixture::new(&[
+        Entry {
+            extra: extended_time(1_600_000_000),
+            ..Entry::directory("folder/")
+        },
+        Entry::file("folder/file", b"contents"),
+    ]);
+    let root = fixture.existing_root();
+    let existing = fixture.existing("folder/keep", b"existing output");
+    let source_marked = marks::set(&fixture.archive());
+    let rule = Command::new("/bin/chmod")
+        .args([
+            "+a",
+            "everyone allow readattr,directory_inherit,only_inherit",
+        ])
+        .arg(&root)
+        .output()
+        .unwrap();
+    assert!(
+        rule.status.success(),
+        "{}",
+        String::from_utf8_lossy(&rule.stderr)
+    );
+
+    FAIL_PUBLISHED_DIRECTORY_ACL.set(true);
+    let report = fixture
+        .extract_with(&ExtractionOptions {
+            preserve_metadata: true,
+            ..options(ConflictChoice::Stop, ConflictChoice::KeepBoth)
+        })
+        .unwrap();
+    assert_eq!(report.status, ExtractionStatus::Failed);
+    assert_eq!(report.directories_created, 1);
+    assert_eq!(report.files_written, 0);
+    assert_eq!(report.kept_both.len(), 1);
+    assert_eq!(report.kept_both[0].path, "folder");
+    assert_eq!(fs::read(existing).unwrap(), b"existing output");
+    let error = report.error.unwrap().to_string();
+    assert!(error.contains("fixture ACL write failure"), "{error}");
+    assert!(error.contains(&report.kept_both[0].written), "{error}");
+    let folder = root.join(&report.kept_both[0].written);
+    assert_eq!(
+        fs::metadata(&folder).unwrap().permissions().mode() & 0o077,
+        0
+    );
+    if source_marked {
+        assert_eq!(report.download_mark, DownloadMarkOutcome::Kept);
+        assert_eq!(marks::get(&folder).as_deref(), Some(marks::VALUE));
+    }
+    assert_eq!(fs::read_dir(folder).unwrap().count(), 0);
+    assert_eq!(fs::read_dir(root).unwrap().count(), 2);
+    assert!(report.warnings.is_empty(), "{:?}", report.warnings);
+}
+
+#[cfg(target_os = "macos")]
+#[test]
+fn rejected_darwin_replacement_discards_a_staged_deny_delete_file() {
+    use std::process::Command;
+
+    let fixture = Fixture::new(&[Entry::file("target", b"new payload")]);
+    let target = fixture.existing("target", b"old payload");
+    let rule = Command::new("/bin/chmod")
+        .args(["+a", "everyone deny delete,file_inherit,only_inherit"])
+        .arg(fixture.output())
+        .output()
+        .unwrap();
+    assert!(
+        rule.status.success(),
+        "{}",
+        String::from_utf8_lossy(&rule.stderr)
+    );
+    let report = fixture
+        .extract_with(&options(ConflictChoice::Replace, ConflictChoice::Merge))
+        .unwrap();
+    assert_eq!(report.status, ExtractionStatus::Failed);
+    assert!(report.replaced.is_empty());
+    assert_eq!(fs::read(target).unwrap(), b"old payload");
     assert_no_temporary_files(&fixture.output());
+    assert!(report.warnings.is_empty(), "{:?}", report.warnings);
 }
 
 #[test]

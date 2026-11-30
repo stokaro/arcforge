@@ -1662,7 +1662,7 @@ fn extract_impl(
                                 &directory,
                                 &file,
                                 false,
-                                &on_disk,
+                                &parent_actual,
                                 &mut report,
                             );
                             crc32_verified &= verified;
@@ -1679,7 +1679,7 @@ fn extract_impl(
                                 &directory,
                                 &file,
                                 false,
-                                &on_disk,
+                                &parent_actual,
                                 &mut report,
                             );
                             report.incomplete = None;
@@ -1694,7 +1694,7 @@ fn extract_impl(
                                 &directory,
                                 &file,
                                 true,
-                                &on_disk,
+                                &parent_actual,
                                 &mut report,
                             );
                             return Err(error);
@@ -1708,7 +1708,7 @@ fn extract_impl(
                             &directory,
                             &file,
                             true,
-                            &on_disk,
+                            &parent_actual,
                             &mut report,
                         );
                         report.skipped.push(SkippedOutput {
@@ -1972,12 +1972,16 @@ impl<'a> Placer<'a> {
                 });
         for _ in 0..3 {
             let Some(existing) = probe(directory, name)? else {
-                match create_output_directory(directory, name, pin) {
+                match create_output_directory(
+                    directory,
+                    parent_actual,
+                    name,
+                    pin,
+                    &mut report.warnings,
+                ) {
                     Ok(created) => {
                         report.directories_created += 1;
-                        self.mark_created_directory(
-                            directory, name, entry_id, marker, created, report,
-                        )?;
+                        self.mark_created_directory(directory, name, entry_id, marker, created)?;
                         return Ok(Some(join(parent_actual, name)));
                     }
                     // Created by someone else since the check: decide again.
@@ -1997,18 +2001,24 @@ impl<'a> Placer<'a> {
                 }
                 Decision::KeepBoth => {
                     let written = self.keep_both(parent_actual, name, true, |candidate| {
-                        create_output_directory(directory, candidate, pin)
+                        create_output_directory(
+                            directory,
+                            parent_actual,
+                            candidate,
+                            pin,
+                            &mut report.warnings,
+                        )
                     })?;
                     report.directories_created += 1;
-                    self.mark_created_directory(
-                        directory, &written.0, entry_id, marker, written.1, report,
-                    )?;
                     let actual = join(parent_actual, &written.0);
                     report.kept_both.push(RenamedOutput {
                         entry_id,
                         path: join(parent_actual, name),
                         written: actual.clone(),
                     });
+                    self.mark_created_directory(
+                        directory, &written.0, entry_id, marker, written.1,
+                    )?;
                     Ok(Some(actual))
                 }
                 Decision::Skip(reason) => {
@@ -2031,23 +2041,28 @@ impl<'a> Placer<'a> {
         &mut self,
         parent: &Dir,
         name: &str,
-        entry: Option<EntryId>,
+        _entry: Option<EntryId>,
         marker: &mut Marker<'_>,
         created: CreatedDirectory,
-        report: &mut ExtractionReport,
     ) -> Result<(), ArchiveError> {
-        if let Some(warning) = created.cleanup_warning {
-            report.warnings.push(warning);
-        }
-        if let Some(directory) = created.pinned {
-            marker.directory(&directory)?;
-            debug_assert!(self.new_explicit_directory.is_none());
-            self.new_explicit_directory = Some((
-                entry.expect("only explicit metadata directories are pinned"),
-                directory,
-            ));
-        } else {
-            marker.directory(&parent.open_dir_nofollow(name)?)?;
+        match created {
+            CreatedDirectory::Direct => marker.directory(&parent.open_dir_nofollow(name)?)?,
+            #[cfg(any(target_os = "macos", target_os = "linux"))]
+            CreatedDirectory::Pinned(directory) => {
+                marker.directory(&directory)?;
+                debug_assert!(self.new_explicit_directory.is_none());
+                self.new_explicit_directory = Some((
+                    _entry.expect("only explicit metadata directories are pinned"),
+                    directory,
+                ));
+            }
+            #[cfg(target_os = "macos")]
+            CreatedDirectory::PublishedAclFailure(directory, error) => {
+                if marker.directory(&directory).is_err() {
+                    marker.not_stored = true;
+                }
+                return Err(error.into());
+            }
         }
         Ok(())
     }
@@ -2083,7 +2098,7 @@ impl<'a> Placer<'a> {
             return match decision {
                 Decision::Skip(reason) => Ok(FileTarget::Skip(reason)),
                 Decision::Replace => {
-                    let (stage, file) = ReplacementStage::new(directory)?;
+                    let (stage, file) = ReplacementStage::new(directory, parent_actual)?;
                     Ok(FileTarget::Write {
                         file,
                         name: name.to_owned(),
@@ -2158,72 +2173,121 @@ fn create_file(directory: &Dir, name: &str) -> io::Result<File> {
     directory.open_with(name, &options)
 }
 
-#[derive(Default)]
-struct CreatedDirectory {
-    pinned: Option<Dir>,
-    cleanup_warning: Option<String>,
+enum CreatedDirectory {
+    Direct,
+    #[cfg(any(target_os = "macos", target_os = "linux"))]
+    Pinned(Dir),
+    #[cfg(target_os = "macos")]
+    PublishedAclFailure(Dir, io::Error),
 }
 
-fn create_output_directory(parent: &Dir, name: &str, pin: bool) -> io::Result<CreatedDirectory> {
+fn create_output_directory(
+    parent: &Dir,
+    _parent_path: &str,
+    name: &str,
+    pin: bool,
+    _warnings: &mut Vec<String>,
+) -> io::Result<CreatedDirectory> {
     #[cfg(any(target_os = "macos", target_os = "linux"))]
     if pin {
-        return create_pinned_directory(parent, name);
+        return create_pinned_directory(parent, _parent_path, name, _warnings);
     }
     #[cfg(not(any(target_os = "macos", target_os = "linux")))]
     debug_assert!(!pin);
     parent.create_dir_with(name, &private_directory_builder())?;
-    Ok(CreatedDirectory::default())
+    Ok(CreatedDirectory::Direct)
 }
 
 #[cfg(any(target_os = "macos", target_os = "linux"))]
-fn create_pinned_directory(parent: &Dir, name: &str) -> io::Result<CreatedDirectory> {
+fn create_pinned_directory(
+    parent: &Dir,
+    parent_path: &str,
+    name: &str,
+    warnings: &mut Vec<String>,
+) -> io::Result<CreatedDirectory> {
     use cap_std::fs::MetadataExt;
     use rustix::fs::{RenameFlags, renameat_with};
 
     // Acquire the directory handle before anyone can reach it at its final
     // name. Nothing already at that name can be overwritten by this rename.
     const OUTPUT: &str = "output";
-    let stage = PrivateStage::new(parent, ".arcforge-folder-")?;
+    let stage = PrivateStage::new(parent, parent_path, ".arcforge-folder-")?;
     let scratch = &stage.directory;
 
     let result = (|| {
         scratch.create_dir_with(OUTPUT, &private_directory_builder())?;
         let pinned = scratch.open_dir_nofollow(OUTPUT)?;
-        if let Err(error) = renameat_with(scratch, OUTPUT, parent, name, RenameFlags::NOREPLACE) {
-            let same = scratch.open_dir_nofollow(OUTPUT).and_then(|named| {
-                let actual = named.dir_metadata()?;
-                let expected = pinned.dir_metadata()?;
-                Ok(actual.dev() == expected.dev() && actual.ino() == expected.ino())
-            });
-            if same.is_ok_and(|same| same) {
-                let _ = scratch.remove_dir(OUTPUT);
+        #[cfg(target_os = "macos")]
+        let publish = (|| {
+            let acl = arcforge_platform_fs::inherited_acl(parent, true)?;
+            renameat_with(scratch, OUTPUT, parent, name, RenameFlags::NOREPLACE)?;
+            Ok::<_, io::Error>(acl)
+        })();
+        #[cfg(target_os = "linux")]
+        let publish = renameat_with(scratch, OUTPUT, parent, name, RenameFlags::NOREPLACE)
+            .map(|()| None::<()>)
+            .map_err(io::Error::from);
+        let _inheritance = match publish {
+            Ok(inheritance) => inheritance,
+            Err(error) => {
+                let same = scratch.open_dir_nofollow(OUTPUT).and_then(|named| {
+                    let actual = named.dir_metadata()?;
+                    let expected = pinned.dir_metadata()?;
+                    Ok(actual.dev() == expected.dev() && actual.ino() == expected.ino())
+                });
+                if same.is_ok_and(|same| same) {
+                    let _ = scratch.remove_dir(OUTPUT);
+                }
+                return Err(error);
             }
-            return Err(error.into());
+        };
+        // Renaming before applying deny-delete rules lets the exclusive
+        // creation succeed. Stop before adding children if the ACL fails.
+        #[cfg(target_os = "macos")]
+        if let Some(acl) = _inheritance
+            && let Err(error) = apply_published_directory_acl(&acl, &pinned)
+        {
+            let path = join(parent_path, name);
+            let error = io::Error::other(format!(
+                "Could not apply the inherited ACL to the newly created empty directory {path:?}: {error}"
+            ));
+            return Ok(CreatedDirectory::PublishedAclFailure(pinned, error));
         }
-        Ok::<_, io::Error>(pinned)
+        Ok(CreatedDirectory::Pinned(pinned))
     })();
-    let clean = stage.remove(parent);
-    Ok(CreatedDirectory {
-        pinned: Some(result?),
-        cleanup_warning: clean.err().map(|error| {
-            format!(
-                "Could not remove the extraction staging folder {:?}: {error}",
-                stage.leaf
-            )
-        }),
-    })
+    stage.finish_cleanup(parent, warnings);
+    result
+}
+
+#[cfg(all(test, target_os = "macos"))]
+thread_local! {
+    static FAIL_PUBLISHED_DIRECTORY_ACL: std::cell::Cell<bool> = const { std::cell::Cell::new(false) };
+}
+
+#[cfg(target_os = "macos")]
+fn apply_published_directory_acl(
+    acl: &arcforge_platform_fs::InheritedAcl,
+    directory: &Dir,
+) -> io::Result<()> {
+    #[cfg(test)]
+    if FAIL_PUBLISHED_DIRECTORY_ACL.replace(false) {
+        return Err(io::Error::other("fixture ACL write failure"));
+    }
+    acl.apply(directory)
 }
 
 #[cfg(unix)]
 struct PrivateStage {
     leaf: String,
+    path: String,
     directory: Dir,
 }
 
 #[cfg(unix)]
 impl PrivateStage {
-    fn new(parent: &Dir, prefix: &str) -> io::Result<Self> {
+    fn new(parent: &Dir, parent_path: &str, prefix: &str) -> io::Result<Self> {
         let leaf = random_stage_name(prefix, "")?;
+        let path = join(parent_path, &leaf);
         parent
             .create_dir_with(&leaf, &private_directory_builder())
             .map_err(|error| {
@@ -2233,12 +2297,16 @@ impl PrivateStage {
                     "could not create a private extraction stage: {error}"
                 ))
             })?;
-        let directory = open_private_stage(parent, &leaf)?;
-        let stage = Self { leaf, directory };
-        stage.verify(parent)?;
-        if let Err(error) = stage.prepare(parent) {
-            let _ = stage.remove(parent);
-            return Err(error);
+        let directory = open_private_stage(parent, &leaf).map_err(|error| {
+            io::Error::other(format!("Could not open extraction staging {path:?}: {error}. The temporary directory may remain."))
+        })?;
+        let stage = Self {
+            leaf,
+            path,
+            directory,
+        };
+        if let Err(error) = stage.verify(parent).and_then(|()| stage.prepare(parent)) {
+            return Err(stage.setup_error(parent, error));
         }
         Ok(stage)
     }
@@ -2246,7 +2314,7 @@ impl PrivateStage {
     fn prepare(&self, parent: &Dir) -> io::Result<()> {
         use cap_std::fs::MetadataExt;
         #[cfg(target_os = "macos")]
-        arcforge_platform_fs::clear_directory_acl(&self.directory)?;
+        arcforge_platform_fs::clear_staging_acl(&self.directory)?;
         // The private wrapper is internal. Give its owner search and write
         // access even when the caller's umask masks those bits. The actual
         // output still uses the ordinary creation mode and umask.
@@ -2272,9 +2340,83 @@ impl PrivateStage {
     }
 
     fn remove(&self, parent: &Dir) -> io::Result<()> {
+        // Unix removes a directory by name. Only clean up below a parent
+        // whose access policy keeps other users from changing that name.
+        if !private_cleanup_parent(parent)? {
+            return Err(io::Error::new(
+                io::ErrorKind::PermissionDenied,
+                "the parent directory is shared or its permissions could not be verified",
+            ));
+        }
         self.verify(parent)?;
         parent.remove_dir(&self.leaf)
     }
+
+    fn finish_cleanup(&self, parent: &Dir, warnings: &mut Vec<String>) {
+        if let Err(error) = self.remove(parent) {
+            let outcome = if self.verify(parent).is_ok() {
+                "Retained extraction staging in the opened destination at"
+            } else {
+                "Could not confirm cleanup of extraction staging formerly at"
+            };
+            warnings.push(format!("{outcome} {:?}: {error}", self.path));
+        }
+    }
+
+    fn setup_error(&self, parent: &Dir, cause: io::Error) -> io::Error {
+        match self.remove(parent) {
+            Ok(()) => cause,
+            Err(cleanup) => io::Error::other(format!(
+                "Could not prepare extraction staging {:?}: {cause}. Cleanup was not completed: {cleanup}.",
+                self.path
+            )),
+        }
+    }
+}
+
+#[cfg(unix)]
+fn private_cleanup_parent(parent: &Dir) -> io::Result<bool> {
+    use cap_std::fs::MetadataExt;
+
+    let meta = parent.dir_metadata()?;
+    if meta.uid() != rustix::process::geteuid().as_raw() || meta.mode() & 0o022 != 0 {
+        return Ok(false);
+    }
+    #[cfg(target_os = "macos")]
+    {
+        // Darwin sys/mount.h. A server can enforce permissions the local
+        // mode and ACL cannot establish.
+        const MNT_LOCAL: u32 = 0x1000;
+        const MNT_IGNORE_OWNERSHIP: u32 = 0x0020_0000;
+        let flags = rustix::fs::fstatfs(parent)?.f_flags;
+        Ok(flags & (MNT_LOCAL | MNT_IGNORE_OWNERSHIP) == MNT_LOCAL
+            && !arcforge_platform_fs::directory_has_mutating_grants(parent)?)
+    }
+    #[cfg(target_os = "linux")]
+    {
+        // Linux UAPI linux/magic.h. These local drivers represent the
+        // effective POSIX ACL mask with the group permission bits. Remote
+        // drivers and unknown permission models retain the stage.
+        const EXT_SUPER_MAGIC: u32 = 0xef53;
+        const BTRFS_SUPER_MAGIC: u32 = 0x9123_683e;
+        const XFS_SUPER_MAGIC: u32 = 0x5846_5342;
+        const F2FS_SUPER_MAGIC: u32 = 0xf2f5_2010;
+        const TMPFS_MAGIC: u32 = 0x0102_1994;
+        const RAMFS_MAGIC: u32 = 0x8584_58f6;
+        const OVERLAYFS_SUPER_MAGIC: u32 = 0x794c_7630;
+        Ok(matches!(
+            rustix::fs::fstatfs(parent)?.f_type as u32,
+            EXT_SUPER_MAGIC
+                | BTRFS_SUPER_MAGIC
+                | XFS_SUPER_MAGIC
+                | F2FS_SUPER_MAGIC
+                | TMPFS_MAGIC
+                | RAMFS_MAGIC
+                | OVERLAYFS_SUPER_MAGIC
+        ))
+    }
+    #[cfg(not(any(target_os = "macos", target_os = "linux")))]
+    Ok(false)
 }
 
 #[cfg(unix)]
@@ -2348,16 +2490,13 @@ impl ReplacementStage {
     #[cfg(unix)]
     const PAYLOAD: &str = "payload.part";
 
-    fn new(parent: &Dir) -> Result<(Self, File), ArchiveError> {
+    fn new(parent: &Dir, _parent_path: &str) -> Result<(Self, File), ArchiveError> {
         #[cfg(unix)]
         {
-            let scratch = PrivateStage::new(parent, ".arcforge-extract-")?;
+            let scratch = PrivateStage::new(parent, _parent_path, ".arcforge-extract-")?;
             match create_file(&scratch.directory, Self::PAYLOAD) {
                 Ok(file) => Ok((Self { scratch }, file)),
-                Err(error) => {
-                    let _ = scratch.remove(parent);
-                    Err(error.into())
-                }
+                Err(error) => Err(scratch.setup_error(parent, error).into()),
             }
         }
         #[cfg(not(unix))]
@@ -2427,23 +2566,19 @@ fn finish_replacement_stage(
     parent: &Dir,
     file: &File,
     discard: bool,
-    path: &str,
+    parent_path: &str,
     report: &mut ExtractionReport,
 ) {
     let (directory, name) = stage.location(parent);
-    let result = (|| {
-        if discard {
-            remove_temporary(directory, name, file)?;
-        }
-        #[cfg(unix)]
-        stage.scratch.remove(parent)?;
-        Ok::<(), io::Error>(())
-    })();
-    if let Err(error) = result {
+    if discard && let Err(error) = remove_temporary(directory, name, file) {
+        let path = join(parent_path, &stage.relative_path());
         report.warnings.push(format!(
             "Could not remove replacement staging at {path:?}: {error}"
         ));
+        return;
     }
+    #[cfg(unix)]
+    stage.scratch.finish_cleanup(parent, &mut report.warnings);
 }
 
 fn random_stage_name(prefix: &str, suffix: &str) -> io::Result<String> {
@@ -2492,6 +2627,11 @@ fn finish_replace(
     let expected = Handle::from_file(file.try_clone()?.into_std())?;
     verify_named_file(stage_directory, temp, &expected)
         .map_err(|_| ArchiveError::DestinationChanged)?;
+    #[cfg(target_os = "macos")]
+    if let Some(acl) = arcforge_platform_fs::inherited_acl(directory, false)? {
+        acl.apply(file)?;
+        file.sync_all()?;
+    }
     #[cfg(windows)]
     let renamed = arcforge_platform_fs::replace_open_file(file, directory, name);
     #[cfg(not(windows))]
@@ -2514,6 +2654,10 @@ fn remove_temporary(_directory: &Dir, _temp: &str, file: &File) -> io::Result<()
     {
         let ours = Handle::from_file(file.try_clone()?.into_std())?;
         verify_named_file(_directory, _temp, &ours)?;
+        // A rejected rename may have left an inherited deny-delete rule
+        // on our temporary file. Remove it through the verified handle.
+        #[cfg(target_os = "macos")]
+        arcforge_platform_fs::clear_staging_acl(file)?;
         _directory.remove_file(_temp)
     }
 }

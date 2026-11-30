@@ -3,41 +3,194 @@
 use std::ffi::{c_int, c_void};
 use std::io;
 use std::os::fd::{AsFd, AsRawFd};
-use std::ptr::NonNull;
+use std::ptr::{self, NonNull};
 
 // Darwin sys/acl.h. The ACL handle belongs to the platform C library.
 const ACL_TYPE_EXTENDED: c_int = 0x0000_0100;
+const ACL_ALLOW: c_int = 1;
+const INHERITED: c_int = 1 << 4;
+const FILE_INHERIT: c_int = 1 << 5;
+const DIRECTORY_INHERIT: c_int = 1 << 6;
+const LIMIT_INHERIT: c_int = 1 << 7;
+const ONLY_INHERIT: c_int = 1 << 8;
+// Read/list, search, read attributes, read extended attributes, read ACL,
+// and synchronize. Treat unknown permissions as potentially modifying.
+const READ_ONLY_GRANTS: u64 = (1 << 1) | (1 << 3) | (1 << 7) | (1 << 9) | (1 << 11) | (1 << 20);
 
 unsafe extern "C" {
     fn acl_init(count: c_int) -> *mut c_void;
+    fn acl_get_fd_np(fd: c_int, acl_type: c_int) -> *mut c_void;
     fn acl_set_fd_np(fd: c_int, acl: *mut c_void, acl_type: c_int) -> c_int;
     fn acl_free(acl: *mut c_void) -> c_int;
+    fn acl_get_entry(acl: *mut c_void, index: c_int, entry: *mut *mut c_void) -> c_int;
+    fn acl_delete_entry(acl: *mut c_void, entry: *mut c_void) -> c_int;
+    fn acl_get_flagset_np(entry: *mut c_void, flags: *mut *mut c_void) -> c_int;
+    fn acl_clear_flags_np(flags: *mut c_void) -> c_int;
+    fn acl_get_flag_np(flags: *mut c_void, flag: c_int) -> c_int;
+    fn acl_add_flag_np(flags: *mut c_void, flag: c_int) -> c_int;
+    fn acl_delete_flag_np(flags: *mut c_void, flag: c_int) -> c_int;
+    fn acl_get_tag_type(entry: *mut c_void, tag: *mut c_int) -> c_int;
+    fn acl_get_permset_mask_np(entry: *mut c_void, mask: *mut u64) -> c_int;
 }
 
-/// Remove inherited ACL grants from an opened private staging directory.
-pub fn clear_directory_acl(directory: &impl AsFd) -> io::Result<()> {
-    // SAFETY: A count of zero requests an empty Darwin ACL.
-    let acl = NonNull::new(unsafe { acl_init(0) }).ok_or_else(io::Error::last_os_error)?;
-    // SAFETY: The ACL belongs to acl_init and both the ACL and borrowed fd
-    // stay live through the synchronous system call.
-    let result = if unsafe {
-        acl_set_fd_np(
-            directory.as_fd().as_raw_fd(),
-            acl.as_ptr(),
-            ACL_TYPE_EXTENDED,
-        )
-    } == 0
-    {
+fn status(value: c_int) -> io::Result<()> {
+    if value == 0 {
         Ok(())
     } else {
-        let error = io::Error::last_os_error();
-        if error.kind() == io::ErrorKind::Unsupported {
-            Ok(())
-        } else {
-            Err(error)
+        Err(io::Error::last_os_error())
+    }
+}
+
+struct Acl(NonNull<c_void>);
+
+impl Acl {
+    fn read(file: &impl AsFd) -> io::Result<Option<Self>> {
+        // SAFETY: The fd remains open through the call. A non-null result
+        // belongs to the caller and is released by Drop.
+        let result = unsafe { acl_get_fd_np(file.as_fd().as_raw_fd(), ACL_TYPE_EXTENDED) };
+        match NonNull::new(result) {
+            Some(acl) => Ok(Some(Self(acl))),
+            None => {
+                let error = io::Error::last_os_error();
+                if error.kind() == io::ErrorKind::NotFound {
+                    Ok(None)
+                } else {
+                    Err(error)
+                }
+            }
         }
+    }
+
+    fn write(&self, file: &impl AsFd) -> io::Result<()> {
+        // SAFETY: The fd and the owned native ACL stay live for the call.
+        status(unsafe {
+            acl_set_fd_np(file.as_fd().as_raw_fd(), self.0.as_ptr(), ACL_TYPE_EXTENDED)
+        })
+    }
+
+    fn entry(&self, index: c_int) -> io::Result<Option<NonNull<c_void>>> {
+        let mut entry = ptr::null_mut();
+        // SAFETY: The ACL is owned and the output pointer is writable.
+        match status(unsafe { acl_get_entry(self.0.as_ptr(), index, &mut entry) }) {
+            Ok(()) => NonNull::new(entry)
+                .map(Some)
+                .ok_or_else(|| io::Error::other("Darwin returned an empty ACL entry pointer")),
+            // With a valid ACL and a nonnegative index, EINVAL means that the
+            // index is past the end. Darwin returns 0 for a found entry.
+            Err(error) if error.kind() == io::ErrorKind::InvalidInput => Ok(None),
+            Err(error) => Err(error),
+        }
+    }
+}
+
+impl Drop for Acl {
+    fn drop(&mut self) {
+        // SAFETY: Drop releases the ACL once, after its final use.
+        unsafe { acl_free(self.0.as_ptr()) };
+    }
+}
+
+fn flags_for(acl_or_entry: NonNull<c_void>) -> io::Result<NonNull<c_void>> {
+    let mut flags = ptr::null_mut();
+    // SAFETY: Callers pass a live ACL pointer or entry. `flags` is a writable
+    // output pointer and the returned flags borrow that object.
+    status(unsafe { acl_get_flagset_np(acl_or_entry.as_ptr(), &mut flags) })?;
+    NonNull::new(flags).ok_or_else(|| io::Error::other("Darwin returned an empty ACL flag pointer"))
+}
+
+fn has_flag(flags: NonNull<c_void>, flag: c_int) -> io::Result<bool> {
+    // SAFETY: The flags still belong to a live ACL entry and the flag is
+    // one of Darwin's supported constants.
+    match unsafe { acl_get_flag_np(flags.as_ptr(), flag) } {
+        0 => Ok(false),
+        1 => Ok(true),
+        _ => Err(io::Error::last_os_error()),
+    }
+}
+
+/// Remove ACL entries from an opened private staging object.
+pub fn clear_staging_acl(file: &impl AsFd) -> io::Result<()> {
+    // SAFETY: A count of zero requests an empty Darwin ACL.
+    let acl = Acl(NonNull::new(unsafe { acl_init(0) }).ok_or_else(io::Error::last_os_error)?);
+    match acl.write(file) {
+        Err(error) if error.kind() == io::ErrorKind::Unsupported => Ok(()),
+        result => result,
+    }
+}
+
+/// Whether an effective ACL grant could let another user change this folder.
+/// Treat any non-read grant as shared, regardless of which principal owns it.
+pub fn directory_has_mutating_grants(directory: &impl AsFd) -> io::Result<bool> {
+    let Some(acl) = Acl::read(directory)? else {
+        return Ok(false);
     };
-    // SAFETY: Release precisely the ACL allocated above, after its last use.
-    unsafe { acl_free(acl.as_ptr()) };
-    result
+    for index in 0.. {
+        let Some(entry) = acl.entry(index)? else {
+            break;
+        };
+        let mut tag = 0;
+        let mut rights = 0;
+        // SAFETY: The entry is live and both output values have the SDK's
+        // required type and alignment.
+        status(unsafe { acl_get_tag_type(entry.as_ptr(), &mut tag) })?;
+        if tag == ACL_ALLOW && !has_flag(flags_for(entry)?, ONLY_INHERIT)? {
+            status(unsafe { acl_get_permset_mask_np(entry.as_ptr(), &mut rights) })?;
+            if rights & !READ_ONLY_GRANTS != 0 {
+                return Ok(true);
+            }
+        }
+    }
+    Ok(false)
+}
+
+/// An owned snapshot of the ACL that Darwin would give a new child.
+pub struct InheritedAcl(Acl);
+
+impl InheritedAcl {
+    pub fn apply(&self, output: &impl AsFd) -> io::Result<()> {
+        self.0.write(output)
+    }
+}
+
+/// Compute the destination parent's normal Darwin inheritance for a new child.
+pub fn inherited_acl(parent: &impl AsFd, directory: bool) -> io::Result<Option<InheritedAcl>> {
+    let acl = match Acl::read(parent) {
+        Ok(Some(acl)) => acl,
+        Ok(None) => return Ok(None),
+        Err(error) if error.kind() == io::ErrorKind::Unsupported => return Ok(None),
+        Err(error) => return Err(error),
+    };
+    let inherit = if directory {
+        DIRECTORY_INHERIT
+    } else {
+        FILE_INHERIT
+    };
+    let mut index = 0;
+    while let Some(entry) = acl.entry(index)? {
+        let flags = flags_for(entry)?;
+        if !has_flag(flags, inherit)? {
+            // SAFETY: The entry belongs to this ACL. It and its flags are
+            // unused after deletion. The next entry moves into this slot.
+            status(unsafe { acl_delete_entry(acl.0.as_ptr(), entry.as_ptr()) })?;
+            continue;
+        }
+        // SAFETY: The flags borrow this live entry and each constant is an
+        // allowed ACL flag. These edits do not consume or move the entry.
+        status(unsafe { acl_add_flag_np(flags.as_ptr(), INHERITED) })?;
+        status(unsafe { acl_delete_flag_np(flags.as_ptr(), ONLY_INHERIT) })?;
+        if !directory || has_flag(flags, LIMIT_INHERIT)? {
+            for flag in [FILE_INHERIT, DIRECTORY_INHERIT, LIMIT_INHERIT] {
+                status(unsafe { acl_delete_flag_np(flags.as_ptr(), flag) })?;
+            }
+        }
+        index += 1;
+    }
+    if index == 0 {
+        return Ok(None);
+    }
+    // A normal creation inherits entries, not the container ACL's flags.
+    let flags = flags_for(acl.0)?;
+    // SAFETY: The flags still belong to the live, owned ACL.
+    status(unsafe { acl_clear_flags_np(flags.as_ptr()) })?;
+    Ok(Some(InheritedAcl(acl)))
 }
