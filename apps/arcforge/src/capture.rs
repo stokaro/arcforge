@@ -164,6 +164,8 @@ pub(crate) struct Session {
     filename_selection_sent: bool,
     pending_input: VecDeque<egui::Event>,
     native_history_shortcut: Option<bool>,
+    #[cfg(target_os = "macos")]
+    wide_toolbar_size: Option<egui::Vec2>,
 }
 
 impl Session {
@@ -222,6 +224,8 @@ impl Session {
             filename_selection_sent: false,
             pending_input: VecDeque::new(),
             native_history_shortcut: None,
+            #[cfg(target_os = "macos")]
+            wide_toolbar_size: None,
         })
     }
 
@@ -242,6 +246,46 @@ impl Session {
             self.finish(Err(error), context);
         }
         workspace.capture_creation_destination(scene, preparing, &self.saved_copy, context)
+    }
+
+    #[cfg(target_os = "macos")]
+    fn resize_for_toolbar_capture(
+        &mut self,
+        finished: Scene,
+        context: &egui::Context,
+    ) -> Result<(), String> {
+        let size = match finished {
+            Scene::Text => {
+                let wide = context
+                    .input(|input| input.viewport().inner_rect.map(|rect| rect.size()))
+                    .ok_or("the wide toolbar capture has no window size")?;
+                self.wide_toolbar_size = Some(wide);
+                egui::vec2(crate::window_size::MIN_INNER_SIZE[0], wide.y)
+            }
+            Scene::CompactToolbar => self
+                .wide_toolbar_size
+                .ok_or("the compact toolbar capture has no wide size to restore")?,
+            _ => return Ok(()),
+        };
+        context.send_viewport_cmd(egui::ViewportCommand::InnerSize(size));
+        Ok(())
+    }
+
+    #[cfg(target_os = "macos")]
+    fn toolbar_capture_width_is_ready(&self, scene: Scene, context: &egui::Context) -> bool {
+        let expected = match scene {
+            Scene::CompactToolbar => Some(crate::window_size::MIN_INNER_SIZE[0]),
+            Scene::EntryMenu => self.wide_toolbar_size.map(|size| size.x),
+            _ => None,
+        };
+        expected.is_none_or(|width| {
+            context.input(|input| {
+                input
+                    .viewport()
+                    .inner_rect
+                    .is_some_and(|rect| (rect.width() - width).abs() < 1.0)
+            })
+        })
     }
 
     pub(crate) fn after_frame(
@@ -305,6 +349,11 @@ impl Session {
                             .push_back(egui::Event::PointerMoved(egui::pos2(2.0, 2.0)));
                     }
                     let current = Scene::ALL[self.scene_index];
+                    #[cfg(target_os = "macos")]
+                    if let Err(error) = self.resize_for_toolbar_capture(current, context) {
+                        self.finish(Err(error), context);
+                        return;
+                    }
                     if matches!(
                         current,
                         Scene::EntryMenu
@@ -352,6 +401,11 @@ impl Session {
             return;
         }
         let scene = Scene::ALL[self.scene_index];
+        #[cfg(target_os = "macos")]
+        if !self.toolbar_capture_width_is_ready(scene, context) {
+            context.request_repaint_after(Duration::from_millis(25));
+            return;
+        }
         if !workspace.capture_panes_settled() {
             context.request_repaint_after(Duration::from_millis(25));
             return;

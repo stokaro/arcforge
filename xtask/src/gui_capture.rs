@@ -17,6 +17,8 @@ pub(crate) mod type_capture;
 
 const SCENES: &[(&str, Option<&str>)] = &[
     ("01-text-preview", Some("Documents/Guide.txt")),
+    #[cfg(target_os = "macos")]
+    ("61-compact-toolbar", Some("Documents/Guide.txt")),
     ("11-entry-context-menu", Some("Documents/Guide.txt")),
     #[cfg(not(any(target_os = "macos", windows)))]
     ("44-open-with-submenu", None),
@@ -655,6 +657,26 @@ fn capture(
                 let png = clients.join(format!("{scene}.png"));
                 let dimensions = png_dimensions(&png)?;
                 validate_scene(&observed, scene, *entry, dimensions)?;
+                if cfg!(target_os = "macos")
+                    && let Some(width) = match *scene {
+                        "01-text-preview" => Some(1280.0),
+                        "61-compact-toolbar" => Some(900.0),
+                        _ => None,
+                    }
+                {
+                    let band = validate_macos_toolbar_layout(&observed["viewport"], width)?;
+                    recorded["titlebar_and_toolbar_height_points"] = json!(band);
+                }
+                if *scene == "61-compact-toolbar" {
+                    let wide = read_json(&clients.join("01-text-preview.json"))?;
+                    if observed["native_window_id"] != wide["native_window_id"]
+                        || observed["snapshot_id"] != wide["snapshot_id"]
+                    {
+                        return Err(
+                            "the compact toolbar changed the document or AppKit window".into()
+                        );
+                    }
+                }
                 if expected_theme(scene) == "dark" {
                     recorded["client_mean_luma"] =
                         json!(dark_luma(&png, &format!("the {scene} client image"))?);
@@ -762,6 +784,16 @@ fn capture(
                     window_id,
                     None,
                 );
+                if recorded["titlebar_and_toolbar_height_points"].is_number()
+                    && recorded["native_window"]["status"] != "captured"
+                {
+                    captured.push(recorded);
+                    evidence["scenes"] = json!(captured);
+                    return Err(format!(
+                        "the actual AppKit window for {scene} was not captured; inspect its native-window logs"
+                    )
+                    .into());
+                }
                 if let Some(menu_scene) = native_menu::menu_scene(scene)
                     && let Some(menu) = native_menu::capture(
                         root,
@@ -1187,6 +1219,28 @@ fn validate_unselected_row_menu_state(value: &Value, os: &str) -> Result<()> {
         .into());
     }
     Ok(())
+}
+
+fn validate_macos_toolbar_layout(viewport: &Value, width: f64) -> Result<f64> {
+    // Both rectangles are expressed in screen points, from the top left.
+    let [inner_x, inner_y, inner_width, inner_height]: [f64; 4] =
+        serde_json::from_value(viewport["inner_rect_points"].clone())?;
+    let [outer_x, outer_y, outer_width, outer_height]: [f64; 4] =
+        serde_json::from_value(viewport["outer_rect_points"].clone())?;
+    let toolbar_height = inner_y - outer_y;
+    if viewport["focused"] != true
+        || (inner_width - width).abs() >= 1.0
+        || (outer_width - width).abs() >= 1.0
+        || (inner_x - outer_x).abs() >= 1.0
+        || toolbar_height < 1.0
+        || (inner_y + inner_height - (outer_y + outer_height)).abs() >= 1.0
+    {
+        return Err(format!(
+            "expected an active {width}-point AppKit window with full-width content below the toolbar, got {viewport}"
+        )
+        .into());
+    }
+    Ok(toolbar_height)
 }
 
 fn validate_scene(
@@ -2891,6 +2945,28 @@ fn write_json(path: &Path, value: &Value) -> Result<()> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn macos_toolbar_capture_requires_full_width_content_below_active_chrome() {
+        let viewport = json!({
+            "focused": true,
+            "inner_rect_points": [160.0, 148.0, 900.0, 832.0],
+            "outer_rect_points": [160.0, 96.0, 900.0, 884.0],
+        });
+        assert_eq!(
+            validate_macos_toolbar_layout(&viewport, 900.0).unwrap(),
+            52.0
+        );
+        assert!(validate_macos_toolbar_layout(&viewport, 1280.0).is_err());
+
+        let mut underlap = viewport.clone();
+        underlap["inner_rect_points"] = viewport["outer_rect_points"].clone();
+        assert!(validate_macos_toolbar_layout(&underlap, 900.0).is_err());
+
+        let mut inactive = viewport;
+        inactive["focused"] = json!(false);
+        assert!(validate_macos_toolbar_layout(&inactive, 900.0).is_err());
+    }
 
     #[test]
     fn save_review_requires_an_unchanged_staged_rename_and_focus_after_expiry() {
