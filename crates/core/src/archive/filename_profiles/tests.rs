@@ -444,12 +444,16 @@ fn os_lock_blocks_competing_writers_and_drop_allows_progress() {
     remember_filename_policy(&fixture.store, &chosen, 100, &cancel).unwrap();
     let target = DestinationParent::open(&fixture.store, "test store").unwrap();
     let lock = lock_store(&target).unwrap();
+    #[cfg(unix)]
+    let inherited = lock.0.try_clone().unwrap();
     assert_eq!(
         remember_filename_policy(&fixture.store, &chosen, 101, &cancel),
         Err(FilenameProfileError::Busy)
     );
     drop(lock);
     remember_filename_policy(&fixture.store, &chosen, 102, &cancel).unwrap();
+    #[cfg(unix)]
+    drop(inherited);
 }
 
 #[test]
