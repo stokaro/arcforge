@@ -112,15 +112,42 @@ function Get-ComboItems($combo) {
     } while ([DateTime]::UtcNow -lt $deadline)
 }
 
+function Test-SettingsDisplayMode($window, $mode) {
+    $controls = @(Get-Controls $window ([Windows.Automation.ControlType]::ComboBox) |
+        Where-Object { $_.Current.Name -eq 'Display resolution' })
+    if ($controls.Count -ne 1) { return $false }
+    $control = $controls[0]
+    $items = @(Get-ComboItems $control)
+    try {
+        $pattern = '^\s*{0}\s*[x\u00d7]\s*{1}\s*(?:\(Recommended\))?\s*$' -f $mode.Width, $mode.Height
+        foreach ($item in $items) {
+            $selection = $null
+            if ($item.Current.Name -match $pattern -and
+                $item.TryGetCurrentPattern([Windows.Automation.SelectionItemPattern]::Pattern, [ref]$selection) -and
+                $selection.Current.IsSelected) {
+                return $true
+            }
+        }
+        return $false
+    } finally {
+        $control.GetCurrentPattern([Windows.Automation.ExpandCollapsePattern]::Pattern).Collapse()
+    }
+}
+
 function Get-ScaleOptionsAtSupportedModes($evidence) {
     $available = @([ArcForge.DpiProbe.Native]::ListModes() | Where-Object {
         $_.BitsPerPel -eq 32 -and $_.Width -ge 1600 -and $_.Height -ge 1080 -and
             $_.Width -le 3840 -and $_.Height -le 2160
-    } | Sort-Object -Property Height, Width -Descending -Unique)
-    $evidence.available_modes = @($available | ForEach-Object { "$($_.Width) x $($_.Height)" })
+    } | Sort-Object -Property Height, Width, DisplayFrequency -Descending)
+    $evidence.available_modes = @($available | ForEach-Object { "$($_.Width) x $($_.Height)" } |
+        Select-Object -Unique)
+    $measured = @{}
     foreach ($mode in $available) {
+        $size = "$($mode.Width) x $($mode.Height)"
+        if ($measured.ContainsKey($size)) { continue }
         $trial = [ordered]@{
-            resolution = "$($mode.Width) x $($mode.Height)"
+            resolution = $size
+            refresh_hz = $mode.DisplayFrequency
             test_result = [ArcForge.DpiProbe.Native]::SelectMode($mode, $true)
         }
         $evidence.mode_trials += $trial
@@ -132,13 +159,15 @@ function Get-ScaleOptionsAtSupportedModes($evidence) {
             $observed = [ArcForge.DpiProbe.Native]::ReadCurrentMode()
             if ($observed.Width -eq $mode.Width -and $observed.Height -eq $mode.Height) {
                 $window = Get-SettingsWindow
-                if ($window) {
+                if ($window -and (Test-SettingsDisplayMode $window $mode)) {
+                    $trial.settings_mode_observed = $true
                     $scale = @(Get-Controls $window ([Windows.Automation.ControlType]::ComboBox) |
                         Where-Object { $_.Current.AutomationId -eq $evidence.scale_control.automation_id })
                     if ($scale.Count -eq 1) {
                         $items = @(Get-ComboItems $scale[0])
                         if ($items.Count -eq 0) { throw 'The Scale selector returned no choices after changing the display mode.' }
                         $trial.scale_options = @($items | ForEach-Object { $_.Current.Name })
+                        $measured[$size] = $true
                         $optionsAt200 = @($items | Where-Object { $_.Current.Name -match '^200%($|\s*\(Recommended\)$)' })
                         if ($optionsAt200.Count -gt 0) {
                             $evidence.selected_resolution = $trial.resolution
