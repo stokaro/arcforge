@@ -81,4 +81,29 @@ window size. The rendered-row regression
 the label against the actual clipping rectangle. It reproduces the
 previous clipping on macOS ARM64 and passes on macOS ARM64 and Debian Linux
 x86-64 with the fix. The final macOS `cargo xtask check` passed 893 tests.
+
+The cross-platform [type-capture run](https://github.com/stokaro/arcforge/actions/runs/46503367265)
+used source `bd26ef82f6b282cb0c50f5605df3e5ab432c3ffd`. Reproduce with
+`cargo xtask type-capture --directory target/utc-table-review` on the native
+desktop. The harness builds the application with locked dependencies and
+generates `type-demo.zip` with `scripts/generate_ui_fixture.py --utc-only`.
+It starts both themes, waits for the real `README.txt` row, and records the
+painted timestamp and clipping rectangle before capturing the frame. The
+fixture's local and central DOS date fields are zero. Only its UTC extra
+field carries the modification time.
+
+| Desktop | Light client area | Dark client area | Font and scale |
+| --- | --- | --- | --- |
+| macOS 26.7.2 ARM64 | [1280 × 832](aarch64-apple-darwin/06-utc-table-light.png) | [1280 × 832](aarch64-apple-darwin/07-utc-table-dark.png) | System Font at 1× |
+| Windows 10.0.26100.33828 x86-64 | [1024 × 768](x86_64-pc-windows-msvc/06-utc-table-light.png) | [1024 × 768](x86_64-pc-windows-msvc/07-utc-table-dark.png) | Segoe UI at 1× |
+| Ubuntu 24.04 x86-64, Openbox/X11 | [1280 × 800](x86_64-unknown-linux-gnu/06-utc-table-light.png) | [1800 × 1000](x86_64-unknown-linux-gnu/07-utc-table-dark.png) | Open Sans at 1× and 2× |
+
+The full `1970-01-01 00:16:40 UTC` text fits in each frame. At the smallest
+captured widths, the Windows Kind values and the Linux 2× Kind column use
+the horizontally scrollable part of the list. AppKit chrome is outside the
+client capture. The unselected inspector shows archive information and leaves
+checksum and preview inactive. The light and dark clipping checks passed at
+1× on all three platforms and at 2× on Linux. These scenes verify the date
+in the outline. The Linux write-limit scenes above have separate coverage.
+
 [#245](https://github.com/stokaro/arcforge/issues/245)

@@ -8,7 +8,7 @@ use std::time::{Duration, Instant};
 use same_file::Handle;
 use zip::result::ZipError;
 use zip::write::FullFileOptions;
-use zip::{CompressionMethod, DateTime, ZipWriter};
+use zip::{CompressionMethod, DateTime, System, ZipWriter};
 
 use super::super::destination::DestinationParent;
 use super::super::zip_metadata::EntryTime;
@@ -528,6 +528,8 @@ fn entry_options(
         .compression_method(method)
         .compression_level(level)
         .last_modified_time(modified)
+        // The high half of the external attributes encodes Unix permissions on every host.
+        .system(System::Unix)
         .external_attributes(external_attributes(input.mode, input.directory))
         .large_file(options.size_mode == ZipSizeMode::AllowZip64 && needs_wide_size);
     if let Some(seconds) = time.utc_seconds() {
@@ -577,6 +579,7 @@ fn verify_contents(
             || entry.size != input.size
             || entry.crc32 != expected.crc32
             || entry.compression_method != expected.method
+            || entry.posix_permissions != Some(input.mode)
             || creation_versions(record).needs_patch()
             || !added::metadata_matches(entry, record, expected.time, input.mode)
         {

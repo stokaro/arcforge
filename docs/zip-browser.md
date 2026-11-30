@@ -529,7 +529,10 @@ projected mode to store. Creation and additions strip set-user-ID,
 set-group-ID and sticky bits. Where the source exposes only a read-only
 attribute, ArcForge projects 0644 for a file or 0755 for a folder and
 removes the write bits when the flag is set. The preview labels both the
-source evidence and the ZIP mode when they differ. For an existing ZIP entry,
+source evidence and the ZIP mode when they differ. Newly created and newly
+added entries declare Unix attributes on all platforms so ZIP readers can
+apply the mode. They also carry DOS directory and read-only flags for readers
+that use those attributes. For an existing ZIP entry,
 the replacement review
 shows the Unix mode that will be stored or the change to the read-only flag
 for a retained legacy creator. It also identifies old fields that will be

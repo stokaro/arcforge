@@ -770,6 +770,13 @@ impl ArchiveWorkspace {
             .map(|(_, rect)| *rect)
     }
 
+    /// The rendered date and its clip on the type specimen's README row.
+    pub fn capture_readme_modified(&self) -> Option<(&str, egui::Rect, egui::Rect)> {
+        self.capture_readme_modified
+            .as_ref()
+            .map(|(value, text, clip)| (value.as_str(), *text, *clip))
+    }
+
     /// The centre of the row with `path`, while it is on screen.
     pub fn capture_row_center(&self, path: &str) -> Option<egui::Pos2> {
         self.capture_rows
