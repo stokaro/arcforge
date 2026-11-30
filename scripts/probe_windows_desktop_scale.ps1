@@ -129,6 +129,7 @@ try {
 
         $evidence.scale_control = @{ name = $scale.Current.Name; automation_id = $scale.Current.AutomationId }
         $items = @(Get-ComboItems $scale)
+        if ($items.Count -eq 0) { throw 'The Scale selector returned no choices.' }
         $evidence.scale_options = @($items | ForEach-Object { $_.Current.Name })
         $matchingOptions = @($items | Where-Object { $_.Current.Name -match '^200%($|\s*\(Recommended\)$)' })
         if ($matchingOptions.Count -eq 0) {
@@ -141,10 +142,16 @@ try {
                 Where-Object { $_.Current.AutomationId -eq $evidence.scale_control.automation_id })
             if ($scale.Count -ne 1) { throw 'The Scale selector was not available after the resolution change.' }
             $items = @(Get-ComboItems $scale[0])
+            if ($items.Count -eq 0) { throw 'The Scale selector returned no choices at the larger resolution.' }
             $evidence.scale_options_at_larger_resolution = @($items | ForEach-Object { $_.Current.Name })
             $matchingOptions = @($items | Where-Object { $_.Current.Name -match '^200%($|\s*\(Recommended\)$)' })
         }
-        if ($matchingOptions.Count -ne 1) { throw 'The system Scale combo box did not offer an unambiguous 200% choice.' }
+        if ($matchingOptions.Count -eq 0) {
+            $evidence.status = 'unsupported-by-runner'
+            $evidence.reason = 'The verified desktop modes did not offer 200%. No 192 DPI comparison was run.'
+            return
+        }
+        if ($matchingOptions.Count -ne 1) { throw 'The system Scale combo box returned ambiguous 200% choices.' }
         $matchingOptions[0].GetCurrentPattern([Windows.Automation.SelectionItemPattern]::Pattern).Select()
 
         $deadline = [DateTime]::UtcNow.AddSeconds(20)
