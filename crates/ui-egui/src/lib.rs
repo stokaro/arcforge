@@ -2931,17 +2931,19 @@ impl ArchiveWorkspace {
             }
         };
         self.error = None;
+        let options = self.extraction_defaults.options(self.extraction.placement);
+        let policy = options.metadata_policy(&document.snapshot);
         self.extraction.request = Some(ExtractionRequest {
             document,
             selection,
             folders: self.selected_folders.clone(),
             destination: self.extraction.target(),
-            options: self.extraction_defaults.options(self.extraction.placement),
+            options,
         });
         if self.extraction.metadata_review_unavailable {
             self.run_extraction(false, context);
         } else {
-            self.extraction.metadata_review = Some(extraction_metadata::Review::choose());
+            self.extraction.metadata_review = Some(extraction_metadata::Review::choose(policy));
             context.request_repaint();
         }
     }

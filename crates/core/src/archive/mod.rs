@@ -12,6 +12,7 @@ mod filename_profiles;
 mod inputs;
 mod integrity;
 mod listing;
+mod metadata_policy;
 mod names;
 mod placement;
 mod portable_cleanup;
@@ -56,6 +57,7 @@ pub use integrity::{
     test_limits,
 };
 pub use listing::*;
+pub use metadata_policy::*;
 pub use names::*;
 pub use placement::{BlockReason, ConflictChoice, ExistingKind, SkipReason};
 pub use portable_cleanup::*;
@@ -235,6 +237,9 @@ pub enum Publication {
 #[derive(Clone, Debug, Serialize)]
 pub struct EditReport {
     pub destination: String,
+    /// Rules for the written ZIP records. Counts below describe this save.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub metadata_policy: Option<MetadataPolicy>,
     /// The committed publication. `ReplaceExisting` naming the opened source is
     /// reported as `ReplaceSource`.
     pub publication: Publication,

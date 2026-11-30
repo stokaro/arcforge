@@ -167,12 +167,15 @@ fn preserve_metadata_previews_and_restores_a_file_without_changing_defaults() {
         &["--dry-run", "--preserve-metadata"],
     ));
     assert!(!destination.exists());
+    let policy = &preview["data"]["metadata_policy"];
+    assert_eq!(policy["operation"], "extract_with_metadata");
     assert_eq!(preview["data"]["metadata"][0]["path"], "report.txt");
     assert_eq!(
         preview["data"]["metadata"][0]["modification_time"],
         json!({"action": "restore", "utc_seconds": seconds})
     );
     let report = success(extract(&archive, &destination, &["--preserve-metadata"]));
+    assert_eq!(report["data"]["report"]["metadata_policy"], *policy);
     assert_eq!(
         report["data"]["report"]["metadata"]["modification_times_restored"],
         1
@@ -191,6 +194,10 @@ fn preserve_metadata_previews_and_restores_a_file_without_changing_defaults() {
 
     let ordinary = fixture.0.join("ordinary");
     let report = success(extract(&archive, &ordinary, &[]));
+    assert_eq!(
+        report["data"]["report"]["metadata_policy"]["operation"],
+        "extract"
+    );
     assert!(report["data"]["report"].get("metadata").is_none());
     assert_ne!(
         fs::metadata(ordinary.join("report.txt"))

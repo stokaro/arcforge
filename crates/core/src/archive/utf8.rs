@@ -11,7 +11,8 @@ use serde::Serialize;
 
 use super::{
     ArchiveCapability, ArchiveEdits, ArchiveError, ArchiveLimits, ArchiveSnapshot,
-    CancellationToken, EntryId, EntryKind, FilenameEncoding, NameState,
+    CancellationToken, EntryId, EntryKind, FilenameEncoding, MetadataOperation, MetadataPolicy,
+    NameState,
 };
 
 /// Entry-comment decoding is independent of filename decoding and EOCD comments.
@@ -135,6 +136,8 @@ pub struct Utf8ConversionPlan {
     pub snapshot_id: String,
     pub metadata_revision: String,
     pub rows: Vec<Utf8ConversionRow>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub metadata_policy: Option<MetadataPolicy>,
     /// Only actual representation changes, suitable for one atomic undo batch.
     #[serde(skip)]
     pub conversions: Utf8Conversions,
@@ -331,6 +334,10 @@ pub fn plan_utf8_conversion(
         snapshot_id: snapshot.id.clone(),
         metadata_revision: snapshot.metadata_revision.clone(),
         rows,
+        metadata_policy: snapshot
+            .capabilities()
+            .format
+            .metadata_policy(MetadataOperation::ConvertFilenames),
         conversions,
     })
 }

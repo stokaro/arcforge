@@ -8,7 +8,7 @@ use std::task::{Context as TaskContext, Poll, Waker};
 
 use arcforge_core::archive::{
     ExtractionMetadataItem, ExtractionPermissionsAction, ExtractionPreview, ExtractionTimeAction,
-    OutputAction, escape_display,
+    MetadataPolicy, OutputAction, escape_display,
 };
 use jiff::Timestamp;
 use raw_window_handle::{HasDisplayHandle, HasWindowHandle};
@@ -21,6 +21,7 @@ use super::{Appearance, ArchiveWorkspace, ExtractionState, PickerRepaint, counte
 
 pub(super) struct Review {
     stage: Stage,
+    policy: Option<MetadataPolicy>,
     alert: Option<(NativeAlertFuture, Waker)>,
 }
 
@@ -37,15 +38,17 @@ struct Preview {
 }
 
 impl Review {
-    pub(super) fn choose() -> Self {
+    pub(super) fn choose(policy: Option<MetadataPolicy>) -> Self {
         Self {
             stage: Stage::Choose,
+            policy,
             alert: None,
         }
     }
 
     fn preview(plan: ExtractionPreview) -> Self {
         Self {
+            policy: plan.metadata_policy,
             stage: Stage::Preview(Preview::new(plan)),
             alert: None,
         }
@@ -59,24 +62,28 @@ impl Review {
     ) -> NativeAlert {
         let target = native_path::bounded(target);
         let (question, detail, details, actions) = match &self.stage {
-            Stage::Choose => (
-                "Extract archive entries".into(),
-                format!(
-                    "Destination\n{target}\n\nReview metadata to restore supported modification times and permissions from the archive."
-                ),
-                None,
-                vec![
-                    AlertAction {
-                        label: "Extract",
-                        access_key: 'E',
-                    },
-                    AlertAction {
-                        label: "Review Metadata…",
-                        access_key: 'M',
-                    },
-                ],
-            ),
-            Stage::Preview(preview) => preview.content(&target, scroll),
+            Stage::Choose => {
+                let mut detail = format!("Destination\n{target}");
+                if let Some(policy) = self.policy {
+                    let _ = write!(detail, "\n\n{}", policy.summary);
+                }
+                (
+                    "Extract archive entries".into(),
+                    detail,
+                    None,
+                    vec![
+                        AlertAction {
+                            label: "Extract",
+                            access_key: 'E',
+                        },
+                        AlertAction {
+                            label: "Review Metadata…",
+                            access_key: 'M',
+                        },
+                    ],
+                )
+            }
+            Stage::Preview(preview) => preview.content(&target, scroll, self.policy),
         };
         NativeAlert {
             question,
@@ -148,6 +155,7 @@ impl Preview {
         &self,
         target: &str,
         scroll: bool,
+        policy: Option<MetadataPolicy>,
     ) -> (String, String, Option<String>, Vec<AlertAction>) {
         let mut detail = format!(
             "Destination\n{target}\n\nRestore {} and apply {}. ArcForge checks the destination again before writing.",
@@ -158,6 +166,9 @@ impl Preview {
                 "permission settings"
             ),
         );
+        if let Some(policy) = policy {
+            let _ = write!(detail, "\n\n{}", policy.summary);
+        }
         let mut actions = vec![AlertAction {
             label: "Extract with Metadata",
             access_key: 'E',

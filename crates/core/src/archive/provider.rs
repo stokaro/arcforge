@@ -102,6 +102,7 @@ impl super::ArchiveProvider for ZipProvider {
             extraction_compression: codecs,
             encrypted_content: false,
             multi_disk: false,
+            metadata_policies: super::zip_metadata::policy::ZIP_METADATA_POLICIES.to_vec(),
             write: true,
         };
         let zip64 = FormatCapabilities {

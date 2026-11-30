@@ -29,8 +29,8 @@ use super::placement::{
 use super::provider::EXTRACTED_MARK_NOT_KEPT;
 use super::{
     ArchiveCapability, ArchiveEntry, ArchiveError, ArchiveSnapshot, CancellationToken,
-    DownloadMark, EntryAccess, EntryId, EntryKind, ModifiedTime, NameState, StreamLimits,
-    StreamProgress, begin_stream,
+    DownloadMark, EntryAccess, EntryId, EntryKind, MetadataOperation, MetadataPolicy, ModifiedTime,
+    NameState, StreamLimits, StreamProgress, begin_stream,
 };
 
 #[path = "extraction_metadata.rs"]
@@ -194,6 +194,8 @@ pub struct ExtractionReport {
     /// Applied metadata on completed outputs in preservation mode.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub metadata: Option<ExtractionMetadataReport>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub metadata_policy: Option<MetadataPolicy>,
     /// Problems that did not stop the extraction, as sentences.
     pub warnings: Vec<String>,
 }
@@ -247,6 +249,17 @@ impl Default for ExtractionOptions {
 }
 
 impl ExtractionOptions {
+    pub fn metadata_policy(&self, snapshot: &ArchiveSnapshot) -> Option<MetadataPolicy> {
+        snapshot
+            .capabilities()
+            .format
+            .metadata_policy(if self.preserve_metadata {
+                MetadataOperation::ExtractWithMetadata
+            } else {
+                MetadataOperation::Extract
+            })
+    }
+
     fn choice(&self, path: &str, directory: bool) -> ConflictChoice {
         self.choices
             .get(path)
@@ -334,6 +347,8 @@ pub struct ExtractionPreview {
     /// Per-entry metadata for outputs that will be written in preservation mode.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub metadata: Option<Vec<ExtractionMetadataItem>>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub metadata_policy: Option<MetadataPolicy>,
     /// See [`ExtractionPlan::single_top_level`].
     pub single_top_level: Option<String>,
 }
@@ -952,6 +967,7 @@ pub fn preview_extraction(
         blocked: walk.blocked,
         total_bytes: plan.total_bytes,
         metadata,
+        metadata_policy: options.metadata_policy(snapshot),
         single_top_level: plan.single_top_level,
     })
 }
@@ -1553,6 +1569,7 @@ fn extract_impl(
         metadata: options
             .preserve_metadata
             .then(ExtractionMetadataReport::default),
+        metadata_policy: options.metadata_policy(snapshot),
         warnings: Vec::new(),
     };
     let mut placer = Placer::new(

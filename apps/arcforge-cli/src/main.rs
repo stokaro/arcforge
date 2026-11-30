@@ -14,12 +14,13 @@ use arcforge_core::archive::{
     ExtractionPreview, ExtractionReport, ExtractionSelection, ExtractionStatus, FilenameChoice,
     FilenameEncoding, FilenamePolicy, InputAction, InputLimits, InputPlan, InputRequest,
     IntegrityMode, ListedChecksum, ListingFormat, ListingLimits, ListingRequest, ListingScope,
-    MAX_ARCHIVE_COMMENT_BYTES, MAX_LIST_BYTES, NameCandidateId, NameState, NewFolders,
-    OutputAction, Placement, PlanSummary, Publication, RenameTarget, SaveTarget, StagedFiles,
-    StreamLimits, UpdateMode, archive_properties, diagnose_open, entry_properties, escape_display,
-    export_listing, extract_archive_with, open_archive, parse_checksum_list, plan_copy,
-    plan_inputs, plan_move, plan_new_folder, plan_rename, preview_entry, preview_extraction,
-    save_archive, scan_entries, supports_zip_removal,
+    MAX_ARCHIVE_COMMENT_BYTES, MAX_LIST_BYTES, MetadataAction, MetadataPolicy, MetadataScope,
+    NameCandidateId, NameState, NewFolders, OutputAction, Placement, PlanSummary, Publication,
+    RenameTarget, SaveTarget, StagedFiles, StreamLimits, UpdateMode, archive_properties,
+    diagnose_open, entry_properties, escape_display, export_listing, extract_archive_with,
+    open_archive, parse_checksum_list, plan_copy, plan_inputs, plan_move, plan_new_folder,
+    plan_rename, preview_entry, preview_extraction, save_archive, scan_entries,
+    supports_zip_removal,
 };
 use arcforge_core::{
     ArchiveOperation, Availability, Command, CommandError, CommandResult, diagnostics, execute,
@@ -1040,10 +1041,9 @@ fn update_archive(
                 "data": {"plan": plan, "summary": summary},
             }))
         } else {
-            Output {
-                code: 0,
-                text: plan_text(&plan, &summary, false),
-            }
+            let mut text = plan_text(&plan, &summary, false);
+            write_metadata_policy(&mut text, plan.metadata_policy);
+            Output { code: 0, text }
         };
     }
     if summary.problems > 0 && !options.skip_problems {
@@ -1161,6 +1161,37 @@ fn plan_text(plan: &InputPlan, summary: &PlanSummary, problems_only: bool) -> St
         text.push('\n');
     }
     text
+}
+
+fn write_metadata_policy(text: &mut String, policy: Option<MetadataPolicy>) {
+    use std::fmt::Write as _;
+
+    let Some(policy) = policy else {
+        return;
+    };
+    let mut previous_scope = None;
+    for group in policy.groups {
+        let scope = match group.scope {
+            MetadataScope::DiskInputs => "disk inputs",
+            MetadataScope::RetainedEntries => "retained ZIP records",
+            MetadataScope::ReplacedEntries => "replaced ZIP records",
+            MetadataScope::ConvertedEntries => "converted ZIP records",
+            MetadataScope::ExtractionOutputs => "extraction outputs",
+        };
+        if previous_scope != Some(group.scope) {
+            let _ = writeln!(text, "Metadata for {scope}");
+            previous_scope = Some(group.scope);
+        }
+        for rule in group.rules {
+            let action = match rule.action {
+                MetadataAction::Preserve => "Preserve",
+                MetadataAction::Transform => "Transform",
+                MetadataAction::Drop => "Drop",
+                MetadataAction::Unsupported => "Unsupported",
+            };
+            let _ = writeln!(text, "  {action} · {}", rule.description);
+        }
+    }
 }
 
 fn summary_text(summary: &PlanSummary) -> String {
@@ -1918,6 +1949,7 @@ fn preview_text(preview: &ExtractionPreview) -> String {
             );
         }
     }
+    write_metadata_policy(&mut text, preview.metadata_policy);
     if preview.blocked == 0 {
         text.push_str("Nothing is blocked; extraction can run with these options.\n");
     } else {
@@ -2087,6 +2119,9 @@ fn placement_lines(report: &ExtractionReport) -> String {
             metadata.permissions_restored
         );
     }
+    if let Some(policy) = report.metadata_policy {
+        let _ = writeln!(text, "{}", policy.summary);
+    }
     text
 }
 
@@ -2151,6 +2186,10 @@ pub(crate) fn saved_text(summary: String, report: &arcforge_core::archive::EditR
     text.push('\n');
     if report.source_revalidated {
         text.push_str("The archive changed on disk after it was opened, but its entries and headers did not, so it was saved.\n");
+    }
+    if let Some(policy) = report.metadata_policy {
+        text.push_str(policy.summary);
+        text.push('\n');
     }
     text.push_str(&warning_lines(&report.post_commit_warnings));
     text
@@ -2326,6 +2365,7 @@ mod tests {
                 error: Some(error),
                 download_mark: DownloadMarkOutcome::NotStored,
                 metadata: None,
+                metadata_policy: None,
                 warnings: vec!["the destination cannot store the mark".into()],
             };
             let expected = serde_json::to_value(&report).unwrap();
@@ -2362,6 +2402,7 @@ mod tests {
                 .then(|| ArchiveError::InvalidArchive("CRC mismatch".into())),
             download_mark: DownloadMarkOutcome::NotStored,
             metadata: None,
+            metadata_policy: None,
             warnings: vec!["the destination cannot store the mark".into()],
         };
         for status in [ExtractionStatus::Completed, ExtractionStatus::Failed] {

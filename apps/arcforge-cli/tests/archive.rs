@@ -1580,6 +1580,16 @@ fn update_plans_then_adds_and_replaces_files_from_disk() {
     assert_eq!(plan["kind"], "update-plan");
     assert_eq!(plan["data"]["summary"]["added"], 1);
     assert_eq!(plan["data"]["summary"]["replaced"], 1);
+    let policy = &plan["data"]["plan"]["metadata_policy"];
+    assert_eq!(policy["operation"], "update");
+    assert!(policy["groups"].as_array().unwrap().iter().any(|group| {
+        group["scope"] == "replaced_entries"
+            && group["rules"]
+                .as_array()
+                .unwrap()
+                .iter()
+                .any(|rule| rule["field"] == "extra_fields" && rule["action"] == "drop")
+    }));
     assert_eq!(plan["data"]["plan"]["items"][0]["path"], "docs/a.txt");
     assert_eq!(plan["data"]["plan"]["items"][0]["action"], "replace");
     let replacement = &plan["data"]["plan"]["items"][0];
@@ -1610,6 +1620,7 @@ fn update_plans_then_adds_and_replaces_files_from_disk() {
             .any(|row| row.starts_with("replace") && row.contains("Stored mode "))
     );
     assert!(text.contains("1 to add, 1 to replace"), "{text}");
+    assert!(text.contains("Metadata for replaced ZIP records"), "{text}");
     assert_eq!(fs::read(&source).unwrap(), original);
 
     let saved = success(update(
@@ -1627,6 +1638,10 @@ fn update_plans_then_adds_and_replaces_files_from_disk() {
     assert_eq!(saved["data"]["changed"], true);
     assert_eq!(saved["data"]["report"]["files_added"], 1);
     assert_eq!(saved["data"]["report"]["files_replaced"], 1);
+    assert_eq!(
+        saved["data"]["report"]["metadata_policy"]["operation"],
+        "rewrite"
+    );
     let listed = success(cli("list", &output, &["--json"]));
     let names = listed["data"]["entries"]
         .as_array()
@@ -1966,10 +1981,23 @@ fn create_previews_then_writes_a_selected_native_folder() {
     ));
     assert_eq!(planned["kind"], "create-plan");
     assert_eq!(planned["data"]["summary"]["added"], 3);
+    let policy = &planned["data"]["plan"]["metadata_policy"];
+    assert_eq!(policy["operation"], "create");
+    assert!(
+        policy["groups"][0]["rules"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .any(
+                |rule| rule["field"] == "extended_attributes_and_resource_forks"
+                    && rule["action"] == "unsupported"
+            )
+    );
     assert!(!output.exists());
 
     let created = success(cli("create", &inputs, &options));
     assert_eq!(created["kind"], "create");
+    assert_eq!(created["data"]["metadata_policy"], *policy);
     assert_eq!(created["data"]["report"]["files"], 1);
     assert_eq!(created["data"]["report"]["folders"], 2);
     let extraction = fixture.0.join("extracted");

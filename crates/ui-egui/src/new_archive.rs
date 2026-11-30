@@ -7,8 +7,8 @@ use std::task::{Context as TaskContext, Poll, Waker};
 
 use arcforge_core::archive::{
     ArchiveError, CreateBatchPlan, CreateCompression, CreateOptions, CreatePhase, CreateProgress,
-    CreateReport, CreatedArchiveBatch, InputAction, NewArchiveInputs, PlanSummary, PlannedInput,
-    ZipSizeMode, escape_display,
+    CreateReport, CreatedArchiveBatch, InputAction, MetadataPolicy, NewArchiveInputs, PlanSummary,
+    PlannedInput, ZipSizeMode, escape_display,
 };
 use arcforge_core::settings::ZipWriteProfile;
 use raw_window_handle::{HasDisplayHandle, HasWindowHandle};
@@ -47,6 +47,13 @@ pub(super) enum CreationPlan {
 }
 
 impl CreationPlan {
+    fn metadata_policy(&self) -> Option<MetadataPolicy> {
+        match self {
+            Self::Combined(plan) => plan.preview().metadata_policy,
+            Self::Separate(plan) => Some(plan.metadata_policy),
+        }
+    }
+
     fn separate(&self) -> bool {
         matches!(self, Self::Separate(_))
     }
@@ -224,6 +231,9 @@ impl NewArchive {
                 );
                 detail.truncate(detail.trim_end().len());
                 let _ = write!(detail, "\nZIP write limits · {}", write_profile_summary(self.write_profile));
+                if let Some(policy) = plan.metadata_policy() {
+                    let _ = write!(detail, "\n\n{}", policy.summary);
+                }
                 if plan.separate() {
                     detail.push_str("\n\nEach ZIP is verified and saved separately. If the operation stops, the ZIPs already saved stay in the destination folder.");
                 }

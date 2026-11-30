@@ -2,6 +2,8 @@ use std::sync::Arc;
 
 use serde::Serialize;
 
+use super::{MetadataOperation, MetadataPolicy};
+
 /// Operations a provider can expose for a particular archive variant.
 /// These IDs are shared by discovery, open snapshots and command guards.
 #[derive(Clone, Copy, Debug, Eq, PartialEq, Serialize)]
@@ -68,6 +70,8 @@ pub struct FormatCapabilities {
     pub extraction_compression: Vec<String>,
     pub encrypted_content: bool,
     pub multi_disk: bool,
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub metadata_policies: Vec<MetadataPolicy>,
     /// Creating new archives from disk inputs. Save Copy and verified
     /// replacement of an edited archive are separate operations.
     pub write: bool,
@@ -76,6 +80,13 @@ pub struct FormatCapabilities {
 impl FormatCapabilities {
     pub fn supports(&self, capability: ArchiveCapability) -> bool {
         self.operations.contains(&capability)
+    }
+
+    pub fn metadata_policy(&self, operation: MetadataOperation) -> Option<MetadataPolicy> {
+        self.metadata_policies
+            .iter()
+            .copied()
+            .find(|policy| policy.operation == operation)
     }
 }
 
@@ -97,6 +108,8 @@ pub struct ArchiveCapabilities {
     pub format: FormatCapabilities,
     #[serde(skip)]
     declared_operations: Arc<[ArchiveCapability]>,
+    #[serde(skip)]
+    declared_metadata_policies: Arc<[MetadataPolicy]>,
 }
 
 impl ArchiveCapabilities {
@@ -105,6 +118,7 @@ impl ArchiveCapabilities {
             provider: provider.id.clone(),
             provider_version: provider.version.clone(),
             declared_operations: Arc::from(format.operations.as_slice()),
+            declared_metadata_policies: Arc::from(format.metadata_policies.as_slice()),
             format,
         }
     }
@@ -137,6 +151,17 @@ impl ArchiveCapabilities {
                                 ))
                     }),
             );
+        self.format.metadata_policies.clear();
+        self.format.metadata_policies.extend(
+            self.declared_metadata_policies
+                .iter()
+                .copied()
+                .filter(|policy| {
+                    self.format
+                        .operations
+                        .contains(&policy.operation.capability())
+                }),
+        );
         self
     }
 

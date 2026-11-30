@@ -8,6 +8,9 @@ use cap_fs_ext::{DirExt, SystemTimeSpec};
 use cap_std::fs::{Dir, File};
 use serde::Serialize;
 
+use super::super::zip_metadata::policy::{
+    EXPLICIT_DIRECTORY_TIME, can_restore_permissions, safe_extraction_mode,
+};
 use super::{ArchiveEntry, EntryId, EntryKind};
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq, Serialize)]
@@ -51,10 +54,8 @@ pub struct ExtractionMetadataReport {
 impl ExtractionEntryMetadata {
     pub(super) fn from_entry(entry: &ArchiveEntry) -> Self {
         let directory = entry.kind == EntryKind::Directory;
-        let directory_mode = cfg!(any(target_os = "macos", target_os = "linux"));
-        let directory_time = directory_mode || cfg!(windows);
         let modification_time = match entry.modified_time.utc_seconds {
-            Some(utc_seconds) if !directory || directory_time => {
+            Some(utc_seconds) if !directory || EXPLICIT_DIRECTORY_TIME => {
                 ExtractionTimeAction::Restore { utc_seconds }
             }
             Some(utc_seconds) => ExtractionTimeAction::Unsupported { utc_seconds },
@@ -64,13 +65,10 @@ impl ExtractionEntryMetadata {
             None => ExtractionTimeAction::Unknown,
         };
         let permissions = match entry.posix_permissions {
-            Some(source_mode) if cfg!(unix) && (!directory || directory_mode) => {
-                // Protect the owner and drop privileged and group/other write
-                // bits. Keep an explicit owner-read-only file read-only.
-                let required = if directory { 0o700 } else { 0o400 };
+            Some(source_mode) if can_restore_permissions(directory) => {
                 ExtractionPermissionsAction::Restore {
                     source_mode,
-                    safe_mode: (source_mode & 0o755) | required,
+                    safe_mode: safe_extraction_mode(source_mode, directory),
                 }
             }
             Some(source_mode) => ExtractionPermissionsAction::Unsupported { source_mode },

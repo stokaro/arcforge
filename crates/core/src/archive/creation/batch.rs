@@ -10,9 +10,10 @@ use crate::archive::destination::DestinationParent;
 use crate::archive::extraction::portable_collision_key;
 use crate::archive::inputs::plan_archive_roots;
 use crate::archive::provider::{check_zip_destination, create_zip_at};
+use crate::archive::zip_metadata::policy::CREATE_POLICY;
 use crate::archive::{
     ArchiveError, CancellationToken, CreateOptions, CreateProgress, CreateReport, InputLimits,
-    NewArchiveInputs, PlanSummary, StreamLimits, check_creation_options,
+    MetadataPolicy, NewArchiveInputs, PlanSummary, StreamLimits, check_creation_options,
 };
 
 #[derive(Debug, Serialize)]
@@ -25,6 +26,7 @@ pub struct PlannedZip {
 
 #[derive(Debug, Serialize)]
 pub struct CreateBatchPlan {
+    pub metadata_policy: MetadataPolicy,
     archives: Vec<PlannedZip>,
 }
 
@@ -44,6 +46,7 @@ pub struct CreateBatchProgress {
 
 #[derive(Debug, Serialize)]
 pub struct CreatedArchiveBatch {
+    pub metadata_policy: MetadataPolicy,
     pub archives: Vec<CreateReport>,
     pub skipped: usize,
     /// Whether the selected folder still resolved to the same directory
@@ -113,7 +116,10 @@ pub fn plan_create_batch(
             }
         }
     }
-    Ok(CreateBatchPlan { archives })
+    Ok(CreateBatchPlan {
+        metadata_policy: CREATE_POLICY,
+        archives,
+    })
 }
 
 /// Check the aggregate input limits and each ZIP's independent settings.
@@ -251,6 +257,7 @@ pub fn create_archive_batch(
         }
     }
     Ok(CreatedArchiveBatch {
+        metadata_policy: CREATE_POLICY,
         archives: reports,
         skipped,
         destination_verified: target.verify_parent().is_ok(),

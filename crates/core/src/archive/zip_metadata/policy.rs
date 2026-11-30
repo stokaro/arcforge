@@ -1,0 +1,336 @@
+//! ZIP metadata policy shared by the recorded rules and ZIP operations.
+
+use super::super::metadata_policy::{
+    MetadataAction::{Drop, Preserve, Transform, Unsupported},
+    MetadataField::{
+        Comments, ExtendedAttributesAndResourceForks, ExtraFields, LinksAndSpecialFiles,
+        ModificationTime, OtherTimes, OwnershipAndAcls, Permissions,
+    },
+    MetadataOperation::{ConvertFilenames, Create, Extract, ExtractWithMetadata, Rewrite, Update},
+    MetadataPolicy, MetadataRule, MetadataRuleGroup,
+    MetadataScope::{
+        ConvertedEntries, DiskInputs, ExtractionOutputs, ReplacedEntries, RetainedEntries,
+    },
+};
+
+pub(in crate::archive) const EXPLICIT_DIRECTORY_PERMISSIONS: bool =
+    cfg!(any(target_os = "macos", target_os = "linux"));
+pub(in crate::archive) const EXPLICIT_DIRECTORY_TIME: bool =
+    EXPLICIT_DIRECTORY_PERMISSIONS || cfg!(windows);
+
+pub(in crate::archive) const fn can_restore_permissions(directory: bool) -> bool {
+    cfg!(unix) && (!directory || EXPLICIT_DIRECTORY_PERMISSIONS)
+}
+
+pub(in crate::archive) const fn safe_extraction_mode(source_mode: u32, directory: bool) -> u32 {
+    // Keep an explicit owner-read-only file read-only. The owner must still
+    // be able to access and finish an explicitly created directory.
+    let required = if directory { 0o700 } else { 0o400 };
+    (source_mode & 0o755) | required
+}
+
+#[derive(Clone, Copy)]
+pub(in crate::archive) enum RewritableExtra {
+    Structure,
+    TimeOrOwnership,
+    Unicode,
+}
+
+/// Only the known position-independent fields and regenerated structure
+/// can travel to a rewritten ZIP. Unknown fields keep the rewrite blocked.
+pub(in crate::archive) const fn rewritable_extra(id: u16) -> Option<RewritableExtra> {
+    match id {
+        0x0001 => Some(RewritableExtra::Structure),
+        0x000a | 0x5455 | 0x5855 | 0x7855 | 0x7875 => Some(RewritableExtra::TimeOrOwnership),
+        0x6375 | 0x7075 => Some(RewritableExtra::Unicode),
+        _ => None,
+    }
+}
+
+const DISK: MetadataRuleGroup = MetadataRuleGroup {
+    scope: DiskInputs,
+    rules: &[
+        MetadataRule {
+            field: ModificationTime,
+            action: Transform,
+            description: "Store UTC whole seconds and local DOS pairs where representable. DOS time has two-second precision. Missing times remain absent.",
+        },
+        MetadataRule {
+            field: Permissions,
+            action: Transform,
+            description: if cfg!(unix) {
+                "Store POSIX permission bits. Strip set-user-ID, set-group-ID, and sticky bits."
+            } else {
+                "Store a portable ZIP mode based on the disk read-only flag."
+            },
+        },
+        MetadataRule {
+            field: OtherTimes,
+            action: Unsupported,
+            description: "Access, creation, and other disk times stay on disk.",
+        },
+        MetadataRule {
+            field: OwnershipAndAcls,
+            action: Unsupported,
+            description: "Ownership and ACLs stay on disk.",
+        },
+        MetadataRule {
+            field: ExtendedAttributesAndResourceForks,
+            action: Unsupported,
+            description: "Extended attributes, alternate streams, and resource forks stay on disk.",
+        },
+        MetadataRule {
+            field: LinksAndSpecialFiles,
+            action: Unsupported,
+            description: "Skip symbolic links and special files. Store hard-linked regular files as independent entries.",
+        },
+        MetadataRule {
+            field: Comments,
+            action: Unsupported,
+            description: "Disk inputs do not supply ZIP comments.",
+        },
+    ],
+};
+
+const UNVERIFIED_EXTRA: MetadataRule = MetadataRule {
+    field: ExtraFields,
+    action: Unsupported,
+    description: "An unverified extra field blocks rewriting the record.",
+};
+
+const RETAINED: MetadataRuleGroup = MetadataRuleGroup {
+    scope: RetainedEntries,
+    rules: &[
+        MetadataRule {
+            field: ModificationTime,
+            action: Preserve,
+            description: "Keep the stored modification times on retained records.",
+        },
+        MetadataRule {
+            field: Permissions,
+            action: Preserve,
+            description: "Keep external ZIP attributes on retained records.",
+        },
+        MetadataRule {
+            field: Comments,
+            action: Preserve,
+            description: "Keep entry and archive comment bytes unless an explicit edit changes them.",
+        },
+        MetadataRule {
+            field: ExtraFields,
+            action: Preserve,
+            description: "Keep supported time, ownership, and Unicode fields that describe the retained record.",
+        },
+        MetadataRule {
+            field: ExtraFields,
+            action: Transform,
+            description: "Rebuild structural ZIP64 fields to describe the output.",
+        },
+        MetadataRule {
+            field: ExtraFields,
+            action: Drop,
+            description: "Remove Unicode fields superseded by an explicit rename or conversion.",
+        },
+        UNVERIFIED_EXTRA,
+        MetadataRule {
+            field: LinksAndSpecialFiles,
+            action: Unsupported,
+            description: "Rewriting records for links and special files is unsupported.",
+        },
+    ],
+};
+
+const REPLACED: MetadataRuleGroup = MetadataRuleGroup {
+    scope: ReplacedEntries,
+    rules: &[
+        MetadataRule {
+            field: ModificationTime,
+            action: Transform,
+            description: "Use the reviewed disk modification time, when available.",
+        },
+        MetadataRule {
+            field: Permissions,
+            action: Transform,
+            description: "Update the POSIX mode or the legacy read-only bit according to the retained creator.",
+        },
+        MetadataRule {
+            field: Comments,
+            action: Preserve,
+            description: "Keep the existing entry comment unless an explicit conversion changes it.",
+        },
+        MetadataRule {
+            field: ExtraFields,
+            action: Drop,
+            description: "Remove old content-dependent time and ownership fields. The preview identifies fields in each header.",
+        },
+        UNVERIFIED_EXTRA,
+    ],
+};
+
+const CONVERTED: MetadataRuleGroup = MetadataRuleGroup {
+    scope: ConvertedEntries,
+    rules: &[
+        MetadataRule {
+            field: Comments,
+            action: Transform,
+            description: "Write the explicitly chosen UTF-8 representation of the entry comment.",
+        },
+        MetadataRule {
+            field: ExtraFields,
+            action: Drop,
+            description: "Remove superseded Unicode Path and Comment fields. The preview identifies their source headers.",
+        },
+    ],
+};
+
+const EXTRACT_SHARED: MetadataRuleGroup = MetadataRuleGroup {
+    scope: ExtractionOutputs,
+    rules: &[
+        MetadataRule {
+            field: OtherTimes,
+            action: Unsupported,
+            description: "Use filesystem times for creation, access, and other timestamps.",
+        },
+        MetadataRule {
+            field: OwnershipAndAcls,
+            action: Unsupported,
+            description: "Use destination ownership and inherited ACLs.",
+        },
+        MetadataRule {
+            field: ExtendedAttributesAndResourceForks,
+            action: Unsupported,
+            description: "Archive extended attributes and resource forks stay in the archive. AppleDouble entries extract as ordinary files.",
+        },
+        MetadataRule {
+            field: Comments,
+            action: Unsupported,
+            description: "Entry and archive comments stay in the archive.",
+        },
+        MetadataRule {
+            field: LinksAndSpecialFiles,
+            action: Unsupported,
+            description: "Do not create links or special files. Identified symbolic links and special files block extraction.",
+        },
+    ],
+};
+
+const EXTRACT_DEFAULT: MetadataRuleGroup = MetadataRuleGroup {
+    scope: ExtractionOutputs,
+    rules: &[
+        MetadataRule {
+            field: ModificationTime,
+            action: Drop,
+            description: "Use filesystem modification times instead of archive times.",
+        },
+        MetadataRule {
+            field: Permissions,
+            action: Drop,
+            description: if cfg!(unix) {
+                "Request private output modes of 0600 for new files and 0700 for new directories. The destination can restrict them further."
+            } else {
+                "Use destination permissions instead of archive modes."
+            },
+        },
+    ],
+};
+
+const EXTRACT_TIME: MetadataRule = MetadataRule {
+    field: ModificationTime,
+    action: Transform,
+    description: if EXPLICIT_DIRECTORY_TIME {
+        "Restore UTC whole seconds on files and newly created explicit directories where the destination supports it. DOS-only dates have an unknown time zone."
+    } else {
+        "Restore UTC whole seconds on files. DOS-only dates have an unknown time zone. Directory times stay at filesystem defaults."
+    },
+};
+
+const EXTRACT_PERMISSIONS: MetadataRule = MetadataRule {
+    field: Permissions,
+    action: if can_restore_permissions(false) {
+        Transform
+    } else {
+        Unsupported
+    },
+    description: if can_restore_permissions(true) {
+        "Restore safe POSIX modes on files and newly created explicit directories where supported. Remove privileged and group or other write bits. Ensure owner read access for files and owner read, write, and search access for directories."
+    } else if can_restore_permissions(false) {
+        "Restore safe POSIX modes on files only. Remove privileged and group or other write bits. Ensure owner read access."
+    } else {
+        "Use destination permissions. ZIP POSIX modes cannot be restored on this platform."
+    },
+};
+
+const EXTRACT_SELECTED: MetadataRuleGroup = MetadataRuleGroup {
+    scope: ExtractionOutputs,
+    rules: &[EXTRACT_TIME, EXTRACT_PERMISSIONS],
+};
+
+const EXTRACT_RECOVERED: MetadataRuleGroup = MetadataRuleGroup {
+    scope: ExtractionOutputs,
+    rules: &[
+        EXTRACT_TIME,
+        MetadataRule {
+            field: Permissions,
+            action: Unsupported,
+            description: "Permissions are unknown because the central directory is unavailable.",
+        },
+    ],
+};
+
+pub(in crate::archive) const CREATE_POLICY: MetadataPolicy = MetadataPolicy::new(
+    Create,
+    "ZIP stores modification times and basic permissions. Ownership, ACLs, extended attributes, and resource forks stay on disk.",
+    &[DISK],
+);
+
+const UPDATE_POLICY: MetadataPolicy = MetadataPolicy::new(
+    Update,
+    "New and replaced entries use reviewed disk times and basic permissions. Disk extended attributes and resource forks stay on disk.",
+    &[RETAINED, DISK, REPLACED],
+);
+
+pub(in crate::archive) const REWRITE_POLICY: MetadataPolicy = MetadataPolicy::new(
+    Rewrite,
+    "Save retains supported ZIP metadata except where the requested edits change it.",
+    &[RETAINED, DISK, REPLACED, CONVERTED],
+);
+
+const CONVERSION_POLICY: MetadataPolicy = MetadataPolicy::new(
+    ConvertFilenames,
+    "Conversion updates selected name and comment representations. Other supported ZIP metadata stays with the retained records.",
+    &[RETAINED, CONVERTED],
+);
+
+const EXTRACT_POLICY: MetadataPolicy = MetadataPolicy::new(
+    Extract,
+    "Extraction uses filesystem times and default output permissions. Archive comments and extended metadata stay in the ZIP.",
+    &[EXTRACT_DEFAULT, EXTRACT_SHARED],
+);
+
+const EXTRACT_WITH_METADATA_POLICY: MetadataPolicy = MetadataPolicy::new(
+    ExtractWithMetadata,
+    if can_restore_permissions(false) {
+        "Supported times and permissions can be restored. Archive comments and extended metadata stay in the ZIP."
+    } else {
+        "Supported times can be restored. The destination supplies permissions. Archive comments and extended metadata stay in the ZIP."
+    },
+    &[EXTRACT_SELECTED, EXTRACT_SHARED],
+);
+
+pub(in crate::archive) const ZIP_METADATA_POLICIES: &[MetadataPolicy] = &[
+    CREATE_POLICY,
+    UPDATE_POLICY,
+    REWRITE_POLICY,
+    CONVERSION_POLICY,
+    EXTRACT_POLICY,
+    EXTRACT_WITH_METADATA_POLICY,
+];
+
+pub(in crate::archive) const RECOVERED_METADATA_POLICIES: &[MetadataPolicy] = &[
+    EXTRACT_POLICY,
+    MetadataPolicy::new(
+        ExtractWithMetadata,
+        "Recovered entries can restore supported times. Permissions are unknown without the central directory.",
+        &[EXTRACT_RECOVERED, EXTRACT_SHARED],
+    ),
+];

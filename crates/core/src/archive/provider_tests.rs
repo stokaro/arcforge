@@ -2318,6 +2318,7 @@ impl ArchiveProvider for FixtureProvider {
                 extraction_compression: vec!["fixture-store".into()],
                 encrypted_content: false,
                 multi_disk: false,
+                metadata_policies: Vec::new(),
                 write: false,
             }],
         }

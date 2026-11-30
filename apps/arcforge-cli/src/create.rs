@@ -11,7 +11,7 @@ use arcforge_core::archive::{
 
 use super::{
     Output, STREAM_LIMIT_OPTIONS, archive_error, json_output, plan_text, set_stream_limit,
-    usage_error,
+    usage_error, write_metadata_policy,
 };
 
 struct Request {
@@ -64,6 +64,7 @@ fn combined(request: &Request, output: &Path) -> Output {
             }))
         } else {
             let mut text = plan_text(plan, &summary, false);
+            write_metadata_policy(&mut text, plan.metadata_policy);
             if let Some(error) = blocked {
                 let _ = writeln!(text, "{}", escape_display(&error.to_string()));
             }
@@ -84,6 +85,7 @@ fn combined(request: &Request, output: &Path) -> Output {
                 "snapshot_id": created.snapshot.id,
                 "metadata_revision": created.snapshot.metadata_revision,
                 "report": created.report,
+                "metadata_policy": created.metadata_policy,
             },
         })),
         Ok(created) => {
@@ -98,6 +100,7 @@ fn combined(request: &Request, output: &Path) -> Output {
             if report.skipped != 0 {
                 let _ = writeln!(text, "Skipped {} inputs.", report.skipped);
             }
+            let _ = writeln!(text, "{}", created.metadata_policy.summary);
             for warning in &report.post_commit_warnings {
                 let _ = writeln!(text, "{}", escape_display(warning));
             }
@@ -143,6 +146,7 @@ fn separate(request: &Request, directory: &Path) -> Output {
                 false,
             ));
         }
+        write_metadata_policy(&mut text, Some(plan.metadata_policy));
         if let Some(error) = blocked {
             let _ = writeln!(text, "{}", escape_display(&error.to_string()));
         }
@@ -178,6 +182,7 @@ fn separate(request: &Request, directory: &Path) -> Output {
             if batch.skipped != 0 {
                 let _ = writeln!(text, "Skipped {} inputs.", batch.skipped);
             }
+            let _ = writeln!(text, "{}", batch.metadata_policy.summary);
             Output { code: 0, text }
         }
         Err(error) => archive_error(error, request.json),

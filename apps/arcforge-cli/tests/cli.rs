@@ -72,6 +72,41 @@ fn doctor_reports_single_disk_zip_and_zip64_operations() {
     assert_eq!(variants[1]["id"], "zip64");
     for variant in variants {
         assert_eq!(variant["multi_disk"], false);
+        let policies = variant["metadata_policies"].as_array().unwrap();
+        assert_eq!(
+            policies
+                .iter()
+                .map(|policy| policy["operation"].as_str().unwrap())
+                .collect::<Vec<_>>(),
+            [
+                "create",
+                "update",
+                "rewrite",
+                "convert_filenames",
+                "extract",
+                "extract_with_metadata"
+            ]
+        );
+        assert!(
+            policies
+                .iter()
+                .all(|policy| policy["platform"] == std::env::consts::OS)
+        );
+        let restore = policies[5]["groups"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .flat_map(|group| group["rules"].as_array().unwrap())
+            .find(|rule| rule["field"] == "permissions")
+            .unwrap();
+        assert_eq!(
+            restore["action"],
+            if cfg!(unix) {
+                "transform"
+            } else {
+                "unsupported"
+            }
+        );
         for operation in [
             "list",
             "info",

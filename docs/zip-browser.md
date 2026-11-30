@@ -192,6 +192,29 @@ JSON uses `{ "kind": "list|info|preview|extract|extract_preview|delete|rename|mo
 
 Codes 5 to 9 are given only when the archive does not open; a file that cannot be read, a cancelled open or a limit keeps 4. Before these codes, every failure to open gave 4.
 
+### Metadata policy
+
+ZIP and ZIP64 expose metadata rules for the running platform. The JSON
+variants in `doctor --json` include `metadata_policies`. A plan or result
+returns the applicable `metadata_policy`, and the text dry runs describe
+its actions. The native reviews summarize the same rules next to the
+planned changes. The rules describe supported behavior, and per-entry rows
+report the values and fields the operation actually observed.
+
+| Operation | Metadata policy |
+| --- | --- |
+| Create | Store eligible modification times and map disk permissions to ZIP attributes. Ownership, ACLs, extended attributes, resource forks, and other timestamps stay on disk. Batch creation reports these rules once for the group. |
+| Update and Save | Keep supported fields and raw comment bytes for retained records except where an edit changes them. Disk replacements use the reviewed time and permission mapping. Each replacement row names the old extra fields it removes. Unknown retained extra fields block the rewrite. |
+| Convert filenames | Rewrite selected name and comment representations and list their superseded Unicode fields. Keep other supported ZIP fields and unselected raw records. The preview checks the proposed output before staging. |
+| Extract | Use filesystem times and default output permissions or explicitly restore supported UTC timestamps and safe POSIX modes. On Windows the destination supplies permissions. Comments and extended archive metadata stay in the archive, and the extractor does not create links or special files. |
+| Portable cleanup | The cleanup preview lists verified Finder or AppleDouble artifacts and the metadata each removal would discard. The subsequent Save uses the ordinary rewrite policy. |
+
+These rules cover archive records and extracted entries. Filesystem
+attributes on the ZIP file itself follow the Save or Save As publication
+rules. [Outer ZIP file metadata](https://github.com/stokaro/arcforge/issues/252)
+
+[Metadata preservation and cleanup](https://github.com/stokaro/arcforge/issues/44)
+
 ### Creating an archive
 
 Choose **File > New Archive** on macOS, or press **Ctrl+N** on Windows or

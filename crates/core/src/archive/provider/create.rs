@@ -12,6 +12,7 @@ use zip::{CompressionMethod, DateTime, ZipWriter};
 
 use super::super::destination::DestinationParent;
 use super::super::zip_metadata::EntryTime;
+use super::super::zip_metadata::policy::CREATE_POLICY;
 use super::super::{
     ArchiveCapabilities, ArchiveError, ArchiveLimits, ArchiveProvider, ArchiveSnapshot,
     CancellationToken, CreateCompression, CreateOptions, CreatePhase, CreateProgress, CreateReport,
@@ -234,6 +235,7 @@ pub(in crate::archive) fn create_zip_at(
     Ok((
         CreatedArchive {
             report,
+            metadata_policy: CREATE_POLICY,
             snapshot: ArchiveSnapshot::from_parts(
                 id,
                 target.path.clone(),

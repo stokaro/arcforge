@@ -287,6 +287,11 @@ impl AddReview {
         if self.can_stage() {
             detail.push_str("\nSave writes the staged changes to the archive.");
         }
+        if let Some(policy) = self.plan.metadata_policy
+            && (summary.added > 0 || summary.replaced > 0)
+        {
+            let _ = write!(detail, "\n\n{}", policy.summary);
+        }
         if pages > 1 {
             let _ = write!(detail, "\n\nPage {} of {pages}", self.page + 1);
         }

@@ -55,6 +55,13 @@ extensions remain separate work.
 
 The command catalog reports features implemented by ArcForge. `ProviderRegistry` supplies the capabilities for each format variant. When a file opens, the provider can narrow the capabilities for that document. The GUI uses the resulting snapshot to enable its controls, and the shared operations enforce the same capabilities before reading or writing. The CLI returns a structured `unsupported` error for an available command that the opened archive cannot perform.
 
+Format capabilities include platform-specific metadata rules for supported
+operations. Open snapshots remove the rules for disabled operations.
+Creation, update, rewrite, extraction, and UTF-8 conversion expose those
+rules through their plans and reports. Per-entry changes remain bound to
+the operation's plan and source evidence. The ZIP policy also supplies the
+rewrite extra-field classification and extraction permission rules.
+
 | Scope | Source | Example |
 | --- | --- | --- |
 | Compiled variants | `ArchiveProvider::descriptor` in `doctor --json` | ZIP and ZIP64 advertise listing, metadata, name interpretation, preview, extraction and the CLI's integrity and hash operations. Classic ZIP adds rename, deletion and Save Copy. |

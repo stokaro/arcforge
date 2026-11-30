@@ -22,10 +22,11 @@ use super::editing::{effective_name, prefixes};
 use super::extraction::{portable_collision_key, validate_portable_path};
 use super::placement::{TIME_PRECISION, disk_is_newer, unix_seconds};
 use super::zip_metadata::EntryTime;
+use super::zip_metadata::policy::CREATE_POLICY;
 use super::{
     ArchiveCapability, ArchiveEdits, ArchiveError, ArchiveSnapshot, CancellationToken, EntryId,
-    EntryKind, ExtractionLimits, ModifiedTime, NameState, NewFolders, StreamLimits,
-    ZipInputMetadata, ZipInputPermissions, ZipReplacementMetadata,
+    EntryKind, ExtractionLimits, MetadataOperation, MetadataPolicy, ModifiedTime, NameState,
+    NewFolders, StreamLimits, ZipInputMetadata, ZipInputPermissions, ZipReplacementMetadata,
 };
 
 /// The largest file a classic ZIP entry holds.
@@ -604,6 +605,8 @@ pub struct InputPlan {
     /// it changes.
     pub scope: Option<String>,
     pub items: Vec<PlannedInput>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub metadata_policy: Option<MetadataPolicy>,
 }
 
 impl InputPlan {
@@ -746,7 +749,9 @@ pub fn plan_new_archive_inputs(
         cancel,
     );
     planner.visit("", children, None)?;
-    Ok(NewArchiveInputs(planner.finish(String::new())?))
+    Ok(NewArchiveInputs(
+        planner.finish(String::new(), Some(CREATE_POLICY))?,
+    ))
 }
 
 /// Plan each selected root in its own archive namespace, with one shared
@@ -772,7 +777,8 @@ pub(super) fn plan_archive_roots(
         );
         planner.visit("", vec![(name, source)], None)?;
         let visited = planner.visited;
-        let plan = planner.finish(String::new())?;
+        // The batch carries one shared policy, independent of its output count.
+        let plan = planner.finish(String::new(), None)?;
         remaining.max_items -= visited;
         remaining.max_total_bytes -= plan.summary().bytes;
         plans.push(NewArchiveInputs(plan));
@@ -864,7 +870,11 @@ pub(super) fn plan_inputs_in(
             None,
         )?;
     }
-    let mut plan = planner.finish(destination)?;
+    let policy = snapshot
+        .capabilities()
+        .format
+        .metadata_policy(MetadataOperation::Update);
+    let mut plan = planner.finish(destination, policy)?;
     check_entry_count(snapshot, edits, &plan, limits.max_archive_entries)?;
     for item in &mut plan.items {
         cancel.check()?;
@@ -1317,7 +1327,11 @@ impl<'a> Planner<'a> {
         }
     }
 
-    fn finish(mut self, destination: String) -> Result<InputPlan, ArchiveError> {
+    fn finish(
+        mut self,
+        destination: String,
+        metadata_policy: Option<MetadataPolicy>,
+    ) -> Result<InputPlan, ArchiveError> {
         // An implicit destination folder is created only for an actual edit.
         let holds_change = self.items.iter().any(|item| match item.action {
             InputAction::Add | InputAction::Replace { .. } => item.source.is_some(),
@@ -1344,6 +1358,7 @@ impl<'a> Planner<'a> {
             scope: (self.mode == UpdateMode::Synchronize).then(|| folder_prefix(&destination)),
             destination,
             items: self.items,
+            metadata_policy,
         })
     }
 
@@ -1910,7 +1925,7 @@ mod child_scan_tests {
         ));
         fs::rename(moved, &selected).unwrap();
         verify_disk_folder_path(&selected, location, &metadata, folder.stamp).unwrap();
-        let plan = planner.finish(String::new()).unwrap();
+        let plan = planner.finish(String::new(), None).unwrap();
         assert_eq!(plan.summary().added, 1);
         let item = &plan.items[0];
         assert_eq!(item.path, "notes.txt");

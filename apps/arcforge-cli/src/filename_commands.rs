@@ -11,7 +11,10 @@ use arcforge_core::archive::{
     write_filename_profile,
 };
 
-use super::{ArchiveOptions, Output, archive_error, json_output, save_error, saved_text};
+use super::{
+    ArchiveOptions, Output, archive_error, json_output, save_error, saved_text,
+    write_metadata_policy,
+};
 
 pub(super) fn preview(
     snapshot: ArchiveSnapshot,
@@ -204,6 +207,7 @@ pub(super) fn convert(
                 row.representation_changed
             );
         }
+        write_metadata_policy(&mut text, plan.metadata_policy);
         text.push_str("No output was created. Reuse the same policy and metadata revision with --output to save a UTF-8 copy.\n");
         return Output { code: 0, text };
     }

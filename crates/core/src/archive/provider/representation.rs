@@ -3,6 +3,7 @@
 //! Payload replacement can retain `Preserve` for both fields. Serialization
 //! never derives a raw name from display text unless an explicit edit requests it.
 
+use super::super::zip_metadata::policy::{RewritableExtra, rewritable_extra};
 use super::super::{ArchiveError, CommentChoice, Utf8EntryMetadata};
 use super::headers::{u16_at, u32_at};
 
@@ -47,10 +48,7 @@ pub(super) struct SerializedRepresentation {
 pub(super) fn check_extra_fields(fields: &[u8]) -> Result<(), ArchiveError> {
     for field in extra_fields(fields)? {
         let id = u16_at(field, 0);
-        if !matches!(
-            id,
-            0x0001 | 0x000a | 0x5455 | 0x5855 | 0x6375 | 0x7075 | 0x7855 | 0x7875
-        ) {
+        if rewritable_extra(id).is_none() {
             return Err(ArchiveError::Unsupported(format!(
                 "retained entry has unverified ZIP extra field 0x{id:04x}",
             )));
@@ -234,10 +232,10 @@ enum ReplacementExtra {
 }
 
 fn replacement_extra(id: u16) -> ReplacementExtra {
-    match id {
-        0x7075 | 0x6375 => ReplacementExtra::Keep,
-        0x0001 => ReplacementExtra::Rebuild,
-        _ => ReplacementExtra::Discard,
+    match rewritable_extra(id) {
+        Some(RewritableExtra::Unicode) => ReplacementExtra::Keep,
+        Some(RewritableExtra::Structure) => ReplacementExtra::Rebuild,
+        Some(RewritableExtra::TimeOrOwnership) | None => ReplacementExtra::Discard,
     }
 }
 

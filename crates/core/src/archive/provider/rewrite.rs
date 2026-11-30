@@ -15,6 +15,7 @@ use same_file::Handle;
 use sha2::{Digest, Sha256};
 
 use super::super::destination::{DestinationParent, directory_identity, private_directory_builder};
+use super::super::zip_metadata::policy::REWRITE_POLICY;
 use super::super::zip_metadata::{EntryTime, ZipReplacementMetadata, ZipReplacementPermissions};
 use super::super::{
     ArchiveEdits, ArchiveError, ArchiveLimits, CancellationToken, EditReport, EntryId,
@@ -1035,6 +1036,7 @@ fn rewrite_from_reader(
     Ok(WrittenArchive {
         report: EditReport {
             destination: saved.source.path.to_string_lossy().into_owned(),
+            metadata_policy: Some(REWRITE_POLICY),
             publication: match &existing {
                 Some(existing) if existing.is_source => Publication::ReplaceSource,
                 _ => publication,

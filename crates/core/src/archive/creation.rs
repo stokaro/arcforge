@@ -81,6 +81,7 @@ pub struct CreateReport {
 #[derive(Debug)]
 pub struct CreatedArchive {
     pub report: CreateReport,
+    pub metadata_policy: super::MetadataPolicy,
     pub snapshot: ArchiveSnapshot,
 }
 
