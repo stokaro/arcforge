@@ -11,7 +11,7 @@ pub(crate) fn install_alerts(workspace: &mut ArchiveWorkspace) {
     #[cfg(target_os = "macos")]
     workspace.set_native_input_review(Box::new(|alert, parent| {
         use arcforge_platform_macos::{InputReview, review_inputs};
-        use arcforge_ui_egui::{AlertKind, NativeAlertAnswer, answer_from_callback};
+        use arcforge_ui_egui::{AlertKind, Dismiss, NativeAlertAnswer, answer_from_callback};
         answer_from_callback(|answer| {
             let window = parent.window.ok_or("the archive window is unavailable")?;
             let actions: Vec<_> = alert.actions.iter().map(|action| action.label).collect();
@@ -23,6 +23,7 @@ pub(crate) fn install_alerts(workspace: &mut ArchiveWorkspace) {
                     entries: alert.details.as_deref().unwrap_or_default(),
                     actions: &actions,
                     dismiss: alert.dismiss.label(),
+                    cancel_is_default: alert.loses_data && alert.dismiss == Dismiss::Cancel,
                     warning: alert.kind != AlertKind::Question,
                 },
                 move |index| {

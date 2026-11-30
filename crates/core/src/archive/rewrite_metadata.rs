@@ -1,5 +1,7 @@
 //! The stored record changes and outer file metadata for a ZIP rewrite.
 
+use std::path::{Path, PathBuf};
+
 use serde::Serialize;
 
 use super::{ArchiveError, EntryId, Publication, ZipInputMetadata, ZipReplacementMetadata};
@@ -89,6 +91,8 @@ pub struct RewriteMetadataPreview {
     pub metadata_revision: String,
     /// Display only. Publication continues to use a validated native path.
     pub destination: String,
+    #[serde(skip)]
+    pub(super) native_destination: PathBuf,
     pub publication: Publication,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub archive_comment: Option<RewriteCommentChange>,
@@ -96,6 +100,47 @@ pub struct RewriteMetadataPreview {
     pub file_metadata: RewriteFileMetadata,
 }
 
+impl RewriteMetadataPreview {
+    pub fn destination_path(&self) -> &Path {
+        &self.native_destination
+    }
+
+    /// Ask before omitting original metadata or publishing over another file.
+    /// An explicit archive-comment edit or a name flag change can save directly.
+    pub fn needs_confirmation(&self) -> bool {
+        self.publication == Publication::ReplaceExisting
+            || self.entries.iter().any(|entry| {
+                !entry.local.removed_extra_fields.is_empty()
+                    || !entry.central.removed_extra_fields.is_empty()
+                    || entry.comment.is_some()
+            })
+            || self
+                .file_metadata
+                .mode
+                .as_ref()
+                .is_some_and(|mode| mode.original != mode.output)
+            || !self.file_metadata.stage_warnings.is_empty()
+            || self
+                .file_metadata
+                .attributes
+                .as_ref()
+                .is_some_and(|attributes| {
+                    attributes
+                        .iter()
+                        .any(|attribute| attribute.action == RewriteAttributeAction::LeaveOnSource)
+                })
+    }
+}
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub enum RewriteReviewDecision {
+    /// The caller allowed publication without a user decision. A safe source
+    /// refresh can stage again and ask the caller to evaluate the new result.
+    Proceed,
+    /// The user approved this particular verified stage.
+    Approved,
+}
+
 /// Receives the exact staged result before publication. Returning an error
 /// cancels the transaction. The provider still verifies the source and target.
-pub type ReviewRewrite<'a> = dyn Fn(&RewriteMetadataPreview) -> Result<(), ArchiveError> + 'a;
+pub type ReviewRewrite<'a> =
+    dyn Fn(&RewriteMetadataPreview) -> Result<RewriteReviewDecision, ArchiveError> + 'a;

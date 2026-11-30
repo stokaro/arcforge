@@ -1,5 +1,6 @@
 //! One bounded worker for archive I/O and prepared views.
 
+use std::cell::RefCell;
 use std::collections::BTreeSet;
 use std::path::PathBuf;
 use std::sync::mpsc::{self, Receiver, SyncSender, TryRecvError, TrySendError};
@@ -17,7 +18,7 @@ use arcforge_core::archive::{
     check_staged_files, create_archive, create_archive_batch, export_listing, extract_archive_with,
     open_archive, plan_copy, plan_create_batch, plan_inputs, plan_move, plan_new_archive_inputs,
     plan_new_folder, plan_rename_with_edits, preview_entry, preview_extraction, project_names,
-    reinterpret, revalidate_archive, save_archive, test_archive, test_limits,
+    reinterpret, revalidate_archive, save_archive_reviewed, test_archive, test_limits,
     validate_archive_comment,
 };
 
@@ -842,8 +843,8 @@ impl PreparedPreview {
 pub(super) enum SaveDestination {
     /// Save over the opened archive.
     ReplaceSource,
-    /// A path returned by the native Save panel. The panel asked before
-    /// returning an existing name, so an existing file is replaced.
+    /// A name returned by the native Save panel. A replacement still needs
+    /// approval for the actual target after the stage has been verified.
     Chosen(PathBuf),
     /// A name that must not exist yet. Only tests and the capture harness
     /// request it; the desktop always goes through the Save panel.
@@ -1058,6 +1059,7 @@ pub(super) enum JobProgress {
     Extraction(ExtractionProgress),
     Creation(CreateProgress),
     CreationBatch(CreateBatchProgress),
+    SaveReview(Box<super::save_review::Request>),
 }
 
 pub(super) struct Worker {
@@ -1696,8 +1698,8 @@ fn execute(
             let target = match destination {
                 SaveDestination::ReplaceSource => SaveTarget::ReplaceSource,
                 SaveDestination::NewFile(path) => SaveTarget::NewFile(path),
-                // The native Save panel asked before returning an existing
-                // name. Existence is checked here, when the save starts.
+                // Recheck existence at the worker boundary. The exact
+                // replacement is presented before publication.
                 SaveDestination::Chosen(path) => match std::fs::symlink_metadata(path) {
                     Ok(_) => SaveTarget::ReplaceExisting(path),
                     Err(error) if error.kind() == std::io::ErrorKind::NotFound => {
@@ -1719,12 +1721,22 @@ fn execute(
                 }
                 None => document.edits.changes(),
             };
-            let saved = save_archive(
+            let deadline = std::time::Instant::now() + write_limits.operation_timeout;
+            let progress = RefCell::new(progress);
+            let saved = save_archive_reviewed(
                 &document.source,
                 edits,
                 target,
                 &write_limits,
                 &request.cancel,
+                &|review| {
+                    super::save_review::request(
+                        review,
+                        &request.cancel,
+                        deadline,
+                        &mut **progress.borrow_mut(),
+                    )
+                },
             )?;
             // Publication won the race against any late cancel. Always report
             // the committed copy, even if preparing its display should fail.

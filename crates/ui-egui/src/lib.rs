@@ -28,6 +28,7 @@ mod preview_image;
 mod relocation;
 mod rename;
 mod row_menu;
+mod save_review;
 mod testing;
 pub mod typography;
 pub mod zenity;
@@ -456,6 +457,7 @@ pub struct ArchiveWorkspace {
     extraction: ExtractionDialog,
     extraction_defaults: extract_into::ExtractionDefaults,
     saving: Option<bool>,
+    save_review: Option<save_review::Review>,
     exporting_listing: Option<bool>,
     listing: listing::ListingExportState,
     filename_review: filename_review::FilenameReview,
@@ -616,6 +618,7 @@ impl ArchiveWorkspace {
             extraction: ExtractionDialog::default(),
             extraction_defaults: extract_into::ExtractionDefaults::default(),
             saving: None,
+            save_review: None,
             exporting_listing: None,
             listing: listing::ListingExportState::default(),
             filename_review: filename_review::FilenameReview::default(),
@@ -1136,6 +1139,7 @@ impl ArchiveWorkspace {
         context: &egui::Context,
     ) {
         self.service_transition_alert(parent, context);
+        self.service_save_review(parent, context);
         self.service_open_failure_alert(parent, context);
         self.service_test_alert(parent, context);
         self.service_add_alert(parent, context);
@@ -1713,6 +1717,7 @@ impl ArchiveWorkspace {
                             .into();
                 }
                 if self.saving.take().is_some() {
+                    self.finish_save_review();
                     self.status = "Save worker stopped. Check the requested filename; your changes are still staged.".into();
                 }
                 if self.new_archive.take().is_some() {
@@ -1771,6 +1776,9 @@ impl ArchiveWorkspace {
             .as_ref()
             .is_some_and(new_archive::NewArchive::writing);
         let saving = self.saving.take().is_some();
+        if saving {
+            self.finish_save_review();
+        }
         let opening_file = self.opening_file.take().is_some();
         let exporting_listing = self.exporting_listing.take().is_some();
         let testing = self.testing.running.take().is_some();
@@ -2401,6 +2409,7 @@ impl ArchiveWorkspace {
                 worker.cancel();
             }
             *requested = true;
+            self.finish_save_review();
             self.status = "Cancellation requested; waiting for the save result…".into();
             return;
         }
@@ -2677,6 +2686,7 @@ impl ArchiveWorkspace {
     fn file_job_active(&self) -> bool {
         self.extraction_active()
             || self.saving.is_some()
+            || self.save_review.is_some()
             || self
                 .new_archive
                 .as_ref()
@@ -2716,7 +2726,10 @@ impl ArchiveWorkspace {
     }
 
     fn reject_during_file_job(&mut self) -> bool {
-        if self.write_limits_dialog.is_some() || self.extraction.metadata_review.is_some() {
+        if self.write_limits_dialog.is_some()
+            || self.extraction.metadata_review.is_some()
+            || self.save_review.is_some()
+        {
             true
         } else if self.filename_review.applying {
             self.error =
@@ -3060,6 +3073,10 @@ impl ArchiveWorkspace {
             return;
         }
         let sample = match reply.progress {
+            jobs::JobProgress::SaveReview(request) => {
+                self.receive_save_review(reply.ticket, *request);
+                return;
+            }
             jobs::JobProgress::Creation(sample) => {
                 self.show_creation_progress(sample, None);
                 return;

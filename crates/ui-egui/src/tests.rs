@@ -801,7 +801,7 @@ fn save_replaces_the_opened_archive_and_starts_a_clean_generation() {
 }
 
 #[test]
-fn save_as_replaces_a_name_the_native_panel_confirmed() {
+fn save_as_replaces_the_existing_file_after_a_native_review() {
     let fixture = Fixture::new(b"unused.txt");
     let context = egui::Context::default();
     let mut workspace = workspace_with_staged_deletion(&fixture, &context);
@@ -810,6 +810,9 @@ fn save_as_replaces_a_name_the_native_panel_confirmed() {
     fs::write(&existing, b"older file").unwrap();
 
     workspace.start_save_as(existing.clone(), &context);
+    wait_for_save_review(&mut workspace);
+    assert_eq!(fs::read(&existing).unwrap(), b"older file");
+    workspace.answer_save_review(NativeAlertAnswer::Action(0), &context);
     finish_job(&mut workspace);
     assert!(workspace.error.is_none(), "{:?}", workspace.error);
     assert_eq!(
@@ -819,6 +822,90 @@ fn save_as_replaces_a_name_the_native_panel_confirmed() {
     assert!(!workspace.toolbar_state().dirty);
     assert_eq!(fs::read(&fixture.path).unwrap(), original);
     assert_ne!(fs::read(&existing).unwrap(), b"older file");
+}
+
+fn wait_for_save_review(workspace: &mut ArchiveWorkspace) {
+    let deadline = std::time::Instant::now() + std::time::Duration::from_secs(10);
+    while workspace.current.is_some() && workspace.save_review.is_none() {
+        workspace.poll();
+        assert!(
+            std::time::Instant::now() < deadline,
+            "no save review arrived"
+        );
+        std::thread::sleep(std::time::Duration::from_millis(2));
+    }
+    assert!(workspace.save_review.is_some(), "{:?}", workspace.error);
+}
+
+#[test]
+fn canceling_the_native_save_as_review_keeps_the_file_that_appeared_after_the_choice() {
+    let fixture = Fixture::new(b"unused.txt");
+    let context = egui::Context::default();
+    let mut workspace = workspace_with_staged_deletion(&fixture, &context);
+    let original = fs::read(&fixture.path).unwrap();
+    let chosen = fixture.directory.join("chosen.zip");
+    workspace.dispatch_command(WorkspaceCommand::SaveAs, &context);
+    let purpose = workspace
+        .native_picker_request
+        .take()
+        .expect("Save As picker");
+    workspace.native_picker = Some(PendingNativePicker {
+        generation: workspace.generation,
+        purpose,
+        future: Box::pin(std::future::ready(Some(vec![chosen.clone()]))),
+        waker: Waker::from(Arc::new(PickerRepaint(context.clone()))),
+    });
+    fs::write(&chosen, b"another application's file").unwrap();
+    workspace.poll_native_picker(&context);
+    wait_for_save_review(&mut workspace);
+    workspace.set_native_alerts(Box::new(|alert, _| {
+        assert_eq!(alert.question, "Replace this file?");
+        assert!(alert.detail.contains("chosen.zip"));
+        assert_eq!(alert.default_action(), None);
+        Box::pin(std::future::ready(NativeAlertAnswer::Cancel))
+    }));
+    workspace.service_save_review(&NoNativeParent, &context);
+    finish_job(&mut workspace);
+    assert!(workspace.has_staged_edits());
+    assert_eq!(fs::read(&fixture.path).unwrap(), original);
+    assert_eq!(fs::read(&chosen).unwrap(), b"another application's file");
+}
+
+#[test]
+fn canceling_native_metadata_review_during_close_keeps_the_archive_and_edits() {
+    let fixture = Fixture::new(b"unused.txt");
+    let original = stored_zip_records(&[(b"notes.txt", b"old", 0)], Some((1000, 0o100644)));
+    fs::write(&fixture.path, &original).unwrap();
+    let input = fixture.directory.join("notes.txt");
+    fs::write(&input, b"replacement").unwrap();
+    let context = egui::Context::default();
+    let mut workspace = opened_workspace(&fixture, &context);
+    workspace.add_dropped_inputs(vec![input], &context);
+    finish_job(&mut workspace);
+    workspace.answer_add_alert(NativeAlertAnswer::Action(0), &context);
+    finish_job(&mut workspace);
+    assert!(workspace.has_staged_edits());
+
+    workspace.dispatch_command(WorkspaceCommand::CloseArchive, &context);
+    workspace.answer_transition(Decision::Save, &context);
+    wait_for_save_review(&mut workspace);
+    assert_eq!(fs::read(&fixture.path).unwrap(), original);
+    workspace.set_native_input_review(Box::new(|alert, _| {
+        assert_eq!(alert.question, "Save these archive changes?");
+        assert_eq!(alert.destructive, Some(0));
+        assert_eq!(alert.default_action(), None);
+        let details = alert.details.unwrap();
+        assert!(details.contains("notes.txt"));
+        assert!(details.contains("Local header drops fields 0x5455"));
+        assert!(details.contains("Central header drops fields 0x5455"));
+        Box::pin(std::future::ready(NativeAlertAnswer::Cancel))
+    }));
+    workspace.service_save_review(&NoNativeParent, &context);
+    finish_job(&mut workspace);
+    workspace.resume_transition(&context);
+    assert!(workspace.transition.is_none());
+    assert!(workspace.has_staged_edits());
+    assert_eq!(fs::read(&fixture.path).unwrap(), original);
 }
 
 #[test]

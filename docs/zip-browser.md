@@ -447,6 +447,15 @@ desktop. The review lists the proposed changes and any skips. The archive
 outline remains visible underneath. **Stage Changes** makes one undoable edit,
 and **Save** commits it to the archive.
 
+When the verified ZIP would lose metadata, **Save** or **Save As** opens a
+system review before publication. The review identifies the destination, the
+affected ZIP headers and entry comments, and archive file metadata that could
+not be carried forward. **Save As** also asks before replacing an existing
+file, even if it appeared after the system picker returned. The ordinary
+archive outline stays visible. **Cancel** leaves the files and staged edits
+intact. [#252](https://github.com/stokaro/arcforge/issues/252) ·
+[#254](https://github.com/stokaro/arcforge/issues/254)
+
 The CLI `update` command takes the archive, then one or more files and folders, an optional `--to FOLDER` (created if missing; `/` or nothing is the root) and `--mode`. `add`, the default, adds new items and replaces files the archive already has. `update` adds new items but replaces only files whose archive copy is older. `freshen` only replaces older copies and adds nothing. `sync` takes one folder and makes `--to FOLDER` match it: it adds new items, replaces every file whose size or time differs, and deletes items the disk folder does not have, only inside that folder, and only where the folder that would hold them on disk was read. A `--to` folder that does not exist is created only when something goes into it. `--dry-run` prints the plan, one line per item with what will happen and why, and changes nothing. A folder is added with its contents. A folder that already exists is merged, and the items inside it are planned one by one. The input budget also bounds directory enumeration. The scan stops at the first child beyond the remaining budget or when canceled, before returning a plan.
 
 Names come from the disk names in Unicode NFC and follow the portable path rules of New Folder. A disk name that differs from an archive item only in Unicode form matches it and keeps the archive's spelling; one that differs in case is skipped, so the archive never holds two items that differ only in case. Symbolic links are not followed or stored, devices, pipes and sockets are skipped, and a macOS package is added as a folder with its contents. Inputs that cannot be added as asked are problems: a missing or unreadable path, a name that is not Unicode or not portable, a file where the archive has a folder or the other way round, two inputs with one archive name, a file above the size limit, and an archive copy that is encrypted, a link, has several entries with that name or a name that needs a reading decision. Problems stop the save before anything is written; `--skip-problems` saves the other changes. Links, special files and Freshen's new files are skipped without stopping it.

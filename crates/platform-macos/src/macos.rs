@@ -78,13 +78,19 @@ pub fn review_inputs(
     }
 
     let mut order = Vec::new();
-    if let Some(first) = review.actions.first() {
+    let default_action = review.actions.first().filter(|_| !review.cancel_is_default);
+    if let Some(first) = default_action {
         alert.addButtonWithTitle(&NSString::from_str(first));
         order.push(Some(0));
     }
     alert.addButtonWithTitle(&NSString::from_str(review.dismiss));
     order.push(None);
-    for (index, title) in review.actions.iter().enumerate().skip(1) {
+    for (index, title) in review
+        .actions
+        .iter()
+        .enumerate()
+        .skip(usize::from(default_action.is_some()))
+    {
         alert.addButtonWithTitle(&NSString::from_str(title));
         order.push(Some(index));
     }

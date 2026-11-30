@@ -19,6 +19,7 @@ pub struct InputReview<'a> {
     pub entries: &'a str,
     pub actions: &'a [&'a str],
     pub dismiss: &'a str,
+    pub cancel_is_default: bool,
     pub warning: bool,
 }
 

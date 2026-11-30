@@ -124,6 +124,7 @@ impl ReviewedMetadata {
             report: RewriteMetadataPreview {
                 metadata_revision: plan.source_revision.clone(),
                 destination: target.path.to_string_lossy().into_owned(),
+                native_destination: target.path.clone(),
                 publication: if existing.is_some_and(|target| target.is_source) {
                     Publication::ReplaceSource
                 } else {

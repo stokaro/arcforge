@@ -125,7 +125,11 @@ A staged edit uses original entry IDs and rebuilds the active view off-thread. A
 flowchart LR
   A[Staged edits] --> B[Write private staging archive]
   B --> C[Reopen and verify CRC]
-  C --> D{Source and target unchanged?}
+  C --> R{Desktop review needed?}
+  R -- yes --> S{Approve this stage?}
+  S -- cancel --> E
+  S -- save --> D
+  R -- no --> D{Stage, source and target unchanged?}
   D -- no --> E[Refuse; remove staging]
   D -- yes --> F{Target}
   F -- new file --> G[Exclusive hard link]
@@ -135,7 +139,23 @@ flowchart LR
   H --> J
 ```
 
-The desktop passes a path from the native Save panel as a confirmed name: the panel already asked about an existing file. The CLI replaces a file only with `--overwrite` or `--in-place`. Before the staged archive is flushed, the transaction copies the replaced file's group, permission bits and extended attributes, and every save keeps the download mark (macOS quarantine, Windows `Zone.Identifier`) of the file it replaces or copies. A source whose identity or stamp changed is reread with `revalidate_archive`; when its metadata revision is unchanged, the save retries once against the current file, because entry IDs and staged edits still apply and payloads are CRC-checked while writing. A real change stops Save before the commit; the workspace keeps the staged edits, disables saving and offers Reopen. Reopen first tries the same revalidation and rebinds the document with its edits; only a real change goes through the discard decision.
+The native Save panel returns a path. The worker examines that path when it
+starts the transaction. An existing target requires approval of the verified
+stage, regardless of the picker's overwrite prompt. The same review appears
+when a verified rewrite would lose stored metadata. The UI sends the decision
+to the worker through a one-shot reply tied to its exclusive ticket. The
+worker owns the stage during review and discards it if canceled or expired.
+The CLI replaces a file only with `--overwrite` or `--in-place`.
+
+Before flushing the stage, the transaction attempts to carry forward the
+replaced file's group, permissions and extended attributes, and preserves the
+applicable download mark (macOS quarantine or Windows `Zone.Identifier`)
+where the destination supports it. A touched source with the same metadata
+revision can be retried once if the user has yet to approve a stage. An
+approved stage and its decision are bound to the original verified identities.
+A changed source stops publication and the workspace keeps the staged edits.
+Reopen can rebind the document and keep its edits if the metadata revision is
+unchanged. Otherwise it asks what to do with the edits.
 
 Desktop opening takes an exact visible entry ID, plans it through the core extraction checks and streams it into a private temporary directory. The same exclusive worker ticket spans extraction and OS dispatch, keeping the temp directory alive through the terminal result. Before dispatch, errors and cancellation drop the temporary copy. After a successful dispatch, the application retains the copy beyond the lifetime of the document. macOS uses `/usr/bin/open`, Windows uses `ShellExecuteExW` through the `open` dependency, and Linux uses `gio open`. The launcher receives the absolute file path as a native argument.
 

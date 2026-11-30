@@ -2,6 +2,65 @@ use std::cell::Cell;
 
 use super::*;
 
+#[cfg(unix)]
+#[test]
+fn a_source_touch_retries_a_silent_review_but_cannot_reuse_an_approval() {
+    for decision in [
+        RewriteReviewDecision::Proceed,
+        RewriteReviewDecision::Approved,
+    ] {
+        let fixture = zip_fixture(&[EntryFixture::stored(b"old.txt", b"payload")], b"");
+        let file = TempArchive::new(&fixture.bytes);
+        let snapshot = file.open();
+        let cancel = CancellationToken::new();
+        let removed = BTreeSet::new();
+        let renamed = plan_rename(
+            &snapshot,
+            &removed,
+            RenameTarget::Entry(0),
+            "new.txt",
+            &cancel,
+        )
+        .unwrap();
+        let edits = ArchiveEdits {
+            removed: &removed,
+            renamed: &renamed,
+            utf8: &Utf8Conversions::new(),
+            archive_comment: None,
+            new_folders: &NewFolders::new(),
+            files: &NO_STAGED_FILES,
+        };
+        let calls = Cell::new(0);
+        let result = save_archive_reviewed(
+            &snapshot,
+            edits,
+            SaveTarget::ReplaceSource,
+            &StreamLimits::default(),
+            &cancel,
+            &|report| {
+                assert!(report.file_metadata.stage_verified);
+                if calls.replace(calls.get() + 1) == 0 {
+                    let handle = File::open(&file.path).unwrap();
+                    let modified = handle.metadata().unwrap().modified().unwrap();
+                    handle
+                        .set_modified(modified + std::time::Duration::from_secs(2))
+                        .unwrap();
+                }
+                Ok(decision)
+            },
+        );
+        if decision == RewriteReviewDecision::Approved {
+            assert!(matches!(result, Err(ArchiveError::SourceChanged)));
+            assert_eq!(fs::read(&file.path).unwrap(), fixture.bytes);
+            assert_eq!(calls.get(), 1);
+        } else {
+            let saved = result.unwrap();
+            assert_eq!(saved.snapshot.entries[0].name.display, "new.txt");
+            assert_eq!(calls.get(), 2);
+        }
+    }
+}
+
 #[test]
 fn rewrite_review_matches_serialized_rename_and_copy_and_can_cancel_publication() {
     let mut entry = EntryFixture::stored(b"old.txt", b"payload");
@@ -76,7 +135,7 @@ fn rewrite_review_matches_serialized_rename_and_copy_and_can_cancel_publication(
                 .unwrap()
                 .join("archive.zip");
             fs::set_permissions(staged, fs::Permissions::from_mode(0o644)).unwrap();
-            Ok(())
+            Ok(RewriteReviewDecision::Approved)
         });
         assert!(matches!(changed, Err(ArchiveError::DestinationChanged)));
         assert_eq!(fs::read_dir(&file.directory).unwrap().count(), 1);
@@ -84,7 +143,7 @@ fn rewrite_review_matches_serialized_rename_and_copy_and_can_cancel_publication(
 
     let saved = save_archive_reviewed(&snapshot, edits, target, &limits, &cancel, &|review| {
         assert_eq!(review.entries, plan.entries);
-        Ok(())
+        Ok(RewriteReviewDecision::Approved)
     })
     .unwrap();
     assert_eq!(saved.snapshot.comment_hex, "");
@@ -139,7 +198,7 @@ fn reviewed_rewrite_rejects_target_metadata_changed_during_confirmation() {
             );
             assert_eq!(review.file_metadata.mode.as_ref().unwrap().output, 0o644);
             fs::set_permissions(&other, fs::Permissions::from_mode(0o600)).unwrap();
-            Ok(())
+            Ok(RewriteReviewDecision::Approved)
         },
     );
     assert!(matches!(changed, Err(ArchiveError::DestinationChanged)));
@@ -203,7 +262,7 @@ fn reviewed_windows_rewrite_verifies_the_download_mark_before_publication() {
             .join("archive.zip");
         let denied = File::options().write(true).open(staged).unwrap_err();
         assert_eq!(denied.raw_os_error(), Some(32));
-        Ok(())
+        Ok(RewriteReviewDecision::Approved)
     })
     .unwrap();
     assert_eq!(fs::read(mark(&destination)).unwrap(), contents);

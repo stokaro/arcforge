@@ -21,8 +21,8 @@ use super::super::{
     ArchiveEdits, ArchiveError, ArchiveLimits, CancellationToken, EditReport, EntryId,
     FilenameChoice, FilenameEncoding, FilenamePolicy, NameCandidateId, NameState, NewFolders,
     ProviderSource, Publication, ReviewRewrite, RewriteCommentChange, RewriteEntryMetadata,
-    RewriteHeaderMetadata, RewriteMetadataPreview, RewriteReplacementMetadata, StagedInput,
-    StreamLimits, WrittenArchive,
+    RewriteHeaderMetadata, RewriteMetadataPreview, RewriteReplacementMetadata,
+    RewriteReviewDecision, StagedInput, StreamLimits, WrittenArchive,
 };
 #[cfg(test)]
 use super::super::{NO_STAGED_FILES, Renames, Utf8Conversions};
@@ -203,12 +203,18 @@ pub(super) fn rewrite(
     #[cfg(test)] mut before_publish: impl FnMut(),
 ) -> Result<WrittenArchive, ArchiveError> {
     let started = Instant::now();
+    let stage_approved = std::cell::Cell::new(false);
+    let request_decision = |metadata: &RewriteMetadataPreview| {
+        let decision = review.expect("a review callback was installed")(metadata)?;
+        stage_approved.set(decision == RewriteReviewDecision::Approved);
+        Ok(decision)
+    };
     let request = SaveRequest {
         policy,
         edits,
         destination,
         publication,
-        review,
+        review: review.map(|_| &request_decision as &ReviewRewrite<'_>),
     };
     let (result, used) = rewrite_attempt(
         source,
@@ -218,11 +224,11 @@ pub(super) fn rewrite(
         #[cfg(test)]
         &mut before_publish,
     );
-    // Cleanup decisions approve the inspected payloads. A metadata-only
-    // refresh cannot carry them to a different source version.
+    // The user's approval applies to the inspected cleanup payloads or stage.
+    // A metadata-only refresh cannot carry it to a different source version.
     if !matches!(result, Err(ArchiveError::SourceChanged))
         || !edits.files.cleanup_proofs.is_empty()
-        || review.is_some()
+        || stage_approved.get()
     {
         return result;
     }
