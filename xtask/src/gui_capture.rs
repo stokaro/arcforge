@@ -2434,7 +2434,9 @@ fn capture_mac_window(
         .and_then(|()| read_json(&directory.join(format!("{stem}.stdout.log"))));
     match result {
         Ok(mut report) if report["status"] == "captured" => {
-            match png_dimensions(&png).and_then(|dimensions| Ok((dimensions, file_sha256(&png)?))) {
+            match native_png_dimensions(&png, alert_scene(scene))
+                .and_then(|dimensions| Ok((dimensions, file_sha256(&png)?)))
+            {
                 Ok((dimensions, hash)) => {
                     report["png"] = json!(format!("{stem}.png"));
                     report["sha256"] = json!(hash);
@@ -2625,9 +2627,16 @@ fn png_dimensions(path: &Path) -> Result<[u32; 2]> {
     png_dimensions_at_least(path, [320, 240])
 }
 
-/// A Windows TaskDialog alert is shorter than a window or panel; its helper
-/// requires at least 240 by 100 pixels.
+/// Native alerts can be smaller than an ordinary workspace or file panel.
 const ALERT_MINIMUM: [u32; 2] = [240, 100];
+
+fn native_png_dimensions(path: &Path, alert: bool) -> Result<[u32; 2]> {
+    if alert {
+        png_dimensions_at_least(path, ALERT_MINIMUM)
+    } else {
+        png_dimensions(path)
+    }
+}
 
 fn png_dimensions_at_least(path: &Path, minimum: [u32; 2]) -> Result<[u32; 2]> {
     let mut file = File::open(path)?;
@@ -2880,15 +2889,15 @@ mod tests {
     #[test]
     fn a_short_alert_png_passes_only_with_the_alert_minimum() {
         let path = std::env::temp_dir().join(format!("arcforge-alert-{}.png", std::process::id()));
-        // A PNG signature and IHDR header for the 446 by 148 TaskDialog.
+        // A PNG signature and IHDR header matching the 260 by 222 AppKit sheet.
         let mut header = b"\x89PNG\r\n\x1a\n\0\0\0\x0dIHDR".to_vec();
-        header.extend(446u32.to_be_bytes());
-        header.extend(148u32.to_be_bytes());
+        header.extend(260u32.to_be_bytes());
+        header.extend(222u32.to_be_bytes());
         fs::write(&path, &header).unwrap();
-        assert!(png_dimensions(&path).is_err());
+        assert!(native_png_dimensions(&path, alert_scene("60-new-archive-created")).is_err());
         assert_eq!(
-            png_dimensions_at_least(&path, ALERT_MINIMUM).unwrap(),
-            [446, 148]
+            native_png_dimensions(&path, alert_scene("56-new-archive-compression")).unwrap(),
+            [260, 222]
         );
         fs::remove_file(&path).unwrap();
     }
