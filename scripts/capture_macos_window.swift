@@ -2,6 +2,7 @@
 // This tool never requests or changes screen-recording permission. Workspace
 // client pixels are separate; the Open-panel scene requires a real OS capture.
 import AppKit
+import ApplicationServices
 import CoreGraphics
 import Darwin
 import Foundation
@@ -225,10 +226,9 @@ func windowBounds(_ window: [String: Any]) -> CGRect? {
     return CGRect(x: x.doubleValue, y: y.doubleValue, width: width.doubleValue, height: height.doubleValue)
 }
 
-/// Post one precise scroll phase on the disposable hosted desktop. Each call
-/// confirms this is the top ArcForge window at the reported outline point.
-/// Other processes cannot receive a PID-directed event. The application
-/// verifies focus and the pointer position after delivery.
+/// Post one precise scroll phase on the disposable hosted desktop. Confirm
+/// the exact ArcForge window, foreground process, and hit-tested accessibility
+/// owner before using the system event tap.
 func postOutlineScroll() {
     let arguments = CommandLine.arguments
     let environment = ProcessInfo.processInfo.environment
@@ -279,6 +279,20 @@ func postOutlineScroll() {
                 "owned_windows_at_point": ownedWindowsAtPoint.count])
         return
     }
+    let system = AXUIElementCreateSystemWide()
+    var target: AXUIElement?
+    let hit = AXUIElementCopyElementAtPosition(system, Float(x), Float(y), &target)
+    var hitPID: pid_t = 0
+    guard hit == .success, let target,
+          AXUIElementGetPid(target, &hitPID) == .success, hitPID == pid,
+          NSWorkspace.shared.frontmostApplication?.processIdentifier == pid else {
+        output(["status": "blocked",
+                "reason": "the desktop hit test did not confirm active ArcForge at the outline point",
+                "hit_test_status": hit.rawValue,
+                "hit_process_matches": hitPID == pid,
+                "active_process_matches": NSWorkspace.shared.frontmostApplication?.processIdentifier == pid])
+        return
+    }
     guard let event = CGEvent(scrollWheelEvent2Source: nil, units: .pixel,
                               wheelCount: 1, wheel1: delta, wheel2: 0, wheel3: 0) else {
         output(["status": "unavailable", "reason": "Core Graphics did not create the precise scroll event"])
@@ -287,10 +301,9 @@ func postOutlineScroll() {
     event.location = point
     event.setIntegerValueField(.scrollWheelEventScrollPhase, value: Int64(touch))
     event.setIntegerValueField(.scrollWheelEventMomentumPhase, value: Int64(momentum))
-    event.postToPid(pid)
+    event.post(tap: .cghidEventTap)
     output(["status": "posted", "process_id": pid, "window_id": windowID,
-            "phase": phase, "pixel_delta": delta,
-            "active_process_matches": NSWorkspace.shared.frontmostApplication?.processIdentifier == pid])
+            "phase": phase, "pixel_delta": delta, "hit_process_matches": true])
 }
 
 if CommandLine.arguments.dropFirst().first == "--outline-scroll" {
