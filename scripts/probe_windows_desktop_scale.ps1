@@ -13,6 +13,57 @@ Add-Type -Namespace ArcForge.DpiProbe -Name Native -MemberDefinition @'
 public static extern IntPtr SetThreadDpiAwarenessContext(IntPtr context);
 [DllImport("user32.dll")]
 public static extern uint GetDpiForWindow(IntPtr window);
+
+[StructLayout(LayoutKind.Sequential, CharSet = CharSet.Unicode)]
+public struct DisplayMode {
+    [MarshalAs(UnmanagedType.ByValTStr, SizeConst = 32)]
+    public string DeviceName;
+    public ushort SpecVersion, DriverVersion, Size, DriverExtra;
+    public uint Fields;
+    public int PositionX, PositionY;
+    public uint DisplayOrientation, DisplayFixedOutput;
+    public short Color, Duplex, YResolution, TTOption, Collate;
+    [MarshalAs(UnmanagedType.ByValTStr, SizeConst = 32)]
+    public string FormName;
+    public ushort LogPixels;
+    public uint BitsPerPel, Width, Height, DisplayFlags, DisplayFrequency;
+    public uint ICMMethod, ICMIntent, MediaType, DitherType, Reserved1, Reserved2;
+    public uint PanningWidth, PanningHeight;
+}
+
+[DllImport("user32.dll", CharSet = CharSet.Unicode)]
+private static extern bool EnumDisplaySettings(string device, int index, ref DisplayMode mode);
+[DllImport("user32.dll", CharSet = CharSet.Unicode)]
+private static extern int ChangeDisplaySettings(ref DisplayMode mode, uint flags);
+
+private static bool ReadMode(int index, out DisplayMode mode) {
+    mode = new DisplayMode();
+    mode.Size = checked((ushort)Marshal.SizeOf(typeof(DisplayMode)));
+    return EnumDisplaySettings(null, index, ref mode);
+}
+
+public static DisplayMode ReadCurrentMode() {
+    DisplayMode mode;
+    if (!ReadMode(-1, out mode)) {
+        throw new InvalidOperationException("The active display mode could not be read.");
+    }
+    return mode;
+}
+
+public static DisplayMode[] ListModes() {
+    var modes = new System.Collections.Generic.List<DisplayMode>();
+    for (int i = 0; i < 512; i++) {
+        DisplayMode mode;
+        if (!ReadMode(i, out mode)) { break; }
+        modes.Add(mode);
+    }
+    return modes.ToArray();
+}
+
+// A zero application flag changes only the current screen, without saving a setting.
+public static int SelectMode(DisplayMode mode, bool testOnly) {
+    return ChangeDisplaySettings(ref mode, testOnly ? 2u : 0u);
+}
 '@
 
 function Get-NativeDpi {
@@ -61,36 +112,47 @@ function Get-ComboItems($combo) {
     } while ([DateTime]::UtcNow -lt $deadline)
 }
 
-function Set-LargeDisplayMode($resolution, $evidence) {
-    $modes = @(Get-ComboItems $resolution)
-    $evidence.resolution_options = @($modes | ForEach-Object { $_.Current.Name })
-    $available = foreach ($mode in $modes) {
-        if ($mode.Current.Name -match '^\s*(\d+)\s*[x\u00d7]\s*(\d+)\s*(?:\(Recommended\))?\s*$') {
-            $width, $height = [int]$Matches[1], [int]$Matches[2]
-            if ($width -ge 1920 -and $height -ge 1080 -and $width -le 3840 -and $height -le 2160) {
-                @{ element = $mode; area = $width * $height }
-            }
+function Get-ScaleOptionsAtSupportedModes($evidence) {
+    $available = @([ArcForge.DpiProbe.Native]::ListModes() | Where-Object {
+        $_.BitsPerPel -eq 32 -and $_.Width -ge 1600 -and $_.Height -ge 1080 -and
+            $_.Width -le 3840 -and $_.Height -le 2160
+    } | Sort-Object -Property Height, Width -Descending -Unique)
+    $evidence.available_modes = @($available | ForEach-Object { "$($_.Width) x $($_.Height)" })
+    foreach ($mode in $available) {
+        $trial = [ordered]@{
+            resolution = "$($mode.Width) x $($mode.Height)"
+            test_result = [ArcForge.DpiProbe.Native]::SelectMode($mode, $true)
         }
+        $evidence.mode_trials += $trial
+        if ($trial.test_result -ne 0) { continue }
+        $trial.apply_result = [ArcForge.DpiProbe.Native]::SelectMode($mode, $false)
+        if ($trial.apply_result -ne 0) { continue }
+        $deadline = [DateTime]::UtcNow.AddSeconds(12)
+        do {
+            $observed = [ArcForge.DpiProbe.Native]::ReadCurrentMode()
+            if ($observed.Width -eq $mode.Width -and $observed.Height -eq $mode.Height) {
+                $window = Get-SettingsWindow
+                if ($window) {
+                    $scale = @(Get-Controls $window ([Windows.Automation.ControlType]::ComboBox) |
+                        Where-Object { $_.Current.AutomationId -eq $evidence.scale_control.automation_id })
+                    if ($scale.Count -eq 1) {
+                        $items = @(Get-ComboItems $scale[0])
+                        if ($items.Count -eq 0) { throw 'The Scale selector returned no choices after changing the display mode.' }
+                        $trial.scale_options = @($items | ForEach-Object { $_.Current.Name })
+                        $optionsAt200 = @($items | Where-Object { $_.Current.Name -match '^200%($|\s*\(Recommended\)$)' })
+                        if ($optionsAt200.Count -gt 0) {
+                            $evidence.selected_resolution = $trial.resolution
+                            return $optionsAt200
+                        }
+                        $scale[0].GetCurrentPattern([Windows.Automation.ExpandCollapsePattern]::Pattern).Collapse()
+                        break
+                    }
+                }
+            }
+            Start-Sleep -Milliseconds 300
+        } while ([DateTime]::UtcNow -lt $deadline)
+        if (-not $trial.Contains('scale_options')) { throw 'The new mode or its Scale selector was not observed.' }
     }
-    $largest = $available | Sort-Object -Property { $_.area } -Descending | Select-Object -First 1
-    if (-not $largest) { throw 'The Display Settings page offered no larger supported resolution for 200%.' }
-    $evidence.selected_resolution = $largest.element.Current.Name
-    $largest.element.GetCurrentPattern([Windows.Automation.SelectionItemPattern]::Pattern).Select()
-    $deadline = [DateTime]::UtcNow.AddSeconds(10)
-    do {
-        $settings = Get-SettingsWindow
-        if ($settings) {
-            $buttons = @(Get-Controls $settings ([Windows.Automation.ControlType]::Button) |
-                Where-Object { $_.Current.Name -eq 'Keep changes' })
-            if ($buttons.Count -eq 1) {
-                $buttons[0].GetCurrentPattern([Windows.Automation.InvokePattern]::Pattern).Invoke()
-                $evidence.display_mode_confirmed = $true
-                return
-            }
-        }
-        Start-Sleep -Milliseconds 200
-    } while ([DateTime]::UtcNow -lt $deadline)
-    throw 'The resolution confirmation did not appear in the runner Settings window.'
 }
 
 $evidence = [ordered]@{
@@ -101,6 +163,7 @@ $evidence = [ordered]@{
     after_dpi = $null
     display_options = @()
     scale_options = @()
+    mode_trials = @()
 }
 try {
     $evidence.before_dpi = Get-NativeDpi
@@ -134,17 +197,7 @@ try {
         $matchingOptions = @($items | Where-Object { $_.Current.Name -match '^200%($|\s*\(Recommended\)$)' })
         if ($matchingOptions.Count -eq 0) {
             $scale.GetCurrentPattern([Windows.Automation.ExpandCollapsePattern]::Pattern).Collapse()
-            $resolution = @($combos | Where-Object { $_.Current.Name -eq 'Display resolution' })
-            if ($resolution.Count -ne 1) { throw 'The Display resolution selector was not uniquely identified.' }
-            Set-LargeDisplayMode $resolution[0] $evidence
-            $window = Get-SettingsWindow
-            $scale = @(Get-Controls $window ([Windows.Automation.ControlType]::ComboBox) |
-                Where-Object { $_.Current.AutomationId -eq $evidence.scale_control.automation_id })
-            if ($scale.Count -ne 1) { throw 'The Scale selector was not available after the resolution change.' }
-            $items = @(Get-ComboItems $scale[0])
-            if ($items.Count -eq 0) { throw 'The Scale selector returned no choices at the larger resolution.' }
-            $evidence.scale_options_at_larger_resolution = @($items | ForEach-Object { $_.Current.Name })
-            $matchingOptions = @($items | Where-Object { $_.Current.Name -match '^200%($|\s*\(Recommended\)$)' })
+            $matchingOptions = @(Get-ScaleOptionsAtSupportedModes $evidence)
         }
         if ($matchingOptions.Count -eq 0) {
             $evidence.status = 'unsupported-by-runner'
