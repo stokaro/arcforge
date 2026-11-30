@@ -197,7 +197,7 @@ fn filename_surfaces_paint_opaque_theme_backgrounds() {
         });
         let expected = Palette::of(dark).content;
         let mut workspace = ArchiveWorkspace {
-            style_initialized: true,
+            style_retina: Some(false),
             filename_preferences_path: None,
             ..Default::default()
         };

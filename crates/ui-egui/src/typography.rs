@@ -198,6 +198,26 @@ pub fn color_transfer(dark: bool) -> egui::epaint::FontColorTransferFunction {
     }
 }
 
+pub(super) fn uses_retina_text(context: &egui::Context) -> bool {
+    cfg!(target_os = "macos")
+        && context.input(|input| {
+            input
+                .viewport()
+                .native_pixels_per_point
+                .is_some_and(|scale| scale >= 2.0)
+        })
+}
+
+pub(super) fn apply_transfer(style: &mut egui::Style, retina: bool) {
+    style.visuals.text_options.color_transfer_function = if retina {
+        // At the AppKit backing scale, both appearances need greater edge
+        // coverage to match the system list. UI zoom leaves the choice alone.
+        egui::epaint::FontColorTransferFunction::Gamma(0.2)
+    } else {
+        color_transfer(style.visuals.dark_mode)
+    };
+}
+
 pub fn regular(size: f32) -> FontId {
     FontId::proportional(size)
 }

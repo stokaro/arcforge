@@ -233,6 +233,41 @@ fn the_list_view_chosen_last_opens_the_next_archive() {
     assert_eq!(again.applied_view_mode, ViewMode::Flat);
 }
 
+#[cfg(target_os = "macos")]
+#[test]
+fn macos_text_transfer_follows_the_backing_scale_in_both_themes() {
+    use egui::epaint::FontColorTransferFunction as Transfer;
+
+    let context = egui::Context::default();
+    let mut workspace = ArchiveWorkspace::default();
+    for (native_scale, zoom, light, dark) in [
+        (1.0, 1.0, Transfer::Gamma(0.5), Transfer::DARK_MODE_DEFAULT),
+        (2.0, 1.0, Transfer::Gamma(0.2), Transfer::Gamma(0.2)),
+        (1.0, 2.0, Transfer::Gamma(0.5), Transfer::DARK_MODE_DEFAULT),
+    ] {
+        context.set_zoom_factor(zoom);
+        let mut input = egui::RawInput::default();
+        input
+            .viewports
+            .get_mut(&egui::ViewportId::ROOT)
+            .unwrap()
+            .native_pixels_per_point = Some(native_scale);
+        let mut output = context.run_ui(input, |ui| workspace.show(ui));
+        output.textures_delta.clear();
+
+        for (theme, expected) in [(egui::Theme::Light, light), (egui::Theme::Dark, dark)] {
+            assert_eq!(
+                context
+                    .style_of(theme)
+                    .visuals
+                    .text_options
+                    .color_transfer_function,
+                expected
+            );
+        }
+    }
+}
+
 #[test]
 fn a_window_size_is_saved_for_the_next_launch() {
     let folder = Folder::new();

@@ -320,7 +320,7 @@ impl ArchiveWorkspace {
             }
         }
         self.settings_path = Some(path);
-        if self.style_initialized {
+        if self.style_retina.is_some() {
             super::appearance::apply(context, self.appearance);
         }
     }

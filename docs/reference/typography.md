@@ -114,6 +114,10 @@ draws its list with ClearType, which egui cannot: egui anti-aliases in gray.
 The measurements after the choice are in the
 [screenshot evidence](../../screenshots/native-type-metrics/README.md#comparison-with-the-native-list).
 
+At a native macOS backing scale of 2x, both appearances use gamma 0.2.
+The workspace chooses the curve again when the window moves between display
+scales. ArcForge's UI zoom uses the curve for the window's native backing scale.
+
 `cargo xtask type-capture` compares the list text with an AppKit, Win32 or
 GTK 4 list on the same display and fails when the cap height, the width of a
 stem's edge or the stem's strength (weaker or heavier) differ beyond set tolerances, in the light

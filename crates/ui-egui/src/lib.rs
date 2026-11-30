@@ -466,7 +466,7 @@ pub struct ArchiveWorkspace {
     capture_test_requested: bool,
     #[cfg(feature = "native-capture")]
     capture_add_requested: bool,
-    style_initialized: bool,
+    style_retina: Option<bool>,
     extraction: ExtractionDialog,
     extraction_defaults: extract_into::ExtractionDefaults,
     saving: Option<bool>,
@@ -637,7 +637,7 @@ impl ArchiveWorkspace {
             capture_test_requested: false,
             #[cfg(feature = "native-capture")]
             capture_add_requested: false,
-            style_initialized: false,
+            style_retina: None,
             extraction: ExtractionDialog::default(),
             extraction_defaults: extract_into::ExtractionDefaults::default(),
             saving: None,
@@ -1491,10 +1491,18 @@ impl ArchiveWorkspace {
     }
 
     pub fn show(&mut self, ui: &mut egui::Ui) {
-        if !self.style_initialized {
-            configure_style(ui.ctx());
-            appearance::apply(ui.ctx(), self.appearance);
-            self.style_initialized = true;
+        let retina = typography::uses_retina_text(ui.ctx());
+        match self.style_retina.replace(retina) {
+            None => {
+                configure_style(ui.ctx());
+                appearance::apply(ui.ctx(), self.appearance);
+            }
+            Some(previous) if previous != retina => {
+                ui.ctx()
+                    .all_styles_mut(|style| typography::apply_transfer(style, retina));
+                ui.ctx().request_repaint();
+            }
+            Some(_) => {}
         }
         self.poll();
         self.poll_settings();
@@ -5895,6 +5903,7 @@ const LABEL_GAP: f32 = 6.0;
 
 fn configure_style(context: &egui::Context) {
     typography::install(context);
+    let retina = typography::uses_retina_text(context);
     // The theme follows `ArchiveWorkspace::appearance`. A system that
     // reports no appearance (X11 without the Settings portal) gets light,
     // as native applications there do.
@@ -5903,8 +5912,7 @@ fn configure_style(context: &egui::Context) {
         // Glyphs snap to whole pixels, as native text does; egui's
         // fractional positions make small text look soft.
         style.visuals.text_options.subpixel_binning = false;
-        style.visuals.text_options.color_transfer_function =
-            typography::color_transfer(style.visuals.dark_mode);
+        typography::apply_transfer(style, retina);
         style.spacing.item_spacing = egui::vec2(7.0, 5.0);
         style.spacing.button_padding = egui::vec2(8.0, 4.0);
         style
