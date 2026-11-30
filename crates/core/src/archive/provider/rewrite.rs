@@ -17,18 +17,18 @@ use sha2::{Digest, Sha256};
 use super::super::destination::{DestinationParent, directory_identity, private_directory_builder};
 use super::super::zip_metadata::{EntryTime, ZipReplacementMetadata, ZipReplacementPermissions};
 use super::super::{
-    ArchiveEdits, ArchiveError, ArchiveLimits, CancellationToken, EditReport, FilenameChoice,
-    FilenameEncoding, FilenamePolicy, NameCandidateId, NameState, NewFolders, ProviderSource,
-    Publication, StagedInput, StreamLimits, WrittenArchive,
+    ArchiveEdits, ArchiveError, ArchiveLimits, CancellationToken, EditReport, EntryId,
+    FilenameChoice, FilenameEncoding, FilenamePolicy, NameCandidateId, NameState, NewFolders,
+    ProviderSource, Publication, StagedInput, StreamLimits, WrittenArchive,
 };
 #[cfg(test)]
-use super::super::{EntryId, NO_STAGED_FILES, Renames, Utf8Conversions};
+use super::super::{NO_STAGED_FILES, Renames, Utf8Conversions};
 use super::added::{self, LocalFields, WrittenData};
 use super::file_metadata;
 use super::headers::{checked_write_end, classic_u32, invalid, u16_at, u32_at};
 use super::io::BudgetReader;
 use super::representation::{self, CommentWrite, NameWrite, SerializedRepresentation, UTF8_FLAG};
-use super::stream::{begin_zip_stream, check_streamable};
+use super::stream::begin_zip_stream;
 use super::{
     ProviderRecord, SourceStamp, SourceState, ZipProvider, check_source_identity, entry_edit_error,
     hex, open_source_reader, read_zip, validate_descriptor, validate_local, verify_source,
@@ -463,9 +463,7 @@ fn rewrite_from_reader(
             // A replaced entry's old data is not read again, but its copies
             // stream and verify the original data.
             let replacement = files.replaced.get(&(index as u64)).filter(|_| kept);
-            if replacement.is_none() || copied {
-                check_streamable(record, false)?;
-            }
+            record.check_rewrite_payload(index as u64, replacement.is_some() && !copied)?;
             let size = replacement.map_or(raw.size, |input| input.size);
             // Each copy is read back and verified like a retained entry.
             let verified = raw
@@ -491,11 +489,7 @@ fn rewrite_from_reader(
             for &path in copies_of {
                 serialized_copy(record, index as u64, &source_revision, edits, path)?;
             }
-            if raw.flags() & !(0x0800 | 0x000e) != 0 {
-                return Err(ArchiveError::Unsupported(
-                    "retained entry uses ZIP flags that cannot be saved".into(),
-                ));
-            }
+            record.check_writable_flags(index as u64)?;
             regions[index] = Some((
                 local.data_start,
                 local.fingerprint,
@@ -1318,6 +1312,44 @@ fn raw_verification_choice() -> FilenameChoice {
         representation: Some(NameCandidateId::CentralRaw(FilenameEncoding::Cp437)),
         ..FilenameChoice::default()
     }
+}
+
+/// Preview the same output representations that the writer checks before
+/// allocating a stage. Structural ranges and CRCs are still checked at Save.
+pub(super) fn check_conversion_output(
+    source: &SourceState,
+    edits: ArchiveEdits<'_>,
+    deadline: Instant,
+    cancel: &CancellationToken,
+) -> Result<(), ArchiveError> {
+    let check = || {
+        cancel.check()?;
+        if Instant::now() >= deadline {
+            return Err(ArchiveError::LimitExceeded(
+                "UTF-8 conversion preflight time".into(),
+            ));
+        }
+        Ok(())
+    };
+    let revision = hex(&source.metadata_revision);
+    for (index, record) in source.records.iter().enumerate() {
+        check()?;
+        let id = index as EntryId;
+        if edits.removed.contains(&id) {
+            continue;
+        }
+        record.check_rewrite_payload(id, edits.files.replaced.contains_key(&id))?;
+        serialized_entry(record, id, &revision, edits)?;
+        record.check_writable_flags(id)?;
+    }
+    for (name, &id) in &edits.files.copied {
+        check()?;
+        let record = source.record(id)?;
+        record.check_rewrite_payload(id, false)?;
+        serialized_copy(record, id, &revision, edits, name)?;
+        record.check_writable_flags(id)?;
+    }
+    check()
 }
 
 fn serialized_entry(

@@ -94,13 +94,17 @@ impl Utf8Conversion {
         snapshot: &ArchiveSnapshot,
         entry_id: EntryId,
         name: &str,
+        replacing_payload: bool,
     ) -> Result<(), ArchiveError> {
         if !self.is_bound_to(snapshot, entry_id) {
             return Err(ArchiveError::SourceChanged);
         }
-        let metadata = snapshot
-            .session
-            .prepare_utf8_entry(entry_id, name, self.comment_choice)?;
+        let metadata = snapshot.session.prepare_utf8_entry(
+            entry_id,
+            name,
+            self.comment_choice,
+            replacing_payload,
+        )?;
         if metadata.comment != *self.comment {
             return Err(ArchiveError::SourceChanged);
         }
@@ -244,12 +248,16 @@ pub fn plan_utf8_conversion(
             .map(|name| &**name)
             .or_else(|| existing.map(Utf8Conversion::name))
             .unwrap_or(&entry.name.display);
+        let replacing_payload = edits.files.replaced.contains_key(&entry.id);
         if let Some(previous) = existing {
-            previous.validate(snapshot, entry.id, name)?;
+            previous.validate(snapshot, entry.id, name, replacing_payload)?;
         }
-        let metadata = snapshot
-            .session
-            .prepare_utf8_entry(entry.id, name, comment_choice)?;
+        let metadata = snapshot.session.prepare_utf8_entry(
+            entry.id,
+            name,
+            comment_choice,
+            replacing_payload,
+        )?;
         let conversion = Utf8Conversion {
             entry_id: entry.id,
             snapshot_id: snapshot_id.clone(),
@@ -290,27 +298,27 @@ pub fn plan_utf8_conversion(
         combined.insert(entry.id, conversion);
     }
     // Collision validation includes existing edits and all untouched entries.
-    super::editing::validate_names(
-        snapshot,
-        ArchiveEdits {
-            removed: edits.removed,
-            renamed: edits.renamed,
-            utf8: &combined,
-            archive_comment: edits.archive_comment,
-            new_folders: edits.new_folders,
-            files: edits.files,
-        },
-        super::editing::Reserved::NONE,
-        cancel,
-    )?;
-    super::editing::check_new_folders(
-        snapshot,
-        ArchiveEdits {
-            utf8: &combined,
-            ..edits
-        },
-        cancel,
-    )?;
+    let proposed = ArchiveEdits {
+        utf8: &combined,
+        ..edits
+    };
+    super::editing::validate_names(snapshot, proposed, super::editing::Reserved::NONE, cancel)?;
+    super::editing::check_new_folders(snapshot, proposed, cancel)?;
+    drop(combined);
+    // A no-op can still be inspected. Check the rewrite only when the plan
+    // will stage changes, using the same conversions that staging applies.
+    if !conversions.is_empty() {
+        let mut staged = edits.utf8.clone();
+        staged.extend(conversions.iter().map(|(&id, value)| (id, value.clone())));
+        snapshot.session.check_conversion_output(
+            ArchiveEdits {
+                utf8: &staged,
+                ..edits
+            },
+            started + limits.operation_timeout,
+            cancel,
+        )?;
+    }
     check()?;
     let final_limits = ArchiveLimits {
         max_read_bytes: limits.max_read_bytes / 2,

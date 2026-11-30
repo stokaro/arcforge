@@ -206,6 +206,28 @@ struct ProviderRecord {
 }
 
 impl ProviderRecord {
+    fn check_rewrite_payload(&self, id: EntryId, replacing: bool) -> Result<(), ArchiveError> {
+        if !replacing {
+            return stream::check_streamable(self, false)
+                .map_err(|error| entry_edit_error(id, error));
+        }
+        if entry_kind(self) != EntryKind::File || encrypted(self) {
+            return Err(ArchiveError::Unsupported(format!(
+                "entry {id} cannot be replaced by a file",
+            )));
+        }
+        Ok(())
+    }
+
+    fn check_writable_flags(&self, id: EntryId) -> Result<(), ArchiveError> {
+        if self.raw.flags() & !(0x0800 | 0x000e) != 0 {
+            return Err(ArchiveError::Unsupported(format!(
+                "entry {id} uses ZIP flags that cannot be saved",
+            )));
+        }
+        Ok(())
+    }
+
     fn representation(&self) -> representation::OriginalRepresentation<'_> {
         representation::OriginalRepresentation {
             local_name: &self.local.name,
@@ -533,12 +555,8 @@ impl ArchiveSession for SourceState {
         conversion: Option<&super::Utf8Conversion>,
     ) -> Result<(), ArchiveError> {
         let record = self.record(id)?;
-        stream::check_streamable(record, false).map_err(|error| entry_edit_error(id, error))?;
-        if record.raw.flags() & !(0x0800 | 0x000e) != 0 {
-            return Err(ArchiveError::Unsupported(format!(
-                "entry {id} uses ZIP flags that cannot be saved",
-            )));
-        }
+        record.check_rewrite_payload(id, false)?;
+        record.check_writable_flags(id)?;
         representation::serialize(
             record.representation(),
             representation::NameWrite::Utf8(name),
@@ -570,16 +588,22 @@ impl ArchiveSession for SourceState {
         id: EntryId,
         name: &str,
         choice: CommentChoice,
+        replacing_payload: bool,
     ) -> Result<Utf8EntryMetadata, ArchiveError> {
         let record = self.record(id)?;
-        stream::check_streamable(record, false).map_err(|error| entry_edit_error(id, error))?;
-        if record.raw.flags() & !(0x0800 | 0x000e) != 0 {
-            return Err(ArchiveError::Unsupported(format!(
-                "entry {id} uses ZIP flags that cannot be saved",
-            )));
-        }
+        record.check_rewrite_payload(id, replacing_payload)?;
+        record.check_writable_flags(id)?;
         representation::prepare_utf8(record.representation(), name, choice)
             .map_err(|error| entry_edit_error(id, error))
+    }
+
+    fn check_conversion_output(
+        &self,
+        edits: ArchiveEdits<'_>,
+        deadline: Instant,
+        cancel: &CancellationToken,
+    ) -> Result<(), ArchiveError> {
+        rewrite::check_conversion_output(self, edits, deadline, cancel)
     }
 
     fn save_copy(

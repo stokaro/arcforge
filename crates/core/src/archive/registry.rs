@@ -194,7 +194,19 @@ pub trait ArchiveSession: fmt::Debug + Send + Sync {
         _entry: EntryId,
         _name: &str,
         _choice: CommentChoice,
+        _replacing_payload: bool,
     ) -> Result<Utf8EntryMetadata, ArchiveError> {
+        Err(unavailable(ArchiveCapability::ConvertFilenames))
+    }
+
+    /// Check the metadata of every retained and copied record before offering
+    /// to stage a conversion. The writer still validates the source and data.
+    fn check_conversion_output(
+        &self,
+        _edits: ArchiveEdits<'_>,
+        _deadline: Instant,
+        _cancel: &CancellationToken,
+    ) -> Result<(), ArchiveError> {
         Err(unavailable(ArchiveCapability::ConvertFilenames))
     }
 
