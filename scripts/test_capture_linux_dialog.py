@@ -102,6 +102,35 @@ class ZenityCancellationTests(unittest.TestCase):
         self.window.get_attributes.side_effect = [SimpleNamespace(map_state=2), self.session.error.BadWindow()]
         self.assertEqual(self.cancel_after_exit()["closure_observation"], "destroyed")
 
+    def test_native_open_enters_the_fixture_and_waits_for_the_same_window(self):
+        fixture = Path("/capture/Agenda.txt")
+        observed = {"parent_window_id": self.parent.id}
+        with patch.object(self.session, "press") as press, patch.object(self.session, "wait_for_close") as wait:
+            self.session.open_agenda(self.window, observed, fixture)
+        self.assertEqual([operation.args[2:] for operation in press.call_args_list], [
+            ("key", "--clearmodifiers", "ctrl+l"),
+            ("type", "--clearmodifiers", "--", str(fixture)),
+            ("key", "--clearmodifiers", "Return"),
+        ])
+        wait.assert_called_once_with(self.window, capture.CANCEL_SECONDS, "GTK FileChooser Open")
+
+    def test_stage_mnemonic_is_rejected_for_the_unverified_backend(self):
+        with patch.object(self.session, "press") as press:
+            with self.assertRaisesRegex(capture.CaptureError, "requires ArcForge"):
+                self.session.stage_changes(self.window, {})
+        press.assert_not_called()
+
+    def test_stage_mnemonic_rejects_other_owned_gtk_reviews(self):
+        self.session.backend["executable"] = "/build/arcforge-alert-gtk"
+        with patch.object(self.session, "press") as press, patch.object(
+            Path, "open", return_value=io.BytesIO(
+                b"--heading=Save this ZIP copy?\0--response=action-0:suggested:_Save Copy\0"
+            )
+        ):
+            with self.assertRaisesRegex(capture.CaptureError, "not the expected Add"):
+                self.session.stage_changes(self.window, {})
+        press.assert_not_called()
+
     def test_expiry_observation_closes_without_sending_input(self):
         self.window.get_attributes.return_value = SimpleNamespace(map_state=0)
         result = self.session.wait_for_close(self.window, 22, "observed application dismissal")

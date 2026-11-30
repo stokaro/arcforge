@@ -71,7 +71,8 @@ if [[ -z "$session_directory" ]]; then
     }
     trap finish_session EXIT
     xvfb-run -a -s "-screen 0 1600x1000x24 -nolisten tcp" \
-        dbus-run-session -- bash "$repository_root/scripts/run_linux_gui_capture.sh" \
+        dbus-run-session -- env ARCFORGE_CAPTURE_ISOLATED_X11=1 \
+        bash "$repository_root/scripts/run_linux_gui_capture.sh" \
         --session "$session_directory" "--$xtask_command" \
         --target "$capture_target" --directory "$capture_directory"
     exit 0
@@ -98,7 +99,7 @@ EOF
 cp -- "$XDG_CONFIG_HOME/xdg-desktop-portal/portals.conf" "$session_directory/logs/portals.conf"
 dpkg-query -W -f='${binary:Package}\t${Version}\n' \
     xvfb xauth dbus-x11 xdg-desktop-portal xdg-desktop-portal-gtk \
-    zenity openbox python3-xlib python3-pil libglib2.0-bin \
+    zenity openbox python3-xlib python3-pil libglib2.0-bin xdotool \
     > "$session_directory/logs/packages.txt"
 if [[ "$xtask_command" == "type-capture" ]]; then
     dpkg-query -W -f='${binary:Package}\t${Version}\n' \

@@ -160,11 +160,11 @@ impl Scene {
         Self::AddCancelled,
         Self::SaveReview,
         Self::SaveReviewExpired,
-        #[cfg(windows)]
+        #[cfg(any(windows, target_os = "linux"))]
         Self::AddPicker,
-        #[cfg(windows)]
+        #[cfg(any(windows, target_os = "linux"))]
         Self::AddPickedReview,
-        #[cfg(windows)]
+        #[cfg(any(windows, target_os = "linux"))]
         Self::AddStaged,
         #[cfg(target_os = "macos")]
         Self::OpenPanel,

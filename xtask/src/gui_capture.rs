@@ -68,11 +68,11 @@ const SCENES: &[(&str, Option<&str>)] = &[
     ("49-add-cancelled", None),
     ("50-save-review", None),
     ("51-save-review-expired", None),
-    #[cfg(windows)]
+    #[cfg(any(windows, target_os = "linux"))]
     ("52-add-picker", None),
-    #[cfg(windows)]
+    #[cfg(any(windows, target_os = "linux"))]
     ("53-add-picked-review", None),
-    #[cfg(windows)]
+    #[cfg(any(windows, target_os = "linux"))]
     ("54-add-staged", None),
     #[cfg(target_os = "macos")]
     ("04-open-panel", None),

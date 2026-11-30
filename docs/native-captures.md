@@ -38,7 +38,7 @@ an isolated session D-Bus and the GTK XDG FileChooser portal. It requests Mesa
 software OpenGL and selects GTK through a temporary `portals.conf`; it does not
 replace services or settings in the host login session. CI installs `xvfb`,
 `xauth`, `dbus-x11`, `openbox`, `xdg-desktop-portal`, `xdg-desktop-portal-gtk`,
-`libglib2.0-bin`, `python3-xlib` and `python3-pil`. The session retains its service
+`libglib2.0-bin`, `python3-xlib`, `python3-pil` and `xdotool`. The session retains its service
 logs, portal configuration, observed FileChooser version and installed package
 versions under `linux-session/` in the evidence directory.
 
@@ -95,9 +95,9 @@ macOS-specific.
 | `client/49-add-cancelled.png` | None | Cancel returns to the same outline and reports that staged changes are unchanged. All three readiness records show the same original rows, and the harness verifies the ZIP bytes throughout. |
 | `50-save-review-native-window.png` (all OSes) | None | Save As to an existing synthetic ZIP asks the native Replace File question after the worker verifies the candidate. The fixture caps the review wait at 18 seconds. The observer captures the owned dialog and lets it expire. |
 | `client/51-save-review-expired.png` | None | The dialog is gone and the rename remains staged. The driver verifies the source and target ZIP bytes and checks that the private stage was removed. Windows observes the exact native owner becoming enabled and verifies foreground restoration for a foreground dialog. When the same unrelated window retains foreground ownership, the runner records the archive recovery separately. |
-| `52-add-picker-native-window.png` (Windows) | None | ArcForge asks the owned Add Files picker. The observer verifies the native File name field and Open button and selects the fixture Agenda.txt. |
-| `53-add-picked-review-native-window.png` (Windows) | None | The real disk-input worker presents the owned TaskDialog with Archive root, Agenda.txt, and Stage Changes. The observer invokes that exact native button. |
-| `client/54-add-staged.png` (Windows) | None | The native answer stages Agenda.txt and enables Save. The source archive and disk input retain their original bytes. |
+| `52-add-picker-native-window.png` (Windows and Linux) | None | ArcForge asks the owned Add Files picker. The observer verifies the native picker and selects the fixture Agenda.txt through the Windows File name field or the GTK location entry. |
+| `53-add-picked-review-native-window.png` (Windows and Linux) | None | The real disk-input worker presents the owned native review with Archive root, Agenda.txt, and Stage Changes. The observer invokes the verified Windows button or GTK mnemonic. |
+| `client/54-add-staged.png` (Windows and Linux) | None | The native answer stages Agenda.txt and enables Save. The source archive and disk input retain their original bytes. |
 | `04-open-panel-native-window.png` (macOS) | None | Actual owned `NSOpenPanel`, active native picker and verified window identity |
 | `client/05-staged-delete.png` | None | Original document with a staged rename and image deletion |
 | `06-discard-prompt-native-window.png` (all OSes) | None | Close Archive with staged edits presents the native unsaved-changes alert. The harness captures the owned AppKit sheet, Windows TaskDialog or the GTK alert helper's dialog and answers Cancel; the next scene requires both edits to remain staged |

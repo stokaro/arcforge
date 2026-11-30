@@ -95,9 +95,17 @@ fn capture_checked(
         });
     }
     if open_agenda {
-        command.arg("-OpenAgenda");
+        command.arg(if cfg!(windows) {
+            "-OpenAgenda"
+        } else {
+            "--open-agenda"
+        });
     } else if stage_changes {
-        command.arg("-StageChanges");
+        command.arg(if cfg!(windows) {
+            "-StageChanges"
+        } else {
+            "--stage-changes"
+        });
     }
     command.current_dir(root);
     logged_command(&mut command, directory, &stem, Duration::from_secs(35))?;
@@ -124,10 +132,20 @@ fn capture_checked(
             return Err("Windows did not observe the native archive owner recover".into());
         }
     }
+    let open_method = if cfg!(windows) {
+        "IFileOpenDialog Open"
+    } else {
+        "GTK FileChooser Open"
+    };
+    let stage_method = if cfg!(windows) {
+        "TaskDialog Stage Changes"
+    } else {
+        "GTK Stage Changes mnemonic"
+    };
     if (open_agenda
         && (report["selected_fixture"] != "Agenda.txt"
-            || report["cancellation"]["method"] != "IFileOpenDialog Open"))
-        || (stage_changes && report["cancellation"]["method"] != "TaskDialog Stage Changes")
+            || report["cancellation"]["method"] != open_method))
+        || (stage_changes && report["cancellation"]["method"] != stage_method)
     {
         return Err("the observer did not invoke the expected native Add control".into());
     }
@@ -188,8 +206,8 @@ fn validate_request<'a>(value: &'a Value, scene: &str, app_pid: u32) -> Result<&
     if alert {
         super::validate_alert_state(value, scene)?;
     } else if scene == "52-add-picker" {
-        if !cfg!(windows) || title != Some("Add Files") {
-            return Err("the archive did not request the Windows Add Files picker".into());
+        if title != Some("Add Files") {
+            return Err("the archive did not request the native Add Files picker".into());
         }
         super::validate_add_state(value, scene)?;
     } else if scene == "26-filename-conversion-save-panel" {
@@ -303,7 +321,7 @@ fn validate_report(
         }
         "linux"
             if process != Some(u64::from(app_pid))
-                && ((role == "save-panel"
+                && ((matches!(role, "save-panel" | "open-panel")
                     && value["dialog_backend"] == "xdg-desktop-portal-gtk"
                     && value["transient_for_verified"] == true)
                     || (role == "alert"
