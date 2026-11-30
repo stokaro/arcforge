@@ -1,5 +1,7 @@
 //! Preflight evidence for the ZIP record and filesystem effects of Save.
 
+mod binding;
+
 use std::mem::size_of;
 
 use super::super::super::RewriteFileMetadata;
@@ -120,9 +122,10 @@ impl ReviewedMetadata {
                 &right.output_path,
             ))
         });
-        let review = Self {
+        let mut review = Self {
             report: RewriteMetadataPreview {
                 metadata_revision: plan.source_revision.clone(),
+                review_id: None,
                 destination: target.path.to_string_lossy().into_owned(),
                 native_destination: target.path.clone(),
                 publication: if existing.is_some_and(|target| target.is_source) {
@@ -137,6 +140,7 @@ impl ReviewedMetadata {
             source: source_stamp,
             existing: existing_stamp,
         };
+        review.report.review_id = binding::id(source, request, plan, &review, reader)?;
         review.verify(source, target, existing)?;
         reader.check()?;
         Ok(review)

@@ -408,6 +408,9 @@ pub enum ArchiveError {
     LimitExceeded(String),
     Cancelled,
     SourceChanged,
+    RewriteReviewChanged {
+        stage_warnings: Vec<String>,
+    },
     EntryNotFound(EntryId),
     HashMismatch {
         entry_id: EntryId,
@@ -469,6 +472,17 @@ impl fmt::Display for ArchiveError {
             Self::Cancelled => f.write_str("archive operation cancelled"),
             Self::SourceChanged => {
                 f.write_str("archive source changed; reopen it before continuing")
+            }
+            Self::RewriteReviewChanged { stage_warnings } => {
+                if stage_warnings.is_empty() {
+                    f.write_str("ZIP rewrite review changed. Run --dry-run again with the intended destination and edits")
+                } else {
+                    write!(
+                        f,
+                        "The verified ZIP stage has metadata losses that were unavailable in the dry run. {}",
+                        stage_warnings.join(". ")
+                    )
+                }
             }
             Self::EntryNotFound(id) => {
                 write!(f, "entry {id} does not belong to this archive snapshot")

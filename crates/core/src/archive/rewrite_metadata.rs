@@ -89,6 +89,9 @@ pub struct RewriteFileMetadata {
 #[derive(Clone, Debug, Eq, PartialEq, Serialize)]
 pub struct RewriteMetadataPreview {
     pub metadata_revision: String,
+    /// Binds a CLI confirmation to the same publication, identities and edits.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub review_id: Option<String>,
     /// Display only. Publication continues to use a validated native path.
     pub destination: String,
     #[serde(skip)]
@@ -103,6 +106,20 @@ pub struct RewriteMetadataPreview {
 impl RewriteMetadataPreview {
     pub fn destination_path(&self) -> &Path {
         &self.native_destination
+    }
+
+    /// Accept the exact plan only after the writer verifies its private stage.
+    pub fn approve(&self, review_id: &str) -> Result<RewriteReviewDecision, ArchiveError> {
+        if self.file_metadata.stage_verified
+            && self.review_id.as_deref() == Some(review_id)
+            && self.file_metadata.stage_warnings.is_empty()
+        {
+            Ok(RewriteReviewDecision::Approved)
+        } else {
+            Err(ArchiveError::RewriteReviewChanged {
+                stage_warnings: self.file_metadata.stage_warnings.clone(),
+            })
+        }
     }
 
     /// Ask before omitting original metadata or publishing over another file.

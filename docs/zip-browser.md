@@ -213,17 +213,35 @@ These rules cover archive records and extracted entries. Filesystem
 attributes on the ZIP file itself follow the Save or Save As publication
 rules. [Outer ZIP file metadata](https://github.com/stokaro/arcforge/issues/252)
 
-Use `--dry-run` with `rename`, `move`, or `copy` and the intended
-`--in-place` or `--output` destination to preview the rewrite without
-creating a temporary archive or changing either file. The review lists
-removed optional extra fields by header, changes to UTF-8 flags, and the
-destination's publication mode. The archive file's filesystem attributes
-appear separately from its ZIP entry fields. When filesystem support
-cannot be checked without staging, the report leaves it unverified.
+Use `--dry-run` with `delete`, `rename`, `move`, `copy`, `new-folder`, or
+`comment` and the intended `--in-place` or `--output` destination. For
+`update`, `convert-filenames`, and `portable-cleanup`, providing a
+destination adds a `data.rewrite` object to the existing JSON plan when
+there is an applicable rewrite. A plan without a destination keeps its
+existing layout. All of these previews leave the filesystem untouched.
+
+The review lists removed optional extra fields by header, changes to
+UTF-8 flags, and the destination's publication mode. The archive file's
+filesystem attributes appear separately from its ZIP fields. If staging
+is needed to test filesystem support, the report marks the effect as
+conditional or unverified. A dry run always has `stage_verified: false`.
 
 ```sh
 arcforge-cli rename legacy.zip --entry 0 --name Guide.txt --in-place --dry-run --json
+arcforge-cli rename legacy.zip --entry 0 --name Guide.txt --in-place --expect-rewrite REVIEW_ID
+arcforge-cli update legacy.zip Guide.txt --output copy.zip --overwrite --dry-run --json
 ```
+
+For optional confirmation, pass the plan's `review_id` as
+`--expect-rewrite` with the same command and destination. This local
+identifier binds the edits and the observed source, inputs, and destination.
+An inapplicable or changed review, or a verified metadata loss discovered
+while staging, stops publication. The preview omits the approval
+identifier if stable file identities or disk input change times are
+unavailable. The dry run reads ZIP and filesystem metadata. The Save
+transaction verifies payloads when writing and reopening the private stage.
+Portable cleanup still requires its separate `--expect-plan` content proof.
+[#256](https://github.com/stokaro/arcforge/issues/256)
 
 [Metadata preservation and cleanup](https://github.com/stokaro/arcforge/issues/44)
 

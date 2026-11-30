@@ -626,6 +626,37 @@ pub fn save_archive_reviewed(
     save_archive_impl(snapshot, edits, target, limits, cancel, Some(review))
 }
 
+/// Publish only after the verified stage matches a previous CLI rewrite review.
+pub fn save_archive_with_review_id(
+    snapshot: &ArchiveSnapshot,
+    edits: ArchiveEdits<'_>,
+    target: SaveTarget<'_>,
+    limits: &StreamLimits,
+    cancel: &CancellationToken,
+    review_id: &str,
+) -> Result<SavedArchive, ArchiveError> {
+    if edits.is_empty() {
+        return Err(ArchiveError::RewriteReviewChanged {
+            stage_warnings: Vec::new(),
+        });
+    }
+    save_archive_reviewed(snapshot, edits, target, limits, cancel, &|stage| {
+        let approved = stage.approve(review_id)?;
+        for input in edits
+            .files
+            .added
+            .values()
+            .chain(edits.files.replaced.values())
+        {
+            cancel.check()?;
+            if !input.directory {
+                input.verify_explicit_rewrite()?;
+            }
+        }
+        Ok(approved)
+    })
+}
+
 fn save_archive_impl(
     snapshot: &ArchiveSnapshot,
     edits: ArchiveEdits<'_>,

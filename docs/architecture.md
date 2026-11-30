@@ -150,6 +150,14 @@ and the workspace waits for dismissal before allowing another Save. An
 expired review reports its outcome and keeps the staged edits. The CLI
 replaces a file only with `--overwrite` or `--in-place`.
 
+CLI rewrite previews can include a local review identifier. It binds the
+prepared observation of the source and destination, the destination
+directory identity, the filename policy, and the requested edits and disk
+input observations. A later CLI save with that identifier asks the shared
+rewrite transaction to compare it with the verified stage. Any newly
+observed metadata loss rejects the approval. The transaction still
+revalidates the stage and filesystem identities before publishing.
+
 Before flushing the stage, the transaction attempts to carry forward the
 replaced file's group, permissions and extended attributes, and preserves the
 applicable download mark (macOS quarantine or Windows `Zone.Identifier`)

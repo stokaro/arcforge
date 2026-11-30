@@ -7,12 +7,11 @@ use std::time::{SystemTime, UNIX_EPOCH};
 use arcforge_core::archive::{
     ArchiveEdits, ArchiveError, ArchiveSnapshot, CancellationToken, FilenameDecisionLimits,
     FilenameDecisionScope, FilenameEncoding, FilenameProfile, FilenameProfileError, NameState,
-    escape_display, plan_utf8_conversion, preview_filename_policy, save_archive,
-    write_filename_profile,
+    escape_display, plan_utf8_conversion, preview_filename_policy, write_filename_profile,
 };
 
 use super::{
-    ArchiveOptions, Output, archive_error, json_output, save_error, saved_text,
+    ArchiveOptions, Output, archive_error, json_output, rewrite_review, save_error, saved_text,
     write_metadata_policy,
 };
 
@@ -154,16 +153,17 @@ pub(super) fn convert(
     let removed = BTreeSet::new();
     let renamed = BTreeMap::new();
     let existing = BTreeMap::new();
+    let no_edits = ArchiveEdits {
+        removed: &removed,
+        renamed: &renamed,
+        utf8: &existing,
+        archive_comment: None,
+        new_folders: &arcforge_core::archive::NewFolders::new(),
+        files: &arcforge_core::archive::NO_STAGED_FILES,
+    };
     let plan = match plan_utf8_conversion(
         snapshot,
-        ArchiveEdits {
-            removed: &removed,
-            renamed: &renamed,
-            utf8: &existing,
-            archive_comment: None,
-            new_folders: &arcforge_core::archive::NewFolders::new(),
-            files: &arcforge_core::archive::NO_STAGED_FILES,
-        },
+        no_edits,
         &options.entries.iter().copied().collect(),
         options.comment_choice,
         cancel,
@@ -171,11 +171,21 @@ pub(super) fn convert(
         Ok(plan) => plan,
         Err(error) => return operation_error(snapshot, error, options.json),
     };
+    let edits = ArchiveEdits {
+        utf8: &plan.conversions,
+        ..no_edits
+    };
     if options.dry_run {
+        let rewrite = if options.has_save_target() && !plan.conversions.is_empty() {
+            match options.rewrite_preview(snapshot, edits, cancel) {
+                Ok(rewrite) => Some(rewrite),
+                Err(error) => return save_operation_error(snapshot, error, options.json),
+            }
+        } else {
+            None
+        };
         if options.json {
-            return json_output(
-                &serde_json::json!({"kind":"convert_filenames_preview","data":plan}),
-            );
+            return rewrite_review::plan_json("convert_filenames_preview", &plan, rewrite);
         }
         let mut text = format!(
             "Snapshot: {}\nMetadata revision: {}\n",
@@ -208,23 +218,13 @@ pub(super) fn convert(
             );
         }
         write_metadata_policy(&mut text, plan.metadata_policy);
-        text.push_str("No output was created. Reuse the same policy and metadata revision with --output to save a UTF-8 copy.\n");
+        if let Some(rewrite) = rewrite {
+            text.push_str(&rewrite_review::text(&rewrite));
+        }
+        text.push_str("No output was created. Reuse the same policy and metadata revision to save the conversion.\n");
         return Output { code: 0, text };
     }
-    let result = save_archive(
-        snapshot,
-        ArchiveEdits {
-            removed: &removed,
-            renamed: &renamed,
-            utf8: &plan.conversions,
-            archive_comment: None,
-            new_folders: &arcforge_core::archive::NewFolders::new(),
-            files: &arcforge_core::archive::NO_STAGED_FILES,
-        },
-        options.save_target(),
-        &options.stream_limits,
-        cancel,
-    );
+    let result = options.save_edits(snapshot, edits, cancel);
     match result {
         Ok(saved) if options.json => json_output(&serde_json::json!({
             "kind":"convert_filenames", "data":{"plan":plan,"report":saved.report},

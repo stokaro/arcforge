@@ -514,8 +514,8 @@ fn replacing_saves_report_unchanged_outcomes_and_reject_ambiguous_targets() {
         ("delete", vec!["--entry", "0"], "or --in-place"),
         (
             "convert-filenames",
-            vec!["--dry-run", "--in-place"],
-            "--dry-run",
+            vec!["--dry-run", "--in-place", "--output", missing],
+            "cannot be combined with --output",
         ),
     ] {
         let output = cli(operation, &source, &args);
@@ -1324,6 +1324,187 @@ fn ordinary_rename_and_copy_can_preview_the_selected_publication_without_writes(
 }
 
 #[test]
+fn ordinary_rewrites_plan_the_existing_destination_without_writing_either_file() {
+    let fixture = Fixture::new();
+    let source = fixture.path();
+    let original = empty_entries_zip(&["old.txt"]);
+    fs::write(&source, &original).unwrap();
+    let target = fixture.0.join("target.zip");
+    let previous = b"previous destination";
+    fs::write(&target, previous).unwrap();
+    #[cfg(unix)]
+    let reviewed_mode = {
+        use std::os::unix::fs::PermissionsExt;
+        fs::set_permissions(&target, fs::Permissions::from_mode(0o6754)).unwrap();
+        fs::metadata(&target).unwrap().permissions().mode() & 0o7777
+    };
+    let common = [
+        "--output",
+        target.to_str().unwrap(),
+        "--overwrite",
+        "--dry-run",
+        "--json",
+    ];
+    for (command, operands) in [
+        ("delete", ["--entry", "0"]),
+        ("new-folder", ["--name", "fresh"]),
+        ("comment", ["--text", "new archive comment"]),
+    ] {
+        let args = [common.as_slice(), &operands].concat();
+        let preview = success(cli(command, &source, &args));
+        assert_eq!(preview["kind"], "rewrite_metadata_preview", "{command}");
+        assert_eq!(preview["data"]["publication"], "replace_existing");
+        assert_eq!(preview["data"]["file_metadata"]["stage_verified"], false);
+        assert_eq!(
+            preview["data"]["file_metadata"]["stage_warnings"],
+            json!([])
+        );
+        #[cfg(unix)]
+        assert_eq!(
+            preview["data"]["file_metadata"]["mode"],
+            json!({"original": reviewed_mode, "output": 0o754})
+        );
+        if command == "comment" {
+            assert_eq!(
+                preview["data"]["archive_comment"],
+                json!({"original_bytes": 0, "output_bytes": 19})
+            );
+        }
+        assert_eq!(fs::read(&source).unwrap(), original);
+        assert_eq!(fs::read(&target).unwrap(), previous);
+        assert_eq!(fs::read_dir(&fixture.0).unwrap().count(), 2);
+    }
+}
+
+#[test]
+fn rewrite_approval_rejects_changed_edits_and_replaced_files_then_accepts_a_fresh_review() {
+    let fixture = Fixture::new();
+    let source = fixture.path();
+    let original = empty_entries_zip(&["old.txt"]);
+    fs::write(&source, &original).unwrap();
+    let target = fixture.0.join("target.zip");
+    let previous = b"previous destination";
+    fs::write(&target, previous).unwrap();
+    let replacement = fixture.0.join("replacement.zip");
+    let common = [
+        "--entry",
+        "0",
+        "--output",
+        target.to_str().unwrap(),
+        "--overwrite",
+        "--json",
+    ];
+    let review = || {
+        let args = [common.as_slice(), &["--name", "new.txt", "--dry-run"]].concat();
+        success(cli("rename", &source, &args))["data"]["review_id"]
+            .as_str()
+            .unwrap()
+            .to_owned()
+    };
+    let write = |name, id: &str| {
+        let args = [common.as_slice(), &["--name", name, "--expect-rewrite", id]].concat();
+        cli("rename", &source, &args)
+    };
+    let assert_stale = |out| {
+        let result = archive_failure(out);
+        assert_eq!(result["data"]["error"]["kind"], "rewrite_review_changed");
+        assert_eq!(result["data"]["outcome"], "unchanged");
+        assert_eq!(fs::read(&source).unwrap(), original);
+        assert_eq!(fs::read(&target).unwrap(), previous);
+        assert_eq!(fs::read_dir(&fixture.0).unwrap().count(), 2);
+    };
+
+    let first = review();
+    assert_eq!(first.len(), 64);
+    assert_stale(write("alt.txt", &first));
+    fs::write(&replacement, previous).unwrap();
+    fs::remove_file(&target).unwrap();
+    fs::rename(&replacement, &target).unwrap();
+    assert_stale(write("new.txt", &first));
+
+    let second = review();
+    assert_ne!(first, second);
+    fs::write(&replacement, &original).unwrap();
+    fs::remove_file(&source).unwrap();
+    fs::rename(&replacement, &source).unwrap();
+    assert_stale(write("new.txt", &second));
+
+    let fresh = review();
+    assert_ne!(fresh, second);
+    let saved = success(write("new.txt", &fresh));
+    assert_eq!(saved["data"]["entries_renamed"], 1);
+    let listed = success(cli("list", &target, &["--json"]));
+    assert_eq!(listed["data"]["entries"][0]["name"]["display"], "new.txt");
+    assert_eq!(fs::read(&source).unwrap(), original);
+    assert_eq!(fs::read_dir(&fixture.0).unwrap().count(), 2);
+}
+
+#[test]
+fn update_dry_run_keeps_the_input_plan_and_reports_the_selected_replacement() {
+    let fixture = Fixture::new();
+    let source = fixture.path();
+    let original = empty_entries_zip(&["old.txt"]);
+    fs::write(&source, &original).unwrap();
+    let target = fixture.0.join("target.zip");
+    fs::write(&target, b"previous destination").unwrap();
+    let disk = fixture.0.join("old.txt");
+    fs::write(&disk, b"replacement payload").unwrap();
+    let preview = success(update(
+        &source,
+        &[&disk],
+        &[
+            "--output",
+            target.to_str().unwrap(),
+            "--overwrite",
+            "--dry-run",
+            "--json",
+        ],
+    ));
+    assert_eq!(preview["kind"], "update-plan");
+    assert_eq!(preview["data"]["summary"]["replaced"], 1);
+    assert_eq!(preview["data"]["plan"]["items"][0]["action"], "replace");
+    let rewrite = &preview["data"]["rewrite"];
+    assert_eq!(rewrite["publication"], "replace_existing");
+    assert_eq!(rewrite["file_metadata"]["stage_verified"], false);
+    assert_eq!(rewrite["entries"][0]["output_path"], "old.txt");
+    assert!(rewrite["entries"][0]["replacement"].is_object());
+    assert_eq!(fs::read(&source).unwrap(), original);
+    assert_eq!(fs::read(&target).unwrap(), b"previous destination");
+    assert_eq!(fs::read_dir(&fixture.0).unwrap().count(), 3);
+
+    let review_without_target = success(update(&source, &[&disk], &["--dry-run", "--json"]));
+    assert!(review_without_target["data"].get("rewrite").is_none());
+
+    let original_modified = fs::metadata(&disk).unwrap().modified().unwrap();
+    let new_disk = fixture.0.join("new-disk-file");
+    fs::write(&new_disk, b"replacement payload").unwrap();
+    fs::File::options()
+        .write(true)
+        .open(&new_disk)
+        .unwrap()
+        .set_modified(original_modified)
+        .unwrap();
+    fs::remove_file(&disk).unwrap();
+    fs::rename(new_disk, &disk).unwrap();
+    let stale = archive_failure(update(
+        &source,
+        &[&disk],
+        &[
+            "--output",
+            target.to_str().unwrap(),
+            "--overwrite",
+            "--expect-rewrite",
+            rewrite["review_id"].as_str().unwrap(),
+            "--json",
+        ],
+    ));
+    assert_eq!(stale["data"]["error"]["kind"], "rewrite_review_changed");
+    assert_eq!(fs::read(&source).unwrap(), original);
+    assert_eq!(fs::read(&target).unwrap(), b"previous destination");
+    assert_eq!(fs::read_dir(&fixture.0).unwrap().count(), 3);
+}
+
+#[test]
 fn move_takes_repeated_folders_and_can_replace_the_archive_in_place() {
     let fixture = Fixture::new();
     let source = fixture.path();
@@ -1772,8 +1953,8 @@ fn update_rejects_incomplete_or_conflicting_options() {
         (vec![file.as_path()], vec![], "--in-place or --dry-run"),
         (
             vec![file.as_path()],
-            vec!["--dry-run", "--output", never],
-            "--in-place or --dry-run",
+            vec!["--dry-run", "--output", never, "--in-place"],
+            "cannot be combined with --output",
         ),
         (
             vec![file.as_path()],
@@ -1909,6 +2090,20 @@ fn portable_cleanup_previews_and_removes_verified_sidecars_only() {
     assert_eq!(plan["removals"][0]["path"], "Input/._notes.txt");
     assert_eq!(plan["retained_candidates"].as_array().unwrap().len(), 2);
     assert!(!output.exists());
+    let targeted = success(cli(
+        "portable-cleanup",
+        &source,
+        &["--dry-run", "--output", output.to_str().unwrap(), "--json"],
+    ));
+    assert_eq!(targeted["data"]["id"], plan["id"]);
+    assert_eq!(targeted["data"]["removals"], plan["removals"]);
+    assert_eq!(targeted["data"]["rewrite"]["publication"], "new_file");
+    assert_eq!(
+        targeted["data"]["rewrite"]["file_metadata"]["stage_verified"],
+        false
+    );
+    assert!(!output.exists());
+    assert_eq!(fs::read(&source).unwrap(), original);
     let wrong = "0".repeat(64);
     let stale = archive_failure(cli(
         "portable-cleanup",
@@ -1928,6 +2123,8 @@ fn portable_cleanup_previews_and_removes_verified_sidecars_only() {
         output.to_str().unwrap(),
         "--expect-plan",
         plan["id"].as_str().unwrap(),
+        "--expect-rewrite",
+        targeted["data"]["rewrite"]["review_id"].as_str().unwrap(),
         "--json",
     ];
     success(cli("portable-cleanup", &source, &args));

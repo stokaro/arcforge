@@ -105,7 +105,7 @@ fn download_mark_present(file: (&File, &Path)) -> Option<bool> {
     }
 }
 
-#[derive(Eq, PartialEq)]
+#[derive(Eq, PartialEq, serde::Serialize)]
 pub(super) struct RewriteFileStamp {
     #[cfg(unix)]
     change_time: (i64, i64),
@@ -148,7 +148,7 @@ impl RewriteFileStamp {
 }
 
 #[cfg(windows)]
-#[derive(Eq, PartialEq)]
+#[derive(Eq, PartialEq, serde::Serialize)]
 enum WindowsMark {
     Present([u8; 32]),
     Absent,

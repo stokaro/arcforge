@@ -2,6 +2,56 @@ use std::cell::Cell;
 
 use super::*;
 
+#[cfg(any(target_os = "linux", target_os = "macos"))]
+#[test]
+fn approval_rechecks_disk_evidence_while_an_ordinary_save_keeps_its_input_contract() {
+    let fixture = zip_fixture(&[EntryFixture::stored(b"old.txt", b"payload")], b"");
+    let file = TempArchive::new(&fixture.bytes);
+    let input = file.directory.join("input.txt");
+    fs::write(&input, b"disk data").unwrap();
+    let snapshot = file.open();
+    let cancel = CancellationToken::new();
+    let mut files = StagedFiles::new();
+    let staged = super::super::inputs::StagedInput::new_for_test(input.clone());
+    files.added.insert("input.txt".into(), staged);
+    let edits = ArchiveEdits {
+        removed: &BTreeSet::new(),
+        renamed: &Renames::new(),
+        utf8: &Utf8Conversions::new(),
+        archive_comment: None,
+        new_folders: &NewFolders::new(),
+        files: &files,
+    };
+    let output = file.directory.join("reviewed.zip");
+    let target = SaveTarget::NewFile(&output);
+    let limits = StreamLimits::default();
+    let review = preview_archive_rewrite(&snapshot, edits, target, &limits, &cancel).unwrap();
+    let handle = File::options().write(true).open(&input).unwrap();
+    let modified = handle.metadata().unwrap().modified().unwrap();
+    handle
+        .set_modified(modified + std::time::Duration::from_secs(2))
+        .unwrap();
+    handle.set_modified(modified).unwrap();
+
+    let rejected = save_archive_with_review_id(
+        &snapshot,
+        edits,
+        target,
+        &limits,
+        &cancel,
+        review.review_id.as_deref().unwrap(),
+    );
+    assert!(matches!(
+        rejected,
+        Err(ArchiveError::RewriteReviewChanged { .. })
+    ));
+    assert!(!output.exists());
+    assert_eq!(fs::read_dir(&file.directory).unwrap().count(), 2);
+    assert_eq!(fs::read(&file.path).unwrap(), fixture.bytes);
+    let saved = save_archive(&snapshot, edits, target, &limits, &cancel).unwrap();
+    assert_eq!(preview(&saved.snapshot, 1).bytes, b"disk data");
+}
+
 #[cfg(unix)]
 #[test]
 fn a_source_touch_retries_a_silent_review_but_cannot_reuse_an_approval() {
@@ -93,6 +143,11 @@ fn rewrite_review_matches_serialized_rename_and_copy_and_can_cancel_publication(
     let target = SaveTarget::NewFile(&output);
     let limits = StreamLimits::default();
     let plan = preview_archive_rewrite(&snapshot, edits, target, &limits, &cancel).unwrap();
+    let review_id = plan.review_id.as_deref().unwrap();
+    assert!(matches!(
+        plan.approve(review_id),
+        Err(ArchiveError::RewriteReviewChanged { .. })
+    ));
     assert_eq!(plan.archive_comment.as_ref().unwrap().output_bytes, 0);
     assert!(!plan.file_metadata.stage_verified);
     assert_eq!(fs::read_dir(&file.directory).unwrap().count(), 1);
@@ -143,7 +198,18 @@ fn rewrite_review_matches_serialized_rename_and_copy_and_can_cancel_publication(
 
     let saved = save_archive_reviewed(&snapshot, edits, target, &limits, &cancel, &|review| {
         assert_eq!(review.entries, plan.entries);
-        Ok(RewriteReviewDecision::Approved)
+        let mut warned = review.clone();
+        warned
+            .file_metadata
+            .stage_warnings
+            .push("Test metadata loss".into());
+        assert_eq!(
+            warned.approve(review_id),
+            Err(ArchiveError::RewriteReviewChanged {
+                stage_warnings: vec!["Test metadata loss".into()]
+            })
+        );
+        review.approve(review_id)
     })
     .unwrap();
     assert_eq!(saved.snapshot.comment_hex, "");

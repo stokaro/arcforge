@@ -59,32 +59,47 @@ type InputIdentity = arcforge_platform_fs::FileIdentity;
 type InputIdentity = (u64, u64);
 
 /// The object and ordinary metadata captured during review.
-#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+#[derive(Clone, Copy, Debug)]
 pub(super) struct InputStamp {
     len: u64,
     modified: Option<SystemTime>,
     identity: InputIdentity,
+    pub(super) change_time: Option<(i64, i64)>,
 }
 
+// Ordinary Add/Create/Save compares the reviewed ZIP input. The change
+// time separately binds an explicit CLI receipt across invocations.
+impl PartialEq for InputStamp {
+    fn eq(&self, other: &Self) -> bool {
+        self.identity == other.identity && self.len == other.len && self.modified == other.modified
+    }
+}
+
+impl Eq for InputStamp {}
+
 impl InputStamp {
-    fn new(metadata: &Metadata, identity: InputIdentity) -> Self {
+    fn new(metadata: &Metadata, identity: InputIdentity, change_time: Option<(i64, i64)>) -> Self {
         Self {
             len: metadata.len(),
             modified: modified_time(metadata),
             identity,
+            change_time,
         }
     }
 
     #[cfg(not(windows))]
     fn from_stat(metadata: &Metadata) -> Self {
         #[cfg(unix)]
-        let identity = {
+        let (identity, change_time) = {
             use cap_std::fs::MetadataExt;
-            (metadata.dev(), metadata.ino())
+            (
+                (metadata.dev(), metadata.ino()),
+                Some((metadata.ctime(), metadata.ctime_nsec())),
+            )
         };
         #[cfg(not(unix))]
-        let identity = (0, 0);
-        Self::new(metadata, identity)
+        let (identity, change_time) = ((0, 0), None);
+        Self::new(metadata, identity, change_time)
     }
 
     pub(super) fn from_file(file: &File, metadata: &Metadata) -> io::Result<Self> {
@@ -92,6 +107,9 @@ impl InputStamp {
         return Ok(Self::new(
             metadata,
             arcforge_platform_fs::input_file_identity(file)?,
+            arcforge_platform_fs::file_change_time(file)
+                .ok()
+                .map(|time| (time, 0)),
         ));
         #[cfg(not(windows))]
         {
@@ -122,6 +140,13 @@ impl InputStamp {
 
     pub(super) fn same_file(self, other: Self) -> bool {
         self.identity == other.identity
+    }
+
+    pub(super) fn review_identity(self) -> (u64, [u8; 16]) {
+        #[cfg(windows)]
+        return self.identity.parts();
+        #[cfg(not(windows))]
+        (self.identity.0, u128::from(self.identity.1).to_le_bytes())
     }
 }
 
@@ -181,6 +206,25 @@ impl StagedInput {
                 reason: "has different permissions from the review. Review the input again".into(),
             })
         }
+    }
+
+    /// Confirm a file observed by a cross-process rewrite receipt. Directory
+    /// identity and permissions are checked by the writer, which can itself
+    /// create the private stage inside a reviewed directory.
+    pub(super) fn verify_explicit_rewrite(&self) -> Result<(), ArchiveError> {
+        let (metadata, stamp) = InputStamp::read_path(&self.source).map_err(|_| {
+            ArchiveError::RewriteReviewChanged {
+                stage_warnings: Vec::new(),
+            }
+        })?;
+        self.verify_permissions(&metadata)?;
+        if !metadata.is_file() || self.stamp != stamp || self.stamp.change_time != stamp.change_time
+        {
+            return Err(ArchiveError::RewriteReviewChanged {
+                stage_warnings: Vec::new(),
+            });
+        }
+        Ok(())
     }
 
     pub(super) fn zip_time(&self) -> EntryTime {

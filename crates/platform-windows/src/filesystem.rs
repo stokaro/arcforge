@@ -44,6 +44,12 @@ pub struct FileIdentity {
     file: [u8; 16],
 }
 
+impl FileIdentity {
+    pub fn parts(self) -> (u64, [u8; 16]) {
+        (self.volume, self.file)
+    }
+}
+
 /// Access required to inspect an existing input without reading its contents.
 pub const INPUT_METADATA_ACCESS: u32 = FILE_READ_ATTRIBUTES;
 
