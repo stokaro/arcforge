@@ -94,12 +94,31 @@ UTC timestamp (Unix second `1700000000`), DOS creator and attributes
 ownership fields are absent. This sequence passed on Linux. [#241](https://github.com/stokaro/arcforge/issues/241)
 
 Controller tests cover the ordinary archive background in light and dark
-appearances, staging, and Undo. The container's GTK picker was unavailable
-because the portal could not open the requesting process's `/proc/<pid>/root`.
-The Linux frames above use the native file drop path. The CI run for clean
-merge snapshot `216efb54a106ae4ea1601a71ccc5c5af7237358f` also passed
-scenes 47–49 on Linux x86-64 with the native GTK dialog and identical ZIP bytes.
-[Linux x86-64 artifact](https://github.com/stokaro/arcforge/actions/runs/46458228932/artifacts/15395749484)
+appearances, staging, and Undo. The clean merge snapshot
+`216efb54a106ae4ea1601a71ccc5c5af7237358f` also passed CI scenes 47–49 with
+the native GTK Cancel action and unchanged ZIP bytes.
+[Linux x86-64 Cancel artifact](https://github.com/stokaro/arcforge/actions/runs/46458228932/artifacts/15395749484)
+
+A GitHub-hosted Ubuntu 24.04 x86-64 run
+also exercised the native picker and positive Stage Changes in scenes
+52–54. The clean PR merge snapshot was
+`10ebb4071938af0f61eb780a1ac27485db7c5e5a` at head
+`d15d7c3e030ded9c6f0f896a7a39c7051310bf6c`. The light capture at 1× used
+an isolated Xvfb X11 display, Openbox 3.6.1, the GTK portal 1.15.1, and
+software OpenGL. The unaltered dialog frames include real window chrome
+and the 1280 × 800 staged workspace shows the client area.
+[Linux x86-64 picker and staging artifact](https://github.com/stokaro/arcforge/actions/runs/46475205031/artifacts/15406235651)
+
+| Scene | What to verify |
+| --- | --- |
+| [10 Native Add Files picker](x86_64-unknown-linux-gnu/10-native-picker.png) | The 1098 × 847 GTK FileChooser shows Places, files in the capture directory, and the native Open and Cancel buttons. The frame precedes selecting Agenda. The observer verifies the GTK portal process, the archive parent and focus before selecting the fixture. |
+| [11 Stage Changes review](x86_64-unknown-linux-gnu/11-stage-changes-review.png) | The 382 × 340 libadwaita dialog fits the archive scope, Agenda metadata, and both actions. The observer identifies the owned review and invokes the Stage Changes mnemonic. |
+| [12 After Stage Changes](x86_64-unknown-linux-gnu/12-staged.png) | Agenda has a staged marker beside the five original root rows. The driver verifies the exact staged source path, available Save, and unchanged archive and input bytes. |
+
+Reproduce these scenes with `scripts/run_linux_gui_capture.sh --gui-capture
+--target x86_64-unknown-linux-gnu --directory <capture-directory>`. The
+driver generates the ZIP and synthetic Agenda fixture and exercises the
+native chooser, review, and staging callback.
 
 ## macOS 26
 
