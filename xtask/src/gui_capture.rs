@@ -13,6 +13,8 @@ use crate::{Options, Result};
 
 mod native_dialog;
 mod native_menu;
+#[cfg(target_os = "macos")]
+mod outline_scroll;
 pub(crate) mod type_capture;
 
 const SCENES: &[(&str, Option<&str>)] = &[
@@ -988,6 +990,10 @@ fn capture(
         &fixture,
         evidence,
     )?;
+    #[cfg(target_os = "macos")]
+    if std::env::var("ARCFORGE_VERIFY_OUTLINE_SCROLL").as_deref() == Ok("1") {
+        outline_scroll::capture(root, &binary, directory, &mac_helper, evidence)?;
+    }
     evidence["binary_sha256_after_capture"] = json!(bounded_sha256(&binary, 1024 * 1024 * 1024)?);
     if evidence["binary_sha256"] != evidence["binary_sha256_after_capture"] {
         return Err("native executable changed during capture".into());

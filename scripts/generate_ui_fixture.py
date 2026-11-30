@@ -85,6 +85,7 @@ def main() -> None:
     parser.add_argument("--images", action="store_true", help="include original PNG preview artwork")
     parser.add_argument("--file-types", action="store_true", help="include rows for native icon comparison")
     parser.add_argument("--utc-only", action="store_true", help="give README.txt an exact pre-DOS UTC modification time")
+    parser.add_argument("--long-outline", action="store_true", help="generate 100 numbered rows for native scroll capture")
     args = parser.parse_args()
     contents = [
         ("Documents/", b""),
@@ -110,6 +111,8 @@ def main() -> None:
             ("Image.png", color_study_png()),
             ("Unknown.arcforge-unknown-type-test", b"Archive icon test fixture\n"),
         ])
+    if args.long_outline:
+        contents = [(f"entry-{index:03}.txt", b"ArcForge native scroll fixture\n") for index in range(100)]
     # Exclusive creation keeps reruns from overwriting a user's existing file.
     with ZipFile(args.output, "x") as archive:
         archive.comment = b"ArcForge native interface fixture, original MIT content"

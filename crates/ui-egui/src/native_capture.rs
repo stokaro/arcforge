@@ -704,6 +704,19 @@ impl ArchiveWorkspace {
         self.capture_pane_widths
     }
 
+    /// The rendered row origin relative to the visible outline and its limit.
+    #[cfg(target_os = "macos")]
+    pub fn capture_outline_scroll(&self) -> Option<(egui::Rect, [f32; 2])> {
+        let list = self.list_rect?;
+        let viewport = self.capture_outline_viewport?;
+        let (_, first_visible) = self.capture_rows.first()?;
+        let row_height = super::METRICS.list_row;
+        let origin = first_visible.top() - self.visible_rows.start as f32 * row_height;
+        let limit = self.rows.len() as f32 * row_height - list.height();
+        (limit > row_height && viewport.width() > row_height)
+            .then_some((viewport, [list.top() - origin, limit]))
+    }
+
     /// The document alert that is being asked, for the external observer.
     pub fn capture_pending_alert(&self) -> Option<super::NativeAlert> {
         self.transition_alert()

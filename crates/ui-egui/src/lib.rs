@@ -415,6 +415,8 @@ pub struct ArchiveWorkspace {
     capture_pane_fractions: Option<[f32; 2]>,
     #[cfg(feature = "native-capture")]
     capture_pane_widths: [f32; 3],
+    #[cfg(all(feature = "native-capture", target_os = "macos"))]
+    capture_outline_viewport: Option<egui::Rect>,
     view_mode: ViewMode,
     expanded_folders: BTreeSet<String>,
     applied_view_mode: ViewMode,
@@ -598,6 +600,8 @@ impl ArchiveWorkspace {
             capture_pane_fractions: None,
             #[cfg(feature = "native-capture")]
             capture_pane_widths: [0.0; 3],
+            #[cfg(all(feature = "native-capture", target_os = "macos"))]
+            capture_outline_viewport: None,
             view_mode: ViewMode::Outline,
             expanded_folders: BTreeSet::new(),
             applied_view_mode: ViewMode::Outline,
@@ -4670,6 +4674,10 @@ impl ArchiveWorkspace {
     fn entries(&mut self, ui: &mut egui::Ui) {
         self.finish_pending_drop(ui.ctx());
         self.keyboard_context_menu(ui.ctx());
+        #[cfg(all(feature = "native-capture", target_os = "macos"))]
+        {
+            self.capture_outline_viewport = None;
+        }
         #[cfg(feature = "native-capture")]
         {
             self.capture_entry_menu = None;
@@ -4922,6 +4930,10 @@ impl ArchiveWorkspace {
                     // The empty space below the rows takes a drop into the
                     // open folder.
                     self.list_rect = Some(list);
+                    #[cfg(all(feature = "native-capture", target_os = "macos"))]
+                    {
+                        self.capture_outline_viewport = Some(list.intersect(ui.clip_rect()));
+                    }
                     let rows_bottom = row_paths.last().map_or(list.top(), |(rect, _)| rect.bottom()).max(list.top());
                     if rows_bottom < list.bottom() - 1.0 {
                         let empty = egui::Rect::from_min_max(egui::pos2(list.left(), rows_bottom), list.max);
