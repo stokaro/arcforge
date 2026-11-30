@@ -420,6 +420,10 @@ separately from a file chooser:
   by the control ID. A failed check lists every button UI Automation
   reported. The helper records labels, automation IDs and control IDs, and
   sends `TDM_CLICK_BUTTON` for the verified Cancel control (ID 2) only.
+  The Save expiry scene reads the buttons before drawing. After drawing it
+  checks the same HWND, owner and bounds through Win32, then observes the
+  dialog closing and its owner recovering. An expiring UI Automation server
+  can disconnect while those Win32 checks are still available.
   Standard Save dialogs retain their existing checks.
 - Linux requires an `arcforge-alert-gtk` process installed in the same
   directory as the launched ArcForge executable, whose `/proc` parent is that
