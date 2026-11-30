@@ -23,6 +23,7 @@ Real ArcForge application captures are grouped by feature. This organization fol
 | [New Folder](zip-new-folder/README.md) | A staged new folder with its name editor open and the platform default name on macOS 26, Windows and Linux |
 | [Extract into an existing folder](zip-extract-into/README.md) | The proposed Directly in placement and the list of existing items with a choice per row on macOS 26, Windows and Linux |
 | [Add and Replace](zip-add-and-replace/README.md) | The Linux libadwaita review in light and dark, the result of Cancel and Stage Changes, and the fields a replacement drops. macOS and Windows captures pending |
+| [Reviewed ZIP input permissions](zip-input-permissions/README.md) | Actual Linux source and stored mode review and the Save refusal after a disk permission change. macOS and Windows captures pending |
 | [ZIP write limits](zip-write-limits/README.md) | Linux system profile dialog, Add and Replace review, and saved archive with an entry larger than 1 GiB. macOS and Windows captures pending |
 | [Extraction metadata review](extraction-metadata/README.md) | Linux libadwaita choice, per-entry preview, and applied results. macOS and Windows captures pending |
 | [Why a file did not open](zip-open-failure/README.md) | The native alert for an incomplete download with Scan for Entries: the AppKit sheet on macOS 26, the TaskDialog on Windows and the libadwaita message dialog with Details on Linux |
