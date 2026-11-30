@@ -9,11 +9,11 @@ permissions:
 
 jobs:
   desktop-scale:
-    runs-on: windows-11-arm
+    runs-on: windows-2022
     timeout-minutes: 20
     env:
-      TARGET: aarch64-pc-windows-msvc
-      RUSTUP_TOOLCHAIN: 1.100.1-aarch64-pc-windows-msvc
+      TARGET: x86_64-pc-windows-msvc
+      RUSTUP_TOOLCHAIN: 1.100.1-x86_64-pc-windows-msvc
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
