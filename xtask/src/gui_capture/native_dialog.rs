@@ -103,14 +103,27 @@ fn capture_checked(
         role,
         &buttons,
     )?;
-    if wait_for_expiry && report["cancellation"]["method"] != "observed application dismissal" {
-        return Err("the Save review observer did not let the dialog expire".into());
+    if wait_for_expiry {
+        if report["cancellation"]["method"] != "observed application dismissal" {
+            return Err("the Save review observer did not let the dialog expire".into());
+        }
+        if cfg!(windows) && !windows_expiry_owner_ready(&report) {
+            return Err("Windows did not observe the native archive owner recover".into());
+        }
     }
     report["png"] = json!(format!("{stem}.png"));
     report["sha256"] = json!(file_sha256(&png)?);
     report["helper"] = json!(helper);
     report["helper_sha256"] = json!(file_sha256(&root.join(helper))?);
     Ok(report)
+}
+
+fn windows_expiry_owner_ready(report: &Value) -> bool {
+    report["owner_disabled_during_review"] == true
+        && report["owner_enabled_after_close"] == true
+        && (report["owner_foreground_after_close"] == true
+            || (report["dialog_was_foreground"] == false
+                && report["foreign_foreground_unchanged"] == true))
 }
 
 fn validate_request<'a>(value: &'a Value, scene: &str, app_pid: u32) -> Result<&'a str> {
@@ -424,6 +437,34 @@ mod tests {
             }
             assert!(validate(&alert).is_err());
         }
+    }
+
+    #[test]
+    fn expiry_requires_windows_foreground_recovery_when_the_dialog_was_foreground() {
+        let mut report = json!({
+            "owner_disabled_during_review": true,
+            "owner_enabled_after_close": true,
+            "owner_foreground_after_close": false,
+            "dialog_was_foreground": true,
+            "foreign_foreground_unchanged": true,
+            "capture_mode": "window-render",
+        });
+        assert!(!windows_expiry_owner_ready(&report));
+        report["dialog_was_foreground"] = json!(false);
+        assert!(windows_expiry_owner_ready(&report));
+        report["foreign_foreground_unchanged"] = json!(false);
+        assert!(!windows_expiry_owner_ready(&report));
+        report["foreign_foreground_unchanged"] = json!(true);
+        report["owner_enabled_after_close"] = json!(false);
+        assert!(!windows_expiry_owner_ready(&report));
+        report["owner_enabled_after_close"] = json!(true);
+        report["owner_foreground_after_close"] = json!(true);
+        report["foreign_foreground_unchanged"] = json!(false);
+        report["dialog_was_foreground"] = json!(true);
+        report["capture_mode"] = json!("desktop-copy");
+        assert!(windows_expiry_owner_ready(&report));
+        report["owner_disabled_during_review"] = json!(false);
+        assert!(!windows_expiry_owner_ready(&report));
     }
 
     #[test]

@@ -96,10 +96,18 @@ impl Drop for Review {
 
 impl Review {
     fn pages(&self, scroll: bool) -> usize {
+        let path = self.report.destination_path();
+        let path_rows = windows_destination(&native_path::display(path))
+            .map_or(0, |destination| destination.path_rows.len());
+        self.pages_with_path_rows(scroll, path_rows)
+    }
+
+    fn pages_with_path_rows(&self, scroll: bool, path_rows: usize) -> usize {
         let file = &self.report.file_metadata;
         let count = self.report.entries.len()
             + file.attributes.as_ref().map_or(0, Vec::len)
-            + file.stage_warnings.len();
+            + file.stage_warnings.len()
+            + path_rows;
         count.div_ceil(page_size(scroll)).max(1)
     }
 
@@ -112,13 +120,28 @@ impl Review {
         };
         let path = report.destination_path();
         let target = native_path::display(path);
-        let short_target = native_path::bounded_label(&target);
-        let long_target = short_target != target;
+        let windows_target = windows_destination(&target);
+        let path_rows = windows_target
+            .as_ref()
+            .map_or(&[][..], |target| target.path_rows.as_slice());
+        let long_target = windows_target.as_ref().map_or_else(
+            || native_path::bounded_label(&target) != target,
+            |_| !path_rows.is_empty(),
+        );
         let mut detail = if long_target {
             let name = path.file_name().map_or(path, std::path::Path::new);
-            format!("Destination file\n{}", native_path::display(name))
+            let name = native_path::display(name);
+            let name = if cfg!(windows) {
+                wrap_task_dialog_path(&name)
+            } else {
+                name
+            };
+            format!("Destination file\n{name}")
         } else {
-            format!("Destination\n{target}")
+            let path = windows_target
+                .as_ref()
+                .map_or(target.as_str(), |target| target.path.as_str());
+            format!("Destination\n{path}")
         };
         if report.publication == Publication::ReplaceExisting {
             detail.push_str("\n\nThis save replaces the existing file at this location.");
@@ -159,7 +182,7 @@ impl Review {
             label: action,
             access_key: action.chars().next().unwrap_or('S'),
         }];
-        let pages = self.pages(scroll);
+        let pages = self.pages_with_path_rows(scroll, path_rows.len());
         if pages > 1 {
             let _ = write!(detail, "\n\nPage {} of {pages}", self.page + 1);
             actions.push(if self.page + 1 == pages {
@@ -175,10 +198,14 @@ impl Review {
             });
         }
         let size = page_size(scroll);
-        let rows = file
-            .stage_warnings
+        let rows = path_rows
             .iter()
-            .map(|warning| Row::Warning(warning))
+            .map(|row| Row::Destination(row))
+            .chain(
+                file.stage_warnings
+                    .iter()
+                    .map(|warning| Row::Warning(warning)),
+            )
             .chain(report.entries.iter().map(Row::Entry))
             .chain(file.attributes.iter().flatten().map(Row::Attribute))
             .skip(self.page * size)
@@ -193,7 +220,7 @@ impl Review {
                 (!rows.is_empty()).then_some(rows)
             }
         } else {
-            if long_target {
+            if long_target && windows_target.is_none() {
                 let _ = write!(detail, "\n\nFull destination path\n{target}");
             }
             if !rows.is_empty() {
@@ -216,11 +243,78 @@ impl Review {
     }
 }
 
+struct WindowsDestination {
+    path: String,
+    path_rows: Vec<String>,
+}
+
+fn windows_destination(value: &str) -> Option<WindowsDestination> {
+    cfg!(windows).then(|| task_dialog_destination(value))
+}
+
+fn task_dialog_destination(value: &str) -> WindowsDestination {
+    let path = wrap_task_dialog_path(value);
+    let lines: Vec<_> = path.lines().collect();
+    let path_rows = if lines.len() <= 6 {
+        Vec::new()
+    } else {
+        let chunks = lines.chunks(3);
+        let total = chunks.len();
+        chunks
+            .enumerate()
+            .map(|(index, lines)| {
+                format!(
+                    "Full destination path · Part {} of {total}\n{}",
+                    index + 1,
+                    lines.join("\n")
+                )
+            })
+            .collect()
+    };
+    WindowsDestination { path, path_rows }
+}
+
+fn path_columns(grapheme: &str) -> usize {
+    if grapheme.is_ascii() {
+        grapheme.len()
+    } else {
+        2
+    }
+}
+
+/// TaskDialog can ellipsize one long path run. Prefer breaks after native
+/// separators, and split a long component only across grapheme boundaries.
+fn wrap_task_dialog_path(value: &str) -> String {
+    use unicode_segmentation::UnicodeSegmentation as _;
+
+    const LINE_COLUMNS: usize = 32;
+    let mut display = String::with_capacity(value.len());
+    let mut columns = 0;
+    for component in value.split_inclusive(['/', '\\']) {
+        let component_columns = component.graphemes(true).map(path_columns).sum::<usize>();
+        if columns != 0 && columns + component_columns > LINE_COLUMNS {
+            display.push('\n');
+            columns = 0;
+        }
+        for grapheme in component.graphemes(true) {
+            let width = path_columns(grapheme);
+            if columns + width > LINE_COLUMNS {
+                display.push('\n');
+                columns = 0;
+            }
+            display.push_str(grapheme);
+            columns += width;
+        }
+    }
+    display
+}
+
 fn page_size(scroll: bool) -> usize {
     if scroll { 64 } else { 4 }
 }
 
 enum Row<'a> {
+    Destination(&'a str),
     Warning(&'a str),
     Entry(&'a RewriteEntryMetadata),
     Attribute(&'a RewriteAttribute),
@@ -229,6 +323,7 @@ enum Row<'a> {
 impl Row<'_> {
     fn text(self) -> String {
         match self {
+            Self::Destination(path) => path.to_owned(),
             Self::Warning(warning) => bounded_display(warning),
             Self::Entry(entry) => {
                 let action = if entry.copy { "Copy" } else { "Entry" };
@@ -416,6 +511,44 @@ impl ArchiveWorkspace {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn task_dialog_path_breaks_preserve_every_destination_character() {
+        use unicode_segmentation::UnicodeSegmentation as _;
+
+        let destination = r"C:\Work\project-folder-0123456789\docs\save-review-target.zip";
+        let lines = wrap_task_dialog_path(destination);
+        assert!(lines.contains("\nsave-review-target.zip"));
+        assert_eq!(lines.lines().collect::<String>(), destination);
+
+        let destination = format!(r"\\server\share\{}.zip", "文件🗃".repeat(25));
+        let lines = wrap_task_dialog_path(&destination);
+        assert_eq!(lines.lines().collect::<String>(), destination);
+        assert!(
+            lines
+                .lines()
+                .all(|line| line.graphemes(true).map(path_columns).sum::<usize>() <= 32)
+        );
+    }
+
+    #[test]
+    fn long_task_dialog_paths_use_numbered_rows_and_keep_graphemes_together() {
+        let component = format!("{}e\u{301}", "a".repeat(31));
+        let destination = format!(r"C:\{}", vec![component; 20].join("\\"));
+        let label = task_dialog_destination(&destination);
+        assert_eq!(label.path.lines().collect::<String>(), destination);
+        assert!(label.path.lines().all(|line| !line.starts_with('\u{301}')));
+        assert!(label.path_rows.len() > 4);
+        assert_eq!(
+            label
+                .path_rows
+                .iter()
+                .flat_map(|part| part.lines().skip(1))
+                .collect::<String>(),
+            destination
+        );
+        assert!(label.path_rows.iter().all(|part| part.lines().count() <= 4));
+    }
 
     #[test]
     fn a_ready_approval_cannot_win_after_the_review_deadline() {

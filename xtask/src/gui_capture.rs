@@ -725,6 +725,16 @@ fn capture(
                 if *scene == "51-save-review-expired" {
                     reject_save_staging(directory)?;
                     recorded["staging_removed"] = json!(true);
+                    if cfg!(windows) {
+                        let review =
+                            &captured.last().ok_or("missing owned Save review")?["native_window"];
+                        recorded["focus_evidence"] =
+                            json!(if review["owner_foreground_after_close"] == true {
+                                "verified foreground archive window"
+                            } else {
+                                "archive window enabled; another application remained foreground"
+                            });
+                    }
                 }
             }
             captured.push(recorded);
@@ -1770,7 +1780,7 @@ fn validate_save_review(value: &Value, expired: bool) -> Result<()> {
     let review = &value["save_review"];
     if expired {
         if !review.is_null()
-            || value["viewport"]["focused"] != true
+            || (value["os"] != "windows" && value["viewport"]["focused"] != true)
             || value["workspace_status"]
                 != "The archive was not saved. Your changes are still staged."
             || value["workspace_error"]

@@ -118,6 +118,8 @@ namespace ArcForge.Capture
         public bool ScreenCopy;
         public string ScreenCaptureUnavailableReason;
         public string DialogBackend, Cancellation;
+        public bool OwnerDisabledDuringReview, OwnerEnabledAfterClose, OwnerForegroundAfterClose;
+        public bool DialogWasForeground, ForeignForegroundUnchanged;
         public string[] ButtonLabels;
         public int[] ButtonIds;
         public string[] ButtonAutomationIds;
@@ -617,6 +619,12 @@ namespace ArcForge.Capture
                     if (application.HasExited)
                         throw new InvalidOperationException("The application exited during native window capture.");
                     Revalidate(dialog, appProcessId, title, alert);
+                    IntPtr startingForeground = waitForExpiry ? GetForegroundWindow() : IntPtr.Zero;
+                    uint startingForegroundProcess = startingForeground == IntPtr.Zero ? 0 : WindowProcess(startingForeground);
+                    bool dialogWasForeground = screenCopy || startingForeground == dialog.Window;
+                    bool ownerDisabled = waitForExpiry && !IsWindowEnabled(dialog.Owner);
+                    if (waitForExpiry && !ownerDisabled)
+                        throw new InvalidOperationException("The native Save review did not disable its archive owner.");
                     // TaskDialog buttons use the documented TDM_CLICK_BUTTON.
                     // Other dialogs use WM_COMMAND/IDCANCEL.
                     // Neither sends global input or targets another window.
@@ -645,6 +653,28 @@ namespace ArcForge.Capture
                         WindowProcess(dialog.Owner) != appProcessId)
                         throw new InvalidOperationException("The owner application did not remain open after dialog closure.");
                     Console.Error.WriteLine("Native capture stage: dialog closure observed");
+                    bool ownerEnabled = false, ownerForeground = false, foreignForegroundUnchanged = false;
+                    if (waitForExpiry)
+                    {
+                        var ownerReady = Stopwatch.StartNew();
+                        while (ownerReady.ElapsedMilliseconds < 5000)
+                        {
+                            if (!IsWindow(dialog.Owner) || WindowProcess(dialog.Owner) != appProcessId)
+                                throw new InvalidOperationException("The archive window changed after its dialog closed.");
+                            ownerEnabled = IsWindowEnabled(dialog.Owner);
+                            IntPtr foreground = GetForegroundWindow();
+                            ownerForeground = foreground == dialog.Owner;
+                            uint foregroundProcess = foreground == IntPtr.Zero ? 0 : WindowProcess(foreground);
+                            foreignForegroundUnchanged = startingForegroundProcess != 0 &&
+                                startingForegroundProcess != appProcessId && startingForeground == foreground &&
+                                startingForegroundProcess == foregroundProcess;
+                            if (ownerEnabled && (ownerForeground || (!dialogWasForeground && foreignForegroundUnchanged)))
+                                break;
+                            Thread.Sleep(50);
+                        }
+                        if (!ownerEnabled || !(ownerForeground || (!dialogWasForeground && foreignForegroundUnchanged)))
+                            throw new InvalidOperationException("The archive window did not recover after review expiry.");
+                    }
                     return new DialogCaptureResult {
                         WindowId = HandleValue(dialog.Window), ProcessId = dialog.ProcessId,
                         ParentWindowId = HandleValue(dialog.Owner), ParentProcessId = dialog.OwnerProcessId,
@@ -655,6 +685,11 @@ namespace ArcForge.Capture
                         DialogBackend = dialog.TaskDialog ? "TaskDialogIndirect" : "IFileSaveDialog",
                         ButtonLabels = dialog.ButtonLabels, ButtonIds = dialog.ButtonIds,
                         ButtonAutomationIds = dialog.ButtonAutomationIds,
+                        OwnerDisabledDuringReview = ownerDisabled,
+                        OwnerEnabledAfterClose = ownerEnabled,
+                        OwnerForegroundAfterClose = ownerForeground,
+                        DialogWasForeground = dialogWasForeground,
+                        ForeignForegroundUnchanged = foreignForegroundUnchanged,
                         Cancellation = waitForExpiry ? "observed application dismissal" :
                             dialog.TaskDialog ? "TDM_CLICK_BUTTON (verified Cancel button 2)" : "WM_COMMAND/IDCANCEL (verified native Cancel button)"
                     };
@@ -703,6 +738,11 @@ namespace ArcForge.Capture
         dpi = $Captured.Dpi
         native_control_classes = $Captured.ControlClasses
         cancellation = [ordered]@{ method = $Captured.Cancellation; window_closed = $true }
+        owner_disabled_during_review = $Captured.OwnerDisabledDuringReview
+        owner_enabled_after_close = $Captured.OwnerEnabledAfterClose
+        owner_foreground_after_close = $Captured.OwnerForegroundAfterClose
+        dialog_was_foreground = $Captured.DialogWasForeground
+        foreign_foreground_unchanged = $Captured.ForeignForegroundUnchanged
     }
     [Console]::Error.WriteLine('Native capture stage: complete')
     [Console]::Out.WriteLine(($Evidence | ConvertTo-Json -Depth 6 -Compress))

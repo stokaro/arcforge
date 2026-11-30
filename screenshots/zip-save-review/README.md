@@ -1,5 +1,7 @@
 # ZIP Save review expiration
 
+## Linux in-place Save and retry
+
 These are unaltered 1280 × 850 X11 display captures of ArcForge on Debian 12
 x86-64 with Openbox 3.6.1, GTK 4.8.3, libadwaita 1.2.2, and software OpenGL.
 The archive client area is 1280 × 800 at 1× in the light appearance. The
@@ -15,7 +17,7 @@ and its deadline remain unchanged.
 | [02 Expired review](x86_64-unknown-linux-gnu/02-expired.png) | The same archive window regains keyboard focus, its titlebar and toolbar are active, and the selected rename remains staged. The status and error lines say the review expired and the edits are retained. The original file matches its pre-review copy byte for byte. |
 | [03 After a fresh Save](x86_64-unknown-linux-gnu/03-saved-on-retry.png) | The fresh review accepted Save. The archive has a clean title, the saved row lacks the staged marker, and the status reports one rename. Python confirmed the filename, original payload, and valid CRC, and checked that both headers omit the old Unicode Path field. |
 
-## Reproduce
+### Reproduce
 
 Build with `cargo build --locked -p arcforge -p arcforge-alert-gtk` and keep
 the helper beside the application. Use a fresh directory and synthesize one
@@ -53,9 +55,7 @@ Path("original.zip").write_bytes(path.read_bytes())
 The focused test uses the native Linux application and its GTK helper. The
 first attempt used a process signal to close the helper. The test environment
 denied signals to the test's own helper processes, so the corrected run uses
-the helper's documented input pipe to choose Cancel. A current visual capture
-on macOS or Windows is still needed. The macOS test suite and the Windows
-MSVC compilation checks cover different parts of the implementation.
+the helper's documented input pipe to choose Cancel. The automated case below exercises a separate Save As target.
 [#255](https://github.com/stokaro/arcforge/issues/255)
 
 ## Automated desktop expiration case
@@ -63,8 +63,48 @@ MSVC compilation checks cover different parts of the implementation.
 The [native capture driver](../../docs/native-captures.md) also stages a rename
 in `workspace-demo.zip` and sends an existing synthetic target through the
 normal Save As worker. In scenes 50–51 it captures the owned native review,
-lets the review deadline lapse, and waits for the workspace to regain
-focus with the rename still staged. The fixture caps the review at
+lets the review deadline lapse, and waits for the workspace to recover
+with the rename still staged. The fixture caps the review at
 18 seconds after the worker prepares the verified write. The driver checks
 the bytes of both ZIPs. This case covers the worker and review, starting
 with a selected destination supplied by the driver.
+
+### macOS 26
+
+Apple Silicon, macOS 26.7.2 (25G332), light appearance at 1×. These
+unaltered PNGs come from clean CI merge snapshot
+`0e4403bbba4e8feb7bcebfcaa69be00b6d9bba17` at head
+`5f04f211b58ac6361d64cd4a61ad8d201525d7e1`.
+[Native macOS 26 capture](https://github.com/stokaro/arcforge/actions/runs/46465749685/artifacts/15401516270)
+
+| Scene | Observed result |
+| --- | --- |
+| [01 Save As review](aarch64-apple-darwin/01-save-as-review.png) | The 492 × 285 visible AppKit sheet fits its destination, read-only entry details, and both native buttons. The path belongs to the synthetic fixture on the hosted runner. The private stage exists while the sheet is open. |
+| [02 Expired review](aarch64-apple-darwin/02-expired.png) | The 1280 × 884 native window has keyboard focus, with the edited title, original outline layout, staged Revised.txt row, and idle inspector visible. The error and status text fit above the bottom edge. The driver confirms that the two distinct ZIPs retain their original bytes and the private stage is gone. |
+
+### Linux Save As
+
+Ubuntu 24.04 x86-64 with Xvfb, Openbox, and the shipped GTK review helper.
+The images come from the same clean CI merge snapshot as the macOS frames.
+The GTK dialog shows the synthetic runner path. The client image uses
+the production Glow renderer at 1280 × 800 and 1× scale in light appearance.
+[Native Linux capture](https://github.com/stokaro/arcforge/actions/runs/46465749685/artifacts/15402245315)
+
+| Scene | Observed result |
+| --- | --- |
+| [04 Save As review](x86_64-unknown-linux-gnu/04-save-as-review.png) | The 381 × 323 native dialog fits the wrapped destination, proposal, and both actions. The X11 observer records closure of the owned window without sending a button response. |
+| [05 Expired review](x86_64-unknown-linux-gnu/05-save-as-expired.png) | The light outline, idle inspector, and staged rename are visible in the client image. The status and retry instruction fit. The driver verifies focus, deletion of the private stage, and identical bytes at the two original paths. |
+
+### Windows 11
+
+Windows x86-64 build 26100.33828 at 96 DPI and 1× scale. The window
+shown below is the production 1024 × 768 client area in light appearance,
+from the same clean merge snapshot as the macOS and Linux captures.
+[Native Windows x86-64 capture](https://github.com/stokaro/arcforge/actions/runs/46465749685/artifacts/15401825541)
+
+The [expired review](x86_64-pc-windows-msvc/02-expired.png) restores focus
+with the original outline, staged Revised.txt, and the retry message visible.
+The observer records closure of the owned TaskDialog without issuing a
+button response. Both ZIP byte streams match their separate originals and
+the private stage is gone. The initial Windows capture showed a shortened
+destination in the open TaskDialog. [#264](https://github.com/stokaro/arcforge/issues/264)

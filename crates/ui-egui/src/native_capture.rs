@@ -1470,7 +1470,10 @@ impl ArchiveWorkspace {
                 return Ok(None);
             }
         } else {
-            if !self.capture_idle() || context.input(|input| input.viewport().focused != Some(true))
+            // Windows checks focus through the owned HWND after TaskDialog
+            // exits. A hosted desktop can keep another application in front.
+            if !self.capture_idle()
+                || (!cfg!(windows) && context.input(|input| input.viewport().focused != Some(true)))
             {
                 return Ok(None);
             }
