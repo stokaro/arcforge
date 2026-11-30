@@ -51,6 +51,48 @@ function Get-Controls($parent, $kind) {
     $parent.FindAll([Windows.Automation.TreeScope]::Descendants, $condition)
 }
 
+function Get-ComboItems($combo) {
+    $combo.GetCurrentPattern([Windows.Automation.ExpandCollapsePattern]::Pattern).Expand()
+    $deadline = [DateTime]::UtcNow.AddSeconds(6)
+    do {
+        $items = @(Get-Controls $combo ([Windows.Automation.ControlType]::ListItem))
+        if ($items.Count -gt 0) { return $items }
+        Start-Sleep -Milliseconds 200
+    } while ([DateTime]::UtcNow -lt $deadline)
+}
+
+function Set-LargeDisplayMode($resolution, $evidence) {
+    $modes = @(Get-ComboItems $resolution)
+    $evidence.resolution_options = @($modes | ForEach-Object { $_.Current.Name })
+    $available = foreach ($mode in $modes) {
+        if ($mode.Current.Name -match '^\s*(\d+)\s*[x\u00d7]\s*(\d+)\s*(?:\(Recommended\))?\s*$') {
+            $width, $height = [int]$Matches[1], [int]$Matches[2]
+            if ($width -ge 1920 -and $height -ge 1080 -and $width -le 3840 -and $height -le 2160) {
+                @{ element = $mode; area = $width * $height }
+            }
+        }
+    }
+    $largest = $available | Sort-Object -Property { $_.area } -Descending | Select-Object -First 1
+    if (-not $largest) { throw 'The Display Settings page offered no larger supported resolution for 200%.' }
+    $evidence.selected_resolution = $largest.element.Current.Name
+    $largest.element.GetCurrentPattern([Windows.Automation.SelectionItemPattern]::Pattern).Select()
+    $deadline = [DateTime]::UtcNow.AddSeconds(10)
+    do {
+        $settings = Get-SettingsWindow
+        if ($settings) {
+            $buttons = @(Get-Controls $settings ([Windows.Automation.ControlType]::Button) |
+                Where-Object { $_.Current.Name -eq 'Keep changes' })
+            if ($buttons.Count -eq 1) {
+                $buttons[0].GetCurrentPattern([Windows.Automation.InvokePattern]::Pattern).Invoke()
+                $evidence.display_mode_confirmed = $true
+                return
+            }
+        }
+        Start-Sleep -Milliseconds 200
+    } while ([DateTime]::UtcNow -lt $deadline)
+    throw 'The resolution confirmation did not appear in the runner Settings window.'
+}
+
 $evidence = [ordered]@{
     status = 'started'
     os_build = [Environment]::OSVersion.Version.ToString()
@@ -86,19 +128,24 @@ try {
         if (-not $scale) { throw 'The Windows Display Settings Scale combo box was not uniquely identified.' }
 
         $evidence.scale_control = @{ name = $scale.Current.Name; automation_id = $scale.Current.AutomationId }
-        $expand = $scale.GetCurrentPattern([Windows.Automation.ExpandCollapsePattern]::Pattern)
-        $expand.Expand()
-        $deadline = [DateTime]::UtcNow.AddSeconds(8)
-        $option = $null
-        do {
-            $items = @(Get-Controls $scale ([Windows.Automation.ControlType]::ListItem))
-            $evidence.scale_options = @($items | ForEach-Object { $_.Current.Name })
+        $items = @(Get-ComboItems $scale)
+        $evidence.scale_options = @($items | ForEach-Object { $_.Current.Name })
+        $matchingOptions = @($items | Where-Object { $_.Current.Name -match '^200%($|\s*\(Recommended\)$)' })
+        if ($matchingOptions.Count -eq 0) {
+            $scale.GetCurrentPattern([Windows.Automation.ExpandCollapsePattern]::Pattern).Collapse()
+            $resolution = @($combos | Where-Object { $_.Current.Name -eq 'Display resolution' })
+            if ($resolution.Count -ne 1) { throw 'The Display resolution selector was not uniquely identified.' }
+            Set-LargeDisplayMode $resolution[0] $evidence
+            $window = Get-SettingsWindow
+            $scale = @(Get-Controls $window ([Windows.Automation.ControlType]::ComboBox) |
+                Where-Object { $_.Current.AutomationId -eq $evidence.scale_control.automation_id })
+            if ($scale.Count -ne 1) { throw 'The Scale selector was not available after the resolution change.' }
+            $items = @(Get-ComboItems $scale[0])
+            $evidence.scale_options_at_larger_resolution = @($items | ForEach-Object { $_.Current.Name })
             $matchingOptions = @($items | Where-Object { $_.Current.Name -match '^200%($|\s*\(Recommended\)$)' })
-            if ($matchingOptions.Count -eq 1) { $option = $matchingOptions[0]; break }
-            Start-Sleep -Milliseconds 200
-        } while ([DateTime]::UtcNow -lt $deadline)
-        if (-not $option) { throw 'The system Scale combo box did not offer an unambiguous 200% choice.' }
-        $option.GetCurrentPattern([Windows.Automation.SelectionItemPattern]::Pattern).Select()
+        }
+        if ($matchingOptions.Count -ne 1) { throw 'The system Scale combo box did not offer an unambiguous 200% choice.' }
+        $matchingOptions[0].GetCurrentPattern([Windows.Automation.SelectionItemPattern]::Pattern).Select()
 
         $deadline = [DateTime]::UtcNow.AddSeconds(20)
         do {
