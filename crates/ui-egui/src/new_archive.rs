@@ -68,6 +68,9 @@ impl CreationPlan {
             if let InputAction::Skip { reason } = &item.action {
                 let _ = write!(path, " · Skip · {reason}");
             }
+            if let Some(metadata) = item.metadata() {
+                let _ = write!(path, " · {metadata}");
+            }
             path
         }
 
@@ -756,6 +759,12 @@ mod tests {
         let empty = folder.path().join("Empty");
         let destination = folder.path().join("Workshop.zip");
         std::fs::write(&source, b"meeting notes").unwrap();
+        std::fs::OpenOptions::new()
+            .write(true)
+            .open(&source)
+            .unwrap()
+            .set_modified(std::time::UNIX_EPOCH + std::time::Duration::from_secs(1_000))
+            .unwrap();
         std::fs::create_dir(&empty).unwrap();
         let context = egui::Context::default();
         let mut workspace = ArchiveWorkspace::default();
@@ -780,7 +789,15 @@ mod tests {
             .unwrap()
             .offer(workspace.appearance, true)
             .unwrap();
-        assert_eq!(review.details.as_deref(), Some("Empty/\nnotes.txt"));
+        let rows = review
+            .details
+            .as_deref()
+            .unwrap()
+            .lines()
+            .collect::<Vec<_>>();
+        assert_eq!(rows.len(), 2);
+        assert!(rows[0].starts_with("Empty/ · Modification time "));
+        assert!(rows[1].starts_with("notes.txt · Modification time 1970-01-01 00:16:40 UTC only"));
         assert!(!destination.exists());
         choose(&mut workspace, &context, "Compression Options…");
         choose(&mut workspace, &context, "Store");
@@ -832,10 +849,18 @@ mod tests {
             .unwrap()
             .offer(workspace.appearance, true)
             .unwrap();
-        assert_eq!(
-            review.details.as_deref(),
-            Some("notes.txt.zip\n    notes.txt\nnotes.txt (2).zip\n    notes.txt")
-        );
+        let rows = review
+            .details
+            .as_deref()
+            .unwrap()
+            .lines()
+            .collect::<Vec<_>>();
+        assert_eq!(rows.len(), 4);
+        assert_eq!(rows[0], "notes.txt.zip");
+        assert_eq!(rows[2], "notes.txt (2).zip");
+        for row in [rows[1], rows[3]] {
+            assert!(row.starts_with("    notes.txt · Modification time "));
+        }
         choose(&mut workspace, &context, "Choose Destination Folder…");
         finish_job(&mut workspace);
         assert_eq!(

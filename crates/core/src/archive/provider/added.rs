@@ -337,7 +337,11 @@ mod tests {
         let path = directory.join("input.bin");
         let data = vec![7_u8; 100];
         std::fs::write(&path, &data).unwrap();
-        let mut input = StagedInput::new(path.clone(), &std::fs::metadata(&path).unwrap());
+        let mut input = StagedInput::new(
+            path.clone(),
+            &std::fs::metadata(&path).unwrap(),
+            &jiff::tz::TimeZone::UTC,
+        );
         let cancel = CancellationToken::new();
         let mut file = File::open(&path).unwrap();
         assert_eq!(

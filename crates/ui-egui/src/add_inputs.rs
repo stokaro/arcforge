@@ -292,6 +292,9 @@ impl AddReview {
             if let Some(reason) = reason {
                 let _ = write!(rows, " · {}", bounded_display(&reason));
             }
+            if let Some(metadata) = item.metadata() {
+                let _ = write!(rows, " · {metadata}");
+            }
         }
         let details = if scroll && !rows.is_empty() {
             Some(rows)

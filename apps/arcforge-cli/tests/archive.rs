@@ -1562,6 +1562,12 @@ fn update_plans_then_adds_and_replaces_files_from_disk() {
     fs::create_dir(&disk).unwrap();
     fs::write(disk.join("a.txt"), "replacement").unwrap();
     fs::write(disk.join("new.txt"), "new").unwrap();
+    fs::OpenOptions::new()
+        .write(true)
+        .open(disk.join("new.txt"))
+        .unwrap()
+        .set_modified(std::time::UNIX_EPOCH + std::time::Duration::from_secs(1_000))
+        .unwrap();
     let paths = [disk.join("a.txt"), disk.join("new.txt")];
     let paths = paths.iter().map(PathBuf::as_path).collect::<Vec<_>>();
     let output = fixture.0.join("updated.zip");
@@ -1576,10 +1582,17 @@ fn update_plans_then_adds_and_replaces_files_from_disk() {
     assert_eq!(plan["data"]["summary"]["replaced"], 1);
     assert_eq!(plan["data"]["plan"]["items"][0]["path"], "docs/a.txt");
     assert_eq!(plan["data"]["plan"]["items"][0]["action"], "replace");
+    let addition = &plan["data"]["plan"]["items"][1];
+    assert_eq!(addition["path"], "docs/new.txt");
+    assert_eq!(
+        addition["metadata"]["modification_time"],
+        serde_json::json!({"action": "utc", "utc_seconds": 1000, "has_dos_date": false})
+    );
     let text = update(&source, &paths, &["--to", "docs", "--dry-run"]);
     assert!(text.status.success());
     let text = String::from_utf8_lossy(&text.stdout);
     assert!(text.contains("add      docs/new.txt"), "{text}");
+    assert!(text.contains("1970-01-01 00:16:40 UTC only"), "{text}");
     assert!(text.contains("1 to add, 1 to replace"), "{text}");
     assert_eq!(fs::read(&source).unwrap(), original);
 
@@ -1606,6 +1619,10 @@ fn update_plans_then_adds_and_replaces_files_from_disk() {
         .map(|entry| entry["name"]["display"].as_str().unwrap().to_owned())
         .collect::<Vec<_>>();
     assert_eq!(names, ["docs/", "docs/a.txt", "docs/new.txt"]);
+    assert_eq!(
+        listed["data"]["entries"][2]["modified"],
+        "1970-01-01 00:16:40 UTC"
+    );
     assert_eq!(fs::read(&source).unwrap(), original);
 }
 

@@ -214,7 +214,8 @@ arcforge-cli create --separate-into Archives -- notes.txt project
 arcforge-cli create --output empty.zip
 ```
 
-The first command previews the planned names, directories and skipped inputs.
+The first command previews the planned names, directories, skipped inputs,
+and the modification time and input mode for each file or folder to be written.
 Path arguments retain their native representation. The writer uses portable
 ZIP names in NFC and includes empty directories. The plan lists conflicts
 before writing and returns a typed blocker under `data.blocked` in JSON.
@@ -254,10 +255,9 @@ Each file is reopened and checked against the planned identity, size and
 modification time. The new archive is staged next to its destination. ArcForge
 opens the staged archive, checks the inventory and metadata, and streams its
 entries to verify CRC32 before publishing. Creation stores permission bits and
-modification time, including UTC when it fits the extended timestamp. When a
-disk item's modification time is unavailable, both ZIP headers have zero
-MS-DOS date and time fields and no extended timestamp. ArcForge and 7-Zip show
-an unknown time. Some readers, including macOS `tar`, display a fallback date.
+uses the same [ZIP modification time rules as updates](#staged-editing-save-and-save-as).
+A missing DOS date leaves zero date and time fields in both ZIP headers.
+Some readers display a fallback date when both time formats are absent.
 Devices, links and other unsupported inputs are reported as skips. `create --json`
 reports the verified format, file and folder counts, skipped inputs and output
 size. See the [independent verification](#verify-new-zip-creation).
@@ -408,11 +408,21 @@ Update and Freshen compare the disk file's modification time with the archive's.
 
 The plan does not copy the files. The save opens each one again without following a link and writes it only if it is still the same file, with the length and modification time it had when it was planned, both before and after reading it. On Linux and macOS the inode change time must also stay the same while the file is read, which catches a write that sets the modification time back. A file that was removed, renamed, replaced by another file, a link or a pipe, or changed in the meantime stops the save, which then writes nothing; plan it again to save its current content. A device or pipe is never opened. A copy at planning time would let the save go ahead in those cases, but it would double the disk space and time of a large addition before anything is saved.
 
-Added folders, added files and replaced files with an unavailable disk
-modification time store it as unknown, just like new ZIP creation. A folder
+The desktop review and CLI dry run show the ZIP modification time for
+each added or replaced input. Creates and updates use the same rules. The
+planner captures the time zone for the ZIP date fields, which cover 1980
+through 2107 at two-second precision. An extended timestamp records UTC for
+nonnegative signed 32-bit Unix seconds. A time that fits only one format
+uses that field alone. A time outside both ranges or unavailable on disk
+leaves both fields absent. For an entry with only a UTC time, the archive
+outline, inspector and listing show it with the UTC zone. JSON plan entries
+report `metadata.modification_time` with an `action` of `utc`, `dos_only`,
+`unsupported_range` or `unknown`, and the projected input permissions as
+`metadata.disk_mode`. A replacement
+with a retained non-Unix creator updates its read-only flag. A folder
 created inside the archive with New Folder uses the save time.
 
-Each file is compressed with Deflate when that makes it smaller and stored otherwise; an empty file is stored. New entries have UTF-8 names, the Unix permission bits of the disk item (0644 or 0755 on Windows, 0444 for a read-only file), the modification time in the MS-DOS fields in the system time zone and in an extended timestamp, as New Folder writes them. They follow the retained entries and new folders. A replaced entry keeps its place, name bytes and comment; it gets the new data, time and permissions, and of its extra fields keeps only the Unicode name and comment fields, because times and owner described the old content. When its name is not marked UTF-8 it also keeps the system recorded as having made it, because readers choose a legacy name's code page by that system; on a system other than Unix only the read-only attribute follows the disk file. One save adds files of up to 1 GiB each and 4 GiB in total, the limits within which it reads every written entry back to verify it; larger files are skipped as problems. The five-minute save deadline does not count the time spent reading files from disk. Files planned for adding follow a move or rename of their folder, and one can itself be moved or renamed before the save, under the same name rules. The JSON report adds `files_added`, `files_replaced` and `folders_added`.
+Each file is compressed with Deflate when that makes it smaller and stored otherwise; an empty file is stored. New entries have UTF-8 names, the Unix permission bits of the disk item (0644 or 0755 on Windows, 0444 for a read-only file), the modification time described above. They follow the retained entries and new folders. A replaced entry keeps its place, name bytes and comment; it gets the new data, time and permissions, and of its extra fields keeps only the Unicode name and comment fields, because times and owner described the old content. When its name is not marked UTF-8 it also keeps the system recorded as having made it, because readers choose a legacy name's code page by that system; on a system other than Unix only the read-only attribute follows the disk file. One save adds files of up to 1 GiB each and 4 GiB in total, the limits within which it reads every written entry back to verify it; larger files are skipped as problems. The five-minute save deadline does not count the time spent reading files from disk. Files planned for adding follow a move or rename of their folder, and one can itself be moved or renamed before the save, under the same name rules. The JSON report adds `files_added`, `files_replaced` and `folders_added`.
 
 **Copying inside the archive**: in the desktop, choose **Copy** (Command-C on macOS, Ctrl+C on Windows and Linux) outside a text field, select the destination folder and choose **Paste**; with no folder selected, or with the copied folder itself selected, Paste copies into the open folder. Copied items stay on the clipboard, so each Paste makes another copy, and the archive paths also go to the clipboard as text. While the copies of the last Paste are still the selection, the next Paste goes to the same folder, as in Finder, so pasting a folder twice makes two copies side by side rather than one inside the other. Copy with label text selected, such as part of a preview or an inspector value, copies that text. Dragging with the copy modifier held (Option on macOS, Ctrl on Windows and Linux, as in Finder, Explorer and GNOME Files) copies instead of moving, and the badge next to the pointer says Copy; a copy may be dropped into the folder that holds the items. Each Paste or drop is one Undo/Redo step. The copies become the selection, their destination folder opens, and each copy and new folder carries a green plus at its icon until the save; its tooltip and accessibility text say which item it copies. A staged copy can be renamed (Return, or Rename in its menu), moved, deleted and copied again like any other item. Until the save it has no data of its own: a double-click selects it without opening it, and Extract Selected and Export Listing leave it out and count only the selected items that are in the archive; the extraction sheet says so when copies are selected. The CLI `copy` command takes `--entry ID` and `--folder PATH` (each may be repeated), `--to FOLDER` (`/` is the root) and `--output ZIP` or `--in-place`. A folder is copied with its record, its children, staged new folders and staged added files. A copy keeps its name when the destination has no item with it in any case or Unicode form; otherwise, as when copying into the folder that holds the item, it gets the platform file manager's copy name: "report copy.txt", then "report copy 2.txt" on macOS, "report - Copy.txt" and "report - Copy (2).txt" on Windows, "report (copy).txt" and "report (copy 2).txt" on Linux. A folder cannot be copied into itself. Encrypted entries, links and entries whose name needs a reading decision are refused before anything is staged. The save writes each copy after the added files with the entry's compressed data, data descriptor, times, attributes and extra fields unchanged, under a UTF-8 name as a rename writes it, and reads it back to compare its sizes, method and CRC with the original and to verify its data. A copy of an entry that the same save deletes is still written. The JSON report adds `entries_copied` and lists the new paths under `copies`.
 

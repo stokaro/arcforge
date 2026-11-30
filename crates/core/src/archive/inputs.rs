@@ -20,9 +20,11 @@ use unicode_normalization::UnicodeNormalization;
 use super::editing::{effective_name, prefixes};
 use super::extraction::{portable_collision_key, validate_portable_path};
 use super::placement::{TIME_PRECISION, disk_is_newer, unix_seconds};
+use super::zip_metadata::EntryTime;
 use super::{
     ArchiveCapability, ArchiveEdits, ArchiveError, ArchiveSnapshot, CancellationToken, EntryId,
     EntryKind, ExtractionLimits, ModifiedTime, NameState, NewFolders, StreamLimits,
+    ZipInputMetadata,
 };
 
 /// The largest file a classic ZIP entry holds.
@@ -44,6 +46,7 @@ pub struct StagedInput {
     pub modified: Option<SystemTime>,
     /// Unix permission bits for the archive entry, at most `0o777`.
     pub mode: u32,
+    zone: TimeZone,
     pub(crate) stamp: InputStamp,
 }
 
@@ -84,7 +87,7 @@ impl InputStamp {
 }
 
 impl StagedInput {
-    pub(crate) fn new(source: PathBuf, metadata: &Metadata) -> Self {
+    pub(super) fn new(source: PathBuf, metadata: &Metadata, zone: &TimeZone) -> Self {
         let directory = metadata.is_dir();
         Self {
             source,
@@ -92,6 +95,7 @@ impl StagedInput {
             size: if directory { 0 } else { metadata.len() },
             modified: metadata.modified().ok(),
             mode: permission_bits(metadata, directory),
+            zone: zone.clone(),
             stamp: InputStamp::of(metadata),
         }
     }
@@ -105,6 +109,17 @@ impl StagedInput {
     /// Whether `metadata` describes the staged version of the file.
     pub(crate) fn unchanged(&self, metadata: &Metadata) -> bool {
         InputStamp::of(metadata) == self.stamp
+    }
+
+    pub(super) fn zip_time(&self) -> EntryTime {
+        EntryTime::from_modified(self.modified, &self.zone)
+    }
+
+    fn zip_metadata(&self) -> ZipInputMetadata {
+        ZipInputMetadata {
+            modification_time: self.zip_time().preview(self.modified.is_some()),
+            disk_mode: self.mode,
+        }
     }
 }
 
@@ -465,8 +480,28 @@ pub struct PlannedInput {
     pub size: u64,
     #[serde(flatten)]
     pub action: InputAction,
-    #[serde(skip)]
+    #[serde(
+        rename = "metadata",
+        serialize_with = "serialize_planned_metadata",
+        skip_serializing_if = "Option::is_none"
+    )]
     staged: Option<StagedInput>,
+}
+
+impl PlannedInput {
+    pub fn metadata(&self) -> Option<ZipInputMetadata> {
+        self.staged.as_ref().map(StagedInput::zip_metadata)
+    }
+}
+
+fn serialize_planned_metadata<S: Serializer>(
+    input: &Option<StagedInput>,
+    serializer: S,
+) -> Result<S::Ok, S::Error> {
+    input
+        .as_ref()
+        .map(StagedInput::zip_metadata)
+        .serialize(serializer)
 }
 
 fn lossy_path<S: Serializer>(path: &Option<PathBuf>, serializer: S) -> Result<S::Ok, S::Error> {
@@ -1372,8 +1407,8 @@ impl<'a> Planner<'a> {
             Err(error) => return Err(error),
         };
         self.read.insert(portable_collision_key(&path));
-        let staged =
-            (action == InputAction::Add).then(|| StagedInput::new(source.clone(), metadata));
+        let staged = (action == InputAction::Add)
+            .then(|| StagedInput::new(source.clone(), metadata, self.zone));
         self.items.push(PlannedInput {
             path: format!("{path}/"),
             source: Some(source.clone()),
@@ -1387,7 +1422,7 @@ impl<'a> Planner<'a> {
     }
 
     fn visit_file(&mut self, path: String, source: PathBuf, metadata: &Metadata) {
-        let input = StagedInput::new(source.clone(), metadata);
+        let input = StagedInput::new(source.clone(), metadata, self.zone);
         let limit = self.limits.max_file_bytes;
         if input.size > limit {
             self.skip_with(path, source, metadata, InputSkip::TooLarge { limit });

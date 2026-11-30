@@ -104,10 +104,10 @@ fn creating_zip_leaves_unavailable_modification_times_unknown() {
                 && entry.modified_time.utc_seconds == Some(i64::try_from(first_dos_year).unwrap())
                 && entry.modified_time.dos_seconds.is_some())
     );
-    assert_unknown_zip_dates(&destination, &["project/", "project/report.txt"]);
+    assert_absent_dos_dates(&destination, &["project/", "project/report.txt"]);
 }
 
-pub(super) fn assert_unknown_zip_dates(path: &Path, names: &[&str]) {
+pub(super) fn assert_absent_dos_dates(path: &Path, names: &[&str]) {
     // Check the raw headers and the standalone ZIP reader's interpretation.
     let bytes = fs::read(path).unwrap();
     let mut zip = zip::ZipArchive::new(File::open(path).unwrap()).unwrap();
@@ -119,6 +119,53 @@ pub(super) fn assert_unknown_zip_dates(path: &Path, names: &[&str]) {
         assert_eq!(bytes[central + 12..central + 16], [0; 4], "{name}");
         assert!(entry.last_modified().is_none(), "{name}");
     }
+}
+
+#[test]
+fn creating_zip_never_clamps_a_disk_time_to_a_dos_boundary() {
+    let scratch = scratch();
+    let early = scratch.directory.join("early.txt");
+    let late = scratch.directory.join("late.txt");
+    let early_seconds = 1_000;
+    let late_seconds = 7_258_118_400; // January 1, 2200 UTC.
+    write_file(&early, b"early", Some(early_seconds));
+    write_file(&late, b"late", Some(late_seconds));
+    let cancel = CancellationToken::new();
+    let plan = plan_new_archive_inputs(&[early, late], &InputLimits::default(), &cancel).unwrap();
+    let destination = scratch.directory.join("outside-dos.zip");
+    let saved = create_archive(
+        &plan,
+        &destination,
+        &CreateOptions::default(),
+        &StreamLimits::default(),
+        &cancel,
+        &mut |_| {},
+    )
+    .unwrap();
+    assert_eq!(
+        saved.snapshot.entry(0).unwrap().modified_time,
+        ModifiedTime {
+            utc_seconds: Some(1_000),
+            dos_seconds: None,
+        }
+    );
+    assert_eq!(
+        saved.snapshot.entry(1).unwrap().modified_time,
+        ModifiedTime::default()
+    );
+    let reopened = open_archive(
+        &destination,
+        &FilenamePolicy::default(),
+        &ArchiveLimits::default(),
+        &cancel,
+    )
+    .unwrap();
+    assert_eq!(
+        reopened.entry(0).unwrap().modified.as_deref(),
+        Some("1970-01-01 00:16:40 UTC")
+    );
+    assert!(reopened.entry(1).unwrap().modified.is_none());
+    assert_absent_dos_dates(&destination, &["early.txt", "late.txt"]);
 }
 
 #[test]

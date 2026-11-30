@@ -770,6 +770,19 @@ fn build_entries(
                 "Unsupported or conflicting entry type metadata; extraction is unavailable.".into(),
             );
         }
+        let modified_time = modified_time(record);
+        let modified = record
+            .metadata
+            .last_modified()
+            .map(|date| date.to_string())
+            .or_else(|| {
+                let timestamp = jiff::Timestamp::from_second(modified_time.utc_seconds?).ok()?;
+                Some(
+                    timestamp
+                        .strftime(super::zip_metadata::UTC_DATE_FORMAT)
+                        .to_string(),
+                )
+            });
         entries.push(ArchiveEntry {
             id,
             name: resolve_record_name(record, policy.choice_for(id)),
@@ -796,8 +809,8 @@ fn build_entries(
             is_directory: is_directory(record),
             encrypted: encrypted(record),
             local_header_offset: raw.local_offset,
-            modified: record.metadata.last_modified().map(|date| date.to_string()),
-            modified_time: modified_time(record),
+            modified,
+            modified_time,
             warnings,
         });
     }

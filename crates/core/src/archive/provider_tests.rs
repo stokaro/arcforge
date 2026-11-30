@@ -288,6 +288,31 @@ fn unicode_path(raw_name: &[u8], unicode: &str) -> Vec<u8> {
 }
 
 #[test]
+fn displays_extended_utc_time_when_the_dos_date_is_absent() {
+    let mut entry = EntryFixture::stored(b"report.txt", b"archive entry");
+    push16(&mut entry.extra, 0x5455);
+    push16(&mut entry.extra, 5);
+    entry.extra.push(1);
+    push32(&mut entry.extra, 1_000);
+    let mut fixture = zip_fixture(&[entry], b"");
+    let central = fixture.central_headers[0];
+    fixture.bytes[10..14].fill(0);
+    fixture.bytes[central + 12..central + 16].fill(0);
+
+    let archive = TempArchive::new(&fixture.bytes);
+    let snapshot = archive.open();
+    let entry = snapshot.entry(0).unwrap();
+    assert_eq!(
+        entry.modified_time,
+        ModifiedTime {
+            utc_seconds: Some(1_000),
+            dos_seconds: None,
+        }
+    );
+    assert_eq!(entry.modified.as_deref(), Some("1970-01-01 00:16:40 UTC"));
+}
+
+#[test]
 fn rename_rewrites_both_names_and_preserves_descriptors_comments_and_unedited_records() {
     let mut edited = EntryFixture::deflated(b"folder/caf\x82.txt", b"retained compressed payload");
     edited.extra = unicode_path(&edited.name, "folder/café.txt");

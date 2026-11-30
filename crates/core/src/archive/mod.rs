@@ -21,6 +21,7 @@ mod recovery;
 mod registry;
 mod relocation;
 mod utf8;
+mod zip_metadata;
 
 #[cfg(test)]
 mod provider_tests;
@@ -67,6 +68,7 @@ pub use registry::{
 };
 pub use relocation::{MovedFile, move_file};
 pub use utf8::*;
+pub use zip_metadata::{ZipInputMetadata, ZipInputTime};
 
 use std::fmt;
 use std::path::{Path, PathBuf};

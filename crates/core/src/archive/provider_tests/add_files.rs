@@ -157,7 +157,7 @@ fn saving_zip_leaves_unavailable_disk_modification_times_unknown() {
     assert!(saved.snapshot.entries.iter().any(
         |entry| entry.name.display == "Authored/" && entry.modified_time.dos_seconds.is_some()
     ));
-    super::creation::assert_unknown_zip_dates(
+    super::creation::assert_absent_dos_dates(
         &destination,
         &["replace.txt", "Folder/", "Folder/notes.txt"],
     );
@@ -168,6 +168,65 @@ fn saving_zip_leaves_unavailable_disk_modification_times_unknown() {
         .read_to_end(&mut data)
         .unwrap();
     assert_eq!(data, b"replacement");
+}
+
+#[test]
+fn saved_zip_uses_the_times_reviewed_for_added_and_replaced_files() {
+    use crate::archive::ZipInputTime;
+
+    let fixture = zip_fixture(&[timed(b"replace.txt", b"old", 1_700_000_000)], b"");
+    let original = TempArchive::new(&fixture.bytes);
+    let source = original.open();
+    let replacement = original.directory.join("disk/replace.txt");
+    let addition = original.directory.join("disk/early.txt");
+    write_file(&replacement, b"replacement", Some(7_258_118_400));
+    write_file(&addition, b"early", Some(1_000));
+    let plan = plan(
+        &source,
+        &[replacement, addition],
+        "",
+        UpdateMode::AddReplace,
+    );
+    let expected = [
+        (
+            "early.txt",
+            ZipInputTime::Utc {
+                utc_seconds: 1_000,
+                has_dos_date: false,
+            },
+            ModifiedTime {
+                utc_seconds: Some(1_000),
+                dos_seconds: None,
+            },
+        ),
+        (
+            "replace.txt",
+            ZipInputTime::UnsupportedRange,
+            ModifiedTime::default(),
+        ),
+    ];
+    let destination = original.directory.join("saved.zip");
+    let saved = save_plan(&source, &plan, &destination).unwrap();
+    for (name, previewed, written) in expected {
+        let item = plan.items.iter().find(|item| item.path == name).unwrap();
+        assert_eq!(
+            item.metadata().unwrap().modification_time,
+            previewed,
+            "{name}"
+        );
+        let entry = saved
+            .snapshot
+            .entries
+            .iter()
+            .find(|entry| entry.name.display == name)
+            .unwrap();
+        assert_eq!(entry.modified_time, written, "{name}");
+    }
+    super::creation::assert_absent_dos_dates(&destination, &["early.txt", "replace.txt"]);
+    let contents: BTreeMap<_, _> = independent_contents(&destination).into_iter().collect();
+    assert_eq!(contents["early.txt"], b"early");
+    assert_eq!(contents["replace.txt"], b"replacement");
+    assert_eq!(fs::read(source.path()).unwrap(), fixture.bytes);
 }
 
 fn pairs(expected: &[(&str, &str)]) -> Vec<(String, String)> {
@@ -878,7 +937,11 @@ fn a_replaced_entry_with_a_legacy_name_keeps_the_system_that_made_it() {
     let mut files = StagedFiles::new();
     files.replaced.insert(
         entry.id,
-        StagedInput::new(file.clone(), &fs::metadata(&file).unwrap()),
+        StagedInput::new(
+            file.clone(),
+            &fs::metadata(&file).unwrap(),
+            &jiff::tz::TimeZone::UTC,
+        ),
     );
     let destination = archive.directory.join("legacy.zip");
     save_archive(

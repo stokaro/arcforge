@@ -1,0 +1,176 @@
+//! Metadata a disk input can contribute to a ZIP record.
+
+use std::fmt;
+use std::time::SystemTime;
+
+use jiff::Timestamp;
+use jiff::tz::TimeZone;
+use serde::Serialize;
+
+pub(super) const UTC_DATE_FORMAT: &str = "%Y-%m-%d %H:%M:%S UTC";
+
+/// The modification time a ZIP writer can encode for a disk input.
+#[derive(Clone, Copy, Debug, Eq, PartialEq, Serialize)]
+#[serde(tag = "action", rename_all = "snake_case")]
+pub enum ZipInputTime {
+    Utc {
+        utc_seconds: u32,
+        has_dos_date: bool,
+    },
+    /// Local civil time with the ZIP format's two-second precision.
+    DosOnly {
+        date: u16,
+        time: u16,
+    },
+    /// The source supplied a time beyond the writer's supported fields.
+    UnsupportedRange,
+    Unknown,
+}
+
+impl fmt::Display for ZipInputTime {
+    fn fmt(&self, output: &mut fmt::Formatter<'_>) -> fmt::Result {
+        match *self {
+            Self::Utc {
+                utc_seconds,
+                has_dos_date,
+            } => {
+                let date =
+                    Timestamp::from_second(i64::from(utc_seconds)).map_err(|_| fmt::Error)?;
+                write!(
+                    output,
+                    "Modification time {}",
+                    date.strftime(UTC_DATE_FORMAT)
+                )?;
+                if !has_dos_date {
+                    output.write_str(" only")?;
+                }
+                Ok(())
+            }
+            Self::DosOnly { date, time } => write!(
+                output,
+                "Modification time {:04}-{:02}-{:02} {:02}:{:02}:{:02} (local ZIP time)",
+                1980 + (date >> 9),
+                (date >> 5) & 0x0f,
+                date & 0x1f,
+                time >> 11,
+                (time >> 5) & 0x3f,
+                (time & 0x1f) * 2,
+            ),
+            Self::UnsupportedRange => {
+                output.write_str("Modification time outside the supported ZIP range")
+            }
+            Self::Unknown => output.write_str("Modification time unavailable on disk"),
+        }
+    }
+}
+
+/// The disk metadata reviewed by the caller before writing an entry.
+#[derive(Clone, Copy, Debug, Eq, PartialEq, Serialize)]
+pub struct ZipInputMetadata {
+    pub modification_time: ZipInputTime,
+    /// The portable mode projected from the disk input. A rewrite that
+    /// retains a non-Unix legacy creator applies only its read-only bit.
+    pub disk_mode: u32,
+}
+
+impl fmt::Display for ZipInputMetadata {
+    fn fmt(&self, output: &mut fmt::Formatter<'_>) -> fmt::Result {
+        write!(
+            output,
+            "{} · Input mode {:04o}",
+            self.modification_time, self.disk_mode
+        )
+    }
+}
+
+/// The fields written by creation and rewrite, including absent DOS clocks.
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub(super) struct EntryTime {
+    pub(super) dos_time: u16,
+    pub(super) dos_date: u16,
+    unix_time: Option<u32>,
+}
+
+impl EntryTime {
+    pub(super) fn from_modified(modified: Option<SystemTime>, zone: &TimeZone) -> Self {
+        let Some(timestamp) = modified.and_then(|time| Timestamp::try_from(time).ok()) else {
+            return Self {
+                dos_time: 0,
+                dos_date: 0,
+                unix_time: None,
+            };
+        };
+        let local = zone.to_datetime(timestamp);
+        let (dos_time, dos_date) = dos_fields(
+            i64::from(local.year()),
+            i64::from(local.month()),
+            i64::from(local.day()),
+            i64::from(local.hour()),
+            i64::from(local.minute()),
+            i64::from(local.second()),
+        );
+        // Use the nonnegative signed range accepted by ZIP readers for 0x5455.
+        let unix_time = i32::try_from(timestamp.as_second())
+            .ok()
+            .and_then(|seconds| u32::try_from(seconds).ok());
+        Self {
+            dos_time,
+            dos_date,
+            unix_time,
+        }
+    }
+
+    pub(super) fn dos_datetime(self) -> (u16, u16) {
+        (self.dos_date, self.dos_time)
+    }
+
+    pub(super) fn utc_seconds(self) -> Option<u32> {
+        self.unix_time
+    }
+
+    pub(super) fn has_dos_date(self) -> bool {
+        self.dos_date != 0
+    }
+
+    pub(super) fn preview(self, disk_time_exists: bool) -> ZipInputTime {
+        if let Some(utc_seconds) = self.unix_time {
+            ZipInputTime::Utc {
+                utc_seconds,
+                has_dos_date: self.has_dos_date(),
+            }
+        } else if self.has_dos_date() {
+            ZipInputTime::DosOnly {
+                date: self.dos_date,
+                time: self.dos_time,
+            }
+        } else if disk_time_exists {
+            ZipInputTime::UnsupportedRange
+        } else {
+            ZipInputTime::Unknown
+        }
+    }
+
+    /// The 0x5455 extra field with only the modification time, if any.
+    pub(super) fn extra(&self) -> Vec<u8> {
+        let Some(unix_time) = self.unix_time else {
+            return Vec::new();
+        };
+        let mut extra = Vec::with_capacity(9);
+        extra.extend_from_slice(&0x5455_u16.to_le_bytes());
+        extra.extend_from_slice(&5_u16.to_le_bytes());
+        extra.push(1);
+        extra.extend_from_slice(&unix_time.to_le_bytes());
+        extra
+    }
+}
+
+/// MS-DOS time and date for a civil timestamp, or zero fields when its
+/// local year is outside the representable 1980–2107 range.
+fn dos_fields(year: i64, month: i64, day: i64, hour: i64, minute: i64, second: i64) -> (u16, u16) {
+    if !(1980..=2107).contains(&year) {
+        return (0, 0);
+    }
+    let time = (hour << 11) | (minute << 5) | (second / 2);
+    let date = ((year - 1980) << 9) | (month << 5) | day;
+    (time as u16, date as u16)
+}

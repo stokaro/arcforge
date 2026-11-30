@@ -1133,6 +1133,8 @@ fn update_archive(
 /// One line per planned item, then the counts. With `problems_only`, only
 /// the items that stop the save.
 fn plan_text(plan: &InputPlan, summary: &PlanSummary, problems_only: bool) -> String {
+    use std::fmt::Write as _;
+
     let mut text = String::new();
     for item in &plan.items {
         let (verb, note) = match &item.action {
@@ -1148,6 +1150,9 @@ fn plan_text(plan: &InputPlan, summary: &PlanSummary, problems_only: bool) -> St
         text.push_str(&format!("{verb:<8} {}", escape_display(&item.path)));
         if let Some(note) = note {
             text.push_str(&format!(" ({})", escape_display(&note)));
+        }
+        if let Some(metadata) = item.metadata() {
+            let _ = write!(text, " · {metadata}");
         }
         text.push('\n');
     }
