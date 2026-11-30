@@ -470,6 +470,39 @@ files on disk again and publishes only after validating the new archive.
 Save to include the new disk payloads in preview or extraction. Until the
 save succeeds, compression ratios for pending disk payloads are unavailable.
 
+### Portable cleanup
+
+Choose **Portable Cleanup…** in the macOS File menu or in the archive's
+background menu on Windows and Linux. The system dialog lists the entries
+proposed for removal, the metadata in them, and the reasons for keeping
+unverified candidates. **Stage Removals** is one undoable edit. Save or Save As
+applies it with the archive's normal verified publication rules.
+
+The cleanup checks the contents of `.DS_Store` and AppleDouble `._` entries.
+Finder databases need valid allocator and B-tree evidence. AppleDouble needs
+a matching retained document or folder and a verified metadata-only record
+table. The review identifies resource forks and other AppleDouble fields.
+An explicit `__MACOSX` directory record is removed only if a verified removal
+leaves it empty. Ambiguous names, overlapping records, malformed metadata,
+unpaired sidecars, and candidates over 4 MiB stay in the archive. Filename
+interpretation and the raw spelling of retained entries stay independent of
+cleanup.
+
+```sh
+arcforge-cli portable-cleanup original.zip --dry-run --json
+arcforge-cli portable-cleanup original.zip --output portable.zip --expect-plan "$plan_id"
+arcforge-cli portable-cleanup original.zip --in-place --expect-plan "$plan_id"
+```
+
+Use `data.id` from the reviewed plan. A changed plan requires a new preview.
+The ID binds the inspected payloads and the ZIP metadata revision. Save
+rechecks the approved payloads before publication. A changed source requires
+a new review. Run without `--json` to see the plan and effects as text.
+
+The AppleDouble metadata layout is specified in [RFC 1740](https://www.rfc-editor.org/rfc/rfc1740).
+Apple documents the [Finder's matching sidecar convention](https://developer.apple.com/library/archive/documentation/MacOSX/Conceptual/BPFileSystem/Articles/FilesAndFinder.html).
+The Finder database checks follow the documented [allocator and B-tree layout](https://metacpan.org/release/WIML/Mac-Finder-DSStore-1.00/view/DSStoreFormat.pod#B-Tree).
+
 ### Explicit UTF-8 filename conversion
 
 Choose **Convert Filenames to UTF-8…**, select the whole document or selected entries/folders, and review names, original comment bytes, decoded comments, original/proposed EFS flags and removed Unicode extras. Legacy entry comments need a separate explicit comment encoding; invalid/conflicting comment declarations need explicit raw-comment recovery. Filename fallback never silently supplies the comment codec.

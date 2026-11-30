@@ -130,6 +130,8 @@ fn permission_bits(metadata: &Metadata, directory: bool) -> u32 {
 /// folders from disk, and copies of entries.
 #[derive(Clone, Debug, Default, Eq, PartialEq)]
 pub struct StagedFiles {
+    /// Content proofs for persistent entries staged by portable cleanup.
+    pub cleanup_proofs: BTreeMap<EntryId, [u8; 32]>,
     /// New items from disk by archive path. A folder's path ends in `/`.
     pub added: BTreeMap<Arc<str>, StagedInput>,
     /// File entries whose content a disk file replaces. Each keeps its place
@@ -144,6 +146,7 @@ pub struct StagedFiles {
 impl StagedFiles {
     pub const fn new() -> Self {
         Self {
+            cleanup_proofs: BTreeMap::new(),
             added: BTreeMap::new(),
             replaced: BTreeMap::new(),
             copied: BTreeMap::new(),
@@ -151,7 +154,10 @@ impl StagedFiles {
     }
 
     pub fn is_empty(&self) -> bool {
-        self.added.is_empty() && self.replaced.is_empty() && self.copied.is_empty()
+        self.added.is_empty()
+            && self.replaced.is_empty()
+            && self.copied.is_empty()
+            && self.cleanup_proofs.is_empty()
     }
 
     /// Whether a staged new item has `path`, as a file or, with a trailing

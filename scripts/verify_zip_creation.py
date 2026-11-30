@@ -290,6 +290,42 @@ def verify_separate(cli, directory):
     return {"outputs": names, "late_name_preflight": "verified", "source_inputs": "unchanged"}
 
 
+def verify_portable_cleanup(cli, directory):
+    source = directory / "metadata-source.zip"
+    destination = directory / "portable-copy.zip"
+    retained = zipfile.ZipInfo("notes.txt", (2023, 11, 14, 12, 0, 0))
+    retained.comment = b"raw comment \x82"
+    retained.extra = b"UT\x05\x00\x01" + struct.pack("<I", 1_700_000_000)
+    sidecar = struct.pack(">II16xHIII", 0x00051607, 0x00020000, 1, 2, 38, 4) + b"fork"
+    with zipfile.ZipFile(source, "x") as archive:
+        archive.comment = b"archive comment"
+        archive.writestr(retained, b"document bytes")
+        archive.writestr(".DS_Store", b"ordinary user file")
+        archive.writestr("__MACOSX/", b"")
+        archive.writestr("__MACOSX/._notes.txt", sidecar)
+    original = source.read_bytes()
+    plan = edit(cli, "portable-cleanup", source, "--dry-run")
+    assert [entry["path"] for entry in plan["removals"]] == ["__MACOSX/", "__MACOSX/._notes.txt"]
+    loss = plan["removals"][1]["metadata_loss"]
+    assert loss == {"kind": "apple_double", "entry_ids": [2]}
+    assert plan["retained_candidates"][0]["path"] == ".DS_Store"
+    assert not destination.exists()
+    report = edit(cli, "portable-cleanup", source, "--output", destination, "--expect-plan", plan["id"])
+    assert report["report"]["entries_removed"] == 2
+    with zipfile.ZipFile(destination) as archive:
+        assert archive.namelist() == ["notes.txt", ".DS_Store"]
+        assert archive.comment == b"archive comment"
+        document = archive.getinfo("notes.txt")
+        assert document.comment == retained.comment
+        assert document.extra == retained.extra
+        assert document.date_time == retained.date_time
+        assert archive.read(document) == b"document bytes"
+        assert archive.read(".DS_Store") == b"ordinary user file"
+        assert archive.testzip() is None
+    assert source.read_bytes() == original
+    return {"verified_removals": 2, "raw_retained_metadata": "verified", "source_archive": "unchanged"}
+
+
 def verify_large_entry(cli, directory, size, expected_format):
     source = directory / f"{expected_format}-large.bin"
     with source.open("xb") as stream:
@@ -365,6 +401,7 @@ def main():
     evidence = {
         "classic": "verified",
         "separate": verify_separate(cli, directory),
+        "portable_cleanup": verify_portable_cleanup(cli, directory),
         "zip64_rewrite_count": verify_zip64_rewrite_count(cli, directory),
         "zip64_interop": verify_zip64_interop(cli, directory),
     }

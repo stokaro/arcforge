@@ -851,6 +851,9 @@ pub(super) enum SaveDestination {
 }
 
 pub(super) enum Task {
+    PlanCleanup {
+        document: Arc<PreparedDocument>,
+    },
     PlanCreation {
         sources: Vec<PathBuf>,
         separate: bool,
@@ -975,6 +978,7 @@ pub(super) enum OpenAs {
 }
 
 pub(super) enum Completed {
+    CleanupPlanned(arcforge_core::archive::PortableCleanupPlan),
     CreationPlanned(CreationPlan, PlanSummary),
     CreationChecked,
     CreatedBatch(CreatedArchiveBatch),
@@ -1218,6 +1222,13 @@ fn execute(
     check_cancel(&request.cancel)?;
     let limits = ArchiveLimits::default();
     let result = match &request.task {
+        Task::PlanCleanup { document } => arcforge_core::archive::plan_portable_cleanup(
+            &document.source,
+            document.edits.changes(),
+            &StreamLimits::default(),
+            &request.cancel,
+        )
+        .map(Completed::CleanupPlanned),
         Task::PlanCreation { sources, separate } => {
             let input_limits = InputLimits::from(&StreamLimits::default());
             let (plan, summary) = if *separate {
@@ -1563,6 +1574,22 @@ fn execute(
                 EditAction::AddInputs(plan) => {
                     edits.add_inputs(plan)?;
                     check_staged_files(&document.source, edits.changes(), &request.cancel)?;
+                    None
+                }
+                EditAction::PortableCleanup(approved) => {
+                    let plan = arcforge_core::archive::plan_portable_cleanup(
+                        &document.source,
+                        edits.changes(),
+                        &StreamLimits::default(),
+                        &request.cancel,
+                    )?;
+                    if &plan.id != approved {
+                        return Err(ArchiveError::SourceChanged);
+                    }
+                    let mut newly_removed = edits.removed.clone();
+                    let mut files = edits.files().clone();
+                    plan.stage(&mut newly_removed, &mut files);
+                    edits.delete(newly_removed, edits.new_folders().clone(), files);
                     None
                 }
                 EditAction::Comment(comment) => {

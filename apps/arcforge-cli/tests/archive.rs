@@ -1782,6 +1782,82 @@ fn copy_duplicates_entries_and_folders_and_names_copies_like_the_file_manager() 
 }
 
 #[test]
+fn portable_cleanup_previews_and_removes_verified_sidecars_only() {
+    let fixture = Fixture::new();
+    let folder = fixture.0.join("Input");
+    fs::create_dir(&folder).unwrap();
+    fs::write(folder.join("notes.txt"), b"document").unwrap();
+    fs::write(folder.join(".DS_Store"), b"a user file").unwrap();
+    let mut apple_double = vec![0; 26];
+    apple_double[..4].copy_from_slice(&0x0005_1607_u32.to_be_bytes());
+    apple_double[4..8].copy_from_slice(&0x0002_0000_u32.to_be_bytes());
+    apple_double[24..26].copy_from_slice(&1_u16.to_be_bytes());
+    for value in [2_u32, 38, 4] {
+        apple_double.extend_from_slice(&value.to_be_bytes());
+    }
+    apple_double.extend_from_slice(b"fork");
+    fs::write(folder.join("._notes.txt"), &apple_double).unwrap();
+    fs::write(folder.join("._standalone.txt"), &apple_double).unwrap();
+    let source = fixture.0.join("source.zip");
+    let output = fixture.0.join("clean.zip");
+    let created = Command::new(env!("CARGO_BIN_EXE_arcforge-cli"))
+        .args(["create", "--json", "--output"])
+        .arg(&source)
+        .arg("--")
+        .arg(&folder)
+        .output()
+        .unwrap();
+    success(created);
+    let original = fs::read(&source).unwrap();
+    let preview = success(cli("portable-cleanup", &source, &["--dry-run", "--json"]));
+    assert_eq!(preview["kind"], "portable-cleanup-plan");
+    let plan = &preview["data"];
+    assert_eq!(plan["removals"].as_array().unwrap().len(), 1);
+    assert_eq!(plan["removals"][0]["path"], "Input/._notes.txt");
+    assert_eq!(plan["retained_candidates"].as_array().unwrap().len(), 2);
+    assert!(!output.exists());
+    let wrong = "0".repeat(64);
+    let stale = archive_failure(cli(
+        "portable-cleanup",
+        &source,
+        &[
+            "--output",
+            output.to_str().unwrap(),
+            "--expect-plan",
+            &wrong,
+            "--json",
+        ],
+    ));
+    assert_eq!(stale["data"]["error"]["kind"], "unsupported");
+    assert!(!output.exists());
+    let args = [
+        "--output",
+        output.to_str().unwrap(),
+        "--expect-plan",
+        plan["id"].as_str().unwrap(),
+        "--json",
+    ];
+    success(cli("portable-cleanup", &source, &args));
+    let listed = success(cli("list", &output, &["--json"]));
+    let paths: Vec<_> = listed["data"]["entries"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|entry| entry["name"]["display"].as_str().unwrap())
+        .collect();
+    assert_eq!(
+        paths,
+        [
+            "Input/",
+            "Input/.DS_Store",
+            "Input/._standalone.txt",
+            "Input/notes.txt"
+        ]
+    );
+    assert_eq!(fs::read(&source).unwrap(), original);
+}
+
+#[test]
 fn create_separate_names_duplicate_inputs_and_leaves_sources_in_place() {
     let fixture = Fixture::new();
     let first = fixture.0.join("first");

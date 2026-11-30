@@ -185,6 +185,7 @@ enum Action {
     FreshenFolder,
     SynchronizeFolder,
     NewArchive,
+    PortableCleanup,
 }
 
 impl Action {
@@ -258,6 +259,7 @@ impl Action {
             65 => Self::FreshenFolder,
             66 => Self::SynchronizeFolder,
             67 => Self::NewArchive,
+            68 => Self::PortableCleanup,
             _ => return None,
         })
     }
@@ -288,6 +290,7 @@ impl Action {
             Self::SaveAs => state.can_save_as,
             Self::Reopen => state.can_reopen,
             Self::FilenameEncoding => state.can_filename_encoding,
+            Self::PortableCleanup => state.can_cleanup,
             Self::ConvertFilenamesToUtf8 => state.can_convert_filenames,
             Self::ExportArchiveCsv
             | Self::ExportViewCsv
@@ -338,6 +341,7 @@ impl Action {
     fn command(self) -> Option<Command> {
         Some(match self {
             Self::NewArchive => Command::NewArchive,
+            Self::PortableCleanup => Command::PortableCleanup,
             Self::Open => Command::OpenArchive,
             Self::OpenByPath => Command::OpenByPath,
             Self::Settings => Command::OpenSettings,
@@ -1085,6 +1089,7 @@ fn build_menus(target: &ShellTarget) -> (Retained<NSMenu>, Retained<NSMenu>, Ret
     }
     add_submenu(&file, "Export Listing", &listing, mtm);
     target.add_menu_item(&file, "Test Archive", "", Action::Test);
+    target.add_menu_item(&file, "Portable Cleanup…", "", Action::PortableCleanup);
     file.addItem(&NSMenuItem::separatorItem(mtm));
     let encoding = target.add_menu_item(&file, "Filename Encoding…", "e", Action::FilenameEncoding);
     encoding

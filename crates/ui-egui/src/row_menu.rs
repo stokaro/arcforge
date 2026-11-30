@@ -703,6 +703,12 @@ impl ArchiveWorkspace {
                 shortcut(COMMAND, egui::Key::N, true),
                 MenuCommand::Workspace(WorkspaceCommand::NewArchive),
             ));
+            entries.push(item(
+                "Portable Cleanup…",
+                state.can_cleanup,
+                None,
+                MenuCommand::Workspace(WorkspaceCommand::PortableCleanup),
+            ));
         }
         if self.can_add() {
             entries.extend(add_entries());

@@ -108,6 +108,7 @@ pub fn reveal(path: &std::path::Path) -> Result<(), String> {
 /// Intent from an actual AppKit menu, toolbar control, or search field.
 #[derive(Clone, Debug, Eq, PartialEq)]
 pub enum Command {
+    PortableCleanup,
     NewArchive,
     OpenArchive,
     OpenByPath,
@@ -265,6 +266,7 @@ pub struct State {
     /// Reopen the current archive from disk (asks before discarding edits).
     pub can_reopen: bool,
     pub can_filename_encoding: bool,
+    pub can_cleanup: bool,
     pub can_convert_filenames: bool,
     pub can_export_listing: bool,
     pub can_export_listing_selection: bool,
@@ -311,6 +313,7 @@ impl Default for State {
             can_save_as: false,
             can_reopen: false,
             can_filename_encoding: false,
+            can_cleanup: false,
             can_convert_filenames: false,
             can_export_listing: false,
             can_export_listing_selection: false,

@@ -603,6 +603,7 @@ fn workspace_command(
     Some(match command {
         Native::ContextMenuChoice(_) => return None,
         Native::NewArchive => Workspace::NewArchive,
+        Native::PortableCleanup => Workspace::PortableCleanup,
         Native::OpenArchive => Workspace::OpenArchive,
         Native::OpenByPath => Workspace::OpenByPath,
         Native::OpenSettings => Workspace::OpenSettings,
@@ -711,6 +712,7 @@ fn native_state(state: arcforge_ui_egui::ToolbarState) -> arcforge_platform_maco
         can_save_as: state.can_save_as,
         can_reopen: state.can_reopen,
         can_filename_encoding: state.can_filename_encoding,
+        can_cleanup: state.can_cleanup,
         can_convert_filenames: state.can_convert_filenames,
         can_export_listing: state.can_export_listing,
         can_export_listing_selection: state.can_export_listing_selection,

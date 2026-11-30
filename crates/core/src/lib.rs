@@ -87,6 +87,11 @@ pub const COMMANDS: &[CommandDescriptor] = &[
         availability: Availability::Implemented,
     },
     CommandDescriptor {
+        name: "portable-cleanup",
+        description: "Review and remove verified macOS metadata artifacts from a ZIP",
+        availability: Availability::Implemented,
+    },
+    CommandDescriptor {
         name: "delete",
         description: "Delete selected entries by saving a verified ZIP or ZIP64 copy",
         availability: Availability::Implemented,
@@ -149,6 +154,7 @@ pub enum ArchiveOperation {
     ConvertFilenames,
     Create,
     Extract,
+    PortableCleanup,
     Delete,
     Rename,
     Move,
@@ -172,7 +178,7 @@ impl ArchiveOperation {
             }
             Self::ConvertFilenames => Some(ArchiveCapability::ConvertFilenames),
             Self::Extract => Some(ArchiveCapability::Extract),
-            Self::Delete => Some(ArchiveCapability::Delete),
+            Self::Delete | Self::PortableCleanup => Some(ArchiveCapability::Delete),
             // A move changes entry paths through the rename writer.
             Self::Rename | Self::Move => Some(ArchiveCapability::Rename),
             Self::Copy => Some(ArchiveCapability::CopyEntries),
@@ -197,6 +203,7 @@ impl ArchiveOperation {
             Self::ConvertFilenames => "convert-filenames",
             Self::Create => "create",
             Self::Extract => "extract",
+            Self::PortableCleanup => "portable-cleanup",
             Self::Delete => "delete",
             Self::Rename => "rename",
             Self::Move => "move",
@@ -234,6 +241,7 @@ impl Command {
             "convert-filenames" => Ok(Self::Archive(ArchiveOperation::ConvertFilenames)),
             "create" => Ok(Self::Archive(ArchiveOperation::Create)),
             "extract" => Ok(Self::Archive(ArchiveOperation::Extract)),
+            "portable-cleanup" => Ok(Self::Archive(ArchiveOperation::PortableCleanup)),
             "delete" => Ok(Self::Archive(ArchiveOperation::Delete)),
             "rename" => Ok(Self::Archive(ArchiveOperation::Rename)),
             "move" => Ok(Self::Archive(ArchiveOperation::Move)),

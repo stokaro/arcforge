@@ -21,6 +21,7 @@ mod new_folder;
 mod open_failure;
 mod open_file;
 mod open_with;
+mod portable_cleanup;
 mod preferences;
 mod preview_image;
 mod relocation;
@@ -95,6 +96,7 @@ impl Wake for PickerRepaint {
 /// Commands shared by a native menu/toolbar and the portable workspace.
 #[derive(Clone, Debug, Eq, PartialEq)]
 pub enum WorkspaceCommand {
+    PortableCleanup,
     NewArchive,
     OpenArchive,
     OpenByPath,
@@ -172,6 +174,7 @@ pub struct ToolbarState {
     pub can_save_as: bool,
     pub can_reopen: bool,
     pub can_filename_encoding: bool,
+    pub can_cleanup: bool,
     pub can_convert_filenames: bool,
     pub can_export_listing: bool,
     pub can_export_listing_selection: bool,
@@ -429,6 +432,7 @@ pub struct ArchiveWorkspace {
     /// The shell's own alert dialog, used instead of rfd's when set.
     native_alerts: Option<lifecycle::NativeAlertPresenter>,
     add_review: Option<add_inputs::AddReview>,
+    cleanup_review: Option<portable_cleanup::CleanupReview>,
     new_archive: Option<new_archive::NewArchive>,
     native_input_review: Option<lifecycle::NativeAlertPresenter>,
     /// The alert about a file that did not open (#150).
@@ -590,6 +594,7 @@ impl ArchiveWorkspace {
             native_toolbar_attached: false,
             native_alerts: None,
             add_review: None,
+            cleanup_review: None,
             new_archive: None,
             native_input_review: None,
             open_failure: None,
@@ -710,6 +715,10 @@ impl ArchiveWorkspace {
             can_save_as: ready && dirty && supports(ArchiveCapability::SaveCopy),
             can_reopen: has_archive && idle && (dirty || self.source_changed),
             can_filename_encoding: ready && supports(ArchiveCapability::ReinterpretNames),
+            can_cleanup: ready
+                && supports(ArchiveCapability::Delete)
+                && supports(ArchiveCapability::SaveCopy)
+                && supports(ArchiveCapability::Extract),
             can_convert_filenames: ready && supports(ArchiveCapability::ConvertFilenames),
             can_export_listing: ready && supports(ArchiveCapability::Info),
             can_export_listing_selection: ready
@@ -732,6 +741,10 @@ impl ArchiveWorkspace {
                     .is_some_and(|entry| !entry.is_directory),
             can_select_all: has_archive && !self.blocks_selection && idle,
             can_cancel: (self.add_review.is_some() && !self.add_confirmation_open())
+                || self
+                    .cleanup_review
+                    .as_ref()
+                    .is_some_and(|review| !review.alert_open())
                 || self.relocating.is_some()
                 || (self.current.is_some()
                     && !self.native_picker_pending()
@@ -938,6 +951,7 @@ impl ArchiveWorkspace {
                 }
             }
             WorkspaceCommand::DeleteSelected => self.delete_selection(context),
+            WorkspaceCommand::PortableCleanup => self.request_cleanup(context),
             WorkspaceCommand::RenameSelected => self.begin_inline_rename(context),
             WorkspaceCommand::NewFolder => self.new_folder(context),
             WorkspaceCommand::AddFiles(mode) => self.request_add(mode, false),
@@ -1055,6 +1069,9 @@ impl ArchiveWorkspace {
             WorkspaceCommand::CancelOperation if self.add_review.is_some() => {
                 self.cancel_add_review()
             }
+            WorkspaceCommand::CancelOperation if self.cleanup_review.is_some() => {
+                self.cancel_cleanup_review()
+            }
             WorkspaceCommand::CancelOperation if self.current.is_some() => self.cancel(),
             WorkspaceCommand::CancelOperation if self.relocating.is_some() => {
                 self.cancel_relocation()
@@ -1105,6 +1122,7 @@ impl ArchiveWorkspace {
         self.service_open_failure_alert(parent, context);
         self.service_test_alert(parent, context);
         self.service_add_alert(parent, context);
+        self.service_cleanup_review(parent, context);
         self.service_creation_alert(parent, context);
         self.present_native_picker(parent, context);
         if self.open_with_chooser.is_some() {
@@ -1624,6 +1642,8 @@ impl ArchiveWorkspace {
                 self.cancel_filename_review();
             } else if self.add_review.is_some() {
                 self.cancel_add_review();
+            } else if self.cleanup_review.is_some() {
+                self.cancel_cleanup_review();
             } else if self.file_job_active() {
                 self.cancel();
             } else if self.extraction.open {
@@ -1757,6 +1777,7 @@ impl ArchiveWorkspace {
                 view,
             }) => self.creation_finished(report, &path, mode, view),
             Ok(Completed::Filenames(completed)) => self.apply_filename_completion(completed),
+            Ok(Completed::CleanupPlanned(plan)) => self.cleanup_ready(plan),
             Ok(Completed::InputsPlanned {
                 plan,
                 summary,
@@ -2182,6 +2203,7 @@ impl ArchiveWorkspace {
             || self.transition.is_some()
             || self.reject_during_file_job()
             || self.new_archive.is_some()
+            || self.cleanup_review.is_some()
         {
             return;
         }
@@ -2233,6 +2255,7 @@ impl ArchiveWorkspace {
         self.listing = listing::ListingExportState::default();
         self.filename_review = filename_review::FilenameReview::default();
         self.add_review = None;
+        self.cleanup_review = None;
         self.clear_preview();
         self.policy = FilenamePolicy::default();
         self.query.clear();
@@ -2247,6 +2270,7 @@ impl ArchiveWorkspace {
             || self.transition.is_some()
             || self.reject_during_file_job()
             || self.new_archive.is_some()
+            || self.cleanup_review.is_some()
         {
             return;
         }
@@ -2270,6 +2294,7 @@ impl ArchiveWorkspace {
         self.listing = listing::ListingExportState::default();
         self.filename_review = filename_review::FilenameReview::default();
         self.add_review = None;
+        self.cleanup_review = None;
         self.clear_preview();
         self.query.clear();
         self.folder = None;
@@ -2653,6 +2678,7 @@ impl ArchiveWorkspace {
             && !self.listing.preparing
             && !self.filename_review.open
             && self.add_review.is_none()
+            && self.cleanup_review.is_none()
             && self.new_archive.is_none()
             && !self.filename_review.preparing
             && !self.filename_review.check_placement

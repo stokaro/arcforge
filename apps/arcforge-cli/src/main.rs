@@ -1,4 +1,5 @@
 mod create;
+mod portable_cleanup;
 
 use std::collections::BTreeSet;
 use std::ffi::{OsStr, OsString};
@@ -41,6 +42,9 @@ Usage: arcforge-cli <command> [arguments]
   convert-filenames ZIP --dry-run [--entry ID]      Review the complete conversion plan
   create [PATH...] (--output ZIP | --separate-into DIR) [--compression stored|deflate]
                              Create one ZIP or a ZIP for each selected input
+  portable-cleanup ZIP --dry-run
+  portable-cleanup ZIP (--output ZIP | --in-place) --expect-plan ID
+                             Remove only the reviewed portable metadata artifacts
   extract ZIP --output DIR   Extract all entries into a new directory
   extract ZIP --into DIR [--if-exists ACTION] [--folders ACTION] [--choice PATH=ACTION]...
                              Extract into an existing directory
@@ -241,6 +245,9 @@ fn run(args: &[OsString], stdout: &mut dyn Write) -> Output {
     };
     if command == Command::Archive(ArchiveOperation::Create) {
         return create::run(&args[1..]);
+    }
+    if command == Command::Archive(ArchiveOperation::PortableCleanup) {
+        return portable_cleanup::run(&args[1..]);
     }
     if let Command::Archive(operation) = command
         && operation.capability().is_some()

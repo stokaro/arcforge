@@ -14,6 +14,7 @@ mod integrity;
 mod listing;
 mod names;
 mod placement;
+mod portable_cleanup;
 mod preview_model;
 mod provider;
 mod recovery;
@@ -56,6 +57,7 @@ pub use integrity::{
 pub use listing::*;
 pub use names::*;
 pub use placement::{BlockReason, ConflictChoice, ExistingKind, SkipReason};
+pub use portable_cleanup::*;
 pub use preview_model::*;
 pub use provider::DownloadMark;
 pub use recovery::{RECOVERED, RECOVERED_FORMAT, scan_entries};

@@ -207,7 +207,10 @@ pub(super) fn rewrite(
         #[cfg(test)]
         &mut before_publish,
     );
-    if !matches!(result, Err(ArchiveError::SourceChanged)) {
+    // Cleanup decisions approve the inspected payloads. A metadata-only
+    // refresh cannot carry them to a different source version.
+    if !matches!(result, Err(ArchiveError::SourceChanged)) || !edits.files.cleanup_proofs.is_empty()
+    {
         return result;
     }
 
@@ -325,6 +328,11 @@ fn rewrite_from_reader(
     }
     for &id in renamed.keys().chain(utf8.keys()) {
         source.record(id)?;
+    }
+    if files.cleanup_proofs.keys().any(|id| !removed.contains(id)) {
+        return Err(ArchiveError::Unsupported(
+            "a portable cleanup proof requires its staged removal".into(),
+        ));
     }
     if let Some(comment) = archive_comment {
         super::super::editing::check_archive_comment(comment)?;
@@ -959,6 +967,30 @@ fn rewrite_from_reader(
     #[cfg(test)]
     before_publish();
     verify_source(reader, source)?;
+    if !files.cleanup_proofs.is_empty() {
+        let proof_limits = StreamLimits {
+            max_read_bytes: limits.max_read_bytes - reader.bytes_read(),
+            operation_timeout: reader.remaining_time(),
+            ..limits.clone()
+        };
+        let mut original = begin_zip_stream(source, original_policy, &proof_limits, cancel)?;
+        for (&id, expected) in &files.cleanup_proofs {
+            let mut hash = Sha256::new();
+            let verified = original
+                .copy_entry(id, &mut hash, &mut |_| {})
+                .map_err(|error| match error {
+                    ArchiveError::InvalidArchive(_) | ArchiveError::Unsupported(_) => {
+                        ArchiveError::SourceChanged
+                    }
+                    error => error,
+                })?;
+            let actual: [u8; 32] = hash.finalize().into();
+            if !verified.crc32_verified || &actual != expected {
+                return Err(ArchiveError::SourceChanged);
+            }
+        }
+        reader.account_archive_reads(original.finish()?.bytes_read)?;
+    }
     // Verify the name still references the validated inode. All writes and
     // publication are relative to the initially opened destination handles.
     staging.verify_file(&identity, &saved.source.stamp)?;

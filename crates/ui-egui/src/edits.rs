@@ -43,6 +43,8 @@ pub(super) enum EditAction {
     },
     /// Apply the reviewed disk-input plan as one undo step.
     AddInputs(InputPlan),
+    /// Stage only the verified metadata artifacts approved in the review.
+    PortableCleanup(String),
     /// Stage a replacement archive comment; an empty string removes it.
     Comment(String),
     Undo,
@@ -91,6 +93,7 @@ struct FilesChange {
     copied: MapChange<Arc<str>, EntryId>,
     added: MapChange<Arc<str>, StagedInput>,
     replaced: MapChange<EntryId, StagedInput>,
+    cleanup_proofs: MapChange<EntryId, [u8; 32]>,
 }
 
 struct MapChange<K, V> {
@@ -297,14 +300,20 @@ impl EditHistory {
             copied: MapChange::between(&self.files.copied, &after.copied),
             added: MapChange::between(&self.files.added, &after.added),
             replaced: MapChange::between(&self.files.replaced, &after.replaced),
+            cleanup_proofs: MapChange::between(&self.files.cleanup_proofs, &after.cleanup_proofs),
         };
-        if change.copied.is_empty() && change.added.is_empty() && change.replaced.is_empty() {
+        if change.copied.is_empty()
+            && change.added.is_empty()
+            && change.replaced.is_empty()
+            && change.cleanup_proofs.is_empty()
+        {
             return None;
         }
         fn path_bytes<V>(paths: &[(Arc<str>, V)]) -> usize {
             paths.iter().map(|(path, _)| path.len()).sum()
         }
         let bytes = change.copied.len() * size_of::<(Arc<str>, EntryId)>()
+            + change.cleanup_proofs.len() * size_of::<(EntryId, [u8; 32])>()
             + (change.added.len() + change.replaced.len()) * size_of::<(Arc<str>, StagedInput)>()
             + path_bytes(&change.copied.removed)
             + path_bytes(&change.copied.added)
@@ -574,6 +583,9 @@ impl EditHistory {
             change.copied.apply(&mut self.files.copied, forward);
             change.added.apply(&mut self.files.added, forward);
             change.replaced.apply(&mut self.files.replaced, forward);
+            change
+                .cleanup_proofs
+                .apply(&mut self.files.cleanup_proofs, forward);
         }
         match &batch.change {
             ChangeBatch::Convert(changes) => {
@@ -922,6 +934,10 @@ impl ArchiveWorkspace {
         if self.transition.is_some()
             || self.add_confirmation_open()
             || self
+                .cleanup_review
+                .as_ref()
+                .is_some_and(super::portable_cleanup::CleanupReview::alert_open)
+            || self
                 .new_archive
                 .as_ref()
                 .is_some_and(super::new_archive::NewArchive::alert_open)
@@ -929,6 +945,7 @@ impl ArchiveWorkspace {
             return true;
         }
         self.cancel_add_review();
+        self.cancel_cleanup_review();
         if self.file_job_active() {
             self.cancel();
             self.extraction.open |= self.extraction_active();
