@@ -43,6 +43,7 @@ pub(crate) fn run(options: Options) -> ExitCode {
         super::platform::native_options(None),
         Box::new(move |context| {
             let mut workspace = ArchiveWorkspace::new(Some(options.archive));
+            super::platform::install_file_icons(&mut workspace, &context.egui_ctx);
             workspace.show_appearance(Appearance::Light, &context.egui_ctx);
             Ok(Box::new(super::DesktopApp {
                 workspace,

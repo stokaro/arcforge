@@ -29,6 +29,9 @@ use raw_window_handle::{HasWindowHandle, RawWindowHandle};
 use crate::{AlertSheetInfo, FilePanelInfo};
 use crate::{Appearance, AttachError, Command, HelpItem, InputReview, MenuItem, MoveItem, State};
 
+mod file_icons;
+pub use file_icons::file_type_icon;
+
 /// Whether the macOS accessibility setting requests less on-screen motion.
 pub fn reduce_motion() -> bool {
     objc2_app_kit::NSWorkspace::sharedWorkspace().accessibilityDisplayShouldReduceMotion()

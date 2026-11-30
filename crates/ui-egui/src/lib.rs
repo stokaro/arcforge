@@ -8,6 +8,7 @@ mod comment;
 mod edits;
 mod extract_into;
 mod extraction_metadata;
+mod file_icons;
 mod filename_review;
 mod filesystem;
 pub mod gtk_alert;
@@ -428,6 +429,7 @@ pub struct ArchiveWorkspace {
     selected_place: Option<PathBuf>,
     favorites_rows: Vec<FavoritesRow>,
     favorites_content_width: f32,
+    file_icons: Option<file_icons::FileIcons>,
     show_sidebar: bool,
     /// Favorites and Inspector visibility as last saved.
     saved_panes: (bool, bool),
@@ -602,6 +604,7 @@ impl ArchiveWorkspace {
             selected_place: None,
             favorites_rows: Vec::new(),
             favorites_content_width: 0.0,
+            file_icons: None,
             show_sidebar: true,
             saved_panes: (true, true),
             settings_unreadable: false,
@@ -926,6 +929,16 @@ impl ArchiveWorkspace {
     /// Windows task dialog, instead of rfd's.
     pub fn set_native_alerts(&mut self, presenter: lifecycle::NativeAlertPresenter) {
         self.native_alerts = Some(presenter);
+    }
+
+    /// Resolve file artwork from a suffix, or folder artwork for `None`.
+    /// The worker expects a square bitmap in premultiplied RGBA order.
+    pub fn set_file_type_icon_resolver(
+        &mut self,
+        context: &egui::Context,
+        resolve: impl Fn(Option<&str>, u16) -> Option<Vec<u8>> + Send + 'static,
+    ) {
+        self.file_icons = file_icons::FileIcons::start(context, resolve);
     }
 
     /// Install the platform's scrolling input review. Other hosts use
@@ -1479,6 +1492,9 @@ impl ArchiveWorkspace {
         self.poll_settings();
         self.save_pane_changes(ui.ctx());
         self.poll_open_with(ui.ctx());
+        if let Some(icons) = &mut self.file_icons {
+            icons.poll(ui.ctx());
+        }
         self.poll_help();
         self.poll_relocation(ui.ctx());
         // The click that ended the inline editor selects its row once the
@@ -4285,6 +4301,10 @@ impl ArchiveWorkspace {
                                     } else {
                                         ui.visuals().text_color()
                                     };
+                                let icon_rect = egui::Rect::from_min_size(
+                                    egui::pos2(icon_left, rect.center().y - icon_size / 2.0),
+                                    egui::vec2(icon_size, icon_size),
+                                );
                                 match row.kind {
                                     FavoritesRowKind::Directory { expanded, count } => {
                                         paint_disclosure(
@@ -4299,15 +4319,11 @@ impl ArchiveWorkspace {
                                             expanded,
                                             color,
                                         );
-                                        paint_folder_icon(
-                                            ui.painter(),
-                                            egui::Rect::from_min_size(
-                                                egui::pos2(
-                                                    icon_left,
-                                                    rect.center().y - icon_size / 2.0,
-                                                ),
-                                                egui::vec2(icon_size, icon_size),
-                                            ),
+                                        paint_file_type_icon(
+                                            &mut self.file_icons,
+                                            ui,
+                                            icon_rect,
+                                            None,
                                         );
                                         let badge_size = egui::vec2(
                                             METRICS.small * 2.6,
@@ -4339,17 +4355,15 @@ impl ArchiveWorkspace {
                                             label_right = badge.left() - 3.0;
                                         }
                                     }
-                                    FavoritesRowKind::Archive => paint_archive_icon(
-                                        ui.painter(),
-                                        egui::Rect::from_min_size(
-                                            egui::pos2(
-                                                icon_left,
-                                                rect.center().y - icon_size / 2.0,
-                                            ),
-                                            egui::vec2(icon_size, icon_size),
-                                        ),
-                                        false,
-                                    ),
+                                    FavoritesRowKind::Archive => {
+                                        let name = row.path.file_name().map(OsStr::to_string_lossy);
+                                        paint_file_type_icon(
+                                            &mut self.file_icons,
+                                            ui,
+                                            icon_rect,
+                                            Some(name.as_deref().unwrap_or(&row.label)),
+                                        );
+                                    }
                                     FavoritesRowKind::Notice => {}
                                 }
                                 let label_left = if matches!(row.kind, FavoritesRowKind::Notice) {
@@ -4622,13 +4636,10 @@ impl ArchiveWorkspace {
                                     egui::pos2(disclosure_rect.right() + 2.0, rect.center().y - METRICS.list_icon / 2.0),
                                     egui::vec2(METRICS.list_icon, METRICS.list_icon),
                                 );
-                                let directory = row.folder.is_some() || row.entry.is_some_and(|entry| document.row_entry(entry).is_directory);
-                                if directory {
-                                    paint_folder_icon(ui.painter(), icon_rect);
-                                } else {
-                                    let image_file = row.entry.is_some_and(|entry| is_image_name(&document.row_entry(entry).name.display));
-                                    paint_archive_icon(ui.painter(), icon_rect, image_file);
-                                }
+                                let entry = row.entry.map(|entry| document.row_entry(entry));
+                                let icon_name = entry.filter(|entry| row.folder.is_none() && !entry.is_directory)
+                                    .map(|entry| entry.name.display.as_str());
+                                paint_file_type_icon(&mut self.file_icons, ui, icon_rect, icon_name);
                                 if let Some(mark) = &mark {
                                     // On a selected row the list's own background rings the
                                     // marker, so it stands apart from the selection.
@@ -4642,7 +4653,6 @@ impl ArchiveWorkspace {
                                     #[cfg(feature = "native-capture")]
                                     self.capture_names.push((row_full_path(&document, row), _text));
                                 }
-                                let entry = row.entry.map(|entry| document.row_entry(entry));
                                 let totals = row.folder.map(|folder| document.folder_totals[folder]);
                                 let replacement = row.entry.and_then(|index| {
                                     let id = document.snapshot.entries.get(index)?.id;
@@ -6343,6 +6353,25 @@ fn paint_icon(painter: &egui::Painter, rect: egui::Rect, icon: LineIcon, color: 
 /// Icon geometry is drawn on a 22-point grid and scaled to the icon's size.
 fn icon_scale(rect: egui::Rect) -> f32 {
     rect.width() / 22.0
+}
+
+fn paint_file_type_icon(
+    icons: &mut Option<file_icons::FileIcons>,
+    ui: &egui::Ui,
+    rect: egui::Rect,
+    name: Option<&str>,
+) {
+    if icons
+        .as_mut()
+        .is_some_and(|icons| icons.paint(ui, rect, name))
+    {
+        return;
+    }
+    if let Some(name) = name {
+        paint_archive_icon(ui.painter(), rect, is_image_name(name));
+    } else {
+        paint_folder_icon(ui.painter(), rect);
+    }
 }
 
 fn paint_folder_icon(painter: &egui::Painter, rect: egui::Rect) {

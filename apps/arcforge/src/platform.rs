@@ -2,6 +2,16 @@
 
 use arcforge_ui_egui::ArchiveWorkspace;
 
+pub(crate) fn install_file_icons(
+    workspace: &mut ArchiveWorkspace,
+    context: &eframe::egui::Context,
+) {
+    #[cfg(target_os = "macos")]
+    workspace.set_file_type_icon_resolver(context, arcforge_platform_macos::file_type_icon);
+    #[cfg(not(target_os = "macos"))]
+    let _ = (workspace, context);
+}
+
 /// Ask document questions with ArcForge's own platform dialog: the Windows
 /// task dialog, or on Linux the libadwaita dialog of ArcForge's GTK helper
 /// (zenity when the helper is missing). macOS keeps rfd's AppKit sheet. Open With lists the platform's applications.

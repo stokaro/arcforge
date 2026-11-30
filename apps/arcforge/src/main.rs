@@ -118,6 +118,7 @@ fn main() -> ExitCode {
                 workspace.load_settings(settings, &creation.egui_ctx);
             }
             platform::install_alerts(&mut workspace);
+            platform::install_file_icons(&mut workspace, &creation.egui_ctx);
             Ok(Box::new(DesktopApp {
                 workspace,
                 window_size: window_size::WindowSizeKeeper::new(restored),

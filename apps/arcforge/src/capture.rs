@@ -81,6 +81,7 @@ pub(crate) fn run(options: Options) -> ExitCode {
             )?;
             let mut workspace = arcforge_ui_egui::ArchiveWorkspace::new(Some(options.archive));
             crate::platform::install_alerts(&mut workspace);
+            crate::platform::install_file_icons(&mut workspace, &context.egui_ctx);
             workspace.capture_filename_preferences(preferences);
             // Light whatever the runner's system uses; the dark scenes
             // switch as View > Appearance does, without saving.
