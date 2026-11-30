@@ -16,11 +16,11 @@ use arcforge_core::archive::{
     IntegrityMode, ListedChecksum, ListingFormat, ListingLimits, ListingRequest, ListingScope,
     MAX_ARCHIVE_COMMENT_BYTES, MAX_LIST_BYTES, MetadataAction, MetadataPolicy, MetadataScope,
     NameCandidateId, NameState, NewFolders, OutputAction, Placement, PlanSummary, Publication,
-    RenameTarget, SaveTarget, StagedFiles, StreamLimits, UpdateMode, archive_properties,
-    diagnose_open, entry_properties, escape_display, export_listing, extract_archive_with,
-    open_archive, parse_checksum_list, plan_copy, plan_inputs, plan_move, plan_new_folder,
-    plan_rename, preview_entry, preview_extraction, save_archive, scan_entries,
-    supports_zip_removal,
+    RenameTarget, RewriteAttributeAction, RewriteDownloadMark, SaveTarget, StagedFiles,
+    StreamLimits, UpdateMode, archive_properties, diagnose_open, entry_properties, escape_display,
+    export_listing, extract_archive_with, open_archive, parse_checksum_list, plan_copy,
+    plan_inputs, plan_move, plan_new_folder, plan_rename, preview_archive_rewrite, preview_entry,
+    preview_extraction, save_archive, scan_entries, supports_zip_removal,
 };
 use arcforge_core::{
     ArchiveOperation, Availability, Command, CommandError, CommandResult, diagnostics, execute,
@@ -54,6 +54,8 @@ Usage: arcforge-cli <command> [arguments]
   move ZIP (--entry ID | --folder PATH)... --to FOLDER (--output ZIP | --in-place)
   copy ZIP (--entry ID | --folder PATH)... --to FOLDER (--output ZIP | --in-place)
                              Copy files and folders inside the archive
+  rename, move or copy --dry-run
+                             Review affected ZIP fields for the selected save destination
   new-folder ZIP --name NAME [--parent FOLDER] (--output ZIP | --in-place)
   comment ZIP (--text TEXT | --text-file FILE | --clear) (--output ZIP | --in-place)
   update ZIP PATH... [--to FOLDER] [--mode MODE] (--output ZIP | --in-place | --dry-run)
@@ -728,7 +730,11 @@ fn archive_options(
     if overwrite && output.is_none() {
         return Err("--overwrite requires --output".into());
     }
-    if in_place && dry_run {
+    let rewrite_dry_run = matches!(
+        operation,
+        ArchiveOperation::Rename | ArchiveOperation::Move | ArchiveOperation::Copy
+    );
+    if in_place && dry_run && !rewrite_dry_run {
         return Err("--dry-run creates no output and cannot be combined with --in-place".into());
     }
     let publication = if in_place {
@@ -908,6 +914,7 @@ fn archive_options(
         return Err("--filename-profile cannot be combined with filename policy flags".into());
     }
     if dry_run
+        && !rewrite_dry_run
         && !matches!(
             operation,
             ArchiveOperation::ConvertFilenames
@@ -915,7 +922,10 @@ fn archive_options(
                 | ArchiveOperation::Update
         )
     {
-        return Err("--dry-run is a convert-filenames, extract and update option".into());
+        return Err(
+            "--dry-run is a convert-filenames, copy, extract, move, rename and update option"
+                .into(),
+        );
     }
     if (seen.contains("--comment-encoding") || comment_choice.recovery)
         && operation != ArchiveOperation::ConvertFilenames
@@ -1161,6 +1171,90 @@ fn plan_text(plan: &InputPlan, summary: &PlanSummary, problems_only: bool) -> St
         text.push('\n');
     }
     text
+}
+
+fn rewrite_metadata_output(
+    snapshot: &ArchiveSnapshot,
+    edits: ArchiveEdits<'_>,
+    options: &ArchiveOptions,
+    cancel: &CancellationToken,
+) -> Output {
+    use std::fmt::Write as _;
+
+    let preview = match preview_archive_rewrite(
+        snapshot,
+        edits,
+        options.save_target(),
+        &options.stream_limits,
+        cancel,
+    ) {
+        Ok(preview) => preview,
+        Err(error) => {
+            return filename_commands::save_operation_error(snapshot, error, options.json);
+        }
+    };
+    if options.json {
+        return json_output(
+            &serde_json::json!({"kind": "rewrite_metadata_preview", "data": preview}),
+        );
+    }
+    let mut text = format!(
+        "ZIP metadata review\n{}\n",
+        escape_display(&preview.destination)
+    );
+    for entry in &preview.entries {
+        let action = if entry.copy { "Copy" } else { "Edit" };
+        let _ = writeln!(
+            text,
+            "{action} · entry {} · {}",
+            entry.entry_id,
+            escape_display(&entry.output_path)
+        );
+        for (header, fields) in [("Local", &entry.local), ("Central", &entry.central)] {
+            if let Some(utf8) = fields.utf8 {
+                let _ = writeln!(text, "  {header} UTF-8 flag · {utf8}");
+            }
+            for id in &fields.removed_extra_fields {
+                let _ = writeln!(text, "  {header} extra field 0x{id:04x} will be removed");
+            }
+        }
+    }
+    let file = &preview.file_metadata;
+    if let Some(mode) = &file.mode
+        && mode.original != mode.output
+    {
+        let _ = writeln!(
+            text,
+            "Archive file mode {:04o} becomes {:04o}",
+            mode.original, mode.output
+        );
+    }
+    match &file.attributes {
+        Some(attributes) => {
+            for attr in attributes {
+                let action = match attr.action {
+                    RewriteAttributeAction::LeaveOnSource => "stays on the source",
+                    RewriteAttributeAction::PreserveIfSupported => "carried if supported",
+                    RewriteAttributeAction::SystemManaged => "system managed",
+                };
+                let name = match &attr.raw_name_hex {
+                    Some(bytes) => format!("0x{bytes}"),
+                    None => escape_display(&attr.name),
+                };
+                let _ = writeln!(text, "Archive file attribute {name} · {action}");
+            }
+        }
+        None => text.push_str("Archive file attributes could not be verified.\n"),
+    }
+    let mark = match file.download_mark {
+        RewriteDownloadMark::NotPresent => "absent",
+        RewriteDownloadMark::CarryFromSource => "carry from the source if supported",
+        RewriteDownloadMark::CarryFromReplacedFile => "carry from the replaced file if supported",
+        RewriteDownloadMark::Unverified => "unverified",
+    };
+    let _ = writeln!(text, "Download mark · {mark}");
+    text.push_str("Preview only.\n");
+    Output { code: 0, text }
 }
 
 fn write_metadata_policy(text: &mut String, policy: Option<MetadataPolicy>) {
@@ -1572,29 +1666,36 @@ fn archive_operation(
                 |folder| RenameTarget::Folder(folder),
             );
             let removed = BTreeSet::new();
-            let result = plan_rename(
+            let renamed = match plan_rename(
                 &snapshot,
                 &removed,
                 target,
                 options.name.as_deref().expect("validated basename"),
                 &cancel,
-            )
-            .and_then(|renamed| {
-                save_archive(
-                    &snapshot,
-                    ArchiveEdits {
-                        removed: &removed,
-                        renamed: &renamed,
-                        utf8: &Default::default(),
-                        archive_comment: None,
-                        new_folders: &NewFolders::new(),
-                        files: &arcforge_core::archive::NO_STAGED_FILES,
-                    },
-                    options.save_target(),
-                    &options.stream_limits,
-                    &cancel,
-                )
-            });
+            ) {
+                Ok(renamed) => renamed,
+                Err(error) => {
+                    return filename_commands::save_operation_error(&snapshot, error, options.json);
+                }
+            };
+            let edits = ArchiveEdits {
+                removed: &removed,
+                renamed: &renamed,
+                utf8: &Default::default(),
+                archive_comment: None,
+                new_folders: &NewFolders::new(),
+                files: &arcforge_core::archive::NO_STAGED_FILES,
+            };
+            if options.dry_run {
+                return rewrite_metadata_output(&snapshot, edits, &options, &cancel);
+            }
+            let result = save_archive(
+                &snapshot,
+                edits,
+                options.save_target(),
+                &options.stream_limits,
+                &cancel,
+            );
             match result {
                 Ok(saved) if options.json => {
                     json_output(&serde_json::json!({"kind":"rename","data":saved.report}))
@@ -1641,7 +1742,7 @@ fn archive_operation(
                 new_folders: &NewFolders::new(),
                 files: &arcforge_core::archive::NO_STAGED_FILES,
             };
-            let result = plan_move(
+            let plan = match plan_move(
                 &snapshot,
                 no_edits,
                 &targets,
@@ -1650,19 +1751,26 @@ fn archive_operation(
                     .as_deref()
                     .expect("validated destination"),
                 &cancel,
-            )
-            .and_then(|plan| {
-                save_archive(
-                    &snapshot,
-                    ArchiveEdits {
-                        renamed: &plan.renamed,
-                        ..no_edits
-                    },
-                    options.save_target(),
-                    &options.stream_limits,
-                    &cancel,
-                )
-            });
+            ) {
+                Ok(plan) => plan,
+                Err(error) => {
+                    return filename_commands::save_operation_error(&snapshot, error, options.json);
+                }
+            };
+            let edits = ArchiveEdits {
+                renamed: &plan.renamed,
+                ..no_edits
+            };
+            if options.dry_run {
+                return rewrite_metadata_output(&snapshot, edits, &options, &cancel);
+            }
+            let result = save_archive(
+                &snapshot,
+                edits,
+                options.save_target(),
+                &options.stream_limits,
+                &cancel,
+            );
             match result {
                 Ok(saved) if options.json => {
                     json_output(&serde_json::json!({"kind":"move","data":saved.report}))
@@ -2451,24 +2559,32 @@ fn copy_entries(
         .destination
         .as_deref()
         .expect("validated destination");
-    let result = plan_copy(snapshot, no_edits, &targets, destination, cancel).and_then(|plan| {
-        let files = StagedFiles {
-            copied: plan.copied,
-            ..StagedFiles::new()
-        };
-        let saved = save_archive(
-            snapshot,
-            ArchiveEdits {
-                files: &files,
-                new_folders: &plan.new_folders,
-                ..no_edits
-            },
-            options.save_target(),
-            &options.stream_limits,
-            cancel,
-        )?;
-        Ok((saved, plan.top))
-    });
+    let plan = match plan_copy(snapshot, no_edits, &targets, destination, cancel) {
+        Ok(plan) => plan,
+        Err(error) => {
+            return filename_commands::save_operation_error(snapshot, error, options.json);
+        }
+    };
+    let files = StagedFiles {
+        copied: plan.copied,
+        ..StagedFiles::new()
+    };
+    let edits = ArchiveEdits {
+        files: &files,
+        new_folders: &plan.new_folders,
+        ..no_edits
+    };
+    if options.dry_run {
+        return rewrite_metadata_output(snapshot, edits, options, cancel);
+    }
+    let result = save_archive(
+        snapshot,
+        edits,
+        options.save_target(),
+        &options.stream_limits,
+        cancel,
+    )
+    .map(|saved| (saved, plan.top));
     match result {
         Ok((saved, top)) if options.json => json_output(&serde_json::json!({
             "kind": "copy",

@@ -18,11 +18,12 @@ use windows_sys::Win32::Foundation::{
     STATUS_REPARSE_POINT_ENCOUNTERED, UNICODE_STRING,
 };
 use windows_sys::Win32::Storage::FileSystem::{
-    DELETE, FILE_ATTRIBUTE_NORMAL, FILE_ATTRIBUTE_REPARSE_POINT, FILE_DISPOSITION_INFO,
-    FILE_FLAG_BACKUP_SEMANTICS, FILE_FLAG_OPEN_REPARSE_POINT, FILE_GENERIC_WRITE, FILE_ID_INFO,
-    FILE_LIST_DIRECTORY, FILE_READ_ATTRIBUTES, FILE_SHARE_READ, FILE_SHARE_WRITE, FILE_TRAVERSE,
-    FILE_WRITE_ATTRIBUTES, FileDispositionInfo, FileIdInfo, GetFileInformationByHandleEx,
-    SYNCHRONIZE, SetFileInformationByHandle,
+    DELETE, FILE_ATTRIBUTE_NORMAL, FILE_ATTRIBUTE_REPARSE_POINT, FILE_BASIC_INFO,
+    FILE_DISPOSITION_INFO, FILE_FLAG_BACKUP_SEMANTICS, FILE_FLAG_OPEN_REPARSE_POINT,
+    FILE_GENERIC_WRITE, FILE_ID_INFO, FILE_LIST_DIRECTORY, FILE_READ_ATTRIBUTES, FILE_SHARE_DELETE,
+    FILE_SHARE_READ, FILE_SHARE_WRITE, FILE_TRAVERSE, FILE_WRITE_ATTRIBUTES, FileBasicInfo,
+    FileDispositionInfo, FileIdInfo, GetFileInformationByHandleEx, SYNCHRONIZE,
+    SetFileInformationByHandle,
 };
 use windows_sys::Win32::System::IO::IO_STATUS_BLOCK;
 
@@ -33,6 +34,9 @@ pub const REPLACEMENT_ACCESS: u32 = FILE_GENERIC_WRITE | FILE_READ_ATTRIBUTES | 
 /// Keep other handles from writing or renaming the file during verification.
 pub const REPLACEMENT_SHARING: u32 = FILE_SHARE_READ;
 
+/// Hold a verified stage against writes while allowing its publication.
+pub const REVIEWED_STAGE_SHARING: u32 = FILE_SHARE_READ | FILE_SHARE_DELETE;
+
 /// Identity of a live filesystem object, including the full ID on ReFS.
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub struct FileIdentity {
@@ -42,6 +46,25 @@ pub struct FileIdentity {
 
 /// Access required to inspect an existing input without reading its contents.
 pub const INPUT_METADATA_ACCESS: u32 = FILE_READ_ATTRIBUTES;
+
+/// Observe the filesystem change time in addition to the read-sharing guard.
+pub fn file_change_time(file: &fs::File) -> io::Result<i64> {
+    let mut info = FILE_BASIC_INFO::default();
+    // SAFETY: The open handle is borrowed and the buffer has exactly the
+    // size and alignment required for FileBasicInfo.
+    let ok = unsafe {
+        GetFileInformationByHandleEx(
+            file.as_raw_handle(),
+            FileBasicInfo,
+            (&raw mut info).cast(),
+            size_of::<FILE_BASIC_INFO>() as u32,
+        )
+    };
+    if ok == 0 {
+        return Err(io::Error::last_os_error());
+    }
+    Ok(info.ChangeTime)
+}
 
 /// Open a disk input for attributes only, without following a final reparse
 /// point. The caller can use the same API for a file or a directory.

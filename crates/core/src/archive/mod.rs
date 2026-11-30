@@ -21,6 +21,7 @@ mod provider;
 mod recovery;
 mod registry;
 mod relocation;
+mod rewrite_metadata;
 mod utf8;
 mod zip_metadata;
 
@@ -69,6 +70,7 @@ pub use registry::{
     save_archive_copy as save_zip_edits, save_without_entries as save_zip_without_entries,
 };
 pub use relocation::{MovedFile, move_file};
+pub use rewrite_metadata::*;
 pub use utf8::*;
 pub use zip_metadata::{
     ZipInputMetadata, ZipInputPermissions, ZipInputTime, ZipReplacementMetadata,

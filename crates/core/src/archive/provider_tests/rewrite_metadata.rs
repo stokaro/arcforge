@@ -1,0 +1,229 @@
+use std::cell::Cell;
+
+use super::*;
+
+#[test]
+fn rewrite_review_matches_serialized_rename_and_copy_and_can_cancel_publication() {
+    let mut entry = EntryFixture::stored(b"old.txt", b"payload");
+    let name_field = unicode_path(&entry.name, "old.txt");
+    entry.extra = [name_field, vec![0x55, 0x54, 5, 0, 1, 1, 0, 0, 0]].concat();
+    let fixture = zip_fixture(&[entry], b"archive comment");
+    let file = TempArchive::new(&fixture.bytes);
+    let snapshot = file.open();
+    let cancel = CancellationToken::new();
+    let removed = BTreeSet::new();
+    let renamed = plan_rename(
+        &snapshot,
+        &removed,
+        RenameTarget::Entry(0),
+        "new.txt",
+        &cancel,
+    )
+    .unwrap();
+    let mut files = StagedFiles::new();
+    files.copied.insert("copy.txt".into(), 0);
+    let edits = ArchiveEdits {
+        removed: &removed,
+        renamed: &renamed,
+        utf8: &Utf8Conversions::new(),
+        archive_comment: Some(""),
+        new_folders: &NewFolders::new(),
+        files: &files,
+    };
+    let output = file.directory.join("output.zip");
+    let target = SaveTarget::NewFile(&output);
+    let limits = StreamLimits::default();
+    let plan = preview_archive_rewrite(&snapshot, edits, target, &limits, &cancel).unwrap();
+    assert_eq!(plan.archive_comment.as_ref().unwrap().output_bytes, 0);
+    assert!(!plan.file_metadata.stage_verified);
+    assert_eq!(fs::read_dir(&file.directory).unwrap().count(), 1);
+    assert_eq!(plan.entries.len(), 2);
+    for (row, path, copy) in [
+        (&plan.entries[0], "new.txt", false),
+        (&plan.entries[1], "copy.txt", true),
+    ] {
+        assert_eq!(row.output_path, path);
+        assert_eq!(row.copy, copy);
+        assert_eq!(row.local.removed_extra_fields, [0x7075]);
+        assert_eq!(row.central.removed_extra_fields, [0x7075]);
+        assert_eq!(row.local.utf8, Some(true));
+        assert_eq!(row.central.utf8, Some(true));
+    }
+
+    let calls = Cell::new(0);
+    let declined = save_archive_reviewed(&snapshot, edits, target, &limits, &cancel, &|review| {
+        calls.set(calls.get() + 1);
+        assert!(review.file_metadata.stage_verified);
+        assert_eq!(review.entries, plan.entries);
+        assert_eq!(review.archive_comment, plan.archive_comment);
+        assert_eq!(fs::read(&file.path).unwrap(), fixture.bytes);
+        assert!(!output.exists());
+        Err(ArchiveError::Cancelled)
+    });
+    assert!(matches!(declined, Err(ArchiveError::Cancelled)));
+    assert_eq!(calls.get(), 1);
+    assert_eq!(fs::read_dir(&file.directory).unwrap().count(), 1);
+
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::PermissionsExt;
+
+        let changed = save_archive_reviewed(&snapshot, edits, target, &limits, &cancel, &|_| {
+            let staged = fs::read_dir(&file.directory)
+                .unwrap()
+                .map(|entry| entry.unwrap().path())
+                .find(|path| path.is_dir())
+                .unwrap()
+                .join("archive.zip");
+            fs::set_permissions(staged, fs::Permissions::from_mode(0o644)).unwrap();
+            Ok(())
+        });
+        assert!(matches!(changed, Err(ArchiveError::DestinationChanged)));
+        assert_eq!(fs::read_dir(&file.directory).unwrap().count(), 1);
+    }
+
+    let saved = save_archive_reviewed(&snapshot, edits, target, &limits, &cancel, &|review| {
+        assert_eq!(review.entries, plan.entries);
+        Ok(())
+    })
+    .unwrap();
+    assert_eq!(saved.snapshot.comment_hex, "");
+    for item in &saved.snapshot.entries {
+        assert_eq!(item.raw_extra_hex, "555405000101000000");
+        assert_eq!(item.raw_local_extra_hex, item.raw_extra_hex);
+        assert_eq!(preview(&saved.snapshot, item.id).bytes, b"payload");
+    }
+    assert_eq!(fs::read(&file.path).unwrap(), fixture.bytes);
+}
+
+#[cfg(unix)]
+#[test]
+fn reviewed_rewrite_rejects_target_metadata_changed_during_confirmation() {
+    use std::os::unix::fs::PermissionsExt;
+
+    let fixture = zip_fixture(&[EntryFixture::stored(b"old.txt", b"payload")], b"");
+    let file = TempArchive::new(&fixture.bytes);
+    let other = file.directory.join("existing.zip");
+    fs::write(&other, b"keep original target").unwrap();
+    fs::set_permissions(&other, fs::Permissions::from_mode(0o4644)).unwrap();
+    let original_mode = fs::metadata(&other).unwrap().permissions().mode() & 0o7777;
+    let snapshot = file.open();
+    let cancel = CancellationToken::new();
+    let removed = BTreeSet::new();
+    let renamed = plan_rename(
+        &snapshot,
+        &removed,
+        RenameTarget::Entry(0),
+        "new.txt",
+        &cancel,
+    )
+    .unwrap();
+    let edits = ArchiveEdits {
+        removed: &removed,
+        renamed: &renamed,
+        utf8: &Utf8Conversions::new(),
+        archive_comment: None,
+        new_folders: &NewFolders::new(),
+        files: &NO_STAGED_FILES,
+    };
+    let changed = save_archive_reviewed(
+        &snapshot,
+        edits,
+        SaveTarget::ReplaceExisting(&other),
+        &StreamLimits::default(),
+        &cancel,
+        &|review| {
+            assert_eq!(
+                review.file_metadata.mode.as_ref().unwrap().original,
+                original_mode
+            );
+            assert_eq!(review.file_metadata.mode.as_ref().unwrap().output, 0o644);
+            fs::set_permissions(&other, fs::Permissions::from_mode(0o600)).unwrap();
+            Ok(())
+        },
+    );
+    assert!(matches!(changed, Err(ArchiveError::DestinationChanged)));
+    assert_eq!(fs::read(&other).unwrap(), b"keep original target");
+    assert_eq!(fs::read(&file.path).unwrap(), fixture.bytes);
+    assert_eq!(fs::read_dir(&file.directory).unwrap().count(), 2);
+}
+
+#[cfg(windows)]
+#[test]
+fn reviewed_windows_rewrite_verifies_the_download_mark_before_publication() {
+    fn mark(path: &Path) -> PathBuf {
+        let mut native = path.as_os_str().to_owned();
+        native.push(":Zone.Identifier");
+        PathBuf::from(native)
+    }
+
+    let fixture = zip_fixture(&[EntryFixture::stored(b"old.txt", b"payload")], b"");
+    let file = TempArchive::new(&fixture.bytes);
+    let source_mark = mark(&file.path);
+    let contents = b"[ZoneTransfer]\r\nZoneId=3\r\n";
+    fs::write(&source_mark, contents).unwrap();
+    let snapshot = file.open();
+    let cancel = CancellationToken::new();
+    let removed = BTreeSet::new();
+    let renamed = plan_rename(
+        &snapshot,
+        &removed,
+        RenameTarget::Entry(0),
+        "new.txt",
+        &cancel,
+    )
+    .unwrap();
+    let edits = ArchiveEdits {
+        removed: &removed,
+        renamed: &renamed,
+        utf8: &Utf8Conversions::new(),
+        archive_comment: None,
+        new_folders: &NewFolders::new(),
+        files: &NO_STAGED_FILES,
+    };
+    let destination = file.directory.join("destination.zip");
+    fs::write(&destination, b"old destination").unwrap();
+    let target = SaveTarget::ReplaceExisting(&destination);
+    let limits = StreamLimits::default();
+    let preview = preview_archive_rewrite(&snapshot, edits, target, &limits, &cancel).unwrap();
+    assert_eq!(
+        preview.file_metadata.download_mark,
+        RewriteDownloadMark::CarryFromSource
+    );
+    assert!(preview.file_metadata.attributes.is_none());
+    save_archive_reviewed(&snapshot, edits, target, &limits, &cancel, &|review| {
+        assert!(review.file_metadata.stage_verified);
+        assert!(review.file_metadata.stage_warnings.is_empty());
+        assert_eq!(fs::read(&destination).unwrap(), b"old destination");
+        let staged = fs::read_dir(&file.directory)
+            .unwrap()
+            .map(|entry| entry.unwrap().path())
+            .find(|path| path.is_dir())
+            .unwrap()
+            .join("archive.zip");
+        let denied = File::options().write(true).open(staged).unwrap_err();
+        assert_eq!(denied.raw_os_error(), Some(32));
+        Ok(())
+    })
+    .unwrap();
+    assert_eq!(fs::read(mark(&destination)).unwrap(), contents);
+    assert_eq!(fs::read(&file.path).unwrap(), fixture.bytes);
+
+    let oversized = vec![b' '; 64 * 1024 + 1];
+    fs::write(&source_mark, oversized).unwrap();
+    let snapshot = file.open();
+    let copy = file.directory.join("unsafe-copy.zip");
+    let target = SaveTarget::NewFile(&copy);
+    let preview = preview_archive_rewrite(&snapshot, edits, target, &limits, &cancel).unwrap();
+    assert_eq!(
+        preview.file_metadata.download_mark,
+        RewriteDownloadMark::Unverified
+    );
+    let error = save_archive_reviewed(&snapshot, edits, target, &limits, &cancel, &|_| {
+        panic!("a download mark that exceeds the budget cannot be reviewed as copied");
+    })
+    .unwrap_err();
+    assert!(matches!(error, ArchiveError::Io(detail) if detail.contains("download mark exceeds")));
+    assert!(!copy.exists());
+    assert_eq!(fs::read_dir(&file.directory).unwrap().count(), 2);
+}

@@ -607,7 +607,7 @@ impl ArchiveSession for SourceState {
         rewrite::check_conversion_output(self, edits, deadline, cancel)
     }
 
-    fn save_copy(
+    fn preview_rewrite(
         &self,
         policy: &FilenamePolicy,
         edits: ArchiveEdits<'_>,
@@ -615,6 +615,27 @@ impl ArchiveSession for SourceState {
         publication: Publication,
         limits: &StreamLimits,
         cancel: &CancellationToken,
+    ) -> Result<super::RewriteMetadataPreview, ArchiveError> {
+        rewrite::preview_rewrite(
+            self,
+            policy,
+            edits,
+            destination,
+            publication,
+            limits,
+            cancel,
+        )
+    }
+
+    fn save_copy_reviewed(
+        &self,
+        policy: &FilenamePolicy,
+        edits: ArchiveEdits<'_>,
+        destination: &Path,
+        publication: Publication,
+        limits: &StreamLimits,
+        cancel: &CancellationToken,
+        review: Option<&super::ReviewRewrite<'_>>,
     ) -> Result<WrittenArchive, ArchiveError> {
         rewrite::rewrite(
             self,
@@ -624,6 +645,7 @@ impl ArchiveSession for SourceState {
             publication,
             limits,
             cancel,
+            review,
             #[cfg(test)]
             || {},
         )

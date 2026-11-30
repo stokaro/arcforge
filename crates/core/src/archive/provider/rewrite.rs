@@ -20,7 +20,9 @@ use super::super::zip_metadata::{EntryTime, ZipReplacementMetadata, ZipReplaceme
 use super::super::{
     ArchiveEdits, ArchiveError, ArchiveLimits, CancellationToken, EditReport, EntryId,
     FilenameChoice, FilenameEncoding, FilenamePolicy, NameCandidateId, NameState, NewFolders,
-    ProviderSource, Publication, StagedInput, StreamLimits, WrittenArchive,
+    ProviderSource, Publication, ReviewRewrite, RewriteCommentChange, RewriteEntryMetadata,
+    RewriteHeaderMetadata, RewriteMetadataPreview, RewriteReplacementMetadata, StagedInput,
+    StreamLimits, WrittenArchive,
 };
 #[cfg(test)]
 use super::super::{NO_STAGED_FILES, Renames, Utf8Conversions};
@@ -34,6 +36,8 @@ use super::{
     ProviderRecord, SourceStamp, SourceState, ZipProvider, check_source_identity, entry_edit_error,
     hex, open_source_reader, read_zip, validate_descriptor, validate_local, verify_source,
 };
+
+mod metadata;
 
 const STAGED_FILE: &str = "archive.zip";
 
@@ -89,6 +93,7 @@ pub(in crate::archive) fn rewrite_edits_for_test(
             edits,
             destination,
             publication: Publication::NewFile,
+            review: None,
         },
         limits,
         cancel,
@@ -130,6 +135,7 @@ pub(in crate::archive) fn rewrite_publication_for_test(
             },
             destination,
             publication,
+            review: None,
         },
         limits,
         cancel,
@@ -170,6 +176,7 @@ pub(in crate::archive) fn rewrite_revalidated_for_test(
         Publication::NewFile,
         limits,
         &cancel,
+        None,
         before_publish,
     )
 }
@@ -180,6 +187,7 @@ struct SaveRequest<'a> {
     edits: ArchiveEdits<'a>,
     destination: &'a Path,
     publication: Publication,
+    review: Option<&'a ReviewRewrite<'a>>,
 }
 
 #[allow(clippy::too_many_arguments)] // Test builds add a hook for the commit boundary.
@@ -191,6 +199,7 @@ pub(super) fn rewrite(
     publication: Publication,
     limits: &StreamLimits,
     cancel: &CancellationToken,
+    review: Option<&ReviewRewrite<'_>>,
     #[cfg(test)] mut before_publish: impl FnMut(),
 ) -> Result<WrittenArchive, ArchiveError> {
     let started = Instant::now();
@@ -199,6 +208,7 @@ pub(super) fn rewrite(
         edits,
         destination,
         publication,
+        review,
     };
     let (result, used) = rewrite_attempt(
         source,
@@ -210,7 +220,9 @@ pub(super) fn rewrite(
     );
     // Cleanup decisions approve the inspected payloads. A metadata-only
     // refresh cannot carry them to a different source version.
-    if !matches!(result, Err(ArchiveError::SourceChanged)) || !edits.files.cleanup_proofs.is_empty()
+    if !matches!(result, Err(ArchiveError::SourceChanged))
+        || !edits.files.cleanup_proofs.is_empty()
+        || review.is_some()
     {
         return result;
     }
@@ -260,6 +272,38 @@ pub(super) fn rewrite(
     Ok(written)
 }
 
+pub(super) fn preview_rewrite(
+    source: &SourceState,
+    policy: &FilenamePolicy,
+    edits: ArchiveEdits<'_>,
+    destination: &Path,
+    publication: Publication,
+    limits: &StreamLimits,
+    cancel: &CancellationToken,
+) -> Result<RewriteMetadataPreview, ArchiveError> {
+    cancel.check()?;
+    let mut reader = open_source_reader(
+        source,
+        &ArchiveLimits {
+            max_read_bytes: limits.max_read_bytes,
+            operation_timeout: limits.operation_timeout,
+            ..ArchiveLimits::default()
+        },
+        cancel,
+    )?;
+    let request = SaveRequest {
+        policy,
+        edits,
+        destination,
+        publication,
+        review: None,
+    };
+    let plan = prepare_rewrite(source, request, limits, cancel, &mut reader)?;
+    let review = metadata::ReviewedMetadata::capture(source, request, &plan, &reader)?;
+    verify_source(&mut reader, source)?;
+    Ok(review.report)
+}
+
 fn rewrite_attempt(
     source: &SourceState,
     request: SaveRequest<'_>,
@@ -291,19 +335,34 @@ fn rewrite_attempt(
     (result, reader.bytes_read())
 }
 
-fn rewrite_from_reader(
-    source: &SourceState,
-    request: SaveRequest<'_>,
+type LocalRegion = (u64, [u8; 32], u64, bool);
+
+struct RewritePreparation<'a> {
+    footer_comment: &'a [u8],
+    directories: Vec<NewDirectory>,
+    added_files: Vec<(&'a [u8], &'a StagedInput)>,
+    folders_added: usize,
+    copies: Vec<(&'a str, usize)>,
+    source_revision: String,
+    target: DestinationParent,
+    existing: Option<ExistingTarget>,
+    physical: Vec<usize>,
+    regions: Vec<Option<LocalRegion>>,
+    output_count: u64,
+}
+
+fn prepare_rewrite<'a>(
+    source: &'a SourceState,
+    request: SaveRequest<'a>,
     limits: &StreamLimits,
     cancel: &CancellationToken,
     reader: &mut BudgetReader,
-    #[cfg(test)] before_publish: impl FnOnce(),
-) -> Result<WrittenArchive, ArchiveError> {
+) -> Result<RewritePreparation<'a>, ArchiveError> {
     let SaveRequest {
-        policy: original_policy,
         edits,
         destination,
         publication,
+        ..
     } = request;
     cancel.check()?;
     let ArchiveEdits {
@@ -525,6 +584,61 @@ fn rewrite_from_reader(
         return Err(ArchiveError::LimitExceeded("edited ZIP entry count".into()));
     }
     check_source_identity(reader, &source.path, &source.identity, &source.stamp)?;
+    Ok(RewritePreparation {
+        footer_comment,
+        directories,
+        added_files,
+        folders_added,
+        copies,
+        source_revision,
+        target,
+        existing,
+        physical,
+        regions,
+        output_count,
+    })
+}
+
+fn rewrite_from_reader(
+    source: &SourceState,
+    request: SaveRequest<'_>,
+    limits: &StreamLimits,
+    cancel: &CancellationToken,
+    reader: &mut BudgetReader,
+    #[cfg(test)] before_publish: impl FnOnce(),
+) -> Result<WrittenArchive, ArchiveError> {
+    let SaveRequest {
+        policy: original_policy,
+        edits,
+        publication,
+        ..
+    } = request;
+    let ArchiveEdits {
+        removed,
+        renamed,
+        utf8,
+        archive_comment,
+        files,
+        ..
+    } = edits;
+    let prepared = prepare_rewrite(source, request, limits, cancel, reader)?;
+    let mut review = request
+        .review
+        .map(|_| metadata::ReviewedMetadata::capture(source, request, &prepared, reader))
+        .transpose()?;
+    let RewritePreparation {
+        footer_comment,
+        directories,
+        added_files,
+        folders_added,
+        copies,
+        source_revision,
+        target,
+        existing,
+        physical,
+        regions,
+        output_count,
+    } = prepared;
 
     let mut staging = StagingZip::new(&target)?;
     let (file, identity) = staging.create_file()?;
@@ -843,7 +957,19 @@ fn rewrite_from_reader(
     }
     writer.get_ref().sync_all()?;
     let bytes_written = writer.get_ref().metadata()?.len();
+    // Bind approval to the stage we will verify, including metadata changes
+    // that do not advance the ordinary last-write time.
+    let reviewed_stage = request
+        .review
+        .map(|_| file_metadata::RewriteFileStamp::read(identity.as_file(), &staged_path))
+        .transpose()?;
     drop(writer);
+    #[cfg(windows)]
+    let identity = if reviewed_stage.is_some() {
+        staging.seal_for_review(identity)?
+    } else {
+        identity
+    };
 
     staging.verify()?;
     // From here on the reads are of the staged output, so a change detected
@@ -993,6 +1119,18 @@ fn rewrite_from_reader(
     reader.account_archive_reads(stream.finish().map_err(staged_changed)?.bytes_read)?;
 
     let capabilities = ZipProvider::written_capabilities(&saved.source);
+    if let Some((accept, review)) = request.review.zip(review.as_mut()) {
+        reader.check()?;
+        staging.verify_file(&identity, &saved.source.stamp)?;
+        verify_reviewed_stage(&identity, &staged_path, reviewed_stage.as_ref())?;
+        review.report.file_metadata.stage_verified = true;
+        review
+            .report
+            .file_metadata
+            .stage_warnings
+            .clone_from(&metadata_warnings);
+        accept(&review.report)?;
+    }
     #[cfg(test)]
     before_publish();
     verify_source(reader, source)?;
@@ -1023,7 +1161,10 @@ fn rewrite_from_reader(
     // Verify the name still references the validated inode. All writes and
     // publication are relative to the initially opened destination handles.
     staging.verify_file(&identity, &saved.source.stamp)?;
-    if let Some(existing) = &existing {
+    if let Some(review) = review {
+        review.verify(source, &target, existing.as_ref())?;
+        verify_reviewed_stage(&identity, &staged_path, reviewed_stage.as_ref())?;
+    } else if let Some(existing) = &existing {
         existing.verify_unchanged(&target)?;
     }
     reader.check()?;
@@ -1063,6 +1204,21 @@ fn rewrite_from_reader(
         capabilities,
         session: Arc::new(saved.source),
     })
+}
+
+fn verify_reviewed_stage(
+    identity: &Handle,
+    path: &Path,
+    expected: Option<&file_metadata::RewriteFileStamp>,
+) -> Result<(), ArchiveError> {
+    if Some(&file_metadata::RewriteFileStamp::read(
+        identity.as_file(),
+        path,
+    )?) != expected
+    {
+        return Err(ArchiveError::DestinationChanged);
+    }
+    Ok(())
 }
 
 /// `fields` followed by the extended timestamp of `time`.
@@ -1767,6 +1923,25 @@ impl<'a> StagingZip<'a> {
     pub(super) fn open_file(&self) -> Result<std::fs::File, ArchiveError> {
         self.verify()?;
         Ok(open_regular_nofollow(&self.directory, STAGED_FILE)?)
+    }
+
+    #[cfg(windows)]
+    fn seal_for_review(&self, writable: Handle) -> Result<Handle, ArchiveError> {
+        use cap_std::fs::OpenOptionsExt;
+
+        self.verify()?;
+        let expected = arcforge_platform_fs::input_file_identity(writable.as_file())?;
+        drop(writable);
+        let mut options = OpenOptions::new();
+        options
+            .read(true)
+            .follow(FollowSymlinks::No)
+            .share_mode(arcforge_platform_fs::REVIEWED_STAGE_SHARING);
+        let file = self.directory.open_with(STAGED_FILE, &options)?.into_std();
+        if arcforge_platform_fs::input_file_identity(&file)? != expected {
+            return Err(ArchiveError::DestinationChanged);
+        }
+        Ok(Handle::from_file(file)?)
     }
 
     pub(super) fn verify_file(

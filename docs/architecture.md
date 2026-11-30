@@ -62,6 +62,13 @@ rules through their plans and reports. Per-entry changes remain bound to
 the operation's plan and source evidence. The ZIP policy also supplies the
 rewrite extra-field classification and extraction permission rules.
 
+ZIP rewrite previews share the writable-record and destination preflight
+with Save. The reviewed-save API prepares and verifies a private stage,
+then delivers the record changes and actual stage warnings to the
+decision handler before publication. The approval applies to this stage.
+The transaction rechecks the source, destination, and observed outer-file
+metadata after the decision. Cancellation discards the stage.
+
 | Scope | Source | Example |
 | --- | --- | --- |
 | Compiled variants | `ArchiveProvider::descriptor` in `doctor --json` | ZIP and ZIP64 advertise listing, metadata, name interpretation, preview, extraction and the CLI's integrity and hash operations. Classic ZIP adds rename, deletion and Save Copy. |

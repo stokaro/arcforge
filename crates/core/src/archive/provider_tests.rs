@@ -29,6 +29,7 @@ mod new_folders;
 mod portable_cleanup;
 mod recovery;
 mod replacement;
+mod rewrite_metadata;
 #[cfg(windows)]
 mod windows_inputs;
 

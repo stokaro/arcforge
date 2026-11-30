@@ -81,6 +81,28 @@ fn extra_fields(mut bytes: &[u8]) -> Result<Vec<&[u8]>, ArchiveError> {
     Ok(fields)
 }
 
+/// Differences in optional metadata fields. ZIP64 addressing is regenerated
+/// by the layout writer and reported by the general policy.
+pub(super) fn removed_extra_fields(before: &[u8], after: &[u8]) -> Result<Vec<u16>, ArchiveError> {
+    use std::collections::BTreeMap;
+
+    let mut output_counts = BTreeMap::<&[u8], usize>::new();
+    for field in extra_fields(after)? {
+        *output_counts.entry(field).or_default() += 1;
+    }
+    let mut removed = Vec::new();
+    for field in extra_fields(before)? {
+        let id = u16_at(field, 0);
+        if id != 0x0001 {
+            match output_counts.get_mut(field) {
+                Some(count) if *count != 0 => *count -= 1,
+                _ => removed.push(id),
+            }
+        }
+    }
+    Ok(removed)
+}
+
 fn length(bytes: &[u8], field: &str) -> Result<(), ArchiveError> {
     if bytes.len() > usize::from(u16::MAX) {
         Err(ArchiveError::LimitExceeded(format!(

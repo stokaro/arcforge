@@ -13,6 +13,159 @@ use std::fs::File;
 use std::io;
 use std::path::Path;
 
+use super::super::{RewriteAttribute, RewriteAttributeAction, RewriteDownloadMark};
+
+#[cfg(any(target_os = "macos", target_os = "linux", windows))]
+const MAX_REVIEW_ATTRIBUTE_BYTES: usize = 64 * 1024;
+
+/// Inventory only what can be observed on the file being copied or replaced.
+/// A destination's ability to carry attributes is verified on its stage.
+pub(super) fn review_attributes(file: &File, replacing: bool) -> Option<Vec<RewriteAttribute>> {
+    #[cfg(any(target_os = "macos", target_os = "linux"))]
+    {
+        let mut names = list_attributes_bounded(file, MAX_REVIEW_ATTRIBUTE_BYTES).ok()?;
+        names.sort_unstable();
+        Some(
+            names
+                .into_iter()
+                .filter(|name| {
+                    #[cfg(target_os = "macos")]
+                    return name != QUARANTINE;
+                    #[cfg(not(target_os = "macos"))]
+                    {
+                        let _ = name;
+                        true
+                    }
+                })
+                .map(|name| RewriteAttribute {
+                    action: if system_managed(&name) {
+                        RewriteAttributeAction::SystemManaged
+                    } else if replacing {
+                        RewriteAttributeAction::PreserveIfSupported
+                    } else {
+                        RewriteAttributeAction::LeaveOnSource
+                    },
+                    name: String::from_utf8_lossy(&name).into_owned(),
+                    raw_name_hex: std::str::from_utf8(&name)
+                        .is_err()
+                        .then(|| super::hex(&name)),
+                })
+                .collect(),
+        )
+    }
+    #[cfg(not(any(target_os = "macos", target_os = "linux")))]
+    {
+        let _ = (file, replacing, RewriteAttributeAction::LeaveOnSource);
+        None
+    }
+}
+
+pub(super) fn review_download_mark(
+    source: (&File, &Path),
+    replaced: Option<(&File, &Path)>,
+    replaces_source: bool,
+) -> RewriteDownloadMark {
+    if !replaces_source {
+        match download_mark_present(source) {
+            Some(true) => return RewriteDownloadMark::CarryFromSource,
+            None => return RewriteDownloadMark::Unverified,
+            Some(false) => {}
+        }
+    }
+    match replaced.map_or(Some(false), download_mark_present) {
+        Some(true) => RewriteDownloadMark::CarryFromReplacedFile,
+        Some(false) => RewriteDownloadMark::NotPresent,
+        None => RewriteDownloadMark::Unverified,
+    }
+}
+
+fn download_mark_present(file: (&File, &Path)) -> Option<bool> {
+    #[cfg(target_os = "macos")]
+    {
+        match rustix::fs::fgetxattr_query(file.0, QUARANTINE) {
+            Ok(_) => Some(true),
+            Err(error) if error.raw_os_error() == no_attribute() || cannot_store(error) => {
+                Some(false)
+            }
+            Err(_) => None,
+        }
+    }
+    #[cfg(windows)]
+    {
+        match windows_mark(file.1) {
+            WindowsMark::Present(_) => Some(true),
+            WindowsMark::Absent => Some(false),
+            WindowsMark::Unverified => None,
+        }
+    }
+    #[cfg(not(any(target_os = "macos", windows)))]
+    {
+        let _ = file;
+        Some(false)
+    }
+}
+
+#[derive(Eq, PartialEq)]
+pub(super) struct RewriteFileStamp {
+    #[cfg(unix)]
+    change_time: (i64, i64),
+    #[cfg(unix)]
+    owner_and_mode: (u32, u32, u32),
+    #[cfg(windows)]
+    attributes: u32,
+    #[cfg(windows)]
+    change_time: i64,
+    #[cfg(windows)]
+    mark: WindowsMark,
+}
+
+impl RewriteFileStamp {
+    pub(super) fn read(file: &File, path: &Path) -> io::Result<Self> {
+        let metadata = file.metadata()?;
+        let _ = (path, &metadata);
+        #[cfg(unix)]
+        use std::os::unix::fs::MetadataExt;
+        #[cfg(windows)]
+        use std::os::windows::fs::MetadataExt;
+        Ok(Self {
+            #[cfg(unix)]
+            change_time: (metadata.ctime(), metadata.ctime_nsec()),
+            #[cfg(unix)]
+            owner_and_mode: (metadata.uid(), metadata.gid(), metadata.mode()),
+            #[cfg(windows)]
+            attributes: metadata.file_attributes(),
+            #[cfg(windows)]
+            change_time: arcforge_platform_fs::file_change_time(file)?,
+            #[cfg(windows)]
+            mark: windows_mark(path),
+        })
+    }
+
+    #[cfg(unix)]
+    pub(super) fn matches_owner_and_mode(&self, uid: u32, gid: u32, mode: u32) -> bool {
+        self.owner_and_mode == (uid, gid, mode)
+    }
+}
+
+#[cfg(windows)]
+#[derive(Eq, PartialEq)]
+enum WindowsMark {
+    Present([u8; 32]),
+    Absent,
+    Unverified,
+}
+
+#[cfg(windows)]
+fn windows_mark(path: &Path) -> WindowsMark {
+    use sha2::{Digest, Sha256};
+
+    match read_zone_identifier(path) {
+        Ok(Some(bytes)) => WindowsMark::Present(Sha256::digest(bytes).into()),
+        Ok(None) => WindowsMark::Absent,
+        Err(_) => WindowsMark::Unverified,
+    }
+}
+
 /// macOS download quarantine. A save that cannot keep it is refused.
 #[cfg(target_os = "macos")]
 const QUARANTINE: &[u8] = b"com.apple.quarantine";
@@ -204,7 +357,7 @@ pub(super) fn copy_from_replaced(
         let _ = (replaced, staged);
         Ok(NotKept {
             attributes: Vec::new(),
-            mark: !copy_zone_identifier(replaced_path, staged_path),
+            mark: !copy_zone_identifier(replaced_path, staged_path)?,
         })
     }
     #[cfg(not(any(target_os = "macos", target_os = "linux", windows)))]
@@ -230,7 +383,7 @@ pub(super) fn copy_download_mark(
     #[cfg(windows)]
     {
         let _ = (source, staged);
-        Ok(copy_zone_identifier(source_path, staged_path))
+        copy_zone_identifier(source_path, staged_path)
     }
     #[cfg(not(any(target_os = "macos", windows)))]
     {
@@ -300,8 +453,18 @@ fn no_attribute() -> i32 {
 /// the size query and the read.
 #[cfg(any(target_os = "macos", target_os = "linux"))]
 fn list_attributes(file: &File) -> io::Result<Vec<Vec<u8>>> {
+    list_attributes_bounded(file, usize::MAX)
+}
+
+#[cfg(any(target_os = "macos", target_os = "linux"))]
+fn list_attributes_bounded(file: &File, max_bytes: usize) -> io::Result<Vec<Vec<u8>>> {
     for _ in 0..4 {
         let size = rustix::fs::flistxattr_query(file)?;
+        if size > max_bytes {
+            return Err(io::Error::other(
+                "extended attribute inventory limit exceeded",
+            ));
+        }
         if size == 0 {
             return Ok(Vec::new());
         }
@@ -351,11 +514,52 @@ fn read_attribute(file: &File, name: &[u8]) -> io::Result<Vec<u8>> {
 /// archive was just created by this process, so a failure means its volume
 /// (FAT, exFAT, some shares) has no alternate data streams.
 #[cfg(windows)]
-fn copy_zone_identifier(from: &Path, to: &Path) -> bool {
-    let Ok(mark) = std::fs::read(zone_identifier(from)) else {
-        return true;
+fn copy_zone_identifier(from: &Path, to: &Path) -> io::Result<bool> {
+    let Some(mark) = read_zone_identifier(from)? else {
+        return Ok(true);
     };
-    std::fs::write(zone_identifier(to), mark).is_ok()
+    match std::fs::write(zone_identifier(to), &mark) {
+        Ok(()) => {}
+        Err(error) if streams_unsupported(&error) && read_zone_identifier(to)?.is_none() => {
+            return Ok(false);
+        }
+        Err(error) => return Err(error),
+    }
+    if read_zone_identifier(to)?.as_deref() != Some(mark.as_slice()) {
+        return Err(io::Error::other(
+            "the staged download mark could not be verified",
+        ));
+    }
+    Ok(true)
+}
+
+#[cfg(windows)]
+fn streams_unsupported(error: &io::Error) -> bool {
+    // Invalid function, not supported, or invalid stream name on a
+    // filesystem that does not expose alternate data streams.
+    matches!(error.raw_os_error(), Some(1 | 50 | 123))
+}
+
+#[cfg(windows)]
+fn read_zone_identifier(path: &Path) -> io::Result<Option<Vec<u8>>> {
+    use std::io::Read as _;
+
+    let file = match File::open(zone_identifier(path)) {
+        Ok(file) => file,
+        Err(error) if error.kind() == io::ErrorKind::NotFound => return Ok(None),
+        Err(error) if streams_unsupported(&error) => return Ok(None),
+        Err(error) => return Err(error),
+    };
+    let mut bytes = Vec::new();
+    let length = file
+        .take(MAX_REVIEW_ATTRIBUTE_BYTES as u64 + 1)
+        .read_to_end(&mut bytes)?;
+    if length > MAX_REVIEW_ATTRIBUTE_BYTES {
+        return Err(io::Error::other(
+            "the download mark exceeds the metadata limit",
+        ));
+    }
+    Ok(Some(bytes))
 }
 
 /// The path of a file's Mark of the Web stream.

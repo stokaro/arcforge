@@ -187,7 +187,7 @@ impl StagedInput {
         EntryTime::from_modified(self.modified, &self.zone)
     }
 
-    fn zip_metadata(&self) -> ZipInputMetadata {
+    pub(super) fn zip_metadata(&self) -> ZipInputMetadata {
         ZipInputMetadata {
             modification_time: self.zip_time().preview(self.modified.is_some()),
             disk_mode: self.mode,

@@ -242,10 +242,7 @@ fn placement_options_are_checked_before_anything_is_opened() {
         ("list", vec!["--flat"]),
         ("test", vec!["--if-exists", "skip"]),
         ("delete", vec!["--entry", "0", "--in-place", "--into", into]),
-        (
-            "rename",
-            vec!["--entry", "0", "--name", "x", "--in-place", "--dry-run"],
-        ),
+        ("delete", vec!["--entry", "0", "--in-place", "--dry-run"]),
     ] {
         let invalid = cli(command, &fixture.path(), &args);
         assert_eq!(invalid.status.code(), Some(2), "{command} {args:?}");

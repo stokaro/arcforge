@@ -12,8 +12,9 @@ use std::time::{Instant, SystemTime, UNIX_EPOCH};
 use super::{
     ArchiveCapabilities, ArchiveCapability, ArchiveEdits, ArchiveEntry, ArchiveError,
     ArchiveLimits, ArchiveSnapshot, CancellationToken, CommentChoice, DownloadMark, EditReport,
-    EntryId, EntryPreview, FilenamePolicy, ProviderDescriptor, Publication, Renames, SavedArchive,
-    StreamLimits, StreamProgress, StreamTotals, StreamedEntry, Utf8Conversions, Utf8EntryMetadata,
+    EntryId, EntryPreview, FilenamePolicy, ProviderDescriptor, Publication, Renames, ReviewRewrite,
+    RewriteMetadataPreview, SavedArchive, StreamLimits, StreamProgress, StreamTotals,
+    StreamedEntry, Utf8Conversions, Utf8EntryMetadata,
 };
 
 const PROBE_BYTES: usize = 512;
@@ -210,6 +211,20 @@ pub trait ArchiveSession: fmt::Debug + Send + Sync {
         Err(unavailable(ArchiveCapability::ConvertFilenames))
     }
 
+    /// Check the same ZIP metadata and layout the writer will consume, with
+    /// no stage or output created.
+    fn preview_rewrite(
+        &self,
+        _policy: &FilenamePolicy,
+        _edits: ArchiveEdits<'_>,
+        _destination: &Path,
+        _publication: Publication,
+        _limits: &StreamLimits,
+        _cancel: &CancellationToken,
+    ) -> Result<RewriteMetadataPreview, ArchiveError> {
+        Err(unavailable(ArchiveCapability::SaveCopy))
+    }
+
     /// Verify the proposed archive before publishing it at `destination`.
     /// `NewFile` requires a vacant name. The replacing publications require
     /// `ReplaceArchive` and must never delete the old file to make room.
@@ -218,12 +233,36 @@ pub trait ArchiveSession: fmt::Debug + Send + Sync {
     /// nor the destination was replaced.
     fn save_copy(
         &self,
+        policy: &FilenamePolicy,
+        edits: ArchiveEdits<'_>,
+        destination: &Path,
+        publication: Publication,
+        limits: &StreamLimits,
+        cancel: &CancellationToken,
+    ) -> Result<WrittenArchive, ArchiveError> {
+        self.save_copy_reviewed(
+            policy,
+            edits,
+            destination,
+            publication,
+            limits,
+            cancel,
+            None,
+        )
+    }
+
+    /// Like `save_copy`, with an optional decision after verifying the stage
+    /// and observing any actual metadata losses, before publication.
+    #[allow(clippy::too_many_arguments)]
+    fn save_copy_reviewed(
+        &self,
         _policy: &FilenamePolicy,
         _edits: ArchiveEdits<'_>,
         _destination: &Path,
         _publication: Publication,
         _limits: &StreamLimits,
         _cancel: &CancellationToken,
+        _review: Option<&ReviewRewrite<'_>>,
     ) -> Result<WrittenArchive, ArchiveError> {
         Err(unavailable(ArchiveCapability::SaveCopy))
     }
@@ -552,6 +591,91 @@ pub fn save_archive(
     limits: &StreamLimits,
     cancel: &CancellationToken,
 ) -> Result<SavedArchive, ArchiveError> {
+    save_archive_impl(snapshot, edits, target, limits, cancel, None)
+}
+
+/// Check a rewrite and report its metadata effects without writing a stage.
+pub fn preview_archive_rewrite(
+    snapshot: &ArchiveSnapshot,
+    edits: ArchiveEdits<'_>,
+    target: SaveTarget<'_>,
+    limits: &StreamLimits,
+    cancel: &CancellationToken,
+) -> Result<RewriteMetadataPreview, ArchiveError> {
+    let (destination, publication) = prepare_archive_save(snapshot, edits, target, cancel)?;
+    snapshot.session.preview_rewrite(
+        &snapshot.policy,
+        edits,
+        &destination,
+        publication,
+        limits,
+        cancel,
+    )
+}
+
+/// Prepare a private verified output and ask for a decision before publishing.
+/// The decision applies to this stage and its verified source and destination.
+pub fn save_archive_reviewed(
+    snapshot: &ArchiveSnapshot,
+    edits: ArchiveEdits<'_>,
+    target: SaveTarget<'_>,
+    limits: &StreamLimits,
+    cancel: &CancellationToken,
+    review: &ReviewRewrite<'_>,
+) -> Result<SavedArchive, ArchiveError> {
+    save_archive_impl(snapshot, edits, target, limits, cancel, Some(review))
+}
+
+fn save_archive_impl(
+    snapshot: &ArchiveSnapshot,
+    edits: ArchiveEdits<'_>,
+    target: SaveTarget<'_>,
+    limits: &StreamLimits,
+    cancel: &CancellationToken,
+    review: Option<&ReviewRewrite<'_>>,
+) -> Result<SavedArchive, ArchiveError> {
+    let (destination, publication) = prepare_archive_save(snapshot, edits, target, cancel)?;
+    let id = snapshot_id()?;
+    let saved = if let Some(review) = review {
+        snapshot.session.save_copy_reviewed(
+            &snapshot.policy,
+            edits,
+            &destination,
+            publication,
+            limits,
+            cancel,
+            Some(review),
+        )
+    } else {
+        snapshot.session.save_copy(
+            &snapshot.policy,
+            edits,
+            &destination,
+            publication,
+            limits,
+            cancel,
+        )
+    }?;
+    Ok(SavedArchive {
+        report: saved.report,
+        snapshot: ArchiveSnapshot::from_parts(
+            id,
+            destination,
+            saved.metadata_revision,
+            saved.contents,
+            saved.policy,
+            saved.capabilities,
+            saved.session,
+        ),
+    })
+}
+
+fn prepare_archive_save(
+    snapshot: &ArchiveSnapshot,
+    edits: ArchiveEdits<'_>,
+    target: SaveTarget<'_>,
+    cancel: &CancellationToken,
+) -> Result<(PathBuf, Publication), ArchiveError> {
     cancel.check()?;
     snapshot.require(ArchiveCapability::SaveCopy)?;
     let (destination, publication) = match target {
@@ -580,7 +704,6 @@ pub fn save_archive(
     super::editing::validate_names(snapshot, edits, super::editing::Reserved::NONE, cancel)?;
     super::editing::check_new_folders(snapshot, edits, cancel)?;
     super::editing::check_staged_files(snapshot, edits, cancel)?;
-    let id = snapshot_id()?;
     if destination.as_os_str().is_empty() {
         return Err(ArchiveError::InvalidDestination(
             "choose an archive filename under an existing parent".into(),
@@ -599,26 +722,7 @@ pub fn save_archive(
         destination =
             std::fs::canonicalize(&destination).map_err(|_| ArchiveError::SourceChanged)?;
     }
-    let saved = snapshot.session.save_copy(
-        &snapshot.policy,
-        edits,
-        &destination,
-        publication,
-        limits,
-        cancel,
-    )?;
-    Ok(SavedArchive {
-        report: saved.report,
-        snapshot: ArchiveSnapshot::from_parts(
-            id,
-            destination,
-            saved.metadata_revision,
-            saved.contents,
-            saved.policy,
-            saved.capabilities,
-            saved.session,
-        ),
-    })
+    Ok((destination, publication))
 }
 
 /// Reopen the archive at the snapshot's path with the snapshot's filename

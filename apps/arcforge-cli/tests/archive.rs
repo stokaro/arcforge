@@ -1279,6 +1279,51 @@ fn empty_entries_zip(names: &[&str]) -> Vec<u8> {
 }
 
 #[test]
+fn ordinary_rename_and_copy_can_preview_the_selected_publication_without_writes() {
+    let fixture = Fixture::new();
+    let source = fixture.path();
+    let original = empty_entries_zip(&["old.txt", "dest/"]);
+    fs::write(&source, &original).unwrap();
+    let output = fixture.0.join("copy.zip");
+    let rename = success(cli(
+        "rename",
+        &source,
+        &[
+            "--entry",
+            "0",
+            "--name",
+            "new.txt",
+            "--in-place",
+            "--dry-run",
+            "--json",
+        ],
+    ));
+    assert_eq!(rename["kind"], "rewrite_metadata_preview");
+    assert_eq!(rename["data"]["publication"], "replace_source");
+    assert_eq!(rename["data"]["file_metadata"]["stage_verified"], false);
+    let copy = success(cli(
+        "copy",
+        &source,
+        &[
+            "--entry",
+            "0",
+            "--to",
+            "dest",
+            "--output",
+            output.to_str().unwrap(),
+            "--dry-run",
+            "--json",
+        ],
+    ));
+    assert_eq!(copy["kind"], "rewrite_metadata_preview");
+    assert_eq!(copy["data"]["publication"], "new_file");
+    assert!(copy["data"]["entries"].as_array().unwrap().is_empty());
+    assert!(!output.exists());
+    assert_eq!(fs::read(&source).unwrap(), original);
+    assert_eq!(fs::read_dir(&fixture.0).unwrap().count(), 1);
+}
+
+#[test]
 fn move_takes_repeated_folders_and_can_replace_the_archive_in_place() {
     let fixture = Fixture::new();
     let source = fixture.path();

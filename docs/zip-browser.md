@@ -213,6 +213,18 @@ These rules cover archive records and extracted entries. Filesystem
 attributes on the ZIP file itself follow the Save or Save As publication
 rules. [Outer ZIP file metadata](https://github.com/stokaro/arcforge/issues/252)
 
+Use `--dry-run` with `rename`, `move`, or `copy` and the intended
+`--in-place` or `--output` destination to preview the rewrite without
+creating a temporary archive or changing either file. The review lists
+removed optional extra fields by header, changes to UTF-8 flags, and the
+destination's publication mode. The archive file's filesystem attributes
+appear separately from its ZIP entry fields. When filesystem support
+cannot be checked without staging, the report leaves it unverified.
+
+```sh
+arcforge-cli rename legacy.zip --entry 0 --name Guide.txt --in-place --dry-run --json
+```
+
 [Metadata preservation and cleanup](https://github.com/stokaro/arcforge/issues/44)
 
 ### Creating an archive
