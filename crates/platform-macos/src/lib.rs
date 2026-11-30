@@ -9,7 +9,18 @@
 mod macos;
 
 #[cfg(target_os = "macos")]
-pub use macos::NativeShell;
+pub use macos::{NativeShell, review_inputs};
+
+/// A native document sheet for reviewing archive changes.
+#[cfg(target_os = "macos")]
+pub struct InputReview<'a> {
+    pub heading: &'a str,
+    pub summary: &'a str,
+    pub entries: &'a str,
+    pub actions: &'a [&'a str],
+    pub dismiss: &'a str,
+    pub warning: bool,
+}
 
 /// An application Launch Services offers for a file type, as Finder's
 /// Open With lists it.
@@ -105,6 +116,13 @@ pub enum Command {
     DeleteSelected,
     RenameSelected,
     NewFolder,
+    AddFiles,
+    AddFolder,
+    UpdateFiles,
+    UpdateFolder,
+    FreshenFiles,
+    FreshenFolder,
+    SynchronizeFolder,
     Undo,
     Redo,
     Save,
@@ -237,6 +255,7 @@ pub struct State {
     pub can_delete: bool,
     pub can_rename: bool,
     pub can_new_folder: bool,
+    pub can_add: bool,
     pub can_undo: bool,
     pub can_redo: bool,
     /// Save over the opened archive without a panel.
@@ -284,6 +303,7 @@ impl Default for State {
             can_delete: false,
             can_rename: false,
             can_new_folder: false,
+            can_add: false,
             can_undo: false,
             can_redo: false,
             can_save: false,

@@ -1,0 +1,266 @@
+use super::*;
+
+fn choose_inputs(
+    workspace: &mut ArchiveWorkspace,
+    context: &egui::Context,
+    command: WorkspaceCommand,
+    paths: Option<Vec<PathBuf>>,
+) {
+    workspace.dispatch_command(command, context);
+    let purpose = workspace
+        .native_picker_request
+        .take()
+        .expect("system picker requested");
+    assert!(matches!(purpose, NativePickerPurpose::Add(_)));
+    workspace.native_picker = Some(PendingNativePicker {
+        generation: workspace.generation,
+        purpose,
+        future: Box::pin(std::future::ready(paths)),
+        waker: Waker::from(Arc::new(PickerRepaint(context.clone()))),
+    });
+    workspace.poll_native_picker(context);
+    finish_job(workspace);
+}
+
+fn select_docs(workspace: &mut ArchiveWorkspace) {
+    let document = workspace.document.as_ref().unwrap();
+    let index = workspace
+        .rows
+        .iter()
+        .position(|row| {
+            row.folder
+                .is_some_and(|folder| document.folders[folder] == "Docs/")
+        })
+        .expect("Docs folder");
+    workspace.select_row(index, egui::Modifiers::NONE);
+}
+
+#[test]
+fn a_reviewed_sync_is_one_undo_step_and_saves_verified_payloads() {
+    let fixture = Fixture::new(b"unused.txt");
+    let context = egui::Context::default();
+    let mut workspace = moving_workspace(&fixture, &context);
+    let before = fs::read(&fixture.path).unwrap();
+    let disk = fixture.directory.join("inputs");
+    fs::create_dir(&disk).unwrap();
+    fs::write(disk.join("guide.txt"), b"guide replacement").unwrap();
+    fs::write(disk.join("new.txt"), b"new content").unwrap();
+    select_docs(&mut workspace);
+    choose_inputs(
+        &mut workspace,
+        &context,
+        WorkspaceCommand::AddFolder(UpdateMode::Synchronize),
+        Some(vec![disk]),
+    );
+
+    assert!(workspace.add_review.is_some());
+    assert!(!workspace.has_staged_edits());
+    assert!(!workspace.toolbar_state().can_save);
+    let review = workspace
+        .add_review
+        .as_ref()
+        .unwrap()
+        .native_alert(Appearance::Light, true);
+    assert_eq!(review.question, "Synchronize Folder");
+    assert!(review.detail.contains("Archive folder · Docs"));
+    let rows = review.details.unwrap();
+    for text in [
+        "Replace · Docs/guide.txt",
+        "Remove · Docs/Images/logo.png",
+        "Add · Docs/new.txt",
+    ] {
+        assert!(rows.contains(text), "{text}");
+    }
+    workspace.answer_add_alert(NativeAlertAnswer::Action(0), &context);
+    finish_job(&mut workspace);
+    let document = workspace.document.as_ref().unwrap();
+    assert_eq!(document.edits.files().replaced.get(&1).unwrap().size, 17);
+    assert!(document.edits.files().added.contains_key("Docs/new.txt"));
+    assert!(document.entry(2).is_none());
+    assert!(document.entry(3).is_some());
+    assert!(
+        document
+            .staged
+            .iter()
+            .any(|row| row.name.display == "Docs/new.txt")
+    );
+    assert_eq!(fs::read(&fixture.path).unwrap(), before);
+
+    workspace.dispatch_command(WorkspaceCommand::Undo, &context);
+    finish_job(&mut workspace);
+    assert!(!workspace.has_staged_edits());
+    assert!(workspace.document.as_ref().unwrap().entry(2).is_some());
+    workspace.dispatch_command(WorkspaceCommand::Redo, &context);
+    finish_job(&mut workspace);
+    assert!(workspace.has_staged_edits());
+
+    let output = fixture.directory.join("reviewed.zip");
+    workspace.start_save_as(output.clone(), &context);
+    finish_job(&mut workspace);
+    assert!(!workspace.has_staged_edits());
+    assert_eq!(fs::read(&fixture.path).unwrap(), before);
+    let document = workspace.document.as_ref().unwrap();
+    assert_eq!(document.snapshot.path(), output);
+    let names: Vec<_> = document
+        .snapshot
+        .entries
+        .iter()
+        .map(|entry| entry.name.display.as_str())
+        .collect();
+    assert_eq!(
+        names,
+        [
+            "notes.txt",
+            "Docs/guide.txt",
+            "Archive/old.txt",
+            "Docs/new.txt"
+        ]
+    );
+    for (id, data) in [
+        (1, b"guide replacement".as_slice()),
+        (3, b"new content".as_slice()),
+    ] {
+        let preview = arcforge_core::archive::preview_entry(
+            &document.snapshot,
+            id,
+            &ArchiveLimits::default(),
+            &CancellationToken::new(),
+        )
+        .unwrap();
+        assert_eq!(preview.bytes, data);
+        assert!(preview.crc32_verified);
+    }
+}
+
+#[test]
+fn a_canceled_picker_or_preview_keeps_all_prior_staged_edits() {
+    let fixture = Fixture::new(b"unused.txt");
+    let context = egui::Context::default();
+    let mut workspace = moving_workspace(&fixture, &context);
+    workspace.select_row(0, egui::Modifiers::NONE);
+    workspace.dispatch_command(WorkspaceCommand::DeleteSelected, &context);
+    finish_job(&mut workspace);
+    let original = workspace.document.clone().unwrap();
+    let input = fixture.directory.join("new.bin");
+    fs::write(&input, b"new").unwrap();
+    let action = WorkspaceCommand::AddFiles(UpdateMode::AddReplace);
+    choose_inputs(&mut workspace, &context, action.clone(), None);
+    assert!(workspace.add_review.is_none());
+    assert!(Arc::ptr_eq(workspace.document.as_ref().unwrap(), &original));
+    choose_inputs(&mut workspace, &context, action, Some(vec![input]));
+    assert!(workspace.add_review.is_some());
+    assert!(Arc::ptr_eq(workspace.document.as_ref().unwrap(), &original));
+    workspace.answer_add_alert(NativeAlertAnswer::Cancel, &context);
+    assert!(workspace.add_review.is_none());
+    assert!(Arc::ptr_eq(workspace.document.as_ref().unwrap(), &original));
+    assert!(workspace.toolbar_state().can_undo);
+}
+
+#[test]
+fn an_added_empty_disk_folder_has_a_row_in_both_views_and_the_change_filter() {
+    let fixture = Fixture::new(b"unused.txt");
+    let context = egui::Context::default();
+    let mut workspace = moving_workspace(&fixture, &context);
+    let folder = fixture.directory.join("Empty disk folder");
+    fs::create_dir(&folder).unwrap();
+    choose_inputs(
+        &mut workspace,
+        &context,
+        WorkspaceCommand::AddFolder(UpdateMode::AddReplace),
+        Some(vec![folder]),
+    );
+    workspace.answer_add_alert(NativeAlertAnswer::Action(0), &context);
+    finish_job(&mut workspace);
+    let document = workspace.document.as_ref().unwrap();
+    for mode in [ViewMode::Outline, ViewMode::Flat] {
+        for changed_only in [false, true] {
+            let rows = document
+                .view_rows_with(
+                    "empty disk",
+                    None,
+                    mode,
+                    &BTreeSet::new(),
+                    changed_only,
+                    &CancellationToken::new(),
+                )
+                .unwrap();
+            assert!(rows.iter().any(|row| {
+                row.folder
+                    .is_some_and(|folder| document.folders[folder] == "Empty disk folder/")
+            }));
+        }
+    }
+}
+
+#[test]
+fn a_native_add_review_leaves_the_regular_archive_background_in_both_appearances() {
+    let fixture = Fixture::new(b"unused.txt");
+    let context = egui::Context::default();
+    let mut workspace = moving_workspace(&fixture, &context);
+    let input = fixture.directory.join("agenda.txt");
+    fs::write(&input, b"agenda").unwrap();
+    choose_inputs(
+        &mut workspace,
+        &context,
+        WorkspaceCommand::AddFiles(UpdateMode::AddReplace),
+        Some(vec![input]),
+    );
+    let size = egui::vec2(840.0, 560.0);
+    for (frame, appearance, dark) in [(0, Appearance::Light, false), (1, Appearance::Dark, true)] {
+        workspace.show_appearance(appearance, &context);
+        let output = native_workspace_frame(&context, &mut workspace, size, frame, vec![]);
+        let below_list = egui::pos2(size.x * 0.66, size.y * 0.70);
+        let painted = output.shapes.iter().any(|shape| {
+            shape.clip_rect.contains(below_list)
+                && matches!(&shape.shape, egui::epaint::Shape::Rect(rect) if
+                    rect.rect.contains(below_list) && rect.fill == Palette::of(dark).content)
+        });
+        assert!(
+            painted,
+            "The archive must keep its normal {appearance:?} background"
+        );
+        assert!(painted_text_rect(&output, "Add and Replace").is_none());
+        assert!(painted_text_rect(&output, "Stage Changes…").is_none());
+    }
+}
+
+#[test]
+fn the_system_dialog_can_review_all_pages_without_staging() {
+    let fixture = Fixture::new(b"unused.txt");
+    let context = egui::Context::default();
+    let mut workspace = moving_workspace(&fixture, &context);
+    let inputs = (0..7)
+        .map(|index| {
+            let source = fixture.directory.join(format!("disk-{index}.txt"));
+            fs::write(&source, b"disk input").unwrap();
+            source
+        })
+        .collect();
+    choose_inputs(
+        &mut workspace,
+        &context,
+        WorkspaceCommand::AddFiles(UpdateMode::AddReplace),
+        Some(inputs),
+    );
+    let page = |workspace: &ArchiveWorkspace| {
+        workspace
+            .add_review
+            .as_ref()
+            .unwrap()
+            .native_alert(Appearance::System, false)
+    };
+    let first = page(&workspace);
+    assert!(first.detail.contains("Page 1 of 2"));
+    assert!(first.detail.contains("Add · disk-0.txt"));
+    assert!(!first.detail.contains("disk-6.txt"));
+    assert_eq!(first.actions[1].label, "Next Page");
+    workspace.answer_add_alert(NativeAlertAnswer::Action(1), &context);
+    assert!(!workspace.has_staged_edits());
+    let second = page(&workspace);
+    assert!(second.detail.contains("Page 2 of 2"));
+    assert!(second.detail.contains("Add · disk-6.txt"));
+    assert_eq!(second.actions[1].label, "First Page");
+    workspace.answer_add_alert(NativeAlertAnswer::Cancel, &context);
+    assert!(!workspace.has_staged_edits());
+    assert!(workspace.add_review.is_none());
+}

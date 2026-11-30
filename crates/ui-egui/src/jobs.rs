@@ -9,12 +9,13 @@ use arcforge_core::archive::{
     ArchiveCapability, ArchiveEntry, ArchiveError, ArchiveLimits, ArchiveProperties,
     ArchiveSnapshot, CancellationToken, EditReport, EntryId, EntryPreview, ExtractionLimits,
     ExtractionOptions, ExtractionPhase, ExtractionPreview, ExtractionProgress, ExtractionReport,
-    ExtractionSelection, FilenamePolicy, IntegrityMode, ListingFormat, ListingLimits,
-    ListingReport, ListingRequest, NewFolders, RenameTarget, SaveTarget, StagedFiles, StreamLimits,
-    archive_properties, export_listing, extract_archive_with, open_archive, plan_copy, plan_move,
-    plan_new_folder, plan_rename_with_edits, preview_entry, preview_extraction, project_names,
-    reinterpret, revalidate_archive, save_archive, test_archive, test_limits,
-    validate_archive_comment,
+    ExtractionSelection, FilenamePolicy, InputLimits, InputPlan, InputRequest, IntegrityMode,
+    ListingFormat, ListingLimits, ListingReport, ListingRequest, ModifiedTime, NameProvenance,
+    NameResolution, NameState, NewFolders, PlanSummary, RenameTarget, SaveTarget, StagedFiles,
+    StreamLimits, archive_properties, check_staged_files, export_listing, extract_archive_with,
+    open_archive, plan_copy, plan_inputs, plan_move, plan_new_folder, plan_rename_with_edits,
+    preview_entry, preview_extraction, project_names, reinterpret, revalidate_archive,
+    save_archive, test_archive, test_limits, validate_archive_comment,
 };
 
 use super::RowKey;
@@ -50,6 +51,7 @@ pub(super) struct FolderTotals {
     pub size: u64,
     pub compressed_size: u64,
     pub entries: u64,
+    pub pending_compression: bool,
 }
 
 impl FolderTotals {
@@ -80,15 +82,59 @@ pub(super) struct PreparedDocument {
     pub folders: Vec<String>,
     pub folder_totals: Vec<FolderTotals>,
     pub folders_limited: bool,
-    /// Rows for staged copies, after the snapshot's entries: a row's entry
-    /// index past the snapshot indexes this list. Each is the copied entry
-    /// under its new path. Core operations never see these rows.
+    /// Rows for staged copies and disk inputs. Their row indices follow the
+    /// snapshot's entries. Only saved snapshot entries reach providers.
     pub staged: Vec<ArchiveEntry>,
     /// The rows staged renames and moves change, and the folders holding
     /// any staged change.
     pub changes: super::changes::Changes,
     search_keys: Vec<String>,
     outline: Vec<ViewRow>,
+}
+
+fn displayed_sizes(edits: &EditHistory, entry: &ArchiveEntry) -> FolderTotals {
+    let replacement = edits.files().replaced.get(&entry.id);
+    FolderTotals {
+        size: replacement.map_or(entry.size, |input| input.size),
+        compressed_size: replacement.map_or(entry.compressed_size, |_| 0),
+        pending_compression: replacement.is_some(),
+        entries: 0,
+    }
+}
+
+/// A list row only. ZIP-only fields have no value until the entry is written.
+fn staged_disk_row(path: &str, size: u64) -> ArchiveEntry {
+    ArchiveEntry {
+        id: EntryId::MAX,
+        name: NameResolution {
+            display: path.to_owned(),
+            encoding: None,
+            provenance: NameProvenance::StagedDiskInput,
+            state: NameState::Resolved,
+            diagnostics: Vec::new(),
+            candidates: Vec::new(),
+            selected_candidate: None,
+        },
+        raw_name_hex: String::new(),
+        raw_extra_hex: String::new(),
+        raw_comment_hex: String::new(),
+        flags: 0,
+        raw_local_name_hex: String::new(),
+        raw_local_extra_hex: String::new(),
+        local_flags: 0,
+        compressed_size: 0,
+        size,
+        compression_method: 0,
+        crc32: 0,
+        kind: arcforge_core::archive::EntryKind::File,
+        unix_mode: None,
+        is_directory: false,
+        encrypted: false,
+        local_header_offset: 0,
+        modified: None,
+        modified_time: ModifiedTime::default(),
+        warnings: Vec::new(),
+    }
 }
 
 impl PreparedDocument {
@@ -121,8 +167,7 @@ impl PreparedDocument {
             }
             totals.add(FolderTotals {
                 entries: 1,
-                size: entry.size,
-                compressed_size: entry.compressed_size,
+                ..displayed_sizes(&edits, entry)
             })?;
             renamed_count += usize::from(edits.changes().renamed.contains_key(&entry.id));
             unresolved_names +=
@@ -150,9 +195,6 @@ impl PreparedDocument {
                 folders.insert(folder.to_owned());
             }
         }
-        // Staged copies: files get rows of their own, copied folder records
-        // give their folders rows. Files from disk get rows with the desktop
-        // Add command (#33).
         let mut staged = Vec::new();
         let mut staged_folders = Vec::new();
         for (path, &id) in &edits.files().copied {
@@ -166,6 +208,19 @@ impl PreparedDocument {
             };
             let mut entry = original.clone();
             entry.name.display = path.to_string();
+            staged.push(entry);
+        }
+        for (path, input) in &edits.files().added {
+            check_cancel(cancel)?;
+            if input.directory {
+                staged_folders.push(path.clone());
+            } else {
+                staged.push(staged_disk_row(path, input.size));
+            }
+        }
+        staged.sort_unstable_by(|a, b| a.name.display.cmp(&b.name.display));
+        for entry in &staged {
+            check_cancel(cancel)?;
             let key = entry.name.display.to_lowercase();
             key_bytes = key_bytes.checked_add(key.len()).ok_or_else(view_limit)?;
             if key_bytes > MAX_VIEW_BYTES {
@@ -176,8 +231,8 @@ impl PreparedDocument {
                 entries: 1,
                 size: entry.size,
                 compressed_size: entry.compressed_size,
+                pending_compression: entry.name.provenance == NameProvenance::StagedDiskInput,
             })?;
-            staged.push(entry);
         }
         // Staged new folders, copied folders and the parents of staged items
         // have rows even when empty.
@@ -218,9 +273,8 @@ impl PreparedDocument {
                 && let Some(folder) = nearest_folder(&folders, &entry.name.display, cancel)?
             {
                 folder_totals[folder].add(FolderTotals {
-                    size: entry.size,
-                    compressed_size: entry.compressed_size,
                     entries: 1,
+                    ..displayed_sizes(&edits, entry)
                 })?;
             }
         }
@@ -231,6 +285,7 @@ impl PreparedDocument {
                     size: entry.size,
                     compressed_size: entry.compressed_size,
                     entries: 1,
+                    pending_compression: entry.name.provenance == NameProvenance::StagedDiskInput,
                 })?;
             }
         }
@@ -494,10 +549,10 @@ impl PreparedDocument {
     /// Whether the next save changes this row's item: a staged copy, or an
     /// entry the user renamed or moved.
     pub fn row_changed(&self, index: usize) -> bool {
-        self.snapshot
-            .entries
-            .get(index)
-            .is_none_or(|entry| self.changes.entries.contains_key(&entry.id))
+        self.snapshot.entries.get(index).is_none_or(|entry| {
+            self.changes.entries.contains_key(&entry.id)
+                || self.edits.files().replaced.contains_key(&entry.id)
+        })
     }
 
     /// The rows for a query and folder. With `changed_only`, only rows the
@@ -515,9 +570,8 @@ impl PreparedDocument {
         if changed_only {
             matches.retain(|&index| self.row_changed(index));
         }
-        // A staged new folder or a copied folder record has no entry to
-        // match, so it shows when its own path matches; in the outline its
-        // parents show with it. So does a moved or renamed folder when only
+        // Staged directory records have no file row to match. Their own
+        // paths and parent folders still appear in the list. So does a moved or renamed folder when only
         // changed rows are shown.
         let lowered = query.to_lowercase();
         let mut new_folders = Vec::new();
@@ -528,6 +582,13 @@ impl PreparedDocument {
             .keys()
             .filter(|path| path.ends_with('/'))
             .map(|path| &**path);
+        let added_folders = self
+            .edits
+            .files()
+            .added
+            .iter()
+            .filter(|(_, input)| input.directory)
+            .map(|(path, _)| &**path);
         let moved_folders = self
             .changes
             .folders
@@ -540,6 +601,7 @@ impl PreparedDocument {
             .iter()
             .map(|path| &**path)
             .chain(copied_folders)
+            .chain(added_folders)
             .chain(moved_folders)
         {
             check_cancel(cancel)?;
@@ -786,6 +848,11 @@ pub(super) enum SaveDestination {
 
 pub(super) enum Task {
     Filenames(super::filename_review::FilenameTask),
+    PlanInputs {
+        document: Arc<PreparedDocument>,
+        target: super::add_inputs::AddTarget,
+        sources: Vec<PathBuf>,
+    },
     ListingDetails {
         document: Arc<PreparedDocument>,
         rows: Vec<ViewRow>,
@@ -893,6 +960,11 @@ pub(super) enum Completed {
     /// The file did not open; why, found from its content.
     OpenFailed(Box<super::open_failure::OpenFailed>),
     Filenames(super::filename_review::FilenameCompleted),
+    InputsPlanned {
+        plan: InputPlan,
+        summary: PlanSummary,
+        sync_source: Option<PathBuf>,
+    },
     ListingDetails(Box<super::listing::PreparedListing>),
     ListingExported(ListingReport),
     Document {
@@ -1245,6 +1317,30 @@ fn execute(
             // The OS accepted the handoff. A late cancellation must keep its copy.
             return Ok(Completed::OpenedFile(copy, application));
         }
+        Task::PlanInputs {
+            document,
+            target,
+            sources,
+        } => {
+            let plan = plan_inputs(
+                &document.source,
+                document.edits.changes(),
+                &InputRequest {
+                    sources,
+                    destination: &target.destination,
+                    mode: target.mode,
+                },
+                &InputLimits::default(),
+                &request.cancel,
+            )?;
+            let sync_source = plan.scope.as_ref().and_then(|_| sources.first()).cloned();
+            let summary = plan.summary();
+            Ok(Completed::InputsPlanned {
+                plan,
+                summary,
+                sync_source,
+            })
+        }
         Task::Edit {
             document,
             action,
@@ -1360,6 +1456,11 @@ fn execute(
                     created = Some(folder.to_string());
                     None
                 }
+                EditAction::AddInputs(plan) => {
+                    edits.add_inputs(plan)?;
+                    check_staged_files(&document.source, edits.changes(), &request.cancel)?;
+                    None
+                }
                 EditAction::Comment(comment) => {
                     validate_archive_comment(&document.snapshot, comment)?;
                     edits.set_archive_comment(
@@ -1405,6 +1506,14 @@ fn execute(
                 }
                 if !destination.is_empty() {
                     expanded.insert(format!("{destination}/"));
+                }
+            }
+            if let EditAction::AddInputs(plan) = action {
+                for (end, _) in plan.destination.match_indices('/') {
+                    expanded.insert(format!("{}/", &plan.destination[..end]));
+                }
+                if !plan.destination.is_empty() {
+                    expanded.insert(format!("{}/", plan.destination));
                 }
             }
             while let Some(current) = &folder {

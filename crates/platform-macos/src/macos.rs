@@ -3,27 +3,108 @@
 use std::cell::{Cell, OnceCell, RefCell};
 use std::collections::VecDeque;
 
+use block2::RcBlock;
 use objc2::rc::Retained;
 use objc2::runtime::{AnyObject, ProtocolObject, Sel};
 use objc2::{DefinedClass, MainThreadOnly, define_class, msg_send, sel};
 use objc2_app_kit::{
-    NSApplication, NSControlStateValueOn, NSEventModifierFlags, NSImage, NSMenu, NSMenuItem,
-    NSMenuToolbarItem, NSSearchField, NSSearchToolbarItem, NSToolbar, NSToolbarDelegate,
-    NSToolbarDisplayMode, NSToolbarFlexibleSpaceItemIdentifier, NSToolbarItem, NSToolbarItemGroup,
+    NSAlert, NSAlertStyle, NSApplication, NSControlStateValueOn, NSEventModifierFlags, NSFont,
+    NSImage, NSMenu, NSMenuItem, NSMenuToolbarItem, NSScrollView, NSSearchField,
+    NSSearchToolbarItem, NSTextView, NSToolbar, NSToolbarDelegate, NSToolbarDisplayMode,
+    NSToolbarFlexibleSpaceItemIdentifier, NSToolbarItem, NSToolbarItemGroup,
     NSToolbarItemGroupControlRepresentation, NSToolbarItemIdentifier, NSToolbarSpaceItemIdentifier,
     NSView, NSWindow, NSWindowTitleVisibility, NSWindowToolbarStyle,
 };
 #[cfg(feature = "native-capture")]
 use objc2_app_kit::{NSOpenPanel, NSSavePanel};
 use objc2_foundation::{
-    MainThreadMarker, NSArray, NSObject, NSObjectProtocol, NSPoint, NSRunLoop,
-    NSRunLoopCommonModes, NSString, NSTimer,
+    MainThreadMarker, NSArray, NSObject, NSObjectProtocol, NSPoint, NSRect, NSRunLoop,
+    NSRunLoopCommonModes, NSSize, NSString, NSTimer,
 };
 use raw_window_handle::{HasWindowHandle, RawWindowHandle};
 
 #[cfg(feature = "native-capture")]
 use crate::{AlertSheetInfo, FilePanelInfo};
-use crate::{Appearance, AttachError, Command, HelpItem, MenuItem, MoveItem, State};
+use crate::{Appearance, AttachError, Command, HelpItem, InputReview, MenuItem, MoveItem, State};
+
+/// Present a native sheet with a read-only, scrollable list. Buttons are
+/// installed in AppKit order and mapped back to the caller's action index.
+pub fn review_inputs(
+    parent: RawWindowHandle,
+    review: InputReview<'_>,
+    answer: impl FnOnce(Option<usize>) + 'static,
+) -> Result<(), String> {
+    let mtm = MainThreadMarker::new().ok_or("input review requires the main thread")?;
+    let RawWindowHandle::AppKit(handle) = parent else {
+        return Err("input review requires an AppKit window".into());
+    };
+    let window = NSApplication::sharedApplication(mtm)
+        .windows()
+        .into_iter()
+        .find(|window| {
+            window.contentView().is_some_and(|view| {
+                Retained::as_ptr(&view).cast::<std::ffi::c_void>()
+                    == handle.ns_view.as_ptr().cast_const()
+            })
+        })
+        .ok_or("could not find the archive window")?;
+    let alert = NSAlert::new(mtm);
+    alert.setMessageText(&NSString::from_str(review.heading));
+    alert.setInformativeText(&NSString::from_str(review.summary));
+    alert.setAlertStyle(if review.warning {
+        NSAlertStyle::Warning
+    } else {
+        NSAlertStyle::Informational
+    });
+
+    if !review.entries.is_empty() {
+        let width = 460.0;
+        let height = (review.entries.lines().count() as f64 * 21.0 + 14.0).clamp(64.0, 250.0);
+        let frame = NSRect::new(NSPoint::new(0.0, 0.0), NSSize::new(width, height));
+        let scroll = NSScrollView::initWithFrame(NSScrollView::alloc(mtm), frame);
+        scroll.setHasVerticalScroller(true);
+        scroll.setAutohidesScrollers(true);
+        let text = NSTextView::initWithFrame(NSTextView::alloc(mtm), frame);
+        text.setEditable(false);
+        text.setSelectable(true);
+        text.setVerticallyResizable(true);
+        text.setHorizontallyResizable(false);
+        text.setMaxSize(NSSize::new(width, 1_000_000.0));
+        text.setTextContainerInset(NSSize::new(5.0, 5.0));
+        text.setFont(Some(&NSFont::systemFontOfSize(13.0)));
+        text.setString(&NSString::from_str(review.entries));
+        scroll.setDocumentView(Some(&text));
+        alert.setAccessoryView(Some(&scroll));
+    }
+
+    let mut order = Vec::new();
+    if let Some(first) = review.actions.first() {
+        alert.addButtonWithTitle(&NSString::from_str(first));
+        order.push(Some(0));
+    }
+    alert.addButtonWithTitle(&NSString::from_str(review.dismiss));
+    order.push(None);
+    for (index, title) in review.actions.iter().enumerate().skip(1) {
+        alert.addButtonWithTitle(&NSString::from_str(title));
+        order.push(Some(index));
+    }
+    let answer = RefCell::new(Some(answer));
+    let held = alert.clone();
+    let handler = RcBlock::new(move |response: isize| {
+        // AppKit retains the block until it ends the sheet. Keep the alert
+        // and its accessory controls alive through the response.
+        let _held = &held;
+        let index = response
+            .checked_sub(1000)
+            .and_then(|index| usize::try_from(index).ok())
+            .and_then(|index| order.get(index).copied().flatten());
+        if let Some(answer) = answer.borrow_mut().take() {
+            answer(index);
+        }
+    });
+    alert.beginSheetModalForWindow_completionHandler(&window, Some(&handler));
+    Ok(())
+}
 
 const SIDEBAR: &str = "org.stokaro.arcforge.sidebar";
 const ARCHIVE_GROUP: &str = "org.stokaro.arcforge.archive";
@@ -96,6 +177,13 @@ enum Action {
     TextOnly,
     CustomizeToolbar,
     ToggleToolbar,
+    AddFiles,
+    AddFolder,
+    UpdateFiles,
+    UpdateFolder,
+    FreshenFiles,
+    FreshenFolder,
+    SynchronizeFolder,
 }
 
 impl Action {
@@ -161,6 +249,13 @@ impl Action {
             57 => Self::TextOnly,
             58 => Self::CustomizeToolbar,
             59 => Self::ToggleToolbar,
+            60 => Self::AddFiles,
+            61 => Self::AddFolder,
+            62 => Self::UpdateFiles,
+            63 => Self::UpdateFolder,
+            64 => Self::FreshenFiles,
+            65 => Self::FreshenFolder,
+            66 => Self::SynchronizeFolder,
             _ => return None,
         })
     }
@@ -176,6 +271,13 @@ impl Action {
             Self::Delete => state.can_delete,
             Self::Rename => state.can_rename,
             Self::NewFolder => state.can_new_folder,
+            Self::AddFiles
+            | Self::AddFolder
+            | Self::UpdateFiles
+            | Self::UpdateFolder
+            | Self::FreshenFiles
+            | Self::FreshenFolder
+            | Self::SynchronizeFolder => state.can_add,
             Self::StagedChanges => state.can_show_changes,
             Self::Undo => state.can_undo,
             Self::Redo => state.can_redo,
@@ -240,6 +342,13 @@ impl Action {
             Self::Delete => Command::DeleteSelected,
             Self::Rename => Command::RenameSelected,
             Self::NewFolder => Command::NewFolder,
+            Self::AddFiles => Command::AddFiles,
+            Self::AddFolder => Command::AddFolder,
+            Self::UpdateFiles => Command::UpdateFiles,
+            Self::UpdateFolder => Command::UpdateFolder,
+            Self::FreshenFiles => Command::FreshenFiles,
+            Self::FreshenFolder => Command::FreshenFolder,
+            Self::SynchronizeFolder => Command::SynchronizeFolder,
             Self::StagedChanges => Command::ToggleStagedChanges,
             Self::Undo => Command::Undo,
             Self::Redo => Command::Redo,
@@ -580,7 +689,7 @@ impl ShellTarget {
                 EDIT_GROUP,
                 "Files",
                 &[
-                    self.button("add", "Add", "archivebox", Action::Unavailable),
+                    self.button("add", "Add", "archivebox", Action::AddFiles),
                     self.button("view", "View", "doc.text.magnifyingglass", Action::Preview),
                     self.button("delete", "Delete", "trash", Action::Delete),
                     self.button(
@@ -928,6 +1037,25 @@ fn build_menus(target: &ShellTarget) -> (Retained<NSMenu>, Retained<NSMenu>, Ret
     let new_folder = target.add_menu_item(&file, "New Folder", "n", Action::NewFolder);
     new_folder
         .setKeyEquivalentModifierMask(NSEventModifierFlags::Command | NSEventModifierFlags::Shift);
+    target.add_menu_item(&file, "Add Files…", "d", Action::AddFiles);
+    target.add_menu_item(&file, "Add Folder…", "", Action::AddFolder);
+    let updating = new_menu(mtm, "Update from Disk");
+    for (label, action) in [
+        ("Update Files…", Action::UpdateFiles),
+        ("Update Folder…", Action::UpdateFolder),
+        ("Freshen Files…", Action::FreshenFiles),
+        ("Freshen Folder…", Action::FreshenFolder),
+    ] {
+        target.add_menu_item(&updating, label, "", action);
+    }
+    updating.addItem(&NSMenuItem::separatorItem(mtm));
+    target.add_menu_item(
+        &updating,
+        "Synchronize Folder…",
+        "",
+        Action::SynchronizeFolder,
+    );
+    add_submenu(&file, "Update from Disk", &updating, mtm);
     let listing = new_menu(mtm, "Export Listing");
     for (title, csv, text) in [
         (

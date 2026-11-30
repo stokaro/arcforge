@@ -964,3 +964,113 @@ fn new_archive_input_plan_exposes_ambiguous_output_names() {
     assert_eq!(plan.preview().summary().problems, 2);
     assert_eq!(plan.preview().summary().bytes, 0);
 }
+
+#[test]
+fn synchronizing_replaces_and_removes_staged_archive_copies_in_scope() {
+    let fixture = zip_fixture(&[EntryFixture::stored(b"origin.txt", b"original")], b"");
+    let archive = TempArchive::new(&fixture.bytes);
+    let source = archive.open();
+    let disk = archive.directory.join("disk");
+    write_file(&disk.join("replace.txt"), b"new content", None);
+    let mut files = StagedFiles {
+        copied: std::collections::BTreeMap::from([
+            (Arc::from("scope/replace.txt"), 0),
+            (Arc::from("scope/remove.txt"), 0),
+            (Arc::from("outside.txt"), 0),
+        ]),
+        ..StagedFiles::new()
+    };
+    let mut removed = BTreeSet::new();
+    let mut folders = NewFolders::new();
+    let plan = plan_inputs(
+        &source,
+        no_edits(&removed, &files),
+        &InputRequest {
+            sources: &[disk],
+            destination: "scope",
+            mode: UpdateMode::Synchronize,
+        },
+        &InputLimits::default(),
+        &CancellationToken::new(),
+    )
+    .unwrap();
+    assert_eq!(
+        actions(&plan),
+        pairs(&[
+            ("scope/replace.txt", "replace"),
+            ("scope/remove.txt", "delete")
+        ])
+    );
+    plan.stage(&mut removed, &mut files, &mut folders);
+    assert_eq!(
+        files.copied,
+        std::collections::BTreeMap::from([(Arc::from("outside.txt"), 0)])
+    );
+    assert!(files.added.contains_key("scope/replace.txt"));
+    assert!(removed.is_empty());
+}
+
+#[test]
+fn synchronize_refuses_different_stored_spellings_of_one_folder() {
+    let mut composed = EntryFixture::stored("Café/nfc.txt".as_bytes(), b"one");
+    let mut decomposed = EntryFixture::stored("Cafe\u{301}/nfd.txt".as_bytes(), b"two");
+    composed.flags = 0x0800;
+    decomposed.flags = 0x0800;
+    let fixture = zip_fixture(&[composed, decomposed], b"");
+    let archive = TempArchive::new(&fixture.bytes);
+    let disk = archive.directory.join("empty");
+    fs::create_dir(&disk).unwrap();
+    let source = archive.open();
+    for spelling in ["Café", "Cafe\u{301}"] {
+        let result = plan_inputs(
+            &source,
+            no_edits(&BTreeSet::new(), &StagedFiles::new()),
+            &InputRequest {
+                sources: std::slice::from_ref(&disk),
+                destination: spelling,
+                mode: UpdateMode::Synchronize,
+            },
+            &InputLimits::default(),
+            &CancellationToken::new(),
+        );
+        assert!(
+            matches!(result, Err(ArchiveError::Unsupported(reason)) if reason.contains("several spellings"))
+        );
+    }
+    assert_eq!(fs::read(&archive.path).unwrap(), fixture.bytes);
+}
+
+#[cfg(unix)]
+#[test]
+fn a_trailing_slash_or_dot_cannot_follow_a_directory_link() {
+    let fixture = zip_fixture(&[EntryFixture::stored(b"original.txt", b"original")], b"");
+    let archive = TempArchive::new(&fixture.bytes);
+    let source = archive.open();
+    let disk = archive.directory.join("input");
+    write_file(&disk.join("child.txt"), b"child", None);
+    let link = archive.directory.join("link");
+    std::os::unix::fs::symlink(&disk, &link).unwrap();
+    for stem in [link.clone(), link.join(""), link.join(".")] {
+        let preview = plan(
+            &source,
+            std::slice::from_ref(&stem),
+            "",
+            UpdateMode::AddReplace,
+        );
+        assert_eq!(actions(&preview), pairs(&[("link", "skip:Link")]));
+        let result = plan_inputs(
+            &source,
+            no_edits(&BTreeSet::new(), &StagedFiles::new()),
+            &InputRequest {
+                sources: &[stem],
+                destination: "",
+                mode: UpdateMode::Synchronize,
+            },
+            &InputLimits::default(),
+            &CancellationToken::new(),
+        );
+        assert!(matches!(result, Err(ArchiveError::Unsupported(_))));
+    }
+    let real = plan(&source, &[disk.join(".")], "", UpdateMode::Synchronize);
+    assert!(real.items.iter().any(|item| item.path == "child.txt"));
+}

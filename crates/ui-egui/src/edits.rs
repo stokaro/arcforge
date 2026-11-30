@@ -3,8 +3,8 @@ use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
 use arcforge_core::archive::{
-    ArchiveEdits, ArchiveError, ArchiveSnapshot, CopyPlan, EditReport, EntryId, NewFolders,
-    PathPlan, Renames, StagedFiles, StagedInput, Utf8Conversion, Utf8Conversions,
+    ArchiveEdits, ArchiveError, ArchiveSnapshot, CopyPlan, EditReport, EntryId, InputPlan,
+    NewFolders, PathPlan, Renames, StagedFiles, StagedInput, Utf8Conversion, Utf8Conversions,
 };
 
 use super::jobs::{PreparedDocument, SaveDestination, Task, ViewRow};
@@ -41,6 +41,8 @@ pub(super) enum EditAction {
         parent: String,
         name: String,
     },
+    /// Apply the reviewed disk-input plan as one undo step.
+    AddInputs(InputPlan),
     /// Stage a replacement archive comment; an empty string removes it.
     Comment(String),
     Undo,
@@ -59,7 +61,7 @@ pub(super) struct EditHistory {
     archive_comment: Option<Arc<str>>,
     /// Empty folders the next save adds, as paths ending in a slash.
     new_folders: NewFolders,
-    /// Copies of entries (and, from #33, files from disk) the next save adds.
+    /// Copies of entries and disk inputs the next save writes.
     files: StagedFiles,
     undo: VecDeque<EditBatch>,
     redo: Vec<EditBatch>,
@@ -307,7 +309,21 @@ impl EditHistory {
             + path_bytes(&change.copied.removed)
             + path_bytes(&change.copied.added)
             + path_bytes(&change.added.removed)
-            + path_bytes(&change.added.added);
+            + path_bytes(&change.added.added)
+            + change
+                .added
+                .removed
+                .iter()
+                .chain(&change.added.added)
+                .map(|(_, input)| input.source.as_os_str().len())
+                .sum::<usize>()
+            + change
+                .replaced
+                .removed
+                .iter()
+                .chain(&change.replaced.added)
+                .map(|(_, input)| input.source.as_os_str().len())
+                .sum::<usize>();
         Some((Arc::new(change), bytes))
     }
 
@@ -426,27 +442,52 @@ impl EditHistory {
         !self.redo.is_empty()
     }
 
-    /// Delete entries and keep only `new_folders` of the staged new folders
-    /// and `files` of the staged files, as one undo step.
-    pub fn delete(&mut self, ids: BTreeSet<EntryId>, new_folders: NewFolders, files: StagedFiles) {
-        let added: Arc<[EntryId]> = ids
-            .difference(&self.removed)
-            .copied()
-            .collect::<Vec<_>>()
-            .into();
-        let folders = self.folder_change(new_folders);
-        let staged = self.files_change(&files);
-        if !added.is_empty() || folders.is_some() || staged.is_some() {
-            let bytes = added.len() * size_of::<EntryId>()
-                + folders.as_ref().map_or(0, |(_, bytes)| *bytes)
-                + staged.as_ref().map_or(0, |(_, bytes)| *bytes);
-            self.record(EditBatch {
-                change: ChangeBatch::Delete(added),
-                folders: folders.map(|(folders, _)| folders),
-                files: staged.map(|(files, _)| files),
-                bytes,
-            });
+    /// Stage a reviewed disk-input plan, including any synchronized
+    /// deletions, as one undo step.
+    pub fn add_inputs(&mut self, plan: &InputPlan) -> Result<(), ArchiveError> {
+        let mut removed = self.removed.clone();
+        let mut new_folders = self.new_folders.clone();
+        let mut files = self.files.clone();
+        plan.stage(&mut removed, &mut files, &mut new_folders);
+        if let Some(batch) = self.file_edit(&removed, new_folders, &files) {
+            if batch.bytes > MAX_HISTORY_BYTES {
+                return Err(ArchiveError::LimitExceeded(
+                    "these input changes exceed the undo history limit".into(),
+                ));
+            }
+            self.record(batch);
         }
+        Ok(())
+    }
+
+    /// Delete entries and keep only the given staged folders and files.
+    pub fn delete(&mut self, ids: BTreeSet<EntryId>, new_folders: NewFolders, files: StagedFiles) {
+        if let Some(batch) = self.file_edit(&ids, new_folders, &files) {
+            self.record(batch);
+        }
+    }
+
+    fn file_edit(
+        &self,
+        ids: &BTreeSet<EntryId>,
+        new_folders: NewFolders,
+        files: &StagedFiles,
+    ) -> Option<EditBatch> {
+        let added: Arc<[EntryId]> = ids.difference(&self.removed).copied().collect();
+        let folders = self.folder_change(new_folders);
+        let staged = self.files_change(files);
+        if added.is_empty() && folders.is_none() && staged.is_none() {
+            return None;
+        }
+        let bytes = added.len() * size_of::<EntryId>()
+            + folders.as_ref().map_or(0, |(_, bytes)| *bytes)
+            + staged.as_ref().map_or(0, |(_, bytes)| *bytes);
+        Some(EditBatch {
+            change: ChangeBatch::Delete(added),
+            folders: folders.map(|(folders, _)| folders),
+            files: staged.map(|(files, _)| files),
+            bytes,
+        })
     }
 
     pub fn rename(
@@ -623,6 +664,9 @@ fn saved_status(name: &str, report: &EditReport) -> String {
         (report.entries_removed, "removed", "removed"),
         (report.folders_created, "new folder", "new folders"),
         (report.entries_copied, "copy", "copies"),
+        (report.files_added, "file added", "files added"),
+        (report.files_replaced, "file replaced", "files replaced"),
+        (report.folders_added, "folder added", "folders added"),
     ] {
         if count != 0 {
             let label = if count == 1 { singular } else { plural };
@@ -729,7 +773,10 @@ impl ArchiveWorkspace {
         }
         let valid_folder = |path: &String| document.folders.binary_search(path).is_ok();
         self.selected_folders.retain(valid_folder);
-        let staged = |path: &String| document.edits.files().copied.contains_key(path.as_str());
+        let staged = |path: &String| {
+            let files = document.edits.files();
+            files.copied.contains_key(path.as_str()) || files.added.contains_key(path.as_str())
+        };
         self.selected_staged.retain(staged);
         if self
             .selected_folder
@@ -872,9 +919,10 @@ impl ArchiveWorkspace {
     pub(super) fn hold_window_close(&mut self) -> bool {
         // A decision, or the save it chose, is pending. Repeated close events
         // and Quit wait for it instead of asking again or cancelling the save.
-        if self.transition.is_some() {
+        if self.transition.is_some() || self.add_confirmation_open() {
             return true;
         }
+        self.cancel_add_review();
         if self.file_job_active() {
             self.cancel();
             self.extraction.open |= self.extraction_active();

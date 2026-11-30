@@ -130,6 +130,14 @@ Remember/Forget use explicit, bounded profile-store requests on the worker, with
 
 UTF-8 conversion is a distinct edit-map intent bound to the original snapshot/revision/entry ID. Its full intended name and comment survive later reading-policy changes; a later rename takes precedence over its name. Conversion confirmation adds one bounded Undo/Redo batch even when the visible name is unchanged. The provider validates EFS/comment/Unicode-extra consistency, and the ordinary Save As writer consumes those intents. This adds no second writer or publication boundary. Representation primitives support preserving metadata for future payload edits without advertising those future operations.
 
+The disk-input review keeps the destination chosen when the native picker
+opens. The worker builds the plan against the current original snapshot and
+its edit history. The workspace shows the result only for its current ticket
+and accepts confirmation only in the same document generation. Applying the
+plan creates one edit batch with the staged file changes and any
+synchronized deletions. Providers continue to receive real archive entry
+IDs and do not see provisional list rows.
+
 ## Large files and checked offsets
 
 The following boundaries apply to the current ZIP reader and future providers:

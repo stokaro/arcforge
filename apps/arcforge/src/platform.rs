@@ -8,6 +8,29 @@ use arcforge_ui_egui::ArchiveWorkspace;
 pub(crate) fn install_alerts(workspace: &mut ArchiveWorkspace) {
     crate::applications::install(workspace);
     crate::applications::install_desktop(workspace);
+    #[cfg(target_os = "macos")]
+    workspace.set_native_input_review(Box::new(|alert, parent| {
+        use arcforge_platform_macos::{InputReview, review_inputs};
+        use arcforge_ui_egui::{AlertKind, NativeAlertAnswer, answer_from_callback};
+        answer_from_callback(|answer| {
+            let window = parent.window.ok_or("the archive window is unavailable")?;
+            let actions: Vec<_> = alert.actions.iter().map(|action| action.label).collect();
+            review_inputs(
+                window,
+                InputReview {
+                    heading: &alert.question,
+                    summary: &alert.detail,
+                    entries: alert.details.as_deref().unwrap_or_default(),
+                    actions: &actions,
+                    dismiss: alert.dismiss.label(),
+                    warning: alert.kind != AlertKind::Question,
+                },
+                move |index| {
+                    answer(index.map_or(NativeAlertAnswer::Cancel, NativeAlertAnswer::Action))
+                },
+            )
+        })
+    }));
     #[cfg(windows)]
     {
         workspace.set_native_alerts(Box::new(windows_alerts::present));
@@ -574,7 +597,7 @@ fn windows_menu(
 fn workspace_command(
     command: arcforge_platform_macos::Command,
 ) -> Option<arcforge_ui_egui::WorkspaceCommand> {
-    use arcforge_core::archive::{ListingFormat, ListingScope};
+    use arcforge_core::archive::{ListingFormat, ListingScope, UpdateMode};
     use arcforge_platform_macos::Command as Native;
     use arcforge_ui_egui::{HelpItem, WorkspaceCommand as Workspace};
     Some(match command {
@@ -587,6 +610,13 @@ fn workspace_command(
         Native::DeleteSelected => Workspace::DeleteSelected,
         Native::RenameSelected => Workspace::RenameSelected,
         Native::NewFolder => Workspace::NewFolder,
+        Native::AddFiles => Workspace::AddFiles(UpdateMode::AddReplace),
+        Native::AddFolder => Workspace::AddFolder(UpdateMode::AddReplace),
+        Native::UpdateFiles => Workspace::AddFiles(UpdateMode::UpdateNewer),
+        Native::UpdateFolder => Workspace::AddFolder(UpdateMode::UpdateNewer),
+        Native::FreshenFiles => Workspace::AddFiles(UpdateMode::Freshen),
+        Native::FreshenFolder => Workspace::AddFolder(UpdateMode::Freshen),
+        Native::SynchronizeFolder => Workspace::AddFolder(UpdateMode::Synchronize),
         Native::Undo => Workspace::Undo,
         Native::Redo => Workspace::Redo,
         Native::Save => Workspace::Save,
@@ -673,6 +703,7 @@ fn native_state(state: arcforge_ui_egui::ToolbarState) -> arcforge_platform_maco
         can_delete: state.can_delete,
         can_rename: state.can_rename,
         can_new_folder: state.can_new_folder,
+        can_add: state.can_add,
         can_undo: state.can_undo,
         can_redo: state.can_redo,
         can_save: state.can_save,

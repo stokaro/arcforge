@@ -10,6 +10,8 @@ use std::path::{Path, PathBuf};
 use std::sync::Arc;
 use std::time::SystemTime;
 
+use cap_fs_ext::DirExt;
+use cap_std::{ambient_authority, fs::Dir};
 use jiff::Timestamp;
 use jiff::tz::TimeZone;
 use serde::{Serialize, Serializer};
@@ -283,6 +285,7 @@ pub struct InputRequest<'a> {
 pub enum ArchiveItem {
     Entry(EntryId),
     Added(#[serde(serialize_with = "shared_str")] Arc<str>),
+    Copied(#[serde(serialize_with = "shared_str")] Arc<str>),
     NewFolder(#[serde(serialize_with = "shared_str")] Arc<str>),
 }
 
@@ -371,6 +374,8 @@ pub enum InputSkip {
     NameUndecided,
     /// The archive has several items with this name.
     ArchiveDuplicate,
+    /// Archive folders collide under portable name comparison.
+    AmbiguousFolder,
 }
 
 impl std::fmt::Display for KeepReason {
@@ -426,6 +431,9 @@ impl std::fmt::Display for InputSkip {
                 f.write_str("the archive item's name needs a reading decision first")
             }
             Self::ArchiveDuplicate => f.write_str("the archive has several items with this name"),
+            Self::AmbiguousFolder => {
+                f.write_str("the archive stores several spellings of this folder")
+            }
         }
     }
 }
@@ -552,6 +560,10 @@ impl InputPlan {
                     ArchiveItem::Added(path) => {
                         files.added.insert(path.clone(), input.clone());
                     }
+                    ArchiveItem::Copied(path) => {
+                        files.copied.remove(path);
+                        files.added.insert(path.clone(), input.clone());
+                    }
                     ArchiveItem::NewFolder(_) => {}
                 },
                 (InputAction::Delete { item: target }, _) => match target {
@@ -561,6 +573,9 @@ impl InputPlan {
                     }
                     ArchiveItem::Added(path) => {
                         files.added.remove(path);
+                    }
+                    ArchiveItem::Copied(path) => {
+                        files.copied.remove(path);
                     }
                     ArchiveItem::NewFolder(path) => {
                         new_folders.remove(path);
@@ -666,16 +681,19 @@ pub(super) fn plan_inputs_in(
                 "Synchronize takes exactly one folder".into(),
             ));
         };
-        let metadata = fs::symlink_metadata(source).map_err(|error| input_error(source, &error))?;
+        let source = input_source_path(source);
+        let metadata =
+            fs::symlink_metadata(&source).map_err(|error| input_error(&source, &error))?;
         if !metadata.is_dir() {
             return Err(ArchiveError::Unsupported(format!(
                 "Synchronize takes a folder, and {} is not one",
                 source.display()
             )));
         }
-        let children = planner.read_children(source)?;
+        let children = planner.read_children(&source, &metadata)?;
         planner.read.insert(portable_collision_key(&destination));
         planner.visit(&destination, children)?;
+        verify_disk_folder_path(&source, &metadata)?;
         planner.delete_missing(snapshot, edits, &destination)?;
     } else {
         planner.visit(
@@ -704,9 +722,33 @@ fn top_level_sources(
                     source.display()
                 ))
             })?;
-            Ok((name.to_owned(), source.clone()))
+            Ok((name.to_owned(), input_source_path(source)))
         })
         .collect()
+}
+
+/// Redundant trailing slashes and dots must not change how the final
+/// component is checked for a link. Keep the parent and leaf as OS paths.
+fn input_source_path(path: &Path) -> PathBuf {
+    match (path.parent(), path.file_name()) {
+        (Some(parent), Some(leaf)) => parent.join(leaf),
+        _ => path.to_owned(),
+    }
+}
+
+fn disk_folder_changed(path: &Path) -> ArchiveError {
+    ArchiveError::InputUnavailable {
+        path: path.to_string_lossy().into_owned(),
+        reason: "the folder changed while its contents were being read".into(),
+    }
+}
+
+fn verify_disk_folder_path(path: &Path, expected: &Metadata) -> Result<(), ArchiveError> {
+    let actual = fs::symlink_metadata(path).map_err(|error| input_error(path, &error))?;
+    if !actual.is_dir() || InputStamp::of(expected) != InputStamp::of(&actual) {
+        return Err(disk_folder_changed(path));
+    }
+    Ok(())
 }
 
 fn check_entry_count(
@@ -820,6 +862,7 @@ fn archive_seconds(time: ModifiedTime, zone: &TimeZone) -> Option<i64> {
 struct Existing {
     /// The path as the archive spells it, without a trailing `/`.
     spelling: String,
+    multiple_spellings: bool,
     kind: ExistingKind,
 }
 
@@ -893,7 +936,24 @@ impl Index {
                 },
             );
         }
+        for (path, &id) in &edits.files.copied {
+            cancel.check()?;
+            let entry = snapshot.entry(id).ok_or(ArchiveError::EntryNotFound(id))?;
+            let item = ArchiveItem::Copied(path.clone());
+            let kind = if entry.is_directory {
+                ExistingKind::Folder { record: Some(item) }
+            } else {
+                ExistingKind::File {
+                    item,
+                    size: entry.size,
+                    time: entry.modified_time,
+                    problem: None,
+                }
+            };
+            index.insert(path.strip_suffix('/').unwrap_or(path), kind);
+        }
         for (path, input) in &edits.files.added {
+            cancel.check()?;
             let item = ArchiveItem::Added(path.clone());
             let kind = if input.directory {
                 ExistingKind::Folder { record: Some(item) }
@@ -921,12 +981,14 @@ impl Index {
                 Entry::Vacant(slot) => {
                     slot.insert(Existing {
                         spelling: prefix.to_owned(),
+                        multiple_spellings: false,
                         kind,
                     });
                 }
                 Entry::Occupied(mut found) => {
-                    let existing = &mut found.get_mut().kind;
-                    match (existing, kind) {
+                    let existing = found.get_mut();
+                    existing.multiple_spellings |= existing.spelling != prefix;
+                    match (&mut existing.kind, kind) {
                         (ExistingKind::Folder { record }, ExistingKind::Folder { record: new }) => {
                             if record.is_none() {
                                 *record = new;
@@ -1026,17 +1088,50 @@ impl<'a> Planner<'a> {
         })
     }
 
-    fn read_children(&self, folder: &Path) -> Result<Vec<(OsString, PathBuf)>, ArchiveError> {
+    fn read_children(
+        &self,
+        folder: &Path,
+        expected: &Metadata,
+    ) -> Result<Vec<(OsString, PathBuf)>, ArchiveError> {
         self.cancel.check()?;
-        let entries = fs::read_dir(folder)
+        let directory = match (folder.parent(), folder.file_name()) {
+            (Some(parent), Some(leaf)) => {
+                let parent = if parent.as_os_str().is_empty() {
+                    Path::new(".")
+                } else {
+                    parent
+                };
+                Dir::open_ambient_dir(parent, ambient_authority())
+                    .and_then(|directory| directory.open_dir_nofollow(leaf))
+            }
+            _ => Dir::open_ambient_dir(folder, ambient_authority()),
+        }
+        .map_err(|error| directory_read_error(folder, error))?;
+        let opened = directory
+            .try_clone()
+            .and_then(|directory| directory.into_std_file().metadata())
+            .map_err(|error| directory_read_error(folder, error))?;
+        if InputStamp::of(expected) != InputStamp::of(&opened) {
+            return Err(disk_folder_changed(folder));
+        }
+        let entries = directory
+            .entries()
             .map_err(|error| directory_read_error(folder, error))?
-            .map(|entry| entry.map(|entry| (entry.file_name(), entry.path())));
-        collect_children(
+            .map(|entry| {
+                entry.map(|entry| {
+                    let name = entry.file_name();
+                    let path = folder.join(&name);
+                    (name, path)
+                })
+            });
+        let children = collect_children(
             folder,
             entries,
             self.limits.max_items - self.visited,
             self.cancel,
-        )
+        )?;
+        verify_disk_folder_path(folder, expected)?;
+        Ok(children)
     }
 
     /// The destination as the archive spells it. Folders on its path that
@@ -1062,6 +1157,11 @@ impl<'a> Planner<'a> {
         for component in requested.split('/') {
             let candidate = join(&resolved, component);
             match self.index.get(&candidate).filter(|_| !creating) {
+                Some(existing) if existing.multiple_spellings => {
+                    return Err(ArchiveError::Unsupported(format!(
+                        "the archive has several spellings of the folder {candidate}"
+                    )));
+                }
                 Some(existing) if !same_spelling(&existing.spelling, &candidate) => {
                     return Err(ArchiveError::Unsupported(format!(
                         "the archive spells this folder {}",
@@ -1071,6 +1171,7 @@ impl<'a> Planner<'a> {
                 Some(Existing {
                     kind: ExistingKind::File { .. },
                     spelling,
+                    ..
                 }) => {
                     return Err(ArchiveError::Unsupported(format!(
                         "{spelling} is a file in the archive, not a folder"
@@ -1183,6 +1284,10 @@ impl<'a> Planner<'a> {
                 return Ok(());
             }
             None => (path, InputAction::Add),
+            Some(existing) if existing.multiple_spellings => {
+                self.skip_with(path, source, metadata, InputSkip::AmbiguousFolder);
+                return Ok(());
+            }
             Some(existing) if !same_spelling(&existing.spelling, &path) => {
                 let existing = existing.spelling.clone();
                 self.skip_with(
@@ -1202,7 +1307,7 @@ impl<'a> Planner<'a> {
             }
             Some(existing) => (existing.spelling.clone(), InputAction::Merge),
         };
-        let children = match self.read_children(&source) {
+        let children = match self.read_children(&source, metadata) {
             Ok(children) => children,
             Err(ArchiveError::InputUnavailable { reason, .. }) => {
                 self.skip_with(path, source, metadata, InputSkip::Unreadable { reason });
@@ -1215,13 +1320,14 @@ impl<'a> Planner<'a> {
             (action == InputAction::Add).then(|| StagedInput::new(source.clone(), metadata));
         self.items.push(PlannedInput {
             path: format!("{path}/"),
-            source: Some(source),
+            source: Some(source.clone()),
             directory: true,
             size: 0,
             action,
             staged,
         });
-        self.visit(&path, children)
+        self.visit(&path, children)?;
+        verify_disk_folder_path(&source, metadata)
     }
 
     fn visit_file(&mut self, path: String, source: PathBuf, metadata: &Metadata) {
@@ -1263,6 +1369,7 @@ impl<'a> Planner<'a> {
                         time,
                         problem,
                     },
+                ..
             }) => {
                 if let Some(problem) = problem.clone() {
                     self.skip_with(path, source, metadata, problem);
@@ -1393,6 +1500,16 @@ impl<'a> Planner<'a> {
                 input.directory,
                 input.size,
                 ArchiveItem::Added(path.clone()),
+            );
+        }
+        for (path, &id) in &edits.files.copied {
+            self.cancel.check()?;
+            let entry = snapshot.entry(id).ok_or(ArchiveError::EntryNotFound(id))?;
+            consider(
+                path,
+                entry.is_directory,
+                entry.size,
+                ArchiveItem::Copied(path.clone()),
             );
         }
         planned.sort_by(|a, b| a.path.cmp(&b.path));

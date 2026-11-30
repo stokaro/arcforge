@@ -1671,9 +1671,9 @@ fn controlled_picker(
     PendingNativePicker,
     std::sync::mpsc::SyncSender<Option<PathBuf>>,
 ) {
-    let (send, receive) = std::sync::mpsc::sync_channel(1);
+    let (send, receive) = std::sync::mpsc::sync_channel::<Option<PathBuf>>(1);
     let future = std::future::poll_fn(move |_| match receive.try_recv() {
-        Ok(path) => Poll::Ready(path),
+        Ok(path) => Poll::Ready(path.map(|path| vec![path])),
         Err(std::sync::mpsc::TryRecvError::Empty) => Poll::Pending,
         Err(std::sync::mpsc::TryRecvError::Disconnected) => Poll::Ready(None),
     });
@@ -2951,7 +2951,8 @@ fn folder_totals_include_each_nested_payload_once_for_explicit_and_implicit_fold
             FolderTotals {
                 size,
                 compressed_size: size,
-                entries
+                entries,
+                pending_compression: false,
             },
             "totals for {path}"
         );
@@ -4927,6 +4928,7 @@ mod new_folder {
     }
 }
 
+mod add_inputs;
 mod appearance;
 mod context_menus;
 mod copying;

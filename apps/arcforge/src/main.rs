@@ -86,7 +86,7 @@ fn main() -> ExitCode {
         }
         Startup::Help => {
             println!(
-                "Usage: arcforge [ARCHIVE]\n       arcforge -- PATH\n       arcforge --help | --version\n\nLaunch the ArcForge desktop with an optional ZIP path.\nDouble-click a file to open it in the default app. ZIP browsing, previews, and extraction are available.\nClassic ZIP supports staged rename and deletion with Save and Save As. Use arcforge-cli for command discovery.\nPaths may also be entered in the window or dropped into the workspace."
+                "Usage: arcforge [ARCHIVE]\n       arcforge -- PATH\n       arcforge --help | --version\n\nLaunch the ArcForge desktop with an optional ZIP path.\nDouble-click a file to open it in the default app. ZIP browsing, previews, and extraction are available.\nSingle-disk ZIP and ZIP64 support staged edits with Save and Save As. Use arcforge-cli for command discovery.\nPaths may also be entered in the window or dropped into the workspace."
             );
             return ExitCode::SUCCESS;
         }

@@ -191,6 +191,21 @@ pub fn answer_on_thread(
     }
 }
 
+/// Adapt a main-thread system dialog's completion callback to the workspace.
+pub fn answer_from_callback(
+    show: impl FnOnce(Box<dyn FnOnce(NativeAlertAnswer)>) -> Result<(), String>,
+) -> NativeAlertFuture {
+    let slot = Arc::new(Mutex::new(AnswerSlot::default()));
+    let answering = Answering {
+        slot: slot.clone(),
+        answer: NativeAlertAnswer::Unavailable("the dialog ended without an answer".into()),
+    };
+    match show(Box::new(move |answer| answering.finish(answer))) {
+        Ok(()) => Box::pin(AnswerReply(slot)),
+        Err(reason) => Box::pin(std::future::ready(NativeAlertAnswer::Unavailable(reason))),
+    }
+}
+
 /// What the user asked to do with the current document.
 #[derive(Clone, Debug, Eq, PartialEq)]
 pub(super) enum Transition {

@@ -40,11 +40,11 @@ The list is looked up once per type on a thread of its own and kept for the sess
 
 The chosen application receives the same temporary copy as Open in Default App, with the same download mark (see [Downloaded-from-the-internet mark](#downloaded-from-the-internet-mark)). On Linux it is started with `gio launch`, which needs GLib 2.72 or later.
 
-Right-click a row in the archive contents, or Control-click on macOS, to open its context menu. A file offers **Open in Default App** and **Preview**. A folder offers **Open Folder**. Every row menu then has **Extract Selected…**; **Rename…** and **New Folder**; **Cut**, **Copy** and **Paste**; **Delete Selected**; and **Show Inspector** on macOS, **Properties** on Windows and Linux, as the macOS menu bar, Explorer and GNOME Files name it. **Add Files…** and **Add Folder…** join the folder menus once the desktop can add files from disk (#33); until then the menus leave them out rather than show them dimmed. Commands apply to the selection. Right-clicking a selected row keeps the whole selection. Right-clicking an unselected row selects that row on Windows and Linux, as Explorer and GNOME Files do. On macOS it keeps the selection and draws a ring around the clicked row, as Finder does; a chosen command then selects that row and acts on it alone, and a dismissed menu leaves the selection as it was. The menu opens when the button is pressed on macOS and Linux, so pressing, moving onto an item and releasing chooses it. On Linux a release within half a second of the press leaves the menu open, and a later release outside the menu closes it, as GTK menus do. On Windows the menu opens on the release. While the Linux menu is open it takes the keyboard. A menu opened with the pointer on another row ends an inline rename as a click elsewhere does (see [Staged editing](#staged-editing-save-and-save-as)). **Escape** dismisses the menu.
+Right-click a row in the archive contents, or Control-click on macOS, to open its context menu. A file offers **Open in Default App** and **Preview**. A folder offers **Open Folder**. Every row menu then has **Extract Selected…**; **Rename…** and **New Folder**; **Cut**, **Copy** and **Paste**; **Delete Selected**; and **Show Inspector** on macOS, **Properties** on Windows and Linux, as the macOS menu bar, Explorer and GNOME Files name it. **Add Files…** and **Add Folder…** are available in editable ZIP and ZIP64 folder menus. The **Update from Disk** submenu offers Update, Freshen, and Synchronize. Commands apply to the selection. Right-clicking a selected row keeps the whole selection. Right-clicking an unselected row selects that row on Windows and Linux, as Explorer and GNOME Files do. On macOS it keeps the selection and draws a ring around the clicked row, as Finder does; a chosen command then selects that row and acts on it alone, and a dismissed menu leaves the selection as it was. The menu opens when the button is pressed on macOS and Linux, so pressing, moving onto an item and releasing chooses it. On Linux a release within half a second of the press leaves the menu open, and a later release outside the menu closes it, as GTK menus do. On Windows the menu opens on the release. While the Linux menu is open it takes the keyboard. A menu opened with the pointer on another row ends an inline rename as a click elsewhere does (see [Staged editing](#staged-editing-save-and-save-as)). **Escape** dismisses the menu.
 
 Right-clicking the empty part of the list clears the selection and opens a menu for the open folder: **New Folder** and **Paste**; **Extract All…** and **Select All**; the view, **as Outline** or **as List**, with the current one marked (a check mark on macOS, a dot on Windows and Linux); and the inspector item. On Windows and Linux, **Shift+F10** or the keyboard's menu key opens the row menu for the selection, at the selected row while it is in view, or the folder menu when nothing is selected. On Linux, where ArcForge draws the menu, the arrow keys move the highlight, **Return** or **Space** chooses and **Escape** dismisses. On Windows each item has an access key, the standard letter where Explorer has one (T for Cut, C for Copy, P for Paste, D for Delete, M for Rename), and Open is the bold default item.
 
-The menus are the platform's own on macOS (AppKit) and Windows (Win32) and are drawn in the window on Linux. Items are enabled with the same state as the toolbar and menu bar; Add Files… and Add Folder… are left out until the desktop can add files from disk (#33). Only the Linux menu shows shortcuts, as GNOME Files does; the macOS and Windows guidelines leave them to the menu bar.
+The menus are the platform's own on macOS (AppKit) and Windows (Win32) and are drawn in the window on Linux. Items use the same command state as the toolbar and menu bar. Add commands are available for an editable document. Only the Linux menu shows shortcuts, as GNOME Files does; the macOS and Windows guidelines leave them to the menu bar.
 
 ArcForge extracts just the clicked entry into a fresh temporary directory, preserving its name and extension. The copy keeps the archive's downloaded-from-the-internet mark (see [Extraction](#downloaded-from-the-internet-mark)). It checks paths, source identity, size limits and CRC32 before sending the file to the desktop. This uses the streaming extraction limits, including 1 GiB per file, so larger files can open even when they exceed the built-in preview limit. The action supports regular, unencrypted Stored or Deflate entries with resolved names. Common executable, script and shortcut formats require explicit extraction for external use.
 
@@ -412,6 +412,28 @@ count boundary. It checks payloads and retained comments and timestamp
 extras with Python's ZIP reader. Its optional large-entry run writes both
 sides of the 4 GiB boundary, then verifies a ZIP64 Save As and an in-place
 replacement with a different payload by streaming SHA-256.
+
+### Add and update from disk
+
+Use **Add Files…** (Command-D on macOS, Ctrl+D on Windows and Linux) or
+**Add Folder…** to pick native paths. The selected archive folder is the
+destination. With no folder selected, the destination is the open folder.
+Dropping items into an editable archive targets the open folder. With an empty
+workspace, a single dropped archive still opens normally.
+
+**Update from Disk** provides the same modes as the CLI. Update adds new
+files and replaces older copies. Freshen updates only files already in the
+archive. Synchronize takes one disk folder and compares its contents with
+the displayed archive scope. A native confirmation shows the plan, including
+additions, replacements, retained items, removals, and skips with their
+reasons. On macOS the AppKit sheet has a scrollable list. Windows and Linux
+use paged system dialogs. The archive list stays visible behind the dialog.
+A single Undo or Redo covers the entire accepted plan.
+
+The review has no filesystem write side effects. Save verifies the selected
+files on disk again and publishes only after validating the new archive.
+Save to include the new disk payloads in preview or extraction. Until the
+save succeeds, compression ratios for pending disk payloads are unavailable.
 
 ### Explicit UTF-8 filename conversion
 

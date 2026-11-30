@@ -1,5 +1,6 @@
 //! Desktop presentation over shared archive operations.
 
+mod add_inputs;
 mod appearance;
 mod changes;
 mod comment;
@@ -37,7 +38,7 @@ pub use row_menu::{ContextMenu, MenuCommand, MenuEntry};
 
 pub use lifecycle::{
     AlertAction, AlertKind, AlertParent, Dismiss, NativeAlert, NativeAlertAnswer,
-    NativeAlertFuture, NativeAlertPresenter, answer_on_thread,
+    NativeAlertFuture, NativeAlertPresenter, answer_from_callback, answer_on_thread,
 };
 
 #[cfg(feature = "native-capture")]
@@ -59,7 +60,7 @@ use arcforge_core::archive::{
     DownloadMarkOutcome, EntryAccess, EntryId, EntryKind, ExtractionLimits, ExtractionOptions,
     ExtractionPhase, ExtractionProgress, ExtractionReport, ExtractionSelection, ExtractionStatus,
     FilenameChoice, FilenameEncoding, FilenamePolicy, ListingFormat, ListingScope, NameCandidateId,
-    NameProvenance, NameState, Placement, escape_display,
+    NameProvenance, NameState, Placement, UpdateMode, escape_display,
 };
 use arcforge_core::{Availability, COMMANDS, VERSION};
 use edits::EditAction;
@@ -74,7 +75,7 @@ use raw_window_handle::{HasDisplayHandle, HasWindowHandle};
 struct PendingNativePicker {
     generation: u64,
     purpose: NativePickerPurpose,
-    future: Pin<Box<dyn Future<Output = Option<PathBuf>> + Send>>,
+    future: Pin<Box<dyn Future<Output = Option<Vec<PathBuf>>> + Send>>,
     waker: Waker,
 }
 
@@ -134,6 +135,8 @@ pub enum WorkspaceCommand {
     Cut,
     Copy,
     Paste,
+    AddFiles(UpdateMode),
+    AddFolder(UpdateMode),
     /// Stage an empty folder and start naming it.
     NewFolder,
     /// View > Appearance: follow the system, or stay light or dark.
@@ -160,6 +163,7 @@ pub struct ToolbarState {
     /// Copy items with Copy and Paste or a modifier drag.
     pub can_copy: bool,
     pub can_new_folder: bool,
+    pub can_add: bool,
     pub can_undo: bool,
     pub can_redo: bool,
     pub can_save: bool,
@@ -213,9 +217,10 @@ enum ExtractionScope {
     All,
 }
 
-#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+#[derive(Clone, Debug, Eq, PartialEq)]
 enum NativePickerPurpose {
     OpenArchive,
+    Add(add_inputs::AddTarget),
     /// macOS Open With > Other…: an application to open the entry with.
     Application(EntryId),
     SaveAs,
@@ -415,6 +420,8 @@ pub struct ArchiveWorkspace {
     native_toolbar_attached: bool,
     /// The shell's own alert dialog, used instead of rfd's when set.
     native_alerts: Option<lifecycle::NativeAlertPresenter>,
+    add_review: Option<add_inputs::AddReview>,
+    native_input_review: Option<lifecycle::NativeAlertPresenter>,
     /// The alert about a file that did not open (#150).
     open_failure: Option<open_failure::Pending>,
     /// File > Test Archive: the running test and the last result.
@@ -573,6 +580,8 @@ impl ArchiveWorkspace {
             show_settings: false,
             native_toolbar_attached: false,
             native_alerts: None,
+            add_review: None,
+            native_input_review: None,
             open_failure: None,
             testing: testing::TestState::default(),
             #[cfg(feature = "native-capture")]
@@ -673,6 +682,7 @@ impl ArchiveWorkspace {
             can_move: ready && supports(ArchiveCapability::Rename),
             can_copy: ready && supports(ArchiveCapability::CopyEntries),
             can_new_folder: ready && supports(ArchiveCapability::NewFolder),
+            can_add: ready && supports(ArchiveCapability::AddFiles),
             can_undo: can_history
                 && self
                     .document
@@ -711,7 +721,8 @@ impl ArchiveWorkspace {
                     .and_then(|id| self.document.as_ref()?.entry(id))
                     .is_some_and(|entry| !entry.is_directory),
             can_select_all: has_archive && !self.blocks_selection && idle,
-            can_cancel: self.relocating.is_some()
+            can_cancel: (self.add_review.is_some() && !self.add_confirmation_open())
+                || self.relocating.is_some()
                 || (self.current.is_some()
                     && !self.native_picker_pending()
                     && self.saving != Some(true)
@@ -865,6 +876,12 @@ impl ArchiveWorkspace {
         self.native_alerts = Some(presenter);
     }
 
+    /// Install the platform's scrolling input review. Other hosts use
+    /// paged system dialogs.
+    pub fn set_native_input_review(&mut self, presenter: lifecycle::NativeAlertPresenter) {
+        self.native_input_review = Some(presenter);
+    }
+
     /// Hide the portable header only after the host has installed its native one.
     pub fn set_native_toolbar_attached(&mut self, attached: bool) {
         self.native_toolbar_attached = attached;
@@ -906,6 +923,8 @@ impl ArchiveWorkspace {
             WorkspaceCommand::DeleteSelected => self.delete_selection(context),
             WorkspaceCommand::RenameSelected => self.begin_inline_rename(context),
             WorkspaceCommand::NewFolder => self.new_folder(context),
+            WorkspaceCommand::AddFiles(mode) => self.request_add(mode, false),
+            WorkspaceCommand::AddFolder(mode) => self.request_add(mode, true),
             WorkspaceCommand::Appearance(appearance) => self.set_appearance(appearance, context),
             WorkspaceCommand::Undo | WorkspaceCommand::Redo if context.text_edit_focused() => {
                 context.input_mut(|input| {
@@ -1016,6 +1035,9 @@ impl ArchiveWorkspace {
             WorkspaceCommand::CancelOperation if self.filename_review.open => {
                 self.cancel_filename_review()
             }
+            WorkspaceCommand::CancelOperation if self.add_review.is_some() => {
+                self.cancel_add_review()
+            }
             WorkspaceCommand::CancelOperation if self.current.is_some() => self.cancel(),
             WorkspaceCommand::CancelOperation if self.relocating.is_some() => {
                 self.cancel_relocation()
@@ -1065,6 +1087,7 @@ impl ArchiveWorkspace {
         self.service_transition_alert(parent, context);
         self.service_open_failure_alert(parent, context);
         self.service_test_alert(parent, context);
+        self.service_add_alert(parent, context);
         self.present_native_picker(parent, context);
         if self.open_with_chooser.is_some() {
             let window = parent.window_handle().ok().map(|handle| handle.as_raw());
@@ -1125,6 +1148,18 @@ impl ArchiveWorkspace {
                     .set_parent(parent)
                     .set_title(match purpose {
                         NativePickerPurpose::OpenArchive => "Open archive".to_owned(),
+                        NativePickerPurpose::Add(ref target) => {
+                            match (target.mode, target.folder_picker) {
+                                (UpdateMode::AddReplace, false) => "Add Files",
+                                (UpdateMode::AddReplace, true) => "Add Folder",
+                                (UpdateMode::UpdateNewer, false) => "Choose Files to Update",
+                                (UpdateMode::UpdateNewer, true) => "Choose Folder to Update From",
+                                (UpdateMode::Freshen, false) => "Choose Files to Freshen",
+                                (UpdateMode::Freshen, true) => "Choose Folder to Freshen From",
+                                (UpdateMode::Synchronize, _) => "Choose Folder to Synchronize From",
+                            }
+                            .to_owned()
+                        }
                         NativePickerPurpose::Application(_) => "Choose Application".to_owned(),
                         NativePickerPurpose::SaveAs => {
                             format!(
@@ -1162,77 +1197,90 @@ impl ArchiveWorkspace {
             }
             // Calling pick_file here creates the macOS sheet on the main thread.
             // Windows/Linux native backends perform their blocking work internally.
-            let future: Pin<Box<dyn Future<Output = Option<rfd::FileHandle>> + Send>> =
-                match purpose {
-                    NativePickerPurpose::OpenArchive => Box::pin(dialog.pick_file()),
-                    // Finder's Other… panel lists applications in
-                    // /Applications; an app bundle is picked as a file.
-                    NativePickerPurpose::Application(_) => {
-                        Box::pin(dialog.add_filter("Applications", &["app"]).pick_file())
-                    }
-                    NativePickerPurpose::SaveAs => {
-                        let (Some(document), Some(format)) = (&self.document, save_format) else {
-                            return;
-                        };
-                        let stem = document
-                            .snapshot
-                            .path()
-                            .file_stem()
-                            .unwrap_or(OsStr::new("Archive"));
-                        Box::pin(
-                            dialog
-                                .add_filter(
-                                    format!("{} archive", format.label),
-                                    &[&format.extension],
-                                )
-                                .set_file_name(format!(
-                                    "{} edited.{}",
-                                    stem.to_string_lossy(),
-                                    format.extension
-                                ))
-                                .save_file(),
-                        )
-                    }
-                    NativePickerPurpose::ExportListing => {
-                        let Some(prepared) = &self.listing.prepared else {
-                            return;
-                        };
-                        let extension = self.listing.format.extension();
-                        let filter = match self.listing.format {
-                            ListingFormat::Csv => "CSV archive listing",
-                            ListingFormat::Text => "Escaped text archive listing",
-                        };
-                        let scope = match self.listing.scope {
-                            ListingScope::Archive => "full archive",
-                            ListingScope::CurrentView => "current view",
-                            ListingScope::Selection => "selection",
-                        };
-                        let stem = prepared
-                            .document
-                            .snapshot
-                            .path()
-                            .file_stem()
-                            .unwrap_or(OsStr::new("Archive"));
-                        Box::pin(
-                            dialog
-                                .add_filter(filter, &[extension])
-                                .set_file_name(format!(
-                                    "{} {scope} listing.{extension}",
-                                    stem.to_string_lossy()
-                                ))
-                                .save_file(),
-                        )
-                    }
-                    NativePickerPurpose::ExtractionParent { .. }
-                    | NativePickerPurpose::MoveFolder => Box::pin(dialog.pick_folder()),
-                    NativePickerPurpose::MoveAs => {
-                        Box::pin(dialog.set_file_name(archive_name.clone()).save_file())
-                    }
-                };
+            let future: Pin<Box<dyn Future<Output = Option<Vec<PathBuf>>> + Send>> = if matches!(&purpose, NativePickerPurpose::Add(target) if !target.folder_picker)
+            {
+                let chosen = dialog.pick_files();
+                Box::pin(async move {
+                    chosen
+                        .await
+                        .map(|files| files.into_iter().map(PathBuf::from).collect())
+                })
+            } else {
+                let chosen: Pin<Box<dyn Future<Output = Option<rfd::FileHandle>> + Send>> =
+                    match &purpose {
+                        NativePickerPurpose::OpenArchive => Box::pin(dialog.pick_file()),
+                        NativePickerPurpose::Add(_) => Box::pin(dialog.pick_folder()),
+                        // Finder's Other… panel lists applications in
+                        // /Applications; an app bundle is picked as a file.
+                        NativePickerPurpose::Application(_) => {
+                            Box::pin(dialog.add_filter("Applications", &["app"]).pick_file())
+                        }
+                        NativePickerPurpose::SaveAs => {
+                            let (Some(document), Some(format)) = (&self.document, save_format)
+                            else {
+                                return;
+                            };
+                            let stem = document
+                                .snapshot
+                                .path()
+                                .file_stem()
+                                .unwrap_or(OsStr::new("Archive"));
+                            Box::pin(
+                                dialog
+                                    .add_filter(
+                                        format!("{} archive", format.label),
+                                        &[&format.extension],
+                                    )
+                                    .set_file_name(format!(
+                                        "{} edited.{}",
+                                        stem.to_string_lossy(),
+                                        format.extension
+                                    ))
+                                    .save_file(),
+                            )
+                        }
+                        NativePickerPurpose::ExportListing => {
+                            let Some(prepared) = &self.listing.prepared else {
+                                return;
+                            };
+                            let extension = self.listing.format.extension();
+                            let filter = match self.listing.format {
+                                ListingFormat::Csv => "CSV archive listing",
+                                ListingFormat::Text => "Escaped text archive listing",
+                            };
+                            let scope = match self.listing.scope {
+                                ListingScope::Archive => "full archive",
+                                ListingScope::CurrentView => "current view",
+                                ListingScope::Selection => "selection",
+                            };
+                            let stem = prepared
+                                .document
+                                .snapshot
+                                .path()
+                                .file_stem()
+                                .unwrap_or(OsStr::new("Archive"));
+                            Box::pin(
+                                dialog
+                                    .add_filter(filter, &[extension])
+                                    .set_file_name(format!(
+                                        "{} {scope} listing.{extension}",
+                                        stem.to_string_lossy()
+                                    ))
+                                    .save_file(),
+                            )
+                        }
+                        NativePickerPurpose::ExtractionParent { .. }
+                        | NativePickerPurpose::MoveFolder => Box::pin(dialog.pick_folder()),
+                        NativePickerPurpose::MoveAs => {
+                            Box::pin(dialog.set_file_name(archive_name.clone()).save_file())
+                        }
+                    };
+                Box::pin(async move { chosen.await.map(|file| vec![PathBuf::from(file)]) })
+            };
             self.native_picker = Some(PendingNativePicker {
                 generation: self.generation,
                 purpose,
-                future: Box::pin(async move { future.await.map(PathBuf::from) }),
+                future,
                 waker: Waker::from(Arc::new(PickerRepaint(context.clone()))),
             });
         }
@@ -1248,15 +1296,22 @@ impl ArchiveWorkspace {
             let mut task_context = TaskContext::from_waker(&pending.waker);
             match pending.future.as_mut().poll(&mut task_context) {
                 Poll::Pending => None,
-                Poll::Ready(path) => Some((pending.generation, pending.purpose, path)),
+                Poll::Ready(paths) => Some((pending.generation, pending.purpose.clone(), paths)),
             }
         });
-        if let Some((generation, purpose, path)) = completed {
+        if let Some((generation, purpose, paths)) = completed {
             self.native_picker = None;
             // A later drop/open/close takes precedence over an older chooser.
             // Cancellation (and backend failures exposed by rfd as None) leaves
             // the existing document, selection, preview and worker untouched.
             if generation == self.generation && !self.file_job_active() {
+                if let NativePickerPurpose::Add(target) = purpose {
+                    if let Some(paths) = paths {
+                        self.plan_add_inputs(target, paths, context);
+                    }
+                    return;
+                }
+                let path = paths.and_then(|paths| paths.into_iter().next());
                 match (purpose, path) {
                     (NativePickerPurpose::OpenArchive, Some(path)) => self.open(path, context),
                     (NativePickerPurpose::Application(entry), Some(path)) => {
@@ -1275,7 +1330,7 @@ impl ArchiveWorkspace {
                     }
                     (NativePickerPurpose::MoveFolder, Some(path)) => self.move_into(path, context),
                     (NativePickerPurpose::MoveAs, Some(path)) => self.move_as(path, context),
-                    (_, None) => {}
+                    (_, None) | (NativePickerPurpose::Add(_), Some(_)) => {}
                 }
             }
         }
@@ -1317,10 +1372,23 @@ impl ArchiveWorkspace {
             self.open(path, ui.ctx());
         }
         let dropped = ui.input_mut(|input| std::mem::take(&mut input.raw.dropped_files));
-        if dropped.len() == 1 {
-            self.open(dropped[0].path().to_path_buf(), ui.ctx());
-        } else if !dropped.is_empty() {
-            self.error = Some("Drop one archive at a time.".into());
+        if !dropped.is_empty() {
+            // The native window event supplies paths without the drop
+            // coordinates on several platforms. An editable document adds
+            // them to its open folder regardless of ordinary pointer state.
+            if self.can_add() {
+                self.add_dropped_inputs(
+                    dropped
+                        .iter()
+                        .map(|file| file.path().to_path_buf())
+                        .collect(),
+                    ui.ctx(),
+                );
+            } else if self.workspace_idle() && dropped.len() == 1 {
+                self.open(dropped[0].path().to_path_buf(), ui.ctx());
+            } else if self.workspace_idle() {
+                self.error = Some("Drop one archive at a time.".into());
+            }
         }
         if ui.input(|input| input.viewport().close_requested()) && self.hold_window_close() {
             ui.ctx()
@@ -1431,6 +1499,11 @@ impl ArchiveWorkspace {
             if !ui.ctx().text_edit_focused() && !self.show_open_path && !self.extraction.open {
                 for (modifiers, key, action) in [
                     (command_shift, egui::Key::N, WorkspaceCommand::NewFolder),
+                    (
+                        egui::Modifiers::COMMAND,
+                        egui::Key::D,
+                        WorkspaceCommand::AddFiles(UpdateMode::AddReplace),
+                    ),
                     (command_shift, egui::Key::Z, WorkspaceCommand::Redo),
                     (
                         egui::Modifiers::COMMAND,
@@ -1464,6 +1537,8 @@ impl ArchiveWorkspace {
                 egui::Popup::close_all(ui.ctx());
             } else if self.filename_review.open {
                 self.cancel_filename_review();
+            } else if self.add_review.is_some() {
+                self.cancel_add_review();
             } else if self.file_job_active() {
                 self.cancel();
             } else if self.extraction.open {
@@ -1579,6 +1654,13 @@ impl ArchiveWorkspace {
         self.blocks_selection = false;
         match reply.result {
             Ok(Completed::Filenames(completed)) => self.apply_filename_completion(completed),
+            Ok(Completed::InputsPlanned {
+                plan,
+                summary,
+                sync_source,
+            }) => {
+                self.input_plan_ready(plan, summary, sync_source);
+            }
             Ok(Completed::ListingDetails(prepared)) => {
                 self.status = format!(
                     "Choose a destination for {} listing records.",
@@ -2015,6 +2097,7 @@ impl ArchiveWorkspace {
         self.extraction = ExtractionDialog::default();
         self.listing = listing::ListingExportState::default();
         self.filename_review = filename_review::FilenameReview::default();
+        self.add_review = None;
         self.clear_preview();
         self.policy = FilenamePolicy::default();
         self.query.clear();
@@ -2047,6 +2130,7 @@ impl ArchiveWorkspace {
         self.extraction = ExtractionDialog::default();
         self.listing = listing::ListingExportState::default();
         self.filename_review = filename_review::FilenameReview::default();
+        self.add_review = None;
         self.clear_preview();
         self.query.clear();
         self.folder = None;
@@ -2414,6 +2498,7 @@ impl ArchiveWorkspace {
             && !self.native_picker_pending()
             && !self.listing.preparing
             && !self.filename_review.open
+            && self.add_review.is_none()
             && !self.filename_review.preparing
             && !self.filename_review.check_placement
     }
@@ -2975,7 +3060,7 @@ impl ArchiveWorkspace {
     }
 
     /// The one selected row when it is a staged copy: its path and entry.
-    fn selected_copy<'a>(
+    fn selected_staged_item<'a>(
         &self,
         document: &'a PreparedDocument,
     ) -> Option<(&'a str, &'a ArchiveEntry)> {
@@ -2983,7 +3068,7 @@ impl ArchiveWorkspace {
             return None;
         }
         let path = self.selected_staged.first()?;
-        // Staged files follow the sorted map of copies.
+        // The prepared staged rows are sorted by path.
         let index = document
             .staged
             .binary_search_by(|entry| entry.name.display.as_str().cmp(path))
@@ -3249,8 +3334,14 @@ impl ArchiveWorkspace {
                         }
                     });
                     toolbar_group(ui, |ui| {
-                        if wide {
-                            toolbar_icon(ui, LineIcon::Add, "Add — planned", false, false);
+                        if wide
+                            && toolbar_icon(ui, LineIcon::Add, "Add files…", self.can_add(), false)
+                                .clicked()
+                        {
+                            self.dispatch_command(
+                                WorkspaceCommand::AddFiles(UpdateMode::AddReplace),
+                                ui.ctx(),
+                            );
                         }
                         if toolbar_icon(
                             ui,
@@ -4254,11 +4345,19 @@ impl ArchiveWorkspace {
                                 }
                                 let entry = row.entry.map(|entry| document.row_entry(entry));
                                 let totals = row.folder.map(|folder| document.folder_totals[folder]);
+                                let replacement = row.entry.and_then(|index| {
+                                    let id = document.snapshot.entries.get(index)?.id;
+                                    document.edits.files().replaced.get(&id)
+                                });
+                                let disk_size = replacement.map(|input| input.size);
+                                let pending_disk = disk_size.is_some() || row.entry
+                                    .and_then(|index| document.staged_path(index))
+                                    .is_some_and(|path| document.edits.files().added.contains_key(path));
                                 let values = [
                                     entry.and_then(|entry| entry.modified.as_deref()).unwrap_or("—").to_owned(),
-                                    totals.map(|totals| format_bytes(totals.size)).or_else(|| entry.map(|entry| format_bytes(entry.size))).unwrap_or_else(|| "—".into()),
+                                    totals.map(|totals| format_bytes(totals.size)).or_else(|| disk_size.map(format_bytes)).or_else(|| entry.map(|entry| format_bytes(entry.size))).unwrap_or_else(|| "—".into()),
                                     entry.map(entry_kind).unwrap_or_else(|| "Folder".into()),
-                                    totals.map(|totals| size_ratio(totals.size, totals.compressed_size)).or_else(|| entry.map(compression_ratio)).unwrap_or_else(|| "—".into()),
+                                    if pending_disk || totals.is_some_and(|totals| totals.pending_compression) { "—".into() } else { totals.map(|totals| size_ratio(totals.size, totals.compressed_size)).or_else(|| entry.map(compression_ratio)).unwrap_or_else(|| "—".into()) },
                                 ];
                                 let mut x = rect.left() + columns[0].1;
                                 for (column, value) in values.iter().enumerate() {
@@ -4503,6 +4602,15 @@ impl ArchiveWorkspace {
                 .and_then(|folder| document.folders.binary_search(folder).ok())
                 .map(|folder| document.folder_totals[folder]);
             centered_heading(ui, &display_basename(entry));
+            if let Some(input) = document.edits.files().replaced.get(&entry.id) {
+                ui.small(format!(
+                    "Staged replacement · {}",
+                    detailed_size(input.size)
+                ));
+                ui.small(native_path::bounded(&input.source))
+                    .on_hover_text(native_path::display(&input.source));
+                ui.weak("Properties and preview below describe the saved file until you save.");
+            }
             ui.add_space(22.0);
             let path = entry
                 .name
@@ -4515,14 +4623,20 @@ impl ArchiveWorkspace {
             let size = totals.map_or(entry.size, |totals| totals.size);
             let packed = totals.map_or(entry.compressed_size, |totals| totals.compressed_size);
             inspector_property(ui, "Size", &detailed_size(size));
-            inspector_property(ui, "Compressed", &detailed_size(packed));
+            if totals.is_some_and(|totals| totals.pending_compression) {
+                inspector_property(ui, "Compressed", "After Save");
+            } else {
+                inspector_property(ui, "Compressed", &detailed_size(packed));
+            }
             inspector_property(
                 ui,
                 "Modified",
                 entry.modified.as_deref().unwrap_or("Unknown"),
             );
             inspector_property(ui, "Attributes", &unix_permissions(entry));
-            inspector_property(ui, "Ratio", &size_ratio(size, packed));
+            if !totals.is_some_and(|totals| totals.pending_compression) {
+                inspector_property(ui, "Ratio", &size_ratio(size, packed));
+            }
             if let Some(totals) = totals {
                 inspector_property(ui, "Items", &totals.entries.to_string());
             }
@@ -4594,7 +4708,7 @@ impl ArchiveWorkspace {
                 ui.collapsing("Original entry comment (hex)", |ui| show_hex(ui, ("raw_comment", entry.id), &entry.raw_comment_hex));
                 show_diagnostics(ui, &entry.warnings);
             });
-        } else if let Some((path, copy)) = self.selected_copy(document) {
+        } else if let Some((path, copy)) = self.selected_staged_item(document) {
             centered_heading(ui, &display_basename(copy));
             ui.add_space(22.0);
             let parent = path
@@ -4603,17 +4717,23 @@ impl ArchiveWorkspace {
             inspector_property(ui, "Path", &bounded_display(parent));
             inspector_property(ui, "Kind", &entry_kind(copy));
             inspector_property(ui, "Size", &detailed_size(copy.size));
-            inspector_property(ui, "Compressed", &detailed_size(copy.compressed_size));
-            inspector_property(
-                ui,
-                "Modified",
-                copy.modified.as_deref().unwrap_or("Unknown"),
-            );
             ui.add_space(12.0);
-            ui.small(format!(
-                "A copy of {}. Save writes the original's compressed data unchanged.",
-                copy_source(document, path)
-            ));
+            if let Some(input) = document.edits.files().added.get(path) {
+                ui.small("Save verifies this file on disk before adding it.");
+                ui.small(native_path::bounded(&input.source))
+                    .on_hover_text(native_path::display(&input.source));
+            } else {
+                inspector_property(ui, "Compressed", &detailed_size(copy.compressed_size));
+                inspector_property(
+                    ui,
+                    "Modified",
+                    copy.modified.as_deref().unwrap_or("Unknown"),
+                );
+                ui.small(format!(
+                    "A copy of {}. Save writes the original's compressed data unchanged.",
+                    copy_source(document, path)
+                ));
+            }
         } else if let Some(folder) = &self.selected_folder {
             centered_heading(
                 ui,
@@ -4635,7 +4755,11 @@ impl ArchiveWorkspace {
             if let Ok(index) = document.folders.binary_search(folder) {
                 let totals = document.folder_totals[index];
                 inspector_property(ui, "Size", &detailed_size(totals.size));
-                inspector_property(ui, "Compressed", &detailed_size(totals.compressed_size));
+                if totals.pending_compression {
+                    inspector_property(ui, "Compressed", "After Save");
+                } else {
+                    inspector_property(ui, "Compressed", &detailed_size(totals.compressed_size));
+                }
                 inspector_property(
                     ui,
                     "Ratio",
@@ -4644,7 +4768,9 @@ impl ArchiveWorkspace {
                 inspector_property(ui, "Items", &totals.entries.to_string());
             }
             ui.add_space(12.0);
-            if document.edits.new_folders().contains(folder.as_str()) {
+            if document.edits.files().added.contains_key(folder.as_str()) {
+                ui.small("Save adds this folder from disk.");
+            } else if document.edits.new_folders().contains(folder.as_str()) {
                 ui.small(new_folder::NEW_FOLDER_NOTE);
             } else {
                 ui.small(
@@ -4952,7 +5078,10 @@ impl ArchiveWorkspace {
                     });
                     ui.small("Selected folders include their descendants. Paths inside the archive are preserved.");
                     if !self.selected_staged.is_empty() {
-                        ui.small("Staged copies are not extracted until they are saved.");
+                        ui.small("Save to include newly staged items in extraction.");
+                    }
+                    if self.document.as_ref().is_some_and(|document| !document.edits.files().replaced.is_empty()) {
+                        ui.small("Extraction reads the saved contents. Save to include staged replacements.");
                     }
                     ui.add_space(12.0);
                     let parent = self.extraction.destination.parent().unwrap_or(Path::new("")).to_path_buf();
@@ -6340,17 +6469,26 @@ fn row_mark(document: &PreparedDocument, row: ViewRow, collapsed: bool) -> Optio
     };
     if let Some(index) = row.entry {
         if let Some(path) = document.staged_path(index) {
+            if document.edits.files().added.contains_key(path) {
+                return Some(RowMark {
+                    kind: MarkKind::Added,
+                    text: "Added from disk, written when you save".into(),
+                });
+            }
             let source = copy_source(document, path);
             return Some(RowMark {
                 kind: MarkKind::Added,
                 text: format!("Copy of {source}, written when you save"),
             });
         }
-        if let Some(change) = document
-            .changes
-            .entries
-            .get(&document.snapshot.entries[index].id)
-        {
+        let id = document.snapshot.entries[index].id;
+        if document.edits.files().replaced.contains_key(&id) {
+            return Some(RowMark {
+                kind: MarkKind::Renamed,
+                text: "Replacement from disk, written when you save".into(),
+            });
+        }
+        if let Some(change) = document.changes.entries.get(&id) {
             return Some(changed(change));
         }
     }
@@ -6360,6 +6498,12 @@ fn row_mark(document: &PreparedDocument, row: ViewRow, collapsed: bool) -> Optio
         return Some(RowMark {
             kind: MarkKind::Added,
             text: format!("Copy of {source}, written when you save"),
+        });
+    }
+    if document.edits.files().added.contains_key(folder.as_str()) {
+        return Some(RowMark {
+            kind: MarkKind::Added,
+            text: "Added from disk, written when you save".into(),
         });
     }
     if document.edits.new_folders().contains(folder.as_str()) {
