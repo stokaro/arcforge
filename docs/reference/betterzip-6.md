@@ -138,9 +138,13 @@ retain the Modes and Share identifiers.
 
 [Favorites and the inspector](https://github.com/stokaro/arcforge/issues/273)
 slide at their full wrapping width. The outline follows the visible pane
-width, and reversing direction keeps the current position. macOS Reduce
-Motion and the Windows client-area animation setting switch directly between
-the two layouts when motion is disabled. [The archive outline](https://github.com/stokaro/arcforge/issues/272)
+width, and reversing direction keeps the current position. On macOS, the
+toolbar spans the full window above the workspace. Both side panes and the
+outline start at its lower edge, at every window width and throughout the
+animation. The pane backgrounds and separators are confined to the content
+area. macOS Reduce Motion and the Windows client-area animation setting
+switch directly between the two layouts when motion is disabled.
+[The archive outline](https://github.com/stokaro/arcforge/issues/272)
 stops at either end of scrolling and accepts reverse input immediately.
 
 ### Native document alert labels — 2026-11-29
