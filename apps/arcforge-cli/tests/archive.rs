@@ -268,35 +268,46 @@ fn list_csv_preserves_the_ordinal_revision_and_quoted_multiline_name() {
 }
 
 #[test]
-fn an_omitted_output_is_not_a_command_line_flag_used_as_a_filename() {
+fn rename_and_extract_require_an_unambiguous_destination() {
     let fixture = Fixture::new();
-    let run = |destination: &str| {
+    let source = fs::read(fixture.path()).unwrap();
+    let run = |operation: &str, arguments: &[&str]| {
         Command::new(env!("CARGO_BIN_EXE_arcforge-cli"))
+            .arg(operation)
+            .arg("sample.zip")
+            .args(arguments)
             .current_dir(&fixture.0)
-            .args([
-                "rename",
-                "sample.zip",
-                "--entry",
-                "0",
-                "--name",
-                "renamed",
-                "--output",
-                destination,
-            ])
             .output()
             .unwrap()
     };
-    let ambiguous = run("--json");
-    assert_eq!(ambiguous.status.code(), Some(2));
-    assert!(String::from_utf8_lossy(&ambiguous.stderr).contains("--output requires a path"));
-    assert!(!fixture.0.join("--json").exists());
-    let explicit = run("./--json");
-    assert!(
-        explicit.status.success(),
-        "{}",
-        String::from_utf8_lossy(&explicit.stderr)
-    );
-    assert!(fixture.0.join("--json").is_file());
+    for (spelling, explicit) in [("--json", "./--json"), ("-h", "./-h")] {
+        let omitted = run(
+            "rename",
+            &["--entry", "0", "--name", "renamed", "--output", spelling],
+        );
+        assert_eq!(omitted.status.code(), Some(2), "{spelling}");
+        assert!(String::from_utf8_lossy(&omitted.stderr).contains("--output requires a path"));
+        assert!(!fixture.0.join(spelling).exists());
+
+        fs::create_dir(fixture.0.join(spelling)).unwrap();
+        let omitted = run("extract", &["--into", spelling]);
+        assert_eq!(omitted.status.code(), Some(2), "{spelling}");
+        assert!(String::from_utf8_lossy(&omitted.stderr).contains("--into requires a path"));
+        assert_eq!(fs::read_dir(fixture.0.join(spelling)).unwrap().count(), 0);
+        success(run("extract", &["--json", "--into", explicit]));
+        assert!(fs::read_dir(fixture.0.join(spelling)).unwrap().count() > 0);
+        fs::remove_dir_all(fixture.0.join(spelling)).unwrap();
+
+        success(run(
+            "rename",
+            &[
+                "--json", "--entry", "0", "--name", "renamed", "--output", explicit,
+            ],
+        ));
+        let renamed = success(cli("list", &fixture.0.join(spelling), &["--json"]));
+        assert_eq!(renamed["data"]["entries"][0]["name"]["display"], "renamed");
+    }
+    assert_eq!(fs::read(fixture.path()).unwrap(), source);
 }
 
 #[test]
@@ -2336,18 +2347,42 @@ fn file_outputs_reject_directory_spellings_without_publishing_sibling_files() {
     let fixture = Fixture::new();
     let input = fixture.path();
     let old = fs::read(&input).unwrap();
-    for suffix in ["/", "/."] {
+    let suffixes: &[&str] = if cfg!(windows) {
+        &["/", "/.", "\\", "\\."]
+    } else {
+        &["/", "/."]
+    };
+    for (index, suffix) in suffixes.iter().enumerate() {
         let output = fixture.0.join("wanted.zip");
         let raw_output = format!("{}{suffix}", output.to_str().unwrap());
-        for operation in ["create", "delete"] {
+        for (operation, kind) in [
+            ("create", "invalid_destination"),
+            ("delete", "invalid_destination"),
+            ("export-listing", "invalid_destination"),
+            ("filename-profile", "filename_profile"),
+        ] {
             let mut args = vec!["--json", "--output", &raw_output];
             if operation == "delete" {
                 args.extend(["--entry", "0"]);
             }
             let error = archive_failure(cli(operation, &input, &args));
-            assert_eq!(error["data"]["error"]["kind"], "invalid_destination");
+            assert_eq!(error["data"]["error"]["kind"], kind, "{operation}: {error}");
+            if operation == "filename-profile" {
+                assert_eq!(
+                    error["data"]["error"]["detail"]["detail"],
+                    "invalid destination: new filename profile under an existing parent"
+                );
+            }
             assert!(!output.exists());
         }
+        let directory = fixture.0.join(format!("extract-{index}"));
+        let raw_directory = format!("{}{suffix}", directory.to_str().unwrap());
+        success(cli(
+            "extract",
+            &input,
+            &["--json", "--output", &raw_directory],
+        ));
+        assert!(directory.join("hello.txt").is_file());
     }
     assert_eq!(fs::read(input).unwrap(), old);
 }

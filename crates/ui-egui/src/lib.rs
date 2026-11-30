@@ -397,6 +397,8 @@ pub struct ArchiveWorkspace {
     /// Full paths of those rows and where each name's text is drawn.
     #[cfg(feature = "native-capture")]
     capture_names: Vec<(String, egui::Rect)>,
+    #[cfg(feature = "native-capture")]
+    capture_readme_modified: Option<(String, egui::Rect, egui::Rect)>,
     /// The folder that showed drop feedback this frame.
     #[cfg(feature = "native-capture")]
     capture_drop_target: Option<String>,
@@ -576,6 +578,8 @@ impl ArchiveWorkspace {
             capture_rows: Vec::new(),
             #[cfg(feature = "native-capture")]
             capture_names: Vec::new(),
+            #[cfg(feature = "native-capture")]
+            capture_readme_modified: None,
             #[cfg(feature = "native-capture")]
             capture_drop_target: None,
             #[cfg(feature = "native-capture")]
@@ -4517,6 +4521,7 @@ impl ArchiveWorkspace {
             self.capture_entry_menu = None;
             self.capture_rows.clear();
             self.capture_names.clear();
+            self.capture_readme_modified = None;
             self.capture_drop_target = None;
             self.capture_drop_group.clear();
         }
@@ -4672,7 +4677,12 @@ impl ArchiveWorkspace {
                                 for (column, value) in values.iter().enumerate() {
                                     let cell_width = columns[column + 1].1;
                                     let cell = egui::Rect::from_min_size(egui::pos2(x, rect.top()), egui::vec2(cell_width, rect.height()));
-                                    paint_cell(ui, cell, value, color, column == 1 || column == 3);
+                                    let _text = paint_cell(ui, cell, value, color, column == 1 || column == 3);
+                                    #[cfg(feature = "native-capture")]
+                                    if column == 0 && entry.is_some_and(|entry| entry.name.display == "README.txt") {
+                                        let clip = cell.shrink2(egui::vec2(CELL_HORIZONTAL_INSET, 0.0)).intersect(ui.clip_rect());
+                                        self.capture_readme_modified = Some((value.clone(), _text, clip));
+                                    }
                                     x += cell_width;
                                 }
                                 // No row tooltip under an open context menu, as

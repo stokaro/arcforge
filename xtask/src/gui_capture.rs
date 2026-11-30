@@ -4,7 +4,7 @@ use std::fs::{self, File, OpenOptions};
 use std::io::{Read, Write};
 use std::path::{Path, PathBuf};
 use std::process::{Child, Command, ExitStatus, Stdio};
-use std::time::{Duration, Instant};
+use std::time::{Duration, Instant, UNIX_EPOCH};
 
 use serde_json::{Value, json};
 use sha2::{Digest, Sha256};
@@ -137,6 +137,17 @@ const CREATED_ZIP: &str = "Meeting Pack.zip";
 const OCCUPIED_ZIP: &str = "Occupied.zip";
 const OCCUPIED_BYTES: &[u8] = b"Existing synthetic output\n";
 const AGENDA_BYTES: &[u8] = b"Synthetic meeting agenda.\n";
+const AGENDA_UTC_SECONDS: u64 = 1_000;
+#[cfg(unix)]
+const AGENDA_SOURCE_MODE: u32 = 0o1644;
+#[cfg(unix)]
+const AGENDA_SOURCE_LABEL: &str = "Disk mode 1644";
+#[cfg(windows)]
+const AGENDA_SOURCE_LABEL: &str = "Disk read-only flag is set";
+#[cfg(unix)]
+const AGENDA_ZIP_MODE: u32 = 0o644;
+#[cfg(windows)]
+const AGENDA_ZIP_MODE: u32 = 0o444;
 
 pub(crate) fn run(root: &Path, options: &Options) -> Result<()> {
     let output = Output::prepare(root, options, "gui-capture", "native-gui")?;
@@ -302,6 +313,42 @@ fn build_capture_binary(root: &Path, target: &str, target_directory: &Path) -> R
     Ok(binary)
 }
 
+fn write_agenda(path: &Path) -> Result<()> {
+    let modified = UNIX_EPOCH + Duration::from_secs(AGENDA_UTC_SECONDS);
+    let mut file = File::create_new(path)?;
+    file.write_all(AGENDA_BYTES)?;
+    file.set_modified(modified)?;
+    drop(file);
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::PermissionsExt;
+        // A sticky bit distinguishes the observed mode without executable or set-ID bits.
+        fs::set_permissions(path, fs::Permissions::from_mode(AGENDA_SOURCE_MODE))?;
+        if fs::metadata(path)?.permissions().mode() & 0o7777 != AGENDA_SOURCE_MODE {
+            return Err(
+                "the native capture fixture filesystem did not retain the POSIX mode".into(),
+            );
+        }
+    }
+    #[cfg(windows)]
+    {
+        let mut permissions = fs::metadata(path)?.permissions();
+        permissions.set_readonly(true);
+        fs::set_permissions(path, permissions)?;
+        if !fs::metadata(path)?.permissions().readonly() {
+            return Err(
+                "the native capture fixture filesystem did not retain the read-only flag".into(),
+            );
+        }
+    }
+    if fs::metadata(path)?.modified()? != modified {
+        return Err(
+            "the native capture fixture filesystem did not retain the UTC timestamp".into(),
+        );
+    }
+    Ok(())
+}
+
 fn capture(
     root: &Path,
     target: &str,
@@ -321,7 +368,7 @@ fn capture(
         .arg("--images");
     crate::run(&mut generate)?;
     let fixture_hash = file_sha256(&fixture)?;
-    fs::write(directory.join("Agenda.txt"), AGENDA_BYTES)?;
+    write_agenda(&directory.join("Agenda.txt"))?;
     OpenOptions::new()
         .write(true)
         .create_new(true)
@@ -867,7 +914,14 @@ fn capture(
     #[cfg(target_os = "linux")]
     verify_capture_file_handler(root, directory, &fixture, evidence)?;
     verify_saved_copy(root, directory, &fixture, evidence)?;
-    verify_new_archive(root, target, target_directory, directory, evidence)?;
+    verify_new_archive(
+        root,
+        target,
+        target_directory,
+        directory,
+        &fixture,
+        evidence,
+    )?;
     evidence["binary_sha256_after_capture"] = json!(bounded_sha256(&binary, 1024 * 1024 * 1024)?);
     if evidence["binary_sha256"] != evidence["binary_sha256_after_capture"] {
         return Err("native executable changed during capture".into());
@@ -1892,10 +1946,7 @@ fn validate_new_archive_state(value: &Value, scene: &str) -> Result<()> {
                 } else {
                     "Store · ZIP64 when needed"
                 })
-                && (detail.contains("Agenda.txt")
-                    || review["details"]
-                        .as_str()
-                        .is_some_and(|list| list.contains("Agenda.txt")))
+                && agenda_review_has_metadata(review, "Agenda.txt")
                 && if error {
                     problem.as_str().is_some_and(|message| {
                         message.starts_with("destination already exists:")
@@ -1960,6 +2011,20 @@ fn validate_save_review(value: &Value, expired: bool) -> Result<()> {
     Ok(())
 }
 
+fn agenda_review_has_metadata(review: &Value, entry: &str) -> bool {
+    let zip_mode = format!("ZIP mode {AGENDA_ZIP_MODE:04o}");
+    ["detail", "details"].iter().any(|key| {
+        review[*key].as_str().is_some_and(|text| {
+            text.lines().any(|line| {
+                line.contains(entry)
+                    && line.contains("1970-01-01 00:16:40 UTC only")
+                    && line.contains(AGENDA_SOURCE_LABEL)
+                    && line.contains(&zip_mode)
+            })
+        })
+    })
+}
+
 fn validate_add_state(value: &Value, scene: &str) -> Result<()> {
     let staged = scene == "54-add-staged";
     if value["archive_open"] != true
@@ -1980,13 +2045,11 @@ fn validate_add_state(value: &Value, scene: &str) -> Result<()> {
             || !review["detail"].as_str().is_some_and(|detail| {
                 detail.contains("Archive root") && detail.contains("1 added, 0 replaced")
             })
-            || !["detail", "details"].iter().any(|key| {
-                review[*key]
-                    .as_str()
-                    .is_some_and(|text| text.contains("Add · Agenda.txt"))
-            })
+            || !agenda_review_has_metadata(review, "Add · Agenda.txt")
         {
-            return Err("native Add review lacks the previewed archive scope and input".into());
+            return Err(
+                "native Add review lacks the archive scope or the reviewed input metadata".into(),
+            );
         }
     } else if !review.is_null()
         || (staged && value["disk_input_staged"] != true)
@@ -2138,10 +2201,13 @@ fn verify_new_archive(
     target: &str,
     target_directory: &Path,
     directory: &Path,
+    fixture: &Path,
     evidence: &mut Value,
 ) -> Result<()> {
     let created = directory.join(CREATED_ZIP);
     let cli_copy = directory.join("Meeting Pack-cli.zip");
+    let updated = directory.join("workspace-demo-with-agenda.zip");
+    let fixture_hash = file_sha256(fixture)?;
     let source = directory.join("Agenda.txt");
     crate::run(Command::new("cargo").current_dir(root).args([
         "build",
@@ -2159,40 +2225,140 @@ fn verify_new_archive(
         } else {
             "arcforge-cli"
         });
-    crate::run(
-        Command::new(cli)
+    let mut create = Command::new(&cli);
+    create
+        .current_dir(root)
+        .args([
+            "create",
+            "--compression",
+            "stored",
+            "--size",
+            "auto",
+            "--output",
+        ])
+        .arg(&cli_copy);
+    let create_metadata = verify_agenda_plan(
+        Command::new(&cli)
             .current_dir(root)
-            .args([
-                "create",
-                "--compression",
-                "stored",
-                "--size",
-                "auto",
-                "--output",
-            ])
+            .args(["create", "--dry-run", "--json", "--output"])
             .arg(&cli_copy)
             .arg("--")
             .arg(&source),
+        "create-plan",
     )?;
+    let update_metadata = verify_agenda_plan(
+        Command::new(&cli)
+            .current_dir(root)
+            .args(["update", "--dry-run", "--json", "--"])
+            .arg(fixture)
+            .arg(&source),
+        "update-plan",
+    )?;
+    if cli_copy.try_exists()? {
+        return Err("the CLI metadata dry run wrote its destination".into());
+    }
+    crate::run(create.arg("--").arg(&source))?;
+    crate::run(
+        Command::new(&cli)
+            .current_dir(root)
+            .args(["update", "--output"])
+            .arg(&updated)
+            .arg("--")
+            .arg(fixture)
+            .arg(&source),
+    )?;
+    if file_sha256(fixture)? != fixture_hash {
+        return Err("the CLI metadata verification changed the source ZIP".into());
+    }
     crate::run(Command::new(if cfg!(windows) { "python" } else { "python3" })
         .current_dir(root)
+        .arg("-E")
         .arg("-c")
         .arg(r#"
 import pathlib
+import struct
 import sys
 import zipfile
 
+def modification_times(extra):
+    times = []
+    while extra:
+        tag, size = struct.unpack_from('<HH', extra)
+        if size > len(extra) - 4:
+            raise SystemExit('truncated ZIP extra field')
+        if tag == 0x5455:
+            times.append(extra[4:4 + size])
+        extra = extra[4 + size:]
+    return times
+
+def central_dos_time(raw, archive, name):
+    raw.seek(archive.start_dir)
+    for info in archive.infolist():
+        header = raw.read(46)
+        assert header[:4] == b'PK\x01\x02', 'invalid central entry'
+        if info.filename == name:
+            return header[12:16]
+        raw.seek(sum(struct.unpack_from('<HHH', header, 28)), 1)
+    raise SystemExit('missing central entry')
+
 payload = pathlib.Path(sys.argv[1]).read_bytes()
-with zipfile.ZipFile(sys.argv[2]) as desktop, zipfile.ZipFile(sys.argv[3]) as cli:
-    for result in (desktop, cli):
-        assert result.namelist() == ['Agenda.txt'], 'unexpected entries in the newly created ZIP'
+created, cli_copy, original, updated = sys.argv[2:6]
+expected_mode = int(sys.argv[6])
+expected_utc = struct.pack('<BI', 1, int(sys.argv[7]))
+for path in (created, cli_copy, updated):
+    with open(path, 'rb') as raw, zipfile.ZipFile(raw) as result:
         entry = result.getinfo('Agenda.txt')
-        assert entry.compress_type == zipfile.ZIP_STORED, 'the ZIP did not use the selected Store method'
+        if path == updated:
+            with zipfile.ZipFile(original) as before:
+                assert sorted(result.namelist()) == sorted(before.namelist() + ['Agenda.txt'])
+                assert result.comment == before.comment, 'Update changed the archive comment'
+                for name in before.namelist():
+                    assert result.read(name) == before.read(name), f'Update changed {name}'
+        else:
+            assert result.namelist() == ['Agenda.txt'], 'unexpected entries in the new ZIP'
+            assert entry.compress_type == zipfile.ZIP_STORED, 'expected the selected Store method'
         assert result.testzip() is None and result.read(entry) == payload, 'the ZIP does not preserve and verify its input'
-    assert desktop.getinfo('Agenda.txt').external_attr == cli.getinfo('Agenda.txt').external_attr
-    assert desktop.getinfo('Agenda.txt').date_time == cli.getinfo('Agenda.txt').date_time
+        assert entry.create_system == 3, 'expected a ZIP entry with Unix attributes'
+        assert (entry.external_attr >> 16) & 0o7777 == expected_mode, 'stored mode differs from the review'
+        raw.seek(entry.header_offset)
+        header = raw.read(30)
+        name_size, extra_size = struct.unpack_from('<HH', header, 26)
+        raw.seek(name_size, 1)
+        local_extra = raw.read(extra_size)
+        central_time = central_dos_time(raw, result, entry.filename)
+        assert header[10:14] == central_time == bytes(4), 'a UTC-only entry contains a DOS date'
+        assert modification_times(local_extra) == [expected_utc], 'wrong local UTC timestamp'
+        assert modification_times(entry.extra) == [expected_utc], 'wrong central UTC timestamp'
 "#)
-        .arg(&source).arg(&created).arg(&cli_copy))?;
+        .arg(&source).arg(&created).arg(&cli_copy).arg(fixture).arg(&updated)
+        .arg(AGENDA_ZIP_MODE.to_string()).arg(AGENDA_UTC_SECONDS.to_string()))?;
+    for path in [&created, &updated] {
+        let listing = agenda_cli_json(
+            Command::new(&cli)
+                .current_dir(root)
+                .args(["list", "--json", "--"])
+                .arg(path),
+            "list",
+        )?;
+        if !listing["data"]["entries"]
+            .as_array()
+            .is_some_and(|entries| {
+                entries.iter().any(|entry| {
+                    entry["name"]["display"] == "Agenda.txt"
+                        && entry["modified"] == "1970-01-01 00:16:40 UTC"
+                        && entry["modified_time"]
+                            == json!({
+                                "dos_seconds": null,
+                                "utc_seconds": AGENDA_UTC_SECONDS,
+                            })
+                })
+            })
+        {
+            return Err(
+                "ArcForge did not reopen the UTC-only entry with its original timestamp".into(),
+            );
+        }
+    }
     evidence["new_archive"] = json!({
         "file": CREATED_ZIP,
         "sha256": file_sha256(&created)?,
@@ -2200,8 +2366,59 @@ with zipfile.ZipFile(sys.argv[2]) as desktop, zipfile.ZipFile(sys.argv[3]) as cl
         "compression": "stored",
         "cli_equivalent_verified_with": "Python zipfile",
         "destination_paths": "synthetic native picker callbacks",
+        "create_dry_run_metadata": create_metadata,
+        "utc_only_label_reopened": true,
+    });
+    evidence["update_input_metadata"] = json!({
+        "dry_run_metadata": update_metadata,
+        "header_and_retained_payloads_verified_with": "Python zipfile",
+        "source_archive_unchanged": true,
+        "utc_only_label_reopened": true,
     });
     Ok(())
+}
+
+fn verify_agenda_plan(command: &mut Command, kind: &str) -> Result<Value> {
+    let plan = agenda_cli_json(command, kind)?;
+    #[cfg(unix)]
+    let permissions = json!({"source": "posix_mode", "mode": AGENDA_SOURCE_MODE});
+    #[cfg(windows)]
+    let permissions = json!({"source": "read_only_attribute", "read_only": true});
+    let item = &plan["data"]["plan"]["items"][0];
+    let metadata = &item["metadata"];
+    if !plan["data"]["blocked"].is_null()
+        || item["path"] != "Agenda.txt"
+        || item["action"] != "add"
+        || metadata["permissions"] != permissions
+        || metadata["disk_mode"] != AGENDA_ZIP_MODE
+        || metadata["modification_time"]
+            != json!({
+                "action": "utc", "utc_seconds": AGENDA_UTC_SECONDS, "has_dos_date": false,
+            })
+    {
+        return Err(format!(
+            "CLI {kind} did not distinguish the source permissions, ZIP mode, and UTC evidence"
+        )
+        .into());
+    }
+    Ok(metadata.clone())
+}
+
+fn agenda_cli_json(command: &mut Command, kind: &str) -> Result<Value> {
+    let output = command.output()?;
+    if !output.status.success() {
+        return Err(format!(
+            "CLI {kind} exited with {}: {}",
+            output.status,
+            String::from_utf8_lossy(&output.stderr)
+        )
+        .into());
+    }
+    let result: Value = serde_json::from_slice(&output.stdout)?;
+    if result["kind"] != kind {
+        return Err(format!("expected a CLI {kind} response").into());
+    }
+    Ok(result)
 }
 
 fn verify_saved_copy(
@@ -2737,7 +2954,7 @@ mod tests {
             "new_archive_review": {
                 "question": "Review New ZIP Archive",
                 "detail": format!("1 entry · Store · ZIP64 when needed\nEncryption is unavailable.\n{error}"),
-                "details": "Agenda.txt",
+                "details": format!("Agenda.txt · 1970-01-01 00:16:40 UTC only · {AGENDA_SOURCE_LABEL} · ZIP mode {AGENDA_ZIP_MODE:04o}"),
                 "actions": ["Choose Destination…", "Compression Options…", "One ZIP per Input…", "Add More Inputs…"],
             },
         });
@@ -2766,11 +2983,18 @@ mod tests {
         outline["add_review"] = json!({
             "question": "Add and Replace",
             "detail": "Archive folder · Archive root\n1 added, 0 replaced",
-            "details": "Add · Agenda.txt",
+            "details": format!("Add · Agenda.txt · 1970-01-01 00:16:40 UTC only · {AGENDA_SOURCE_LABEL} · ZIP mode {AGENDA_ZIP_MODE:04o}"),
             "actions": ["Stage Changes"],
         });
         assert!(validate_add_state(&outline, "48-add-review").is_ok());
         assert!(validate_add_state(&outline, "49-add-cancelled").is_err());
+
+        let reviewed = outline["add_review"]["details"].clone();
+        outline["add_review"]["details"] = json!(format!(
+            "Add · Agenda.txt · 1970-01-01 00:16:40 UTC only · ZIP mode {AGENDA_ZIP_MODE:04o}"
+        ));
+        assert!(validate_add_state(&outline, "48-add-review").is_err());
+        outline["add_review"]["details"] = reviewed;
 
         outline["outline_rows"] = json!(["Agenda.txt"]);
         assert!(validate_add_state(&outline, "48-add-review").is_err());

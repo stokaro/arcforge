@@ -1298,6 +1298,40 @@ fn synchronize_refuses_different_stored_spellings_of_one_folder() {
             matches!(result, Err(ArchiveError::Unsupported(reason)) if reason.contains("several spellings"))
         );
     }
+
+    let child = disk.join("Café");
+    write_file(&child.join("disk.txt"), b"new", None);
+    let add = plan(&source, &[child], "", UpdateMode::AddReplace);
+    assert_eq!(actions(&add), pairs(&[("Café/", "skip:AmbiguousFolder")]));
+    let sync = plan(&source, &[disk], "", UpdateMode::Synchronize);
+    assert_eq!(
+        actions(&sync),
+        pairs(&[
+            ("Café/", "skip:AmbiguousFolder"),
+            ("Cafe\u{301}/nfd.txt", "keep:NotCompared"),
+            ("Café/nfc.txt", "keep:NotCompared"),
+        ])
+    );
+    assert_eq!(fs::read(&archive.path).unwrap(), fixture.bytes);
+}
+
+#[test]
+fn synchronize_keeps_the_stored_spelling_of_a_unique_normalized_folder() {
+    let mut decomposed = EntryFixture::stored("Cafe\u{301}/old.txt".as_bytes(), b"old");
+    decomposed.flags = 0x0800;
+    let fixture = zip_fixture(&[decomposed], b"");
+    let archive = TempArchive::new(&fixture.bytes);
+    let disk = archive.directory.join("disk");
+    write_file(&disk.join("new.txt"), b"new", None);
+    let source = archive.open();
+    let plan = plan(&source, &[disk], "Café", UpdateMode::Synchronize);
+    assert_eq!(plan.scope.as_deref(), Some("Cafe\u{301}/"));
+    let destination = archive.directory.join("normalized.zip");
+    save_plan(&source, &plan, &destination).unwrap();
+    assert_eq!(
+        independent_contents(&destination),
+        vec![("Cafe\u{301}/new.txt".into(), b"new".to_vec())]
+    );
     assert_eq!(fs::read(&archive.path).unwrap(), fixture.bytes);
 }
 
@@ -1332,6 +1366,22 @@ fn a_trailing_slash_or_dot_cannot_follow_a_directory_link() {
         );
         assert!(matches!(result, Err(ArchiveError::Unsupported(_))));
     }
-    let real = plan(&source, &[disk.join(".")], "", UpdateMode::Synchronize);
-    assert!(real.items.iter().any(|item| item.path == "child.txt"));
+    for ordinary in [disk.clone(), disk.join(""), disk.join(".")] {
+        let add = plan(
+            &source,
+            std::slice::from_ref(&ordinary),
+            "",
+            UpdateMode::AddReplace,
+        );
+        assert_eq!(
+            actions(&add),
+            pairs(&[("input/", "add"), ("input/child.txt", "add")])
+        );
+        let sync = plan(&source, &[ordinary], "", UpdateMode::Synchronize);
+        assert_eq!(
+            actions(&sync),
+            pairs(&[("child.txt", "add"), ("original.txt", "delete")])
+        );
+    }
+    assert_eq!(fs::read(&archive.path).unwrap(), fixture.bytes);
 }

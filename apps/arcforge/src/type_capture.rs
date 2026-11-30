@@ -165,7 +165,18 @@ impl Session {
                 if *settled < SETTLE_FRAMES {
                     return;
                 }
-                let metadata = metadata(appearance, label.expect("checked above"), context);
+                let mut metadata = metadata(appearance, label.expect("checked above"), context);
+                if let Some((value, text, clip)) = workspace.capture_readme_modified() {
+                    let scale = context.pixels_per_point();
+                    let pixel_rect = |rect: egui::Rect| {
+                        [rect.left(), rect.top(), rect.right(), rect.bottom()].map(|v| v * scale)
+                    };
+                    metadata["readme_modified"] = json!({
+                        "text": value,
+                        "text_bounds_px": pixel_rect(text),
+                        "clip_bounds_px": pixel_rect(clip),
+                    });
+                }
                 let shot = self.shot.clone();
                 let repaint = context.clone();
                 context.request_screenshot(move |image| {

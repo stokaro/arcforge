@@ -525,7 +525,7 @@ fn archive_options(
             }
             if matches!(option, "--output" | "--filename-profile" | "--into") {
                 if matches!(option, "--output" | "--into")
-                    && value.as_encoded_bytes().starts_with(b"--")
+                    && value.as_encoded_bytes().starts_with(b"-")
                 {
                     return Err(format!(
                         "{option} requires a path. Prefix an option-like name with './'."
