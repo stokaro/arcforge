@@ -144,6 +144,9 @@ outline start at its lower edge, at every window width and throughout the
 animation. The pane backgrounds and separators are confined to the content
 area. macOS Reduce Motion and the Windows client-area animation setting
 switch directly between the two layouts when motion is disabled.
+The archive navigation row reserves space for the view label and Show All.
+At compact widths the breadcrumbs shorten and their hover text gives the
+full names.
 [The archive outline](https://github.com/stokaro/arcforge/issues/272)
 stops at either end of scrolling and accepts reverse input immediately.
 

@@ -4445,76 +4445,135 @@ impl ArchiveWorkspace {
     }
 
     fn navigation_bar(&mut self, ui: &mut egui::Ui, document: &PreparedDocument) {
-        ui.horizontal(|ui| {
-            if icon_button(
-                ui,
-                LineIcon::Back,
-                "Back",
-                self.navigation_index > 0 && self.workspace_idle(),
-                false,
-            )
-            .clicked()
-            {
-                self.navigate_history(true, ui.ctx());
+        const ACTION_DIVIDER_WIDTH: f32 = 6.0;
+        const ROW_HEIGHT: f32 = 27.0;
+        // Two history buttons, the root and folder ellipses, and their gaps.
+        const MINIMUM_BREADCRUMB_WIDTH: f32 = 122.0;
+        let view = match self.view_mode {
+            ViewMode::Outline => "Outline",
+            ViewMode::Flat => "Flat",
+        };
+        let gap = ui.spacing().item_spacing.x;
+        let mut trailing_width = navigation_text_width(ui, view);
+        let mut show_filter_caption = false;
+        if self.applied_show_changes {
+            trailing_width +=
+                navigation_text_width(ui, "Show All") + ACTION_DIVIDER_WIDTH + gap * 2.0;
+            show_filter_caption = ui.available_width() - trailing_width >= 270.0;
+            if show_filter_caption {
+                trailing_width += navigation_text_width(ui, "Only staged changes") + gap;
             }
-            if icon_button(
-                ui,
-                LineIcon::Forward,
-                "Forward",
-                self.navigation_index + 1 < self.navigation.len() && self.workspace_idle(),
-                false,
-            )
-            .clicked()
-            {
-                self.navigate_history(false, ui.ctx());
-            }
-            ui.separator();
-            let name = archive_label(document.snapshot.path());
-            let root = ui.add_enabled(
-                !self.extraction_active(),
-                egui::Button::new(name).frame(false),
-            );
-            if root.clicked() {
-                self.navigate(None, ui.ctx());
-            }
-            // The navigation bar is a drop target, as in BetterZip: the
-            // archive name for the root and the open folder for itself.
-            let mut dropped = self.folder_drop(ui, &root, "");
-            if let Some(folder) = self.folder.clone() {
-                ui.weak("/");
-                let label = ui
-                    .add(
-                        egui::Label::new(bounded_display(folder.trim_end_matches('/')))
-                            .truncate()
-                            .sense(egui::Sense::hover()),
-                    )
-                    .on_hover_text(escape_display(&folder));
-                dropped = dropped.or_else(|| self.folder_drop(ui, &label, &folder));
-            }
-            if let Some((payload, folder)) = dropped {
-                self.drop_payload(payload, folder, moving::copy_modifier(ui.ctx()), ui.ctx());
-            }
-            let mut show_all = false;
-            ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-                ui.weak(match self.view_mode {
-                    ViewMode::Outline => "Outline",
-                    ViewMode::Flat => "Flat",
-                });
-                // Say that rows are hidden, as Mail says "Filtered by", with
-                // the way back next to it.
-                if self.applied_show_changes {
-                    ui.separator();
-                    show_all = ui
-                        .link("Show All")
-                        .on_hover_text("Show every item again")
-                        .clicked();
-                    ui.weak("Only staged changes");
-                }
+        }
+        let breadcrumb_width = ui.available_width() - trailing_width - gap;
+        let separate_rows = breadcrumb_width < MINIMUM_BREADCRUMB_WIDTH;
+        if separate_rows {
+            // Both panes can leave very little width at the smallest window
+            // size. Keep the root target usable by giving it its own line.
+            ui.horizontal(|ui| {
+                ui.set_height(ROW_HEIGHT);
+                self.navigation_breadcrumbs(ui, document);
             });
-            if show_all {
-                self.dispatch_command(WorkspaceCommand::ToggleStagedChanges, ui.ctx());
-            }
-        });
+        }
+        let show_all = ui
+            .horizontal(|ui| {
+                if !separate_rows {
+                    ui.set_height(ROW_HEIGHT);
+                    // Reserve the trailing controls' width while laying out
+                    // the navigation first for left-to-right Tab order.
+                    let (_, bounds) = ui.allocate_space(egui::vec2(breadcrumb_width, ROW_HEIGHT));
+                    let mut breadcrumbs = ui.new_child(egui::UiBuilder::new().max_rect(bounds));
+                    breadcrumbs.set_clip_rect(ui.clip_rect().intersect(bounds));
+                    self.navigation_breadcrumbs(&mut breadcrumbs, document);
+                }
+                ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+                    ui.weak(view);
+                    if !self.applied_show_changes {
+                        return false;
+                    }
+                    ui.add(egui::Separator::default().spacing(ACTION_DIVIDER_WIDTH));
+                    let show_all = ui
+                        .link("Show All")
+                        .on_hover_text("Only staged changes are shown. Show every item again.")
+                        .clicked();
+                    if show_filter_caption {
+                        ui.weak("Only staged changes");
+                    }
+                    show_all
+                })
+                .inner
+            })
+            .inner;
+        if show_all {
+            self.dispatch_command(WorkspaceCommand::ToggleStagedChanges, ui.ctx());
+        }
+    }
+
+    fn navigation_breadcrumbs(&mut self, ui: &mut egui::Ui, document: &PreparedDocument) {
+        if ui.available_width() < 180.0 {
+            ui.spacing_mut().item_spacing.x = 4.0;
+            ui.spacing_mut().button_padding.x = 4.0;
+        }
+        if icon_button(
+            ui,
+            LineIcon::Back,
+            "Back",
+            self.navigation_index > 0 && self.workspace_idle(),
+            false,
+        )
+        .clicked()
+        {
+            self.navigate_history(true, ui.ctx());
+        }
+        if icon_button(
+            ui,
+            LineIcon::Forward,
+            "Forward",
+            self.navigation_index + 1 < self.navigation.len() && self.workspace_idle(),
+            false,
+        )
+        .clicked()
+        {
+            self.navigate_history(false, ui.ctx());
+        }
+        ui.separator();
+        let name = archive_label(document.snapshot.path());
+        let root = ui
+            .scope(|ui| {
+                if let Some(folder) = self.folder.as_deref() {
+                    let folder_width =
+                        navigation_text_width(ui, &bounded_display(folder.trim_end_matches('/')))
+                            + navigation_text_width(ui, "/")
+                            + ui.spacing().item_spacing.x * 2.0;
+                    let available = ui.available_width();
+                    ui.set_max_width(available - folder_width.min(available * 0.5));
+                }
+                ui.add_enabled(
+                    !self.extraction_active(),
+                    egui::Button::new(&name).frame(false).truncate(),
+                )
+            })
+            .inner
+            .on_hover_text(name);
+        if root.clicked() {
+            self.navigate(None, ui.ctx());
+        }
+        // The navigation bar is a drop target, as in BetterZip: the
+        // archive name for the root and the open folder for itself.
+        let mut dropped = self.folder_drop(ui, &root, "");
+        if let Some(folder) = self.folder.clone() {
+            ui.weak("/");
+            let label = ui
+                .add(
+                    egui::Label::new(bounded_display(folder.trim_end_matches('/')))
+                        .truncate()
+                        .sense(egui::Sense::hover()),
+                )
+                .on_hover_text(escape_display(&folder));
+            dropped = dropped.or_else(|| self.folder_drop(ui, &label, &folder));
+        }
+        if let Some((payload, folder)) = dropped {
+            self.drop_payload(payload, folder, moving::copy_modifier(ui.ctx()), ui.ctx());
+        }
     }
 
     fn entries(&mut self, ui: &mut egui::Ui) {
@@ -7187,6 +7246,18 @@ fn preview_summary(preview: &arcforge_core::archive::EntryPreview) -> String {
         ""
     };
     format!("{} bytes{verification}", preview.bytes.len())
+}
+
+fn navigation_text_width(ui: &egui::Ui, text: &str) -> f32 {
+    ui.painter()
+        .layout_no_wrap(
+            text.to_owned(),
+            egui::TextStyle::Body.resolve(ui.style()),
+            ui.visuals().text_color(),
+        )
+        .size()
+        .x
+        .ceil()
 }
 
 fn archive_label(path: &Path) -> String {

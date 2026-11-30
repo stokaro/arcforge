@@ -159,6 +159,59 @@ fn toggling_side_panes_animates_the_archive_viewport() {
 }
 
 #[test]
+fn archive_breadcrumbs_fit_beside_the_view_and_staged_filter_controls() {
+    let folder = "A folder with a deliberately long name in the archive";
+    let mut fixture = Fixture::new(format!("{folder}/guide.txt").as_bytes());
+    let name = "A long archive name for the compact breadcrumb layout regression.zip";
+    let path = fixture.path.with_file_name(name);
+    fs::rename(&fixture.path, &path).unwrap();
+    fixture.path = path;
+    let context = egui::Context::default();
+    configure_style(&context);
+    let mut workspace = opened_workspace(&fixture, &context);
+    workspace.folder = Some(format!("{folder}/"));
+    workspace.applied_show_changes = true;
+    let document = workspace.document.clone().unwrap();
+
+    for width in [168.0, 245.0, 620.0] {
+        let mut output = context.run_ui(
+            egui::RawInput {
+                screen_rect: Some(egui::Rect::from_min_size(
+                    egui::Pos2::ZERO,
+                    egui::vec2(width, 120.0),
+                )),
+                ..Default::default()
+            },
+            |ui| workspace.navigation_bar(ui, &document),
+        );
+        output.textures_delta.clear();
+        let text = |value| {
+            let (bounds, clip) = painted_text_rect(&output, value).expect(value);
+            let visible = bounds.intersect(clip);
+            assert!(
+                visible.width() > 5.0,
+                "{value} is clipped at {width} points"
+            );
+            visible
+        };
+        let (archive, folder, show_all, view) =
+            (text(name), text(folder), text("Show All"), text("Outline"));
+        assert!(
+            archive.right() <= folder.left(),
+            "archive and folder overlap at {width} points"
+        );
+        assert!(
+            !folder.intersects(show_all),
+            "breadcrumb {folder:?} and Show All {show_all:?} overlap at {width} points"
+        );
+        assert!(
+            show_all.right() <= view.left(),
+            "Show All and Outline overlap at {width} points"
+        );
+    }
+}
+
+#[test]
 fn the_list_view_chosen_last_opens_the_next_archive() {
     let folder = Folder::new();
     let context = egui::Context::default();
