@@ -2089,6 +2089,8 @@ fn capture_mac_window(
         // Sheets are smaller than an ordinary window and attach to it.
         if let Some(sheet) = sheet_in_region {
             command.arg("--with-sheet").arg(sheet.to_string());
+        } else if scene == "48-add-review" {
+            command.arg("--sheet-region");
         } else if matches!(
             scene,
             "04-open-panel"
@@ -2096,7 +2098,6 @@ fn capture_mac_window(
                 | "42-dark-discard-prompt"
                 | "45-open-failure-alert"
                 | "46-test-damaged-alert"
-                | "48-add-review"
                 | "07-save-panel"
                 | "14-listing-save-panel"
                 | "26-filename-conversion-save-panel"
