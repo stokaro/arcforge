@@ -1,0 +1,72 @@
+{
+  "source_commit": "6d649f86bf0786e0ae0b228fdfc4cb43a22da027",
+  "target": "aarch64-apple-darwin",
+  "os_version": "macOS 27.2.1 (26B131)",
+  "build": [
+    "cargo",
+    "build",
+    "--locked",
+    "--target",
+    "aarch64-apple-darwin",
+    "-p",
+    "arcforge",
+    "--features",
+    "native-capture"
+  ],
+  "fixture_generator": "scripts/generate_ui_fixture.py --utc-only --file-types",
+  "comparison_label": "Documents",
+  "display_mode_change": "not-requested",
+  "tolerances": {
+    "cap_height_px": "max(1, 0.08 x native)",
+    "edge_px": 0.75,
+    "stem": 0.15
+  },
+  "appearances": {
+    "light": {
+      "matched": true,
+      "arcforge": {
+        "toolkit": "ArcForge (egui)",
+        "capture_api": "egui::Context::request_screenshot",
+        "backing_scale": 2.0,
+        "font_points": 13.0,
+        "row_points": 24.0,
+        "cap_height_px": 18.0,
+        "edge_px": 0.0,
+        "stem": 1.0
+      },
+      "native": {
+        "toolkit": "AppKit NSTableView",
+        "capture_api": "NSView.cacheDisplay(in:to:)",
+        "backing_scale": 2,
+        "font_points": 13,
+        "row_points": 24,
+        "cap_height_px": 18.8,
+        "edge_px": 0.0,
+        "stem": 1.0
+      }
+    },
+    "dark": {
+      "matched": true,
+      "arcforge": {
+        "toolkit": "ArcForge (egui)",
+        "capture_api": "egui::Context::request_screenshot",
+        "backing_scale": 2.0,
+        "font_points": 13.0,
+        "row_points": 24.0,
+        "cap_height_px": 18.0,
+        "edge_px": 0.0,
+        "stem": 1.0
+      },
+      "native": {
+        "toolkit": "AppKit NSTableView",
+        "capture_api": "NSView.cacheDisplay(in:to:)",
+        "backing_scale": 2,
+        "font_points": 13,
+        "row_points": 24,
+        "cap_height_px": 18.97,
+        "edge_px": 0.0,
+        "stem": 1.0
+      }
+    }
+  }
+}

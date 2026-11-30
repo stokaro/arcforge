@@ -49,6 +49,7 @@ right, enlarged without smoothing.
 | Platform | Reference list | Scale | Light | Dark | Measurements |
 | --- | --- | --- | --- | --- | --- |
 | macOS 26.7.2 ARM64 | AppKit `NSTableView` | 1 | [PNG](comparison/macos-26-aarch64-apple-darwin/compare-light.png) | [PNG](comparison/macos-26-aarch64-apple-darwin/compare-dark.png) | [JSON](comparison/macos-26-aarch64-apple-darwin/comparison.json) |
+| macOS 27.2.1 ARM64 | AppKit `NSTableView`, Retina content view | 2 | [PNG](comparison/macos-27-aarch64-apple-darwin/scale-2/compare-light.png) | [PNG](comparison/macos-27-aarch64-apple-darwin/scale-2/compare-dark.png) | [JSON](comparison/macos-27-aarch64-apple-darwin/scale-2/comparison.json) |
 | Windows x64 | Win32 `SysListView32`, Explorer theme | 1 | [PNG](comparison/x86_64-pc-windows-msvc/compare-light.png) | [PNG](comparison/x86_64-pc-windows-msvc/compare-dark.png) | [JSON](comparison/x86_64-pc-windows-msvc/comparison.json) |
 | Windows ARM64 | same, captured with `PrintWindow` | 1 | [PNG](comparison/aarch64-pc-windows-msvc/compare-light.png) | [PNG](comparison/aarch64-pc-windows-msvc/compare-dark.png) | [JSON](comparison/aarch64-pc-windows-msvc/comparison.json) |
 | Linux x64 | GTK 4.8 `ColumnView` | 1 | [PNG](comparison/x86_64-unknown-linux-gnu/scale-1/compare-light.png) | [PNG](comparison/x86_64-unknown-linux-gnu/scale-1/compare-dark.png) | [JSON](comparison/x86_64-unknown-linux-gnu/scale-1/comparison.json) |
@@ -61,6 +62,7 @@ First capital, ArcForge against native (cap height in px, stem out of 1):
 | Platform, scale | Light cap | Light stem | Dark cap | Dark stem |
 | --- | --- | --- | --- | --- |
 | macOS 15 and 26, 1 | 8.55 / 8.90 | 0.91 / 0.91 | 8.87 / 9.57 | 0.97 / 1.00 |
+| macOS 27.2.1, 2 | 18.00 / 18.80 | 1.00 / 1.00 | 18.00 / 18.97 | 1.00 / 1.00 |
 | Windows x64 and ARM64, 1 | 8.22 / 8.37 | 0.89 / 0.90 | 8.90 / 8.54 | 0.98 / 0.93 |
 | Linux x64 and ARM64, 1 | 10.04 / 10.19 | 0.72 / 0.72 | 10.03 / 10.19 | 0.72 / 0.72 |
 | Linux x64 and ARM64, 2 | 21.0 / 21.0 | 1.00 / 1.00 | 21.0 / 21.0 | 1.00 / 1.00 |
@@ -76,5 +78,15 @@ Known differences: the Windows list draws with ClearType, which adds colored
 fringes, while egui anti-aliases in gray; the measure works on luma, so both
 are compared alike. The Windows ARM64 runner showed a system surface
 (`Windows.UI.Core.CoreWindow`) over the reference list, so the helper took the
-list's own pixels with `PrintWindow`. macOS and Windows runners offer no 2x
-desktop, so 2x is measured on Linux only (#186).
+list's own pixels with `PrintWindow`.
+
+The macOS 2× rows came from a local Retina desktop without changing the
+display mode. Source `6d649f86bf0786e0ae0b228fdfc4cb43a22da027`,
+`cargo xtask type-capture --target aarch64-apple-darwin --directory <output>`.
+ArcForge captured its client area and the AppKit helper rendered the
+`NSTableView` content view at its real window backing scale. Both used the
+13-point system font and 24-point rows.
+
+Hosted Windows topped out at 175%. The comparison at 192 DPI (200%) is still
+open in [#186](https://github.com/stokaro/arcforge/issues/186).
+[Windows ARM64 display report](https://github.com/stokaro/arcforge/actions/runs/46531264891/artifacts/15432152149).
