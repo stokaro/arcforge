@@ -58,6 +58,7 @@ impl ExtractionDefaults {
     pub(super) fn options(&self, placement: Placement) -> ExtractionOptions {
         ExtractionOptions {
             placement,
+            preserve_metadata: false,
             flatten: self.flatten,
             skip_empty_folders: self.skip_empty_folders,
             // In a new folder only equal names in a flat extraction can meet;

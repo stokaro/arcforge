@@ -2507,6 +2507,7 @@ fn extraction_report(status: ExtractionStatus) -> ExtractionReport {
         incomplete: None,
         error: None,
         download_mark: DownloadMarkOutcome::Absent,
+        metadata: None,
         warnings: Vec::new(),
     }
 }

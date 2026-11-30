@@ -132,6 +132,7 @@ fn staged_disk_row(path: &str, size: u64) -> ArchiveEntry {
         crc32: 0,
         kind: arcforge_core::archive::EntryKind::File,
         unix_mode: None,
+        posix_permissions: None,
         is_directory: false,
         encrypted: false,
         local_header_offset: 0,

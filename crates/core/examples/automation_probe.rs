@@ -95,6 +95,7 @@ impl Job {
 
         let options = ExtractionOptions {
             placement: Placement::NewDirectory,
+            preserve_metadata: false,
             flatten: false,
             skip_empty_folders: false,
             files: ConflictChoice::Stop,

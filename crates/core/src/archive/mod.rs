@@ -107,6 +107,9 @@ pub struct ArchiveEntry {
     /// Original nonzero high 16 bits of central external attributes. No
     /// permissions, including privileged bits, are applied during streaming.
     pub unix_mode: Option<u32>,
+    /// Permission bits from a central header whose creator uses Unix modes.
+    #[serde(skip)]
+    pub posix_permissions: Option<u32>,
     pub is_directory: bool,
     pub encrypted: bool,
     pub local_header_offset: u64,

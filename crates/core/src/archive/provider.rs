@@ -786,6 +786,13 @@ fn build_entries(
             crc32: raw.crc32(),
             kind,
             unix_mode: raw_unix_mode(record),
+            // The creator identifiers 3 (Unix) and 19 (Darwin) encode POSIX
+            // modes in the high half of the external attributes.
+            posix_permissions: if matches!(record.raw.header[5], 3 | 19) {
+                raw_unix_mode(record).map(|mode| mode & 0o7777)
+            } else {
+                None
+            },
             is_directory: is_directory(record),
             encrypted: encrypted(record),
             local_header_offset: raw.local_offset,

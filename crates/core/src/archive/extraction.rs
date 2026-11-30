@@ -11,7 +11,6 @@
 use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
 use std::io;
 use std::path::{Path, PathBuf};
-use std::sync::atomic::{AtomicU64, Ordering};
 use std::time::Instant;
 
 use cap_fs_ext::{DirExt, FollowSymlinks, OpenOptionsFollowExt};
@@ -32,6 +31,14 @@ use super::{
     ArchiveCapability, ArchiveEntry, ArchiveError, ArchiveSnapshot, CancellationToken,
     DownloadMark, EntryAccess, EntryId, EntryKind, ModifiedTime, NameState, StreamLimits,
     StreamProgress, begin_stream,
+};
+
+#[path = "extraction_metadata.rs"]
+mod metadata;
+use metadata::AppliedMetadata;
+pub use metadata::{
+    ExtractionEntryMetadata, ExtractionMetadataItem, ExtractionMetadataReport,
+    ExtractionPermissionsAction, ExtractionTimeAction,
 };
 
 #[derive(Clone, Debug, Eq, PartialEq)]
@@ -184,6 +191,9 @@ pub struct ExtractionReport {
     pub incomplete: Option<IncompleteExtractionEntry>,
     pub error: Option<ArchiveError>,
     pub download_mark: DownloadMarkOutcome,
+    /// Applied metadata on completed outputs in preservation mode.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub metadata: Option<ExtractionMetadataReport>,
     /// Problems that did not stop the extraction, as sentences.
     pub warnings: Vec<String>,
 }
@@ -203,6 +213,8 @@ pub enum Placement {
 #[derive(Clone, Debug, Eq, PartialEq)]
 pub struct ExtractionOptions {
     pub placement: Placement,
+    /// Restore representable modification times and safe permissions on output.
+    pub preserve_metadata: bool,
     /// Write every file directly into the destination, without the archive's
     /// folders.
     pub flatten: bool,
@@ -224,6 +236,7 @@ impl Default for ExtractionOptions {
     fn default() -> Self {
         Self {
             placement: Placement::NewDirectory,
+            preserve_metadata: false,
             flatten: false,
             skip_empty_folders: false,
             files: ConflictChoice::Stop,
@@ -318,6 +331,9 @@ pub struct ExtractionPreview {
     /// Items that stop the extraction until they get another choice.
     pub blocked: u64,
     pub total_bytes: u64,
+    /// Per-entry metadata for outputs that will be written in preservation mode.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub metadata: Option<Vec<ExtractionMetadataItem>>,
     /// See [`ExtractionPlan::single_top_level`].
     pub single_top_level: Option<String>,
 }
@@ -899,6 +915,36 @@ pub fn preview_extraction(
         cancel,
         started,
     )?;
+    let metadata = if options.preserve_metadata {
+        let excluded: HashSet<_> = walk
+            .items
+            .iter()
+            .filter(|item| {
+                matches!(
+                    item.action,
+                    OutputAction::Merge | OutputAction::Skip { .. } | OutputAction::Blocked { .. }
+                )
+            })
+            .filter_map(|item| item.entry_id)
+            .collect();
+        let mut entries = Vec::new();
+        for entry in &plan.entries {
+            check_job(started, limits, cancel)?;
+            if !excluded.contains(&entry.entry_id) {
+                entries.push(ExtractionMetadataItem {
+                    entry_id: entry.entry_id,
+                    path: entry.path.clone(),
+                    metadata: ExtractionEntryMetadata::from_entry(entry_by_id(
+                        snapshot,
+                        entry.entry_id,
+                    )?),
+                });
+            }
+        }
+        Some(entries)
+    } else {
+        None
+    };
     Ok(ExtractionPreview {
         snapshot_id: plan.snapshot_id,
         metadata_revision: plan.metadata_revision,
@@ -908,6 +954,7 @@ pub fn preview_extraction(
         items: walk.items,
         blocked: walk.blocked,
         total_bytes: plan.total_bytes,
+        metadata,
         single_top_level: plan.single_top_level,
     })
 }
@@ -1334,7 +1381,7 @@ fn extract_impl(
         current_entry: None,
     });
     check_options(options)?;
-    let plan = prepare_plan(
+    let mut plan = prepare_plan(
         snapshot,
         selection,
         limits,
@@ -1343,6 +1390,12 @@ fn extract_impl(
         Layout::from(options),
     )?;
     check_choices(&plan, options)?;
+    if options.preserve_metadata {
+        // Complete each subtree before setting its directory metadata. The
+        // open directory handles are then bounded by the existing depth limit.
+        plan.entries
+            .sort_by(|left, right| left.path.split('/').cmp(right.path.split('/')));
+    }
     let new_target = match options.placement {
         Placement::NewDirectory => Some(DestinationParent::open(
             destination,
@@ -1431,11 +1484,15 @@ fn extract_impl(
         incomplete: None,
         error: None,
         download_mark: DownloadMarkOutcome::Absent,
+        metadata: options
+            .preserve_metadata
+            .then(ExtractionMetadataReport::default),
         warnings: Vec::new(),
     };
     let mut placer = Placer::new(
         &plan,
         options,
+        snapshot,
         match &root {
             Root::Existing(_) => Some(source_identity(snapshot)?),
             Root::New(_) => None,
@@ -1448,13 +1505,23 @@ fn extract_impl(
             marker.directory(&root_dir)?;
         }
         let mut crc32_verified = true;
+        let mut pending_directories = Vec::new();
         #[cfg(test)]
         if let Some(hook) = hook {
             hook(TestStage::DestinationOpened)?;
         }
         for entry in &plan.entries {
             check_job(started, limits, cancel)?;
-            root.verify(identity.as_ref())?;
+            finish_directory_metadata(
+                &mut pending_directories,
+                &root_dir,
+                Some(&entry.path),
+                &mut report,
+                || {
+                    check_job(started, limits, cancel)?;
+                    root.verify(identity.as_ref())
+                },
+            )?;
             #[cfg(test)]
             if let Some(hook) = hook {
                 hook(TestStage::BeforeEntry(entry.entry_id))?;
@@ -1467,15 +1534,35 @@ fn extract_impl(
                 Some(entry.entry_id),
             );
             check_job(started, limits, cancel)?;
+            root.verify(identity.as_ref())?;
+            let anchored = pending_directories.last();
+            let archived = entry_by_id(snapshot, entry.entry_id)?;
+            let restore = options
+                .preserve_metadata
+                .then(|| ExtractionEntryMetadata::from_entry(archived))
+                .filter(|metadata| metadata.has_restorable_fields());
             if entry.kind == EntryKind::Directory {
-                let placed = placer.directory(&root_dir, &entry.path, &mut report, &mut marker)?;
-                if placed.is_some() {
+                let placed =
+                    placer.directory(&root_dir, &entry.path, anchored, &mut report, &mut marker)?;
+                if let Some(actual) = placed {
                     let mut update = |value: StreamProgress| {
                         update_progress(progress, &plan, &mut report, value)
                     };
-                    crc32_verified &= stream
+                    let verified = stream
                         .copy_entry(entry.entry_id, &mut io::sink(), &mut update)?
                         .crc32_verified;
+                    crc32_verified &= verified;
+                    if let Some((id, directory)) = placer.new_explicit_directory.take() {
+                        debug_assert_eq!(id, entry.entry_id);
+                        if verified && let Some(metadata) = restore {
+                            pending_directories.push(PendingDirectory {
+                                planned: &entry.path,
+                                actual,
+                                directory,
+                                metadata,
+                            });
+                        }
+                    }
                 }
                 report.completed_entries.push(entry.entry_id);
                 publish_progress(progress, &plan, &report, ExtractionPhase::Extracting, None);
@@ -1483,7 +1570,7 @@ fn extract_impl(
             }
             let (parent, name) = split_path(&entry.path);
             let Some(parent_actual) =
-                placer.directory(&root_dir, parent, &mut report, &mut marker)?
+                placer.directory(&root_dir, parent, anchored, &mut report, &mut marker)?
             else {
                 report.skipped.push(SkippedOutput {
                     entry_id: Some(entry.entry_id),
@@ -1493,11 +1580,8 @@ fn extract_impl(
                 report.completed_entries.push(entry.entry_id);
                 continue;
             };
-            let directory = open_path(&root_dir, &parent_actual)?;
-            let time = snapshot
-                .entry(entry.entry_id)
-                .map(|archived| archived.modified_time)
-                .unwrap_or_default();
+            let directory = open_output_directory(&root_dir, &parent_actual, anchored)?;
+            let time = archived.modified_time;
             let (mut file, written, how) =
                 match placer.open_file(&directory, &parent_actual, name, &entry.path, time)? {
                     FileTarget::Skip(reason) => {
@@ -1515,12 +1599,14 @@ fn extract_impl(
                 WriteKind::Replace { temp, .. } => join(&parent_actual, temp),
                 _ => join(&parent_actual, &written),
             };
+            let output_path = join(&parent_actual, &written);
             report.incomplete = Some(IncompleteExtractionEntry {
                 entry_id: entry.entry_id,
-                path: join(&parent_actual, &written),
+                path: output_path.clone(),
                 bytes_written: 0,
                 replacing: matches!(how, WriteKind::Replace { .. }),
             });
+            let mut applied_metadata: Option<AppliedMetadata> = None;
             let copied = (|| -> Result<bool, ArchiveError> {
                 // Marked before any byte is written, so a payload never
                 // exists without the mark when the destination can store it.
@@ -1541,6 +1627,9 @@ fn extract_impl(
                 let verified = stream
                     .copy_entry(entry.entry_id, sink, &mut update)?
                     .crc32_verified;
+                if verified && let Some(metadata) = restore {
+                    applied_metadata = Some(metadata.restore_file(&file, &output_path));
+                }
                 file.sync_all()?;
                 Ok(verified)
             })();
@@ -1553,7 +1642,7 @@ fn extract_impl(
                         }
                         let finished = finish_replace(
                             &directory,
-                            &temp,
+                            (&temp, &file),
                             name,
                             &entry.path,
                             choice,
@@ -1563,7 +1652,7 @@ fn extract_impl(
                         Ok((verified, finished))
                     });
                     let skipped = match replaced {
-                        Ok((verified, None)) => {
+                        Ok((verified, ReplacementOutcome::Published)) => {
                             crc32_verified &= verified;
                             report.replaced.push(ReplacedOutput {
                                 entry_id: entry.entry_id,
@@ -1571,7 +1660,14 @@ fn extract_impl(
                             });
                             None
                         }
-                        Ok((_, Some(reason))) => Some(reason),
+                        Ok((_, ReplacementOutcome::Skipped(reason))) => Some(reason),
+                        Ok((_, ReplacementOutcome::ChangedAfterRename)) => {
+                            report.incomplete = None;
+                            report.warnings.push(format!(
+                                "Could not confirm the verified replacement at {output_path:?} after renaming it."
+                            ));
+                            return Err(ArchiveError::DestinationChanged);
+                        }
                         Err(error) => {
                             if let Err(warning) = remove_temporary(&directory, &temp, &file) {
                                 report.warnings.push(format!(
@@ -1618,6 +1714,9 @@ fn extract_impl(
                 }
                 WriteKind::New => crc32_verified &= copied?,
             }
+            if let Some(applied) = applied_metadata {
+                applied.report(&mut report);
+            }
             report.files_written += 1;
             report.completed_entries.push(entry.entry_id);
             report.incomplete = None;
@@ -1627,6 +1726,13 @@ fn extract_impl(
         publish_progress(progress, &plan, &report, ExtractionPhase::Finalizing, None);
         stream.finish()?;
         root.verify(identity.as_ref())?;
+        finish_directory_metadata(
+            &mut pending_directories,
+            &root_dir,
+            None,
+            &mut report,
+            || check_job(started, limits, cancel),
+        )?;
         report.crc32_verified = crc32_verified;
         Ok(())
     })();
@@ -1649,11 +1755,74 @@ fn extract_impl(
     Ok(report)
 }
 
+struct PendingDirectory<'a> {
+    planned: &'a str,
+    actual: String,
+    directory: Dir,
+    metadata: ExtractionEntryMetadata,
+}
+
+impl PendingDirectory<'_> {
+    fn verify(&self, root: &Dir) -> Result<(), ArchiveError> {
+        let current =
+            open_path(root, &self.actual).map_err(|_| ArchiveError::DestinationChanged)?;
+        if directory_identity(&current)? != directory_identity(&self.directory)? {
+            return Err(ArchiveError::DestinationChanged);
+        }
+        Ok(())
+    }
+}
+
+fn open_output_directory(
+    root: &Dir,
+    path: &str,
+    anchored: Option<&PendingDirectory<'_>>,
+) -> Result<Dir, ArchiveError> {
+    let Some(parent) = anchored else {
+        return open_path(root, path);
+    };
+    parent.verify(root)?;
+    let relative = match path.strip_prefix(&parent.actual) {
+        Some("") => "",
+        Some(suffix) => suffix
+            .strip_prefix('/')
+            .ok_or(ArchiveError::DestinationChanged)?,
+        None => return Err(ArchiveError::DestinationChanged),
+    };
+    open_path(&parent.directory, relative)
+}
+
+fn finish_directory_metadata(
+    pending: &mut Vec<PendingDirectory<'_>>,
+    root: &Dir,
+    next_path: Option<&str>,
+    report: &mut ExtractionReport,
+    check_job: impl Fn() -> Result<(), ArchiveError>,
+) -> Result<(), ArchiveError> {
+    while let Some(folder) = pending.last() {
+        if next_path
+            .and_then(|path| path.strip_prefix(folder.planned))
+            .is_some_and(|suffix| suffix.starts_with('/'))
+        {
+            break;
+        }
+        check_job()?;
+        folder.verify(root)?;
+        folder
+            .metadata
+            .restore_directory(&folder.directory, &folder.actual)
+            .report(report);
+        pending.pop();
+    }
+    Ok(())
+}
+
 /// Places folders and files as the extraction writes, deciding again for
 /// every path that exists: the destination may have changed since the
 /// preview.
 struct Placer<'a> {
     options: &'a ExtractionOptions,
+    snapshot: &'a ArchiveSnapshot,
     /// The source archive's identity when writing into an existing folder.
     source: Option<Handle>,
     /// Explicit folder entries by output path.
@@ -1662,6 +1831,8 @@ struct Placer<'a> {
     reserved: HashSet<String>,
     /// Folders already placed: the actual path, or `None` when skipped.
     folders: HashMap<String, Option<String>>,
+    /// The handle obtained when the current explicit folder was created.
+    new_explicit_directory: Option<(EntryId, Dir)>,
 }
 
 enum FileTarget {
@@ -1691,10 +1862,12 @@ impl<'a> Placer<'a> {
     fn new(
         plan: &'a ExtractionPlan,
         options: &'a ExtractionOptions,
+        snapshot: &'a ArchiveSnapshot,
         source: Option<Handle>,
     ) -> Self {
         Self {
             options,
+            snapshot,
             source,
             owners: plan
                 .outputs
@@ -1708,6 +1881,7 @@ impl<'a> Placer<'a> {
                 .map(|node| portable_collision_key(&node.path))
                 .collect(),
             folders: HashMap::new(),
+            new_explicit_directory: None,
         }
     }
 
@@ -1717,6 +1891,7 @@ impl<'a> Placer<'a> {
         &mut self,
         root: &Dir,
         planned: &str,
+        anchored: Option<&PendingDirectory<'_>>,
         report: &mut ExtractionReport,
         marker: &mut Marker<'_>,
     ) -> Result<Option<String>, ArchiveError> {
@@ -1728,7 +1903,7 @@ impl<'a> Placer<'a> {
         }
         let (parent, name) = split_path(planned);
         let entry_id = self.owners.get(planned).copied();
-        let placed = match self.directory(root, parent, report, marker)? {
+        let placed = match self.directory(root, parent, anchored, report, marker)? {
             None => {
                 report.skipped.push(SkippedOutput {
                     entry_id,
@@ -1738,7 +1913,7 @@ impl<'a> Placer<'a> {
                 None
             }
             Some(parent_actual) => {
-                let directory = open_path(root, &parent_actual)?;
+                let directory = open_output_directory(root, &parent_actual, anchored)?;
                 self.place_directory(
                     &directory,
                     &parent_actual,
@@ -1765,12 +1940,20 @@ impl<'a> Placer<'a> {
         report: &mut ExtractionReport,
         marker: &mut Marker<'_>,
     ) -> Result<Option<String>, ArchiveError> {
+        let pin = self.options.preserve_metadata
+            && entry_id
+                .and_then(|id| self.snapshot.entry(id))
+                .is_some_and(|entry| {
+                    ExtractionEntryMetadata::from_entry(entry).has_restorable_fields()
+                });
         for _ in 0..3 {
             let Some(existing) = probe(directory, name)? else {
-                match directory.create_dir_with(name, &private_directory_builder()) {
-                    Ok(()) => {
+                match create_output_directory(directory, name, pin) {
+                    Ok(created) => {
                         report.directories_created += 1;
-                        marker.directory(&directory.open_dir_nofollow(name)?)?;
+                        self.mark_created_directory(
+                            directory, name, entry_id, marker, created, report,
+                        )?;
                         return Ok(Some(join(parent_actual, name)));
                     }
                     // Created by someone else since the check: decide again.
@@ -1790,10 +1973,12 @@ impl<'a> Placer<'a> {
                 }
                 Decision::KeepBoth => {
                     let written = self.keep_both(parent_actual, name, true, |candidate| {
-                        directory.create_dir_with(candidate, &private_directory_builder())
+                        create_output_directory(directory, candidate, pin)
                     })?;
                     report.directories_created += 1;
-                    marker.directory(&directory.open_dir_nofollow(&written.0)?)?;
+                    self.mark_created_directory(
+                        directory, &written.0, entry_id, marker, written.1, report,
+                    )?;
                     let actual = join(parent_actual, &written.0);
                     report.kept_both.push(RenamedOutput {
                         entry_id,
@@ -1816,6 +2001,31 @@ impl<'a> Placer<'a> {
             };
         }
         Err(ArchiveError::DestinationChanged)
+    }
+
+    fn mark_created_directory(
+        &mut self,
+        parent: &Dir,
+        name: &str,
+        entry: Option<EntryId>,
+        marker: &mut Marker<'_>,
+        created: CreatedDirectory,
+        report: &mut ExtractionReport,
+    ) -> Result<(), ArchiveError> {
+        if let Some(warning) = created.cleanup_warning {
+            report.warnings.push(warning);
+        }
+        if let Some(directory) = created.pinned {
+            marker.directory(&directory)?;
+            debug_assert!(self.new_explicit_directory.is_none());
+            self.new_explicit_directory = Some((
+                entry.expect("only explicit metadata directories are pinned"),
+                directory,
+            ));
+        } else {
+            marker.directory(&parent.open_dir_nofollow(name)?)?;
+        }
+        Ok(())
     }
 
     fn open_file(
@@ -1920,16 +2130,82 @@ fn create_file(directory: &Dir, name: &str) -> io::Result<File> {
     directory.open_with(name, &options)
 }
 
-static TEMPORARY_SEQUENCE: AtomicU64 = AtomicU64::new(0);
+#[derive(Default)]
+struct CreatedDirectory {
+    pinned: Option<Dir>,
+    cleanup_warning: Option<String>,
+}
+
+fn create_output_directory(parent: &Dir, name: &str, pin: bool) -> io::Result<CreatedDirectory> {
+    #[cfg(any(target_os = "macos", target_os = "linux"))]
+    if pin {
+        return create_pinned_directory(parent, name);
+    }
+    #[cfg(not(any(target_os = "macos", target_os = "linux")))]
+    debug_assert!(!pin);
+    parent.create_dir_with(name, &private_directory_builder())?;
+    Ok(CreatedDirectory::default())
+}
+
+#[cfg(any(target_os = "macos", target_os = "linux"))]
+fn create_pinned_directory(parent: &Dir, name: &str) -> io::Result<CreatedDirectory> {
+    use cap_std::fs::MetadataExt;
+    use rustix::fs::{RenameFlags, renameat_with};
+
+    // Acquire the directory handle before anyone can reach it at its final
+    // name. Nothing already at that name can be overwritten by this rename.
+    const OUTPUT: &str = "output";
+    let leaf = random_stage_name(".arcforge-folder-", "")?;
+    parent
+        .create_dir_with(&leaf, &private_directory_builder())
+        .map_err(|error| {
+            io::Error::other(format!(
+                "could not create a private extraction folder: {error}"
+            ))
+        })?;
+    let scratch = parent.open_dir_nofollow(&leaf)?;
+    let stamp = scratch.dir_metadata()?;
+    if stamp.uid() != rustix::process::geteuid().as_raw() || stamp.mode() & 0o777 != 0o700 {
+        return Err(io::Error::other(
+            "the extraction staging folder is no longer private",
+        ));
+    }
+
+    let result = (|| {
+        scratch.create_dir_with(OUTPUT, &private_directory_builder())?;
+        let pinned = scratch.open_dir_nofollow(OUTPUT)?;
+        if let Err(error) = renameat_with(&scratch, OUTPUT, parent, name, RenameFlags::NOREPLACE) {
+            let same = scratch.open_dir_nofollow(OUTPUT).and_then(|named| {
+                let actual = named.dir_metadata()?;
+                let expected = pinned.dir_metadata()?;
+                Ok(actual.dev() == expected.dev() && actual.ino() == expected.ino())
+            });
+            if same.is_ok_and(|same| same) {
+                let _ = scratch.remove_dir(OUTPUT);
+            }
+            return Err(error.into());
+        }
+        Ok::<_, io::Error>(pinned)
+    })();
+    let clean = parent.open_dir_nofollow(&leaf).and_then(|named| {
+        let named = named.dir_metadata()?;
+        if named.dev() != stamp.dev() || named.ino() != stamp.ino() {
+            return Err(io::Error::other("another folder now has its name"));
+        }
+        parent.remove_dir(&leaf)
+    });
+    Ok(CreatedDirectory {
+        pinned: Some(result?),
+        cleanup_warning: clean.err().map(|error| {
+            format!("Could not remove the extraction staging folder {leaf:?}: {error}")
+        }),
+    })
+}
 
 /// A new, exclusively created temporary file in `directory`.
 fn create_temporary(directory: &Dir) -> Result<(String, File), ArchiveError> {
     for _ in 0..100 {
-        let name = format!(
-            ".arcforge-extract-{}-{}.part",
-            std::process::id(),
-            TEMPORARY_SEQUENCE.fetch_add(1, Ordering::Relaxed)
-        );
+        let name = random_stage_name(".arcforge-extract-", ".part")?;
         match create_file(directory, &name) {
             Ok(file) => return Ok((name, file)),
             Err(error) if error.kind() == io::ErrorKind::AlreadyExists => continue,
@@ -1941,19 +2217,33 @@ fn create_temporary(directory: &Dir) -> Result<(String, File), ArchiveError> {
     ))
 }
 
+fn random_stage_name(prefix: &str, suffix: &str) -> io::Result<String> {
+    let mut random = [0; 16];
+    getrandom::fill(&mut random).map_err(|error| io::Error::other(error.to_string()))?;
+    Ok(format!(
+        "{prefix}{:032x}{suffix}",
+        u128::from_ne_bytes(random)
+    ))
+}
+
+enum ReplacementOutcome {
+    Published,
+    Skipped(SkipReason),
+    ChangedAfterRename,
+}
+
 /// Rename the complete copy over `name`, after deciding again with what is
-/// there now: the file may have changed during the copy. Returns why the copy
-/// was not used when the decision is now Skip. A folder or the source archive
-/// is never replaced; a link is replaced itself, never followed.
+/// there now. A folder or the source archive is never replaced, and a link
+/// is replaced itself. The result records whether publication was confirmed.
 fn finish_replace(
     directory: &Dir,
-    temp: &str,
+    staged: (&str, &File),
     name: &str,
     planned: &str,
     choice: ConflictChoice,
     time: ModifiedTime,
     source: Option<&Handle>,
-) -> Result<Option<SkipReason>, ArchiveError> {
+) -> Result<ReplacementOutcome, ArchiveError> {
     if let Some(existing) = probe(directory, name)? {
         let mut decision = decide(choice, false, &existing, time);
         if let Some(source) = source {
@@ -1961,26 +2251,55 @@ fn finish_replace(
         }
         match decision {
             Decision::Replace => {}
-            Decision::Skip(reason) => return Ok(Some(reason)),
+            Decision::Skip(reason) => return Ok(ReplacementOutcome::Skipped(reason)),
             _ => return Err(conflict_error(1, vec![planned.to_owned()])),
         }
     }
-    directory.rename(temp, directory, name)?;
-    Ok(None)
+    let (temp, file) = staged;
+    let expected = Handle::from_file(file.try_clone()?.into_std())?;
+    verify_named_file(directory, temp, &expected).map_err(|_| ArchiveError::DestinationChanged)?;
+    let renamed = directory.rename(temp, directory, name);
+    if verify_named_file(directory, name, &expected).is_ok() {
+        return Ok(ReplacementOutcome::Published);
+    }
+    renamed?;
+    Ok(ReplacementOutcome::ChangedAfterRename)
 }
 
 /// Remove a temporary copy, but only if the name still holds the file this
 /// job created.
 fn remove_temporary(directory: &Dir, temp: &str, file: &File) -> io::Result<()> {
     let ours = Handle::from_file(file.try_clone()?.into_std())?;
-    let mut options = OpenOptions::new();
-    options.read(true).follow(FollowSymlinks::No);
-    let named = Handle::from_file(directory.open_with(temp, &options)?.into_std())?;
-    if named != ours {
-        return Err(io::Error::other("another file now has its name"));
-    }
-    drop(named);
+    verify_named_file(directory, temp, &ours)?;
     directory.remove_file(temp)
+}
+
+fn verify_named_file(directory: &Dir, name: &str, expected: &Handle) -> io::Result<()> {
+    #[cfg(unix)]
+    let matches = {
+        use cap_std::fs::MetadataExt as _;
+        use std::os::unix::fs::MetadataExt as _;
+        let named = directory.symlink_metadata(name)?;
+        let open = expected.as_file().metadata()?;
+        named.is_file() && named.dev() == open.dev() && named.ino() == open.ino()
+    };
+    #[cfg(not(unix))]
+    let matches = {
+        let mut options = OpenOptions::new();
+        options.read(true).follow(FollowSymlinks::No);
+        #[cfg(windows)]
+        {
+            use cap_std::fs::OpenOptionsExt;
+            const FILE_READ_ATTRIBUTES: u32 = 0x0080;
+            options.access_mode(FILE_READ_ATTRIBUTES);
+        }
+        let named = directory.open_with(name, &options)?.into_std();
+        named.metadata()?.is_file() && &Handle::from_file(named)? == expected
+    };
+    if !matches {
+        return Err(io::Error::other("another object now has its name"));
+    }
+    Ok(())
 }
 
 fn update_progress(

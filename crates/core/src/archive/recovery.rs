@@ -714,6 +714,7 @@ fn entries(
                     EntryKind::File
                 },
                 unix_mode: None,
+                posix_permissions: None,
                 is_directory: directory,
                 encrypted: record.encrypted(),
                 local_header_offset: record.header_offset,

@@ -109,6 +109,7 @@ Options:
   --choice PATH=ACTION       Action for one output path from --dry-run; repeatable
   --flat                     Extract files without their folders (extract)
   --skip-empty-folders       Leave out folders that would stay empty (extract)
+  --preserve-metadata        Restore supported UTC times and safe permissions (extract)
   --overwrite                With --output, replace that ZIP atomically if it exists, or
                              create it (delete, rename, move, comment, convert-filenames, update)
   --in-place                 Atomically replace the source ZIP instead of writing --output
@@ -441,6 +442,10 @@ fn archive_options(
             }
             if option == "--skip-empty-folders" {
                 extraction.skip_empty_folders = true;
+                continue;
+            }
+            if option == "--preserve-metadata" {
+                extraction.preserve_metadata = true;
                 continue;
             }
             if matches!(
@@ -925,6 +930,7 @@ fn archive_options(
         "--choice",
         "--flat",
         "--skip-empty-folders",
+        "--preserve-metadata",
     ];
     if operation != ArchiveOperation::Extract
         && let Some(option) = extraction_options
@@ -1845,6 +1851,7 @@ fn extraction_preview_output(
 }
 
 fn preview_text(preview: &ExtractionPreview) -> String {
+    use arcforge_core::archive::{ExtractionPermissionsAction, ExtractionTimeAction};
     use std::fmt::Write;
     let mut text = format!(
         "Snapshot: {}\nMetadata revision: {}\nDestination: {}\nNew files and folders: {}\n",
@@ -1869,6 +1876,42 @@ fn preview_text(preview: &ExtractionPreview) -> String {
             escape_display(&item.path),
             if item.directory { "/" } else { "" },
         );
+    }
+    if let Some(entries) = &preview.metadata {
+        for entry in entries {
+            let time = match entry.metadata.modification_time {
+                ExtractionTimeAction::Restore { utc_seconds } => {
+                    format!("restore modification time (Unix second {utc_seconds} UTC)")
+                }
+                ExtractionTimeAction::Unsupported { .. } => {
+                    "directory modification time unsupported on this platform".to_owned()
+                }
+                ExtractionTimeAction::Unknown => "modification time unknown".to_owned(),
+                ExtractionTimeAction::TimeZoneUnknown => {
+                    "keep filesystem time (archive time zone unknown)".to_owned()
+                }
+            };
+            let permissions = match entry.metadata.permissions {
+                ExtractionPermissionsAction::Restore {
+                    source_mode,
+                    safe_mode,
+                } if source_mode != safe_mode => {
+                    format!("use safe permissions {safe_mode:04o} from {source_mode:04o}")
+                }
+                ExtractionPermissionsAction::Restore { safe_mode, .. } => {
+                    format!("restore permissions {safe_mode:04o}")
+                }
+                ExtractionPermissionsAction::Unknown => "archive permissions unknown".to_owned(),
+                ExtractionPermissionsAction::Unsupported { source_mode } => {
+                    format!("archive permissions {source_mode:04o} unsupported on this platform")
+                }
+            };
+            let _ = writeln!(
+                text,
+                "Metadata for {}: {time}; {permissions}",
+                escape_display(&entry.path)
+            );
+        }
     }
     if preview.blocked == 0 {
         text.push_str("Nothing is blocked; extraction can run with these options.\n");
@@ -2025,6 +2068,18 @@ fn placement_lines(report: &ExtractionReport) -> String {
             "Skipped: {} ({})",
             escape_display(&skipped.path),
             skip_reason(skipped.reason)
+        );
+    }
+    if let Some(metadata) = &report.metadata {
+        let _ = writeln!(
+            text,
+            "Modification times restored: {}",
+            metadata.modification_times_restored
+        );
+        let _ = writeln!(
+            text,
+            "Permission modes restored: {}",
+            metadata.permissions_restored
         );
     }
     text
@@ -2265,6 +2320,7 @@ mod tests {
                 }),
                 error: Some(error),
                 download_mark: DownloadMarkOutcome::NotStored,
+                metadata: None,
                 warnings: vec!["the destination cannot store the mark".into()],
             };
             let expected = serde_json::to_value(&report).unwrap();
@@ -2300,6 +2356,7 @@ mod tests {
             error: (status == ExtractionStatus::Failed)
                 .then(|| ArchiveError::InvalidArchive("CRC mismatch".into())),
             download_mark: DownloadMarkOutcome::NotStored,
+            metadata: None,
             warnings: vec!["the destination cannot store the mark".into()],
         };
         for status in [ExtractionStatus::Completed, ExtractionStatus::Failed] {

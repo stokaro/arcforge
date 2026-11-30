@@ -2338,6 +2338,7 @@ impl ArchiveProvider for FixtureProvider {
                     crc32,
                     kind: EntryKind::File,
                     unix_mode: None,
+                    posix_permissions: None,
                     is_directory: false,
                     encrypted: false,
                     local_header_offset: 0,

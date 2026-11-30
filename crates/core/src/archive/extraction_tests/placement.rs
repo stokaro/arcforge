@@ -96,6 +96,294 @@ fn extended_time(seconds: u32) -> Vec<u8> {
     extra
 }
 
+#[test]
+fn preserve_metadata_restores_known_times_after_descendants_and_limits_permissions() {
+    let date = 1_600_000_000;
+    let fixture = Fixture::new(&[
+        Entry {
+            mode: 0o107777,
+            extra: extended_time(date + 2),
+            ..Entry::file("new/deep/tool.sh", b"data")
+        },
+        Entry {
+            extra: extended_time(date),
+            ..Entry::directory("new/")
+        },
+        Entry {
+            mode: 0o040000,
+            extra: extended_time(date + 4),
+            ..Entry::directory("new/deep/")
+        },
+        Entry {
+            extra: extended_time(date + 6),
+            ..Entry::directory("merged/")
+        },
+        Entry {
+            dos: dos_fields(i64::from(date + 8)),
+            ..Entry::file("merged/local.txt", b"local")
+        },
+        Entry {
+            dos: dos_fields(i64::from(date + 8)),
+            ..Entry::file("local-only.txt", b"local")
+        },
+        Entry::file("unknown.txt", b"unknown"),
+    ]);
+    let source = fs::read(fixture.archive()).unwrap();
+    let root = fixture.existing_root();
+    let merged = fixture
+        .existing("merged/local.txt", b"old")
+        .parent()
+        .unwrap()
+        .to_owned();
+    let existing_time = UNIX_EPOCH + Duration::from_secs(u64::from(date - 100));
+    let directory = Dir::open_ambient_dir(&merged, ambient_authority()).unwrap();
+    directory
+        .set_mtime(
+            ".",
+            cap_fs_ext::SystemTimeSpec::Absolute(cap_std::time::SystemTime::from_std(
+                existing_time,
+            )),
+        )
+        .unwrap();
+    let options = ExtractionOptions {
+        preserve_metadata: true,
+        ..options(ConflictChoice::Skip, ConflictChoice::Merge)
+    };
+    let preview = fixture.preview(&options);
+    let metadata = preview.metadata.unwrap();
+    let directory_times = cfg!(any(target_os = "macos", target_os = "linux"));
+    let parent_time = metadata
+        .iter()
+        .find(|entry| entry.path == "new")
+        .unwrap()
+        .metadata
+        .modification_time;
+    assert_eq!(
+        parent_time,
+        if directory_times {
+            ExtractionTimeAction::Restore {
+                utc_seconds: i64::from(date),
+            }
+        } else {
+            ExtractionTimeAction::Unsupported {
+                utc_seconds: i64::from(date),
+            }
+        }
+    );
+    assert!(
+        !metadata
+            .iter()
+            .any(|entry| entry.path.starts_with("merged"))
+    );
+    assert_eq!(
+        metadata
+            .iter()
+            .find(|entry| entry.path == "local-only.txt")
+            .unwrap()
+            .metadata
+            .modification_time,
+        ExtractionTimeAction::TimeZoneUnknown,
+    );
+    assert_eq!(
+        metadata
+            .iter()
+            .find(|entry| entry.path == "unknown.txt")
+            .unwrap()
+            .metadata
+            .modification_time,
+        ExtractionTimeAction::Unknown,
+    );
+    let report = completed(fixture.extract_with(&options).unwrap());
+    let mut exact_times = vec![("new/deep/tool.sh", date + 2), ("merged", date - 100)];
+    if directory_times {
+        exact_times.extend([("new", date), ("new/deep", date + 4)]);
+    }
+    for (path, seconds) in exact_times {
+        let actual = fs::metadata(root.join(path)).unwrap().modified().unwrap();
+        assert_eq!(
+            actual,
+            UNIX_EPOCH + Duration::from_secs(u64::from(seconds)),
+            "{path}"
+        );
+    }
+    assert_eq!(fs::read(root.join("merged/local.txt")).unwrap(), b"old");
+    for path in ["unknown.txt", "local-only.txt"] {
+        assert!(
+            fs::metadata(root.join(path)).unwrap().modified().unwrap() > existing_time,
+            "{path}"
+        );
+    }
+    assert_eq!(fs::read(fixture.archive()).unwrap(), source);
+    assert!(report.warnings.is_empty(), "{:?}", report.warnings);
+    assert_eq!(
+        report.metadata.unwrap(),
+        ExtractionMetadataReport {
+            modification_times_restored: if directory_times { 3 } else { 1 },
+            permissions_restored: if cfg!(unix) {
+                if directory_times { 5 } else { 3 }
+            } else {
+                0
+            },
+        }
+    );
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::PermissionsExt;
+        assert_eq!(
+            fs::metadata(root.join("new/deep/tool.sh"))
+                .unwrap()
+                .permissions()
+                .mode()
+                & 0o7777,
+            0o755
+        );
+        assert_eq!(
+            fs::metadata(root.join("new/deep"))
+                .unwrap()
+                .permissions()
+                .mode()
+                & 0o7777,
+            0o700
+        );
+    }
+}
+
+#[cfg(any(target_os = "macos", target_os = "linux"))]
+#[test]
+fn preserve_metadata_refuses_a_replaced_directory_at_finalization() {
+    let archive_time = 1_600_000_000;
+    let fixture = Fixture::new(&[
+        Entry {
+            extra: extended_time(archive_time),
+            ..Entry::directory("docs/")
+        },
+        Entry::file("docs/item", b"written"),
+    ]);
+    let candidate = fixture.0.join("other-directory");
+    fs::create_dir(&candidate).unwrap();
+    let candidate_time = fs::metadata(&candidate).unwrap().modified().unwrap();
+    let mut switched = false;
+    let report = extract_archive_with(
+        &fixture.snapshot(),
+        &ExtractionSelection::All,
+        &fixture.output(),
+        &ExtractionOptions {
+            preserve_metadata: true,
+            ..ExtractionOptions::default()
+        },
+        &ExtractionLimits::default(),
+        &CancellationToken::new(),
+        &mut |progress| {
+            if progress.phase == ExtractionPhase::Finalizing && !switched {
+                let docs = fixture.output().join("docs");
+                fs::rename(&docs, fixture.0.join("moved-docs")).unwrap();
+                fs::rename(&candidate, docs).unwrap();
+                switched = true;
+            }
+        },
+    )
+    .unwrap();
+    assert!(switched);
+    assert_eq!(report.status, ExtractionStatus::Failed);
+    assert_eq!(report.error, Some(ArchiveError::DestinationChanged));
+    assert_eq!(
+        fs::metadata(fixture.output().join("docs"))
+            .unwrap()
+            .modified()
+            .unwrap(),
+        candidate_time
+    );
+    let written = fixture.0.join("moved-docs/item");
+    assert_eq!(fs::read(&written).unwrap(), b"written");
+    assert_ne!(
+        fs::metadata(written.parent().unwrap())
+            .unwrap()
+            .modified()
+            .unwrap(),
+        UNIX_EPOCH + Duration::from_secs(u64::from(archive_time))
+    );
+}
+
+#[cfg(any(target_os = "macos", target_os = "linux"))]
+#[test]
+fn preserve_metadata_refuses_to_write_into_a_replacement_folder() {
+    let fixture = Fixture::new(&[
+        Entry {
+            extra: extended_time(1_600_000_000),
+            ..Entry::directory("docs/")
+        },
+        Entry::file("docs/nested/item", b"payload"),
+    ]);
+    let moved = fixture.0.join("moved-docs");
+    let mut switched = false;
+    let report = extract_archive_with(
+        &fixture.snapshot(),
+        &ExtractionSelection::All,
+        &fixture.output(),
+        &ExtractionOptions {
+            preserve_metadata: true,
+            ..ExtractionOptions::default()
+        },
+        &ExtractionLimits::default(),
+        &CancellationToken::new(),
+        &mut |progress| {
+            if progress.current_entry == Some(1) && !switched {
+                let docs = fixture.output().join("docs");
+                fs::rename(&docs, &moved).unwrap();
+                fs::create_dir(docs).unwrap();
+                switched = true;
+            }
+        },
+    )
+    .unwrap();
+    assert!(switched);
+    assert_eq!(report.status, ExtractionStatus::Failed);
+    assert_eq!(report.files_written, 0);
+    assert_eq!(report.error, Some(ArchiveError::DestinationChanged));
+    assert!(!fixture.output().join("docs/nested").exists());
+    assert!(!moved.join("nested").exists());
+}
+
+#[cfg(any(target_os = "macos", target_os = "linux"))]
+#[test]
+fn preserve_metadata_publishes_folders_exclusively_and_preserves_keep_both_metadata() {
+    let seconds = 1_600_000_000;
+    let fixture = Fixture::new(&[
+        Entry {
+            extra: extended_time(seconds),
+            ..Entry::directory("docs/")
+        },
+        Entry::file("docs/item", b"new"),
+    ]);
+    let existing = fixture.existing("docs/old", b"old");
+    let old_dir = existing.parent().unwrap();
+    let old_time = fs::metadata(old_dir).unwrap().modified().unwrap();
+    let root = Dir::open_ambient_dir(fixture.output(), ambient_authority()).unwrap();
+    let error = match create_pinned_directory(&root, "docs") {
+        Ok(_) => panic!("an existing folder was overwritten"),
+        Err(error) => error,
+    };
+    assert_eq!(error.kind(), io::ErrorKind::AlreadyExists);
+    assert_eq!(fs::read_dir(fixture.output()).unwrap().count(), 1);
+    let report = completed(
+        fixture
+            .extract_with(&ExtractionOptions {
+                preserve_metadata: true,
+                ..options(ConflictChoice::Stop, ConflictChoice::KeepBoth)
+            })
+            .unwrap(),
+    );
+    let renamed = fixture.output().join(&report.kept_both[0].written);
+    assert_eq!(fs::read(renamed.join("item")).unwrap(), b"new");
+    assert_eq!(
+        fs::metadata(&renamed).unwrap().modified().unwrap(),
+        UNIX_EPOCH + Duration::from_secs(u64::from(seconds))
+    );
+    assert_eq!(fs::metadata(old_dir).unwrap().modified().unwrap(), old_time);
+    assert_eq!(fs::read(existing).unwrap(), b"old");
+    assert_eq!(fs::read_dir(fixture.output()).unwrap().count(), 2);
+}
+
 /// MS-DOS time and date fields that hold the civil time of `seconds` in UTC.
 fn dos_fields(seconds: i64) -> [u16; 2] {
     let days = seconds.div_euclid(86_400);
@@ -446,6 +734,46 @@ fn storage_full_during_replacement_keeps_the_old_file_and_removes_the_partial_co
     assert!(!fixture.output().join("docs/unreached.txt").exists());
     assert_eq!(fs::read(fixture.archive()).unwrap(), source);
     assert_no_temporary_files(&fixture.output());
+}
+
+#[cfg(unix)]
+#[test]
+fn replacement_refuses_a_swapped_temporary_file() {
+    let fixture = Fixture::new(&[Entry::file("target", b"verified replacement")]);
+    let destination = fixture.existing("target", b"old destination");
+    let moved_stage = fixture.0.join("moved-stage");
+    let report = extract_impl(
+        &fixture.snapshot(),
+        &ExtractionSelection::All,
+        &fixture.output(),
+        &options(ConflictChoice::Replace, ConflictChoice::Merge),
+        &ExtractionLimits::default(),
+        &CancellationToken::new(),
+        &mut |_| {},
+        Some(&|stage| {
+            if let TestStage::BeforeReplace(_) = stage {
+                let staged = fs::read_dir(fixture.output())?
+                    .map(|entry| entry.unwrap())
+                    .find(|entry| {
+                        entry
+                            .file_name()
+                            .to_string_lossy()
+                            .starts_with(".arcforge-extract-")
+                    })
+                    .unwrap()
+                    .path();
+                fs::rename(&staged, &moved_stage)?;
+                fs::write(staged, b"unrelated file")?;
+            }
+            Ok(())
+        }),
+    )
+    .unwrap();
+    assert_eq!(report.status, ExtractionStatus::Failed);
+    assert_eq!(report.error, Some(ArchiveError::DestinationChanged));
+    assert!(report.replaced.is_empty());
+    assert_eq!(fs::read(destination).unwrap(), b"old destination");
+    assert_eq!(fs::read(moved_stage).unwrap(), b"verified replacement");
 }
 
 #[test]
