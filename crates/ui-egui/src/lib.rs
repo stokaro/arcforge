@@ -4501,7 +4501,7 @@ impl ArchiveWorkspace {
             let mut spring_open = None;
             egui::ScrollArea::horizontal().id_salt("contents_horizontal").auto_shrink([false, false]).show(ui, |ui| {
                 let width = ui.available_width().max(600.0);
-                let columns = table_columns(width);
+                let columns = table_columns(ui, width);
                 ui.set_min_width(width);
                 ui.spacing_mut().item_spacing.y = 0.0;
                 let (header, _) = ui.allocate_exact_size(egui::vec2(width, 27.0), egui::Sense::hover());
@@ -6397,13 +6397,23 @@ fn paint_disclosure(
     ));
 }
 
-/// The list columns. The fixed ones fit their text at 13 points and grow
-/// with the platform's body size, so a date is not cut at 11 points on
-/// Linux (14.7 pixels); Name takes the rest.
-fn table_columns(width: f32) -> [(&'static str, f32); 5] {
+const CELL_HORIZONTAL_INSET: f32 = 6.0;
+
+/// Reserve room for the full UTC timestamp at the table's actual font size.
+/// The other fixed columns scale with that font, and Name takes the rest.
+fn table_columns(ui: &egui::Ui, width: f32) -> [(&'static str, f32); 5] {
+    let utc_width = ui
+        .painter()
+        .layout_no_wrap(
+            "8888-88-88 88:88:88 UTC".into(),
+            typography::regular(METRICS.body),
+            ui.visuals().text_color(),
+        )
+        .size()
+        .x;
+    let modified = utc_width.ceil() + 2.0 * CELL_HORIZONTAL_INSET;
     let scale = METRICS.body / 13.0;
-    let [modified, size, kind, ratio] =
-        [146.0, 74.0, 100.0, 56.0].map(|points| (points * scale).round());
+    let [size, kind, ratio] = [74.0, 100.0, 56.0].map(|points| (points * scale).round());
     [
         ("Name", width - (modified + size + kind + ratio)),
         ("Modified", modified),
@@ -6451,7 +6461,7 @@ fn paint_cell(
     color: egui::Color32,
     right: bool,
 ) -> egui::Rect {
-    let rect = rect.shrink2(egui::vec2(6.0, 0.0));
+    let rect = rect.shrink2(egui::vec2(CELL_HORIZONTAL_INSET, 0.0));
     ui.painter()
         .with_clip_rect(rect.intersect(ui.clip_rect()))
         .text(
@@ -6478,7 +6488,7 @@ fn property(ui: &mut egui::Ui, name: &str, value: &str) {
 }
 
 fn paint_header_cell(ui: &egui::Ui, rect: egui::Rect, text: &str) {
-    let rect = rect.shrink2(egui::vec2(6.0, 0.0));
+    let rect = rect.shrink2(egui::vec2(CELL_HORIZONTAL_INSET, 0.0));
     let right = matches!(text, "Size" | "Ratio");
     let font = if text == "Name" {
         typography::semibold(METRICS.header)
