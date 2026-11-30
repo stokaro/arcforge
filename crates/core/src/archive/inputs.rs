@@ -569,6 +569,48 @@ impl InputPlan {
     }
 }
 
+/// Read-only preview of the disk inputs for a new archive. The publication
+/// step can use the same staged paths and version stamps after confirmation.
+#[derive(Clone, Debug, Serialize)]
+#[serde(transparent)]
+pub struct NewArchiveInputs(InputPlan);
+
+impl NewArchiveInputs {
+    pub fn preview(&self) -> &InputPlan {
+        &self.0
+    }
+}
+
+/// Plan the archive's root from selected files and folders without opening
+/// a source archive. An empty selection can create an empty archive.
+pub fn plan_new_archive_inputs(
+    sources: &[PathBuf],
+    limits: &InputLimits,
+    cancel: &CancellationToken,
+) -> Result<NewArchiveInputs, ArchiveError> {
+    cancel.check()?;
+    let mut children = top_level_sources(sources, limits.max_items)?;
+    if children.iter().any(|(_, path)| path.is_relative()) {
+        let directory = std::env::current_dir()?;
+        for (_, path) in &mut children {
+            if path.is_relative() {
+                *path = directory.join(&*path);
+            }
+        }
+    }
+    children.sort();
+    let zone = TimeZone::system();
+    let mut planner = Planner::new(
+        Index::default(),
+        UpdateMode::AddReplace,
+        &zone,
+        limits,
+        cancel,
+    );
+    planner.visit("", children)?;
+    Ok(NewArchiveInputs(planner.finish(String::new())?))
+}
+
 /// Plan `request` against the document. Reads the disk but changes nothing.
 /// The plan lists every input with what will happen to it; Synchronize
 /// also lists the archive items it deletes, only inside its scope.
@@ -605,18 +647,11 @@ pub(super) fn plan_inputs_in(
         ));
     }
     let index = Index::build(snapshot, edits, cancel)?;
-    let mut planner = Planner {
-        index,
-        mode: request.mode,
-        zone,
-        limits,
-        path_limits: ExtractionLimits::default(),
-        cancel,
-        visited: 0,
-        items: Vec::new(),
-        found: BTreeSet::new(),
-        read: BTreeSet::new(),
+    let limits = InputLimits {
+        max_file_bytes: limits.max_file_bytes.min(MAX_CLASSIC_FILE_BYTES),
+        ..limits.clone()
     };
+    let mut planner = Planner::new(index, request.mode, zone, &limits, cancel);
     let destination = planner.destination(request.destination)?;
     if request.mode == UpdateMode::Synchronize {
         let [source] = request.sources else {
@@ -636,52 +671,35 @@ pub(super) fn plan_inputs_in(
         planner.visit(&destination, children)?;
         planner.delete_missing(snapshot, edits, &destination)?;
     } else {
-        if request.sources.len() > limits.max_items {
-            return Err(input_item_limit());
-        }
-        let mut children = Vec::with_capacity(request.sources.len());
-        for source in request.sources {
+        planner.visit(
+            &destination,
+            top_level_sources(request.sources, limits.max_items)?,
+        )?;
+    }
+    let plan = planner.finish(destination)?;
+    check_entry_count(snapshot, edits, &plan)?;
+    Ok(plan)
+}
+
+fn top_level_sources(
+    sources: &[PathBuf],
+    limit: usize,
+) -> Result<Vec<(OsString, PathBuf)>, ArchiveError> {
+    if sources.len() > limit {
+        return Err(input_item_limit());
+    }
+    sources
+        .iter()
+        .map(|source| {
             let name = source.file_name().ok_or_else(|| {
                 ArchiveError::Unsupported(format!(
                     "{} has no file name; choose files or folders inside it",
                     source.display()
                 ))
             })?;
-            children.push((name.to_owned(), source.clone()));
-        }
-        planner.visit(&destination, children)?;
-    }
-    // A destination folder that does not exist is created only to hold
-    // something: with nothing else to change, the plan writes nothing.
-    let holds_change = planner.items.iter().any(|item| match item.action {
-        InputAction::Add | InputAction::Replace { .. } => item.source.is_some(),
-        InputAction::Delete { .. } => true,
-        _ => false,
-    });
-    if !holds_change {
-        planner
-            .items
-            .retain(|item| item.source.is_some() || !matches!(item.action, InputAction::Add));
-    }
-    let summary_bytes: u64 = planner
-        .items
-        .iter()
-        .filter(|item| item.staged.as_ref().is_some_and(|input| !input.directory))
-        .map(|item| item.size)
-        .sum();
-    if summary_bytes > limits.max_total_bytes {
-        return Err(ArchiveError::LimitExceeded(
-            "total size of the files to add".into(),
-        ));
-    }
-    let plan = InputPlan {
-        mode: request.mode,
-        scope: (request.mode == UpdateMode::Synchronize).then(|| folder_prefix(&destination)),
-        destination,
-        items: planner.items,
-    };
-    check_entry_count(snapshot, edits, &plan)?;
-    Ok(plan)
+            Ok((name.to_owned(), source.clone()))
+        })
+        .collect()
 }
 
 fn check_entry_count(
@@ -813,6 +831,7 @@ enum ExistingKind {
 }
 
 /// The document's paths and their parent folders, by portable key.
+#[derive(Default)]
 struct Index(BTreeMap<String, Existing>);
 
 impl Index {
@@ -821,7 +840,7 @@ impl Index {
         edits: ArchiveEdits<'_>,
         cancel: &CancellationToken,
     ) -> Result<Self, ArchiveError> {
-        let mut index = Self(BTreeMap::new());
+        let mut index = Self::default();
         for entry in &snapshot.entries {
             cancel.check()?;
             if edits.removed.contains(&entry.id) {
@@ -949,7 +968,58 @@ struct Planner<'a> {
     read: BTreeSet<String>,
 }
 
-impl Planner<'_> {
+impl<'a> Planner<'a> {
+    fn new(
+        index: Index,
+        mode: UpdateMode,
+        zone: &'a TimeZone,
+        limits: &'a InputLimits,
+        cancel: &'a CancellationToken,
+    ) -> Self {
+        Self {
+            index,
+            mode,
+            zone,
+            limits,
+            path_limits: ExtractionLimits::default(),
+            cancel,
+            visited: 0,
+            items: Vec::new(),
+            found: BTreeSet::new(),
+            read: BTreeSet::new(),
+        }
+    }
+
+    fn finish(mut self, destination: String) -> Result<InputPlan, ArchiveError> {
+        // An implicit destination folder is created only for an actual edit.
+        let holds_change = self.items.iter().any(|item| match item.action {
+            InputAction::Add | InputAction::Replace { .. } => item.source.is_some(),
+            InputAction::Delete { .. } => true,
+            _ => false,
+        });
+        if !holds_change {
+            self.items
+                .retain(|item| item.source.is_some() || !matches!(item.action, InputAction::Add));
+        }
+        self.items
+            .iter()
+            .filter(|item| item.staged.as_ref().is_some_and(|input| !input.directory))
+            .try_fold(0_u64, |bytes, item| {
+                bytes
+                    .checked_add(item.size)
+                    .filter(|&total| total <= self.limits.max_total_bytes)
+                    .ok_or_else(|| {
+                        ArchiveError::LimitExceeded("total size of the files to add".into())
+                    })
+            })?;
+        Ok(InputPlan {
+            mode: self.mode,
+            scope: (self.mode == UpdateMode::Synchronize).then(|| folder_prefix(&destination)),
+            destination,
+            items: self.items,
+        })
+    }
+
     fn read_children(&self, folder: &Path) -> Result<Vec<(OsString, PathBuf)>, ArchiveError> {
         self.cancel.check()?;
         let entries = fs::read_dir(folder)
@@ -1150,7 +1220,7 @@ impl Planner<'_> {
 
     fn visit_file(&mut self, path: String, source: PathBuf, metadata: &Metadata) {
         let input = StagedInput::new(source.clone(), metadata);
-        let limit = self.limits.max_file_bytes.min(MAX_CLASSIC_FILE_BYTES);
+        let limit = self.limits.max_file_bytes;
         if input.size > limit {
             self.skip_with(path, source, metadata, InputSkip::TooLarge { limit });
             return;

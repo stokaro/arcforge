@@ -919,3 +919,48 @@ fn add_and_synchronize_apply_the_item_budget_to_directory_contents() {
         assert_eq!(plan(minimum_items).unwrap().summary().added, minimum_items);
     }
 }
+
+#[test]
+fn new_archive_input_plan_needs_no_archive_and_accepts_empty_inputs() {
+    let fixture = zip_fixture(&[EntryFixture::stored(b"fixture.txt", b"old")], b"");
+    let scratch = TempArchive::new(&fixture.bytes);
+    let inputs = scratch.directory.join("inputs");
+    let file = inputs.join("notes.txt");
+    write_file(&file, b"notes", None);
+    let empty = inputs.join("empty");
+    fs::create_dir(&empty).unwrap();
+    let limits = InputLimits::default();
+    let cancel = CancellationToken::new();
+
+    let plan = plan_new_archive_inputs(&[file, empty], &limits, &cancel).unwrap();
+    assert_eq!(
+        actions(plan.preview()),
+        pairs(&[("empty/", "add"), ("notes.txt", "add")])
+    );
+    assert_eq!(plan.preview().summary().bytes, 5);
+    assert!(
+        plan_new_archive_inputs(&[], &limits, &cancel)
+            .unwrap()
+            .preview()
+            .items
+            .is_empty()
+    );
+}
+
+#[test]
+fn new_archive_input_plan_exposes_ambiguous_output_names() {
+    let fixture = zip_fixture(&[EntryFixture::stored(b"fixture.txt", b"old")], b"");
+    let scratch = TempArchive::new(&fixture.bytes);
+    let left = scratch.directory.join("left/same.txt");
+    let right = scratch.directory.join("right/SAME.txt");
+    write_file(&left, b"left", None);
+    write_file(&right, b"right", None);
+    let plan = plan_new_archive_inputs(
+        &[left, right],
+        &InputLimits::default(),
+        &CancellationToken::new(),
+    )
+    .unwrap();
+    assert_eq!(plan.preview().summary().problems, 2);
+    assert_eq!(plan.preview().summary().bytes, 0);
+}

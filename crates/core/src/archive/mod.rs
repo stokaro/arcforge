@@ -44,8 +44,8 @@ pub use filename_decisions::*;
 pub use filename_profiles::*;
 pub use inputs::{
     ArchiveItem, InputAction, InputLimits, InputPlan, InputRequest, InputSkip, KeepReason,
-    MAX_CLASSIC_FILE_BYTES, NO_STAGED_FILES, PlanSummary, PlannedInput, StagedFiles, StagedInput,
-    UpdateMode, plan_inputs,
+    MAX_CLASSIC_FILE_BYTES, NO_STAGED_FILES, NewArchiveInputs, PlanSummary, PlannedInput,
+    StagedFiles, StagedInput, UpdateMode, plan_inputs, plan_new_archive_inputs,
 };
 pub use integrity::{
     EntryVerdict, IntegrityMode, TestOutcome, TestProgress, TestReport, TestedEntry, test_archive,
