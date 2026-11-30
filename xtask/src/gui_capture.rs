@@ -74,6 +74,12 @@ const SCENES: &[(&str, Option<&str>)] = &[
     ("53-add-picked-review", None),
     #[cfg(any(windows, target_os = "linux"))]
     ("54-add-staged", None),
+    ("55-new-archive-review", None),
+    ("56-new-archive-compression", None),
+    ("57-new-archive-compatibility", None),
+    ("58-new-archive-destination", None),
+    ("59-new-archive-error", None),
+    ("60-new-archive-created", None),
     #[cfg(target_os = "macos")]
     ("04-open-panel", None),
 ];
@@ -91,6 +97,11 @@ pub(super) fn alert_scene(scene: &str) -> bool {
             | "48-add-review"
             | "50-save-review"
             | "53-add-picked-review"
+            | "55-new-archive-review"
+            | "56-new-archive-compression"
+            | "57-new-archive-compatibility"
+            | "58-new-archive-destination"
+            | "59-new-archive-error"
     )
 }
 
@@ -122,6 +133,10 @@ const DAMAGED_ENTRY: &str = "Documents/Guide.txt";
 /// Copy of the demo archive that the in-place Save scenes replace.
 const IN_PLACE_FIXTURE: &str = "workspace-save.zip";
 const SAVE_REVIEW_TARGET: &str = "save-review-target.zip";
+const CREATED_ZIP: &str = "Meeting Pack.zip";
+const OCCUPIED_ZIP: &str = "Occupied.zip";
+const OCCUPIED_BYTES: &[u8] = b"Existing synthetic output\n";
+const AGENDA_BYTES: &[u8] = b"Synthetic meeting agenda.\n";
 
 pub(crate) fn run(root: &Path, options: &Options) -> Result<()> {
     let output = Output::prepare(root, options, "gui-capture", "native-gui")?;
@@ -306,7 +321,15 @@ fn capture(
         .arg("--images");
     crate::run(&mut generate)?;
     let fixture_hash = file_sha256(&fixture)?;
-    fs::write(directory.join("Agenda.txt"), b"Synthetic meeting agenda.\n")?;
+    fs::write(directory.join("Agenda.txt"), AGENDA_BYTES)?;
+    OpenOptions::new()
+        .write(true)
+        .create_new(true)
+        .open(directory.join(OCCUPIED_ZIP))?
+        .write_all(OCCUPIED_BYTES)?;
+    if directory.join(CREATED_ZIP).try_exists()? {
+        return Err("the New Archive output already exists before capture".into());
+    }
     let save_review_target = directory.join(SAVE_REVIEW_TARGET);
     crate::run(
         Command::new(generate.get_program())
@@ -762,11 +785,28 @@ fn capture(
                 if json!(original_outline) != before["outline_rows"]
                     || observed["snapshot_id"] != before["snapshot_id"]
                     || file_sha256(&fixture)? != fixture_hash
-                    || fs::read(directory.join("Agenda.txt"))? != b"Synthetic meeting agenda.\n"
+                    || fs::read(directory.join("Agenda.txt"))? != AGENDA_BYTES
                 {
                     return Err("the native Add picker changed the original archive, outline, or disk input".into());
                 }
                 recorded["archive_and_input_bytes_unchanged"] = json!(true);
+            }
+            if scene.contains("-new-archive-") {
+                let before = read_json(&clients.join("55-new-archive-review.json"))?;
+                let created = *scene == "60-new-archive-created";
+                if (before["snapshot_id"] != observed["snapshot_id"]) != created
+                    || (before["staged_path"] != observed["staged_path"]) != created
+                    || file_sha256(&fixture)? != fixture_hash
+                    || fs::read(directory.join("Agenda.txt"))? != AGENDA_BYTES
+                    || fs::read(directory.join(OCCUPIED_ZIP))? != OCCUPIED_BYTES
+                    || directory.join(CREATED_ZIP).try_exists()? != created
+                {
+                    return Err("New Archive changed an existing file or published outside the success scene".into());
+                }
+                recorded["prior_archive_input_and_conflict_bytes_unchanged"] = json!(true);
+                if !created {
+                    recorded["prior_staged_path"] = observed["staged_path"].clone();
+                }
             }
             captured.push(recorded);
             // The application advances only after the exact scene's native
@@ -827,6 +867,7 @@ fn capture(
     #[cfg(target_os = "linux")]
     verify_capture_file_handler(root, directory, &fixture, evidence)?;
     verify_saved_copy(root, directory, &fixture, evidence)?;
+    verify_new_archive(root, target, target_directory, directory, evidence)?;
     evidence["binary_sha256_after_capture"] = json!(bounded_sha256(&binary, 1024 * 1024 * 1024)?);
     if evidence["binary_sha256"] != evidence["binary_sha256_after_capture"] {
         return Err("native executable changed during capture".into());
@@ -1226,6 +1267,8 @@ fn validate_scene(
         validate_save_review(value, true)?;
     } else if scene == "54-add-staged" {
         validate_add_state(value, scene)?;
+    } else if scene == "60-new-archive-created" {
+        validate_new_archive_state(value, scene)?;
     } else if scene != "03-empty-window"
         || value["archive_open"] != false
         || value["native_picker_pending"] != false
@@ -1792,12 +1835,96 @@ pub(super) fn validate_alert_state(value: &Value, scene: &str) -> Result<()> {
     if scene == "50-save-review" {
         return validate_save_review(value, false);
     }
+    if scene.contains("-new-archive-") {
+        return validate_new_archive_state(value, scene);
+    }
     if scene != "42-dark-discard-prompt" {
         return validate_edit_state(value, scene);
     }
     validate_staged_changes_state(value)?;
     if value["discard_prompt"] != true {
         return Err("the dark alert capture has no pending unsaved-changes alert".into());
+    }
+    Ok(())
+}
+
+fn validate_new_archive_state(value: &Value, scene: &str) -> Result<()> {
+    let created = scene == "60-new-archive-created";
+    if value["archive_open"] != true
+        || value["archive_name"]
+            != if created {
+                CREATED_ZIP
+            } else {
+                "workspace-demo.zip"
+            }
+        || value["snapshot_id"].as_str().is_none_or(str::is_empty)
+        || value["document_dirty"] != !created
+    {
+        return Err("New Archive scene has the wrong document or dirty state".into());
+    }
+    let review = &value["new_archive_review"];
+    let problem = &value["workspace_error"];
+    let detail = review["detail"].as_str().unwrap_or_default();
+    let staged_path = match (value["os"].as_str(), created) {
+        (_, true) => Value::Null,
+        (Some("macos"), false) => json!("Revised.txt"),
+        (_, false) => json!("Agenda.txt"),
+    };
+    if value["staged_path"] != staged_path {
+        return Err("New Archive did not retain the expected prior edit until publication".into());
+    }
+    let review_actions = json!([
+        "Choose Destination…",
+        "Compression Options…",
+        "One ZIP per Input…",
+        "Add More Inputs…"
+    ]);
+    let valid = match scene {
+        "55-new-archive-review" | "58-new-archive-destination" | "59-new-archive-error" => {
+            let initial = scene == "55-new-archive-review";
+            let error = scene == "59-new-archive-error";
+            review["question"] == "Review New ZIP Archive"
+                && review["actions"] == review_actions
+                && detail.contains("1 entry")
+                && detail.contains("Encryption is unavailable.")
+                && detail.contains(if initial {
+                    "Deflate level"
+                } else {
+                    "Store · ZIP64 when needed"
+                })
+                && (detail.contains("Agenda.txt")
+                    || review["details"]
+                        .as_str()
+                        .is_some_and(|list| list.contains("Agenda.txt")))
+                && if error {
+                    problem.as_str().is_some_and(|message| {
+                        message.starts_with("destination already exists:")
+                            && message.ends_with(OCCUPIED_ZIP)
+                            && detail.contains(message)
+                    })
+                } else {
+                    problem.is_null()
+                }
+        }
+        "56-new-archive-compression" => {
+            review["question"] == "Compression Method"
+                && review["actions"] == json!(["Deflate…", "Store"])
+        }
+        "57-new-archive-compatibility" => {
+            review["question"] == "ZIP Compatibility"
+                && review["actions"] == json!(["Automatic", "Classic ZIP"])
+        }
+        "60-new-archive-created" => {
+            review.is_null()
+                && problem.is_null()
+                && value["workspace_status"]
+                    .as_str()
+                    .is_some_and(|status| status.starts_with("Created Meeting Pack.zip · 1 entry"))
+        }
+        _ => false,
+    };
+    if !valid {
+        return Err(format!("{scene} did not present the expected New Archive state").into());
     }
     Ok(())
 }
@@ -2004,6 +2131,77 @@ fn validate_file_panel(value: &Value, scene: &str) -> Result<u32> {
         validate_edit_state(value, scene)?;
     }
     Ok(window.expect("nonzero window ID validated"))
+}
+
+fn verify_new_archive(
+    root: &Path,
+    target: &str,
+    target_directory: &Path,
+    directory: &Path,
+    evidence: &mut Value,
+) -> Result<()> {
+    let created = directory.join(CREATED_ZIP);
+    let cli_copy = directory.join("Meeting Pack-cli.zip");
+    let source = directory.join("Agenda.txt");
+    crate::run(Command::new("cargo").current_dir(root).args([
+        "build",
+        "--locked",
+        "--target",
+        target,
+        "-p",
+        "arcforge-cli",
+    ]))?;
+    let cli = target_directory
+        .join(target)
+        .join("debug")
+        .join(if cfg!(windows) {
+            "arcforge-cli.exe"
+        } else {
+            "arcforge-cli"
+        });
+    crate::run(
+        Command::new(cli)
+            .current_dir(root)
+            .args([
+                "create",
+                "--compression",
+                "stored",
+                "--size",
+                "auto",
+                "--output",
+            ])
+            .arg(&cli_copy)
+            .arg("--")
+            .arg(&source),
+    )?;
+    crate::run(Command::new(if cfg!(windows) { "python" } else { "python3" })
+        .current_dir(root)
+        .arg("-c")
+        .arg(r#"
+import pathlib
+import sys
+import zipfile
+
+payload = pathlib.Path(sys.argv[1]).read_bytes()
+with zipfile.ZipFile(sys.argv[2]) as desktop, zipfile.ZipFile(sys.argv[3]) as cli:
+    for result in (desktop, cli):
+        assert result.namelist() == ['Agenda.txt'], 'unexpected entries in the newly created ZIP'
+        entry = result.getinfo('Agenda.txt')
+        assert entry.compress_type == zipfile.ZIP_STORED, 'the ZIP did not use the selected Store method'
+        assert result.testzip() is None and result.read(entry) == payload, 'the ZIP does not preserve and verify its input'
+    assert desktop.getinfo('Agenda.txt').external_attr == cli.getinfo('Agenda.txt').external_attr
+    assert desktop.getinfo('Agenda.txt').date_time == cli.getinfo('Agenda.txt').date_time
+"#)
+        .arg(&source).arg(&created).arg(&cli_copy))?;
+    evidence["new_archive"] = json!({
+        "file": CREATED_ZIP,
+        "sha256": file_sha256(&created)?,
+        "entry": "Agenda.txt",
+        "compression": "stored",
+        "cli_equivalent_verified_with": "Python zipfile",
+        "destination_paths": "synthetic native picker callbacks",
+    });
+    Ok(())
 }
 
 fn verify_saved_copy(
@@ -2214,7 +2412,9 @@ fn capture_mac_window(
         // Sheets are smaller than an ordinary window and attach to it.
         if let Some(sheet) = sheet_in_region {
             command.arg("--with-sheet").arg(sheet.to_string());
-        } else if matches!(scene, "48-add-review" | "50-save-review") {
+        } else if matches!(scene, "48-add-review" | "50-save-review")
+            || (scene.contains("-new-archive-") && alert_scene(scene))
+        {
             command.arg("--sheet-region");
         } else if matches!(
             scene,
@@ -2512,6 +2712,32 @@ mod tests {
         assert!(validate_add_state(&outline, "54-add-staged").is_ok());
         outline["outline_rows"] = json!(["Agenda.txt", "Agenda.txt", "README.txt"]);
         assert!(validate_add_state(&outline, "54-add-staged").is_err());
+    }
+
+    #[test]
+    fn new_archive_error_needs_the_occupied_name_and_the_original_staged_path() {
+        let error = "destination already exists: /capture/Occupied.zip";
+        let mut scene = json!({
+            "os": "macos",
+            "archive_open": true,
+            "archive_name": "workspace-demo.zip",
+            "snapshot_id": "prior ZIP",
+            "document_dirty": true,
+            "staged_path": "Revised.txt",
+            "workspace_error": error,
+            "new_archive_review": {
+                "question": "Review New ZIP Archive",
+                "detail": format!("1 entry · Store · ZIP64 when needed\nEncryption is unavailable.\n{error}"),
+                "details": "Agenda.txt",
+                "actions": ["Choose Destination…", "Compression Options…", "One ZIP per Input…", "Add More Inputs…"],
+            },
+        });
+        assert!(validate_new_archive_state(&scene, "59-new-archive-error").is_ok());
+        scene["staged_path"] = json!("Other.txt");
+        assert!(validate_new_archive_state(&scene, "59-new-archive-error").is_err());
+        scene["staged_path"] = json!("Revised.txt");
+        scene["workspace_error"] = json!("destination already exists: /capture/Other.zip");
+        assert!(validate_new_archive_state(&scene, "59-new-archive-error").is_err());
     }
 
     #[test]

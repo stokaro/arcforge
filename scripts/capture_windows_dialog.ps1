@@ -25,7 +25,9 @@ param(
     [string]$Buttons = "Save|Don't Save|Cancel",
     [switch]$WaitForExpiry,
     [switch]$OpenAgenda,
-    [switch]$StageChanges
+    [switch]$StageChanges,
+    [ValidateSet('CompressionOptions', 'Store', 'Automatic', 'ChooseDestination')]
+    [string]$CreationAction
 )
 
 $ErrorActionPreference = 'Stop'
@@ -63,6 +65,22 @@ try {
     if ($AlertLabels.Count -lt 1 -or $AlertLabels.Count -gt 8 -or $AlertLabels[-1] -cnotin @('Cancel', 'OK') -or
         @($AlertLabels | Where-Object { $_.Length -eq 0 -or $_.Length -gt 64 -or $_ -match '\p{Cc}' }).Count -ne 0) {
         throw 'Buttons must be 1 to 8 nonempty labels separated by |, ending with Cancel or OK.'
+    }
+    $ActionLabel = if ($StageChanges) { 'Stage Changes' } else { '' }
+    if ($CreationAction) {
+        if ($Kind -ne 'message-box' -or $Title -cne 'ArcForge' -or $StageChanges -or $WaitForExpiry) {
+            throw 'New Archive actions require an owned ArcForge review.'
+        }
+        $ReviewButtons = 'Choose Destination…|Compression Options…|One ZIP per Input…|Add More Inputs…|Cancel'
+        $ExpectedButtons, $ActionLabel = switch ($CreationAction) {
+            'CompressionOptions' { $ReviewButtons, 'Compression Options…' }
+            'Store' { 'Deflate…|Store|Cancel', 'Store' }
+            'Automatic' { 'Automatic|Classic ZIP|Cancel', 'Automatic' }
+            'ChooseDestination' { $ReviewButtons, 'Choose Destination…' }
+        }
+        if ($Buttons -cne $ExpectedButtons) {
+            throw 'The native New Archive action requires the exact review buttons.'
+        }
     }
     if (-not [IO.Directory]::Exists([IO.Path]::GetDirectoryName($CapturePath))) {
         throw 'The output directory must already exist.'
@@ -588,7 +606,7 @@ namespace ArcForge.Capture
         }
 
         public static DialogCaptureResult Capture(uint appProcessId, string title, string output, bool alert,
-            string[] alertLabels, bool waitForExpiry, string agendaPath, bool stageChanges)
+            string[] alertLabels, bool waitForExpiry, string agendaPath, string actionLabel)
         {
             if (waitForExpiry && !alert)
                 throw new ArgumentException("Expiry observation requires a native alert.");
@@ -689,7 +707,14 @@ namespace ArcForge.Capture
                         Revalidate(dialog, appProcessId, title, alert);
                         bool openAgenda = !String.IsNullOrEmpty(agendaPath);
                         uint message = dialog.TaskDialog ? 0x0400u + 102u : 0x0111u;
-                        uint buttonId = stageChanges ? 100u : openAgenda ? 1u : 2u;
+                        uint buttonId = openAgenda ? 1u : 2u;
+                        if (!String.IsNullOrEmpty(actionLabel))
+                        {
+                            int index = Array.IndexOf(dialog.ButtonLabels, actionLabel);
+                            if (!dialog.TaskDialog || index < 0 || index >= dialog.ButtonIds.Length - 1)
+                                throw new InvalidOperationException("The owned TaskDialog has no verified requested action.");
+                            buttonId = (uint)dialog.ButtonIds[index];
+                        }
                         IntPtr nativeButton = dialog.TaskDialog ? IntPtr.Zero :
                             openAgenda ? dialog.AcceptButton : dialog.CancelButton;
                         if (openAgenda)
@@ -699,7 +724,8 @@ namespace ArcForge.Capture
                             if (!IsWindowEnabled(dialog.AcceptButton))
                                 throw new InvalidOperationException("Open is unavailable after entering the fixture path.");
                         }
-                        completion = stageChanges ? "TaskDialog Stage Changes" : openAgenda ? "IFileOpenDialog Open" :
+                        completion = !String.IsNullOrEmpty(actionLabel) ? "TaskDialog " + actionLabel :
+                            openAgenda ? "IFileOpenDialog Open" :
                             dialog.TaskDialog ? "TDM_CLICK_BUTTON (verified Cancel button 2)" :
                             "WM_COMMAND/IDCANCEL (verified native Cancel button)";
                         Console.Error.WriteLine("Native capture stage: " + completion);
@@ -776,7 +802,7 @@ namespace ArcForge.Capture
     [Console]::Error.WriteLine('Native capture stage: compiling helper')
     Add-Type -TypeDefinition $CaptureSource -ReferencedAssemblies $CompilationReferences
     [Console]::Error.WriteLine('Native capture stage: helper compiled')
-    $Captured = [ArcForge.Capture.WindowsNativeDialog]::Capture($AppProcessId, $Title, $CapturePath, $Kind -eq 'message-box', $AlertLabels, [bool]$WaitForExpiry, $AgendaPath, [bool]$StageChanges)
+    $Captured = [ArcForge.Capture.WindowsNativeDialog]::Capture($AppProcessId, $Title, $CapturePath, $Kind -eq 'message-box', $AlertLabels, [bool]$WaitForExpiry, $AgendaPath, $ActionLabel)
     $Evidence = [ordered]@{
         status = 'captured'
         os = 'windows'

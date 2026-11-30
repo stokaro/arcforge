@@ -17,6 +17,14 @@ import argparse
 import json
 import os
 from pathlib import Path
+
+
+CREATION_ACTIONS = {
+    "CompressionOptions": ("Review New ZIP Archive", "action-1:default:Compression _Options…", "o", "Compression Options…"),
+    "Store": ("Compression Method", "action-1:default:_Store", "s", "Store"),
+    "Automatic": ("ZIP Compatibility", "action-0:suggested:_Automatic", "a", "Automatic"),
+    "ChooseDestination": ("Review New ZIP Archive", "action-0:suggested:Choose _Destination…", "d", "Choose Destination…"),
+}
 import re
 import subprocess
 import sys
@@ -402,16 +410,22 @@ class X11Capture:
         return self.wait_for_close(window, CANCEL_SECONDS, "GTK FileChooser Open")
 
     def stage_changes(self, window, observed):
+        return self.activate_alert_action(
+            window, observed, "Add and Replace", "action-0:suggested:_Stage Changes",
+            "s", "GTK Stage Changes mnemonic",
+        )
+
+    def activate_alert_action(self, window, observed, heading, response, key, method):
         if not is_helper(self.backend):
-            raise CaptureError("the Stage Changes mnemonic requires ArcForge's GTK alert")
+            raise CaptureError("the native mnemonic requires ArcForge's GTK alert")
         with (Path("/proc") / str(self.backend["pid"]) / "cmdline").open("rb") as source:
             command = source.read(8193)
         arguments = command.split(b"\0")
-        if (len(command) > 8192 or b"--heading=Add and Replace" not in arguments
-                or b"--response=action-0:suggested:_Stage Changes" not in arguments):
-            raise CaptureError("the owned GTK alert is not the expected Add and Replace review")
-        self.press(window, observed, "key", "--clearmodifiers", "alt+s")
-        return self.wait_for_close(window, CANCEL_SECONDS, "GTK Stage Changes mnemonic")
+        if (len(command) > 8192 or f"--heading={heading}".encode() not in arguments
+                or f"--response={response}".encode() not in arguments):
+            raise CaptureError("the owned GTK alert does not have the requested heading and action")
+        self.press(window, observed, "key", "--clearmodifiers", f"alt+{key}")
+        return self.wait_for_close(window, CANCEL_SECONDS, method)
 
     def cancel(self, window, observed):
         # WM_DELETE_WINDOW is sent only to the revalidated native dialog. It is
@@ -450,9 +464,9 @@ def capture(arguments):
         raise CaptureError("native capture output parent must already exist")
     if sys.platform != "linux" or not os.environ.get("DISPLAY"):
         raise CaptureError("native capture requires Linux X11")
-    if ((arguments.open_agenda or arguments.stage_changes)
+    if ((arguments.open_agenda or arguments.stage_changes or arguments.creation_action)
             and os.environ.get("ARCFORGE_CAPTURE_ISOLATED_X11") != "1"):
-        raise CaptureError("native Add input requires scripts/run_linux_gui_capture.sh")
+        raise CaptureError("native input requires scripts/run_linux_gui_capture.sh")
     if arguments.kind != "message-box" and not os.environ.get("DBUS_SESSION_BUS_ADDRESS"):
         raise CaptureError("portal capture requires the matching session D-Bus")
     agenda = None
@@ -478,6 +492,9 @@ def capture(arguments):
             cancellation = session.open_agenda(window, observed, agenda)
         elif arguments.stage_changes:
             cancellation = session.stage_changes(window, observed)
+        elif arguments.creation_action:
+            heading, response, key, label = CREATION_ACTIONS[arguments.creation_action]
+            cancellation = session.activate_alert_action(window, observed, heading, response, key, f"GTK {label}")
         else:
             cancellation = session.cancel(window, observed)
         if process_identity(arguments.app_pid) != session.app:
@@ -515,15 +532,16 @@ def main():
     completion.add_argument("--wait-for-expiry", action="store_true")
     completion.add_argument("--open-agenda", action="store_true")
     completion.add_argument("--stage-changes", action="store_true")
+    completion.add_argument("--creation-action", choices=CREATION_ACTIONS)
     arguments = parser.parse_args()
-    if (arguments.wait_for_expiry or arguments.stage_changes) and arguments.kind != "message-box":
-        parser.error("expiry observation and Stage Changes require a native alert")
+    if (arguments.wait_for_expiry or arguments.stage_changes or arguments.creation_action) and arguments.kind != "message-box":
+        parser.error("expiry observation and native review actions require a native alert")
     if arguments.open_agenda != (arguments.kind == "open-panel"):
         parser.error("the Open action is reserved for the native Add Files picker")
     if arguments.open_agenda and arguments.title != "Add Files":
         parser.error("the Add Files picker title must match exactly")
-    if arguments.stage_changes and arguments.title != "ArcForge":
-        parser.error("Stage Changes requires the shipped ArcForge alert")
+    if (arguments.stage_changes or arguments.creation_action) and arguments.title != "ArcForge":
+        parser.error("native mnemonics require the shipped ArcForge alert")
     try:
         result = capture(arguments)
     except Exception as error:

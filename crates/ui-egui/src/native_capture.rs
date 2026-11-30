@@ -7,6 +7,7 @@ use std::io::Read;
 use std::path::Path;
 
 mod filename_workflow;
+mod new_archive;
 
 use super::lifecycle::{Decision, Transition};
 use super::{
@@ -102,6 +103,12 @@ pub enum Scene {
     AddPicker,
     AddPickedReview,
     AddStaged,
+    NewArchiveReview,
+    NewArchiveCompression,
+    NewArchiveCompatibility,
+    NewArchiveDestination,
+    NewArchiveError,
+    NewArchiveCreated,
     #[cfg(target_os = "macos")]
     OpenPanel,
 }
@@ -166,6 +173,12 @@ impl Scene {
         Self::AddPickedReview,
         #[cfg(any(windows, target_os = "linux"))]
         Self::AddStaged,
+        Self::NewArchiveReview,
+        Self::NewArchiveCompression,
+        Self::NewArchiveCompatibility,
+        Self::NewArchiveDestination,
+        Self::NewArchiveError,
+        Self::NewArchiveCreated,
         #[cfg(target_os = "macos")]
         Self::OpenPanel,
     ];
@@ -227,6 +240,12 @@ impl Scene {
             Self::AddPicker => "52-add-picker",
             Self::AddPickedReview => "53-add-picked-review",
             Self::AddStaged => "54-add-staged",
+            Self::NewArchiveReview => "55-new-archive-review",
+            Self::NewArchiveCompression => "56-new-archive-compression",
+            Self::NewArchiveCompatibility => "57-new-archive-compatibility",
+            Self::NewArchiveDestination => "58-new-archive-destination",
+            Self::NewArchiveError => "59-new-archive-error",
+            Self::NewArchiveCreated => "60-new-archive-created",
             #[cfg(target_os = "macos")]
             Self::OpenPanel => "04-open-panel",
         }
@@ -261,6 +280,11 @@ impl Scene {
                 | Self::AddReview
                 | Self::AddPickedReview
                 | Self::SaveReview
+                | Self::NewArchiveReview
+                | Self::NewArchiveCompression
+                | Self::NewArchiveCompatibility
+                | Self::NewArchiveDestination
+                | Self::NewArchiveError
         )
     }
 
@@ -317,6 +341,7 @@ pub enum ReadyScene {
     Add(ReadyAdd),
     AddPicker(ReadyAdd),
     SaveReview(ReadySaveReview),
+    NewArchive(ReadyNewArchive),
     #[cfg(target_os = "macos")]
     OpenPanelRequested,
 }
@@ -336,6 +361,17 @@ pub struct ReadySaveReview {
     pub archive_name: String,
     pub snapshot_id: String,
     pub staged_path: &'static str,
+    pub alert: Option<ReadyInputAlert>,
+    pub error: Option<String>,
+    pub status: String,
+}
+
+#[derive(Clone, Debug, Eq, PartialEq)]
+pub struct ReadyNewArchive {
+    pub archive_name: String,
+    pub snapshot_id: String,
+    pub document_dirty: bool,
+    pub staged_path: Option<&'static str>,
     pub alert: Option<ReadyInputAlert>,
     pub error: Option<String>,
     pub status: String,
@@ -649,6 +685,7 @@ impl ArchiveWorkspace {
             .or_else(|| self.test_alert())
             .or_else(|| self.capture_add_alert())
             .or_else(|| self.capture_save_review_alert())
+            .or_else(|| self.capture_creation_alert())
     }
 
     fn capture_add_alert(&self) -> Option<super::NativeAlert> {
@@ -1118,6 +1155,14 @@ impl ArchiveWorkspace {
             }
             Scene::AddPicker | Scene::AddPickedReview | Scene::AddStaged => {
                 return self.prepare_add_picker_capture(scene, context, saved_copy);
+            }
+            Scene::NewArchiveReview
+            | Scene::NewArchiveCompression
+            | Scene::NewArchiveCompatibility
+            | Scene::NewArchiveDestination
+            | Scene::NewArchiveError
+            | Scene::NewArchiveCreated => {
+                return self.prepare_new_archive_capture(scene, context, saved_copy);
             }
             _ => {}
         }

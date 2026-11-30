@@ -188,10 +188,15 @@ impl eframe::App for DesktopApp {
             .before_frame(&mut self.workspace, ui.ctx(), frame);
         self.workspace.show(ui);
         #[cfg(feature = "native-capture")]
-        if let Some(capture) = &mut self.capture {
-            capture.before_native_picker(&mut self.workspace, ui.ctx());
+        let show_native_picker = self
+            .capture
+            .as_mut()
+            .is_none_or(|capture| capture.before_native_picker(&mut self.workspace, ui.ctx()));
+        #[cfg(not(feature = "native-capture"))]
+        let show_native_picker = true;
+        if show_native_picker {
+            self.workspace.service_native_picker(frame, ui.ctx());
         }
-        self.workspace.service_native_picker(frame, ui.ctx());
         self.native_shell
             .after_frame(&mut self.workspace, ui.ctx(), frame);
         #[cfg(not(target_os = "macos"))]

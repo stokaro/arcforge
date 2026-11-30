@@ -230,14 +230,19 @@ impl Session {
         &mut self,
         workspace: &mut arcforge_ui_egui::ArchiveWorkspace,
         context: &egui::Context,
-    ) {
-        if matches!(self.phase, Phase::Preparing)
-            && Scene::ALL.get(self.scene_index) == Some(&Scene::ListingExported)
+    ) -> bool {
+        let Some(&scene) = Scene::ALL.get(self.scene_index) else {
+            return true;
+        };
+        let preparing = matches!(self.phase, Phase::Preparing);
+        if preparing
+            && scene == Scene::ListingExported
             && let Err(error) = workspace
                 .capture_listing_destination(&self.saved_copy.with_extension("csv"), context)
         {
             self.finish(Err(error), context);
         }
+        workspace.capture_creation_destination(scene, preparing, &self.saved_copy, context)
     }
 
     pub(crate) fn after_frame(
@@ -556,7 +561,15 @@ impl Session {
                 if scene != Scene::SaveReview {
                     self.alert_window_id = Some(alert.window_id);
                 }
-                self.alert_close_button = if scene == Scene::TestFailure { 0 } else { 1 };
+                self.alert_close_button = match scene {
+                    // AppKit inserts Cancel after the first action.
+                    Scene::NewArchiveReview | Scene::NewArchiveCompression => 2,
+                    Scene::NewArchiveCompatibility
+                    | Scene::NewArchiveDestination
+                    | Scene::NewArchiveError
+                    | Scene::TestFailure => 0,
+                    _ => 1,
+                };
             } else {
                 metadata["capture_api"] = json!(
                     "native alert request; external OS ownership and pixel observation required"
@@ -726,8 +739,7 @@ impl Session {
         self.panel_to_cancel.take()
     }
 
-    /// The alert sheet to close after its capture, and the button that
-    /// closes it: Cancel, or OK for a report.
+    /// The alert sheet and its completion button after capture.
     pub(crate) fn take_alert_to_cancel(&mut self) -> Option<(u32, isize)> {
         self.alert_to_cancel
             .take()
@@ -1069,6 +1081,23 @@ fn scene_metadata(
             value["native_picker_title"] = json!("Add Files");
             value["snapshot_id"] = json!(add.snapshot_id);
             value["outline_rows"] = json!(add.rows);
+        }
+        ReadyScene::NewArchive(creation) => {
+            value["archive_open"] = json!(true);
+            value["archive_name"] = json!(creation.archive_name);
+            value["snapshot_id"] = json!(creation.snapshot_id);
+            value["document_dirty"] = json!(creation.document_dirty);
+            value["staged_path"] = json!(creation.staged_path);
+            value["workspace_status"] = json!(creation.status);
+            value["workspace_error"] = json!(creation.error);
+            if let Some(alert) = &creation.alert {
+                value["new_archive_review"] = json!({
+                    "question": alert.question,
+                    "detail": alert.detail,
+                    "details": alert.details,
+                    "actions": alert.actions,
+                });
+            }
         }
         ReadyScene::Add(add) => {
             value["archive_open"] = json!(true);

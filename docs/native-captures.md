@@ -98,6 +98,10 @@ macOS-specific.
 | `52-add-picker-native-window.png` (Windows and Linux) | None | ArcForge asks the owned Add Files picker. The observer verifies the native picker and selects the fixture Agenda.txt through the Windows File name field or the GTK location entry. |
 | `53-add-picked-review-native-window.png` (Windows and Linux) | None | The real disk-input worker presents the owned native review with Archive root, Agenda.txt, and Stage Changes. The observer invokes the verified Windows button or GTK mnemonic. |
 | `client/54-add-staged.png` (Windows and Linux) | None | The native answer stages Agenda.txt and enables Save. The source archive and disk input retain their original bytes. |
+| `55-new-archive-review-native-window.png` (all OSes) | None | The New Archive worker plans the synthetic Agenda.txt. The owned dialog shows its proposed entry and default ZIP settings. The observer chooses Compression Options. |
+| `56-new-archive-compression-native-window.png` and `57-new-archive-compatibility-native-window.png` (all OSes) | None | The native dialogs offer Store and Deflate, then Automatic and Classic ZIP. The observer selects Store and Automatic. |
+| `58-new-archive-destination-native-window.png` and `59-new-archive-error-native-window.png` (all OSes) | None | The review shows Store and ZIP64 when needed. After the observer chooses a destination, the capture supplies a fixture path that already exists. The ZIP worker refuses it, and the same review offers retry with the original document and staged edits intact. |
+| `client/60-new-archive-created.png` (all OSes) | None | The retry supplies a fresh path. ArcForge opens the verified Meeting Pack.zip with Agenda.txt and no unsaved changes. The driver checks the prior ZIP, input, and occupied name throughout. Python zipfile verifies the new ZIP and a CLI archive using the same options. |
 | `04-open-panel-native-window.png` (macOS) | None | Actual owned `NSOpenPanel`, active native picker and verified window identity |
 | `client/05-staged-delete.png` | None | Original document with a staged rename and image deletion |
 | `06-discard-prompt-native-window.png` (all OSes) | None | Close Archive with staged edits presents the native unsaved-changes alert. The harness captures the owned AppKit sheet, Windows TaskDialog or the GTK alert helper's dialog and answers Cancel; the next scene requires both edits to remain staged |
@@ -313,6 +317,18 @@ opens the menu once that frame ends. `xtask` then captures the menu window:
 Neither helper sends input. The application closes the menu itself: its shell
 polls for the scene's `.continue` file while the menu is open, then calls
 `cancelTracking` on macOS or `EndMenu` on Windows.
+
+### New Archive
+
+Scenes 55–60 supply a synthetic input at the file picker callback and two
+synthetic destination paths after the regular ZIP settings check. These scenes
+exercise the native review and settings actions and the ordinary ZIP worker.
+On Windows the observer invokes verified TaskDialog buttons by ID. On Linux
+it checks the GTK helper's exact heading, response and focus before sending
+each mnemonic on the isolated display. On macOS it completes the verified
+AppKit sheet with its native button response. The destination callback waits
+until the driver has acknowledged the preceding review. Scene 60 also captures
+the native application window on macOS.
 
 ### Windows and Linux native dialog observers
 

@@ -127,9 +127,31 @@ class ZenityCancellationTests(unittest.TestCase):
                 b"--heading=Save this ZIP copy?\0--response=action-0:suggested:_Save Copy\0"
             )
         ):
-            with self.assertRaisesRegex(capture.CaptureError, "not the expected Add"):
+            with self.assertRaisesRegex(capture.CaptureError, "requested heading and action"):
                 self.session.stage_changes(self.window, {})
         press.assert_not_called()
+
+    def test_new_archive_mnemonic_checks_exact_native_review_and_button(self):
+        self.session.backend["executable"] = "/build/arcforge-alert-gtk"
+        heading, response, key, label = capture.CREATION_ACTIONS["CompressionOptions"]
+        for actual_heading, actual_id, valid in (
+            ("Compression Method", "action-1", False),
+            ("Review New ZIP Archive", "action-0", False),
+            ("Review New ZIP Archive", "action-1", True),
+        ):
+            command = f"--heading={actual_heading}\0--response={actual_id}:default:Compression _Options…\0".encode()
+            with self.subTest(command=command), patch.object(Path, "open", return_value=io.BytesIO(command)), \
+                    patch.object(self.session, "press") as press, patch.object(self.session, "wait_for_close") as wait:
+                observed = {"parent_window_id": self.parent.id}
+                if valid:
+                    self.session.activate_alert_action(self.window, observed, heading, response, key, f"GTK {label}")
+                    press.assert_called_once_with(self.window, observed, "key", "--clearmodifiers", "alt+o")
+                    wait.assert_called_once_with(self.window, capture.CANCEL_SECONDS, "GTK Compression Options…")
+                else:
+                    with self.assertRaisesRegex(capture.CaptureError, "requested heading and action"):
+                        self.session.activate_alert_action(self.window, observed, heading, response, key, f"GTK {label}")
+                    press.assert_not_called()
+                    wait.assert_not_called()
 
     def test_expiry_observation_closes_without_sending_input(self):
         self.window.get_attributes.return_value = SimpleNamespace(map_state=0)

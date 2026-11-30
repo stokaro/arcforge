@@ -38,6 +38,15 @@ fn capture_checked(
     let wait_for_expiry = scene == "50-save-review";
     let open_agenda = scene == "52-add-picker";
     let stage_changes = scene == "53-add-picked-review";
+    let creation_action = match scene {
+        "55-new-archive-review" => Some(("CompressionOptions", "Compression Options…")),
+        "56-new-archive-compression" => Some(("Store", "Store")),
+        "57-new-archive-compatibility" => Some(("Automatic", "Automatic")),
+        "58-new-archive-destination" | "59-new-archive-error" => {
+            Some(("ChooseDestination", "Choose Destination…"))
+        }
+        _ => None,
+    };
     let buttons = alert_buttons(observed);
     let role = if alert {
         "alert"
@@ -106,6 +115,14 @@ fn capture_checked(
         } else {
             "--stage-changes"
         });
+    } else if let Some((action, _)) = creation_action {
+        command
+            .arg(if cfg!(windows) {
+                "-CreationAction"
+            } else {
+                "--creation-action"
+            })
+            .arg(action);
     }
     command.current_dir(root);
     logged_command(&mut command, directory, &stem, Duration::from_secs(35))?;
@@ -148,6 +165,14 @@ fn capture_checked(
         || (stage_changes && report["cancellation"]["method"] != stage_method)
     {
         return Err("the observer did not invoke the expected native Add control".into());
+    }
+    if let Some((_, label)) = creation_action {
+        let platform = if cfg!(windows) { "TaskDialog" } else { "GTK" };
+        if report["cancellation"]["method"] != format!("{platform} {label}") {
+            return Err(
+                "the observer did not invoke the expected native New Archive control".into(),
+            );
+        }
     }
     report["png"] = json!(format!("{stem}.png"));
     report["sha256"] = json!(file_sha256(&png)?);
@@ -233,6 +258,9 @@ fn alert_buttons(observed: &Value) -> Vec<String> {
     if let Some(actions) = observed["save_review"]["actions"].as_array() {
         return listed(actions, "Cancel");
     }
+    if let Some(actions) = observed["new_archive_review"]["actions"].as_array() {
+        return listed(actions, "Cancel");
+    }
     if let Some(actions) = observed["add_review"]["actions"].as_array() {
         return listed(actions, "Cancel");
     }
@@ -256,7 +284,8 @@ fn alert_title(value: &Value, title: &str) -> bool {
             }) || value["open_failure"]["question"] == title
                 || value["test_failure"]["question"] == title
                 || value["add_review"]["question"] == title
-                || value["save_review"]["question"] == title))
+                || value["save_review"]["question"] == title
+                || value["new_archive_review"]["question"] == title))
 }
 
 fn validate_report(

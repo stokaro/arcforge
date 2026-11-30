@@ -369,6 +369,21 @@ enum Choice {
 }
 
 impl ArchiveWorkspace {
+    #[cfg(feature = "native-capture")]
+    pub(super) fn capture_creation_alert(&self) -> Option<NativeAlert> {
+        self.new_archive
+            .as_ref()
+            .filter(|creation| creation.alert_open())?
+            .offer(self.appearance, self.native_input_review.is_some())
+            .map(|(alert, _)| alert)
+    }
+
+    #[cfg(feature = "native-capture")]
+    pub(super) fn capture_plan_creation(&mut self, input: PathBuf, context: &egui::Context) {
+        self.creation_sources_picked(Some(vec![input]));
+        self.start_creation_plan(false, context);
+    }
+
     pub(super) fn begin_new_archive(&mut self) {
         self.cancel_worker();
         self.new_archive = Some(NewArchive {
@@ -492,20 +507,7 @@ impl ArchiveWorkspace {
                 self.native_picker_request = Some(NativePickerPurpose::CreateSources { folders });
             }
             Choice::Plan | Choice::Layout => {
-                if matches!(choice, Choice::Layout) {
-                    creation.separate = !creation.separate;
-                }
-                creation.step = Step::Planning;
-                creation.problem = None;
-                let task = Task::PlanCreation {
-                    sources: creation.sources.clone(),
-                    separate: creation.separate,
-                };
-                let previous = self.current;
-                self.submit(task, true, "Checking archive inputs…", context);
-                if self.current.is_none() || self.current == previous {
-                    self.cancel_new_archive();
-                }
+                self.start_creation_plan(matches!(choice, Choice::Layout), context)
             }
             Choice::More => creation.step = Step::Sources,
             Choice::Page(page) => creation.page = page,
@@ -537,6 +539,24 @@ impl ArchiveWorkspace {
                     self.cancel_new_archive();
                 }
             }
+        }
+    }
+
+    fn start_creation_plan(&mut self, toggle_layout: bool, context: &egui::Context) {
+        let Some(creation) = &mut self.new_archive else {
+            return;
+        };
+        creation.separate ^= toggle_layout;
+        creation.step = Step::Planning;
+        creation.problem = None;
+        let task = Task::PlanCreation {
+            sources: creation.sources.clone(),
+            separate: creation.separate,
+        };
+        let previous = self.current;
+        self.submit(task, true, "Checking archive inputs…", context);
+        if self.current.is_none() || self.current == previous {
+            self.cancel_new_archive();
         }
     }
 
