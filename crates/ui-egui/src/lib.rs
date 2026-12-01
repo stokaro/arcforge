@@ -5069,12 +5069,12 @@ impl ArchiveWorkspace {
             workspace_width,
             self.inspector_width,
             fraction,
-            egui::Frame::NONE.fill(content_color(ui)),
+            egui::Frame::NONE.fill(inspector_color(ui)),
             |ui| {
                 let Some(document) = document else {
                     egui::Panel::top("empty_inspector_properties")
                         .exact_size(190.0)
-                        .frame(egui::Frame::NONE.fill(content_color(ui)).inner_margin(egui::Margin::symmetric(18, 20)))
+                        .frame(egui::Frame::NONE.fill(inspector_color(ui)).inner_margin(egui::Margin::symmetric(18, 20)))
                         .show(ui, |ui| {
                             centered_heading(ui, "No files selected");
                             ui.add_space(18.0);
@@ -5111,7 +5111,7 @@ impl ArchiveWorkspace {
                     .default_size((height * 0.43).max(ordinary_info_height))
                     .size_range(180.0_f32.min(max_info_height)..=max_info_height)
                     .resizable(true)
-                    .frame(egui::Frame::NONE.fill(content_color(ui)).inner_margin(egui::Margin::symmetric(18, 16)))
+                    .frame(egui::Frame::NONE.fill(inspector_color(ui)).inner_margin(egui::Margin::symmetric(18, 16)))
                     .show(ui, |ui| {
                         // Keep an overflow affordance visible without covering
                         // metadata text when the available height is small.
@@ -5122,7 +5122,7 @@ impl ArchiveWorkspace {
                     });
                 egui::Panel::top("inspector_checksum")
                     .exact_size(checksum_height)
-                    .frame(egui::Frame::NONE.fill(content_color(ui)).inner_margin(egui::Margin::symmetric(10, 5)))
+                    .frame(egui::Frame::NONE.fill(inspector_color(ui)).inner_margin(egui::Margin::symmetric(10, 5)))
                     .show(ui, |ui| {
                         if compact {
                             egui::ScrollArea::vertical().id_salt("checksum_controls").show(ui, |ui| {
@@ -5132,7 +5132,7 @@ impl ArchiveWorkspace {
                             self.checksum_bar(ui, &document, compact);
                         }
                     });
-                egui::Frame::NONE.fill(content_color(ui)).inner_margin(egui::Margin::symmetric(10, 9)).show(ui, |ui| {
+                egui::Frame::NONE.fill(inspector_color(ui)).inner_margin(egui::Margin::symmetric(10, 9)).show(ui, |ui| {
                     ui.set_min_height(ui.available_height());
                     let entry = self.selected.and_then(|id| document.entry(id));
                     if entry.is_some_and(|entry| entry.is_directory) || self.selected_folder.is_some() {
@@ -6083,6 +6083,17 @@ fn build_favorites_rows(
 
 use typography::METRICS;
 
+/// Duration used by pane and control transitions when the OS has not asked
+/// for reduced motion. AppKit's standard contextual animation is 0.25 s;
+/// egui's shorter default made a full-width pane read as an instant jump.
+pub fn pane_animation_time() -> f32 {
+    if cfg!(target_os = "macos") {
+        0.25
+    } else {
+        egui::Style::default().animation_time
+    }
+}
+
 /// The disclosure triangle's column in outline and sidebar rows.
 const DISCLOSURE_WIDTH: f32 = 16.0;
 /// Space between a row's icon and its label, including the label's inset.
@@ -6096,6 +6107,7 @@ fn configure_style(context: &egui::Context) {
     // as native applications there do.
     context.options_mut(|options| options.fallback_theme = egui::Theme::Light);
     context.all_styles_mut(|style| {
+        style.animation_time = pane_animation_time();
         // Glyphs snap to whole pixels, as native text does; egui's
         // fractional positions make small text look soft.
         style.visuals.text_options.subpixel_binning = false;
@@ -6167,9 +6179,19 @@ impl Palette {
     const LIGHT: Self = Self {
         text: egui::Color32::from_rgb(31, 34, 38),
         control_text: egui::Color32::from_rgb(40, 43, 47),
-        quiet: egui::Color32::from_rgb(108, 109, 114),
+        quiet: if cfg!(target_os = "macos") {
+            egui::Color32::from_rgb(106, 107, 112)
+        } else {
+            egui::Color32::from_rgb(108, 109, 114)
+        },
         chrome: egui::Color32::from_rgb(250, 250, 251),
-        sidebar: egui::Color32::from_rgb(247, 247, 248),
+        // BetterZip's active AppKit side panes measure about 238/237/236 on
+        // macOS 27 at 2x. Keep the portable neutral on the other platforms.
+        sidebar: if cfg!(target_os = "macos") {
+            egui::Color32::from_rgb(238, 237, 236)
+        } else {
+            egui::Color32::from_rgb(247, 247, 248)
+        },
         content: egui::Color32::WHITE,
         stripe: egui::Color32::from_rgb(244, 244, 245),
         sidebar_selection: egui::Color32::from_rgb(222, 225, 230),
@@ -6223,6 +6245,14 @@ fn sidebar_color(ui: &egui::Ui) -> egui::Color32 {
 
 fn content_color(ui: &egui::Ui) -> egui::Color32 {
     palette(ui).content
+}
+
+fn inspector_color(ui: &egui::Ui) -> egui::Color32 {
+    if cfg!(target_os = "macos") {
+        sidebar_color(ui)
+    } else {
+        content_color(ui)
+    }
 }
 
 fn stripe_color(ui: &egui::Ui) -> egui::Color32 {

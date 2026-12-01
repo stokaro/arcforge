@@ -373,7 +373,7 @@ impl NativeShell {
             let duration = if reduce_motion {
                 0.0
             } else {
-                eframe::egui::Style::default().animation_time
+                arcforge_ui_egui::pane_animation_time()
             };
             context.all_styles_mut(|style| style.animation_time = duration);
         }

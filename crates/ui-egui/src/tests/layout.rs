@@ -158,6 +158,14 @@ fn toggling_side_panes_animates_the_archive_viewport() {
     assert_eq!(closed.x_range(), bounds(&mut workspace, 0.72).x_range());
 }
 
+#[cfg(target_os = "macos")]
+#[test]
+fn macos_side_panes_use_appkit_motion_timing() {
+    let context = egui::Context::default();
+    configure_style(&context);
+    assert_eq!(context.global_style().animation_time, 0.25);
+}
+
 #[test]
 fn a_zoomed_compact_workspace_reserves_archive_space_and_restores_pane_widths() {
     let fixture = Fixture::new(b"guide.txt");
@@ -296,7 +304,7 @@ fn macos_text_transfer_follows_the_backing_scale_in_both_themes() {
     let mut workspace = ArchiveWorkspace::default();
     for (native_scale, zoom, light, dark) in [
         (1.0, 1.0, Transfer::Gamma(0.5), Transfer::DARK_MODE_DEFAULT),
-        (2.0, 1.0, Transfer::Gamma(0.2), Transfer::Gamma(0.2)),
+        (2.0, 1.0, Transfer::Gamma(0.5), Transfer::DARK_MODE_DEFAULT),
         (1.0, 2.0, Transfer::Gamma(0.5), Transfer::DARK_MODE_DEFAULT),
     ] {
         context.set_zoom_factor(zoom);

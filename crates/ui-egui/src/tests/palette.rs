@@ -117,3 +117,12 @@ fn the_style_uses_each_appearance_text_colors() {
         egui::Theme::Light
     );
 }
+
+#[cfg(target_os = "macos")]
+#[test]
+fn macos_side_panes_use_the_measured_betterzip_material_color() {
+    assert_eq!(
+        Palette::LIGHT.sidebar,
+        egui::Color32::from_rgb(238, 237, 236)
+    );
+}

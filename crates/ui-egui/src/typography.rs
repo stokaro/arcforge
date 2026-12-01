@@ -208,14 +208,11 @@ pub(super) fn uses_retina_text(context: &egui::Context) -> bool {
         })
 }
 
-pub(super) fn apply_transfer(style: &mut egui::Style, retina: bool) {
-    style.visuals.text_options.color_transfer_function = if retina {
-        // At the AppKit backing scale, both appearances need greater edge
-        // coverage to match the system list. UI zoom leaves the choice alone.
-        egui::epaint::FontColorTransferFunction::Gamma(0.2)
-    } else {
-        color_transfer(style.visuals.dark_mode)
-    };
+pub(super) fn apply_transfer(style: &mut egui::Style, _retina: bool) {
+    // Keep CoreText-calibrated light/dark transfer at every backing scale.
+    // The old Retina-only gamma 0.2 saturated most edge pixels, making the
+    // otherwise regular San Francisco face read as semibold next to BetterZip.
+    style.visuals.text_options.color_transfer_function = color_transfer(style.visuals.dark_mode);
 }
 
 pub fn regular(size: f32) -> FontId {
