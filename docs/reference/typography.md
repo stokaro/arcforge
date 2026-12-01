@@ -135,10 +135,10 @@ retained as superseded evidence rather than a design target.
 The [capture gallery](../../screenshots/native-type-metrics/README.md#comparison-with-the-native-list)
 records the 1x and Retina measurements side by side.
 
-| Appearance | Cap height, ArcForge / AppKit (px) | Stem edge, ArcForge / AppKit (px) | Stem strength, ArcForge / AppKit |
-| --- | ---: | ---: | ---: |
-| Light | 18.00 / 18.80 | 0.00 / 0.00 | 1.00 / 1.00 |
-| Dark | 18.00 / 18.97 | 0.00 / 0.00 | 1.00 / 1.00 |
+| Appearance | Cap height, ArcForge / AppKit (px) | Stem edge, ArcForge / AppKit (px) | Stem strength, ArcForge / AppKit | Word width, ArcForge / AppKit (px) |
+| --- | ---: | ---: | ---: | ---: |
+| Light | 18.31 / 18.80 | 1.00 / 0.00 | 1.00 / 1.00 | 136 / 135 |
+| Dark | 18.53 / 18.97 | 1.00 / 0.00 | 1.00 / 1.00 | 136 / 135 |
 
 `cargo xtask type-capture` compares the list text with an AppKit, Win32 or
 GTK 4 list on the same display and fails when the cap height, stem-edge width,
