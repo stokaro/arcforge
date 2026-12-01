@@ -23,6 +23,44 @@ const INSPECTOR_VISIBLE: &str = "inspector_visible";
 const LIST_VIEW: &str = "list_view";
 const ZIP_WRITE_PROFILE: &str = "zip_write_profile";
 const WINDOW: &str = "window";
+const SCHEMA_VERSION: &str = "schema_version";
+const FAVORITE_PLACES: &str = "favorite_places";
+const PANE_SIZES: &str = "pane_sizes";
+
+/// Settings written by this ArcForge version. Missing versions are the
+/// original schema and migrate in memory; future versions retain their value.
+pub const CURRENT_SETTINGS_VERSION: u64 = 1;
+/// Keep Favorites and their monitoring work bounded.
+pub const MAX_FAVORITE_PLACES: usize = 32;
+const MAX_FAVORITE_LABEL_BYTES: usize = 256;
+const MAX_FAVORITE_PATH_BYTES: usize = 16 * 1024;
+
+/// One user-managed filesystem place. `path` remains a native path; `label`
+/// is display-only and is never parsed back into a path.
+#[derive(Clone, Debug, Eq, PartialEq)]
+pub struct FavoritePlace {
+    pub path: PathBuf,
+    pub label: String,
+}
+
+/// Preferred pane widths in logical points. Rendering clamps them to the
+/// current window, retaining the preference for a larger window or display.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct PaneSizes {
+    pub favorites: f32,
+    pub inspector: f32,
+}
+
+impl PaneSizes {
+    const MIN: f32 = 80.0;
+    const MAX: f32 = 4_096.0;
+
+    fn valid(self) -> bool {
+        [self.favorites, self.inspector]
+            .into_iter()
+            .all(|value| value.is_finite() && (Self::MIN..=Self::MAX).contains(&value))
+    }
+}
 
 /// How the archive list shows entries.
 #[derive(Clone, Copy, Debug, Default, Eq, PartialEq)]
@@ -138,6 +176,16 @@ pub struct Settings {
 }
 
 impl Settings {
+    /// Schema understood by this process. A future numeric version is kept
+    /// when the file is saved, so an older ArcForge does not claim ownership
+    /// of fields it cannot interpret.
+    pub fn schema_version(&self) -> u64 {
+        self.values
+            .get(SCHEMA_VERSION)
+            .and_then(Value::as_u64)
+            .unwrap_or(0)
+    }
+
     pub fn zip_write_profile(&self) -> ZipWriteProfile {
         match self.values.get(ZIP_WRITE_PROFILE).and_then(Value::as_str) {
             Some("large_archives") => ZipWriteProfile::LargeArchives,
@@ -211,6 +259,111 @@ impl Settings {
             .insert(LIST_VIEW.into(), Value::from(view.key()));
     }
 
+    /// User-managed places in their saved order. Malformed, foreign-platform,
+    /// empty and duplicate paths are ignored independently instead of making
+    /// the whole settings file unreadable.
+    pub fn favorite_places(&self) -> Vec<FavoritePlace> {
+        let Some(items) = self.values.get(FAVORITE_PLACES).and_then(Value::as_array) else {
+            return Vec::new();
+        };
+        let mut places = Vec::new();
+        for item in items.iter().take(MAX_FAVORITE_PLACES) {
+            let Some(item) = item.as_object() else {
+                continue;
+            };
+            let Some(label) = item.get("label").and_then(Value::as_str) else {
+                continue;
+            };
+            if label.is_empty() || label.len() > MAX_FAVORITE_LABEL_BYTES {
+                continue;
+            }
+            let Some(path) = item.get("path").and_then(decode_native_path) else {
+                continue;
+            };
+            if path.as_os_str().is_empty()
+                || path.as_os_str().as_encoded_bytes().len() > MAX_FAVORITE_PATH_BYTES
+                || places
+                    .iter()
+                    .any(|place: &FavoritePlace| place.path == path)
+            {
+                continue;
+            }
+            places.push(FavoritePlace {
+                path,
+                label: label.to_owned(),
+            });
+        }
+        places
+    }
+
+    /// Replace user-managed Favorites. Invalid entries are left out and the
+    /// caller's order is retained.
+    pub fn set_favorite_places(&mut self, places: &[FavoritePlace]) {
+        let mut values = Vec::new();
+        let mut paths = Vec::<PathBuf>::new();
+        for place in places.iter().take(MAX_FAVORITE_PLACES) {
+            if place.label.is_empty()
+                || place.label.len() > MAX_FAVORITE_LABEL_BYTES
+                || place.path.as_os_str().is_empty()
+                || place.path.as_os_str().as_encoded_bytes().len() > MAX_FAVORITE_PATH_BYTES
+                || paths.contains(&place.path)
+            {
+                continue;
+            }
+            let mut item = Map::new();
+            item.insert("label".into(), Value::from(place.label.clone()));
+            item.insert("path".into(), encode_native_path(&place.path));
+            values.push(Value::Object(item));
+            paths.push(place.path.clone());
+        }
+        self.values
+            .insert(FAVORITE_PLACES.into(), Value::Array(values));
+    }
+
+    pub fn pane_sizes(&self) -> Option<PaneSizes> {
+        let values = self.values.get(PANE_SIZES)?.as_object()?;
+        let number = |key: &str| values.get(key)?.as_f64().map(|value| value as f32);
+        let sizes = PaneSizes {
+            favorites: number("favorites")?,
+            inspector: number("inspector")?,
+        };
+        sizes.valid().then_some(sizes)
+    }
+
+    pub fn set_pane_sizes(&mut self, sizes: PaneSizes) {
+        if !sizes.valid() {
+            return;
+        }
+        let mut values = Map::new();
+        values.insert(
+            "favorites".into(),
+            Value::from(sizes.favorites.round() as f64),
+        );
+        values.insert(
+            "inspector".into(),
+            Value::from(sizes.inspector.round() as f64),
+        );
+        self.values.insert(PANE_SIZES.into(), Value::Object(values));
+    }
+
+    /// Remove only settings ArcForge currently owns. Keys written by a newer
+    /// version or another tool stay intact.
+    pub fn reset_owned(&mut self) {
+        for key in [
+            APPEARANCE,
+            SHOW_HIDDEN_FILES,
+            FAVORITES_VISIBLE,
+            INSPECTOR_VISIBLE,
+            LIST_VIEW,
+            ZIP_WRITE_PROFILE,
+            WINDOW,
+            FAVORITE_PLACES,
+            PANE_SIZES,
+        ] {
+            self.values.remove(key);
+        }
+    }
+
     /// The saved main window size, when there is a usable one.
     pub fn window_size(&self) -> Option<WindowSize> {
         let window = self.values.get(WINDOW)?.as_object()?;
@@ -274,7 +427,11 @@ impl Settings {
     pub fn save(&self, path: &Path) -> Result<(), SettingsError> {
         let resolved = fs::canonicalize(path).ok();
         let path = resolved.as_deref().unwrap_or(path);
-        let mut bytes = serde_json::to_vec_pretty(&self.values)
+        let mut values = self.values.clone();
+        values
+            .entry(SCHEMA_VERSION)
+            .or_insert_with(|| Value::from(CURRENT_SETTINGS_VERSION));
+        let mut bytes = serde_json::to_vec_pretty(&values)
             .map_err(|error| SettingsError::Invalid(error.to_string()))?;
         bytes.push(b'\n');
         if bytes.len() as u64 > MAX_SETTINGS_BYTES {
@@ -314,6 +471,97 @@ pub fn update(path: &Path, change: impl FnOnce(&mut Settings)) -> Result<Setting
     change(&mut settings);
     settings.save(path)?;
     Ok(settings)
+}
+
+fn hex_encode(bytes: &[u8]) -> String {
+    const DIGITS: &[u8; 16] = b"0123456789abcdef";
+    let mut encoded = String::with_capacity(bytes.len().saturating_mul(2));
+    for byte in bytes {
+        encoded.push(DIGITS[(byte >> 4) as usize] as char);
+        encoded.push(DIGITS[(byte & 0x0f) as usize] as char);
+    }
+    encoded
+}
+
+fn hex_decode(encoded: &str, max_bytes: usize) -> Option<Vec<u8>> {
+    if !encoded.len().is_multiple_of(2) || encoded.len() / 2 > max_bytes {
+        return None;
+    }
+    fn digit(byte: u8) -> Option<u8> {
+        match byte {
+            b'0'..=b'9' => Some(byte - b'0'),
+            b'a'..=b'f' => Some(byte - b'a' + 10),
+            b'A'..=b'F' => Some(byte - b'A' + 10),
+            _ => None,
+        }
+    }
+    encoded
+        .as_bytes()
+        .as_chunks::<2>()
+        .0
+        .iter()
+        .map(|pair| Some(digit(pair[0])? << 4 | digit(pair[1])?))
+        .collect()
+}
+
+#[cfg(unix)]
+fn encode_native_path(path: &Path) -> Value {
+    use std::os::unix::ffi::OsStrExt;
+
+    let mut value = Map::new();
+    value.insert("encoding".into(), Value::from("unix-bytes-hex"));
+    value.insert(
+        "value".into(),
+        Value::from(hex_encode(path.as_os_str().as_bytes())),
+    );
+    Value::Object(value)
+}
+
+#[cfg(unix)]
+fn decode_native_path(value: &Value) -> Option<PathBuf> {
+    use std::ffi::OsString;
+    use std::os::unix::ffi::OsStringExt;
+
+    let value = value.as_object()?;
+    (value.get("encoding")?.as_str()? == "unix-bytes-hex").then_some(())?;
+    let bytes = hex_decode(value.get("value")?.as_str()?, MAX_FAVORITE_PATH_BYTES)?;
+    Some(PathBuf::from(OsString::from_vec(bytes)))
+}
+
+#[cfg(windows)]
+fn encode_native_path(path: &Path) -> Value {
+    use std::os::windows::ffi::OsStrExt;
+
+    let bytes: Vec<u8> = path
+        .as_os_str()
+        .encode_wide()
+        .flat_map(u16::to_le_bytes)
+        .collect();
+    let mut value = Map::new();
+    value.insert("encoding".into(), Value::from("windows-wide-le-hex"));
+    value.insert("value".into(), Value::from(hex_encode(&bytes)));
+    Value::Object(value)
+}
+
+#[cfg(windows)]
+fn decode_native_path(value: &Value) -> Option<PathBuf> {
+    use std::ffi::OsString;
+    use std::os::windows::ffi::OsStringExt;
+
+    let value = value.as_object()?;
+    (value.get("encoding")?.as_str()? == "windows-wide-le-hex").then_some(())?;
+    let bytes = hex_decode(
+        value.get("value")?.as_str()?,
+        MAX_FAVORITE_PATH_BYTES.saturating_mul(2),
+    )?;
+    let wide: Vec<u16> = bytes
+        .as_chunks::<2>()
+        .0
+        .iter()
+        .map(|pair| u16::from_le_bytes([pair[0], pair[1]]))
+        .collect();
+    (wide.len().saturating_mul(2) == bytes.len()).then_some(())?;
+    Some(PathBuf::from(OsString::from_wide(&wide)))
 }
 
 /// A uniquely named file next to the settings, removed unless published.
@@ -457,6 +705,139 @@ mod tests {
         assert_eq!(settings.appearance(), Appearance::System);
         fs::write(&path, br#"{"show_hidden_files": "yes"}"#).unwrap();
         assert!(!Settings::load(&path).unwrap().show_hidden_files());
+    }
+
+    #[test]
+    fn favorite_places_round_trip_in_order_and_keep_native_paths_separate_from_labels() {
+        let folder = Folder::new();
+        let path = folder.0.join("settings.json");
+        let places = vec![
+            FavoritePlace {
+                path: folder.0.join("One"),
+                label: "First place".into(),
+            },
+            FavoritePlace {
+                path: folder.0.join("Two"),
+                label: "Second place".into(),
+            },
+        ];
+        update(&path, |settings| settings.set_favorite_places(&places)).unwrap();
+        let restored = Settings::load(&path).unwrap();
+        assert_eq!(restored.favorite_places(), places);
+        assert_eq!(restored.schema_version(), CURRENT_SETTINGS_VERSION);
+        let json = fs::read_to_string(path).unwrap();
+        assert!(!json.contains(&folder.0.to_string_lossy().to_string()));
+        assert!(json.contains("First place"));
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn favorite_places_round_trip_non_utf8_paths_without_loss() {
+        use std::ffi::OsString;
+        use std::os::unix::ffi::OsStringExt;
+
+        let folder = Folder::new();
+        let settings_path = folder.0.join("settings.json");
+        let native = folder
+            .0
+            .join(OsString::from_vec(vec![b'n', b'o', b'n', 0x80]));
+        let places = vec![FavoritePlace {
+            path: native,
+            label: "Native name".into(),
+        }];
+        update(&settings_path, |settings| {
+            settings.set_favorite_places(&places)
+        })
+        .unwrap();
+        assert_eq!(
+            Settings::load(&settings_path).unwrap().favorite_places(),
+            places
+        );
+    }
+
+    #[test]
+    fn malformed_duplicate_and_foreign_favorite_paths_are_ignored_independently() {
+        let folder = Folder::new();
+        let path = folder.0.join("settings.json");
+        let mut settings = Settings::default();
+        let valid = FavoritePlace {
+            path: folder.0.join("valid"),
+            label: "Valid".into(),
+        };
+        settings.set_favorite_places(&[valid.clone(), valid.clone()]);
+        settings.save(&path).unwrap();
+        let mut json: Value = serde_json::from_slice(&fs::read(&path).unwrap()).unwrap();
+        let items = json[FAVORITE_PLACES].as_array_mut().unwrap();
+        items.push(serde_json::json!({
+            "label": "Foreign",
+            "path": {"encoding": "another-platform", "value": "00"}
+        }));
+        items.push(serde_json::json!({
+            "label": "Broken",
+            "path": {"encoding": if cfg!(windows) { "windows-wide-le-hex" } else { "unix-bytes-hex" }, "value": "xyz"}
+        }));
+        fs::write(&path, serde_json::to_vec(&json).unwrap()).unwrap();
+        assert_eq!(Settings::load(&path).unwrap().favorite_places(), [valid]);
+    }
+
+    #[test]
+    fn pane_sizes_restore_only_with_valid_bounded_values() {
+        let folder = Folder::new();
+        let path = folder.0.join("settings.json");
+        let sizes = PaneSizes {
+            favorites: 241.4,
+            inspector: 389.6,
+        };
+        update(&path, |settings| settings.set_pane_sizes(sizes)).unwrap();
+        assert_eq!(
+            Settings::load(&path).unwrap().pane_sizes(),
+            Some(PaneSizes {
+                favorites: 241.0,
+                inspector: 390.0,
+            })
+        );
+        for invalid in [
+            r#"{"favorites":79,"inspector":390}"#,
+            r#"{"favorites":241,"inspector":5000}"#,
+            r#"{"favorites":"wide","inspector":390}"#,
+        ] {
+            fs::write(&path, format!(r#"{{"pane_sizes":{invalid}}}"#)).unwrap();
+            assert_eq!(Settings::load(&path).unwrap().pane_sizes(), None);
+        }
+    }
+
+    #[test]
+    fn saving_migrates_an_unversioned_file_but_keeps_a_future_version() {
+        let folder = Folder::new();
+        let path = folder.0.join("settings.json");
+        fs::write(&path, br#"{"appearance":"dark","future":true}"#).unwrap();
+        update(&path, |settings| settings.set_show_hidden_files(true)).unwrap();
+        let migrated: Value = serde_json::from_slice(&fs::read(&path).unwrap()).unwrap();
+        assert_eq!(migrated[SCHEMA_VERSION], CURRENT_SETTINGS_VERSION);
+        assert_eq!(migrated["future"], true);
+
+        fs::write(&path, br#"{"schema_version":99,"future":true}"#).unwrap();
+        update(&path, |settings| settings.set_show_hidden_files(true)).unwrap();
+        let future: Value = serde_json::from_slice(&fs::read(&path).unwrap()).unwrap();
+        assert_eq!(future[SCHEMA_VERSION], 99);
+        assert_eq!(future["future"], true);
+    }
+
+    #[test]
+    fn reset_removes_only_owned_settings() {
+        let folder = Folder::new();
+        let path = folder.0.join("settings.json");
+        fs::write(
+            &path,
+            br#"{"appearance":"dark","favorite_places":[],"extension":{"keep":true}}"#,
+        )
+        .unwrap();
+        update(&path, Settings::reset_owned).unwrap();
+        let reset: Value = serde_json::from_slice(&fs::read(&path).unwrap()).unwrap();
+        assert_eq!(reset["extension"]["keep"], true);
+        assert!(reset.get(APPEARANCE).is_none());
+        assert!(reset.get(FAVORITE_PLACES).is_none());
+        assert_eq!(reset[SCHEMA_VERSION], CURRENT_SETTINGS_VERSION);
     }
 
     #[test]

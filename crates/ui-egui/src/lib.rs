@@ -36,7 +36,7 @@ mod testing;
 pub mod typography;
 pub mod zenity;
 
-pub use arcforge_core::settings::{Appearance, Settings, WindowSize};
+pub use arcforge_core::settings::{Appearance, FavoritePlace, PaneSizes, Settings, WindowSize};
 pub use help::{Desktop, HelpItem, TrashFile};
 pub use open_with::{Application, Applications, Chooser};
 pub use preferences::settings_path;
@@ -232,6 +232,7 @@ enum ExtractionScope {
 #[derive(Clone, Debug, Eq, PartialEq)]
 enum NativePickerPurpose {
     OpenArchive,
+    Favorite,
     Add(add_inputs::AddTarget),
     CreateSources {
         folders: bool,
@@ -342,6 +343,7 @@ struct FavoritesRow {
     label: String,
     depth: usize,
     kind: FavoritesRowKind,
+    status: Option<String>,
 }
 
 pub struct ArchiveWorkspace {
@@ -429,6 +431,8 @@ pub struct ArchiveWorkspace {
     navigation_index: usize,
     recent_archives: Vec<PathBuf>,
     favorites_query: String,
+    favorite_places: Vec<FavoritePlace>,
+    favorite_label_edit: Option<(usize, String)>,
     filesystem: Option<FilesystemBrowser>,
     filesystem_initialized: bool,
     filesystem_startup_expanded: bool,
@@ -451,6 +455,7 @@ pub struct ArchiveWorkspace {
     show_settings: bool,
     zip_write_profile: arcforge_core::settings::ZipWriteProfile,
     write_limits_dialog: Option<preferences::WriteLimitsDialog>,
+    reset_settings_dialog: Option<preferences::ResetSettingsDialog>,
     native_toolbar_attached: bool,
     /// The shell's own alert dialog, used instead of rfd's when set.
     native_alerts: Option<lifecycle::NativeAlertPresenter>,
@@ -612,6 +617,8 @@ impl ArchiveWorkspace {
             navigation_index: 0,
             recent_archives: Vec::new(),
             favorites_query: String::new(),
+            favorite_places: Vec::new(),
+            favorite_label_edit: None,
             filesystem: None,
             filesystem_initialized: false,
             filesystem_startup_expanded: false,
@@ -631,6 +638,7 @@ impl ArchiveWorkspace {
             show_settings: false,
             zip_write_profile: arcforge_core::settings::ZipWriteProfile::default(),
             write_limits_dialog: None,
+            reset_settings_dialog: None,
             native_toolbar_attached: false,
             native_alerts: None,
             add_review: None,
@@ -841,6 +849,12 @@ impl ArchiveWorkspace {
         match FilesystemBrowser::new(context.clone()) {
             Ok(mut browser) => {
                 browser.set_show_hidden(self.show_hidden_files);
+                if let Err(error) = browser.set_custom_places(&self.favorite_places) {
+                    self.filesystem_error = Some(error);
+                }
+                if let Err(error) = browser.watch(&self.expanded_places) {
+                    self.filesystem_error = Some(error);
+                }
                 self.filesystem = Some(browser);
             }
             Err(error) => {
@@ -887,6 +901,9 @@ impl ArchiveWorkspace {
                 if let Err(error) = browser.request(path) {
                     self.filesystem_error = Some(error);
                 }
+                if let Err(error) = browser.watch(&self.expanded_places) {
+                    self.filesystem_error = Some(error);
+                }
             }
             changed = true;
         }
@@ -931,6 +948,9 @@ impl ArchiveWorkspace {
                 Err(error) => self.filesystem_error = Some(error),
             }
         }
+        if let Err(error) = browser.watch(&self.expanded_places) {
+            self.filesystem_error = Some(error);
+        }
         self.rebuild_favorites_rows();
     }
 
@@ -939,6 +959,113 @@ impl ArchiveWorkspace {
             self.filesystem_error = browser.refresh(path).err();
             self.rebuild_favorites_rows();
         }
+    }
+
+    fn selected_favorite_index(&self) -> Option<usize> {
+        let selected = self.selected_place.as_ref()?;
+        self.favorite_places
+            .iter()
+            .position(|place| &place.path == selected)
+    }
+
+    fn request_add_favorite(&mut self) {
+        if self.favorite_places.len() == arcforge_core::settings::MAX_FAVORITE_PLACES {
+            self.filesystem_error = Some("Favorites has reached its 32-place limit.".into());
+            return;
+        }
+        self.native_picker_request = Some(NativePickerPurpose::Favorite);
+    }
+
+    fn add_favorite(&mut self, path: PathBuf, context: &egui::Context) {
+        if path.starts_with(std::env::temp_dir()) {
+            self.filesystem_error =
+                Some("Temporary and recovery locations are not added to Favorites.".into());
+            return;
+        }
+        if self.favorite_places.iter().any(|place| place.path == path)
+            || self
+                .filesystem
+                .as_ref()
+                .is_some_and(|browser| browser.roots().iter().any(|place| place.path == path))
+        {
+            self.filesystem_error = Some("That location is already in Favorites.".into());
+            return;
+        }
+        if self.favorite_places.len() == arcforge_core::settings::MAX_FAVORITE_PLACES {
+            self.filesystem_error = Some("Favorites has reached its 32-place limit.".into());
+            return;
+        }
+        let label = path.file_name().map_or_else(
+            || native_path::display(&path),
+            |name| native_path::display(Path::new(name)),
+        );
+        self.favorite_places.push(FavoritePlace {
+            path: path.clone(),
+            label,
+        });
+        self.selected_place = Some(path);
+        self.persist_favorites(context);
+    }
+
+    fn remove_selected_favorite(&mut self, context: &egui::Context) {
+        let Some(index) = self.selected_favorite_index() else {
+            return;
+        };
+        let removed = self.favorite_places.remove(index).path;
+        self.favorite_label_edit = None;
+        self.expanded_places
+            .retain(|path| !path.starts_with(&removed));
+        self.selected_place = None;
+        self.persist_favorites(context);
+    }
+
+    fn move_selected_favorite(&mut self, direction: isize, context: &egui::Context) {
+        let Some(index) = self.selected_favorite_index() else {
+            return;
+        };
+        let destination = index.saturating_add_signed(direction);
+        if destination >= self.favorite_places.len() || destination == index {
+            return;
+        }
+        self.favorite_places.swap(index, destination);
+        self.persist_favorites(context);
+    }
+
+    fn begin_favorite_label_edit(&mut self) {
+        if let Some(index) = self.selected_favorite_index() {
+            self.favorite_label_edit = Some((index, self.favorite_places[index].label.clone()));
+        }
+    }
+
+    fn apply_favorite_label(&mut self, context: &egui::Context) {
+        let Some((index, label)) = self.favorite_label_edit.take() else {
+            return;
+        };
+        let label = label.trim();
+        if label.is_empty() || label.len() > 256 {
+            self.filesystem_error = Some("A Favorite name must be 1–256 bytes.".into());
+            return;
+        }
+        if let Some(place) = self.favorite_places.get_mut(index) {
+            place.label = label.to_owned();
+            self.persist_favorites(context);
+        }
+    }
+
+    fn persist_favorites(&mut self, context: &egui::Context) {
+        if let Some(browser) = &mut self.filesystem {
+            if let Err(error) = browser.set_custom_places(&self.favorite_places) {
+                self.filesystem_error = Some(error);
+            }
+            if let Err(error) = browser.watch(&self.expanded_places) {
+                self.filesystem_error = Some(error);
+            }
+            self.rebuild_favorites_rows();
+        }
+        self.save_setting(
+            preferences::Change::Favorites(self.favorite_places.clone()),
+            context,
+        );
     }
 
     /// Ask document questions with the shell's own dialog, such as the
@@ -969,7 +1096,7 @@ impl ArchiveWorkspace {
     }
 
     pub fn dispatch_command(&mut self, command: WorkspaceCommand, context: &egui::Context) {
-        if self.write_limits_dialog.is_some() {
+        if self.write_limits_dialog.is_some() || self.reset_settings_dialog.is_some() {
             return;
         }
         if self.inline_rename.is_some() {
@@ -1187,6 +1314,7 @@ impl ArchiveWorkspace {
         self.service_cleanup_review(parent, context);
         self.service_creation_alert(parent, context);
         self.service_write_limits(parent, context);
+        self.service_reset_settings(parent, context);
         self.service_extraction_metadata(parent, context);
         self.present_native_picker(parent, context);
         if self.open_with_chooser.is_some() {
@@ -1262,6 +1390,7 @@ impl ArchiveWorkspace {
                     .set_parent(parent)
                     .set_title(match purpose {
                         NativePickerPurpose::OpenArchive => "Open archive".to_owned(),
+                        NativePickerPurpose::Favorite => "Add Favorite".to_owned(),
                         NativePickerPurpose::CreateSources { folders: false } => {
                             "Choose Files for New Archive".into()
                         }
@@ -1348,6 +1477,7 @@ impl ArchiveWorkspace {
                 let chosen: Pin<Box<dyn Future<Output = Option<rfd::FileHandle>> + Send>> =
                     match &purpose {
                         NativePickerPurpose::OpenArchive => Box::pin(dialog.pick_file()),
+                        NativePickerPurpose::Favorite => Box::pin(dialog.pick_folder()),
                         NativePickerPurpose::Add(_) => Box::pin(dialog.pick_folder()),
                         NativePickerPurpose::CreateSources { .. } => {
                             unreachable!("multi-selection above")
@@ -1469,6 +1599,7 @@ impl ArchiveWorkspace {
                 let path = paths.and_then(|paths| paths.into_iter().next());
                 match (purpose, path) {
                     (NativePickerPurpose::OpenArchive, Some(path)) => self.open(path, context),
+                    (NativePickerPurpose::Favorite, Some(path)) => self.add_favorite(path, context),
                     (NativePickerPurpose::CreateDestination { .. }, path) => {
                         self.creation_destination_picked(path, context)
                     }
@@ -2789,12 +2920,14 @@ impl ArchiveWorkspace {
             && self.extraction.metadata_review.is_none()
             && self.new_archive.is_none()
             && self.write_limits_dialog.is_none()
+            && self.reset_settings_dialog.is_none()
             && !self.filename_review.preparing
             && !self.filename_review.check_placement
     }
 
     fn reject_during_file_job(&mut self) -> bool {
         if self.write_limits_dialog.is_some()
+            || self.reset_settings_dialog.is_some()
             || self.extraction.metadata_review.is_some()
             || self.save_review.is_some()
         {
@@ -4295,11 +4428,35 @@ impl ArchiveWorkspace {
                         .inner_margin(egui::Margin::symmetric(0, 6)),
                 );
                 let footer = if compact {
-                    footer.exact_size(76.0)
+                    footer.exact_size(132.0)
                 } else {
                     footer
                 };
+                let mut add_favorite = false;
+                let mut remove_favorite = false;
+                let mut rename_favorite = false;
+                let mut move_favorite = 0;
+                let mut apply_label = false;
+                let mut cancel_label = false;
                 footer.show(ui, |ui| {
+                    if let Some((_, label)) = &mut self.favorite_label_edit {
+                        ui.label("Favorite name");
+                        let edit = ui.add(
+                            egui::TextEdit::singleline(label)
+                                .font(typography::regular(METRICS.body))
+                                .desired_width(ui.available_width()),
+                        );
+                        if edit.lost_focus()
+                            && ui.input(|input| input.key_pressed(egui::Key::Enter))
+                        {
+                            apply_label = true;
+                        }
+                        ui.horizontal(|ui| {
+                            apply_label |= ui.small_button("Save").clicked();
+                            cancel_label |= ui.small_button("Cancel").clicked();
+                        });
+                        return;
+                    }
                     let controls = |ui: &mut egui::Ui| {
                         let available = ui.available_width() - if compact { 0.0 } else { 38.0 };
                         if ui
@@ -4332,7 +4489,72 @@ impl ArchiveWorkspace {
                     } else {
                         ui.horizontal(controls);
                     }
+                    let selected = self.selected_favorite_index();
+                    let can_manage = self.workspace_idle() && !self.native_picker_pending();
+                    ui.horizontal_wrapped(|ui| {
+                        add_favorite |=
+                            icon_button(ui, LineIcon::NewFolder, "Add Favorite", can_manage, false)
+                                .clicked();
+                        remove_favorite |= icon_button(
+                            ui,
+                            LineIcon::Delete,
+                            "Remove Favorite",
+                            can_manage && selected.is_some(),
+                            false,
+                        )
+                        .clicked();
+                        rename_favorite |= icon_button(
+                            ui,
+                            LineIcon::Edit,
+                            "Rename Favorite",
+                            can_manage && selected.is_some(),
+                            false,
+                        )
+                        .clicked();
+                        if icon_button(
+                            ui,
+                            LineIcon::Up,
+                            "Move Favorite Up",
+                            can_manage && selected.is_some_and(|index| index > 0),
+                            false,
+                        )
+                        .clicked()
+                        {
+                            move_favorite = -1;
+                        }
+                        if icon_button(
+                            ui,
+                            LineIcon::Down,
+                            "Move Favorite Down",
+                            can_manage
+                                && selected
+                                    .is_some_and(|index| index + 1 < self.favorite_places.len()),
+                            false,
+                        )
+                        .clicked()
+                        {
+                            move_favorite = 1;
+                        }
+                    });
                 });
+                if add_favorite {
+                    self.request_add_favorite();
+                }
+                if remove_favorite {
+                    self.remove_selected_favorite(ui.ctx());
+                }
+                if rename_favorite {
+                    self.begin_favorite_label_edit();
+                }
+                if move_favorite != 0 {
+                    self.move_selected_favorite(move_favorite, ui.ctx());
+                }
+                if apply_label {
+                    self.apply_favorite_label(ui.ctx());
+                }
+                if cancel_label {
+                    self.favorite_label_edit = None;
+                }
                 ui.add_space(6.0);
                 ui.add(
                     egui::Label::new(
@@ -4464,6 +4686,7 @@ impl ArchiveWorkspace {
                                             (METRICS.small + 5.0).round(),
                                         );
                                         if !prioritize_names
+                                            && row.status.is_none()
                                             && let Some(count) = count
                                             && icon_left + icon_size + LABEL_GAP
                                                 < row_right - badge_size.x
@@ -4488,6 +4711,27 @@ impl ArchiveWorkspace {
                                                 egui::Color32::WHITE,
                                             );
                                             label_right = badge.left() - 3.0;
+                                        }
+                                        if !prioritize_names && let Some(status) = &row.status {
+                                            let status = bounded_display(status);
+                                            let status_width = ui.fonts_mut(|fonts| {
+                                                fonts
+                                                    .layout_no_wrap(
+                                                        status.to_string(),
+                                                        typography::regular(METRICS.small),
+                                                        quiet_color(ui),
+                                                    )
+                                                    .size()
+                                                    .x
+                                            });
+                                            let status_left = (row_right - status_width)
+                                                .max(icon_left + icon_size + LABEL_GAP);
+                                            let rect = egui::Rect::from_min_max(
+                                                egui::pos2(status_left, rect.top()),
+                                                egui::pos2(row_right, rect.bottom()),
+                                            );
+                                            paint_cell(ui, rect, &status, quiet_color(ui), false);
+                                            label_right = status_left - 5.0;
                                         }
                                     }
                                     FavoritesRowKind::Archive if !prioritize_names => {
@@ -4546,20 +4790,28 @@ impl ArchiveWorkspace {
                                         label.as_str(),
                                     )
                                 });
-                                let tip = match row.kind {
-                                    FavoritesRowKind::Directory {
-                                        count: Some(count), ..
-                                    } => {
-                                        format!(
-                                            "{}\n{count} ZIP archives in this folder",
-                                            native_path::display(&row.path)
-                                        )
+                                let tip = if let Some(status) = &row.status {
+                                    format!(
+                                        "{}\n{}",
+                                        native_path::display(&row.path),
+                                        bounded_display(status)
+                                    )
+                                } else {
+                                    match row.kind {
+                                        FavoritesRowKind::Directory {
+                                            count: Some(count), ..
+                                        } => {
+                                            format!(
+                                                "{}\n{count} ZIP archives in this folder",
+                                                native_path::display(&row.path)
+                                            )
+                                        }
+                                        FavoritesRowKind::Notice => format!(
+                                            "{}\nClick to refresh this folder.",
+                                            escape_display(&row.label)
+                                        ),
+                                        _ => native_path::display(&row.path),
                                     }
-                                    FavoritesRowKind::Notice => format!(
-                                        "{}\nClick to refresh this folder.",
-                                        escape_display(&row.label)
-                                    ),
-                                    _ => native_path::display(&row.path),
                                 };
                                 if response.on_hover_text(tip).clicked() && enabled {
                                     match row.kind {
@@ -5949,6 +6201,11 @@ impl ArchiveWorkspace {
                 if ui.button("Command availability…").clicked() {
                     self.show_commands = true;
                 }
+                ui.separator();
+                if ui.button("Reset Workspace Settings…").clicked() {
+                    self.reset_settings_dialog =
+                        Some(preferences::ResetSettingsDialog::default());
+                }
             });
         self.show_settings = visible && !self.filename_review.open;
     }
@@ -5991,6 +6248,7 @@ fn build_favorites_rows(
         path: &Path,
         label: &str,
         depth: usize,
+        status: Option<&str>,
     ) {
         if rows.len() >= MAX_ROWS || depth > 32 {
             return;
@@ -6005,6 +6263,7 @@ fn build_favorites_rows(
                 expanded: is_expanded,
                 count: listing.and_then(|listing| listing.supported_archive_count()),
             },
+            status: status.map(str::to_owned),
         });
         if !is_expanded {
             return;
@@ -6014,6 +6273,7 @@ fn build_favorites_rows(
             label,
             depth: depth + 1,
             kind: FavoritesRowKind::Notice,
+            status: None,
         };
         if browser.pending(path) {
             rows.push(notice("Loading…".into()));
@@ -6037,6 +6297,7 @@ fn build_favorites_rows(
                     &entry.path,
                     &entry.label,
                     depth + 1,
+                    None,
                 );
             } else if entry.is_supported_archive {
                 visible = true;
@@ -6045,6 +6306,7 @@ fn build_favorites_rows(
                     label: entry.label.clone(),
                     depth: depth + 1,
                     kind: FavoritesRowKind::Archive,
+                    status: None,
                 });
             }
         }
@@ -6060,7 +6322,15 @@ fn build_favorites_rows(
 
     let mut rows = Vec::new();
     for place in browser.roots() {
-        append_directory(&mut rows, browser, expanded, &place.path, &place.label, 0);
+        append_directory(
+            &mut rows,
+            browser,
+            expanded,
+            &place.path,
+            &place.label,
+            0,
+            place.status.detail(),
+        );
     }
     if !query.is_empty() {
         let query = query.to_lowercase();
@@ -6292,6 +6562,9 @@ enum LineIcon {
     Search,
     Copy,
     Refresh,
+    Edit,
+    Up,
+    Down,
     Back,
     Forward,
     Folder,
@@ -6642,6 +6915,25 @@ fn paint_icon(painter: &egui::Painter, rect: egui::Rect, icon: LineIcon, color: 
                 (17.0, 13.0),
             ]);
             line(&[(16.0, 1.0), (16.0, 6.0), (11.0, 6.0)]);
+        }
+        LineIcon::Edit => {
+            line(&[
+                (4.0, 16.0),
+                (5.0, 12.0),
+                (14.0, 3.0),
+                (17.0, 6.0),
+                (8.0, 15.0),
+                (4.0, 16.0),
+            ]);
+            line(&[(12.0, 5.0), (15.0, 8.0)]);
+        }
+        LineIcon::Up => {
+            line(&[(5.0, 11.0), (10.0, 6.0), (15.0, 11.0)]);
+            line(&[(10.0, 6.0), (10.0, 17.0)]);
+        }
+        LineIcon::Down => {
+            line(&[(5.0, 9.0), (10.0, 14.0), (15.0, 9.0)]);
+            line(&[(10.0, 3.0), (10.0, 14.0)]);
         }
         LineIcon::Back => line(&[(12.0, 4.0), (6.0, 10.0), (12.0, 16.0)]),
         LineIcon::Forward => line(&[(8.0, 4.0), (14.0, 10.0), (8.0, 16.0)]),

@@ -743,6 +743,7 @@ impl ArchiveWorkspace {
             .or_else(|| self.capture_save_review_alert())
             .or_else(|| self.capture_creation_alert())
             .or_else(|| self.capture_write_limits_alert())
+            .or_else(|| self.capture_reset_settings_alert())
     }
 
     fn capture_add_alert(&self) -> Option<super::NativeAlert> {

@@ -3915,6 +3915,7 @@ fn narrow_favorites_keeps_count_badges_inside_the_visible_right_gutter() {
                         expanded: true,
                         count: Some(512),
                     },
+                    status: None,
                 },
                 FavoritesRow {
                     path: PathBuf::from("Downloads/nested"),
@@ -3924,6 +3925,7 @@ fn narrow_favorites_keeps_count_badges_inside_the_visible_right_gutter() {
                         expanded: false,
                         count: None,
                     },
+                    status: None,
                 },
             ],
             favorites_content_width: 250.0,
@@ -4041,6 +4043,7 @@ fn zoomed_favorites_fits_single_line_heading_and_names() {
                     expanded: true,
                     count: Some(512),
                 },
+                status: None,
             },
             FavoritesRow {
                 path: PathBuf::from("Home/Documents and downloads"),
@@ -4050,6 +4053,7 @@ fn zoomed_favorites_fits_single_line_heading_and_names() {
                     expanded: false,
                     count: None,
                 },
+                status: None,
             },
         ],
         favorites_content_width: 550.0,
@@ -5538,6 +5542,128 @@ fn a_native_write_limits_choice_persists_and_cancel_keeps_the_saved_profile() {
         Settings::load(&path).unwrap().zip_write_profile(),
         ZipWriteProfile::LargeArchives
     );
+}
+
+#[test]
+fn custom_favorites_add_rename_reorder_remove_and_restore_without_parsing_labels() {
+    use arcforge_core::settings::Settings;
+
+    let fixture = Fixture::new(b"unused.txt");
+    let settings_path = fixture.directory.join("settings.json");
+    let context = egui::Context::default();
+    let base = std::env::current_dir().unwrap();
+    let first = base.join("favorite-fixture-one");
+    let second = base.join("favorite-fixture-two");
+    let mut workspace = ArchiveWorkspace::default();
+    workspace.load_settings(settings_path.clone(), &context);
+    workspace.add_favorite(first.clone(), &context);
+    workspace.add_favorite(second.clone(), &context);
+    workspace.selected_place = Some(second.clone());
+    workspace.begin_favorite_label_edit();
+    workspace.favorite_label_edit.as_mut().unwrap().1 = "Renamed / display only".into();
+    workspace.apply_favorite_label(&context);
+    workspace.move_selected_favorite(-1, &context);
+    assert_eq!(workspace.favorite_places[0].path, second);
+    assert_eq!(workspace.favorite_places[0].label, "Renamed / display only");
+    workspace.selected_place = Some(first.clone());
+    workspace.remove_selected_favorite(&context);
+    drop(workspace);
+
+    assert_eq!(
+        Settings::load(&settings_path).unwrap().favorite_places(),
+        [FavoritePlace {
+            path: second,
+            label: "Renamed / display only".into(),
+        }]
+    );
+}
+
+#[test]
+fn temporary_locations_are_not_saved_as_favorites() {
+    let fixture = Fixture::new(b"unused.txt");
+    let settings_path = fixture.directory.join("settings.json");
+    let context = egui::Context::default();
+    let mut workspace = ArchiveWorkspace::default();
+    workspace.load_settings(settings_path.clone(), &context);
+    workspace.add_favorite(fixture.directory.clone(), &context);
+    assert!(workspace.favorite_places.is_empty());
+    assert!(
+        workspace
+            .filesystem_error
+            .as_deref()
+            .is_some_and(|error| error.contains("Temporary"))
+    );
+    drop(workspace);
+    assert!(
+        Settings::load(&settings_path)
+            .unwrap()
+            .favorite_places()
+            .is_empty()
+    );
+}
+
+#[test]
+fn pane_width_preferences_restore_and_save_at_window_close() {
+    let fixture = Fixture::new(b"unused.txt");
+    let settings_path = fixture.directory.join("settings.json");
+    let context = egui::Context::default();
+    let mut settings = Settings::default();
+    settings.set_pane_sizes(PaneSizes {
+        favorites: 230.0,
+        inspector: 410.0,
+    });
+    settings.save(&settings_path).unwrap();
+
+    let mut workspace = ArchiveWorkspace::default();
+    workspace.load_settings(settings_path.clone(), &context);
+    assert_eq!(workspace.sidebar_width, 230.0);
+    assert_eq!(workspace.inspector_width, 410.0);
+    workspace.sidebar_width = 250.0;
+    workspace.inspector_width = 430.0;
+    workspace.save_layout(&context);
+    drop(workspace);
+    assert_eq!(
+        Settings::load(&settings_path).unwrap().pane_sizes(),
+        Some(PaneSizes {
+            favorites: 250.0,
+            inspector: 430.0,
+        })
+    );
+}
+
+#[test]
+fn reset_confirmation_restores_defaults_and_keeps_unowned_settings() {
+    let fixture = Fixture::new(b"unused.txt");
+    let settings_path = fixture.directory.join("settings.json");
+    fs::write(
+        &settings_path,
+        br#"{"appearance":"dark","favorites_visible":false,"extension":{"keep":true}}"#,
+    )
+    .unwrap();
+    let context = egui::Context::default();
+    let mut workspace = ArchiveWorkspace::default();
+    workspace.load_settings(settings_path.clone(), &context);
+    assert_eq!(workspace.appearance, Appearance::Dark);
+    assert!(!workspace.show_sidebar);
+    workspace.set_native_alerts(Box::new(|alert, parent| {
+        assert_eq!(alert.question, "Reset ArcForge settings?");
+        assert!(parent.window.is_none());
+        Box::pin(std::future::ready(NativeAlertAnswer::Action(0)))
+    }));
+    workspace.reset_settings_dialog = Some(preferences::ResetSettingsDialog::default());
+    workspace.service_reset_settings(&NoNativeParent, &context);
+    assert_eq!(workspace.appearance, Appearance::System);
+    assert!(workspace.show_sidebar);
+    assert!(workspace.show_inspector);
+    drop(workspace);
+
+    let restored = Settings::load(&settings_path).unwrap();
+    assert_eq!(restored.appearance(), Appearance::System);
+    assert!(restored.favorites_visible());
+    let json = fs::read_to_string(&settings_path).unwrap();
+    assert!(json.contains("\"extension\""));
+    assert!(!json.contains("\"appearance\""));
+    assert!(!json.contains("\"favorites_visible\""));
 }
 
 #[cfg(feature = "native-capture")]

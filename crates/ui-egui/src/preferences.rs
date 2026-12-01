@@ -5,13 +5,16 @@
 //! The file is read once at startup, before the first frame. Later changes
 //! are written on a thread of their own, so the UI never waits for the disk.
 
-use std::path::PathBuf;
+use std::ffi::OsStr;
+use std::path::{Path, PathBuf};
 use std::sync::{Arc, mpsc};
 use std::task::{Context as TaskContext, Poll, Waker};
 use std::time::{Duration, Instant};
 
 use arcforge_core::archive::{ArchiveError, escape_display};
-use arcforge_core::settings::{self, Appearance, ListView, Settings, WindowSize, ZipWriteProfile};
+use arcforge_core::settings::{
+    self, Appearance, FavoritePlace, ListView, PaneSizes, Settings, WindowSize, ZipWriteProfile,
+};
 use raw_window_handle::{HasDisplayHandle, HasWindowHandle};
 
 use super::lifecycle::{
@@ -26,7 +29,7 @@ use super::{ArchiveWorkspace, PickerRepaint};
 const SAVE_ON_EXIT: Duration = Duration::from_secs(2);
 
 /// One choice to save.
-#[derive(Clone, Copy, Debug, PartialEq)]
+#[derive(Clone, Debug, PartialEq)]
 pub(super) enum Change {
     Appearance(Appearance),
     ShowHiddenFiles(bool),
@@ -34,27 +37,33 @@ pub(super) enum Change {
     ListView(ViewMode),
     ZipWriteProfile(ZipWriteProfile),
     Window(WindowSize),
+    Favorites(Vec<FavoritePlace>),
+    PaneSizes(PaneSizes),
+    ResetOwned,
 }
 
 impl Change {
-    fn apply(self, settings: &mut Settings) {
+    fn apply(&self, settings: &mut Settings) {
         match self {
-            Self::Appearance(appearance) => settings.set_appearance(appearance),
-            Self::ShowHiddenFiles(show) => settings.set_show_hidden_files(show),
+            Self::Appearance(appearance) => settings.set_appearance(*appearance),
+            Self::ShowHiddenFiles(show) => settings.set_show_hidden_files(*show),
             Self::Panes {
                 favorites,
                 inspector,
             } => {
-                settings.set_favorites_visible(favorites);
-                settings.set_inspector_visible(inspector);
+                settings.set_favorites_visible(*favorites);
+                settings.set_inspector_visible(*inspector);
             }
-            Self::ListView(mode) => settings.set_list_view(list_view(mode)),
-            Self::ZipWriteProfile(profile) => settings.set_zip_write_profile(profile),
-            Self::Window(size) => settings.set_window_size(size),
+            Self::ListView(mode) => settings.set_list_view(list_view(*mode)),
+            Self::ZipWriteProfile(profile) => settings.set_zip_write_profile(*profile),
+            Self::Window(size) => settings.set_window_size(*size),
+            Self::Favorites(places) => settings.set_favorite_places(places),
+            Self::PaneSizes(sizes) => settings.set_pane_sizes(*sizes),
+            Self::ResetOwned => settings.reset_owned(),
         }
     }
 
-    fn name(self) -> &'static str {
+    fn name(&self) -> &'static str {
         match self {
             Self::Appearance(_) => "appearance",
             Self::ShowHiddenFiles(_) => "hidden files choice",
@@ -62,6 +71,9 @@ impl Change {
             Self::ListView(_) => "list view",
             Self::ZipWriteProfile(_) => "ZIP write limits",
             Self::Window(_) => "window size",
+            Self::Favorites(_) => "Favorites",
+            Self::PaneSizes(_) => "pane sizes",
+            Self::ResetOwned => "workspace settings",
         }
     }
 }
@@ -104,8 +116,7 @@ impl SettingsSaver {
                     })
                     .map(drop)
                     .map_err(|error| {
-                        let mut names: Vec<&str> =
-                            batch.iter().map(|change| change.name()).collect();
+                        let mut names: Vec<&str> = batch.iter().map(Change::name).collect();
                         names.dedup();
                         format!("The {} could not be saved: {error}", names.join(" and "))
                     });
@@ -135,9 +146,28 @@ impl Drop for SettingsSaver {
     }
 }
 
-/// The settings file in the user's configuration folder.
-pub fn settings_path() -> Option<PathBuf> {
-    dirs::config_dir().map(|path| path.join("ArcForge").join("settings.json"))
+/// The settings file in the user's configuration folder, or in the explicit
+/// portable home. A malformed portable request disables persistence rather
+/// than unexpectedly writing into the per-user profile.
+pub fn settings_path() -> Result<Option<PathBuf>, String> {
+    settings_path_for(
+        dirs::config_dir(),
+        std::env::var_os("ARCFORGE_PORTABLE_HOME").as_deref(),
+    )
+}
+
+fn settings_path_for(
+    config: Option<PathBuf>,
+    portable_home: Option<&OsStr>,
+) -> Result<Option<PathBuf>, String> {
+    if let Some(portable_home) = portable_home {
+        let portable_home = Path::new(portable_home);
+        if portable_home.as_os_str().is_empty() || !portable_home.is_absolute() {
+            return Err("ARCFORGE_PORTABLE_HOME must be an absolute directory".into());
+        }
+        return Ok(Some(portable_home.join("settings.json")));
+    }
+    Ok(config.map(|path| path.join("ArcForge").join("settings.json")))
 }
 
 pub(super) const ZIP_WRITE_LIMITS: &str = "ZIP Write Limits…";
@@ -145,6 +175,29 @@ pub(super) const ZIP_WRITE_LIMITS: &str = "ZIP Write Limits…";
 #[derive(Default)]
 pub(super) struct WriteLimitsDialog {
     alert: Option<(NativeAlertFuture, Waker, ZipWriteProfile)>,
+}
+
+#[derive(Default)]
+pub(super) struct ResetSettingsDialog {
+    alert: Option<(NativeAlertFuture, Waker)>,
+}
+
+fn reset_settings_alert(appearance: Appearance) -> NativeAlert {
+    NativeAlert {
+        question: "Reset ArcForge settings?".into(),
+        detail: "This removes ArcForge’s saved appearance, panes, view preferences and custom Favorites. Archives and settings owned by newer versions are not removed.".into(),
+        details: None,
+        actions: vec![AlertAction {
+            label: "Reset Settings",
+            access_key: 'R',
+        }],
+        close_requested: None,
+        loses_data: true,
+        destructive: Some(0),
+        kind: AlertKind::Warning,
+        dismiss: Dismiss::Cancel,
+        appearance,
+    }
 }
 
 fn profile_name(profile: ZipWriteProfile) -> &'static str {
@@ -233,6 +286,12 @@ impl ArchiveWorkspace {
         Some(write_limits_alert(self.zip_write_profile, self.appearance).0)
     }
 
+    #[cfg(feature = "native-capture")]
+    pub(super) fn capture_reset_settings_alert(&self) -> Option<NativeAlert> {
+        self.reset_settings_dialog.as_ref()?.alert.as_ref()?;
+        Some(reset_settings_alert(self.appearance))
+    }
+
     pub(super) fn set_zip_write_profile(
         &mut self,
         profile: ZipWriteProfile,
@@ -286,6 +345,90 @@ impl ArchiveWorkspace {
         }
     }
 
+    pub(super) fn service_reset_settings<W: HasWindowHandle + HasDisplayHandle + ?Sized>(
+        &mut self,
+        parent: &W,
+        context: &egui::Context,
+    ) {
+        let Some(dialog) = &mut self.reset_settings_dialog else {
+            return;
+        };
+        if dialog.alert.is_none() {
+            dialog.alert = present_alert(
+                &mut self.native_alerts,
+                reset_settings_alert(self.appearance),
+                parent,
+            )
+            .map(|future| {
+                (
+                    future,
+                    Waker::from(Arc::new(PickerRepaint(context.clone()))),
+                )
+            });
+            if dialog.alert.is_none() {
+                self.reset_settings_dialog = None;
+                self.error = Some("Could not show the reset settings confirmation.".into());
+                return;
+            }
+        }
+        let (future, waker) = dialog.alert.as_mut().expect("alert was presented");
+        if let Poll::Ready(answer) = future.as_mut().poll(&mut TaskContext::from_waker(waker)) {
+            self.reset_settings_dialog = None;
+            match answer {
+                NativeAlertAnswer::Action(0) => self.reset_owned_settings(context),
+                NativeAlertAnswer::Unavailable(reason) => {
+                    self.error = Some(escape_display(&format!(
+                        "Could not reset settings: {reason}"
+                    )));
+                }
+                _ => {}
+            }
+            context.request_repaint();
+        }
+    }
+
+    fn reset_owned_settings(&mut self, context: &egui::Context) {
+        self.appearance = Appearance::System;
+        super::appearance::apply(context, self.appearance);
+        self.zip_write_profile = ZipWriteProfile::default();
+        self.set_hidden_files_shown(false);
+        self.show_sidebar = true;
+        self.show_inspector = true;
+        self.saved_panes = (true, true);
+        self.preferred_view = ViewMode::Outline;
+        if self.document.is_none() {
+            self.view_mode = ViewMode::Outline;
+            self.applied_view_mode = ViewMode::Outline;
+        }
+        self.sidebar_width = 0.0;
+        self.inspector_width = 0.0;
+        let custom: Vec<PathBuf> = self
+            .favorite_places
+            .iter()
+            .map(|place| place.path.clone())
+            .collect();
+        self.favorite_places.clear();
+        self.favorite_label_edit = None;
+        self.expanded_places
+            .retain(|path| !custom.iter().any(|root| path.starts_with(root)));
+        self.selected_place = self
+            .selected_place
+            .take()
+            .filter(|path| !custom.iter().any(|root| path.starts_with(root)));
+        if let Some(browser) = &mut self.filesystem {
+            if let Err(error) = browser.set_custom_places(&[]) {
+                self.filesystem_error = Some(error);
+            }
+            if let Err(error) = browser.watch(&self.expanded_places) {
+                self.filesystem_error = Some(error);
+            }
+            self.rebuild_favorites_rows();
+        }
+        self.settings_unreadable = false;
+        self.save_setting(Change::ResetOwned, context);
+        self.status = "ArcForge settings were reset.".into();
+    }
+
     pub fn hidden_files_shown(&self) -> bool {
         self.show_hidden_files
     }
@@ -311,6 +454,11 @@ impl ArchiveWorkspace {
                 self.set_hidden_files_shown(settings.show_hidden_files());
                 self.show_sidebar = settings.favorites_visible();
                 self.show_inspector = settings.inspector_visible();
+                self.favorite_places = settings.favorite_places();
+                if let Some(sizes) = settings.pane_sizes() {
+                    self.sidebar_width = sizes.favorites;
+                    self.inspector_width = sizes.inspector;
+                }
                 self.saved_panes = (self.show_sidebar, self.show_inspector);
                 self.preferred_view = view_mode(settings.list_view());
                 if self.document.is_none() {
@@ -345,13 +493,14 @@ impl ArchiveWorkspace {
                 }
             }
         }
+        let name = change.name();
         if let Some(saver) = &self.settings_saver
             && saver.changes.send(change).is_err()
         {
             self.settings_saver = None;
             self.status = format!(
                 "The {} could not be saved: the settings worker stopped.",
-                change.name()
+                name
             );
         }
     }
@@ -386,6 +535,15 @@ impl ArchiveWorkspace {
     /// Save layout changes not saved yet, before quitting.
     pub fn save_layout(&mut self, context: &egui::Context) {
         self.save_pane_changes(context);
+        if self.sidebar_width > 0.0 && self.inspector_width > 0.0 {
+            self.save_setting(
+                Change::PaneSizes(PaneSizes {
+                    favorites: self.sidebar_width,
+                    inspector: self.inspector_width,
+                }),
+                context,
+            );
+        }
     }
 
     pub(super) fn poll_settings(&mut self) {
@@ -395,5 +553,26 @@ impl ArchiveWorkspace {
         if let Some(error) = saver.results.try_iter().filter_map(Result::err).last() {
             self.status = error;
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn settings_location_is_per_user_unless_an_absolute_portable_home_is_explicit() {
+        let base = std::env::current_dir().unwrap();
+        let profile = base.join("profile");
+        assert_eq!(
+            settings_path_for(Some(profile.clone()), None).unwrap(),
+            Some(profile.join("ArcForge/settings.json"))
+        );
+        let portable = base.join("portable");
+        assert_eq!(
+            settings_path_for(Some(profile), Some(portable.as_os_str())).unwrap(),
+            Some(portable.join("settings.json"))
+        );
+        assert!(settings_path_for(None, Some(OsStr::new("relative"))).is_err());
     }
 }

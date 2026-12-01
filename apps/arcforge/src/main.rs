@@ -95,7 +95,13 @@ fn main() -> ExitCode {
 
     // Read a bounded set of system font files before the UI event loop starts.
     arcforge_ui_egui::typography::prepare();
-    let settings = arcforge_ui_egui::settings_path();
+    let settings = match arcforge_ui_egui::settings_path() {
+        Ok(settings) => settings,
+        Err(error) => {
+            eprintln!("arcforge: settings persistence is disabled: {error}");
+            None
+        }
+    };
     // The window has to be created at its size, so the size is read before
     // the rest of the settings.
     #[cfg(not(target_os = "macos"))]
