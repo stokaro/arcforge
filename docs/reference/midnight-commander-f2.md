@@ -68,6 +68,44 @@ See [host qualification](https://github.com/stokaro/arcforge/issues/28),
 [read-only panel state](https://github.com/stokaro/arcforge/issues/293),
 and [cached reads](https://github.com/stokaro/arcforge/issues/295).
 
+### Build a compatible host
+
+Use the separate compatibility build on macOS or Linux. The build needs
+Python 3, a C toolchain, GNU Make, tar with XZ support, patch, pkg-config,
+development files for GLib and S-Lang, and an executable `/tmp`. On
+macOS, use the Xcode Command Line Tools with GLib and S-Lang available
+to pkg-config. On Debian, the verified build used
+`build-essential`, `patch`, `xz-utils`,
+`pkg-config`, `python3`, `libglib2.0-dev`, `libslang2-dev`, and
+`libpcre2-dev`.
+
+Download the [upstream 4.8.33 release archive](https://ftp.osuosl.org/pub/midnightcommander/mc-4.8.33.tar.xz).
+Run from the ArcForge source checkout as a regular user. Choose a new
+absolute prefix with an existing parent directory. Use the permanent
+location because the host records its data and configuration paths at
+build time. The prefix's filesystem must support exclusive rename. On
+Linux, the build also needs a C library that exposes `renameat2`.
+
+```sh
+host_prefix="$HOME/.local/arcforge-mc-4.8.33"
+mkdir -p "$(dirname "$host_prefix")"
+python3 scripts/build_mc_compat_host.py --archive /path/to/mc-4.8.33.tar.xz \
+  --prefix "$host_prefix"
+```
+
+The recipe checks the official source digest, applies the pinned
+[GPL compatibility patch](../../integrations/midnight-commander/host/README.md),
+and installs the result at the requested prefix. Build provenance and
+the accompanying source patch and license are at
+`share/arcforge-mc-compat/` under that prefix. Build tools and system
+libraries determine the executable bytes on each platform.
+
+### Qualify and open the view
+
+Stock MC 4.8.33 fails compatibility checks for this archive-panel path.
+Use the separately built host for prepared views. Stock MC can run the
+F2 extraction workflow.
+
 Qualify the exact host, CLI, and launcher with Python 3.10 or later on
 macOS or Linux. Run the following from the source checkout as a regular
 user. Use a fresh directory for each run and keep the artifacts local.
@@ -75,7 +113,7 @@ user. Use a fresh directory for each run and keep the artifacts local.
 ```sh
 mkdir -p .research
 evidence_dir=$(mktemp -d .research/mc-qualification.XXXXXX)
-python3 scripts/qualify_mc_host.py --mc /path/to/mc \
+python3 scripts/qualify_mc_host.py --mc "$host_prefix/bin/mc" \
   --arcforge-cli /path/to/arcforge-cli \
   --terminal-logs "$evidence_dir/terminal" > "$evidence_dir/report.json"
 ```
@@ -87,6 +125,10 @@ matrix and adapter checks for viewing, copying, rejected writes, and
 cached reads. Status 1 means the harness could not validate the run.
 Status 2 means the tested pair did not qualify. A report applies to the
 recorded executable and launcher bytes on the tested platform.
+
+The verified build pairs on macOS arm64 and Debian x86_64 passed 21
+host scenarios and 11 adapter checks each. Use a fresh passing report
+for the exact host and CLI installed on the current system.
 
 Open the prepared descriptor with the same tested MC and CLI in a terminal.
 

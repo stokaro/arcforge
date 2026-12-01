@@ -4,7 +4,7 @@
   "scope": "active locked graph; all targets; workspace all-features; build/dev included",
   "package_count": 402,
   "files": {
-    ".gitattributes": "e9ee26aeab4a774e13f7784e8512be901f1d1bf9189d9eed6776c6e8fb3978d9",
+    ".gitattributes": "ef35c5e774d16c429733d0efb4d0e744d1c56473eb16b12651a1cbdd636bd231",
     "Cargo.lock": "6be85de9dc3bd0b4f6a9a18e4e7f6653a82fa59bfbc87615c83df39ddd9c5da7",
     "Cargo.toml": "dd1d938c617c2b2d0939ff116b02d07fc7e89487983faa1bd7414f308c428681",
     "LICENSE": "2ef7dd28b9197c6bd7d5beb6706c56ac863514d53908ae4675f59f61d3927739",
