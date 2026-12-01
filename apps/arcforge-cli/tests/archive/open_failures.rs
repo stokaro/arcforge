@@ -187,7 +187,10 @@ fn windows_download_marks_are_checked_before_review_and_extraction() {
         value.pop();
         fs::write(&mark, &value).unwrap();
         let extracted = success(extract(archive, &output, args));
-        assert_eq!(extracted["data"]["download_mark"], "kept");
+        assert_eq!(
+            extracted["data"]["extraction"]["download_mark"], "kept",
+            "{extracted}"
+        );
         let hello = output.join("hello.txt");
         assert_eq!(fs::read(&hello).unwrap(), b"Hello from ArcForge.\n");
         assert_eq!(fs::read(stream(&hello)).unwrap(), value);
