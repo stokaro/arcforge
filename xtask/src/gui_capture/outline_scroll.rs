@@ -259,13 +259,21 @@ fn verify_frame(
                 Position::ReverseFromTop => at_top(prior),
                 _ => at_bottom(prior),
             };
-            let target = prior - f64::from(delta);
+            let delta = f64::from(delta);
+            let progress = offsets.map(|[offset, _]| (prior - offset) * delta.signum());
+            let distance = delta.abs();
+            // Timing can distribute one wheel delta across rendered frames.
+            // The first updated frame must move inward, and no frame can
+            // move backward or pass the gesture's target.
             from_edge
-                && ((offsets[0][0] - prior).abs() <= TOLERANCE
-                    || (offsets[0][0] - target).abs() <= TOLERANCE)
-                && offsets[1..]
+                && progress[1] > TOLERANCE
+                && progress
                     .iter()
-                    .all(|&[offset, _]| (offset - target).abs() <= TOLERANCE)
+                    .all(|p| (-TOLERANCE..=distance + TOLERANCE).contains(p))
+                && progress
+                    .windows(2)
+                    .all(|pair| pair[0] <= pair[1] + TOLERANCE)
+                && (progress[3] - distance).abs() <= TOLERANCE
         }
         Position::Hold => offsets
             .iter()
@@ -331,6 +339,30 @@ mod tests {
             )
             .is_ok()
         );
+    }
+
+    #[test]
+    fn reversal_can_finish_in_later_frames_without_overshoot_or_backtracking() {
+        let mut report = json!({
+            "presented": true,
+            "event": {"source": "Trackpad", "phase": "Move", "unit": "Point", "delta_y": 70},
+            "offsets_and_limits": [[1681, 1681], [1618, 1681], [1612, 1681], [1611, 1681]],
+        });
+        let verify = |report: &serde_json::Value| {
+            verify_frame(
+                report,
+                "touch-changed",
+                70,
+                Position::ReverseFromBottom,
+                1681.,
+                1681.,
+            )
+        };
+        assert!(verify(&report).is_ok());
+        report["offsets_and_limits"][2][0] = json!(1622);
+        assert!(verify(&report).is_err());
+        report["offsets_and_limits"][2][0] = json!(1609);
+        assert!(verify(&report).is_err());
     }
 
     #[test]
