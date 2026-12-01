@@ -288,7 +288,7 @@ impl NativeShell {
                 }
             }
             if let Some(shell) = &self.inner {
-                let zoom = context.zoom_factor().max(1.0);
+                let zoom = context.zoom_factor().max(0.01);
                 workspace.set_native_titlebar_inset(shell.content_top_inset() / zoom);
                 for command in shell.drain_commands() {
                     match command {
@@ -303,7 +303,7 @@ impl NativeShell {
                         }
                     }
                 }
-                shell.update(&native_state(workspace.toolbar_state()));
+                shell.update(&native_state(workspace.toolbar_state(), zoom));
             }
         }
         #[cfg(windows)]
@@ -392,7 +392,10 @@ impl NativeShell {
         {
             let _ = frame;
             if let Some(shell) = &self.inner {
-                shell.update(&native_state(workspace.toolbar_state()));
+                shell.update(&native_state(
+                    workspace.toolbar_state(),
+                    context.zoom_factor().max(0.01),
+                ));
                 if let Some(menu) = workspace.take_context_menu() {
                     shell.show_context_menu(
                         &mac_menu(&menu.entries),
@@ -780,7 +783,17 @@ fn workspace_command(
 }
 
 #[cfg(target_os = "macos")]
-fn native_state(state: arcforge_ui_egui::ToolbarState) -> arcforge_platform_macos::State {
+fn egui_to_native_points(points: u16, zoom: f32) -> u16 {
+    (f32::from(points) * zoom.max(0.01))
+        .round()
+        .clamp(0.0, f32::from(u16::MAX)) as u16
+}
+
+#[cfg(target_os = "macos")]
+fn native_state(
+    state: arcforge_ui_egui::ToolbarState,
+    zoom: f32,
+) -> arcforge_platform_macos::State {
     arcforge_platform_macos::State {
         title: state.title,
         dirty: state.dirty,
@@ -813,10 +826,10 @@ fn native_state(state: arcforge_ui_egui::ToolbarState) -> arcforge_platform_maco
         can_go_forward: state.can_go_forward,
         favorites_visible: state.favorites_visible,
         inspector_visible: state.inspector_visible,
-        window_width: state.window_width,
-        favorites_width: state.favorites_width,
+        window_width: egui_to_native_points(state.window_width, zoom),
+        favorites_width: egui_to_native_points(state.favorites_width, zoom),
         favorites_fraction_per_mille: state.favorites_fraction_per_mille,
-        inspector_width: state.inspector_width,
+        inspector_width: egui_to_native_points(state.inspector_width, zoom),
         inspector_fraction_per_mille: state.inspector_fraction_per_mille,
         inspector_in_titlebar: state.inspector_in_titlebar,
         inspector_tab: state.inspector_tab,
@@ -875,4 +888,12 @@ fn the_workspace_can_continue_sidebar_material_behind_the_native_toolbar() {
     let viewport = native_options(None).viewport;
     assert_eq!(viewport.fullsize_content_view, Some(true));
     assert_eq!(viewport.titlebar_shown, Some(true));
+}
+
+#[cfg(all(test, target_os = "macos"))]
+#[test]
+fn native_pane_geometry_tracks_ui_zoom_in_both_directions() {
+    assert_eq!(egui_to_native_points(230, 2.0), 460);
+    assert_eq!(egui_to_native_points(230, 0.75), 173);
+    assert_eq!(egui_to_native_points(230, 0.0), 2);
 }
