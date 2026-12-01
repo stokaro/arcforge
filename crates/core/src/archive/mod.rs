@@ -11,7 +11,10 @@ mod filename_decisions;
 mod filename_profiles;
 mod inputs;
 mod integrity;
+mod inventory;
 mod listing;
+#[cfg(any(target_os = "macos", target_os = "linux"))]
+mod mc_tree;
 mod metadata_policy;
 mod names;
 mod placement;
@@ -57,7 +60,10 @@ pub use integrity::{
     EntryVerdict, IntegrityMode, TestOutcome, TestProgress, TestReport, TestedEntry, test_archive,
     test_limits,
 };
+pub use inventory::{InventoryError, write_archive_inventory};
 pub use listing::*;
+#[cfg(any(target_os = "macos", target_os = "linux"))]
+pub use mc_tree::McArchiveTree;
 pub use metadata_policy::*;
 pub use names::*;
 pub use placement::{BlockReason, ConflictChoice, ExistingKind, SkipReason};
@@ -380,6 +386,12 @@ pub struct CancellationToken(Arc<AtomicBool>);
 impl CancellationToken {
     pub fn new() -> Self {
         Self::default()
+    }
+
+    /// Share a monotonic cancellation flag with the process integration.
+    /// All owners may set it to true, and no owner should reset it.
+    pub fn from_shared_flag(flag: Arc<AtomicBool>) -> Self {
+        Self(flag)
     }
 
     pub fn cancel(&self) {

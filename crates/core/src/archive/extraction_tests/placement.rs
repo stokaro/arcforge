@@ -1241,7 +1241,23 @@ fn staged_outputs_match_darwin_child_acl_inheritance() {
     };
     let report = completed(fixture.extract_with(&options).unwrap());
     assert_eq!(report.files_written, 2);
+    let exported = root.join("exported-file");
+    let snapshot = fixture.snapshot();
+    let mut warnings = Vec::new();
+    export_entry(
+        &snapshot,
+        0,
+        &inventory_view_revision(&snapshot),
+        &exported,
+        &StreamLimits::default(),
+        &CancellationToken::new(),
+        &mut warnings,
+    )
+    .unwrap();
+    assert!(warnings.is_empty(), "{warnings:?}");
+    assert_eq!(fs::read(&exported).unwrap(), b"replacement");
     for (placed, direct) in [
+        (exported, reference_file.clone()),
         (target.clone(), reference_file),
         (root.join("folder"), reference_dir.clone()),
         (root.join("folder/file"), reference_dir.join("file")),

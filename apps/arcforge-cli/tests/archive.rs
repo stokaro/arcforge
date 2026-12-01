@@ -32,6 +32,14 @@ impl Fixture {
     fn path(&self) -> PathBuf {
         self.0.join("sample.zip")
     }
+    fn adapter_inventory() -> Self {
+        let fixture = Self::new();
+        let bytes = fixture_bytes(include_str!(
+            "../../../tests/fixtures/adapter-inventory.hex"
+        ));
+        fs::write(fixture.path(), bytes).unwrap();
+        fixture
+    }
     fn name_evidence() -> Self {
         let fixture = Self::new();
         let hex: String = include_str!("../../../tests/fixtures/zip-name-evidence.hex")
@@ -225,6 +233,308 @@ fn hash_streams_entry_bytes_and_checks_the_expected_sha256() {
     assert_eq!(failure["data"]["error"]["detail"]["entry_id"], 0);
     assert_eq!(failure["data"]["error"]["detail"]["actual_sha256"], sha);
     assert_eq!(fs::read_dir(&fixture.0).unwrap().count(), 1);
+}
+
+#[test]
+fn inventory_reopens_the_same_view_and_emits_protocol_data_only() {
+    let fixture = Fixture::new();
+    let path = fixture.path();
+    let first = cli("inventory", &path, &[]);
+    let repeated = cli("inventory", &path, &[]);
+    assert_eq!(
+        first.stdout, repeated.stdout,
+        "same archive and filename policy"
+    );
+    assert_eq!(
+        first.stdout.iter().filter(|&&byte| byte == b'\n').count(),
+        1
+    );
+    let result = success(first);
+    assert_eq!(result["schema"], "arcforge.archive-inventory");
+    assert_eq!(result["version"], 1);
+    assert_eq!(result["entries"][0]["id"], 0);
+    assert_eq!(result["entries"][0]["name"]["path"], "hello.txt");
+    assert_eq!(
+        result["entries"][0]["name"]["raw_hex"],
+        "68656c6c6f2e747874"
+    );
+    assert_eq!(result["entries"][1]["id"], 1);
+    assert_eq!(result["entries"][0]["kind"], "file");
+    assert!(result["source"]["native_path"]["hex"].is_string());
+    assert_eq!(result["view_revision"].as_str().unwrap().len(), 64);
+    assert!(
+        result["capabilities"]["operations"]
+            .as_array()
+            .unwrap()
+            .contains(&json!("list"))
+    );
+
+    let other_policy = success(cli("inventory", &path, &["--filename-encoding", "cp850"]));
+    assert_ne!(result["view_revision"], other_policy["view_revision"]);
+    assert_eq!(
+        result["source"]["metadata_revision"],
+        other_policy["source"]["metadata_revision"]
+    );
+}
+
+#[test]
+fn inventory_retains_duplicate_records_and_unknown_metadata() {
+    let fixture = Fixture::adapter_inventory();
+    let path = fixture.path();
+    // Python zipfile wrote three stored records with DOS dates and a DOS
+    // creator, including two same.txt records with different payloads.
+    let result = success(cli("inventory", &path, &[]));
+    let entries = result["entries"].as_array().unwrap();
+    assert_eq!(entries.len(), 3);
+    assert_eq!(entries[0]["name"]["path"], "same.txt");
+    assert_eq!(entries[1]["name"]["path"], "same.txt");
+    assert_eq!(entries[2]["name"]["path"], "folder/same.txt");
+    assert_eq!(entries[0]["id"], 0);
+    assert_eq!(entries[1]["id"], 1);
+    assert_eq!(entries[2]["id"], 2);
+    assert_ne!(entries[0]["crc32"], entries[1]["crc32"]);
+    assert!(entries[0]["posix_permissions"].is_null());
+    assert!(entries[0]["modified"]["utc_seconds"].is_null());
+    assert!(entries[0]["modified"]["dos_seconds"].is_number());
+}
+
+fn export_entry(archive: &Path, output: &Path, id: &str, view: &str, args: &[&str]) -> Output {
+    Command::new(env!("CARGO_BIN_EXE_arcforge-cli"))
+        .args([
+            "export-entry",
+            "--entry",
+            id,
+            "--view-revision",
+            view,
+            "--output",
+        ])
+        .arg(output)
+        .args(args)
+        .arg("--")
+        .arg(archive)
+        .output()
+        .expect("run entry export")
+}
+
+#[test]
+fn export_entry_selects_the_exact_duplicate_and_uses_the_caller_filename() {
+    let fixture = Fixture::adapter_inventory();
+    let path = fixture.path();
+    let source = fs::read(&path).unwrap();
+    let policy = ["--filename-encoding", "cp850"];
+    let inventory = success(cli("inventory", &path, &policy));
+    let view = inventory["view_revision"].as_str().unwrap();
+    #[cfg(target_os = "linux")]
+    let leaf = {
+        use std::os::unix::ffi::OsStrExt;
+        std::ffi::OsStr::from_bytes(b"caller-\xff")
+    };
+    #[cfg(not(target_os = "linux"))]
+    let leaf = std::ffi::OsStr::new("caller-資料");
+    let output = fixture.0.join(leaf);
+    let result = success(export_entry(&path, &output, "1", view, &policy));
+    assert_eq!(result["kind"], "entry_export");
+    assert_eq!(result["data"]["view_revision"], view);
+    assert_eq!(result["data"]["entry_id"], 1);
+    assert_eq!(result["data"]["bytes_written"], 7);
+    assert_eq!(result["data"]["crc32_verified"], true);
+    assert_eq!(fs::read(output).unwrap(), b"second\n");
+    assert_eq!(fs::read(path).unwrap(), source);
+    assert_eq!(fs::read_dir(&fixture.0).unwrap().count(), 2);
+}
+
+#[test]
+fn export_entry_rejects_mismatched_views_limits_and_corrupt_payloads() {
+    let fixture = Fixture::adapter_inventory();
+    let path = fixture.path();
+    let output = fixture.0.join("output");
+    let inventory = success(cli("inventory", &path, &[]));
+    let view = inventory["view_revision"].as_str().unwrap();
+    for (id, args, kind) in [
+        ("1", &["--filename-encoding", "cp850"][..], "source_changed"),
+        ("42", &[], "entry_not_found"),
+        ("1", &["--max-entry-bytes", "6"][..], "limit_exceeded"),
+        ("1", &["--max-read-bytes", "1"][..], "limit_exceeded"),
+    ] {
+        let result = archive_failure(export_entry(&path, &output, id, view, args));
+        assert_eq!(result["data"]["error"]["kind"], kind);
+        assert!(!output.exists());
+        assert_eq!(fs::read_dir(&fixture.0).unwrap().count(), 1);
+    }
+
+    let mut source = fs::read(&path).unwrap();
+    let payload = source
+        .windows(7)
+        .position(|bytes| bytes == b"second\n")
+        .unwrap();
+    source[payload] ^= 0x40;
+    fs::write(&path, &source).unwrap();
+    assert_eq!(success(cli("inventory", &path, &[]))["view_revision"], view);
+    let result = archive_failure(export_entry(&path, &output, "1", view, &[]));
+    assert_eq!(result["data"]["error"]["kind"], "invalid_archive");
+    assert!(!output.exists());
+    assert_eq!(fs::read_dir(&fixture.0).unwrap().count(), 1);
+    assert_eq!(fs::read(&path).unwrap(), source);
+
+    fs::write(
+        &path,
+        fixture_bytes(include_str!("../../../tests/fixtures/python-zipfile.hex")),
+    )
+    .unwrap();
+    let result = archive_failure(export_entry(&path, &output, "1", view, &[]));
+    assert_eq!(result["data"]["error"]["kind"], "source_changed");
+    assert!(!output.exists());
+}
+
+#[test]
+fn export_entry_leaves_existing_files_and_links_intact() {
+    let fixture = Fixture::adapter_inventory();
+    let path = fixture.path();
+    let inventory = success(cli("inventory", &path, &[]));
+    let view = inventory["view_revision"].as_str().unwrap();
+    let victim = fixture.0.join("keep");
+    fs::write(&victim, b"unrelated").unwrap();
+    let hardlink = fixture.0.join("hardlink");
+    fs::hard_link(&victim, &hardlink).unwrap();
+    let targets = [&victim, &hardlink, &path];
+    for output in targets {
+        let before = fs::read(output).unwrap();
+        let result = archive_failure(export_entry(&path, output, "1", view, &[]));
+        assert_eq!(result["data"]["error"]["kind"], "destination_exists");
+        assert_eq!(fs::read(output).unwrap(), before);
+    }
+    #[cfg(unix)]
+    {
+        let missing = fixture.0.join("missing");
+        let symlink = fixture.0.join("dangling");
+        std::os::unix::fs::symlink(&missing, &symlink).unwrap();
+        let result = archive_failure(export_entry(&path, &symlink, "1", view, &[]));
+        assert_eq!(result["data"]["error"]["kind"], "destination_exists");
+        assert_eq!(fs::read_link(symlink).unwrap(), missing);
+        assert!(!missing.exists());
+    }
+}
+
+#[cfg(windows)]
+#[test]
+fn export_entry_refuses_windows_device_names() {
+    let fixture = Fixture::adapter_inventory();
+    let path = fixture.path();
+    let inventory = success(cli("inventory", &path, &[]));
+    let view = inventory["view_revision"].as_str().unwrap();
+    for leaf in ["NUL", "con.txt", "LPT¹.bin"] {
+        let result = archive_failure(export_entry(&path, &fixture.0.join(leaf), "1", view, &[]));
+        assert_eq!(result["data"]["error"]["kind"], "invalid_destination");
+    }
+    assert_eq!(fs::read_dir(&fixture.0).unwrap().count(), 1);
+}
+
+#[test]
+fn inventory_round_trips_the_native_archive_path() {
+    let fixture = Fixture::new();
+    let name = "архив 資料 𐐷.zip";
+    #[cfg(target_os = "linux")]
+    let name = {
+        use std::os::unix::ffi::OsStringExt;
+        let mut bytes = name.as_bytes().to_vec();
+        bytes.extend_from_slice(b"-\xff");
+        std::ffi::OsString::from_vec(bytes)
+    };
+    let path = fixture.0.join(name);
+    fs::rename(fixture.path(), &path).expect("rename archive to native test path");
+    let result = success(cli("inventory", &path, &[]));
+    let round_trip = decode_inventory_path(&result["source"]["native_path"]);
+    assert_eq!(
+        fs::canonicalize(&round_trip).unwrap(),
+        fs::canonicalize(&path).unwrap()
+    );
+    let reopened = success(cli("inventory", Path::new(&round_trip), &[]));
+    assert_eq!(reopened["view_revision"], result["view_revision"]);
+}
+
+fn decode_inventory_path(encoded: &Value) -> std::ffi::OsString {
+    let bytes = fixture_bytes(encoded["hex"].as_str().unwrap());
+    #[cfg(unix)]
+    {
+        use std::os::unix::ffi::OsStringExt;
+        assert_eq!(encoded["encoding"], "unix-bytes");
+        std::ffi::OsString::from_vec(bytes)
+    }
+    #[cfg(windows)]
+    {
+        use std::os::windows::ffi::OsStringExt;
+        assert_eq!(encoded["encoding"], "windows-utf16le");
+        let (pairs, remainder) = bytes.as_chunks::<2>();
+        assert!(remainder.is_empty());
+        let units: Vec<_> = pairs.iter().copied().map(u16::from_le_bytes).collect();
+        std::ffi::OsString::from_wide(&units)
+    }
+}
+
+#[cfg(windows)]
+#[test]
+fn inventory_anchors_a_drive_relative_source_across_working_directories() {
+    use std::path::{Component, Prefix};
+
+    let fixture = Fixture::new();
+    let original = fixture.path();
+    let canonical = fs::canonicalize(&original).unwrap();
+    let Some(Component::Prefix(prefix)) = canonical.components().next() else {
+        panic!("the test ZIP must have a Windows volume");
+    };
+    let drive = match prefix.kind() {
+        Prefix::Disk(letter) | Prefix::VerbatimDisk(letter) => char::from(letter),
+        _ => panic!("the test ZIP must be on a local drive"),
+    };
+    let relative = format!("{drive}:sample.zip");
+    let run_from = |path: &Path, working: &Path| {
+        success(
+            Command::new(env!("CARGO_BIN_EXE_arcforge-cli"))
+                .current_dir(working)
+                .arg("inventory")
+                .arg("--")
+                .arg(path)
+                .output()
+                .unwrap(),
+        )
+    };
+    let inventory = run_from(Path::new(&relative), &fixture.0);
+    let absolute = PathBuf::from(decode_inventory_path(&inventory["source"]["native_path"]));
+    assert!(absolute.is_absolute(), "{absolute:?}");
+    let other = fixture.0.join("other");
+    fs::create_dir(&other).unwrap();
+    let reopened = run_from(&absolute, &other);
+    assert_eq!(reopened["view_revision"], inventory["view_revision"]);
+    assert_eq!(fs::canonicalize(absolute).unwrap(), canonical);
+}
+
+#[test]
+fn inventory_keeps_lossless_names_and_escapes_display_controls() {
+    let fixture = Fixture::new();
+    let path = fixture.path();
+    let mut bytes = fs::read(&path).unwrap();
+    let original = b"hello.txt";
+    let name = b"line\n\x1b.tx";
+    let offsets: Vec<_> = bytes
+        .windows(original.len())
+        .enumerate()
+        .filter_map(|(offset, window)| (window == original).then_some(offset))
+        .collect();
+    assert_eq!(offsets.len(), 2);
+    for offset in offsets {
+        bytes[offset..offset + original.len()].copy_from_slice(name);
+    }
+    fs::write(&path, bytes).unwrap();
+    let inventory = success(cli("inventory", &path, &[]));
+    let name = &inventory["entries"][0]["name"];
+    assert_eq!(name["path"], "line\n\u{1b}.tx");
+    assert!(
+        !name["display"]
+            .as_str()
+            .unwrap()
+            .chars()
+            .any(char::is_control)
+    );
 }
 
 #[test]
@@ -1774,6 +2084,17 @@ mod open_failures;
 
 #[path = "archive/integrity.rs"]
 mod integrity;
+
+#[cfg(any(target_os = "linux", target_os = "macos"))]
+#[path = "archive/midnight_commander.rs"]
+mod midnight_commander;
+
+#[cfg(any(target_os = "macos", target_os = "linux"))]
+#[path = "archive/mc_extfs.rs"]
+mod mc_extfs;
+#[cfg(any(target_os = "linux", target_os = "macos"))]
+#[path = "archive/mc_installer.rs"]
+mod mc_installer;
 
 /// `update ARGS... -- ARCHIVE PATHS...`
 fn update(archive: &Path, paths: &[&Path], args: &[&str]) -> Output {

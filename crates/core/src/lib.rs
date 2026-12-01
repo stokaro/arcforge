@@ -47,6 +47,11 @@ pub const COMMANDS: &[CommandDescriptor] = &[
         availability: Availability::Implemented,
     },
     CommandDescriptor {
+        name: "inventory",
+        description: "Write a versioned archive inventory for external adapters",
+        availability: Availability::Implemented,
+    },
+    CommandDescriptor {
         name: "info",
         description: "Inspect ZIP metadata and filename diagnostics",
         availability: Availability::Implemented,
@@ -84,6 +89,11 @@ pub const COMMANDS: &[CommandDescriptor] = &[
     CommandDescriptor {
         name: "extract",
         description: "Extract selected Stored/Deflate ZIP entries into a new or an existing directory",
+        availability: Availability::Implemented,
+    },
+    CommandDescriptor {
+        name: "export-entry",
+        description: "Export one verified file by inventory revision and entry ID",
         availability: Availability::Implemented,
     },
     CommandDescriptor {
@@ -146,6 +156,8 @@ pub const COMMANDS: &[CommandDescriptor] = &[
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub enum ArchiveOperation {
     List,
+    Inventory,
+    ExportEntry,
     Info,
     ExportListing,
     Preview,
@@ -170,14 +182,14 @@ pub enum ArchiveOperation {
 impl ArchiveOperation {
     pub const fn capability(self) -> Option<ArchiveCapability> {
         match self {
-            Self::List => Some(ArchiveCapability::List),
+            Self::List | Self::Inventory => Some(ArchiveCapability::List),
             Self::Info | Self::ExportListing => Some(ArchiveCapability::Info),
             Self::Preview => Some(ArchiveCapability::Preview),
             Self::FilenamePreview | Self::FilenameProfile => {
                 Some(ArchiveCapability::ReinterpretNames)
             }
             Self::ConvertFilenames => Some(ArchiveCapability::ConvertFilenames),
-            Self::Extract => Some(ArchiveCapability::Extract),
+            Self::Extract | Self::ExportEntry => Some(ArchiveCapability::Extract),
             Self::Delete | Self::PortableCleanup => Some(ArchiveCapability::Delete),
             // A move changes entry paths through the rename writer.
             Self::Rename | Self::Move => Some(ArchiveCapability::Rename),
@@ -195,6 +207,8 @@ impl ArchiveOperation {
     pub const fn name(self) -> &'static str {
         match self {
             Self::List => "list",
+            Self::Inventory => "inventory",
+            Self::ExportEntry => "export-entry",
             Self::Info => "info",
             Self::ExportListing => "export-listing",
             Self::Preview => "preview",
@@ -233,6 +247,8 @@ impl Command {
             "commands" => Ok(Self::Commands),
             "doctor" => Ok(Self::Doctor),
             "list" => Ok(Self::Archive(ArchiveOperation::List)),
+            "inventory" => Ok(Self::Archive(ArchiveOperation::Inventory)),
+            "export-entry" => Ok(Self::Archive(ArchiveOperation::ExportEntry)),
             "info" => Ok(Self::Archive(ArchiveOperation::Info)),
             "export-listing" => Ok(Self::Archive(ArchiveOperation::ExportListing)),
             "preview" => Ok(Self::Archive(ArchiveOperation::Preview)),

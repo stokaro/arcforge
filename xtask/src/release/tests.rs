@@ -308,10 +308,12 @@ fn evidence_requires_the_actual_native_command_contract() -> Result<()> {
         "commands",
         "doctor",
         "list",
+        "inventory",
         "info",
         "preview",
         "create",
         "extract",
+        "export-entry",
         "portable-cleanup",
         "test",
         "update",
@@ -339,6 +341,8 @@ fn evidence_requires_the_actual_native_command_contract() -> Result<()> {
     let mut commands = json!({"kind":"commands", "data": command_rows});
     validate_smoke_output(1, &serde_json::to_vec(&commands)?)?;
     for name in [
+        "inventory",
+        "export-entry",
         "filename-preview",
         "filename-profile",
         "convert-filenames",

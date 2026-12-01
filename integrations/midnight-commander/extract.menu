@@ -1,0 +1,8 @@
+A  Extract with ArcForge
+    exec arcforge-cli __mc-extract --interactive <<'|'
+    %1d
+    |other|
+    %1D
+    |selection|
+    %1s
+    |

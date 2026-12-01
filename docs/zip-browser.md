@@ -120,6 +120,7 @@ On Windows and Linux the toolbar's menu is still drawn by ArcForge until the nat
 ```sh
 arcforge-cli list archive.zip --json
 arcforge-cli list archive.zip --csv > listing.csv
+arcforge-cli inventory archive.zip > mc-inventory.json
 arcforge-cli info archive.zip --json
 arcforge-cli test archive.zip --json
 arcforge-cli test archive.zip --entry 0 --entry 3 --json
@@ -153,6 +154,97 @@ arcforge-cli list -- -option-like-filename.zip
 ```
 
 Entry IDs are zero-based central-directory ordinals. They are scoped to an opened snapshot, not derived from decoded paths. `list` includes both an ephemeral `id` for the open snapshot and a reproducible `metadata_revision`; `info` and `preview` expose `snapshot_id` and `metadata_revision`. A revision is SHA-256 over source length, directory location, original central records, footer/comment, and every retained original local fixed header, filename and extra field. It binds entry ordering and the full collected filename evidence independently of decoding policy. It is not a hash of every payload byte.
+
+### Inventory for external adapters
+
+`inventory` writes one compact UTF-8 JSON object followed by LF. The envelope
+has schema `arcforge.archive-inventory` and integer version `1`. Readers can
+ignore fields they do not recognize within that version and must check the
+schema and version before using the data. A successful inventory uses stdout.
+Usage and archive failures use stderr with the documented CLI exit codes.
+Discard any incomplete stdout object if the process or output stream fails.
+
+| Field | Contract |
+| --- | --- |
+| `source` | `metadata_revision`, a display label, and the original native path. Decode the path's `hex` as raw bytes for `unix-bytes` or little-endian 16-bit code units for `windows-utf16le`. Pass the reconstructed OS path directly as an argument. |
+| `view_revision` | Reproducible SHA-256 over this protocol version, native path, provider identity and variant, metadata revision, and explicit filename policy. Retain the view revision when retaining entry IDs. It guards metadata and interpretation. Payload integrity is checked when bytes are read. |
+| `filename_policy` | Effective archive and per-entry decisions. The policy can come from the normal explicit filename options or a metadata-bound filename profile. |
+| `capabilities` | The opened provider, format variant, and effective supported operations and codecs. Planned operations stay unadvertised. Entry-level encryption and compression can restrict an otherwise supported operation. |
+| `entries` | Central-directory order, with a separate ID for every record, including duplicate names. Each record includes interpreted name and state, raw central-name hex, kind, sizes, ZIP compression method, CRC32, encryption flag, modification-time fields, and POSIX permissions. Unknown time or permissions remain JSON null. |
+
+`name.display` is suitable for display. `name.path` contains the exact
+interpreted name for resolved entries and JSON null for provisional,
+conflicting, or invalid names. Adapters still validate path safety,
+representability, and uniqueness before exposing a filesystem view.
+
+### Verified export of one entry
+
+```sh
+arcforge-cli export-entry archive.zip --entry 1 --view-revision VIEW_SHA256 --output member.bin
+```
+
+Pass the native archive path, entry ID, and revision from one inventory and
+repeat its filename policy options or profile. Any per-entry filename decisions
+still require the metadata revision. A different view fails before publication.
+The output is exactly the caller's filename in an existing folder. Only regular
+files can be exported. The operation reads the selected record, even when
+several records use the same name. The provider verifies the output size and
+CRC and rejects unsupported codecs and encrypted entries.
+
+The streaming limits bound the entry count, entry and total bytes, physical
+archive reads (including source revalidation), and elapsed time. The CLI
+first opens archive metadata under the separate inventory limits. The export
+uses an exclusively created stage on the destination volume and rechecks the
+source metadata before publication. Publication requires an exclusive rename.
+On macOS and Windows the export carries the source download mark when present.
+The export fails if that mark cannot be saved. macOS applies inherited file
+ACLs before publication. An ACL that prohibits the final rename causes the
+export to fail. Windows requires a filename that ordinary Windows applications
+can open and refuses device names.
+Existing output files, directories, and links cause a conflict. An adapter
+must choose a new output name. Ordinary `extract` has its own selection,
+path, conflict, and publication rules.
+
+Success is one compact JSON object followed by LF with `kind: "entry_export"`.
+Its `data` contains `entry_id`, `view_revision`, `bytes_written`,
+`crc32_verified`, and `warnings`. Errors go to stderr with the documented exit
+codes. Decode, integrity, cancellation, and source conflicts leave the requested
+name untouched. If ArcForge cannot safely clean up its stage, the structured
+result includes a warning. A publication whose name cannot be confirmed
+reports a destination error.
+
+#### Midnight Commander temporary export
+
+The macOS and Linux core expose a separate API for an extfs adapter. The
+adapter passes the host process's `MC_TMPDIR` and the exact callback path to
+`McTemporaryOutput::open`. The path must be a direct child with the MC extfs
+temporary filename shape.
+MC may omit the sanitized basename suffix, so the prefix plus six random
+characters can be the complete filename. The directory must be owned by the user with mode
+`0700`, and the empty placeholder must be a mode-`0600` regular file owned by
+the same user with one link. macOS also checks for extended ACLs. The adapter
+must obtain these paths from the host callback. Filesystem checks establish
+the write boundary and the caller supplies the host context.
+
+`export_entry_to_mc_temporary` checks the same entry ID, revision, stream
+limits, and CRC as ordinary entry export. It decodes to a private stage,
+then writes the verified bytes through the held placeholder descriptor.
+It flushes those bytes and rechecks the archive, placeholder, and name
+before it returns success. On macOS, the source quarantine can be added at
+the end. A different existing quarantine mark is preserved and the export
+fails. On a failed transfer, ArcForge resets its data only when the held
+placeholder has its expected length and modification time and still has one
+link. A detected competing write, added link, or failed reset is reported.
+An unrelated replacement at the name is preserved.
+
+This contract requires a host that waits for the helper and rejects its
+failure before consuming the temporary file. The host owns cleanup after
+forced termination and F5 placement, metadata, and conflict handling at
+the final destination. Support for stock MC archive panels remains gated
+on the [extfs compatibility checks](https://github.com/stokaro/arcforge/issues/28).
+The public `export-entry` command always requires a new file.
+
+### Filename policy and metadata revisions
 
 For a per-entry override in another invocation, pass the revision from `list` or `info`:
 
@@ -770,7 +862,7 @@ An error returned **before destination creation** means this invocation created 
 
 Completed and partial output remains in the destination after cancellation, CRC/I/O error, or a detected source/destination change. Files replaced before the failure stay replaced; the file being replaced keeps its old content. No automatic recursive cleanup or whole-tree rollback is performed. A retry with `--output` needs another new directory; with `--into`, the outputs written so far are existing paths for the next run. The report is an observation of the job's work, not a guarantee that another process cannot subsequently alter the files. Abrupt process termination or power failure may prevent a report and requires inspection of the destination; whole-tree crash durability is not promised.
 
-The desktop offers cooperative Cancel, shows actual progress, and retains the exclusive extraction ticket until the final result. A late cancel does not relabel completed writes as cancellation. The core checks cancellation during reads/writes and between entries. The current CLI has no graceful Ctrl-C signal handler; process interruption can leave output without a terminal JSON report. OS-blocked filesystem calls cannot be forcibly interrupted by the cooperative token.
+The desktop offers cooperative Cancel, shows actual progress, and retains the exclusive extraction ticket until the final result. A late cancel preserves the completed outcome. The core checks cancellation during reads and writes and between entries. Standalone archive commands use the OS default SIGINT action and can leave output without a terminal JSON report. The [Midnight Commander F2 action](reference/midnight-commander-f2.md) supports cooperative Ctrl+C and saves its own batch report. OS-blocked filesystem calls can delay cooperative cancellation.
 
 ### Default extraction limits
 

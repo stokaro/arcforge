@@ -61,6 +61,16 @@ The CP850 high-byte table in the same file is derived from Microsoft's `cp850_DO
 
 OpenZip is the secondary interface/implementation reference for details unresolved by BetterZip 6 evidence. The reviewed source is [burakgon/openzip-mac](https://github.com/burakgon/openzip-mac/tree/83f27d3fd2d753779797b60311c2986f8f034e04), commit `83f27d3fd2d753779797b60311c2986f8f034e04`, MIT, **Copyright (c) 2026 Burak Goncu**. The complete [MIT notice](licenses/openzip-MIT.txt) is retained. [Source paths and adaptation boundaries](docs/reference/openzip-reuse.md) distinguish source-informed UX from copied implementation. No OpenZip application code, icon assets, system symbols, helpers, or Swift dependencies are copied by this slice. BetterZip remains a visual/behavior reference, with original ArcForge code and artwork.
 
+## Midnight Commander compatibility host
+
+The optional [Midnight Commander compatibility patch](integrations/midnight-commander/host/README.md)
+adapts the `lib/util.h`, `lib/utilunix.c`, and `src/vfs/extfs/extfs.c`
+sources from upstream Midnight Commander 4.8.33, commit
+`e7e21869da5a2651ebccce5274e47fb3e607eba6`. The upstream copyright notices
+are retained. The complete [GNU GPL version 3](integrations/midnight-commander/host/COPYING)
+accompanies the GPL-3.0-or-later patch. The patched executable is built
+and run separately from the MIT-licensed ArcForge programs.
+
 ## Assets and dependencies
 
 ArtCraft marks, wordmarks, and the shared raven app icon are excluded from the upstream code licenses and are not included in ArcForge. The source reuse above does not import upstream fonts, icon packs, image assets, or their unrelated third-party dependencies.

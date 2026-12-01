@@ -12,5 +12,21 @@ arcforge-core.workspace = true
 serde.workspace = true
 serde_json.workspace = true
 
+[target.'cfg(any(target_os = "linux", target_os = "macos"))'.dependencies]
+cap-fs-ext.workspace = true
+cap-std.workspace = true
+dirs.workspace = true
+getrandom.workspace = true
+rustix = { workspace = true, features = ["process", "termios"] }
+sha2.workspace = true
+signal-hook = { version = "=0.3.18", default-features = false }
+tempfile = "=3.27.0"
+
+[target.'cfg(target_os = "macos")'.dependencies]
+arcforge-platform-fs.workspace = true
+
+[target.'cfg(any(target_os = "linux", target_os = "macos"))'.dev-dependencies]
+rustix = { workspace = true, features = ["pty"] }
+
 [lints]
 workspace = true

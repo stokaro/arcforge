@@ -54,6 +54,20 @@ impl Drop for Fixture {
     }
 }
 
+#[cfg(any(target_os = "macos", target_os = "linux", windows))]
+fn inventory_view_revision(snapshot: &ArchiveSnapshot) -> String {
+    let mut json = Vec::new();
+    super::super::write_archive_inventory(
+        snapshot,
+        &ArchiveLimits::default(),
+        &CancellationToken::new(),
+        &mut json,
+    )
+    .unwrap();
+    let inventory: serde_json::Value = serde_json::from_slice(&json).unwrap();
+    inventory["view_revision"].as_str().unwrap().to_owned()
+}
+
 struct Entry<'a> {
     name: &'a [u8],
     data: &'a [u8],
@@ -134,6 +148,34 @@ fn zip_bytes(entries: &[Entry<'_>]) -> Vec<u8> {
     bytes.extend_from_slice(&offset.to_le_bytes());
     bytes.extend_from_slice(&0u16.to_le_bytes());
     bytes
+}
+
+#[test]
+fn entry_export_publication_cannot_overwrite_a_late_destination() {
+    let fixture = Fixture::new(&[Entry::file("file", b"bytes")]);
+    let target = DestinationParent::open_file(&fixture.output(), "new file").unwrap();
+    let parent_path = target.parent_path.to_string_lossy();
+    let (stage, mut file) = ReplacementStage::new(&target.parent, &parent_path, true).unwrap();
+    io::Write::write_all(&mut file, b"bytes").unwrap();
+    file.sync_all().unwrap();
+    fs::write(&target.path, b"concurrent writer").unwrap();
+
+    let (directory, leaf) = stage.location(&target.parent);
+    let error = publish_export(&target, directory, leaf, &file).unwrap_err();
+    assert_eq!(error.kind(), io::ErrorKind::AlreadyExists);
+    let mut warnings = Vec::new();
+    finish_replacement_stage(
+        &stage,
+        &target.parent,
+        &file,
+        true,
+        &parent_path,
+        &mut warnings,
+    );
+    drop(file);
+    assert!(warnings.is_empty(), "{warnings:?}");
+    assert_eq!(fs::read(&target.path).unwrap(), b"concurrent writer");
+    assert_eq!(fs::read_dir(&fixture.0).unwrap().count(), 2);
 }
 
 #[test]
@@ -714,6 +756,32 @@ mod marks {
     }
 }
 
+#[cfg(any(target_os = "macos", windows))]
+#[test]
+fn entry_export_keeps_the_download_mark() {
+    let fixture = Fixture::new(&[Entry::file("file", b"bytes")]);
+    if !marks::set(&fixture.archive()) {
+        eprintln!("skipped: the fixture filesystem cannot store a download mark");
+        return;
+    }
+    let snapshot = fixture.snapshot();
+    let cancel = CancellationToken::new();
+    let mut warnings = Vec::new();
+    export_entry(
+        &snapshot,
+        0,
+        &inventory_view_revision(&snapshot),
+        &fixture.output(),
+        &StreamLimits::default(),
+        &cancel,
+        &mut warnings,
+    )
+    .unwrap();
+    assert!(warnings.is_empty(), "{warnings:?}");
+    assert_eq!(marks::get(&fixture.output()).as_deref(), Some(marks::VALUE));
+    assert_eq!(fs::read(fixture.output()).unwrap(), b"bytes");
+}
+
 fn output_item(fixture: &Fixture, relative: &str) -> PathBuf {
     relative
         .split('/')
@@ -783,5 +851,8 @@ fn oversized_windows_download_mark_stops_extraction_before_writing() {
     assert!(!fixture.output().exists());
 }
 
+#[cfg(any(target_os = "macos", target_os = "linux"))]
+#[path = "extraction_tests/mc_temporary.rs"]
+mod mc_temporary;
 #[path = "extraction_tests/placement.rs"]
 mod placement;

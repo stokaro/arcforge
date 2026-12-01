@@ -9,7 +9,7 @@ mod windows;
 pub use windows::{
     FileIdentity, INPUT_METADATA_ACCESS, REPLACEMENT_ACCESS, REPLACEMENT_SHARING,
     REVIEWED_STAGE_SHARING, create_metadata_directory, discard_open_file, file_change_time,
-    input_file_identity, open_input_metadata, replace_open_file,
+    input_file_identity, open_input_metadata, publish_open_file, replace_open_file,
 };
 
 #[cfg(target_os = "macos")]
@@ -18,4 +18,6 @@ pub use windows::{
 mod macos;
 
 #[cfg(target_os = "macos")]
-pub use macos::{InheritedAcl, clear_staging_acl, directory_has_mutating_grants, inherited_acl};
+pub use macos::{
+    InheritedAcl, clear_staging_acl, directory_has_mutating_grants, has_extended_acl, inherited_acl,
+};

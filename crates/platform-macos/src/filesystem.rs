@@ -118,6 +118,16 @@ pub fn clear_staging_acl(file: &impl AsFd) -> io::Result<()> {
     }
 }
 
+/// Whether the opened object has an extended ACL entry.
+pub fn has_extended_acl(file: &impl AsFd) -> io::Result<bool> {
+    match Acl::read(file) {
+        Ok(Some(acl)) => Ok(acl.entry(0)?.is_some()),
+        Ok(None) => Ok(false),
+        Err(error) if error.kind() == io::ErrorKind::Unsupported => Ok(false),
+        Err(error) => Err(error),
+    }
+}
+
 /// Whether an effective ACL grant could let another user change this folder.
 /// Treat any non-read grant as shared, regardless of which principal owns it.
 pub fn directory_has_mutating_grants(directory: &impl AsFd) -> io::Result<bool> {

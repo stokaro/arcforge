@@ -7,6 +7,10 @@ licenses/** -whitespace
 # Preserve the unchanged upstream Unicode mapping fixture, including its comments.
 tests/fixtures/unicode-cp850.txt -whitespace
 
+# Preserve the upstream notice and the context lines of the unified patch.
+integrations/midnight-commander/host/COPYING -whitespace
+integrations/midnight-commander/host/extfs-4.8.33.patch -whitespace
+
 # Preserve byte-identical pinned third-party Rust reference chapters.
 .agents/skills/arcforge-rust/references/** -whitespace
 

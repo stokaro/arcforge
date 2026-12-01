@@ -299,6 +299,73 @@ impl DownloadMark {
         }
     }
 
+    /// Mark an export's owned stage before saving its payload. The directory
+    /// and file handles stay open for the entire export.
+    pub(in crate::archive) fn set_on_export_stage(
+        &self,
+        _file: &cap_std::fs::File,
+        _directory: &cap_std::fs::Dir,
+        _leaf: &str,
+    ) -> io::Result<()> {
+        #[cfg(target_os = "macos")]
+        if !self.set_attribute(_file)? {
+            return Err(io::Error::other(
+                "the destination cannot store the download quarantine attribute",
+            ));
+        }
+        #[cfg(windows)]
+        {
+            use cap_fs_ext::{FollowSymlinks, OpenOptionsFollowExt};
+            use cap_std::fs::OpenOptions;
+            use std::io::Write;
+            let mut options = OpenOptions::new();
+            options
+                .write(true)
+                .create_new(true)
+                .follow(FollowSymlinks::No);
+            // Sharing applies per stream. The default sharing includes delete,
+            // which is required by the live handle to the unnamed stream.
+            let mut mark = _directory
+                .open_with(format!("{_leaf}:Zone.Identifier"), &options)
+                .map_err(|error| {
+                    io::Error::other(format!(
+                        "could not create the staged download mark: {error}"
+                    ))
+                })?;
+            mark.write_all(&self.value)?;
+            mark.sync_all()?;
+        }
+        Ok(())
+    }
+
+    /// Apply a mark to the held host placeholder without replacing its own mark.
+    #[cfg(target_os = "macos")]
+    pub(in crate::archive) fn commit_to_host_temporary(
+        &self,
+        file: &cap_std::fs::File,
+    ) -> io::Result<()> {
+        match rustix::fs::fsetxattr(
+            file,
+            QUARANTINE,
+            &self.value,
+            rustix::fs::XattrFlags::CREATE,
+        ) {
+            Ok(()) => Ok(()),
+            Err(rustix::io::Errno::EXIST) => {
+                if read_attribute(&file.try_clone()?.into_std(), QUARANTINE)? == self.value {
+                    Ok(())
+                } else {
+                    Err(io::Error::other(
+                        "the MC placeholder already has a different download mark",
+                    ))
+                }
+            }
+            Err(error) => Err(io::Error::other(format!(
+                "could not keep the MC download mark: {error}"
+            ))),
+        }
+    }
+
     /// Mark a folder that extraction just created. Only macOS marks folders.
     pub(in crate::archive) fn set_on_directory(
         &self,

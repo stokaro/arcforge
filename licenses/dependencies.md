@@ -1,6 +1,6 @@
 # Rust dependency licenses
 
-Generated with **cargo-about 0.9.3** for 401 packages in the active
+Generated with **cargo-about 0.9.3** for 402 packages in the active
 locked workspace graph, including all targets, activated workspace features,
 and build/development dependencies. Inactive optional entries that exist only
 in Cargo.lock are not a claim of code included in the binaries.
@@ -2754,7 +2754,7 @@ SOFTWARE.
 
 ## 46. MIT License (MIT)
 
-Applies to: `signal-hook-registry@1.4.8`.
+Applies to: `signal-hook-registry@1.4.8`, `signal-hook@0.3.18`.
 
 ````text
 Copyright (c) 2017 tokio-jsonrpc developers
