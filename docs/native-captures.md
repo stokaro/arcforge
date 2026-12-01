@@ -443,9 +443,11 @@ separately from a file chooser:
   ask the window manager for none, so Openbox publishes zero frame extents;
   for an alert the script accepts zero extents once they are published and
   records `decorations: client-side`. Cancellation uses `WM_DELETE_WINDOW` on
-  that verified dialog only. The script confirms ArcForge remains running
-  afterwards. The capture runs under X11 only: the Wayland path, where
-  ArcForge exports its window through `xdg-foreign`, is not verified.
+  that verified dialog only. Discovery, drawing, and input require a modal
+  GTK alert. While awaiting unmap or destruction, the script verifies the
+  same dialog and owner as its modal flag clears. The script confirms
+  ArcForge remains running afterwards. Capture qualification covers X11.
+  On Wayland, ArcForge exports its window through `xdg-foreign`.
 - On both systems an alert PNG may be as small as 240 by 100 pixels, against
   320 by 240 for windows and file panels; the Windows TaskDialog is 446 by
   148 at 96 DPI.

@@ -207,6 +207,22 @@ class ZenityCancellationTests(unittest.TestCase):
         with self.assertRaisesRegex(capture.CaptureError, "not modal"):
             self.verify_with_type(1, state=())
 
+    def test_gtk_helper_can_drop_modality_before_its_window_unmaps(self):
+        self.session.backend["executable"] = "/build/arcforge-alert-gtk"
+        self.window.get_wm_transient_for.return_value = self.parent
+        self.assertIs(self.verify_with_type(1), self.parent)
+        self.session.property = lambda window, name, *_: [] if name == "_NET_WM_STATE" else [1]
+        self.window.get_attributes.side_effect = [
+            SimpleNamespace(map_state=2),
+            SimpleNamespace(map_state=0),
+        ]
+        with patch.object(capture, "process_identity", return_value=self.session.app), \
+                patch.object(capture, "alert_identity", return_value=self.session.backend), \
+                patch.object(capture.time, "sleep"):
+            result = self.session.wait_for_close(self.window, 5, "GTK Store")
+        self.assertEqual(result["closure_observation"], "unmapped")
+        self.assertEqual(self.window.get_attributes.call_count, 2)
+
     def test_other_window_types_are_rejected(self):
         with self.assertRaisesRegex(capture.CaptureError, "not identified as a native dialog"):
             self.verify_with_type(7)

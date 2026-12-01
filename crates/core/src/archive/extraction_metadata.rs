@@ -3,7 +3,7 @@
 use std::io;
 use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
-#[cfg(not(windows))]
+#[cfg(not(any(windows, target_os = "macos")))]
 use cap_fs_ext::{DirExt, SystemTimeSpec};
 use cap_std::fs::{Dir, File};
 use serde::Serialize;
@@ -103,13 +103,13 @@ impl ExtractionEntryMetadata {
         self.apply(
             path,
             |time| {
-                #[cfg(windows)]
+                #[cfg(any(windows, target_os = "macos"))]
                 {
                     let handle = directory.try_clone()?.into_std_file();
                     handle.set_modified(time)?;
                     handle.metadata()?.modified()
                 }
-                #[cfg(not(windows))]
+                #[cfg(not(any(windows, target_os = "macos")))]
                 {
                     directory.set_mtime(
                         ".",
@@ -118,9 +118,15 @@ impl ExtractionEntryMetadata {
                     Ok(directory.dir_metadata()?.modified()?.into_std())
                 }
             },
-            // Open the same directory for reading. A capability directory
-            // handle on Linux can be O_PATH and does not support fchmod.
-            |mode| set_permissions(|| Ok(directory.open(".")?.into_std()), mode),
+            |mode| {
+                #[cfg(target_os = "macos")]
+                let open = || Ok(directory.try_clone()?.into_std_file());
+                // Linux capability directories can be O_PATH and do not
+                // support fchmod, so open the same directory for reading.
+                #[cfg(not(target_os = "macos"))]
+                let open = || Ok(directory.open(".")?.into_std());
+                set_permissions(open, mode)
+            },
         )
     }
 

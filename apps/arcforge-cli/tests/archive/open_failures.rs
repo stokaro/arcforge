@@ -127,3 +127,74 @@ fn scan_entries_lists_and_extracts_what_the_headers_describe() {
     );
     assert_eq!(refused.status.code(), Some(2));
 }
+
+#[cfg(windows)]
+#[test]
+fn windows_download_marks_are_checked_before_review_and_extraction() {
+    use std::os::windows::fs::OpenOptionsExt as _;
+
+    fn stream(path: &Path) -> PathBuf {
+        let mut name = path.as_os_str().to_owned();
+        name.push(":Zone.Identifier");
+        PathBuf::from(name)
+    }
+
+    let fixture = Fixture::new();
+    let complete = fixture.path();
+    let recovered = incomplete(&fixture);
+    for (archive, scan) in [(&complete, false), (&recovered, true)] {
+        let original = fs::read(archive).unwrap();
+        let mark = stream(archive);
+        let name = archive.file_stem().unwrap();
+        let output = fixture.0.join(name);
+        let args: &[&str] = if scan { &["--scan-entries"] } else { &[] };
+        let mut preview_args = args.to_vec();
+        preview_args.push("--dry-run");
+
+        let mut value = b"[ZoneTransfer]\r\nZoneId=3\r\n".to_vec();
+        value.resize(64 * 1024, b' ');
+        fs::write(&mark, &value).unwrap();
+        success(extract(archive, &output, &preview_args));
+        assert!(!output.exists());
+
+        // Windows grants sharing per stream. Hold just the alternate stream
+        // open exclusively to exercise a read failure of the mark itself.
+        let locked = fs::OpenOptions::new()
+            .read(true)
+            .share_mode(0)
+            .open(&mark)
+            .unwrap();
+        for mode in [args, preview_args.as_slice()] {
+            let failure = archive_failure(extract(archive, &output, mode));
+            assert_eq!(failure["data"]["error"]["kind"], "io");
+            assert!(!output.exists());
+        }
+        drop(locked);
+
+        value.push(b' ');
+        fs::write(&mark, &value).unwrap();
+        for mode in [args, preview_args.as_slice()] {
+            let failure = archive_failure(extract(archive, &output, mode));
+            assert!(
+                failure["data"]["error"]["detail"]
+                    .as_str()
+                    .is_some_and(|detail| detail.contains("download mark exceeds")),
+                "{failure}"
+            );
+            assert!(!output.exists());
+        }
+
+        value.pop();
+        fs::write(&mark, &value).unwrap();
+        let extracted = success(extract(archive, &output, args));
+        assert_eq!(
+            extracted["data"]["report"]["download_mark"], "kept",
+            "completed extraction should report the copied mark for scan mode {scan}"
+        );
+        let hello = output.join("hello.txt");
+        assert_eq!(fs::read(&hello).unwrap(), b"Hello from ArcForge.\n");
+        assert_eq!(fs::read(stream(&hello)).unwrap(), value);
+        assert_eq!(fs::read(&mark).unwrap(), value);
+        assert_eq!(fs::read(archive).unwrap(), original);
+    }
+}

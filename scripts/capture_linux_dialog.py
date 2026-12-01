@@ -210,7 +210,7 @@ class X11Capture:
                 return False
         return above
 
-    def verify_owner(self, window, *, allow_exited_zenity=False):
+    def verify_owner(self, window, *, closing=False):
         if self.window_title(window) != self.title:
             raise CaptureError("dialog title changed or does not match the requested title")
         if process_identity(self.app["pid"]) != self.app:
@@ -223,11 +223,11 @@ class X11Capture:
             try:
                 backend = alert_identity(pid, self.app)
             except (FileNotFoundError, ProcessLookupError):
-                # A closing zenity can lose /proc before X11 reports unmap or
+                # A closing alert can lose /proc before X11 reports unmap or
                 # destruction. Only its previously verified PID may use the
                 # retained identity, and only while awaiting that window event.
                 # The app, caption, window PID/type and parent are still checked.
-                if (not allow_exited_zenity or self.backend is None
+                if (not closing or self.backend is None
                         or pid != self.backend["pid"]):
                     raise
                 backend = self.backend
@@ -261,7 +261,9 @@ class X11Capture:
             allowed.append("_NET_WM_WINDOW_TYPE_NORMAL")
         if types is None or not any(self.atom(name) in types for name in allowed):
             raise CaptureError("window is not identified as a native dialog")
-        if self.kind == "message-box" and is_helper(backend):
+        # A responding GTK dialog can clear modal state before the window
+        # manager reports its unmap. The caller still waits for closure.
+        if self.kind == "message-box" and is_helper(backend) and not closing:
             state = self.property(window, "_NET_WM_STATE", self.Xatom.ATOM)
             if state is None or self.atom("_NET_WM_STATE_MODAL") not in state:
                 raise CaptureError("the GTK alert is not modal")
@@ -446,7 +448,7 @@ class X11Capture:
                 if window.get_attributes().map_state != self.X.IsViewable:
                     return {"method": method, "window_closed": True,
                             "closure_observation": "unmapped"}
-                self.verify_owner(window, allow_exited_zenity=True)
+                self.verify_owner(window, closing=True)
             except self.error.BadWindow:
                 return {"method": method, "window_closed": True,
                         "closure_observation": "destroyed"}

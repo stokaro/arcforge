@@ -851,6 +851,48 @@ fn oversized_windows_download_mark_stops_extraction_before_writing() {
     assert!(!fixture.output().exists());
 }
 
+#[cfg(target_os = "macos")]
+#[test]
+fn oversized_darwin_download_mark_stops_review_and_extraction_before_writing() {
+    let fixture = Fixture::new(&[Entry::file("notes.txt", b"content")]);
+    let mark = "com.apple.quarantine";
+    let mut value = marks::VALUE.to_vec();
+    value.resize(64 * 1024 + 1, b' ');
+    rustix::fs::setxattr(
+        fixture.archive(),
+        mark,
+        &value,
+        rustix::fs::XattrFlags::empty(),
+    )
+    .unwrap();
+    let snapshot = fixture.snapshot();
+    let cancel = CancellationToken::new();
+    let selection = ExtractionSelection::All;
+    let limits = ExtractionLimits::default();
+    let refused = preview_extraction(
+        &snapshot,
+        &selection,
+        &fixture.output(),
+        &ExtractionOptions::default(),
+        &limits,
+        &cancel,
+    )
+    .unwrap_err();
+    assert!(
+        matches!(refused, ArchiveError::Io(detail) if detail.contains("download mark exceeds"))
+    );
+    assert!(!fixture.output().exists());
+    let refused = fixture.extract(selection).unwrap_err();
+    assert!(
+        matches!(refused, ArchiveError::Io(detail) if detail.contains("download mark exceeds"))
+    );
+    assert!(!fixture.output().exists());
+    assert_eq!(
+        rustix::fs::getxattr_query(fixture.archive(), mark).unwrap(),
+        value.len()
+    );
+}
+
 #[cfg(any(target_os = "macos", target_os = "linux"))]
 #[path = "extraction_tests/mc_temporary.rs"]
 mod mc_temporary;

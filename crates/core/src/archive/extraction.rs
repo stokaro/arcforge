@@ -1109,6 +1109,8 @@ pub fn preview_extraction(
         .saturating_sub(started.elapsed());
     let mut stream = begin_stream(snapshot, &stream_limits, cancel)?;
     stream.preflight_entries(&mut plan.entries.iter().map(|entry| entry.entry_id))?;
+    // Review must refuse a mark that execution would fail to read or carry.
+    let _ = stream.download_mark()?;
     stream.finish()?;
     let (path, root, source) = match options.placement {
         Placement::NewDirectory => {
@@ -1335,7 +1337,7 @@ fn join(parent: &str, name: &str) -> String {
 fn open_path(root: &Dir, path: &str) -> Result<Dir, ArchiveError> {
     let mut directory = root.try_clone()?;
     for component in path.split('/').filter(|component| !component.is_empty()) {
-        directory = directory.open_dir_nofollow(component)?;
+        directory = open_search_directory(&directory, component)?;
     }
     Ok(directory)
 }
@@ -1395,7 +1397,7 @@ fn check_new_directory_staging(
         for node in &plan.outputs {
             check()?;
             if node.directory && directory_needs_staging(options, snapshot, node.entry) {
-                require_private_stage_volume(parent, "")?;
+                require_planned_stage_parent(parent, "")?;
                 break;
             }
         }
@@ -1484,7 +1486,7 @@ fn preflight(
                 #[cfg(unix)]
                 if pinned {
                     let directory = preview_parent(root, _volume_at, &mut opened)?;
-                    require_private_stage_volume(directory, parent)?;
+                    require_planned_stage_parent(directory, parent)?;
                 }
                 walk.created += 1;
                 parent_state
@@ -1495,7 +1497,7 @@ fn preflight(
                     None => {
                         #[cfg(unix)]
                         if pinned {
-                            require_private_stage_volume(directory, parent)?;
+                            require_protected_stage_parent(directory, parent)?;
                         }
                         walk.created += 1;
                         PlannedFolder::New(parent)
@@ -1516,14 +1518,14 @@ fn preflight(
                             }
                             Decision::Replace => {
                                 #[cfg(unix)]
-                                require_private_stage_volume(directory, parent)?;
+                                require_protected_stage_parent(directory, parent)?;
                                 walk.items.push(item(found, OutputAction::Replace));
                                 PlannedFolder::Skipped
                             }
                             Decision::KeepBoth => {
                                 #[cfg(unix)]
                                 if pinned {
-                                    require_private_stage_volume(directory, parent)?;
+                                    require_protected_stage_parent(directory, parent)?;
                                 }
                                 let candidate = keep_both_candidate(
                                     directory,
@@ -2281,8 +2283,7 @@ impl<'a> Placer<'a> {
             return match decide(choice, true, &existing, ModifiedTime::default()) {
                 Decision::Merge => {
                     // Opening without following proves it is still a folder.
-                    directory
-                        .open_dir_nofollow(name)
+                    open_search_directory(directory, name)
                         .map_err(|_| ArchiveError::DestinationChanged)?;
                     report.directories_merged += 1;
                     Ok(Some(join(parent_actual, name)))
@@ -2334,7 +2335,7 @@ impl<'a> Placer<'a> {
         created: CreatedDirectory,
     ) -> Result<(), ArchiveError> {
         match created {
-            CreatedDirectory::Direct => marker.directory(&parent.open_dir_nofollow(name)?)?,
+            CreatedDirectory::Direct => marker.directory(&open_search_directory(parent, name)?)?,
             #[cfg(any(target_os = "macos", target_os = "linux", windows))]
             CreatedDirectory::Pinned(directory) => {
                 marker.directory(&directory)?;
@@ -2584,6 +2585,43 @@ struct PrivateStage {
 impl PrivateStage {
     fn new(parent: &Dir, parent_path: &str, prefix: &str) -> io::Result<Self> {
         require_private_stage_volume(parent, parent_path)?;
+        if private_cleanup_parent(parent)? {
+            return Self::create(parent, parent_path, prefix);
+        }
+        #[cfg(any(target_os = "macos", target_os = "linux"))]
+        {
+            use rustix::fs::{RenameFlags, renameat_with};
+
+            let (temporary, temporary_path) = protected_temporary_parent(parent, parent_path)?;
+            let mut stage = Self::create(&temporary, &temporary_path.to_string_lossy(), prefix)?;
+            if let Err(error) = stage.inherit_relocated_stage(&temporary, parent) {
+                return Err(stage.setup_error(&temporary, error));
+            }
+            if let Err(error) = renameat_with(
+                &temporary,
+                &stage.leaf,
+                parent,
+                &stage.leaf,
+                RenameFlags::NOREPLACE,
+            ) {
+                let error = io::Error::other(format!(
+                    "could not publish the protected extraction stage: {error}"
+                ));
+                return Err(stage.setup_error(&temporary, error));
+            }
+            stage.path = join(parent_path, &stage.leaf);
+            if let Err(error) = stage.verify(parent) {
+                return Err(stage.setup_error(parent, error));
+            }
+            Ok(stage)
+        }
+        #[cfg(not(any(target_os = "macos", target_os = "linux")))]
+        Err(stage_parent_error(parent_path))
+    }
+
+    // The caller has proved that another unprivileged user cannot replace a
+    // directory owned by this process between the exclusive mkdir and open.
+    fn create(parent: &Dir, parent_path: &str, prefix: &str) -> io::Result<Self> {
         let leaf = random_stage_name(prefix, "")?;
         let path = join(parent_path, &leaf);
         parent
@@ -2595,7 +2633,7 @@ impl PrivateStage {
                     "could not create a private extraction stage: {error}"
                 ))
             })?;
-        let directory = open_private_stage(parent, &leaf).map_err(|error| {
+        let directory = open_search_directory(parent, &leaf).map_err(|error| {
             io::Error::other(format!("Could not open extraction staging {path:?}: {error}. The temporary directory may remain."))
         })?;
         let stage = Self {
@@ -2609,15 +2647,64 @@ impl PrivateStage {
         Ok(stage)
     }
 
-    fn prepare(&self, parent: &Dir) -> io::Result<()> {
+    #[cfg(any(target_os = "macos", target_os = "linux"))]
+    fn inherit_relocated_stage(&self, temporary: &Dir, parent: &Dir) -> io::Result<()> {
         use cap_std::fs::MetadataExt;
+        use rustix::fs::{Gid, Mode, fchmod, fchown, fstat};
+
+        let current_mode = Mode::from_raw_mode(fstat(&self.directory)?.st_mode);
+        if !current_mode.contains(Mode::RUSR) {
+            set_stage_mode(
+                temporary,
+                &self.leaf,
+                &self.directory,
+                (current_mode & Mode::SGID) | Mode::RWXU,
+            )?;
+        }
+        let held = self.directory.open(".")?;
+        let destination = parent.dir_metadata()?;
+        let setgid = destination.mode() & 0o2000 != 0;
+        #[cfg(target_os = "macos")]
+        let group = destination.gid();
+        #[cfg(target_os = "linux")]
+        let group = linux_relocated_stage_group(parent, &destination)?;
+        if fstat(&held)?.st_gid != group {
+            fchown(&held, None, Some(Gid::from_raw(group))).map_err(|error| {
+                io::Error::other(format!(
+                    "the protected extraction stage could not inherit destination group: {error}"
+                ))
+            })?;
+        }
+        let mut current_mode = Mode::from_raw_mode(fstat(&held)?.st_mode);
+        if current_mode.contains(Mode::SGID) != setgid {
+            current_mode.set(Mode::SGID, setgid);
+            fchmod(&held, current_mode)?;
+            if Mode::from_raw_mode(fstat(&held)?.st_mode).contains(Mode::SGID) != setgid {
+                return Err(io::Error::other(
+                    "the protected stage could not retain the inherited group policy",
+                ));
+            }
+        }
+        #[cfg(target_os = "linux")]
+        inherit_linux_default_acl(parent, &held)?;
+        Ok(())
+    }
+
+    fn prepare(&self, parent: &Dir) -> io::Result<()> {
+        use rustix::fs::{Mode, fstat};
         #[cfg(target_os = "macos")]
         arcforge_platform_fs::clear_staging_acl(&self.directory)?;
         // The private wrapper is internal. Give its owner search and write
         // access even when the caller's umask masks those bits. The actual
         // output still uses the ordinary creation mode and umask.
-        if self.directory.dir_metadata()?.mode() & 0o300 != 0o300 {
-            set_stage_mode(parent, &self.leaf, &self.directory)?;
+        let mode = Mode::from_raw_mode(fstat(&self.directory)?.st_mode);
+        if !mode.contains(Mode::WUSR | Mode::XUSR) {
+            set_stage_mode(
+                parent,
+                &self.leaf,
+                &self.directory,
+                (mode & Mode::SGID) | Mode::RWXU,
+            )?;
         }
         self.verify(parent)
     }
@@ -2683,12 +2770,186 @@ fn private_cleanup_parent(parent: &Dir) -> io::Result<bool> {
     use cap_std::fs::MetadataExt;
 
     let meta = parent.dir_metadata()?;
-    let private = meta.uid() == rustix::process::geteuid().as_raw()
-        && meta.mode() & 0o022 == 0
-        && private_stage_volume(parent)?;
+    let uid = rustix::process::geteuid().as_raw();
+    let owned = meta.uid() == uid && meta.mode() & 0o022 == 0;
+    // A sticky directory owned by the current account or root protects our
+    // entries from other unprivileged accounts, even if they can add entries.
+    let sticky = (meta.uid() == 0 || meta.uid() == uid) && meta.mode() & 0o1000 != 0;
+    let private = (owned || sticky) && private_stage_volume(parent)?;
     #[cfg(target_os = "macos")]
     let private = private && !arcforge_platform_fs::directory_has_mutating_grants(parent)?;
     Ok(private)
+}
+
+#[cfg(unix)]
+fn stage_parent_error(path: &str) -> io::Error {
+    let location = if path.is_empty() { "." } else { path };
+    io::Error::new(
+        io::ErrorKind::Unsupported,
+        ArchiveError::Unsupported(format!(
+            "no protected temporary directory on the same filesystem as {location:?}"
+        )),
+    )
+}
+
+#[cfg(unix)]
+fn require_protected_stage_parent(parent: &Dir, path: &str) -> io::Result<()> {
+    require_private_stage_volume(parent, path)?;
+    if private_cleanup_parent(parent)? {
+        return Ok(());
+    }
+    #[cfg(any(target_os = "macos", target_os = "linux"))]
+    {
+        let _ = protected_temporary_parent(parent, path)?;
+        Ok(())
+    }
+    #[cfg(not(any(target_os = "macos", target_os = "linux")))]
+    Err(stage_parent_error(path))
+}
+
+#[cfg(unix)]
+fn require_planned_stage_parent(ancestor: &Dir, path: &str) -> io::Result<()> {
+    require_private_stage_volume(ancestor, path)?;
+    // New private directories can still inherit a Darwin write or delete
+    // grant. Check the fallback against their nearest existing ancestor.
+    #[cfg(target_os = "macos")]
+    if arcforge_platform_fs::directory_inherits_mutating_grants(ancestor)? {
+        let _ = protected_temporary_parent(ancestor, path)?;
+    }
+    Ok(())
+}
+
+#[cfg(any(target_os = "macos", target_os = "linux"))]
+fn protected_temporary_parent(parent: &Dir, path: &str) -> io::Result<(Dir, PathBuf)> {
+    use cap_std::fs::MetadataExt;
+
+    let location = std::env::temp_dir();
+    let temporary = Dir::open_ambient_dir(&location, ambient_authority())
+        .map_err(|_| stage_parent_error(path))?;
+    let same_volume = parent.dir_metadata()?.dev() == temporary.dir_metadata()?.dev();
+    #[cfg(target_os = "linux")]
+    let same_volume = same_volume && linux_mount_id(parent)? == linux_mount_id(&temporary)?;
+    if !same_volume || !private_cleanup_parent(&temporary)? {
+        return Err(stage_parent_error(path));
+    }
+    Ok((temporary, location))
+}
+
+#[cfg(target_os = "linux")]
+fn linux_mount_id(directory: &Dir) -> io::Result<u64> {
+    use std::io::Read as _;
+
+    use rustix::fs::{AtFlags, StatxFlags, statx};
+    let fields = StatxFlags::MNT_ID;
+    if let Ok(stat) = statx(directory, "", AtFlags::EMPTY_PATH, fields)
+        && stat.stx_mask & fields.bits() != 0
+    {
+        return Ok(stat.stx_mnt_id);
+    }
+
+    // fdinfo supplies the mount ID even on kernels predating STATX_MNT_ID.
+    let mut info = String::new();
+    let fd = rustix_linux_procfs::proc_self_fdinfo_fd(directory)?;
+    std::fs::File::from(fd)
+        .take(4096)
+        .read_to_string(&mut info)?;
+    info.lines()
+        .find_map(|line| line.strip_prefix("mnt_id:")?.trim().parse().ok())
+        .ok_or_else(|| io::Error::other("could not identify the extraction staging mount"))
+}
+
+#[cfg(target_os = "linux")]
+fn linux_relocated_stage_group(
+    parent: &Dir,
+    destination: &cap_std::fs::Metadata,
+) -> io::Result<u32> {
+    use cap_std::fs::MetadataExt;
+    use std::io::Read as _;
+
+    use rustix::fs::{Mode, OFlags, fstat, fstatfs, openat};
+
+    let group = destination.gid();
+    let effective_group = rustix::process::getegid().as_raw();
+    if destination.mode() & 0o2000 != 0 || group == effective_group {
+        return Ok(group);
+    }
+
+    if fstatfs(parent)?.f_type as u32 == OVERLAYFS_SUPER_MAGIC {
+        // OverlayFS does not expose the upper filesystem's group option.
+        // An unlinked inode gets the group of an ordinary new output.
+        let flags = OFlags::TMPFILE | OFlags::EXCL | OFlags::WRONLY | OFlags::CLOEXEC;
+        let sample = openat(parent, ".", flags, Mode::RUSR | Mode::WUSR).map_err(|error| {
+            io::Error::other(format!(
+                "could not verify the overlay destination's group policy: {error}"
+            ))
+        })?;
+        return Ok(fstat(sample)?.st_gid);
+    }
+
+    // The local filesystem may use the parent group even without SGID.
+    // Match the exact mount and inspect only its kernel-reported options.
+    const LIMIT: u64 = 4 * 1024 * 1024;
+    let id = linux_mount_id(parent)?.to_string();
+    let mut mounts = Vec::new();
+    std::fs::File::open("/proc/self/mountinfo")?
+        .take(LIMIT + 1)
+        .read_to_end(&mut mounts)?;
+    if mounts.len() as u64 > LIMIT {
+        return Err(io::Error::other(
+            "the mount table exceeds the metadata limit",
+        ));
+    }
+    let inherits = linux_mount_inherits_group(&mounts, id.as_bytes())
+        .ok_or_else(|| io::Error::other("could not verify the destination mount's group policy"))?;
+    Ok(if inherits { group } else { effective_group })
+}
+
+#[cfg(target_os = "linux")]
+fn linux_mount_inherits_group(mounts: &[u8], id: &[u8]) -> Option<bool> {
+    let mut mount = mounts
+        .split(|&byte| byte == b'\n')
+        .map(|line| line.split(|&byte| byte == b' '))
+        .find_map(|mut fields| (fields.next()? == id).then_some(fields))?;
+    mount.find(|&field| field == b"-")?;
+    let options = mount.nth(2)?;
+    Some(
+        options
+            .split(|&byte| byte == b',')
+            .any(|option| matches!(option, b"grpid" | b"bsdgroups")),
+    )
+}
+
+#[cfg(target_os = "linux")]
+fn inherit_linux_default_acl(parent: &Dir, stage: &File) -> io::Result<()> {
+    use rustix::fs::{XattrFlags, fgetxattr, fgetxattr_query, fremovexattr, fsetxattr};
+    use rustix::io::Errno;
+
+    const DEFAULT_ACL: &str = "system.posix_acl_default";
+    fn no_acl(error: Errno) -> bool {
+        error == Errno::NODATA || error == Errno::NOTSUP
+    }
+    let parent = parent.open(".")?;
+    match fgetxattr_query(&parent, DEFAULT_ACL) {
+        Ok(length) if length <= 64 * 1024 => {
+            let mut acl = vec![0_u8; length];
+            let read = fgetxattr(&parent, DEFAULT_ACL, &mut acl[..])?;
+            fsetxattr(stage, DEFAULT_ACL, &acl[..read], XattrFlags::empty())?;
+        }
+        Ok(_) => {
+            return Err(io::Error::other(
+                "the destination ACL exceeds the metadata limit",
+            ));
+        }
+        Err(error) if no_acl(error) => {
+            if let Err(error) = fremovexattr(stage, DEFAULT_ACL)
+                && !no_acl(error)
+            {
+                return Err(error.into());
+            }
+        }
+        Err(error) => return Err(error.into()),
+    }
+    Ok(())
 }
 
 #[cfg(unix)]
@@ -2744,6 +3005,9 @@ fn macos_stage_permissions(flags: u32, filesystem: &[std::ffi::c_char]) -> bool 
 }
 
 #[cfg(target_os = "linux")]
+const OVERLAYFS_SUPER_MAGIC: u32 = 0x794c_7630;
+
+#[cfg(target_os = "linux")]
 fn linux_stage_permissions(filesystem: u32) -> bool {
     // Linux UAPI linux/magic.h. These drivers enforce local permissions
     // and represent the effective POSIX ACL mask with the group mode bits.
@@ -2753,7 +3017,6 @@ fn linux_stage_permissions(filesystem: u32) -> bool {
     const F2FS_SUPER_MAGIC: u32 = 0xf2f5_2010;
     const TMPFS_MAGIC: u32 = 0x0102_1994;
     const RAMFS_MAGIC: u32 = 0x8584_58f6;
-    const OVERLAYFS_SUPER_MAGIC: u32 = 0x794c_7630;
     matches!(
         filesystem,
         EXT_SUPER_MAGIC
@@ -2766,8 +3029,8 @@ fn linux_stage_permissions(filesystem: u32) -> bool {
     )
 }
 
-#[cfg(unix)]
-fn open_private_stage(parent: &Dir, leaf: &str) -> io::Result<Dir> {
+/// Open a directory for identity checks and named child lookups.
+fn open_search_directory(parent: &Dir, leaf: &str) -> io::Result<Dir> {
     let opened = parent.open_dir_nofollow(leaf);
     #[cfg(target_os = "macos")]
     if opened
@@ -2776,8 +3039,7 @@ fn open_private_stage(parent: &Dir, leaf: &str) -> io::Result<Dir> {
     {
         use rustix::fs::{Mode, OFlags, openat};
         // Darwin's sys/fcntl.h defines O_SEARCH as O_EXEC | O_DIRECTORY.
-        // An inherited umask can remove read permission while allowing an
-        // owner to create and rename files. Search needs no directory listing.
+        // A mode or ACL can deny listing while allowing named child access.
         const O_EXEC: OFlags = OFlags::from_bits_retain(0x4000_0000);
         let flags = O_EXEC | OFlags::DIRECTORY | OFlags::NOFOLLOW | OFlags::CLOEXEC;
         let fd = openat(parent, leaf, flags, Mode::empty())?;
@@ -2787,11 +3049,16 @@ fn open_private_stage(parent: &Dir, leaf: &str) -> io::Result<Dir> {
 }
 
 #[cfg(unix)]
-fn set_stage_mode(_parent: &Dir, _leaf: &str, directory: &Dir) -> io::Result<()> {
-    use rustix::fs::{Mode, fchmod};
+fn set_stage_mode(
+    _parent: &Dir,
+    _leaf: &str,
+    directory: &Dir,
+    mode: rustix::fs::Mode,
+) -> io::Result<()> {
+    use rustix::fs::fchmod;
     #[cfg(target_os = "linux")]
     {
-        use rustix::fs::{AtFlags, OFlags, chmodat, fstat, openat};
+        use rustix::fs::{AtFlags, Mode, OFlags, chmodat, fstat, openat};
         // cap-std pins directories with O_PATH on Linux. Use a readable
         // handle to the same inode where the filesystem permits it.
         let flags = OFlags::RDONLY | OFlags::DIRECTORY | OFlags::NOFOLLOW | OFlags::CLOEXEC;
@@ -2804,7 +3071,7 @@ fn set_stage_mode(_parent: &Dir, _leaf: &str, directory: &Dir) -> io::Result<()>
                         "another directory now has the staging name",
                     ));
                 }
-                Ok(fchmod(&readable, Mode::RWXU)?)
+                Ok(fchmod(&readable, mode)?)
             }
             Err(rustix::io::Errno::ACCESS) => {
                 use std::os::fd::{AsFd, AsRawFd};
@@ -2812,18 +3079,13 @@ fn set_stage_mode(_parent: &Dir, _leaf: &str, directory: &Dir) -> io::Result<()>
                 // descriptor. This works without fchmodat2 on older kernels.
                 let proc_fd = rustix_linux_procfs::proc_self_fd()?;
                 let entry = directory.as_fd().as_raw_fd().to_string();
-                Ok(chmodat(
-                    proc_fd,
-                    entry.as_str(),
-                    Mode::RWXU,
-                    AtFlags::empty(),
-                )?)
+                Ok(chmodat(proc_fd, entry.as_str(), mode, AtFlags::empty())?)
             }
             Err(error) => Err(error.into()),
         }
     }
     #[cfg(not(target_os = "linux"))]
-    Ok(fchmod(directory, Mode::RWXU)?)
+    Ok(fchmod(directory, mode)?)
 }
 
 struct ReplacementStage {
