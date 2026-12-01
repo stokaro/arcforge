@@ -1,4 +1,5 @@
 use super::*;
+use sha2::{Digest as _, Sha256};
 use std::os::unix::fs::PermissionsExt;
 
 const STOCK_MENU: &[u8] = b"A  Existing archive action\n    true\n";
@@ -23,6 +24,9 @@ impl Profile {
         fs::write(
             &mc,
             r#"#!/bin/sh
+if [ -n "$TEST_MC_TERM" ] && [ "$TERM" != "$TEST_MC_TERM" ]; then
+    exit 7
+fi
 case "$1" in
     --version)
         printf 'GNU Midnight Commander %s\n' "${TEST_MC_VERSION:-4.8.33}"
@@ -78,6 +82,49 @@ esac
             .current_dir(&self.fixture.0);
         command
     }
+
+    fn qualification(&self, cli: &Path) -> PathBuf {
+        let report = self.fixture.0.join("qualification 'report'.json");
+        let digest = |bytes| format!("{:x}", Sha256::digest(bytes));
+        fs::write(
+            &report,
+            serde_json::to_vec(&serde_json::json!({
+                "schema": "arcforge.mc-host-qualification.v1",
+                "qualified": true,
+                "system": if cfg!(target_os = "macos") { "Darwin" } else { "Linux" },
+                "architecture": if cfg!(all(target_os = "macos", target_arch = "aarch64")) {
+                    "arm64"
+                } else {
+                    std::env::consts::ARCH
+                },
+                "mc_version": ["GNU Midnight Commander 4.8.33"],
+                "sha256": {
+                    "host": digest(fs::read(&self.mc).unwrap()),
+                    "cli": digest(fs::read(cli).unwrap()),
+                    "callback": digest(include_bytes!(
+                        "../../../../integrations/midnight-commander/uarcforge"
+                    ).to_vec()),
+                },
+                "invalid_cases": {},
+                "unsafe_cases": [],
+                "adapter_error": null,
+                "adapter_checks": ["installer boundary fixture"],
+            }))
+            .unwrap(),
+        )
+        .unwrap();
+        report
+    }
+
+    fn view_command(&self, action: &str, report: &Path) -> Command {
+        let mut command = self.command(action);
+        command
+            .arg("--host")
+            .arg(&self.mc)
+            .arg("--qualification")
+            .arg(report);
+        command
+    }
 }
 
 fn text(output: Output) -> String {
@@ -87,6 +134,228 @@ fn text(output: Output) -> String {
         String::from_utf8_lossy(&output.stderr)
     );
     String::from_utf8(output.stdout).unwrap()
+}
+
+#[test]
+fn mc_installer_view_plan_seeds_all_associations_and_restores_the_original_fallback() {
+    let profile = Profile::new();
+    let report = profile.qualification(Path::new(env!("CARGO_BIN_EXE_arcforge-cli")));
+    let destination = profile.config().join("mc.ext.ini");
+    let plan = text(
+        profile
+            .view_command("plan-view", &report)
+            .env_remove("TERM")
+            .env("TEST_MC_TERM", "xterm-256color")
+            .output()
+            .unwrap(),
+    );
+    assert!(plan.contains("system profile/mc.ext.ini"));
+    assert!(plan.contains("target config/mc/mc.ext.ini"));
+    assert!(plan.contains("qualified"));
+    assert!(!profile.config().exists());
+
+    text(
+        profile
+            .view_command("install-view", &report)
+            .output()
+            .unwrap(),
+    );
+    let saved = fs::read(&destination).unwrap();
+    assert!(saved.starts_with(STOCK_ASSOCIATIONS));
+    let visible = String::from_utf8_lossy(&saved);
+    assert!(visible.contains("[ArcForge prepared view]"));
+    assert!(visible.contains("mc open-view %p"));
+    assert!(!profile.config().join("menu").exists());
+    use std::os::unix::fs::MetadataExt as _;
+    let installed = fs::metadata(&destination).unwrap();
+    text(
+        profile
+            .view_command("install-view", &report)
+            .output()
+            .unwrap(),
+    );
+    assert_eq!(fs::metadata(&destination).unwrap().ino(), installed.ino());
+    assert_eq!(fs::read(&destination).unwrap(), saved);
+
+    text(profile.command("uninstall-view").output().unwrap());
+    assert!(!destination.exists());
+    assert_eq!(
+        fs::read(profile.system.join("mc.ext.ini")).unwrap(),
+        STOCK_ASSOCIATIONS
+    );
+}
+
+#[test]
+fn mc_installer_view_refuses_unqualified_hosts_before_writing_the_profile() {
+    let profile = Profile::new();
+    let report = profile.qualification(Path::new(env!("CARGO_BIN_EXE_arcforge-cli")));
+    let changed = profile.fixture.0.join("changed host");
+    fs::write(&changed, b"#!/bin/sh\nexit 99\n").unwrap();
+    fs::set_permissions(&changed, fs::Permissions::from_mode(0o700)).unwrap();
+    let output = profile
+        .command("install-view")
+        .arg("--host")
+        .arg(changed)
+        .arg("--qualification")
+        .arg(report)
+        .output()
+        .unwrap();
+    assert_eq!(output.status.code(), Some(1));
+    assert!(
+        String::from_utf8_lossy(&output.stderr).contains("does not match the qualification report")
+    );
+    assert!(!profile.config().exists());
+}
+
+#[test]
+fn mc_installer_view_upgrades_only_the_owned_block_and_preserves_later_edits() {
+    let profile = Profile::new();
+    let report = profile.qualification(Path::new(env!("CARGO_BIN_EXE_arcforge-cli")));
+    let destination = profile.config().join("mc.ext.ini");
+    fs::create_dir_all(profile.config()).unwrap();
+    let original = b"# User overrides\r\n[mc.ext.ini]\r\nVersion=4.0\r\n[plain]\r\nShell=.txt\r\nView=%view{ascii} cat %f";
+    fs::write(&destination, original).unwrap();
+    text(
+        profile
+            .view_command("install-view", &report)
+            .output()
+            .unwrap(),
+    );
+    let previous = fs::read(&destination).unwrap();
+    assert!(previous.starts_with(original));
+    let next_report = report.with_file_name("new %r \\ report.json");
+    fs::rename(&report, &next_report).unwrap();
+    let plan = text(
+        profile
+            .view_command("plan-view", &next_report)
+            .output()
+            .unwrap(),
+    );
+    assert!(plan.contains(".mc.ext.ini.arcforge-backup-"));
+    assert_eq!(fs::read(&destination).unwrap(), previous);
+    text(
+        profile
+            .view_command("install-view", &next_report)
+            .output()
+            .unwrap(),
+    );
+    let upgraded = fs::read(&destination).unwrap();
+    assert_ne!(upgraded, previous);
+    assert!(upgraded.starts_with(original));
+    assert!(String::from_utf8_lossy(&upgraded).contains("new %%r \\\\ report.json"));
+
+    let extra = b"\n[user archive]\nShell=.tar\nOpen=%cd %p/utar://\n";
+    let mut edited = upgraded;
+    edited.extend_from_slice(extra);
+    fs::write(&destination, &edited).unwrap();
+    text(profile.command("uninstall-view").output().unwrap());
+    assert_eq!(
+        fs::read(&destination).unwrap(),
+        [original.as_slice(), b"\n", extra].concat()
+    );
+    let backups = fs::read_dir(profile.config())
+        .unwrap()
+        .flatten()
+        .filter(|entry| {
+            entry
+                .file_name()
+                .to_string_lossy()
+                .starts_with(".mc.ext.ini.arcforge-backup-")
+        })
+        .collect::<Vec<_>>();
+    assert!(
+        backups
+            .iter()
+            .any(|entry| fs::read(entry.path()).unwrap() == previous)
+    );
+    assert!(
+        backups
+            .iter()
+            .all(|entry| entry.metadata().unwrap().permissions().mode() & 0o777 == 0o600)
+    );
+}
+
+#[test]
+fn mc_installer_view_refuses_user_rules_and_modified_blocks() {
+    let profile = Profile::new();
+    let report = profile.qualification(Path::new(env!("CARGO_BIN_EXE_arcforge-cli")));
+    fs::create_dir_all(profile.config()).unwrap();
+    let target = profile.config().join("mc.ext.ini");
+    let conflict = [STOCK_ASSOCIATIONS, b"[custom]\nShell=.afview\nOpen=true\n"].concat();
+    fs::write(&target, &conflict).unwrap();
+    let install = profile
+        .view_command("install-view", &report)
+        .output()
+        .unwrap();
+    assert!(!install.status.success());
+    assert!(String::from_utf8_lossy(&install.stderr).contains("existing rule handles .afview"));
+    assert_eq!(fs::read(&target).unwrap(), conflict);
+
+    fs::write(&target, STOCK_ASSOCIATIONS).unwrap();
+    text(
+        profile
+            .view_command("install-view", &report)
+            .output()
+            .unwrap(),
+    );
+    let edited = fs::read_to_string(&target)
+        .unwrap()
+        .replace("mc open-view", "mc other-view");
+    fs::write(&target, edited.as_bytes()).unwrap();
+    let remove = profile.command("uninstall-view").output().unwrap();
+    assert!(!remove.status.success());
+    assert!(String::from_utf8_lossy(&remove.stderr).contains("association was modified"));
+    assert_eq!(fs::read_to_string(&target).unwrap(), edited);
+}
+
+#[test]
+fn mc_installer_view_rejects_malformed_locale_keys_without_writing() {
+    let profile = Profile::new();
+    let report = profile.qualification(Path::new(env!("CARGO_BIN_EXE_arcforge-cli")));
+    fs::create_dir_all(profile.config()).unwrap();
+    let target = profile.config().join("mc.ext.ini");
+    for locale in ["en us", "?", "\u{1f33b}"] {
+        let original = [
+            format!("[custom]\nOpen[{locale}]=true\n").as_bytes(),
+            STOCK_ASSOCIATIONS,
+        ]
+        .concat();
+        fs::write(&target, &original).unwrap();
+        let plan = profile.view_command("plan-view", &report).output().unwrap();
+        assert!(!plan.status.success());
+        assert!(String::from_utf8_lossy(&plan.stderr).contains("complete UTF-8 configuration"));
+        assert_eq!(fs::read(&target).unwrap(), original);
+    }
+    let localized =
+        "[custom]\nRegex=[.]af[v]iew$\nOpen[cs_CZ.UTF-8]=true\nOpen[文]=true\n".as_bytes();
+    let existing = [localized, STOCK_ASSOCIATIONS].concat();
+    fs::write(&target, &existing).unwrap();
+    text(
+        profile
+            .view_command("install-view", &report)
+            .output()
+            .unwrap(),
+    );
+    assert!(fs::read(&target).unwrap().starts_with(&existing));
+}
+
+#[test]
+fn mc_installer_view_rejects_an_oversized_result_before_backup() {
+    let profile = Profile::new();
+    let report = profile.qualification(Path::new(env!("CARGO_BIN_EXE_arcforge-cli")));
+    fs::create_dir_all(profile.config()).unwrap();
+    let target = profile.config().join("mc.ext.ini");
+    let mut original = STOCK_ASSOCIATIONS.to_vec();
+    original.push(b'#');
+    original.resize(1024 * 1024, b'x');
+    fs::write(&target, &original).unwrap();
+    for action in ["plan-view", "install-view"] {
+        let output = profile.view_command(action, &report).output().unwrap();
+        assert!(!output.status.success());
+        assert!(String::from_utf8_lossy(&output.stderr).contains("configuration exceeds 1 MiB"));
+        assert_eq!(fs::read(&target).unwrap(), original);
+        assert_eq!(fs::read_dir(profile.config()).unwrap().count(), 1);
+    }
 }
 
 #[test]

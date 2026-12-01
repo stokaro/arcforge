@@ -49,6 +49,35 @@ struct ExecutableDigests {
     callback: String,
 }
 
+pub(in crate::midnight_commander) struct QualifiedLaunch {
+    pub cli: PathBuf,
+    pub host: PathBuf,
+    pub report: PathBuf,
+    digests: ExecutableDigests,
+}
+
+impl QualifiedLaunch {
+    pub fn validate(mc: &Path, report: &Path) -> io::Result<Self> {
+        let report = fs::canonicalize(report)?;
+        let build = read_report(&report)?;
+        let host = fs::canonicalize(mc)?;
+        let cli = fs::canonicalize(std::env::current_exe()?)?;
+        check_executable(&host, "Midnight Commander", &build.sha256.host)?;
+        check_executable(&cli, "ArcForge CLI", &build.sha256.cli)?;
+        if format!("{:x}", Sha256::digest(CALLBACK)) != build.sha256.callback {
+            return Err(io::Error::other(
+                "the bundled extfs callback has changed; qualify this build again",
+            ));
+        }
+        Ok(Self {
+            cli,
+            host,
+            report,
+            digests: build.sha256,
+        })
+    }
+}
+
 pub(crate) fn open_view(args: &[OsString]) -> Output {
     let [descriptor, mc_flag, mc, report_flag, report] = args else {
         return usage_error("expected mc open-view DESCRIPTOR --mc PATH --qualification REPORT");
@@ -71,16 +100,7 @@ pub(crate) fn open_view(args: &[OsString]) -> Output {
 }
 
 fn launch(descriptor: &Path, mc: &Path, report: &Path) -> io::Result<u8> {
-    let build = read_report(report)?;
-    let mc = fs::canonicalize(mc)?;
-    let cli = fs::canonicalize(std::env::current_exe()?)?;
-    check_executable(&mc, "Midnight Commander", &build.sha256.host)?;
-    check_executable(&cli, "ArcForge CLI", &build.sha256.cli)?;
-    if format!("{:x}", Sha256::digest(CALLBACK)) != build.sha256.callback {
-        return Err(io::Error::other(
-            "the bundled extfs callback has changed; qualify this build again",
-        ));
-    }
+    let build = QualifiedLaunch::validate(mc, report)?;
     if !(io::stdin().is_terminal() && io::stdout().is_terminal() && io::stderr().is_terminal()) {
         return Err(io::Error::other(
             "opening a Midnight Commander view requires a foreground terminal",
@@ -107,12 +127,17 @@ fn launch(descriptor: &Path, mc: &Path, report: &Path) -> io::Result<u8> {
     // Verify the exact private copies that will run in this session. A
     // package upgrade can replace either original while the session lives.
     let session_mc = root.join("bin/mc");
-    stage_executable(&mc, &session_mc, "Midnight Commander", &build.sha256.host)?;
     stage_executable(
-        &cli,
+        &build.host,
+        &session_mc,
+        "Midnight Commander",
+        &build.digests.host,
+    )?;
+    stage_executable(
+        &build.cli,
         &root.join("bin/arcforge-cli"),
         "ArcForge CLI",
-        &build.sha256.cli,
+        &build.digests.cli,
     )?;
     let path = std::env::join_paths([
         root.join("bin"),

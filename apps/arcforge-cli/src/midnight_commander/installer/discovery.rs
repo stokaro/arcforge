@@ -84,7 +84,10 @@ impl Profile {
         }
         let command = || {
             let mut command = Command::new(mc);
-            command.env("LC_ALL", "C").env_remove("MC_PROFILE_ROOT");
+            command
+                .env("LC_ALL", "C")
+                .env("TERM", "xterm-256color")
+                .env_remove("MC_PROFILE_ROOT");
             for (variable, _) in XDG {
                 command.env_remove(variable);
             }

@@ -11,10 +11,9 @@ use cap_std::fs::{
 use rustix::fs::{FlockOperation, OFlags, RenameFlags, flock, renameat_with};
 
 use super::super::report::verify_directory;
-use super::menu::Edit;
+use super::ownership::{Edit, hash};
 
 const MAX_FILE_BYTES: u64 = 1024 * 1024;
-const USER_MENU: &str = "menu";
 
 #[derive(PartialEq, Eq)]
 pub(super) struct Snapshot {
@@ -32,6 +31,34 @@ impl Snapshot {
         }
         Ok(())
     }
+}
+
+pub(super) fn backup_name(
+    config: &Path,
+    file: &str,
+    existing: Option<&Snapshot>,
+    edit: &Edit,
+) -> io::Result<Option<String>> {
+    if let Edit::Write(bytes) = edit {
+        verify_size(bytes)?;
+    }
+    let Some(existing) = existing.filter(|_| !matches!(edit, Edit::None)) else {
+        return Ok(None);
+    };
+    let name = format!(".{file}.arcforge-backup-{}", hash(&existing.bytes));
+    if let Some(backup) = read_user(config, &name)? {
+        backup.check_backup(existing)?;
+    }
+    Ok(Some(name))
+}
+
+fn verify_size(bytes: &[u8]) -> io::Result<()> {
+    if bytes.len() as u64 > MAX_FILE_BYTES {
+        return Err(io::Error::other(
+            "resulting Midnight Commander configuration exceeds 1 MiB",
+        ));
+    }
+    Ok(())
 }
 
 pub(super) fn read_source(path: &Path) -> io::Result<Option<Vec<u8>>> {
@@ -80,7 +107,7 @@ fn reject_acl(file: &impl std::os::fd::AsFd) -> io::Result<()> {
     };
     if has_acl {
         return Err(io::Error::other(
-            "the profile uses an extended ACL; review the permissions and use the manual F2 menu setup",
+            "the profile uses an extended ACL; review the permissions before editing its configuration",
         ));
     }
     Ok(())
@@ -127,6 +154,7 @@ fn bounded(file: impl Read) -> io::Result<Vec<u8>> {
 
 pub(super) fn apply(
     path: &Path,
+    name: &str,
     expected: Option<&Snapshot>,
     edit: &Edit,
     backup: Option<&str>,
@@ -145,7 +173,7 @@ pub(super) fn apply(
     let held = config.open(".")?;
     flock(&held, FlockOperation::NonBlockingLockExclusive)
         .map_err(|error| io::Error::other(format!("could not lock the user profile: {error}")))?;
-    confirm(path, &config, expected)?;
+    confirm(path, &config, name, expected)?;
     if let (Some(expected), Some(backup)) = (expected, backup) {
         match read_named(&config, backup)? {
             Some(existing) => existing.check_backup(expected)?,
@@ -161,28 +189,28 @@ pub(super) fn apply(
         Edit::Write(bytes) => {
             let mode = expected.map_or(0o600, |file| file.mode);
             let staged = Stage::write(&config, bytes, mode)?;
-            confirm(path, &config, expected)?;
-            staged.publish(USER_MENU, expected.is_some())?;
+            confirm(path, &config, name, expected)?;
+            staged.publish(name, expected.is_some())?;
         }
         Edit::Remove => {
-            confirm(path, &config, expected)?;
-            config.remove_file(USER_MENU)?;
+            confirm(path, &config, name, expected)?;
+            config.remove_file(name)?;
         }
     }
     held.sync_all()
 }
 
-fn confirm(path: &Path, config: &Dir, expected: Option<&Snapshot>) -> io::Result<()> {
+fn confirm(path: &Path, config: &Dir, name: &str, expected: Option<&Snapshot>) -> io::Result<()> {
     verify_config(config)?;
     let named = fs::metadata(path)?;
     let held = config.dir_metadata()?;
     if !named.is_dir()
         || named.dev() != held.dev()
         || named.ino() != held.ino()
-        || read_named(config, USER_MENU)?.as_ref() != expected
+        || read_named(config, name)?.as_ref() != expected
     {
         return Err(io::Error::other(
-            "the user menu or profile directory changed; run mc plan again",
+            "the user configuration or profile directory changed; review the plan again",
         ));
     }
     Ok(())
@@ -196,14 +224,10 @@ struct Stage<'a> {
 
 impl<'a> Stage<'a> {
     fn write(directory: &'a Dir, bytes: &[u8], mode: u32) -> io::Result<Self> {
-        if bytes.len() as u64 > MAX_FILE_BYTES {
-            return Err(io::Error::other(
-                "resulting Midnight Commander menu exceeds 1 MiB",
-            ));
-        }
+        verify_size(bytes)?;
         let mut random = [0; 16];
         getrandom::fill(&mut random).map_err(io::Error::other)?;
-        let name = format!(".arcforge-menu-{:032x}.tmp", u128::from_ne_bytes(random));
+        let name = format!(".arcforge-profile-{:032x}.tmp", u128::from_ne_bytes(random));
         let mut options = OpenOptions::new();
         options
             .write(true)

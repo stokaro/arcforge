@@ -1,7 +1,9 @@
-//! User-level management of the Midnight Commander F2 menu.
+//! User-level management of Midnight Commander profile integration.
 
+mod association;
 mod discovery;
 mod menu;
+mod ownership;
 mod storage;
 
 use std::ffi::OsString;
@@ -14,10 +16,12 @@ use arcforge_core::archive::escape_display;
 
 use super::super::{Output, usage_error};
 use discovery::Profile;
-use menu::Edit;
+use ownership::Edit;
 
 pub(super) const MENU_PROTOCOL: u8 = 1;
 const HELP: &str = "Usage: arcforge-cli mc plan|install|uninstall [options]
+       arcforge-cli mc plan-view|install-view --host PATH --qualification REPORT [options]
+       arcforge-cli mc plan-view --remove | uninstall-view [options]
        arcforge-cli mc prepare-view PRIVATE-DIRECTORY ZIP [filename options]
        arcforge-cli mc open-view DESCRIPTOR --mc PATH --qualification REPORT
 
@@ -25,15 +29,21 @@ const HELP: &str = "Usage: arcforge-cli mc plan|install|uninstall [options]
   plan --remove       Inspect removal without changing the user profile
   install             Install or update the F2 action
   uninstall           Remove the ArcForge-owned F2 action
+  plan-view           Inspect descriptor association changes
+  install-view        Install or update the qualified descriptor association
+  uninstall-view      Remove the ArcForge-owned descriptor association
   prepare-view        Prepare a read-only descriptor for a qualified extfs host
   open-view           Open a descriptor in a separate qualified MC session
 
   --mc PATH           Midnight Commander executable (default: mc on PATH)
+  --host PATH         Absolute path to a separately qualified MC executable
+  --qualification FILE  Absolute path to the local qualification report
   --config-dir DIR    Explicit absolute user config directory
   --data-dir DIR      Explicit absolute user data directory
 ";
 
 struct Options {
+    target: Target,
     apply: bool,
     install: bool,
     mc: OsString,
@@ -41,18 +51,29 @@ struct Options {
     data: Option<PathBuf>,
 }
 
+enum Target {
+    Menu,
+    View(Option<(PathBuf, PathBuf)>),
+}
+
 impl Options {
     fn parse(args: &[OsString]) -> Result<Self, String> {
         let Some((action, args)) = args.split_first() else {
-            return Err("choose mc plan, mc install, or mc uninstall".into());
+            return Err("choose Midnight Commander integration commands from mc --help".into());
         };
-        let (apply, mut install) = match action.to_str() {
-            Some("plan") => (false, true),
-            Some("install") => (true, true),
-            Some("uninstall") => (true, false),
-            _ => return Err("choose mc plan, mc install, or mc uninstall".into()),
+        let (apply, mut install, is_view) = match action.to_str() {
+            Some("plan") => (false, true, false),
+            Some("install") => (true, true, false),
+            Some("uninstall") => (true, false, false),
+            Some("plan-view") => (false, true, true),
+            Some("install-view") => (true, true, true),
+            Some("uninstall-view") => (true, false, true),
+            _ => {
+                return Err("choose Midnight Commander integration commands from mc --help".into());
+            }
         };
         let (mut mc, mut config, mut data) = (None, None, None);
+        let (mut host, mut qualification) = (None, None);
         let mut args = args.iter();
         while let Some(argument) = args.next() {
             if argument == "--remove" && !apply && install {
@@ -63,7 +84,7 @@ impl Options {
                 args.next()
                     .map(PathBuf::from)
                     .filter(|path| path.is_absolute())
-                    .ok_or("profile overrides require an absolute directory path")
+                    .ok_or("profile overrides and qualification inputs require absolute paths")
             };
             match argument.to_str() {
                 Some("--mc") if mc.is_none() => {
@@ -76,6 +97,10 @@ impl Options {
                 }
                 Some("--config-dir") if config.is_none() => config = Some(take_path(&mut args)?),
                 Some("--data-dir") if data.is_none() => data = Some(take_path(&mut args)?),
+                Some("--host") if is_view && host.is_none() => host = Some(take_path(&mut args)?),
+                Some("--qualification") if is_view && qualification.is_none() => {
+                    qualification = Some(take_path(&mut args)?);
+                }
                 _ => {
                     return Err(
                         "unknown or repeated Midnight Commander option; run mc --help".into(),
@@ -83,7 +108,20 @@ impl Options {
                 }
             }
         }
+        let target = match (is_view, install, host, qualification) {
+            (false, _, _, _) => Target::Menu,
+            (true, true, Some(host), Some(report)) => Target::View(Some((host, report))),
+            (true, false, None, None) => Target::View(None),
+            (true, true, _, _) => {
+                return Err("view installation requires --host and --qualification".into());
+            }
+            (true, false, _, _) => return Err(
+                "view removal uses the installed rule and does not take --host or --qualification"
+                    .into(),
+            ),
+        };
         Ok(Self {
+            target,
             apply,
             install,
             mc: mc.unwrap_or_else(|| OsString::from("mc")),
@@ -123,8 +161,18 @@ pub(crate) fn run(args: &[OsString]) -> Output {
 
 fn configure(options: Options) -> Result<String, String> {
     let profile = Profile::discover(&options.mc, options.config, options.data, options.install)?;
-    let target = profile.config.join("menu");
-    let existing = storage::read_user(&profile.config, "menu").map_err(|error| {
+    if let Target::View(qualification) = &options.target {
+        return association::configure(
+            &profile,
+            qualification
+                .as_ref()
+                .map(|(host, report)| (host.as_path(), report.as_path())),
+            options.apply,
+        );
+    }
+    let file = "menu";
+    let target = profile.config.join(file);
+    let existing = storage::read_user(&profile.config, file).map_err(|error| {
         format!(
             "could not inspect the user menu at {}: {error}",
             target.display()
@@ -169,20 +217,8 @@ fn configure(options: Options) -> Result<String, String> {
         fallback.as_ref().map_or(&[], |(_, bytes)| bytes),
         executable.as_deref(),
     )?;
-    let backup = match (&edit, &existing) {
-        (Edit::None, _) | (_, None) => None,
-        (_, Some(snapshot)) => {
-            let name = format!(".menu.arcforge-backup-{}", menu::hash(&snapshot.bytes));
-            if let Some(other) =
-                storage::read_user(&profile.config, &name).map_err(|error| error.to_string())?
-            {
-                other
-                    .check_backup(snapshot)
-                    .map_err(|error| error.to_string())?;
-            }
-            Some(name)
-        }
-    };
+    let backup = storage::backup_name(&profile.config, file, existing.as_ref(), &edit)
+        .map_err(|error| error.to_string())?;
 
     let mut text = format!(
         "Midnight Commander profile ({})\n",
@@ -230,8 +266,14 @@ fn configure(options: Options) -> Result<String, String> {
     text.push_str(description);
     text.push('\n');
     if options.apply {
-        storage::apply(&profile.config, existing.as_ref(), &edit, backup.as_deref())
-            .map_err(|error| format!("could not update the Midnight Commander menu: {error}"))?;
+        storage::apply(
+            &profile.config,
+            file,
+            existing.as_ref(),
+            &edit,
+            backup.as_deref(),
+        )
+        .map_err(|error| format!("could not update the Midnight Commander menu: {error}"))?;
         if !matches!(edit, Edit::None) {
             text.push_str("Open F2 again to load the updated menu.\n");
         }

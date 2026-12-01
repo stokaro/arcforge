@@ -107,6 +107,39 @@ session and remove its temporary profile. MC displays any archive or
 view errors in the terminal, and the launcher returns MC's process
 status. Requalify after changing the host, CLI, or callback.
 
+### Install the descriptor association
+
+Use the tested ArcForge CLI from its intended permanent location. The
+optional association opens ArcForge's content-addressed `.afview` files
+with Enter in the current MC. The action starts the separate, qualified
+session described above. Quit it with F10 to return to the original MC.
+
+```sh
+report="$(pwd)/$evidence_dir/report.json"
+arcforge-cli mc plan-view --host /absolute/path/to/qualified/mc --qualification "$report"
+arcforge-cli mc install-view --host /absolute/path/to/qualified/mc --qualification "$report"
+arcforge-cli mc plan-view --remove
+arcforge-cli mc uninstall-view
+```
+
+By default, the installer discovers the profile from `mc` on `PATH`.
+Use `--mc PATH` if you open it with a different executable. `--host`
+selects the qualified executable that opens the view. Keep the report
+and both executables at the paths shown in the plan. To change one of
+them, qualify the pair again and run `mc install-view` with the updated
+paths. Restart the original Midnight Commander after each actual edit.
+
+The installer copies the complete stock `mc.ext.ini` when the user has
+no override. It adds the descriptor rule after the existing match groups,
+preserving their order and actions, including ZIP, TAR, and text actions.
+The plan reports a literal `.afview` rule as a conflict. An earlier
+matching regex keeps precedence. Changes inside the owned block require
+manual reconciliation. Each edit to a user file keeps
+its previous bytes in a mode-`0600` `.mc.ext.ini.arcforge-backup-*`
+file. Uninstall keeps later edits and restores the stock associations
+when ArcForge's generated override is otherwise unchanged. To remove an
+association after MC is unavailable, pass the recorded `--config-dir`.
+
 The listing contains regular stored or deflated members and their explicit
 or inferred directories. Modes, owner/group IDs, link counts and dates are
 synthetic MC metadata. F3 and F5 use the exact member path and verified

@@ -16,6 +16,7 @@ use arcforge_core::archive::{
 
 use super::super::{Output, archive_error_with_warnings, archive_options, usage_error};
 use descriptor::{Descriptor, SourceStamp};
+pub(super) use launch::QualifiedLaunch;
 pub(crate) use launch::open_view;
 
 pub(crate) fn prepare(args: &[OsString]) -> Output {
