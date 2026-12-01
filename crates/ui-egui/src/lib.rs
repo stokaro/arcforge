@@ -107,6 +107,11 @@ pub enum WorkspaceCommand {
     OpenArchive,
     OpenByPath,
     OpenSettings,
+    ReviewSettingsFilenameFallback {
+        generation: u64,
+        choice: FilenameChoice,
+    },
+    ResetWorkspaceSettings,
     ZipWriteLimits,
     CloseArchive,
     CloseWindow,
@@ -1198,6 +1203,20 @@ impl ArchiveWorkspace {
             }
             WorkspaceCommand::OpenSettings if self.toolbar_state().can_open => {
                 self.show_settings = true
+            }
+            WorkspaceCommand::ReviewSettingsFilenameFallback { generation, choice }
+                if generation == self.generation
+                    && self.can_change_settings_filename_fallback() =>
+            {
+                self.preview_filename_choice(
+                    filename_review::ReviewScope::Archive,
+                    choice,
+                    context,
+                );
+            }
+            WorkspaceCommand::ResetWorkspaceSettings if self.toolbar_state().can_open => {
+                self.reset_settings_dialog = Some(preferences::ResetSettingsDialog::default());
+                context.request_repaint();
             }
             WorkspaceCommand::ZipWriteLimits if self.can_choose_write_limits() => {
                 self.write_limits_dialog = Some(preferences::WriteLimitsDialog::default());
@@ -6589,6 +6608,19 @@ impl ArchiveWorkspace {
         }
     }
 
+    /// The native host consumes this before the in-window fallback is painted.
+    pub fn take_settings_request(&mut self) -> bool {
+        std::mem::take(&mut self.show_settings)
+    }
+
+    pub fn settings_filename_fallback(&self) -> (u64, FilenameChoice) {
+        (self.generation, self.policy.archive)
+    }
+
+    pub fn can_change_settings_filename_fallback(&self) -> bool {
+        self.toolbar_state().can_filename_encoding
+    }
+
     fn settings_window(&mut self, context: &egui::Context) {
         if !self.show_settings {
             return;
@@ -6603,11 +6635,11 @@ impl ArchiveWorkspace {
                 ui.small("Automatic uses archive filename evidence. Choose a fallback for legacy names; explicit recovery can override conflicting metadata.");
                 let mut policy = self.policy.clone();
                 let mut changed = false;
-                ui.add_enabled_ui(self.document.is_some() && !self.blocks_selection && !self.source_changed && self.workspace_idle(), |ui| {
+                ui.add_enabled_ui(self.can_change_settings_filename_fallback(), |ui| {
                     changed = encoding_picker(ui, "archive_encoding", &mut policy.archive);
                 });
                 if changed {
-                    self.preview_filename_choice(filename_review::ReviewScope::Archive, policy.archive, context);
+                    self.dispatch_command(WorkspaceCommand::ReviewSettingsFilenameFallback { generation: self.generation, choice: policy.archive }, context);
                 }
                 ui.small("Interpretation does not rewrite the source archive.");
                 ui.separator();
@@ -6616,8 +6648,7 @@ impl ArchiveWorkspace {
                 }
                 ui.separator();
                 if ui.button("Reset Workspace Settings…").clicked() {
-                    self.reset_settings_dialog =
-                        Some(preferences::ResetSettingsDialog::default());
+                    self.dispatch_command(WorkspaceCommand::ResetWorkspaceSettings, context);
                 }
             });
         self.show_settings = visible && !self.filename_review.open;

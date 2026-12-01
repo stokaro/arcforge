@@ -170,6 +170,13 @@ behind-window blending instead of a fixed translucent color. The central
 workspace begins below `contentLayoutRect` and fills the space released by the
 sidebar when Files closes.
 
+On macOS 26 AppKit insets the floating sidebar. The window uses the system
+window background beneath that inset, so the transparent renderer has a
+backing surface at the frame edge. The native split item still supplies the
+sidebar material and tracks the toolbar. On macOS 27 the system sidebar
+extends to the edge of the window. See Apple's [macOS 26 AppKit session](https://developer.apple.com/videos/play/wwdc2025/310/)
+and [macOS 27 AppKit session](https://developer.apple.com/videos/play/wwdc2026/289/).
+
 The idle macOS status strip is omitted. Errors, source conflicts, staged edits,
 blocking work, and extraction results still expose their actionable status. A
 nonblocking preview request never inserts the strip or shifts the row under a
@@ -192,6 +199,16 @@ stops at either end of scrolling and accepts reverse input immediately.
 
 The [workspace screenshot gallery](../../screenshots/workspace-refinements/README.md)
 records the toolbar, compact and zoomed layouts, and file-type rendering.
+
+### macOS Settings — 2026-12-01
+
+**ArcForge > Settings…** and **Command-,** open a separate AppKit panel. Its
+filename fallback menu and recovery checkbox form a draft for the current
+archive. **Review…** opens the normal document review before any change is
+applied. Switching documents clears the draft. The command catalog and
+settings reset use sheets owned by the Settings panel. Cancel dismisses the
+reset sheet and returns to Settings. The archive window keeps its own toolbar
+and document commands.
 
 ### Native document alert labels — 2026-11-29
 

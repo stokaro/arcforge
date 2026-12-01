@@ -2234,6 +2234,15 @@ fn native_settings_opens_existing_controls_and_waits_for_picker_or_extraction() 
     assert!(text.contains("Archive filename fallback"));
     assert!(workspace.document.is_none());
     assert!(workspace.worker.is_none());
+    assert!(
+        workspace.take_settings_request(),
+        "native host receives the Settings request"
+    );
+    assert!(
+        !workspace.take_settings_request(),
+        "one menu action opens one window"
+    );
+    assert!(!frame(&mut workspace).contains("Archive filename fallback"));
 
     workspace.show_settings = false;
     workspace.request_open_archive();
@@ -2274,6 +2283,69 @@ fn native_settings_opens_existing_controls_and_waits_for_picker_or_extraction() 
     workspace.dispatch_command(WorkspaceCommand::OpenSettings, &context);
     assert!(frame(&mut workspace).contains("Archive filename fallback"));
     assert!(workspace.worker.is_none());
+}
+
+#[test]
+fn settings_actions_gate_filename_review_and_request_native_reset_confirmation() {
+    let context = egui::Context::default();
+    let mut workspace = ArchiveWorkspace::default();
+    let choice = FilenameChoice {
+        encoding: Some(FilenameEncoding::Cp850),
+        recovery: true,
+        representation: None,
+    };
+    workspace.dispatch_command(
+        WorkspaceCommand::ReviewSettingsFilenameFallback {
+            generation: workspace.generation,
+            choice,
+        },
+        &context,
+    );
+    assert!(
+        !workspace.filename_review.open,
+        "there is no archive to reinterpret"
+    );
+    assert!(workspace.worker.is_none());
+
+    let fixture = Fixture::new(b"entry.txt");
+    workspace.document = Some(fixture.document());
+    workspace.generation = 1;
+    workspace.dispatch_command(
+        WorkspaceCommand::ReviewSettingsFilenameFallback {
+            generation: 0,
+            choice,
+        },
+        &context,
+    );
+    assert!(
+        !workspace.filename_review.open,
+        "discard the previous archive's draft"
+    );
+
+    workspace.dispatch_command(
+        WorkspaceCommand::ReviewSettingsFilenameFallback {
+            generation: 1,
+            choice,
+        },
+        &context,
+    );
+    assert!(workspace.filename_review.open);
+    assert_eq!(workspace.filename_review.choice, choice);
+    workspace.cancel_filename_review();
+    finish_job(&mut workspace);
+
+    workspace.request_open_archive();
+    workspace.dispatch_command(WorkspaceCommand::ResetWorkspaceSettings, &context);
+    assert!(
+        workspace.reset_settings_dialog.is_none(),
+        "wait for the native open panel"
+    );
+    workspace.native_picker_request = None;
+    workspace.dispatch_command(WorkspaceCommand::ResetWorkspaceSettings, &context);
+    assert!(
+        workspace.reset_settings_dialog.is_some(),
+        "reset requires confirmation"
+    );
 }
 
 #[test]

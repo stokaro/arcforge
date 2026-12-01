@@ -296,12 +296,50 @@ impl NativeShell {
                         arcforge_platform_macos::Command::ContextMenuChoice(choice) => {
                             workspace.answer_context_menu(choice, context);
                         }
+                        arcforge_platform_macos::Command::SettingsCommandAvailability => {
+                            shell.show_settings_command_availability(&settings_commands());
+                        }
+                        arcforge_platform_macos::Command::ResetWorkspaceSettings => {
+                            if let Some(alert) = workspace.settings_reset_confirmation() {
+                                let actions: Vec<_> =
+                                    alert.actions.iter().map(|action| action.label).collect();
+                                shell.confirm_settings_reset(
+                                    arcforge_platform_macos::InputReview {
+                                        heading: &alert.question,
+                                        summary: &alert.detail,
+                                        entries: "",
+                                        actions: &actions,
+                                        dismiss: alert.dismiss.label(),
+                                        cancel_is_default: true,
+                                        warning: true,
+                                        close_requested: None,
+                                    },
+                                );
+                            }
+                        }
+                        arcforge_platform_macos::Command::ConfirmedSettingsReset => {
+                            workspace.apply_confirmed_settings_reset(context);
+                        }
                         command => {
                             if let Some(command) = workspace_command(command) {
                                 workspace.dispatch_command(command, context);
                             }
                         }
                     }
+                }
+                if workspace.take_settings_request() {
+                    let (generation, option, recovery) = settings_filename_option(workspace);
+                    let codecs: Vec<_> = arcforge_core::archive::FilenameEncoding::ALL
+                        .iter()
+                        .map(|codec| codec.label())
+                        .collect();
+                    shell.show_settings(
+                        &codecs,
+                        generation,
+                        option,
+                        recovery,
+                        workspace.can_change_settings_filename_fallback(),
+                    );
                 }
             }
         }
@@ -393,10 +431,16 @@ impl NativeShell {
         {
             let _ = frame;
             if let Some(shell) = &self.inner {
-                shell.update(&native_state(
-                    workspace.toolbar_state(),
-                    context.zoom_factor().max(0.01),
-                ));
+                let state = workspace.toolbar_state();
+                let (generation, option, recovery) = settings_filename_option(workspace);
+                shell.update_settings(
+                    generation,
+                    option,
+                    recovery,
+                    state.can_filename_encoding,
+                    state.can_open,
+                );
+                shell.update(&native_state(state, context.zoom_factor().max(0.01)));
                 if let Some(menu) = workspace.take_context_menu() {
                     shell.show_context_menu(
                         &mac_menu(&menu.entries),
@@ -675,22 +719,76 @@ fn windows_menu(
         .collect()
 }
 
+#[cfg(target_os = "macos")]
+fn settings_filename_option(workspace: &ArchiveWorkspace) -> (u64, usize, bool) {
+    use arcforge_core::archive::FilenameEncoding;
+    let (generation, choice) = workspace.settings_filename_fallback();
+    let option = FilenameEncoding::ALL
+        .iter()
+        .position(|encoding| choice.encoding == Some(*encoding))
+        .map_or(0, |index| index + 1);
+    (generation, option, choice.recovery)
+}
+
+#[cfg(target_os = "macos")]
+fn settings_commands() -> String {
+    use arcforge_core::{Availability, COMMANDS};
+    use std::fmt::Write as _;
+    let mut entries = String::new();
+    for command in COMMANDS {
+        let availability = match command.availability {
+            Availability::Implemented => "Available",
+            Availability::Planned => "Planned",
+        };
+        let _ = writeln!(
+            entries,
+            "{} · {availability}\n{}\n",
+            command.name, command.description
+        );
+    }
+    entries
+}
+
 /// The workspace command for a menu or toolbar intent; None for intents the
 /// shell handles itself.
 #[cfg(target_os = "macos")]
 fn workspace_command(
     command: arcforge_platform_macos::Command,
 ) -> Option<arcforge_ui_egui::WorkspaceCommand> {
-    use arcforge_core::archive::{ListingFormat, ListingScope, UpdateMode};
+    use arcforge_core::archive::{
+        FilenameChoice, FilenameEncoding, ListingFormat, ListingScope, UpdateMode,
+    };
     use arcforge_platform_macos::Command as Native;
     use arcforge_ui_egui::{HelpItem, WorkspaceCommand as Workspace};
     Some(match command {
-        Native::ContextMenuChoice(_) => return None,
+        Native::ContextMenuChoice(_)
+        | Native::SettingsCommandAvailability
+        | Native::ResetWorkspaceSettings
+        | Native::ConfirmedSettingsReset => return None,
         Native::NewArchive => Workspace::NewArchive,
         Native::PortableCleanup => Workspace::PortableCleanup,
         Native::OpenArchive => Workspace::OpenArchive,
         Native::OpenByPath => Workspace::OpenByPath,
         Native::OpenSettings => Workspace::OpenSettings,
+        Native::ReviewSettingsFilenameFallback {
+            generation,
+            option,
+            recovery,
+        } => {
+            let encoding = if option == 0 {
+                None
+            } else {
+                Some(*FilenameEncoding::ALL.get(option - 1)?)
+            };
+            Workspace::ReviewSettingsFilenameFallback {
+                generation,
+                choice: FilenameChoice {
+                    encoding,
+                    recovery: encoding.is_some() && recovery,
+                    representation: None,
+                },
+            }
+        }
         Native::ZipWriteLimits => Workspace::ZipWriteLimits,
         Native::CloseArchive => Workspace::CloseArchive,
         Native::CloseWindow => Workspace::CloseWindow,

@@ -280,6 +280,21 @@ pub(super) fn write_limit_error(error: &ArchiveError) -> String {
 }
 
 impl ArchiveWorkspace {
+    pub fn settings_reset_confirmation(&self) -> Option<NativeAlert> {
+        self.workspace_idle()
+            .then(|| reset_settings_alert(self.appearance))
+    }
+
+    /// Applies a reset only after the platform presenter returned its confirmation.
+    pub fn apply_confirmed_settings_reset(&mut self, context: &egui::Context) {
+        if self.workspace_idle() {
+            self.reset_owned_settings(context);
+        } else {
+            self.error =
+                Some("Wait for the current archive operation before resetting settings.".into());
+        }
+        context.request_repaint();
+    }
     #[cfg(feature = "native-capture")]
     pub(super) fn capture_write_limits_alert(&self) -> Option<NativeAlert> {
         self.write_limits_dialog.as_ref()?.alert.as_ref()?;

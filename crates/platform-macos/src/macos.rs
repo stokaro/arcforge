@@ -10,12 +10,13 @@ use objc2::rc::{Retained, Weak};
 use objc2::runtime::{AnyObject, ProtocolObject, Sel};
 use objc2::{DefinedClass, MainThreadOnly, define_class, msg_send, sel};
 use objc2_app_kit::{
-    NSAlert, NSAlertStyle, NSApplication, NSAutoresizingMaskOptions, NSControl, NSControlSize,
-    NSControlStateValueOn, NSEventModifierFlags, NSFont, NSImage, NSLayoutConstraint, NSMenu,
-    NSMenuItem, NSMenuToolbarItem, NSModalResponseCancel, NSScrollView, NSSearchField,
-    NSSearchToolbarItem, NSSplitViewController, NSTextView, NSTitlebarSeparatorStyle, NSToolbar,
-    NSToolbarDelegate, NSToolbarDisplayMode, NSToolbarFlexibleSpaceItemIdentifier, NSToolbarItem,
-    NSToolbarItemGroup, NSToolbarItemGroupControlRepresentation, NSToolbarItemGroupSelectionMode,
+    NSAlert, NSAlertStyle, NSApplication, NSAutoresizingMaskOptions, NSColor, NSControl,
+    NSControlSize, NSControlStateValueOn, NSEventModifierFlags, NSFont, NSImage,
+    NSLayoutConstraint, NSMenu, NSMenuItem, NSMenuToolbarItem, NSModalResponseCancel, NSScrollView,
+    NSSearchField, NSSearchToolbarItem, NSSplitViewController, NSTextView,
+    NSTitlebarSeparatorStyle, NSToolbar, NSToolbarDelegate, NSToolbarDisplayMode,
+    NSToolbarFlexibleSpaceItemIdentifier, NSToolbarItem, NSToolbarItemGroup,
+    NSToolbarItemGroupControlRepresentation, NSToolbarItemGroupSelectionMode,
     NSToolbarItemIdentifier, NSToolbarItemVisibilityPriorityHigh,
     NSToolbarSidebarTrackingSeparatorItemIdentifier, NSToolbarSpaceItemIdentifier,
     NSToolbarToggleSidebarItemIdentifier, NSView, NSWindow, NSWindowOrderingMode,
@@ -34,6 +35,7 @@ use crate::{AlertSheetInfo, FilePanelInfo};
 use crate::{Appearance, AttachError, Command, HelpItem, InputReview, MenuItem, MoveItem, State};
 
 mod file_icons;
+mod settings;
 pub use file_icons::file_type_icon;
 
 #[cfg(feature = "native-capture")]
@@ -89,6 +91,16 @@ pub fn review_inputs(
         .into_iter()
         .find(|window| window_owns_view(window, handle.ns_view.as_ptr().cast_const()))
         .ok_or("could not find the archive window")?;
+    present_input_review(window, review, answer);
+    Ok(())
+}
+
+fn present_input_review(
+    window: Retained<NSWindow>,
+    review: InputReview<'_>,
+    answer: impl FnOnce(Option<usize>) + 'static,
+) {
+    let mtm = window.mtm();
     let alert = NSAlert::new(mtm);
     alert.setMessageText(&NSString::from_str(review.heading));
     alert.setInformativeText(&NSString::from_str(review.summary));
@@ -161,7 +173,6 @@ pub fn review_inputs(
         // SAFETY: Scheduled only on the AppKit main thread in the common modes.
         unsafe { NSRunLoop::currentRunLoop().addTimer_forMode(&timer, NSRunLoopCommonModes) };
     }
-    Ok(())
 }
 
 struct SheetDismissal {
@@ -552,6 +563,7 @@ struct TargetIvars {
     /// section. It is installed before the toolbar asks for default items.
     split_view: OnceCell<Retained<NSView>>,
     search_width: RefCell<Option<Retained<NSLayoutConstraint>>>,
+    settings: OnceCell<settings::SettingsPanel>,
     menu_items: RefCell<Vec<(Action, Retained<NSMenuItem>)>>,
     /// Whether new menu items are kept in `menu_items` for state updates.
     /// Items built for the customization sheet's palette are not: the sheet
@@ -633,6 +645,12 @@ define_class!(
             let Some(action) = Action::from_tag(sender.tag()) else {
                 return;
             };
+            if matches!(action, Action::Close)
+                && let Some(settings) = self.ivars().settings.get()
+                && settings.close_if_key()
+            {
+                return;
+            }
             if let Some(selector) = action.edit_selector() {
                 // SAFETY: These are standard one-sender AppKit editing actions.
                 // A nil target uses the native responder chain, which handles
@@ -746,6 +764,34 @@ define_class!(
             }
         }
 
+        // SAFETY: Only controls in the retained Settings panel use these actions.
+        #[unsafe(method(settingsDraftChanged:))]
+        fn settings_draft_changed(&self, _sender: &NSControl) {
+            if let Some(panel) = self.ivars().settings.get() {
+                panel.update_recovery();
+            }
+        }
+
+        #[unsafe(method(reviewSettingsFallback:))]
+        fn review_settings_fallback(&self, _sender: &NSControl) {
+            if let Some(panel) = self.ivars().settings.get()
+                && let Some((generation, option, recovery)) = panel.draft()
+            {
+                panel.hide();
+                self.enqueue(Command::ReviewSettingsFilenameFallback { generation, option, recovery });
+            }
+        }
+
+        #[unsafe(method(resetWorkspaceSettings:))]
+        fn reset_workspace_settings(&self, _sender: &NSControl) {
+            self.enqueue(Command::ResetWorkspaceSettings);
+        }
+
+        #[unsafe(method(showSettingsCommands:))]
+        fn show_settings_commands(&self, _sender: &NSControl) {
+            self.enqueue(Command::SettingsCommandAvailability);
+        }
+
     }
 );
 
@@ -758,6 +804,7 @@ impl ShellTarget {
             toolbar: OnceCell::new(),
             split_view: OnceCell::new(),
             search_width: RefCell::new(None),
+            settings: OnceCell::new(),
             menu_items: RefCell::new(Vec::new()),
             register_items: Cell::new(true),
             pending_menu: RefCell::new(None),
@@ -1574,6 +1621,7 @@ pub struct NativeShell {
     previous_title_visibility: NSWindowTitleVisibility,
     previous_titlebar_transparent: bool,
     previous_titlebar_separator: NSTitlebarSeparatorStyle,
+    previous_background: Option<Retained<NSColor>>,
 }
 
 impl NativeShell {
@@ -1695,6 +1743,19 @@ impl NativeShell {
         );
         let _ = target.ivars().split_view.set(divider_view);
 
+        // AppKit 26 insets the floating sidebar. The clear winit window exposes
+        // the desktop through the space outside this split item, which can read
+        // as a black stripe. Give that space the system window background under
+        // both renderer and material. AppKit 27 extends the sidebar to the edge.
+        let previous_background =
+            if objc2::available!(macos = 26.0) && !objc2::available!(macos = 27.0) {
+                let previous = window.backgroundColor();
+                window.setBackgroundColor(Some(&NSColor::windowBackgroundColor()));
+                Some(previous)
+            } else {
+                None
+            };
+
         // SAFETY: NSSegmentedControl is a public NSControl subclass on every
         // supported macOS version. The selectors and enum values below are
         // stable AppKit API: SelectOne (0), FillEqually (2).
@@ -1807,6 +1868,7 @@ impl NativeShell {
             previous_title_visibility,
             previous_titlebar_transparent,
             previous_titlebar_separator,
+            previous_background,
         };
         shell.update(&State::default());
         Ok(shell)
@@ -1918,6 +1980,54 @@ impl NativeShell {
         self.target.ivars().queue.borrow_mut().drain(..).collect()
     }
 
+    pub fn show_settings(
+        &self,
+        codecs: &[&str],
+        generation: u64,
+        option: usize,
+        recovery: bool,
+        enabled: bool,
+    ) {
+        let panel = self
+            .target
+            .ivars()
+            .settings
+            .get_or_init(|| settings::SettingsPanel::new(&self.target, codecs));
+        panel.show(generation, option, recovery, enabled);
+    }
+
+    pub fn update_settings(
+        &self,
+        generation: u64,
+        option: usize,
+        recovery: bool,
+        enabled: bool,
+        can_reset: bool,
+    ) {
+        if let Some(panel) = self.target.ivars().settings.get() {
+            panel.update(generation, option, recovery, enabled, can_reset);
+        }
+    }
+
+    pub fn show_settings_command_availability(&self, entries: &str) {
+        if let Some(panel) = self.target.ivars().settings.get() {
+            panel.show_commands(entries);
+        }
+    }
+
+    pub fn confirm_settings_reset(&self, review: InputReview<'_>) {
+        if let Some(panel) = self.target.ivars().settings.get() {
+            let target = Weak::new(&*self.target);
+            panel.show_review(review, move |answer| {
+                if answer == Some(0)
+                    && let Some(target) = target.load()
+                {
+                    target.enqueue(Command::ConfirmedSettingsReset);
+                }
+            });
+        }
+    }
+
     pub fn update(&self, state: &State) {
         *self.target.ivars().state.borrow_mut() = state.clone();
         if self.window.title().to_string() != state.title {
@@ -1949,8 +2059,18 @@ impl NativeShell {
             // the archive workspace itself cannot change its selection.
             let customizing = matches!(action, Action::CustomizeToolbar | Action::ToggleToolbar)
                 && self.toolbar.customizationPaletteIsRunning();
+            let closes_settings = matches!(action, Action::Close)
+                && self
+                    .target
+                    .ivars()
+                    .settings
+                    .get()
+                    .is_some_and(settings::SettingsPanel::is_visible);
             item.setEnabled(
-                !customizing && (action.edit_selector().is_some() || action.enabled(state)),
+                !customizing
+                    && (closes_settings
+                        || action.edit_selector().is_some()
+                        || action.enabled(state)),
             );
             let checked = match action {
                 Action::Outline => state.outline_view,
@@ -2531,6 +2651,9 @@ impl Drop for NativeShell {
                 .setTitlebarAppearsTransparent(self.previous_titlebar_transparent);
             self.window
                 .setTitlebarSeparatorStyle(self.previous_titlebar_separator);
+        }
+        if let Some(background) = &self.previous_background {
+            self.window.setBackgroundColor(Some(background));
         }
         self.toolbar.setDelegate(None);
         let app = NSApplication::sharedApplication(self.target.mtm());
