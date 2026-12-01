@@ -512,11 +512,11 @@ impl NativeShell {
         if let Some((action, [x, y])) = bar.take_click() {
             let anchor = eframe::egui::pos2(x as f32 / scale, y as f32 / scale);
             let command = match action {
-                ToolbarAction::Extract | ToolbarAction::View | ToolbarAction::More => {
-                    let menu = match action {
-                        ToolbarAction::Extract => WindowsToolbarMenu::Extract,
-                        ToolbarAction::View => WindowsToolbarMenu::View,
-                        _ => WindowsToolbarMenu::More,
+                ToolbarAction::Extract | ToolbarAction::View => {
+                    let menu = if action == ToolbarAction::Extract {
+                        WindowsToolbarMenu::Extract
+                    } else {
+                        WindowsToolbarMenu::View
                     };
                     workspace.open_windows_toolbar_menu(menu, anchor);
                     return;
@@ -524,9 +524,9 @@ impl NativeShell {
                 ToolbarAction::Open => WorkspaceCommand::OpenArchive,
                 ToolbarAction::Add => WorkspaceCommand::AddFiles(UpdateMode::AddReplace),
                 ToolbarAction::Save => WorkspaceCommand::Save,
-                ToolbarAction::Preview => WorkspaceCommand::PreviewSelected,
                 ToolbarAction::Delete => WorkspaceCommand::DeleteSelected,
                 ToolbarAction::Search => WorkspaceCommand::FocusSearch,
+                ToolbarAction::Inspector => WorkspaceCommand::ToggleInspector,
             };
             workspace.dispatch_command(command, context);
         }
@@ -653,23 +653,26 @@ impl NativeShell {
         let _ = frame;
         #[cfg(windows)]
         if let Some(bar) = &mut self.command_bar {
+            use arcforge_platform_windows::ToolbarAction;
+
             let menu = workspace.desktop_menus();
             if self.desktop_menu_entries != menu && bar.set_menu_bar(&windows_menu(&menu)) {
                 self.desktop_menu_entries = menu;
                 context.request_repaint();
             }
             let state = workspace.toolbar_state();
-            bar.update([
-                (state.can_open, false),
-                (state.can_add, false),
-                (state.can_extract_all || state.can_extract_selected, false),
-                (state.can_save || state.can_save_as, false),
-                (state.can_preview, false),
-                (state.can_delete, false),
-                (true, false),
-                (state.can_search, !state.search_query.is_empty()),
-                (true, false),
-            ]);
+            bar.update(|action| match action {
+                ToolbarAction::Open => (state.can_open, false),
+                ToolbarAction::Add => (state.can_add, false),
+                ToolbarAction::Extract => {
+                    (state.can_extract_all || state.can_extract_selected, false)
+                }
+                ToolbarAction::Save => (state.can_save || state.can_save_as, false),
+                ToolbarAction::Delete => (state.can_delete, false),
+                ToolbarAction::View => (true, false),
+                ToolbarAction::Search => (state.can_search, !state.search_query.is_empty()),
+                ToolbarAction::Inspector => (true, state.inspector_visible),
+            });
         }
         // The title bar names the document and marks staged edits.
         #[cfg(not(target_os = "macos"))]

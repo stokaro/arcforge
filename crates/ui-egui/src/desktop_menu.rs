@@ -14,7 +14,6 @@ use super::{
 pub enum WindowsToolbarMenu {
     Extract,
     View,
-    More,
 }
 
 fn action(title: &str, enabled: bool, command: Command) -> MenuEntry {
@@ -46,8 +45,7 @@ impl ArchiveWorkspace {
         let state = self.toolbar_state();
         let entries = match menu {
             WindowsToolbarMenu::Extract => extract(&state),
-            WindowsToolbarMenu::View => view(&state),
-            WindowsToolbarMenu::More => self.desktop_menus(),
+            WindowsToolbarMenu::View => view(&state, self.can_open_preview_window()),
         };
         self.open_context_menu(entries, anchor);
     }
@@ -57,8 +55,8 @@ impl ArchiveWorkspace {
         let state = self.toolbar_state();
         vec![
             submenu("File", true, self.file_menu(&state)),
-            submenu("Edit", true, edit(&state)),
-            submenu("View", true, view(&state)),
+            submenu("Edit", true, self.desktop_edit_menu(&state)),
+            submenu("View", true, view(&state, self.can_open_preview_window())),
             submenu("Help", true, self.desktop_help_menu()),
         ]
     }
@@ -246,6 +244,30 @@ impl ArchiveWorkspace {
         menu
     }
 
+    fn desktop_edit_menu(&self, state: &ToolbarState) -> Vec<MenuEntry> {
+        vec![
+            action("Undo", state.can_undo, Command::Undo),
+            action("Redo", state.can_redo, Command::Redo),
+            MenuEntry::Separator,
+            action(
+                "Cut",
+                state.can_move && self.selection_count() != 0,
+                Command::Cut,
+            ),
+            action(
+                "Copy",
+                state.can_copy && self.selection_count() != 0,
+                Command::Copy,
+            ),
+            action("Paste", self.can_paste(), Command::Paste),
+            action("Rename…", state.can_rename, Command::RenameSelected),
+            action("Delete", state.can_delete, Command::DeleteSelected),
+            MenuEntry::Separator,
+            action("Select all", state.can_select_all, Command::SelectAll),
+            action("Search archive", state.can_search, Command::FocusSearch),
+        ]
+    }
+
     fn desktop_help_menu(&self) -> Vec<MenuEntry> {
         HelpItem::MENU
             .into_iter()
@@ -258,6 +280,14 @@ impl ArchiveWorkspace {
                         Command::Help(item),
                     )])
             })
+            .chain([
+                MenuEntry::Separator,
+                action(
+                    "Command availability…",
+                    true,
+                    Command::ShowCommandAvailability,
+                ),
+            ])
             .collect()
     }
 }
@@ -273,23 +303,7 @@ fn extract(state: &ToolbarState) -> Vec<MenuEntry> {
     ]
 }
 
-fn edit(state: &ToolbarState) -> Vec<MenuEntry> {
-    vec![
-        action("Undo", state.can_undo, Command::Undo),
-        action("Redo", state.can_redo, Command::Redo),
-        MenuEntry::Separator,
-        action("Cut", state.can_move && state.can_rename, Command::Cut),
-        action("Copy", state.can_copy && state.can_rename, Command::Copy),
-        action("Paste", state.can_move || state.can_copy, Command::Paste),
-        action("Rename…", state.can_rename, Command::RenameSelected),
-        action("Delete", state.can_delete, Command::DeleteSelected),
-        MenuEntry::Separator,
-        action("Select all", state.can_select_all, Command::SelectAll),
-        action("Search archive", state.can_search, Command::FocusSearch),
-    ]
-}
-
-fn view(state: &ToolbarState) -> Vec<MenuEntry> {
+fn view(state: &ToolbarState, can_open_preview_window: bool) -> Vec<MenuEntry> {
     let mut entries: Vec<_> = [
         ("Outline", ListView::Outline, Command::ViewOutline),
         ("Full paths", ListView::List, Command::ViewFlat),
@@ -314,6 +328,11 @@ fn view(state: &ToolbarState) -> Vec<MenuEntry> {
             "Preview selected",
             state.can_preview,
             Command::PreviewSelected,
+        ),
+        action(
+            "Open Preview Window",
+            can_open_preview_window,
+            Command::OpenPreviewWindow,
         ),
         marked(
             "Folders first",

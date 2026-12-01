@@ -404,6 +404,36 @@ action to that pane. The clear button belongs to the search field.
 The [macOS captures and interaction notes](../../screenshots/macos-archive-table/README.md)
 record the window's one-pixel separators, typography and native controls.
 
+### Windows and Linux desktop controls — 2026-12-02
+
+ArcForge exposes File, Edit, View, and Help at the top of the window. Windows
+uses an HMENU bar, a flat Common Controls toolbar, and actual Shell association
+icons in Open with. Toolbar glyphs come from the installed Segoe Fluent Icons
+font. Windows 10 can use Segoe MDL2 Assets. The toolbar groups opening, adding,
+and extracting files ahead of the edit and view controls. Label widths are
+set at the window's DPI so unavailable actions remain readable. Windows uses
+a graphical subsystem for ArcForge and a console subsystem for its CLI.
+[Windows 11 icon font](https://learn.microsoft.com/en-us/windows/apps/design/iconography/segoe-fluent-icons-font)
+
+Linux uses an integrated menu bar and flat toolbar within the eframe client.
+The X11 and Wayland eframe surfaces have no embeddable GTK menu bar or toolbar.
+The menus share the Windows command model, including live availability and
+checked view settings. The existing GTK helper presents the system dialogs.
+
+The Inspector presents the preview below the filename on all three platforms.
+The button next to the filename opens the separate preview window, as does Space.
+The main tab places properties under the preview and collapses detailed
+metadata. Info includes the checksum and Hex has its own tab. Pane transitions
+use a quarter-second motion with immediate layout changes under the platform's
+reduced-motion setting. Drag a rectangle from blank archive space to select
+visible rows or icon tiles. Shift-drag starts a rectangle from a row and keeps
+previously selected items. The regular row drag still moves or copies entries.
+
+The desktop capture observer records the Windows command bar and menu bar with
+the actual foreground window. Windows and Linux workspaces use the remaining
+outline width for the automatic Name column while preserving horizontal scroll
+for extra fields. The Files footer keeps its five controls in one row.
+
 ### Light and dark appearance — 2026-11-29
 
 **ArcForge decision (#173, #182):** ArcForge follows the system appearance by

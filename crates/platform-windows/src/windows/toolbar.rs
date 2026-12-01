@@ -6,11 +6,12 @@ use std::ptr::{null, null_mut};
 
 use windows_sys::Win32::Foundation::{HWND, LPARAM, LRESULT, RECT, WPARAM};
 use windows_sys::Win32::UI::Controls::{
-    BTNS_AUTOSIZE, BTNS_SHOWTEXT, BTNS_WHOLEDROPDOWN, CCS_NODIVIDER, CCS_NOPARENTALIGN,
-    CCS_NORESIZE, ICC_BAR_CLASSES, INITCOMMONCONTROLSEX, InitCommonControlsEx, NMHDR, NMTOOLBARW,
-    TB_ADDBUTTONSW, TB_BUTTONSTRUCTSIZE, TB_GETRECT, TB_SETEXTENDEDSTYLE, TB_SETSTATE, TBBUTTON,
-    TBN_DROPDOWN, TBSTATE_CHECKED, TBSTATE_ENABLED, TBSTYLE_EX_DRAWDDARROWS, TBSTYLE_FLAT,
-    TBSTYLE_LIST, TOOLBARCLASSNAMEW,
+    BTNS_SEP, BTNS_SHOWTEXT, BTNS_WHOLEDROPDOWN, CCS_NODIVIDER, CCS_NOPARENTALIGN, CCS_NORESIZE,
+    ICC_BAR_CLASSES, INITCOMMONCONTROLSEX, InitCommonControlsEx, NMHDR, NMTOOLBARW, TB_ADDBUTTONSW,
+    TB_AUTOSIZE, TB_BUTTONSTRUCTSIZE, TB_GETRECT, TB_SETBUTTONINFOW, TB_SETEXTENDEDSTYLE,
+    TB_SETSTATE, TBBUTTON, TBBUTTONINFOW, TBIF_SIZE, TBN_DROPDOWN, TBSTATE_CHECKED,
+    TBSTATE_ENABLED, TBSTYLE_EX_DRAWDDARROWS, TBSTYLE_EX_MIXEDBUTTONS, TBSTYLE_FLAT, TBSTYLE_LIST,
+    TBSTYLE_TOOLTIPS, TOOLBARCLASSNAMEW,
 };
 use windows_sys::Win32::UI::Shell::{DefSubclassProc, RemoveWindowSubclass, SetWindowSubclass};
 use windows_sys::Win32::UI::WindowsAndMessaging::{
@@ -47,24 +48,40 @@ pub enum ToolbarAction {
     Add,
     Extract,
     Save,
-    Preview,
     Delete,
     View,
     Search,
-    More,
+    Inspector,
 }
 
-// Segoe Fluent Icons, with Segoe MDL2 Assets as the Windows 10 fallback.
-const BUTTONS: [(ToolbarAction, &str, u16, bool); 9] = [
-    (ToolbarAction::Open, "Open", 0xe838, false),
-    (ToolbarAction::Add, "Add", 0xe710, false),
-    (ToolbarAction::Extract, "Extract", 0xe896, true),
-    (ToolbarAction::Save, "Save", 0xe74e, false),
-    (ToolbarAction::Preview, "Preview", 0xe8ff, false),
-    (ToolbarAction::Delete, "Delete", 0xe74d, false),
-    (ToolbarAction::View, "View", 0xe8a9, true),
-    (ToolbarAction::Search, "Search", 0xe721, false),
-    (ToolbarAction::More, "More", 0xe712, true),
+// Action, accessible label, Segoe Fluent glyph, logical width, and native style.
+const BUTTONS: [(ToolbarAction, &str, u16, f32, u32); 8] = [
+    (ToolbarAction::Open, "Open", 0xe838, 76.0, BTNS_SHOWTEXT),
+    (ToolbarAction::Add, "Add files", 0xe710, 94.0, BTNS_SHOWTEXT),
+    (
+        ToolbarAction::Extract,
+        "Extract",
+        0xe896,
+        99.0,
+        BTNS_SHOWTEXT | BTNS_WHOLEDROPDOWN,
+    ),
+    (ToolbarAction::Save, "Save", 0xe74e, 38.0, 0),
+    (ToolbarAction::Delete, "Delete selected", 0xe74d, 38.0, 0),
+    (
+        ToolbarAction::View,
+        "View",
+        0xe8a9,
+        86.0,
+        BTNS_SHOWTEXT | BTNS_WHOLEDROPDOWN,
+    ),
+    (ToolbarAction::Search, "Search", 0xe721, 38.0, 0),
+    (
+        ToolbarAction::Inspector,
+        "Inspector",
+        0xe8a0,
+        100.0,
+        BTNS_SHOWTEXT,
+    ),
 ];
 
 struct Events {
@@ -108,6 +125,7 @@ impl Toolbar {
                     | WS_CLIPSIBLINGS
                     | TBSTYLE_FLAT
                     | TBSTYLE_LIST
+                    | TBSTYLE_TOOLTIPS
                     | (CCS_NOPARENTALIGN | CCS_NORESIZE | CCS_NODIVIDER) as u32,
                 0,
                 0,
@@ -138,19 +156,24 @@ impl Toolbar {
             appearance: None,
             state: RefCell::new([0; BUTTONS.len()]),
         };
-        let labels = BUTTONS.map(|(_, label, _, _)| super::wide(label));
-        let buttons = std::array::from_fn::<_, { BUTTONS.len() }, _>(|index| {
-            let (action, _, _, dropdown) = BUTTONS[index];
-            TBBUTTON {
+        let labels = BUTTONS.map(|(_, label, _, _, _)| super::wide(label));
+        let mut buttons = Vec::with_capacity(BUTTONS.len() + 2);
+        for (index, (action, _, _, _, style)) in BUTTONS.into_iter().enumerate() {
+            buttons.push(TBBUTTON {
                 idCommand: action as i32,
                 iBitmap: index as i32,
-                fsStyle: (BTNS_AUTOSIZE
-                    | BTNS_SHOWTEXT
-                    | if dropdown { BTNS_WHOLEDROPDOWN } else { 0 }) as u8,
+                fsStyle: style as u8,
                 iString: labels[index].as_ptr() as isize,
                 ..TBBUTTON::default()
+            });
+            if matches!(action, ToolbarAction::Extract | ToolbarAction::Delete) {
+                buttons.push(TBBUTTON {
+                    iBitmap: 8,
+                    fsStyle: BTNS_SEP as u8,
+                    ..TBBUTTON::default()
+                });
             }
-        });
+        }
         // SAFETY: The control copies button definitions and text while
         // handling TB_ADDBUTTONSW. The subclass borrows stable boxed data.
         let added = unsafe {
@@ -159,7 +182,7 @@ impl Toolbar {
                 toolbar,
                 TB_SETEXTENDEDSTYLE,
                 0,
-                TBSTYLE_EX_DRAWDDARROWS as LPARAM,
+                (TBSTYLE_EX_DRAWDDARROWS | TBSTYLE_EX_MIXEDBUTTONS) as LPARAM,
             );
             SendMessageW(
                 toolbar,
@@ -218,11 +241,30 @@ impl Toolbar {
         }
         let dpi = (96.0 * scale).round() as i32;
         if self.appearance.replace((dpi, dark)) != Some((dpi, dark)) {
-            let glyphs = BUTTONS.map(|(_, _, glyph, _)| glyph);
+            let glyphs = BUTTONS.map(|(_, _, glyph, _, _)| glyph);
             if let Some(graphics) =
                 ToolbarGraphics::install(self.events.toolbar, &glyphs, scale, dark)
             {
                 self.graphics = Some(graphics);
+            }
+            // SAFETY: Each width record lives through this synchronous call.
+            // Explicit widths keep the full labels when buttons are disabled.
+            unsafe {
+                for (action, _, _, width, _) in BUTTONS {
+                    let size = TBBUTTONINFOW {
+                        cbSize: size_of::<TBBUTTONINFOW>() as u32,
+                        dwMask: TBIF_SIZE,
+                        cx: (width * scale).round() as u16,
+                        ..TBBUTTONINFOW::default()
+                    };
+                    SendMessageW(
+                        self.events.toolbar,
+                        TB_SETBUTTONINFOW,
+                        action as usize,
+                        (&raw const size) as LPARAM,
+                    );
+                }
+                SendMessageW(self.events.toolbar, TB_AUTOSIZE, 0, 0);
             }
         }
         let height = (36.0 * scale).round() as i32;
@@ -244,12 +286,13 @@ impl Toolbar {
         height
     }
 
-    pub fn update(&self, buttons: [(bool, bool); BUTTONS.len()]) {
+    pub fn update(&self, button_state: impl Fn(ToolbarAction) -> (bool, bool)) {
         if !self.events.live.get() {
             return;
         }
         let mut state = self.state.borrow_mut();
-        for (index, (enabled, checked)) in buttons.into_iter().enumerate() {
+        for (index, (action, _, _, _, _)) in BUTTONS.into_iter().enumerate() {
+            let (enabled, checked) = button_state(action);
             let next = (if enabled { TBSTATE_ENABLED } else { 0 })
                 | (if checked { TBSTATE_CHECKED } else { 0 });
             if state[index] != next as u8 {
@@ -259,7 +302,7 @@ impl Toolbar {
                     SendMessageW(
                         self.events.toolbar,
                         TB_SETSTATE,
-                        BUTTONS[index].0 as usize,
+                        action as usize,
                         next as LPARAM,
                     )
                 };
@@ -338,9 +381,9 @@ unsafe extern "system" fn on_owner_message(
         None
     };
     if let Some(id) = toolbar_button
-        && let Some((action, _, _, _)) = BUTTONS
+        && let Some((action, _, _, _, _)) = BUTTONS
             .iter()
-            .find(|(action, _, _, _)| *action as u16 == id)
+            .find(|(action, _, _, _, _)| *action as u16 == id)
     {
         events.button.set(Some(*action));
         (events.repaint)();

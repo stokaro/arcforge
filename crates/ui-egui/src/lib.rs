@@ -121,6 +121,7 @@ pub enum WorkspaceCommand {
     OpenArchive,
     OpenByPath,
     OpenSettings,
+    ShowCommandAvailability,
     ReviewSettingsFilenameFallback {
         generation: u64,
         choice: FilenameChoice,
@@ -1460,6 +1461,7 @@ impl ArchiveWorkspace {
             WorkspaceCommand::OpenByPath if self.toolbar_state().can_open => {
                 self.show_open_path = true
             }
+            WorkspaceCommand::ShowCommandAvailability => self.show_commands = true,
             WorkspaceCommand::OpenSettings if self.toolbar_state().can_open => {
                 self.show_settings = true
             }
@@ -3562,8 +3564,13 @@ impl ArchiveWorkspace {
         can_preview: bool,
     ) {
         let title = display_basename(entry);
-        if can_preview && self.uses_inspector_tabs() && ui.available_width() >= 112.0 {
-            let control_size = egui::vec2(28.0, 24.0);
+        if can_preview && ui.available_width() >= 112.0 {
+            let native = self.uses_native_inspector_tabs();
+            let control_size = if native {
+                egui::vec2(28.0, 24.0)
+            } else {
+                egui::vec2(29.0, 27.0)
+            };
             let name_width =
                 ui.available_width() - 2.0 * (control_size.x + ui.spacing().item_spacing.x);
             ui.allocate_ui_with_layout(
@@ -3579,14 +3586,31 @@ impl ArchiveWorkspace {
                             centered_heading(ui, &title);
                         },
                     );
-                    let (bounds, _) = ui.allocate_exact_size(control_size, egui::Sense::hover());
-                    if self.can_open_preview_window() && ui.clip_rect().contains_rect(bounds) {
-                        self.native_preview_control = Some(bounds);
+                    let enabled = self.can_open_preview_window();
+                    if native {
+                        let (bounds, _) =
+                            ui.allocate_exact_size(control_size, egui::Sense::hover());
+                        if enabled && ui.clip_rect().contains_rect(bounds) {
+                            self.native_preview_control = Some(bounds);
+                        }
+                    } else if icon_button(
+                        ui,
+                        LineIcon::OpenPreview,
+                        "Open Preview Window (Space)",
+                        enabled,
+                        false,
+                    )
+                    .clicked()
+                    {
+                        self.open_preview_window(ui.ctx());
                     }
                 },
             );
         } else {
             centered_heading(ui, &title);
+            if can_preview {
+                self.preview_window_button(ui);
+            }
         }
     }
 
@@ -5368,7 +5392,11 @@ impl ArchiveWorkspace {
                     let action = |ui: &mut egui::Ui, icon, label, enabled| {
                         files_footer_button(ui, icon, label, enabled, search)
                     };
-                    ui.horizontal_wrapped(|ui| {
+                    let spacing = ui.spacing().item_spacing.x;
+                    let compact_spacing =
+                        ((ui.available_width() - 5.0 * 29.0) / 4.0).clamp(0.0, spacing);
+                    ui.horizontal(|ui| {
+                        ui.spacing_mut().item_spacing.x = compact_spacing;
                         add_favorite |=
                             action(ui, LineIcon::NewFolder, "Pin Folder to Sidebar", can_manage)
                                 .clicked();
@@ -8260,6 +8288,7 @@ enum LineIcon {
     Check,
     Extract,
     Preview,
+    OpenPreview,
     Add,
     NewFolder,
     Collect,
@@ -8578,6 +8607,17 @@ fn paint_icon(painter: &egui::Painter, rect: egui::Rect, icon: LineIcon, color: 
             ]);
             painter.circle_stroke(point(11.0, 10.0), rect.width() * 0.22, stroke);
             line(&[(14.0, 13.0), (19.0, 18.0)]);
+        }
+        LineIcon::OpenPreview => {
+            line(&[
+                (8.0, 4.0),
+                (4.0, 4.0),
+                (4.0, 16.0),
+                (16.0, 16.0),
+                (16.0, 12.0),
+            ]);
+            line(&[(9.0, 11.0), (16.0, 4.0)]);
+            line(&[(11.0, 4.0), (16.0, 4.0), (16.0, 9.0)]);
         }
         LineIcon::NewFolder => {
             line(&[
@@ -8909,8 +8949,17 @@ fn table_columns(
             .1
             .min(ui.available_width().max(Column::Name.width()));
     }
-    let total: f32 = columns.iter().map(|(_, width)| width).sum();
-    columns[0].1 += (ui.available_width().max(600.0) - total).max(0.0);
+    let metadata_width: f32 = columns[1..].iter().map(|(_, width)| width).sum();
+    if auto_size && list_icon_size.is_none() && !cfg!(target_os = "macos") {
+        // Give the ordinary outline's name column the remaining room. The
+        // table still scrolls when the user has enabled extra metadata.
+        columns[0].1 =
+            (ui.available_width().min(ui.clip_rect().width()) - metadata_width).max(90.0);
+    } else {
+        columns[0].1 = columns[0]
+            .1
+            .max(ui.available_width().max(600.0) - metadata_width);
+    }
     columns
 }
 

@@ -86,12 +86,12 @@ impl ArchiveWorkspace {
             Vec::new()
         };
         if selection.is_positive() {
-            keys.extend(self.marquee_items.iter().filter_map(|(index, bounds)| {
-                selection
-                    .intersect(*bounds)
-                    .is_positive()
-                    .then(|| row_key(document, self.rows[*index]))
-            }));
+            keys.extend(
+                self.marquee_items
+                    .iter()
+                    .filter(|(_, bounds)| selection.intersect(*bounds).is_positive())
+                    .map(|(index, _)| row_key(document, self.rows[*index])),
+            );
         }
         keys.sort_unstable();
         keys.dedup();

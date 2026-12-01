@@ -13,6 +13,7 @@ use crate::{Options, Result};
 
 mod native_dialog;
 mod native_menu;
+mod native_workspace;
 #[cfg(target_os = "macos")]
 mod outline_scroll;
 pub(crate) mod type_capture;
@@ -857,14 +858,18 @@ fn capture(
                     let window_id = observed["native_window_id"]
                         .as_u64()
                         .and_then(|id| u32::try_from(id).ok());
-                    recorded["native_window"] = capture_mac_window(
-                        &mac_helper,
-                        directory,
-                        scene,
-                        child.0.id(),
-                        window_id,
-                        None,
-                    );
+                    recorded["native_window"] = if native_workspace::windows_scene(scene) {
+                        native_workspace::capture(root, directory, scene, child.0.id(), &observed)
+                    } else {
+                        capture_mac_window(
+                            &mac_helper,
+                            directory,
+                            scene,
+                            child.0.id(),
+                            window_id,
+                            None,
+                        )
+                    };
                 }
                 if recorded["titlebar_and_toolbar_height_points"].is_number()
                     && recorded["native_window"]["status"] != "captured"

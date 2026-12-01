@@ -4994,12 +4994,15 @@ fn the_compact_toolbar_menu_opens_the_preview_in_a_short_window() {
     workspace.show_inspector = false;
     workspace.select_row(0, egui::Modifiers::NONE);
     let size = egui::vec2(450.0, 220.0);
-    native_workspace_frame(&context, &mut workspace, size, 1, vec![]);
+    let initial = native_workspace_frame(&context, &mut workspace, size, 1, vec![]);
+    let caption = painted_text_rect(&initial, &archive_label(&fixture.path))
+        .expect("visible archive caption")
+        .0;
     let output = click_workspace(
         &context,
         &mut workspace,
         size,
-        egui::pos2(313.0, 30.0),
+        egui::pos2(313.0, caption.center().y),
         egui::PointerButton::Primary,
         2,
     );
@@ -6885,6 +6888,49 @@ fn files_sidebar_fades_only_overflowing_glyphs_in_place() {
             assert_eq!(narrow.color.a(), 0);
         }
     }
+}
+
+#[test]
+fn portable_inspector_heading_opens_the_preview_window() {
+    let fixture = Fixture::new(b"guide.txt");
+    let context = egui::Context::default();
+    configure_style(&context);
+    let mut workspace = opened_workspace(&fixture, &context);
+    workspace.select_row_key(&RowKey::Entry(0), egui::Modifiers::NONE, &context);
+    finish_job(&mut workspace);
+    let document = workspace.document.clone().unwrap();
+    let entry = document.entry(0).unwrap();
+    let draw = |workspace: &mut ArchiveWorkspace, events| {
+        let input = egui::RawInput {
+            screen_rect: Some(egui::Rect::from_min_size(
+                egui::Pos2::ZERO,
+                egui::vec2(320.0, 100.0),
+            )),
+            events,
+            ..Default::default()
+        };
+        let _ = context.run_ui(input, |ui| {
+            workspace.inspector_file_heading(ui, entry, true)
+        });
+    };
+    let position = egui::pos2(300.0, 14.0);
+    draw(&mut workspace, vec![egui::Event::PointerMoved(position)]);
+    for pressed in [true, false] {
+        draw(
+            &mut workspace,
+            vec![egui::Event::PointerButton {
+                pos: position,
+                button: egui::PointerButton::Primary,
+                pressed,
+                modifiers: egui::Modifiers::NONE,
+            }],
+        );
+    }
+    assert_eq!(
+        workspace.preview_window,
+        Some((workspace.generation, entry.id))
+    );
+    assert!(workspace.native_preview_control().is_none());
 }
 
 #[test]
