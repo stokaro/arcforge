@@ -470,8 +470,12 @@ fn mc_installer_honors_the_mc_profile_root_before_xdg_overrides() {
 #[test]
 fn mc_installer_upgrades_the_owned_action_and_recovers_without_mc() {
     let profile = Profile::new();
-    let executable = profile.fixture.0.join("ArcForge's 100% build");
-    fs::copy(env!("CARGO_BIN_EXE_arcforge-cli"), &executable).unwrap();
+    let binary = Path::new(env!("CARGO_BIN_EXE_arcforge-cli"));
+    // Keep the alternate name on the same filesystem and avoid a writable
+    // executable descriptor that another test's fork can temporarily inherit.
+    let alternate = tempfile::tempdir_in(binary.parent().unwrap()).unwrap();
+    let executable = alternate.path().join("ArcForge's 100% build");
+    fs::hard_link(binary, &executable).unwrap();
     let menu = profile.config().join("menu");
     text(
         profile

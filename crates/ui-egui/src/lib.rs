@@ -3567,10 +3567,27 @@ impl ArchiveWorkspace {
             .map(|document| archive_label(document.snapshot.path()))
             .unwrap_or_else(|| "Untitled".into());
         let margins = egui::Margin::symmetric(12, 10);
-        let compact = ui.available_width() - margins.sum().x < 565.0;
+        let width = ui.available_width() - margins.sum().x;
+        let wide = width >= 1100.0;
+        let full = width >= 1560.0;
+        let native_inset = if cfg!(target_os = "macos") { 80.0 } else { 0.0 };
+        let full_sidebar_span =
+            side_pane::SidePane::Favorites.width(workspace_width, self.sidebar_width) - 12.0;
+        let normal_sidebar =
+            egui::lerp((native_inset + 42.0)..=full_sidebar_span, sidebar).max(native_inset + 36.0);
+        let normal_controls = if full {
+            760.0
+        } else if wide {
+            610.0
+        } else {
+            450.0
+        };
+        let regular_width = normal_sidebar + 110.0 + normal_controls;
+        let compact = width < regular_width;
         let searching = self.show_search || !self.query.is_empty();
+        let search_row = searching && width < regular_width + 180.0;
         let mut panel = egui::Panel::top("toolbar");
-        if compact && searching {
+        if search_row {
             // Reserve the search row before the panel sets its frame clip.
             panel = panel.min_size(100.0);
         }
@@ -3582,26 +3599,13 @@ impl ArchiveWorkspace {
             )
             .show(ui, |ui| {
                 let width = ui.available_width();
-                let wide = width >= 1100.0;
-                let full = width >= 1560.0;
-                let native_inset = if cfg!(target_os = "macos") { 80.0 } else { 0.0 };
-                let full_sidebar_span = side_pane::SidePane::Favorites
-                    .width(workspace_width, self.sidebar_width)
-                    - 12.0;
                 let sidebar_span = if compact {
                     native_inset + 36.0
                 } else {
-                    egui::lerp((native_inset + 42.0)..=full_sidebar_span, sidebar)
+                    normal_sidebar
                 };
-                let controls_width = if compact {
-                    260.0
-                } else if full {
-                    760.0
-                } else if wide {
-                    610.0
-                } else {
-                    450.0
-                } + if searching && !compact { 170.0 } else { 0.0 };
+                let controls_width = if compact { 260.0 } else { normal_controls }
+                    + if searching && !search_row { 180.0 } else { 0.0 };
                 let title_width = (width - sidebar_span - controls_width)
                     .clamp(if compact { 42.0 } else { 110.0 }, 340.0);
                 ui.horizontal(|ui| {
@@ -3680,7 +3684,7 @@ impl ArchiveWorkspace {
                         if !compact {
                             toolbar_icon(ui, LineIcon::Check, "Test — planned", false, false);
                         }
-                        if wide {
+                        if wide && !compact {
                             let response = toolbar_icon(
                                 ui,
                                 LineIcon::Move,
@@ -3748,7 +3752,7 @@ impl ArchiveWorkspace {
                             }
                         });
                     }
-                    if full {
+                    if full && !compact {
                         toolbar_group(ui, true, |ui| {
                             toolbar_icon(ui, LineIcon::Collect, "Collect — planned", false, false);
                             toolbar_icon(
@@ -3769,7 +3773,12 @@ impl ArchiveWorkspace {
                             LineIcon::More,
                             "Archive actions and settings",
                             true,
-                            |ui| self.archive_menu(ui, compact),
+                            |ui| {
+                                let available = ui.ctx().content_rect().height() - 70.0;
+                                egui::ScrollArea::vertical()
+                                    .max_height(available.max(40.0))
+                                    .show(ui, |ui| self.archive_menu(ui, compact));
+                            },
                         );
                     });
                     ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
@@ -3784,7 +3793,7 @@ impl ArchiveWorkspace {
                         {
                             self.show_inspector = !self.show_inspector;
                         }
-                        if searching && !compact {
+                        if searching && !search_row {
                             self.archive_search_field(ui, idle, 170.0);
                         }
                         toolbar_group(ui, !compact, |ui| {
@@ -3807,7 +3816,7 @@ impl ArchiveWorkspace {
                         });
                     });
                 });
-                if compact && searching {
+                if search_row {
                     self.archive_search_field(ui, idle, ui.available_width());
                 }
             });
@@ -3903,6 +3912,17 @@ impl ArchiveWorkspace {
 
     fn archive_menu(&mut self, ui: &mut egui::Ui, compact: bool) {
         let idle = self.workspace_idle();
+        if compact
+            && ui
+                .add_enabled(
+                    self.toolbar_state().can_preview,
+                    egui::Button::new("View selected item"),
+                )
+                .clicked()
+        {
+            self.dispatch_command(WorkspaceCommand::PreviewSelected, ui.ctx());
+            ui.close();
+        }
         if ui
             .add_enabled(idle, egui::Button::new("Open archive…"))
             .clicked()
@@ -3977,25 +3997,6 @@ impl ArchiveWorkspace {
         ui.menu_button("View", |ui| self.view_menu(ui));
         ui.separator();
         let state = self.toolbar_state();
-        if compact {
-            for (enabled, label, command) in [
-                (
-                    state.can_preview,
-                    "View selected item",
-                    WorkspaceCommand::PreviewSelected,
-                ),
-                (
-                    state.can_delete,
-                    "Delete selected items",
-                    WorkspaceCommand::DeleteSelected,
-                ),
-            ] {
-                if ui.add_enabled(enabled, egui::Button::new(label)).clicked() {
-                    self.dispatch_command(command, ui.ctx());
-                    ui.close();
-                }
-            }
-        }
         for (enabled, label, command) in [
             (
                 state.can_filename_encoding,

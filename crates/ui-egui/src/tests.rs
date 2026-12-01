@@ -3954,42 +3954,77 @@ fn narrow_favorites_keeps_count_badges_inside_the_visible_right_gutter() {
 #[test]
 fn zoomed_toolbar_keeps_the_inspector_toggle_and_search_reachable() {
     let fixture = Fixture::new(b"Guide.txt");
+    for width in [450.0, 600.0, 700.0, 900.0, 1280.0] {
+        let context = egui::Context::default();
+        configure_style(&context);
+        let mut workspace = opened_workspace(&fixture, &context);
+        let size = egui::vec2(width, 400.0);
+        native_workspace_frame(&context, &mut workspace, size, 1, vec![]);
+        assert!(workspace.show_inspector);
+        click_workspace(
+            &context,
+            &mut workspace,
+            size,
+            egui::pos2(width - 29.0, 30.0),
+            egui::PointerButton::Primary,
+            2,
+        );
+        assert!(
+            !workspace.show_inspector,
+            "the rightmost toggle must be on screen at {width} points"
+        );
+
+        let output = click_workspace(
+            &context,
+            &mut workspace,
+            size,
+            egui::pos2(width - 70.0, 30.0),
+            egui::PointerButton::Primary,
+            5,
+        );
+        assert!(
+            workspace.show_search,
+            "the search control beside it must be reachable at {width} points"
+        );
+        let (hint, clip) =
+            painted_text_rect(&output, "Search archive").expect("visible search field");
+        assert!(
+            clip.expand(1.0).contains_rect(hint),
+            "search hint {hint:?}, clip {clip:?} at {width} points"
+        );
+    }
+}
+
+#[test]
+fn the_compact_toolbar_menu_opens_the_preview_in_a_short_window() {
+    let fixture = Fixture::new(b"Guide.txt");
     let context = egui::Context::default();
     configure_style(&context);
     let mut workspace = opened_workspace(&fixture, &context);
-    let size = egui::vec2(450.0, 400.0);
+    workspace.show_inspector = false;
+    workspace.select_row(0, egui::Modifiers::NONE);
+    let size = egui::vec2(450.0, 220.0);
     native_workspace_frame(&context, &mut workspace, size, 1, vec![]);
-    assert!(workspace.show_inspector);
-    click_workspace(
-        &context,
-        &mut workspace,
-        size,
-        egui::pos2(size.x - 29.0, 30.0),
-        egui::PointerButton::Primary,
-        2,
-    );
-    assert!(
-        !workspace.show_inspector,
-        "the rightmost toggle must be on screen"
-    );
-
     let output = click_workspace(
         &context,
         &mut workspace,
         size,
-        egui::pos2(size.x - 70.0, 30.0),
+        egui::pos2(313.0, 30.0),
+        egui::PointerButton::Primary,
+        2,
+    );
+    let (label, clip) =
+        painted_text_rect(&output, "View selected item").expect("compact menu preview action");
+    assert!(clip.contains(label.center()));
+    click_workspace(
+        &context,
+        &mut workspace,
+        size,
+        label.center(),
         egui::PointerButton::Primary,
         5,
     );
-    assert!(
-        workspace.show_search,
-        "the search control beside it must be reachable"
-    );
-    let (hint, clip) = painted_text_rect(&output, "Search archive").expect("visible search field");
-    assert!(
-        clip.expand(1.0).contains_rect(hint),
-        "search hint {hint:?}, clip {clip:?}"
-    );
+    assert!(workspace.show_inspector);
 }
 
 #[test]
