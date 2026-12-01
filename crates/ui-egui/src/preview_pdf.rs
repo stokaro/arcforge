@@ -12,7 +12,8 @@ use hayro::vello_cpu::color::palette::css::WHITE;
 use hayro::{RenderCache, RenderSettings};
 
 const MAX_SIDE: f32 = 1600.0;
-const TIME_LIMIT: Duration = Duration::from_secs(3);
+const OPEN_TIME_LIMIT: Duration = Duration::from_secs(3);
+const PAGE_TIME_LIMIT: Duration = Duration::from_secs(15);
 
 const CACHED_PAGES: usize = 6;
 static RENDERER_BUSY: AtomicBool = AtomicBool::new(false);
@@ -213,7 +214,7 @@ impl PdfPreview {
                             }
                             Some(Err(error)) => {
                                 ui.painter().text(
-                                    image_rect.center(),
+                                    image_rect.intersect(ui.clip_rect()).center(),
                                     egui::Align2::CENTER_CENTER,
                                     error,
                                     font.clone(),
@@ -270,7 +271,7 @@ fn load_pdf(bytes: Arc<Vec<u8>>) -> Result<Pdf, String> {
             LoadPdfError::Decryption(_) => "This PDF requires a password.",
             LoadPdfError::Invalid => "The PDF could not be read.",
         })?;
-    if started.elapsed() >= TIME_LIMIT {
+    if started.elapsed() >= OPEN_TIME_LIMIT {
         return Err("Opening the PDF exceeded its time limit.".into());
     }
     if pdf.pages().len() > MAX_PREVIEW_PAGE_COUNT {
@@ -291,7 +292,7 @@ fn render_with_deadline(page: &Page<'_>, cancel: &AtomicBool) -> Result<egui::Co
         let _watchdog = std::thread::Builder::new()
             .name("arcforge-pdf-deadline".into())
             .spawn_scoped(scope, move || {
-                while !cancel.load(Ordering::Relaxed) && started.elapsed() < TIME_LIMIT {
+                while !cancel.load(Ordering::Relaxed) && started.elapsed() < PAGE_TIME_LIMIT {
                     match watch.recv_timeout(Duration::from_millis(12)) {
                         Err(RecvTimeoutError::Timeout) => continue,
                         _ => return,
@@ -308,8 +309,8 @@ fn render_with_deadline(page: &Page<'_>, cancel: &AtomicBool) -> Result<egui::Co
         if cancel.load(Ordering::Relaxed) {
             return Err("PDF preview canceled.".into());
         }
-        if started.elapsed() >= TIME_LIMIT {
-            return Err("PDF preview exceeded its time limit.".into());
+        if started.elapsed() >= PAGE_TIME_LIMIT {
+            return Err("This PDF page took too long to render.".into());
         }
         if limit_hit.load(Ordering::Relaxed) {
             return Err("PDF page exceeded its rendering limits.".into());
@@ -367,53 +368,58 @@ mod tests {
     use super::*;
     use std::fmt::Write as _;
 
-    fn two_page_pdf() -> Arc<Vec<u8>> {
+    fn four_page_pdf() -> Arc<Vec<u8>> {
         let mut pdf = String::from("%PDF-1.4\n");
-        let mut offsets = Vec::new();
-        let stream = |drawing: &str| {
-            format!(
+        let mut objects = vec![
+            "<< /Type /Catalog /Pages 2 0 R >>".to_owned(),
+            "<< /Type /Pages /Count 4 /Kids [3 0 R 5 0 R 7 0 R 9 0 R] >>".to_owned(),
+        ];
+        for (index, color) in ["1 0 0", "0 1 0", "0 0 1", "1 0 1"].into_iter().enumerate() {
+            let contents = 4 + 2 * index;
+            objects.push(format!(
+                "<< /Type /Page /Parent 2 0 R /MediaBox [0 0 40 60] /Contents {contents} 0 R >>"
+            ));
+            let drawing = format!("{color} rg 0 0 40 60 re f\n");
+            objects.push(format!(
                 "<< /Length {} >>\nstream\n{drawing}endstream",
                 drawing.len()
-            )
-        };
-        for (index, object) in [
-            "<< /Type /Catalog /Pages 2 0 R >>".to_owned(),
-            "<< /Type /Pages /Count 2 /Kids [3 0 R 5 0 R] >>".to_owned(),
-            "<< /Type /Page /Parent 2 0 R /MediaBox [0 0 40 60] /Contents 4 0 R >>".to_owned(),
-            stream("1 0 0 rg 0 0 40 60 re f\n"),
-            "<< /Type /Page /Parent 2 0 R /MediaBox [0 0 40 60] /Contents 6 0 R >>".to_owned(),
-            stream("0 1 0 rg 0 0 40 60 re f\n"),
-        ]
-        .into_iter()
-        .enumerate()
-        {
+            ));
+        }
+        let count = objects.len() + 1;
+        let mut offsets = Vec::new();
+        for (index, object) in objects.into_iter().enumerate() {
             offsets.push(pdf.len());
             writeln!(pdf, "{} 0 obj\n{object}\nendobj", index + 1).unwrap();
         }
         let xref = pdf.len();
-        pdf.push_str("xref\n0 7\n0000000000 65535 f \n");
+        write!(pdf, "xref\n0 {count}\n0000000000 65535 f \n").unwrap();
         for offset in offsets {
             writeln!(pdf, "{offset:010} 00000 n ").unwrap();
         }
         write!(
             pdf,
-            "trailer\n<< /Size 7 /Root 1 0 R >>\nstartxref\n{xref}\n%%EOF\n"
+            "trailer\n<< /Size {count} /Root 1 0 R >>\nstartxref\n{xref}\n%%EOF\n"
         )
         .unwrap();
         Arc::new(pdf.into_bytes())
     }
 
     #[test]
-    fn rasterizes_both_pages_and_rejects_bad_input() {
+    fn rasterizes_each_page_and_rejects_bad_input() {
         let cancel = AtomicBool::new(false);
-        let bytes = two_page_pdf();
+        let bytes = four_page_pdf();
         assert!(recognizes(&bytes));
         assert!(!recognizes(b"<p>The %PDF- header is absent.</p>"));
         let pdf = load_pdf(bytes).expect("PDF fixture parses");
-        assert_eq!(pdf.pages().len(), 2);
-        for (index, color) in [egui::Color32::RED, egui::Color32::GREEN]
-            .into_iter()
-            .enumerate()
+        assert_eq!(pdf.pages().len(), 4);
+        for (index, color) in [
+            egui::Color32::RED,
+            egui::Color32::GREEN,
+            egui::Color32::BLUE,
+            egui::Color32::from_rgb(255, 0, 255),
+        ]
+        .into_iter()
+        .enumerate()
         {
             let raster =
                 render_with_deadline(&pdf.pages()[index], &cancel).expect("page fits the limits");
@@ -424,9 +430,9 @@ mod tests {
     }
 
     #[test]
-    fn scrolling_the_pdf_viewport_reaches_the_second_page() {
+    fn scrolling_the_pdf_viewport_reaches_the_fourth_page() {
         let context = egui::Context::default();
-        let mut pdf = PdfPreview::start(two_page_pdf(), &context)
+        let mut pdf = PdfPreview::start(four_page_pdf(), &context)
             .expect("start the test renderer")
             .expect("renderer slot available");
         let mut frame = 0;
@@ -456,13 +462,13 @@ mod tests {
         let deadline = Instant::now() + Duration::from_secs(5);
         loop {
             let frame = render(&mut pdf, vec![]);
-            if on_screen(&frame, "Page 1 of 2")
+            if on_screen(&frame, "Page 1 of 4")
                 && pdf
                     .pages
                     .iter()
                     .any(|(index, result)| *index == 0 && result.is_ok())
             {
-                assert!(!on_screen(&frame, "Page 2 of 2"));
+                assert!(!on_screen(&frame, "Page 4 of 4"));
                 break;
             }
             assert!(Instant::now() < deadline, "first PDF page never settled");
@@ -480,24 +486,23 @@ mod tests {
             vec![
                 egui::Event::PointerMoved(egui::pos2(150.0, 120.0)),
                 wheel(0.0, egui::TouchPhase::Start),
-                wheel(-335.0, egui::TouchPhase::Move),
+                wheel(-1500.0, egui::TouchPhase::Move),
             ],
         );
         let deadline = Instant::now() + Duration::from_secs(5);
         loop {
             let frame = render(&mut pdf, vec![]);
-            if on_screen(&frame, "Page 2 of 2")
-                && pdf
-                    .pages
-                    .iter()
-                    .any(|(index, result)| *index == 1 && result.is_ok())
+            if pdf
+                .pages
+                .iter()
+                .any(|(index, result)| *index == 3 && result.is_ok())
             {
-                assert!(!on_screen(&frame, "Page 1 of 2"));
+                assert!(!on_screen(&frame, "Page 1 of 4"));
                 break;
             }
             assert!(
                 Instant::now() < deadline,
-                "scroll did not reveal the second page"
+                "scroll did not reveal the fourth page"
             );
             std::thread::sleep(Duration::from_millis(5));
         }

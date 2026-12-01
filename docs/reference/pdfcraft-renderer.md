@@ -30,8 +30,8 @@ accompany their assets. Full texts are also included in the
 
 The desktop limits verified entry payloads to 25 MiB. PDF preview caps the
 raster at 1600 pixels per side and applies separate limits to page coverage,
-soft masks, and JBIG2 work. A three-second watchdog requests cooperative
-cancellation of page rendering. The parser and some decoder operations can
-return later. Over-budget results are discarded and Hex remains available.
+soft masks, and JBIG2 work. Each page has a 15-second rendering budget with
+cooperative cancellation. Parsing has a separate three-second budget. The
+parser and some decoder operations can return later. Over-budget results are discarded and Hex remains available.
 A single in-process PDF worker keeps stalled rendering independent of archive
 operations. It draws static page content without annotations or JavaScript.
