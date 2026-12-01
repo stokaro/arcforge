@@ -6108,8 +6108,9 @@ fn configure_style(context: &egui::Context) {
     context.options_mut(|options| options.fallback_theme = egui::Theme::Light);
     context.all_styles_mut(|style| {
         style.animation_time = pane_animation_time();
-        // Glyphs snap to whole pixels, as native text does; egui's
-        // fractional positions make small text look soft.
+        // Platform text calibration below chooses fractional glyph origins on
+        // macOS and whole-pixel origins where the native comparison requires
+        // them on Windows and Linux.
         style.visuals.text_options.subpixel_binning = false;
         typography::apply_transfer(style, retina);
         style.spacing.item_spacing = egui::vec2(7.0, 5.0);

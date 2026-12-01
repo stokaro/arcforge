@@ -303,16 +303,12 @@ fn the_list_view_chosen_last_opens_the_next_archive() {
 
 #[cfg(target_os = "macos")]
 #[test]
-fn macos_text_transfer_follows_the_backing_scale_in_both_themes() {
+fn macos_text_rasterization_stays_coretext_like_across_backing_scales() {
     use egui::epaint::FontColorTransferFunction as Transfer;
 
     let context = egui::Context::default();
     let mut workspace = ArchiveWorkspace::default();
-    for (native_scale, zoom, light, dark) in [
-        (1.0, 1.0, Transfer::Gamma(0.5), Transfer::DARK_MODE_DEFAULT),
-        (2.0, 1.0, Transfer::Gamma(0.2), Transfer::Gamma(0.2)),
-        (1.0, 2.0, Transfer::Gamma(0.5), Transfer::DARK_MODE_DEFAULT),
-    ] {
+    for (native_scale, zoom) in [(1.0, 1.0), (2.0, 1.0), (1.0, 2.0)] {
         context.set_zoom_factor(zoom);
         let mut input = egui::RawInput::default();
         input
@@ -323,15 +319,14 @@ fn macos_text_transfer_follows_the_backing_scale_in_both_themes() {
         let mut output = context.run_ui(input, |ui| workspace.show(ui));
         output.textures_delta.clear();
 
-        for (theme, expected) in [(egui::Theme::Light, light), (egui::Theme::Dark, dark)] {
-            assert_eq!(
-                context
-                    .style_of(theme)
-                    .visuals
-                    .text_options
-                    .color_transfer_function,
-                expected
-            );
+        for (theme, expected) in [
+            (egui::Theme::Light, Transfer::Off),
+            (egui::Theme::Dark, Transfer::DARK_MODE_DEFAULT),
+        ] {
+            let options = context.style_of(theme).visuals.text_options;
+            assert_eq!(options.color_transfer_function, expected);
+            assert!(!options.font_hinting);
+            assert!(options.subpixel_binning);
         }
     }
 }

@@ -94,9 +94,11 @@ GNOME 48 (11 pt since). egui's bundled Hack stays as the fallback for missing
 glyphs and when no system face is found. The fixed list columns (Modified, Size,
 Kind, Ratio) grow with the body size, so a date fits at 14.67 px on Linux.
 
-Text is laid out with `subpixel_binning` off, so each glyph starts on a whole
-pixel as native text does; egui's fractional positions made small text look
-soft next to native text. Hinting stays on.
+On a Retina macOS display, text keeps `subpixel_binning` on and font hinting
+off. CoreText keeps fractional glyph origins and does not grid-fit the
+13-point San Francisco outlines there. Whole-pixel origins plus hinting made
+ArcForge's text harder, wider and less evenly spaced than BetterZip's. Windows
+and Linux retain their platform-calibrated egui defaults.
 
 egui turns glyph coverage into opacity through a transfer function, chosen
 here per platform and appearance from the type comparison below
@@ -105,23 +107,30 @@ of 1, before the choice:
 
 | Platform | Native light | egui raw coverage | Native dark | egui dark curve | Chosen light / dark |
 | --- | --- | --- | --- | --- | --- |
-| macOS 15 and 26 | 0.91 | 0.83 | 1.0 | 0.97 | gamma 0.5 / dark curve |
+| macOS 15 and 26 | 0.91 | 0.83 | 1.0 | 0.97 | raw / dark curve |
 | Windows Server 2025 | 0.90 | 0.89 | 0.93 | 0.98 | raw / dark curve |
 | Linux, GTK 4.8 | 0.72 | 0.72 | 0.72 | 0.92 | raw / raw |
 
-CoreText darkens stems in both appearances, so raw coverage left ArcForge's
-light text visibly lighter than Finder's; GTK draws dark text no heavier than
-light text, so egui's dark curve made it bolder than GNOME's. The dark curve
-is `2c - c²`; gamma 0.5 gives the same weight with softer edges. Windows
-draws its list with ClearType, which egui cannot: egui anti-aliases in gray.
-The measurements after the choice are in the
+The first strength-only calibration hid an edge-shape regression: gamma below
+one made partially covered pixels too opaque, so ArcForge looked heavier than
+BetterZip despite matching the peak stem value. The current light appearance
+therefore keeps raw glyph coverage. This agrees with the independent
+[GridCraft macOS comparison](https://github.com/storytold/gridcraft/issues/2099),
+which found unhinted raw coverage closest to native text, and with egui's
+[CoreText comparison workbench](https://github.com/emilk/text_render_compare).
+GTK draws dark text no heavier than light text, so egui's dark curve made it
+bolder than GNOME's. The dark curve is `2c - c²`. Windows draws its list with
+ClearType, which egui cannot: egui anti-aliases in gray. The measurements after
+the choice are in the
 [screenshot evidence](../../screenshots/native-type-metrics/README.md#comparison-with-the-native-list).
 
-At a native macOS backing scale of 2x, both appearances use gamma 0.2.
-The workspace chooses the curve again when the window moves between display
-scales. ArcForge's UI zoom uses the curve for the window's native backing scale.
-On macOS 27.2.1, the native 2x comparison at `6d649f8` reproduced the
-measurements from the ArcForge client and the AppKit list's content view.
+At a native macOS backing scale of 2x, the light appearance uses raw coverage
+and the dark appearance retains the dark coverage curve. The workspace chooses
+the curve and rasterization options again when the window moves between display
+scales. ArcForge's UI zoom uses the window's native backing scale. The earlier
+gamma 0.2 result at `6d649f8` matched only cap height, peak stem strength and a
+coarse edge-width threshold; it did not match the visible edge opacity and is
+retained as superseded evidence rather than a design target.
 The [capture gallery](../../screenshots/native-type-metrics/README.md#comparison-with-the-native-list)
 records the 1x and Retina measurements side by side.
 
