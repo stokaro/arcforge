@@ -7,6 +7,9 @@
 //! array owned by this function's stack frame, which outlives the call.
 //! `TaskDialogIndirect` does not retain them after it returns.
 
+mod toolbar;
+pub use toolbar::{Toolbar, ToolbarAction};
+
 use windows_sys::Win32::Foundation::HWND;
 use windows_sys::Win32::UI::Controls::{
     TASKDIALOG_BUTTON, TASKDIALOGCONFIG, TASKDIALOGCONFIG_0, TASKDIALOGCONFIG_1, TD_ERROR_ICON,
@@ -18,15 +21,17 @@ use windows_sys::core::BOOL;
 
 use windows_sys::Win32::Foundation::{HINSTANCE, LPARAM, LRESULT, POINT, SetLastError, WPARAM};
 use windows_sys::Win32::Graphics::Gdi::{
-    ClientToScreen, RDW_INTERNALPAINT, RDW_UPDATENOW, RedrawWindow,
+    BI_RGB, BITMAPINFO, BITMAPINFOHEADER, ClientToScreen, CreateDIBSection, DIB_RGB_COLORS,
+    DeleteObject, HBITMAP, RDW_INTERNALPAINT, RDW_UPDATENOW, RedrawWindow,
 };
 use windows_sys::Win32::UI::WindowsAndMessaging::{
     AppendMenuW, CheckMenuRadioItem, CreatePopupMenu, CreateWindowExW, DefWindowProcW, DestroyMenu,
     EndMenu, GWLP_HINSTANCE, GetSystemMetrics, GetWindowLongPtrW, HMENU, HWND_MESSAGE, KillTimer,
-    MF_BYCOMMAND, MF_CHECKED, MF_GRAYED, MF_POPUP, MF_SEPARATOR, MF_STRING, PostMessageW,
-    RegisterClassExW, SM_MENUDROPALIGNMENT, SPI_GETCLIENTAREAANIMATION, SendMessageW,
-    SetMenuDefaultItem, SetTimer, SystemParametersInfoW, TPM_LEFTALIGN, TPM_NONOTIFY,
-    TPM_RETURNCMD, TPM_RIGHTALIGN, TPM_RIGHTBUTTON, TrackPopupMenuEx, WM_APP, WNDCLASSEXW,
+    MENUITEMINFOW, MF_BYCOMMAND, MF_CHECKED, MF_GRAYED, MF_POPUP, MF_SEPARATOR, MF_STRING,
+    MIIM_BITMAP, PostMessageW, RegisterClassExW, SM_MENUDROPALIGNMENT, SPI_GETCLIENTAREAANIMATION,
+    SendMessageW, SetMenuDefaultItem, SetMenuItemInfoW, SetTimer, SystemParametersInfoW,
+    TPM_LEFTALIGN, TPM_NONOTIFY, TPM_RETURNCMD, TPM_RIGHTALIGN, TPM_RIGHTBUTTON, TrackPopupMenuEx,
+    WM_APP, WNDCLASSEXW,
 };
 
 use windows_sys::Wdk::System::SystemServices::RtlGetVersion;
@@ -492,7 +497,8 @@ pub(super) fn show_alert(
 /// means that nothing was chosen.
 fn show_menu(owner: OwnerWindow, items: &[MenuItem], point: (i32, i32)) -> Option<usize> {
     let hwnd = owner as HWND;
-    let menu = build_menu(items, 0)?;
+    let mut images = MenuImages::default();
+    let menu = build_menu(items, 0, &mut images)?;
     // SAFETY: GetSystemMetrics takes an index and has no other inputs.
     let align = if unsafe { GetSystemMetrics(SM_MENUDROPALIGNMENT) } != 0 {
         TPM_RIGHTALIGN
@@ -539,7 +545,7 @@ fn show_menu(owner: OwnerWindow, items: &[MenuItem], point: (i32, i32)) -> Optio
 /// A popup menu of one level of `items`, the first at position `first`,
 /// with its submenus attached. The caller destroys it; DestroyMenu also
 /// destroys the attached submenus.
-fn build_menu(items: &[MenuItem], first: usize) -> Option<HMENU> {
+fn build_menu(items: &[MenuItem], first: usize, images: &mut MenuImages) -> Option<HMENU> {
     let positions = positions(items, first);
     let texts: Vec<Option<Vec<u16>>> = menu_texts(items)
         .into_iter()
@@ -579,7 +585,7 @@ fn build_menu(items: &[MenuItem], first: usize) -> Option<HMENU> {
                 (flags, id, text.as_ptr())
             }
             (MenuItem::Submenu { enabled, items, .. }, Some(text)) => {
-                let Some(submenu) = build_menu(items, id) else {
+                let Some(submenu) = build_menu(items, id, images) else {
                     // SAFETY: `menu` was created above and is not attached.
                     unsafe { DestroyMenu(menu) };
                     return None;
@@ -597,7 +603,24 @@ fn build_menu(items: &[MenuItem], first: usize) -> Option<HMENU> {
         // a separator or a NUL-terminated buffer in `texts`, which outlives
         // the call. AppendMenuW copies the string, and with MF_POPUP takes
         // ownership of the submenu handle.
-        unsafe { AppendMenuW(menu, flags, new_item, text) };
+        if unsafe { AppendMenuW(menu, flags, new_item, text) } == 0 {
+            // SAFETY: Failure leaves a submenu unattached. Its parent menu
+            // still owns and destroys the earlier successful children.
+            unsafe {
+                if flags & MF_POPUP != 0 {
+                    DestroyMenu(new_item as HMENU);
+                }
+                DestroyMenu(menu);
+            }
+            return None;
+        }
+        if let MenuItem::Item {
+            icon: Some(icon), ..
+        } = item
+            && let Ok(id) = u32::try_from(id)
+        {
+            images.attach(menu, id, icon);
+        }
     }
     for (first, last, chosen) in radio_groups_at(items, &positions) {
         // SAFETY: `menu` is live and the IDs are items appended above.
@@ -610,6 +633,72 @@ fn build_menu(items: &[MenuItem], first: usize) -> Option<HMENU> {
         unsafe { SetMenuDefaultItem(menu, id, 0) };
     }
     Some(menu)
+}
+
+/// Menu item bitmaps remain alive through tracking and menu destruction.
+#[derive(Default)]
+struct MenuImages(Vec<HBITMAP>);
+
+impl MenuImages {
+    fn attach(&mut self, menu: HMENU, id: u32, bgra: &[u8]) {
+        let side = i32::from(file_icons::MENU_ICON_PIXELS);
+        if bgra.len() != (4 * side * side) as usize {
+            return;
+        }
+        let description = BITMAPINFO {
+            bmiHeader: BITMAPINFOHEADER {
+                biSize: std::mem::size_of::<BITMAPINFOHEADER>() as u32,
+                biWidth: side,
+                biHeight: -side,
+                biPlanes: 1,
+                biBitCount: 32,
+                biCompression: BI_RGB,
+                ..Default::default()
+            },
+            ..Default::default()
+        };
+        let mut pixels = std::ptr::null_mut();
+        // SAFETY: The size-tagged header describes a 32-bit top-down DIB.
+        // Windows allocates its backing storage and sets the out pointer.
+        let bitmap = unsafe {
+            CreateDIBSection(
+                std::ptr::null_mut(),
+                &description,
+                DIB_RGB_COLORS,
+                &mut pixels,
+                std::ptr::null_mut(),
+                0,
+            )
+        };
+        if bitmap.is_null() {
+            return;
+        }
+        self.0.push(bitmap);
+        if pixels.is_null() {
+            return;
+        }
+        let info = MENUITEMINFOW {
+            cbSize: std::mem::size_of::<MENUITEMINFOW>() as u32,
+            fMask: MIIM_BITMAP,
+            hbmpItem: bitmap,
+            ..Default::default()
+        };
+        // SAFETY: The DIB allocation is at least the checked image length.
+        // The menu keeps the borrowed HBITMAP until it is destroyed.
+        unsafe {
+            std::ptr::copy_nonoverlapping(bgra.as_ptr(), pixels.cast(), bgra.len());
+            SetMenuItemInfoW(menu, id, 0, &info);
+        }
+    }
+}
+
+impl Drop for MenuImages {
+    fn drop(&mut self) {
+        for bitmap in self.0.drain(..) {
+            // SAFETY: The containing menu was already destroyed.
+            unsafe { DeleteObject(bitmap) };
+        }
+    }
 }
 
 // Open with: the shell's association handlers. windows-sys declares the
@@ -866,12 +955,29 @@ pub(super) fn applications_for(name: &str) -> Result<Vec<Application>, String> {
     let default = default_name(&extension);
     Ok(handlers(&extension)?
         .into_iter()
-        .map(|(_, id, name)| Application {
+        .map(|(handler, id, name)| Application {
             default: default.as_deref() == Some(name.as_str()),
+            icon: association_icon(&handler),
             id,
             name,
         })
         .collect())
+}
+
+fn association_icon(handler: &Com) -> Option<std::sync::Arc<[u8]>> {
+    let mut location = std::ptr::null_mut();
+    let mut index = 0;
+    // SAFETY: handler is an IAssocHandler. Its optional returned string is
+    // owned by this call and take_string releases it through CoTaskMemFree.
+    let result = unsafe {
+        (handler.vtable::<IAssocHandlerVtbl>().get_icon_location)(
+            handler.raw(),
+            &mut location,
+            &mut index,
+        )
+    };
+    let location = unsafe { take_string(location) }.filter(|_| result == S_OK)?;
+    file_icons::application_icon(&location, index).map(Into::into)
 }
 
 pub(super) fn open_with(

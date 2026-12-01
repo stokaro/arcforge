@@ -40,6 +40,11 @@ mod testing;
 pub mod typography;
 pub mod zenity;
 
+#[cfg(windows)]
+mod windows_toolbar;
+#[cfg(windows)]
+pub use windows_toolbar::WindowsToolbarMenu;
+
 pub use arcforge_core::settings::{Appearance, FavoritePlace, PaneSizes, Settings, WindowSize};
 pub use columns::Column;
 pub use file_icons::FileIconSource;
@@ -480,6 +485,8 @@ pub struct ArchiveWorkspace {
     #[cfg(feature = "native-capture")]
     capture_filename_control: Option<(egui::Rect, egui::Rect)>,
     #[cfg(feature = "native-capture")]
+    capture_filename_disclosure: Option<(egui::Rect, egui::Rect)>,
+    #[cfg(feature = "native-capture")]
     capture_filename_workflow: native_capture::WorkflowState,
     #[cfg(feature = "native-capture")]
     capture_pane_fractions: Option<[f32; 2]>,
@@ -535,6 +542,8 @@ pub struct ArchiveWorkspace {
     write_limits_dialog: Option<preferences::WriteLimitsDialog>,
     reset_settings_dialog: Option<preferences::ResetSettingsDialog>,
     native_toolbar_attached: bool,
+    #[cfg(windows)]
+    windows_command_bar_height: f32,
     native_archive_path_bounds: Option<egui::Rect>,
     native_files_controls: Option<egui::Rect>,
     native_preview_control: Option<egui::Rect>,
@@ -704,6 +713,8 @@ impl ArchiveWorkspace {
             #[cfg(feature = "native-capture")]
             capture_filename_control: None,
             #[cfg(feature = "native-capture")]
+            capture_filename_disclosure: None,
+            #[cfg(feature = "native-capture")]
             capture_filename_workflow: native_capture::WorkflowState::default(),
             #[cfg(feature = "native-capture")]
             capture_pane_fractions: None,
@@ -754,6 +765,8 @@ impl ArchiveWorkspace {
             write_limits_dialog: None,
             reset_settings_dialog: None,
             native_toolbar_attached: false,
+            #[cfg(windows)]
+            windows_command_bar_height: 0.0,
             native_archive_path_bounds: None,
             native_files_controls: None,
             native_preview_control: None,
@@ -1359,6 +1372,11 @@ impl ArchiveWorkspace {
         self.filter(context);
     }
 
+    #[cfg(windows)]
+    pub fn set_windows_command_bar_height(&mut self, height: f32) {
+        self.windows_command_bar_height = height;
+    }
+
     pub fn set_native_toolbar_attached(&mut self, attached: bool) {
         self.native_toolbar_attached = attached;
     }
@@ -1519,7 +1537,7 @@ impl ArchiveWorkspace {
             WorkspaceCommand::TestArchive => self.start_test(context),
             WorkspaceCommand::PreviewSelected if self.toolbar_state().can_preview => {
                 self.show_inspector = true;
-                if self.uses_macos_inspector_tabs() {
+                if self.uses_inspector_tabs() {
                     self.inspector_tab = 0;
                 }
                 self.preview_selected(context);
@@ -2278,7 +2296,23 @@ impl ArchiveWorkspace {
         }
         let workspace_width = ui.available_width();
         let sidebar = side_pane::SidePane::Favorites.fraction(ui, self.show_sidebar);
-        if !self.native_toolbar_attached {
+        #[cfg(windows)]
+        let command_bar = self.windows_command_bar_height;
+        #[cfg(not(windows))]
+        let command_bar = 0.0;
+        if command_bar > 0.0 {
+            egui::Panel::top("native_command_bar")
+                .exact_size(command_bar)
+                .frame(egui::Frame::NONE.fill(chrome_color(ui)))
+                .show(ui, |_| {});
+            if self.show_search || !self.query.is_empty() {
+                egui::Panel::top("archive_search_row")
+                    .frame(egui::Frame::NONE.fill(chrome_color(ui)).inner_margin(6.0))
+                    .show(ui, |ui| {
+                        self.archive_search_field(ui, self.workspace_idle(), ui.available_width())
+                    });
+            }
+        } else if !self.native_toolbar_attached {
             self.toolbar(ui, workspace_width, sidebar);
         }
         let inspector = side_pane::SidePane::Inspector
@@ -3307,7 +3341,7 @@ impl ArchiveWorkspace {
         if document
             .entry(entry)
             .is_none_or(|entry| !load.permits(entry))
-            || ((self.uses_macos_inspector_tabs() || matches!(load, jobs::PreviewLoad::OnDemand))
+            || ((self.uses_inspector_tabs() || matches!(load, jobs::PreviewLoad::OnDemand))
                 && document
                     .snapshot
                     .check_entry(EntryAccess::Preview, entry)
@@ -3510,7 +3544,7 @@ impl ArchiveWorkspace {
         can_preview: bool,
     ) {
         let title = display_basename(entry);
-        if can_preview && self.uses_macos_inspector_tabs() && ui.available_width() >= 112.0 {
+        if can_preview && self.uses_inspector_tabs() && ui.available_width() >= 112.0 {
             let control_size = egui::vec2(28.0, 24.0);
             let name_width =
                 ui.available_width() - 2.0 * (control_size.x + ui.spacing().item_spacing.x);
@@ -4455,7 +4489,7 @@ impl ArchiveWorkspace {
             .as_ref()
             .map(|document| archive_label(document.snapshot.path()))
             .unwrap_or_else(|| "Untitled".into());
-        let margins = egui::Margin::symmetric(12, 10);
+        let margins = egui::Margin::symmetric(12, if cfg!(target_os = "macos") { 10 } else { 4 });
         let width = ui.available_width() - margins.sum().x;
         let wide = width >= 1100.0;
         let full = width >= 1560.0;
@@ -6404,7 +6438,12 @@ impl ArchiveWorkspace {
         });
     }
 
-    fn uses_macos_inspector_tabs(&self) -> bool {
+    fn uses_inspector_tabs(&self) -> bool {
+        cfg!(any(windows, target_os = "linux", target_os = "freebsd"))
+            || self.uses_native_inspector_tabs()
+    }
+
+    fn uses_native_inspector_tabs(&self) -> bool {
         cfg!(target_os = "macos")
             && self.native_toolbar_attached
             && !self.native_inspector_in_titlebar
@@ -6414,6 +6453,7 @@ impl ArchiveWorkspace {
         #[cfg(feature = "native-capture")]
         {
             self.capture_filename_control = None;
+            self.capture_filename_disclosure = None;
         }
         let document = self.document.clone();
         self.inspector_width = side_pane::SidePane::Inspector.show(
@@ -6423,8 +6463,8 @@ impl ArchiveWorkspace {
             fraction,
             egui::Frame::NONE.fill(inspector_color(ui)),
             |ui| {
-                if self.uses_macos_inspector_tabs() {
-                    self.macos_inspector(ui, document.as_deref());
+                if self.uses_inspector_tabs() {
+                    self.tabbed_inspector(ui, document.as_deref());
                     return;
                 }
                 let Some(document) = document else {
@@ -6527,11 +6567,22 @@ impl ArchiveWorkspace {
             });
     }
 
-    fn macos_inspector(&mut self, ui: &mut egui::Ui, document: Option<&PreparedDocument>) {
-        // The native NSSegmentedControl occupies the first 48 points of the
-        // Preview-style Inspector. Keep egui content out of its hit and paint
-        // rectangle instead of drawing a second imitation underneath it.
-        ui.add_space(48.0);
+    fn tabbed_inspector(&mut self, ui: &mut egui::Ui, document: Option<&PreparedDocument>) {
+        if self.uses_native_inspector_tabs() {
+            // AppKit places its control in this region above the inspector.
+            ui.add_space(48.0);
+        } else {
+            egui::Frame::NONE
+                .inner_margin(egui::Margin::symmetric(8, 6))
+                .show(ui, |ui| {
+                    ui.horizontal(|ui| {
+                        for (tab, label) in [(0, "File"), (1, "Info"), (2, "Hex")] {
+                            ui.selectable_value(&mut self.inspector_tab, tab, label);
+                        }
+                    });
+                });
+            horizontal_hairline(ui);
+        }
         let Some(document) = document else {
             egui::Frame::NONE
                 .inner_margin(egui::Margin::symmetric(18, 16))
@@ -6552,19 +6603,19 @@ impl ArchiveWorkspace {
                     ui.label(
                         egui::RichText::new("Hex").font(typography::semibold(METRICS.section)),
                     );
-                    self.macos_file_preview(ui, document, PreviewDisplay::Hex);
+                    self.inspector_file_preview(ui, document, PreviewDisplay::Hex);
                 });
             return;
         }
 
         egui::ScrollArea::vertical()
-            .id_salt(("macos_inspector", self.inspector_tab))
+            .id_salt(("inspector_tab", self.inspector_tab))
             .auto_shrink([false, false])
             .show(ui, |ui| {
                 egui::Frame::NONE
                     .inner_margin(egui::Margin::symmetric(12, 16))
                     .show(ui, |ui| match self.inspector_tab {
-                        0 => self.macos_inspector_overview(ui, document),
+                        0 => self.inspector_overview(ui, document),
                         _ => {
                             centered_heading(ui, "Archive metadata");
                             ui.add_space(18.0);
@@ -6634,7 +6685,7 @@ impl ArchiveWorkspace {
             .filter(|entry| !entry.is_directory && self.selected_folder.is_none())
     }
 
-    fn macos_file_preview(
+    fn inspector_file_preview(
         &mut self,
         ui: &mut egui::Ui,
         document: &PreparedDocument,
@@ -6702,7 +6753,7 @@ impl ArchiveWorkspace {
         }
     }
 
-    fn macos_inspector_overview(&mut self, ui: &mut egui::Ui, document: &PreparedDocument) {
+    fn inspector_overview(&mut self, ui: &mut egui::Ui, document: &PreparedDocument) {
         // The richer filename and staged-entry controls remain available for
         // a selection. The archive overview uses Preview's quiet property-card
         // grammar instead of a centered form made of loose label/value pairs.
@@ -6807,16 +6858,16 @@ impl ArchiveWorkspace {
             {
                 rows.push(("Test", testing::verdict_text(verdict)));
             }
-            let macos_overview = self.uses_macos_inspector_tabs();
+            let tabbed_overview = self.uses_inspector_tabs();
             let mut property_height = MACOS_PROPERTY_ROW_HEIGHT;
-            if macos_overview && self.selected_preview_entry(document).is_some() {
+            if tabbed_overview && self.selected_preview_entry(document).is_some() {
                 ui.add_space(12.0);
                 let prepared = self
                     .preview
                     .as_ref()
                     .is_some_and(|preview| preview.preview.entry_id == entry.id);
                 let mut preview = |ui: &mut egui::Ui| {
-                    self.macos_file_preview(ui, document, PreviewDisplay::ImageOrText);
+                    self.inspector_file_preview(ui, document, PreviewDisplay::ImageOrText);
                 };
                 if prepared {
                     let available = ui.available_height();
@@ -6843,7 +6894,7 @@ impl ArchiveWorkspace {
                 }
             }
             ui.add_space(22.0);
-            if macos_overview {
+            if tabbed_overview {
                 macos_inspector_card_with_height(ui, &rows, property_height);
             } else {
                 inspector_properties(ui, &rows);
@@ -6853,7 +6904,7 @@ impl ArchiveWorkspace {
                 entry.name.state,
                 NameState::Invalid | NameState::Conflict | NameState::Provisional
             );
-            egui::CollapsingHeader::new("Filename and archive metadata").id_salt(("entry_filename_metadata", &document.snapshot.id, entry.id)).default_open(issue && !macos_overview).show(ui, |ui| {
+            let _metadata = egui::CollapsingHeader::new("Filename and archive metadata").id_salt(("entry_filename_metadata", &document.snapshot.id, entry.id)).default_open(issue && !tabbed_overview).show(ui, |ui| {
                 let policy = self.policy.clone();
                 let mut overridden = policy.entries.contains_key(&entry.id);
                 let mut choice = policy.entries.get(&entry.id).copied().unwrap_or(policy.archive);
@@ -6911,6 +6962,17 @@ impl ArchiveWorkspace {
                 ui.collapsing("Original entry comment (hex)", |ui| show_hex(ui, ("raw_comment", entry.id), &entry.raw_comment_hex));
                 show_diagnostics(ui, &entry.warnings);
             });
+            #[cfg(feature = "native-capture")]
+            if _metadata.body_response.is_none()
+                && entry
+                    .name
+                    .candidates
+                    .iter()
+                    .any(|candidate| candidate.id == NameCandidateId::LocalUnicode(0))
+            {
+                self.capture_filename_disclosure =
+                    Some((_metadata.header_response.rect, ui.clip_rect()));
+            }
         } else if let Some((path, copy)) = self.selected_staged_item(document) {
             centered_heading(ui, &display_basename(copy));
             ui.add_space(22.0);
@@ -7058,8 +7120,7 @@ impl ArchiveWorkspace {
             .selected
             .and_then(|id| document.entry(id))
             .filter(|entry| !entry.is_directory);
-        let exceeds_limit =
-            self.uses_macos_inspector_tabs() && entry.is_some_and(preview_exceeds_limit);
+        let exceeds_limit = self.uses_inspector_tabs() && entry.is_some_and(preview_exceeds_limit);
         let controls = |ui: &mut egui::Ui| {
             ui.add_enabled_ui(entry.is_some(), |ui| {
                 ui.menu_button(egui::RichText::new("CRC32").font(typography::regular(METRICS.body)), |ui| {
@@ -7955,11 +8016,7 @@ use typography::METRICS;
 /// for reduced motion. AppKit's standard contextual animation is 0.25 s;
 /// egui's shorter default made a full-width pane read as an instant jump.
 pub fn pane_animation_time() -> f32 {
-    if cfg!(target_os = "macos") {
-        0.25
-    } else {
-        egui::Style::default().animation_time
-    }
+    0.25
 }
 
 /// The disclosure triangle's column in outline and sidebar rows.
@@ -7975,7 +8032,9 @@ fn configure_style(context: &egui::Context) {
     // as native applications there do.
     context.options_mut(|options| options.fallback_theme = egui::Theme::Light);
     context.all_styles_mut(|style| {
-        style.animation_time = pane_animation_time();
+        if style.animation_time != 0.0 {
+            style.animation_time = pane_animation_time();
+        }
         // Platform text calibration below chooses fractional glyph origins on
         // macOS and whole-pixel origins where the native comparison requires
         // them on Windows and Linux.
@@ -8195,7 +8254,7 @@ enum LineIcon {
 }
 
 fn toolbar_group(ui: &mut egui::Ui, framed: bool, contents: impl FnOnce(&mut egui::Ui)) {
-    if !framed {
+    if !framed || !cfg!(target_os = "macos") {
         ui.horizontal(contents);
         return;
     }

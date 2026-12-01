@@ -157,7 +157,7 @@ mod windows_alerts {
 }
 
 /// The host owns the native adapter for the same lifetime as the desktop app.
-/// Other platforms retain the portable toolbar and their real OS decorations.
+/// Native controls and the workspace share the same command model.
 #[derive(Default)]
 pub(crate) struct NativeShell {
     #[cfg(any(
@@ -178,6 +178,10 @@ pub(crate) struct NativeShell {
     /// The last title sent to the Windows or Linux window.
     #[cfg(not(target_os = "macos"))]
     title: String,
+    #[cfg(windows)]
+    command_bar_attempted: bool,
+    #[cfg(windows)]
+    command_bar: Option<arcforge_platform_windows::Toolbar>,
     /// The choice in the last Win32 context menu, once it closed.
     #[cfg(windows)]
     menu_answer: std::rc::Rc<std::cell::Cell<Option<Option<usize>>>>,
@@ -281,7 +285,10 @@ impl NativeShell {
         #[cfg(target_os = "macos")]
         self.apply_motion_preference(context, arcforge_platform_macos::reduce_motion());
         #[cfg(windows)]
-        self.apply_motion_preference(context, arcforge_platform_windows::reduce_motion());
+        {
+            self.apply_motion_preference(context, arcforge_platform_windows::reduce_motion());
+            self.service_windows_command_bar(workspace, context, frame);
+        }
         #[cfg(target_os = "macos")]
         {
             if !self.attempted {
@@ -468,6 +475,55 @@ impl NativeShell {
         }
     }
 
+    #[cfg(windows)]
+    fn service_windows_command_bar(
+        &mut self,
+        workspace: &mut ArchiveWorkspace,
+        context: &eframe::egui::Context,
+        frame: &eframe::Frame,
+    ) {
+        use arcforge_core::archive::UpdateMode;
+        use arcforge_platform_windows::{Toolbar, ToolbarAction};
+        use arcforge_ui_egui::{WindowsToolbarMenu, WorkspaceCommand};
+        use raw_window_handle::{HasWindowHandle, RawWindowHandle};
+
+        if !std::mem::replace(&mut self.command_bar_attempted, true)
+            && let Ok(handle) = frame.window_handle()
+            && let RawWindowHandle::Win32(handle) = handle.as_raw()
+        {
+            let repaint = context.clone();
+            self.command_bar =
+                Toolbar::attach(handle.hwnd.get(), move || repaint.request_repaint());
+        }
+        let Some(bar) = &self.command_bar else {
+            return;
+        };
+        let scale = context.pixels_per_point();
+        let native_scale = scale / context.zoom_factor();
+        workspace.set_windows_command_bar_height(bar.layout(native_scale) as f32 / scale);
+        if let Some((action, [x, y])) = bar.take_click() {
+            let anchor = eframe::egui::pos2(x as f32 / scale, y as f32 / scale);
+            let command = match action {
+                ToolbarAction::Extract | ToolbarAction::View | ToolbarAction::More => {
+                    let menu = match action {
+                        ToolbarAction::Extract => WindowsToolbarMenu::Extract,
+                        ToolbarAction::View => WindowsToolbarMenu::View,
+                        _ => WindowsToolbarMenu::More,
+                    };
+                    workspace.open_windows_toolbar_menu(menu, anchor);
+                    return;
+                }
+                ToolbarAction::Open => WorkspaceCommand::OpenArchive,
+                ToolbarAction::Add => WorkspaceCommand::AddFiles(UpdateMode::AddReplace),
+                ToolbarAction::Save => WorkspaceCommand::Save,
+                ToolbarAction::Preview => WorkspaceCommand::PreviewSelected,
+                ToolbarAction::Delete => WorkspaceCommand::DeleteSelected,
+                ToolbarAction::Search => WorkspaceCommand::FocusSearch,
+            };
+            workspace.dispatch_command(command, context);
+        }
+    }
+
     /// Jobs and the portable content may have changed capabilities this frame.
     pub(crate) fn after_frame(
         &mut self,
@@ -587,6 +643,21 @@ impl NativeShell {
         }
         #[cfg(not(any(target_os = "macos", windows)))]
         let _ = frame;
+        #[cfg(windows)]
+        if let Some(bar) = &self.command_bar {
+            let state = workspace.toolbar_state();
+            bar.update([
+                (state.can_open, false),
+                (state.can_add, false),
+                (state.can_extract_all || state.can_extract_selected, false),
+                (state.can_save || state.can_save_as, false),
+                (state.can_preview, false),
+                (state.can_delete, false),
+                (true, false),
+                (state.can_search, !state.search_query.is_empty()),
+                (true, false),
+            ]);
+        }
         // The title bar names the document and marks staged edits.
         #[cfg(not(target_os = "macos"))]
         {
@@ -794,6 +865,10 @@ fn windows_menu(
                 enabled: *enabled,
                 checked: *checked,
                 radio: *radio,
+                icon: match command {
+                    MenuCommand::OpenWith { application, .. } => application.windows_icon.clone(),
+                    _ => None,
+                },
                 // Open is what a double-click does.
                 default: matches!(
                     command,

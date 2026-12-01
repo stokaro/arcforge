@@ -34,7 +34,6 @@ pub(super) enum SidePane {
     Inspector,
 }
 
-#[cfg(target_os = "macos")]
 #[derive(Clone, Copy)]
 struct PaneMotion {
     expanded: bool,
@@ -42,8 +41,7 @@ struct PaneMotion {
     last_frame: f64,
 }
 
-#[cfg(target_os = "macos")]
-fn macos_progress(ui: &Ui, id: egui::Id, expanded: bool, duration: f32) -> f32 {
+fn pane_progress(ui: &Ui, id: egui::Id, expanded: bool, duration: f32) -> f32 {
     let target = f32::from(expanded);
     let now = ui.input(|input| input.time);
     let progress = ui.data_mut(|data| {
@@ -94,10 +92,7 @@ impl SidePane {
         let context = ui.ctx();
         let id = ui.scope_id().with((self.name(), "slide"));
         let duration = context.global_style().animation_time;
-        #[cfg(target_os = "macos")]
-        let progress = macos_progress(ui, id, expanded, duration);
-        #[cfg(not(target_os = "macos"))]
-        let progress = context.animate_bool_with_time(id, expanded, duration);
+        let progress = pane_progress(ui, id, expanded, duration);
         // Ease the position in both directions. Using the same curve when
         // reversing keeps the visible fraction continuous.
         progress * progress * (3.0 - 2.0 * progress)
@@ -228,7 +223,6 @@ impl SidePane {
 mod tests {
     use super::hairline_width;
 
-    #[cfg(target_os = "macos")]
     #[test]
     fn sidebar_motion_starts_at_the_click_after_an_idle_frame() {
         let context = egui::Context::default();

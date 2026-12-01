@@ -1145,6 +1145,12 @@ impl ArchiveWorkspace {
             .flatten()
     }
 
+    pub fn capture_filename_disclosure(&self) -> Option<(egui::Rect, egui::Rect)> {
+        (!self.filename_review.open)
+            .then_some(self.capture_filename_disclosure)
+            .flatten()
+    }
+
     /// Drive selection through the same commands used by the visible workspace.
     /// Call after `show`; `Some` means the requested state was actually drawn in
     /// that UI pass. The native harness separately waits for renderer callbacks.

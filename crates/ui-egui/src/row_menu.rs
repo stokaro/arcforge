@@ -187,7 +187,7 @@ fn command_shift() -> egui::Modifiers {
     egui::Modifiers::COMMAND | egui::Modifiers::SHIFT
 }
 
-fn item(
+pub(super) fn item(
     title: &str,
     enabled: bool,
     shortcut: Option<egui::KeyboardShortcut>,
