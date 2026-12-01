@@ -3093,7 +3093,11 @@ impl ArchiveWorkspace {
             return;
         }
         if self.uses_macos_inspector_tabs()
-            && document.entry(entry).is_some_and(preview_exceeds_limit)
+            && (document.entry(entry).is_some_and(preview_exceeds_limit)
+                || document
+                    .snapshot
+                    .check_entry(EntryAccess::Preview, entry)
+                    .is_err())
         {
             return;
         }
@@ -5990,21 +5994,16 @@ impl ArchiveWorkspace {
             return;
         };
 
-        let preview_frame = egui::Frame::NONE.inner_margin(egui::Margin::symmetric(12, 12));
         if self.inspector_tab == 3 {
-            preview_frame.show(ui, |ui| {
-                self.macos_file_preview(ui, document, PreviewDisplay::Hex);
-            });
-            return;
-        }
-        if self.inspector_tab == 0 && self.selected_preview_entry(document).is_some() {
-            let height = ui.available_height() * 0.43;
-            egui::Panel::bottom("macos_overview_preview")
-                .exact_size(height)
-                .frame(preview_frame)
+            egui::Frame::NONE
+                .inner_margin(egui::Margin::symmetric(12, 12))
                 .show(ui, |ui| {
-                    self.macos_file_preview(ui, document, PreviewDisplay::ImageOrText);
+                    ui.label(
+                        egui::RichText::new("Hex").font(typography::semibold(METRICS.section)),
+                    );
+                    self.macos_file_preview(ui, document, PreviewDisplay::Hex);
                 });
+            return;
         }
 
         egui::ScrollArea::vertical()
@@ -6083,26 +6082,50 @@ impl ArchiveWorkspace {
         document: &PreparedDocument,
         display: PreviewDisplay,
     ) {
-        ui.label(
-            egui::RichText::new(if display == PreviewDisplay::Hex {
-                "Hex"
-            } else {
-                "Preview"
-            })
-            .font(typography::semibold(METRICS.section)),
-        );
         let Some(entry) = self.selected_preview_entry(document) else {
             ui.weak("Select a file.");
             return;
         };
         if preview_exceeds_limit(entry) {
             preview_size_notice(ui, entry);
-        } else if self
+        } else if let Some(preview) = self
             .preview
             .as_ref()
-            .is_some_and(|preview| preview.preview.entry_id == entry.id)
+            .filter(|preview| preview.preview.entry_id == entry.id)
         {
-            self.preview_view(ui, display);
+            if display == PreviewDisplay::ImageOrText
+                && preview.image.is_none()
+                && preview.text_rows.is_none()
+            {
+                let image_error = preview.image_error.as_deref();
+                ui.vertical_centered(|ui| {
+                    let size = ui.available_width().min(64.0);
+                    let (rect, _) =
+                        ui.allocate_exact_size(egui::vec2(size, size), egui::Sense::hover());
+                    paint_file_type_icon(
+                        &mut self.file_icons,
+                        ui,
+                        rect,
+                        Some(&entry.name.display),
+                        None,
+                        false,
+                    );
+                    let notice = ui.weak("Preview unavailable for this file.");
+                    if let Some(error) = image_error {
+                        notice.on_hover_text(error);
+                    }
+                    if ui.link("View in Hex").clicked() {
+                        self.inspector_tab = 3;
+                    }
+                });
+            } else {
+                self.preview_view(ui, display);
+            }
+        } else if let Err(error) = document
+            .snapshot
+            .check_entry(EntryAccess::Preview, entry.id)
+        {
+            ui.weak(native_path::archive_error(&error));
         } else if ui
             .add_enabled(
                 self.toolbar_state().can_preview,
@@ -6184,6 +6207,10 @@ impl ArchiveWorkspace {
                 ui.small(native_path::bounded(&input.source))
                     .on_hover_text(native_path::display(&input.source));
                 ui.weak("Properties and preview below describe the saved file until you save.");
+            }
+            if self.uses_macos_inspector_tabs() && self.selected_preview_entry(document).is_some() {
+                ui.add_space(12.0);
+                self.macos_file_preview(ui, document, PreviewDisplay::ImageOrText);
             }
             ui.add_space(22.0);
             let path = entry
@@ -6557,15 +6584,23 @@ impl ArchiveWorkspace {
             ui.colored_label(ui.visuals().warn_fg_color, error);
         }
         if show_image && let Some(texture) = &self.preview_texture {
+            let inline = display == PreviewDisplay::ImageOrText;
+            let height = ui.available_height();
             let available = egui::vec2(
                 ui.available_width().max(1.0),
-                ui.available_height().max(1.0),
+                if inline {
+                    height.clamp(1.0, 196.0)
+                } else {
+                    height.max(1.0)
+                },
             );
             let dimensions = texture.size_vec2();
             let scale = (available.x / dimensions.x).min(available.y / dimensions.y);
             let size = dimensions * scale;
             ui.vertical_centered(|ui| {
-                ui.add_space(((available.y - size.y) * 0.5).max(0.0));
+                if !inline {
+                    ui.add_space(((available.y - size.y) * 0.5).max(0.0));
+                }
                 ui.image((texture.id(), size));
             });
             return;
@@ -6575,10 +6610,6 @@ impl ArchiveWorkspace {
                 .small()
                 .color(quiet_color(ui)),
         );
-        if display == PreviewDisplay::ImageOrText && preview.text_rows.is_none() {
-            ui.weak("View the file's bytes in the Hex tab.");
-            return;
-        }
         if !show_hex && preview.text_limited {
             ui.small("Text view capped; the hex view contains the full checked payload.");
         }
@@ -6587,9 +6618,15 @@ impl ArchiveWorkspace {
         } else {
             preview.text_rows.as_ref().unwrap_or(&preview.hex_rows)
         };
+        let viewport_height = ui.available_height().max(80.0);
+        let height = if display == PreviewDisplay::ImageOrText {
+            viewport_height.min(136.0)
+        } else {
+            viewport_height
+        };
         egui::ScrollArea::both()
             .id_salt(("preview", preview.preview.entry_id, show_hex))
-            .max_height(ui.available_height().max(80.0))
+            .max_height(height)
             .show_rows(
                 ui,
                 ui.text_style_height(&egui::TextStyle::Monospace),
@@ -7106,8 +7143,15 @@ fn build_favorites_rows(
         }
         if let Some(error) = &listing.error {
             rows.push(notice(error.clone()));
-        } else if !visible && !listing.truncated {
-            rows.push(notice("No ZIP archives".into()));
+        } else if !visible {
+            rows.push(notice(
+                if listing.truncated {
+                    "Could not finish scanning. Click to retry."
+                } else {
+                    "No ZIP archives"
+                }
+                .into(),
+            ));
         }
         if browser.can_load_more(path) && rows.len() < MAX_ROWS {
             rows.push(FavoritesRow {

@@ -28,6 +28,9 @@ is bounded to 4,096 entries per folder and may stop earlier on slow storage.
 Hover over a folder to see whether its listing is incomplete. You can open
 a ZIP directly through **Open**. On macOS, AppKit provides **Search Files**
 and the **Refresh Folder** button. Search Files filters the sidebar.
+The directory scan starts its time budget after the folder opens and its
+first read returns, so time spent answering a system access prompt does
+not exhaust the budget.
 
 ### Sort and configure the archive list
 
@@ -46,6 +49,12 @@ On macOS, **View > Large List Icons** changes the archive list's icons and row
 height while retaining the text size and the application's zoom commands.
 The path bar below the list follows a single selected item. Double-click a
 folder in the path bar to navigate to that folder inside the archive.
+
+On macOS, the Inspector's first tab shows the preview below the selected
+file's name. If ArcForge reads the file but cannot render it as text or an
+image, the tab shows its system icon with a **View in Hex** link. The link
+opens the fourth tab using the verified bytes already in memory. A file
+over the 256 KiB preview limit shows its size and the limit.
 
 ### Open a file in the default app
 

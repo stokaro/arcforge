@@ -655,6 +655,7 @@ fn run_requests(
             request.show_hidden,
             &request.cancelled,
             shutdown,
+            || fs::read_dir(&request.path),
         );
         if shutdown.load(Ordering::Relaxed) {
             break;
@@ -807,15 +808,15 @@ fn existing_roots<const N: usize>(
     roots
 }
 
-fn scan_directory(
+fn scan_directory<Entries: Iterator<Item = std::io::Result<fs::DirEntry>>>(
     path: &Path,
     generation: u64,
     limits: ScanLimits,
     show_hidden: bool,
     cancelled: &AtomicBool,
     shutdown: &AtomicBool,
+    open: impl FnOnce() -> std::io::Result<Entries>,
 ) -> DirectoryListing {
-    let started = Instant::now();
     let mut result = DirectoryListing {
         entries: Vec::new(),
         truncated: false,
@@ -828,13 +829,23 @@ fn scan_directory(
         result.truncated = true;
         return result;
     }
-    let mut directory = match fs::read_dir(path) {
-        Ok(directory) => directory,
+    let mut directory = match open() {
+        Ok(directory) => directory.peekable(),
         Err(error) => {
             result.error = Some(error.to_string());
             return result;
         }
     };
+    // Opening the directory or starting its enumeration may wait for a
+    // system permission prompt. Charge only the scan that follows that wait.
+    if !stopped() {
+        let _ = directory.peek();
+    }
+    if stopped() {
+        result.truncated = true;
+        return result;
+    }
+    let started = Instant::now();
     let hidden_names = if show_hidden {
         BTreeSet::new()
     } else {

@@ -137,7 +137,8 @@ impl FileIcons {
         path: Option<&Path>,
         has_subfolders: bool,
     ) -> bool {
-        let pixels = backing_size(rect.width(), ui.ctx().pixels_per_point());
+        let large = self.native_fallbacks && path.is_none() && name.is_some();
+        let pixels = backing_size(rect.width(), ui.ctx().pixels_per_point(), large);
         let key = path
             .filter(|path| self.native_fallbacks && path.is_absolute())
             .map(|path| self.disk_key(path, pixels))
@@ -212,7 +213,8 @@ impl FileIcons {
         name: Option<&str>,
         has_subfolders: bool,
     ) -> Option<bool> {
-        let key = self.archive_key(name, backing_size(width, scale), has_subfolders)?;
+        let large = self.native_fallbacks && name.is_some();
+        let key = self.archive_key(name, backing_size(width, scale, large), has_subfolders)?;
         self.textures
             .get(&key)
             .or_else(|| self.generic.get(&key))
@@ -282,8 +284,9 @@ impl FileIcons {
     }
 }
 
-fn backing_size(width: f32, scale: f32) -> u16 {
-    (width * scale).round().clamp(8.0, 64.0) as u16
+fn backing_size(width: f32, scale: f32, large: bool) -> u16 {
+    let limit = if large { 128.0 } else { 64.0 };
+    (width * scale).round().clamp(8.0, limit) as u16
 }
 
 #[cfg(test)]

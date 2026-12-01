@@ -24,7 +24,7 @@ unsafe extern "C" {}
 
 /// The system icon for a virtual entry’s type. No file is opened.
 pub fn file_type_icon(extension: Option<&str>, pixels: u16) -> Option<Vec<u8>> {
-    if !(8..=64).contains(&pixels) {
+    if !(8..=128).contains(&pixels) {
         return None;
     }
     autoreleasepool(|_| {
@@ -53,7 +53,7 @@ pub fn file_path_icon(path: &Path, pixels: u16) -> Option<Vec<u8>> {
 }
 
 pub fn generic_file_icon(pixels: u16) -> Option<Vec<u8>> {
-    if !(8..=64).contains(&pixels) {
+    if !(8..=128).contains(&pixels) {
         return None;
     }
     autoreleasepool(|_| {
@@ -253,7 +253,7 @@ mod tests {
 
     #[test]
     fn appkit_draws_file_types_and_folders_at_the_requested_scale() {
-        for pixels in [16, 32] {
+        for pixels in [16, 32, 128] {
             let size = usize::from(pixels);
             for kind in [None, Some("txt"), Some("png")] {
                 let rgba = super::file_type_icon(kind, pixels).expect("system file-type image");
@@ -265,7 +265,7 @@ mod tests {
             super::file_type_icon(Some("arcforge-unknown-type-test"), 16),
             super::generic_file_icon(16)
         );
-        assert!(super::generic_file_icon(16).is_some());
-        assert!(super::file_type_icon(None, 65).is_none());
+        assert_eq!(super::generic_file_icon(128).unwrap().len(), 128 * 128 * 4);
+        assert!(super::file_type_icon(None, 129).is_none());
     }
 }

@@ -39,6 +39,7 @@ fn scan_with_hidden(path: &Path, limits: ScanLimits, show_hidden: bool) -> Direc
         show_hidden,
         &AtomicBool::new(false),
         &AtomicBool::new(false),
+        || fs::read_dir(path),
     )
 }
 
@@ -193,6 +194,38 @@ fn requesting_another_page_keeps_rows_visible_and_increases_the_bound() {
 }
 
 #[test]
+fn waiting_for_folder_access_does_not_spend_the_listing_budget() {
+    let directory = TemporaryDirectory::new();
+    for name in ["one.zip", "two.zip"] {
+        fs::write(directory.0.join(name), b"fixture").unwrap();
+    }
+    let limits = ScanLimits::default();
+    let access_wait = limits.elapsed + Duration::from_millis(50);
+    let listing = scan_directory(
+        &directory.0,
+        7,
+        limits,
+        false,
+        &AtomicBool::new(false),
+        &AtomicBool::new(false),
+        || {
+            // A protected directory may block in open or on the first read.
+            std::thread::sleep(access_wait);
+            Ok(fs::read_dir(&directory.0)?
+                .enumerate()
+                .map(|(index, entry)| {
+                    if index == 0 {
+                        std::thread::sleep(access_wait);
+                    }
+                    entry
+                }))
+        },
+    );
+    assert_eq!(labels(&listing), ["one.zip", "two.zip"]);
+    assert_eq!(listing.supported_archive_count(), Some(2));
+}
+
+#[test]
 fn count_is_unavailable_for_truncated_timed_out_or_failed_observations() {
     let directory = TemporaryDirectory::new();
     fs::write(directory.0.join("one.zip"), b"one").expect("fixture");
@@ -226,13 +259,15 @@ fn count_is_unavailable_for_truncated_timed_out_or_failed_observations() {
     let failed = scan(&directory.0.join("absent"), ScanLimits::default());
     assert!(failed.error.is_some());
     assert_eq!(failed.supported_archive_count(), None);
+    let cancelled_path = directory.0.join("also-absent");
     let cancelled = scan_directory(
-        &directory.0.join("also-absent"),
+        &cancelled_path,
         1,
         ScanLimits::default(),
         false,
         &AtomicBool::new(true),
         &AtomicBool::new(false),
+        || fs::read_dir(&cancelled_path),
     );
     assert!(cancelled.truncated);
     assert!(

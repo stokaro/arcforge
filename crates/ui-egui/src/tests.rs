@@ -4023,7 +4023,7 @@ fn painted_text_rect(
 
 #[cfg(target_os = "macos")]
 #[test]
-fn macos_inspector_places_preview_below_properties_and_hex_on_the_fourth_tab() {
+fn macos_inspector_places_preview_between_filename_and_properties() {
     let fixture = Fixture::new(b"guide.txt");
     let context = egui::Context::default();
     configure_style(&context);
@@ -4036,10 +4036,12 @@ fn macos_inspector_places_preview_below_properties_and_hex_on_the_fourth_tab() {
     let hex_row = workspace.preview.as_ref().unwrap().hex_rows[0].clone();
     let size = egui::vec2(1280.0, 800.0);
     let overview = native_workspace_frame(&context, &mut workspace, size, 1, vec![]);
+    let (filename, _) = painted_text_rect(&overview, "guide.txt").expect("file heading");
     let (preview, clip) =
         painted_text_rect(&overview, "Fixture preview").expect("preview on the first tab");
-    let (properties, _) = painted_text_rect(&overview, "Attributes").expect("file properties");
-    assert!(preview.min.y > properties.min.y && clip.intersects(preview));
+    let (properties, _) = painted_text_rect(&overview, "Path").expect("file properties");
+    assert!(filename.max.y <= preview.min.y && preview.max.y <= properties.min.y);
+    assert!(clip.intersects(preview));
     assert!(painted_text_rect(&overview, &hex_row).is_none());
 
     workspace.dispatch_command(WorkspaceCommand::SelectInspectorTab(3), &context);
@@ -4060,17 +4062,56 @@ fn macos_inspector_places_preview_below_properties_and_hex_on_the_fourth_tab() {
         3,
         vec![],
     );
-    let (heading, _) = painted_text_rect(&short, "Preview").expect("visible preview heading");
+    let (preview, preview_clip) =
+        painted_text_rect(&short, "Fixture preview").expect("preview in a short window");
+    assert!(preview_clip.intersects(preview));
     for property in ["Path", "Size", "Modified", "Attributes", "Ratio"] {
         if let Some((text, clip)) = painted_text_rect(&short, property)
-            && text.min.x >= heading.min.x
+            && text.min.x >= preview.min.x - 6.0
         {
             assert!(
-                text.intersect(clip).max.y <= heading.min.y,
+                text.intersect(clip).min.y >= preview.max.y,
                 "{property} overlaps preview"
             );
         }
     }
+}
+
+#[cfg(target_os = "macos")]
+#[test]
+fn macos_binary_preview_opens_hex_from_the_overview() {
+    let fixture = Fixture::new(b"archive.bin");
+    fs::write(
+        &fixture.path,
+        stored_zip(b"archive.bin", &[0xff, 0x00, 0x80]),
+    )
+    .unwrap();
+    let context = egui::Context::default();
+    configure_style(&context);
+    let mut workspace = opened_workspace(&fixture, &context);
+    workspace.set_native_toolbar_attached(true);
+    workspace.set_native_inspector_in_titlebar(false);
+    workspace.select_row_key(&RowKey::Entry(0), egui::Modifiers::NONE, &context);
+    finish_job(&mut workspace);
+    let hex_row = workspace.preview.as_ref().unwrap().hex_rows[0].clone();
+    let size = egui::vec2(1280.0, 800.0);
+    let overview = native_workspace_frame(&context, &mut workspace, size, 1, vec![]);
+    let (button, clip) = painted_text_rect(&overview, "View in Hex")
+        .expect("Hex action for the binary entry on the first tab");
+    assert!(clip.contains_rect(button));
+    assert!(painted_text_rect(&overview, &hex_row).is_none());
+    let hex = click_workspace(
+        &context,
+        &mut workspace,
+        size,
+        button.center(),
+        egui::PointerButton::Primary,
+        2,
+    );
+    assert_eq!(workspace.toolbar_state().inspector_tab, 3);
+    assert!(painted_text_rect(&hex, &hex_row).is_some());
+    assert_eq!(workspace.selected, Some(0));
+    assert!(workspace.current.is_none(), "Hex reuses the checked bytes");
 }
 
 #[cfg(target_os = "macos")]
@@ -4097,6 +4138,7 @@ fn macos_inspector_explains_the_preview_limit_without_starting_a_read() {
             painted_text_rect(&output, "This file is too large to preview.").expect("size message");
         assert!(clip.intersects(message));
         assert!(painted_text_rect(&output, "Load preview").is_none());
+        assert!(painted_text_rect(&output, "View in Hex").is_none());
     }
 }
 
