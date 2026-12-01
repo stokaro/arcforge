@@ -1,5 +1,5 @@
 use std::fs;
-use std::path::Path;
+use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::mpsc;
 use std::time::Duration;
@@ -71,27 +71,33 @@ pub fn folder_with_subfolders_icon(pixels: u16) -> Option<Vec<u8>> {
     }
     static NEXT_FIXTURE: AtomicU64 = AtomicU64::new(0);
     let parent = std::env::temp_dir();
-    let folder = (0..8).find_map(|_| {
+    let fixture = (0..8).find_map(|_| {
         let sequence = NEXT_FIXTURE.fetch_add(1, Ordering::Relaxed);
         let path = parent.join(format!("ArcForge-Icon-{}-{sequence}", std::process::id()));
-        fs::create_dir(&path).ok().map(|()| path)
+        fs::create_dir(&path).ok().map(|()| FolderIconFixture(path))
     })?;
-    let child = folder.join("Folder");
-    let icon = fs::create_dir(&child)
-        .ok()
-        .and_then(|()| autoreleasepool(|_| folder_thumbnail(&folder, pixels)));
-    let _ = fs::remove_dir(child);
-    let _ = fs::remove_dir(folder);
-    icon
+    fs::create_dir(fixture.0.join("Folder")).ok()?;
+    autoreleasepool(|_| folder_thumbnail(fixture, pixels))
 }
 
-fn folder_thumbnail(folder: &Path, pixels: u16) -> Option<Vec<u8>> {
-    let url = NSURL::fileURLWithPath_isDirectory(&NSString::from_str(folder.to_str()?), true);
+struct FolderIconFixture(PathBuf);
+
+impl Drop for FolderIconFixture {
+    fn drop(&mut self) {
+        let _ = fs::remove_dir(self.0.join("Folder"));
+        let _ = fs::remove_dir(&self.0);
+    }
+}
+
+fn folder_thumbnail(fixture: FolderIconFixture, pixels: u16) -> Option<Vec<u8>> {
+    let url = NSURL::fileURLWithPath_isDirectory(&NSString::from_str(fixture.0.to_str()?), true);
     let generator = AnyClass::get(c"QLThumbnailGenerator")?;
     let request = AnyClass::get(c"QLThumbnailGenerationRequest")?;
     let (send, receive) = mpsc::sync_channel(1);
     let completion = RcBlock::new(
         move |representation: *mut AnyObject, _error: *mut NSError| {
+            // The asynchronous request can outlive cancellation on the worker.
+            let _fixture = &fixture;
             let icon = if representation.is_null() {
                 None
             } else {
@@ -114,7 +120,7 @@ fn folder_thumbnail(folder: &Path, pixels: u16) -> Option<Vec<u8>> {
         ];
         let _: () = msg_send![&*generator, generateBestRepresentationForRequest: &*request, completionHandler: &*completion];
         // The resolver already runs on the icon worker. Bound the wait and
-        // cancel the request on timeout before cleaning up the test directory.
+        // cancel the request on timeout. Its callback owns the test folder.
         match receive.recv_timeout(Duration::from_secs(2)) {
             Ok(icon) => icon,
             Err(_) => {
