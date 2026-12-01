@@ -358,13 +358,24 @@ drawn in the window, since a winit window has no toolkit menu.
 The current arrangement, first derived from the BetterZip main-window image, is ArcForge's baseline. Change it only through a recorded design decision:
 
 - Use a quiet, compact title/toolbar area with the archive filename, rounded groups of line-icon actions, and archive search at the upper right. Keep native OS window controls rather than drawing macOS controls on every platform.
-- Put filesystem Favorites/archives in the left pane. Display the archive's expandable hierarchy in the central contents view. A flat listing and a left folder tree do not together satisfy Outline.
+- Put the Files sidebar in the left pane. Display the archive's expandable hierarchy in the central contents view. A flat listing and a left folder tree do not together satisfy Outline.
 - Place back/forward and the current location above the contents table. Keep Info and selected-content Preview in the right pane.
 - Use readable, closely spaced rows, restrained alternating backgrounds and separators, folder/file indicators, disclosure triangles, and blue full-row selection. Support modifier selection, range selection, and Select All.
 - The observed visible table columns are **Name, Modified, Size, Kind, Ratio**. Other available metadata belongs in configurable columns or the inspector. Missing data is unknown; it must not become a fabricated date or zero.
 - Keep toolbar placement and density comparable at an equivalent logical viewport. Exact icon-to-action mappings or dimensions that cannot be established from the image remain unresolved, rather than being asserted as measured facts.
 
 Use shared styling tokens and native scale factors. Evaluate real text, long paths, non-ASCII names, smaller windows, and light/dark appearances. Keep archive search distinct from Favorites filtering. Treat fake folder counts, disabled controls that look enabled, and progress without a running job as quality defects.
+
+### Archive table and Files sidebar
+
+The archive table sorts by column and keeps each folder's children together.
+The column menu provides Auto Size Columns and lets users select which
+metadata to display. The interoperable ZIP metadata remains available
+through ArcForge's own outline and inspector. macOS also has an independent
+large-icon list setting and a native path bar for the selected item. **Files**
+shows folders and ZIPs, progressively loading large listings as users scroll.
+The [macOS captures and interaction notes](../../screenshots/macos-archive-table/README.md)
+record the window's one-pixel separators, typography and native controls.
 
 ### Light and dark appearance — 2026-11-29
 
