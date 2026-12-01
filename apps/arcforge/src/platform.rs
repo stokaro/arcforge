@@ -493,7 +493,17 @@ impl NativeShell {
                 } else {
                     shell.update_archive_path(None, Vec::new(), None);
                 }
-                shell.update(&native_state(state, context.zoom_factor().max(0.01)));
+                let zoom = context.zoom_factor().max(0.01);
+                let files_controls =
+                    workspace
+                        .native_files_controls()
+                        .map(|(rect, query, refresh)| {
+                            let bounds = [rect.left(), rect.top(), rect.width(), rect.height()]
+                                .map(|point| f64::from(point * zoom));
+                            (bounds, query, refresh)
+                        });
+                shell.update_files_controls(files_controls);
+                shell.update(&native_state(state, zoom));
                 if let Some(menu) = workspace.take_context_menu() {
                     shell.show_context_menu(
                         &mac_menu(&menu.entries),
@@ -999,6 +1009,8 @@ fn workspace_command(
         Native::SelectInspectorTab(tab) => Workspace::SelectInspectorTab(tab),
         Native::FocusSearch => Workspace::FocusSearch,
         Native::SearchQuery(query) => Workspace::SearchQuery(query),
+        Native::FilesSearchQuery(query) => Workspace::FilesSearchQuery(query),
+        Native::RefreshSelectedPlace => Workspace::RefreshSelectedPlace,
         Native::SelectAll => Workspace::SelectAll,
         Native::Cut => Workspace::Cut,
         Native::Copy => Workspace::Copy,

@@ -4328,6 +4328,45 @@ fn the_modified_column_fits_an_exact_utc_time_in_a_real_archive_row() {
     );
 }
 
+#[cfg(target_os = "macos")]
+#[test]
+fn native_files_search_stays_in_the_sidebar_and_out_of_archive_search() {
+    let context = egui::Context::default();
+    configure_style(&context);
+    let mut workspace = ArchiveWorkspace::default();
+    workspace.set_native_toolbar_attached(true);
+    let size = egui::vec2(900.0, 622.0);
+    for frame in 0..3 {
+        native_workspace_frame(&context, &mut workspace, size, frame, vec![]);
+    }
+
+    let (row, query, refresh) = workspace
+        .native_files_controls()
+        .expect("visible Files controls");
+    assert!(row.width() > 89.0 && row.bottom() <= size.y);
+    assert!(query.is_empty());
+    assert!(!refresh);
+
+    workspace.selected_place = Some(PathBuf::from("Downloads"));
+    workspace.dispatch_command(
+        WorkspaceCommand::FilesSearchQuery("archive.zip".into()),
+        &context,
+    );
+    let (_, query, refresh) = workspace
+        .native_files_controls()
+        .expect("visible Files controls");
+    assert_eq!(query, "archive.zip");
+    assert!(refresh);
+    assert!(workspace.query.is_empty());
+
+    workspace.dispatch_command(WorkspaceCommand::FilesSearchQuery(String::new()), &context);
+    assert!(workspace.favorites_query.is_empty());
+    workspace.dispatch_command(WorkspaceCommand::ToggleFavorites, &context);
+    native_workspace_frame(&context, &mut workspace, size, 3, vec![]);
+    native_workspace_frame(&context, &mut workspace, size, 4, vec![]);
+    assert!(workspace.native_files_controls().is_none());
+}
+
 #[test]
 fn narrow_favorites_keeps_count_badges_inside_the_visible_right_gutter() {
     for width in [900.0, 1024.0] {

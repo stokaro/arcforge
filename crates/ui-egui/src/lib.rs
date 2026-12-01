@@ -155,6 +155,8 @@ pub enum WorkspaceCommand {
     SelectInspectorTab(u8),
     FocusSearch,
     SearchQuery(String),
+    FilesSearchQuery(String),
+    RefreshSelectedPlace,
     SelectAll,
     CancelOperation,
     Cut,
@@ -505,6 +507,7 @@ pub struct ArchiveWorkspace {
     reset_settings_dialog: Option<preferences::ResetSettingsDialog>,
     native_toolbar_attached: bool,
     native_archive_path_bounds: Option<egui::Rect>,
+    native_files_controls: Option<egui::Rect>,
     native_filename_review_attached: bool,
     native_workspace_colors: Option<NativeWorkspaceColors>,
     native_disclosure_icons: Option<[egui::TextureHandle; 2]>,
@@ -707,6 +710,7 @@ impl ArchiveWorkspace {
             reset_settings_dialog: None,
             native_toolbar_attached: false,
             native_archive_path_bounds: None,
+            native_files_controls: None,
             native_filename_review_attached: false,
             native_workspace_colors: None,
             native_disclosure_icons: None,
@@ -1435,6 +1439,15 @@ impl ArchiveWorkspace {
                 self.query = query;
                 self.filter(context);
             }
+            WorkspaceCommand::FilesSearchQuery(query) if self.favorites_query != query => {
+                self.favorites_query = query;
+                self.rebuild_favorites_rows();
+            }
+            WorkspaceCommand::RefreshSelectedPlace => {
+                if let Some(path) = self.selected_place.clone() {
+                    self.refresh_place(path);
+                }
+            }
             WorkspaceCommand::SelectAll if context.text_edit_focused() => {
                 // The native responder chain already handled AppKit text editors.
                 // Forward Select All to an active egui path/other text field.
@@ -1831,6 +1844,7 @@ impl ArchiveWorkspace {
 
     pub fn show(&mut self, ui: &mut egui::Ui) {
         self.native_archive_path_bounds = None;
+        self.native_files_controls = None;
         let retina = typography::uses_retina_text(ui.ctx());
         match self.style_retina.replace(retina) {
             None => {
@@ -4719,6 +4733,18 @@ impl ArchiveWorkspace {
             )
     }
 
+    /// Rectangle reserved by Files for the native search and refresh controls.
+    pub fn native_files_controls(&self) -> Option<(egui::Rect, &str, bool)> {
+        if self.show_open_path
+            || self.write_limits_dialog.is_some()
+            || self.reset_settings_dialog.is_some()
+        {
+            return None;
+        }
+        let bounds = self.native_files_controls?;
+        Some((bounds, &self.favorites_query, self.selected_place.is_some()))
+    }
+
     fn favorites(&mut self, ui: &mut egui::Ui, workspace_width: f32, fraction: f32) {
         let current = self
             .document
@@ -4778,37 +4804,49 @@ impl ArchiveWorkspace {
                         });
                         return;
                     }
-                    let controls = |ui: &mut egui::Ui| {
-                        let available = ui.available_width() - if compact { 0.0 } else { 38.0 };
-                        if ui
-                            .add(
-                                egui::TextEdit::singleline(&mut self.favorites_query)
-                                    .hint_text("Search Files")
-                                    .font(typography::regular(METRICS.body))
-                                    .desired_width(available),
-                            )
-                            .on_hover_text("Search Files")
-                            .changed()
-                        {
-                            self.rebuild_favorites_rows();
+                    if cfg!(target_os = "macos") && self.native_toolbar_attached {
+                        let (bounds, _) = ui.allocate_exact_size(
+                            egui::vec2(ui.available_width(), 26.0),
+                            egui::Sense::hover(),
+                        );
+                        // AppKit subviews are outside egui's clip. Place them
+                        // only once the slide exposes their full hit area.
+                        if ui.clip_rect().contains_rect(bounds) {
+                            self.native_files_controls = Some(bounds);
                         }
-                        if icon_button(
-                            ui,
-                            LineIcon::Refresh,
-                            "Refresh folder",
-                            self.selected_place.is_some(),
-                            false,
-                        )
-                        .clicked()
-                            && let Some(path) = self.selected_place.clone()
-                        {
-                            self.refresh_place(path);
-                        }
-                    };
-                    if compact {
-                        ui.vertical(controls);
                     } else {
-                        ui.horizontal(controls);
+                        let controls = |ui: &mut egui::Ui| {
+                            let available = ui.available_width() - if compact { 0.0 } else { 38.0 };
+                            if ui
+                                .add(
+                                    egui::TextEdit::singleline(&mut self.favorites_query)
+                                        .hint_text("Search Files")
+                                        .font(typography::regular(METRICS.body))
+                                        .desired_width(available),
+                                )
+                                .on_hover_text("Search Files")
+                                .changed()
+                            {
+                                self.rebuild_favorites_rows();
+                            }
+                            if icon_button(
+                                ui,
+                                LineIcon::Refresh,
+                                "Refresh folder",
+                                self.selected_place.is_some(),
+                                false,
+                            )
+                            .clicked()
+                                && let Some(path) = self.selected_place.clone()
+                            {
+                                self.refresh_place(path);
+                            }
+                        };
+                        if compact {
+                            ui.vertical(controls);
+                        } else {
+                            ui.horizontal(controls);
+                        }
                     }
                     let selected = self.selected_favorite_index();
                     let can_manage = self.workspace_idle() && !self.native_picker_pending();

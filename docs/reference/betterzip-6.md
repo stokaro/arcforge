@@ -374,6 +374,9 @@ metadata to display. The interoperable ZIP metadata remains available
 through ArcForge's own outline and inspector. macOS also has an independent
 large-icon list setting and a native path bar for the selected item. **Files**
 shows folders and ZIPs, progressively loading large listings as users scroll.
+Its macOS footer uses an AppKit search field and a button with the system
+refresh symbol. Keeping these controls in Files scopes the filter and refresh
+action to that pane. The clear button belongs to the search field.
 The [macOS captures and interaction notes](../../screenshots/macos-archive-table/README.md)
 record the window's one-pixel separators, typography and native controls.
 

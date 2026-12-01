@@ -11,14 +11,15 @@ use objc2::runtime::{AnyObject, ProtocolObject, Sel};
 use objc2::{DefinedClass, MainThreadOnly, define_class, msg_send, sel};
 use objc2_app_kit::{
     NSAlert, NSAlertStyle, NSAppearanceCustomization, NSApplication, NSAutoresizingMaskOptions,
-    NSButton, NSColor, NSColorSpace, NSControl, NSControlSize, NSControlStateValueOn,
-    NSControlTextEditingDelegate, NSEventModifierFlags, NSFont, NSImage, NSLayoutConstraint,
-    NSMenu, NSMenuItem, NSMenuToolbarItem, NSModalResponseCancel, NSPopUpButton, NSScrollView,
-    NSSearchField, NSSearchToolbarItem, NSSplitView, NSSplitViewController, NSTableColumn,
-    NSTableView, NSTableViewDataSource, NSTableViewDelegate, NSTextView, NSTitlebarSeparatorStyle,
-    NSToolbar, NSToolbarDelegate, NSToolbarDisplayMode, NSToolbarFlexibleSpaceItemIdentifier,
-    NSToolbarItem, NSToolbarItemGroup, NSToolbarItemGroupControlRepresentation,
-    NSToolbarItemGroupSelectionMode, NSToolbarItemIdentifier, NSToolbarItemVisibilityPriorityHigh,
+    NSBezelStyle, NSButton, NSCellImagePosition, NSColor, NSColorSpace, NSControl, NSControlSize,
+    NSControlStateValueOn, NSControlTextEditingDelegate, NSEventModifierFlags, NSFont, NSImage,
+    NSLayoutConstraint, NSMenu, NSMenuItem, NSMenuToolbarItem, NSModalResponseCancel,
+    NSPopUpButton, NSScrollView, NSSearchField, NSSearchToolbarItem, NSSplitView,
+    NSSplitViewController, NSTableColumn, NSTableView, NSTableViewDataSource, NSTableViewDelegate,
+    NSTextView, NSTitlebarSeparatorStyle, NSToolbar, NSToolbarDelegate, NSToolbarDisplayMode,
+    NSToolbarFlexibleSpaceItemIdentifier, NSToolbarItem, NSToolbarItemGroup,
+    NSToolbarItemGroupControlRepresentation, NSToolbarItemGroupSelectionMode,
+    NSToolbarItemIdentifier, NSToolbarItemVisibilityPriorityHigh,
     NSToolbarSidebarTrackingSeparatorItemIdentifier, NSToolbarSpaceItemIdentifier,
     NSToolbarToggleSidebarItemIdentifier, NSView, NSWindow, NSWindowOrderingMode,
     NSWindowTitleVisibility, NSWindowToolbarStyle,
@@ -799,6 +800,18 @@ define_class!(
             }
         }
 
+        // SAFETY: Installed only on the Files NSSearchField.
+        #[unsafe(method(filesSearchChanged:))]
+        fn files_search_changed(&self, sender: &NSSearchField) {
+            self.enqueue(Command::FilesSearchQuery(sender.stringValue().to_string()));
+        }
+
+        // SAFETY: Installed only on the Files refresh button.
+        #[unsafe(method(refreshSelectedPlace:))]
+        fn refresh_selected_place(&self, _sender: &NSButton) {
+            self.enqueue(Command::RefreshSelectedPlace);
+        }
+
         // SAFETY: Installed only on the four-segment Inspector control made
         // below. AppKit guarantees that selectedSegment is -1 or an index in
         // that control; only the four valid indices cross the typed boundary.
@@ -934,9 +947,14 @@ impl ShellTarget {
             let mut queue = self.ivars().queue.borrow_mut();
             // Native typing may deliver several changes before a renderer frame.
             // Keep their final text without reordering unrelated user commands.
-            if matches!(command, Command::SearchQuery(_))
-                && matches!(queue.back(), Some(Command::SearchQuery(_)))
-            {
+            if matches!(
+                (&command, queue.back()),
+                (Command::SearchQuery(_), Some(Command::SearchQuery(_)))
+                    | (
+                        Command::FilesSearchQuery(_),
+                        Some(Command::FilesSearchQuery(_))
+                    )
+            ) {
                 queue.pop_back();
             }
             queue.push_back(command);
@@ -1736,6 +1754,8 @@ pub struct NativeShell {
     split_view: Retained<NSView>,
     render_view: Retained<NSView>,
     inspector_tabs: Retained<NSControl>,
+    files_search: Retained<NSSearchField>,
+    files_refresh: Retained<NSButton>,
     archive_path: Retained<NSControl>,
     path_items: RefCell<(Vec<String>, Option<String>)>,
     target: Retained<ShellTarget>,
@@ -1937,6 +1957,39 @@ impl NativeShell {
         }
         inspector_tabs.setHidden(true);
         render_view.addSubview(&inspector_tabs);
+        let files_search = NSSearchField::new(mtm);
+        let search_label = NSString::from_str("Search Files");
+        files_search.setPlaceholderString(Some(&search_label));
+        files_search.setSendsWholeSearchString(false);
+        files_search.setSendsSearchStringImmediately(true);
+        files_search.setHidden(true);
+        let files_refresh = NSButton::new(mtm);
+        let refresh_label = NSString::from_str("Refresh Folder");
+        let refresh_image = NSImage::imageWithSystemSymbolName_accessibilityDescription(
+            &NSString::from_str("arrow.clockwise"),
+            Some(&refresh_label),
+        );
+        files_refresh.setImage(refresh_image.as_deref());
+        if refresh_image.is_some() {
+            files_refresh.setImagePosition(NSCellImagePosition::ImageOnly);
+        } else {
+            files_refresh.setTitle(&NSString::from_str("↻"));
+        }
+        files_refresh.setBezelStyle(NSBezelStyle::AccessoryBarAction);
+        files_refresh.setToolTip(Some(&refresh_label));
+        files_refresh.setHidden(true);
+        // SAFETY: Both selectors have the matching sender type. The shell
+        // retains the target through removal of both controls.
+        unsafe {
+            files_search.setTarget(Some(&*target));
+            files_search.setAction(Some(sel!(filesSearchChanged:)));
+            files_refresh.setTarget(Some(&*target));
+            files_refresh.setAction(Some(sel!(refreshSelectedPlace:)));
+            let _: () = msg_send![&*files_search, setAccessibilityLabel: &*search_label];
+            let _: () = msg_send![&*files_refresh, setAccessibilityLabel: &*refresh_label];
+        }
+        render_view.addSubview(&files_search);
+        render_view.addSubview(&files_refresh);
         // NSPathControl's standard style includes container overflow handling.
         let archive_path: Retained<NSControl> = unsafe {
             let class = objc2::runtime::AnyClass::get(c"NSPathControl")
@@ -2003,6 +2056,8 @@ impl NativeShell {
             split_view,
             render_view,
             inspector_tabs,
+            files_search,
+            files_refresh,
             archive_path,
             path_items: RefCell::new((Vec::new(), None)),
             target,
@@ -2141,6 +2196,48 @@ impl NativeShell {
             .settings
             .get_or_init(|| settings::SettingsPanel::new(&self.target, codecs));
         panel.show(generation, option, recovery, enabled);
+    }
+
+    /// Positions the Files controls in the reserved, top-origin content row.
+    pub fn update_files_controls(&self, row: Option<([f64; 4], &str, bool)>) {
+        const BUTTON_WIDTH: f64 = 28.0;
+        const GAP: f64 = 7.0;
+        const MIN_SEARCH_WIDTH: f64 = 54.0;
+        let row = row.filter(|(bounds, _, _)| bounds[2] >= MIN_SEARCH_WIDTH);
+        let Some(([x, y, width, height], query, refresh_enabled)) = row else {
+            if self.files_search.currentEditor().is_some() {
+                self.window.makeFirstResponder(Some(&self.render_view));
+            }
+            self.files_search.setHidden(true);
+            self.files_refresh.setHidden(true);
+            return;
+        };
+        let available = self.render_view.bounds();
+        let bottom = if self.render_view.isFlipped() {
+            y
+        } else {
+            available.size.height - y - height
+        };
+        let show_refresh = width >= MIN_SEARCH_WIDTH + GAP + BUTTON_WIDTH;
+        let search_width = if show_refresh {
+            width - GAP - BUTTON_WIDTH
+        } else {
+            width
+        };
+        self.files_search.setFrame(NSRect::new(
+            NSPoint::new(x, bottom),
+            NSSize::new(search_width, height),
+        ));
+        if self.files_search.isHidden() && self.files_search.stringValue().to_string() != query {
+            self.files_search.setStringValue(&NSString::from_str(query));
+        }
+        self.files_search.setHidden(false);
+        self.files_refresh.setFrame(NSRect::new(
+            NSPoint::new(x + width - BUTTON_WIDTH, bottom),
+            NSSize::new(BUTTON_WIDTH, height),
+        ));
+        self.files_refresh.setEnabled(refresh_enabled);
+        self.files_refresh.setHidden(!show_refresh);
     }
 
     /// Shows a virtual path in the archive body's reserved AppKit rectangle.
@@ -2936,6 +3033,8 @@ impl NativeShell {
 impl Drop for NativeShell {
     fn drop(&mut self) {
         self.update_filename_review(None);
+        self.files_search.removeFromSuperview();
+        self.files_refresh.removeFromSuperview();
         self.archive_path.removeFromSuperview();
         self.inspector_tabs.removeFromSuperview();
         self.split_view.removeFromSuperview();

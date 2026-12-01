@@ -220,6 +220,8 @@ pub enum Command {
     SelectInspectorTab(u8),
     FocusSearch,
     SearchQuery(String),
+    FilesSearchQuery(String),
+    RefreshSelectedPlace,
     SelectAll,
     Cut,
     Copy,

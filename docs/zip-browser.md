@@ -26,7 +26,8 @@ The **Files** sidebar lists folders and ZIP archives. Scrolling to the end of
 a partial folder listing loads more entries in the background. The listing
 is bounded to 4,096 entries per folder and may stop earlier on slow storage.
 Hover over a folder to see whether its listing is incomplete. You can open
-a ZIP directly through **Open**.
+a ZIP directly through **Open**. On macOS, AppKit provides **Search Files**
+and the **Refresh Folder** button. Search Files filters the sidebar.
 
 ### Sort and configure the archive list
 
