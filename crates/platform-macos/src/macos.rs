@@ -2173,21 +2173,44 @@ impl NativeShell {
             }
             PaneCaptureInput::FavoritesToolbar => {
                 let expected_width = self.target.ivars().state.borrow().favorites_width;
-                // SAFETY: The split item and its controller are retained by
-                // this shell. A collapsed item may keep its old view frame.
-                let actual_width = unsafe {
-                    if msg_send![&*self.favorites_split_item, isCollapsed] {
-                        0.0
-                    } else {
-                        let controller: Retained<AnyObject> =
-                            msg_send![&*self.favorites_split_item, viewController];
-                        let view: Retained<NSView> = msg_send![&*controller, view];
-                        view.frame().size.width
-                    }
+                let split = self
+                    .target
+                    .ivars()
+                    .split_view
+                    .get()
+                    .ok_or("Sidebar capture needs the attached split view")?;
+                // SAFETY: The split controller supplies the actual
+                // NSSplitView and retains its sidebar item.
+                let (arranged, collapsed): (Retained<NSArray<NSView>>, bool) = unsafe {
+                    (
+                        msg_send![&**split, arrangedSubviews],
+                        msg_send![&*self.favorites_split_item, isCollapsed],
+                    )
+                };
+                let sidebar = arranged
+                    .iter()
+                    .next()
+                    .ok_or("the attached split view has no sidebar")?;
+                let sidebar_frame = sidebar.frame();
+                let split_bounds = split.bounds();
+                // The toolbar tracks the trailing edge of the arranged item.
+                // AppKit may inset the controller's content inside this slot.
+                let actual_width = if collapsed {
+                    0.0
+                } else {
+                    sidebar_frame.origin.x + sidebar_frame.size.width - split_bounds.origin.x
                 };
                 if (actual_width - f64::from(expected_width)).abs() > 2.0 {
+                    // SAFETY: Divider zero belongs to the attached sidebar.
+                    let (minimum, maximum): (f64, f64) = unsafe {
+                        (
+                            msg_send![&**split, minPossiblePositionOfDividerAtIndex: 0isize],
+                            msg_send![&**split, maxPossiblePositionOfDividerAtIndex: 0isize],
+                        )
+                    };
                     return Err(format!(
-                        "the native Sidebar is {actual_width:.1} points wide, expected {expected_width}"
+                        "the native Sidebar divider is at {actual_width:.1}, expected {expected_width}; range {minimum:.1}..{maximum:.1}, sidebar {sidebar_frame:?}, split {split_bounds:?}, render {:?}",
+                        self.render_view.frame()
                     ));
                 }
                 let item = self
@@ -2379,8 +2402,18 @@ impl NativeShell {
             .skip(queued_before)
             .any(|command| command == &expected);
         if !queued {
-            return Err(failure(
-                "native history menu action did not reach the workspace",
+            let first_responder = self
+                .window
+                .firstResponder()
+                .map(|responder| responder.class().name());
+            let native_target = action.edit_selector().and_then(|selector| {
+                // SAFETY: This is the standard edit selector and sender that
+                // runMenuCommand: uses to resolve the native target.
+                unsafe { app.targetForAction_to_from(selector, None, Some(&item)) }
+                    .map(|target| target.class().name())
+            });
+            return Err(format!(
+                "native history menu action did not reach the workspace: {diagnostic} first_responder={first_responder:?} native_target={native_target:?}"
             ));
         }
         eprintln!("arcforge native capture: native-menu {name} queued=true");

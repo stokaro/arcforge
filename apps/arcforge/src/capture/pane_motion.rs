@@ -247,7 +247,9 @@ impl Probe {
 
     pub(super) fn dispatch(&mut self, shell: &crate::platform::NativeShell) -> Result<(), String> {
         if let Some(input) = self.input.take() {
-            shell.capture_pane_input(input)?;
+            shell
+                .capture_pane_input(input)
+                .map_err(|error| format!("{}: {error}", self.stage.label()))?;
             self.actions.push(match input {
                 PaneCaptureInput::FavoritesMenu => "appkit-view-menu-favorites",
                 PaneCaptureInput::FavoritesShortcut => "appkit-command-b",
