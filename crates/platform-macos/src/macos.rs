@@ -36,6 +36,7 @@ use crate::{Appearance, AttachError, Command, HelpItem, InputReview, MenuItem, M
 
 mod file_icons;
 mod settings;
+mod sidebar_surface;
 pub use file_icons::file_type_icon;
 
 #[cfg(feature = "native-capture")]
@@ -1669,28 +1670,29 @@ impl NativeShell {
                 .expect("NSViewController is available on macOS 11+");
             let item_class = objc2::runtime::AnyClass::get(c"NSSplitViewItem")
                 .expect("NSSplitViewItem is available on macOS 11+");
-            let pane_controller = || {
+            let pane_controller = |side_pane| {
                 let controller: Retained<AnyObject> = msg_send![controller_class, new];
-                // The semantic split item owns pane behavior; an explicit
-                // sidebar material supplies the denser, active-state-aware
-                // surface used by Preview. Leaving the controller view clear
-                // exposes the much more transparent behind-window layer.
+                // The semantic split item owns geometry. The AppKit sidebar
+                // effect supplies the workspace's live background.
                 let effect_class = objc2::runtime::AnyClass::get(c"NSVisualEffectView")
                     .expect("NSVisualEffectView is available on macOS 10.10+");
-                let view: Retained<AnyObject> = msg_send![effect_class, new];
-                let _: () = msg_send![&*view, setFrame: render_view.bounds()];
+                let view: Retained<NSView> = msg_send![effect_class, new];
+                view.setFrame(render_view.bounds());
                 // NSVisualEffectMaterialSidebar (7), BehindWindow (0), and
                 // FollowsWindowActiveState (0) are stable public AppKit enum
                 // values on every supported ArcForge macOS release.
                 let _: () = msg_send![&*view, setMaterial: 7isize];
                 let _: () = msg_send![&*view, setBlendingMode: 0isize];
                 let _: () = msg_send![&*view, setState: 0isize];
+                if side_pane && objc2::available!(macos = 27.0) {
+                    sidebar_surface::add_to(&view);
+                }
                 let _: () = msg_send![&*controller, setView: &*view];
                 controller
             };
-            let favorites_controller = pane_controller();
-            let archive_controller = pane_controller();
-            let inspector_controller = pane_controller();
+            let favorites_controller = pane_controller(true);
+            let archive_controller = pane_controller(false);
+            let inspector_controller = pane_controller(true);
             let favorites_split_item: Retained<AnyObject> =
                 msg_send![item_class, sidebarWithViewController: &*favorites_controller];
             let archive_split_item: Retained<AnyObject> =

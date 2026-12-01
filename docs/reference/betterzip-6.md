@@ -177,6 +177,13 @@ sidebar material and tracks the toolbar. On macOS 27 the system sidebar
 extends to the edge of the window. See Apple's [macOS 26 AppKit session](https://developer.apple.com/videos/play/wwdc2025/310/)
 and [macOS 27 AppKit session](https://developer.apple.com/videos/play/wwdc2026/289/).
 
+On macOS 27, Files and the inspector use a translucent system window color
+over the AppKit material while the main window is active. The color is
+resolved during drawing so it follows the native appearance. AppKit's
+inactive material supplies the whole surface after deactivation. This
+keeps the active panes readable over dark windows while leaving a smaller
+desktop tint visible in the material.
+
 The idle macOS status strip is omitted. Errors, source conflicts, staged edits,
 blocking work, and extraction results still expose their actionable status. A
 nonblocking preview request never inserts the strip or shifts the row under a
