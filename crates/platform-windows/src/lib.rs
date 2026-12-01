@@ -8,7 +8,7 @@
 mod windows;
 
 #[cfg(windows)]
-pub use windows::{file_type_icon, reduce_motion};
+pub use windows::{attach_command_line_console, file_type_icon, reduce_motion};
 
 /// The task dialog's main icon. The Windows guidelines give a question no
 /// icon, a warning the warning icon and an error the error icon.

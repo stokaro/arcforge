@@ -30,6 +30,9 @@ use windows_sys::Win32::UI::WindowsAndMessaging::{
 };
 
 use windows_sys::Wdk::System::SystemServices::RtlGetVersion;
+use windows_sys::Win32::System::Console::{
+    ATTACH_PARENT_PROCESS, AttachConsole, GetStdHandle, STD_ERROR_HANDLE, STD_OUTPUT_HANDLE,
+};
 use windows_sys::Win32::System::LibraryLoader::{
     GetProcAddress, LOAD_LIBRARY_SEARCH_SYSTEM32, LoadLibraryExW,
 };
@@ -43,6 +46,23 @@ use super::{
     Alert, AlertIcon, Answer, Application, MenuAppearance, MenuItem, MenuRequest, OwnerWindow,
     lines, menu_texts, positions, radio_groups_at,
 };
+
+/// Reuse the calling terminal for explicit command-line output from the GUI.
+pub fn attach_command_line_console() {
+    use windows_sys::Win32::Foundation::INVALID_HANDLE_VALUE;
+
+    // SAFETY: These APIs query process handles or attach to the parent console.
+    // When the caller redirects either stream, keep its inherited handles.
+    unsafe {
+        let has_stream = [STD_OUTPUT_HANDLE, STD_ERROR_HANDLE].into_iter().any(|id| {
+            let handle = GetStdHandle(id);
+            !handle.is_null() && handle != INVALID_HANDLE_VALUE
+        });
+        if !has_stream {
+            AttachConsole(ATTACH_PARENT_PROCESS);
+        }
+    }
+}
 
 /// Whether Windows has disabled client-area animation.
 pub fn reduce_motion() -> bool {

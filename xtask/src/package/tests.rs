@@ -129,3 +129,27 @@ fn executable_machine_check_rejects_mislabeled_target_artifacts() -> Result<()> 
     assert!(verify_binary(&path, &manifest.targets[0].target).is_err());
     Ok(())
 }
+
+#[test]
+fn windows_gui_bundle_requires_a_graphical_subsystem() -> Result<()> {
+    let directory = TestDirectory::new();
+    let gui = directory.0.join("arcforge.exe");
+    let cli = directory.0.join("arcforge-cli.exe");
+    let target = "x86_64-pc-windows-msvc";
+    let mut bytes = [0_u8; 158];
+    bytes[..2].copy_from_slice(b"MZ");
+    bytes[60..64].copy_from_slice(&64_u32.to_le_bytes());
+    bytes[64..70].copy_from_slice(b"PE\0\0\x64\x86");
+    bytes[88..90].copy_from_slice(&[0x0b, 0x02]);
+    bytes[156] = 3;
+    fs::write(&gui, bytes)?;
+    fs::write(&cli, bytes)?;
+    assert!(verify_binary(&gui, target).is_err());
+    verify_binary(&cli, target)?;
+    bytes[156] = 2;
+    fs::write(&gui, bytes)?;
+    fs::write(&cli, bytes)?;
+    verify_binary(&gui, target)?;
+    assert!(verify_binary(&cli, target).is_err());
+    Ok(())
+}

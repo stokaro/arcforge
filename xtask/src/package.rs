@@ -325,10 +325,26 @@ pub(crate) fn verify_binary(path: &Path, target: &str) -> Result<()> {
         header.starts_with(b"MZ")
             && pe.starts_with(b"PE\0\0")
             && u16::from_le_bytes([pe[4], pe[5]]) == if arm { 0xaa64 } else { 0x8664 }
+            && pe_has_expected_subsystem(&mut file, offset, path)?
     };
     if matches {
         Ok(())
     } else {
         Err(format!("{} is not a {target} executable", path.display()).into())
     }
+}
+
+fn pe_has_expected_subsystem(file: &mut File, offset: u32, path: &Path) -> Result<bool> {
+    let subsystem = match path.file_name().and_then(|name| name.to_str()) {
+        Some("arcforge.exe") => 2_u16,     // IMAGE_SUBSYSTEM_WINDOWS_GUI
+        Some("arcforge-cli.exe") => 3_u16, // IMAGE_SUBSYSTEM_WINDOWS_CUI
+        _ => return Ok(true),
+    };
+    // The PE signature and COFF file header precede the optional header.
+    // Subsystem is at byte 68 of the PE32+ optional header.
+    file.seek(SeekFrom::Start(u64::from(offset) + 24))?;
+    let mut optional = [0_u8; 70];
+    file.read_exact(&mut optional)?;
+    Ok(optional[..2] == [0x0b, 0x02]
+        && u16::from_le_bytes([optional[68], optional[69]]) == subsystem)
 }
