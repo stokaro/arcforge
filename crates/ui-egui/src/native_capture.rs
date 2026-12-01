@@ -99,6 +99,7 @@ pub enum Scene {
     /// in a native alert with the error icon.
     TestFailure,
     BeforeAddReview,
+    WriteLimits,
     AddReview,
     AddCancelled,
     SaveReview,
@@ -169,6 +170,7 @@ impl Scene {
         Self::OpenFailure,
         Self::TestFailure,
         Self::BeforeAddReview,
+        Self::WriteLimits,
         Self::AddReview,
         Self::AddCancelled,
         Self::SaveReview,
@@ -243,6 +245,7 @@ impl Scene {
             Self::OpenFailure => "45-open-failure-alert",
             Self::TestFailure => "46-test-damaged-alert",
             Self::BeforeAddReview => "47-before-add",
+            Self::WriteLimits => "64-write-limits",
             Self::AddReview => "48-add-review",
             Self::AddCancelled => "49-add-cancelled",
             Self::SaveReview => "50-save-review",
@@ -292,6 +295,7 @@ impl Scene {
                 | Self::DarkDiscardPrompt
                 | Self::OpenFailure
                 | Self::TestFailure
+                | Self::WriteLimits
                 | Self::AddReview
                 | Self::AddPickedReview
                 | Self::SaveReview
@@ -353,6 +357,7 @@ pub enum ReadyScene {
     Empty,
     OpenFailure(ReadyOpenFailure),
     TestFailure(ReadyTestFailure),
+    WriteLimits(ReadyInputAlert),
     Add(ReadyAdd),
     AddPicker(ReadyAdd),
     SaveReview(ReadySaveReview),
@@ -737,6 +742,7 @@ impl ArchiveWorkspace {
             .or_else(|| self.capture_add_alert())
             .or_else(|| self.capture_save_review_alert())
             .or_else(|| self.capture_creation_alert())
+            .or_else(|| self.capture_write_limits_alert())
     }
 
     fn capture_add_alert(&self) -> Option<super::NativeAlert> {
@@ -1224,6 +1230,9 @@ impl ArchiveWorkspace {
                 return self
                     .prepare_test_capture(context, &saved_copy.with_file_name(DAMAGED_FIXTURE));
             }
+            Scene::WriteLimits => {
+                return self.prepare_write_limits_capture(context, saved_copy);
+            }
             Scene::BeforeAddReview | Scene::AddReview | Scene::AddCancelled => {
                 return self.prepare_add_capture(scene, context, saved_copy);
             }
@@ -1500,6 +1509,50 @@ impl ArchiveWorkspace {
             status: self.status.clone(),
             error: self.error.clone(),
         })))
+    }
+
+    fn prepare_write_limits_capture(
+        &mut self,
+        context: &egui::Context,
+        saved_copy: &Path,
+    ) -> Result<Option<ReadyScene>, String> {
+        if self.current.is_some() || self.test_alert_on_screen() {
+            return Ok(None);
+        }
+        if let Some(error) = &self.error {
+            return Err(format!("ZIP Write Limits capture failed: {error}"));
+        }
+        let fixture = saved_copy.with_file_name(DEMO_FIXTURE);
+        let Some(document) = self
+            .document
+            .as_ref()
+            .filter(|document| document.snapshot.path() == fixture)
+        else {
+            self.open(fixture, context);
+            return Ok(None);
+        };
+        if document.edits.is_dirty() || self.view_mode != ViewMode::Outline {
+            return Err(
+                "ZIP Write Limits must leave the original archive outline unchanged".into(),
+            );
+        }
+        if context.global_style().visuals.dark_mode {
+            return Ok(None);
+        }
+        if self.write_limits_dialog.is_none() {
+            self.dispatch_command(WorkspaceCommand::ZipWriteLimits, context);
+            return Ok(None);
+        }
+        let Some(alert) = self.capture_write_limits_alert() else {
+            return Ok(None);
+        };
+        if alert.question != "ZIP Write Limits"
+            || !alert.detail.contains("Active · Standard")
+            || alert.actions.first().map(|action| action.label) != Some("Use Large Archives")
+        {
+            return Err("ZIP Write Limits capture has the wrong active profile or action".into());
+        }
+        Ok(Some(ReadyScene::WriteLimits(alert.into())))
     }
 
     fn prepare_add_capture(

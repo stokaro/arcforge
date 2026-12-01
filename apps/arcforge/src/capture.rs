@@ -1249,6 +1249,15 @@ fn scene_metadata(
                 });
             }
         }
+        ReadyScene::WriteLimits(alert) => {
+            value["archive_open"] = json!(true);
+            value["zip_write_limits"] = json!({
+                "question": alert.question,
+                "detail": alert.detail,
+                "details": alert.details,
+                "actions": alert.actions,
+            });
+        }
         ReadyScene::AddPicker(add) => {
             value["archive_open"] = json!(true);
             value["archive_name"] = json!("workspace-demo.zip");

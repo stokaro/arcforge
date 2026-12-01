@@ -5540,6 +5540,29 @@ fn a_native_write_limits_choice_persists_and_cancel_keeps_the_saved_profile() {
     );
 }
 
+#[cfg(feature = "native-capture")]
+#[test]
+fn the_capture_observer_sees_the_owned_zip_write_limits_alert() {
+    let fixture = Fixture::new(b"unused.txt");
+    let context = egui::Context::default();
+    let mut workspace = moving_workspace(&fixture, &context);
+    workspace.set_native_alerts(Box::new(|alert, parent| {
+        assert_eq!(alert.question, "ZIP Write Limits");
+        assert!(parent.window.is_none(), "the test has no native parent");
+        Box::pin(std::future::pending())
+    }));
+
+    workspace.dispatch_command(WorkspaceCommand::ZipWriteLimits, &context);
+    workspace.service_write_limits(&NoNativeParent, &context);
+
+    let alert = workspace
+        .capture_pending_alert()
+        .expect("the capture observer must see the presented system alert");
+    assert_eq!(alert.question, "ZIP Write Limits");
+    assert!(alert.detail.contains("Active · Standard"));
+    assert_eq!(alert.actions[0].label, "Use Large Archives");
+}
+
 #[test]
 fn a_native_alert_asks_the_save_question_and_dont_save_closes() {
     let fixture = Fixture::new(b"unused.txt");
