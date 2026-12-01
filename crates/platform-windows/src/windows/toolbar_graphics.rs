@@ -67,7 +67,7 @@ impl ToolbarGraphics {
         let enabled = icon_images(glyphs, pixels(18.0), pixels(16.0), normal);
         let disabled = icon_images(glyphs, pixels(18.0), pixels(16.0), muted);
         let packed = |x: i32, y: i32| (x | (y << 16)) as isize;
-        let image_handle = |list: &Option<Images>| list.as_ref().map_or(0, |list| list.0 as isize);
+        let image_handle = |list: &Option<Images>| list.as_ref().map_or(0, |list| list.0);
         // SAFETY: The control receives live owned font/image-list handles.
         // The returned struct keeps them valid until replaced or destroyed.
         unsafe {
@@ -126,7 +126,7 @@ fn icon_images(glyphs: &[u16], side: i32, height: i32, color: u32) -> Option<Ima
     let dc = Device(dc);
     // SAFETY: The square list takes owned copies of color bitmaps when added.
     let images = unsafe { ImageList_Create(side, side, ILC_COLOR32, glyphs.len() as i32, 0) };
-    if images.is_null() {
+    if images == 0 {
         return None;
     }
     let images = Images(images);
