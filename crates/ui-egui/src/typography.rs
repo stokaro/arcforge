@@ -381,11 +381,7 @@ fn system_pair() -> Option<FontPair> {
     // Use a pair from one family. A missing semibold face must not silently turn
     // headings into regular/light text or mix unrelated primary typefaces.
     for candidates in system_candidates() {
-        let regular_weight = if cfg!(target_os = "macos") {
-            350.0
-        } else {
-            400.0
-        };
+        let regular_weight = 400.0;
         let semibold_weight = if cfg!(target_os = "macos") {
             590.0
         } else {
@@ -581,9 +577,9 @@ mod tests {
 
     #[cfg(target_os = "macos")]
     #[test]
-    fn macos_font_instances_match_betterzip_under_the_egui_rasterizer() {
+    fn macos_font_instances_use_appkit_weights() {
         let pair = system_pair().expect("the macOS system font pair");
-        assert_eq!(pair.regular_weight, 350.0);
+        assert_eq!(pair.regular_weight, 400.0);
         assert_eq!(pair.semibold_weight, 590.0);
         assert!(
             pair.regular
@@ -591,7 +587,7 @@ mod tests {
                 .coords
                 .as_ref()
                 .iter()
-                .any(|(tag, value)| tag == b"wght" && *value == 350.0)
+                .any(|(tag, value)| tag == b"wght" && *value == 400.0)
         );
         assert!(
             pair.semibold

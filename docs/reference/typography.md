@@ -16,7 +16,7 @@ that do not prepare system fonts use the embedded pair.
 
 | Platform | Preferred installed family | Selection |
 | --- | --- | --- |
-| macOS | San Francisco from `SFNS.ttf`, `SFNS.ttc`, `SFNSText.ttf`, or `SFNSDisplay.ttf` in `/System/Library/Fonts` | Variable weights 350/590 compensate for egui's grayscale rasterizer to match BetterZip's regular/semibold appearance; actual TTC face indices are preserved |
+| macOS | San Francisco from `SFNS.ttf`, `SFNS.ttc`, `SFNSText.ttf`, or `SFNSDisplay.ttf` in `/System/Library/Fonts` | AppKit-equivalent variable weights 400/590 for regular/semibold; actual TTC face indices are preserved |
 | Windows | Segoe UI from `segoeui.ttf` and `seguisb.ttf` in the system Fonts directory | Upright weights 400 and 600 |
 | Linux and other desktop targets | Noto Sans, Open Sans, or Cantarell from the recorded common locations in `typography.rs` | A complete upright regular/semibold pair; this is a bounded candidate list, not a fontconfig preference resolver |
 | Any platform with unavailable or unusable candidates | Embedded Open Sans Regular and Semibold | Verified static weights 400 and 600, including Cyrillic coverage |
@@ -30,14 +30,15 @@ at most 64 faces per file and 256 named instances, and bounds each file read to
 oversized files fall back to the embedded pair.
 
 For a variable font, the loader normally uses supported `wght` values 400 and
-600. The macOS egui renderer uses 350 and 590: CoreText reports 590 for
-`NSFont.Weight.semibold`, while the lower regular coordinate compensates for
-the heavier appearance of egui's grayscale rasterization next to BetterZip at
-2x. If the font uses a different coordinate range, the loader looks for named
-Regular/Semibold instances instead of guessing a face index or weight. The
-`opsz` axis, when available, is set to 14 within the supported range for this
-compact text interface. This is an explicit egui adaptation; it does not claim
-AppKit's automatic optical sizing, tracking, or accessibility font selection.
+600. The macOS renderer uses 400 and 590: CoreText reports 590 for
+`NSFont.Weight.semibold`. The earlier 350 regular coordinate only compensated
+for the obsolete gamma curve and became visibly too light once raw coverage was
+restored. If the font uses a different coordinate range, the loader looks for
+named Regular/Semibold instances instead of guessing a face index or weight.
+The `opsz` axis, when available, is set to 14 within the supported range for
+this compact text interface. This is an explicit egui adaptation; it does not
+claim AppKit's automatic optical sizing, tracking, or accessibility font
+selection.
 
 `typography::selection()` exposes each primary font's source path, embedded/system
 status, own full-name record, collection index, selected weight, and variation
