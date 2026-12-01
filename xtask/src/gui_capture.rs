@@ -1379,6 +1379,42 @@ fn validate_pane_motion(report: &Value, baseline: &Value) -> Result<()> {
             .into());
         }
     }
+    if !reduced {
+        for stage in ["inspector-closing", "inspector-opening"] {
+            let samples: Vec<_> = frames
+                .iter()
+                .filter(|frame| frame["stage"] == stage)
+                .collect();
+            let intermediate = samples
+                .iter()
+                .filter(|frame| {
+                    frame["fractions"][1]
+                        .as_f64()
+                        .is_some_and(|value| value > 0.0 && value < 1.0)
+                })
+                .count();
+            let times: Option<Vec<_>> = samples
+                .iter()
+                .map(|frame| frame["time_seconds"].as_f64())
+                .collect();
+            let Some(times) = times else {
+                return Err(format!("the rendered {stage} frames have no timestamps").into());
+            };
+            let duration = times
+                .first()
+                .zip(times.last())
+                .map(|(first, last)| last - first)
+                .unwrap_or_default();
+            let monotonic = times.windows(2).all(|pair| pair[0] <= pair[1]);
+            if intermediate < 8 || !(0.18..=0.40).contains(&duration) || !monotonic {
+                return Err(format!(
+                    "the rendered {stage} motion was not a smooth AppKit-length transition: \
+                     {intermediate} intermediate frames over {duration:.3} seconds"
+                )
+                .into());
+            }
+        }
+    }
     Ok(())
 }
 
@@ -3111,6 +3147,74 @@ fn write_json(path: &Path, value: &Value) -> Result<()> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn pane_motion_rejects_a_token_intermediate_frame_and_instant_jump() {
+        let baseline = json!([230.0, 628.0, 422.0]);
+        let report = json!({
+            "reduce_motion": false,
+            "inputs": [
+                "appkit-view-menu-favorites",
+                "appkit-command-b",
+                "appkit-toolbar-inspector",
+                "appkit-toolbar-inspector"
+            ],
+            "frames": [
+                {"stage": "open", "time_seconds": 1.00, "fractions": [1.0, 1.0], "widths_points": baseline},
+                {"stage": "favorites-closing", "time_seconds": 1.01, "fractions": [0.8, 1.0]},
+                {"stage": "favorites-opening", "time_seconds": 1.02, "fractions": [0.9, 1.0]},
+                {"stage": "favorites-opening", "time_seconds": 1.03, "fractions": [1.0, 1.0]},
+                {"stage": "inspector-closing", "time_seconds": 1.04, "fractions": [1.0, 0.5]},
+                {"stage": "inspector-closing", "time_seconds": 1.05, "fractions": [1.0, 0.0]},
+                {"stage": "inspector-opening", "time_seconds": 1.06, "fractions": [1.0, 0.5]},
+                {"stage": "inspector-opening", "time_seconds": 1.07, "fractions": [1.0, 1.0]},
+                {"stage": "restored", "time_seconds": 1.07, "fractions": [1.0, 1.0], "widths_points": baseline}
+            ]
+        });
+        assert!(validate_pane_motion(&report, &baseline).is_err());
+    }
+
+    #[test]
+    fn pane_motion_accepts_full_appkit_length_transitions() {
+        let baseline = json!([230.0, 628.0, 422.0]);
+        let mut frames = vec![
+            json!({"stage": "open", "time_seconds": 1.0, "fractions": [1.0, 1.0], "widths_points": baseline}),
+            json!({"stage": "favorites-closing", "time_seconds": 1.05, "fractions": [0.8, 1.0]}),
+            json!({"stage": "favorites-opening", "time_seconds": 1.10, "fractions": [0.9, 1.0]}),
+            json!({"stage": "favorites-opening", "time_seconds": 1.15, "fractions": [1.0, 1.0]}),
+        ];
+        for index in 0..=10 {
+            let progress = f64::from(index) / 10.0;
+            frames.push(json!({
+                "stage": "inspector-closing",
+                "time_seconds": 1.20 + progress * 0.25,
+                "fractions": [1.0, 1.0 - progress]
+            }));
+        }
+        for index in 0..=10 {
+            let progress = f64::from(index) / 10.0;
+            frames.push(json!({
+                "stage": "inspector-opening",
+                "time_seconds": 1.46 + progress * 0.25,
+                "fractions": [1.0, progress]
+            }));
+        }
+        frames.push(json!({
+            "stage": "restored", "time_seconds": 1.71,
+            "fractions": [1.0, 1.0], "widths_points": baseline
+        }));
+        let report = json!({
+            "reduce_motion": false,
+            "inputs": [
+                "appkit-view-menu-favorites",
+                "appkit-command-b",
+                "appkit-toolbar-inspector",
+                "appkit-toolbar-inspector"
+            ],
+            "frames": frames
+        });
+        assert!(validate_pane_motion(&report, &baseline).is_ok());
+    }
 
     #[test]
     fn restored_workspace_requires_both_dimensions_and_the_original_selection() {
