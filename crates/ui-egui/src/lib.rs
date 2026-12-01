@@ -3566,11 +3566,19 @@ impl ArchiveWorkspace {
             .as_ref()
             .map(|document| archive_label(document.snapshot.path()))
             .unwrap_or_else(|| "Untitled".into());
-        egui::Panel::top("toolbar")
+        let margins = egui::Margin::symmetric(12, 10);
+        let compact = ui.available_width() - margins.sum().x < 565.0;
+        let searching = self.show_search || !self.query.is_empty();
+        let mut panel = egui::Panel::top("toolbar");
+        if compact && searching {
+            // Reserve the search row before the panel sets its frame clip.
+            panel = panel.min_size(100.0);
+        }
+        panel
             .frame(
                 egui::Frame::NONE
                     .fill(chrome_color(ui))
-                    .inner_margin(egui::Margin::symmetric(12, 10)),
+                    .inner_margin(margins),
             )
             .show(ui, |ui| {
                 let width = ui.available_width();
@@ -3580,16 +3588,22 @@ impl ArchiveWorkspace {
                 let full_sidebar_span = side_pane::SidePane::Favorites
                     .width(workspace_width, self.sidebar_width)
                     - 12.0;
-                let sidebar_span = egui::lerp((native_inset + 42.0)..=full_sidebar_span, sidebar);
-                let searching = self.show_search || !self.query.is_empty();
-                let controls_width = if full {
+                let sidebar_span = if compact {
+                    native_inset + 36.0
+                } else {
+                    egui::lerp((native_inset + 42.0)..=full_sidebar_span, sidebar)
+                };
+                let controls_width = if compact {
+                    260.0
+                } else if full {
                     760.0
                 } else if wide {
                     610.0
                 } else {
                     450.0
-                } + if searching { 170.0 } else { 0.0 };
-                let title_width = (width - sidebar_span - controls_width).clamp(110.0, 340.0);
+                } + if searching && !compact { 170.0 } else { 0.0 };
+                let title_width = (width - sidebar_span - controls_width)
+                    .clamp(if compact { 42.0 } else { 110.0 }, 340.0);
                 ui.horizontal(|ui| {
                     ui.allocate_ui_with_layout(
                         egui::vec2(sidebar_span.max(native_inset + 36.0), 40.0),
@@ -3622,20 +3636,28 @@ impl ArchiveWorkspace {
                         ),
                         false,
                     );
+                    let color = ui.visuals().strong_text_color();
+                    let mut job = egui::text::LayoutJob::simple_singleline(
+                        title.clone(),
+                        typography::semibold(METRICS.section),
+                        color,
+                    );
+                    job.wrap.max_width = (caption.width() - 27.0).max(0.0);
+                    job.wrap.max_rows = 1;
+                    job.wrap.break_anywhere = true;
+                    let text = ui.painter().layout_job(job);
                     ui.painter()
                         .with_clip_rect(caption.intersect(ui.clip_rect()))
-                        .text(
-                            caption.left_center() + egui::vec2(27.0, 0.0),
-                            egui::Align2::LEFT_CENTER,
-                            title.as_str(),
-                            typography::semibold(METRICS.section),
-                            ui.visuals().strong_text_color(),
+                        .galley(
+                            caption.left_center() + egui::vec2(27.0, -text.size().y / 2.0),
+                            text,
+                            color,
                         );
                     if drag.drag_started() {
                         ui.ctx().send_viewport_cmd(egui::ViewportCommand::StartDrag);
                     }
                     drag.on_hover_text(&title);
-                    toolbar_group(ui, |ui| {
+                    toolbar_group(ui, !compact, |ui| {
                         toolbar_menu(ui, LineIcon::Extract, "Extract", ready, |ui| {
                             self.extract_menu(ui)
                         });
@@ -3655,7 +3677,9 @@ impl ArchiveWorkspace {
                         {
                             self.dispatch_command(WorkspaceCommand::Save, ui.ctx());
                         }
-                        toolbar_icon(ui, LineIcon::Check, "Test — planned", false, false);
+                        if !compact {
+                            toolbar_icon(ui, LineIcon::Check, "Test — planned", false, false);
+                        }
                         if wide {
                             let response = toolbar_icon(
                                 ui,
@@ -3671,53 +3695,61 @@ impl ArchiveWorkspace {
                             }
                         }
                     });
-                    toolbar_group(ui, |ui| {
-                        if wide
-                            && toolbar_icon(ui, LineIcon::Add, "Add files…", self.can_add(), false)
+                    if !compact {
+                        toolbar_group(ui, true, |ui| {
+                            if wide
+                                && toolbar_icon(
+                                    ui,
+                                    LineIcon::Add,
+                                    "Add files…",
+                                    self.can_add(),
+                                    false,
+                                )
                                 .clicked()
-                        {
-                            self.dispatch_command(
-                                WorkspaceCommand::AddFiles(UpdateMode::AddReplace),
-                                ui.ctx(),
-                            );
-                        }
-                        if toolbar_icon(
-                            ui,
-                            LineIcon::Preview,
-                            "View selected item",
-                            self.toolbar_state().can_preview,
-                            false,
-                        )
-                        .clicked()
-                        {
-                            self.dispatch_command(WorkspaceCommand::PreviewSelected, ui.ctx());
-                        }
-                        if toolbar_icon(
-                            ui,
-                            LineIcon::Delete,
-                            "Delete selected items",
-                            self.toolbar_state().can_delete,
-                            false,
-                        )
-                        .clicked()
-                        {
-                            self.dispatch_command(WorkspaceCommand::DeleteSelected, ui.ctx());
-                        }
-                        if wide
-                            && toolbar_icon(
+                            {
+                                self.dispatch_command(
+                                    WorkspaceCommand::AddFiles(UpdateMode::AddReplace),
+                                    ui.ctx(),
+                                );
+                            }
+                            if toolbar_icon(
                                 ui,
-                                LineIcon::NewFolder,
-                                "New folder",
-                                self.toolbar_state().can_new_folder,
+                                LineIcon::Preview,
+                                "View selected item",
+                                self.toolbar_state().can_preview,
                                 false,
                             )
                             .clicked()
-                        {
-                            self.dispatch_command(WorkspaceCommand::NewFolder, ui.ctx());
-                        }
-                    });
+                            {
+                                self.dispatch_command(WorkspaceCommand::PreviewSelected, ui.ctx());
+                            }
+                            if toolbar_icon(
+                                ui,
+                                LineIcon::Delete,
+                                "Delete selected items",
+                                self.toolbar_state().can_delete,
+                                false,
+                            )
+                            .clicked()
+                            {
+                                self.dispatch_command(WorkspaceCommand::DeleteSelected, ui.ctx());
+                            }
+                            if wide
+                                && toolbar_icon(
+                                    ui,
+                                    LineIcon::NewFolder,
+                                    "New folder",
+                                    self.toolbar_state().can_new_folder,
+                                    false,
+                                )
+                                .clicked()
+                            {
+                                self.dispatch_command(WorkspaceCommand::NewFolder, ui.ctx());
+                            }
+                        });
+                    }
                     if full {
-                        toolbar_group(ui, |ui| {
+                        toolbar_group(ui, true, |ui| {
                             toolbar_icon(ui, LineIcon::Collect, "Collect — planned", false, false);
                             toolbar_icon(
                                 ui,
@@ -3727,17 +3759,17 @@ impl ArchiveWorkspace {
                                 false,
                             );
                         });
-                        toolbar_group(ui, |ui| {
+                        toolbar_group(ui, true, |ui| {
                             toolbar_icon(ui, LineIcon::Share, "Share — planned", false, false);
                         });
                     }
-                    toolbar_group(ui, |ui| {
+                    toolbar_group(ui, !compact, |ui| {
                         toolbar_menu(
                             ui,
                             LineIcon::More,
                             "Archive actions and settings",
                             true,
-                            |ui| self.archive_menu(ui),
+                            |ui| self.archive_menu(ui, compact),
                         );
                     });
                     ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
@@ -3752,26 +3784,10 @@ impl ArchiveWorkspace {
                         {
                             self.show_inspector = !self.show_inspector;
                         }
-                        if searching {
-                            ui.add_enabled_ui(
-                                self.document.is_some() && idle && !self.source_changed,
-                                |ui| {
-                                    if ui
-                                        .add(
-                                            egui::TextEdit::singleline(&mut self.query)
-                                                .id(egui::Id::unique("archive_search"))
-                                                .font(typography::regular(METRICS.body))
-                                                .hint_text("Search archive")
-                                                .desired_width(170.0),
-                                        )
-                                        .changed()
-                                    {
-                                        self.filter(ui.ctx());
-                                    }
-                                },
-                            );
+                        if searching && !compact {
+                            self.archive_search_field(ui, idle, 170.0);
                         }
-                        toolbar_group(ui, |ui| {
+                        toolbar_group(ui, !compact, |ui| {
                             if toolbar_icon(
                                 ui,
                                 LineIcon::Search,
@@ -3791,7 +3807,26 @@ impl ArchiveWorkspace {
                         });
                     });
                 });
+                if compact && searching {
+                    self.archive_search_field(ui, idle, ui.available_width());
+                }
             });
+    }
+
+    fn archive_search_field(&mut self, ui: &mut egui::Ui, idle: bool, width: f32) {
+        if ui
+            .add_enabled(
+                self.document.is_some() && idle && !self.source_changed,
+                egui::TextEdit::singleline(&mut self.query)
+                    .id(egui::Id::unique("archive_search"))
+                    .font(typography::regular(METRICS.body))
+                    .hint_text("Search archive")
+                    .desired_width(width),
+            )
+            .changed()
+        {
+            self.filter(ui.ctx());
+        }
     }
 
     fn view_menu(&mut self, ui: &mut egui::Ui) {
@@ -3866,7 +3901,7 @@ impl ArchiveWorkspace {
         }
     }
 
-    fn archive_menu(&mut self, ui: &mut egui::Ui) {
+    fn archive_menu(&mut self, ui: &mut egui::Ui, compact: bool) {
         let idle = self.workspace_idle();
         if ui
             .add_enabled(idle, egui::Button::new("Open archive…"))
@@ -3942,6 +3977,25 @@ impl ArchiveWorkspace {
         ui.menu_button("View", |ui| self.view_menu(ui));
         ui.separator();
         let state = self.toolbar_state();
+        if compact {
+            for (enabled, label, command) in [
+                (
+                    state.can_preview,
+                    "View selected item",
+                    WorkspaceCommand::PreviewSelected,
+                ),
+                (
+                    state.can_delete,
+                    "Delete selected items",
+                    WorkspaceCommand::DeleteSelected,
+                ),
+            ] {
+                if ui.add_enabled(enabled, egui::Button::new(label)).clicked() {
+                    self.dispatch_command(command, ui.ctx());
+                    ui.close();
+                }
+            }
+        }
         for (enabled, label, command) in [
             (
                 state.can_filename_encoding,
@@ -6212,7 +6266,11 @@ enum LineIcon {
     File,
 }
 
-fn toolbar_group(ui: &mut egui::Ui, contents: impl FnOnce(&mut egui::Ui)) {
+fn toolbar_group(ui: &mut egui::Ui, framed: bool, contents: impl FnOnce(&mut egui::Ui)) {
+    if !framed {
+        ui.horizontal(contents);
+        return;
+    }
     egui::Frame::NONE
         .fill(palette(ui).toolbar_group)
         .stroke(egui::Stroke::new(1.0, palette(ui).toolbar_group_stroke))

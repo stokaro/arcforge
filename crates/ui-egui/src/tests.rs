@@ -3952,6 +3952,47 @@ fn narrow_favorites_keeps_count_badges_inside_the_visible_right_gutter() {
 }
 
 #[test]
+fn zoomed_toolbar_keeps_the_inspector_toggle_and_search_reachable() {
+    let fixture = Fixture::new(b"Guide.txt");
+    let context = egui::Context::default();
+    configure_style(&context);
+    let mut workspace = opened_workspace(&fixture, &context);
+    let size = egui::vec2(450.0, 400.0);
+    native_workspace_frame(&context, &mut workspace, size, 1, vec![]);
+    assert!(workspace.show_inspector);
+    click_workspace(
+        &context,
+        &mut workspace,
+        size,
+        egui::pos2(size.x - 29.0, 30.0),
+        egui::PointerButton::Primary,
+        2,
+    );
+    assert!(
+        !workspace.show_inspector,
+        "the rightmost toggle must be on screen"
+    );
+
+    let output = click_workspace(
+        &context,
+        &mut workspace,
+        size,
+        egui::pos2(size.x - 70.0, 30.0),
+        egui::PointerButton::Primary,
+        5,
+    );
+    assert!(
+        workspace.show_search,
+        "the search control beside it must be reachable"
+    );
+    let (hint, clip) = painted_text_rect(&output, "Search archive").expect("visible search field");
+    assert!(
+        clip.expand(1.0).contains_rect(hint),
+        "search hint {hint:?}, clip {clip:?}"
+    );
+}
+
+#[test]
 fn zoomed_favorites_fits_single_line_heading_and_names() {
     let context = egui::Context::default();
     configure_style(&context);

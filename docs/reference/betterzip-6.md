@@ -382,6 +382,13 @@ The [ZIP extraction scenes](../../screenshots/zip-extraction/README.md) record f
 
 ## Recording a design decision
 
+**Compact archive controls (#314).** At a 900-point window and 2× UI zoom,
+the Windows and Linux capture showed the trailing toolbar controls clipped.
+The compact layout keeps both pane toggles, Extract, Save, Search, and the
+action menu visible. View and Delete move into that menu. When opened, the
+search field uses a full-width row. The [workspace gallery](../../screenshots/workspace-refinements/README.md)
+records the native AppKit layout and the Windows and Linux workspace evidence.
+
 **Filesystem path labels (#159).** The owner identified doubled Windows separators in the extraction captures. ArcForge now displays native path separators directly instead of treating an OS path as an archive entry name. The shared formatter keeps controls, bidirectional overrides and invalid native units visible as escapes; Unix literal backslashes still need escaping because they are filename characters. This retains readable Windows paths without weakening archive-name presentation. The change covers existing controls and does not introduce a custom dialog. Native visual evidence follows the source-bound capture workflow; unit and rendered-text checks do not establish appearance on an unrun OS.
 
 Record the question, the tools and documents consulted, the options seen, the chosen behavior and why. Prefer a convention users already know unless another approach is clearly better for them, and keep ArcForge's staged editing model: do not import immediate destructive editing, silent overwrite or source deletion because a reference application uses it.
