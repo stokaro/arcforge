@@ -138,7 +138,9 @@ retain the Modes and Share identifiers.
 
 [Favorites and the inspector](https://github.com/stokaro/arcforge/issues/273)
 slide at their full wrapping width. The outline follows the visible pane
-width, and reversing direction keeps the current position. On macOS, the
+width, and reversing direction keeps the current position. The macOS
+transition lasts 0.25 seconds, matching AppKit's standard contextual animation;
+Reduce Motion still switches immediately. On macOS, the
 toolbar spans the full window above the workspace. Both side panes and the
 outline start at its lower edge, at every window width and throughout the
 animation. The pane backgrounds and separators are confined to the content
@@ -325,10 +327,11 @@ The dark palette uses the macOS dark system colors: window and sidebar
 backgrounds near (30, 30, 30) to (44, 44, 46), labels at (223, 223, 225),
 secondary labels at (160, 160, 165), and the system green (48, 209, 88) and
 orange (255, 159, 10) for the change markers. The light palette was checked
-against the same rule and changed where it failed WCAG AA: secondary text from
-(127, 128, 133) at 4.0:1 to (108, 109, 114), the moved marker from 2.85:1 to
-(201, 100, 0), and the added marker to (30, 140, 60). A test checks every
-text and marker pair in both appearances.
+against the same rule and BetterZip's active 2x side panes: both side panes use
+(238, 237, 236), and secondary text uses (106, 107, 112) to retain 4.5:1 on
+that material-colored surface. The moved marker is (201, 100, 0), and the added
+marker is (30, 140, 60). A test checks every text and marker pair in both
+appearances.
 
 ### Ending an inline rename — 2026-11-29
 

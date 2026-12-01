@@ -16,7 +16,7 @@ that do not prepare system fonts use the embedded pair.
 
 | Platform | Preferred installed family | Selection |
 | --- | --- | --- |
-| macOS | San Francisco from `SFNS.ttf`, `SFNS.ttc`, `SFNSText.ttf`, or `SFNSDisplay.ttf` in `/System/Library/Fonts` | Upright regular/semibold faces or variable weight instances; actual TTC face indices are preserved |
+| macOS | San Francisco from `SFNS.ttf`, `SFNS.ttc`, `SFNSText.ttf`, or `SFNSDisplay.ttf` in `/System/Library/Fonts` | Variable weights 350/590 compensate for egui's grayscale rasterizer to match BetterZip's regular/semibold appearance; actual TTC face indices are preserved |
 | Windows | Segoe UI from `segoeui.ttf` and `seguisb.ttf` in the system Fonts directory | Upright weights 400 and 600 |
 | Linux and other desktop targets | Noto Sans, Open Sans, or Cantarell from the recorded common locations in `typography.rs` | A complete upright regular/semibold pair; this is a bounded candidate list, not a fontconfig preference resolver |
 | Any platform with unavailable or unusable candidates | Embedded Open Sans Regular and Semibold | Verified static weights 400 and 600, including Cyrillic coverage |
@@ -29,12 +29,15 @@ at most 64 faces per file and 256 named instances, and bounds each file read to
 32 MiB, including a file that grows while being read. Missing, malformed, or
 oversized files fall back to the embedded pair.
 
-For a variable font, the loader uses supported `wght` values 400 and 600. If the
-font uses a different coordinate range, it looks for its named Regular/Semibold
-instances instead of guessing a face index or a weight coordinate. The `opsz`
-axis, when available, is set to 14 within the supported range for this compact
-text interface. This is an explicit egui adaptation; it does not claim AppKit's
-automatic optical sizing, tracking, or accessibility font selection.
+For a variable font, the loader normally uses supported `wght` values 400 and
+600. The macOS egui renderer uses 350 and 590: CoreText reports 590 for
+`NSFont.Weight.semibold`, while the lower regular coordinate compensates for
+the heavier appearance of egui's grayscale rasterization next to BetterZip at
+2x. If the font uses a different coordinate range, the loader looks for named
+Regular/Semibold instances instead of guessing a face index or weight. The
+`opsz` axis, when available, is set to 14 within the supported range for this
+compact text interface. This is an explicit egui adaptation; it does not claim
+AppKit's automatic optical sizing, tracking, or accessibility font selection.
 
 `typography::selection()` exposes each primary font's source path, embedded/system
 status, own full-name record, collection index, selected weight, and variation
@@ -64,7 +67,7 @@ metadata records them under `type_metrics`.
 | Column headers (Name semibold) | 11 | 12 | 14.67 |
 | Text and hex previews, monospace | 12 SF Mono | 13 Consolas | 13.33 (10 pt) |
 | List row / icon | 24 / 16 | 24 / 16 | 28 / 16 |
-| Sidebar row / icon | 28 / 16 | 28 / 16 | 32 / 16 |
+| Sidebar row / icon | 24 / 16 | 28 / 16 | 32 / 16 |
 | Outline indent per level | 13 | 16 | 16 |
 
 The macOS values were read from AppKit on macOS 26.7 (ARM64):
@@ -72,8 +75,8 @@ The macOS values were read from AppKit on macOS 26.7 (ARM64):
 text styles 13 pt, title 3 15 pt, an `NSTableColumn` header 11 pt, an
 `NSTableView` row 24 pt in every row size style, `NSOutlineView` indentation
 13 pt and a medium source-list row 32 pt. Finder's list view shows 16-point
-icons. The sidebar uses 28-point rows, between the small (24) and medium (32)
-source-list sizes, so it is never taller than Finder's.
+icons. BetterZip's active Favorites rows measure about 24 points at 2x, so the
+macOS sidebar uses the compact 24-point row with the same 16-point icon.
 
 Windows uses Segoe UI 9 pt, 12 px at 96 DPI, the size of the message font and
 Explorer's details view; rows follow Explorer's compact view. GNOME's interface

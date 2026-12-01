@@ -168,9 +168,8 @@ fn macos_side_panes_use_appkit_motion_timing() {
 
 #[cfg(target_os = "macos")]
 #[test]
-fn macos_favorites_use_betterzip_density_and_system_tracking() {
+fn macos_favorites_use_betterzip_row_density() {
     assert_eq!(METRICS.sidebar_row, 24.0);
-    assert_eq!(typography::sidebar_letter_spacing(), 0.5);
 }
 
 #[test]

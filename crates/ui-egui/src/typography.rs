@@ -211,15 +211,11 @@ pub(super) fn uses_retina_text(context: &egui::Context) -> bool {
 pub(super) fn apply_transfer(style: &mut egui::Style, retina: bool) {
     style.visuals.text_options.color_transfer_function = if retina {
         // The 2x CoreText comparison needs the sharper edge transfer in both
-        // appearances. Sidebar density is matched separately with tracking.
+        // appearances.
         egui::epaint::FontColorTransferFunction::Gamma(0.2)
     } else {
         color_transfer(style.visuals.dark_mode)
     };
-}
-
-pub(super) fn sidebar_letter_spacing() -> f32 {
-    if cfg!(target_os = "macos") { 0.5 } else { 0.0 }
 }
 
 pub fn regular(size: f32) -> FontId {
@@ -235,6 +231,8 @@ struct FontPair {
     semibold: FontData,
     regular_path: PathBuf,
     semibold_path: PathBuf,
+    regular_weight: f32,
+    semibold_weight: f32,
 }
 
 fn describe_selection(system: Option<&FontPair>, monospace: Option<&SystemFace>) -> FontSelection {
@@ -261,8 +259,18 @@ fn describe_selection(system: Option<&FontPair>, monospace: Option<&SystemFace>)
     let monospace = monospace.map(|face| describe(&face.font, face.path.clone(), false, 400.0));
     if let Some(pair) = system {
         FontSelection {
-            regular: describe(&pair.regular, pair.regular_path.clone(), false, 400.0),
-            semibold: describe(&pair.semibold, pair.semibold_path.clone(), false, 600.0),
+            regular: describe(
+                &pair.regular,
+                pair.regular_path.clone(),
+                false,
+                pair.regular_weight,
+            ),
+            semibold: describe(
+                &pair.semibold,
+                pair.semibold_path.clone(),
+                false,
+                pair.semibold_weight,
+            ),
             monospace,
         }
     } else {
@@ -373,6 +381,16 @@ fn system_pair() -> Option<FontPair> {
     // Use a pair from one family. A missing semibold face must not silently turn
     // headings into regular/light text or mix unrelated primary typefaces.
     for candidates in system_candidates() {
+        let regular_weight = if cfg!(target_os = "macos") {
+            350.0
+        } else {
+            400.0
+        };
+        let semibold_weight = if cfg!(target_os = "macos") {
+            590.0
+        } else {
+            600.0
+        };
         let mut regular = None;
         let mut semibold = None;
         for path in candidates {
@@ -380,10 +398,11 @@ fn system_pair() -> Option<FontPair> {
                 continue;
             };
             if regular.is_none() {
-                regular = select_face(Arc::clone(&bytes), 400.0).map(|font| (font, path.clone()));
+                regular = select_face(Arc::clone(&bytes), regular_weight)
+                    .map(|font| (font, path.clone()));
             }
             if semibold.is_none() {
-                semibold = select_face(bytes, 600.0).map(|font| (font, path));
+                semibold = select_face(bytes, semibold_weight).map(|font| (font, path));
             }
             if regular.is_some() && semibold.is_some() {
                 break;
@@ -397,6 +416,8 @@ fn system_pair() -> Option<FontPair> {
                 semibold,
                 regular_path,
                 semibold_path,
+                regular_weight,
+                semibold_weight,
             });
         }
     }
@@ -531,6 +552,30 @@ fn system_candidates() -> Vec<Vec<PathBuf>> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[cfg(target_os = "macos")]
+    #[test]
+    fn macos_font_instances_match_betterzip_under_the_egui_rasterizer() {
+        let pair = system_pair().expect("the macOS system font pair");
+        assert_eq!(pair.regular_weight, 350.0);
+        assert_eq!(pair.semibold_weight, 590.0);
+        assert!(
+            pair.regular
+                .tweak
+                .coords
+                .as_ref()
+                .iter()
+                .any(|(tag, value)| tag == b"wght" && *value == 350.0)
+        );
+        assert!(
+            pair.semibold
+                .tweak
+                .coords
+                .as_ref()
+                .iter()
+                .any(|(tag, value)| tag == b"wght" && *value == 590.0)
+        );
+    }
 
     #[test]
     fn embedded_faces_have_distinct_genuine_weights_and_cyrillic_glyphs() {
