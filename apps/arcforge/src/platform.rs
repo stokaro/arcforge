@@ -503,7 +503,10 @@ impl NativeShell {
                             (bounds, query, refresh)
                         });
                 shell.update_files_controls(files_controls);
-                shell.update(&native_state(state, zoom));
+                shell.update(
+                    &native_state(state, zoom),
+                    f64::from(workspace.native_inspector_width() * zoom),
+                );
                 if let Some(menu) = workspace.take_context_menu() {
                     shell.show_context_menu(
                         &mac_menu(&menu.entries),

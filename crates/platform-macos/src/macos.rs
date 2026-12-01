@@ -2072,7 +2072,7 @@ impl NativeShell {
             previous_titlebar_separator,
             previous_background,
         };
-        shell.update(&State::default());
+        shell.update(&State::default(), 0.0);
         Ok(shell)
     }
 
@@ -2422,7 +2422,7 @@ impl NativeShell {
         }
     }
 
-    pub fn update(&self, state: &State) {
+    pub fn update(&self, state: &State, inspector_width: f64) {
         *self.target.ivars().state.borrow_mut() = state.clone();
         if self.window.title().to_string() != state.title {
             self.window.setTitle(&NSString::from_str(&state.title));
@@ -2444,7 +2444,7 @@ impl NativeShell {
                 constraint.setConstant(width);
             }
         }
-        self.update_side_panes(state);
+        self.update_side_panes(state, inspector_width);
         // Clone retained handles before native calls so an AppKit callback can
         // enqueue commands without a reentrant borrow of the menu collection.
         let items = self.target.ivars().menu_items.borrow().clone();
@@ -2520,7 +2520,7 @@ impl NativeShell {
         }
     }
 
-    fn update_side_panes(&self, state: &State) {
+    fn update_side_panes(&self, state: &State, inspector_width: f64) {
         let bounds = self.render_view.bounds();
         let height = bounds.size.height.max(0.0);
         let requested_favorites_width = f64::from(state.favorites_width);
@@ -2533,14 +2533,14 @@ impl NativeShell {
         }
         .min(bounds.size.width.max(0.0));
         let inspector_width =
-            f64::from(state.inspector_width).min((bounds.size.width - favorites_width).max(0.0));
+            inspector_width.clamp(0.0, (bounds.size.width - favorites_width).max(0.0));
 
         let favorites_present = favorites_width > 0.25;
         let inspector_visible = inspector_width > 0.25 && state.inspector_fraction_per_mille > 0;
         // SAFETY: These objects were created from the matching public AppKit
         // classes in `attach`. AppKit lays out the native toolbar against
         // the split items. The workspace drives their visibility and widths.
-        let split_view: Retained<NSView> = unsafe {
+        let split_view = unsafe {
             let allows_full_height: bool =
                 msg_send![&*self.inspector_split_item, allowsFullHeightLayout];
             if allows_full_height != state.inspector_in_titlebar {
@@ -2551,16 +2551,21 @@ impl NativeShell {
             }
             set_collapsed_without_animation(&self.favorites_split_item, !favorites_present);
             set_collapsed_without_animation(&self.inspector_split_item, !inspector_visible);
-            let split_view: Retained<NSView> = msg_send![&*self.split_controller, splitView];
+            let split_view = self.split_controller.splitView();
             // Resolve any resize or collapse layout before applying the
             // renderer's divider positions for this frame.
             split_view.layoutSubtreeIfNeeded();
             if favorites_present {
-                let _: () =
-                    msg_send![&*split_view, setPosition: favorites_width, ofDividerAtIndex: 0isize];
+                split_view.setPosition_ofDividerAtIndex(favorites_width, 0);
             }
             if inspector_visible {
-                let _: () = msg_send![&*split_view, setPosition: bounds.size.width - inspector_width, ofDividerAtIndex: 1isize];
+                // AppKit places the right pane after the divider rectangle.
+                // Keep that gap underneath the opaque archive, so it cannot
+                // expose the desktop beyond the renderer's one-pixel rule.
+                let scale = self.window.backingScaleFactor().max(1.0);
+                let edge = ((bounds.size.width - inspector_width) * scale).floor() / scale;
+                let position = (edge - split_view.dividerThickness()).max(0.0);
+                split_view.setPosition_ofDividerAtIndex(position, 1);
             }
             split_view
         };

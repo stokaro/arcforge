@@ -158,6 +158,7 @@ pub enum WorkspaceCommand {
     FilesSearchQuery(String),
     RefreshSelectedPlace,
     SelectAll,
+    ClearSelection,
     CancelOperation,
     Cut,
     Copy,
@@ -1448,6 +1449,12 @@ impl ArchiveWorkspace {
                     self.refresh_place(path);
                 }
             }
+            WorkspaceCommand::ClearSelection if !self.blocks_selection && self.workspace_idle() => {
+                if self.selection_count() != 0 {
+                    self.clear_selection();
+                    self.inspector_tab = 0;
+                }
+            }
             WorkspaceCommand::SelectAll if context.text_edit_focused() => {
                 // The native responder chain already handled AppKit text editors.
                 // Forward Select All to an active egui path/other text field.
@@ -2105,12 +2112,12 @@ impl ArchiveWorkspace {
             self.status_bar(ui);
         }
         self.favorites(ui, workspace_width, sidebar);
-        #[cfg(feature = "native-capture")]
         let after_favorites = ui.available_width();
         self.inspector(ui, workspace_width, inspector);
+        let archive = ui.available_width();
+        self.native_inspector_width = after_favorites - archive;
         #[cfg(feature = "native-capture")]
         {
-            let archive = ui.available_width();
             self.capture_pane_widths = [
                 workspace_width - after_favorites,
                 archive,
@@ -2129,6 +2136,11 @@ impl ArchiveWorkspace {
         self.extraction_window(ui.ctx());
         self.settings_window(ui.ctx());
         self.commands_window(ui.ctx());
+    }
+
+    /// The rendered Inspector width, before rounding or converting to AppKit points.
+    pub fn native_inspector_width(&self) -> f32 {
+        self.native_inspector_width
     }
 
     fn inline_filename_review(&self) -> bool {
@@ -5537,6 +5549,7 @@ impl ArchiveWorkspace {
             let mut spring_open = None;
             let mut sort_click = None;
             let mut columns_menu = None;
+            let mut clicked_empty = false;
             // Trackpad momentum ends at the outline's last row (or column).
             ui.spacing_mut().scroll.kinetic.rubber_band = false;
             egui::ScrollArea::horizontal().id_salt("contents_horizontal").auto_shrink([false, false]).show(ui, |ui| {
@@ -5786,6 +5799,9 @@ impl ArchiveWorkspace {
                         let empty = egui::Rect::from_min_max(egui::pos2(list.left(), rows_bottom), list.max);
                         let response = ui.interact(empty, ui.scope_id().with("contents_empty_drop"), egui::Sense::click());
                         self.empty_area_context_menu(&response);
+                        let control_click = cfg!(target_os = "macos") && ui.input(|input| input.modifiers.ctrl);
+                        clicked_empty = !control_click
+                            && response.clicked_by(egui::PointerButton::Primary);
                         let open = self.folder.clone().unwrap_or_default();
                         if self.drop_hovered(&response, &open) {
                             if let Some(drop) = self.released_drop(&response, &open) {
@@ -5842,6 +5858,8 @@ impl ArchiveWorkspace {
                     self.select_row(index, egui::Modifiers::NONE);
                 }
                 self.open_file(entry, ui.ctx());
+            } else if clicked_empty {
+                self.dispatch_command(WorkspaceCommand::ClearSelection, ui.ctx());
             } else if let Some((index, modifiers)) = clicked {
                 let key = self.rows.get(index).map(|row| row_key(&document, *row));
                 if self.end_inline_rename_elsewhere(ui.ctx()) {

@@ -54,7 +54,9 @@ On macOS, the Inspector's first tab shows the preview below the selected
 file's name. If ArcForge reads the file but cannot render it as text or an
 image, the tab shows its system icon with a **View in Hex** link. The link
 opens the fourth tab using the verified bytes already in memory. A file
-over the 256 KiB preview limit shows its size and the limit.
+over the 256 KiB preview limit shows its size and the limit. Clicking a
+blank area below the archive rows clears the selection and returns the
+inspector to the archive overview.
 
 ### Open a file in the default app
 

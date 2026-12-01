@@ -4143,6 +4143,37 @@ fn macos_inspector_explains_the_preview_limit_without_starting_a_read() {
 }
 
 #[test]
+fn clicking_empty_archive_space_clears_the_selected_file() {
+    let fixture = Fixture::new(b"guide.txt");
+    let context = egui::Context::default();
+    configure_style(&context);
+    let mut workspace = opened_workspace(&fixture, &context);
+    workspace.set_native_toolbar_attached(cfg!(target_os = "macos"));
+    workspace.set_native_inspector_in_titlebar(false);
+    workspace.select_row_key(&RowKey::Entry(0), egui::Modifiers::NONE, &context);
+    finish_job(&mut workspace);
+    workspace.dispatch_command(WorkspaceCommand::SelectInspectorTab(3), &context);
+    let size = egui::vec2(1280.0, 800.0);
+    native_workspace_frame(&context, &mut workspace, size, 1, vec![]);
+    let list = workspace.list_rect.expect("archive row viewport");
+    let output = click_workspace(
+        &context,
+        &mut workspace,
+        size,
+        list.left_bottom() + egui::vec2(40.0, -40.0),
+        egui::PointerButton::Primary,
+        2,
+    );
+    assert_eq!(workspace.selection_count(), 0);
+    assert!(workspace.selected.is_none() && workspace.preview.is_none());
+    assert!(workspace.selection_anchor.is_none());
+    assert!(workspace.context_menu.is_none() && workspace.drawn_menu.is_none());
+    if cfg!(target_os = "macos") {
+        assert!(painted_text_rect(&output, "Archive info").is_some());
+    }
+}
+
+#[test]
 fn archive_rows_stop_at_both_ends_of_trackpad_scrolling() {
     let fixture = Fixture::new(b"unused.txt");
     let names: Vec<_> = (0..100)
