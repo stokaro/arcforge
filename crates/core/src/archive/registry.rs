@@ -1,7 +1,7 @@
 //! Provider selection and operation dispatch shared by the frontend entry points.
 
 use std::collections::BTreeSet;
-use std::fmt;
+use std::fmt::{self, Write as _};
 use std::fs::{self, File};
 use std::io::{Read, Seek, Write};
 use std::path::{Path, PathBuf};
@@ -12,9 +12,9 @@ use std::time::{Instant, SystemTime, UNIX_EPOCH};
 use super::{
     ArchiveCapabilities, ArchiveCapability, ArchiveEdits, ArchiveEntry, ArchiveError,
     ArchiveLimits, ArchiveSnapshot, CancellationToken, CommentChoice, DownloadMark, EditReport,
-    EntryId, EntryPreview, FilenamePolicy, ProviderDescriptor, Publication, Renames, ReviewRewrite,
-    RewriteMetadataPreview, SavedArchive, StreamLimits, StreamProgress, StreamTotals,
-    StreamedEntry, Utf8Conversions, Utf8EntryMetadata,
+    EntryId, EntryPreview, EntryPreviewPayload, FilenamePolicy, ProviderDescriptor, Publication,
+    Renames, ReviewRewrite, RewriteMetadataPreview, SavedArchive, StreamLimits, StreamProgress,
+    StreamTotals, StreamedEntry, Utf8Conversions, Utf8EntryMetadata,
 };
 
 const PROBE_BYTES: usize = 512;
@@ -156,7 +156,7 @@ pub trait ArchiveSession: fmt::Debug + Send + Sync {
         _policy: &FilenamePolicy,
         _limits: &ArchiveLimits,
         _cancel: &CancellationToken,
-    ) -> Result<EntryPreview, ArchiveError> {
+    ) -> Result<Vec<u8>, ArchiveError> {
         Err(unavailable(ArchiveCapability::Preview))
     }
 
@@ -544,9 +544,45 @@ pub fn preview_entry(
 ) -> Result<EntryPreview, ArchiveError> {
     cancel.check()?;
     snapshot.check_entry(EntryAccess::Preview, entry)?;
-    snapshot
+    let bytes = snapshot
         .session
-        .preview(entry, &snapshot.policy, limits, cancel)
+        .preview(entry, &snapshot.policy, limits, cancel)?;
+    let text = std::str::from_utf8(&bytes).ok().map(str::to_owned);
+    let mut data_hex = String::new();
+    for chunk in bytes.chunks(4096) {
+        cancel.check()?;
+        for byte in chunk {
+            write!(data_hex, "{byte:02x}").expect("writing to a String");
+        }
+    }
+    cancel.check()?;
+    Ok(EntryPreview {
+        entry_id: entry,
+        bytes,
+        data_hex,
+        text,
+        crc32_verified: true,
+    })
+}
+
+/// Read and verify the same payload as `preview_entry` without formatting
+/// a full second representation. The desktop formats its visible rows lazily.
+pub fn preview_entry_payload(
+    snapshot: &ArchiveSnapshot,
+    entry: EntryId,
+    limits: &ArchiveLimits,
+    cancel: &CancellationToken,
+) -> Result<EntryPreviewPayload, ArchiveError> {
+    cancel.check()?;
+    snapshot.check_entry(EntryAccess::Preview, entry)?;
+    let bytes = snapshot
+        .session
+        .preview(entry, &snapshot.policy, limits, cancel)?;
+    Ok(EntryPreviewPayload {
+        entry_id: entry,
+        bytes: Arc::new(bytes),
+        crc32_verified: true,
+    })
 }
 
 pub fn begin_stream<'a>(

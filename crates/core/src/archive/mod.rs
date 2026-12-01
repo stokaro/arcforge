@@ -303,6 +303,20 @@ pub struct EntryPreview {
     pub crc32_verified: bool,
 }
 
+/// A complete CRC-checked payload without allocated text or hex copies.
+#[derive(Clone, Debug)]
+pub struct EntryPreviewPayload {
+    pub entry_id: EntryId,
+    pub bytes: Arc<Vec<u8>>,
+    pub crc32_verified: bool,
+}
+
+impl EntryPreviewPayload {
+    pub fn text(&self) -> Option<&str> {
+        std::str::from_utf8(&self.bytes).ok()
+    }
+}
+
 #[derive(Clone, Debug)]
 pub struct ArchiveLimits {
     pub max_entries: u64,

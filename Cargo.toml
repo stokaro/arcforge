@@ -1,6 +1,7 @@
 [workspace]
 resolver = "3"
 members = ["crates/*", "apps/*", "xtask"]
+exclude = ["vendor/pdfcraft-renderer/*"]
 default-members = ["apps/arcforge", "apps/arcforge-cli"]
 
 [workspace.package]
@@ -19,7 +20,7 @@ arcforge-platform-fs = { path = "crates/platform-fs" }
 arcforge-platform-linux = { path = "crates/platform-linux" }
 egui = { version = "=0.37.0", default-features = false, features = ["default_fonts"] }
 eframe = { version = "=0.37.0", default-features = false, features = ["accesskit", "default_fonts", "glow", "wayland", "x11"] }
-image = { version = "=0.25.10", default-features = false, features = ["png", "jpeg"] }
+image = { version = "=0.25.10", default-features = false, features = ["bmp", "dds", "exr", "ff", "gif", "hdr", "ico", "jpeg", "png", "pnm", "qoi", "tga", "tiff", "webp"] }
 rfd = { version = "=0.18.0", default-features = false, features = ["xdg-portal", "wayland", "common-controls-v6"] }
 raw-window-handle = "=0.6.2"
 dirs = "=7.0.0"
@@ -58,3 +59,14 @@ todo = "deny"
 [profile.release]
 lto = "thin"
 codegen-units = 1
+
+# PdfCraft's bounded renderer, without its editor, user interface, or JavaScript.
+[patch.crates-io]
+hayro = { path = "vendor/pdfcraft-renderer/hayro" }
+hayro-interpret = { path = "vendor/pdfcraft-renderer/hayro-interpret" }
+hayro-syntax = { path = "vendor/pdfcraft-renderer/hayro-syntax" }
+hayro-cmap = { path = "vendor/pdfcraft-renderer/hayro-cmap" }
+hayro-postscript = { path = "vendor/pdfcraft-renderer/hayro-postscript" }
+hayro-jbig2 = { path = "vendor/pdfcraft-renderer/hayro-jbig2" }
+vello_common = { path = "vendor/pdfcraft-renderer/vello_common" }
+vello_cpu = { path = "vendor/pdfcraft-renderer/vello_cpu" }

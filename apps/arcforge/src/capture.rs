@@ -578,7 +578,9 @@ impl Session {
                 }
                 if matches!(scene, Scene::FilenameConflict | Scene::FilenameSelected)
                     && self.pending_input.is_empty()
-                    && let Some((control, clip)) = workspace.capture_filename_control()
+                    && let Some((control, clip)) = workspace
+                        .capture_filename_control()
+                        .or_else(|| workspace.capture_filename_disclosure())
                 {
                     if !clip.contains_rect(control) {
                         self.pending_input
@@ -593,6 +595,8 @@ impl Session {
                             source: egui::MouseWheelSource::Wheel,
                             modifiers: egui::Modifiers::NONE,
                         });
+                    } else if workspace.capture_filename_control().is_none() {
+                        self.queue_click(control.center(), egui::PointerButton::Primary);
                     } else if scene == Scene::FilenameSelected && !self.filename_selection_sent {
                         self.filename_selection_sent = true;
                         let pos = control.center();

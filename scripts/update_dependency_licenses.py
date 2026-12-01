@@ -213,6 +213,9 @@ def main() -> None:
     files = [ROOT / "Cargo.lock", ROOT / "Cargo.toml", ROOT / "about.toml", ROOT / "scripts/dependency-licenses.md.in", Path(__file__), ROOT / "LICENSE"]
     files += list(ROOT.glob("crates/*/Cargo.toml")) + list(ROOT.glob("apps/*/Cargo.toml")) + [ROOT / "xtask/Cargo.toml"]
     files += list(ROOT.glob("crates/*/assets/fonts/*.ttf"))
+    vendor = ROOT / "vendor" / "pdfcraft-renderer"
+    files += list(vendor.glob("*/Cargo.toml"))
+    files += [p for p in vendor.rglob("*LICENSE*") if p.is_file()]
     files += [p for p in LICENSES.rglob("*") if p.is_file() and p.name != "dependencies.lock.json"]
     for optional in [ROOT / ".gitattributes", ROOT / "rust-toolchain.toml"]:
         if optional.exists():

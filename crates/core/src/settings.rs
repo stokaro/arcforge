@@ -21,6 +21,16 @@ const SHOW_HIDDEN_FILES: &str = "show_hidden_files";
 const FAVORITES_VISIBLE: &str = "favorites_visible";
 const INSPECTOR_VISIBLE: &str = "inspector_visible";
 const LIST_VIEW: &str = "list_view";
+const LARGE_LIST_ICONS: &str = "large_list_icons";
+const ARCHIVE_COLUMNS: &str = "archive_columns";
+const AUTO_SIZE_COLUMNS: &str = "auto_size_columns";
+const ARCHIVE_COLUMN_WIDTHS: &str = "archive_column_widths";
+const FOLDERS_FIRST: &str = "folders_first";
+
+/// One width slot for each bit in the archive column visibility mask.
+pub const ARCHIVE_COLUMN_SLOTS: usize = u16::BITS as usize;
+pub const MIN_ARCHIVE_COLUMN_WIDTH: u16 = 40;
+pub const MAX_ARCHIVE_COLUMN_WIDTH: u16 = 16_384;
 const ZIP_WRITE_PROFILE: &str = "zip_write_profile";
 const WINDOW: &str = "window";
 const SCHEMA_VERSION: &str = "schema_version";
@@ -70,16 +80,31 @@ pub enum ListView {
     Outline,
     /// Every entry in one list with its path.
     List,
+    /// Every entry in one list by basename.
+    FlatList,
+    /// One column for each level of the open folder.
+    Columns,
+    /// An icon grid for the open folder.
+    Icons,
 }
 
 impl ListView {
-    pub const ALL: [Self; 2] = [Self::Outline, Self::List];
+    pub const ALL: [Self; 5] = [
+        Self::Outline,
+        Self::List,
+        Self::FlatList,
+        Self::Columns,
+        Self::Icons,
+    ];
 
     /// The value stored in the settings file.
     pub fn key(self) -> &'static str {
         match self {
             Self::Outline => "outline",
             Self::List => "list",
+            Self::FlatList => "flat_list",
+            Self::Columns => "columns",
+            Self::Icons => "icons",
         }
     }
 
@@ -346,6 +371,73 @@ impl Settings {
         self.values.insert(PANE_SIZES.into(), Value::Object(values));
     }
 
+    pub fn archive_columns(&self) -> Option<u16> {
+        self.values
+            .get(ARCHIVE_COLUMNS)
+            .and_then(Value::as_u64)
+            .and_then(|value| u16::try_from(value).ok())
+    }
+
+    pub fn auto_size_columns(&self) -> bool {
+        self.values
+            .get(AUTO_SIZE_COLUMNS)
+            .and_then(Value::as_bool)
+            .unwrap_or(true)
+    }
+
+    pub fn set_archive_columns(&mut self, mask: u16, auto_size: bool) {
+        self.values
+            .insert(ARCHIVE_COLUMNS.into(), Value::from(mask));
+        self.values
+            .insert(AUTO_SIZE_COLUMNS.into(), Value::from(auto_size));
+    }
+
+    pub fn archive_column_widths(&self) -> [u16; ARCHIVE_COLUMN_SLOTS] {
+        let mut widths = [0; ARCHIVE_COLUMN_SLOTS];
+        if let Some(values) = self
+            .values
+            .get(ARCHIVE_COLUMN_WIDTHS)
+            .and_then(Value::as_array)
+        {
+            for (width, value) in widths.iter_mut().zip(values) {
+                if let Some(value) = value.as_u64().and_then(|value| u16::try_from(value).ok())
+                    && (MIN_ARCHIVE_COLUMN_WIDTH..=MAX_ARCHIVE_COLUMN_WIDTH).contains(&value)
+                {
+                    *width = value;
+                }
+            }
+        }
+        widths
+    }
+
+    pub fn set_archive_column_widths(&mut self, widths: [u16; ARCHIVE_COLUMN_SLOTS]) {
+        self.values
+            .insert(ARCHIVE_COLUMN_WIDTHS.into(), Value::from(widths.to_vec()));
+    }
+
+    pub fn folders_first(&self) -> bool {
+        self.values
+            .get(FOLDERS_FIRST)
+            .and_then(Value::as_bool)
+            .unwrap_or_default()
+    }
+
+    pub fn set_folders_first(&mut self, value: bool) {
+        self.values.insert(FOLDERS_FIRST.into(), Value::from(value));
+    }
+
+    pub fn large_list_icons(&self) -> bool {
+        self.values
+            .get(LARGE_LIST_ICONS)
+            .and_then(Value::as_bool)
+            .unwrap_or_default()
+    }
+
+    pub fn set_large_list_icons(&mut self, value: bool) {
+        self.values
+            .insert(LARGE_LIST_ICONS.into(), Value::from(value));
+    }
+
     /// Remove only settings ArcForge currently owns. Keys written by a newer
     /// version or another tool stay intact.
     pub fn reset_owned(&mut self) {
@@ -355,6 +447,11 @@ impl Settings {
             FAVORITES_VISIBLE,
             INSPECTOR_VISIBLE,
             LIST_VIEW,
+            LARGE_LIST_ICONS,
+            ARCHIVE_COLUMNS,
+            AUTO_SIZE_COLUMNS,
+            ARCHIVE_COLUMN_WIDTHS,
+            FOLDERS_FIRST,
             ZIP_WRITE_PROFILE,
             WINDOW,
             FAVORITE_PLACES,
@@ -847,6 +944,11 @@ mod tests {
         let settings = Settings::load(&path).unwrap();
         assert!(settings.favorites_visible());
         assert!(settings.inspector_visible());
+        assert!(!settings.large_list_icons());
+        assert_eq!(settings.archive_columns(), None);
+        assert!(settings.auto_size_columns());
+        assert_eq!(settings.archive_column_widths(), [0; ARCHIVE_COLUMN_SLOTS]);
+        assert!(!settings.folders_first());
         assert_eq!(settings.list_view(), ListView::Outline);
         assert_eq!(settings.window_size(), None);
         let size = WindowSize {
@@ -857,6 +959,13 @@ mod tests {
         update(&path, |settings| {
             settings.set_favorites_visible(false);
             settings.set_inspector_visible(false);
+            settings.set_large_list_icons(true);
+            settings.set_archive_columns(0x31, false);
+            let mut widths = [0; ARCHIVE_COLUMN_SLOTS];
+            widths[0] = 192;
+            widths[5] = 80;
+            settings.set_archive_column_widths(widths);
+            settings.set_folders_first(true);
             settings.set_list_view(ListView::List);
             settings.set_window_size(size);
         })
@@ -864,6 +973,12 @@ mod tests {
         let settings = Settings::load(&path).unwrap();
         assert!(!settings.favorites_visible());
         assert!(!settings.inspector_visible());
+        assert!(settings.large_list_icons());
+        assert_eq!(settings.archive_columns(), Some(0x31));
+        assert!(!settings.auto_size_columns());
+        assert_eq!(settings.archive_column_widths()[0], 192);
+        assert_eq!(settings.archive_column_widths()[5], 80);
+        assert!(settings.folders_first());
         assert_eq!(settings.list_view(), ListView::List);
         assert_eq!(
             settings.window_size(),
@@ -888,7 +1003,7 @@ mod tests {
         ] {
             fs::write(
                 &path,
-                format!(r#"{{"window": {window}, "list_view": "icons"}}"#),
+                format!(r#"{{"window": {window}, "list_view": "unknown_layout"}}"#),
             )
             .unwrap();
             let settings = Settings::load(&path).unwrap();

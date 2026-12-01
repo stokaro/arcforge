@@ -8,7 +8,9 @@
 mod windows;
 
 #[cfg(windows)]
-pub use windows::{file_type_icon, reduce_motion};
+pub use windows::{
+    Toolbar, ToolbarAction, attach_command_line_console, file_type_icon, reduce_motion,
+};
 
 /// The task dialog's main icon. The Windows guidelines give a question no
 /// icon, a warning the warning icon and an error the error icon.
@@ -71,6 +73,8 @@ pub struct Application {
     pub name: String,
     /// Windows opens the type with it by default.
     pub default: bool,
+    /// A 16-pixel premultiplied BGRA image from the Windows Shell.
+    pub icon: Option<std::sync::Arc<[u8]>>,
 }
 
 /// The applications Windows recommends for a file named `name`, from
@@ -182,6 +186,8 @@ pub enum MenuItem {
         radio: bool,
         /// The bold default item, the action a double-click takes.
         default: bool,
+        /// A 16-pixel premultiplied BGRA image from the Windows Shell.
+        icon: Option<std::sync::Arc<[u8]>>,
         /// The standard access key for this command, as Explorer uses
         /// (`t` for Cut, `c` for Copy). It is used when the title contains
         /// it and no other item has it.
@@ -440,6 +446,7 @@ mod tests {
             checked: false,
             radio: false,
             default: false,
+            icon: None,
             access_key,
         }
     }
@@ -473,6 +480,7 @@ mod tests {
             checked,
             radio: true,
             default: false,
+            icon: None,
             access_key: None,
         };
         let items = [

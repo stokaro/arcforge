@@ -1,3 +1,5 @@
+#![cfg_attr(all(windows, not(test)), windows_subsystem = "windows")]
+
 use std::ffi::OsString;
 use std::path::PathBuf;
 use std::process::ExitCode;
@@ -70,6 +72,7 @@ fn main() -> ExitCode {
     let startup = match parse_args(std::env::args_os().skip(1).collect()) {
         Ok(startup) => startup,
         Err(error) => {
+            attach_command_line_console();
             eprintln!("arcforge: {error}. See --help.");
             return ExitCode::from(2);
         }
@@ -80,11 +83,13 @@ fn main() -> ExitCode {
         #[cfg(feature = "native-capture")]
         Startup::TypeCapture(options) => return type_capture::run(options),
         Startup::Version => {
+            attach_command_line_console();
             let info = application_info();
             println!("{} {} ({})", info.name, info.version, info.stage);
             return ExitCode::SUCCESS;
         }
         Startup::Help => {
+            attach_command_line_console();
             println!(
                 "Usage: arcforge [ARCHIVE]\n       arcforge -- PATH\n       arcforge --help | --version\n\nLaunch the ArcForge desktop with an optional ZIP path.\nDouble-click a file to open it in the default app. ZIP browsing, previews, and extraction are available.\nSingle-disk ZIP and ZIP64 support staged edits with Save and Save As. Use arcforge-cli for command discovery.\nPaths may also be entered in the window or dropped into the workspace."
             );
@@ -138,6 +143,11 @@ fn main() -> ExitCode {
             ExitCode::FAILURE
         }
     }
+}
+
+fn attach_command_line_console() {
+    #[cfg(windows)]
+    arcforge_platform_windows::attach_command_line_console();
 }
 
 fn desktop_workspace(path: Option<PathBuf>) -> ArchiveWorkspace {

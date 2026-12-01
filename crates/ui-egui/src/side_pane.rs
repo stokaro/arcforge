@@ -3,14 +3,26 @@ use egui::{AsIdSalt, Frame, Panel, PanelState, Ui, UiBuilder};
 const MIN_ARCHIVE_WIDTH: f32 = 280.0;
 
 pub(super) fn hairline_width(pixels_per_point: f32) -> f32 {
-    1.0 / pixels_per_point.max(1.0)
+    1.0 / pixels_per_point.max(0.01)
 }
 
 pub(super) fn paint_vertical_hairline(ui: &Ui, x: f32, y_range: egui::Rangef, inside_left: bool) {
     let width = hairline_width(ui.ctx().pixels_per_point());
+    let x = (x / width).round() * width;
     let left = if inside_left { x - width } else { x };
     ui.painter().rect_filled(
         egui::Rect::from_x_y_ranges(left..=left + width, y_range),
+        0,
+        ui.visuals().widgets.noninteractive.bg_stroke.color,
+    );
+}
+
+pub(super) fn paint_horizontal_hairline(ui: &Ui, y: f32, x_range: egui::Rangef, inside_top: bool) {
+    let width = hairline_width(ui.ctx().pixels_per_point());
+    let y = (y / width).round() * width;
+    let top = if inside_top { y - width } else { y };
+    ui.painter().rect_filled(
+        egui::Rect::from_x_y_ranges(x_range, top..=top + width),
         0,
         ui.visuals().widgets.noninteractive.bg_stroke.color,
     );
@@ -22,7 +34,6 @@ pub(super) enum SidePane {
     Inspector,
 }
 
-#[cfg(target_os = "macos")]
 #[derive(Clone, Copy)]
 struct PaneMotion {
     expanded: bool,
@@ -30,8 +41,7 @@ struct PaneMotion {
     last_frame: f64,
 }
 
-#[cfg(target_os = "macos")]
-fn macos_progress(ui: &Ui, id: egui::Id, expanded: bool, duration: f32) -> f32 {
+fn pane_progress(ui: &Ui, id: egui::Id, expanded: bool, duration: f32) -> f32 {
     let target = f32::from(expanded);
     let now = ui.input(|input| input.time);
     let progress = ui.data_mut(|data| {
@@ -82,10 +92,7 @@ impl SidePane {
         let context = ui.ctx();
         let id = ui.scope_id().with((self.name(), "slide"));
         let duration = context.global_style().animation_time;
-        #[cfg(target_os = "macos")]
-        let progress = macos_progress(ui, id, expanded, duration);
-        #[cfg(not(target_os = "macos"))]
-        let progress = context.animate_bool_with_time(id, expanded, duration);
+        let progress = pane_progress(ui, id, expanded, duration);
         // Ease the position in both directions. Using the same curve when
         // reversing keeps the visible fraction continuous.
         progress * progress * (3.0 - 2.0 * progress)
@@ -216,7 +223,6 @@ impl SidePane {
 mod tests {
     use super::hairline_width;
 
-    #[cfg(target_os = "macos")]
     #[test]
     fn sidebar_motion_starts_at_the_click_after_an_idle_frame() {
         let context = egui::Context::default();

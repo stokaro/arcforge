@@ -150,12 +150,27 @@ their glass backgrounds do not merge into one control. The system toolbar
 group reflects the Inspector's open state in its first segment. A toolbar
 click and the View menu use the same workspace command. Share stays disabled
 while its command is unavailable. The separate inspector uses AppKit's large
-segmented control with the system-selected appearance. Its Overview keeps
-the image or text preview below the selected file's properties. Its fourth
-tab shows the same verified bytes as hex. Both show the size limit directly
-for an oversized file, before scheduling a preview read.
-The properties scroll independently of the preview. On macOS, momentum
-stops at the scroll limits in Files and Inspector, as it does in the outline.
+segmented control with the system-selected appearance. Overview places the
+preview directly below the file name. It uses roughly half the remaining pane
+height while reserving space for the property card and closed metadata
+disclosure. Expanded metadata extends the scroll area. When verified bytes have no renderable preview, Overview shows a
+large system file icon and a **View in Hex** link. The link selects the Hex
+tab and uses those same bytes. Both tabs explain the size limit for oversized
+files before scheduling a read. On macOS, momentum stops at the scroll limits
+in Files and Inspector, as it does in the outline. The [Inspector evidence](../../screenshots/macos-inspector-preview/README.md) shows the native image preview and records how to replay the Hex fallback.
+The [preview verification notes](../../screenshots/preview-limits/README.md) record the 25 MiB boundary and PDF scrolling checks.
+The Information segment includes the selected file's CRC32 controls.
+Deselecting the last entry returns to the archive overview. Clicking the
+open archive in Files brings that overview forward without reopening it.
+The AppKit path bar navigates on one click. Mouse Back and Forward follow
+the folder history.
+
+Space on a single selected file and the inspector's **Open Preview Window**
+button open a native secondary window on all three desktop platforms.
+On macOS the AppKit button sits at the trailing edge of the filename heading. Space,
+Escape, and the window's close control dismiss it. The preview shares the
+inspector's verified payload and syntax colors. Egui's embedded fallback
+provides a close button when a backend cannot open secondary windows.
 
 [Files and the inspector](https://github.com/stokaro/arcforge/issues/273)
 slide at their full wrapping width. The outline follows the visible pane
@@ -358,13 +373,66 @@ drawn in the window, since a winit window has no toolkit menu.
 The current arrangement, first derived from the BetterZip main-window image, is ArcForge's baseline. Change it only through a recorded design decision:
 
 - Use a quiet, compact title/toolbar area with the archive filename, rounded groups of line-icon actions, and archive search at the upper right. Keep native OS window controls rather than drawing macOS controls on every platform.
-- Put filesystem Favorites/archives in the left pane. Display the archive's expandable hierarchy in the central contents view. A flat listing and a left folder tree do not together satisfy Outline.
+- Put the Files sidebar in the left pane. Display the archive's expandable hierarchy in the central contents view. A flat listing and a left folder tree do not together satisfy Outline.
 - Place back/forward and the current location above the contents table. Keep Info and selected-content Preview in the right pane.
 - Use readable, closely spaced rows, restrained alternating backgrounds and separators, folder/file indicators, disclosure triangles, and blue full-row selection. Support modifier selection, range selection, and Select All.
 - The observed visible table columns are **Name, Modified, Size, Kind, Ratio**. Other available metadata belongs in configurable columns or the inspector. Missing data is unknown; it must not become a fabricated date or zero.
 - Keep toolbar placement and density comparable at an equivalent logical viewport. Exact icon-to-action mappings or dimensions that cannot be established from the image remain unresolved, rather than being asserted as measured facts.
 
 Use shared styling tokens and native scale factors. Evaluate real text, long paths, non-ASCII names, smaller windows, and light/dark appearances. Keep archive search distinct from Favorites filtering. Treat fake folder counts, disabled controls that look enabled, and progress without a running job as quality defects.
+
+### Archive table and Files sidebar
+
+The archive table sorts by column and keeps each folder's children together
+in Outline. List shows each name with its full path inside the archive.
+The Name column grows to fit sampled paths. In a narrow cell it shortens
+the parent path and keeps the file name in view. Flat List shows basenames.
+Columns retain the navigable parents, and Icons shows the open folder as a
+grid. All five modes work with the same archive and selection model.
+The column menu provides Folders First and Auto Size Columns. Heading
+dividers can be dragged to set persistent manual widths. The menu also lets
+users select which
+metadata to display. The interoperable ZIP metadata remains available
+through ArcForge's own outline and inspector. macOS also has an independent
+large-icon list setting and a native path bar for the selected item. **Files**
+shows folders and ZIPs, progressively loading large listings as users scroll.
+The list scrolls horizontally when indentation and filenames exceed the
+pane width. The heading and footer stay in place, and the macOS name fade
+follows the visible trailing edge. Its macOS footer uses an AppKit search field and a button with the system
+refresh symbol. Keeping these controls in Files scopes the filter and refresh
+action to that pane. The clear button belongs to the search field.
+The [macOS captures and interaction notes](../../screenshots/macos-archive-table/README.md)
+record the window's one-pixel separators, typography and native controls.
+
+### Windows and Linux desktop controls — 2026-12-02
+
+ArcForge exposes File, Edit, View, and Help at the top of the window. Windows
+uses an HMENU bar, a flat Common Controls toolbar, and actual Shell association
+icons in Open with. Toolbar glyphs come from the installed Segoe Fluent Icons
+font. Windows 10 can use Segoe MDL2 Assets. The toolbar groups opening, adding,
+and extracting files ahead of the edit and view controls. Label widths are
+set at the window's DPI so unavailable actions remain readable. Windows uses
+a graphical subsystem for ArcForge and a console subsystem for its CLI.
+[Windows 11 icon font](https://learn.microsoft.com/en-us/windows/apps/design/iconography/segoe-fluent-icons-font)
+
+Linux uses an integrated menu bar and flat toolbar within the eframe client.
+The X11 and Wayland eframe surfaces have no embeddable GTK menu bar or toolbar.
+The menus share the Windows command model, including live availability and
+checked view settings. The existing GTK helper presents the system dialogs.
+
+The Inspector presents the preview below the filename on all three platforms.
+The button next to the filename opens the separate preview window, as does Space.
+The main tab places properties under the preview and collapses detailed
+metadata. Info includes the checksum and Hex has its own tab. Pane transitions
+use a quarter-second motion with immediate layout changes under the platform's
+reduced-motion setting. Drag a rectangle from blank archive space to select
+visible rows or icon tiles. Shift-drag starts a rectangle from a row and keeps
+previously selected items. The regular row drag still moves or copies entries.
+
+The desktop capture observer records the Windows command bar and menu bar with
+the actual foreground window. Windows and Linux workspaces use the remaining
+outline width for the automatic Name column while preserving horizontal scroll
+for extra fields. The Files footer keeps its five controls in one row.
 
 ### Light and dark appearance — 2026-11-29
 
@@ -427,7 +495,7 @@ This table records intended behavior and the boundaries of the current extractio
 | Navigation and selection | Image; documented view/shortcut model | Breadcrumbs above table, modifier/range selection, Select All; exercise with nested fixture | Full native drag/drop and platform keyboard coverage |
 | Rename files and folders | [Renaming Files and Folders](https://macitbetter.com/library/betterzip/docs/rename/) | Edit or right-click Rename opens the inline filename editor. Return starts editing on macOS. F2 starts editing on Windows and Linux. Save As publishes verified staged renames. [Native captures](../../screenshots/zip-rename/README.md) show the editor and the staged name on macOS 26, Windows and Linux | Moving entries between folders and batch renaming |
 | Archive row context menu | Archive-workspace interaction | Right-click opens the available file or folder actions. A selected row keeps the group for extraction or staged deletion. [Native captures](../../screenshots/archive-context-menu/README.md) show the file menu on macOS 26, Windows and Linux | More entry commands follow their provider capabilities |
-| Info / Preview | Owner's image + main-window documentation | Centered basename, separate path and aligned metadata; bounded text/hex and small PNG/JPEG previews; explicit unknown/unsupported states | Images beyond the 256 KiB preview cap, PDF, color management, external editors and further hashes |
+| Info / Preview | Owner's image + main-window documentation | Centered basename, separate path and aligned metadata; bounded text and Hex, PNG/JPEG, and scrollable PDF previews; explicit unsupported states | PDF annotations, color management, external editors and further hashes |
 | Archive properties and listing export | [Product story #65](https://github.com/stokaro/arcforge/issues/65); the owner's requirement for native OS dialogs | Shared archive/selection properties, full/current/selected scope and CSV/text commands in the existing menu, followed directly by the system Save dialog and cancellable export to a new file. No custom export modal. [Contract](../archive-listings.md); [native Save sheet and export captures](../../screenshots/archive-usability/README.md). The [capture contract](../native-captures.md) requires actual Save-dialog windows on all three OSes | Actual listing Save dialogs and cancellation captured on macOS 26 ARM64, Windows x64 and Linux x64; the gallery records exact sources, owned windows and native pixels. The surrounding Windows/Linux workspace retains its portable controls. Payload testing and cryptographic hashes remain separate operations |
 | Filename evidence, review and UTF-8 conversion | ArcForge adaptation for ambiguous ZIP metadata; [filename contract](../zip-browser.md#filename-evidence-and-interpretation) and the owner’s native-dialog requirement | Inspector/Settings choices open a transactional review in the existing central workspace. Full paths, header-qualified evidence and collisions are reviewed before Apply; archive/group/entry scopes, Cancel, Reset and opt-in remembered choices retain IDs and staged edits. Separate conversion previews name/comment/flag/extra effects and stages one Undo/Redo batch; Save As uses actual system panels on every OS. The [acceptance manifest](../filename-workflow-verification.md) distinguishes controller checks, independent ZIP reading and real native scene evidence. The [filename workflow gallery](../../screenshots/zip-filename-workflow/README.md) records ten inspected macOS 26/Windows/Linux scenes, actual native Save As panels, per-image hashes and seven source-bound native capture variants. Earlier [name-evidence captures](../../screenshots/zip-name-evidence/README.md) remain historical evidence for their pinned source | The review surface is an ArcForge adaptation; overall design quality is not established by passing builds or the native scene sequence. General payload replacement, native extensions and broader ZIP variants remain separate work |
 | Open an archive file | [Viewing and Editing Files](https://macitbetter.com/library/betterzip/docs/view/) | Double-click hands a checked temporary copy of the selected regular entry to the system's default app. The status bar reports the handoff or error. [Native captures](../../screenshots/zip-file-open/README.md) show the result on all three OS families | Per-type overrides, watching for changes, and saving external edits back into the archive |

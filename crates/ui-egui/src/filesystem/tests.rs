@@ -39,6 +39,7 @@ fn scan_with_hidden(path: &Path, limits: ScanLimits, show_hidden: bool) -> Direc
         show_hidden,
         &AtomicBool::new(false),
         &AtomicBool::new(false),
+        || fs::read_dir(path),
     )
 }
 
@@ -91,6 +92,7 @@ fn reply(request: &Request) -> Reply {
         listing: DirectoryListing {
             entries: Vec::new(),
             truncated: false,
+            more: false,
             error: None,
             generation: request.generation,
         },
@@ -118,7 +120,7 @@ fn reads_only_immediate_entries_and_counts_observed_zip_candidates() {
     assert!(!listing.truncated);
     assert!(listing.error.is_none());
     assert_eq!(listing.generation, 7);
-    assert_eq!(listing.entries.len(), 5);
+    assert_eq!(listing.entries.len(), 4);
     assert_eq!(listing.supported_archive_count(), Some(2));
     assert!(listing.entries[..2].iter().all(|entry| entry.is_directory));
     assert!(
@@ -137,6 +139,90 @@ fn reads_only_immediate_entries_and_counts_observed_zip_candidates() {
         fs::read(directory.0.join("one.zip")).expect("source remains"),
         b"extension candidate; contents not inspected"
     );
+}
+
+#[test]
+fn ordinary_files_do_not_use_the_files_sidebar_budget() {
+    let directory = TemporaryDirectory::new();
+    for index in 0..16 {
+        fs::write(directory.0.join(format!("document-{index}.txt")), b"").unwrap();
+    }
+    for name in ["one.zip", "two.zip"] {
+        fs::write(directory.0.join(name), b"").unwrap();
+    }
+    let listing = scan(
+        &directory.0,
+        ScanLimits {
+            entries: 2,
+            ..ScanLimits::default()
+        },
+    );
+    assert_eq!(labels(&listing), ["one.zip", "two.zip"]);
+    assert!(!listing.truncated);
+    assert_eq!(listing.supported_archive_count(), Some(2));
+}
+
+#[test]
+fn requesting_another_page_keeps_rows_visible_and_increases_the_bound() {
+    let (mut browser, incoming, outgoing, _) = browser_channels();
+    let path = PathBuf::from("fixture");
+    browser.request(path.clone()).unwrap();
+    let first = incoming.try_recv().unwrap();
+    outgoing
+        .send(Reply::Listing {
+            path: path.clone(),
+            listing: DirectoryListing {
+                entries: Vec::new(),
+                truncated: true,
+                more: true,
+                error: None,
+                generation: first.generation,
+            },
+        })
+        .unwrap();
+    assert!(browser.poll());
+    assert!(browser.can_load_more(&path));
+    assert!(browser.load_more(path.clone()));
+    assert!(browser.listing(&path).is_some());
+    assert!(!browser.load_more(path.clone()));
+    let second = incoming.try_recv().unwrap();
+    assert_eq!(second.entry_limit, first.entry_limit * 2);
+    assert!(second.generation > first.generation);
+    outgoing.send(reply(&second)).unwrap();
+    assert!(browser.poll());
+    assert!(!browser.can_load_more(&path));
+}
+
+#[test]
+fn waiting_for_folder_access_does_not_spend_the_listing_budget() {
+    let directory = TemporaryDirectory::new();
+    for name in ["one.zip", "two.zip"] {
+        fs::write(directory.0.join(name), b"fixture").unwrap();
+    }
+    let limits = ScanLimits::default();
+    let access_wait = limits.elapsed + Duration::from_millis(50);
+    let listing = scan_directory(
+        &directory.0,
+        7,
+        limits,
+        false,
+        &AtomicBool::new(false),
+        &AtomicBool::new(false),
+        || {
+            // A protected directory may block in open or on the first read.
+            std::thread::sleep(access_wait);
+            Ok(fs::read_dir(&directory.0)?
+                .enumerate()
+                .map(|(index, entry)| {
+                    if index == 0 {
+                        std::thread::sleep(access_wait);
+                    }
+                    entry
+                }))
+        },
+    );
+    assert_eq!(labels(&listing), ["one.zip", "two.zip"]);
+    assert_eq!(listing.supported_archive_count(), Some(2));
 }
 
 #[test]
@@ -173,13 +259,15 @@ fn count_is_unavailable_for_truncated_timed_out_or_failed_observations() {
     let failed = scan(&directory.0.join("absent"), ScanLimits::default());
     assert!(failed.error.is_some());
     assert_eq!(failed.supported_archive_count(), None);
+    let cancelled_path = directory.0.join("also-absent");
     let cancelled = scan_directory(
-        &directory.0.join("also-absent"),
+        &cancelled_path,
         1,
         ScanLimits::default(),
         false,
         &AtomicBool::new(true),
         &AtomicBool::new(false),
+        || fs::read_dir(&cancelled_path),
     );
     assert!(cancelled.truncated);
     assert!(
@@ -397,6 +485,7 @@ fn poll_reports_only_visible_changes() {
             listing: DirectoryListing {
                 entries: Vec::new(),
                 truncated: false,
+                more: false,
                 error: None,
                 generation: 9,
             },
@@ -616,7 +705,6 @@ fn hidden_entries_are_left_out_until_shown() {
             "Projects",
             "backup~",
             "listed",
-            ".hidden",
             ".secret.zip",
             "visible.zip",
         ]
@@ -633,7 +721,7 @@ fn hidden_entries_are_left_out_until_shown() {
                 .count()
         )
     );
-    assert_eq!(shown.entries.len(), 8, "{:?}", labels(&shown));
+    assert_eq!(shown.entries.len(), 7, "{:?}", labels(&shown));
     assert_eq!(shown.supported_archive_count(), Some(2));
 }
 

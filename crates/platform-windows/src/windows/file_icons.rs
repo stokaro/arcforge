@@ -9,7 +9,8 @@ use windows_api::Win32::System::Com::{CLSCTX_INPROC_SERVER, CoCreateInstance};
 use windows_api::Win32::UI::WindowsAndMessaging::HICON as WicIcon;
 use windows_sys::Win32::Storage::FileSystem::{FILE_ATTRIBUTE_DIRECTORY, FILE_ATTRIBUTE_NORMAL};
 use windows_sys::Win32::UI::Shell::{
-    SHFILEINFOW, SHGFI_ICON, SHGFI_SMALLICON, SHGFI_USEFILEATTRIBUTES, SHGetFileInfoW,
+    SHDefExtractIconW, SHFILEINFOW, SHGFI_ICON, SHGFI_SMALLICON, SHGFI_USEFILEATTRIBUTES,
+    SHGetFileInfoW,
 };
 use windows_sys::Win32::UI::WindowsAndMessaging::{DestroyIcon, HICON};
 
@@ -62,9 +63,45 @@ pub fn file_type_icon(extension: Option<&str>, pixels: u16) -> Option<Vec<u8>> {
         return None;
     }
 
+    let mut rgba = premultiplied_bgra(&icon, pixels)?;
+    for pixel in rgba.as_chunks_mut::<4>().0 {
+        pixel.swap(0, 2);
+    }
+    Some(rgba)
+}
+
+pub(super) const MENU_ICON_PIXELS: u16 = 16;
+
+/// The handler's installed Windows icon. The association worker owns COM.
+pub(super) fn application_icon(location: &str, index: i32) -> Option<Vec<u8>> {
+    let path = super::wide(location);
+    let mut handle = std::ptr::null_mut();
+    // SAFETY: The installed association supplies a NUL-terminated icon path.
+    // The function writes an owned icon to the only requested out parameter.
+    let status = unsafe {
+        SHDefExtractIconW(
+            path.as_ptr(),
+            index,
+            0,
+            &mut handle,
+            std::ptr::null_mut(),
+            u32::from(MENU_ICON_PIXELS),
+        )
+    };
+    if handle.is_null() {
+        return None;
+    }
+    let icon = Icon(handle);
+    if status != 0 {
+        return None;
+    }
+    premultiplied_bgra(&icon, MENU_ICON_PIXELS)
+}
+
+fn premultiplied_bgra(icon: &Icon, pixels: u16) -> Option<Vec<u8>> {
     let side = u32::from(pixels);
     let stride = side * 4;
-    let mut rgba = vec![0; (side * stride) as usize];
+    let mut bgra = vec![0; (side * stride) as usize];
     // SAFETY: COM is initialized on this worker. The icon remains owned until
     // WIC finishes. The null rectangle requests the entire sized bitmap, and
     // the packed output owns exactly side * stride bytes.
@@ -87,12 +124,9 @@ pub fn file_type_icon(extension: Option<&str>, pixels: u16) -> Option<Vec<u8>> {
         scaler
             .Initialize(&converter, side, side, WICBitmapInterpolationModeFant)
             .ok()?;
-        scaler.CopyPixels(null(), stride, &mut rgba).ok()?;
+        scaler.CopyPixels(null(), stride, &mut bgra).ok()?;
     }
-    for pixel in rgba.as_chunks_mut::<4>().0 {
-        pixel.swap(0, 2);
-    }
-    Some(rgba)
+    Some(bgra)
 }
 
 #[cfg(test)]

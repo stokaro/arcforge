@@ -10,17 +10,83 @@ Filesystem path labels use native separators: Windows shows `C:\Downloads\Projec
 
 On Linux, native Open, Save As and extraction-parent panels require a working desktop portal with a FileChooser backend, or the existing `zenity` fallback; see [runtime prerequisites](development.md#linux-native-file-panels-at-runtime). The current `rfd` API can return the same empty result for cancellation and backend failure, so a missing backend can leave Open with no visible dialog or error. This is an unresolved diagnostic limitation, not verified picker behavior. Startup paths, file drops, and the headless CLI remain available independently of the file chooser.
 
-The workspace follows ArcForge's [design reference](reference/betterzip-6.md), with macOS the primary visual target: filesystem Favorites on the left, a central expandable **Outline** or **Flat** list, and Info/Preview on the right. Open visual and native-integration gaps are recorded there; the broad arrangement is not a claim that the design work is complete. Duplicate central-directory records stay separate. Search is case-insensitive substring matching over decoded names; outline ancestors remain visible. Prepared rows are virtualized. Selection supports modifiers, ranges, and Select All. The inspector exposes sizes, method, CRC, filename evidence, diagnostics, and original bytes. Read-only cancellation invalidates the request; extraction cancellation keeps its ticket until the terminal report is received. Close waits for an active file operation; with staged edits it asks Save, Don't Save or Cancel in a native alert. While the document has unsaved changes (staged edits or a typed comment that is not yet staged), macOS shows the dot in the close button and "Edited" under the document name in the title bar, as document apps do; Windows and Linux put `*` before the window title.
+The workspace follows ArcForge's [design reference](reference/betterzip-6.md), with macOS the primary visual target: the Files sidebar on the left, central archive contents, and Info/Preview on the right. Open visual and native-integration gaps are recorded there; the broad arrangement is not a claim that the design work is complete. Duplicate central-directory records stay separate. Search is case-insensitive substring matching over decoded names; outline ancestors remain visible. Prepared rows are virtualized. Selection supports modifiers, ranges, and Select All. The inspector exposes sizes, method, CRC, filename evidence, diagnostics, and original bytes. Read-only cancellation invalidates the request; extraction cancellation keeps its ticket until the terminal report is received. Close waits for an active file operation; with staged edits it asks Save, Don't Save or Cancel in a native alert. While the document has unsaved changes (staged edits or a typed comment that is not yet staged), macOS shows the dot in the close button and "Edited" under the document name in the title bar, as document apps do; Windows and Linux put `*` before the window title.
+
+Choose a mode from **View** or use **Command/Ctrl+1–5**. **List** (1) shows complete archive paths. **Outline** (2) shows an expandable tree. **Columns** (3) keeps the parent folders beside the current folder. **Icons** (4) shows a grid of the current folder. **Flat List** (5) lists files by basename and can show their paths in a separate column. Search in Columns uses the full-path list for results.
+
+Use Up and Down to move the selection. In Outline, Right expands a folder or selects its first child. Left collapses an open folder or selects the parent. Columns can move between parent and child lists, and the icon grid follows the direction of the arrow.
 
 **View > Appearance** chooses **System**, **Light** or **Dark** ("Use system setting" on Windows, "Follow System Style" on Linux, as Windows Terminal and GNOME apps label it). System is the default and follows the system as it changes: macOS and Windows tell the window, and on Linux ArcForge reads `color-scheme` from the desktop's Settings portal (`org.freedesktop.appearance`) and watches it. A chosen appearance also sets the native window's: on macOS the title bar, toolbar, menus and sheets, on Windows the title bar and the context menus (Windows 10 version 1903 and later). On Linux the unsaved-changes alert follows it through zenity's environment; the Windows task dialog stays light, because Windows has no dark task dialog. The choice is saved in `settings.json` in ArcForge's folder of the user configuration directory (`~/Library/Application Support/ArcForge` on macOS, `%APPDATA%\ArcForge` on Windows, `$XDG_CONFIG_HOME/ArcForge` on Linux). Setting `ARCFORGE_PORTABLE_HOME` to an absolute directory keeps the same bounded file there and never falls back to the user profile if the value is invalid. The file is replaced in one rename, its schema and unknown keys from a newer version stay intact, and a file that cannot be read is reported in the status bar and left as it is. Both appearances meet WCAG AA contrast: 4.5:1 for text and 3:1 for the staged-change markers.
 
-ArcForge opens the way it was left. The same file keeps whether Favorites and the Inspector are shown, their preferred logical widths, the ordered custom Favorites and their display-only labels, whichever command changed them (#212), and whether the list shows Outline or List; the next archive, and a reverted one, opens in that view (#213). The current window always clamps the preferred widths so primary archive actions remain reachable, without replacing the saved preference at a narrow width or different display scale. On macOS AppKit keeps the window's size and place, and the toolbar's layout, label mode and visibility; **View > Customize Toolbar…** and the toolbar's context menu change them, and **View > Hide Toolbar** (Option-Command-T) hides it (#211, #214). **Find** brings back a hidden toolbar, and a search field removed by customization, since macOS has no other search field; the field stays in the toolbar afterwards. On Windows and Linux the settings file keeps the size of the normal window, in points at the default zoom, and whether it was maximized. A window larger than its monitor is reduced to fit, and the window manager places it, since a saved position can be off every screen once a display is gone (#214).
+ArcForge opens the way it was left. The same file keeps whether Favorites and the Inspector are shown, their preferred logical widths, the ordered custom Favorites and their display-only labels, whichever command changed them (#212), and the archive view; the next archive, and a reverted one, opens in that view (#213). The current window always clamps the preferred widths so primary archive actions remain reachable, without replacing the saved preference at a narrow width or different display scale. On macOS AppKit keeps the window's size and place, and the toolbar's layout, label mode and visibility; **View > Customize Toolbar…** and the toolbar's context menu change them, and **View > Hide Toolbar** (Option-Command-T) hides it (#211, #214). **Find** brings back a hidden toolbar, and a search field removed by customization, since macOS has no other search field; the field stays in the toolbar afterwards. On Windows and Linux the settings file keeps the size of the normal window, in points at the default zoom, and whether it was maximized. A window larger than its monitor is reduced to fit, and the window manager places it, since a saved position can be off every screen once a display is gone (#214).
 
 Choose **Filename Encoding…** from the archive menu or press **Command/Ctrl+Shift+E**. A count and direct review action appear when names need a decision. On macOS, the review opens as an AppKit sheet attached to the archive window. The review appears in the workspace on other platforms. Select the entire archive, selected files/folders, or one entry; examine full previous/proposed paths, decoding state, header-qualified evidence and portable destination collisions. Normal fallback leaves declared Unicode intact. Recovery deliberately decodes original bytes despite declarations; a concrete header-qualified candidate can resolve conflicts. **Apply** accepts a verified preview. Use **Return** in the macOS sheet or **Ctrl+Enter** in the workspace review. **Cancel** or **Escape** leaves the document and archive unchanged. **Reset** proposes Automatic: an archive reset clears entry overrides, and a scoped reset makes only that scope Automatic independently of the archive fallback.
 
 Reinterpretation retains entry IDs, source evidence and staged edits. It rebuilds folders/search state on the worker and never dirties the archive. Extract, Open in Default App and conversion route unresolved affected entries to the same review before producing paths; explicitly choosing CP437 accepts a provisional CP437 interpretation. Listing, whole-archive Test and safe ID-addressed previews remain usable without that decision. Invalid names and conflicts need a valid resolution; Apply cannot bypass path/collision checks. Automatic reset may restore unresolved browsing, but placement still requires resolution.
 
 **Remember for this archive** is opt-in. The workspace shows when remembered choices are active and offers Forget. Matching uses verified provider/format, metadata revision and entry count, including local-header evidence, without storing source paths, passwords or payloads. Encrypted archives remain session-only. Reading, remembering, resetting and forgetting are non-dirty operations. The [profile contract](filename-profiles.md) documents rename/copy behavior, retention, atomic storage, corrupt-store diagnostics and explicit CLI loading.
+
+The **Files** sidebar lists folders and ZIP archives. Scrolling to the end of
+a partial folder listing loads more entries in the background. The listing
+is bounded to 4,096 entries per folder and may stop earlier on slow storage.
+Hover over a folder to see whether its listing is incomplete. You can open
+a ZIP directly through **Open**. On macOS, AppKit provides **Search Files**
+and the **Refresh Folder** button. Search Files filters the sidebar.
+The directory scan starts its time budget after the folder opens and its
+first read returns, so time spent answering a system access prompt does
+not exhaust the budget.
+
+Right-click a Files row, or Control-click it on macOS, for actions on that
+folder or archive. Reveal shows the item in the system file manager. Folder
+actions expand or collapse the folder, refresh its listing, pin it to the
+sidebar as a top-level location, and toggle the archive counts. **Unpin Folder**
+removes the saved location from the sidebar. An archive can be opened from its
+menu. For the archive already open, **Show Archive Info** clears the file
+selection. Its rename and Trash actions follow the same save and cancellation
+flow as the toolbar commands.
+
+### Sort and configure the archive list
+
+In **List** (Command/Ctrl+1), the **Name** column shows each path from
+the archive root, including the file name. For example, two entries
+can appear as `Projects/September/Report.txt` and
+`Projects/October/Report.txt`. Auto sizing uses these paths. When one
+exceeds the available width, the cell shortens the parent path and
+the row tooltip shows the full path. In **Outline**, the tree shows
+the folder hierarchy and each row shows its own name.
+
+Click a column heading to sort. Click it again to reverse the order. Turn on
+**Folders First** from **View** or the column header menu to put folders
+ahead of files in either direction. Outline applies the split among siblings
+at each level, keeping every folder with its children. Columns applies it
+within each folder pane.
+
+Right-click a heading to choose visible columns or toggle **Auto Size
+Columns**. Drag a heading's right divider to set a manual width and switch
+off auto sizing. ArcForge remembers the manual widths when auto sizing is
+turned back on. **Name** always stays visible. Auto sizing samples the
+filtered list and holds widths steady while you scroll.
+
+**Size** shows the entry's uncompressed bytes, or the sum for an Outline
+folder. **Packed** shows the stored compressed bytes. **Total Size** adds
+conventionally named AppleDouble metadata stored under `__MACOSX/`.
+ArcForge reads those sizes from the archive directory.
+
+On macOS, **View > Large List Icons** changes the archive list's icons and row
+height while retaining the text size and the application's zoom commands.
+The macOS path bar below the list follows a single selected item. Click a
+folder once to navigate to it, or click the archive name to go to its root.
+The mouse's Back and Forward buttons follow the same folder history as the
+navigation arrows.
+
+On macOS, the Inspector's first tab shows the preview below the selected
+file's name. If ArcForge reads the file but cannot render its contents, the tab shows its system icon with a **View in Hex** link. The link
+opens the **Hex** tab using the verified bytes already in memory. A file
+over the 25 MiB desktop preview limit shows its size and the limit. Clicking a
+blank area below the archive rows clears the selection and returns the
+inspector to the archive overview. Clicking the open archive in Files also
+clears the selection and shows the archive overview. A selected file's
+CRC32, verification, and copy controls appear on the **Information** tab.
 
 ### Open a file in the default app
 
@@ -32,7 +98,7 @@ A file's row menu has **Open With** (**Open with** on Windows) below **Open in D
 
 | Platform | List | Default | Chooser |
 | --- | --- | --- | --- |
-| macOS 12 and later | Launch Services for the type of the name's extension (`NSWorkspace`) | marked "(default)", as in Finder | **Other…**: an Open panel of applications in /Applications |
+| macOS 12 and later | Launch Services with system application icons. For names with no registered extension, it looks up an empty stand-in with the same basename. | marked "(default)", as in Finder | **Other…**: an Open panel of applications in /Applications |
 | Windows | The shell's recommended handlers for the extension (`SHAssocEnumHandlers`) | first, unmarked, as in Explorer | **Choose another app**: Windows' own "How do you want to open this file?" |
 | Linux | shared-mime-info's type for the name, then `mimeapps.list` defaults and associations and the desktop entries that claim the type or a type it is a kind of | marked "(default)" | **Other Application…**: the desktop's chooser through the OpenURI portal |
 
@@ -513,7 +579,25 @@ Listing and reinterpretation use the same retained central/local evidence as pre
 
 Preview supports unencrypted Stored (0) and Deflate (8) entries. It reads a complete small entry, verifies declared/actual output length and CRC at EOF, and returns text only if all bytes are valid UTF-8; hex is always available. CRC is an integrity check, not cryptographic authentication. Large entries, directories, encrypted content, and unsupported methods return explicit errors. Partial prefixes are not presented as verified content.
 
-The desktop additionally recognizes PNG/JPEG signatures in these verified bytes and decodes small images on the worker. The existing **256 KiB complete-entry cap** remains in force; ordinary multi-megabyte photos are not yet previewable. Width and height are limited to **2048 pixels**, with explicit pixel/output checks before decoding and a **64 MiB best-effort decoder allocation budget**. The strict dimensions and input bound are distinct from the library's non-strict allocation budget. EXIF orientation is applied. Decoding is bounded but not preemptible; cancellation discards its result before presentation. Corrupt or oversized images retain an explicit image error and access to the verified raw hex. Other image formats, PDF previews, image color management, and animated playback remain unsupported. Image codecs belong to the UI layer and do not change the shared core or CLI payload contract.
+The desktop automatically reads up to **25 MiB of uncompressed entry data**.
+Choose **Load Full Preview** for an entry up to **64 MiB**. ArcForge reads
+and verifies the complete payload on a cancellable background job and shares
+it between the inspector and the preview window. Text and Hex display only
+visible rows, with access to the end of the file. Very long views have page
+controls to keep scrolling precise. Syntax highlighting is
+bounded separately. Copying all Hex up to 25 MiB runs on a worker.
+Raster previews support BMP, DDS, Farbfeld, GIF, HDR, ICO, JPEG, OpenEXR, PNG,
+PNM, QOI, TGA, TIFF, and WebP. The renderer applies EXIF orientation, reads
+the first frame of an animated image, and downsizes to **2048 pixels per side**.
+The source is bounded to 24 Mi pixels and a best-effort decoder budget of
+128 MiB. PDF preview rasterizes visible pages on a dedicated worker at up to
+**1600 pixels per side** using an embedded Rust renderer. See the [PDF
+renderer inventory](reference/pdfcraft-renderer.md) for its limits.
+The verified bytes remain available in Hex if no rendered preview is available.
+
+Text previews use syntax highlighting for recognized names and script shebangs. The worker applies color to the first 64 KiB and at most 1,024 lines. Highlighting ends before a line longer than 2 KiB. The remaining text and the Hex representation stay available. The file names and verified bytes remain unchanged.
+
+On macOS, Windows, and Linux, press **Space** with one file selected or use the **Open Preview Window** button in its inspector. The resizable window shares the verified preview with the inspector and offers Text, Image, PDF, and Hex when available. Use **Command/Ctrl+A** to select all preview text or Hex and **Command/Ctrl+C** to copy it. Press **Escape** or **Space**, or use the window's close control. It closes when the selection or archive changes. An entry above the automatic limit shows its size and offers **Load Full Preview** if it fits the on-demand limit.
 
 An opened snapshot retains a file-identity handle, native path, length/modified observations, directory/footer fingerprint, and immutable provider records. Preview opens an independent reader, checks path/file identity and observations before/after reading, and rechecks the directory/footer and all retained local metadata. It additionally validates the selected entry’s structural metadata. Rechecks read only the original bounded local extents; changed length fields do not authorize a larger read or allocation. Replacing, truncating, or changing observed metadata invalidates the snapshot. This does not lock the source or provide an atomic filesystem snapshot: concurrent payload changes are additionally detected by the selected entry's CRC, and unselected payloads are not hashed.
 
@@ -525,8 +609,8 @@ An opened snapshot retains a file-identity handle, native path, length/modified 
 | Original central directory | 32 MiB |
 | Original directory, archive comment and all local fixed headers/names/extras (`max_metadata_bytes`) | 32 MiB |
 | Reads per operation | 256 MiB |
-| Complete preview output | 256 KiB; CLI may select 1 byte–1 MiB |
-| Compressed input for one preview | 16 MiB |
+| Complete preview output | 25 MiB on desktop. CLI defaults to 256 KiB and accepts 1 byte–1 MiB. |
+| Compressed input for one preview | 26 MiB on desktop. 16 MiB on CLI. |
 | Operation time | 15 seconds, cooperative checks |
 | ZIP64 extensible sector | 64 KiB |
 | Prepared desktop search keys | 64 MiB |

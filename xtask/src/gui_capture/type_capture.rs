@@ -267,7 +267,7 @@ fn capture_run(
     for appearance in APPEARANCES {
         let app = read_json(&app_directory.join(format!("arcforge-{appearance}.json")))?;
         verify_utc_cell(&app)?;
-        verify_file_type_icons(&app)?;
+        verify_file_type_icons(&app, cfg!(target_os = "macos"))?;
         let app_png = app_directory.join(format!("arcforge-{appearance}.png"));
         let native_png = directory.join(format!("native-{appearance}.png"));
         let native = reference.capture(
@@ -327,9 +327,16 @@ fn capture_run(
     }))
 }
 
-fn verify_file_type_icons(report: &Value) -> Result<()> {
+fn verify_file_type_icons(report: &Value, require_native_unknown: bool) -> Result<()> {
     let [width, height]: [f64; 2] = serde_json::from_value(report["pixel_dimensions"].clone())?;
-    for kind in ["text", "image", "folder", "unknown"] {
+    for kind in [
+        "text",
+        "image",
+        "folder",
+        "empty_folder",
+        "files_only_folder",
+        "unknown",
+    ] {
         let icon = &report["file_type_icons"][kind];
         let [left, top, right, bottom]: [f64; 4] =
             serde_json::from_value(icon["bounds_px"].clone())?;
@@ -340,7 +347,7 @@ fn verify_file_type_icons(report: &Value) -> Result<()> {
             && top < bottom
             && bottom <= height)
             || !icon["native"].is_boolean()
-            || (kind != "unknown" && icon["native"] != true)
+            || ((kind != "unknown" || require_native_unknown) && icon["native"] != true)
         {
             return Err(
                 format!("the file type specimen has no visible {kind} icon: {icon}").into(),
@@ -656,14 +663,21 @@ mod tests {
         let generic = json!({"native": false, "bounds_px": [244, 164, 260, 180]});
         let mut frame = json!({
             "pixel_dimensions": [1280, 800],
-            "file_type_icons": {"text": native, "image": native, "folder": native, "unknown": generic},
+            "file_type_icons": {
+                "text": native, "image": native, "folder": native, "empty_folder": native,
+                "files_only_folder": native,
+                "unknown": generic,
+            },
         });
-        verify_file_type_icons(&frame).unwrap();
+        verify_file_type_icons(&frame, false).unwrap();
+        assert!(verify_file_type_icons(&frame, true).is_err());
+        frame["file_type_icons"]["unknown"]["native"] = json!(true);
+        verify_file_type_icons(&frame, true).unwrap();
         frame["file_type_icons"]["image"]["native"] = json!(false);
-        assert!(verify_file_type_icons(&frame).is_err());
+        assert!(verify_file_type_icons(&frame, false).is_err());
         frame["file_type_icons"]["image"]["native"] = json!(true);
         frame["file_type_icons"]["image"]["bounds_px"][2] = json!(1300);
-        assert!(verify_file_type_icons(&frame).is_err());
+        assert!(verify_file_type_icons(&frame, false).is_err());
     }
 
     #[test]

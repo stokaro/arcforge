@@ -28,6 +28,8 @@ pub struct Application {
     pub name: String,
     /// The platform's default application for the type.
     pub default: bool,
+    #[cfg(windows)]
+    pub windows_icon: Option<std::sync::Arc<[u8]>>,
 }
 
 /// The platform's chooser, prepared for the window on the UI thread and
@@ -382,6 +384,8 @@ impl super::ArchiveWorkspace {
             id: path.to_string_lossy().into_owned(),
             name,
             default: false,
+            #[cfg(windows)]
+            windows_icon: None,
         };
         self.open_file_in(
             entry,
@@ -400,6 +404,8 @@ mod tests {
             id: id.into(),
             name: name.into(),
             default,
+            #[cfg(windows)]
+            windows_icon: None,
         }
     }
 

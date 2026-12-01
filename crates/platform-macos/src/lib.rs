@@ -12,7 +12,10 @@ mod macos;
 #[cfg(all(target_os = "macos", feature = "native-capture"))]
 pub use macos::PaneCaptureInput;
 #[cfg(target_os = "macos")]
-pub use macos::{NativeShell, disclosure_icons, file_type_icon, reduce_motion, review_inputs};
+pub use macos::{
+    NativeShell, disclosure_icons, file_path_icon, file_type_icon, folder_with_subfolders_icon,
+    generic_file_icon, reduce_motion, review_inputs,
+};
 
 /// A native document sheet for reviewing archive changes.
 #[cfg(target_os = "macos")]
@@ -207,14 +210,29 @@ pub enum Command {
     PreviewSelected,
     ViewOutline,
     ViewFlat,
+    ViewColumns,
+    ViewIcons,
+    ViewFlatList,
+    OpenPreviewWindow,
+    SelectAllPreview,
+    CopyPreview,
+    ToggleLargeListIcons,
+    ToggleFoldersFirst,
+    OpenArchivePathLevel(usize),
     ToggleStagedChanges,
     GoBack,
     GoForward,
+    /// A horizontal AppKit swipe, or a device button mapped to one.
+    SwipeHistory {
+        back: bool,
+    },
     ToggleFavorites,
     ToggleInspector,
     SelectInspectorTab(u8),
     FocusSearch,
     SearchQuery(String),
+    FilesSearchQuery(String),
+    RefreshSelectedPlace,
     SelectAll,
     Cut,
     Copy,
@@ -302,6 +320,7 @@ pub enum MenuItem {
         title: String,
         enabled: bool,
         checked: bool,
+        application_icon: Option<std::path::PathBuf>,
     },
     /// A submenu, as Finder's Open With is.
     Submenu {
@@ -313,6 +332,16 @@ pub enum MenuItem {
 }
 
 /// Presentation state obtained from the workspace, never inferred by AppKit.
+#[derive(Clone, Copy, Debug, Default, Eq, PartialEq)]
+pub enum ArchiveView {
+    #[default]
+    Outline,
+    List,
+    Columns,
+    Icons,
+    FlatList,
+}
+
 #[derive(Clone, Debug, Eq, PartialEq)]
 pub struct State {
     pub title: String,
@@ -354,11 +383,14 @@ pub struct State {
     pub inspector_width: u16,
     pub inspector_fraction_per_mille: u16,
     pub inspector_in_titlebar: bool,
-    /// Selected native Inspector segment: overview, metadata, checksum or preview.
+    /// Selected native Inspector segment: overview, information, or Hex.
     pub inspector_tab: u8,
     /// AppKit overlays are hidden while an egui-owned modal covers the titlebar.
     pub titlebar_overlays_visible: bool,
-    pub outline_view: bool,
+    pub archive_view: ArchiveView,
+    pub large_list_icons: bool,
+    pub can_change_folder_order: bool,
+    pub folders_first: bool,
     pub can_show_changes: bool,
     pub showing_changes: bool,
     pub search_query: String,
@@ -414,7 +446,10 @@ impl Default for State {
             inspector_in_titlebar: true,
             inspector_tab: 0,
             titlebar_overlays_visible: true,
-            outline_view: true,
+            archive_view: ArchiveView::Outline,
+            large_list_icons: false,
+            can_change_folder_order: false,
+            folders_first: false,
             can_show_changes: false,
             showing_changes: false,
             search_query: String::new(),
@@ -514,7 +549,7 @@ mod tests {
                 <= 1,
             "{applications:?}"
         );
-        // A name without an extension is plain data.
+        // Launch Services can recognize a basename without an extension.
         assert!(applications_for("Makefile").is_ok());
     }
 }

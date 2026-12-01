@@ -3,8 +3,9 @@
 This crate shows Windows' own task dialog for questions that need a native
 answer, starting with the unsaved-changes alert (#171). The desktop app
 translates the workspace's toolkit-free `NativeAlert` into an `Alert` and
-back; the crate imports neither egui nor the archive core. Later Win32
-presentation, such as the native context menus in #162, belongs here too.
+back. The crate also presents the Win32 command bar, menu bar, and popup
+menus. Its inputs describe available commands and icons without importing egui
+or the archive core.
 
 The task dialog shows the question as the main instruction in the larger
 font and the consequence below it. Buttons carry access keys (`&Save`,
@@ -28,6 +29,17 @@ archive member on disk. Windows Imaging Component converts and scales the owned
 icon before returning a bounded RGBA bitmap. The worker releases the native icon
 and COM interfaces on the same thread.
 [Shell icon lookup](https://learn.microsoft.com/en-us/windows/win32/api/shellapi/nf-shellapi-shgetfileinfow) · [Windows Imaging Component](https://learn.microsoft.com/en-us/windows/win32/api/wincodec/nn-wincodec-iwicimagingfactory)
+
+- The toolbar owns its Windows child control, DPI-sized fonts and image lists.
+  Its parent subclass delivers menu and button commands on the owner thread.
+  Win32 copies the native button strings and destroys the attached menu on
+  window destruction. Detached menus are released before their item bitmaps.
+- Association workers get application glyphs through `IAssocHandler`, extract
+  icon handles with the Shell, and convert the pixels with WIC before returning
+  them. The menu holds premultiplied bitmaps through popup tracking.
+- Explicit graphical `--help` and `--version` can attach to the calling console
+  when the GUI executable inherited no valid output stream. Desktop launch and
+  the graphical Windows subsystem avoid automatic console creation.
 
 - The module makes one call, `TaskDialogIndirect`, with a `TASKDIALOGCONFIG`
   built on the stack. Every string is a NUL-terminated UTF-16 buffer and the

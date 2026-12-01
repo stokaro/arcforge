@@ -7,7 +7,20 @@ pub(crate) fn install_file_icons(
     context: &eframe::egui::Context,
 ) {
     #[cfg(target_os = "macos")]
-    workspace.set_file_type_icon_resolver(context, arcforge_platform_macos::file_type_icon);
+    workspace.set_native_file_icon_resolver(context, |source, pixels| {
+        use arcforge_platform_macos::{
+            file_path_icon, file_type_icon, folder_with_subfolders_icon, generic_file_icon,
+        };
+        use arcforge_ui_egui::FileIconSource;
+
+        match source {
+            FileIconSource::Folder => file_type_icon(None, pixels),
+            FileIconSource::FolderWithSubfolders => folder_with_subfolders_icon(pixels),
+            FileIconSource::GenericFile => generic_file_icon(pixels),
+            FileIconSource::Extension(extension) => file_type_icon(Some(extension), pixels),
+            FileIconSource::DiskPath(path) => file_path_icon(path, pixels),
+        }
+    });
     #[cfg(windows)]
     workspace.set_file_type_icon_resolver(context, arcforge_platform_windows::file_type_icon);
     #[cfg(target_os = "linux")]
@@ -144,7 +157,7 @@ mod windows_alerts {
 }
 
 /// The host owns the native adapter for the same lifetime as the desktop app.
-/// Other platforms retain the portable toolbar and their real OS decorations.
+/// Native controls and the workspace share the same command model.
 #[derive(Default)]
 pub(crate) struct NativeShell {
     #[cfg(any(
@@ -165,6 +178,12 @@ pub(crate) struct NativeShell {
     /// The last title sent to the Windows or Linux window.
     #[cfg(not(target_os = "macos"))]
     title: String,
+    #[cfg(windows)]
+    command_bar_attempted: bool,
+    #[cfg(windows)]
+    command_bar: Option<arcforge_platform_windows::Toolbar>,
+    #[cfg(windows)]
+    desktop_menu_entries: Vec<arcforge_ui_egui::MenuEntry>,
     /// The choice in the last Win32 context menu, once it closed.
     #[cfg(windows)]
     menu_answer: std::rc::Rc<std::cell::Cell<Option<Option<usize>>>>,
@@ -268,7 +287,10 @@ impl NativeShell {
         #[cfg(target_os = "macos")]
         self.apply_motion_preference(context, arcforge_platform_macos::reduce_motion());
         #[cfg(windows)]
-        self.apply_motion_preference(context, arcforge_platform_windows::reduce_motion());
+        {
+            self.apply_motion_preference(context, arcforge_platform_windows::reduce_motion());
+            self.service_windows_command_bar(workspace, context, frame);
+        }
         #[cfg(target_os = "macos")]
         {
             if !self.attempted {
@@ -300,6 +322,7 @@ impl NativeShell {
             }
             if let Some(shell) = &self.inner {
                 let zoom = context.zoom_factor().max(0.01);
+                workspace.set_native_text_editing(shell.is_editing_text());
                 workspace.set_native_titlebar_inset(shell.content_top_inset() / zoom);
                 workspace.set_native_workspace_colors(shell.workspace_colors().map(|colors| {
                     use eframe::egui::Color32;
@@ -314,6 +337,12 @@ impl NativeShell {
                 for command in shell.drain_commands() {
                     match command {
                         arcforge_platform_macos::Command::FocusSearch => shell.focus_search(),
+                        arcforge_platform_macos::Command::SwipeHistory { back } => {
+                            workspace.navigate_with_pointer_history(back, context);
+                        }
+                        arcforge_platform_macos::Command::OpenArchivePathLevel(level) => {
+                            workspace.open_archive_path_level(level, context);
+                        }
                         arcforge_platform_macos::Command::FilenameReview(action) => {
                             workspace.answer_native_filename_review(
                                 filename_review_action(action),
@@ -448,6 +477,61 @@ impl NativeShell {
         }
     }
 
+    #[cfg(windows)]
+    fn service_windows_command_bar(
+        &mut self,
+        workspace: &mut ArchiveWorkspace,
+        context: &eframe::egui::Context,
+        frame: &eframe::Frame,
+    ) {
+        use arcforge_core::archive::UpdateMode;
+        use arcforge_platform_windows::{Toolbar, ToolbarAction};
+        use arcforge_ui_egui::{WindowsToolbarMenu, WorkspaceCommand};
+        use raw_window_handle::{HasWindowHandle, RawWindowHandle};
+
+        if !std::mem::replace(&mut self.command_bar_attempted, true)
+            && let Ok(handle) = frame.window_handle()
+            && let RawWindowHandle::Win32(handle) = handle.as_raw()
+        {
+            let repaint = context.clone();
+            self.command_bar =
+                Toolbar::attach(handle.hwnd.get(), move || repaint.request_repaint());
+        }
+        let Some(bar) = &mut self.command_bar else {
+            return;
+        };
+        if let Some(index) = bar.take_menu_command() {
+            workspace.activate_desktop_menu(&self.desktop_menu_entries, index, context);
+        }
+        let scale = context.pixels_per_point();
+        let native_scale = scale / context.zoom_factor();
+        workspace.set_windows_command_bar_height(
+            bar.layout(native_scale, context.theme() == eframe::egui::Theme::Dark) as f32 / scale,
+            !self.desktop_menu_entries.is_empty(),
+        );
+        if let Some((action, [x, y])) = bar.take_click() {
+            let anchor = eframe::egui::pos2(x as f32 / scale, y as f32 / scale);
+            let command = match action {
+                ToolbarAction::Extract | ToolbarAction::View => {
+                    let menu = if action == ToolbarAction::Extract {
+                        WindowsToolbarMenu::Extract
+                    } else {
+                        WindowsToolbarMenu::View
+                    };
+                    workspace.open_windows_toolbar_menu(menu, anchor);
+                    return;
+                }
+                ToolbarAction::Open => WorkspaceCommand::OpenArchive,
+                ToolbarAction::Add => WorkspaceCommand::AddFiles(UpdateMode::AddReplace),
+                ToolbarAction::Save => WorkspaceCommand::Save,
+                ToolbarAction::Delete => WorkspaceCommand::DeleteSelected,
+                ToolbarAction::Search => WorkspaceCommand::ToggleSearch,
+                ToolbarAction::Inspector => WorkspaceCommand::ToggleInspector,
+            };
+            workspace.dispatch_command(command, context);
+        }
+    }
+
     /// Jobs and the portable content may have changed capabilities this frame.
     pub(crate) fn after_frame(
         &mut self,
@@ -469,11 +553,43 @@ impl NativeShell {
                     state.can_open,
                 );
                 sync_filename_review(shell, workspace);
-                shell.update(&native_state(state, context.zoom_factor().max(0.01)));
+                if let Some((rect, folders, file)) = workspace.native_archive_path() {
+                    let zoom = context.zoom_factor();
+                    let bounds = [rect.left(), rect.top(), rect.width(), rect.height()]
+                        .map(|point| f64::from(point * zoom));
+                    shell.update_archive_path(Some(bounds), folders, file);
+                } else {
+                    shell.update_archive_path(None, Vec::new(), None);
+                }
+                let zoom = context.zoom_factor().max(0.01);
+                let files_controls =
+                    workspace
+                        .native_files_controls()
+                        .map(|(rect, query, refresh)| {
+                            let bounds = [rect.left(), rect.top(), rect.width(), rect.height()]
+                                .map(|point| f64::from(point * zoom));
+                            (bounds, query, refresh)
+                        });
+                shell.update_files_controls(files_controls);
+                let preview_control = workspace
+                    .native_preview_control()
+                    .filter(|_| state.titlebar_overlays_visible);
+                shell.update_preview_window_title(workspace.preview_window_title());
+                shell.update_inspector_preview(preview_control.map(|rect| {
+                    [rect.left(), rect.top(), rect.width(), rect.height()]
+                        .map(|point| f64::from(point * zoom))
+                }));
+                shell.update(
+                    &native_state(state, zoom),
+                    f64::from(workspace.native_inspector_width() * zoom),
+                );
                 if let Some(menu) = workspace.take_context_menu() {
                     shell.show_context_menu(
                         &mac_menu(&menu.entries),
-                        (f64::from(menu.anchor.x), f64::from(menu.anchor.y)),
+                        (
+                            f64::from(menu.anchor.x * zoom),
+                            f64::from(menu.anchor.y * zoom),
+                        ),
                         self.menu_dismiss(),
                     );
                     self.menu_took_release = true;
@@ -535,6 +651,29 @@ impl NativeShell {
         }
         #[cfg(not(any(target_os = "macos", windows)))]
         let _ = frame;
+        #[cfg(windows)]
+        if let Some(bar) = &mut self.command_bar {
+            use arcforge_platform_windows::ToolbarAction;
+
+            let menu = workspace.desktop_menus();
+            if self.desktop_menu_entries != menu && bar.set_menu_bar(&windows_menu(&menu)) {
+                self.desktop_menu_entries = menu;
+                context.request_repaint();
+            }
+            let state = workspace.toolbar_state();
+            bar.update(|action| match action {
+                ToolbarAction::Open => (state.can_open, false),
+                ToolbarAction::Add => (state.can_add, false),
+                ToolbarAction::Extract => {
+                    (state.can_extract_all || state.can_extract_selected, false)
+                }
+                ToolbarAction::Save => (state.can_save || state.can_save_as, false),
+                ToolbarAction::Delete => (state.can_delete, false),
+                ToolbarAction::View => (true, false),
+                ToolbarAction::Search => (state.can_search, state.search_visible),
+                ToolbarAction::Inspector => (true, state.inspector_visible),
+            });
+        }
         // The title bar names the document and marks staged edits.
         #[cfg(not(target_os = "macos"))]
         {
@@ -684,7 +823,7 @@ pub(crate) struct AlertSheetInfo {
 #[cfg(target_os = "macos")]
 fn mac_menu(entries: &[arcforge_ui_egui::MenuEntry]) -> Vec<arcforge_platform_macos::MenuItem> {
     use arcforge_platform_macos::MenuItem;
-    use arcforge_ui_egui::MenuEntry;
+    use arcforge_ui_egui::{MenuCommand, MenuEntry};
     entries
         .iter()
         .map(|entry| match entry {
@@ -693,11 +832,18 @@ fn mac_menu(entries: &[arcforge_ui_egui::MenuEntry]) -> Vec<arcforge_platform_ma
                 title,
                 enabled,
                 checked,
+                command,
                 ..
             } => MenuItem::Item {
                 title: title.clone(),
                 enabled: *enabled,
                 checked: *checked,
+                application_icon: match command {
+                    MenuCommand::OpenWith { application, .. } => {
+                        Some(application.id.clone().into())
+                    }
+                    _ => None,
+                },
             },
             MenuEntry::Submenu {
                 title,
@@ -735,6 +881,10 @@ fn windows_menu(
                 enabled: *enabled,
                 checked: *checked,
                 radio: *radio,
+                icon: match command {
+                    MenuCommand::OpenWith { application, .. } => application.windows_icon.clone(),
+                    _ => None,
+                },
                 // Open is what a double-click does.
                 default: matches!(
                     command,
@@ -965,14 +1115,26 @@ fn workspace_command(
         Native::PreviewSelected => Workspace::PreviewSelected,
         Native::ViewOutline => Workspace::ViewOutline,
         Native::ViewFlat => Workspace::ViewFlat,
+        Native::ViewColumns => Workspace::ViewColumns,
+        Native::ViewIcons => Workspace::ViewIcons,
+        Native::ViewFlatList => Workspace::ViewFlatList,
+        Native::OpenPreviewWindow => Workspace::OpenPreviewWindow,
+        Native::SelectAllPreview => Workspace::SelectAllPreview,
+        Native::CopyPreview => Workspace::CopyPreview,
+        Native::ToggleLargeListIcons => Workspace::ToggleLargeListIcons,
+        Native::ToggleFoldersFirst => Workspace::ToggleFoldersFirst,
+        Native::OpenArchivePathLevel(_) => return None,
         Native::ToggleStagedChanges => Workspace::ToggleStagedChanges,
         Native::GoBack => Workspace::GoBack,
         Native::GoForward => Workspace::GoForward,
+        Native::SwipeHistory { .. } => return None,
         Native::ToggleFavorites => Workspace::ToggleFavorites,
         Native::ToggleInspector => Workspace::ToggleInspector,
         Native::SelectInspectorTab(tab) => Workspace::SelectInspectorTab(tab),
         Native::FocusSearch => Workspace::FocusSearch,
         Native::SearchQuery(query) => Workspace::SearchQuery(query),
+        Native::FilesSearchQuery(query) => Workspace::FilesSearchQuery(query),
+        Native::RefreshSelectedPlace => Workspace::RefreshSelectedPlace,
         Native::SelectAll => Workspace::SelectAll,
         Native::Cut => Workspace::Cut,
         Native::Copy => Workspace::Copy,
@@ -1059,7 +1221,20 @@ fn native_state(
         inspector_in_titlebar: state.inspector_in_titlebar,
         inspector_tab: state.inspector_tab,
         titlebar_overlays_visible: state.titlebar_overlays_visible,
-        outline_view: state.outline_view,
+        archive_view: {
+            use arcforge_core::settings::ListView;
+            use arcforge_platform_macos::ArchiveView;
+            match state.archive_view {
+                ListView::Outline => ArchiveView::Outline,
+                ListView::List => ArchiveView::List,
+                ListView::Columns => ArchiveView::Columns,
+                ListView::Icons => ArchiveView::Icons,
+                ListView::FlatList => ArchiveView::FlatList,
+            }
+        },
+        large_list_icons: state.large_list_icons,
+        can_change_folder_order: state.can_change_folder_order,
+        folders_first: state.folders_first,
         can_show_changes: state.can_show_changes,
         showing_changes: state.showing_changes,
         search_query: state.search_query,

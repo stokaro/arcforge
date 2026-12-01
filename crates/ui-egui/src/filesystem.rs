@@ -16,6 +16,8 @@ use arcforge_core::settings::FavoritePlace;
 
 const MAX_CACHE: usize = 32;
 const MAX_PENDING: usize = 16;
+const INITIAL_VISIBLE_ENTRIES: usize = 512;
+pub(super) const MAX_VISIBLE_ENTRIES: usize = 4096;
 const MAX_PATH_BYTES: usize = 128 * 1024;
 const WATCH_INTERVAL: Duration = Duration::from_secs(1);
 /// Most bytes read from a folder's `.hidden` list on Linux.
@@ -61,6 +63,7 @@ pub struct FilesystemEntry {
 pub struct DirectoryListing {
     pub entries: Vec<FilesystemEntry>,
     pub truncated: bool,
+    pub more: bool,
     pub error: Option<String>,
     pub generation: u64,
 }
@@ -87,7 +90,7 @@ struct ScanLimits {
 impl Default for ScanLimits {
     fn default() -> Self {
         Self {
-            entries: 512,
+            entries: INITIAL_VISIBLE_ENTRIES,
             metadata_bytes: 1024 * 1024,
             elapsed: Duration::from_millis(500),
         }
@@ -104,6 +107,7 @@ struct Request {
     path: PathBuf,
     generation: u64,
     cancelled: Arc<AtomicBool>,
+    entry_limit: usize,
     show_hidden: bool,
 }
 
@@ -121,6 +125,7 @@ enum Reply {
 
 struct Cached {
     generation: u64,
+    entry_limit: usize,
     listing: Option<DirectoryListing>,
     pending: bool,
     cancelled: Arc<AtomicBool>,
@@ -391,13 +396,55 @@ impl FilesystemBrowser {
     /// Scan `path` again under a new generation, superseding its previous
     /// request.
     fn enqueue(&mut self, path: PathBuf) -> Result<(), String> {
+        let limit = self
+            .cache
+            .get(&path)
+            .map_or(INITIAL_VISIBLE_ENTRIES, |cached| cached.entry_limit);
+        self.enqueue_scan(path, limit, false)
+    }
+
+    pub fn can_load_more(&self, path: &Path) -> bool {
+        self.cache.get(path).is_some_and(|cached| {
+            cached.entry_limit < MAX_VISIBLE_ENTRIES
+                && cached.listing.as_ref().is_some_and(|listing| listing.more)
+        })
+    }
+
+    pub fn load_more(&mut self, path: PathBuf) -> bool {
+        if self.worker.is_none()
+            || self.pending.len() >= MAX_PENDING
+            || self.pending(&path)
+            || !self.can_load_more(&path)
+        {
+            return false;
+        }
+        let limit = (self.cache[&path].entry_limit * 2).min(MAX_VISIBLE_ENTRIES);
+        if self.enqueue_scan(path, limit, true).is_err() {
+            return false;
+        }
+        self.flush();
+        true
+    }
+
+    fn enqueue_scan(
+        &mut self,
+        path: PathBuf,
+        entry_limit: usize,
+        retain_listing: bool,
+    ) -> Result<(), String> {
         let generation = self
             .generation
             .checked_add(1)
             .ok_or("Filesystem request generation limit reached.")?;
-        if let Some(previous) = self.cache.get(&path) {
+        let previous = self.cache.remove(&path);
+        if let Some(previous) = &previous {
             previous.cancelled.store(true, Ordering::Relaxed);
         }
+        let listing = if retain_listing {
+            previous.and_then(|cached| cached.listing)
+        } else {
+            None
+        };
         self.pending.retain(|request| request.path != path);
         let cancelled = Arc::new(AtomicBool::new(false));
         self.generation = generation;
@@ -405,7 +452,8 @@ impl FilesystemBrowser {
             path.clone(),
             Cached {
                 generation,
-                listing: None,
+                entry_limit,
+                listing,
                 pending: true,
                 cancelled: cancelled.clone(),
             },
@@ -415,6 +463,7 @@ impl FilesystemBrowser {
             path,
             generation,
             cancelled,
+            entry_limit,
             show_hidden: self.show_hidden,
         });
         Ok(())
@@ -548,6 +597,7 @@ impl FilesystemBrowser {
             cached.listing = Some(DirectoryListing {
                 entries: Vec::new(),
                 truncated: false,
+                more: false,
                 error: Some("Filesystem worker stopped before this scan completed.".into()),
                 generation: cached.generation,
             });
@@ -598,10 +648,14 @@ fn run_requests(
         let listing = scan_directory(
             &request.path,
             request.generation,
-            ScanLimits::default(),
+            ScanLimits {
+                entries: request.entry_limit,
+                ..ScanLimits::default()
+            },
             request.show_hidden,
             &request.cancelled,
             shutdown,
+            || fs::read_dir(&request.path),
         );
         if shutdown.load(Ordering::Relaxed) {
             break;
@@ -754,18 +808,19 @@ fn existing_roots<const N: usize>(
     roots
 }
 
-fn scan_directory(
+fn scan_directory<Entries: Iterator<Item = std::io::Result<fs::DirEntry>>>(
     path: &Path,
     generation: u64,
     limits: ScanLimits,
     show_hidden: bool,
     cancelled: &AtomicBool,
     shutdown: &AtomicBool,
+    open: impl FnOnce() -> std::io::Result<Entries>,
 ) -> DirectoryListing {
-    let started = Instant::now();
     let mut result = DirectoryListing {
         entries: Vec::new(),
         truncated: false,
+        more: false,
         error: None,
         generation,
     };
@@ -774,13 +829,23 @@ fn scan_directory(
         result.truncated = true;
         return result;
     }
-    let mut directory = match fs::read_dir(path) {
-        Ok(directory) => directory,
+    let mut directory = match open() {
+        Ok(directory) => directory.peekable(),
         Err(error) => {
             result.error = Some(error.to_string());
             return result;
         }
     };
+    // Opening the directory or starting its enumeration may wait for a
+    // system permission prompt. Charge only the scan that follows that wait.
+    if !stopped() {
+        let _ = directory.peek();
+    }
+    if stopped() {
+        result.truncated = true;
+        return result;
+    }
+    let started = Instant::now();
     let hidden_names = if show_hidden {
         BTreeSet::new()
     } else {
@@ -802,17 +867,47 @@ fn scan_directory(
             }
             None => break,
         };
+        let native_name = entry.file_name();
+        let is_zip_name = zip_extension(Path::new(&native_name));
+        let native_kind = entry.file_type();
+        if native_kind.as_ref().is_ok_and(|kind| {
+            !kind.is_dir() && !kind.is_symlink() && !(kind.is_file() && is_zip_name)
+        }) {
+            continue;
+        }
         match visibility(&entry, &hidden_names) {
             Visibility::Shown => {}
             Visibility::Hidden if show_hidden => {}
             Visibility::Hidden | Visibility::Protected => continue,
         }
+        let path = entry.path();
+        // Resolve a symlink only for this immediate entry's kind. There is no
+        // recursive traversal; inaccessible/broken links keep their native path
+        // with an explicit incomplete-inspection error instead of guessed flags.
+        let kind = native_kind.and_then(|kind| {
+            if kind.is_symlink() {
+                fs::metadata(&path).map(|metadata| metadata.file_type())
+            } else {
+                Ok(kind)
+            }
+        });
+        let (is_directory, is_supported_archive) = match kind {
+            Ok(kind) if kind.is_dir() => (true, false),
+            Ok(kind) if kind.is_file() && is_zip_name => (false, true),
+            Ok(_) => continue,
+            Err(error) => {
+                result
+                    .error
+                    .get_or_insert_with(|| format!("Some entries could not be inspected: {error}"));
+                (false, false)
+            }
+        };
         if result.entries.len() == limits.entries {
             result.truncated = true;
+            result.more = true;
             break;
         }
-        let path = entry.path();
-        let label = display_label(&entry.file_name());
+        let label = display_label(&native_name);
         let bytes = path
             .as_os_str()
             .as_encoded_bytes()
@@ -823,26 +918,6 @@ fn scan_directory(
             break;
         }
         metadata_bytes += bytes;
-        // Resolve a symlink only for this immediate entry's kind. There is no
-        // recursive traversal; inaccessible/broken links keep their native path
-        // with an explicit incomplete-inspection error instead of guessed flags.
-        let kind = entry.file_type().and_then(|kind| {
-            if kind.is_symlink() {
-                fs::metadata(&path).map(|metadata| metadata.file_type())
-            } else {
-                Ok(kind)
-            }
-        });
-        let (is_directory, is_regular) = match kind {
-            Ok(kind) => (kind.is_dir(), kind.is_file()),
-            Err(error) => {
-                result
-                    .error
-                    .get_or_insert_with(|| format!("Some entries could not be inspected: {error}"));
-                (false, false)
-            }
-        };
-        let is_supported_archive = is_regular && zip_extension(&path);
         result.entries.push(FilesystemEntry {
             path,
             label,

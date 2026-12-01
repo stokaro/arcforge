@@ -1,0 +1,73 @@
+//! Capture the composited Windows workspace once the application's frame is ready.
+
+use std::path::Path;
+use std::process::Command;
+use std::time::Duration;
+
+use serde_json::{Value, json};
+
+use super::{Result, file_sha256, logged_command, native_png_dimensions, read_json};
+
+pub(super) fn windows_scene(scene: &str) -> bool {
+    cfg!(windows)
+        && matches!(
+            scene,
+            "01-text-preview" | "02-image-preview" | "41-dark-staged-changes"
+        )
+}
+
+pub(super) fn capture(
+    root: &Path,
+    directory: &Path,
+    scene: &str,
+    pid: u32,
+    observed: &Value,
+) -> Value {
+    capture_checked(root, directory, scene, pid, observed)
+        .unwrap_or_else(|error| json!({"status": "unavailable", "reason": error.to_string()}))
+}
+
+fn capture_checked(
+    root: &Path,
+    directory: &Path,
+    scene: &str,
+    pid: u32,
+    observed: &Value,
+) -> Result<Value> {
+    let title = observed["window_title"]
+        .as_str()
+        .filter(|title| !title.is_empty())
+        .ok_or("the workspace title is missing")?;
+    let helper = "scripts/capture_windows_workspace.ps1";
+    let stem = format!("{scene}-native-window");
+    let png = directory.join(format!("{stem}.png"));
+    let mut command = Command::new("pwsh");
+    command
+        .current_dir(root)
+        .args(["-NoProfile", "-NonInteractive", "-File"])
+        .arg(root.join(helper))
+        .arg("-AppProcessId")
+        .arg(pid.to_string())
+        .arg("-Title")
+        .arg(title)
+        .arg("-Output")
+        .arg(&png);
+    logged_command(&mut command, directory, &stem, Duration::from_secs(15))?;
+    let mut report = read_json(&directory.join(format!("{stem}.stdout.log")))?;
+    if report["status"] != "captured"
+        || report["capture_kind"] != "native-window"
+        || report["native_window_chrome"] != true
+        || report["app_process_id"] != pid
+        || report["window_title"] != title
+        || report["ownership_verified"] != true
+        || report["menu_and_toolbar_present"] != true
+        || report["pixel_dimensions"] != json!(native_png_dimensions(&png, false)?)
+    {
+        return Err("the Windows workspace observer did not verify the composited window".into());
+    }
+    report["png"] = json!(format!("{stem}.png"));
+    report["sha256"] = json!(file_sha256(&png)?);
+    report["helper"] = json!(helper);
+    report["helper_sha256"] = json!(file_sha256(&root.join(helper))?);
+    Ok(report)
+}

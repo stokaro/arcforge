@@ -61,6 +61,16 @@ The CP850 high-byte table in the same file is derived from Microsoft's `cp850_DO
 
 OpenZip is the secondary interface/implementation reference for details unresolved by BetterZip 6 evidence. The reviewed source is [burakgon/openzip-mac](https://github.com/burakgon/openzip-mac/tree/83f27d3fd2d753779797b60311c2986f8f034e04), commit `83f27d3fd2d753779797b60311c2986f8f034e04`, MIT, **Copyright (c) 2026 Burak Goncu**. The complete [MIT notice](licenses/openzip-MIT.txt) is retained. [Source paths and adaptation boundaries](docs/reference/openzip-reuse.md) distinguish source-informed UX from copied implementation. No OpenZip application code, icon assets, system symbols, helpers, or Swift dependencies are copied by this slice. BetterZip remains a visual/behavior reference, with original ArcForge code and artwork.
 
+## PdfCraft renderer source
+
+The desktop PDF preview uses eight Hayro and Vello crates from [PdfCraft's
+vendor directory](https://github.com/storytold/pdfcraft/tree/059dbd6e00507cdfedd755bf6b712f883507fce0/vendor).
+They retain their upstream **MIT OR Apache-2.0** licenses. Full code and
+asset notices are present in [the vendored source](vendor/pdfcraft-renderer/)
+and the [bundled dependency notices](licenses/dependency-source-notices.md).
+The [PDF renderer inventory](docs/reference/pdfcraft-renderer.md) records
+the individual crates, modifications, and embedded asset licenses.
+
 ## Midnight Commander compatibility host
 
 The optional [Midnight Commander compatibility patch](integrations/midnight-commander/host/README.md)
@@ -73,7 +83,7 @@ and run separately from the MIT-licensed ArcForge programs.
 
 ## Assets and dependencies
 
-ArtCraft marks, wordmarks, and the shared raven app icon are excluded from the upstream code licenses and are not included in ArcForge. The source reuse above does not import upstream fonts, icon packs, image assets, or their unrelated third-party dependencies.
+ArtCraft marks, wordmarks, and the shared raven app icon are excluded from the upstream code licenses and are not included in ArcForge. The renderer uses the PDF base fonts and other assets listed in its inventory.
 
 Rust dependencies remain subject to their respective package licenses. `Cargo.lock` records the selected dependency graph; this file is an inventory of direct source reuse, not a claim that every transitive dependency is MIT. Binary distributions must retain the notices required by the dependencies and assets they actually contain.
 

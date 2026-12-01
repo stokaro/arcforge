@@ -2,6 +2,8 @@
 
 use std::cell::RefCell;
 use std::collections::BTreeSet;
+use std::fmt::Write as _;
+use std::ops::Range;
 use std::path::PathBuf;
 use std::sync::mpsc::{self, Receiver, SyncSender, TryRecvError, TrySendError};
 use std::sync::{Arc, Mutex};
@@ -9,7 +11,7 @@ use std::sync::{Arc, Mutex};
 use arcforge_core::archive::{
     ArchiveCapability, ArchiveEntry, ArchiveError, ArchiveLimits, ArchiveProperties,
     ArchiveSnapshot, CancellationToken, CreateBatchProgress, CreateOptions, CreateProgress,
-    CreateReport, CreatedArchiveBatch, EditReport, EntryId, EntryPreview, ExtractionLimits,
+    CreateReport, CreatedArchiveBatch, EditReport, EntryId, EntryPreviewPayload, ExtractionLimits,
     ExtractionOptions, ExtractionPhase, ExtractionPreview, ExtractionProgress, ExtractionReport,
     ExtractionSelection, FilenamePolicy, InputLimits, InputPlan, InputRequest, IntegrityMode,
     ListingFormat, ListingLimits, ListingReport, ListingRequest, ModifiedTime, NameProvenance,
@@ -17,9 +19,9 @@ use arcforge_core::archive::{
     StreamLimits, archive_properties, check_create_batch_options, check_creation_options,
     check_staged_files, create_archive, create_archive_batch, export_listing, extract_archive_with,
     open_archive, plan_copy, plan_create_batch, plan_inputs, plan_move, plan_new_archive_inputs,
-    plan_new_folder, plan_rename_with_edits, preview_entry, preview_extraction, project_names,
-    reinterpret, revalidate_archive, save_archive_reviewed, test_archive, test_limits,
-    validate_archive_comment,
+    plan_new_folder, plan_rename_with_edits, preview_entry_payload, preview_extraction,
+    project_names, reinterpret, revalidate_archive, save_archive_reviewed, test_archive,
+    test_limits, validate_archive_comment,
 };
 
 use super::RowKey;
@@ -29,7 +31,27 @@ use super::new_archive::CreationPlan;
 const MAX_VIEW_BYTES: usize = 64 * 1024 * 1024;
 const MAX_FOLDER_BYTES: usize = 8 * 1024 * 1024;
 const MAX_FOLDERS: usize = 10_000;
-const MAX_TEXT_ROWS: usize = 16_384;
+pub(super) const DESKTOP_PREVIEW_BYTES: u64 = 25 * 1024 * 1024;
+pub(super) const EXTENDED_PREVIEW_BYTES: u64 = 64 * 1024 * 1024;
+
+#[derive(Clone, Copy)]
+pub(super) enum PreviewLoad {
+    Automatic,
+    OnDemand,
+}
+
+impl PreviewLoad {
+    pub fn byte_limit(self) -> u64 {
+        match self {
+            Self::Automatic => DESKTOP_PREVIEW_BYTES,
+            Self::OnDemand => EXTENDED_PREVIEW_BYTES,
+        }
+    }
+
+    pub fn permits(self, entry: &ArchiveEntry) -> bool {
+        entry.size <= self.byte_limit() && entry.compressed_size <= self.byte_limit() + 1024 * 1024
+    }
+}
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub(super) struct Ticket {
@@ -37,18 +59,14 @@ pub(super) struct Ticket {
     pub request: u64,
 }
 
-#[derive(Clone, Copy, Debug, Default, Eq, PartialEq)]
-pub(super) enum ViewMode {
-    Flat,
-    #[default]
-    Outline,
-}
+pub(super) use arcforge_core::settings::ListView as ViewMode;
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub(super) struct ViewRow {
     pub entry: Option<usize>,
     pub folder: Option<usize>,
     pub depth: usize,
+    pub column: Option<usize>,
 }
 
 #[derive(Clone, Copy, Debug, Default, Eq, PartialEq)]
@@ -144,6 +162,59 @@ fn staged_disk_row(path: &str, size: u64) -> ArchiveEntry {
 }
 
 impl PreparedDocument {
+    /// Central directory sizes suffice to count a conventionally named
+    /// AppleDouble companion. This lookup never opens the companion payload.
+    pub fn apple_double_size(&self, path: &str) -> u64 {
+        if path.starts_with("__MACOSX/") {
+            return 0;
+        }
+        let (parent, name) = path.rsplit_once('/').unwrap_or(("", path));
+        if name.starts_with("._") {
+            return 0;
+        }
+        let parent = if parent.is_empty() {
+            String::new()
+        } else {
+            format!("{parent}/")
+        };
+        let companion = format!("__MACOSX/{parent}._{name}");
+        let row_path = |row: &ViewRow| match row.folder {
+            Some(folder) => self.folders[folder].as_str(),
+            None => row
+                .entry
+                .map_or("", |index| self.row_entry(index).name.display.as_str()),
+        };
+        let first = self
+            .outline
+            .partition_point(|row| row_path(row) < companion.as_str());
+        let Some(row) = self
+            .outline
+            .get(first)
+            .filter(|row| row_path(row) == companion)
+        else {
+            return 0;
+        };
+        if self
+            .outline
+            .get(first + 1)
+            .is_some_and(|row| row_path(row) == companion)
+        {
+            return 0; // A duplicate name is ambiguous.
+        }
+        row.entry
+            .map(|index| self.row_entry(index))
+            .filter(|entry| matches!(entry.kind, arcforge_core::archive::EntryKind::File))
+            .map_or(0, |entry| displayed_sizes(&self.edits, entry).size)
+    }
+
+    pub fn folder_has_subfolders(&self, index: usize) -> bool {
+        // Full folder paths are sorted and end in a slash, so descendants
+        // immediately follow their parent.
+        self.folders
+            .get(index + 1)
+            .is_some_and(|next| next.starts_with(&self.folders[index]))
+    }
+
     pub fn new(
         snapshot: ArchiveSnapshot,
         cancel: &CancellationToken,
@@ -312,6 +383,7 @@ impl PreparedDocument {
             .iter()
             .enumerate()
             .map(|(index, folder)| ViewRow {
+                column: None,
                 entry: None,
                 folder: Some(index),
                 depth: folder
@@ -334,6 +406,7 @@ impl PreparedDocument {
                 continue;
             }
             outline.push(ViewRow {
+                column: None,
                 entry: Some(index),
                 folder: None,
                 depth: entry
@@ -348,6 +421,7 @@ impl PreparedDocument {
         let base = snapshot.entries.len();
         for (offset, entry) in staged.iter().enumerate() {
             outline.push(ViewRow {
+                column: None,
                 entry: Some(base + offset),
                 folder: None,
                 depth: entry
@@ -572,6 +646,9 @@ impl PreparedDocument {
         changed_only: bool,
         cancel: &CancellationToken,
     ) -> Result<Vec<ViewRow>, ArchiveError> {
+        if mode == ViewMode::Columns && query.is_empty() && !changed_only {
+            return self.column_rows(folder, cancel);
+        }
         let mut matches = self.filter(query, folder, cancel)?;
         if changed_only {
             matches.retain(|&index| self.row_changed(index));
@@ -620,15 +697,17 @@ impl PreparedDocument {
                 new_folders.push((new_folder, index));
             }
         }
-        if mode == ViewMode::Flat {
+        if matches!(mode, ViewMode::List | ViewMode::FlatList) {
             return Ok(matches
                 .into_iter()
                 .map(|entry| ViewRow {
+                    column: None,
                     entry: Some(entry),
                     folder: None,
                     depth: 0,
                 })
                 .chain(new_folders.into_iter().map(|(_, index)| ViewRow {
+                    column: None,
                     entry: None,
                     folder: Some(index),
                     depth: 0,
@@ -677,7 +756,8 @@ impl PreparedDocument {
             if folder.is_some_and(|prefix| !path.starts_with(prefix) || path == prefix) {
                 continue;
             }
-            let collapsed = query.is_empty()
+            let collapsed = mode != ViewMode::Icons
+                && query.is_empty()
                 && !changed_only
                 && path.char_indices().any(|(offset, character)| {
                     if character != '/' || offset + 1 == path.len() {
@@ -692,15 +772,62 @@ impl PreparedDocument {
                         .is_ok()
                         && !expanded.contains(prefix)
                 });
-            if !collapsed {
-                visible.push(ViewRow {
-                    depth: row.depth.saturating_sub(base_depth),
-                    ..*row
-                });
+            let depth = row.depth.saturating_sub(base_depth);
+            let visible_in_grid =
+                mode != ViewMode::Icons || !query.is_empty() || changed_only || depth == 0;
+            if !collapsed && visible_in_grid {
+                visible.push(ViewRow { depth, ..*row });
             }
         }
         Ok(visible)
     }
+
+    fn column_rows(
+        &self,
+        folder: Option<&str>,
+        cancel: &CancellationToken,
+    ) -> Result<Vec<ViewRow>, ArchiveError> {
+        let lanes = archive_columns(folder);
+        let mut rows = vec![Vec::new(); lanes.len()];
+        for row in &self.outline {
+            check_cancel(cancel)?;
+            let path = row.folder.map_or_else(
+                || {
+                    self.row_entry(row.entry.expect("prepared entry row"))
+                        .name
+                        .display
+                        .as_str()
+                },
+                |index| self.folders[index].as_str(),
+            );
+            let parent = path
+                .trim_end_matches('/')
+                .rfind('/')
+                .map_or("", |position| &path[..=position]);
+            if let Ok(column) = lanes.binary_search(&parent) {
+                rows[column].push(ViewRow {
+                    column: Some(column),
+                    depth: 0,
+                    ..*row
+                });
+            }
+        }
+        Ok(rows.into_iter().flatten().collect())
+    }
+}
+
+/// Keep the current folder and its nearest ancestors available even in a
+/// deep archive. Older ancestors are reachable through the archive path bar.
+pub(super) fn archive_columns(folder: Option<&str>) -> Vec<&str> {
+    let path = folder.unwrap_or_default();
+    let mut lanes: Vec<_> = path
+        .rmatch_indices('/')
+        .take(31)
+        .map(|(index, _)| &path[..=index])
+        .collect();
+    lanes.push("");
+    lanes.reverse();
+    lanes
 }
 
 /// Rows as core targets, with the folders among them.
@@ -758,22 +885,83 @@ pub(super) fn check_cancel(cancel: &CancellationToken) -> Result<(), ArchiveErro
     }
 }
 
+const TEXT_ROW_COLUMNS: usize = 200;
+const TEXT_ROW_CHECKPOINT: usize = 256;
+
+/// Byte offsets into the verified UTF-8 payload. Seeking to any visible row
+/// scans at most one checkpoint interval, even for files with many short lines.
+pub(super) struct PreviewText {
+    checkpoints: Vec<usize>,
+    rows: usize,
+}
+
+impl PreviewText {
+    fn new(text: &str, cancel: &CancellationToken) -> Result<Self, ArchiveError> {
+        let mut rows = 0;
+        let mut checkpoints = Vec::new();
+        let mut scan = TextRows(Some(text.as_bytes()));
+        while let Some(remaining) = scan.0 {
+            if rows % TEXT_ROW_CHECKPOINT == 0 {
+                check_cancel(cancel)?;
+                checkpoints.push(text.len() - remaining.len());
+            }
+            scan.next();
+            rows += 1;
+        }
+        Ok(Self { checkpoints, rows })
+    }
+
+    pub fn len(&self) -> usize {
+        self.rows
+    }
+
+    pub fn range<'a>(&self, text: &'a [u8], range: Range<usize>) -> impl Iterator<Item = &'a str> {
+        let offset = self.checkpoints.get(range.start / TEXT_ROW_CHECKPOINT);
+        TextRows(offset.map(|&offset| &text[offset..]))
+            .skip(range.start % TEXT_ROW_CHECKPOINT)
+            .take(range.len())
+    }
+}
+
+/// Each slice ends at a newline or the next UTF-8 character after a full row.
+struct TextRows<'a>(Option<&'a [u8]>);
+
+impl<'a> Iterator for TextRows<'a> {
+    type Item = &'a str;
+
+    fn next(&mut self) -> Option<Self::Item> {
+        let remaining = self.0.take()?;
+        let mut columns = 0;
+        for (index, &byte) in remaining.iter().enumerate() {
+            if byte == b'\n' || (byte & 0b1100_0000 != 0b1000_0000 && columns == TEXT_ROW_COLUMNS) {
+                self.0 = Some(&remaining[index + usize::from(byte == b'\n')..]);
+                return std::str::from_utf8(&remaining[..index]).ok();
+            }
+            columns += usize::from(byte & 0b1100_0000 != 0b1000_0000);
+        }
+        std::str::from_utf8(remaining).ok()
+    }
+}
+
 pub(super) struct PreparedPreview {
-    pub preview: EntryPreview,
-    pub text_rows: Option<Vec<String>>,
-    pub text_limited: bool,
-    pub hex_rows: Vec<String>,
+    pub preview: EntryPreviewPayload,
+    pub text_rows: Option<PreviewText>,
+    pub syntax_rows: Vec<Vec<super::preview_syntax::Span>>,
     pub image: Option<egui::ColorImage>,
+    pub pdf: bool,
     pub image_error: Option<String>,
 }
 
 impl PreparedPreview {
     pub(super) fn new(
-        preview: EntryPreview,
+        preview: EntryPreviewPayload,
+        name: Option<&str>,
         cancel: &CancellationToken,
     ) -> Result<Self, ArchiveError> {
         check_cancel(cancel)?;
-        let (image, image_error) = match super::preview_image::decode(&preview.bytes) {
+        let pdf = super::preview_pdf::recognizes(&preview.bytes);
+        let decoded = super::preview_image::decode(&preview.bytes, name);
+        let (image, image_error) = match decoded {
             Some(Ok(image)) => (Some(image), None),
             Some(Err(error)) => (None, Some(error)),
             None => (None, None),
@@ -781,61 +969,77 @@ impl PreparedPreview {
         // Pixel decoding is bounded but not preemptible. Discard a cancelled
         // result before preparing or delivering any UI presentation.
         check_cancel(cancel)?;
-        let mut text_limited = false;
-        let text_rows = if let Some(text) = &preview.text {
-            let mut rows = Vec::new();
-            let mut row = String::new();
-            let mut columns = 0;
-            for character in text.chars() {
-                check_cancel(cancel)?;
-                if character == '\n' || columns == 200 {
-                    rows.push(std::mem::take(&mut row));
-                    columns = 0;
-                    if rows.len() == MAX_TEXT_ROWS {
-                        text_limited = true;
-                        break;
-                    }
-                }
-                if character != '\n' {
-                    row.push(character);
-                    columns += 1;
-                }
-            }
-            if !text_limited {
-                rows.push(row);
-            }
-            Some(rows)
-        } else {
-            None
+        let text = preview.text();
+        let text_rows = text
+            .map(|text| PreviewText::new(text, cancel))
+            .transpose()?;
+        let syntax_rows = match (name, text) {
+            (Some(name), Some(text)) => super::preview_syntax::highlight(
+                name,
+                text,
+                TextRows(Some(text.as_bytes())),
+                cancel,
+            ),
+            _ => Vec::new(),
         };
-        let mut hex_rows = Vec::new();
-        for (index, bytes) in preview.bytes.chunks(16).enumerate() {
-            check_cancel(cancel)?;
-            let hex = bytes
-                .iter()
-                .map(|byte| format!("{byte:02x} "))
-                .collect::<String>();
-            let ascii = bytes
-                .iter()
-                .map(|byte| {
-                    if (0x20..=0x7e).contains(byte) {
-                        char::from(*byte)
-                    } else {
-                        '.'
-                    }
-                })
-                .collect::<String>();
-            hex_rows.push(format!("{:08x}  {hex:48} {ascii}", index * 16));
-        }
+        check_cancel(cancel)?;
         Ok(Self {
             preview,
             text_rows,
-            text_limited,
-            hex_rows,
+            syntax_rows,
             image,
+            pdf,
             image_error,
         })
     }
+
+    pub fn hex_row_count(&self) -> usize {
+        self.preview.bytes.len().div_ceil(16)
+    }
+
+    pub fn hex_row(&self, index: usize) -> String {
+        let mut row = String::with_capacity(75);
+        if let Some(bytes) = self.preview.bytes.chunks(16).nth(index) {
+            write_hex_row(&mut row, index, bytes);
+        }
+        row
+    }
+}
+
+pub(super) fn format_preview_hex(
+    bytes: &[u8],
+    cancel: &CancellationToken,
+) -> Result<String, ArchiveError> {
+    let mut result = String::with_capacity(bytes.len().div_ceil(16) * 76);
+    for (index, row) in bytes.chunks(16).enumerate() {
+        if index % 256 == 0 {
+            check_cancel(cancel)?;
+        }
+        if index != 0 {
+            result.push('\n');
+        }
+        write_hex_row(&mut result, index, row);
+    }
+    check_cancel(cancel)?;
+    Ok(result)
+}
+
+fn write_hex_row(output: &mut String, index: usize, bytes: &[u8]) {
+    const HEX: &[u8; 16] = b"0123456789abcdef";
+    write!(output, "{:08x}  ", index * 16).expect("writing to a String");
+    for &byte in bytes {
+        output.push(char::from(HEX[usize::from(byte >> 4)]));
+        output.push(char::from(HEX[usize::from(byte & 15)]));
+        output.push(' ');
+    }
+    output.extend(std::iter::repeat_n(' ', 3 * (16 - bytes.len()) + 1));
+    output.extend(bytes.iter().map(|byte| {
+        if (0x20..=0x7e).contains(byte) {
+            char::from(*byte)
+        } else {
+            '.'
+        }
+    }));
 }
 
 /// Where a background save publishes the verified archive.
@@ -916,6 +1120,7 @@ pub(super) enum Task {
     Preview {
         document: Arc<PreparedDocument>,
         entry: EntryId,
+        load: PreviewLoad,
     },
     OpenFile {
         document: Arc<PreparedDocument>,
@@ -966,6 +1171,7 @@ pub(super) enum Task {
 
 pub(super) struct Request {
     pub ticket: Ticket,
+    pub order: super::columns::Order,
     pub cancel: CancellationToken,
     pub task: Task,
     pub zip_write_profile: arcforge_core::settings::ZipWriteProfile,
@@ -1047,6 +1253,44 @@ pub(super) enum Completed {
     },
 }
 
+fn sort_completed(
+    completed: &mut Completed,
+    task: &Task,
+    order: super::columns::Order,
+    cancel: &CancellationToken,
+) {
+    use super::filename_review::FilenameCompleted;
+    let (document, rows) = match completed {
+        Completed::Document { document, rows, .. }
+        | Completed::Edited { document, rows, .. }
+        | Completed::Filenames(FilenameCompleted::Applied { document, rows, .. }) => {
+            (document, rows)
+        }
+        Completed::Created {
+            view: Ok((document, rows)),
+            ..
+        }
+        | Completed::Saved {
+            view: Ok((document, rows)),
+            ..
+        } => {
+            // These operations have already published their filesystem
+            // result. A late cancellation must still deliver its sorted view.
+            super::columns::sort_rows(document, rows, order, &CancellationToken::new());
+            return;
+        }
+        Completed::Filter { rows, .. } => {
+            let Task::Filter { document, .. } = task else {
+                return;
+            };
+            super::columns::sort_rows(document, rows, order, cancel);
+            return;
+        }
+        _ => return,
+    };
+    super::columns::sort_rows(document, rows, order, cancel);
+}
+
 pub(super) struct Reply {
     pub ticket: Ticket,
     pub result: Result<Completed, ArchiveError>,
@@ -1102,7 +1346,7 @@ impl Worker {
             .name("arcforge-archive".into())
             .spawn(move || {
                 while let Ok(request) = incoming.recv() {
-                    let result = execute(&request, &mut |progress| {
+                    let mut result = execute(&request, &mut |progress| {
                         if let Ok(mut latest) = worker_progress.lock() {
                             *latest = Some(ProgressReply {
                                 ticket: request.ticket,
@@ -1111,6 +1355,11 @@ impl Worker {
                         }
                         context.request_repaint();
                     });
+                    if let Ok(completed) = &mut result
+                        && request.order.active()
+                    {
+                        sort_completed(completed, &request.task, request.order, &request.cancel);
+                    }
                     if outgoing
                         .send(Reply {
                             ticket: request.ticket,
@@ -1420,9 +1669,22 @@ fn execute(
                 expanded: expanded.clone(),
             })
         }
-        Task::Preview { document, entry } => {
-            let preview = preview_entry(&document.source, *entry, &limits, &request.cancel)?;
-            PreparedPreview::new(preview, &request.cancel).map(Completed::Preview)
+        Task::Preview {
+            document,
+            entry,
+            load,
+        } => {
+            let limits = ArchiveLimits {
+                max_preview_bytes: load.byte_limit(),
+                max_preview_compressed_bytes: load.byte_limit() + 1024 * 1024,
+                ..limits
+            };
+            let preview =
+                preview_entry_payload(&document.source, *entry, &limits, &request.cancel)?;
+            let name = document
+                .entry(*entry)
+                .map(|entry| entry.name.display.as_str());
+            PreparedPreview::new(preview, name, &request.cancel).map(Completed::Preview)
         }
         Task::OpenFile {
             document,
@@ -1893,6 +2155,7 @@ mod tests {
             },
             cancel: CancellationToken::new(),
             zip_write_profile: Default::default(),
+            order: super::super::columns::Order::default(),
             task: Task::Open {
                 path: "not-opened.zip".into(),
                 policy: FilenamePolicy::default(),
@@ -1943,27 +2206,28 @@ mod tests {
     }
 
     #[test]
-    fn text_view_is_bounded_while_hex_keeps_the_complete_checked_bytes() {
-        let bytes = vec![b'\n'; MAX_TEXT_ROWS + 5];
-        let preview = EntryPreview {
+    fn text_preview_reaches_the_last_row_beyond_the_old_cap() {
+        let mut bytes = vec![b'\n'; 30_000];
+        bytes.extend_from_slice("last café row".as_bytes());
+        let preview = EntryPreviewPayload {
             entry_id: 0,
-            text: Some(String::from_utf8(bytes.clone()).expect("UTF-8 fixture")),
-            data_hex: "0a".repeat(bytes.len()),
-            bytes,
+            bytes: Arc::new(bytes),
             crc32_verified: true,
         };
         let cancel = CancellationToken::new();
-        let prepared = PreparedPreview::new(preview.clone(), &cancel).expect("prepared preview");
-        assert!(prepared.text_limited);
+        let prepared =
+            PreparedPreview::new(preview.clone(), None, &cancel).expect("prepared preview");
+        let rows = prepared.text_rows.as_ref().expect("text rows");
+        assert_eq!(rows.len(), 30_001);
         assert_eq!(
-            prepared.text_rows.as_ref().expect("text rows").len(),
-            MAX_TEXT_ROWS
+            rows.range(&prepared.preview.bytes, 30_000..30_001).next(),
+            Some("last café row")
         );
-        assert_eq!(prepared.hex_rows.len(), preview.bytes.len().div_ceil(16));
+        assert_eq!(prepared.hex_row_count(), preview.bytes.len().div_ceil(16));
         assert_eq!(prepared.preview.bytes, preview.bytes);
         cancel.cancel();
         assert!(matches!(
-            PreparedPreview::new(preview, &cancel),
+            PreparedPreview::new(preview, None, &cancel),
             Err(ArchiveError::Cancelled)
         ));
     }

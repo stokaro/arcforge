@@ -88,6 +88,7 @@ impl arcforge_ui_egui::Applications for Platform {
                 id: application.id,
                 name: application.name,
                 default: application.default,
+                windows_icon: application.icon,
             })
             .collect())
     }

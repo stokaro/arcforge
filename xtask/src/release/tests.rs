@@ -59,9 +59,9 @@ fn fixture_root(path: &Path) -> Result<()> {
     Ok(())
 }
 
-fn executable(target: &str) -> Vec<u8> {
+fn executable(target: &str, path: &Path) -> Vec<u8> {
     let arm = target.starts_with("aarch64");
-    let mut bytes = vec![0; 128];
+    let mut bytes = vec![0; 160];
     if target.contains("linux") {
         bytes[..6].copy_from_slice(b"\x7fELF\x02\x01");
         bytes[18..20].copy_from_slice(&(if arm { 183_u16 } else { 62_u16 }).to_le_bytes());
@@ -80,6 +80,13 @@ fn executable(target: &str) -> Vec<u8> {
         bytes[60..64].copy_from_slice(&64_u32.to_le_bytes());
         bytes[64..68].copy_from_slice(b"PE\0\0");
         bytes[68..70].copy_from_slice(&(if arm { 0xaa64_u16 } else { 0x8664_u16 }).to_le_bytes());
+        bytes[88..90].copy_from_slice(&0x020b_u16.to_le_bytes());
+        let subsystem = if path.ends_with("arcforge.exe") {
+            2_u16
+        } else {
+            3_u16
+        };
+        bytes[156..158].copy_from_slice(&subsystem.to_le_bytes());
     }
     bytes
 }
@@ -105,7 +112,7 @@ fn bundle_fixture(root: &Path, dist: &Path, target: &Target, build: &Value) -> R
     {
         let destination = staging.0.join(relative);
         fs::create_dir_all(destination.parent().unwrap())?;
-        fs::write(destination, executable(&target.target))?;
+        fs::write(&destination, executable(&target.target, &destination))?;
     }
     fs::write(
         staging.0.join("BUILD-INFO.json"),

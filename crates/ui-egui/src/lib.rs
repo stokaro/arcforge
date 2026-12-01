@@ -4,8 +4,10 @@ mod add_inputs;
 mod alert_process;
 mod appearance;
 mod changes;
+mod columns;
 mod comment;
 mod edits;
+mod entry_views;
 mod extract_into;
 mod extraction_metadata;
 mod file_icons;
@@ -17,6 +19,7 @@ mod jobs;
 mod kdialog;
 mod lifecycle;
 mod listing;
+mod marquee;
 mod moving;
 mod native_path;
 mod new_archive;
@@ -27,6 +30,8 @@ mod open_with;
 mod portable_cleanup;
 mod preferences;
 mod preview_image;
+mod preview_pdf;
+mod preview_syntax;
 mod relocation;
 mod rename;
 mod row_menu;
@@ -36,7 +41,13 @@ mod testing;
 pub mod typography;
 pub mod zenity;
 
+mod desktop_menu;
+#[cfg(windows)]
+pub use desktop_menu::WindowsToolbarMenu;
+
 pub use arcforge_core::settings::{Appearance, FavoritePlace, PaneSizes, Settings, WindowSize};
+pub use columns::Column;
+pub use file_icons::FileIconSource;
 pub use filename_review::native::{
     FilenameReviewAction, FilenameReviewPreview, FilenameReviewView,
 };
@@ -44,7 +55,7 @@ pub use help::{Desktop, HelpItem, TrashFile};
 pub use open_with::{Application, Applications, Chooser};
 pub use preferences::settings_path;
 pub use relocation::{MOVE_TO_TRASH, MoveTarget, Place};
-pub use row_menu::{ContextMenu, MenuCommand, MenuEntry};
+pub use row_menu::{ContextMenu, FilesAction, MenuCommand, MenuEntry};
 
 pub use lifecycle::{
     AlertAction, AlertKind, AlertParent, Dismiss, NativeAlert, NativeAlertAnswer,
@@ -57,21 +68,21 @@ pub mod native_capture;
 #[cfg(test)]
 mod tests;
 
+use std::borrow::Cow;
 use std::collections::BTreeSet;
 use std::ffi::OsStr;
 use std::future::Future;
 use std::path::{Path, PathBuf};
 use std::pin::Pin;
-use std::sync::Arc;
+use std::sync::{Arc, mpsc};
 use std::task::{Context as TaskContext, Poll, Wake, Waker};
 
 use arcforge_core::archive::{
-    ArchiveCapability, ArchiveEntry, ArchiveError, ArchiveLimits, CancellationToken,
-    ConflictChoice, DownloadMarkOutcome, EntryAccess, EntryId, EntryKind, ExtractionLimits,
-    ExtractionOptions, ExtractionPhase, ExtractionProgress, ExtractionReport, ExtractionSelection,
-    ExtractionStatus, FilenameChoice, FilenameEncoding, FilenamePolicy, ListingFormat,
-    ListingScope, NameCandidateId, NameProvenance, NameState, Placement, UpdateMode,
-    escape_display,
+    ArchiveCapability, ArchiveEntry, ArchiveError, CancellationToken, ConflictChoice,
+    DownloadMarkOutcome, EntryAccess, EntryId, EntryKind, ExtractionLimits, ExtractionOptions,
+    ExtractionPhase, ExtractionProgress, ExtractionReport, ExtractionSelection, ExtractionStatus,
+    FilenameChoice, FilenameEncoding, FilenamePolicy, ListingFormat, ListingScope, NameCandidateId,
+    NameProvenance, NameState, Placement, UpdateMode, escape_display,
 };
 use arcforge_core::{Availability, COMMANDS, VERSION};
 use edits::EditAction;
@@ -110,6 +121,7 @@ pub enum WorkspaceCommand {
     OpenArchive,
     OpenByPath,
     OpenSettings,
+    ShowCommandAvailability,
     ReviewSettingsFilenameFallback {
         generation: u64,
         choice: FilenameChoice,
@@ -138,8 +150,16 @@ pub enum WorkspaceCommand {
     ExtractSelected,
     TestArchive,
     PreviewSelected,
+    OpenPreviewWindow,
+    SelectAllPreview,
+    CopyPreview,
     ViewOutline,
     ViewFlat,
+    ViewColumns,
+    ViewIcons,
+    ViewFlatList,
+    ToggleLargeListIcons,
+    ToggleFoldersFirst,
     /// View > Show Staged Changes: show only the rows the next save
     /// changes, or every row again.
     ToggleStagedChanges,
@@ -150,8 +170,12 @@ pub enum WorkspaceCommand {
     /// Select one of the native macOS Inspector segments.
     SelectInspectorTab(u8),
     FocusSearch,
+    ToggleSearch,
     SearchQuery(String),
+    FilesSearchQuery(String),
+    RefreshSelectedPlace,
     SelectAll,
+    ClearSelection,
     CancelOperation,
     Cut,
     Copy,
@@ -205,6 +229,7 @@ pub struct ToolbarState {
     pub can_select_all: bool,
     pub can_cancel: bool,
     pub can_search: bool,
+    pub search_visible: bool,
     pub can_change_view: bool,
     pub can_go_back: bool,
     pub can_go_forward: bool,
@@ -221,7 +246,10 @@ pub struct ToolbarState {
     pub inspector_tab: u8,
     /// Native titlebar overlays must not sit above an egui-owned modal.
     pub titlebar_overlays_visible: bool,
-    pub outline_view: bool,
+    pub archive_view: arcforge_core::settings::ListView,
+    pub large_list_icons: bool,
+    pub can_change_folder_order: bool,
+    pub folders_first: bool,
     /// Show Staged Changes is available: some row has a staged change, or
     /// the filter is on.
     pub can_show_changes: bool,
@@ -357,6 +385,7 @@ enum FavoritesRowKind {
     },
     Archive,
     Notice,
+    LoadMore,
 }
 
 #[derive(Clone)]
@@ -371,6 +400,7 @@ struct FavoritesRow {
 #[derive(Clone, Copy, PartialEq, Eq)]
 enum PreviewDisplay {
     Switchable,
+    Window,
     ImageOrText,
     Hex,
 }
@@ -382,6 +412,14 @@ pub struct NativeWorkspaceColors {
     pub separator: egui::Color32,
 }
 
+#[derive(Clone, Copy)]
+struct ColumnResize {
+    column: Column,
+    press_x: f32,
+    start_width: f32,
+    changed: bool,
+}
+
 pub struct ArchiveWorkspace {
     initial_path: Option<PathBuf>,
     worker: Option<Worker>,
@@ -390,6 +428,8 @@ pub struct ArchiveWorkspace {
     selected: Option<EntryId>,
     selected_folder: Option<String>,
     selected_entries: BTreeSet<EntryId>,
+    marquee: Option<marquee::Marquee>,
+    marquee_items: Vec<(usize, egui::Rect)>,
     selected_folders: BTreeSet<String>,
     /// Selected rows of staged copies, by path.
     selected_staged: BTreeSet<String>,
@@ -416,6 +456,8 @@ pub struct ArchiveWorkspace {
     /// A drop waiting for the list, and whether it copies.
     pending_drop: Option<(Arc<moving::MovePayload>, String, bool)>,
     visible_rows: std::ops::Range<usize>,
+    reveal_keyboard_row: Option<usize>,
+    icon_columns: usize,
     /// The shell shows context menus with the platform's own menu.
     native_context_menus: bool,
     /// A context menu for the shell to show, or shown and awaiting the
@@ -448,6 +490,8 @@ pub struct ArchiveWorkspace {
     #[cfg(feature = "native-capture")]
     capture_filename_control: Option<(egui::Rect, egui::Rect)>,
     #[cfg(feature = "native-capture")]
+    capture_filename_disclosure: Option<(egui::Rect, egui::Rect)>,
+    #[cfg(feature = "native-capture")]
     capture_filename_workflow: native_capture::WorkflowState,
     #[cfg(feature = "native-capture")]
     capture_pane_fractions: Option<[f32; 2]>,
@@ -476,7 +520,9 @@ pub struct ArchiveWorkspace {
     expanded_places: BTreeSet<PathBuf>,
     selected_place: Option<PathBuf>,
     favorites_rows: Vec<FavoritesRow>,
+    show_file_archive_counts: bool,
     favorites_content_width: f32,
+    favorites_names_only: bool,
     file_icons: Option<file_icons::FileIcons>,
     show_sidebar: bool,
     /// Favorites and Inspector visibility as last saved.
@@ -485,6 +531,14 @@ pub struct ArchiveWorkspace {
     settings_unreadable: bool,
     /// The view a newly opened archive starts in.
     preferred_view: ViewMode,
+    large_list_icons: bool,
+    column_mask: u16,
+    auto_size_columns: bool,
+    column_widths: [u16; arcforge_core::settings::ARCHIVE_COLUMN_SLOTS],
+    column_resize: Option<ColumnResize>,
+    list_order: columns::Order,
+    applied_list_order: columns::Order,
+    saved_folders_first: bool,
     sidebar_width: f32,
     inspector_width: f32,
     show_search: bool,
@@ -493,8 +547,16 @@ pub struct ArchiveWorkspace {
     write_limits_dialog: Option<preferences::WriteLimitsDialog>,
     reset_settings_dialog: Option<preferences::ResetSettingsDialog>,
     native_toolbar_attached: bool,
+    #[cfg(windows)]
+    windows_command_bar_height: f32,
+    #[cfg(windows)]
+    windows_menu_bar_attached: bool,
+    native_archive_path_bounds: Option<egui::Rect>,
+    native_files_controls: Option<egui::Rect>,
+    native_preview_control: Option<egui::Rect>,
     native_filename_review_attached: bool,
     native_workspace_colors: Option<NativeWorkspaceColors>,
+    native_text_editing: bool,
     native_disclosure_icons: Option<[egui::TextureHandle; 2]>,
     /// Height, in egui points, obscured by AppKit's full-size titlebar and
     /// toolbar. Only their background continues through this region.
@@ -573,9 +635,16 @@ pub struct ArchiveWorkspace {
     /// decision or its save.
     transition: Option<PendingTransition>,
     preview: Option<PreparedPreview>,
+    preview_request: Option<(Ticket, EntryId)>,
+    preview_window: Option<(u64, EntryId)>,
+    preview_all_text_selected: bool,
+    preview_copy_requested: bool,
+    preview_hex_copy: Option<PendingHexCopy>,
+    pdf_preview: Option<Result<preview_pdf::PdfPreview, String>>,
     preview_texture: Option<egui::TextureHandle>,
     preview_show_image: bool,
     preview_hex: bool,
+    preview_pages: [usize; 2],
     policy: FilenamePolicy,
     query: String,
     folder: Option<String>,
@@ -614,6 +683,8 @@ impl ArchiveWorkspace {
             selected: None,
             selected_folder: None,
             selected_entries: BTreeSet::new(),
+            marquee: None,
+            marquee_items: Vec::new(),
             selected_folders: BTreeSet::new(),
             selected_staged: BTreeSet::new(),
             selection_anchor: None,
@@ -627,6 +698,8 @@ impl ArchiveWorkspace {
             spring: None,
             pending_drop: None,
             visible_rows: 0..0,
+            reveal_keyboard_row: None,
+            icon_columns: 1,
             native_context_menus: false,
             context_menu: None,
             drawn_menu: None,
@@ -648,6 +721,8 @@ impl ArchiveWorkspace {
             capture_drop_group: Vec::new(),
             #[cfg(feature = "native-capture")]
             capture_filename_control: None,
+            #[cfg(feature = "native-capture")]
+            capture_filename_disclosure: None,
             #[cfg(feature = "native-capture")]
             capture_filename_workflow: native_capture::WorkflowState::default(),
             #[cfg(feature = "native-capture")]
@@ -675,12 +750,22 @@ impl ArchiveWorkspace {
             expanded_places: BTreeSet::new(),
             selected_place: None,
             favorites_rows: Vec::new(),
+            show_file_archive_counts: true,
             favorites_content_width: 0.0,
+            favorites_names_only: false,
             file_icons: None,
             show_sidebar: true,
             saved_panes: (true, true),
             settings_unreadable: false,
             preferred_view: ViewMode::Outline,
+            large_list_icons: false,
+            column_mask: Column::DEFAULT_MASK,
+            auto_size_columns: true,
+            column_widths: [0; arcforge_core::settings::ARCHIVE_COLUMN_SLOTS],
+            column_resize: None,
+            list_order: columns::Order::default(),
+            applied_list_order: columns::Order::default(),
+            saved_folders_first: false,
             sidebar_width: 0.0,
             inspector_width: 0.0,
             show_search: false,
@@ -689,8 +774,16 @@ impl ArchiveWorkspace {
             write_limits_dialog: None,
             reset_settings_dialog: None,
             native_toolbar_attached: false,
+            #[cfg(windows)]
+            windows_command_bar_height: 0.0,
+            #[cfg(windows)]
+            windows_menu_bar_attached: false,
+            native_archive_path_bounds: None,
+            native_files_controls: None,
+            native_preview_control: None,
             native_filename_review_attached: false,
             native_workspace_colors: None,
+            native_text_editing: false,
             native_disclosure_icons: None,
             native_titlebar_inset: 0.0,
             native_toolbar_width: 0.0,
@@ -742,9 +835,16 @@ impl ArchiveWorkspace {
             alert_unavailable: None,
             transition: None,
             preview: None,
+            preview_request: None,
+            preview_window: None,
+            preview_all_text_selected: false,
+            preview_copy_requested: false,
+            preview_hex_copy: None,
+            pdf_preview: None,
             preview_texture: None,
             preview_show_image: false,
             preview_hex: false,
+            preview_pages: [0; 2],
             policy: FilenamePolicy::default(),
             query: String::new(),
             folder: None,
@@ -875,6 +975,7 @@ impl ArchiveWorkspace {
                         }
                     )),
             can_search: has_archive && !self.source_changed && idle,
+            search_visible: self.show_search || !self.query.is_empty(),
             can_change_view: has_archive && !self.source_changed && idle,
             can_go_back: idle && self.navigation_index > 0,
             can_go_forward: idle && self.navigation_index + 1 < self.navigation.len(),
@@ -901,7 +1002,10 @@ impl ArchiveWorkspace {
             inspector_in_titlebar: self.native_inspector_in_titlebar,
             inspector_tab: self.inspector_tab,
             titlebar_overlays_visible: !self.show_open_path,
-            outline_view: self.view_mode == ViewMode::Outline,
+            archive_view: self.view_mode,
+            large_list_icons: self.large_list_icons,
+            can_change_folder_order: self.can_change_folder_order(),
+            folders_first: self.applied_list_order.folders_first,
             can_show_changes: idle
                 && self
                     .document
@@ -987,6 +1091,9 @@ impl ArchiveWorkspace {
             changed = true;
         }
         if changed {
+            if let Some(icons) = &mut self.file_icons {
+                icons.invalidate_disk_icons();
+            }
             self.rebuild_favorites_rows();
         }
     }
@@ -995,11 +1102,7 @@ impl ArchiveWorkspace {
         self.favorites_rows = self.filesystem.as_ref().map_or_else(Vec::new, |browser| {
             build_favorites_rows(browser, &self.expanded_places, &self.favorites_query)
         });
-        self.favorites_content_width = self
-            .favorites_rows
-            .iter()
-            .map(|row| 130.0 + row.depth as f32 * METRICS.indent)
-            .fold(0.0, f32::max);
+        self.favorites_content_width = 0.0;
     }
 
     fn toggle_place(&mut self, path: PathBuf) {
@@ -1160,7 +1263,22 @@ impl ArchiveWorkspace {
         context: &egui::Context,
         resolve: impl Fn(Option<&str>, u16) -> Option<Vec<u8>> + Send + 'static,
     ) {
-        self.file_icons = file_icons::FileIcons::start(context, resolve);
+        self.file_icons =
+            file_icons::FileIcons::start(context, false, move |source, pixels| match source {
+                FileIconSource::Folder => resolve(None, pixels),
+                FileIconSource::Extension(extension) => resolve(Some(extension), pixels),
+                _ => None,
+            });
+    }
+
+    /// Install a resolver that supports item-specific disk icons and a system
+    /// fallback for generic files and folders.
+    pub fn set_native_file_icon_resolver(
+        &mut self,
+        context: &egui::Context,
+        resolve: impl Fn(FileIconSource<'_>, u16) -> Option<Vec<u8>> + Send + 'static,
+    ) {
+        self.file_icons = file_icons::FileIcons::start(context, true, resolve);
     }
 
     /// Install the platform's scrolling input review. Other hosts use
@@ -1170,6 +1288,108 @@ impl ArchiveWorkspace {
     }
 
     /// Hide the portable header only after the host has installed its native one.
+    pub fn set_large_list_icons(&mut self, large: bool, context: &egui::Context) {
+        if self.large_list_icons != large {
+            self.large_list_icons = large;
+            self.save_setting(preferences::Change::LargeListIcons(large), context);
+            context.request_repaint();
+        }
+    }
+
+    fn save_archive_columns(&mut self, context: &egui::Context) {
+        self.save_setting(
+            preferences::Change::ArchiveColumns {
+                mask: self.column_mask,
+                auto_size: self.auto_size_columns,
+                widths: self.column_widths,
+            },
+            context,
+        );
+        context.request_repaint();
+    }
+
+    fn resize_archive_column(
+        &mut self,
+        column: Column,
+        width: f32,
+        columns: &[(Column, f32)],
+        response: &egui::Response,
+    ) {
+        let (press, pointer, down) = response.ctx.input(|input| {
+            let press = input
+                .pointer
+                .button_pressed(egui::PointerButton::Primary)
+                .then(|| input.pointer.press_origin())
+                .flatten();
+            (
+                press,
+                input.pointer.latest_pos(),
+                input.pointer.primary_down(),
+            )
+        });
+        if response.is_pointer_button_down_on()
+            && let Some(press) = press
+        {
+            self.column_resize = Some(ColumnResize {
+                column,
+                press_x: press.x,
+                start_width: width,
+                changed: false,
+            });
+        }
+        let Some(mut resize) = self.column_resize.filter(|resize| resize.column == column) else {
+            return;
+        };
+        if let Some(pointer) = pointer {
+            let delta = pointer.x - resize.press_x;
+            if resize.changed || delta.abs() >= 3.0 {
+                if !resize.changed {
+                    for &(visible, width) in columns {
+                        self.column_widths[visible as usize] =
+                            columns::manual_width(visible, width);
+                    }
+                    self.auto_size_columns = false;
+                    resize.changed = true;
+                }
+                self.column_widths[column as usize] =
+                    columns::manual_width(column, resize.start_width + delta);
+            }
+        }
+        self.column_resize = down.then_some(resize);
+        if resize.changed {
+            if down {
+                response.ctx.request_repaint();
+            } else {
+                self.save_archive_columns(&response.ctx);
+            }
+        }
+    }
+
+    fn can_change_folder_order(&self) -> bool {
+        self.document.is_some()
+            && self.workspace_idle()
+            && !self.blocks_selection
+            && !self.edit_pending
+            && self.transition.is_none()
+            && self.reverting.is_none()
+            && !self.native_picker_pending()
+    }
+
+    fn sort_archive_rows(&mut self, column: Column, context: &egui::Context) {
+        let descending = self
+            .list_order
+            .sort
+            .is_some_and(|sort| sort.column == column && !sort.descending);
+        self.list_order.sort = Some(columns::Sort { column, descending });
+        self.filter(context);
+    }
+
+    #[cfg(windows)]
+    pub fn set_windows_command_bar_height(&mut self, height: f32, menu_bar_attached: bool) {
+        self.windows_menu_bar_attached = menu_bar_attached;
+        self.windows_command_bar_height = height;
+    }
+
     pub fn set_native_toolbar_attached(&mut self, attached: bool) {
         self.native_toolbar_attached = attached;
     }
@@ -1178,6 +1398,10 @@ impl ArchiveWorkspace {
     /// source-list material to continue behind the native titlebar controls.
     pub fn set_native_filename_review_attached(&mut self, attached: bool) {
         self.native_filename_review_attached = attached;
+    }
+
+    pub fn set_native_text_editing(&mut self, editing: bool) {
+        self.native_text_editing = editing;
     }
 
     pub fn set_native_workspace_colors(&mut self, colors: Option<NativeWorkspaceColors>) {
@@ -1240,6 +1464,7 @@ impl ArchiveWorkspace {
             WorkspaceCommand::OpenByPath if self.toolbar_state().can_open => {
                 self.show_open_path = true
             }
+            WorkspaceCommand::ShowCommandAvailability => self.show_commands = true,
             WorkspaceCommand::OpenSettings if self.toolbar_state().can_open => {
                 self.show_settings = true
             }
@@ -1326,16 +1551,41 @@ impl ArchiveWorkspace {
             WorkspaceCommand::TestArchive => self.start_test(context),
             WorkspaceCommand::PreviewSelected if self.toolbar_state().can_preview => {
                 self.show_inspector = true;
-                if self.uses_macos_inspector_tabs() {
+                if self.uses_inspector_tabs() {
                     self.inspector_tab = 0;
                 }
                 self.preview_selected(context);
             }
+            WorkspaceCommand::OpenPreviewWindow => self.open_preview_window(context),
+            WorkspaceCommand::SelectAllPreview if self.preview_window.is_some() => {
+                self.preview_all_text_selected = true;
+                context.request_repaint();
+            }
+            WorkspaceCommand::CopyPreview if self.preview_window.is_some() => {
+                self.preview_copy_requested = true;
+                context.request_repaint();
+            }
             WorkspaceCommand::ViewOutline if !self.native_picker_pending() => {
                 self.set_view(ViewMode::Outline, context);
             }
+            WorkspaceCommand::ToggleLargeListIcons => {
+                self.set_large_list_icons(!self.large_list_icons, context);
+            }
             WorkspaceCommand::ViewFlat if !self.native_picker_pending() => {
-                self.set_view(ViewMode::Flat, context);
+                self.set_view(ViewMode::List, context);
+            }
+            WorkspaceCommand::ViewColumns if !self.native_picker_pending() => {
+                self.set_view(ViewMode::Columns, context);
+            }
+            WorkspaceCommand::ViewIcons if !self.native_picker_pending() => {
+                self.set_view(ViewMode::Icons, context);
+            }
+            WorkspaceCommand::ViewFlatList if !self.native_picker_pending() => {
+                self.set_view(ViewMode::FlatList, context);
+            }
+            WorkspaceCommand::ToggleFoldersFirst if self.can_change_folder_order() => {
+                self.list_order.folders_first = !self.list_order.folders_first;
+                self.filter(context);
             }
             WorkspaceCommand::ToggleStagedChanges if self.toolbar_state().can_show_changes => {
                 self.show_changes = !self.show_changes;
@@ -1349,7 +1599,7 @@ impl ArchiveWorkspace {
             }
             WorkspaceCommand::ToggleFavorites => self.show_sidebar = !self.show_sidebar,
             WorkspaceCommand::ToggleInspector => self.show_inspector = !self.show_inspector,
-            WorkspaceCommand::SelectInspectorTab(tab) => self.inspector_tab = tab.min(3),
+            WorkspaceCommand::SelectInspectorTab(tab) => self.inspector_tab = tab.min(2),
             WorkspaceCommand::ToggleHiddenFiles => {
                 let show = !self.show_hidden_files;
                 self.set_hidden_files_shown(show);
@@ -1362,11 +1612,30 @@ impl ArchiveWorkspace {
                 context
                     .memory_mut(|memory| memory.request_focus(egui::Id::unique("archive_search")));
             }
+            WorkspaceCommand::ToggleSearch if !self.native_toolbar_attached => {
+                self.toggle_archive_search(context);
+            }
             WorkspaceCommand::SearchQuery(query)
                 if self.toolbar_state().can_search && query != self.query =>
             {
                 self.query = query;
                 self.filter(context);
+            }
+            WorkspaceCommand::FilesSearchQuery(query) if self.favorites_query != query => {
+                self.favorites_query = query;
+                self.rebuild_favorites_rows();
+            }
+            WorkspaceCommand::RefreshSelectedPlace => {
+                if let Some(path) = self.selected_place.clone() {
+                    self.refresh_place(path);
+                }
+            }
+            WorkspaceCommand::ClearSelection if !self.blocks_selection && self.workspace_idle() => {
+                self.clear_selection();
+            }
+            WorkspaceCommand::SelectAll if self.preview_window_focused(context) => {
+                self.preview_all_text_selected = true;
+                context.request_repaint();
             }
             WorkspaceCommand::SelectAll if context.text_edit_focused() => {
                 // The native responder chain already handled AppKit text editors.
@@ -1399,11 +1668,17 @@ impl ArchiveWorkspace {
             }
             // Outside a text field, Cut, Copy and Paste move and copy archive
             // items.
+            WorkspaceCommand::Cut | WorkspaceCommand::Paste
+                if self.preview_window_focused(context) => {}
             WorkspaceCommand::Cut if !context.text_edit_focused() && self.document.is_some() => {
                 self.cut_selection(context)
             }
             // Selected label text, such as a preview or an inspector value,
             // is copied as text.
+            WorkspaceCommand::Copy if self.preview_window_focused(context) => {
+                self.preview_copy_requested = true;
+                context.request_repaint();
+            }
             WorkspaceCommand::Copy
                 if !context.text_edit_focused()
                     && !label_text_selected(context)
@@ -1523,7 +1798,7 @@ impl ArchiveWorkspace {
                     .set_parent(parent)
                     .set_title(match purpose {
                         NativePickerPurpose::OpenArchive => "Open archive".to_owned(),
-                        NativePickerPurpose::Favorite => "Add Location".to_owned(),
+                        NativePickerPurpose::Favorite => "Pin Folder to Sidebar".to_owned(),
                         NativePickerPurpose::CreateSources { folders: false } => {
                             "Choose Files for New Archive".into()
                         }
@@ -1763,6 +2038,9 @@ impl ArchiveWorkspace {
     }
 
     pub fn show(&mut self, ui: &mut egui::Ui) {
+        self.native_archive_path_bounds = None;
+        self.native_files_controls = None;
+        self.native_preview_control = None;
         let retina = typography::uses_retina_text(ui.ctx());
         match self.style_retina.replace(retina) {
             None => {
@@ -1776,10 +2054,23 @@ impl ArchiveWorkspace {
             }
             Some(_) => {}
         }
+        if let Some(colors) = &self.native_workspace_colors {
+            let width = side_pane::hairline_width(ui.ctx().pixels_per_point());
+            let titlebar_surface = if ui.visuals().dark_mode {
+                chrome_color(ui)
+            } else {
+                content_color(ui)
+            };
+            // Resolve the color on the titlebar's backing once. Painting the
+            // translucent system color on a sidebar would darken the join.
+            let separator = titlebar_surface.blend(colors.separator);
+            ui.visuals_mut().widgets.noninteractive.bg_stroke = egui::Stroke::new(width, separator);
+        }
         self.native_titlebar_background(ui);
         self.poll();
         self.poll_settings();
         self.save_pane_changes(ui.ctx());
+        self.save_folder_order(ui.ctx());
         self.poll_open_with(ui.ctx());
         if let Some(icons) = &mut self.file_icons {
             icons.poll(ui.ctx());
@@ -1849,6 +2140,11 @@ impl ArchiveWorkspace {
             self.show_search = true;
             ui.memory_mut(|memory| memory.request_focus(egui::Id::unique("archive_search")));
         }
+        if ui.input(|input| input.pointer.button_released(egui::PointerButton::Extra1)) {
+            self.navigate_with_pointer_history(true, ui.ctx());
+        } else if ui.input(|input| input.pointer.button_released(egui::PointerButton::Extra2)) {
+            self.navigate_with_pointer_history(false, ui.ctx());
+        }
         // A drawn menu takes the keyboard while it is open, as GTK's does.
         if self.inline_rename.is_none()
             && self.workspace_idle()
@@ -1857,6 +2153,19 @@ impl ArchiveWorkspace {
             && !self.extraction.open
             && !self.drawn_menu_open()
         {
+            if !self.show_settings
+                && !self.native_text_editing
+                && !egui::Popup::is_any_open(ui.ctx())
+                && !ui.ctx().egui_wants_keyboard_input()
+                && self.can_open_preview_window()
+                && take_preview_space(ui)
+            {
+                if self.preview_window.is_some() {
+                    self.close_preview_window();
+                } else {
+                    self.open_preview_window(ui.ctx());
+                }
+            }
             let rename_key = if cfg!(target_os = "macos") {
                 egui::Key::Enter
             } else {
@@ -1870,7 +2179,7 @@ impl ArchiveWorkspace {
                 self.begin_inline_rename(ui.ctx());
             }
             if ui.input_mut(|input| input.consume_key(egui::Modifiers::COMMAND, egui::Key::A)) {
-                self.select_all_visible();
+                self.dispatch_command(WorkspaceCommand::SelectAll, ui.ctx());
             }
             if ui.input_mut(|input| {
                 input.consume_key(egui::Modifiers::NONE, egui::Key::Backspace)
@@ -1901,10 +2210,15 @@ impl ArchiveWorkspace {
                     self.paste_items(ui.ctx());
                 }
             }
-            for (key, mode) in [
-                (egui::Key::Num1, ViewMode::Flat),
-                (egui::Key::Num2, ViewMode::Outline),
-            ] {
+            if !self.native_text_editing
+                && self.context_menu.is_none()
+                && !egui::Popup::is_any_open(ui.ctx())
+                && !self.show_settings
+                && !self.blocks_selection
+            {
+                self.archive_arrow_keys(ui);
+            }
+            for (mode, _, key, _) in entry_views::VIEWS {
                 if ui.input_mut(|input| input.consume_key(egui::Modifiers::COMMAND, key)) {
                     self.set_view(mode, ui.ctx());
                 }
@@ -1975,11 +2289,14 @@ impl ArchiveWorkspace {
             && !self.native_picker_pending()
             && ui.input_mut(|input| input.consume_key(egui::Modifiers::NONE, egui::Key::Escape))
         {
-            if self.inline_rename.take().is_some() {
+            if self.marquee.is_some() {
+                self.cancel_marquee();
+            } else if self.inline_rename.take().is_some() {
                 rename::release_editor_focus(ui.ctx());
             } else if self.drawn_menu.take().is_some() {
             } else if egui::Popup::is_any_open(ui.ctx()) {
                 egui::Popup::close_all(ui.ctx());
+            } else if self.preview_window.take().is_some() {
             } else if self.filename_review.open {
                 self.cancel_filename_review();
             } else if self.add_review.is_some() {
@@ -1996,9 +2313,32 @@ impl ArchiveWorkspace {
                 self.cancel();
             }
         }
+        #[cfg(windows)]
+        let show_menu_bar = !self.windows_menu_bar_attached;
+        #[cfg(not(windows))]
+        let show_menu_bar = !cfg!(target_os = "macos");
+        if show_menu_bar {
+            self.show_desktop_menu_bar(ui);
+        }
         let workspace_width = ui.available_width();
         let sidebar = side_pane::SidePane::Favorites.fraction(ui, self.show_sidebar);
-        if !self.native_toolbar_attached {
+        #[cfg(windows)]
+        let command_bar = self.windows_command_bar_height;
+        #[cfg(not(windows))]
+        let command_bar = 0.0;
+        if command_bar > 0.0 {
+            egui::Panel::top("native_command_bar")
+                .exact_size(command_bar)
+                .frame(egui::Frame::NONE.fill(chrome_color(ui)))
+                .show(ui, |_| {});
+            if self.show_search || !self.query.is_empty() {
+                egui::Panel::top("archive_search_row")
+                    .frame(egui::Frame::NONE.fill(chrome_color(ui)).inner_margin(6.0))
+                    .show(ui, |ui| {
+                        self.archive_search_field(ui, self.workspace_idle(), ui.available_width())
+                    });
+            }
+        } else if !self.native_toolbar_attached {
             self.toolbar(ui, workspace_width, sidebar);
         }
         let inspector = side_pane::SidePane::Inspector
@@ -2011,12 +2351,12 @@ impl ArchiveWorkspace {
             self.status_bar(ui);
         }
         self.favorites(ui, workspace_width, sidebar);
-        #[cfg(feature = "native-capture")]
         let after_favorites = ui.available_width();
         self.inspector(ui, workspace_width, inspector);
+        let archive = ui.available_width();
+        self.native_inspector_width = after_favorites - archive;
         #[cfg(feature = "native-capture")]
         {
-            let archive = ui.available_width();
             self.capture_pane_widths = [
                 workspace_width - after_favorites,
                 archive,
@@ -2035,6 +2375,12 @@ impl ArchiveWorkspace {
         self.extraction_window(ui.ctx());
         self.settings_window(ui.ctx());
         self.commands_window(ui.ctx());
+        self.show_preview_window(ui.ctx());
+    }
+
+    /// The rendered Inspector width, before rounding or converting to AppKit points.
+    pub fn native_inspector_width(&self) -> f32 {
+        self.native_inspector_width
     }
 
     fn inline_filename_review(&self) -> bool {
@@ -2096,14 +2442,7 @@ impl ArchiveWorkspace {
             ui.painter().rect_filled(central, 0, background);
             // The transparent AppKit titlebar suppresses its own separator.
             // Draw the same semantic color inside the last backing pixel.
-            if let Some(colors) = &self.native_workspace_colors {
-                let height = side_pane::hairline_width(ui.ctx().pixels_per_point());
-                let edge = egui::Rect::from_min_max(
-                    egui::pos2(central.left(), central.bottom() - height),
-                    central.max,
-                );
-                ui.painter().rect_filled(edge, 0, colors.separator);
-            }
+            side_pane::paint_horizontal_hairline(ui, central.bottom(), central.x_range(), true);
         }
         if sidebar > 0.0 {
             let source_list = egui::Rect::from_min_max(
@@ -2172,8 +2511,12 @@ impl ArchiveWorkspace {
             }
             None => return,
         };
+        let had_selection = self.selection_count() != 0;
         for reply in replies {
             self.apply(reply);
+        }
+        if had_selection && self.selection_count() == 0 {
+            self.clear_selection();
         }
     }
 
@@ -2300,7 +2643,9 @@ impl ArchiveWorkspace {
                 self.apply_edit(document, rows, folder, expanded, relocation);
                 self.created_folder = created;
                 self.select_copies(copies);
-                if changed_only {
+                if changed_only
+                    || matches!(self.applied_view_mode, ViewMode::Columns | ViewMode::Icons)
+                {
                     self.keep_visible_selection();
                 }
 
@@ -2339,7 +2684,10 @@ impl ArchiveWorkspace {
                     !query.is_empty(),
                 );
                 self.rows = rows;
-                if changed_only {
+                if changed_only
+                    || matches!(mode, ViewMode::Columns | ViewMode::Icons)
+                    || matches!(self.applied_view_mode, ViewMode::Columns | ViewMode::Icons)
+                {
                     self.keep_visible_selection();
                 }
                 self.applied_query = query.clone();
@@ -2348,13 +2696,14 @@ impl ArchiveWorkspace {
                 self.folder = folder;
                 self.view_mode = mode;
                 self.applied_view_mode = mode;
+                self.applied_list_order = self.list_order;
                 self.applied_expanded_folders = expanded.clone();
                 self.expanded_folders = expanded;
             }
             Ok(Completed::Preview(preview)) => {
                 if self.selected == Some(preview.preview.entry_id) {
                     self.preview_hex = preview.text_rows.is_none();
-                    self.preview_show_image = preview.image.is_some();
+                    self.preview_show_image = preview.pdf || preview.image.is_some();
                     self.preview_texture = None;
                     self.status = format!("Previewed {}", preview_summary(&preview.preview));
                     self.preview = Some(preview);
@@ -2554,6 +2903,7 @@ impl ArchiveWorkspace {
         );
         self.document = Some(document);
         self.rows = rows;
+        self.applied_list_order = self.list_order;
         self.applied_query = query.clone();
         self.query = query;
         self.applied_folder = None;
@@ -2624,6 +2974,7 @@ impl ArchiveWorkspace {
         let request = Request {
             ticket,
             cancel: CancellationToken::new(),
+            order: self.list_order,
             zip_write_profile: self.new_archive.as_ref().map_or(
                 self.zip_write_profile,
                 new_archive::NewArchive::write_profile,
@@ -2691,12 +3042,7 @@ impl ArchiveWorkspace {
     /// Reset selection, navigation, filters and per-document dialogs for a
     /// newly opened or reverted document.
     fn reset_document_view(&mut self) {
-        self.selected = None;
-        self.selected_entries.clear();
-        self.selected_folders.clear();
-        self.selected_staged.clear();
-        self.selected_folder = None;
-        self.selection_anchor = None;
+        self.clear_selection();
         self.view_mode = self.preferred_view;
         self.applied_view_mode = self.preferred_view;
         self.show_changes = false;
@@ -2877,16 +3223,23 @@ impl ArchiveWorkspace {
         // Expanding or collapsing an outline branch changes its visible rows,
         // not the selected archive entry or its already checked preview. Search,
         // navigation, view changes and reinterpretation still reset the inspector.
-        let disclosure_only = self.view_mode == ViewMode::Outline
-            && self.applied_view_mode == ViewMode::Outline
+        let layout_only = self.view_mode == self.applied_view_mode
+            && (self.view_mode == ViewMode::Outline || self.list_order != self.applied_list_order)
             && self.show_changes == self.applied_show_changes
             && self.query == self.applied_query
             && self.folder == self.applied_folder
             && self.policy == document.snapshot.policy;
-        if !disclosure_only {
+        let keep_column_folder = self.view_mode == ViewMode::Columns
+            && self.applied_view_mode == ViewMode::Columns
+            && self.query.is_empty()
+            && self.selected_folder.is_some()
+            && self.selected_folder == self.folder;
+        self.reveal_keyboard_row = None;
+        if !layout_only && !keep_column_folder {
             self.selected = None;
             self.selected_folder = None;
             self.clear_preview();
+            self.inspector_tab = 0;
         }
         // A changed search must not replace a pending name reinterpretation with
         // a filter of the previous names while displaying the new encoding policy.
@@ -2915,6 +3268,7 @@ impl ArchiveWorkspace {
         self.query = self.applied_query.clone();
         self.folder = self.applied_folder.clone();
         self.view_mode = self.applied_view_mode;
+        self.list_order = self.applied_list_order;
         self.show_changes = self.applied_show_changes;
         self.expanded_folders = self.applied_expanded_folders.clone();
         if let Some(index) = self
@@ -2990,30 +3344,280 @@ impl ArchiveWorkspace {
     }
 
     fn clear_preview(&mut self) {
+        self.pdf_preview = None;
+        self.preview_hex_copy = None;
         self.preview = None;
+        self.preview_pages = [0; 2];
+        self.preview_request = None;
         self.preview_texture = None;
         self.preview_show_image = false;
     }
 
     fn preview_selected(&mut self, context: &egui::Context) {
+        self.load_preview(jobs::PreviewLoad::Automatic, context);
+    }
+
+    fn load_preview(&mut self, load: jobs::PreviewLoad, context: &egui::Context) {
         let (Some(document), Some(entry)) = (self.document.clone(), self.selected) else {
             return;
         };
-        if !self.toolbar_state().can_preview {
+        if !self.toolbar_state().can_preview || self.preview_is_loading(entry) {
             return;
         }
-        if self.uses_macos_inspector_tabs()
-            && document.entry(entry).is_some_and(preview_exceeds_limit)
+        if document
+            .entry(entry)
+            .is_none_or(|entry| !load.permits(entry))
+            || ((self.uses_inspector_tabs() || matches!(load, jobs::PreviewLoad::OnDemand))
+                && document
+                    .snapshot
+                    .check_entry(EntryAccess::Preview, entry)
+                    .is_err())
         {
             return;
         }
         self.clear_preview();
+        let previous = self.current;
         self.submit(
-            Task::Preview { document, entry },
+            Task::Preview {
+                document,
+                entry,
+                load,
+            },
             false,
             "Reading and checking preview…",
             context,
         );
+        self.preview_request = self
+            .current
+            .filter(|ticket| Some(*ticket) != previous)
+            .map(|ticket| (ticket, entry));
+    }
+
+    fn preview_is_loading(&self, entry: EntryId) -> bool {
+        self.preview_request
+            .is_some_and(|(ticket, pending)| self.current == Some(ticket) && pending == entry)
+    }
+
+    fn can_open_preview_window(&self) -> bool {
+        self.archive_selection_count() == 1
+            && self.selected_folder.is_none()
+            && self.toolbar_state().can_preview
+    }
+
+    fn open_preview_window(&mut self, context: &egui::Context) {
+        if !self.can_open_preview_window() {
+            return;
+        }
+        let Some(entry) = self.selected else {
+            return;
+        };
+        let selection = (self.generation, entry);
+        if self.preview_window == Some(selection) {
+            context.send_viewport_cmd_to(preview_window_id(), egui::ViewportCommand::Focus);
+            return;
+        }
+        self.preview_window = Some(selection);
+        self.preview_all_text_selected = false;
+        self.preview_copy_requested = false;
+        if self.preview.is_none()
+            && self.document.as_ref().is_some_and(|document| {
+                document
+                    .snapshot
+                    .check_entry(EntryAccess::Preview, entry)
+                    .is_ok()
+            })
+        {
+            self.preview_selected(context);
+        }
+    }
+
+    fn close_preview_window(&mut self) {
+        self.preview_window = None;
+        self.preview_hex_copy = None;
+    }
+
+    fn preview_window_focused(&self, context: &egui::Context) -> bool {
+        self.preview_window.is_some()
+            && (context.embed_viewports()
+                || context.input(|input| {
+                    input
+                        .raw
+                        .viewports
+                        .get(&preview_window_id())
+                        .and_then(|viewport| viewport.focused)
+                        .unwrap_or(false)
+                }))
+    }
+
+    fn show_preview_window(&mut self, context: &egui::Context) {
+        let Some((generation, entry_id)) = self.preview_window else {
+            return;
+        };
+        let Some(document) = self.document.clone().filter(|_| {
+            generation == self.generation
+                && self.selected == Some(entry_id)
+                && self.archive_selection_count() == 1
+                && self.selected_folder.is_none()
+                && !self.source_changed
+        }) else {
+            self.close_preview_window();
+            return;
+        };
+        let Some(entry) = document.entry(entry_id) else {
+            self.close_preview_window();
+            return;
+        };
+        let builder = egui::ViewportBuilder::default()
+            .with_title(self.preview_window_title().expect("selected preview entry"))
+            .with_inner_size([780.0, 540.0])
+            .with_min_inner_size([320.0, 240.0])
+            .with_transparent(false)
+            .with_app_id("org.stokaro.arcforge")
+            .with_active(true);
+        let close = context.show_viewport_immediate(preview_window_id(), builder, |ui, class| {
+            let native = class == egui::ViewportClass::Immediate;
+            let close = (native && ui.input(|input| input.viewport().close_requested()))
+                || ui
+                    .input_mut(|input| input.consume_key(egui::Modifiers::NONE, egui::Key::Escape))
+                || (native && take_preview_space(ui));
+            if close {
+                if native {
+                    ui.ctx().send_viewport_cmd(egui::ViewportCommand::Close);
+                }
+                return true;
+            }
+            let mut contents = |ui: &mut egui::Ui| {
+                if let Err(error) = document
+                    .snapshot
+                    .check_entry(EntryAccess::Preview, entry_id)
+                {
+                    ui.weak(native_path::archive_error(&error));
+                } else if self
+                    .preview
+                    .as_ref()
+                    .is_some_and(|p| p.preview.entry_id == entry_id)
+                {
+                    self.preview_view(ui, PreviewDisplay::Window);
+                } else if preview_exceeds_limit(entry) {
+                    self.large_preview_controls(ui, entry);
+                } else if self.preview_is_loading(entry_id) {
+                    ui.horizontal(|ui| {
+                        ui.spinner();
+                        ui.weak("Loading preview…");
+                    });
+                } else {
+                    if let Some(error) = &self.error {
+                        ui.colored_label(ui.visuals().error_fg_color, error);
+                    }
+                    if ui
+                        .add_enabled(
+                            self.toolbar_state().can_preview,
+                            egui::Button::new("Load preview"),
+                        )
+                        .clicked()
+                    {
+                        self.preview_selected(ui.ctx());
+                    }
+                }
+            };
+            if native {
+                egui::CentralPanel::default().show(ui, contents);
+                false
+            } else {
+                let close = ui.button("Close Preview").clicked();
+                contents(ui);
+                close
+            }
+        });
+        if close {
+            self.close_preview_window();
+            if !context.embed_viewports() {
+                context.send_viewport_cmd(egui::ViewportCommand::Focus);
+            }
+        }
+    }
+
+    pub fn preview_window_title(&self) -> Option<String> {
+        let (_, id) = self.preview_window?;
+        let entry = self.document.as_ref()?.entry(id)?;
+        Some(format!(
+            "{} — Preview",
+            bounded_display(&display_basename(entry))
+        ))
+    }
+
+    pub fn native_preview_control(&self) -> Option<egui::Rect> {
+        self.native_preview_control
+    }
+
+    fn preview_window_button(&mut self, ui: &mut egui::Ui) {
+        if ui
+            .add_enabled(
+                self.can_open_preview_window(),
+                egui::Button::new("Open Preview Window"),
+            )
+            .on_hover_text("Space")
+            .clicked()
+        {
+            self.open_preview_window(ui.ctx());
+        }
+    }
+
+    fn inspector_file_heading(
+        &mut self,
+        ui: &mut egui::Ui,
+        entry: &ArchiveEntry,
+        can_preview: bool,
+    ) {
+        let title = display_basename(entry);
+        if can_preview && ui.available_width() >= 112.0 {
+            let native = self.uses_native_inspector_tabs();
+            let control_size = if native {
+                egui::vec2(28.0, 24.0)
+            } else {
+                egui::vec2(29.0, 27.0)
+            };
+            let name_width =
+                ui.available_width() - 2.0 * (control_size.x + ui.spacing().item_spacing.x);
+            ui.allocate_ui_with_layout(
+                egui::vec2(ui.available_width(), control_size.y),
+                egui::Layout::left_to_right(egui::Align::Center),
+                |ui| {
+                    ui.add_space(control_size.x);
+                    ui.allocate_ui_with_layout(
+                        egui::vec2(name_width, 0.0),
+                        egui::Layout::top_down(egui::Align::Center),
+                        |ui| {
+                            ui.set_width(name_width);
+                            centered_heading(ui, &title);
+                        },
+                    );
+                    let enabled = self.can_open_preview_window();
+                    if native {
+                        let (bounds, _) =
+                            ui.allocate_exact_size(control_size, egui::Sense::hover());
+                        if enabled && ui.clip_rect().contains_rect(bounds) {
+                            self.native_preview_control = Some(bounds);
+                        }
+                    } else if icon_button(
+                        ui,
+                        LineIcon::OpenPreview,
+                        "Open Preview Window (Space)",
+                        enabled,
+                        false,
+                    )
+                    .clicked()
+                    {
+                        self.open_preview_window(ui.ctx());
+                    }
+                },
+            );
+        } else {
+            centered_heading(ui, &title);
+            if can_preview {
+                self.preview_window_button(ui);
+            }
+        }
     }
 
     fn open_file(&mut self, entry: EntryId, context: &egui::Context) {
@@ -3565,6 +4169,7 @@ impl ArchiveWorkspace {
         let Some(document) = self.document.clone() else {
             return;
         };
+        let had_selection = self.selection_count() != 0;
         let mut entries = BTreeSet::new();
         let mut folders = BTreeSet::new();
         let mut staged = BTreeSet::new();
@@ -3595,6 +4200,9 @@ impl ArchiveWorkspace {
         {
             self.selected_folder = None;
         }
+        if had_selection && self.selection_count() == 0 {
+            self.clear_selection();
+        }
     }
 
     /// Deselect every row, as a click on the empty area does.
@@ -3604,9 +4212,9 @@ impl ArchiveWorkspace {
         self.selected_staged.clear();
         self.selection_anchor = None;
         self.selected_folder = None;
-        if self.selected.take().is_some() {
-            self.clear_preview();
-        }
+        self.selected = None;
+        self.clear_preview();
+        self.inspector_tab = 0;
     }
 
     /// Search results and the staged-changes list show every folder open,
@@ -3729,6 +4337,9 @@ impl ArchiveWorkspace {
                 }
                 RowKey::Staged(_) => {}
             }
+        }
+        if self.selection_count() == 0 {
+            self.clear_selection();
         }
     }
 
@@ -3926,7 +4537,7 @@ impl ArchiveWorkspace {
             .as_ref()
             .map(|document| archive_label(document.snapshot.path()))
             .unwrap_or_else(|| "Untitled".into());
-        let margins = egui::Margin::symmetric(12, 10);
+        let margins = egui::Margin::symmetric(12, if cfg!(target_os = "macos") { 10 } else { 4 });
         let width = ui.available_width() - margins.sum().x;
         let wide = width >= 1100.0;
         let full = width >= 1560.0;
@@ -4166,12 +4777,7 @@ impl ArchiveWorkspace {
                             )
                             .clicked()
                             {
-                                self.show_search = !self.show_search;
-                                if self.show_search {
-                                    ui.memory_mut(|memory| {
-                                        memory.request_focus(egui::Id::unique("archive_search"))
-                                    });
-                                }
+                                self.toggle_archive_search(ui.ctx());
                             }
                         });
                     });
@@ -4180,6 +4786,13 @@ impl ArchiveWorkspace {
                     self.archive_search_field(ui, idle, ui.available_width());
                 }
             });
+    }
+
+    fn toggle_archive_search(&mut self, context: &egui::Context) {
+        self.show_search = !self.show_search;
+        if self.show_search {
+            context.memory_mut(|memory| memory.request_focus(egui::Id::unique("archive_search")));
+        }
     }
 
     fn archive_search_field(&mut self, ui: &mut egui::Ui, idle: bool, width: f32) {
@@ -4199,10 +4812,8 @@ impl ArchiveWorkspace {
     }
 
     fn view_menu(&mut self, ui: &mut egui::Ui) {
-        for (mode, label) in [
-            (ViewMode::Outline, "Outline   Ctrl/Cmd+2"),
-            (ViewMode::Flat, "Flat   Ctrl/Cmd+1"),
-        ] {
+        for (mode, caption, key, _) in entry_views::VIEWS {
+            let label = format!("{caption}   Ctrl/Cmd+{}", key.name());
             if ui.selectable_label(self.view_mode == mode, label).clicked() {
                 self.set_view(mode, ui.ctx());
                 ui.close();
@@ -4210,6 +4821,17 @@ impl ArchiveWorkspace {
         }
         ui.separator();
         let state = self.toolbar_state();
+        let mut folders_first = self.applied_list_order.folders_first;
+        if ui
+            .add_enabled(
+                self.can_change_folder_order(),
+                egui::Checkbox::new(&mut folders_first, "Folders First"),
+            )
+            .clicked()
+        {
+            self.dispatch_command(WorkspaceCommand::ToggleFoldersFirst, ui.ctx());
+            ui.close();
+        }
         let mut showing = state.showing_changes;
         if ui
             .add_enabled(
@@ -4643,6 +5265,18 @@ impl ArchiveWorkspace {
             )
     }
 
+    /// Rectangle reserved by Files for the native search and refresh controls.
+    pub fn native_files_controls(&self) -> Option<(egui::Rect, &str, bool)> {
+        if self.show_open_path
+            || self.write_limits_dialog.is_some()
+            || self.reset_settings_dialog.is_some()
+        {
+            return None;
+        }
+        let bounds = self.native_files_controls?;
+        Some((bounds, &self.favorites_query, self.selected_place.is_some()))
+    }
+
     fn favorites(&mut self, ui: &mut egui::Ui, workspace_width: f32, fraction: f32) {
         let current = self
             .document
@@ -4651,7 +5285,21 @@ impl ArchiveWorkspace {
         let can_open = self.workspace_idle();
         let sidebar = side_pane::SidePane::Favorites;
         let prioritize_names = sidebar.width(workspace_width, self.sidebar_width) < 100.0;
+        let changed_density = self.favorites_names_only != prioritize_names;
+        if changed_density {
+            self.favorites_content_width = 0.0;
+            self.favorites_names_only = prioritize_names;
+        }
         let horizontal_margin = if prioritize_names { 2 } else { 9 };
+        let native_footer = cfg!(target_os = "macos") && self.native_toolbar_attached;
+        let mut sidebar_margin = egui::Margin::symmetric(horizontal_margin, 9);
+        let mut footer_margin = egui::Margin::symmetric(0, 6);
+        if native_footer {
+            // The pane provides the window-edge inset for the Files controls.
+            // A second bottom margin leaves a visibly oversized gutter.
+            sidebar_margin.bottom = 7;
+            footer_margin.bottom = 0;
+        }
         self.sidebar_width = sidebar.show(
             ui,
             workspace_width,
@@ -4659,7 +5307,7 @@ impl ArchiveWorkspace {
             fraction,
             egui::Frame::NONE
                 .fill(sidebar_color(ui))
-                .inner_margin(egui::Margin::symmetric(horizontal_margin, 9)),
+                .inner_margin(sidebar_margin),
             |ui| {
                 let compact = ui.available_width() < 110.0;
                 let footer = egui::Panel::bottom(if compact {
@@ -4670,9 +5318,9 @@ impl ArchiveWorkspace {
                 .frame(
                     egui::Frame::NONE
                         .fill(sidebar_color(ui))
-                        .inner_margin(egui::Margin::symmetric(0, 6)),
+                        .inner_margin(footer_margin),
                 );
-                let footer = if compact {
+                let footer = if compact && !native_footer {
                     footer.exact_size(132.0)
                 } else {
                     footer
@@ -4702,79 +5350,95 @@ impl ArchiveWorkspace {
                         });
                         return;
                     }
-                    let controls = |ui: &mut egui::Ui| {
-                        let available = ui.available_width() - if compact { 0.0 } else { 38.0 };
-                        if ui
-                            .add(
-                                egui::TextEdit::singleline(&mut self.favorites_query)
-                                    .hint_text("Search Files")
-                                    .font(typography::regular(METRICS.body))
-                                    .desired_width(available),
-                            )
-                            .on_hover_text("Search Files")
-                            .changed()
-                        {
-                            self.rebuild_favorites_rows();
+                    if native_footer {
+                        let (bounds, _) = ui.allocate_exact_size(
+                            egui::vec2(ui.available_width(), 26.0),
+                            egui::Sense::hover(),
+                        );
+                        // AppKit subviews are outside egui's clip. Place them
+                        // only once the slide exposes their full hit area.
+                        if ui.clip_rect().contains_rect(bounds) {
+                            self.native_files_controls = Some(bounds);
                         }
-                        if icon_button(
-                            ui,
-                            LineIcon::Refresh,
-                            "Refresh folder",
-                            self.selected_place.is_some(),
-                            false,
-                        )
-                        .clicked()
-                            && let Some(path) = self.selected_place.clone()
-                        {
-                            self.refresh_place(path);
-                        }
-                    };
-                    if compact {
-                        ui.vertical(controls);
                     } else {
-                        ui.horizontal(controls);
+                        let controls = |ui: &mut egui::Ui| {
+                            let available = ui.available_width() - if compact { 0.0 } else { 38.0 };
+                            if ui
+                                .add(
+                                    egui::TextEdit::singleline(&mut self.favorites_query)
+                                        .hint_text("Search Files")
+                                        .font(typography::regular(METRICS.body))
+                                        .desired_width(available),
+                                )
+                                .on_hover_text("Search Files")
+                                .changed()
+                            {
+                                self.rebuild_favorites_rows();
+                            }
+                            if icon_button(
+                                ui,
+                                LineIcon::Refresh,
+                                "Refresh folder",
+                                self.selected_place.is_some(),
+                                false,
+                            )
+                            .clicked()
+                                && let Some(path) = self.selected_place.clone()
+                            {
+                                self.refresh_place(path);
+                            }
+                        };
+                        if compact {
+                            ui.vertical(controls);
+                        } else {
+                            ui.horizontal(controls);
+                        }
                     }
                     let selected = self.selected_favorite_index();
                     let can_manage = self.workspace_idle() && !self.native_picker_pending();
-                    ui.horizontal_wrapped(|ui| {
+                    let search = self.native_files_controls;
+                    let action = |ui: &mut egui::Ui, icon, label, enabled| {
+                        files_footer_button(ui, icon, label, enabled, search)
+                    };
+                    let spacing = ui.spacing().item_spacing.x;
+                    let compact_spacing =
+                        ((ui.available_width() - 5.0 * 29.0) / 4.0).clamp(0.0, spacing);
+                    ui.horizontal(|ui| {
+                        ui.spacing_mut().item_spacing.x = compact_spacing;
                         add_favorite |=
-                            icon_button(ui, LineIcon::NewFolder, "Add Location", can_manage, false)
+                            action(ui, LineIcon::NewFolder, "Pin Folder to Sidebar", can_manage)
                                 .clicked();
-                        remove_favorite |= icon_button(
+                        remove_favorite |= action(
                             ui,
                             LineIcon::Delete,
-                            "Remove Location",
+                            "Unpin Folder",
                             can_manage && selected.is_some(),
-                            false,
                         )
                         .clicked();
-                        rename_favorite |= icon_button(
+                        rename_favorite |= action(
                             ui,
                             LineIcon::Edit,
-                            "Rename Location",
+                            "Rename Pinned Folder",
                             can_manage && selected.is_some(),
-                            false,
                         )
                         .clicked();
-                        if icon_button(
+                        if action(
                             ui,
                             LineIcon::Up,
                             "Move Location Up",
                             can_manage && selected.is_some_and(|index| index > 0),
-                            false,
                         )
                         .clicked()
                         {
                             move_favorite = -1;
                         }
-                        if icon_button(
+                        if action(
                             ui,
                             LineIcon::Down,
                             "Move Location Down",
                             can_manage
                                 && selected
                                     .is_some_and(|index| index + 1 < self.favorite_places.len()),
-                            false,
                         )
                         .clicked()
                         {
@@ -4833,277 +5497,361 @@ impl ArchiveWorkspace {
                         ui.weak("Loading Files…");
                     });
                 }
+                let mut row_menu = None;
                 let mut toggle = None;
                 let mut open = None;
                 let mut refresh = None;
+                let mut load_more = None;
                 ui.spacing_mut().item_spacing.y = 0.0;
-                let scroll = if prioritize_names {
-                    // Start compact rows at their leading edge on the first frame.
-                    egui::ScrollArea::vertical().horizontal_scroll_offset(0.0)
+                let scroll = egui::ScrollArea::both().id_salt("filesystem_favorites");
+                let scroll = if changed_density && prioritize_names {
+                    scroll.horizontal_scroll_offset(0.0)
                 } else {
-                    egui::ScrollArea::both()
+                    scroll
                 };
-                scroll
-                    .id_salt("filesystem_favorites")
-                    .auto_shrink([false, false])
-                    .show_rows(
-                        ui,
-                        METRICS.sidebar_row,
-                        self.favorites_rows.len(),
-                        |ui, range| {
-                            if !prioritize_names {
-                                ui.set_min_width(
-                                    self.favorites_content_width.max(ui.available_width()),
-                                );
-                            }
-                            for index in range {
-                                let row = &self.favorites_rows[index];
-                                let (rect, response) = ui.allocate_exact_size(
-                                    egui::vec2(ui.available_width(), METRICS.sidebar_row),
-                                    egui::Sense::click(),
-                                );
-                                let selected = match row.kind {
-                                    FavoritesRowKind::Archive => {
-                                        current.as_ref() == Some(&row.path)
-                                    }
-                                    FavoritesRowKind::Directory { .. } => {
-                                        self.selected_place.as_ref() == Some(&row.path)
-                                    }
-                                    FavoritesRowKind::Notice => false,
-                                };
-                                if selected {
-                                    ui.painter()
-                                        .rect_filled(rect, 6, sidebar_selection_color(ui));
+                scroll.auto_shrink([false, false]).show_rows(
+                    ui,
+                    METRICS.sidebar_row,
+                    self.favorites_rows.len(),
+                    |ui, range| {
+                        // Shape only the virtualized rows. Keep the widest known
+                        // row so vertical scrolling cannot pull the horizontal
+                        // position back when a long name leaves the viewport.
+                        for row in &self.favorites_rows[range.clone()] {
+                            self.favorites_content_width = self
+                                .favorites_content_width
+                                .max(favorites_row_width(ui, row, prioritize_names));
+                        }
+                        let content_width = self.favorites_content_width.max(ui.available_width());
+                        for index in range {
+                            let row = &self.favorites_rows[index];
+                            if matches!(row.kind, FavoritesRowKind::LoadMore) {
+                                ui.allocate_space(egui::vec2(content_width, METRICS.sidebar_row));
+                                if load_more.is_none()
+                                    && self
+                                        .filesystem
+                                        .as_ref()
+                                        .is_some_and(|browser| !browser.pending(&row.path))
+                                {
+                                    load_more = Some(row.path.clone());
                                 }
-                                let indent = row.depth as f32 * METRICS.indent;
-                                let left = rect.left()
-                                    + if prioritize_names {
-                                        indent.min(4.0)
-                                    } else {
-                                        indent
-                                    };
-                                let icon_size = METRICS.sidebar_icon;
-                                let icon_left = left + DISCLOSURE_WIDTH;
-                                // Deep folders may widen the scrollable content, but
-                                // counts belong to the visible row's trailing edge.
-                                let row_right = if prioritize_names {
-                                    rect.right() - 2.0
-                                } else {
-                                    rect.right().min(ui.clip_rect().right()) - 6.0
-                                };
-                                let mut label_right = row_right;
-                                let enabled = !self.native_picker_pending()
-                                    && (!matches!(row.kind, FavoritesRowKind::Archive) || can_open);
-                                let color =
-                                    if matches!(row.kind, FavoritesRowKind::Notice) || !enabled {
-                                        quiet_color(ui)
-                                    } else {
-                                        ui.visuals().text_color()
-                                    };
-                                let icon_rect = egui::Rect::from_min_size(
-                                    egui::pos2(icon_left, rect.center().y - icon_size / 2.0),
-                                    egui::vec2(icon_size, icon_size),
-                                );
-                                match row.kind {
-                                    FavoritesRowKind::Directory { expanded, count } => {
-                                        paint_disclosure(
-                                            ui.painter(),
-                                            egui::Rect::from_center_size(
-                                                egui::pos2(
-                                                    left + DISCLOSURE_WIDTH / 2.0,
-                                                    rect.center().y,
-                                                ),
-                                                egui::vec2(DISCLOSURE_WIDTH, DISCLOSURE_WIDTH),
+                                continue;
+                            }
+                            let (rect, response) = ui.allocate_exact_size(
+                                egui::vec2(content_width, METRICS.sidebar_row),
+                                egui::Sense::click(),
+                            );
+                            let selected = match row.kind {
+                                FavoritesRowKind::Archive => current.as_ref() == Some(&row.path),
+                                FavoritesRowKind::Directory { .. } => {
+                                    self.selected_place.as_ref() == Some(&row.path)
+                                }
+                                FavoritesRowKind::Notice | FavoritesRowKind::LoadMore => false,
+                            };
+                            if selected {
+                                ui.painter()
+                                    .rect_filled(rect, 6, sidebar_selection_color(ui));
+                            }
+                            let left = rect.left() + favorites_indent(row.depth, prioritize_names);
+                            let icon_size = METRICS.sidebar_icon;
+                            let icon_left = left + DISCLOSURE_WIDTH;
+                            // Deep folders may widen the scrollable content, but
+                            // counts belong to the visible row's trailing edge.
+                            let trailing_inset = if prioritize_names { 2.0 } else { 6.0 };
+                            let row_right =
+                                rect.right().min(ui.clip_rect().right()) - trailing_inset;
+                            let mut label_right = row_right;
+                            let enabled = !self.native_picker_pending()
+                                && (!matches!(row.kind, FavoritesRowKind::Archive) || can_open);
+                            let color = if matches!(row.kind, FavoritesRowKind::Notice) || !enabled
+                            {
+                                quiet_color(ui)
+                            } else {
+                                ui.visuals().text_color()
+                            };
+                            let icon_rect = egui::Rect::from_min_size(
+                                egui::pos2(icon_left, rect.center().y - icon_size / 2.0),
+                                egui::vec2(icon_size, icon_size),
+                            );
+                            match row.kind {
+                                FavoritesRowKind::Directory { expanded, count } => {
+                                    paint_disclosure(
+                                        ui.painter(),
+                                        egui::Rect::from_center_size(
+                                            egui::pos2(
+                                                left + DISCLOSURE_WIDTH / 2.0,
+                                                rect.center().y,
                                             ),
-                                            expanded,
-                                            self.native_workspace_colors
-                                                .as_ref()
-                                                .map_or(color, |colors| colors.disclosure),
-                                            self.native_disclosure_icons.as_ref(),
-                                        );
-                                        if !prioritize_names {
-                                            paint_file_type_icon(
-                                                &mut self.file_icons,
-                                                ui,
-                                                icon_rect,
-                                                None,
-                                            );
-                                        }
-                                        let badge_size = egui::vec2(
-                                            METRICS.small * 2.6,
-                                            (METRICS.small + 5.0).round(),
-                                        );
-                                        if !prioritize_names
-                                            && row.status.is_none()
-                                            && let Some(count) = count
-                                            && icon_left + icon_size + LABEL_GAP
-                                                < row_right - badge_size.x
-                                        {
-                                            let badge = egui::Rect::from_min_size(
-                                                egui::pos2(
-                                                    row_right - badge_size.x,
-                                                    (rect.center().y - badge_size.y / 2.0).round(),
-                                                ),
-                                                badge_size,
-                                            );
-                                            ui.painter().rect_filled(
-                                                badge,
-                                                badge_size.y / 2.0,
-                                                egui::Color32::from_rgb(166, 184, 210),
-                                            );
-                                            ui.painter().text(
-                                                badge.center(),
-                                                egui::Align2::CENTER_CENTER,
-                                                count.to_string(),
-                                                typography::semibold(METRICS.small),
-                                                egui::Color32::WHITE,
-                                            );
-                                            label_right = badge.left() - 3.0;
-                                        }
-                                        if !prioritize_names && let Some(status) = &row.status {
-                                            let status = bounded_display(status);
-                                            let status_width = ui.fonts_mut(|fonts| {
-                                                fonts
-                                                    .layout_no_wrap(
-                                                        status.to_string(),
-                                                        typography::regular(METRICS.small),
-                                                        quiet_color(ui),
-                                                    )
-                                                    .size()
-                                                    .x
-                                            });
-                                            let status_left = (row_right - status_width)
-                                                .max(icon_left + icon_size + LABEL_GAP);
-                                            let rect = egui::Rect::from_min_max(
-                                                egui::pos2(status_left, rect.top()),
-                                                egui::pos2(row_right, rect.bottom()),
-                                            );
-                                            paint_cell(ui, rect, &status, quiet_color(ui), false);
-                                            label_right = status_left - 5.0;
-                                        }
-                                    }
-                                    FavoritesRowKind::Archive if !prioritize_names => {
-                                        let name = row.path.file_name().map(OsStr::to_string_lossy);
+                                            egui::vec2(DISCLOSURE_WIDTH, DISCLOSURE_WIDTH),
+                                        ),
+                                        expanded,
+                                        self.native_workspace_colors
+                                            .as_ref()
+                                            .map_or(color, |colors| colors.disclosure),
+                                        self.native_disclosure_icons.as_ref(),
+                                    );
+                                    if !prioritize_names {
                                         paint_file_type_icon(
                                             &mut self.file_icons,
                                             ui,
                                             icon_rect,
-                                            Some(name.as_deref().unwrap_or(&row.label)),
+                                            None,
+                                            Some(&row.path),
+                                            false,
                                         );
                                     }
-                                    FavoritesRowKind::Archive | FavoritesRowKind::Notice => {}
-                                }
-                                let label_left = if prioritize_names {
-                                    if matches!(row.kind, FavoritesRowKind::Directory { .. }) {
-                                        icon_left
-                                    } else {
-                                        left + 2.0
+                                    let badge_size = egui::vec2(
+                                        METRICS.small * 2.6,
+                                        (METRICS.small + 5.0).round(),
+                                    );
+                                    if self.show_file_archive_counts
+                                        && !prioritize_names
+                                        && row.status.is_none()
+                                        && let Some(count) = count
+                                        && icon_left + icon_size + LABEL_GAP
+                                            < row_right - badge_size.x
+                                    {
+                                        let badge = egui::Rect::from_min_size(
+                                            egui::pos2(
+                                                row_right - badge_size.x,
+                                                (rect.center().y - badge_size.y / 2.0).round(),
+                                            ),
+                                            badge_size,
+                                        );
+                                        ui.painter().rect_filled(
+                                            badge,
+                                            badge_size.y / 2.0,
+                                            egui::Color32::from_rgb(166, 184, 210),
+                                        );
+                                        ui.painter().text(
+                                            badge.center(),
+                                            egui::Align2::CENTER_CENTER,
+                                            count.to_string(),
+                                            typography::semibold(METRICS.small),
+                                            egui::Color32::WHITE,
+                                        );
+                                        label_right = badge.left() - 3.0;
                                     }
-                                } else if matches!(row.kind, FavoritesRowKind::Notice) {
+                                    if !prioritize_names && let Some(status) = &row.status {
+                                        let status = bounded_display(status);
+                                        let status_width = ui.fonts_mut(|fonts| {
+                                            fonts
+                                                .layout_no_wrap(
+                                                    status.to_string(),
+                                                    typography::regular(METRICS.small),
+                                                    quiet_color(ui),
+                                                )
+                                                .size()
+                                                .x
+                                        });
+                                        let status_left = (row_right - status_width)
+                                            .max(icon_left + icon_size + LABEL_GAP);
+                                        let rect = egui::Rect::from_min_max(
+                                            egui::pos2(status_left, rect.top()),
+                                            egui::pos2(row_right, rect.bottom()),
+                                        );
+                                        paint_cell(ui, rect, &status, quiet_color(ui), false);
+                                        label_right = status_left - 5.0;
+                                    }
+                                }
+                                FavoritesRowKind::Archive if !prioritize_names => {
+                                    let name = row.path.file_name().map(OsStr::to_string_lossy);
+                                    paint_file_type_icon(
+                                        &mut self.file_icons,
+                                        ui,
+                                        icon_rect,
+                                        Some(name.as_deref().unwrap_or(&row.label)),
+                                        Some(&row.path),
+                                        false,
+                                    );
+                                }
+                                FavoritesRowKind::Archive
+                                | FavoritesRowKind::Notice
+                                | FavoritesRowKind::LoadMore => {}
+                            }
+                            let label_left = if prioritize_names {
+                                if matches!(row.kind, FavoritesRowKind::Directory { .. }) {
                                     icon_left
                                 } else {
-                                    icon_left + icon_size
-                                };
-                                let text_rect = egui::Rect::from_min_max(
-                                    egui::pos2(label_left, rect.top()),
-                                    egui::pos2(label_right.max(label_left), rect.bottom()),
-                                );
-                                let label = match row.kind {
-                                    FavoritesRowKind::Notice => bounded_display(&row.label),
-                                    _ => native_path::bounded_label(&row.label),
-                                };
-                                if cfg!(target_os = "macos") {
-                                    let inset = if prioritize_names {
-                                        0.0
-                                    } else {
-                                        CELL_HORIZONTAL_INSET
-                                    };
-                                    paint_sidebar_name(
-                                        ui,
-                                        text_rect.shrink2(egui::vec2(inset, 0.0)),
-                                        &label,
-                                        color,
-                                    );
-                                } else if prioritize_names {
-                                    let mut job = egui::text::LayoutJob::simple_singleline(
-                                        label.to_string(),
-                                        typography::regular(METRICS.body),
-                                        color,
-                                    );
-                                    job.wrap.max_width = text_rect.width();
-                                    job.wrap.max_rows = 1;
-                                    job.wrap.break_anywhere = true;
-                                    let galley = ui.painter().layout_job(job);
-                                    let position = text_rect.left_center()
-                                        - egui::vec2(0.0, galley.size().y / 2.0);
-                                    ui.painter()
-                                        .with_clip_rect(text_rect.intersect(ui.clip_rect()))
-                                        .galley(position, galley, color);
-                                } else {
-                                    paint_cell(ui, text_rect, &label, color, false);
+                                    left + 2.0
                                 }
-                                response.widget_info(|| {
-                                    egui::WidgetInfo::selected(
-                                        egui::Role::ListBoxOption,
-                                        enabled,
-                                        selected,
-                                        label.as_str(),
-                                    )
-                                });
-                                let tip = if let Some(status) = &row.status {
-                                    format!(
-                                        "{}\n{}",
-                                        native_path::display(&row.path),
-                                        bounded_display(status)
-                                    )
+                            } else if matches!(row.kind, FavoritesRowKind::Notice) {
+                                icon_left
+                            } else {
+                                icon_left + icon_size
+                            };
+                            let text_rect = egui::Rect::from_min_max(
+                                egui::pos2(label_left, rect.top()),
+                                egui::pos2(label_right.max(label_left), rect.bottom()),
+                            );
+                            let label = favorites_display_label(row);
+                            if cfg!(target_os = "macos") {
+                                let inset = if prioritize_names {
+                                    0.0
                                 } else {
-                                    match row.kind {
-                                        FavoritesRowKind::Directory {
-                                            count: Some(count), ..
-                                        } => {
-                                            format!(
-                                                "{}\n{count} ZIP archives in this folder",
-                                                native_path::display(&row.path)
-                                            )
-                                        }
-                                        FavoritesRowKind::Notice => format!(
+                                    CELL_HORIZONTAL_INSET
+                                };
+                                paint_sidebar_name(
+                                    ui,
+                                    text_rect.shrink2(egui::vec2(inset, 0.0)),
+                                    &label,
+                                    color,
+                                );
+                            } else if prioritize_names {
+                                let mut job = egui::text::LayoutJob::simple_singleline(
+                                    label.to_string(),
+                                    typography::regular(METRICS.body),
+                                    color,
+                                );
+                                job.wrap.max_width = text_rect.width();
+                                job.wrap.max_rows = 1;
+                                job.wrap.break_anywhere = true;
+                                let galley = ui.painter().layout_job(job);
+                                let position = text_rect.left_center()
+                                    - egui::vec2(0.0, galley.size().y / 2.0);
+                                ui.painter()
+                                    .with_clip_rect(text_rect.intersect(ui.clip_rect()))
+                                    .galley(position, galley, color);
+                            } else {
+                                paint_cell(ui, text_rect, &label, color, false);
+                            }
+                            response.widget_info(|| {
+                                egui::WidgetInfo::selected(
+                                    egui::Role::ListBoxOption,
+                                    enabled,
+                                    selected,
+                                    label.as_str(),
+                                )
+                            });
+                            let tip = if let Some(status) = &row.status {
+                                format!(
+                                    "{}\n{}",
+                                    native_path::display(&row.path),
+                                    bounded_display(status)
+                                )
+                            } else {
+                                match row.kind {
+                                    FavoritesRowKind::Directory {
+                                        count: Some(count), ..
+                                    } => {
+                                        format!(
+                                            "{}\n{count} ZIP archives in this folder",
+                                            native_path::display(&row.path)
+                                        )
+                                    }
+                                    FavoritesRowKind::Directory { count: None, .. }
+                                        if self.filesystem.as_ref().is_some_and(|browser| {
+                                            browser
+                                                .listing(&row.path)
+                                                .is_some_and(|listing| listing.truncated)
+                                                && !browser.can_load_more(&row.path)
+                                        }) =>
+                                    {
+                                        format!(
+                                            "{}\nFolder listing is incomplete.",
+                                            native_path::display(&row.path)
+                                        )
+                                    }
+                                    FavoritesRowKind::Notice | FavoritesRowKind::LoadMore => {
+                                        format!(
                                             "{}\nClick to refresh this folder.",
                                             escape_display(&row.label)
-                                        ),
-                                        _ => native_path::display(&row.path),
+                                        )
                                     }
-                                };
-                                if response.on_hover_text(tip).clicked() && enabled {
-                                    match row.kind {
-                                        FavoritesRowKind::Directory { .. } => {
-                                            toggle = Some(row.path.clone())
-                                        }
-                                        FavoritesRowKind::Archive
-                                            if current.as_ref() != Some(&row.path) =>
-                                        {
-                                            open = Some(row.path.clone())
-                                        }
-                                        FavoritesRowKind::Notice => {
-                                            refresh = Some(row.path.clone())
-                                        }
-                                        _ => {}
+                                    _ => native_path::display(&row.path),
+                                }
+                            };
+                            let (context_click, control_release) =
+                                row_menu::row_context_click(&response);
+                            if context_click
+                                && self.workspace_idle()
+                                && !self.native_picker_pending()
+                                && matches!(
+                                    row.kind,
+                                    FavoritesRowKind::Archive | FavoritesRowKind::Directory { .. }
+                                )
+                            {
+                                let anchor = ui
+                                    .ctx()
+                                    .pointer_interact_pos()
+                                    .unwrap_or(response.rect.left_bottom());
+                                row_menu = Some((row.clone(), anchor));
+                            }
+                            if response.on_hover_text(tip).clicked()
+                                && enabled
+                                && !context_click
+                                && !control_release
+                            {
+                                match row.kind {
+                                    FavoritesRowKind::Directory { .. } => {
+                                        toggle = Some(row.path.clone())
+                                    }
+                                    FavoritesRowKind::Archive => open = Some(row.path.clone()),
+                                    FavoritesRowKind::Notice | FavoritesRowKind::LoadMore => {
+                                        refresh = Some(row.path.clone())
                                     }
                                 }
                             }
-                        },
-                    );
+                        }
+                    },
+                );
+                if let Some((row, anchor)) = row_menu {
+                    self.open_files_context_menu(row, anchor, ui.ctx());
+                }
                 if let Some(path) = toggle {
                     self.toggle_place(path);
                 }
                 if let Some(path) = refresh {
                     self.refresh_place(path);
+                } else if let Some(path) = load_more
+                    && self
+                        .filesystem
+                        .as_mut()
+                        .is_some_and(|browser| browser.load_more(path))
+                {
+                    ui.ctx().request_repaint();
                 }
                 if let Some(path) = open {
-                    self.selected_place = path.parent().map(Path::to_path_buf);
-                    self.open(path, ui.ctx());
+                    self.open_files_archive(path, ui.ctx());
                 }
             },
         );
+    }
+
+    fn open_files_archive(&mut self, path: PathBuf, context: &egui::Context) {
+        self.selected_place = path.parent().map(Path::to_path_buf);
+        if self
+            .document
+            .as_ref()
+            .is_some_and(|doc| doc.snapshot.path() == path)
+        {
+            self.clear_selection();
+            self.show_inspector = true;
+        } else {
+            self.open(path, context);
+        }
+    }
+
+    /// Handle history input from hardware buttons or the native window shell.
+    pub fn navigate_with_pointer_history(&mut self, back: bool, context: &egui::Context) {
+        if self.workspace_idle()
+            && !self.native_picker_pending()
+            && !self.blocks_selection
+            && self.inline_rename.is_none()
+            && !self.show_open_path
+            && !self.show_settings
+            && !self.extraction.open
+            && !self.drawn_menu_open()
+            && !egui::Popup::is_any_open(context)
+            && !self.preview_window_focused(context)
+        {
+            let command = if back {
+                WorkspaceCommand::GoBack
+            } else {
+                WorkspaceCommand::GoForward
+            };
+            self.dispatch_command(command, context);
+        }
     }
 
     fn navigation_bar(&mut self, ui: &mut egui::Ui, document: &PreparedDocument) {
@@ -5111,10 +5859,7 @@ impl ArchiveWorkspace {
         const ROW_HEIGHT: f32 = 27.0;
         // Two history buttons, the root and folder ellipses, and their gaps.
         const MINIMUM_BREADCRUMB_WIDTH: f32 = 122.0;
-        let view = match self.view_mode {
-            ViewMode::Outline => "Outline",
-            ViewMode::Flat => "Flat",
-        };
+        let view = entry_views::caption(self.view_mode);
         let gap = ui.spacing().item_spacing.x;
         let mut trailing_width = navigation_text_width(ui, view);
         let mut show_filter_caption = false;
@@ -5238,7 +5983,95 @@ impl ArchiveWorkspace {
         }
     }
 
+    const MAX_DISPLAYED_ARCHIVE_FOLDERS: usize = 64;
+
+    fn archive_path_focus(&self) -> (Option<&str>, Option<&str>) {
+        if self.selection_count() == 1 {
+            if let Some(folder) = self.selected_folder.as_deref() {
+                return (Some(folder), None);
+            }
+            let path = self
+                .selected_staged
+                .first()
+                .map(String::as_str)
+                .or_else(|| {
+                    self.document
+                        .as_ref()?
+                        .entry(self.selected?)
+                        .map(|entry| entry.name.display.as_str())
+                });
+            if let Some(path) = path {
+                return match path.rsplit_once('/') {
+                    Some((folder, file)) => (Some(folder), Some(file)),
+                    None => (None, Some(path)),
+                };
+            }
+        }
+        (self.folder.as_deref(), None)
+    }
+
+    /// The archive root, folder components and, when selected, the file.
+    /// No component is a filesystem URL.
+    pub fn native_archive_path(&self) -> Option<(egui::Rect, Vec<String>, Option<String>)> {
+        let bounds = self.native_archive_path_bounds?;
+        let document = self.document.as_ref()?;
+        let (folder, leaf) = self.archive_path_focus();
+        let mut parts = vec![archive_label(document.snapshot.path())];
+        parts.extend(
+            folder
+                .into_iter()
+                .flat_map(|path| path.trim_end_matches('/').split('/'))
+                .take(Self::MAX_DISPLAYED_ARCHIVE_FOLDERS)
+                .map(bounded_display),
+        );
+        Some((bounds, parts, leaf.map(bounded_display)))
+    }
+
+    pub fn open_archive_path_level(&mut self, level: usize, context: &egui::Context) {
+        if self.native_archive_path_bounds.is_none() || level > Self::MAX_DISPLAYED_ARCHIVE_FOLDERS
+        {
+            return;
+        }
+        if level == 0 {
+            self.navigate(None, context);
+            return;
+        }
+        let Some(folder) = self.archive_path_focus().0 else {
+            return;
+        };
+        let folder = folder.trim_end_matches('/');
+        let Some((end, _)) = folder
+            .match_indices('/')
+            .chain(std::iter::once((folder.len(), "")))
+            .nth(level - 1)
+        else {
+            // The final path item may be a file, with no folder to navigate to.
+            return;
+        };
+        let target = format!("{}/", &folder[..end]);
+        self.navigate(Some(target), context);
+    }
+
     fn entries(&mut self, ui: &mut egui::Ui) {
+        self.marquee_items.clear();
+        if cfg!(target_os = "macos")
+            && self.native_toolbar_attached
+            && self.document.is_some()
+            && !self.show_open_path
+            && !self.extraction.open
+        {
+            let height = 27.0 / ui.ctx().zoom_factor().max(0.01);
+            egui::Panel::bottom("native_archive_path")
+                .exact_size(height)
+                .show_separator_line(false)
+                .frame(egui::Frame::NONE.fill(content_color(ui)))
+                .show(ui, |ui| {
+                    let rect = ui.max_rect();
+                    ui.set_min_height(height);
+                    side_pane::paint_horizontal_hairline(ui, rect.top(), rect.x_range(), false);
+                    self.native_archive_path_bounds = Some(rect);
+                });
+        }
         self.finish_pending_drop(ui.ctx());
         self.keyboard_context_menu(ui.ctx());
         #[cfg(all(feature = "native-capture", target_os = "macos"))]
@@ -5258,11 +6091,30 @@ impl ArchiveWorkspace {
         let document = self.document.clone();
         egui::CentralPanel::default().frame(egui::Frame::NONE.fill(content_color(ui)).inner_margin(6)).show(ui, |ui| {
             let Some(document) = document else {
+                self.marquee = None;
                 self.empty_workspace(ui);
                 return;
             };
+            let (row_height, icon_size) = if cfg!(target_os = "macos") && self.large_list_icons {
+                (36.0, 32.0)
+            } else {
+                (METRICS.list_row, METRICS.list_icon)
+            };
             self.navigation_bar(ui, &document);
             horizontal_hairline(ui);
+            if self.applied_view_mode == ViewMode::Icons
+                || (self.applied_view_mode == ViewMode::Columns
+                    && self.applied_query.is_empty() && !self.applied_show_changes)
+            {
+                self.spatial_entries(ui, &document);
+                self.finish_marquee_frame(ui, &document);
+                return;
+            }
+            let display_mode = if self.applied_view_mode == ViewMode::Columns {
+                ViewMode::List
+            } else {
+                self.applied_view_mode
+            };
             if document.folders_limited {
                 ui.small("Outline folder cache reached its limit. Flat view and search retain every entry.");
             }
@@ -5279,20 +6131,63 @@ impl ArchiveWorkspace {
             let mut row_paths: Vec<(egui::Rect, String)> = Vec::new();
             let mut spring_hover: Option<String> = None;
             let mut spring_open = None;
+            let mut sort_click = None;
+            let mut columns_menu = None;
+            let mut clicked_empty = false;
             // Trackpad momentum ends at the outline's last row (or column).
             ui.spacing_mut().scroll.kinetic.rubber_band = false;
             egui::ScrollArea::horizontal().id_salt("contents_horizontal").auto_shrink([false, false]).show(ui, |ui| {
-                let width = ui.available_width().max(600.0);
-                let columns = table_columns(ui, width);
+                let viewport_width = ui.available_width();
+                let mut columns = table_columns(
+                    ui,
+                    &document,
+                    &self.rows,
+                    self.column_mask,
+                    self.auto_size_columns,
+                    (self.generation, self.request, self.current.is_some()),
+                    (display_mode == ViewMode::List).then_some(icon_size),
+                );
+                if !self.auto_size_columns {
+                    for (column, width) in &mut columns {
+                        let saved = self.column_widths[*column as usize];
+                        if saved != 0 {
+                            *width = f32::from(columns::manual_width(*column, f32::from(saved)));
+                        }
+                    }
+                }
+                let width = columns.iter().map(|(_, width)| width).sum::<f32>().max(viewport_width);
                 ui.set_min_width(width);
                 ui.spacing_mut().item_spacing.y = 0.0;
                 let (header, _) = ui.allocate_exact_size(egui::vec2(width, 27.0), egui::Sense::hover());
                 ui.painter().rect_filled(header, 0, chrome_color(ui));
                 let mut x = header.left();
-                for (label, cell_width) in columns {
+                const RESIZE_HANDLE: f32 = 4.0;
+                for (index, &(column, cell_width)) in columns.iter().enumerate() {
                     let rect = egui::Rect::from_min_size(egui::pos2(x, header.top()), egui::vec2(cell_width, header.height()));
-                    paint_header_cell(ui, rect, label);
+                    let sort = self.applied_list_order.sort.filter(|sort| sort.column == column);
+                    let mut sort_rect = rect;
+                    sort_rect.min.x += if index == 0 { 0.0 } else { RESIZE_HANDLE };
+                    sort_rect.max.x -= RESIZE_HANDLE;
+                    let response = ui.interact(sort_rect, ui.scope_id().with(("archive-column", column as u8)), egui::Sense::click());
+                    response.widget_info(|| egui::WidgetInfo::labeled(egui::Role::ColumnHeader, true, column.title()));
+                    paint_header_cell(ui, rect, column, sort);
+                    if response.clicked() && !self.blocks_selection && self.workspace_idle() {
+                        sort_click = Some(column);
+                    }
+                    if response.secondary_clicked() {
+                        columns_menu = response.interact_pointer_pos();
+                    }
                     x += cell_width;
+                    let divider = egui::Rect::from_x_y_ranges(
+                        (x - RESIZE_HANDLE)..=(x + RESIZE_HANDLE), header.y_range(),
+                    );
+                    let resize = ui.interact(
+                        divider, ui.scope_id().with(("archive-column-divider", column as u8)), egui::Sense::click_and_drag(),
+                    ).on_hover_and_drag_cursor(egui::CursorIcon::ResizeHorizontal);
+                    if resize.secondary_clicked() {
+                        columns_menu = resize.interact_pointer_pos();
+                    }
+                    self.resize_archive_column(column, cell_width, &columns, &resize);
                     side_pane::paint_vertical_hairline(
                         ui,
                         x,
@@ -5309,13 +6204,14 @@ impl ArchiveWorkspace {
                     let mut content_origin_y = ui.cursor().top();
                     let mut scrolling = egui::ScrollArea::vertical().id_salt("contents_rows").auto_shrink([false, false]);
                     if let Some(index) = self.inline_rename.as_mut().and_then(|rename| rename.reveal.take())
+                        .or_else(|| self.reveal_keyboard_row.take())
                         && !self.visible_rows.contains(&index)
                     {
-                        scrolling = scrolling.vertical_scroll_offset(index.saturating_sub(3) as f32 * METRICS.list_row);
+                        scrolling = scrolling.vertical_scroll_offset(index.saturating_sub(3) as f32 * row_height);
                     }
-                    let scrolling = scrolling.show_rows(ui, METRICS.list_row, self.rows.len(), |ui, range| {
+                    let scrolling = scrolling.show_rows(ui, row_height, self.rows.len(), |ui, range| {
                             self.visible_rows = range.clone();
-                            content_origin_y = ui.max_rect().top() - range.start as f32 * METRICS.list_row;
+                            content_origin_y = ui.max_rect().top() - range.start as f32 * row_height;
                             // A drag held at the top or bottom edge scrolls the
                             // list while there is more of it that way.
                             if egui::DragAndDrop::has_payload_of_type::<moving::MovePayload>(ui.ctx())
@@ -5327,7 +6223,7 @@ impl ArchiveWorkspace {
                                 let origin = ui.input(|input| input.pointer.press_origin()).map(|origin| origin.y);
                                 let delta = moving::edge_delta(pointer.y, origin, clip.top(), clip.bottom(), dt);
                                 let offset = clip.top() - content_origin_y;
-                                let max_offset = (self.rows.len() as f32 * METRICS.list_row - clip.height()).max(0.0);
+                                let max_offset = (self.rows.len() as f32 * row_height - clip.height()).max(0.0);
                                 let room = if delta > 0.0 { offset > 0.5 } else { offset < max_offset - 0.5 };
                                 if delta != 0.0 && room {
                                     // No animation, so scrolling stops as soon as the
@@ -5340,9 +6236,10 @@ impl ArchiveWorkspace {
                                 let row = self.rows[index];
                                 let key = row_key(&document, row);
                                 let selected = self.row_selected(&key);
-                                let name = row_display_name(&document, row, self.view_mode);
+                                let name = row_display_name(&document, row, display_mode);
                                 let mark = row_mark(&document, row, self.row_collapsed(&document, row));
-                                let (rect, response) = ui.allocate_exact_size(egui::vec2(width, METRICS.list_row), egui::Sense::click_and_drag());
+                                let (rect, response) = ui.allocate_exact_size(egui::vec2(width, row_height), egui::Sense::click_and_drag());
+                                self.marquee_items.push((index, rect.intersect(ui.clip_rect())));
                                 response.widget_info(|| {
                                     let label = mark.as_ref().map_or_else(|| name.clone(), |mark| format!("{name}, {}", mark.text));
                                     egui::WidgetInfo::selected(egui::Role::Row, ui.is_enabled(), selected, label)
@@ -5367,7 +6264,9 @@ impl ArchiveWorkspace {
                                 } else {
                                     ui.visuals().text_color()
                                 };
-                                let indent = (row.depth.min(12) as f32) * METRICS.indent;
+                                let name_gutter = 4.0 + DISCLOSURE_WIDTH + 2.0 + icon_size + LABEL_GAP + CELL_HORIZONTAL_INSET;
+                                let indent = ((row.depth.min(12) as f32) * METRICS.indent)
+                                    .min((columns[0].1 - name_gutter).max(0.0));
                                 let disclosure_rect = egui::Rect::from_center_size(
                                     egui::pos2(rect.left() + 4.0 + indent + DISCLOSURE_WIDTH / 2.0, rect.center().y),
                                     egui::vec2(DISCLOSURE_WIDTH, rect.height()),
@@ -5387,16 +6286,17 @@ impl ArchiveWorkspace {
                                     disclosure_clicked = disclosure.clicked() && !self.outline_all_open();
                                 }
                                 let icon_rect = egui::Rect::from_min_size(
-                                    egui::pos2(disclosure_rect.right() + 2.0, rect.center().y - METRICS.list_icon / 2.0),
-                                    egui::vec2(METRICS.list_icon, METRICS.list_icon),
+                                    egui::pos2(disclosure_rect.right() + 2.0, rect.center().y - icon_size / 2.0),
+                                    egui::vec2(icon_size, icon_size),
                                 );
                                 let entry = row.entry.map(|entry| document.row_entry(entry));
                                 let icon_name = entry.filter(|entry| row.folder.is_none() && !entry.is_directory)
                                     .map(|entry| entry.name.display.as_str());
-                                let _native_icon = paint_file_type_icon(&mut self.file_icons, ui, icon_rect, icon_name);
+                                let has_subfolders = row.folder.is_some_and(|folder| document.folder_has_subfolders(folder));
+                                let _native_icon = paint_file_type_icon(&mut self.file_icons, ui, icon_rect, icon_name, None, has_subfolders);
                                 #[cfg(feature = "native-capture")]
                                 if ui.clip_rect().contains_rect(icon_rect) && self.file_icons.as_ref()
-                                    .and_then(|icons| icons.completed(icon_rect.width(), ui.ctx().pixels_per_point(), icon_name))
+                                    .and_then(|icons| icons.completed(icon_rect.width(), ui.ctx().pixels_per_point(), icon_name, has_subfolders))
                                     .is_some()
                                 {
                                     self.capture_icon_rows.push((row_full_path(&document, row), icon_rect, _native_icon));
@@ -5410,32 +6310,28 @@ impl ArchiveWorkspace {
                                 let name_rect = egui::Rect::from_min_max(egui::pos2(icon_rect.right() + LABEL_GAP - 6.0, rect.top()), egui::pos2(rect.left() + columns[0].1, rect.bottom()));
                                 let editing_name = self.rename_cell(ui, &key, name_rect);
                                 if !editing_name {
-                                    let _text = paint_cell(ui, name_rect, &name, color, false);
+                                    let visible_name = if display_mode == ViewMode::List {
+                                        fit_list_path(ui, name_rect.width() - 2.0 * CELL_HORIZONTAL_INSET, &name)
+                                    } else {
+                                        Cow::Borrowed(name.as_str())
+                                    };
+                                    let _text = paint_cell(ui, name_rect, &visible_name, color, false);
                                     #[cfg(feature = "native-capture")]
                                     self.capture_names.push((row_full_path(&document, row), _text));
                                 }
-                                let totals = row.folder.map(|folder| document.folder_totals[folder]);
-                                let replacement = row.entry.and_then(|index| {
-                                    let id = document.snapshot.entries.get(index)?.id;
-                                    document.edits.files().replaced.get(&id)
-                                });
-                                let disk_size = replacement.map(|input| input.size);
-                                let pending_disk = disk_size.is_some() || row.entry
-                                    .and_then(|index| document.staged_path(index))
-                                    .is_some_and(|path| document.edits.files().added.contains_key(path));
-                                let values = [
-                                    entry.and_then(|entry| entry.modified.as_deref()).unwrap_or("—").to_owned(),
-                                    totals.map(|totals| format_bytes(totals.size)).or_else(|| disk_size.map(format_bytes)).or_else(|| entry.map(|entry| format_bytes(entry.size))).unwrap_or_else(|| "—".into()),
-                                    entry.map(entry_kind).unwrap_or_else(|| "Folder".into()),
-                                    if pending_disk || totals.is_some_and(|totals| totals.pending_compression) { "—".into() } else { totals.map(|totals| size_ratio(totals.size, totals.compressed_size)).or_else(|| entry.map(compression_ratio)).unwrap_or_else(|| "—".into()) },
-                                ];
+
+                                let metadata_color = if cfg!(target_os = "macos") {
+                                    if selected { color.gamma_multiply(0.78) } else { quiet_color(ui) }
+                                } else {
+                                    color
+                                };
                                 let mut x = rect.left() + columns[0].1;
-                                for (column, value) in values.iter().enumerate() {
-                                    let cell_width = columns[column + 1].1;
+                                for &(column, cell_width) in &columns[1..] {
+                                    let value = columns::cell(&document, row, column);
                                     let cell = egui::Rect::from_min_size(egui::pos2(x, rect.top()), egui::vec2(cell_width, rect.height()));
-                                    let _text = paint_cell(ui, cell, value, color, column == 1 || column == 3);
+                                    let _text = paint_cell(ui, cell, &value, metadata_color, column.right_aligned());
                                     #[cfg(feature = "native-capture")]
-                                    if column == 0 && entry.is_some_and(|entry| entry.name.display == "README.txt") {
+                                    if column == Column::Modified && entry.is_some_and(|entry| entry.name.display == "README.txt") {
                                         let clip = cell.shrink2(egui::vec2(CELL_HORIZONTAL_INSET, 0.0)).intersect(ui.clip_rect());
                                         self.capture_readme_modified = Some((value.clone(), _text, clip));
                                     }
@@ -5463,6 +6359,7 @@ impl ArchiveWorkspace {
                                 // press opens the context menu and may slide
                                 // onto one of its items.
                                 if response.drag_started_by(egui::PointerButton::Primary)
+                                    && !self.start_marquee(&response, false)
                                     && let Some(payload) = self.drag_payload(&key, index)
                                 {
                                     response.dnd_set_drag_payload(payload);
@@ -5511,7 +6408,7 @@ impl ArchiveWorkspace {
                                 }
                             }
                         });
-                    ui.painter().set(background, table_stripes(ui, scrolling.inner_rect, content_origin_y));
+                    ui.painter().set(background, table_stripes(ui, scrolling.inner_rect, content_origin_y, row_height));
                     let list = scrolling.inner_rect;
                     // The empty space below the rows takes a drop into the
                     // open folder.
@@ -5523,8 +6420,12 @@ impl ArchiveWorkspace {
                     let rows_bottom = row_paths.last().map_or(list.top(), |(rect, _)| rect.bottom()).max(list.top());
                     if rows_bottom < list.bottom() - 1.0 {
                         let empty = egui::Rect::from_min_max(egui::pos2(list.left(), rows_bottom), list.max);
-                        let response = ui.interact(empty, ui.scope_id().with("contents_empty_drop"), egui::Sense::click());
+                        let response = ui.interact(empty, ui.scope_id().with("contents_empty_drop"), egui::Sense::click_and_drag());
+                        self.start_marquee(&response, true);
                         self.empty_area_context_menu(&response);
+                        let control_click = cfg!(target_os = "macos") && ui.input(|input| input.modifiers.ctrl);
+                        clicked_empty = !control_click
+                            && response.clicked_by(egui::PointerButton::Primary);
                         let open = self.folder.clone().unwrap_or_default();
                         if self.drop_hovered(&response, &open) {
                             if let Some(drop) = self.released_drop(&response, &open) {
@@ -5539,7 +6440,7 @@ impl ArchiveWorkspace {
                     if let Some(target) = &drop_target {
                         let key = moving::folder_key(target);
                         let open = moving::folder_key(self.folder.as_deref().unwrap_or_default());
-                        let group = if self.view_mode == ViewMode::Flat {
+                        let group = if matches!(self.view_mode, ViewMode::List | ViewMode::FlatList) {
                             hovered_row
                         } else if key.is_empty() || key == open {
                             None
@@ -5562,6 +6463,16 @@ impl ArchiveWorkspace {
                     spring_open = step.open;
                 });
             });
+            self.finish_marquee_frame(ui, &document);
+            if let Some(anchor) = columns_menu {
+                self.open_context_menu(columns::menu(
+                    self.column_mask, self.auto_size_columns, self.applied_list_order.folders_first,
+                    self.can_change_folder_order(),
+                ), anchor);
+            }
+            if let Some(column) = sort_click {
+                self.sort_archive_rows(column, ui.ctx());
+            }
             if let Some((payload, folder)) = dropped {
                 self.drop_payload(payload, folder, moving::copy_modifier(ui.ctx()), ui.ctx());
             } else if let Some(folder) = spring_open {
@@ -5575,21 +6486,25 @@ impl ArchiveWorkspace {
                     self.select_row(index, egui::Modifiers::NONE);
                 }
                 self.open_file(entry, ui.ctx());
+            } else if clicked_empty {
+                self.dispatch_command(WorkspaceCommand::ClearSelection, ui.ctx());
             } else if let Some((index, modifiers)) = clicked {
                 let key = self.rows.get(index).map(|row| row_key(&document, *row));
                 if self.end_inline_rename_elsewhere(ui.ctx()) {
                     self.select_after_rename = key.map(|key| (key, modifiers));
                 } else {
-                    self.select_row(index, modifiers);
-                    if self.selected.and_then(|id| document.entry(id)).is_some_and(|entry| !entry.is_directory) {
-                        self.preview_selected(ui.ctx());
-                    }
+                    self.select_row_for_browsing(index, modifiers, ui.ctx());
                 }
             }
         });
     }
 
-    fn uses_macos_inspector_tabs(&self) -> bool {
+    fn uses_inspector_tabs(&self) -> bool {
+        cfg!(any(windows, target_os = "linux", target_os = "freebsd"))
+            || self.uses_native_inspector_tabs()
+    }
+
+    fn uses_native_inspector_tabs(&self) -> bool {
         cfg!(target_os = "macos")
             && self.native_toolbar_attached
             && !self.native_inspector_in_titlebar
@@ -5599,6 +6514,7 @@ impl ArchiveWorkspace {
         #[cfg(feature = "native-capture")]
         {
             self.capture_filename_control = None;
+            self.capture_filename_disclosure = None;
         }
         let document = self.document.clone();
         self.inspector_width = side_pane::SidePane::Inspector.show(
@@ -5608,8 +6524,8 @@ impl ArchiveWorkspace {
             fraction,
             egui::Frame::NONE.fill(inspector_color(ui)),
             |ui| {
-                if self.uses_macos_inspector_tabs() {
-                    self.macos_inspector(ui, document.as_deref());
+                if self.uses_inspector_tabs() {
+                    self.tabbed_inspector(ui, document.as_deref());
                     return;
                 }
                 let Some(document) = document else {
@@ -5691,13 +6607,16 @@ impl ArchiveWorkspace {
                     if entry.is_some_and(|entry| entry.is_directory) || self.selected_folder.is_some() {
                         ui.weak("Folder preview");
                     } else if let Some(entry) = entry {
+                        self.preview_window_button(ui);
                         if self.preview.as_ref().is_some_and(|preview| preview.preview.entry_id == entry.id) {
                             self.preview_view(ui, PreviewDisplay::Switchable);
+                        } else if preview_exceeds_limit(entry) {
+                            self.large_preview_controls(ui, entry);
                         } else {
                             ui.label(egui::RichText::new("Preview").font(typography::semibold(METRICS.section)));
                             ui.add_space(8.0);
                             ui.weak("Select a small file to preview its text, image, or bytes.");
-                            ui.small("Stored/Deflate, up to 256 KiB; complete payload and CRC32 verification.");
+                            ui.small("Stored/Deflate, up to 25 MiB. The complete payload is checked against its CRC32.");
                             if ui.add_enabled(!self.blocks_selection && !self.source_changed && self.workspace_idle(), egui::Button::new("Load preview")).clicked() {
                                 self.preview_selected(ui.ctx());
                             }
@@ -5709,11 +6628,22 @@ impl ArchiveWorkspace {
             });
     }
 
-    fn macos_inspector(&mut self, ui: &mut egui::Ui, document: Option<&PreparedDocument>) {
-        // The native NSSegmentedControl occupies the first 48 points of the
-        // Preview-style Inspector. Keep egui content out of its hit and paint
-        // rectangle instead of drawing a second imitation underneath it.
-        ui.add_space(48.0);
+    fn tabbed_inspector(&mut self, ui: &mut egui::Ui, document: Option<&PreparedDocument>) {
+        if self.uses_native_inspector_tabs() {
+            // AppKit places its control in this region above the inspector.
+            ui.add_space(48.0);
+        } else {
+            egui::Frame::NONE
+                .inner_margin(egui::Margin::symmetric(8, 6))
+                .show(ui, |ui| {
+                    ui.horizontal(|ui| {
+                        for (tab, label) in [(0, "File"), (1, "Info"), (2, "Hex")] {
+                            ui.selectable_value(&mut self.inspector_tab, tab, label);
+                        }
+                    });
+                });
+            horizontal_hairline(ui);
+        }
         let Some(document) = document else {
             egui::Frame::NONE
                 .inner_margin(egui::Margin::symmetric(18, 16))
@@ -5727,32 +6657,27 @@ impl ArchiveWorkspace {
             return;
         };
 
-        let preview_frame = egui::Frame::NONE.inner_margin(egui::Margin::symmetric(12, 12));
-        if self.inspector_tab == 3 {
-            preview_frame.show(ui, |ui| {
-                self.macos_file_preview(ui, document, PreviewDisplay::Hex);
-            });
-            return;
-        }
-        if self.inspector_tab == 0 && self.selected_preview_entry(document).is_some() {
-            let height = ui.available_height() * 0.43;
-            egui::Panel::bottom("macos_overview_preview")
-                .exact_size(height)
-                .frame(preview_frame)
+        if self.inspector_tab == 2 {
+            egui::Frame::NONE
+                .inner_margin(egui::Margin::symmetric(12, 12))
                 .show(ui, |ui| {
-                    self.macos_file_preview(ui, document, PreviewDisplay::ImageOrText);
+                    ui.label(
+                        egui::RichText::new("Hex").font(typography::semibold(METRICS.section)),
+                    );
+                    self.inspector_file_preview(ui, document, PreviewDisplay::Hex);
                 });
+            return;
         }
 
         egui::ScrollArea::vertical()
-            .id_salt(("macos_inspector", self.inspector_tab))
+            .id_salt(("inspector_tab", self.inspector_tab))
             .auto_shrink([false, false])
             .show(ui, |ui| {
                 egui::Frame::NONE
                     .inner_margin(egui::Margin::symmetric(12, 16))
                     .show(ui, |ui| match self.inspector_tab {
-                        0 => self.macos_inspector_overview(ui, document),
-                        1 => {
+                        0 => self.inspector_overview(ui, document),
+                        _ => {
                             centered_heading(ui, "Archive metadata");
                             ui.add_space(18.0);
                             let rows =
@@ -5797,10 +6722,17 @@ impl ArchiveWorkspace {
                                 ];
                             macos_inspector_card(ui, &rows);
                             ui.add_space(12.0);
-                            ui.small("Payload integrity has not been verified.");
+                            if self.selected_preview_entry(document).is_some() {
+                                ui.add_space(12.0);
+                                horizontal_hairline(ui);
+                                ui.add_space(8.0);
+                                self.checksum_bar(ui, document, false);
+                            }
+                            ui.small(
+                                "Payload integrity has not been verified for the entire archive.",
+                            );
                             show_diagnostics(ui, &document.snapshot.warnings);
                         }
-                        _ => self.checksum_bar(ui, document, false),
                     });
             });
     }
@@ -5814,32 +6746,63 @@ impl ArchiveWorkspace {
             .filter(|entry| !entry.is_directory && self.selected_folder.is_none())
     }
 
-    fn macos_file_preview(
+    fn inspector_file_preview(
         &mut self,
         ui: &mut egui::Ui,
         document: &PreparedDocument,
         display: PreviewDisplay,
     ) {
-        ui.label(
-            egui::RichText::new(if display == PreviewDisplay::Hex {
-                "Hex"
-            } else {
-                "Preview"
-            })
-            .font(typography::semibold(METRICS.section)),
-        );
         let Some(entry) = self.selected_preview_entry(document) else {
             ui.weak("Select a file.");
             return;
         };
-        if preview_exceeds_limit(entry) {
-            preview_size_notice(ui, entry);
-        } else if self
+        if let Some(preview) = self
             .preview
             .as_ref()
-            .is_some_and(|preview| preview.preview.entry_id == entry.id)
+            .filter(|preview| preview.preview.entry_id == entry.id)
         {
-            self.preview_view(ui, display);
+            if display == PreviewDisplay::ImageOrText
+                && !preview.pdf
+                && preview.image.is_none()
+                && preview.text_rows.is_none()
+            {
+                let image_error = preview.image_error.as_deref();
+                ui.vertical_centered(|ui| {
+                    let actions_height = ui.text_style_height(&egui::TextStyle::Body)
+                        + ui.text_style_height(&egui::TextStyle::Button)
+                        + 3.0 * ui.spacing().item_spacing.y;
+                    let size = ui
+                        .available_width()
+                        .min(256.0)
+                        .min((ui.available_height() - actions_height).max(28.0));
+                    let (rect, _) =
+                        ui.allocate_exact_size(egui::vec2(size, size), egui::Sense::hover());
+                    paint_file_type_icon(
+                        &mut self.file_icons,
+                        ui,
+                        rect,
+                        Some(&entry.name.display),
+                        None,
+                        false,
+                    );
+                    let notice = ui.weak("Preview unavailable for this file.");
+                    if let Some(error) = image_error {
+                        notice.on_hover_text(error);
+                    }
+                    if ui.link("View in Hex").clicked() {
+                        self.inspector_tab = 2;
+                    }
+                });
+            } else {
+                self.preview_view(ui, display);
+            }
+        } else if let Err(error) = document
+            .snapshot
+            .check_entry(EntryAccess::Preview, entry.id)
+        {
+            ui.weak(native_path::archive_error(&error));
+        } else if preview_exceeds_limit(entry) {
+            self.large_preview_controls(ui, entry);
         } else if ui
             .add_enabled(
                 self.toolbar_state().can_preview,
@@ -5851,7 +6814,7 @@ impl ArchiveWorkspace {
         }
     }
 
-    fn macos_inspector_overview(&mut self, ui: &mut egui::Ui, document: &PreparedDocument) {
+    fn inspector_overview(&mut self, ui: &mut egui::Ui, document: &PreparedDocument) {
         // The richer filename and staged-entry controls remain available for
         // a selection. The archive overview uses Preview's quiet property-card
         // grammar instead of a centered form made of loose label/value pairs.
@@ -5912,7 +6875,8 @@ impl ArchiveWorkspace {
                 .as_ref()
                 .and_then(|folder| document.folders.binary_search(folder).ok())
                 .map(|folder| document.folder_totals[folder]);
-            centered_heading(ui, &display_basename(entry));
+            let has_preview = self.uses_inspector_tabs() && !entry.is_directory && totals.is_none();
+            self.inspector_file_heading(ui, entry, has_preview);
             if let Some(input) = document.edits.files().replaced.get(&entry.id) {
                 ui.small(format!(
                     "Staged replacement · {}",
@@ -5922,7 +6886,6 @@ impl ArchiveWorkspace {
                     .on_hover_text(native_path::display(&input.source));
                 ui.weak("Properties and preview below describe the saved file until you save.");
             }
-            ui.add_space(22.0);
             let path = entry
                 .name
                 .display
@@ -5957,13 +6920,53 @@ impl ArchiveWorkspace {
             {
                 rows.push(("Test", testing::verdict_text(verdict)));
             }
-            inspector_properties(ui, &rows);
+            let tabbed_overview = self.uses_inspector_tabs();
+            let mut property_height = MACOS_PROPERTY_ROW_HEIGHT;
+            if tabbed_overview && self.selected_preview_entry(document).is_some() {
+                ui.add_space(12.0);
+                let prepared = self
+                    .preview
+                    .as_ref()
+                    .is_some_and(|preview| preview.preview.entry_id == entry.id);
+                let mut preview = |ui: &mut egui::Ui| {
+                    self.inspector_file_preview(ui, document, PreviewDisplay::ImageOrText);
+                };
+                if prepared {
+                    let available = ui.available_height();
+                    // Leave room for the card, its margins and the closed
+                    // metadata header. Expanded details can extend the scroll area.
+                    let gaps = 22.0 + 10.0 + 3.0 * ui.spacing().item_spacing.y;
+                    let card_budget = (available - gaps - ui.spacing().interact_size.y).max(0.0);
+                    let half = available * 0.5;
+                    property_height = ((card_budget - half) / rows.len() as f32)
+                        .clamp(MACOS_COMPACT_PROPERTY_ROW_HEIGHT, MACOS_PROPERTY_ROW_HEIGHT);
+                    let height = half
+                        .min(card_budget - property_height * rows.len() as f32)
+                        .max(88.0);
+                    ui.allocate_ui_with_layout(
+                        egui::vec2(ui.available_width(), height),
+                        egui::Layout::top_down(egui::Align::Min),
+                        |ui| {
+                            ui.set_min_height(height);
+                            preview(ui);
+                        },
+                    );
+                } else {
+                    preview(ui);
+                }
+            }
+            ui.add_space(22.0);
+            if tabbed_overview {
+                macos_inspector_card_with_height(ui, &rows, property_height);
+            } else {
+                inspector_properties(ui, &rows);
+            }
             ui.add_space(10.0);
             let issue = matches!(
                 entry.name.state,
                 NameState::Invalid | NameState::Conflict | NameState::Provisional
             );
-            egui::CollapsingHeader::new("Filename and archive metadata").id_salt(("entry_filename_metadata", &document.snapshot.id, entry.id)).default_open(issue).show(ui, |ui| {
+            let _metadata = egui::CollapsingHeader::new("Filename and archive metadata").id_salt(("entry_filename_metadata", &document.snapshot.id, entry.id)).default_open(issue && !tabbed_overview).show(ui, |ui| {
                 let policy = self.policy.clone();
                 let mut overridden = policy.entries.contains_key(&entry.id);
                 let mut choice = policy.entries.get(&entry.id).copied().unwrap_or(policy.archive);
@@ -6021,6 +7024,17 @@ impl ArchiveWorkspace {
                 ui.collapsing("Original entry comment (hex)", |ui| show_hex(ui, ("raw_comment", entry.id), &entry.raw_comment_hex));
                 show_diagnostics(ui, &entry.warnings);
             });
+            #[cfg(feature = "native-capture")]
+            if _metadata.body_response.is_none()
+                && entry
+                    .name
+                    .candidates
+                    .iter()
+                    .any(|candidate| candidate.id == NameCandidateId::LocalUnicode(0))
+            {
+                self.capture_filename_disclosure =
+                    Some((_metadata.header_response.rect, ui.clip_rect()));
+            }
         } else if let Some((path, copy)) = self.selected_staged_item(document) {
             centered_heading(ui, &display_basename(copy));
             ui.add_space(22.0);
@@ -6168,8 +7182,7 @@ impl ArchiveWorkspace {
             .selected
             .and_then(|id| document.entry(id))
             .filter(|entry| !entry.is_directory);
-        let exceeds_limit =
-            self.uses_macos_inspector_tabs() && entry.is_some_and(preview_exceeds_limit);
+        let exceeds_limit = self.uses_inspector_tabs() && entry.is_some_and(preview_exceeds_limit);
         let controls = |ui: &mut egui::Ui| {
             ui.add_enabled_ui(entry.is_some(), |ui| {
                 ui.menu_button(egui::RichText::new("CRC32").font(typography::regular(METRICS.body)), |ui| {
@@ -6227,11 +7240,61 @@ impl ArchiveWorkspace {
                     .color(quiet_color(ui)),
                 );
             });
-            if exceeds_limit {
-                preview_size_notice(ui, entry);
+            if exceeds_limit
+                && !self
+                    .preview
+                    .as_ref()
+                    .is_some_and(|p| p.preview.entry_id == entry.id)
+            {
+                self.large_preview_controls(ui, entry);
             }
         } else {
             ui.weak("Select a file to inspect its checksum.");
+        }
+    }
+
+    fn large_preview_controls(&mut self, ui: &mut egui::Ui, entry: &ArchiveEntry) {
+        if self.preview_is_loading(entry.id) {
+            ui.horizontal(|ui| {
+                ui.spinner();
+                ui.weak("Loading and verifying preview…");
+            });
+            return;
+        }
+        if let Some(error) = self.document.as_ref().and_then(|document| {
+            document
+                .snapshot
+                .check_entry(EntryAccess::Preview, entry.id)
+                .err()
+        }) {
+            ui.weak(native_path::archive_error(&error));
+            return;
+        }
+        let can_load = jobs::PreviewLoad::OnDemand.permits(entry);
+        ui.label(if can_load {
+            "Load this large file on demand."
+        } else {
+            "This file is too large to preview."
+        });
+        ui.small(format!("File size: {}", detailed_size(entry.size)));
+        if can_load {
+            if let Some(error) = &self.error {
+                ui.colored_label(ui.visuals().error_fg_color, error);
+            }
+            if ui
+                .add_enabled(
+                    self.toolbar_state().can_preview,
+                    egui::Button::new("Load Full Preview"),
+                )
+                .clicked()
+            {
+                self.load_preview(jobs::PreviewLoad::OnDemand, ui.ctx());
+            }
+        } else {
+            ui.small(format!(
+                "Preview limit: {}",
+                detailed_size(jobs::EXTENDED_PREVIEW_BYTES)
+            ));
         }
     }
 
@@ -6239,11 +7302,20 @@ impl ArchiveWorkspace {
         let Some(preview) = &self.preview else {
             return;
         };
-        if display == PreviewDisplay::Switchable {
+        let window = display == PreviewDisplay::Window;
+        let switchable = matches!(display, PreviewDisplay::Switchable | PreviewDisplay::Window);
+        if window && ui.input(|input| input.pointer.any_pressed()) {
+            self.preview_all_text_selected = false;
+            self.preview_hex_copy = None;
+        }
+        if switchable {
             ui.horizontal_wrapped(|ui| {
-                if preview.image.is_some()
+                if (preview.pdf || preview.image.is_some())
                     && ui
-                        .selectable_label(self.preview_show_image, "Image")
+                        .selectable_label(
+                            self.preview_show_image,
+                            if preview.pdf { "PDF" } else { "Image" },
+                        )
                         .clicked()
                 {
                     self.preview_show_image = true;
@@ -6269,12 +7341,84 @@ impl ArchiveWorkspace {
             });
         }
         let show_image = match display {
-            PreviewDisplay::Switchable => self.preview_show_image,
-            PreviewDisplay::ImageOrText => preview.image.is_some(),
+            PreviewDisplay::Switchable | PreviewDisplay::Window => self.preview_show_image,
+            PreviewDisplay::ImageOrText => preview.pdf || preview.image.is_some(),
             PreviewDisplay::Hex => false,
         };
-        let show_hex = display == PreviewDisplay::Hex
-            || (display == PreviewDisplay::Switchable && self.preview_hex);
+        let show_hex = display == PreviewDisplay::Hex || (switchable && self.preview_hex);
+        if window {
+            let forwarded_copy = std::mem::take(&mut self.preview_copy_requested);
+            if show_image {
+                self.preview_all_text_selected = false;
+            } else {
+                if ui.input_mut(|input| input.consume_key(egui::Modifiers::COMMAND, egui::Key::A)) {
+                    self.preview_all_text_selected = true;
+                }
+                let copy =
+                    forwarded_copy || ui.input(|input| input.events.contains(&egui::Event::Copy));
+                if copy {
+                    self.preview_hex_copy = None;
+                }
+                if self.preview_all_text_selected && copy {
+                    // The row labels can hold a partial selection of their
+                    // own. Leave only this full-preview clipboard command.
+                    ui.input_mut(|input| input.events.retain(|event| *event != egui::Event::Copy));
+                    if show_hex {
+                        let bytes = &preview.preview.bytes;
+                        if bytes.len() > jobs::DESKTOP_PREVIEW_BYTES as usize {
+                            self.preview_all_text_selected = false;
+                            self.status =
+                                "Select a smaller range to copy large Hex previews.".into();
+                        } else if bytes.len() <= 256 * 1024 {
+                            if let Ok(text) =
+                                jobs::format_preview_hex(bytes, &CancellationToken::new())
+                            {
+                                ui.ctx().copy_text(text);
+                            }
+                        } else {
+                            self.preview_hex_copy =
+                                PendingHexCopy::start(Arc::clone(bytes), ui.ctx());
+                        }
+                    } else {
+                        ui.ctx()
+                            .copy_text(preview.preview.text().unwrap_or_default().to_owned());
+                    }
+                } else if forwarded_copy {
+                    ui.input_mut(|input| input.events.push(egui::Event::Copy));
+                }
+            }
+            if let Some(pending) = &self.preview_hex_copy {
+                match pending.text.try_recv() {
+                    Ok(text) => {
+                        ui.ctx().copy_text(text);
+                        self.preview_hex_copy = None;
+                    }
+                    Err(mpsc::TryRecvError::Disconnected) => self.preview_hex_copy = None,
+                    Err(mpsc::TryRecvError::Empty) => {}
+                }
+            }
+        }
+        if show_image && preview.pdf {
+            if self.pdf_preview.is_none() {
+                match preview_pdf::PdfPreview::start(Arc::clone(&preview.preview.bytes), ui.ctx()) {
+                    Ok(Some(pdf)) => self.pdf_preview = Some(Ok(pdf)),
+                    Ok(None) => ui
+                        .ctx()
+                        .request_repaint_after(std::time::Duration::from_millis(50)),
+                    Err(error) => self.pdf_preview = Some(Err(error)),
+                }
+            }
+            match &mut self.pdf_preview {
+                Some(Ok(pdf)) => {
+                    pdf.show(ui, ("pdf-preview", preview.preview.entry_id, window));
+                }
+                Some(Err(error)) => {
+                    ui.colored_label(ui.visuals().warn_fg_color, error.as_str());
+                }
+                None => preview_pdf::loading(ui),
+            }
+            return;
+        }
         if show_image
             && self.preview_texture.is_none()
             && let Some(image) = &preview.image
@@ -6294,15 +7438,15 @@ impl ArchiveWorkspace {
             ui.colored_label(ui.visuals().warn_fg_color, error);
         }
         if show_image && let Some(texture) = &self.preview_texture {
-            let available = egui::vec2(
-                ui.available_width().max(1.0),
-                ui.available_height().max(1.0),
-            );
+            let inline = display == PreviewDisplay::ImageOrText;
+            let available = ui.available_size().max(egui::Vec2::splat(1.0));
             let dimensions = texture.size_vec2();
             let scale = (available.x / dimensions.x).min(available.y / dimensions.y);
             let size = dimensions * scale;
             ui.vertical_centered(|ui| {
-                ui.add_space(((available.y - size.y) * 0.5).max(0.0));
+                if !inline {
+                    ui.add_space(((available.y - size.y) * 0.5).max(0.0));
+                }
                 ui.image((texture.id(), size));
             });
             return;
@@ -6312,34 +7456,67 @@ impl ArchiveWorkspace {
                 .small()
                 .color(quiet_color(ui)),
         );
-        if display == PreviewDisplay::ImageOrText && preview.text_rows.is_none() {
-            ui.weak("View the file's bytes in the Hex tab.");
-            return;
+        let text_rows = preview.text_rows.as_ref().filter(|_| !show_hex);
+        let row_count = text_rows.map_or_else(|| preview.hex_row_count(), jobs::PreviewText::len);
+        let page = preview_row_page(
+            ui,
+            row_count,
+            &mut self.preview_pages[usize::from(show_hex)],
+        );
+        if window && show_hex && preview.preview.bytes.len() > jobs::DESKTOP_PREVIEW_BYTES as usize
+        {
+            ui.small("Select a range to copy Hex from large files.");
         }
-        if !show_hex && preview.text_limited {
-            ui.small("Text view capped; the hex view contains the full checked payload.");
-        }
-        let rows = if show_hex {
-            &preview.hex_rows
+        let minimum_height = if display == PreviewDisplay::ImageOrText {
+            ui.text_style_height(&egui::TextStyle::Monospace)
         } else {
-            preview.text_rows.as_ref().unwrap_or(&preview.hex_rows)
+            80.0
+        };
+        let height = ui.available_height().max(minimum_height);
+        let scroll = ui.spacing().scroll;
+        ui.spacing_mut().scroll = egui::style::ScrollStyle {
+            kinetic: scroll.kinetic,
+            ..egui::style::ScrollStyle::solid()
         };
         egui::ScrollArea::both()
-            .id_salt(("preview", preview.preview.entry_id, show_hex))
-            .max_height(ui.available_height().max(80.0))
+            .id_salt(("preview", preview.preview.entry_id, show_hex, page.start))
+            .auto_shrink([false, true])
+            .max_height(height)
             .show_rows(
                 ui,
                 ui.text_style_height(&egui::TextStyle::Monospace),
-                rows.len(),
+                page.len(),
                 |ui, range| {
+                    let range = page.start + range.start..page.start + range.end;
+                    let mut visible_text_rows =
+                        text_rows.map(|rows| rows.range(&preview.preview.bytes, range.clone()));
                     for index in range {
-                        ui.add(
-                            egui::Label::new(egui::RichText::new(&rows[index]).monospace())
-                                .wrap_mode(egui::TextWrapMode::Extend),
+                        let row = visible_text_rows.as_mut().map_or_else(
+                            || Cow::Owned(preview.hex_row(index)),
+                            |rows| Cow::Borrowed(rows.next().unwrap_or_default()),
                         );
+                        let row = row.as_ref();
+                        let spans = preview
+                            .syntax_rows
+                            .get(index)
+                            .filter(|spans| !show_hex && !spans.is_empty());
+                        let label = if window && self.preview_all_text_selected {
+                            let mut job = preview_syntax::layout(ui, row, &[]);
+                            for section in &mut job.sections {
+                                section.format.background = ui.visuals().selection.bg_fill;
+                                section.format.color = ui.visuals().selection.stroke.color;
+                            }
+                            egui::Label::new(job)
+                        } else if let Some(spans) = spans {
+                            egui::Label::new(preview_syntax::layout(ui, row, spans))
+                        } else {
+                            egui::Label::new(egui::RichText::new(row).monospace())
+                        };
+                        ui.add(label.wrap_mode(egui::TextWrapMode::Extend));
                     }
                 },
             );
+        ui.spacing_mut().scroll = scroll;
     }
 
     fn open_path_window(&mut self, context: &egui::Context) {
@@ -6770,8 +7947,8 @@ fn build_favorites_rows(
     expanded: &BTreeSet<PathBuf>,
     query: &str,
 ) -> Vec<FavoritesRow> {
-    // At most 32 expanded, bounded 512-entry listings plus their status rows.
-    const MAX_ROWS: usize = 32 * 514 + 8;
+    // The global row ceiling includes the progressively loaded folder pages.
+    const MAX_ROWS: usize = 32 * (filesystem::MAX_VISIBLE_ENTRIES + 2) + 8;
     fn append_directory(
         rows: &mut Vec<FavoritesRow>,
         browser: &FilesystemBrowser,
@@ -6806,7 +7983,7 @@ fn build_favorites_rows(
             kind: FavoritesRowKind::Notice,
             status: None,
         };
-        if browser.pending(path) {
+        if listing.is_none() && browser.pending(path) {
             rows.push(notice("Loading…".into()));
             return;
         }
@@ -6843,11 +8020,21 @@ fn build_favorites_rows(
         }
         if let Some(error) = &listing.error {
             rows.push(notice(error.clone()));
-        } else if !visible && !listing.truncated {
-            rows.push(notice("No ZIP archives".into()));
+        } else if !visible {
+            rows.push(notice(
+                if listing.truncated {
+                    "Could not finish scanning. Click to retry."
+                } else {
+                    "No ZIP archives"
+                }
+                .into(),
+            ));
         }
-        if listing.truncated {
-            rows.push(notice("More items are not shown".into()));
+        if browser.can_load_more(path) && rows.len() < MAX_ROWS {
+            rows.push(FavoritesRow {
+                kind: FavoritesRowKind::LoadMore,
+                ..notice(String::new())
+            });
         }
     }
 
@@ -6875,7 +8062,10 @@ fn build_favorites_rows(
         }
         rows.retain(|row| {
             row.depth == 0
-                || matches!(row.kind, FavoritesRowKind::Notice)
+                || matches!(
+                    row.kind,
+                    FavoritesRowKind::Notice | FavoritesRowKind::LoadMore
+                )
                 || matching_paths.contains(&row.path)
         });
     }
@@ -6888,11 +8078,7 @@ use typography::METRICS;
 /// for reduced motion. AppKit's standard contextual animation is 0.25 s;
 /// egui's shorter default made a full-width pane read as an instant jump.
 pub fn pane_animation_time() -> f32 {
-    if cfg!(target_os = "macos") {
-        0.25
-    } else {
-        egui::Style::default().animation_time
-    }
+    0.25
 }
 
 /// The disclosure triangle's column in outline and sidebar rows.
@@ -6908,7 +8094,9 @@ fn configure_style(context: &egui::Context) {
     // as native applications there do.
     context.options_mut(|options| options.fallback_theme = egui::Theme::Light);
     context.all_styles_mut(|style| {
-        style.animation_time = pane_animation_time();
+        if style.animation_time != 0.0 {
+            style.animation_time = pane_animation_time();
+        }
         // Platform text calibration below chooses fractional glyph origins on
         // macOS and whole-pixel origins where the native comparison requires
         // them on Windows and Linux.
@@ -7067,8 +8255,7 @@ fn horizontal_hairline(ui: &mut egui::Ui) {
         egui::vec2(ui.available_width(), height),
         egui::Sense::hover(),
     );
-    ui.painter()
-        .rect_filled(rect, 0, ui.visuals().widgets.noninteractive.bg_stroke.color);
+    side_pane::paint_horizontal_hairline(ui, rect.top(), rect.x_range(), false);
 }
 
 fn content_color(ui: &egui::Ui) -> egui::Color32 {
@@ -7110,6 +8297,7 @@ enum LineIcon {
     Check,
     Extract,
     Preview,
+    OpenPreview,
     Add,
     NewFolder,
     Collect,
@@ -7129,7 +8317,7 @@ enum LineIcon {
 }
 
 fn toolbar_group(ui: &mut egui::Ui, framed: bool, contents: impl FnOnce(&mut egui::Ui)) {
-    if !framed {
+    if !framed || !cfg!(target_os = "macos") {
         ui.horizontal(contents);
         return;
     }
@@ -7186,7 +8374,7 @@ fn toolbar_icon(
         icon,
         color,
     );
-    response.on_hover_text(label).on_disabled_hover_text(label)
+    response
 }
 
 fn toolbar_menu(
@@ -7237,6 +8425,58 @@ fn toolbar_menu(
 }
 
 fn icon_button(
+    ui: &mut egui::Ui,
+    icon: LineIcon,
+    label: &str,
+    enabled: bool,
+    selected: bool,
+) -> egui::Response {
+    draw_icon_button(ui, icon, label, enabled, selected)
+        .on_hover_text(label)
+        .on_disabled_hover_text(label)
+}
+
+fn files_footer_button(
+    ui: &mut egui::Ui,
+    icon: LineIcon,
+    label: &str,
+    enabled: bool,
+    search: Option<egui::Rect>,
+) -> egui::Response {
+    let Some(search) = search else {
+        return icon_button(ui, icon, label, enabled, false);
+    };
+    let response = draw_icon_button(ui, icon, label, enabled, false);
+    if egui::Tooltip::should_show_tooltip(&response, false) {
+        // AppKit search controls are above the egui renderer, including popups.
+        let frame = egui::Frame::popup(ui.style());
+        let margin = frame.total_margin();
+        let bounds = ui.ctx().content_rect();
+        let color = ui.visuals().text_color();
+        let text = ui.painter().layout_no_wrap(
+            label.to_owned(),
+            egui::TextStyle::Body.resolve(ui.style()),
+            color,
+        );
+        let x =
+            (response.rect.left() + margin.left).min(bounds.right() - text.size().x - margin.right);
+        let y = search.top() - margin.bottom - text.size().y - 6.0;
+        let rect = egui::Rect::from_min_size(egui::pos2(x, y), text.size());
+        let painter = ui.ctx().layer_painter(egui::LayerId::new(
+            egui::Order::Tooltip,
+            response.id.with("files_tooltip"),
+        ));
+        let painter = painter.with_clip_rect(egui::Rect::from_min_max(
+            bounds.min,
+            egui::pos2(bounds.right(), search.top()),
+        ));
+        painter.add(frame.paint(rect));
+        painter.galley(rect.min, text, color);
+    }
+    response
+}
+
+fn draw_icon_button(
     ui: &mut egui::Ui,
     icon: LineIcon,
     label: &str,
@@ -7376,6 +8616,17 @@ fn paint_icon(painter: &egui::Painter, rect: egui::Rect, icon: LineIcon, color: 
             ]);
             painter.circle_stroke(point(11.0, 10.0), rect.width() * 0.22, stroke);
             line(&[(14.0, 13.0), (19.0, 18.0)]);
+        }
+        LineIcon::OpenPreview => {
+            line(&[
+                (8.0, 4.0),
+                (4.0, 4.0),
+                (4.0, 16.0),
+                (16.0, 16.0),
+                (16.0, 12.0),
+            ]);
+            line(&[(9.0, 11.0), (16.0, 4.0)]);
+            line(&[(11.0, 4.0), (16.0, 4.0), (16.0, 9.0)]);
         }
         LineIcon::NewFolder => {
             line(&[
@@ -7520,12 +8771,17 @@ fn paint_file_type_icon(
     ui: &egui::Ui,
     rect: egui::Rect,
     name: Option<&str>,
+    path: Option<&Path>,
+    has_subfolders: bool,
 ) -> bool {
     if icons
         .as_mut()
-        .is_some_and(|icons| icons.paint(ui, rect, name))
+        .is_some_and(|icons| icons.paint(ui, rect, name, path, has_subfolders))
     {
         return true;
+    }
+    if cfg!(target_os = "macos") {
+        return false;
     }
     if let Some(name) = name {
         paint_archive_icon(ui.painter(), rect, is_image_name(name));
@@ -7632,36 +8888,95 @@ fn paint_disclosure(
 
 const CELL_HORIZONTAL_INSET: f32 = 6.0;
 
-/// Reserve room for the full UTC timestamp at the table's actual font size.
-/// The other fixed columns scale with that font, and Name takes the rest.
-fn table_columns(ui: &egui::Ui, width: f32) -> [(&'static str, f32); 5] {
-    let utc_width = ui
-        .painter()
-        .layout_no_wrap(
-            "8888-88-88 88:88:88 UTC".into(),
-            typography::regular(METRICS.body),
-            ui.visuals().text_color(),
-        )
-        .size()
-        .x;
-    let modified = utc_width.ceil() + 2.0 * CELL_HORIZONTAL_INSET;
-    let scale = METRICS.body / 13.0;
-    let [size, kind, ratio] = [74.0, 100.0, 56.0].map(|points| (points * scale).round());
-    [
-        ("Name", width - (modified + size + kind + ratio)),
-        ("Modified", modified),
-        ("Size", size),
-        ("Kind", kind),
-        ("Ratio", ratio),
-    ]
+/// Keep measured widths stable while the viewport scrolls. A bounded
+/// sample of filtered rows informs the automatic preset.
+fn table_columns(
+    ui: &egui::Ui,
+    document: &PreparedDocument,
+    rows: &[ViewRow],
+    mask: u16,
+    auto_size: bool,
+    view_revision: (u64, u64, bool),
+    list_icon_size: Option<f32>,
+) -> Vec<(Column, f32)> {
+    type LayoutKey = (u16, bool, (u64, u64, bool), Option<f32>);
+    type ColumnWidths = Vec<(Column, f32)>;
+    let key = ui.scope_id().with("archive-column-widths");
+    let signature = (mask, auto_size, view_revision, list_icon_size);
+    let measure = |text: String| {
+        ui.painter()
+            .layout_no_wrap(
+                text,
+                typography::regular(METRICS.body),
+                egui::Color32::WHITE,
+            )
+            .size()
+            .x
+            .ceil()
+            + 2.0 * CELL_HORIZONTAL_INSET
+    };
+    let mut columns = ui
+        .data_mut(|data| data.get_temp::<(LayoutKey, ColumnWidths)>(key))
+        .and_then(|(previous, widths)| (previous == signature).then_some(widths))
+        .unwrap_or_else(|| {
+            let scale = METRICS.body / 13.0;
+            let widths: ColumnWidths = Column::ALL
+                .into_iter()
+                .filter(|column| mask & column.bit() != 0)
+                .map(|column| {
+                    let mut width = (column.width() * scale).round();
+                    if column == Column::Modified {
+                        width = width.max(measure("8888-88-88 88:88:88 UTC".into()));
+                    }
+                    if auto_size && column != Column::Name {
+                        width = width.max(measure(column.title().into()) + 15.0);
+                        for &row in rows.iter().take(64) {
+                            width =
+                                width.max(measure(columns::cell(document, row, column)).min(320.0));
+                        }
+                    }
+                    if auto_size
+                        && column == Column::Name
+                        && let Some(icon_size) = list_icon_size
+                    {
+                        let gutter = DISCLOSURE_WIDTH + icon_size + LABEL_GAP;
+                        for &row in rows.iter().take(64) {
+                            let path = row_display_name(document, row, ViewMode::List);
+                            width = width.max((measure(path) + gutter).min(480.0));
+                        }
+                    }
+                    (column, width)
+                })
+                .collect();
+            ui.data_mut(|data| data.insert_temp(key, (signature, widths.clone())));
+            widths
+        });
+    if list_icon_size.is_some() {
+        // Keep the entire name cell within the initial viewport, even if
+        // the additional metadata columns need horizontal scrolling.
+        columns[0].1 = columns[0]
+            .1
+            .min(ui.available_width().max(Column::Name.width()));
+    }
+    let metadata_width: f32 = columns[1..].iter().map(|(_, width)| width).sum();
+    if auto_size && list_icon_size.is_none() && !cfg!(target_os = "macos") {
+        // Give the ordinary outline's name column the remaining room. The
+        // table still scrolls when the user has enabled extra metadata.
+        columns[0].1 =
+            (ui.available_width().min(ui.clip_rect().width()) - metadata_width).max(90.0);
+    } else {
+        columns[0].1 = columns[0]
+            .1
+            .max(ui.available_width().max(600.0) - metadata_width);
+    }
+    columns
 }
 
-fn table_stripes(ui: &egui::Ui, viewport: egui::Rect, origin_y: f32) -> egui::Shape {
+fn table_stripes(ui: &egui::Ui, viewport: egui::Rect, origin_y: f32, row: f32) -> egui::Shape {
     let viewport = viewport.intersect(ui.clip_rect());
     if !viewport.is_positive() {
         return egui::Shape::Noop;
     }
-    let row = METRICS.list_row;
     let first = ((viewport.top() - origin_y) / row).floor().max(0.0) as usize;
     let count = (viewport.height() / row).ceil().max(0.0) as usize + 1;
     egui::Shape::Vec(
@@ -7684,6 +8999,49 @@ fn table_stripes(ui: &egui::Ui, viewport: egui::Rect, origin_y: f32) -> egui::Sh
             })
             .collect(),
     )
+}
+
+/// Keep the filename and useful parent context when a path exceeds its cell.
+fn fit_list_path<'a>(ui: &egui::Ui, width: f32, path: &'a str) -> Cow<'a, str> {
+    let Some((parent, name)) = path.trim_end_matches('/').rsplit_once('/') else {
+        return Cow::Borrowed(path);
+    };
+    let fits = |text: &str| {
+        ui.fonts_mut(|fonts| {
+            fonts.layout_no_wrap(
+                text.to_owned(),
+                typography::regular(METRICS.body),
+                egui::Color32::WHITE,
+            )
+        })
+        .size()
+        .x <= width
+    };
+    if fits(path) {
+        return Cow::Borrowed(path);
+    }
+    let slash = if path.ends_with('/') { "/" } else { "" };
+    if let Some((first, rest)) = parent.split_once('/')
+        && let Some((_, last)) = rest.rsplit_once('/')
+    {
+        let compact = format!("{first}/…/{last}/{name}{slash}");
+        if fits(&compact) {
+            return Cow::Owned(compact);
+        }
+    }
+    let last = parent.rsplit('/').next().unwrap_or(parent);
+    if last != parent {
+        let compact = format!("…/{last}/{name}{slash}");
+        if fits(&compact) {
+            return Cow::Owned(compact);
+        }
+    }
+    let compact = format!("…/{name}{slash}");
+    if fits(&compact) {
+        Cow::Owned(compact)
+    } else {
+        Cow::Borrowed(&path[parent.len() + 1..])
+    }
 }
 
 /// Paint one cell's text and return where the text is drawn.
@@ -7712,6 +9070,48 @@ fn paint_cell(
             typography::regular(METRICS.body),
             color,
         )
+}
+
+fn favorites_display_label(row: &FavoritesRow) -> String {
+    if matches!(row.kind, FavoritesRowKind::Notice) {
+        bounded_display(&row.label)
+    } else {
+        native_path::bounded_label(&row.label)
+    }
+}
+
+fn favorites_indent(depth: usize, compact: bool) -> f32 {
+    let indent = depth as f32 * METRICS.indent;
+    if compact { indent.min(4.0) } else { indent }
+}
+
+fn favorites_row_width(ui: &egui::Ui, row: &FavoritesRow, compact: bool) -> f32 {
+    if matches!(row.kind, FavoritesRowKind::LoadMore) {
+        return 0.0;
+    }
+    let text_color = ui.visuals().text_color();
+    let measure = |text, size| {
+        ui.fonts_mut(|fonts| {
+            fonts
+                .layout_no_wrap(text, typography::regular(size), text_color)
+                .size()
+                .x
+        })
+    };
+    let label = measure(favorites_display_label(row), METRICS.body);
+    let decorations = if compact {
+        DISCLOSURE_WIDTH + 4.0
+    } else {
+        let trailing = match &row.status {
+            Some(status) => measure(bounded_display(status), METRICS.small) + 5.0,
+            None if matches!(row.kind, FavoritesRowKind::Directory { count: Some(_), .. }) => {
+                METRICS.small * 2.6 + 3.0
+            }
+            None => 0.0,
+        };
+        DISCLOSURE_WIDTH + METRICS.sidebar_icon + CELL_HORIZONTAL_INSET * 2.0 + 6.0 + trailing
+    };
+    favorites_indent(row.depth, compact) + label + decorations
 }
 
 /// Fade the glyphs themselves so selection and the native material remain
@@ -7748,10 +9148,23 @@ fn property(ui: &mut egui::Ui, name: &str, value: &str) {
     ui.end_row();
 }
 
-fn paint_header_cell(ui: &egui::Ui, rect: egui::Rect, text: &str) {
-    let rect = rect.shrink2(egui::vec2(CELL_HORIZONTAL_INSET, 0.0));
-    let right = matches!(text, "Size" | "Ratio");
-    let font = if text == "Name" {
+fn paint_header_cell(ui: &egui::Ui, rect: egui::Rect, column: Column, sort: Option<columns::Sort>) {
+    let mut rect = rect.shrink2(egui::vec2(CELL_HORIZONTAL_INSET, 0.0));
+    let right = column.right_aligned();
+    if let Some(sort) = sort {
+        let center = rect.right_center() - egui::vec2(4.0, 0.0);
+        let y = if sort.descending { -2.0 } else { 2.0 };
+        ui.painter().line(
+            vec![
+                center + egui::vec2(-3.0, y),
+                center - egui::vec2(0.0, y),
+                center + egui::vec2(3.0, y),
+            ],
+            egui::Stroke::new(1.0, ui.visuals().strong_text_color()),
+        );
+        rect.max.x -= 13.0;
+    }
+    let font = if column == Column::Name || sort.is_some() {
         typography::semibold(METRICS.header)
     } else {
         typography::regular(METRICS.header)
@@ -7769,7 +9182,7 @@ fn paint_header_cell(ui: &egui::Ui, rect: egui::Rect, text: &str) {
             } else {
                 egui::Align2::LEFT_CENTER
             },
-            text,
+            column.title(),
             font,
             ui.visuals().strong_text_color(),
         );
@@ -7794,14 +9207,24 @@ fn inspector_properties(ui: &mut egui::Ui, rows: &[(&str, String)]) {
     }
 }
 
+const MACOS_PROPERTY_ROW_HEIGHT: f32 = 36.0;
+const MACOS_COMPACT_PROPERTY_ROW_HEIGHT: f32 = 28.0;
+
 fn macos_inspector_card<S: AsRef<str>>(ui: &mut egui::Ui, rows: &[(S, String)]) {
+    macos_inspector_card_with_height(ui, rows, MACOS_PROPERTY_ROW_HEIGHT);
+}
+
+fn macos_inspector_card_with_height<S: AsRef<str>>(
+    ui: &mut egui::Ui,
+    rows: &[(S, String)],
+    row_height: f32,
+) {
     if rows.is_empty() {
         return;
     }
-    const ROW_HEIGHT: f32 = 36.0;
     const HORIZONTAL_INSET: f32 = 16.0;
     let width = ui.available_width();
-    let height = ROW_HEIGHT * rows.len() as f32;
+    let height = row_height * rows.len() as f32;
     let (rect, _) = ui.allocate_exact_size(egui::vec2(width, height), egui::Sense::hover());
     let fill = if ui.visuals().dark_mode {
         egui::Color32::from_rgba_unmultiplied(92, 92, 96, 142)
@@ -7817,8 +9240,8 @@ fn macos_inspector_card<S: AsRef<str>>(ui: &mut egui::Ui, rows: &[(S, String)]) 
     };
     for (index, (name, value)) in rows.iter().enumerate() {
         let row = egui::Rect::from_min_size(
-            egui::pos2(rect.left(), rect.top() + ROW_HEIGHT * index as f32),
-            egui::vec2(rect.width(), ROW_HEIGHT),
+            egui::pos2(rect.left(), rect.top() + row_height * index as f32),
+            egui::vec2(rect.width(), row_height),
         );
         // Use real labels instead of painter-only glyphs. Besides preserving
         // text selection and accessibility, this lets VoiceOver expose the
@@ -8026,7 +9449,7 @@ fn row_display_name(document: &PreparedDocument, row: ViewRow, mode: ViewMode) -
             .display
             .as_str(),
     };
-    let name = if mode == ViewMode::Outline {
+    let name = if mode != ViewMode::List {
         path.trim_end_matches('/')
             .rsplit('/')
             .next()
@@ -8279,21 +9702,14 @@ fn entry_kind(entry: &ArchiveEntry) -> String {
     }
 }
 
-fn compression_ratio(entry: &ArchiveEntry) -> String {
-    if entry.is_directory {
-        "—".into()
-    } else {
-        size_ratio(entry.size, entry.compressed_size)
-    }
+fn packed_percentage(size: u64, compressed_size: u64) -> Option<u128> {
+    // The Ratio column is packed/original, truncated to an integer.
+    (u128::from(compressed_size) * 100).checked_div(u128::from(size))
 }
 
 fn size_ratio(size: u64, compressed_size: u64) -> String {
-    if size == 0 {
-        "—".into()
-    } else {
-        // BetterZip's Ratio column is packed/original, truncated to an integer.
-        format!("{}%", u128::from(compressed_size) * 100 / u128::from(size))
-    }
+    packed_percentage(size, compressed_size)
+        .map_or_else(|| "—".into(), |percent| format!("{percent}%"))
 }
 
 fn format_bytes(bytes: u64) -> String {
@@ -8443,20 +9859,103 @@ fn bounded_display(value: &str) -> String {
     display
 }
 
+struct PendingHexCopy {
+    text: mpsc::Receiver<String>,
+    cancel: CancellationToken,
+}
+
+impl PendingHexCopy {
+    fn start(bytes: Arc<Vec<u8>>, context: &egui::Context) -> Option<Self> {
+        let (send, text) = mpsc::channel();
+        let cancel = CancellationToken::new();
+        let worker_cancel = cancel.clone();
+        let context = context.clone();
+        std::thread::Builder::new()
+            .name("arcforge-preview-copy".into())
+            .spawn(move || {
+                if let Ok(formatted) = jobs::format_preview_hex(&bytes, &worker_cancel)
+                    && send.send(formatted).is_ok()
+                {
+                    context.request_repaint_of(egui::ViewportId::ROOT);
+                    context.request_repaint_of(preview_window_id());
+                }
+            })
+            .ok()?;
+        Some(Self { text, cancel })
+    }
+}
+
+impl Drop for PendingHexCopy {
+    fn drop(&mut self) {
+        self.cancel.cancel();
+    }
+}
+
+fn preview_window_id() -> egui::ViewportId {
+    egui::ViewportId::from_hash_of("entry-preview")
+}
+
+fn take_preview_space(ui: &egui::Ui) -> bool {
+    ui.input_mut(|input| {
+        let mut pressed = false;
+        input.events.retain(|event| {
+            if let egui::Event::Key {
+                key: egui::Key::Space,
+                modifiers,
+                pressed: true,
+                repeat,
+                ..
+            } = event
+                && modifiers.is_none()
+            {
+                pressed |= !repeat;
+                return false;
+            }
+            true
+        });
+        pressed
+    })
+}
+
 fn preview_exceeds_limit(entry: &ArchiveEntry) -> bool {
-    entry.size > ArchiveLimits::default().max_preview_bytes
+    !jobs::PreviewLoad::Automatic.permits(entry)
 }
 
-fn preview_size_notice(ui: &mut egui::Ui, entry: &ArchiveEntry) {
-    ui.label("This file is too large to preview.");
-    ui.small(format!(
-        "{} · Preview limit: {}",
-        detailed_size(entry.size),
-        format_bytes(ArchiveLimits::default().max_preview_bytes)
-    ));
+fn preview_row_page(ui: &mut egui::Ui, rows: usize, page: &mut usize) -> std::ops::Range<usize> {
+    // Limit each scroll surface to keep f32 scroll positions precise enough
+    // for line-by-line movement even at the end of a large payload.
+    const ROWS_PER_PAGE: usize = 262_144;
+    if rows <= ROWS_PER_PAGE {
+        return 0..rows;
+    }
+    let count = rows.div_ceil(ROWS_PER_PAGE);
+    let mut number = (*page).saturating_add(1).min(count);
+    ui.horizontal_wrapped(|ui| {
+        if ui
+            .add_enabled(number > 1, egui::Button::new("Previous"))
+            .clicked()
+        {
+            number -= 1;
+        }
+        ui.add(
+            egui::DragValue::new(&mut number)
+                .range(1..=count)
+                .prefix("Page ")
+                .suffix(format!(" of {count}")),
+        );
+        if ui
+            .add_enabled(number < count, egui::Button::new("Next"))
+            .clicked()
+        {
+            number += 1;
+        }
+    });
+    *page = number - 1;
+    let start = *page * ROWS_PER_PAGE;
+    start..(start + ROWS_PER_PAGE).min(rows)
 }
 
-fn preview_summary(preview: &arcforge_core::archive::EntryPreview) -> String {
+fn preview_summary(preview: &arcforge_core::archive::EntryPreviewPayload) -> String {
     let verification = if preview.crc32_verified {
         " · CRC32 verified"
     } else {

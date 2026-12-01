@@ -1,11 +1,16 @@
-//! The list's context menus (#162): one for the rows and one for the empty
-//! area. Each is described without a toolkit, so a shell can show it with
+//! Context menus for archive content and the Files tree. Each menu is
+//! described without a toolkit, so a shell can show it with
 //! the platform's own menu (#166); where there is none, as on Linux, egui
 //! draws the same description.
 
+use std::path::PathBuf;
+
 use arcforge_core::archive::{EntryAccess, EntryId, EntryKind, UpdateMode};
 
-use super::{ArchiveWorkspace, RowKey, WorkspaceCommand, jobs::PreparedDocument};
+use super::{
+    ArchiveWorkspace, FavoritesRow, FavoritesRowKind, RowKey, WorkspaceCommand,
+    jobs::PreparedDocument,
+};
 
 /// What a context menu item does.
 #[derive(Clone, Debug, Eq, PartialEq)]
@@ -23,6 +28,22 @@ pub enum MenuCommand {
     /// Show the inspector for the selection, or for the archive when
     /// nothing is selected.
     ShowInfo,
+    ToggleColumn(super::Column),
+    ToggleAutoSizeColumns,
+    Files(FilesAction),
+}
+
+/// Actions addressed to a row in the Files tree independently of the archive selection.
+#[derive(Clone, Debug, Eq, PartialEq)]
+pub enum FilesAction {
+    Reveal(PathBuf),
+    OpenArchive(PathBuf),
+    ToggleFolder { path: PathBuf, expand: bool },
+    RefreshFolder(PathBuf),
+    AddLocation(PathBuf),
+    RemoveLocation(PathBuf),
+    RenameLocation(PathBuf),
+    ToggleArchiveCounts,
 }
 
 /// One line of a context menu.
@@ -60,7 +81,7 @@ pub enum MenuEntry {
 
 impl MenuEntry {
     /// This line and every line inside it.
-    fn lines(&self) -> usize {
+    pub(super) fn lines(&self) -> usize {
         match self {
             Self::Submenu { entries, .. } => 1 + entries.iter().map(Self::lines).sum::<usize>(),
             Self::Item { .. } | Self::Separator => 1,
@@ -166,7 +187,7 @@ fn command_shift() -> egui::Modifiers {
     egui::Modifiers::COMMAND | egui::Modifiers::SHIFT
 }
 
-fn item(
+pub(super) fn item(
     title: &str,
     enabled: bool,
     shortcut: Option<egui::KeyboardShortcut>,
@@ -180,6 +201,27 @@ fn item(
         shortcut,
         command,
     }
+}
+
+/// The opening press (release on Windows) and any Control-click release
+/// that would otherwise be mistaken for an ordinary selection click.
+pub(super) fn row_context_click(response: &egui::Response) -> (bool, bool) {
+    let over = response.container_contains_pointer();
+    let (press, control_release) = response.ctx.input(|input| {
+        let pointer = &input.pointer;
+        let control = cfg!(target_os = "macos") && input.modifiers.ctrl;
+        (
+            pointer.button_pressed(egui::PointerButton::Secondary)
+                || control && pointer.button_pressed(egui::PointerButton::Primary),
+            control && pointer.primary_clicked(),
+        )
+    });
+    let click = if OPENS_ON_PRESS {
+        over && press
+    } else {
+        response.container_secondary_clicked()
+    };
+    (click, over && control_release)
 }
 
 impl ArchiveWorkspace {
@@ -393,6 +435,168 @@ impl ArchiveWorkspace {
                 self.open_file_in(entry, super::open_file::OpenTarget::Chooser, context)
             }
             MenuCommand::ShowInfo => self.show_inspector = true,
+            MenuCommand::Files(action) => self.run_files_action(action, context),
+            MenuCommand::ToggleColumn(column) if column != super::Column::Name => {
+                self.column_mask ^= column.bit();
+                self.save_archive_columns(context);
+            }
+            MenuCommand::ToggleColumn(_) => {}
+            MenuCommand::ToggleAutoSizeColumns => {
+                self.column_resize = None;
+                self.auto_size_columns = !self.auto_size_columns;
+                self.save_archive_columns(context);
+            }
+        }
+    }
+
+    pub(super) fn open_files_context_menu(
+        &mut self,
+        row: FavoritesRow,
+        anchor: egui::Pos2,
+        context: &egui::Context,
+    ) {
+        use self::FilesAction as Action;
+
+        let action =
+            |title, enabled, command| item(title, enabled, None, MenuCommand::Files(command));
+        let path = row.path;
+        let reveal_title = if cfg!(target_os = "macos") {
+            "Reveal in Finder"
+        } else if cfg!(windows) {
+            "Show in File Explorer"
+        } else {
+            "Show in File Manager"
+        };
+        let mut entries = vec![action(
+            reveal_title,
+            self.help.desktop.is_some(),
+            Action::Reveal(path.clone()),
+        )];
+        match row.kind {
+            FavoritesRowKind::Directory { expanded, .. } => {
+                let browsing = self.filesystem.is_some();
+                entries.extend([
+                    action(
+                        if expanded {
+                            "Collapse Folder"
+                        } else {
+                            "Expand Folder"
+                        },
+                        browsing,
+                        Action::ToggleFolder {
+                            path: path.clone(),
+                            expand: !expanded,
+                        },
+                    ),
+                    action(
+                        "Refresh Folder",
+                        browsing,
+                        Action::RefreshFolder(path.clone()),
+                    ),
+                ]);
+                let saved = self.favorite_places.iter().any(|place| place.path == path);
+                let root = self
+                    .filesystem
+                    .as_ref()
+                    .is_some_and(|browser| browser.roots().iter().any(|place| place.path == path));
+                if saved {
+                    entries.push(MenuEntry::Separator);
+                    if row.depth == 0 {
+                        entries.push(action(
+                            "Rename Pinned Folder…",
+                            true,
+                            Action::RenameLocation(path.clone()),
+                        ));
+                    }
+                    entries.push(action("Unpin Folder", true, Action::RemoveLocation(path)));
+                } else if !root && !path.starts_with(std::env::temp_dir()) {
+                    entries.extend([
+                        MenuEntry::Separator,
+                        action(
+                            "Pin Folder to Sidebar",
+                            self.favorite_places.len()
+                                < arcforge_core::settings::MAX_FAVORITE_PLACES,
+                            Action::AddLocation(path),
+                        ),
+                    ]);
+                }
+                entries.push(MenuEntry::Separator);
+                let mut counts = action("Show Archive Count", true, Action::ToggleArchiveCounts);
+                if let MenuEntry::Item { checked, .. } = &mut counts {
+                    *checked = self.show_file_archive_counts;
+                }
+                entries.push(counts);
+            }
+            FavoritesRowKind::Archive => {
+                let active = self
+                    .document
+                    .as_ref()
+                    .is_some_and(|doc| doc.snapshot.path() == path);
+                entries.push(action(
+                    if active {
+                        "Show Archive Info"
+                    } else {
+                        "Open Archive"
+                    },
+                    self.workspace_idle(),
+                    Action::OpenArchive(path),
+                ));
+                if active {
+                    entries.extend([
+                        MenuEntry::Separator,
+                        item(
+                            "Rename Archive…",
+                            self.can_move_archive(),
+                            None,
+                            MenuCommand::Workspace(WorkspaceCommand::MoveArchive(
+                                super::MoveTarget::Rename,
+                            )),
+                        ),
+                        item(
+                            super::MOVE_TO_TRASH,
+                            self.can_trash_archive(),
+                            None,
+                            MenuCommand::Workspace(WorkspaceCommand::MoveArchive(
+                                super::MoveTarget::Trash,
+                            )),
+                        ),
+                    ]);
+                }
+            }
+            FavoritesRowKind::Notice | FavoritesRowKind::LoadMore => return,
+        };
+        self.open_context_menu(entries, anchor);
+        let pressed_at = context.input(|input| input.time);
+        if let Some(pending) = self.opened_menu() {
+            pending.press = OPENS_ON_PRESS.then_some(pressed_at);
+        }
+    }
+
+    fn run_files_action(&mut self, action: FilesAction, context: &egui::Context) {
+        if !self.workspace_idle() || self.native_picker_pending() {
+            return;
+        }
+        match action {
+            FilesAction::Reveal(path) => self.reveal_path(path, "The item in Files", context),
+            FilesAction::OpenArchive(path) => self.open_files_archive(path, context),
+            FilesAction::ToggleFolder { path, expand } => {
+                if self.expanded_places.contains(&path) != expand {
+                    self.toggle_place(path);
+                }
+            }
+            FilesAction::RefreshFolder(path) => self.refresh_place(path),
+            FilesAction::AddLocation(path) => self.add_favorite(path, context),
+            FilesAction::RemoveLocation(path) => {
+                self.selected_place = Some(path);
+                self.remove_selected_favorite(context);
+            }
+            FilesAction::RenameLocation(path) => {
+                self.selected_place = Some(path);
+                self.begin_favorite_label_edit();
+            }
+            FilesAction::ToggleArchiveCounts => {
+                self.show_file_archive_counts = !self.show_file_archive_counts;
+            }
         }
     }
 
@@ -411,21 +615,7 @@ impl ArchiveWorkspace {
         if !response.enabled() {
             return false;
         }
-        let over = response.container_contains_pointer();
-        let (secondary_press, control_press, control_click) = response.ctx.input(|input| {
-            let pointer = &input.pointer;
-            let control = cfg!(target_os = "macos") && input.modifiers.ctrl;
-            (
-                pointer.button_pressed(egui::PointerButton::Secondary),
-                control && pointer.button_pressed(egui::PointerButton::Primary),
-                control && pointer.primary_clicked(),
-            )
-        });
-        let context_click = if OPENS_ON_PRESS {
-            over && (secondary_press || control_press)
-        } else {
-            response.container_secondary_clicked()
-        };
+        let (context_click, control_release) = row_context_click(response);
         if self.row_selected(row) {
             self.selected_row_rect = Some(response.rect);
         }
@@ -437,7 +627,7 @@ impl ArchiveWorkspace {
         }
         if !context_click {
             // The release that ends a Control-click is not a selection click.
-            return over && control_click;
+            return control_release;
         }
         if self.end_inline_rename_elsewhere(&response.ctx) {
             // This click staged the typed name and opens no menu: until the
@@ -689,7 +879,6 @@ impl ArchiveWorkspace {
     /// The menu for the open folder, from a click on the empty area.
     pub(super) fn background_menu(&self) -> Vec<MenuEntry> {
         let state = self.toolbar_state();
-        let outline = state.outline_view;
         let mut entries = vec![item(
             "New Folder",
             state.can_new_folder,
@@ -734,22 +923,18 @@ impl ArchiveWorkspace {
                 MenuCommand::Workspace(WorkspaceCommand::SelectAll),
             ),
             MenuEntry::Separator,
-            MenuEntry::Item {
-                title: "as Outline".into(),
+        ]);
+        entries.extend(
+            super::entry_views::VIEWS.map(|(mode, title, key, command)| MenuEntry::Item {
+                title: format!("as {title}"),
                 enabled: state.can_change_view,
-                checked: outline,
+                checked: state.archive_view == mode,
                 radio: true,
-                shortcut: shortcut(COMMAND, egui::Key::Num2, true),
-                command: MenuCommand::Workspace(WorkspaceCommand::ViewOutline),
-            },
-            MenuEntry::Item {
-                title: "as List".into(),
-                enabled: state.can_change_view,
-                checked: !outline,
-                radio: true,
-                shortcut: shortcut(COMMAND, egui::Key::Num1, true),
-                command: MenuCommand::Workspace(WorkspaceCommand::ViewFlat),
-            },
+                shortcut: shortcut(COMMAND, key, true),
+                command: MenuCommand::Workspace(command),
+            }),
+        );
+        entries.extend([
             MenuEntry::Separator,
             item(
                 INFO_TITLE,

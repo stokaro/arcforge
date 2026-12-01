@@ -144,7 +144,7 @@ fn a_command_from_the_toolbar_or_menu_runs_after_the_typed_name_is_staged() {
         "notes.txt"
     };
     assert_eq!(entry_name(&workspace, 0), expected);
-    assert_eq!(workspace.view_mode, ViewMode::Flat, "the command ran");
+    assert_eq!(workspace.view_mode, ViewMode::List, "the command ran");
 }
 
 #[test]

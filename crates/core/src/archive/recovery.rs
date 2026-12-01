@@ -21,9 +21,8 @@ use super::registry::{ArchiveContents, ArchiveSession, ProviderSource, snapshot_
 use super::{
     ArchiveCapabilities, ArchiveCapability, ArchiveEntry, ArchiveError, ArchiveLimits,
     ArchiveSnapshot, ArchiveStream, CancellationToken, DownloadMark, EntryAccess, EntryId,
-    EntryKind, EntryPreview, EntryStream, FilenamePolicy, FormatCapabilities, HeaderNameEvidence,
-    ModifiedTime, ProviderDescriptor, StreamLimits, StreamProgress, StreamTotals, StreamedEntry,
-    resolve_names,
+    EntryKind, EntryStream, FilenamePolicy, FormatCapabilities, HeaderNameEvidence, ModifiedTime,
+    ProviderDescriptor, StreamLimits, StreamProgress, StreamTotals, StreamedEntry, resolve_names,
 };
 
 const LOCAL: &[u8; 4] = b"PK\x03\x04";
@@ -892,7 +891,7 @@ impl ArchiveSession for RecoveredSession {
         _policy: &FilenamePolicy,
         limits: &ArchiveLimits,
         cancel: &CancellationToken,
-    ) -> Result<EntryPreview, ArchiveError> {
+    ) -> Result<Vec<u8>, ArchiveError> {
         let record = self.readable(EntryAccess::Preview, entry)?;
         if record.size > limits.max_preview_bytes {
             return Err(ArchiveError::LimitExceeded(format!(
@@ -916,13 +915,8 @@ impl ArchiveSession for RecoveredSession {
             cancel,
             &mut |_| {},
         )?;
-        Ok(EntryPreview {
-            entry_id: entry,
-            data_hex: hex(&bytes),
-            text: std::str::from_utf8(&bytes).ok().map(str::to_owned),
-            bytes,
-            crc32_verified: true,
-        })
+        cancel.check()?;
+        Ok(bytes)
     }
 
     fn begin_stream<'a>(

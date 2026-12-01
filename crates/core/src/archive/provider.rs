@@ -46,10 +46,9 @@ use zip::{HasZipMetadata, ZipReadOptions};
 use super::{
     ArchiveCapabilities, ArchiveCapability, ArchiveContents, ArchiveEdits, ArchiveEntry,
     ArchiveError, ArchiveLimits, ArchiveSession, ArchiveStream, CancellationToken, CommentChoice,
-    EntryAccess, EntryId, EntryKind, EntryPreview, FilenameChoice, FilenamePolicy,
-    FormatCapabilities, HeaderNameEvidence, ModifiedTime, NameState, OpenedArchive,
-    ProviderDescriptor, ProviderSource, Publication, StreamLimits, Utf8EntryMetadata,
-    WrittenArchive, resolve_names,
+    EntryAccess, EntryId, EntryKind, FilenameChoice, FilenamePolicy, FormatCapabilities,
+    HeaderNameEvidence, ModifiedTime, NameState, OpenedArchive, ProviderDescriptor, ProviderSource,
+    Publication, StreamLimits, Utf8EntryMetadata, WrittenArchive, resolve_names,
 };
 use headers::{
     CentralRecord, Footer, LocalRecord, checked_end, invalid, preflight, read_central, read_local,
@@ -542,7 +541,7 @@ impl ArchiveSession for SourceState {
         policy: &FilenamePolicy,
         limits: &ArchiveLimits,
         cancel: &CancellationToken,
-    ) -> Result<EntryPreview, ArchiveError> {
+    ) -> Result<Vec<u8>, ArchiveError> {
         preview_zip_entry(self, self.record(entry)?, entry, policy, limits, cancel)
     }
 
@@ -707,7 +706,7 @@ fn preview_zip_entry(
     policy: &FilenamePolicy,
     limits: &ArchiveLimits,
     cancel: &CancellationToken,
-) -> Result<EntryPreview, ArchiveError> {
+) -> Result<Vec<u8>, ArchiveError> {
     let raw = &record.raw;
     if raw.size > limits.max_preview_bytes {
         return Err(ArchiveError::LimitExceeded(format!(
@@ -793,18 +792,8 @@ fn preview_zip_entry(
         return Err(ArchiveError::SourceChanged);
     }
     verify_source(&mut reader, source)?;
-    // A content encoding guess would be a separate policy. Only strict UTF-8 is
-    // offered as text; callers always retain the complete binary/hex payload.
-    let text = std::str::from_utf8(&bytes).ok().map(str::to_owned);
-    let data_hex = hex(&bytes);
     reader.check()?;
-    Ok(EntryPreview {
-        entry_id,
-        data_hex,
-        bytes,
-        text,
-        crc32_verified: true,
-    })
+    Ok(bytes)
 }
 
 fn validate_policy(policy: &FilenamePolicy, count: Option<u64>) -> Result<(), ArchiveError> {

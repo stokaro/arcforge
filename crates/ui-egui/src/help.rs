@@ -192,8 +192,7 @@ impl ArchiveWorkspace {
     /// Show the settings file, or the folder it will be saved in when
     /// nothing has been saved yet.
     fn reveal_settings(&mut self, context: &egui::Context) {
-        let (Some(desktop), Some(path)) = (self.help.desktop.clone(), self.settings_path.clone())
-        else {
+        let Some(path) = self.settings_path.clone() else {
             return;
         };
         let target = if path.is_file() {
@@ -206,18 +205,30 @@ impl ArchiveWorkspace {
             self.status = "ArcForge has saved no settings yet.".into();
             return;
         };
+        self.reveal_path(target, "The settings file", context);
+    }
+
+    pub(super) fn reveal_path(
+        &mut self,
+        target: PathBuf,
+        label: &'static str,
+        context: &egui::Context,
+    ) {
+        let Some(desktop) = self.help.desktop.clone() else {
+            return;
+        };
         let sender = self.help.sender.clone();
         let context = context.clone();
         let spawned = std::thread::Builder::new()
             .name("arcforge-reveal".into())
             .spawn(move || {
                 if let Err(error) = desktop.reveal(&target) {
-                    let _ = sender.send(format!("The settings file could not be shown: {error}"));
+                    let _ = sender.send(format!("{label} could not be shown: {error}"));
                     context.request_repaint();
                 }
             });
         if let Err(error) = spawned {
-            self.status = format!("The settings file could not be shown: {error}");
+            self.status = format!("{label} could not be shown: {error}");
         }
     }
 

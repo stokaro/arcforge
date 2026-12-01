@@ -14,10 +14,11 @@ native-capture = []
 [target.'cfg(target_os = "macos")'.dependencies]
 block2 = "=0.6.2"
 objc2 = "=0.6.5"
-objc2-app-kit = { version = "=0.3.2", default-features = false, features = ["std", "block2", "NSAccessibility", "NSActionCell", "NSAlert", "NSAppearance", "NSApplication", "NSBitmapImageRep", "NSButton", "NSButtonCell", "NSCell", "NSColor", "NSColorSpace", "NSControl", "NSEvent", "NSFont", "NSGraphics", "NSGraphicsContext", "NSImage", "NSImageRep", "NSLayoutAnchor", "NSLayoutConstraint", "NSMenu", "NSMenuItem", "NSMenuToolbarItem", "NSOpenPanel", "NSPanel", "NSPopUpButton", "NSResponder", "NSSavePanel", "NSScrollView", "NSSearchField", "NSSearchToolbarItem", "NSSplitViewController", "NSTableColumn", "NSTableView", "NSText", "NSTextField", "NSTextView", "NSToolbar", "NSToolbarItem", "NSToolbarItemGroup", "NSUserInterfaceItemIdentification", "NSView", "NSViewController", "NSWindow", "NSWorkspace", "objc2-core-foundation", "objc2-uniform-type-identifiers"] }
+objc2-app-kit = { version = "=0.3.2", default-features = false, features = ["std", "block2", "NSAccessibility", "NSActionCell", "NSAlert", "NSAppearance", "NSApplication", "NSBitmapImageRep", "NSButton", "NSButtonCell", "NSCell", "NSColor", "NSColorSpace", "NSControl", "NSEvent", "NSFont", "NSGraphics", "NSGraphicsContext", "NSImage", "NSImageRep", "NSLayoutAnchor", "NSLayoutConstraint", "NSMenu", "NSMenuItem", "NSMenuToolbarItem", "NSOpenPanel", "NSPanel", "NSPopUpButton", "NSResponder", "NSSavePanel", "NSScrollView", "NSSearchField", "NSSearchToolbarItem", "NSSplitView", "NSSplitViewController", "NSTableColumn", "NSTableView", "NSText", "NSTextField", "NSTextView", "NSToolbar", "NSToolbarItem", "NSToolbarItemGroup", "NSUserInterfaceItemIdentification", "NSView", "NSViewController", "NSWindow", "NSWorkspace", "objc2-core-foundation", "objc2-uniform-type-identifiers"] }
 objc2-foundation = { version = "=0.3.2", default-features = false, features = ["std", "NSArray", "NSAutoreleasePool", "NSDate", "NSEnumerator", "NSError", "NSFileManager", "NSNotification", "NSObjCRuntime", "NSObject", "NSRunLoop", "NSString", "NSTimer", "NSURL"] }
 objc2-uniform-type-identifiers = { version = "=0.3.2", default-features = false, features = ["std", "UTType"] }
 raw-window-handle.workspace = true
+tempfile = "=3.27.0"
 
 # This is the only native FFI boundary. macos.rs documents and locally permits
 # the objc2 class, selector and target-action operations; portable code denies it.
