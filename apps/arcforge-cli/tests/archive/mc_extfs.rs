@@ -48,6 +48,41 @@ fn listing(descriptor: &Path) -> String {
 }
 
 #[test]
+fn mc_extfs_open_refuses_a_negative_qualification_before_starting_the_host() {
+    let fixture = Fixture::new();
+    let views = private(&fixture, "views");
+    let descriptor = path(prepare(&views, &fixture.path(), &[]));
+    let report = fixture.0.join("qualification.json");
+    fs::write(
+        &report,
+        br#"{"schema":"arcforge.mc-host-qualification.v1","qualified":false}"#,
+    )
+    .unwrap();
+    let host = fixture.0.join("host");
+    fs::write(&host, b"#!/bin/sh\ntouch host-started\n").unwrap();
+    fs::set_permissions(&host, fs::Permissions::from_mode(0o700)).unwrap();
+    let output = Command::new(env!("CARGO_BIN_EXE_arcforge-cli"))
+        .args(["mc", "open-view"])
+        .arg(&descriptor)
+        .arg("--mc")
+        .arg(host)
+        .arg("--qualification")
+        .arg(report)
+        .current_dir(&fixture.0)
+        .output()
+        .unwrap();
+
+    assert_eq!(output.status.code(), Some(1));
+    assert!(output.stdout.is_empty());
+    assert!(
+        String::from_utf8_lossy(&output.stderr).contains("the report did not qualify this host"),
+        "{:?}",
+        output.stderr
+    );
+    assert!(!fixture.0.join("host-started").exists());
+}
+
+#[test]
 fn mc_extfs_prepares_a_view_and_lists_parents_before_children() {
     let fixture = Fixture::new();
     let source = fixture.path();

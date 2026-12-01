@@ -5,7 +5,8 @@ use std::os::unix::ffi::OsStringExt as _;
 use std::path::PathBuf;
 use std::process::{Command, Stdio};
 
-const MC_VERSION: &[u8] = b"GNU Midnight Commander 4.8.33";
+use super::super::MC_VERSION;
+
 const MAX_PROBE_OUTPUT: u64 = 64 * 1024;
 const XDG: [(&str, &str); 3] = [
     ("XDG_CONFIG_HOME", "config"),
@@ -95,7 +96,7 @@ impl Profile {
             .split(|&byte| byte == b'\n')
             .next()
             .unwrap_or_default();
-        if installing && version != MC_VERSION {
+        if installing && version != MC_VERSION.as_bytes() {
             return Err(format!(
                 "supported menu host is Midnight Commander 4.8.33; found {}",
                 super::escape(&String::from_utf8_lossy(version))

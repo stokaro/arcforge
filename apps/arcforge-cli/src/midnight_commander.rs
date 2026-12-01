@@ -26,6 +26,7 @@ const MAX_PACKET_BYTES: usize = 1024 * 1024;
 const MAX_SELECTED: usize = 4096;
 const MAX_REPLY_BYTES: u64 = 4096;
 const CANCELED_EXIT: u8 = 130;
+const MC_VERSION: &str = "GNU Midnight Commander 4.8.33";
 const OTHER_PANEL: &[u8] = b"\n|other|\n";
 const SELECTION: &[u8] = b"\n|selection|\n";
 const ALWAYS_QUOTED: &[u8] = b"'\\\r\n\t\"; ?|[]{}<>`!$&*()";
@@ -283,7 +284,7 @@ fn prompt(terminal: &mut BufReader<File>, question: &str) -> Result<Option<Vec<u
     Ok(Some(reply))
 }
 
-fn require_foreground(terminal: &File) -> io::Result<()> {
+fn require_foreground(terminal: impl std::os::fd::AsFd) -> io::Result<()> {
     if rustix::termios::tcgetpgrp(terminal)? != rustix::process::getpgrp() {
         return Err(io::Error::other(
             "bring the Midnight Commander action to the foreground",

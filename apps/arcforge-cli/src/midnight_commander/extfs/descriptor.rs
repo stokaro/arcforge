@@ -46,16 +46,7 @@ impl Descriptor {
 
     pub(super) fn save(&self, directory: &Path) -> io::Result<PathBuf> {
         let directory = fs::canonicalize(directory)?;
-        if !directory.to_str().is_some_and(|path| {
-            !path.chars().any(char::is_control)
-                && !path
-                    .split('/')
-                    .any(|component| component.starts_with("#enc:"))
-        }) {
-            return Err(io::Error::other(
-                "the prepared view directory is not representable as a Midnight Commander path",
-            ));
-        }
+        verify_mc_path(&directory)?;
         let dir = private_directory(&directory)?;
         let bytes = serde_json::to_vec(self).map_err(io::Error::other)?;
         if bytes.len() as u64 > MAX_DESCRIPTOR {
@@ -133,7 +124,22 @@ impl Descriptor {
     }
 }
 
-fn private_directory(path: &Path) -> io::Result<Dir> {
+pub(super) fn verify_mc_path(path: &Path) -> io::Result<()> {
+    if path.to_str().is_some_and(|path| {
+        !path.chars().any(char::is_control)
+            && !path
+                .split('/')
+                .any(|component| component.starts_with("#enc:"))
+    }) {
+        Ok(())
+    } else {
+        Err(io::Error::other(
+            "the prepared view path is not representable as a Midnight Commander path",
+        ))
+    }
+}
+
+pub(super) fn private_directory(path: &Path) -> io::Result<Dir> {
     let dir = Dir::open_ambient_dir(path, ambient_authority())?;
     super::super::report::verify_directory(&dir, 0o077)?;
     #[cfg(target_os = "macos")]

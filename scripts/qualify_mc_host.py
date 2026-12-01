@@ -121,13 +121,15 @@ exit 7
             env=self.env, cwd=self.base, text=True, timeout=10,
         ).strip()
 
-    def panel(self, label, args, interact):
+    def panel(self, label, args, interact, *, qualified_launch=False):
+        argv = [self.cli, *args] if qualified_launch else [self.mc, "-u", *args]
+        cwd = self.dest if qualified_launch else self.base
         child, master = pty.fork()
         if child == 0:
             try:
-                os.chdir(self.base)
+                os.chdir(cwd)
                 fcntl.ioctl(0, termios.TIOCSWINSZ, struct.pack("HHHH", 36, 240, 0, 0))
-                os.execve(self.mc, [self.mc, "-u", *args], self.env)
+                os.execve(argv[0], argv, self.env)
             finally:
                 os._exit(127)
         trace = bytearray()
@@ -323,6 +325,56 @@ def verify_adapter(root, mc, cli, evidence):
             "concurrent_distinct_encodings", "copy_crc_rejected"]
 
 
+def verify_qualified_launch(profile, report):
+    payload = b"QUALIFIED_SESSION_PAYLOAD"
+    member = "qualified.txt"
+    with zipfile.ZipFile(profile.source, "w") as archive:
+        archive.writestr(member, payload)
+    source = profile.source.read_bytes()
+    descriptor = profile.prepare()
+    report_path = profile.base / "candidate-report.json"
+    report_path.write_text(json.dumps(report), encoding="utf-8")
+    caller_tmp = profile.base / "caller's temporary directory"
+    caller_tmp.mkdir()
+    profile.env["TMPDIR"] = str(caller_tmp)
+    output = profile.dest / member
+
+    def caller_settings():
+        return {
+            entry: entry.read_bytes() if entry.is_file() else None
+            for directory in ("config", "cache", "data")
+            for entry in (profile.base / directory).rglob("*")
+        }
+
+    original_settings = caller_settings()
+
+    def interact(feed, expect, trace):
+        expect(member.encode())
+        feed(DOWN)
+        since = len(trace)
+        feed(F3)
+        expect(payload, since)
+        feed(F10)
+        since = len(trace)
+        feed(F5)
+        expect(b'Copy file "qualified.txt"', since)
+        feed(ENTER)
+        deadline = time.monotonic() + 10
+        while not output.exists() and time.monotonic() < deadline:
+            time.sleep(0.05)
+
+    profile.panel(
+        "qualified-launch",
+        ["mc", "open-view", descriptor, "--mc", profile.mc, "--qualification", report_path],
+        interact,
+        qualified_launch=True,
+    )
+    assert output.read_bytes() == payload
+    assert profile.source.read_bytes() == source
+    assert caller_settings() == original_settings
+    assert not list(caller_tmp.iterdir())
+
+
 def executable(argument):
     path = shutil.which(argument)
     if path is None or not Path(path).is_file():
@@ -363,8 +415,6 @@ def qualify(root, mc, cli, evidence):
             adapter_checks = verify_adapter(root, mc, cli, evidence)
         except (AssertionError, OSError, subprocess.SubprocessError) as error:
             adapter_error = str(error)
-    if identities(mc, cli) != original_identities:
-        adapter_error = "An executable changed during qualification."
     linux_release = platform.freedesktop_os_release().get("PRETTY_NAME") if sys.platform == "linux" else None
     result = {"schema": SCHEMA, "qualified": not (invalid or unsafe or adapter_error is not None),
               "system": platform.system(), "architecture": platform.machine(),
@@ -373,6 +423,14 @@ def qualify(root, mc, cli, evidence):
               "sha256": original_identities, "invalid_cases": invalid,
               "unsafe_cases": unsafe, "adapter_checks": adapter_checks,
               "adapter_error": adapter_error, "matrix": results}
+    if result["qualified"]:
+        try:
+            verify_qualified_launch(Profile(root / "qualified-launch", mc, cli, evidence), result)
+            adapter_checks.append("qualified_frontend_launch")
+        except (AssertionError, OSError, subprocess.SubprocessError) as error:
+            result.update(qualified=False, adapter_error=str(error))
+    if identities(mc, cli) != original_identities:
+        result.update(qualified=False, adapter_error="An executable changed during qualification.")
     print(json.dumps(result, indent=2))
     if invalid:
         return 1

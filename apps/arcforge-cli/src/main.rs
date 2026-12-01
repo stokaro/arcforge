@@ -247,13 +247,11 @@ fn run(args: &[OsString], stdout: &mut dyn Write) -> Output {
     }
     #[cfg(any(target_os = "linux", target_os = "macos"))]
     if name == "mc" {
-        if args
-            .get(1)
-            .is_some_and(|argument| argument == "prepare-view")
-        {
-            return midnight_commander::extfs::prepare(&args[2..]);
-        }
-        return midnight_commander::installer::run(&args[1..]);
+        return match args.get(1).and_then(|argument| argument.to_str()) {
+            Some("prepare-view") => midnight_commander::extfs::prepare(&args[2..]),
+            Some("open-view") => midnight_commander::extfs::open_view(&args[2..]),
+            _ => midnight_commander::installer::run(&args[1..]),
+        };
     }
     #[cfg(any(target_os = "linux", target_os = "macos"))]
     if name == "__mc-extfs" {

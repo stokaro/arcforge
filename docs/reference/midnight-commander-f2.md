@@ -61,12 +61,9 @@ same filename options as `inventory` to prepare an explicitly decoded
 view, including an optional filename profile. An unresolved legacy name
 requires a separate decision before the view can be prepared.
 
-In an isolated profile on a separately qualified host, the
-[uarcforge callback](../../integrations/midnight-commander/uarcforge) can
-open the descriptor using `mc '/absolute/view.afview/uarcforge://'`.
-The host must be tested for failure propagation, refusal of mutations,
-and source revalidation on cached reads before release enrollment. The F2
-installer leaves extfs configuration and existing archive associations intact.
+The host must be tested for failure propagation, refusal of mutations, and
+source revalidation on cached reads. The F2 installer leaves extfs
+configuration and existing archive associations intact.
 See [host qualification](https://github.com/stokaro/arcforge/issues/28),
 [read-only panel state](https://github.com/stokaro/arcforge/issues/293),
 and [cached reads](https://github.com/stokaro/arcforge/issues/295).
@@ -90,6 +87,25 @@ matrix and adapter checks for viewing, copying, rejected writes, and
 cached reads. Status 1 means the harness could not validate the run.
 Status 2 means the tested pair did not qualify. A report applies to the
 recorded executable and launcher bytes on the tested platform.
+
+Open the prepared descriptor with the same tested MC and CLI in a terminal.
+
+```sh
+arcforge-cli mc open-view /absolute/path/to/view.afview \
+  --mc /absolute/path/to/mc --qualification "$evidence_dir/report.json"
+```
+
+Use a report you generated locally. ArcForge matches the report against
+private copies of the MC and CLI executables and loads the
+[uarcforge callback](../../integrations/midnight-commander/uarcforge)
+in the session profile. This keeps both executables on the tested bytes
+during upgrades. Qualification exercises the same launch path with F3
+and F5, so the tested host must work from that profile.
+
+The command requires the foreground terminal. Quit with F10 to close the
+session and remove its temporary profile. MC displays any archive or
+view errors in the terminal, and the launcher returns MC's process
+status. Requalify after changing the host, CLI, or callback.
 
 The listing contains regular stored or deflated members and their explicit
 or inferred directories. Modes, owner/group IDs, link counts and dates are
