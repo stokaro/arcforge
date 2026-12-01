@@ -3776,6 +3776,85 @@ fn painted_text_rect(
         .find_map(|shape| find(&shape.shape, expected).map(|rect| (rect, shape.clip_rect)))
 }
 
+#[cfg(target_os = "macos")]
+#[test]
+fn macos_inspector_places_preview_below_properties_and_hex_on_the_fourth_tab() {
+    let fixture = Fixture::new(b"guide.txt");
+    let context = egui::Context::default();
+    configure_style(&context);
+    let mut workspace = opened_workspace(&fixture, &context);
+    workspace.set_native_toolbar_attached(true);
+    workspace.set_native_inspector_in_titlebar(false);
+    workspace.select_row_key(&RowKey::Entry(0), egui::Modifiers::NONE, &context);
+    finish_job(&mut workspace);
+    let document = workspace.document.clone().expect("opened test document");
+    let hex_row = workspace.preview.as_ref().unwrap().hex_rows[0].clone();
+    let size = egui::vec2(1280.0, 800.0);
+    let overview = native_workspace_frame(&context, &mut workspace, size, 1, vec![]);
+    let (preview, clip) =
+        painted_text_rect(&overview, "Fixture preview").expect("preview on the first tab");
+    let (properties, _) = painted_text_rect(&overview, "Attributes").expect("file properties");
+    assert!(preview.min.y > properties.min.y && clip.intersects(preview));
+    assert!(painted_text_rect(&overview, &hex_row).is_none());
+
+    workspace.dispatch_command(WorkspaceCommand::SelectInspectorTab(3), &context);
+    let hex = native_workspace_frame(&context, &mut workspace, size, 2, vec![]);
+    assert!(painted_text_rect(&hex, &hex_row).is_some());
+    assert!(painted_text_rect(&hex, "Fixture preview").is_none());
+    assert!(workspace.current.is_none());
+    assert_eq!(
+        workspace.document.as_ref().unwrap().snapshot.id,
+        document.snapshot.id
+    );
+
+    workspace.dispatch_command(WorkspaceCommand::SelectInspectorTab(0), &context);
+    let short = native_workspace_frame(
+        &context,
+        &mut workspace,
+        egui::vec2(1280.0, 440.0),
+        3,
+        vec![],
+    );
+    let (heading, _) = painted_text_rect(&short, "Preview").expect("visible preview heading");
+    for property in ["Path", "Size", "Modified", "Attributes", "Ratio"] {
+        if let Some((text, clip)) = painted_text_rect(&short, property)
+            && text.min.x >= heading.min.x
+        {
+            assert!(
+                text.intersect(clip).max.y <= heading.min.y,
+                "{property} overlaps preview"
+            );
+        }
+    }
+}
+
+#[cfg(target_os = "macos")]
+#[test]
+fn macos_inspector_explains_the_preview_limit_without_starting_a_read() {
+    let fixture = Fixture::new(b"large.bin");
+    let size = ArchiveLimits::default().max_preview_bytes as usize + 1;
+    fs::write(&fixture.path, stored_zip(b"large.bin", &vec![b'x'; size])).unwrap();
+    let context = egui::Context::default();
+    configure_style(&context);
+    let mut workspace = opened_workspace(&fixture, &context);
+    workspace.set_native_toolbar_attached(true);
+    workspace.set_native_inspector_in_titlebar(false);
+    workspace.select_row_key(&RowKey::Entry(0), egui::Modifiers::NONE, &context);
+    assert!(
+        workspace.current.is_none(),
+        "oversized selection started a read"
+    );
+    let size = egui::vec2(1280.0, 800.0);
+    for (frame, tab) in [0, 2, 3].into_iter().enumerate() {
+        workspace.dispatch_command(WorkspaceCommand::SelectInspectorTab(tab), &context);
+        let output = native_workspace_frame(&context, &mut workspace, size, frame as u32, vec![]);
+        let (message, clip) =
+            painted_text_rect(&output, "This file is too large to preview.").expect("size message");
+        assert!(clip.intersects(message));
+        assert!(painted_text_rect(&output, "Load preview").is_none());
+    }
+}
+
 #[test]
 fn archive_rows_stop_at_both_ends_of_trackpad_scrolling() {
     let fixture = Fixture::new(b"unused.txt");
@@ -3855,6 +3934,110 @@ fn archive_rows_stop_at_both_ends_of_trackpad_scrolling() {
         Some(first),
         "scrolling past the other end must also stop at the first row"
     );
+}
+
+#[cfg(target_os = "macos")]
+#[test]
+fn macos_sidebars_stop_at_both_ends_under_trackpad_momentum() {
+    let fixture = Fixture::new(b"guide.txt");
+    let context = egui::Context::default();
+    configure_style(&context);
+    let mut workspace = opened_workspace(&fixture, &context);
+    workspace.set_native_toolbar_attached(true);
+    workspace.set_native_inspector_in_titlebar(false);
+    workspace.select_row_key(&RowKey::Entry(0), egui::Modifiers::NONE, &context);
+    finish_job(&mut workspace);
+    workspace.favorites_rows = (0..100)
+        .map(|index| FavoritesRow {
+            path: PathBuf::from(format!("place-{index:02}")),
+            label: format!("Place {index:02}"),
+            depth: 0,
+            kind: FavoritesRowKind::Directory {
+                expanded: false,
+                count: None,
+            },
+            status: None,
+        })
+        .collect();
+    let size = egui::vec2(1280.0, 440.0);
+    let initial = native_workspace_frame(&context, &mut workspace, size, 1, vec![]);
+    let wheel = |delta, source, phase| egui::Event::MouseWheel {
+        unit: egui::MouseWheelUnit::Point,
+        delta: egui::vec2(0.0, delta),
+        phase,
+        source,
+        modifiers: egui::Modifiers::NONE,
+    };
+    use egui::{MouseWheelSource as Source, TouchPhase as Phase};
+    for (index, (label, last_label)) in [
+        ("Place 00", "Place 99"),
+        ("Path", "Filename and archive metadata"),
+    ]
+    .into_iter()
+    .enumerate()
+    {
+        let frame = 2 + index as u32 * 8;
+        let (text, _) = painted_text_rect(&initial, label).expect("top row");
+        native_workspace_frame(
+            &context,
+            &mut workspace,
+            size,
+            frame,
+            vec![
+                egui::Event::PointerMoved(text.center()),
+                wheel(0.0, Source::Trackpad, Phase::Start),
+                wheel(150.0, Source::Trackpad, Phase::Move),
+            ],
+        );
+        let boundary = native_workspace_frame(&context, &mut workspace, size, frame + 1, vec![]);
+        assert_eq!(
+            painted_text_rect(&boundary, label).map(|(rect, _)| rect),
+            Some(text)
+        );
+        native_workspace_frame(
+            &context,
+            &mut workspace,
+            size,
+            frame + 2,
+            vec![
+                wheel(0.0, Source::Trackpad, Phase::End),
+                wheel(250.0, Source::Momentum, Phase::Move),
+            ],
+        );
+        let momentum = native_workspace_frame(&context, &mut workspace, size, frame + 3, vec![]);
+        assert_eq!(
+            painted_text_rect(&momentum, label).map(|(rect, _)| rect),
+            Some(text)
+        );
+        native_workspace_frame(
+            &context,
+            &mut workspace,
+            size,
+            frame + 4,
+            vec![
+                wheel(0.0, Source::Trackpad, Phase::Start),
+                wheel(-10_000.0, Source::Trackpad, Phase::Move),
+            ],
+        );
+        let boundary = native_workspace_frame(&context, &mut workspace, size, frame + 5, vec![]);
+        let (last, clip) = painted_text_rect(&boundary, last_label).expect("last row");
+        assert!(clip.intersects(last));
+        native_workspace_frame(
+            &context,
+            &mut workspace,
+            size,
+            frame + 6,
+            vec![
+                wheel(0.0, Source::Trackpad, Phase::End),
+                wheel(-250.0, Source::Momentum, Phase::Move),
+            ],
+        );
+        let momentum = native_workspace_frame(&context, &mut workspace, size, frame + 7, vec![]);
+        assert_eq!(
+            painted_text_rect(&momentum, last_label).map(|(rect, _)| rect),
+            Some(last)
+        );
+    }
 }
 
 #[test]
@@ -4514,7 +4697,7 @@ fn narrow_preview_keeps_prepared_rows_on_one_line_and_scrolls_horizontally() {
                 ..Default::default()
             },
             |ui| {
-                workspace.preview_view(ui);
+                workspace.preview_view(ui, PreviewDisplay::Switchable);
             },
         );
         output.textures_delta.clear();

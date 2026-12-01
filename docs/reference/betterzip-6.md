@@ -150,7 +150,12 @@ their glass backgrounds do not merge into one control. The system toolbar
 group reflects the Inspector's open state in its first segment. A toolbar
 click and the View menu use the same workspace command. Share stays disabled
 while its command is unavailable. The separate inspector uses AppKit's large
-segmented control with the system-selected appearance.
+segmented control with the system-selected appearance. Its Overview keeps
+the image or text preview below the selected file's properties. Its fourth
+tab shows the same verified bytes as hex. Both show the size limit directly
+for an oversized file, before scheduling a preview read.
+The properties scroll independently of the preview. On macOS, momentum
+stops at the scroll limits in Files and Inspector, as it does in the outline.
 
 [Files and the inspector](https://github.com/stokaro/arcforge/issues/273)
 slide at their full wrapping width. The outline follows the visible pane

@@ -180,6 +180,9 @@ impl SidePane {
                 // The child inherits the slot's clip and only its visible part
                 // paints or receives pointer input.
                 let mut content = ui.new_child(UiBuilder::new().scope_id(scope).max_rect(bounds));
+                if cfg!(target_os = "macos") {
+                    content.spacing_mut().scroll.kinetic.rubber_band = false;
+                }
                 draw(&mut content);
             });
         let rect = response.response.rect;

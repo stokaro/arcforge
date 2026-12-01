@@ -1715,7 +1715,7 @@ impl NativeShell {
             ("doc", "Overview"),
             ("info", "Metadata"),
             ("magnifyingglass", "Checksum"),
-            ("pencil", "Preview"),
+            ("number", "Hex"),
         ]
         .into_iter()
         .enumerate()

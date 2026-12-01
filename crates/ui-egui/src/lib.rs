@@ -63,11 +63,12 @@ use std::sync::Arc;
 use std::task::{Context as TaskContext, Poll, Wake, Waker};
 
 use arcforge_core::archive::{
-    ArchiveCapability, ArchiveEntry, ArchiveError, CancellationToken, ConflictChoice,
-    DownloadMarkOutcome, EntryAccess, EntryId, EntryKind, ExtractionLimits, ExtractionOptions,
-    ExtractionPhase, ExtractionProgress, ExtractionReport, ExtractionSelection, ExtractionStatus,
-    FilenameChoice, FilenameEncoding, FilenamePolicy, ListingFormat, ListingScope, NameCandidateId,
-    NameProvenance, NameState, Placement, UpdateMode, escape_display,
+    ArchiveCapability, ArchiveEntry, ArchiveError, ArchiveLimits, CancellationToken,
+    ConflictChoice, DownloadMarkOutcome, EntryAccess, EntryId, EntryKind, ExtractionLimits,
+    ExtractionOptions, ExtractionPhase, ExtractionProgress, ExtractionReport, ExtractionSelection,
+    ExtractionStatus, FilenameChoice, FilenameEncoding, FilenamePolicy, ListingFormat,
+    ListingScope, NameCandidateId, NameProvenance, NameState, Placement, UpdateMode,
+    escape_display,
 };
 use arcforge_core::{Availability, COMMANDS, VERSION};
 use edits::EditAction;
@@ -357,6 +358,13 @@ struct FavoritesRow {
     depth: usize,
     kind: FavoritesRowKind,
     status: Option<String>,
+}
+
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum PreviewDisplay {
+    Switchable,
+    ImageOrText,
+    Hex,
 }
 
 pub struct ArchiveWorkspace {
@@ -1260,6 +1268,9 @@ impl ArchiveWorkspace {
             WorkspaceCommand::TestArchive => self.start_test(context),
             WorkspaceCommand::PreviewSelected if self.toolbar_state().can_preview => {
                 self.show_inspector = true;
+                if self.uses_macos_inspector_tabs() {
+                    self.inspector_tab = 0;
+                }
                 self.preview_selected(context);
             }
             WorkspaceCommand::ViewOutline if !self.native_picker_pending() => {
@@ -2912,6 +2923,11 @@ impl ArchiveWorkspace {
             return;
         };
         if !self.toolbar_state().can_preview {
+            return;
+        }
+        if self.uses_macos_inspector_tabs()
+            && document.entry(entry).is_some_and(preview_exceeds_limit)
+        {
             return;
         }
         self.clear_preview();
@@ -5467,6 +5483,12 @@ impl ArchiveWorkspace {
         });
     }
 
+    fn uses_macos_inspector_tabs(&self) -> bool {
+        cfg!(target_os = "macos")
+            && self.native_toolbar_attached
+            && !self.native_inspector_in_titlebar
+    }
+
     fn inspector(&mut self, ui: &mut egui::Ui, workspace_width: f32, fraction: f32) {
         #[cfg(feature = "native-capture")]
         {
@@ -5480,10 +5502,7 @@ impl ArchiveWorkspace {
             fraction,
             egui::Frame::NONE.fill(inspector_color(ui)),
             |ui| {
-                if cfg!(target_os = "macos")
-                    && self.native_toolbar_attached
-                    && !self.native_inspector_in_titlebar
-                {
+                if self.uses_macos_inspector_tabs() {
                     self.macos_inspector(ui, document.as_deref());
                     return;
                 }
@@ -5540,7 +5559,10 @@ impl ArchiveWorkspace {
                     .show(ui, |ui| {
                         // Keep an overflow affordance visible without covering
                         // metadata text when the available height is small.
-                        ui.spacing_mut().scroll = egui::style::ScrollStyle::solid();
+                        ui.spacing_mut().scroll = egui::style::ScrollStyle {
+                            kinetic: ui.spacing().scroll.kinetic,
+                            ..egui::style::ScrollStyle::solid()
+                        };
                         egui::ScrollArea::vertical().id_salt("information_scroll").auto_shrink([false, false]).show(ui, |ui| {
                             self.inspector_info(ui, &document);
                         });
@@ -5564,7 +5586,7 @@ impl ArchiveWorkspace {
                         ui.weak("Folder preview");
                     } else if let Some(entry) = entry {
                         if self.preview.as_ref().is_some_and(|preview| preview.preview.entry_id == entry.id) {
-                            self.preview_view(ui);
+                            self.preview_view(ui, PreviewDisplay::Switchable);
                         } else {
                             ui.label(egui::RichText::new("Preview").font(typography::semibold(METRICS.section)));
                             ui.add_space(8.0);
@@ -5598,6 +5620,23 @@ impl ArchiveWorkspace {
                 });
             return;
         };
+
+        let preview_frame = egui::Frame::NONE.inner_margin(egui::Margin::symmetric(12, 12));
+        if self.inspector_tab == 3 {
+            preview_frame.show(ui, |ui| {
+                self.macos_file_preview(ui, document, PreviewDisplay::Hex);
+            });
+            return;
+        }
+        if self.inspector_tab == 0 && self.selected_preview_entry(document).is_some() {
+            let height = ui.available_height() * 0.43;
+            egui::Panel::bottom("macos_overview_preview")
+                .exact_size(height)
+                .frame(preview_frame)
+                .show(ui, |ui| {
+                    self.macos_file_preview(ui, document, PreviewDisplay::ImageOrText);
+                });
+        }
 
         egui::ScrollArea::vertical()
             .id_salt(("macos_inspector", self.inspector_tab))
@@ -5655,42 +5694,55 @@ impl ArchiveWorkspace {
                             ui.small("Payload integrity has not been verified.");
                             show_diagnostics(ui, &document.snapshot.warnings);
                         }
-                        2 => self.checksum_bar(ui, document, false),
-                        _ => {
-                            let entry = self.selected.and_then(|id| document.entry(id));
-                            if entry.is_some_and(|entry| entry.is_directory)
-                                || self.selected_folder.is_some()
-                            {
-                                ui.weak("Folder preview");
-                            } else if let Some(entry) = entry {
-                                if self
-                                    .preview
-                                    .as_ref()
-                                    .is_some_and(|preview| preview.preview.entry_id == entry.id)
-                                {
-                                    self.preview_view(ui);
-                                } else {
-                                    centered_heading(ui, "Preview");
-                                    ui.add_space(16.0);
-                                    ui.weak("Select a small file to preview its contents.");
-                                    if ui
-                                        .add_enabled(
-                                            !self.blocks_selection
-                                                && !self.source_changed
-                                                && self.workspace_idle(),
-                                            egui::Button::new("Load preview"),
-                                        )
-                                        .clicked()
-                                    {
-                                        self.preview_selected(ui.ctx());
-                                    }
-                                }
-                            } else {
-                                ui.weak("Select an item to preview it.");
-                            }
-                        }
+                        _ => self.checksum_bar(ui, document, false),
                     });
             });
+    }
+
+    fn selected_preview_entry<'a>(
+        &self,
+        document: &'a PreparedDocument,
+    ) -> Option<&'a ArchiveEntry> {
+        self.selected
+            .and_then(|id| document.entry(id))
+            .filter(|entry| !entry.is_directory && self.selected_folder.is_none())
+    }
+
+    fn macos_file_preview(
+        &mut self,
+        ui: &mut egui::Ui,
+        document: &PreparedDocument,
+        display: PreviewDisplay,
+    ) {
+        ui.label(
+            egui::RichText::new(if display == PreviewDisplay::Hex {
+                "Hex"
+            } else {
+                "Preview"
+            })
+            .font(typography::semibold(METRICS.section)),
+        );
+        let Some(entry) = self.selected_preview_entry(document) else {
+            ui.weak("Select a file.");
+            return;
+        };
+        if preview_exceeds_limit(entry) {
+            preview_size_notice(ui, entry);
+        } else if self
+            .preview
+            .as_ref()
+            .is_some_and(|preview| preview.preview.entry_id == entry.id)
+        {
+            self.preview_view(ui, display);
+        } else if ui
+            .add_enabled(
+                self.toolbar_state().can_preview,
+                egui::Button::new("Load preview"),
+            )
+            .clicked()
+        {
+            self.preview_selected(ui.ctx());
+        }
     }
 
     fn macos_inspector_overview(&mut self, ui: &mut egui::Ui, document: &PreparedDocument) {
@@ -6010,6 +6062,8 @@ impl ArchiveWorkspace {
             .selected
             .and_then(|id| document.entry(id))
             .filter(|entry| !entry.is_directory);
+        let exceeds_limit =
+            self.uses_macos_inspector_tabs() && entry.is_some_and(preview_exceeds_limit);
         let controls = |ui: &mut egui::Ui| {
             ui.add_enabled_ui(entry.is_some(), |ui| {
                 ui.menu_button(egui::RichText::new("CRC32").font(typography::regular(METRICS.body)), |ui| {
@@ -6023,6 +6077,7 @@ impl ArchiveWorkspace {
                 LineIcon::Refresh,
                 "Read the complete preview and verify CRC32",
                 entry.is_some()
+                    && !exceeds_limit
                     && !self.blocks_selection
                     && !self.source_changed
                     && self.workspace_idle(),
@@ -6066,16 +6121,56 @@ impl ArchiveWorkspace {
                     .color(quiet_color(ui)),
                 );
             });
+            if exceeds_limit {
+                preview_size_notice(ui, entry);
+            }
         } else {
             ui.weak("Select a file to inspect its checksum.");
         }
     }
 
-    fn preview_view(&mut self, ui: &mut egui::Ui) {
+    fn preview_view(&mut self, ui: &mut egui::Ui, display: PreviewDisplay) {
         let Some(preview) = &self.preview else {
             return;
         };
-        if self.preview_texture.is_none()
+        if display == PreviewDisplay::Switchable {
+            ui.horizontal_wrapped(|ui| {
+                if preview.image.is_some()
+                    && ui
+                        .selectable_label(self.preview_show_image, "Image")
+                        .clicked()
+                {
+                    self.preview_show_image = true;
+                }
+                if preview.text_rows.is_some()
+                    && ui
+                        .selectable_label(
+                            !self.preview_show_image && !self.preview_hex,
+                            "Text (UTF-8)",
+                        )
+                        .clicked()
+                {
+                    self.preview_show_image = false;
+                    self.preview_hex = false;
+                }
+                if ui
+                    .selectable_label(!self.preview_show_image && self.preview_hex, "Hex")
+                    .clicked()
+                {
+                    self.preview_show_image = false;
+                    self.preview_hex = true;
+                }
+            });
+        }
+        let show_image = match display {
+            PreviewDisplay::Switchable => self.preview_show_image,
+            PreviewDisplay::ImageOrText => preview.image.is_some(),
+            PreviewDisplay::Hex => false,
+        };
+        let show_hex = display == PreviewDisplay::Hex
+            || (display == PreviewDisplay::Switchable && self.preview_hex);
+        if show_image
+            && self.preview_texture.is_none()
             && let Some(image) = &preview.image
         {
             self.preview_texture = Some(ui.ctx().load_texture(
@@ -6087,39 +6182,12 @@ impl ArchiveWorkspace {
                 egui::TextureOptions::LINEAR,
             ));
         }
-        ui.horizontal_wrapped(|ui| {
-            if preview.image.is_some()
-                && ui
-                    .selectable_label(self.preview_show_image, "Image")
-                    .clicked()
-            {
-                self.preview_show_image = true;
-            }
-            if preview.text_rows.is_some()
-                && ui
-                    .selectable_label(
-                        !self.preview_show_image && !self.preview_hex,
-                        "Text (UTF-8)",
-                    )
-                    .clicked()
-            {
-                self.preview_show_image = false;
-                self.preview_hex = false;
-            }
-            if ui
-                .selectable_label(!self.preview_show_image && self.preview_hex, "Hex")
-                .clicked()
-            {
-                self.preview_show_image = false;
-                self.preview_hex = true;
-            }
-        });
-        if let Some(error) = &preview.image_error {
+        if display != PreviewDisplay::Hex
+            && let Some(error) = &preview.image_error
+        {
             ui.colored_label(ui.visuals().warn_fg_color, error);
         }
-        if self.preview_show_image
-            && let Some(texture) = &self.preview_texture
-        {
+        if show_image && let Some(texture) = &self.preview_texture {
             let available = egui::vec2(
                 ui.available_width().max(1.0),
                 ui.available_height().max(1.0),
@@ -6138,16 +6206,20 @@ impl ArchiveWorkspace {
                 .small()
                 .color(quiet_color(ui)),
         );
-        if !self.preview_hex && preview.text_limited {
+        if display == PreviewDisplay::ImageOrText && preview.text_rows.is_none() {
+            ui.weak("View the file's bytes in the Hex tab.");
+            return;
+        }
+        if !show_hex && preview.text_limited {
             ui.small("Text view capped; the hex view contains the full checked payload.");
         }
-        let rows = if self.preview_hex {
+        let rows = if show_hex {
             &preview.hex_rows
         } else {
             preview.text_rows.as_ref().unwrap_or(&preview.hex_rows)
         };
         egui::ScrollArea::both()
-            .id_salt(("preview", preview.preview.entry_id, self.preview_hex))
+            .id_salt(("preview", preview.preview.entry_id, show_hex))
             .max_height(ui.available_height().max(80.0))
             .show_rows(
                 ui,
@@ -7601,7 +7673,7 @@ fn macos_inspector_card<S: AsRef<str>>(ui: &mut egui::Ui, rows: &[(S, String)]) 
                 .max_rect(content)
                 .layout(egui::Layout::left_to_right(egui::Align::Center)),
         );
-        row_ui.set_clip_rect(content);
+        row_ui.shrink_clip_rect(content);
         row_ui.add(
             egui::Label::new(
                 egui::RichText::new(name.as_ref())
@@ -8213,6 +8285,19 @@ fn bounded_display(value: &str) -> String {
         display.push('…');
     }
     display
+}
+
+fn preview_exceeds_limit(entry: &ArchiveEntry) -> bool {
+    entry.size > ArchiveLimits::default().max_preview_bytes
+}
+
+fn preview_size_notice(ui: &mut egui::Ui, entry: &ArchiveEntry) {
+    ui.label("This file is too large to preview.");
+    ui.small(format!(
+        "{} · Preview limit: {}",
+        detailed_size(entry.size),
+        format_bytes(ArchiveLimits::default().max_preview_bytes)
+    ));
 }
 
 fn preview_summary(preview: &arcforge_core::archive::EntryPreview) -> String {

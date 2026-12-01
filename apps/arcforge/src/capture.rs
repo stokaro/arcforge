@@ -84,7 +84,7 @@ pub(crate) fn run(options: Options) -> ExitCode {
                 app_outcome,
                 current_scene,
             )?;
-            let mut workspace = arcforge_ui_egui::ArchiveWorkspace::new(Some(options.archive));
+            let mut workspace = super::desktop_workspace(Some(options.archive));
             crate::platform::install_alerts(&mut workspace);
             crate::platform::install_file_icons(&mut workspace, &context.egui_ctx);
             workspace.capture_filename_preferences(preferences);

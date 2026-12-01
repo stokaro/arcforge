@@ -113,16 +113,11 @@ fn main() -> ExitCode {
     #[cfg(target_os = "macos")]
     let restored = None;
     let options = platform::native_options(restored);
-    #[cfg(target_os = "macos")]
-    let inspector_in_titlebar =
-        std::env::var("ARCFORGE_MACOS_INSPECTOR_CHROME").is_ok_and(|value| value == "integrated");
     match eframe::run_native(
         "ArcForge",
         options,
         Box::new(move |creation| {
-            let mut workspace = ArchiveWorkspace::new(path);
-            #[cfg(target_os = "macos")]
-            workspace.set_native_inspector_in_titlebar(inspector_in_titlebar);
+            let mut workspace = desktop_workspace(path);
             // A few bytes, read once before the window first draws, so it
             // opens in the saved appearance and layout.
             if let Some(settings) = settings {
@@ -143,6 +138,20 @@ fn main() -> ExitCode {
             ExitCode::FAILURE
         }
     }
+}
+
+fn desktop_workspace(path: Option<PathBuf>) -> ArchiveWorkspace {
+    let workspace = ArchiveWorkspace::new(path);
+    #[cfg(target_os = "macos")]
+    let workspace = {
+        let mut workspace = workspace;
+        workspace.set_native_inspector_in_titlebar(
+            std::env::var("ARCFORGE_MACOS_INSPECTOR_CHROME")
+                .is_ok_and(|value| value == "integrated"),
+        );
+        workspace
+    };
+    workspace
 }
 
 #[derive(Default)]
