@@ -1938,6 +1938,71 @@ fn clicking_the_open_archive_in_files_clears_the_selection_without_reopening() {
     assert!(workspace.current.is_none());
 }
 
+#[test]
+fn files_secondary_click_opens_a_menu_for_the_clicked_row_without_clearing_archive_selection() {
+    let fixture = Fixture::new(b"guide.txt");
+    let context = egui::Context::default();
+    let mut workspace = opened_workspace(&fixture, &context);
+    workspace.set_native_context_menus(true);
+    workspace.show_sidebar = true;
+    workspace.show_inspector = false;
+    workspace.favorites_rows = vec![
+        FavoritesRow {
+            path: fixture.path.parent().unwrap().to_owned(),
+            label: "Sample Folder".into(),
+            depth: 0,
+            kind: FavoritesRowKind::Directory {
+                expanded: true,
+                count: Some(1),
+            },
+            status: None,
+        },
+        FavoritesRow {
+            path: fixture.path.clone(),
+            label: "Sample Archive".into(),
+            depth: 1,
+            kind: FavoritesRowKind::Archive,
+            status: None,
+        },
+    ];
+    workspace.select_row_key(&RowKey::Entry(0), egui::Modifiers::NONE, &context);
+    finish_job(&mut workspace);
+    let generation = workspace.generation;
+    let size = egui::vec2(1280.0, 620.0);
+    for (time, label, action) in [
+        (2, "Sample Folder", "Collapse Folder"),
+        (7, "Sample Archive", "Show Archive Info"),
+    ] {
+        let frame = native_workspace_frame(&context, &mut workspace, size, time - 1, vec![]);
+        let (row, _) = painted_text_rect(&frame, label).expect("Files row");
+        click_workspace(
+            &context,
+            &mut workspace,
+            size,
+            row.center(),
+            egui::PointerButton::Secondary,
+            time,
+        );
+        let menu = workspace
+            .take_context_menu()
+            .expect("native context menu for Files row");
+        let item = menu
+            .entries
+            .iter()
+            .position(|entry| matches!(entry, MenuEntry::Item { title, .. } if title == action))
+            .expect("action for the clicked row");
+        assert_eq!(workspace.selection_count(), 1);
+        if label == "Sample Archive" {
+            workspace.answer_context_menu(Some(item), &context);
+            assert_eq!(workspace.selection_count(), 0);
+            assert!(workspace.show_inspector);
+            assert_eq!(workspace.generation, generation);
+        } else {
+            workspace.answer_context_menu(None, &context);
+        }
+    }
+}
+
 #[cfg(target_os = "macos")]
 #[test]
 fn inspector_info_contains_the_selected_checksum_and_deselect_returns_to_overview() {

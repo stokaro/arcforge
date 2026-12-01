@@ -36,6 +36,15 @@ The directory scan starts its time budget after the folder opens and its
 first read returns, so time spent answering a system access prompt does
 not exhaust the budget.
 
+Right-click a Files row, or Control-click it on macOS, for actions on that
+folder or archive. Reveal shows the item in the system file manager. Folder
+actions expand or collapse the folder, refresh its listing, pin it to the
+sidebar as a top-level location, and toggle the archive counts. **Unpin Folder**
+removes the saved location from the sidebar. An archive can be opened from its
+menu. For the archive already open, **Show Archive Info** clears the file
+selection. Its rename and Trash actions follow the same save and cancellation
+flow as the toolbar commands.
+
 ### Sort and configure the archive list
 
 In **List** (Command/Ctrl+1), the **Name** column shows each path from
@@ -89,7 +98,7 @@ A file's row menu has **Open With** (**Open with** on Windows) below **Open in D
 
 | Platform | List | Default | Chooser |
 | --- | --- | --- | --- |
-| macOS 12 and later | Launch Services for the type of the name's extension (`NSWorkspace`) | marked "(default)", as in Finder | **Other…**: an Open panel of applications in /Applications |
+| macOS 12 and later | Launch Services with system application icons. For names with no registered extension, it looks up an empty stand-in with the same basename. | marked "(default)", as in Finder | **Other…**: an Open panel of applications in /Applications |
 | Windows | The shell's recommended handlers for the extension (`SHAssocEnumHandlers`) | first, unmarked, as in Explorer | **Choose another app**: Windows' own "How do you want to open this file?" |
 | Linux | shared-mime-info's type for the name, then `mimeapps.list` defaults and associations and the desktop entries that claim the type or a type it is a kind of | marked "(default)" | **Other Application…**: the desktop's chooser through the OpenURI portal |
 

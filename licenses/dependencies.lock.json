@@ -5,7 +5,7 @@
   "package_count": 442,
   "files": {
     ".gitattributes": "ef35c5e774d16c429733d0efb4d0e744d1c56473eb16b12651a1cbdd636bd231",
-    "Cargo.lock": "8f47921b7247f8e3c759b59abaf66d9ee97f4ebb41397a866484ae45a69adb31",
+    "Cargo.lock": "78416f593793f3d098e50fa50833e59f6e6479b8450c3fe318d059c2716e5af9",
     "Cargo.toml": "11fbc10600a1453c8d02abf7a8e44a6aa2802f0409b34c07ae57be9406e19d18",
     "LICENSE": "2ef7dd28b9197c6bd7d5beb6706c56ac863514d53908ae4675f59f61d3927739",
     "about.toml": "3c02b311cc5c646c23297e1a1650624442e82ee99857379679456cf1f9f1a1dc",
@@ -15,7 +15,7 @@
     "crates/core/Cargo.toml": "3b2e68ec3263674f8d2ee38a629e88bddb2da80322ea72c91c2553ffc83fd544",
     "crates/platform-fs/Cargo.toml": "5302f51f2d10a95ab1e969cbb36687c946a9f837b57c06c3b3dfe59ea20f538d",
     "crates/platform-linux/Cargo.toml": "b016b18daeecbebff33a700426f8ffac2e87701f6cb6e4ce9f10f2de7f109a50",
-    "crates/platform-macos/Cargo.toml": "ceacac4b0ab1b6bc3a3905bebec8a77addd55b85132facceadcdb14d90749ee6",
+    "crates/platform-macos/Cargo.toml": "46182ffe1765c7e5f25cde7f4e6a05f2f76652fd40bb0443dd17d37d361cacbd",
     "crates/platform-windows/Cargo.toml": "af9ee89b138bd1620eedf73afe242c50968cc7919dffe8dc0579a9526da7c6a5",
     "crates/ui-egui/Cargo.toml": "683d60ad4ecb6915993304034c32c16d0e4467865c2a67be7e7fff789f6471d3",
     "crates/ui-egui/assets/fonts/OpenSans-Regular.ttf": "e64e508b2aa2880f907e470c4550980ec4c0694d103a43f36150ac3f93189bee",

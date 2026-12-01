@@ -328,6 +328,9 @@ impl NativeShell {
                 for command in shell.drain_commands() {
                     match command {
                         arcforge_platform_macos::Command::FocusSearch => shell.focus_search(),
+                        arcforge_platform_macos::Command::SwipeHistory { back } => {
+                            workspace.navigate_with_pointer_history(back, context);
+                        }
                         arcforge_platform_macos::Command::OpenArchivePathLevel(level) => {
                             workspace.open_archive_path_level(level, context);
                         }
@@ -519,7 +522,10 @@ impl NativeShell {
                 if let Some(menu) = workspace.take_context_menu() {
                     shell.show_context_menu(
                         &mac_menu(&menu.entries),
-                        (f64::from(menu.anchor.x), f64::from(menu.anchor.y)),
+                        (
+                            f64::from(menu.anchor.x * zoom),
+                            f64::from(menu.anchor.y * zoom),
+                        ),
                         self.menu_dismiss(),
                     );
                     self.menu_took_release = true;
@@ -730,7 +736,7 @@ pub(crate) struct AlertSheetInfo {
 #[cfg(target_os = "macos")]
 fn mac_menu(entries: &[arcforge_ui_egui::MenuEntry]) -> Vec<arcforge_platform_macos::MenuItem> {
     use arcforge_platform_macos::MenuItem;
-    use arcforge_ui_egui::MenuEntry;
+    use arcforge_ui_egui::{MenuCommand, MenuEntry};
     entries
         .iter()
         .map(|entry| match entry {
@@ -739,11 +745,18 @@ fn mac_menu(entries: &[arcforge_ui_egui::MenuEntry]) -> Vec<arcforge_platform_ma
                 title,
                 enabled,
                 checked,
+                command,
                 ..
             } => MenuItem::Item {
                 title: title.clone(),
                 enabled: *enabled,
                 checked: *checked,
+                application_icon: match command {
+                    MenuCommand::OpenWith { application, .. } => {
+                        Some(application.id.clone().into())
+                    }
+                    _ => None,
+                },
             },
             MenuEntry::Submenu {
                 title,
@@ -1023,6 +1036,7 @@ fn workspace_command(
         Native::ToggleStagedChanges => Workspace::ToggleStagedChanges,
         Native::GoBack => Workspace::GoBack,
         Native::GoForward => Workspace::GoForward,
+        Native::SwipeHistory { .. } => return None,
         Native::ToggleFavorites => Workspace::ToggleFavorites,
         Native::ToggleInspector => Workspace::ToggleInspector,
         Native::SelectInspectorTab(tab) => Workspace::SelectInspectorTab(tab),

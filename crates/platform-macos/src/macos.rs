@@ -8,24 +8,24 @@ use std::sync::atomic::{AtomicBool, Ordering};
 use block2::RcBlock;
 use objc2::rc::{Retained, Weak};
 use objc2::runtime::{AnyObject, ProtocolObject, Sel};
-use objc2::{DefinedClass, MainThreadOnly, define_class, msg_send, sel};
+use objc2::{DefinedClass, MainThreadOnly, Message, define_class, msg_send, sel};
 use objc2_app_kit::{
     NSAlert, NSAlertStyle, NSAppearanceCustomization, NSApplication, NSAutoresizingMaskOptions,
     NSBezelStyle, NSButton, NSCellImagePosition, NSColor, NSColorSpace, NSControl, NSControlSize,
-    NSControlStateValueOn, NSControlTextEditingDelegate, NSEventModifierFlags, NSFont, NSImage,
-    NSLayoutConstraint, NSMenu, NSMenuItem, NSMenuToolbarItem, NSModalResponseCancel,
-    NSPopUpButton, NSScrollView, NSSearchField, NSSearchToolbarItem, NSSplitView,
-    NSSplitViewController, NSTableColumn, NSTableView, NSTableViewDataSource, NSTableViewDelegate,
-    NSTextView, NSTitlebarSeparatorStyle, NSToolbar, NSToolbarDelegate, NSToolbarDisplayMode,
-    NSToolbarFlexibleSpaceItemIdentifier, NSToolbarItem, NSToolbarItemGroup,
-    NSToolbarItemGroupControlRepresentation, NSToolbarItemGroupSelectionMode,
+    NSControlStateValueOn, NSControlTextEditingDelegate, NSEvent, NSEventMask,
+    NSEventModifierFlags, NSFont, NSImage, NSLayoutConstraint, NSMenu, NSMenuItem,
+    NSMenuToolbarItem, NSModalResponseCancel, NSPopUpButton, NSScrollView, NSSearchField,
+    NSSearchToolbarItem, NSSplitView, NSSplitViewController, NSTableColumn, NSTableView,
+    NSTableViewDataSource, NSTableViewDelegate, NSTextView, NSTitlebarSeparatorStyle, NSToolbar,
+    NSToolbarDelegate, NSToolbarDisplayMode, NSToolbarFlexibleSpaceItemIdentifier, NSToolbarItem,
+    NSToolbarItemGroup, NSToolbarItemGroupControlRepresentation, NSToolbarItemGroupSelectionMode,
     NSToolbarItemIdentifier, NSToolbarItemVisibilityPriorityHigh,
     NSToolbarSidebarTrackingSeparatorItemIdentifier, NSToolbarSpaceItemIdentifier,
     NSToolbarToggleSidebarItemIdentifier, NSView, NSWindow, NSWindowOrderingMode,
-    NSWindowTitleVisibility, NSWindowToolbarStyle,
+    NSWindowTitleVisibility, NSWindowToolbarStyle, NSWorkspace,
 };
 #[cfg(feature = "native-capture")]
-use objc2_app_kit::{NSEvent, NSEventType, NSOpenPanel, NSSavePanel};
+use objc2_app_kit::{NSEventType, NSOpenPanel, NSSavePanel};
 use objc2_foundation::{
     MainThreadMarker, NSArray, NSNotification, NSObject, NSObjectProtocol, NSPoint, NSRect,
     NSRunLoop, NSRunLoopCommonModes, NSSize, NSString, NSTimer,
@@ -1783,6 +1783,7 @@ type PendingMenu = (Retained<NSMenu>, NSPoint, Retained<NSView>);
 /// Owns the exact desktop window's native presentation. Main-thread-only by its
 /// retained AppKit objects; construction never dereferences a raw handle.
 pub struct NativeShell {
+    swipe_monitor: Option<Retained<AnyObject>>,
     window: Retained<NSWindow>,
     toolbar: Retained<NSToolbar>,
     split_controller: Retained<WorkspaceSplitController>,
@@ -2107,7 +2108,9 @@ impl NativeShell {
         app.setMainMenu(Some(&main_menu));
         app.setWindowsMenu(Some(&windows_menu));
         app.setHelpMenu(Some(&help_menu));
+        let swipe_monitor = monitor_history_swipes(&window, &target);
         let shell = Self {
+            swipe_monitor,
             window,
             toolbar,
             split_controller,
@@ -2160,6 +2163,7 @@ impl NativeShell {
                     title,
                     enabled,
                     checked,
+                    application_icon,
                 } => {
                     // SAFETY: runContextMenuItem: is the ShellTarget method
                     // above, taking this NSMenuItem as its sender.
@@ -2173,6 +2177,17 @@ impl NativeShell {
                     };
                     native.setTag(tag);
                     native.setEnabled(*enabled);
+                    if let Some(path) = application_icon
+                        .as_deref()
+                        .and_then(std::path::Path::to_str)
+                    {
+                        use objc2_foundation::NSCopying;
+                        let image = NSWorkspace::sharedWorkspace()
+                            .iconForFile(&NSString::from_str(path))
+                            .copy();
+                        image.setSize(NSSize::new(16.0, 16.0));
+                        native.setImage(Some(&image));
+                    }
                     if *checked {
                         native.setState(NSControlStateValueOn);
                     }
@@ -3136,8 +3151,39 @@ impl NativeShell {
     }
 }
 
+fn monitor_history_swipes(window: &NSWindow, target: &ShellTarget) -> Option<Retained<AnyObject>> {
+    let window = window.retain();
+    let target = target.retain();
+    let handler = RcBlock::new(move |event: std::ptr::NonNull<NSEvent>| {
+        // SAFETY: AppKit gives the monitor a live event for this callback.
+        let swipe = unsafe { event.as_ref() };
+        let dx = swipe.deltaX();
+        if window.isKeyWindow()
+            && window.attachedSheet().is_none()
+            && !target.ivars().menu_open.get()
+            && swipe
+                .window(target.mtm())
+                .is_none_or(|owner| std::ptr::eq(&*owner, &*window))
+            && dx.is_finite()
+            && dx != 0.0
+        {
+            target.enqueue(Command::SwipeHistory { back: dx > 0.0 });
+            std::ptr::null_mut()
+        } else {
+            event.as_ptr()
+        }
+    });
+    // SAFETY: AppKit invokes local monitors on the main thread. The handler
+    // returns its live input event or null, and Drop unregisters the token.
+    unsafe { NSEvent::addLocalMonitorForEventsMatchingMask_handler(NSEventMask::Swipe, &handler) }
+}
+
 impl Drop for NativeShell {
     fn drop(&mut self) {
+        if let Some(monitor) = self.swipe_monitor.take() {
+            // SAFETY: This is the token returned by the matching registration.
+            unsafe { NSEvent::removeMonitor(&monitor) };
+        }
         self.update_filename_review(None);
         self.files_search.removeFromSuperview();
         self.files_refresh.removeFromSuperview();
@@ -3195,42 +3241,67 @@ pub(crate) fn trash(path: &std::path::Path) -> Result<(), String> {
 
 /// See [`crate::applications_for`].
 pub(crate) fn applications_for(name: &str) -> Result<Vec<crate::Application>, String> {
-    use objc2_app_kit::NSWorkspace;
-    use objc2_foundation::NSFileManager;
+    use objc2_foundation::{NSFileManager, NSURL};
     use objc2_uniform_type_identifiers::UTType;
+    use std::path::Path;
 
     if !objc2::available!(macos = 12.0) {
         return Err("Needs macOS 12 or later".into());
     }
     // A worker thread has no autorelease pool of its own.
     objc2::rc::autoreleasepool(|_| {
-        let extension = std::path::Path::new(name)
-            .extension()
-            .and_then(std::ffi::OsStr::to_str)
-            .filter(|extension| !extension.is_empty());
-        // A name without an extension is plain data to Launch Services.
+        let name = Path::new(name);
+        let extension = name.extension().and_then(std::ffi::OsStr::to_str);
         let content_type = extension
             .and_then(|extension| UTType::typeWithFilenameExtension(&NSString::from_str(extension)))
             .or_else(|| UTType::typeWithIdentifier(&NSString::from_str("public.data")))
             .ok_or("The file type is unknown")?;
         let workspace = NSWorkspace::sharedWorkspace();
-        let default = workspace
-            .URLForApplicationToOpenContentType(&content_type)
-            .and_then(|url| url.path())
-            .map(|path| path.to_string());
+        // Launch Services can recognize a filename such as Makefile even
+        // without an extension. Query an empty stand-in in a private directory.
+        // No archive data is read, written, or passed to another application.
+        let probe = if extension.is_none() || content_type.isDynamic() {
+            tempfile::tempdir().ok()
+        } else {
+            None
+        };
+        let file_url = probe.as_ref().and_then(|probe| {
+            let path = probe.path().join(name.file_name()?);
+            std::fs::File::create_new(&path).ok()?;
+            NSURL::from_file_path(&path)
+        });
+        let (default, urls) = file_url
+            .as_ref()
+            .map(|url| {
+                (
+                    workspace.URLForApplicationToOpenURL(url),
+                    workspace.URLsForApplicationsToOpenURL(url),
+                )
+            })
+            .filter(|(default, urls)| default.is_some() || !urls.is_empty())
+            .unwrap_or_else(|| {
+                (
+                    workspace.URLForApplicationToOpenContentType(&content_type),
+                    workspace.URLsForApplicationsToOpenContentType(&content_type),
+                )
+            });
+        let default_path = default.as_ref().and_then(|url| url.path());
         let manager = NSFileManager::defaultManager();
-        let applications = workspace
-            .URLsForApplicationsToOpenContentType(&content_type)
-            .iter()
+        let mut seen = std::collections::HashSet::new();
+        let applications = default
+            .into_iter()
+            .chain(urls)
             .filter_map(|url| {
                 let path = url.path()?;
+                if !seen.insert(path.to_string()) {
+                    return None;
+                }
                 // Finder's name: localized, without .app.
                 let shown = manager.displayNameAtPath(&path).to_string();
                 let name = shown.strip_suffix(".app").unwrap_or(&shown).to_owned();
-                let path = path.to_string();
                 Some(crate::Application {
-                    default: default.as_deref() == Some(path.as_str()),
-                    path: path.into(),
+                    default: default_path.as_deref() == Some(&path),
+                    path: path.to_string().into(),
                     name,
                 })
             })

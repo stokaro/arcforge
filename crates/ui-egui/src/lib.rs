@@ -50,7 +50,7 @@ pub use help::{Desktop, HelpItem, TrashFile};
 pub use open_with::{Application, Applications, Chooser};
 pub use preferences::settings_path;
 pub use relocation::{MOVE_TO_TRASH, MoveTarget, Place};
-pub use row_menu::{ContextMenu, MenuCommand, MenuEntry};
+pub use row_menu::{ContextMenu, FilesAction, MenuCommand, MenuEntry};
 
 pub use lifecycle::{
     AlertAction, AlertKind, AlertParent, Dismiss, NativeAlert, NativeAlertAnswer,
@@ -508,6 +508,7 @@ pub struct ArchiveWorkspace {
     expanded_places: BTreeSet<PathBuf>,
     selected_place: Option<PathBuf>,
     favorites_rows: Vec<FavoritesRow>,
+    show_file_archive_counts: bool,
     favorites_content_width: f32,
     favorites_names_only: bool,
     file_icons: Option<file_icons::FileIcons>,
@@ -728,6 +729,7 @@ impl ArchiveWorkspace {
             expanded_places: BTreeSet::new(),
             selected_place: None,
             favorites_rows: Vec::new(),
+            show_file_archive_counts: true,
             favorites_content_width: 0.0,
             favorites_names_only: false,
             file_icons: None,
@@ -1759,7 +1761,7 @@ impl ArchiveWorkspace {
                     .set_parent(parent)
                     .set_title(match purpose {
                         NativePickerPurpose::OpenArchive => "Open archive".to_owned(),
-                        NativePickerPurpose::Favorite => "Add Location".to_owned(),
+                        NativePickerPurpose::Favorite => "Pin Folder to Sidebar".to_owned(),
                         NativePickerPurpose::CreateSources { folders: false } => {
                             "Choose Files for New Archive".into()
                         }
@@ -2101,21 +2103,10 @@ impl ArchiveWorkspace {
             self.show_search = true;
             ui.memory_mut(|memory| memory.request_focus(egui::Id::unique("archive_search")));
         }
-        if self.workspace_idle()
-            && !self.blocks_selection
-            && self.inline_rename.is_none()
-            && !self.show_open_path
-            && !self.show_settings
-            && !self.extraction.open
-            && !self.drawn_menu_open()
-            && !egui::Popup::is_any_open(ui.ctx())
-            && !self.preview_window_focused(ui.ctx())
-        {
-            if ui.input(|input| input.pointer.button_released(egui::PointerButton::Extra1)) {
-                self.dispatch_command(WorkspaceCommand::GoBack, ui.ctx());
-            } else if ui.input(|input| input.pointer.button_released(egui::PointerButton::Extra2)) {
-                self.dispatch_command(WorkspaceCommand::GoForward, ui.ctx());
-            }
+        if ui.input(|input| input.pointer.button_released(egui::PointerButton::Extra1)) {
+            self.navigate_with_pointer_history(true, ui.ctx());
+        } else if ui.input(|input| input.pointer.button_released(egui::PointerButton::Extra2)) {
+            self.navigate_with_pointer_history(false, ui.ctx());
         }
         // A drawn menu takes the keyboard while it is open, as GTK's does.
         if self.inline_rename.is_none()
@@ -5203,6 +5194,15 @@ impl ArchiveWorkspace {
             self.favorites_names_only = prioritize_names;
         }
         let horizontal_margin = if prioritize_names { 2 } else { 9 };
+        let native_footer = cfg!(target_os = "macos") && self.native_toolbar_attached;
+        let mut sidebar_margin = egui::Margin::symmetric(horizontal_margin, 9);
+        let mut footer_margin = egui::Margin::symmetric(0, 6);
+        if native_footer {
+            // The pane provides the window-edge inset for the Files controls.
+            // A second bottom margin leaves a visibly oversized gutter.
+            sidebar_margin.bottom = 7;
+            footer_margin.bottom = 0;
+        }
         self.sidebar_width = sidebar.show(
             ui,
             workspace_width,
@@ -5210,7 +5210,7 @@ impl ArchiveWorkspace {
             fraction,
             egui::Frame::NONE
                 .fill(sidebar_color(ui))
-                .inner_margin(egui::Margin::symmetric(horizontal_margin, 9)),
+                .inner_margin(sidebar_margin),
             |ui| {
                 let compact = ui.available_width() < 110.0;
                 let footer = egui::Panel::bottom(if compact {
@@ -5221,9 +5221,9 @@ impl ArchiveWorkspace {
                 .frame(
                     egui::Frame::NONE
                         .fill(sidebar_color(ui))
-                        .inner_margin(egui::Margin::symmetric(0, 6)),
+                        .inner_margin(footer_margin),
                 );
-                let footer = if compact {
+                let footer = if compact && !native_footer {
                     footer.exact_size(132.0)
                 } else {
                     footer
@@ -5253,7 +5253,7 @@ impl ArchiveWorkspace {
                         });
                         return;
                     }
-                    if cfg!(target_os = "macos") && self.native_toolbar_attached {
+                    if native_footer {
                         let (bounds, _) = ui.allocate_exact_size(
                             egui::vec2(ui.available_width(), 26.0),
                             egui::Sense::hover(),
@@ -5300,13 +5300,18 @@ impl ArchiveWorkspace {
                     let selected = self.selected_favorite_index();
                     let can_manage = self.workspace_idle() && !self.native_picker_pending();
                     ui.horizontal_wrapped(|ui| {
-                        add_favorite |=
-                            icon_button(ui, LineIcon::NewFolder, "Add Location", can_manage, false)
-                                .clicked();
+                        add_favorite |= icon_button(
+                            ui,
+                            LineIcon::NewFolder,
+                            "Pin Folder to Sidebar",
+                            can_manage,
+                            false,
+                        )
+                        .clicked();
                         remove_favorite |= icon_button(
                             ui,
                             LineIcon::Delete,
-                            "Remove Location",
+                            "Unpin Folder",
                             can_manage && selected.is_some(),
                             false,
                         )
@@ -5314,7 +5319,7 @@ impl ArchiveWorkspace {
                         rename_favorite |= icon_button(
                             ui,
                             LineIcon::Edit,
-                            "Rename Location",
+                            "Rename Pinned Folder",
                             can_manage && selected.is_some(),
                             false,
                         )
@@ -5396,6 +5401,7 @@ impl ArchiveWorkspace {
                         ui.weak("Loading Files…");
                     });
                 }
+                let mut row_menu = None;
                 let mut toggle = None;
                 let mut open = None;
                 let mut refresh = None;
@@ -5502,7 +5508,8 @@ impl ArchiveWorkspace {
                                         METRICS.small * 2.6,
                                         (METRICS.small + 5.0).round(),
                                     );
-                                    if !prioritize_names
+                                    if self.show_file_archive_counts
+                                        && !prioritize_names
                                         && row.status.is_none()
                                         && let Some(count) = count
                                         && icon_left + icon_size + LABEL_GAP
@@ -5658,7 +5665,27 @@ impl ArchiveWorkspace {
                                     _ => native_path::display(&row.path),
                                 }
                             };
-                            if response.on_hover_text(tip).clicked() && enabled {
+                            let (context_click, control_release) =
+                                row_menu::row_context_click(&response);
+                            if context_click
+                                && self.workspace_idle()
+                                && !self.native_picker_pending()
+                                && matches!(
+                                    row.kind,
+                                    FavoritesRowKind::Archive | FavoritesRowKind::Directory { .. }
+                                )
+                            {
+                                let anchor = ui
+                                    .ctx()
+                                    .pointer_interact_pos()
+                                    .unwrap_or(response.rect.left_bottom());
+                                row_menu = Some((row.clone(), anchor));
+                            }
+                            if response.on_hover_text(tip).clicked()
+                                && enabled
+                                && !context_click
+                                && !control_release
+                            {
                                 match row.kind {
                                     FavoritesRowKind::Directory { .. } => {
                                         toggle = Some(row.path.clone())
@@ -5672,6 +5699,9 @@ impl ArchiveWorkspace {
                         }
                     },
                 );
+                if let Some((row, anchor)) = row_menu {
+                    self.open_files_context_menu(row, anchor, ui.ctx());
+                }
                 if let Some(path) = toggle {
                     self.toggle_place(path);
                 }
@@ -5686,16 +5716,46 @@ impl ArchiveWorkspace {
                     ui.ctx().request_repaint();
                 }
                 if let Some(path) = open {
-                    self.selected_place = path.parent().map(Path::to_path_buf);
-                    if current.as_ref() == Some(&path) {
-                        self.clear_selection();
-                        self.show_inspector = true;
-                    } else {
-                        self.open(path, ui.ctx());
-                    }
+                    self.open_files_archive(path, ui.ctx());
                 }
             },
         );
+    }
+
+    fn open_files_archive(&mut self, path: PathBuf, context: &egui::Context) {
+        self.selected_place = path.parent().map(Path::to_path_buf);
+        if self
+            .document
+            .as_ref()
+            .is_some_and(|doc| doc.snapshot.path() == path)
+        {
+            self.clear_selection();
+            self.show_inspector = true;
+        } else {
+            self.open(path, context);
+        }
+    }
+
+    /// Handle history input from hardware buttons or the native window shell.
+    pub fn navigate_with_pointer_history(&mut self, back: bool, context: &egui::Context) {
+        if self.workspace_idle()
+            && !self.native_picker_pending()
+            && !self.blocks_selection
+            && self.inline_rename.is_none()
+            && !self.show_open_path
+            && !self.show_settings
+            && !self.extraction.open
+            && !self.drawn_menu_open()
+            && !egui::Popup::is_any_open(context)
+            && !self.preview_window_focused(context)
+        {
+            let command = if back {
+                WorkspaceCommand::GoBack
+            } else {
+                WorkspaceCommand::GoForward
+            };
+            self.dispatch_command(command, context);
+        }
     }
 
     fn navigation_bar(&mut self, ui: &mut egui::Ui, document: &PreparedDocument) {

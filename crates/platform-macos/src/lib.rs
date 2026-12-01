@@ -222,6 +222,10 @@ pub enum Command {
     ToggleStagedChanges,
     GoBack,
     GoForward,
+    /// A horizontal AppKit swipe, or a device button mapped to one.
+    SwipeHistory {
+        back: bool,
+    },
     ToggleFavorites,
     ToggleInspector,
     SelectInspectorTab(u8),
@@ -316,6 +320,7 @@ pub enum MenuItem {
         title: String,
         enabled: bool,
         checked: bool,
+        application_icon: Option<std::path::PathBuf>,
     },
     /// A submenu, as Finder's Open With is.
     Submenu {
@@ -544,7 +549,7 @@ mod tests {
                 <= 1,
             "{applications:?}"
         );
-        // A name without an extension is plain data.
+        // Launch Services can recognize a basename without an extension.
         assert!(applications_for("Makefile").is_ok());
     }
 }
