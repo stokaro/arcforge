@@ -62,13 +62,19 @@ First capital, ArcForge against native (cap height in px, stem out of 1):
 | Platform, scale | Light cap | Light stem | Dark cap | Dark stem |
 | --- | --- | --- | --- | --- |
 | macOS 15 and 26, 1 | 8.55 / 8.90 | 0.91 / 0.91 | 8.87 / 9.57 | 0.97 / 1.00 |
-| macOS 27.2.1, 2 | 18.00 / 18.80 | 1.00 / 1.00 | 18.00 / 18.97 | 1.00 / 1.00 |
+| macOS 27.2.1, 2 | 18.31 / 18.80 | 1.00 / 1.00 | 18.53 / 18.97 | 1.00 / 1.00 |
 | Windows x64 and ARM64, 1 | 8.22 / 8.37 | 0.89 / 0.90 | 8.90 / 8.54 | 0.98 / 0.93 |
 | Linux x64 and ARM64, 1 | 10.04 / 10.19 | 0.72 / 0.72 | 10.03 / 10.19 | 0.72 / 0.72 |
 | Linux x64 and ARM64, 2 | 21.0 / 21.0 | 1.00 / 1.00 | 21.0 / 21.0 | 1.00 / 1.00 |
 
-The stem's edge is 0 px wide on macOS and Windows and 1 px on Linux, the same
-as the native list in every run. All seven native CI variants passed in
+The refreshed macOS 2x comparison measures a one-pixel ArcForge stem edge
+against AppKit's zero-pixel threshold edge in both appearances. The complete
+word is 136 px against AppKit's 135 px, so the fractional-origin difference
+stays bounded instead of accumulating across the label. The earlier 2x frame
+with gamma-adjusted coverage had a zero-pixel threshold edge but looked heavier
+than BetterZip in the live comparison; it is superseded by the raw-coverage
+frame here. Other recorded stem edges are 0 px on macOS and Windows and 1 px on
+Linux, matching their native list. All seven native CI variants passed in
 [run 46288316596](https://github.com/stokaro/arcforge/actions/runs/46288316596)
 at merge checkout `3f5836528003ef98b92a0f795905263d6c1f4b6a`;
 `type-capture-run.json` in each folder records the build, binary hash,
@@ -81,11 +87,12 @@ are compared alike. The Windows ARM64 runner showed a system surface
 list's own pixels with `PrintWindow`.
 
 The macOS 2× rows came from a local Retina desktop without changing the
-display mode. Source `6d649f86bf0786e0ae0b228fdfc4cb43a22da027`,
+display mode. Source `2c195e89c8329a0c21f7ac690bab46443ff10fb2`,
 `cargo xtask type-capture --target aarch64-apple-darwin --directory <output>`.
 ArcForge captured its client area and the AppKit helper rendered the
 `NSTableView` content view at its real window backing scale. Both used the
-13-point system font and 24-point rows.
+13-point system font and 24-point rows. The command completed for light and
+dark with the recorded cap, stem, edge, and complete-word tolerances.
 
 Hosted Windows topped out at 175%. The comparison at 192 DPI (200%) is still
 open in [#186](https://github.com/stokaro/arcforge/issues/186).

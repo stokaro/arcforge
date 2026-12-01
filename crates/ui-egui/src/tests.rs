@@ -55,6 +55,17 @@ fn accept_filename_review(workspace: &mut ArchiveWorkspace, context: &egui::Cont
 #[cfg(feature = "native-capture")]
 #[test]
 fn filename_capture_sequence_reaches_preview_cancel_reset_remember_and_keyboard_undo_redo() {
+    exercise_filename_capture_sequence(false);
+}
+
+#[cfg(all(feature = "native-capture", target_os = "macos"))]
+#[test]
+fn native_filename_capture_sequence_uses_worker_gates_and_preserves_input() {
+    exercise_filename_capture_sequence(true);
+}
+
+#[cfg(feature = "native-capture")]
+fn exercise_filename_capture_sequence(native_review: bool) {
     use super::native_capture::{FilenameInteraction, ReadyScene, Scene};
     use std::collections::VecDeque;
     let fixture = Fixture::new(b"unused.txt");
@@ -73,6 +84,7 @@ fn filename_capture_sequence_reaches_preview_cancel_reset_remember_and_keyboard_
     .unwrap();
     let context = egui::Context::default();
     let mut workspace = ArchiveWorkspace::default();
+    workspace.set_native_filename_review_attached(native_review);
     workspace.capture_filename_preferences(
         fixture
             .directory
@@ -112,12 +124,32 @@ fn filename_capture_sequence_reaches_preview_cancel_reset_remember_and_keyboard_
                 .unwrap_or_else(|error| panic!("{}: {error}", scene.name()));
             if let Some(ReadyScene::FilenameWorkflow(ready)) = ready {
                 assert!(!ready.paths.is_empty());
+                if native_review {
+                    let form = workspace.native_filename_review();
+                    assert_eq!(form.is_some(), ready.review_open);
+                    if let Some(form) = form {
+                        assert_eq!(form.can_apply, ready.can_apply);
+                        if scene == Scene::FilenameCollision {
+                            assert_eq!(form.summary, "2 paths reviewed · 1 conflict");
+                        }
+                        let preview = form.preview.expect("a ready sheet has a worker preview");
+                        assert_eq!(preview.row_count(), ready.proposed_paths.len());
+                        assert_eq!(
+                            preview.path(0, true).as_deref(),
+                            Some(ready.proposed_paths[0].2.as_str())
+                        );
+                    }
+                }
                 break;
             }
             if input.is_empty()
                 && let Some(action) = workspace.capture_filename_interaction(scene, &context)
             {
                 match action {
+                    #[cfg(target_os = "macos")]
+                    FilenameInteraction::Native(action) => {
+                        workspace.answer_native_filename_review(action, &context);
+                    }
                     FilenameInteraction::Click(position) => {
                         input.push_back(egui::Event::PointerMoved(position));
                         for pressed in [true, false] {
@@ -2234,6 +2266,15 @@ fn native_settings_opens_existing_controls_and_waits_for_picker_or_extraction() 
     assert!(text.contains("Archive filename fallback"));
     assert!(workspace.document.is_none());
     assert!(workspace.worker.is_none());
+    assert!(
+        workspace.take_settings_request(),
+        "native host receives the Settings request"
+    );
+    assert!(
+        !workspace.take_settings_request(),
+        "one menu action opens one window"
+    );
+    assert!(!frame(&mut workspace).contains("Archive filename fallback"));
 
     workspace.show_settings = false;
     workspace.request_open_archive();
@@ -2274,6 +2315,69 @@ fn native_settings_opens_existing_controls_and_waits_for_picker_or_extraction() 
     workspace.dispatch_command(WorkspaceCommand::OpenSettings, &context);
     assert!(frame(&mut workspace).contains("Archive filename fallback"));
     assert!(workspace.worker.is_none());
+}
+
+#[test]
+fn settings_actions_gate_filename_review_and_request_native_reset_confirmation() {
+    let context = egui::Context::default();
+    let mut workspace = ArchiveWorkspace::default();
+    let choice = FilenameChoice {
+        encoding: Some(FilenameEncoding::Cp850),
+        recovery: true,
+        representation: None,
+    };
+    workspace.dispatch_command(
+        WorkspaceCommand::ReviewSettingsFilenameFallback {
+            generation: workspace.generation,
+            choice,
+        },
+        &context,
+    );
+    assert!(
+        !workspace.filename_review.open,
+        "there is no archive to reinterpret"
+    );
+    assert!(workspace.worker.is_none());
+
+    let fixture = Fixture::new(b"entry.txt");
+    workspace.document = Some(fixture.document());
+    workspace.generation = 1;
+    workspace.dispatch_command(
+        WorkspaceCommand::ReviewSettingsFilenameFallback {
+            generation: 0,
+            choice,
+        },
+        &context,
+    );
+    assert!(
+        !workspace.filename_review.open,
+        "discard the previous archive's draft"
+    );
+
+    workspace.dispatch_command(
+        WorkspaceCommand::ReviewSettingsFilenameFallback {
+            generation: 1,
+            choice,
+        },
+        &context,
+    );
+    assert!(workspace.filename_review.open);
+    assert_eq!(workspace.filename_review.choice, choice);
+    workspace.cancel_filename_review();
+    finish_job(&mut workspace);
+
+    workspace.request_open_archive();
+    workspace.dispatch_command(WorkspaceCommand::ResetWorkspaceSettings, &context);
+    assert!(
+        workspace.reset_settings_dialog.is_none(),
+        "wait for the native open panel"
+    );
+    workspace.native_picker_request = None;
+    workspace.dispatch_command(WorkspaceCommand::ResetWorkspaceSettings, &context);
+    assert!(
+        workspace.reset_settings_dialog.is_some(),
+        "reset requires confirmation"
+    );
 }
 
 #[test]
@@ -3776,6 +3880,85 @@ fn painted_text_rect(
         .find_map(|shape| find(&shape.shape, expected).map(|rect| (rect, shape.clip_rect)))
 }
 
+#[cfg(target_os = "macos")]
+#[test]
+fn macos_inspector_places_preview_below_properties_and_hex_on_the_fourth_tab() {
+    let fixture = Fixture::new(b"guide.txt");
+    let context = egui::Context::default();
+    configure_style(&context);
+    let mut workspace = opened_workspace(&fixture, &context);
+    workspace.set_native_toolbar_attached(true);
+    workspace.set_native_inspector_in_titlebar(false);
+    workspace.select_row_key(&RowKey::Entry(0), egui::Modifiers::NONE, &context);
+    finish_job(&mut workspace);
+    let document = workspace.document.clone().expect("opened test document");
+    let hex_row = workspace.preview.as_ref().unwrap().hex_rows[0].clone();
+    let size = egui::vec2(1280.0, 800.0);
+    let overview = native_workspace_frame(&context, &mut workspace, size, 1, vec![]);
+    let (preview, clip) =
+        painted_text_rect(&overview, "Fixture preview").expect("preview on the first tab");
+    let (properties, _) = painted_text_rect(&overview, "Attributes").expect("file properties");
+    assert!(preview.min.y > properties.min.y && clip.intersects(preview));
+    assert!(painted_text_rect(&overview, &hex_row).is_none());
+
+    workspace.dispatch_command(WorkspaceCommand::SelectInspectorTab(3), &context);
+    let hex = native_workspace_frame(&context, &mut workspace, size, 2, vec![]);
+    assert!(painted_text_rect(&hex, &hex_row).is_some());
+    assert!(painted_text_rect(&hex, "Fixture preview").is_none());
+    assert!(workspace.current.is_none());
+    assert_eq!(
+        workspace.document.as_ref().unwrap().snapshot.id,
+        document.snapshot.id
+    );
+
+    workspace.dispatch_command(WorkspaceCommand::SelectInspectorTab(0), &context);
+    let short = native_workspace_frame(
+        &context,
+        &mut workspace,
+        egui::vec2(1280.0, 440.0),
+        3,
+        vec![],
+    );
+    let (heading, _) = painted_text_rect(&short, "Preview").expect("visible preview heading");
+    for property in ["Path", "Size", "Modified", "Attributes", "Ratio"] {
+        if let Some((text, clip)) = painted_text_rect(&short, property)
+            && text.min.x >= heading.min.x
+        {
+            assert!(
+                text.intersect(clip).max.y <= heading.min.y,
+                "{property} overlaps preview"
+            );
+        }
+    }
+}
+
+#[cfg(target_os = "macos")]
+#[test]
+fn macos_inspector_explains_the_preview_limit_without_starting_a_read() {
+    let fixture = Fixture::new(b"large.bin");
+    let size = ArchiveLimits::default().max_preview_bytes as usize + 1;
+    fs::write(&fixture.path, stored_zip(b"large.bin", &vec![b'x'; size])).unwrap();
+    let context = egui::Context::default();
+    configure_style(&context);
+    let mut workspace = opened_workspace(&fixture, &context);
+    workspace.set_native_toolbar_attached(true);
+    workspace.set_native_inspector_in_titlebar(false);
+    workspace.select_row_key(&RowKey::Entry(0), egui::Modifiers::NONE, &context);
+    assert!(
+        workspace.current.is_none(),
+        "oversized selection started a read"
+    );
+    let size = egui::vec2(1280.0, 800.0);
+    for (frame, tab) in [0, 2, 3].into_iter().enumerate() {
+        workspace.dispatch_command(WorkspaceCommand::SelectInspectorTab(tab), &context);
+        let output = native_workspace_frame(&context, &mut workspace, size, frame as u32, vec![]);
+        let (message, clip) =
+            painted_text_rect(&output, "This file is too large to preview.").expect("size message");
+        assert!(clip.intersects(message));
+        assert!(painted_text_rect(&output, "Load preview").is_none());
+    }
+}
+
 #[test]
 fn archive_rows_stop_at_both_ends_of_trackpad_scrolling() {
     let fixture = Fixture::new(b"unused.txt");
@@ -3857,6 +4040,110 @@ fn archive_rows_stop_at_both_ends_of_trackpad_scrolling() {
     );
 }
 
+#[cfg(target_os = "macos")]
+#[test]
+fn macos_sidebars_stop_at_both_ends_under_trackpad_momentum() {
+    let fixture = Fixture::new(b"guide.txt");
+    let context = egui::Context::default();
+    configure_style(&context);
+    let mut workspace = opened_workspace(&fixture, &context);
+    workspace.set_native_toolbar_attached(true);
+    workspace.set_native_inspector_in_titlebar(false);
+    workspace.select_row_key(&RowKey::Entry(0), egui::Modifiers::NONE, &context);
+    finish_job(&mut workspace);
+    workspace.favorites_rows = (0..100)
+        .map(|index| FavoritesRow {
+            path: PathBuf::from(format!("place-{index:02}")),
+            label: format!("Place {index:02}"),
+            depth: 0,
+            kind: FavoritesRowKind::Directory {
+                expanded: false,
+                count: None,
+            },
+            status: None,
+        })
+        .collect();
+    let size = egui::vec2(1280.0, 440.0);
+    let initial = native_workspace_frame(&context, &mut workspace, size, 1, vec![]);
+    let wheel = |delta, source, phase| egui::Event::MouseWheel {
+        unit: egui::MouseWheelUnit::Point,
+        delta: egui::vec2(0.0, delta),
+        phase,
+        source,
+        modifiers: egui::Modifiers::NONE,
+    };
+    use egui::{MouseWheelSource as Source, TouchPhase as Phase};
+    for (index, (label, last_label)) in [
+        ("Place 00", "Place 99"),
+        ("Path", "Filename and archive metadata"),
+    ]
+    .into_iter()
+    .enumerate()
+    {
+        let frame = 2 + index as u32 * 8;
+        let (text, _) = painted_text_rect(&initial, label).expect("top row");
+        native_workspace_frame(
+            &context,
+            &mut workspace,
+            size,
+            frame,
+            vec![
+                egui::Event::PointerMoved(text.center()),
+                wheel(0.0, Source::Trackpad, Phase::Start),
+                wheel(150.0, Source::Trackpad, Phase::Move),
+            ],
+        );
+        let boundary = native_workspace_frame(&context, &mut workspace, size, frame + 1, vec![]);
+        assert_eq!(
+            painted_text_rect(&boundary, label).map(|(rect, _)| rect),
+            Some(text)
+        );
+        native_workspace_frame(
+            &context,
+            &mut workspace,
+            size,
+            frame + 2,
+            vec![
+                wheel(0.0, Source::Trackpad, Phase::End),
+                wheel(250.0, Source::Momentum, Phase::Move),
+            ],
+        );
+        let momentum = native_workspace_frame(&context, &mut workspace, size, frame + 3, vec![]);
+        assert_eq!(
+            painted_text_rect(&momentum, label).map(|(rect, _)| rect),
+            Some(text)
+        );
+        native_workspace_frame(
+            &context,
+            &mut workspace,
+            size,
+            frame + 4,
+            vec![
+                wheel(0.0, Source::Trackpad, Phase::Start),
+                wheel(-10_000.0, Source::Trackpad, Phase::Move),
+            ],
+        );
+        let boundary = native_workspace_frame(&context, &mut workspace, size, frame + 5, vec![]);
+        let (last, clip) = painted_text_rect(&boundary, last_label).expect("last row");
+        assert!(clip.intersects(last));
+        native_workspace_frame(
+            &context,
+            &mut workspace,
+            size,
+            frame + 6,
+            vec![
+                wheel(0.0, Source::Trackpad, Phase::End),
+                wheel(-250.0, Source::Momentum, Phase::Move),
+            ],
+        );
+        let momentum = native_workspace_frame(&context, &mut workspace, size, frame + 7, vec![]);
+        assert_eq!(
+            painted_text_rect(&momentum, last_label).map(|(rect, _)| rect),
+            Some(last)
+        );
+    }
+}
+
 #[test]
 fn the_modified_column_fits_an_exact_utc_time_in_a_real_archive_row() {
     use arcforge_core::archive::{
@@ -3915,6 +4202,7 @@ fn narrow_favorites_keeps_count_badges_inside_the_visible_right_gutter() {
                         expanded: true,
                         count: Some(512),
                     },
+                    status: None,
                 },
                 FavoritesRow {
                     path: PathBuf::from("Downloads/nested"),
@@ -3924,6 +4212,7 @@ fn narrow_favorites_keeps_count_badges_inside_the_visible_right_gutter() {
                         expanded: false,
                         count: None,
                     },
+                    status: None,
                 },
             ],
             favorites_content_width: 250.0,
@@ -4041,6 +4330,7 @@ fn zoomed_favorites_fits_single_line_heading_and_names() {
                     expanded: true,
                     count: Some(512),
                 },
+                status: None,
             },
             FavoritesRow {
                 path: PathBuf::from("Home/Documents and downloads"),
@@ -4050,6 +4340,7 @@ fn zoomed_favorites_fits_single_line_heading_and_names() {
                     expanded: false,
                     count: None,
                 },
+                status: None,
             },
         ],
         favorites_content_width: 550.0,
@@ -4089,14 +4380,21 @@ fn zoomed_favorites_fits_single_line_heading_and_names() {
         4,
         vec![],
     );
-    let (heading, clip) = painted_text_rect(&output, "Favorites").expect("the Favorites heading");
+    let (heading, clip) = painted_text_rect(&output, "Files").expect("the Files heading");
     assert!(clip.contains_rect(heading));
-    for (name, should_elide) in [("Home", false), ("Documents and downloads", true)] {
+    for (name, overflows) in [("Home", false), ("Documents and downloads", true)] {
         let (rect, clip) = painted_text_rect(&output, name).expect("a visible Favorites name");
-        assert!(
-            clip.contains_rect(rect),
-            "{name} overflows the text lane: {rect:?}, {clip:?}"
-        );
+        let fades = cfg!(target_os = "macos") && overflows;
+        if fades {
+            assert!(clip.contains(rect.left_top()));
+            assert!(clip.contains(rect.left_bottom()));
+            assert!(rect.right() > clip.right());
+        } else {
+            assert!(
+                clip.contains_rect(rect),
+                "{name} overflows the text lane: {rect:?}, {clip:?}"
+            );
+        }
         let galley = output
             .shapes
             .iter()
@@ -4108,7 +4406,7 @@ fn zoomed_favorites_fits_single_line_heading_and_names() {
             })
             .expect("a Favorites text galley");
         assert_eq!(galley.rows.len(), 1);
-        assert_eq!(galley.elided, should_elide);
+        assert_eq!(galley.elided, overflows && !fades);
     }
     assert!(painted_text_rect(&output, "512").is_none());
 }
@@ -4510,7 +4808,7 @@ fn narrow_preview_keeps_prepared_rows_on_one_line_and_scrolls_horizontally() {
                 ..Default::default()
             },
             |ui| {
-                workspace.preview_view(ui);
+                workspace.preview_view(ui, PreviewDisplay::Switchable);
             },
         );
         output.textures_delta.clear();
@@ -5540,6 +5838,128 @@ fn a_native_write_limits_choice_persists_and_cancel_keeps_the_saved_profile() {
     );
 }
 
+#[test]
+fn custom_favorites_add_rename_reorder_remove_and_restore_without_parsing_labels() {
+    use arcforge_core::settings::Settings;
+
+    let fixture = Fixture::new(b"unused.txt");
+    let settings_path = fixture.directory.join("settings.json");
+    let context = egui::Context::default();
+    let base = std::env::current_dir().unwrap();
+    let first = base.join("favorite-fixture-one");
+    let second = base.join("favorite-fixture-two");
+    let mut workspace = ArchiveWorkspace::default();
+    workspace.load_settings(settings_path.clone(), &context);
+    workspace.add_favorite(first.clone(), &context);
+    workspace.add_favorite(second.clone(), &context);
+    workspace.selected_place = Some(second.clone());
+    workspace.begin_favorite_label_edit();
+    workspace.favorite_label_edit.as_mut().unwrap().1 = "Renamed / display only".into();
+    workspace.apply_favorite_label(&context);
+    workspace.move_selected_favorite(-1, &context);
+    assert_eq!(workspace.favorite_places[0].path, second);
+    assert_eq!(workspace.favorite_places[0].label, "Renamed / display only");
+    workspace.selected_place = Some(first.clone());
+    workspace.remove_selected_favorite(&context);
+    drop(workspace);
+
+    assert_eq!(
+        Settings::load(&settings_path).unwrap().favorite_places(),
+        [FavoritePlace {
+            path: second,
+            label: "Renamed / display only".into(),
+        }]
+    );
+}
+
+#[test]
+fn temporary_locations_are_not_saved_as_favorites() {
+    let fixture = Fixture::new(b"unused.txt");
+    let settings_path = fixture.directory.join("settings.json");
+    let context = egui::Context::default();
+    let mut workspace = ArchiveWorkspace::default();
+    workspace.load_settings(settings_path.clone(), &context);
+    workspace.add_favorite(fixture.directory.clone(), &context);
+    assert!(workspace.favorite_places.is_empty());
+    assert!(
+        workspace
+            .filesystem_error
+            .as_deref()
+            .is_some_and(|error| error.contains("Temporary"))
+    );
+    drop(workspace);
+    assert!(
+        Settings::load(&settings_path)
+            .unwrap()
+            .favorite_places()
+            .is_empty()
+    );
+}
+
+#[test]
+fn pane_width_preferences_restore_and_save_at_window_close() {
+    let fixture = Fixture::new(b"unused.txt");
+    let settings_path = fixture.directory.join("settings.json");
+    let context = egui::Context::default();
+    let mut settings = Settings::default();
+    settings.set_pane_sizes(PaneSizes {
+        favorites: 230.0,
+        inspector: 410.0,
+    });
+    settings.save(&settings_path).unwrap();
+
+    let mut workspace = ArchiveWorkspace::default();
+    workspace.load_settings(settings_path.clone(), &context);
+    assert_eq!(workspace.sidebar_width, 230.0);
+    assert_eq!(workspace.inspector_width, 410.0);
+    workspace.sidebar_width = 250.0;
+    workspace.inspector_width = 430.0;
+    workspace.save_layout(&context);
+    drop(workspace);
+    assert_eq!(
+        Settings::load(&settings_path).unwrap().pane_sizes(),
+        Some(PaneSizes {
+            favorites: 250.0,
+            inspector: 430.0,
+        })
+    );
+}
+
+#[test]
+fn reset_confirmation_restores_defaults_and_keeps_unowned_settings() {
+    let fixture = Fixture::new(b"unused.txt");
+    let settings_path = fixture.directory.join("settings.json");
+    fs::write(
+        &settings_path,
+        br#"{"appearance":"dark","favorites_visible":false,"extension":{"keep":true}}"#,
+    )
+    .unwrap();
+    let context = egui::Context::default();
+    let mut workspace = ArchiveWorkspace::default();
+    workspace.load_settings(settings_path.clone(), &context);
+    assert_eq!(workspace.appearance, Appearance::Dark);
+    assert!(!workspace.show_sidebar);
+    workspace.set_native_alerts(Box::new(|alert, parent| {
+        assert_eq!(alert.question, "Reset ArcForge settings?");
+        assert!(parent.window.is_none());
+        Box::pin(std::future::ready(NativeAlertAnswer::Action(0)))
+    }));
+    workspace.reset_settings_dialog = Some(preferences::ResetSettingsDialog::default());
+    workspace.service_reset_settings(&NoNativeParent, &context);
+    assert_eq!(workspace.appearance, Appearance::System);
+    assert!(workspace.show_sidebar);
+    assert!(workspace.show_inspector);
+    drop(workspace);
+
+    let restored = Settings::load(&settings_path).unwrap();
+    assert_eq!(restored.appearance(), Appearance::System);
+    assert!(restored.favorites_visible());
+    let json = fs::read_to_string(&settings_path).unwrap();
+    assert!(json.contains("\"extension\""));
+    assert!(!json.contains("\"appearance\""));
+    assert!(!json.contains("\"favorites_visible\""));
+}
+
 #[cfg(feature = "native-capture")]
 #[test]
 fn the_capture_observer_sees_the_owned_zip_write_limits_alert() {
@@ -5708,4 +6128,53 @@ fn an_answer_before_the_first_poll_and_a_failed_dialog_both_arrive() {
         wait_for_answer(failed),
         NativeAlertAnswer::Unavailable(_)
     ));
+}
+
+#[test]
+fn files_sidebar_fades_only_overflowing_glyphs_in_place() {
+    fn draw(width: f32) -> egui::epaint::TextShape {
+        let context = egui::Context::default();
+        configure_style(&context);
+        let mut output = context.run_ui(egui::RawInput::default(), |ui| {
+            let (rect, _) = ui.allocate_exact_size(egui::vec2(width, 24.0), egui::Sense::hover());
+            paint_sidebar_name(
+                ui,
+                rect,
+                "A long synthetic filename.zip",
+                egui::Color32::WHITE,
+            );
+        });
+        output.textures_delta.clear();
+        output
+            .shapes
+            .into_iter()
+            .find_map(|clipped| match clipped.shape {
+                egui::Shape::Text(text) => Some(text),
+                _ => None,
+            })
+            .expect("the sidebar painted its filename")
+    }
+
+    let full = draw(240.0);
+    let narrow = draw(90.0);
+    let full_row = &full.galley.rows[0].visuals;
+    let narrow_row = &narrow.galley.rows[0].visuals;
+    let full_vertices = &full_row.mesh.vertices[full_row.glyph_vertex_range.clone()];
+    let narrow_vertices = &narrow_row.mesh.vertices[narrow_row.glyph_vertex_range.clone()];
+    assert_eq!(full.pos, narrow.pos);
+    assert_eq!(full_vertices.len(), narrow_vertices.len());
+    assert!(full_vertices.iter().all(|vertex| vertex.color.a() == 255));
+    assert!(
+        narrow_vertices
+            .iter()
+            .any(|vertex| (1..255).contains(&vertex.color.a()))
+    );
+    for (full, narrow) in full_vertices.iter().zip(narrow_vertices) {
+        assert_eq!(full.pos, narrow.pos);
+        if narrow.pos.x <= 78.0 {
+            assert_eq!(full.color, narrow.color);
+        } else if narrow.pos.x >= 90.0 {
+            assert_eq!(narrow.color.a(), 0);
+        }
+    }
 }

@@ -90,7 +90,7 @@ On 2026-11-29 the owner installed BetterZip 6.1 (build 261028.1, from its About 
 | Filtering | Named filters (build artifacts, version-control folders, a regular-expression example) | Shared filters with an exact affected-entry preview | #47 |
 | Files | Per-type double-click action, application and preview mode; Known and Unknown file types | Per-type open rules with the existing handoff | #37 |
 | Passwords | Own password manager behind a master password, lock triggers, Touch ID through the keychain, passphrase suggestions, reveal toggle | Use the OS credential store directly; passphrase suggestions and a match indicator; no plain-text password editing | #49 |
-| Places | One list with sidebar, Move, Extract and Finder roles per folder; Trash in Move menu; indexing limit per Favorite | One places model that feeds every destination menu, with status for missing places | #67 |
+| Places | One list with sidebar, Move, Extract and Finder roles per folder; Trash in Move menu; indexing limit per Favorite | Implemented for Favorites: native folder selection, ordered custom places, display-only labels, missing/removable status and bounded nonrecursive refresh. Reuse for destination menus remains part of presets and placement work. | #67 |
 | Extensions | Quick Look defaults (hidden files, columns, tar size limit); Finder toolbar button, context actions, submenu, folder limits, external drives | Same choices on each platform's preview and file-manager integration | #96, #56 |
 | Advanced | Concurrency, threads, low priority, learned progress weights, notifications, save-name trimming, binary units, relative dates, ZIP fallback encoding with a confidence threshold, "Do not quarantine extracted apps" | Queue limits and honest progress; clean default save names; display preferences; encoding threshold; download mark carried to extracted files by default | #46, #64, #35, #142, #7, #143 |
 | Menus | File, Edit, View, Go, Window and Help cover every command with shortcuts: Enclosing Folder (Cmd-Up), Folder (Cmd-Down), view modes Cmd-1 to 4, pane focus, Find in sidebar, delete variants, document Rename, Move To, Duplicate and Revert To | Every command in a menu with platform shortcuts; command search on Windows and Linux; keep Save As instead of Duplicate because staged edits are not autosaved | #146, #141, #51, #44, #47, #50 |
@@ -128,30 +128,77 @@ Normal archive opening must use the native platform file picker. Manual path ent
 
 ## Workspace contract
 
-### macOS toolbar defaults and pane motion — 2026-11-30
+### macOS toolbar, semantic side panes, and pane motion — 2026-12-01
+
+Preview is the visual reference for corresponding AppKit materials, controls,
+separator rendering, window-state changes, and motion. It is not the source of
+ArcForge's pane widths: Files and the inspector retain ArcForge's
+archive-oriented proportions and user-resizable limits.
 
 The [default macOS toolbar](https://github.com/stokaro/arcforge/issues/275)
-uses AppKit flexible space on both sides of the available Archive and Files
-groups. Search prefers 168 points on focus and has a 208-point natural width
-limit. AppKit handles its compact state and overflow. Older saved layouts can
-retain the Modes and Share identifiers.
+uses AppKit's standard Sidebar item and a tracking separator. While Files is
+open, the button sits against the tracked sidebar divider. When the section
+gets too narrow, AppKit places the button beside the traffic lights so it
+remains available to reopen Files. The split controller routes the standard
+button action through the same command as the View menu and Command-B.
 
-[Favorites and the inspector](https://github.com/stokaro/arcforge/issues/273)
+Search uses a compact standalone width derived from the window and capped at
+240 points. In the integrated-inspector variant it follows the inspector's
+animated width; in the Preview-gap variant it remains an independent toolbar
+item. The Inspector/Share group and Search retain a standard AppKit space so
+their glass backgrounds do not merge into one control. The system toolbar
+group reflects the Inspector's open state in its first segment. A toolbar
+click and the View menu use the same workspace command. Share stays disabled
+while its command is unavailable. The separate inspector uses AppKit's large
+segmented control with the system-selected appearance. Its Overview keeps
+the image or text preview below the selected file's properties. Its fourth
+tab shows the same verified bytes as hex. Both show the size limit directly
+for an oversized file, before scheduling a preview read.
+The properties scroll independently of the preview. On macOS, momentum
+stops at the scroll limits in Files and Inspector, as it does in the outline.
+
+[Files and the inspector](https://github.com/stokaro/arcforge/issues/273)
 slide at their full wrapping width. The outline follows the visible pane
-width, and reversing direction keeps the current position. On macOS, the
-toolbar spans the full window above the workspace. Both side panes and the
-outline start at its lower edge, at every window width and throughout the
-animation. The pane backgrounds and separators are confined to the content
-area. macOS Reduce Motion and the Windows client-area animation setting
-switch directly between the two layouts when motion is disabled.
+width, and reversing direction keeps the current position. A full macOS
+transition takes 0.25 seconds from the first frame that sees the action.
+Reduce Motion switches immediately. A semantic `NSSplitView` is a sibling
+of Winit's render view: it gives AppKit the real tracked divider and
+`NSVisualEffectMaterialSidebar`, while egui drives the rendered pane widths
+and archive interaction. The sidebar material continues through the
+full-size titlebar, follows active/inactive window state, and uses AppKit's
+behind-window blending instead of a fixed translucent color. The central
+workspace begins below `contentLayoutRect` and fills the space released by the
+sidebar when Files closes.
+
+On macOS 26 AppKit insets the floating sidebar. The window uses the system
+window background beneath that inset, so the transparent renderer has a
+backing surface at the frame edge. The native split item still supplies the
+sidebar material and tracks the toolbar. On macOS 27 the system sidebar
+extends to the edge of the window. See Apple's [macOS 26 AppKit session](https://developer.apple.com/videos/play/wwdc2025/310/)
+and [macOS 27 AppKit session](https://developer.apple.com/videos/play/wwdc2026/289/).
+
+On macOS 27, Files and the inspector use a translucent system window color
+over the AppKit material while the main window is active. The color is
+resolved during drawing so it follows the native appearance. AppKit's
+inactive material supplies the whole surface after deactivation. This
+keeps the active panes readable over dark windows while leaving a smaller
+desktop tint visible in the material.
+
+The idle macOS status strip is omitted. Errors, source conflicts, staged edits,
+blocking work, and extraction results still expose their actionable status. A
+nonblocking preview request never inserts the strip or shifts the row under a
+double-click.
+
+macOS Reduce Motion and the Windows client-area animation setting switch
+directly between the two layouts when motion is disabled.
 The archive navigation row reserves space for the view label and Show All.
 At compact widths the breadcrumbs shorten and their hover text gives the
 full names. The side panes share a width limit that gives the archive at
 least 280 UI points when the workspace has room. At smaller effective widths
 the archive gets at least two thirds of the available space. This limit
 clamps displayed widths while keeping each pane's preferred width for the
-return to a larger window. Favorites and the inspector wrap their controls
-when they are narrow. Below 100 UI points, Favorites gives the row names and
+return to a larger window. Files and the inspector wrap their controls
+when they are narrow. Below 100 UI points, Files gives the row names and
 disclosure arrows the space used by icons and counts at the regular width.
 Names stay on one line and retain their full labels for hover and accessibility.
 [The archive outline](https://github.com/stokaro/arcforge/issues/272)
@@ -159,6 +206,27 @@ stops at either end of scrolling and accepts reverse input immediately.
 
 The [workspace screenshot gallery](../../screenshots/workspace-refinements/README.md)
 records the toolbar, compact and zoomed layouts, and file-type rendering.
+
+### macOS Settings — 2026-12-01
+
+**ArcForge > Settings…** and **Command-,** open a separate AppKit panel. Its
+filename fallback menu and recovery checkbox form a draft for the current
+archive. **Review…** opens the normal document review before any change is
+applied. Switching documents clears the draft. The command catalog and
+settings reset use sheets owned by the Settings panel. Cancel dismisses the
+reset sheet and returns to Settings. The archive window keeps its own toolbar
+and document commands.
+
+### macOS filename review — 2026-12-01
+
+**File > Filename Encoding…** and **Convert Filenames to UTF-8…** open
+an AppKit sheet attached to the archive window. The scope and encoding
+menus update the same worker preview used by the workspace commands.
+The native table compares current and proposed paths. Selecting a row
+reveals the full paths and available evidence. The archive window stays
+visible behind the sheet, and Apply uses the worker’s compatibility and
+destination checks. [Native filename review screenshots](../../screenshots/macos-filename-review/README.md)
+show the encoding, staging, collision, and active outline scenes.
 
 ### Native document alert labels — 2026-11-29
 
@@ -325,10 +393,11 @@ The dark palette uses the macOS dark system colors: window and sidebar
 backgrounds near (30, 30, 30) to (44, 44, 46), labels at (223, 223, 225),
 secondary labels at (160, 160, 165), and the system green (48, 209, 88) and
 orange (255, 159, 10) for the change markers. The light palette was checked
-against the same rule and changed where it failed WCAG AA: secondary text from
-(127, 128, 133) at 4.0:1 to (108, 109, 114), the moved marker from 2.85:1 to
-(201, 100, 0), and the added marker to (30, 140, 60). A test checks every
-text and marker pair in both appearances.
+against the same rule and BetterZip's active 2x side panes: both side panes use
+(238, 237, 236), and secondary text uses (106, 107, 112) to retain 4.5:1 on
+that material-colored surface. The moved marker is (201, 100, 0), and the added
+marker is (30, 140, 60). A test checks every text and marker pair in both
+appearances.
 
 ### Ending an inline rename — 2026-11-29
 

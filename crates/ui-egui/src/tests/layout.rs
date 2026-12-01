@@ -131,7 +131,13 @@ fn toggling_side_panes_animates_the_archive_viewport() {
     #[cfg(feature = "native-capture")]
     assert!(!workspace.capture_panes_settled());
     toggle(&mut workspace);
-    let reversing = bounds(&mut workspace, 0.12);
+    let turn = bounds(&mut workspace, 0.12);
+    let reversing = if cfg!(target_os = "macos") {
+        assert_eq!(closing.x_range(), turn.x_range());
+        bounds(&mut workspace, 0.14)
+    } else {
+        turn
+    };
     assert!(closing.left() < reversing.left() && reversing.left() < open.left());
     assert!(open.right() < reversing.right() && reversing.right() < closing.right());
     assert!((reversing.left() - closing.left()) < open.left() / 4.0);
@@ -144,7 +150,12 @@ fn toggling_side_panes_animates_the_archive_viewport() {
     assert!(open.right() < closing.right() && closing.right() < closed.right());
 
     toggle(&mut workspace);
-    let opening = bounds(&mut workspace, 0.45);
+    let first_opening = bounds(&mut workspace, 0.45);
+    let opening = if cfg!(target_os = "macos") {
+        bounds(&mut workspace, 0.48)
+    } else {
+        first_opening
+    };
     bounds(&mut workspace, 0.55);
     let reopened = bounds(&mut workspace, 0.7);
     #[cfg(feature = "native-capture")]
@@ -156,6 +167,53 @@ fn toggling_side_panes_animates_the_archive_viewport() {
     context.all_styles_mut(|style| style.animation_time = 0.0);
     toggle(&mut workspace);
     assert_eq!(closed.x_range(), bounds(&mut workspace, 0.72).x_range());
+}
+
+#[test]
+fn side_pane_contents_stay_attached_to_their_window_edges_during_motion() {
+    let context = egui::Context::default();
+    configure_style(&context);
+    let mut workspace = ArchiveWorkspace::default();
+    workspace.set_native_toolbar_attached(true);
+    let size = egui::vec2(1280.0, 800.0);
+    let open = native_workspace_frame(&context, &mut workspace, size, 0, vec![]);
+    let open_favorites = painted_text_rect(&open, "Files").expect("Files heading").0;
+    workspace.dispatch_command(WorkspaceCommand::ToggleFavorites, &context);
+    let first_closing = native_workspace_frame(&context, &mut workspace, size, 1, vec![]);
+    let closing = if cfg!(target_os = "macos") {
+        native_workspace_frame(&context, &mut workspace, size, 2, vec![])
+    } else {
+        first_closing
+    };
+    let closing_favorites = painted_text_rect(&closing, "Files")
+        .expect("Files remains visible during the first half of close")
+        .0;
+    assert_eq!(open_favorites.left(), closing_favorites.left());
+}
+
+#[cfg(target_os = "macos")]
+#[test]
+fn macos_omits_the_idle_status_strip_but_keeps_actionable_state() {
+    let mut workspace = ArchiveWorkspace::default();
+    assert!(!workspace.status_bar_visible());
+    workspace.status = "Tested fixture.zip: all entries are intact.".into();
+    assert!(!workspace.status_bar_visible());
+    workspace.error = Some("The archive could not be opened.".into());
+    assert!(workspace.status_bar_visible());
+}
+
+#[cfg(target_os = "macos")]
+#[test]
+fn macos_side_panes_use_appkit_motion_timing() {
+    let context = egui::Context::default();
+    configure_style(&context);
+    assert_eq!(context.global_style().animation_time, 0.25);
+}
+
+#[cfg(target_os = "macos")]
+#[test]
+fn macos_favorites_use_betterzip_row_density() {
+    assert_eq!(METRICS.sidebar_row, 24.0);
 }
 
 #[test]
@@ -289,16 +347,12 @@ fn the_list_view_chosen_last_opens_the_next_archive() {
 
 #[cfg(target_os = "macos")]
 #[test]
-fn macos_text_transfer_follows_the_backing_scale_in_both_themes() {
+fn macos_text_rasterization_stays_coretext_like_across_backing_scales() {
     use egui::epaint::FontColorTransferFunction as Transfer;
 
     let context = egui::Context::default();
     let mut workspace = ArchiveWorkspace::default();
-    for (native_scale, zoom, light, dark) in [
-        (1.0, 1.0, Transfer::Gamma(0.5), Transfer::DARK_MODE_DEFAULT),
-        (2.0, 1.0, Transfer::Gamma(0.2), Transfer::Gamma(0.2)),
-        (1.0, 2.0, Transfer::Gamma(0.5), Transfer::DARK_MODE_DEFAULT),
-    ] {
+    for (native_scale, zoom) in [(1.0, 1.0), (2.0, 1.0), (1.0, 2.0)] {
         context.set_zoom_factor(zoom);
         let mut input = egui::RawInput::default();
         input
@@ -309,15 +363,14 @@ fn macos_text_transfer_follows_the_backing_scale_in_both_themes() {
         let mut output = context.run_ui(input, |ui| workspace.show(ui));
         output.textures_delta.clear();
 
-        for (theme, expected) in [(egui::Theme::Light, light), (egui::Theme::Dark, dark)] {
-            assert_eq!(
-                context
-                    .style_of(theme)
-                    .visuals
-                    .text_options
-                    .color_transfer_function,
-                expected
-            );
+        for (theme, expected) in [
+            (egui::Theme::Light, Transfer::Off),
+            (egui::Theme::Dark, Transfer::DARK_MODE_DEFAULT),
+        ] {
+            let options = context.style_of(theme).visuals.text_options;
+            assert_eq!(options.color_transfer_function, expected);
+            assert!(!options.font_hinting);
+            assert!(options.subpixel_binning);
         }
     }
 }

@@ -679,7 +679,11 @@ fn capture(
                         );
                     }
                     let width = outer_width / zoom;
-                    let band = validate_macos_toolbar_layout(&observed["viewport"], width)?;
+                    let band = validate_macos_toolbar_layout(
+                        &observed["viewport"],
+                        width,
+                        observed["native_titlebar_inset_points"].as_f64(),
+                    )?;
                     recorded["titlebar_and_toolbar_height_points"] = json!(band * zoom);
                 }
                 if matches!(
@@ -703,6 +707,52 @@ fn capture(
                             &wide["pane_widths_points"],
                         )?;
                     }
+                }
+                if cfg!(target_os = "macos")
+                    && matches!(
+                        *scene,
+                        "19-filename-group-preview"
+                            | "24-filename-conversion-preview"
+                            | "28-filename-collision"
+                    )
+                {
+                    let review = &observed["native_filename_review"];
+                    let sheet = review["window_id"]
+                        .as_u64()
+                        .and_then(|id| u32::try_from(id).ok())
+                        .filter(|id| *id != 0);
+                    let parent = review["parent_window_id"]
+                        .as_u64()
+                        .filter(|id| *id != 0 && Some(*id) != sheet.map(u64::from));
+                    if sheet.is_none()
+                        || parent.is_none()
+                        || parent != observed["native_window_id"].as_u64()
+                    {
+                        return Err(format!(
+                            "the {scene} AppKit sheet was not attached to its archive"
+                        )
+                        .into());
+                    }
+                    let mut capture = capture_mac_window(
+                        &mac_helper,
+                        directory,
+                        scene,
+                        child.0.id(),
+                        sheet,
+                        None,
+                    );
+                    if capture["status"] != "captured"
+                        || capture["capture_presentation"] != "sheet"
+                        || capture["window_id"].as_u64() != sheet.map(u64::from)
+                        || capture["process_id"].as_u64() != Some(u64::from(child.0.id()))
+                    {
+                        return Err(format!(
+                            "the actual {scene} AppKit sheet was not captured: {capture}"
+                        )
+                        .into());
+                    }
+                    capture["window_role"] = json!("filename-review");
+                    recorded["native_window"] = capture;
                 }
                 if expected_theme(scene) == "dark" {
                     recorded["client_mean_luma"] =
@@ -800,17 +850,22 @@ fn capture(
                 }
                 recorded["client_png"] = json!(format!("client/{scene}.png"));
                 recorded["client_sha256"] = json!(file_sha256(&png)?);
-                let window_id = observed["native_window_id"]
-                    .as_u64()
-                    .and_then(|id| u32::try_from(id).ok());
-                recorded["native_window"] = capture_mac_window(
-                    &mac_helper,
-                    directory,
-                    scene,
-                    child.0.id(),
-                    window_id,
-                    None,
-                );
+                // An owned sheet capture already supplied this scene's
+                // native window. A second capture would overwrite the PNG
+                // and replace its sheet identity with the archive window.
+                if recorded["native_window"].is_null() {
+                    let window_id = observed["native_window_id"]
+                        .as_u64()
+                        .and_then(|id| u32::try_from(id).ok());
+                    recorded["native_window"] = capture_mac_window(
+                        &mac_helper,
+                        directory,
+                        scene,
+                        child.0.id(),
+                        window_id,
+                        None,
+                    );
+                }
                 if recorded["titlebar_and_toolbar_height_points"].is_number()
                     && recorded["native_window"]["status"] != "captured"
                 {
@@ -1252,26 +1307,39 @@ fn validate_unselected_row_menu_state(value: &Value, os: &str) -> Result<()> {
     Ok(())
 }
 
-fn validate_macos_toolbar_layout(viewport: &Value, width: f64) -> Result<f64> {
+fn validate_macos_toolbar_layout(
+    viewport: &Value,
+    width: f64,
+    full_size_inset: Option<f64>,
+) -> Result<f64> {
     // Both rectangles are expressed in screen points, from the top left.
     let [inner_x, inner_y, inner_width, inner_height]: [f64; 4] =
         serde_json::from_value(viewport["inner_rect_points"].clone())?;
     let [outer_x, outer_y, outer_width, outer_height]: [f64; 4] =
         serde_json::from_value(viewport["outer_rect_points"].clone())?;
-    let toolbar_height = inner_y - outer_y;
+    let standard_inset = inner_y - outer_y;
+    let full_size = (inner_x - outer_x).abs() < 1.0
+        && (inner_y - outer_y).abs() < 1.0
+        && (inner_width - outer_width).abs() < 1.0
+        && (inner_height - outer_height).abs() < 1.0;
+    let toolbar_height = if full_size {
+        full_size_inset.filter(|inset| *inset >= 1.0)
+    } else {
+        (standard_inset >= 1.0).then_some(standard_inset)
+    };
     if viewport["focused"] != true
         || (inner_width - width).abs() >= 1.0
         || (outer_width - width).abs() >= 1.0
         || (inner_x - outer_x).abs() >= 1.0
-        || toolbar_height < 1.0
         || (inner_y + inner_height - (outer_y + outer_height)).abs() >= 1.0
+        || toolbar_height.is_none()
     {
         return Err(format!(
-            "expected an active {width}-point AppKit window with full-width content below the toolbar, got {viewport}"
+            "expected an active {width}-point AppKit window with measured full-size titlebar underlap, got viewport={viewport}, inset={full_size_inset:?}"
         )
         .into());
     }
-    Ok(toolbar_height)
+    Ok(toolbar_height.expect("checked above"))
 }
 
 fn validate_zoomed_archive_layout(panes: &Value, width: f64) -> Result<()> {
@@ -1328,6 +1396,17 @@ fn validate_workspace_transition(scene: &str, observed: &Value, wide: &Value) ->
     Ok(())
 }
 
+const PANE_MOTION_INPUTS: [&str; 8] = [
+    "appkit-toolbar-sidebar",
+    "appkit-toolbar-sidebar",
+    "appkit-toolbar-sidebar",
+    "appkit-toolbar-sidebar",
+    "appkit-view-menu-favorites",
+    "appkit-command-b",
+    "appkit-toolbar-inspector",
+    "appkit-toolbar-inspector",
+];
+
 fn validate_pane_motion(report: &Value, baseline: &Value) -> Result<()> {
     let frames = report["frames"]
         .as_array()
@@ -1346,37 +1425,69 @@ fn validate_pane_motion(report: &Value, baseline: &Value) -> Result<()> {
                 && first["fractions"] == json!([1.0, 1.0])
                 && last["fractions"] == json!([1.0, 1.0])
         });
-    if report["inputs"]
-        != json!([
-            "appkit-view-menu-favorites",
-            "appkit-command-b",
-            "appkit-toolbar-inspector",
-            "appkit-toolbar-inspector"
-        ])
-        || !endpoints
-    {
+    if report["inputs"] != json!(PANE_MOTION_INPUTS) || !endpoints {
         return Err(
             "the capture did not exercise the attached pane controls and restore both widths"
                 .into(),
         );
     }
-    for (stage, pane) in [
-        ("favorites-closing", 0),
-        ("favorites-opening", 0),
-        ("inspector-closing", 1),
-        ("inspector-opening", 1),
+    for (stage, pane, end) in [
+        ("favorites-closing", 0, Some(0.0)),
+        ("favorites-opening", 0, Some(1.0)),
+        ("favorites-closing-again", 0, Some(0.0)),
+        ("favorites-opening-again", 0, Some(1.0)),
+        ("favorites-reversing-close", 0, None),
+        ("favorites-reversing-open", 0, Some(1.0)),
+        ("inspector-closing", 1, Some(0.0)),
+        ("inspector-opening", 1, Some(1.0)),
     ] {
-        let moving = frames.iter().any(|frame| {
-            frame["stage"] == stage
-                && frame["fractions"][pane]
-                    .as_f64()
-                    .is_some_and(|value| value > 0.0 && value < 1.0)
+        let samples = || frames.iter().filter(|frame| frame["stage"] == stage);
+        let moving = samples().any(|frame| {
+            frame["fractions"][pane]
+                .as_f64()
+                .is_some_and(|value| value > 0.0 && value < 1.0)
         });
         if moving == reduced {
             return Err(format!(
                 "the rendered {stage} frames do not match Reduce Motion={reduced}"
             )
             .into());
+        }
+        let actual_end = samples()
+            .next_back()
+            .and_then(|frame| frame["fractions"][pane].as_f64());
+        if actual_end.is_none() || end.is_some_and(|end| actual_end != Some(end)) {
+            return Err(
+                format!("the {stage} transition did not reach its expected endpoint").into(),
+            );
+        }
+        if !reduced && !stage.starts_with("favorites-reversing") {
+            let intermediate = samples()
+                .filter(|frame| {
+                    frame["fractions"][pane]
+                        .as_f64()
+                        .is_some_and(|value| value > 0.0 && value < 1.0)
+                })
+                .count();
+            let times: Option<Vec<_>> = samples()
+                .map(|frame| frame["time_seconds"].as_f64())
+                .collect();
+            let Some(times) = times else {
+                return Err(format!("the rendered {stage} frames have no timestamps").into());
+            };
+            let duration = times
+                .first()
+                .zip(times.last())
+                .map(|(first, last)| last - first)
+                .unwrap_or_default();
+            let monotonic = times.windows(2).all(|pair| pair[0] <= pair[1]);
+            if intermediate < 8 || !(0.18..=0.40).contains(&duration) || !monotonic {
+                return Err(format!(
+                    "the rendered {stage} motion was not a smooth AppKit-length transition: \
+                     {intermediate} intermediate frames over {duration:.3} seconds"
+                )
+                .into());
+            }
         }
     }
     Ok(())
@@ -2862,7 +2973,10 @@ fn capture_mac_window(
                 | "46-test-damaged-alert"
                 | "07-save-panel"
                 | "14-listing-save-panel"
+                | "19-filename-group-preview"
+                | "24-filename-conversion-preview"
                 | "26-filename-conversion-save-panel"
+                | "28-filename-collision"
         ) {
             command.arg("--sheet");
         }
@@ -3113,6 +3227,77 @@ mod tests {
     use super::*;
 
     #[test]
+    fn pane_motion_rejects_a_token_intermediate_frame_and_instant_jump() {
+        let baseline = json!([230.0, 628.0, 422.0]);
+        let report = json!({
+            "reduce_motion": false,
+            "inputs": PANE_MOTION_INPUTS,
+            "frames": [
+                {"stage": "open", "time_seconds": 1.00, "fractions": [1.0, 1.0], "widths_points": baseline},
+                {"stage": "favorites-closing", "time_seconds": 1.01, "fractions": [0.0, 1.0]},
+                {"stage": "inspector-closing", "time_seconds": 1.04, "fractions": [1.0, 0.5]},
+                {"stage": "inspector-closing", "time_seconds": 1.05, "fractions": [1.0, 0.0]},
+                {"stage": "inspector-opening", "time_seconds": 1.06, "fractions": [1.0, 0.5]},
+                {"stage": "inspector-opening", "time_seconds": 1.07, "fractions": [1.0, 1.0]},
+                {"stage": "restored", "time_seconds": 1.07, "fractions": [1.0, 1.0], "widths_points": baseline}
+            ]
+        });
+        assert!(validate_pane_motion(&report, &baseline).is_err());
+    }
+
+    #[test]
+    fn pane_motion_accepts_full_appkit_length_transitions() {
+        let baseline = json!([230.0, 628.0, 422.0]);
+        let mut frames = vec![
+            json!({"stage": "open", "time_seconds": 0.0, "fractions": [1.0, 1.0], "widths_points": baseline}),
+        ];
+        for (index, (stage, pane, closing)) in [
+            ("favorites-closing", 0, true),
+            ("favorites-opening", 0, false),
+            ("favorites-closing-again", 0, true),
+            ("favorites-opening-again", 0, false),
+            ("inspector-closing", 1, true),
+            ("inspector-opening", 1, false),
+        ]
+        .into_iter()
+        .enumerate()
+        {
+            let start = index as f64 * 0.30;
+            for step in 0..=10 {
+                let progress = f64::from(step) / 10.0;
+                let mut fractions = [1.0, 1.0];
+                fractions[pane] = if closing { 1.0 - progress } else { progress };
+                frames.push(json!({
+                    "stage": stage,
+                    "time_seconds": start + progress * 0.25,
+                    "fractions": fractions,
+                }));
+            }
+        }
+        frames.extend([
+            json!({"stage": "favorites-reversing-close", "time_seconds": 1.20, "fractions": [0.6, 1.0]}),
+            json!({"stage": "favorites-reversing-open", "time_seconds": 1.22, "fractions": [0.8, 1.0]}),
+            json!({"stage": "favorites-reversing-open", "time_seconds": 1.24, "fractions": [1.0, 1.0]}),
+        ]);
+        frames.push(json!({
+            "stage": "restored", "time_seconds": 1.76,
+            "fractions": [1.0, 1.0], "widths_points": baseline
+        }));
+        let report = json!({
+            "reduce_motion": false,
+            "inputs": PANE_MOTION_INPUTS,
+            "frames": frames
+        });
+        assert!(validate_pane_motion(&report, &baseline).is_ok());
+        let mut missing_second_reopen = report;
+        missing_second_reopen["frames"]
+            .as_array_mut()
+            .unwrap()
+            .retain(|frame| frame["stage"] != "favorites-opening-again");
+        assert!(validate_pane_motion(&missing_second_reopen, &baseline).is_err());
+    }
+
+    #[test]
     fn restored_workspace_requires_both_dimensions_and_the_original_selection() {
         let wide = json!({
             "process_id": 1,
@@ -3133,25 +3318,29 @@ mod tests {
     }
 
     #[test]
-    fn macos_toolbar_capture_requires_full_width_content_below_active_chrome() {
+    fn macos_toolbar_capture_accepts_measured_full_size_content_under_active_chrome() {
         let viewport = json!({
             "focused": true,
             "inner_rect_points": [160.0, 148.0, 900.0, 832.0],
             "outer_rect_points": [160.0, 96.0, 900.0, 884.0],
         });
         assert_eq!(
-            validate_macos_toolbar_layout(&viewport, 900.0).unwrap(),
+            validate_macos_toolbar_layout(&viewport, 900.0, None).unwrap(),
             52.0
         );
-        assert!(validate_macos_toolbar_layout(&viewport, 1280.0).is_err());
+        assert!(validate_macos_toolbar_layout(&viewport, 1280.0, None).is_err());
 
-        let mut underlap = viewport.clone();
-        underlap["inner_rect_points"] = viewport["outer_rect_points"].clone();
-        assert!(validate_macos_toolbar_layout(&underlap, 900.0).is_err());
+        let mut full_size = viewport.clone();
+        full_size["inner_rect_points"] = viewport["outer_rect_points"].clone();
+        assert_eq!(
+            validate_macos_toolbar_layout(&full_size, 900.0, Some(52.0)).unwrap(),
+            52.0
+        );
+        assert!(validate_macos_toolbar_layout(&full_size, 900.0, None).is_err());
 
         let mut inactive = viewport;
         inactive["focused"] = json!(false);
-        assert!(validate_macos_toolbar_layout(&inactive, 900.0).is_err());
+        assert!(validate_macos_toolbar_layout(&inactive, 900.0, None).is_err());
     }
 
     #[test]

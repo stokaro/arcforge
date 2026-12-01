@@ -679,6 +679,8 @@ pub(super) struct WorkflowState {
 pub enum FilenameInteraction {
     Click(egui::Pos2),
     Key(egui::Key, egui::Modifiers),
+    #[cfg(target_os = "macos")]
+    Native(crate::FilenameReviewAction),
 }
 
 #[derive(Clone, Debug, Eq, PartialEq)]
@@ -705,6 +707,12 @@ impl ArchiveWorkspace {
     /// Widths of the rendered Favorites, archive, and inspector in egui points.
     pub fn capture_pane_widths(&self) -> [f32; 3] {
         self.capture_pane_widths
+    }
+
+    /// AppKit points reserved for the native titlebar and toolbar in a
+    /// full-size content view.
+    pub fn capture_native_titlebar_inset(&self) -> f32 {
+        self.native_titlebar_inset
     }
 
     /// Identify the current text selection without selecting or loading it.
@@ -743,6 +751,7 @@ impl ArchiveWorkspace {
             .or_else(|| self.capture_save_review_alert())
             .or_else(|| self.capture_creation_alert())
             .or_else(|| self.capture_write_limits_alert())
+            .or_else(|| self.capture_reset_settings_alert())
     }
 
     fn capture_add_alert(&self) -> Option<super::NativeAlert> {
@@ -783,7 +792,7 @@ impl ArchiveWorkspace {
         self.capture_pane_fractions
             == Some([
                 visible(self.show_sidebar),
-                visible(self.show_inspector && !self.filename_review.open),
+                visible(self.show_inspector && !self.inline_filename_review()),
             ])
     }
 

@@ -126,7 +126,7 @@ pub struct Metrics {
 /// headline is 13 pt semibold and title 3 is 15 pt. Table headers are 11 pt.
 /// NSTableView rows are
 /// 24 pt with 16 pt icons in Finder's list, NSOutlineView indents 13 pt per
-/// level, and a medium source-list row is 32 pt.
+/// level. BetterZip's active Favorites source list uses compact 24 pt rows.
 #[cfg(target_os = "macos")]
 pub const METRICS: Metrics = Metrics {
     body: 13.0,
@@ -138,7 +138,7 @@ pub const METRICS: Metrics = Metrics {
     header: 11.0,
     list_row: 24.0,
     list_icon: 16.0,
-    sidebar_row: 28.0,
+    sidebar_row: 24.0,
     sidebar_icon: 16.0,
     indent: 13.0,
 };
@@ -181,17 +181,15 @@ pub const METRICS: Metrics = Metrics {
     indent: 16.0,
 };
 
-/// How glyph coverage becomes opacity in `dark` or light text, per
-/// platform. `cargo xtask type-capture` measured the stem of the first
-/// capital against the platform's own list at 1x (docs/native-captures.md):
-/// CoreText darkens stems in both appearances (native 0.91 light, 1.0
-/// dark, against 0.83 for raw coverage), DirectWrite's dark text is a
-/// little heavier than its light text, as egui's defaults are, and GTK
-/// draws both alike (0.72), where egui's dark curve drew 0.92.
+/// How glyph coverage becomes opacity in `dark` or light text, per platform.
+/// macOS keeps raw coverage for dark text on a light surface; applying a gamma
+/// below one made the partially covered edge pixels too opaque next to
+/// CoreText. Light text on a dark surface still needs egui's coverage lift.
+/// DirectWrite follows the same light/dark split, while GTK draws both alike.
 pub fn color_transfer(dark: bool) -> egui::epaint::FontColorTransferFunction {
     use egui::epaint::FontColorTransferFunction as Transfer;
     match (cfg!(target_os = "macos"), cfg!(windows), dark) {
-        (true, _, false) => Transfer::Gamma(0.5),
+        (true, _, false) => Transfer::Off,
         (true, _, true) | (_, true, true) => Transfer::DARK_MODE_DEFAULT,
         (_, true, false) => Transfer::LIGHT_MODE_DEFAULT,
         (false, false, _) => Transfer::Off,
@@ -208,14 +206,16 @@ pub(super) fn uses_retina_text(context: &egui::Context) -> bool {
         })
 }
 
-pub(super) fn apply_transfer(style: &mut egui::Style, retina: bool) {
-    style.visuals.text_options.color_transfer_function = if retina {
-        // At the AppKit backing scale, both appearances need greater edge
-        // coverage to match the system list. UI zoom leaves the choice alone.
-        egui::epaint::FontColorTransferFunction::Gamma(0.2)
-    } else {
-        color_transfer(style.visuals.dark_mode)
-    };
+pub(super) fn apply_transfer(style: &mut egui::Style, _retina: bool) {
+    style.visuals.text_options.color_transfer_function = color_transfer(style.visuals.dark_mode);
+    if cfg!(target_os = "macos") {
+        // CoreText does not grid-fit the 13-point San Francisco outlines on a
+        // Mac display. Keep fractional glyph origins so spacing and curves do
+        // not acquire the harder, wider appearance of hinted whole-pixel text.
+        // This is the combination used for the BetterZip comparison.
+        style.visuals.text_options.font_hinting = false;
+        style.visuals.text_options.subpixel_binning = true;
+    }
 }
 
 pub fn regular(size: f32) -> FontId {
@@ -231,6 +231,8 @@ struct FontPair {
     semibold: FontData,
     regular_path: PathBuf,
     semibold_path: PathBuf,
+    regular_weight: f32,
+    semibold_weight: f32,
 }
 
 fn describe_selection(system: Option<&FontPair>, monospace: Option<&SystemFace>) -> FontSelection {
@@ -257,8 +259,18 @@ fn describe_selection(system: Option<&FontPair>, monospace: Option<&SystemFace>)
     let monospace = monospace.map(|face| describe(&face.font, face.path.clone(), false, 400.0));
     if let Some(pair) = system {
         FontSelection {
-            regular: describe(&pair.regular, pair.regular_path.clone(), false, 400.0),
-            semibold: describe(&pair.semibold, pair.semibold_path.clone(), false, 600.0),
+            regular: describe(
+                &pair.regular,
+                pair.regular_path.clone(),
+                false,
+                pair.regular_weight,
+            ),
+            semibold: describe(
+                &pair.semibold,
+                pair.semibold_path.clone(),
+                false,
+                pair.semibold_weight,
+            ),
             monospace,
         }
     } else {
@@ -369,6 +381,12 @@ fn system_pair() -> Option<FontPair> {
     // Use a pair from one family. A missing semibold face must not silently turn
     // headings into regular/light text or mix unrelated primary typefaces.
     for candidates in system_candidates() {
+        let regular_weight = 400.0;
+        let semibold_weight = if cfg!(target_os = "macos") {
+            590.0
+        } else {
+            600.0
+        };
         let mut regular = None;
         let mut semibold = None;
         for path in candidates {
@@ -376,10 +394,11 @@ fn system_pair() -> Option<FontPair> {
                 continue;
             };
             if regular.is_none() {
-                regular = select_face(Arc::clone(&bytes), 400.0).map(|font| (font, path.clone()));
+                regular = select_face(Arc::clone(&bytes), regular_weight)
+                    .map(|font| (font, path.clone()));
             }
             if semibold.is_none() {
-                semibold = select_face(bytes, 600.0).map(|font| (font, path));
+                semibold = select_face(bytes, semibold_weight).map(|font| (font, path));
             }
             if regular.is_some() && semibold.is_some() {
                 break;
@@ -393,6 +412,8 @@ fn system_pair() -> Option<FontPair> {
                 semibold,
                 regular_path,
                 semibold_path,
+                regular_weight,
+                semibold_weight,
             });
         }
     }
@@ -527,6 +548,56 @@ fn system_candidates() -> Vec<Vec<PathBuf>> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[cfg(target_os = "macos")]
+    #[test]
+    fn retina_macos_text_uses_coretext_like_rasterization_options() {
+        use egui::epaint::FontColorTransferFunction as Transfer;
+
+        let mut light = egui::Style::default();
+        light.visuals = egui::Visuals::light();
+        apply_transfer(&mut light, true);
+        assert_eq!(
+            light.visuals.text_options.color_transfer_function,
+            Transfer::Off
+        );
+        assert!(!light.visuals.text_options.font_hinting);
+        assert!(light.visuals.text_options.subpixel_binning);
+
+        let mut dark = egui::Style::default();
+        dark.visuals = egui::Visuals::dark();
+        apply_transfer(&mut dark, true);
+        assert_eq!(
+            dark.visuals.text_options.color_transfer_function,
+            Transfer::DARK_MODE_DEFAULT
+        );
+        assert!(!dark.visuals.text_options.font_hinting);
+        assert!(dark.visuals.text_options.subpixel_binning);
+    }
+
+    #[cfg(target_os = "macos")]
+    #[test]
+    fn macos_font_instances_use_appkit_weights() {
+        let pair = system_pair().expect("the macOS system font pair");
+        assert_eq!(pair.regular_weight, 400.0);
+        assert_eq!(pair.semibold_weight, 590.0);
+        assert!(
+            pair.regular
+                .tweak
+                .coords
+                .as_ref()
+                .iter()
+                .any(|(tag, value)| tag == b"wght" && *value == 400.0)
+        );
+        assert!(
+            pair.semibold
+                .tweak
+                .coords
+                .as_ref()
+                .iter()
+                .any(|(tag, value)| tag == b"wght" && *value == 590.0)
+        );
+    }
 
     #[test]
     fn embedded_faces_have_distinct_genuine_weights_and_cyrillic_glyphs() {

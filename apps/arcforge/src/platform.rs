@@ -280,6 +280,17 @@ impl NativeShell {
                     Ok(shell) => {
                         self.inner = Some(shell);
                         workspace.set_native_toolbar_attached(true);
+                        workspace.set_native_filename_review_attached(true);
+                        const DISCLOSURE_PIXELS: u16 = 32;
+                        if let Some(icons) =
+                            arcforge_platform_macos::disclosure_icons(DISCLOSURE_PIXELS)
+                        {
+                            workspace.set_native_disclosure_icons(
+                                context,
+                                usize::from(DISCLOSURE_PIXELS),
+                                icons,
+                            );
+                        }
                         workspace.set_native_context_menus(true);
                     }
                     Err(error) => {
@@ -288,11 +299,54 @@ impl NativeShell {
                 }
             }
             if let Some(shell) = &self.inner {
+                let zoom = context.zoom_factor().max(0.01);
+                workspace.set_native_titlebar_inset(shell.content_top_inset() / zoom);
+                workspace.set_native_workspace_colors(shell.workspace_colors().map(|colors| {
+                    use eframe::egui::Color32;
+                    let color = |[r, g, b, a]: [u8; 4]| Color32::from_rgba_unmultiplied(r, g, b, a);
+                    arcforge_ui_egui::NativeWorkspaceColors {
+                        selected_background: color(colors.selected_background),
+                        selected_text: color(colors.selected_text),
+                        disclosure: color(colors.disclosure),
+                        separator: color(colors.separator),
+                    }
+                }));
                 for command in shell.drain_commands() {
                     match command {
                         arcforge_platform_macos::Command::FocusSearch => shell.focus_search(),
+                        arcforge_platform_macos::Command::FilenameReview(action) => {
+                            workspace.answer_native_filename_review(
+                                filename_review_action(action),
+                                context,
+                            );
+                        }
+
                         arcforge_platform_macos::Command::ContextMenuChoice(choice) => {
                             workspace.answer_context_menu(choice, context);
+                        }
+                        arcforge_platform_macos::Command::SettingsCommandAvailability => {
+                            shell.show_settings_command_availability(&settings_commands());
+                        }
+                        arcforge_platform_macos::Command::ResetWorkspaceSettings => {
+                            if let Some(alert) = workspace.settings_reset_confirmation() {
+                                let actions: Vec<_> =
+                                    alert.actions.iter().map(|action| action.label).collect();
+                                shell.confirm_settings_reset(
+                                    arcforge_platform_macos::InputReview {
+                                        heading: &alert.question,
+                                        summary: &alert.detail,
+                                        entries: "",
+                                        actions: &actions,
+                                        dismiss: alert.dismiss.label(),
+                                        cancel_is_default: true,
+                                        warning: true,
+                                        close_requested: None,
+                                    },
+                                );
+                            }
+                        }
+                        arcforge_platform_macos::Command::ConfirmedSettingsReset => {
+                            workspace.apply_confirmed_settings_reset(context);
                         }
                         command => {
                             if let Some(command) = workspace_command(command) {
@@ -301,7 +355,20 @@ impl NativeShell {
                         }
                     }
                 }
-                shell.update(&native_state(workspace.toolbar_state()));
+                if workspace.take_settings_request() {
+                    let (generation, option, recovery) = settings_filename_option(workspace);
+                    let codecs: Vec<_> = arcforge_core::archive::FilenameEncoding::ALL
+                        .iter()
+                        .map(|codec| codec.label())
+                        .collect();
+                    shell.show_settings(
+                        &codecs,
+                        generation,
+                        option,
+                        recovery,
+                        workspace.can_change_settings_filename_fallback(),
+                    );
+                }
             }
         }
         #[cfg(windows)]
@@ -368,12 +435,14 @@ impl NativeShell {
         target_os = "freebsd"
     ))]
     fn apply_motion_preference(&mut self, context: &eframe::egui::Context, reduce_motion: bool) {
-        if self.reduce_motion != reduce_motion {
+        if self.reduce_motion != reduce_motion
+            || (reduce_motion && context.global_style().animation_time != 0.0)
+        {
             self.reduce_motion = reduce_motion;
             let duration = if reduce_motion {
                 0.0
             } else {
-                eframe::egui::Style::default().animation_time
+                arcforge_ui_egui::pane_animation_time()
             };
             context.all_styles_mut(|style| style.animation_time = duration);
         }
@@ -390,7 +459,17 @@ impl NativeShell {
         {
             let _ = frame;
             if let Some(shell) = &self.inner {
-                shell.update(&native_state(workspace.toolbar_state()));
+                let state = workspace.toolbar_state();
+                let (generation, option, recovery) = settings_filename_option(workspace);
+                shell.update_settings(
+                    generation,
+                    option,
+                    recovery,
+                    state.can_filename_encoding,
+                    state.can_open,
+                );
+                sync_filename_review(shell, workspace);
+                shell.update(&native_state(state, context.zoom_factor().max(0.01)));
                 if let Some(menu) = workspace.take_context_menu() {
                     shell.show_context_menu(
                         &mac_menu(&menu.entries),
@@ -502,6 +581,28 @@ impl NativeShell {
             .as_ref()
             .ok_or("native shell is unavailable")?
             .capture_pane_input(input)
+    }
+
+    #[cfg(feature = "native-capture")]
+    pub(crate) fn filename_review_window_id(&self) -> Option<u32> {
+        #[cfg(target_os = "macos")]
+        {
+            u32::try_from(self.inner.as_ref()?.filename_review_window_number()?)
+                .ok()
+                .filter(|id| *id != 0)
+        }
+        #[cfg(not(target_os = "macos"))]
+        None
+    }
+
+    #[cfg(all(feature = "native-capture", target_os = "macos"))]
+    pub(crate) fn capture_filename_review(
+        &self,
+        action: arcforge_ui_egui::FilenameReviewAction,
+    ) -> bool {
+        self.inner.as_ref().is_some_and(|shell| {
+            shell.capture_filename_review(native_filename_review_action(action))
+        })
     }
 
     #[cfg(feature = "native-capture")]
@@ -669,22 +770,151 @@ fn windows_menu(
         .collect()
 }
 
+#[cfg(target_os = "macos")]
+fn filename_review_action(
+    action: arcforge_platform_macos::FilenameReviewAction,
+) -> arcforge_ui_egui::FilenameReviewAction {
+    use arcforge_platform_macos::FilenameReviewAction as Native;
+    use arcforge_ui_egui::FilenameReviewAction as Workspace;
+    match action {
+        Native::Scope(index) => Workspace::Scope(index),
+        Native::Encoding(index) => Workspace::Encoding(index),
+        Native::Recovery(value) => Workspace::Recovery(value),
+        Native::Remember(value) => Workspace::Remember(value),
+        Native::Reset => Workspace::Reset,
+        Native::Forget => Workspace::Forget,
+        Native::Apply => Workspace::Apply,
+        Native::Cancel => Workspace::Cancel,
+    }
+}
+
+#[cfg(all(feature = "native-capture", target_os = "macos"))]
+fn native_filename_review_action(
+    action: arcforge_ui_egui::FilenameReviewAction,
+) -> arcforge_platform_macos::FilenameReviewAction {
+    use arcforge_platform_macos::FilenameReviewAction as Native;
+    use arcforge_ui_egui::FilenameReviewAction as Workspace;
+    match action {
+        Workspace::Scope(index) => Native::Scope(index),
+        Workspace::Encoding(index) => Native::Encoding(index),
+        Workspace::Recovery(value) => Native::Recovery(value),
+        Workspace::Remember(value) => Native::Remember(value),
+        Workspace::Reset => Native::Reset,
+        Workspace::Forget => Native::Forget,
+        Workspace::Apply => Native::Apply,
+        Workspace::Cancel => Native::Cancel,
+    }
+}
+
+#[cfg(target_os = "macos")]
+fn sync_filename_review(
+    shell: &arcforge_platform_macos::NativeShell,
+    workspace: &ArchiveWorkspace,
+) {
+    use arcforge_platform_macos::{FilenameReviewForm, FilenameReviewRows};
+
+    let Some(review) = workspace.native_filename_review() else {
+        shell.update_filename_review(None);
+        return;
+    };
+    let rows = review.preview.map(|preview| {
+        let detail = preview.clone();
+        FilenameReviewRows {
+            identity: preview.identity(),
+            count: preview.row_count(),
+            path: Box::new(move |index, proposed| preview.path(index, proposed)),
+            detail: Box::new(move |index| detail.detail(index)),
+        }
+    });
+    shell.update_filename_review(Some(FilenameReviewForm {
+        conversion: review.conversion,
+        scopes: &review.scopes,
+        scope: review.scope,
+        encodings: &review.encodings,
+        encoding: review.encoding,
+        recovery: review.recovery,
+        can_recover: review.can_recover,
+        remember: review.remember,
+        can_remember: review.can_remember,
+        can_forget: review.can_forget,
+        applying: review.applying,
+        can_apply: review.can_apply,
+        summary: &review.summary,
+        rows,
+    }));
+}
+
+#[cfg(target_os = "macos")]
+fn settings_filename_option(workspace: &ArchiveWorkspace) -> (u64, usize, bool) {
+    use arcforge_core::archive::FilenameEncoding;
+    let (generation, choice) = workspace.settings_filename_fallback();
+    let option = FilenameEncoding::ALL
+        .iter()
+        .position(|encoding| choice.encoding == Some(*encoding))
+        .map_or(0, |index| index + 1);
+    (generation, option, choice.recovery)
+}
+
+#[cfg(target_os = "macos")]
+fn settings_commands() -> String {
+    use arcforge_core::{Availability, COMMANDS};
+    use std::fmt::Write as _;
+    let mut entries = String::new();
+    for command in COMMANDS {
+        let availability = match command.availability {
+            Availability::Implemented => "Available",
+            Availability::Planned => "Planned",
+        };
+        let _ = writeln!(
+            entries,
+            "{} · {availability}\n{}\n",
+            command.name, command.description
+        );
+    }
+    entries
+}
+
 /// The workspace command for a menu or toolbar intent; None for intents the
 /// shell handles itself.
 #[cfg(target_os = "macos")]
 fn workspace_command(
     command: arcforge_platform_macos::Command,
 ) -> Option<arcforge_ui_egui::WorkspaceCommand> {
-    use arcforge_core::archive::{ListingFormat, ListingScope, UpdateMode};
+    use arcforge_core::archive::{
+        FilenameChoice, FilenameEncoding, ListingFormat, ListingScope, UpdateMode,
+    };
     use arcforge_platform_macos::Command as Native;
     use arcforge_ui_egui::{HelpItem, WorkspaceCommand as Workspace};
     Some(match command {
-        Native::ContextMenuChoice(_) => return None,
+        Native::ContextMenuChoice(_)
+        | Native::FilenameReview(_)
+        | Native::SettingsCommandAvailability
+        | Native::ResetWorkspaceSettings
+        | Native::ConfirmedSettingsReset => return None,
         Native::NewArchive => Workspace::NewArchive,
         Native::PortableCleanup => Workspace::PortableCleanup,
         Native::OpenArchive => Workspace::OpenArchive,
         Native::OpenByPath => Workspace::OpenByPath,
         Native::OpenSettings => Workspace::OpenSettings,
+        Native::ReviewSettingsFilenameFallback {
+            generation,
+            option,
+            recovery,
+        } => {
+            let encoding = if option == 0 {
+                None
+            } else {
+                Some(*FilenameEncoding::ALL.get(option - 1)?)
+            };
+            Workspace::ReviewSettingsFilenameFallback {
+                generation,
+                choice: FilenameChoice {
+                    encoding,
+                    recovery: encoding.is_some() && recovery,
+                    representation: None,
+                },
+            }
+        }
         Native::ZipWriteLimits => Workspace::ZipWriteLimits,
         Native::CloseArchive => Workspace::CloseArchive,
         Native::CloseWindow => Workspace::CloseWindow,
@@ -740,6 +970,7 @@ fn workspace_command(
         Native::GoForward => Workspace::GoForward,
         Native::ToggleFavorites => Workspace::ToggleFavorites,
         Native::ToggleInspector => Workspace::ToggleInspector,
+        Native::SelectInspectorTab(tab) => Workspace::SelectInspectorTab(tab),
         Native::FocusSearch => Workspace::FocusSearch,
         Native::SearchQuery(query) => Workspace::SearchQuery(query),
         Native::SelectAll => Workspace::SelectAll,
@@ -777,7 +1008,17 @@ fn workspace_command(
 }
 
 #[cfg(target_os = "macos")]
-fn native_state(state: arcforge_ui_egui::ToolbarState) -> arcforge_platform_macos::State {
+fn egui_to_native_points(points: u16, zoom: f32) -> u16 {
+    (f32::from(points) * zoom.max(0.01))
+        .round()
+        .clamp(0.0, f32::from(u16::MAX)) as u16
+}
+
+#[cfg(target_os = "macos")]
+fn native_state(
+    state: arcforge_ui_egui::ToolbarState,
+    zoom: f32,
+) -> arcforge_platform_macos::State {
     arcforge_platform_macos::State {
         title: state.title,
         dirty: state.dirty,
@@ -810,6 +1051,14 @@ fn native_state(state: arcforge_ui_egui::ToolbarState) -> arcforge_platform_maco
         can_go_forward: state.can_go_forward,
         favorites_visible: state.favorites_visible,
         inspector_visible: state.inspector_visible,
+        window_width: egui_to_native_points(state.window_width, zoom),
+        favorites_width: egui_to_native_points(state.favorites_width, zoom),
+        favorites_fraction_per_mille: state.favorites_fraction_per_mille,
+        inspector_width: egui_to_native_points(state.inspector_width, zoom),
+        inspector_fraction_per_mille: state.inspector_fraction_per_mille,
+        inspector_in_titlebar: state.inspector_in_titlebar,
+        inspector_tab: state.inspector_tab,
+        titlebar_overlays_visible: state.titlebar_overlays_visible,
         outline_view: state.outline_view,
         can_show_changes: state.can_show_changes,
         showing_changes: state.showing_changes,
@@ -840,11 +1089,13 @@ pub(crate) fn native_options(
         .with_icon(eframe::egui::IconData::default())
         .with_decorations(true);
 
-    // AppKit owns the titlebar and toolbar. The outline and both sliding panes
-    // begin below their layout rectangle.
+    // AppKit owns the controls in the titlebar and toolbar. A full-size content
+    // view lets the source-list material and its hairline continue behind that
+    // native chrome, while the workspace keeps its rows below contentLayoutRect.
     #[cfg(target_os = "macos")]
     let viewport = viewport
-        .with_fullsize_content_view(false)
+        .with_fullsize_content_view(true)
+        .with_transparent(true)
         .with_titlebar_shown(true)
         .with_title_shown(true)
         .with_titlebar_buttons_shown(true)
@@ -858,8 +1109,28 @@ pub(crate) fn native_options(
 
 #[cfg(all(test, target_os = "macos"))]
 #[test]
-fn the_workspace_uses_the_content_area_below_the_native_toolbar() {
+fn the_workspace_can_continue_sidebar_material_behind_the_native_toolbar() {
     let viewport = native_options(None).viewport;
-    assert_eq!(viewport.fullsize_content_view, Some(false));
+    assert_eq!(viewport.fullsize_content_view, Some(true));
     assert_eq!(viewport.titlebar_shown, Some(true));
+}
+
+#[cfg(all(test, target_os = "macos"))]
+#[test]
+fn reduce_motion_is_restored_if_style_initialization_resets_it() {
+    let context = eframe::egui::Context::default();
+    let mut shell = NativeShell::default();
+    shell.apply_motion_preference(&context, true);
+    assert_eq!(context.global_style().animation_time, 0.0);
+    context.all_styles_mut(|style| style.animation_time = arcforge_ui_egui::pane_animation_time());
+    shell.apply_motion_preference(&context, true);
+    assert_eq!(context.global_style().animation_time, 0.0);
+}
+
+#[cfg(all(test, target_os = "macos"))]
+#[test]
+fn native_pane_geometry_tracks_ui_zoom_in_both_directions() {
+    assert_eq!(egui_to_native_points(230, 2.0), 460);
+    assert_eq!(egui_to_native_points(230, 0.75), 173);
+    assert_eq!(egui_to_native_points(230, 0.0), 2);
 }

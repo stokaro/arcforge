@@ -84,7 +84,7 @@ pub(crate) fn run(options: Options) -> ExitCode {
                 app_outcome,
                 current_scene,
             )?;
-            let mut workspace = arcforge_ui_egui::ArchiveWorkspace::new(Some(options.archive));
+            let mut workspace = super::desktop_workspace(Some(options.archive));
             crate::platform::install_alerts(&mut workspace);
             crate::platform::install_file_icons(&mut workspace, &context.egui_ctx);
             workspace.capture_filename_preferences(preferences);
@@ -169,6 +169,8 @@ pub(crate) struct Session {
     filename_selection_sent: bool,
     pending_input: VecDeque<egui::Event>,
     native_history_shortcut: Option<bool>,
+    #[cfg(target_os = "macos")]
+    native_filename_action: Option<arcforge_ui_egui::FilenameReviewAction>,
     wide_workspace_size: Option<egui::Vec2>,
     restore_wide_workspace: bool,
     #[cfg(target_os = "macos")]
@@ -237,6 +239,8 @@ impl Session {
             filename_selection_sent: false,
             pending_input: VecDeque::new(),
             native_history_shortcut: None,
+            #[cfg(target_os = "macos")]
+            native_filename_action: None,
             wide_workspace_size: None,
             restore_wide_workspace: false,
             #[cfg(target_os = "macos")]
@@ -358,6 +362,7 @@ impl Session {
         native_window_id: Option<u32>,
         file_panel: Option<FilePanelInfo>,
         alert_sheet: Option<AlertSheetInfo>,
+        filename_review_window_id: Option<u32>,
     ) {
         if matches!(self.phase, Phase::Finished) {
             return;
@@ -564,6 +569,10 @@ impl Session {
                         }
                         FilenameInteraction::Key(key, modifiers) => {
                             self.queue_key(key, modifiers, native_window_id.is_some());
+                        }
+                        #[cfg(target_os = "macos")]
+                        FilenameInteraction::Native(action) => {
+                            self.native_filename_action = Some(action);
                         }
                     }
                 }
@@ -843,6 +852,12 @@ impl Session {
             );
             return;
         }
+        let native_filename_review = cfg!(target_os = "macos")
+            && matches!(&ready, ReadyScene::FilenameWorkflow(workflow) if workflow.review_open);
+        if native_filename_review && filename_review_window_id.is_none() {
+            context.request_repaint_after(Duration::from_millis(25));
+            return;
+        }
         match &self.phase {
             Phase::Preparing => {
                 self.phase = Phase::AwaitingPaint(ready);
@@ -856,7 +871,15 @@ impl Session {
             }
             Phase::Painted(previous) if previous == &ready => {
                 let mut metadata = scene_metadata(scene, &ready, context, native_window_id);
+                if native_filename_review {
+                    metadata["native_filename_review"] = json!({
+                        "window_id": filename_review_window_id,
+                        "parent_window_id": native_window_id,
+                    });
+                }
                 metadata["pane_widths_points"] = json!(workspace.capture_pane_widths());
+                metadata["native_titlebar_inset_points"] =
+                    json!(workspace.capture_native_titlebar_inset());
                 #[cfg(target_os = "macos")]
                 if scene == Scene::RestoredWorkspace {
                     metadata["pane_motion"] = self.pane_motion.report();
@@ -969,6 +992,16 @@ impl Session {
         #[cfg(target_os = "macos")]
         if let Err(error) = self.pane_motion.dispatch(shell) {
             self.finish(Err(error), context);
+            return;
+        }
+        #[cfg(target_os = "macos")]
+        if let Some(action) = self.native_filename_action.take()
+            && !shell.capture_filename_review(action)
+        {
+            self.finish(
+                Err(format!("native filename review did not accept {action:?}")),
+                context,
+            );
             return;
         }
         if let Some(redo) = self.native_history_shortcut.take()
@@ -1652,7 +1685,7 @@ mod tests {
             let mut output = context.run_ui(input, |ui| {
                 workspace.enable_filesystem_favorites(ui.ctx());
                 workspace.show(ui);
-                session.after_frame(&mut workspace, ui.ctx(), None, None, None);
+                session.after_frame(&mut workspace, ui.ctx(), None, None, None, None);
             });
             review_geometry = (
                 text_geometry(&output, "Filename encoding"),

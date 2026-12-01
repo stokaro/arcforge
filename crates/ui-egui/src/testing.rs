@@ -4,9 +4,11 @@
 //! generation it tested: opening, reverting or saving another version drops
 //! it, and so do a staged edit and a change to the file.
 //!
-//! A test that finds nothing wrong only says so in the status bar. Damaged
-//! or unchecked entries, or a test that stopped early, are reported in a
-//! native alert, which can select the entries concerned.
+//! macOS presents every completed test as a native report because its idle
+//! workspace has no persistent status strip. Windows and Linux keep a clean
+//! result in the status bar. Damaged or unchecked entries, or a test that
+//! stopped early, use a native alert on every desktop and can select the
+//! entries concerned.
 
 use std::collections::BTreeSet;
 use std::fmt::Write as _;
@@ -169,8 +171,8 @@ fn problem_lines(report: &TestReport) -> String {
     text.trim_end().to_owned()
 }
 
-/// The alert for a test that found something, or None when the status
-/// bar says enough.
+/// The platform alert for a completed test, or None when its persistent
+/// status bar says enough.
 pub(super) fn finding(
     report: &TestReport,
     name: &str,
@@ -178,7 +180,19 @@ pub(super) fn finding(
     appearance: arcforge_core::settings::Appearance,
 ) -> Option<Finding> {
     let intact = report.verified;
+    let total = report.entries.len();
     let (question, mut detail, kind, select, action) = match report.outcome {
+        TestOutcome::Verified if cfg!(target_os = "macos") => (
+            match total {
+                0 => format!("“{name}” has no entries to test."),
+                1 => format!("The entry in “{name}” is intact."),
+                _ => format!("All {total} entries in “{name}” are intact."),
+            },
+            "ArcForge checked every entry's uncompressed size and CRC32.".into(),
+            AlertKind::Question,
+            Vec::new(),
+            None,
+        ),
         TestOutcome::Verified => return None,
         TestOutcome::Unverified if report.unverified == 0 => return None,
         TestOutcome::Damaged => (
@@ -255,7 +269,7 @@ pub(super) fn finding(
         alert: NativeAlert {
             question,
             detail,
-            details: Some(problem_lines(report)),
+            details: (report.outcome != TestOutcome::Verified).then(|| problem_lines(report)),
             actions: action.into_iter().collect(),
             close_requested: None,
             loses_data: false,

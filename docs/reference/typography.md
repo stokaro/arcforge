@@ -16,7 +16,7 @@ that do not prepare system fonts use the embedded pair.
 
 | Platform | Preferred installed family | Selection |
 | --- | --- | --- |
-| macOS | San Francisco from `SFNS.ttf`, `SFNS.ttc`, `SFNSText.ttf`, or `SFNSDisplay.ttf` in `/System/Library/Fonts` | Upright regular/semibold faces or variable weight instances; actual TTC face indices are preserved |
+| macOS | San Francisco from `SFNS.ttf`, `SFNS.ttc`, `SFNSText.ttf`, or `SFNSDisplay.ttf` in `/System/Library/Fonts` | AppKit-equivalent variable weights 400/590 for regular/semibold; actual TTC face indices are preserved |
 | Windows | Segoe UI from `segoeui.ttf` and `seguisb.ttf` in the system Fonts directory | Upright weights 400 and 600 |
 | Linux and other desktop targets | Noto Sans, Open Sans, or Cantarell from the recorded common locations in `typography.rs` | A complete upright regular/semibold pair; this is a bounded candidate list, not a fontconfig preference resolver |
 | Any platform with unavailable or unusable candidates | Embedded Open Sans Regular and Semibold | Verified static weights 400 and 600, including Cyrillic coverage |
@@ -29,12 +29,16 @@ at most 64 faces per file and 256 named instances, and bounds each file read to
 32 MiB, including a file that grows while being read. Missing, malformed, or
 oversized files fall back to the embedded pair.
 
-For a variable font, the loader uses supported `wght` values 400 and 600. If the
-font uses a different coordinate range, it looks for its named Regular/Semibold
-instances instead of guessing a face index or a weight coordinate. The `opsz`
-axis, when available, is set to 14 within the supported range for this compact
-text interface. This is an explicit egui adaptation; it does not claim AppKit's
-automatic optical sizing, tracking, or accessibility font selection.
+For a variable font, the loader normally uses supported `wght` values 400 and
+600. The macOS renderer uses 400 and 590: CoreText reports 590 for
+`NSFont.Weight.semibold`. The earlier 350 regular coordinate only compensated
+for the obsolete gamma curve and became visibly too light once raw coverage was
+restored. If the font uses a different coordinate range, the loader looks for
+named Regular/Semibold instances instead of guessing a face index or weight.
+The `opsz` axis, when available, is set to 14 within the supported range for
+this compact text interface. This is an explicit egui adaptation; it does not
+claim AppKit's automatic optical sizing, tracking, or accessibility font
+selection.
 
 `typography::selection()` exposes each primary font's source path, embedded/system
 status, own full-name record, collection index, selected weight, and variation
@@ -64,7 +68,7 @@ metadata records them under `type_metrics`.
 | Column headers (Name semibold) | 11 | 12 | 14.67 |
 | Text and hex previews, monospace | 12 SF Mono | 13 Consolas | 13.33 (10 pt) |
 | List row / icon | 24 / 16 | 24 / 16 | 28 / 16 |
-| Sidebar row / icon | 28 / 16 | 28 / 16 | 32 / 16 |
+| Sidebar row / icon | 24 / 16 | 28 / 16 | 32 / 16 |
 | Outline indent per level | 13 | 16 | 16 |
 
 The macOS values were read from AppKit on macOS 26.7 (ARM64):
@@ -72,8 +76,8 @@ The macOS values were read from AppKit on macOS 26.7 (ARM64):
 text styles 13 pt, title 3 15 pt, an `NSTableColumn` header 11 pt, an
 `NSTableView` row 24 pt in every row size style, `NSOutlineView` indentation
 13 pt and a medium source-list row 32 pt. Finder's list view shows 16-point
-icons. The sidebar uses 28-point rows, between the small (24) and medium (32)
-source-list sizes, so it is never taller than Finder's.
+icons. BetterZip's active Favorites rows measure about 24 points at 2x, so the
+macOS sidebar uses the compact 24-point row with the same 16-point icon.
 
 Windows uses Segoe UI 9 pt, 12 px at 96 DPI, the size of the message font and
 Explorer's details view; rows follow Explorer's compact view. GNOME's interface
@@ -91,9 +95,11 @@ GNOME 48 (11 pt since). egui's bundled Hack stays as the fallback for missing
 glyphs and when no system face is found. The fixed list columns (Modified, Size,
 Kind, Ratio) grow with the body size, so a date fits at 14.67 px on Linux.
 
-Text is laid out with `subpixel_binning` off, so each glyph starts on a whole
-pixel as native text does; egui's fractional positions made small text look
-soft next to native text. Hinting stays on.
+On a Retina macOS display, text keeps `subpixel_binning` on and font hinting
+off. CoreText keeps fractional glyph origins and does not grid-fit the
+13-point San Francisco outlines there. Whole-pixel origins plus hinting made
+ArcForge's text harder, wider and less evenly spaced than BetterZip's. Windows
+and Linux retain their platform-calibrated egui defaults.
 
 egui turns glyph coverage into opacity through a transfer function, chosen
 here per platform and appearance from the type comparison below
@@ -102,35 +108,45 @@ of 1, before the choice:
 
 | Platform | Native light | egui raw coverage | Native dark | egui dark curve | Chosen light / dark |
 | --- | --- | --- | --- | --- | --- |
-| macOS 15 and 26 | 0.91 | 0.83 | 1.0 | 0.97 | gamma 0.5 / dark curve |
+| macOS 15 and 26 | 0.91 | 0.83 | 1.0 | 0.97 | raw / dark curve |
 | Windows Server 2025 | 0.90 | 0.89 | 0.93 | 0.98 | raw / dark curve |
 | Linux, GTK 4.8 | 0.72 | 0.72 | 0.72 | 0.92 | raw / raw |
 
-CoreText darkens stems in both appearances, so raw coverage left ArcForge's
-light text visibly lighter than Finder's; GTK draws dark text no heavier than
-light text, so egui's dark curve made it bolder than GNOME's. The dark curve
-is `2c - c²`; gamma 0.5 gives the same weight with softer edges. Windows
-draws its list with ClearType, which egui cannot: egui anti-aliases in gray.
-The measurements after the choice are in the
+The first strength-only calibration hid an edge-shape regression: gamma below
+one made partially covered pixels too opaque, so ArcForge looked heavier than
+BetterZip despite matching the peak stem value. The current light appearance
+therefore keeps raw glyph coverage. This agrees with the independent
+[GridCraft macOS comparison](https://github.com/storytold/gridcraft/issues/2099),
+which found unhinted raw coverage closest to native text, and with egui's
+[CoreText comparison workbench](https://github.com/emilk/text_render_compare).
+GTK draws dark text no heavier than light text, so egui's dark curve made it
+bolder than GNOME's. The dark curve is `2c - c²`. Windows draws its list with
+ClearType, which egui cannot: egui anti-aliases in gray. The measurements after
+the choice are in the
 [screenshot evidence](../../screenshots/native-type-metrics/README.md#comparison-with-the-native-list).
 
-At a native macOS backing scale of 2x, both appearances use gamma 0.2.
-The workspace chooses the curve again when the window moves between display
-scales. ArcForge's UI zoom uses the curve for the window's native backing scale.
-On macOS 27.2.1, the native 2x comparison at `6d649f8` reproduced the
-measurements from the ArcForge client and the AppKit list's content view.
+At a native macOS backing scale of 2x, the light appearance uses raw coverage
+and the dark appearance retains the dark coverage curve. The workspace chooses
+the curve and rasterization options again when the window moves between display
+scales. ArcForge's UI zoom uses the window's native backing scale. The earlier
+gamma 0.2 result at `6d649f8` matched only cap height, peak stem strength and a
+coarse edge-width threshold; it did not match the visible edge opacity and is
+retained as superseded evidence rather than a design target.
 The [capture gallery](../../screenshots/native-type-metrics/README.md#comparison-with-the-native-list)
 records the 1x and Retina measurements side by side.
 
-| Appearance | Cap height, ArcForge / AppKit (px) | Stem edge, ArcForge / AppKit (px) | Stem strength, ArcForge / AppKit |
-| --- | ---: | ---: | ---: |
-| Light | 18.00 / 18.80 | 0.00 / 0.00 | 1.00 / 1.00 |
-| Dark | 18.00 / 18.97 | 0.00 / 0.00 | 1.00 / 1.00 |
+| Appearance | Cap height, ArcForge / AppKit (px) | Stem edge, ArcForge / AppKit (px) | Stem strength, ArcForge / AppKit | Word width, ArcForge / AppKit (px) |
+| --- | ---: | ---: | ---: | ---: |
+| Light | 18.31 / 18.80 | 1.00 / 0.00 | 1.00 / 1.00 | 136 / 135 |
+| Dark | 18.53 / 18.97 | 1.00 / 0.00 | 1.00 / 1.00 | 136 / 135 |
 
 `cargo xtask type-capture` compares the list text with an AppKit, Win32 or
-GTK 4 list on the same display and fails when the cap height, the width of a
-stem's edge or the stem's strength (weaker or heavier) differ beyond set tolerances, in the light
-and dark appearances and, on Linux, at 1x and 2x. The method is in
+GTK 4 list on the same display and fails when the cap height, stem-edge width,
+stem strength (weaker or heavier), or complete word width differ beyond set
+tolerances, in the light and dark appearances and, on Linux, at 1x and 2x.
+A one-pixel edge difference is accepted only while the whole word stays within
+one pixel, avoiding a false failure from a fractional glyph origin without
+allowing repeated width drift. The method is in
 [Native GUI captures](../native-captures.md#type-comparison-with-the-native-list).
 
 ## Native macOS titlebar

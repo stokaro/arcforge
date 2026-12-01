@@ -8,7 +8,43 @@ use crate::filename_review::{PreparedChange, ReviewScope};
 use crate::{ArchiveWorkspace, FilenameEncoding, NameState, NativePickerPurpose, WorkspaceCommand};
 
 impl ArchiveWorkspace {
+    #[cfg(target_os = "macos")]
+    fn capture_native_review(
+        &self,
+        action: crate::FilenameReviewAction,
+    ) -> Option<FilenameInteraction> {
+        self.native_filename_review_attached
+            .then_some(FilenameInteraction::Native(action))
+    }
+
+    fn capture_review_encoding(&self, context: &egui::Context) -> Option<FilenameInteraction> {
+        #[cfg(target_os = "macos")]
+        if let Some(action) = FilenameEncoding::ALL
+            .iter()
+            .position(|encoding| *encoding == FilenameEncoding::Cp850)
+            .and_then(|index| {
+                self.capture_native_review(crate::FilenameReviewAction::Encoding(index + 1))
+            })
+        {
+            return Some(action);
+        }
+        cp850_click_position(context, egui::Popup::is_any_open(context))
+            .map(FilenameInteraction::Click)
+    }
+
     fn capture_review_button(&self, name: &str) -> Option<FilenameInteraction> {
+        #[cfg(target_os = "macos")]
+        if self.native_filename_review_attached {
+            use crate::FilenameReviewAction as Native;
+            // Group fixtures have a selection, so the first two options are
+            // archive and selection even when an entry option is also offered.
+            return self.capture_native_review(match name {
+                "selection" => Native::Scope(1),
+                "remember" => Native::Remember(true),
+                "reset" => Native::Reset,
+                _ => return None,
+            });
+        }
         self.filename_review
             .controls
             .get(name)
@@ -26,14 +62,19 @@ impl ArchiveWorkspace {
         {
             return None;
         }
-        let accept = || FilenameInteraction::Key(egui::Key::Enter, egui::Modifiers::COMMAND);
+        let accept = || {
+            #[cfg(target_os = "macos")]
+            if let Some(action) = self.capture_native_review(crate::FilenameReviewAction::Apply) {
+                return action;
+            }
+            FilenameInteraction::Key(egui::Key::Enter, egui::Modifiers::COMMAND)
+        };
         match scene {
             Scene::Cp850Fallback | Scene::FilenameSelected if self.filename_review.open => {
                 if scene == Scene::Cp850Fallback
                     && self.filename_review.choice.encoding != Some(FilenameEncoding::Cp850)
                 {
-                    return cp850_click_position(context, egui::Popup::is_any_open(context))
-                        .map(FilenameInteraction::Click);
+                    return self.capture_review_encoding(context);
                 }
                 if self
                     .filename_review
@@ -45,6 +86,12 @@ impl ArchiveWorkspace {
                 }
             }
             Scene::FilenameCancelled if self.filename_review.open => {
+                #[cfg(target_os = "macos")]
+                if let Some(action) =
+                    self.capture_native_review(crate::FilenameReviewAction::Cancel)
+                {
+                    return Some(action);
+                }
                 return Some(FilenameInteraction::Key(
                     egui::Key::Escape,
                     egui::Modifiers::NONE,
@@ -57,8 +104,7 @@ impl ArchiveWorkspace {
                     return self.capture_review_button("selection");
                 }
                 if self.filename_review.choice.encoding != Some(FilenameEncoding::Cp850) {
-                    return cp850_click_position(context, egui::Popup::is_any_open(context))
-                        .map(FilenameInteraction::Click);
+                    return self.capture_review_encoding(context);
                 }
                 if scene == Scene::FilenameRemembered {
                     if !self.filename_review.remember {
@@ -127,8 +173,7 @@ impl ArchiveWorkspace {
                 if self.filename_review.open
                     && self.filename_review.choice.encoding != Some(FilenameEncoding::Cp850) =>
             {
-                return cp850_click_position(context, egui::Popup::is_any_open(context))
-                    .map(FilenameInteraction::Click);
+                return self.capture_review_encoding(context);
             }
             _ => {}
         }

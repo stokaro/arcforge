@@ -117,3 +117,19 @@ fn the_style_uses_each_appearance_text_colors() {
         egui::Theme::Light
     );
 }
+
+#[cfg(target_os = "macos")]
+#[test]
+fn macos_side_panes_reveal_the_native_appkit_material() {
+    let context = egui::Context::default();
+    let mut colors = None;
+    let mut output = context.run_ui(egui::RawInput::default(), |ui| {
+        colors = Some((sidebar_color(ui), inspector_color(ui)));
+    });
+    output.textures_delta.clear();
+
+    assert_eq!(
+        colors,
+        Some((egui::Color32::TRANSPARENT, egui::Color32::TRANSPARENT))
+    );
+}

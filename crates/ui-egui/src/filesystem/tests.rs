@@ -50,23 +50,38 @@ fn labels(listing: &DirectoryListing) -> Vec<&str> {
         .collect()
 }
 
-fn browser_channels() -> (FilesystemBrowser, Receiver<Request>, SyncSender<Reply>) {
+fn browser_channels() -> (
+    FilesystemBrowser,
+    Receiver<Request>,
+    SyncSender<Reply>,
+    Receiver<WatchSet>,
+) {
     let (requests, incoming) = mpsc::sync_channel(1);
     let (outgoing, replies) = mpsc::sync_channel(1);
+    let (watches, watch_updates) = mpsc::channel();
     (
         FilesystemBrowser {
             roots: Roots::default(),
+            system_places: Vec::new(),
+            custom_places: Vec::new(),
             roots_pending: true,
-            worker: Some(Worker { requests, replies }),
+            worker: Some(Worker {
+                requests,
+                replies,
+                watches,
+            }),
             shutdown: Arc::new(AtomicBool::new(false)),
             cache: BTreeMap::new(),
             recent: VecDeque::new(),
             pending: VecDeque::new(),
             generation: 0,
+            watch_generation: 0,
+            watched: BTreeSet::new(),
             show_hidden: false,
         },
         incoming,
         outgoing,
+        watch_updates,
     )
 }
 
@@ -194,7 +209,9 @@ fn roots_are_actual_existing_directories_without_creating_missing_places() {
         roots.places,
         vec![Place {
             path: desktop,
-            label: "Desktop".into()
+            label: "Desktop".into(),
+            custom: false,
+            status: PlaceStatus::Available,
         }]
     );
     assert!(
@@ -209,7 +226,7 @@ fn roots_are_actual_existing_directories_without_creating_missing_places() {
 
 #[test]
 fn retries_reject_stale_generations_without_cancelling_another_folder() {
-    let (mut browser, incoming, _outgoing) = browser_channels();
+    let (mut browser, incoming, _outgoing, _watch_updates) = browser_channels();
     browser.request("first".into()).expect("first request");
     let first = incoming.try_recv().expect("first queued");
     browser
@@ -242,7 +259,7 @@ fn retries_reject_stale_generations_without_cancelling_another_folder() {
 fn cancelled_queue_item_wakes_its_pending_replacement_without_user_input() {
     let directory = TemporaryDirectory::new();
     fs::write(directory.0.join("observed.zip"), b"extension candidate").expect("fixture");
-    let (mut browser, incoming, outgoing) = browser_channels();
+    let (mut browser, incoming, outgoing, watch_updates) = browser_channels();
     browser
         .request(directory.0.clone())
         .expect("initial request");
@@ -263,7 +280,7 @@ fn cancelled_queue_item_wakes_its_pending_replacement_without_user_input() {
     let (wake_sender, wake_receiver) = mpsc::channel();
     let shutdown = browser.shutdown.clone();
     let worker = std::thread::spawn(move || {
-        run_requests(incoming, outgoing, &shutdown, || {
+        run_requests(incoming, watch_updates, outgoing, &shutdown, || {
             let _ = wake_sender.send(());
         });
     });
@@ -301,7 +318,7 @@ fn cancelled_queue_item_wakes_its_pending_replacement_without_user_input() {
 
 #[test]
 fn queue_is_bounded_and_cached_requests_do_not_rescan() {
-    let (mut browser, incoming, _outgoing) = browser_channels();
+    let (mut browser, incoming, _outgoing, _watch_updates) = browser_channels();
     browser.request("cached".into()).expect("initial scan");
     let initial = incoming.try_recv().expect("request");
     assert!(browser.apply(reply(&initial)));
@@ -324,7 +341,7 @@ fn queue_is_bounded_and_cached_requests_do_not_rescan() {
 
 #[test]
 fn cache_evicts_completed_observations_and_disconnection_clears_pending() {
-    let (mut browser, incoming, outgoing) = browser_channels();
+    let (mut browser, incoming, outgoing, _watch_updates) = browser_channels();
     for index in 0..=MAX_CACHE {
         browser
             .request(format!("folder-{index}").into())
@@ -351,7 +368,7 @@ fn cache_evicts_completed_observations_and_disconnection_clears_pending() {
         "unchanged state does not rebuild the UI cache"
     );
 
-    let (mut browser, incoming, _outgoing) = browser_channels();
+    let (mut browser, incoming, _outgoing, _watch_updates) = browser_channels();
     drop(incoming);
     assert!(browser.request("disconnected-submit".into()).is_err());
     assert!(!browser.pending(Path::new("disconnected-submit")));
@@ -366,7 +383,7 @@ fn cache_evicts_completed_observations_and_disconnection_clears_pending() {
 
 #[test]
 fn poll_reports_only_visible_changes() {
-    let (mut browser, _incoming, outgoing) = browser_channels();
+    let (mut browser, _incoming, outgoing, _watch_updates) = browser_channels();
     outgoing
         .send(Reply::Roots(Roots::default()))
         .expect("discovery result");
@@ -386,6 +403,124 @@ fn poll_reports_only_visible_changes() {
         })
         .expect("stale reply");
     assert!(!browser.poll());
+}
+
+#[test]
+fn custom_places_keep_order_and_late_work_cannot_reintroduce_a_removed_place() {
+    let directory = TemporaryDirectory::new();
+    let first = FavoritePlace {
+        path: directory.0.join("First"),
+        label: "Work".into(),
+    };
+    let second = FavoritePlace {
+        path: directory.0.join("Second"),
+        label: "Backups".into(),
+    };
+    fs::create_dir(&first.path).unwrap();
+    fs::create_dir(&second.path).unwrap();
+    let (mut browser, incoming, _outgoing, watch_updates) = browser_channels();
+    browser
+        .set_custom_places(&[first.clone(), second.clone()])
+        .unwrap();
+    let watch = watch_updates.try_recv().expect("custom roots watched");
+    assert_eq!(watch.paths, [first.path.clone(), second.path.clone()]);
+    assert_eq!(
+        browser
+            .roots()
+            .iter()
+            .map(|place| (&place.path, place.label.as_str(), &place.status))
+            .collect::<Vec<_>>(),
+        [
+            (&first.path, "Work", &PlaceStatus::Checking),
+            (&second.path, "Backups", &PlaceStatus::Checking),
+        ]
+    );
+
+    browser.request(first.path.clone()).unwrap();
+    let stale_scan = incoming.try_recv().unwrap();
+    browser
+        .set_custom_places(std::slice::from_ref(&second))
+        .unwrap();
+    assert!(!browser.apply(reply(&stale_scan)));
+    assert!(browser.roots().iter().all(|place| place.path != first.path));
+    assert!(!browser.cache.contains_key(&first.path));
+}
+
+#[test]
+fn watched_status_and_changes_use_current_generations_and_refresh_only_the_right_cache() {
+    let directory = TemporaryDirectory::new();
+    let path = directory.0.join("Place");
+    fs::create_dir(&path).unwrap();
+    let favorite = FavoritePlace {
+        path: path.clone(),
+        label: "Place".into(),
+    };
+    let (mut browser, incoming, _outgoing, watch_updates) = browser_channels();
+    browser.set_custom_places(&[favorite]).unwrap();
+    let first_watch = watch_updates.try_recv().unwrap();
+    assert!(browser.apply(Reply::Watched {
+        generation: first_watch.generation,
+        observations: vec![(path.clone(), observe_path(&path), false)],
+    }));
+    assert_eq!(browser.roots()[0].status, PlaceStatus::Available);
+
+    browser.request(path.clone()).unwrap();
+    let initial = incoming.try_recv().unwrap();
+    assert!(browser.apply(reply(&initial)));
+    let initial_generation = initial.generation;
+    let expanded = BTreeSet::from([path.clone()]);
+    browser.watch(&expanded).unwrap();
+    let current_watch = watch_updates.try_recv().unwrap();
+    assert!(!browser.apply(Reply::Watched {
+        generation: first_watch.generation,
+        observations: vec![(path.clone(), PathObservation::Missing, true)],
+    }));
+    assert!(browser.listing(&path).is_some(), "stale watch was ignored");
+
+    assert!(browser.apply(Reply::Watched {
+        generation: current_watch.generation,
+        observations: vec![(path.clone(), PathObservation::Missing, true)],
+    }));
+    let refresh = incoming.try_recv().expect("changed directory rescanned");
+    assert_eq!(refresh.path, path);
+    assert!(refresh.generation > initial_generation);
+    assert_eq!(browser.roots()[0].status, PlaceStatus::Missing);
+}
+
+#[test]
+fn watcher_reports_disappearance_and_reappearance_without_recursive_indexing() {
+    let directory = TemporaryDirectory::new();
+    let path = directory.0.join("Removable");
+    let mut watcher = Watcher::default();
+    let initial = watcher.configure(WatchSet {
+        generation: 7,
+        paths: vec![path.clone()],
+    });
+    assert!(matches!(
+        initial,
+        Reply::Watched {
+            generation: 7,
+            observations,
+        } if observations == vec![(path.clone(), PathObservation::Missing, false)]
+    ));
+
+    fs::create_dir(&path).unwrap();
+    watcher.checked = Some(Instant::now() - WATCH_INTERVAL);
+    assert!(matches!(
+        watcher.poll(),
+        Some(Reply::Watched { observations, .. })
+            if observations.len() == 1
+                && observations[0].0 == path
+                && matches!(observations[0].1, PathObservation::Available { .. })
+                && observations[0].2
+    ));
+    fs::remove_dir(&path).unwrap();
+    watcher.checked = Some(Instant::now() - WATCH_INTERVAL);
+    assert!(matches!(
+        watcher.poll(),
+        Some(Reply::Watched { observations, .. })
+            if observations == vec![(path, PathObservation::Missing, true)]
+    ));
 }
 
 #[cfg(target_os = "linux")]
@@ -543,7 +678,7 @@ fn protected_system_files_stay_hidden_when_hidden_files_are_shown() {
 
 #[test]
 fn showing_hidden_files_scans_cached_folders_again() {
-    let (mut browser, incoming, outgoing) = browser_channels();
+    let (mut browser, incoming, outgoing, _watch_updates) = browser_channels();
     let path = PathBuf::from("/fixture");
     browser.request(path.clone()).unwrap();
     let first = incoming.try_recv().unwrap();

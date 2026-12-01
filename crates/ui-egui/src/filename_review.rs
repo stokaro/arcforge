@@ -3,6 +3,8 @@
 //! The active document remains untouched until a revision-bound worker preview
 //! has been accepted. File choosers continue to belong to the native desktop host.
 
+pub mod native;
+
 use std::collections::BTreeSet;
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
@@ -422,6 +424,7 @@ impl ArchiveWorkspace {
             ReviewScope::Entry(id) => document.source.policy.choice_for(id),
             _ => document.source.policy.archive,
         };
+        self.error = None;
         self.filename_review = FilenameReview {
             open: true,
             purpose,

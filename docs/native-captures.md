@@ -79,7 +79,7 @@ macOS-specific.
 | `client/01-text-preview.png` | `Documents/Guide.txt` | Complete UTF-8 text preview with verified CRC32 |
 | `61-compact-toolbar-native-window.png` (macOS) | `Documents/Guide.txt` | The same AppKit window and archive at 900 points wide. The controller checks that the content spans the full width below the toolbar in this and the 1280-point text scene. |
 | `62-zoomed-workspace-native-window.png` (macOS) | `Documents/Guide.txt` | The 900-point window at 2x ArcForge UI zoom, with both panes still visible and the archive viewport at least 280 UI points wide (within one point for rounding). The controller restores the original zoom, window width, and pane widths before opening the row menu. |
-| `63-pane-motion-native-window.png` (macOS) | `Documents/Guide.txt` | The installed View menu starts closing Favorites, the AppKit Command-B equivalent reverses it in motion, and the visible Inspector toolbar item closes and reopens the inspector. Client metadata records pane fractions, reserved layout space, the AppKit motion preference, the original text selection, and the restored size. The full window frame shows the settled state. |
+| `63-pane-motion-native-window.png` (macOS) | `Documents/Guide.txt` | The visible Sidebar toolbar item closes and reopens Files twice. The installed View menu starts closing Files, and the AppKit Command-B equivalent reverses it in motion. The visible Inspector toolbar item closes and reopens the inspector. Client metadata records pane fractions, timestamps, reserved layout space, the AppKit motion preference, the original text selection, and the restored sizes. With Reduce Motion off, each full transition must retain at least eight intermediate rendered frames and last 0.18–0.40 seconds around the 0.25-second target. With Reduce Motion on, intermediate frames fail. The full window frame shows the settled state. |
 | `61-compact-toolbar.png`, `62-zoomed-workspace.png`, and `63-restored-workspace.png` (Windows and Linux) | `Documents/Guide.txt` | With both panes open, resize the native window to 900 points, raise app zoom to 2×, then restore the starting zoom and window size. The observer checks the reserved archive width at 2× and the same archive, entry, and pane widths after restoration. These frames record the client area. |
 | `client/11-entry-context-menu.png` | `Documents/Guide.txt` | Secondary-button input opens the selected row's menu: drawn in the client image on Linux; on macOS and Windows the platform's own menu, captured as `11-entry-context-menu-native-menu.png` |
 | `client/12-rename-editor.png` | `Documents/Guide.txt` | The focused inline editor presents the original basename |
@@ -233,7 +233,7 @@ the added-item marker.
 
 ## Filename review, persistence and conversion scenes
 
-Scenes **19–28** extend the same bounded native process with the original generated mixed-codec fixture from `scripts/generate_filename_workflow_fixture.py`. They cover group preview, Escape Cancel, Apply with Remember, Reset, reopen, UTF-8 conversion preview, staged conversion with native-menu Undo/Redo on macOS and keyboard Undo/Redo on Windows/Linux, actual native conversion Save As, saved-copy validation and a blocked case-collision preview. The [filename acceptance manifest](filename-workflow-verification.md#native-interaction-evidence) defines each interaction and its scope. Existing scenes 16 and 18 now also confirm their reviewed choice with Command/Ctrl+Enter.
+Scenes **19–28** extend the same bounded native process with the original generated mixed-codec fixture from `scripts/generate_filename_workflow_fixture.py`. They cover group preview, Escape Cancel, Apply with Remember, Reset, reopen, UTF-8 conversion preview, staged conversion with native-menu Undo/Redo on macOS and keyboard Undo/Redo on Windows/Linux, actual native conversion Save As, saved-copy validation and a blocked case-collision preview. The [filename acceptance manifest](filename-workflow-verification.md#native-interaction-evidence) defines each interaction and its scope. On macOS, the filename scenarios use the AppKit popup and button actions, and scenes 19, 24, and 28 also capture the attached review sheet by its window ID. Windows and Linux use the workspace controls, including Ctrl+Enter in scenes 16 and 18.
 
 The new readiness records contain `filename_paths` (ID, interpreted path, state, raw bytes and flags), `filename_proposed_paths`, selected IDs/folders, review state, eligibility/collision counts, remembered state, pending conversion count and dirty state. `conversion_undo_redo_verified` is set only after the ordinary history commands restore the expected states. `conversion_undo_redo_input` records the tested input path: Windows and Linux receive normal egui keyboard events; macOS selects the installed native Edit-menu item through `performActionForItemAtIndex`. The native target-action and editor responder chain remain in control, and the expected workspace command must actually be queued. A foreign menu, open sheet, unavailable action or missing dispatch fails with native-state diagnostics. This establishes macOS native-menu coverage, not physical keyboard delivery. The preference store is explicit and isolated in the output directory; captures never read or alter the user's normal remembered history.
 
@@ -582,12 +582,15 @@ furthest from it. The cap height is the sum of the glyph's rows, each counted
 by its strongest coverage relative to the strongest of all. The edge width is
 the number of pixels between 10% and 90% of the stem's peak coverage on the
 way into the stem, averaged over the middle half of its rows; the stem
-strength is that peak coverage. ArcForge matches when its cap height is within one pixel (or
-8% of the native height, if larger), its edge at most 0.75 px wider and its
-stem within 0.15 of the native one, weaker or heavier. The first glyph ends
-at the lightest column between 0.6 and 1.4 cap heights from its left edge,
-because at 1x the "D" and the "o" share anti-aliased pixels. Any other result
-fails the command; each run keeps
+strength is that peak coverage. ArcForge matches when its cap height is within
+one pixel (or 8% of the native height, if larger), its edge at most one pixel
+wider, its stem within 0.15 of the native one, weaker or heavier, and the full
+word's ink extent within one pixel. The word-width check keeps a fractional
+glyph origin from turning one threshold-crossing edge pixel into a false
+failure while still rejecting tracking or coverage changes repeated across
+the label. The first glyph ends at the lightest column between 0.6 and 1.4 cap
+heights from its left edge, because at 1x the "D" and the "o" share
+anti-aliased pixels. Any other result fails the command; each run keeps
 both images, `compare-light.png` and `compare-dark.png` (the two words side by
 side, enlarged without smoothing) and `comparison.json`.
 

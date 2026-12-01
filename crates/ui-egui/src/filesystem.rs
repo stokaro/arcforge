@@ -10,11 +10,14 @@ use std::path::{Path, PathBuf};
 use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::mpsc::{self, Receiver, SyncSender, TryRecvError, TrySendError};
-use std::time::{Duration, Instant};
+use std::time::{Duration, Instant, SystemTime};
+
+use arcforge_core::settings::FavoritePlace;
 
 const MAX_CACHE: usize = 32;
 const MAX_PENDING: usize = 16;
 const MAX_PATH_BYTES: usize = 128 * 1024;
+const WATCH_INTERVAL: Duration = Duration::from_secs(1);
 /// Most bytes read from a folder's `.hidden` list on Linux.
 const MAX_HIDDEN_LIST_BYTES: u64 = 64 * 1024;
 
@@ -22,6 +25,27 @@ const MAX_HIDDEN_LIST_BYTES: u64 = 64 * 1024;
 pub struct Place {
     pub path: PathBuf,
     pub label: String,
+    pub custom: bool,
+    pub status: PlaceStatus,
+}
+
+#[derive(Clone, Debug, Eq, PartialEq)]
+pub enum PlaceStatus {
+    Checking,
+    Available,
+    Missing,
+    Unavailable(String),
+}
+
+impl PlaceStatus {
+    pub fn detail(&self) -> Option<&str> {
+        match self {
+            Self::Checking => Some("Checking…"),
+            Self::Available => None,
+            Self::Missing => Some("Location is unavailable"),
+            Self::Unavailable(error) => Some(error),
+        }
+    }
 }
 
 #[derive(Clone, Debug, Eq, PartialEq)]
@@ -89,6 +113,10 @@ enum Reply {
         path: PathBuf,
         listing: DirectoryListing,
     },
+    Watched {
+        generation: u64,
+        observations: Vec<(PathBuf, PathObservation, bool)>,
+    },
 }
 
 struct Cached {
@@ -101,10 +129,28 @@ struct Cached {
 struct Worker {
     requests: SyncSender<Request>,
     replies: Receiver<Reply>,
+    watches: mpsc::Sender<WatchSet>,
+}
+
+struct WatchSet {
+    generation: u64,
+    paths: Vec<PathBuf>,
+}
+
+#[derive(Clone, Debug, Eq, PartialEq)]
+enum PathObservation {
+    Available {
+        modified: Option<SystemTime>,
+        len: u64,
+    },
+    Missing,
+    Unavailable(String),
 }
 
 pub struct FilesystemBrowser {
     roots: Roots,
+    system_places: Vec<Place>,
+    custom_places: Vec<Place>,
     roots_pending: bool,
     worker: Option<Worker>,
     shutdown: Arc<AtomicBool>,
@@ -112,6 +158,8 @@ pub struct FilesystemBrowser {
     recent: VecDeque<PathBuf>,
     pending: VecDeque<Request>,
     generation: u64,
+    watch_generation: u64,
+    watched: BTreeSet<PathBuf>,
     show_hidden: bool,
 }
 
@@ -120,6 +168,7 @@ impl FilesystemBrowser {
     pub fn new(context: egui::Context) -> std::io::Result<Self> {
         let (requests, incoming) = mpsc::sync_channel::<Request>(1);
         let (outgoing, replies) = mpsc::sync_channel(1);
+        let (watches, watch_updates) = mpsc::channel();
         let shutdown = Arc::new(AtomicBool::new(false));
         let worker_shutdown = shutdown.clone();
         let thread = std::thread::Builder::new()
@@ -132,7 +181,7 @@ impl FilesystemBrowser {
                     return;
                 }
                 context.request_repaint();
-                run_requests(incoming, outgoing, &worker_shutdown, || {
+                run_requests(incoming, watch_updates, outgoing, &worker_shutdown, || {
                     context.request_repaint();
                 });
             })?;
@@ -140,13 +189,21 @@ impl FilesystemBrowser {
         drop(thread);
         Ok(Self {
             roots: Roots::default(),
+            system_places: Vec::new(),
+            custom_places: Vec::new(),
             roots_pending: true,
-            worker: Some(Worker { requests, replies }),
+            worker: Some(Worker {
+                requests,
+                replies,
+                watches,
+            }),
             shutdown,
             cache: BTreeMap::new(),
             recent: VecDeque::new(),
             pending: VecDeque::new(),
             generation: 0,
+            watch_generation: 0,
+            watched: BTreeSet::new(),
             show_hidden: false,
         })
     }
@@ -175,6 +232,88 @@ impl FilesystemBrowser {
 
     pub fn roots(&self) -> &[Place] {
         &self.roots.places
+    }
+
+    /// Replace user-managed roots without touching platform roots. Paths and
+    /// labels have already been validated by the settings model; filesystem
+    /// availability is observed asynchronously by the same bounded worker.
+    pub fn set_custom_places(&mut self, places: &[FavoritePlace]) -> Result<(), String> {
+        let previous: BTreeMap<PathBuf, PlaceStatus> = self
+            .custom_places
+            .iter()
+            .map(|place| (place.path.clone(), place.status.clone()))
+            .collect();
+        let next: Vec<Place> = places
+            .iter()
+            .map(|place| Place {
+                path: place.path.clone(),
+                label: place.label.clone(),
+                custom: true,
+                status: previous
+                    .get(&place.path)
+                    .cloned()
+                    .unwrap_or(PlaceStatus::Checking),
+            })
+            .collect();
+        let retained: BTreeSet<PathBuf> = next.iter().map(|place| place.path.clone()).collect();
+        for removed in self
+            .custom_places
+            .iter()
+            .filter(|place| !retained.contains(&place.path))
+        {
+            if let Some(cached) = self.cache.remove(&removed.path) {
+                cached.cancelled.store(true, Ordering::Relaxed);
+            }
+            self.pending.retain(|request| request.path != removed.path);
+            self.recent.retain(|path| path != &removed.path);
+        }
+        self.custom_places = next;
+        self.rebuild_roots();
+        self.configure_watches()
+    }
+
+    /// Observe custom roots and currently expanded folders. This remains a
+    /// bounded, nonrecursive metadata check; changes request a fresh scan under
+    /// a new generation rather than mutating a cached listing in place.
+    pub fn watch(&mut self, expanded: &BTreeSet<PathBuf>) -> Result<(), String> {
+        self.watched = expanded.iter().take(MAX_CACHE).cloned().collect();
+        self.configure_watches()
+    }
+
+    fn configure_watches(&mut self) -> Result<(), String> {
+        let Some(worker) = &self.worker else {
+            return Err("Filesystem worker is unavailable.".into());
+        };
+        let generation = self
+            .watch_generation
+            .checked_add(1)
+            .ok_or("Filesystem watch generation limit reached.")?;
+        let mut paths: BTreeSet<PathBuf> = self
+            .custom_places
+            .iter()
+            .map(|place| place.path.clone())
+            .collect();
+        paths.extend(self.watched.iter().cloned());
+        paths = paths.into_iter().take(MAX_CACHE).collect();
+        worker
+            .watches
+            .send(WatchSet {
+                generation,
+                paths: paths.into_iter().collect(),
+            })
+            .map_err(|_| "Filesystem worker is unavailable.".to_owned())?;
+        self.watch_generation = generation;
+        Ok(())
+    }
+
+    fn rebuild_roots(&mut self) {
+        let mut places = self.system_places.clone();
+        for custom in &self.custom_places {
+            if !places.iter().any(|place| place.path == custom.path) {
+                places.push(custom.clone());
+            }
+        }
+        self.roots.places = places;
     }
 
     pub fn roots_pending(&self) -> bool {
@@ -311,7 +450,9 @@ impl FilesystemBrowser {
     fn apply(&mut self, reply: Reply) -> bool {
         match reply {
             Reply::Roots(roots) => {
-                self.roots = roots;
+                self.system_places = roots.places;
+                self.roots.error = roots.error;
+                self.rebuild_roots();
                 self.roots_pending = false;
                 true
             }
@@ -326,6 +467,52 @@ impl FilesystemBrowser {
                 } else {
                     false
                 }
+            }
+            Reply::Watched {
+                generation,
+                observations,
+            } => {
+                if generation != self.watch_generation {
+                    return false;
+                }
+                let mut changed = false;
+                let mut invalidate = Vec::new();
+                for (path, observation, invalidated) in observations {
+                    let status = match observation {
+                        PathObservation::Available { .. } => PlaceStatus::Available,
+                        PathObservation::Missing => PlaceStatus::Missing,
+                        PathObservation::Unavailable(error) => PlaceStatus::Unavailable(error),
+                    };
+                    if let Some(place) = self
+                        .custom_places
+                        .iter_mut()
+                        .find(|place| place.path == path)
+                        && place.status != status
+                    {
+                        place.status = status;
+                        changed = true;
+                    }
+                    if invalidated && self.cache.contains_key(&path) {
+                        invalidate.push(path);
+                    }
+                }
+                if !invalidate.is_empty() {
+                    for path in &invalidate {
+                        if let Some(cached) = self.cache.remove(path) {
+                            cached.cancelled.store(true, Ordering::Relaxed);
+                        }
+                        self.pending.retain(|request| &request.path != path);
+                        self.recent.retain(|recent| recent != path);
+                    }
+                    for path in invalidate {
+                        let _ = self.refresh(path);
+                    }
+                    changed = true;
+                }
+                if changed {
+                    self.rebuild_roots();
+                }
+                changed
             }
         }
     }
@@ -379,14 +566,35 @@ impl Drop for FilesystemBrowser {
 
 fn run_requests(
     incoming: Receiver<Request>,
+    watch_updates: Receiver<WatchSet>,
     outgoing: SyncSender<Reply>,
     shutdown: &AtomicBool,
     wake: impl Fn(),
 ) {
-    while let Ok(request) = incoming.recv() {
+    let mut watcher = Watcher::default();
+    loop {
         if shutdown.load(Ordering::Relaxed) {
             break;
         }
+        if let Some(update) = watch_updates.try_iter().last() {
+            let reply = watcher.configure(update);
+            if outgoing.send(reply).is_err() {
+                break;
+            }
+            wake();
+        }
+        if let Some(reply) = watcher.poll() {
+            if outgoing.send(reply).is_err() {
+                break;
+            }
+            wake();
+        }
+        let wait = watcher.wait().min(WATCH_INTERVAL);
+        let request = match incoming.recv_timeout(wait) {
+            Ok(request) => request,
+            Err(mpsc::RecvTimeoutError::Timeout) => continue,
+            Err(mpsc::RecvTimeoutError::Disconnected) => break,
+        };
         let listing = scan_directory(
             &request.path,
             request.generation,
@@ -415,6 +623,76 @@ fn run_requests(
             break;
         }
         wake();
+    }
+}
+
+#[derive(Default)]
+struct Watcher {
+    generation: u64,
+    observations: BTreeMap<PathBuf, PathObservation>,
+    checked: Option<Instant>,
+}
+
+impl Watcher {
+    fn configure(&mut self, update: WatchSet) -> Reply {
+        self.generation = update.generation;
+        self.observations = update
+            .paths
+            .into_iter()
+            .map(|path| {
+                let observation = observe_path(&path);
+                (path, observation)
+            })
+            .collect();
+        self.checked = Some(Instant::now());
+        Reply::Watched {
+            generation: self.generation,
+            observations: self
+                .observations
+                .iter()
+                .map(|(path, observation)| (path.clone(), observation.clone(), false))
+                .collect(),
+        }
+    }
+
+    fn wait(&self) -> Duration {
+        if self.observations.is_empty() {
+            return WATCH_INTERVAL;
+        }
+        self.checked.map_or(Duration::ZERO, |checked| {
+            WATCH_INTERVAL.saturating_sub(checked.elapsed())
+        })
+    }
+
+    fn poll(&mut self) -> Option<Reply> {
+        if self.observations.is_empty() || self.wait() != Duration::ZERO {
+            return None;
+        }
+        self.checked = Some(Instant::now());
+        let mut changed = Vec::new();
+        for (path, previous) in &mut self.observations {
+            let observation = observe_path(path);
+            if observation != *previous {
+                *previous = observation.clone();
+                changed.push((path.clone(), observation, true));
+            }
+        }
+        (!changed.is_empty()).then_some(Reply::Watched {
+            generation: self.generation,
+            observations: changed,
+        })
+    }
+}
+
+fn observe_path(path: &Path) -> PathObservation {
+    match fs::metadata(path) {
+        Ok(metadata) if metadata.is_dir() => PathObservation::Available {
+            modified: metadata.modified().ok(),
+            len: metadata.len(),
+        },
+        Ok(_) => PathObservation::Unavailable("Location is not a folder.".into()),
+        Err(error) if error.kind() == std::io::ErrorKind::NotFound => PathObservation::Missing,
+        Err(error) => PathObservation::Unavailable(error.to_string()),
     }
 }
 
@@ -462,6 +740,8 @@ fn existing_roots<const N: usize>(
             Ok(metadata) if metadata.is_dir() => roots.places.push(Place {
                 path,
                 label: label.into(),
+                custom: false,
+                status: PlaceStatus::Available,
             }),
             Ok(_) => errors.push(format!("{label}: configured location is not a directory.")),
             Err(error) if error.kind() == std::io::ErrorKind::NotFound => {}

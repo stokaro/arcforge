@@ -12,7 +12,7 @@ mod macos;
 #[cfg(all(target_os = "macos", feature = "native-capture"))]
 pub use macos::PaneCaptureInput;
 #[cfg(target_os = "macos")]
-pub use macos::{NativeShell, file_type_icon, reduce_motion, review_inputs};
+pub use macos::{NativeShell, disclosure_icons, file_type_icon, reduce_motion, review_inputs};
 
 /// A native document sheet for reviewing archive changes.
 #[cfg(target_os = "macos")]
@@ -111,6 +111,53 @@ pub fn reveal(path: &std::path::Path) -> Result<(), String> {
 }
 
 /// Intent from an actual AppKit menu, toolbar control, or search field.
+/// Colors in sRGB, resolved against the owning AppKit window's appearance.
+pub struct WorkspaceColors {
+    pub selected_background: [u8; 4],
+    pub selected_text: [u8; 4],
+    pub disclosure: [u8; 4],
+    pub separator: [u8; 4],
+}
+
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub enum FilenameReviewAction {
+    Scope(usize),
+    Encoding(usize),
+    Recovery(bool),
+    Remember(bool),
+    Reset,
+    Forget,
+    Apply,
+    Cancel,
+}
+
+pub type ReviewPath = dyn Fn(usize, bool) -> Option<String>;
+pub type ReviewDetail = dyn Fn(usize) -> Option<String>;
+
+pub struct FilenameReviewRows {
+    pub identity: usize,
+    pub count: usize,
+    pub path: Box<ReviewPath>,
+    pub detail: Box<ReviewDetail>,
+}
+
+pub struct FilenameReviewForm<'a> {
+    pub conversion: bool,
+    pub scopes: &'a [String],
+    pub scope: usize,
+    pub encodings: &'a [String],
+    pub encoding: usize,
+    pub recovery: bool,
+    pub can_recover: bool,
+    pub remember: bool,
+    pub can_remember: bool,
+    pub can_forget: bool,
+    pub applying: bool,
+    pub can_apply: bool,
+    pub summary: &'a str,
+    pub rows: Option<FilenameReviewRows>,
+}
+
 #[derive(Clone, Debug, Eq, PartialEq)]
 pub enum Command {
     PortableCleanup,
@@ -118,6 +165,14 @@ pub enum Command {
     OpenArchive,
     OpenByPath,
     OpenSettings,
+    ReviewSettingsFilenameFallback {
+        generation: u64,
+        option: usize,
+        recovery: bool,
+    },
+    SettingsCommandAvailability,
+    ResetWorkspaceSettings,
+    ConfirmedSettingsReset,
     ZipWriteLimits,
     CloseArchive,
     CloseWindow,
@@ -138,6 +193,7 @@ pub enum Command {
     /// Open the current archive from disk again.
     ReopenArchive,
     FilenameEncoding,
+    FilenameReview(FilenameReviewAction),
     ConvertFilenamesToUtf8,
     ExportArchiveCsv,
     ExportViewCsv,
@@ -156,6 +212,7 @@ pub enum Command {
     GoForward,
     ToggleFavorites,
     ToggleInspector,
+    SelectInspectorTab(u8),
     FocusSearch,
     SearchQuery(String),
     SelectAll,
@@ -291,6 +348,16 @@ pub struct State {
     pub can_go_forward: bool,
     pub favorites_visible: bool,
     pub inspector_visible: bool,
+    pub window_width: u16,
+    pub favorites_width: u16,
+    pub favorites_fraction_per_mille: u16,
+    pub inspector_width: u16,
+    pub inspector_fraction_per_mille: u16,
+    pub inspector_in_titlebar: bool,
+    /// Selected native Inspector segment: overview, metadata, checksum or preview.
+    pub inspector_tab: u8,
+    /// AppKit overlays are hidden while an egui-owned modal covers the titlebar.
+    pub titlebar_overlays_visible: bool,
     pub outline_view: bool,
     pub can_show_changes: bool,
     pub showing_changes: bool,
@@ -339,6 +406,14 @@ impl Default for State {
             can_go_forward: false,
             favorites_visible: true,
             inspector_visible: true,
+            window_width: 0,
+            favorites_width: 0,
+            favorites_fraction_per_mille: 0,
+            inspector_width: 0,
+            inspector_fraction_per_mille: 0,
+            inspector_in_titlebar: true,
+            inspector_tab: 0,
+            titlebar_overlays_visible: true,
             outline_view: true,
             can_show_changes: false,
             showing_changes: false,
@@ -396,6 +471,27 @@ pub struct FilePanelInfo {
 #[cfg(all(test, target_os = "macos"))]
 mod tests {
     use super::*;
+
+    #[test]
+    fn search_joins_the_inspector_then_returns_to_standalone_width() {
+        let mut state = State {
+            window_width: 1_200,
+            inspector_width: 380,
+            inspector_fraction_per_mille: 1_000,
+            ..State::default()
+        };
+        assert_eq!(macos::search_field_width(&state), 308.0);
+        state.inspector_width = 0;
+        state.inspector_fraction_per_mille = 0;
+        assert_eq!(macos::search_field_width(&state), 216.0);
+        state.inspector_width = 190;
+        state.inspector_fraction_per_mille = 500;
+        assert_eq!(macos::search_field_width(&state), 178.0);
+        state.inspector_in_titlebar = false;
+        state.inspector_width = 380;
+        state.inspector_fraction_per_mille = 1_000;
+        assert_eq!(macos::search_field_width(&state), 216.0);
+    }
 
     #[test]
     fn launch_services_lists_textedit_for_text_from_a_worker_thread() {
