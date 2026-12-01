@@ -210,6 +210,8 @@ pub struct ToolbarState {
     pub inspector_fraction_per_mille: u16,
     pub inspector_in_titlebar: bool,
     pub inspector_tab: u8,
+    /// Native titlebar overlays must not sit above an egui-owned modal.
+    pub titlebar_overlays_visible: bool,
     pub outline_view: bool,
     /// Show Staged Changes is available: some row has a staged change, or
     /// the filter is on.
@@ -869,6 +871,7 @@ impl ArchiveWorkspace {
                 .clamp(0.0, 1_000.0) as u16,
             inspector_in_titlebar: self.native_inspector_in_titlebar,
             inspector_tab: self.inspector_tab,
+            titlebar_overlays_visible: !self.show_open_path,
             outline_view: self.view_mode == ViewMode::Outline,
             can_show_changes: idle
                 && self
@@ -906,9 +909,7 @@ impl ArchiveWorkspace {
                 }
                 self.filesystem = Some(browser);
             }
-            Err(error) => {
-                self.filesystem_error = Some(format!("Could not load Favorites: {error}"))
-            }
+            Err(error) => self.filesystem_error = Some(format!("Could not load Files: {error}")),
         }
     }
 
@@ -1019,7 +1020,7 @@ impl ArchiveWorkspace {
 
     fn request_add_favorite(&mut self) {
         if self.favorite_places.len() == arcforge_core::settings::MAX_FAVORITE_PLACES {
-            self.filesystem_error = Some("Favorites has reached its 32-place limit.".into());
+            self.filesystem_error = Some("Files has reached its 32-location limit.".into());
             return;
         }
         self.native_picker_request = Some(NativePickerPurpose::Favorite);
@@ -1028,7 +1029,7 @@ impl ArchiveWorkspace {
     fn add_favorite(&mut self, path: PathBuf, context: &egui::Context) {
         if path.starts_with(std::env::temp_dir()) {
             self.filesystem_error =
-                Some("Temporary and recovery locations are not added to Favorites.".into());
+                Some("Temporary and recovery locations are not added to Files.".into());
             return;
         }
         if self.favorite_places.iter().any(|place| place.path == path)
@@ -1037,11 +1038,11 @@ impl ArchiveWorkspace {
                 .as_ref()
                 .is_some_and(|browser| browser.roots().iter().any(|place| place.path == path))
         {
-            self.filesystem_error = Some("That location is already in Favorites.".into());
+            self.filesystem_error = Some("That location is already in Files.".into());
             return;
         }
         if self.favorite_places.len() == arcforge_core::settings::MAX_FAVORITE_PLACES {
-            self.filesystem_error = Some("Favorites has reached its 32-place limit.".into());
+            self.filesystem_error = Some("Files has reached its 32-location limit.".into());
             return;
         }
         let label = path.file_name().map_or_else(
@@ -1092,7 +1093,7 @@ impl ArchiveWorkspace {
         };
         let label = label.trim();
         if label.is_empty() || label.len() > 256 {
-            self.filesystem_error = Some("A Favorite name must be 1–256 bytes.".into());
+            self.filesystem_error = Some("A location name must be 1–256 bytes.".into());
             return;
         }
         if let Some(place) = self.favorite_places.get_mut(index) {
@@ -1453,7 +1454,7 @@ impl ArchiveWorkspace {
                     .set_parent(parent)
                     .set_title(match purpose {
                         NativePickerPurpose::OpenArchive => "Open archive".to_owned(),
-                        NativePickerPurpose::Favorite => "Add Favorite".to_owned(),
+                        NativePickerPurpose::Favorite => "Add Location".to_owned(),
                         NativePickerPurpose::CreateSources { folders: false } => {
                             "Choose Files for New Archive".into()
                         }
@@ -1767,7 +1768,9 @@ impl ArchiveWorkspace {
         {
             self.request_open_archive();
         }
-        if ui.input_mut(|input| input.consume_key(egui::Modifiers::COMMAND, egui::Key::B)) {
+        if !self.native_toolbar_attached
+            && ui.input_mut(|input| input.consume_key(egui::Modifiers::COMMAND, egui::Key::B))
+        {
             self.show_sidebar = !self.show_sidebar;
         }
         if !self.native_toolbar_attached
@@ -1989,10 +1992,17 @@ impl ArchiveWorkspace {
         self.native_favorites_fraction = sidebar_fraction;
         self.native_inspector_width = inspector;
         self.native_inspector_fraction = inspector_fraction;
+        // `allocate_exact_size` normally advances by item_spacing.y. With a
+        // transparent full-size window that unused strip reveals the clear
+        // compositor as a black seam below the toolbar. Preview's content and
+        // source-list material meet the toolbar with no extra layout gap.
+        let item_spacing_y = ui.spacing().item_spacing.y;
+        ui.spacing_mut().item_spacing.y = 0.0;
         let (rect, _) = ui.allocate_exact_size(
             egui::vec2(width, self.native_titlebar_inset),
             egui::Sense::hover(),
         );
+        ui.spacing_mut().item_spacing.y = item_spacing_y;
         let central = egui::Rect::from_min_max(
             egui::pos2((rect.left() + sidebar).min(rect.right()), rect.top()),
             egui::pos2(
@@ -3875,7 +3885,7 @@ impl ArchiveWorkspace {
                             if toolbar_icon(
                                 ui,
                                 LineIcon::Sidebar,
-                                "Show Favorites (Ctrl/Cmd+B)",
+                                "Show Files (Ctrl/Cmd+B)",
                                 true,
                                 self.show_sidebar,
                             )
@@ -4119,7 +4129,7 @@ impl ArchiveWorkspace {
             ui.close();
         }
         ui.separator();
-        ui.checkbox(&mut self.show_sidebar, "Favorites");
+        ui.checkbox(&mut self.show_sidebar, "Files");
         ui.checkbox(&mut self.show_inspector, "Info and Preview");
         // Explorer's View > Show > Hidden items; GNOME Files' Show Hidden
         // Files with Ctrl+H.
@@ -4526,10 +4536,17 @@ impl ArchiveWorkspace {
         !cfg!(target_os = "macos")
             || self.error.is_some()
             || self.source_changed
-            || self.current.is_some()
+            // A preview request is deliberately non-blocking and must not
+            // make the client area jump when the first click starts it. Show
+            // transient progress only for work that actually blocks the
+            // archive view; extraction has its own explicit state below.
+            || (self.current.is_some() && self.blocks_selection)
             || self.has_unsaved_changes()
             || self.extraction_active()
-            || matches!(self.extraction.state, ExtractionState::Interrupted(_))
+            || matches!(
+                self.extraction.state,
+                ExtractionState::Finished(_) | ExtractionState::Interrupted(_)
+            )
     }
 
     fn favorites(&mut self, ui: &mut egui::Ui, workspace_width: f32, fraction: f32) {
@@ -4574,7 +4591,7 @@ impl ArchiveWorkspace {
                 let mut cancel_label = false;
                 footer.show(ui, |ui| {
                     if let Some((_, label)) = &mut self.favorite_label_edit {
-                        ui.label("Favorite name");
+                        ui.label("Location name");
                         let edit = ui.add(
                             egui::TextEdit::singleline(label)
                                 .font(typography::regular(METRICS.body))
@@ -4596,11 +4613,11 @@ impl ArchiveWorkspace {
                         if ui
                             .add(
                                 egui::TextEdit::singleline(&mut self.favorites_query)
-                                    .hint_text("Search Favorites")
+                                    .hint_text("Search Files")
                                     .font(typography::regular(METRICS.body))
                                     .desired_width(available),
                             )
-                            .on_hover_text("Search Favorites")
+                            .on_hover_text("Search Files")
                             .changed()
                         {
                             self.rebuild_favorites_rows();
@@ -4627,12 +4644,12 @@ impl ArchiveWorkspace {
                     let can_manage = self.workspace_idle() && !self.native_picker_pending();
                     ui.horizontal_wrapped(|ui| {
                         add_favorite |=
-                            icon_button(ui, LineIcon::NewFolder, "Add Favorite", can_manage, false)
+                            icon_button(ui, LineIcon::NewFolder, "Add Location", can_manage, false)
                                 .clicked();
                         remove_favorite |= icon_button(
                             ui,
                             LineIcon::Delete,
-                            "Remove Favorite",
+                            "Remove Location",
                             can_manage && selected.is_some(),
                             false,
                         )
@@ -4640,7 +4657,7 @@ impl ArchiveWorkspace {
                         rename_favorite |= icon_button(
                             ui,
                             LineIcon::Edit,
-                            "Rename Favorite",
+                            "Rename Location",
                             can_manage && selected.is_some(),
                             false,
                         )
@@ -4648,7 +4665,7 @@ impl ArchiveWorkspace {
                         if icon_button(
                             ui,
                             LineIcon::Up,
-                            "Move Favorite Up",
+                            "Move Location Up",
                             can_manage && selected.is_some_and(|index| index > 0),
                             false,
                         )
@@ -4659,7 +4676,7 @@ impl ArchiveWorkspace {
                         if icon_button(
                             ui,
                             LineIcon::Down,
-                            "Move Favorite Down",
+                            "Move Location Down",
                             can_manage
                                 && selected
                                     .is_some_and(|index| index + 1 < self.favorite_places.len()),
@@ -4692,7 +4709,7 @@ impl ArchiveWorkspace {
                 ui.add_space(6.0);
                 ui.add(
                     egui::Label::new(
-                        egui::RichText::new("Favorites")
+                        egui::RichText::new("Files")
                             .font(typography::regular(METRICS.small))
                             .color(quiet_color(ui)),
                     )
@@ -4719,7 +4736,7 @@ impl ArchiveWorkspace {
                 {
                     ui.horizontal(|ui| {
                         ui.spinner();
-                        ui.weak("Loading Favorites…");
+                        ui.weak("Loading Files…");
                     });
                 }
                 let mut toggle = None;
@@ -5497,11 +5514,20 @@ impl ArchiveWorkspace {
                 // still scroll within the bounded, user-resizable Info pane.
                 let row_height = ui.text_style_height(&egui::TextStyle::Body)
                     + ui.spacing().item_spacing.y;
+                let property_rows_height = if cfg!(target_os = "macos") {
+                    // The Preview-style property card uses fixed 36-point
+                    // rows. Size the initial pane from that visible grammar,
+                    // otherwise its last row and the metadata disclosure are
+                    // clipped before the user has scrolled anything.
+                    8.0 * 36.0
+                } else {
+                    8.0 * row_height
+                };
                 let ordinary_info_height = 32.0
                     + ui.text_style_height(&egui::TextStyle::Heading)
                     + ui.spacing().item_spacing.y
                     + 22.0
-                    + 8.0 * row_height
+                    + property_rows_height
                     + 10.0
                     + ui.text_style_height(&egui::TextStyle::Button)
                     + 2.0 * ui.spacing().button_padding.y;
@@ -5577,54 +5603,53 @@ impl ArchiveWorkspace {
             .auto_shrink([false, false])
             .show(ui, |ui| {
                 egui::Frame::NONE
-                    .inner_margin(egui::Margin::symmetric(18, 16))
+                    .inner_margin(egui::Margin::symmetric(12, 16))
                     .show(ui, |ui| match self.inspector_tab {
-                        0 => self.inspector_info(ui, document),
+                        0 => self.macos_inspector_overview(ui, document),
                         1 => {
                             centered_heading(ui, "Archive metadata");
-                            ui.add_space(22.0);
-                            inspector_property(
-                                ui,
-                                "Provider",
-                                &format!(
-                                    "{} {}",
-                                    document.properties.provider,
-                                    document.properties.provider_version
-                                ),
-                            );
-                            inspector_property(
-                                ui,
-                                "Volumes",
-                                &document
-                                    .properties
-                                    .volume_count
-                                    .map_or_else(|| "Unknown".into(), |count| count.to_string()),
-                            );
-                            inspector_property(
-                                ui,
-                                "Encrypted entries",
-                                &document.properties.archive.encrypted_entries.to_string(),
-                            );
-                            inspector_property(
-                                ui,
-                                "Header encryption",
-                                document
-                                    .properties
-                                    .header_encrypted
-                                    .map_or(
-                                        "Unknown",
-                                        |value| if value { "Declared" } else { "No" },
+                            ui.add_space(18.0);
+                            let rows =
+                                [
+                                    (
+                                        "Provider",
+                                        format!(
+                                            "{} {}",
+                                            document.properties.provider,
+                                            document.properties.provider_version
+                                        ),
                                     ),
-                            );
-                            inspector_property(
-                                ui,
-                                "Save copy",
-                                if document.properties.save_copy_supported {
-                                    "Supported"
-                                } else {
-                                    "Unavailable"
-                                },
-                            );
+                                    (
+                                        "Volumes",
+                                        document.properties.volume_count.map_or_else(
+                                            || "Unknown".into(),
+                                            |count| count.to_string(),
+                                        ),
+                                    ),
+                                    (
+                                        "Encrypted entries",
+                                        document.properties.archive.encrypted_entries.to_string(),
+                                    ),
+                                    (
+                                        "Header encryption",
+                                        document
+                                            .properties
+                                            .header_encrypted
+                                            .map_or("Unknown", |value| {
+                                                if value { "Declared" } else { "No" }
+                                            })
+                                            .into(),
+                                    ),
+                                    (
+                                        "Save copy",
+                                        if document.properties.save_copy_supported {
+                                            "Supported".into()
+                                        } else {
+                                            "Unavailable".into()
+                                        },
+                                    ),
+                                ];
+                            macos_inspector_card(ui, &rows);
                             ui.add_space(12.0);
                             ui.small("Payload integrity has not been verified.");
                             show_diagnostics(ui, &document.snapshot.warnings);
@@ -5667,6 +5692,60 @@ impl ArchiveWorkspace {
             });
     }
 
+    fn macos_inspector_overview(&mut self, ui: &mut egui::Ui, document: &PreparedDocument) {
+        // The richer filename and staged-entry controls remain available for
+        // a selection. The archive overview uses Preview's quiet property-card
+        // grammar instead of a centered form made of loose label/value pairs.
+        if self.selected.is_some()
+            || self.selected_folder.is_some()
+            || self.selected_staged_item(document).is_some()
+        {
+            self.inspector_info(ui, document);
+            return;
+        }
+
+        centered_heading(ui, "Archive info");
+        ui.add_space(18.0);
+        let rows = [
+            ("Entries", document.properties.archive.records.to_string()),
+            ("Size", detailed_size(document.totals.size)),
+            ("Compressed", detailed_size(document.totals.compressed_size)),
+        ];
+        macos_inspector_card(ui, &rows);
+        ui.add_space(18.0);
+        ui.label("Select an item to see its properties and preview.");
+        ui.add_space(18.0);
+        self.archive_comment_editor(ui, document);
+        ui.add_space(10.0);
+        ui.collapsing("Archive metadata", |ui| {
+            let rows = [
+                (
+                    "Provider",
+                    format!(
+                        "{} {}",
+                        document.properties.provider, document.properties.provider_version
+                    ),
+                ),
+                (
+                    "Volumes",
+                    document
+                        .properties
+                        .volume_count
+                        .map_or_else(|| "Unknown".into(), |count| count.to_string()),
+                ),
+                (
+                    "Encrypted entries",
+                    document.properties.archive.encrypted_entries.to_string(),
+                ),
+            ];
+            macos_inspector_card(ui, &rows);
+            ui.add_space(8.0);
+            ui.small("Payload integrity has not been verified.");
+            show_diagnostics(ui, &document.snapshot.warnings);
+            show_hex(ui, "archive_comment", &document.snapshot.comment_hex);
+        });
+    }
+
     fn inspector_info(&mut self, ui: &mut egui::Ui, document: &PreparedDocument) {
         if let Some(entry) = self.selected.and_then(|id| document.entry(id)) {
             let totals = self
@@ -5691,33 +5770,35 @@ impl ArchiveWorkspace {
                 .trim_end_matches('/')
                 .rsplit_once('/')
                 .map_or("Archive root", |(path, _)| path);
-            inspector_property(ui, "Path", &bounded_display(path));
-            inspector_property(ui, "Kind", &entry_kind(entry));
             let size = totals.map_or(entry.size, |totals| totals.size);
             let packed = totals.map_or(entry.compressed_size, |totals| totals.compressed_size);
-            inspector_property(ui, "Size", &detailed_size(size));
+            let mut rows = vec![
+                ("Path", bounded_display(path)),
+                ("Kind", entry_kind(entry)),
+                ("Size", detailed_size(size)),
+            ];
             if totals.is_some_and(|totals| totals.pending_compression) {
-                inspector_property(ui, "Compressed", "After Save");
+                rows.push(("Compressed", "After Save".into()));
             } else {
-                inspector_property(ui, "Compressed", &detailed_size(packed));
+                rows.push(("Compressed", detailed_size(packed)));
             }
-            inspector_property(
-                ui,
+            rows.push((
                 "Modified",
-                entry.modified.as_deref().unwrap_or("Unknown"),
-            );
-            inspector_property(ui, "Attributes", &unix_permissions(entry));
+                entry.modified.as_deref().unwrap_or("Unknown").into(),
+            ));
+            rows.push(("Attributes", unix_permissions(entry)));
             if !totals.is_some_and(|totals| totals.pending_compression) {
-                inspector_property(ui, "Ratio", &size_ratio(size, packed));
+                rows.push(("Ratio", size_ratio(size, packed)));
             }
             if let Some(totals) = totals {
-                inspector_property(ui, "Items", &totals.entries.to_string());
+                rows.push(("Items", totals.entries.to_string()));
             }
             if totals.is_none()
                 && let Some(verdict) = self.test_verdict(entry.id)
             {
-                inspector_property(ui, "Test", &testing::verdict_text(verdict));
+                rows.push(("Test", testing::verdict_text(verdict)));
             }
+            inspector_properties(ui, &rows);
             ui.add_space(10.0);
             let issue = matches!(
                 entry.name.state,
@@ -5787,21 +5868,25 @@ impl ArchiveWorkspace {
             let parent = path
                 .rsplit_once('/')
                 .map_or("Archive root", |(parent, _)| parent);
-            inspector_property(ui, "Path", &bounded_display(parent));
-            inspector_property(ui, "Kind", &entry_kind(copy));
-            inspector_property(ui, "Size", &detailed_size(copy.size));
+            let mut rows = vec![
+                ("Path", bounded_display(parent)),
+                ("Kind", entry_kind(copy)),
+                ("Size", detailed_size(copy.size)),
+            ];
+            if !document.edits.files().added.contains_key(path) {
+                rows.push(("Compressed", detailed_size(copy.compressed_size)));
+                rows.push((
+                    "Modified",
+                    copy.modified.as_deref().unwrap_or("Unknown").into(),
+                ));
+            }
+            inspector_properties(ui, &rows);
             ui.add_space(12.0);
             if let Some(input) = document.edits.files().added.get(path) {
                 ui.small("Save verifies this file on disk before adding it.");
                 ui.small(native_path::bounded(&input.source))
                     .on_hover_text(native_path::display(&input.source));
             } else {
-                inspector_property(ui, "Compressed", &detailed_size(copy.compressed_size));
-                inspector_property(
-                    ui,
-                    "Modified",
-                    copy.modified.as_deref().unwrap_or("Unknown"),
-                );
                 ui.small(format!(
                     "A copy of {}. Save writes the original's compressed data unchanged.",
                     copy_source(document, path)
@@ -5823,23 +5908,19 @@ impl ArchiveWorkspace {
                 .trim_end_matches('/')
                 .rsplit_once('/')
                 .map_or("Archive root", |(path, _)| path);
-            inspector_property(ui, "Path", &bounded_display(parent));
-            inspector_property(ui, "Kind", "Folder");
+            let mut rows = vec![("Path", bounded_display(parent)), ("Kind", "Folder".into())];
             if let Ok(index) = document.folders.binary_search(folder) {
                 let totals = document.folder_totals[index];
-                inspector_property(ui, "Size", &detailed_size(totals.size));
+                rows.push(("Size", detailed_size(totals.size)));
                 if totals.pending_compression {
-                    inspector_property(ui, "Compressed", "After Save");
+                    rows.push(("Compressed", "After Save".into()));
                 } else {
-                    inspector_property(ui, "Compressed", &detailed_size(totals.compressed_size));
+                    rows.push(("Compressed", detailed_size(totals.compressed_size)));
                 }
-                inspector_property(
-                    ui,
-                    "Ratio",
-                    &size_ratio(totals.size, totals.compressed_size),
-                );
-                inspector_property(ui, "Items", &totals.entries.to_string());
+                rows.push(("Ratio", size_ratio(totals.size, totals.compressed_size)));
+                rows.push(("Items", totals.entries.to_string()));
             }
+            inspector_properties(ui, &rows);
             ui.add_space(12.0);
             if document.edits.files().added.contains_key(folder.as_str()) {
                 ui.small("Save adds this folder from disk.");
@@ -7472,6 +7553,86 @@ fn centered_heading(ui: &mut egui::Ui, text: &str) {
                 .wrap(),
         );
     });
+}
+
+fn inspector_properties(ui: &mut egui::Ui, rows: &[(&str, String)]) {
+    if cfg!(target_os = "macos") {
+        macos_inspector_card(ui, rows);
+    } else {
+        for (name, value) in rows {
+            inspector_property(ui, name, value);
+        }
+    }
+}
+
+fn macos_inspector_card<S: AsRef<str>>(ui: &mut egui::Ui, rows: &[(S, String)]) {
+    if rows.is_empty() {
+        return;
+    }
+    const ROW_HEIGHT: f32 = 36.0;
+    const HORIZONTAL_INSET: f32 = 16.0;
+    let width = ui.available_width();
+    let height = ROW_HEIGHT * rows.len() as f32;
+    let (rect, _) = ui.allocate_exact_size(egui::vec2(width, height), egui::Sense::hover());
+    let fill = if ui.visuals().dark_mode {
+        egui::Color32::from_rgba_unmultiplied(92, 92, 96, 142)
+    } else {
+        egui::Color32::from_rgba_unmultiplied(218, 216, 214, 118)
+    };
+    ui.painter().rect_filled(rect, 12.0, fill);
+
+    let divider = if ui.visuals().dark_mode {
+        egui::Color32::from_rgba_unmultiplied(255, 255, 255, 22)
+    } else {
+        egui::Color32::from_rgba_unmultiplied(60, 60, 67, 24)
+    };
+    for (index, (name, value)) in rows.iter().enumerate() {
+        let row = egui::Rect::from_min_size(
+            egui::pos2(rect.left(), rect.top() + ROW_HEIGHT * index as f32),
+            egui::vec2(rect.width(), ROW_HEIGHT),
+        );
+        // Use real labels instead of painter-only glyphs. Besides preserving
+        // text selection and accessibility, this lets VoiceOver expose the
+        // same name/value pairs that are visibly arranged as a Preview card.
+        let content = row.shrink2(egui::vec2(HORIZONTAL_INSET, 0.0));
+        let mut row_ui = ui.new_child(
+            egui::UiBuilder::new()
+                .max_rect(content)
+                .layout(egui::Layout::left_to_right(egui::Align::Center)),
+        );
+        row_ui.set_clip_rect(content);
+        row_ui.add(
+            egui::Label::new(
+                egui::RichText::new(name.as_ref())
+                    .font(typography::regular(METRICS.body))
+                    .color(ui.visuals().strong_text_color()),
+            )
+            .truncate(),
+        );
+        row_ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+            ui.add(
+                egui::Label::new(
+                    egui::RichText::new(value)
+                        .font(typography::regular(METRICS.body))
+                        .color(quiet_color(ui)),
+                )
+                .truncate(),
+            );
+        });
+        if index + 1 != rows.len() {
+            let y = row.bottom();
+            ui.painter().line_segment(
+                [
+                    egui::pos2(row.left() + HORIZONTAL_INSET, y),
+                    egui::pos2(row.right() - HORIZONTAL_INSET, y),
+                ],
+                egui::Stroke::new(
+                    side_pane::hairline_width(ui.ctx().pixels_per_point()),
+                    divider,
+                ),
+            );
+        }
+    }
 }
 
 fn inspector_property(ui: &mut egui::Ui, name: &str, value: &str) {

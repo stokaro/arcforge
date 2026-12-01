@@ -166,13 +166,11 @@ fn side_pane_contents_stay_attached_to_their_window_edges_during_motion() {
     workspace.set_native_toolbar_attached(true);
     let size = egui::vec2(1280.0, 800.0);
     let open = native_workspace_frame(&context, &mut workspace, size, 0, vec![]);
-    let open_favorites = painted_text_rect(&open, "Favorites")
-        .expect("Favorites heading")
-        .0;
+    let open_favorites = painted_text_rect(&open, "Files").expect("Files heading").0;
     workspace.dispatch_command(WorkspaceCommand::ToggleFavorites, &context);
     let closing = native_workspace_frame(&context, &mut workspace, size, 1, vec![]);
-    let closing_favorites = painted_text_rect(&closing, "Favorites")
-        .expect("Favorites remains visible during the first half of close")
+    let closing_favorites = painted_text_rect(&closing, "Files")
+        .expect("Files remains visible during the first half of close")
         .0;
     assert_eq!(open_favorites.left(), closing_favorites.left());
 }

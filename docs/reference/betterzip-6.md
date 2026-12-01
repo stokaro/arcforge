@@ -128,37 +128,60 @@ Normal archive opening must use the native platform file picker. Manual path ent
 
 ## Workspace contract
 
-### macOS toolbar defaults and pane motion — 2026-11-30
+### macOS toolbar, semantic side panes, and pane motion — 2026-12-01
 
 Preview is the visual reference for corresponding AppKit materials, controls,
 separator rendering, window-state changes, and motion. It is not the source of
-ArcForge's pane widths: Favorites and the inspector retain ArcForge's
+ArcForge's pane widths: Files and the inspector retain ArcForge's
 archive-oriented proportions and user-resizable limits.
 
 The [default macOS toolbar](https://github.com/stokaro/arcforge/issues/275)
-uses AppKit flexible space on both sides of the available Archive and Files
-groups. Search prefers 168 points on focus and has a 208-point natural width
-limit. AppKit handles its compact state and overflow. Older saved layouts can
-retain the Modes and Share identifiers.
+uses an AppKit sidebar tracking separator. The sidebar toggle is a custom
+`NSToolbarItem` with the standard `sidebar.left` symbol, but no menu chevron:
+ArcForge has no sidebar menu to expose. While Files is open, the item belongs
+to the tracked sidebar section and sits against its divider, as in Preview.
+When Files is closed, AppKit retains a 138-point leading titlebar section so
+the same item remains visible and clickable beside the traffic lights. A high
+visibility priority keeps the item in that compact section; it is deliberately
+not marked as a navigational item, which would move it out of the sidebar.
+The saved toolbar identifier is versioned so older customized ordering cannot
+override this default grouping.
 
-[Favorites and the inspector](https://github.com/stokaro/arcforge/issues/273)
+Search uses a compact standalone width derived from the window and capped at
+240 points. In the integrated-inspector variant it follows the inspector's
+animated width; in the Preview-gap variant it remains an independent toolbar
+item. The Inspector/Share group and Search retain a standard AppKit space so
+their glass backgrounds do not merge into one control.
+
+[Files and the inspector](https://github.com/stokaro/arcforge/issues/273)
 slide at their full wrapping width. The outline follows the visible pane
 width, and reversing direction keeps the current position. The macOS
 transition lasts 0.25 seconds, matching AppKit's standard contextual animation;
-Reduce Motion still switches immediately. On macOS, the
-toolbar spans the full window above the workspace. Both side panes and the
-outline start at its lower edge, at every window width and throughout the
-animation. The pane backgrounds and separators are confined to the content
-area. macOS Reduce Motion and the Windows client-area animation setting
-switch directly between the two layouts when motion is disabled.
+Reduce Motion still switches immediately. A semantic `NSSplitView` is a sibling
+of Winit's render view: it gives AppKit the real tracked divider and
+`NSVisualEffectMaterialSidebar`, while egui remains the sole owner of the pane
+transition and archive interaction. The sidebar material continues through the
+full-size titlebar, follows active/inactive window state, and uses AppKit's
+behind-window blending instead of a fixed translucent color. The central
+workspace begins below `contentLayoutRect`; its opaque chrome covers the compact
+semantic sidebar remainder when Files is closed. This avoids both the black
+seam below the toolbar and a second AppKit animation competing with egui.
+
+The idle macOS status strip is omitted. Errors, source conflicts, staged edits,
+blocking work, and extraction results still expose their actionable status. A
+nonblocking preview request never inserts the strip or shifts the row under a
+double-click.
+
+macOS Reduce Motion and the Windows client-area animation setting switch
+directly between the two layouts when motion is disabled.
 The archive navigation row reserves space for the view label and Show All.
 At compact widths the breadcrumbs shorten and their hover text gives the
 full names. The side panes share a width limit that gives the archive at
 least 280 UI points when the workspace has room. At smaller effective widths
 the archive gets at least two thirds of the available space. This limit
 clamps displayed widths while keeping each pane's preferred width for the
-return to a larger window. Favorites and the inspector wrap their controls
-when they are narrow. Below 100 UI points, Favorites gives the row names and
+return to a larger window. Files and the inspector wrap their controls
+when they are narrow. Below 100 UI points, Files gives the row names and
 disclosure arrows the space used by icons and counts at the regular width.
 Names stay on one line and retain their full labels for hover and accessibility.
 [The archive outline](https://github.com/stokaro/arcforge/issues/272)

@@ -300,6 +300,8 @@ pub struct State {
     pub inspector_in_titlebar: bool,
     /// Selected native Inspector segment: overview, metadata, checksum or preview.
     pub inspector_tab: u8,
+    /// AppKit overlays are hidden while an egui-owned modal covers the titlebar.
+    pub titlebar_overlays_visible: bool,
     pub outline_view: bool,
     pub can_show_changes: bool,
     pub showing_changes: bool,
@@ -355,6 +357,7 @@ impl Default for State {
             inspector_fraction_per_mille: 0,
             inspector_in_titlebar: true,
             inspector_tab: 0,
+            titlebar_overlays_visible: true,
             outline_view: true,
             can_show_changes: false,
             showing_changes: false,
@@ -424,14 +427,14 @@ mod tests {
         assert_eq!(macos::search_field_width(&state), 308.0);
         state.inspector_width = 0;
         state.inspector_fraction_per_mille = 0;
-        assert_eq!(macos::search_field_width(&state), 264.0);
+        assert_eq!(macos::search_field_width(&state), 216.0);
         state.inspector_width = 190;
         state.inspector_fraction_per_mille = 500;
-        assert_eq!(macos::search_field_width(&state), 202.0);
+        assert_eq!(macos::search_field_width(&state), 178.0);
         state.inspector_in_titlebar = false;
         state.inspector_width = 380;
         state.inspector_fraction_per_mille = 1_000;
-        assert_eq!(macos::search_field_width(&state), 264.0);
+        assert_eq!(macos::search_field_width(&state), 216.0);
     }
 
     #[test]

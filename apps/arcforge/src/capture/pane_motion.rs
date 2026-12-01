@@ -72,7 +72,7 @@ impl Probe {
         let [favorites, inspector] = fractions;
         let fixed_pane = match self.stage {
             Stage::FavoritesClosing | Stage::FavoritesOpening => Some(("Inspector", inspector)),
-            Stage::InspectorClosing | Stage::InspectorOpening => Some(("Favorites", favorites)),
+            Stage::InspectorClosing | Stage::InspectorOpening => Some(("Files", favorites)),
             Stage::Open | Stage::Restored => None,
         };
         if let Some((pane, fraction)) = fixed_pane

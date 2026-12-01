@@ -288,9 +288,8 @@ impl NativeShell {
                 }
             }
             if let Some(shell) = &self.inner {
-                workspace.set_native_titlebar_inset(
-                    shell.content_top_inset() / context.zoom_factor().max(1.0),
-                );
+                let zoom = context.zoom_factor().max(1.0);
+                workspace.set_native_titlebar_inset(shell.content_top_inset() / zoom);
                 for command in shell.drain_commands() {
                     match command {
                         arcforge_platform_macos::Command::FocusSearch => shell.focus_search(),
@@ -821,6 +820,7 @@ fn native_state(state: arcforge_ui_egui::ToolbarState) -> arcforge_platform_maco
         inspector_fraction_per_mille: state.inspector_fraction_per_mille,
         inspector_in_titlebar: state.inspector_in_titlebar,
         inspector_tab: state.inspector_tab,
+        titlebar_overlays_visible: state.titlebar_overlays_visible,
         outline_view: state.outline_view,
         can_show_changes: state.can_show_changes,
         showing_changes: state.showing_changes,

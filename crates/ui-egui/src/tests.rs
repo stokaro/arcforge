@@ -4093,7 +4093,7 @@ fn zoomed_favorites_fits_single_line_heading_and_names() {
         4,
         vec![],
     );
-    let (heading, clip) = painted_text_rect(&output, "Favorites").expect("the Favorites heading");
+    let (heading, clip) = painted_text_rect(&output, "Files").expect("the Files heading");
     assert!(clip.contains_rect(heading));
     for (name, should_elide) in [("Home", false), ("Documents and downloads", true)] {
         let (rect, clip) = painted_text_rect(&output, name).expect("a visible Favorites name");
