@@ -1,24 +1,20 @@
 # System file icons on macOS
 
-Both ArcForge frames show the synthetic archive in Outline view. `Documents`
+Open the synthetic archive in Outline view. `Documents`
 has a subfolder and shows the system icon with a white insert. `Data`
 contains a file, and `Empty` contains nothing. Both use the plain system
 folder icon. The PNG, text, and unknown-extension rows show system
 artwork for their types. Files on disk use the AppKit path lookup,
 which preserves per-item artwork.
 
-- [01 — Light appearance](macos-27/01-archive-icons-light.png)
-- [02 — Dark appearance](macos-27/02-archive-icons-dark.png)
 
-The captured implementation is `eca02a0`. Build with `cargo build --locked -p arcforge --features native-capture`.
-Create the fixture with
+The [macOS 26 window captures](../macos-archive-table/README.md) show ArcForge's
+system file and folder icons in a full window. Recreate the icon-specific
+fixture with
 `python3 scripts/generate_ui_fixture.py folder-demo.zip --utc-only --file-types`.
-Run `arcforge --capture-type capture -- folder-demo.zip`. Wait for the
-folder, PNG, text, and generic icon lookups to settle in each appearance.
-The PNGs are original 2560 × 1600 client frames from the Glow renderer on
-macOS 27.2.1 ARM64 at 2×. The native toolbar, material beneath the
-transparent inspector, and display profile conversion are outside this
-capture.
+Open it and wait for the folder, PNG, text, and generic icon lookups. The earlier
+light and dark macOS 27.2.1 client frames lacked the rendered Inspector backing.
+Full-window captures of the icon-specific fixture remain pending.
 
 On the same display, user-provided native screenshots showed the folder
 artwork and active selection converging after declaring the workspace's

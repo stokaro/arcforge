@@ -157,8 +157,8 @@ disclosure. Expanded metadata extends the scroll area. When verified bytes have 
 large system file icon and a **View in Hex** link. The link selects the Hex
 tab and uses those same bytes. Both tabs explain the size limit for oversized
 files before scheduling a read. On macOS, momentum stops at the scroll limits
-in Files and Inspector, as it does in the outline. The [Inspector captures](../../screenshots/macos-inspector-preview/README.md) show both preview states.
-The [preview size and scrolling captures](../../screenshots/preview-limits/README.md) show the 25 MiB boundary and the second PDF page.
+in Files and Inspector, as it does in the outline. The [Inspector evidence](../../screenshots/macos-inspector-preview/README.md) shows the native image preview and records how to replay the Hex fallback.
+The [preview verification notes](../../screenshots/preview-limits/README.md) record the 25 MiB boundary and PDF scrolling checks.
 The Information segment includes the selected file's CRC32 controls.
 Deselecting the last entry returns to the archive overview. Clicking the
 open archive in Files brings that overview forward without reopening it.
