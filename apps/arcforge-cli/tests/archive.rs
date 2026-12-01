@@ -32,6 +32,14 @@ impl Fixture {
     fn path(&self) -> PathBuf {
         self.0.join("sample.zip")
     }
+    fn adapter_inventory() -> Self {
+        let fixture = Self::new();
+        let bytes = fixture_bytes(include_str!(
+            "../../../tests/fixtures/adapter-inventory.hex"
+        ));
+        fs::write(fixture.path(), bytes).unwrap();
+        fixture
+    }
     fn name_evidence() -> Self {
         let fixture = Self::new();
         let hex: String = include_str!("../../../tests/fixtures/zip-name-evidence.hex")
@@ -271,14 +279,10 @@ fn inventory_reopens_the_same_view_and_emits_protocol_data_only() {
 
 #[test]
 fn inventory_retains_duplicate_records_and_unknown_metadata() {
-    let fixture = Fixture::new();
+    let fixture = Fixture::adapter_inventory();
     let path = fixture.path();
     // Python zipfile wrote three stored records with DOS dates and a DOS
     // creator, including two same.txt records with different payloads.
-    let bytes = fixture_bytes(include_str!(
-        "../../../tests/fixtures/adapter-inventory.hex"
-    ));
-    fs::write(&path, bytes).unwrap();
     let result = success(cli("inventory", &path, &[]));
     let entries = result["entries"].as_array().unwrap();
     assert_eq!(entries.len(), 3);
@@ -292,6 +296,137 @@ fn inventory_retains_duplicate_records_and_unknown_metadata() {
     assert!(entries[0]["posix_permissions"].is_null());
     assert!(entries[0]["modified"]["utc_seconds"].is_null());
     assert!(entries[0]["modified"]["dos_seconds"].is_number());
+}
+
+fn export_entry(archive: &Path, output: &Path, id: &str, view: &str, args: &[&str]) -> Output {
+    Command::new(env!("CARGO_BIN_EXE_arcforge-cli"))
+        .args([
+            "export-entry",
+            "--entry",
+            id,
+            "--view-revision",
+            view,
+            "--output",
+        ])
+        .arg(output)
+        .args(args)
+        .arg("--")
+        .arg(archive)
+        .output()
+        .expect("run entry export")
+}
+
+#[test]
+fn export_entry_selects_the_exact_duplicate_and_uses_the_caller_filename() {
+    let fixture = Fixture::adapter_inventory();
+    let path = fixture.path();
+    let source = fs::read(&path).unwrap();
+    let policy = ["--filename-encoding", "cp850"];
+    let inventory = success(cli("inventory", &path, &policy));
+    let view = inventory["view_revision"].as_str().unwrap();
+    #[cfg(target_os = "linux")]
+    let leaf = {
+        use std::os::unix::ffi::OsStrExt;
+        std::ffi::OsStr::from_bytes(b"caller-\xff")
+    };
+    #[cfg(not(target_os = "linux"))]
+    let leaf = std::ffi::OsStr::new("caller-資料");
+    let output = fixture.0.join(leaf);
+    let result = success(export_entry(&path, &output, "1", view, &policy));
+    assert_eq!(result["kind"], "entry_export");
+    assert_eq!(result["data"]["view_revision"], view);
+    assert_eq!(result["data"]["entry_id"], 1);
+    assert_eq!(result["data"]["bytes_written"], 7);
+    assert_eq!(result["data"]["crc32_verified"], true);
+    assert_eq!(fs::read(output).unwrap(), b"second\n");
+    assert_eq!(fs::read(path).unwrap(), source);
+    assert_eq!(fs::read_dir(&fixture.0).unwrap().count(), 2);
+}
+
+#[test]
+fn export_entry_rejects_mismatched_views_limits_and_corrupt_payloads() {
+    let fixture = Fixture::adapter_inventory();
+    let path = fixture.path();
+    let output = fixture.0.join("output");
+    let inventory = success(cli("inventory", &path, &[]));
+    let view = inventory["view_revision"].as_str().unwrap();
+    for (id, args, kind) in [
+        ("1", &["--filename-encoding", "cp850"][..], "source_changed"),
+        ("42", &[], "entry_not_found"),
+        ("1", &["--max-entry-bytes", "6"][..], "limit_exceeded"),
+        ("1", &["--max-read-bytes", "1"][..], "limit_exceeded"),
+    ] {
+        let result = archive_failure(export_entry(&path, &output, id, view, args));
+        assert_eq!(result["data"]["error"]["kind"], kind);
+        assert!(!output.exists());
+        assert_eq!(fs::read_dir(&fixture.0).unwrap().count(), 1);
+    }
+
+    let mut source = fs::read(&path).unwrap();
+    let payload = source
+        .windows(7)
+        .position(|bytes| bytes == b"second\n")
+        .unwrap();
+    source[payload] ^= 0x40;
+    fs::write(&path, &source).unwrap();
+    assert_eq!(success(cli("inventory", &path, &[]))["view_revision"], view);
+    let result = archive_failure(export_entry(&path, &output, "1", view, &[]));
+    assert_eq!(result["data"]["error"]["kind"], "invalid_archive");
+    assert!(!output.exists());
+    assert_eq!(fs::read_dir(&fixture.0).unwrap().count(), 1);
+    assert_eq!(fs::read(&path).unwrap(), source);
+
+    fs::write(
+        &path,
+        fixture_bytes(include_str!("../../../tests/fixtures/python-zipfile.hex")),
+    )
+    .unwrap();
+    let result = archive_failure(export_entry(&path, &output, "1", view, &[]));
+    assert_eq!(result["data"]["error"]["kind"], "source_changed");
+    assert!(!output.exists());
+}
+
+#[test]
+fn export_entry_leaves_existing_files_and_links_intact() {
+    let fixture = Fixture::adapter_inventory();
+    let path = fixture.path();
+    let inventory = success(cli("inventory", &path, &[]));
+    let view = inventory["view_revision"].as_str().unwrap();
+    let victim = fixture.0.join("keep");
+    fs::write(&victim, b"unrelated").unwrap();
+    let hardlink = fixture.0.join("hardlink");
+    fs::hard_link(&victim, &hardlink).unwrap();
+    let targets = [&victim, &hardlink, &path];
+    for output in targets {
+        let before = fs::read(output).unwrap();
+        let result = archive_failure(export_entry(&path, output, "1", view, &[]));
+        assert_eq!(result["data"]["error"]["kind"], "destination_exists");
+        assert_eq!(fs::read(output).unwrap(), before);
+    }
+    #[cfg(unix)]
+    {
+        let missing = fixture.0.join("missing");
+        let symlink = fixture.0.join("dangling");
+        std::os::unix::fs::symlink(&missing, &symlink).unwrap();
+        let result = archive_failure(export_entry(&path, &symlink, "1", view, &[]));
+        assert_eq!(result["data"]["error"]["kind"], "destination_exists");
+        assert_eq!(fs::read_link(symlink).unwrap(), missing);
+        assert!(!missing.exists());
+    }
+}
+
+#[cfg(windows)]
+#[test]
+fn export_entry_refuses_windows_device_names() {
+    let fixture = Fixture::adapter_inventory();
+    let path = fixture.path();
+    let inventory = success(cli("inventory", &path, &[]));
+    let view = inventory["view_revision"].as_str().unwrap();
+    for leaf in ["NUL", "con.txt", "LPT¹.bin"] {
+        let result = archive_failure(export_entry(&path, &fixture.0.join(leaf), "1", view, &[]));
+        assert_eq!(result["data"]["error"]["kind"], "invalid_destination");
+    }
+    assert_eq!(fs::read_dir(&fixture.0).unwrap().count(), 1);
 }
 
 #[test]

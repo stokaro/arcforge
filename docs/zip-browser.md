@@ -174,10 +174,44 @@ Discard any incomplete stdout object if the process or output stream fails.
 
 `name.display` is suitable for display. `name.path` contains the exact
 interpreted name for resolved entries and JSON null for provisional,
-conflicting, or invalid names. Adapters still validate path safety, representability, and
-uniqueness before exposing a filesystem view. The versioned inventory
-contains metadata only. Bulk extraction continues to apply its own selection,
+conflicting, or invalid names. Adapters still validate path safety,
+representability, and uniqueness before exposing a filesystem view.
+
+### Verified export of one entry
+
+```sh
+arcforge-cli export-entry archive.zip --entry 1 --view-revision VIEW_SHA256 --output member.bin
+```
+
+Pass the native archive path, entry ID, and revision from one inventory and
+repeat its filename policy options or profile. Any per-entry filename decisions
+still require the metadata revision. A different view fails before publication.
+The output is exactly the caller's filename in an existing folder. Only regular
+files can be exported. The operation reads the selected record, even when
+several records use the same name. The provider verifies the output size and
+CRC and rejects unsupported codecs and encrypted entries.
+
+The streaming limits bound the entry count, entry and total bytes, physical
+archive reads (including source revalidation), and elapsed time. The CLI
+first opens archive metadata under the separate inventory limits. The export
+uses an exclusively created stage on the destination volume and rechecks the
+source metadata before publication. Publication requires an exclusive rename.
+On macOS and Windows the export carries the source download mark when present.
+The export fails if that mark cannot be saved. macOS applies inherited file
+ACLs before publication. An ACL that prohibits the final rename causes the
+export to fail. Windows requires a filename that ordinary Windows applications
+can open and refuses device names.
+Existing output files, directories, and links cause a conflict. An adapter
+must choose a new output name. Ordinary `extract` has its own selection,
 path, conflict, and publication rules.
+
+Success is one compact JSON object followed by LF with `kind: "entry_export"`.
+Its `data` contains `entry_id`, `view_revision`, `bytes_written`,
+`crc32_verified`, and `warnings`. Errors go to stderr with the documented exit
+codes. Decode, integrity, cancellation, and source conflicts leave the requested
+name untouched. If ArcForge cannot safely clean up its stage, the structured
+result includes a warning. A publication whose name cannot be confirmed
+reports a destination error.
 
 ### Filename policy and metadata revisions
 

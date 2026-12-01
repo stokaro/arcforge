@@ -18,7 +18,7 @@ use arcforge_core::archive::{
     ListingScope, MAX_ARCHIVE_COMMENT_BYTES, MAX_LIST_BYTES, MetadataAction, MetadataPolicy,
     MetadataScope, NameCandidateId, NameState, NewFolders, OutputAction, Placement, PlanSummary,
     Publication, RenameTarget, RewriteMetadataPreview, SaveTarget, StagedFiles, StreamLimits,
-    UpdateMode, archive_properties, diagnose_open, entry_properties, escape_display,
+    UpdateMode, archive_properties, diagnose_open, entry_properties, escape_display, export_entry,
     export_listing, extract_archive_with, open_archive, parse_checksum_list, plan_copy,
     plan_inputs, plan_move, plan_new_folder, plan_rename, preview_archive_rewrite, preview_entry,
     preview_extraction, scan_entries, supports_zip_removal, write_archive_inventory,
@@ -36,6 +36,8 @@ Usage: arcforge-cli <command> [arguments]
   doctor                     Report compiled capabilities (no system probes)
   list ZIP [--csv]           List every ZIP central-directory entry
   inventory ZIP              Write a versioned archive inventory as JSON
+  export-entry ZIP --entry ID --view-revision SHA256 --output FILE
+                             Write one verified entry to a new file
   info ZIP                   Inspect ZIP metadata and filename diagnostics
   export-listing ZIP --output FILE [--format csv|text] [--entry ID]
   preview ZIP --entry ID     Read a small Stored/Deflate entry and verify its CRC
@@ -77,6 +79,7 @@ Options:
   --recover-entry ID=NAME    Override an entry's declarations; requires --metadata-revision
   --entry-name ID=CANDIDATE  Select a listed name representation; requires --metadata-revision
   --metadata-revision SHA256  Require the metadata revision reported by list/info
+  --view-revision SHA256     Require the inventory revision for export-entry
   --entry ID                 Select a record; repeat for info, export-listing,
                              filename-preview, convert-filenames, extract, delete, test or hash
   --expect SHA256            Verify the expected digest (hash of one entry)
@@ -92,11 +95,11 @@ Options:
                              sync makes FOLDER match one disk folder, deleting what it lacks
   --skip-problems            Create or update using the inputs without problems
   --size classic|auto        create: require classic ZIP or allow ZIP64 (default: auto)
-  --max-entries N            create/edit: maximum entries processed
-  --max-entry-bytes N        create/edit: maximum uncompressed bytes per entry
-  --max-total-bytes N        create/edit: maximum uncompressed bytes in total
-  --max-read-bytes N         create/edit: maximum physical archive read bytes
-  --time-limit-seconds N     create/edit: cooperative write and verification deadline
+  --max-entries N            Maximum entries processed (create, edit, export-entry)
+  --max-entry-bytes N        Maximum uncompressed bytes per entry (create, edit, export-entry)
+  --max-total-bytes N        Maximum uncompressed bytes in total (create, edit, export-entry)
+  --max-read-bytes N         Maximum physical archive read bytes (create, edit, export-entry)
+  --time-limit-seconds N     Cooperative write and verification deadline (create, edit, export-entry)
   --parent FOLDER            Existing folder that new-folder adds to (default: the root)
   --text TEXT                New archive comment, saved as UTF-8 (comment)
   --text-file FILE           Read the new archive comment from a UTF-8 text file
@@ -105,7 +108,7 @@ Options:
   --comment-encoding NAME    Explicit entry-comment codec for UTF-8 conversion
   --comment-recovery        Override comment declarations using --comment-encoding
   --dry-run                  Preview creation, extraction or ZIP edits without writing
-  --output PATH              New extraction directory, ZIP or listing; parent must exist
+  --output PATH              Output path; parent must exist
   --into DIR                 Existing extraction directory (extract)
   --if-exists ACTION         For files that exist: stop (default), skip, replace,
                              keep-both or keep-newer (extract)
@@ -327,6 +330,7 @@ struct ArchiveOptions {
     destination: Option<String>,
     output: Option<PathBuf>,
     metadata_revision: Option<String>,
+    view_revision: Option<String>,
     expected_rewrite: Option<String>,
     limits: ArchiveLimits,
     stream_limits: StreamLimits,
@@ -355,7 +359,10 @@ fn archive_options(
     args: &[OsString],
 ) -> Result<ArchiveOptions, String> {
     let mut path = None;
-    let mut json = operation == ArchiveOperation::Inventory;
+    let mut json = matches!(
+        operation,
+        ArchiveOperation::Inventory | ArchiveOperation::ExportEntry
+    );
     let mut csv = false;
     let mut policy = FilenamePolicy::default();
     let mut entries = Vec::new();
@@ -365,6 +372,7 @@ fn archive_options(
     let mut selected_ids = BTreeSet::new();
     let mut output = None;
     let mut metadata_revision = None;
+    let mut view_revision = None;
     let mut expected_rewrite = None;
     let mut limits = ArchiveLimits::default();
     let mut stream_limits = StreamLimits::default();
@@ -486,6 +494,7 @@ fn archive_options(
                     | "--parent"
                     | "--output"
                     | "--metadata-revision"
+                    | "--view-revision"
                     | "--expect-rewrite"
                     | "--max-bytes"
                     | "--format"
@@ -660,6 +669,16 @@ fn archive_options(
                     }
                     metadata_revision = Some(value.to_ascii_lowercase());
                 }
+                "--view-revision" => {
+                    if value.len() != 64
+                        || !value
+                            .bytes()
+                            .all(|byte| matches!(byte, b'0'..=b'9' | b'a'..=b'f'))
+                    {
+                        return Err("--view-revision requires the 64 lowercase hexadecimal characters reported by inventory".into());
+                    }
+                    view_revision = Some(value.to_owned());
+                }
                 "--expect-rewrite" => expected_rewrite = Some(rewrite_review::parse_id(value)?),
                 "--expect" => {
                     if value.len() != 64 || !value.bytes().all(|byte| byte.is_ascii_hexdigit()) {
@@ -706,11 +725,14 @@ fn archive_options(
             | ArchiveOperation::Update
     );
     if !saves
+        && operation != ArchiveOperation::ExportEntry
         && let Some(option) = STREAM_LIMIT_OPTIONS
             .iter()
             .find(|option| seen.contains(**option))
     {
-        return Err(format!("{option} is an archive creation or editing option"));
+        return Err(format!(
+            "{option} is an archive creation, editing or entry export option"
+        ));
     }
     // Use the same record count for metadata opening and for committing
     // an edit, including when reopening a copy above the default count.
@@ -756,7 +778,15 @@ fn archive_options(
     if checksum_file.is_some() && (operation != ArchiveOperation::Hash || !entries.is_empty()) {
         return Err("--check requires hash without --entry or --expect".into());
     }
+    if view_revision.is_some() && operation != ArchiveOperation::ExportEntry {
+        return Err("--view-revision is an export-entry option".into());
+    }
     match operation {
+        ArchiveOperation::ExportEntry
+            if entries.len() != 1 || view_revision.is_none() || output.is_none() =>
+        {
+            return Err("export-entry requires exactly one --entry ID, --view-revision from inventory, and --output with a new file path".into());
+        }
         ArchiveOperation::Preview if entries.len() != 1 => {
             return Err("preview requires exactly one --entry ID".into());
         }
@@ -795,7 +825,7 @@ fn archive_options(
             if !entries.is_empty() =>
         {
             return Err(
-                "--entry is supported by info, export-listing, preview, filename-preview, convert-filenames, extract, delete, rename, move, copy, test and hash"
+                "--entry is supported by info, export-listing, export-entry, preview, filename-preview, convert-filenames, extract, delete, rename, move, copy, test and hash"
                     .into(),
             );
         }
@@ -848,6 +878,7 @@ fn archive_options(
         && !matches!(
             operation,
             ArchiveOperation::Extract
+                | ArchiveOperation::ExportEntry
                 | ArchiveOperation::Delete
                 | ArchiveOperation::Rename
                 | ArchiveOperation::Move
@@ -860,7 +891,7 @@ fn archive_options(
                 | ArchiveOperation::Update
         )
     {
-        return Err("--output is an extract, delete, rename, move, copy, new-folder, comment, export-listing, filename-profile, convert-filenames or update option".into());
+        return Err("--output is an extract, export-entry, delete, rename, move, copy, new-folder, comment, export-listing, filename-profile, convert-filenames or update option".into());
     }
     if name.is_some()
         && !matches!(
@@ -980,6 +1011,7 @@ fn archive_options(
         destination,
         output,
         metadata_revision,
+        view_revision,
         expected_rewrite,
         limits,
         stream_limits,
@@ -1363,6 +1395,39 @@ fn archive_operation(
                         escape_display(&error.to_string())
                     ),
                 },
+            }
+        }
+        ArchiveOperation::ExportEntry => {
+            let view_revision = options
+                .view_revision
+                .as_deref()
+                .expect("required for entry export");
+            let destination = options
+                .output
+                .as_deref()
+                .expect("required for entry export");
+            let mut warnings = Vec::new();
+            match export_entry(
+                &snapshot,
+                options.entries[0],
+                view_revision,
+                destination,
+                &options.stream_limits,
+                &cancel,
+                &mut warnings,
+            ) {
+                Ok(entry) => Output {
+                    code: 0,
+                    text: format!(
+                        "{}\n",
+                        serde_json::json!({"kind":"entry_export","data":{
+                            "entry_id":entry.entry_id,"view_revision":view_revision,
+                            "bytes_written":entry.bytes_written,"crc32_verified":entry.crc32_verified,
+                            "warnings":warnings
+                        }})
+                    ),
+                },
+                Err(error) => archive_error_with_warnings(error, true, &warnings),
             }
         }
         ArchiveOperation::List if options.csv => {
@@ -2342,13 +2407,22 @@ fn open_failure(path: &Path, error: ArchiveError, json: bool) -> Output {
 }
 
 fn archive_error(error: ArchiveError, json: bool) -> Output {
+    archive_error_with_warnings(error, json, &[])
+}
+
+fn archive_error_with_warnings(error: ArchiveError, json: bool, warnings: &[String]) -> Output {
     let text = if json {
-        format!(
-            "{}\n",
-            serde_json::json!({"kind":"error","data":{"exit_code":4,"error":error}})
-        )
+        let mut data = serde_json::json!({"exit_code":4,"error":error});
+        if !warnings.is_empty() {
+            data["warnings"] = serde_json::json!(warnings);
+        }
+        format!("{}\n", serde_json::json!({"kind":"error","data":data}))
     } else {
-        format!("arcforge-cli: {}\n", escape_display(&error.to_string()))
+        format!(
+            "arcforge-cli: {}\n{}",
+            escape_display(&error.to_string()),
+            warning_lines(warnings)
+        )
     };
     Output { code: 4, text }
 }

@@ -92,6 +92,11 @@ pub const COMMANDS: &[CommandDescriptor] = &[
         availability: Availability::Implemented,
     },
     CommandDescriptor {
+        name: "export-entry",
+        description: "Export one verified file by inventory revision and entry ID",
+        availability: Availability::Implemented,
+    },
+    CommandDescriptor {
         name: "portable-cleanup",
         description: "Review and remove verified macOS metadata artifacts from a ZIP",
         availability: Availability::Implemented,
@@ -152,6 +157,7 @@ pub const COMMANDS: &[CommandDescriptor] = &[
 pub enum ArchiveOperation {
     List,
     Inventory,
+    ExportEntry,
     Info,
     ExportListing,
     Preview,
@@ -183,7 +189,7 @@ impl ArchiveOperation {
                 Some(ArchiveCapability::ReinterpretNames)
             }
             Self::ConvertFilenames => Some(ArchiveCapability::ConvertFilenames),
-            Self::Extract => Some(ArchiveCapability::Extract),
+            Self::Extract | Self::ExportEntry => Some(ArchiveCapability::Extract),
             Self::Delete | Self::PortableCleanup => Some(ArchiveCapability::Delete),
             // A move changes entry paths through the rename writer.
             Self::Rename | Self::Move => Some(ArchiveCapability::Rename),
@@ -202,6 +208,7 @@ impl ArchiveOperation {
         match self {
             Self::List => "list",
             Self::Inventory => "inventory",
+            Self::ExportEntry => "export-entry",
             Self::Info => "info",
             Self::ExportListing => "export-listing",
             Self::Preview => "preview",
@@ -241,6 +248,7 @@ impl Command {
             "doctor" => Ok(Self::Doctor),
             "list" => Ok(Self::Archive(ArchiveOperation::List)),
             "inventory" => Ok(Self::Archive(ArchiveOperation::Inventory)),
+            "export-entry" => Ok(Self::Archive(ArchiveOperation::ExportEntry)),
             "info" => Ok(Self::Archive(ArchiveOperation::Info)),
             "export-listing" => Ok(Self::Archive(ArchiveOperation::ExportListing)),
             "preview" => Ok(Self::Archive(ArchiveOperation::Preview)),

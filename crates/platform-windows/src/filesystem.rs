@@ -1,6 +1,8 @@
 //! Win32 filesystem operations. This module has no UI dependencies.
 
+use std::ffi::OsStr;
 use std::mem::{align_of, size_of};
+use std::os::windows::ffi::OsStrExt;
 use std::os::windows::fs::{MetadataExt, OpenOptionsExt};
 use std::os::windows::io::{AsHandle, AsRawHandle, FromRawHandle};
 use std::path::Path;
@@ -125,13 +127,18 @@ pub fn input_file_identity(file: &fs::File) -> io::Result<FileIdentity> {
     })
 }
 
-fn filename_utf16(name: &str) -> io::Result<Vec<u16>> {
+fn filename_utf16(name: &OsStr) -> io::Result<Vec<u16>> {
     let invalid = || io::Error::new(io::ErrorKind::InvalidInput, "expected a single filename");
-    if name.is_empty() || name.ends_with(['.', ' ']) || name.contains(['\0', '/', '\\', ':']) {
-        return Err(invalid());
-    }
-    let wide: Vec<u16> = name.encode_utf16().take(256).collect();
-    if wide.len() > 255 {
+    let wide: Vec<u16> = name.encode_wide().take(256).collect();
+    let invalid_characters = b"/\\:<>\"|?*".map(u16::from);
+    if wide.is_empty()
+        || wide.len() > 255
+        || wide.ends_with(&[u16::from(b'.')])
+        || wide.ends_with(&[u16::from(b' ')])
+        || wide
+            .iter()
+            .any(|unit| *unit < 32 || invalid_characters.contains(unit))
+    {
         return Err(invalid());
     }
     Ok(wide)
@@ -149,7 +156,7 @@ fn nt_status(status: NTSTATUS) -> io::Result<()> {
 /// Create a directory exclusively and return its handle with attribute access.
 /// The directory inherits its access control from the opened parent.
 pub fn create_metadata_directory(parent: &impl AsHandle, name: &str) -> io::Result<fs::File> {
-    let mut wide = filename_utf16(name)?;
+    let mut wide = filename_utf16(OsStr::new(name))?;
     let bytes = (wide.len() * size_of::<u16>()) as u16;
     let name = UNICODE_STRING {
         Length: bytes,
@@ -211,6 +218,24 @@ pub fn replace_open_file(
     parent: &impl AsHandle,
     name: &str,
 ) -> io::Result<()> {
+    rename_open_file(file, parent, OsStr::new(name), true)
+}
+
+/// Publish a complete staged file in the opened directory with no replacement.
+pub fn publish_open_file(
+    file: &impl AsHandle,
+    parent: &impl AsHandle,
+    name: &OsStr,
+) -> io::Result<()> {
+    rename_open_file(file, parent, name, false)
+}
+
+fn rename_open_file(
+    file: &impl AsHandle,
+    parent: &impl AsHandle,
+    name: &OsStr,
+    replace: bool,
+) -> io::Result<()> {
     let mut wide = filename_utf16(name)?;
     let name_bytes = (wide.len() * size_of::<u16>()) as u32;
     wide.push(0);
@@ -224,7 +249,7 @@ pub fn replace_open_file(
     // The length describes UTF-16 bytes before the NUL. Both file handles
     // and the buffer remain valid for the synchronous API call.
     let status = unsafe {
-        (*info).Anonymous.ReplaceIfExists = true;
+        (*info).Anonymous.ReplaceIfExists = replace;
         (*info).RootDirectory = parent.as_handle().as_raw_handle();
         (*info).FileNameLength = name_bytes;
         ptr::copy_nonoverlapping(

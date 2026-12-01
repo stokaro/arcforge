@@ -2578,6 +2578,26 @@ fn registered_adapter_uses_its_own_detection_metadata_capabilities_and_stream() 
     assert!(!report.crc32_verified);
     assert_eq!(fs::read(destination.join("content.txt")).unwrap(), b"data");
     assert_eq!(fs::read(&file.path).unwrap(), b"fixture:data");
+
+    let mut inventory = Vec::new();
+    write_archive_inventory(&snapshot, &limits, &cancel, &mut inventory).unwrap();
+    let inventory: serde_json::Value = serde_json::from_slice(&inventory).unwrap();
+    let new_file = file.directory.join("verified");
+    let mut warnings = Vec::new();
+    let error = export_entry(
+        &snapshot,
+        0,
+        inventory["view_revision"].as_str().unwrap(),
+        &new_file,
+        &StreamLimits::default(),
+        &cancel,
+        &mut warnings,
+    )
+    .unwrap_err();
+    assert!(matches!(error, ArchiveError::Unsupported(reason) if reason.contains("CRC")));
+    assert!(warnings.is_empty(), "{warnings:?}");
+    assert!(!new_file.exists());
+    assert_eq!(fs::read_dir(&file.directory).unwrap().count(), 2);
 }
 #[test]
 fn listings_preserve_duplicate_ids_unresolved_names_and_escape_delimiters() {

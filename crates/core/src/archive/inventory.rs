@@ -124,6 +124,17 @@ impl Serialize for Entries<'_> {
     }
 }
 
+pub(super) fn verify_view_revision(
+    snapshot: &ArchiveSnapshot,
+    expected: &str,
+) -> Result<(), ArchiveError> {
+    let revision = view_revision(snapshot, &NativePath::new(snapshot.path()))?;
+    if revision != expected {
+        return Err(ArchiveError::SourceChanged);
+    }
+    Ok(())
+}
+
 fn view_revision(
     snapshot: &ArchiveSnapshot,
     native_path: &NativePath,

@@ -22,6 +22,7 @@ use serde::Serialize;
 use unicode_normalization::UnicodeNormalization;
 
 use super::destination::{DestinationParent, directory_identity, private_directory_builder};
+use super::inventory::verify_view_revision;
 use super::placement::{
     BlockReason, ConflictChoice, Decision, ExistingKind, MAX_KEEP_BOTH, SkipReason, decide,
     keep_both_candidate, keep_both_name, probe,
@@ -30,7 +31,7 @@ use super::provider::EXTRACTED_MARK_NOT_KEPT;
 use super::{
     ArchiveCapability, ArchiveEntry, ArchiveError, ArchiveSnapshot, CancellationToken,
     DownloadMark, EntryAccess, EntryId, EntryKind, MetadataOperation, MetadataPolicy, ModifiedTime,
-    NameState, StreamLimits, StreamProgress, begin_stream,
+    NameState, StreamLimits, StreamProgress, StreamedEntry, begin_stream,
 };
 
 #[path = "extraction_metadata.rs"]
@@ -379,6 +380,153 @@ pub fn plan_extraction(
     stream.finish()?;
     check_job(started, limits, cancel)?;
     Ok(plan)
+}
+
+/// Publish one verified regular entry at a new caller-supplied filename.
+/// The entry's interpreted path does not participate in placement.
+pub fn export_entry(
+    snapshot: &ArchiveSnapshot,
+    entry: EntryId,
+    view_revision: &str,
+    destination: &Path,
+    limits: &StreamLimits,
+    cancel: &CancellationToken,
+    warnings: &mut Vec<String>,
+) -> Result<StreamedEntry, ArchiveError> {
+    let started = Instant::now();
+    cancel.check()?;
+    verify_view_revision(snapshot, view_revision)?;
+    snapshot.check_entry(EntryAccess::Extract, entry)?;
+    let member = snapshot
+        .entry(entry)
+        .ok_or(ArchiveError::EntryNotFound(entry))?;
+    if member.kind != EntryKind::File {
+        return Err(ArchiveError::Unsupported(
+            "entry export requires a regular file".into(),
+        ));
+    }
+
+    let target = DestinationParent::open_file(destination, "entry export requires a new file")?;
+    #[cfg(windows)]
+    if reserved_device_name(&target.leaf.to_string_lossy()) {
+        return Err(ArchiveError::InvalidDestination(
+            "entry export requires a regular filename, not a Windows device name".into(),
+        ));
+    }
+    match target.parent.symlink_metadata(&target.leaf) {
+        Ok(_) => return Err(target.exists_error()),
+        Err(error) if error.kind() == io::ErrorKind::NotFound => {}
+        Err(error) => return Err(error.into()),
+    }
+    let mut stream_limits = limits.clone();
+    stream_limits.operation_timeout = limits.operation_timeout.saturating_sub(started.elapsed());
+    let mut stream = begin_stream(snapshot, &stream_limits, cancel)?;
+    let mark = stream.download_mark()?;
+    let parent_path = target.parent_path.to_string_lossy();
+    let (stage, mut file) = ReplacementStage::new(&target.parent, &parent_path, true)?;
+    let mut moved = false;
+    let result = (|| {
+        let (directory, leaf) = stage.location(&target.parent);
+        if let Some(mark) = mark {
+            mark.set_on_export_stage(&file, directory, leaf)?;
+        }
+        let copied = stream.copy_entry(entry, &mut file, &mut |_| {})?;
+        if !copied.crc32_verified {
+            return Err(ArchiveError::Unsupported(
+                "the provider did not verify the entry CRC".into(),
+            ));
+        }
+        if copied.entry_id != entry || copied.bytes_written != member.size {
+            return Err(ArchiveError::InvalidArchive(
+                "the exported record did not match the inventory".into(),
+            ));
+        }
+        #[cfg(target_os = "macos")]
+        if let Some(acl) = arcforge_platform_fs::inherited_acl(&target.parent, false)? {
+            acl.apply(&file)?;
+        }
+        file.sync_all()?;
+        stream.finish()?;
+        target.verify_parent()?;
+        stage
+            .verify(&target.parent)
+            .map_err(|_| ArchiveError::DestinationChanged)?;
+        let expected = Handle::from_file(file.try_clone()?.into_std())?;
+        verify_named_file(directory, leaf, &expected)
+            .map_err(|_| ArchiveError::DestinationChanged)?;
+        cancel.check()?;
+        if started.elapsed() >= limits.operation_timeout {
+            return Err(ArchiveError::LimitExceeded("entry export timeout".into()));
+        }
+        let publication = publish_export(&target, directory, leaf, &file);
+        moved = publication.is_ok();
+        let confirmed =
+            verify_named_file(&target.parent, Path::new(&target.leaf), &expected).is_ok();
+        if confirmed {
+            // A filesystem can lose its response after publishing the name.
+            moved = true;
+        } else {
+            #[cfg(windows)]
+            if !moved && verify_named_file(directory, leaf, &expected).is_err() {
+                moved = true;
+                warnings.push(
+                    "Could not confirm the staged entry's name after publication failed.".into(),
+                );
+                return Err(ArchiveError::DestinationChanged);
+            }
+            match publication {
+                Err(error) if error.kind() == io::ErrorKind::AlreadyExists => {
+                    return Err(target.exists_error());
+                }
+                Err(error) => return Err(error.into()),
+                Ok(()) => return Err(ArchiveError::DestinationChanged),
+            }
+        }
+        target.verify_parent()?;
+        if let Err(error) = target.sync_parent() {
+            warnings.push(format!(
+                "Could not flush the published entry's folder: {error}"
+            ));
+        }
+        Ok(copied)
+    })();
+    finish_replacement_stage(
+        &stage,
+        &target.parent,
+        &file,
+        !moved,
+        &parent_path,
+        warnings,
+    );
+    result
+}
+
+fn publish_export(
+    target: &DestinationParent,
+    _directory: &Dir,
+    _leaf: &str,
+    _file: &File,
+) -> io::Result<()> {
+    #[cfg(any(target_os = "linux", target_os = "macos"))]
+    {
+        rustix::fs::renameat_with(
+            _directory,
+            _leaf,
+            &target.parent,
+            &target.leaf,
+            rustix::fs::RenameFlags::NOREPLACE,
+        )
+        .map_err(io::Error::from)
+    }
+    #[cfg(windows)]
+    {
+        arcforge_platform_fs::publish_open_file(_file, &target.parent, &target.leaf)
+    }
+    #[cfg(not(any(windows, target_os = "linux", target_os = "macos")))]
+    Err(io::Error::new(
+        io::ErrorKind::Unsupported,
+        "exclusive entry publication is unavailable",
+    ))
 }
 
 fn check_job(
@@ -785,30 +933,31 @@ pub(super) fn validate_portable_path(
         if component.len() > 255 || component.ends_with(['.', ' ']) {
             return Err(fail("overlong component or trailing dot/space alias"));
         }
-        let base = component
-            .split('.')
-            .next()
-            .unwrap_or(component)
-            .trim_end()
-            .to_uppercase();
-        let numbered_device = ["COM", "LPT"].iter().any(|prefix| {
-            base.strip_prefix(prefix).is_some_and(|suffix| {
-                matches!(
-                    suffix,
-                    "0" | "1" | "2" | "3" | "4" | "5" | "6" | "7" | "8" | "9" | "¹" | "²" | "³"
-                )
-            })
-        });
-        if numbered_device
-            || matches!(
-                base.as_str(),
-                "CON" | "PRN" | "AUX" | "NUL" | "CLOCK$" | "CONIN$" | "CONOUT$"
-            )
-        {
+        if reserved_device_name(component) {
             return Err(fail("reserved device name"));
         }
     }
     Ok(())
+}
+
+fn reserved_device_name(component: &str) -> bool {
+    let base = component
+        .split('.')
+        .next()
+        .unwrap_or(component)
+        .trim_end()
+        .to_uppercase();
+    matches!(
+        base.as_str(),
+        "CON" | "PRN" | "AUX" | "NUL" | "CLOCK$" | "CONIN$" | "CONOUT$"
+    ) || ["COM", "LPT"].iter().any(|prefix| {
+        base.strip_prefix(prefix).is_some_and(|suffix| {
+            matches!(
+                suffix,
+                "0" | "1" | "2" | "3" | "4" | "5" | "6" | "7" | "8" | "9" | "¹" | "²" | "³"
+            )
+        })
+    })
 }
 
 /// Extract into one new directory with the default layout. `Err` means no
@@ -1746,7 +1895,7 @@ fn extract_impl(
                                 &file,
                                 false,
                                 &parent_actual,
-                                &mut report,
+                                &mut report.warnings,
                             );
                             crc32_verified &= verified;
                             report.replaced.push(ReplacedOutput {
@@ -1763,7 +1912,7 @@ fn extract_impl(
                                 &file,
                                 false,
                                 &parent_actual,
-                                &mut report,
+                                &mut report.warnings,
                             );
                             report.incomplete = None;
                             report.warnings.push(format!(
@@ -1778,7 +1927,7 @@ fn extract_impl(
                                 &file,
                                 true,
                                 &parent_actual,
-                                &mut report,
+                                &mut report.warnings,
                             );
                             return Err(error);
                         }
@@ -1792,7 +1941,7 @@ fn extract_impl(
                             &file,
                             true,
                             &parent_actual,
-                            &mut report,
+                            &mut report.warnings,
                         );
                         report.skipped.push(SkippedOutput {
                             entry_id: Some(entry.entry_id),
@@ -2176,7 +2325,7 @@ impl<'a> Placer<'a> {
             return match decision {
                 Decision::Skip(reason) => Ok(FileTarget::Skip(reason)),
                 Decision::Replace => {
-                    let (stage, file) = ReplacementStage::new(directory, parent_actual)?;
+                    let (stage, file) = ReplacementStage::new(directory, parent_actual, false)?;
                     Ok(FileTarget::Write {
                         file,
                         name: name.to_owned(),
@@ -2623,7 +2772,7 @@ impl ReplacementStage {
     #[cfg(unix)]
     const PAYLOAD: &str = "payload.part";
 
-    fn new(parent: &Dir, _parent_path: &str) -> Result<(Self, File), ArchiveError> {
+    fn new(parent: &Dir, _parent_path: &str, _private: bool) -> Result<(Self, File), ArchiveError> {
         #[cfg(unix)]
         {
             let scratch = PrivateStage::new(parent, _parent_path, ".arcforge-extract-")?;
@@ -2646,7 +2795,11 @@ impl ReplacementStage {
                     use cap_std::fs::OpenOptionsExt;
                     options
                         .access_mode(arcforge_platform_fs::REPLACEMENT_ACCESS)
-                        .share_mode(arcforge_platform_fs::REPLACEMENT_SHARING);
+                        .share_mode(if _private {
+                            0
+                        } else {
+                            arcforge_platform_fs::REPLACEMENT_SHARING
+                        });
                 }
                 match parent.open_with(&leaf, &options) {
                     Ok(file) => return Ok((Self { leaf }, file)),
@@ -2700,19 +2853,19 @@ fn finish_replacement_stage(
     file: &File,
     discard: bool,
     parent_path: &str,
-    report: &mut ExtractionReport,
+    warnings: &mut Vec<String>,
 ) {
     let (directory, name) = stage.location(parent);
     if discard && let Err(error) = remove_temporary(directory, name, file) {
         let path = join(parent_path, &stage.relative_path());
-        report.warnings.push(format!(
+        warnings.push(format!(
             "Could not remove replacement staging at {path:?}: {error}"
         ));
         #[cfg(unix)]
         return;
     }
     #[cfg(unix)]
-    stage.scratch.finish_cleanup(parent, &mut report.warnings);
+    stage.scratch.finish_cleanup(parent, warnings);
 }
 
 fn random_stage_name(prefix: &str, suffix: &str) -> io::Result<String> {
@@ -2796,7 +2949,7 @@ fn remove_temporary(_directory: &Dir, _temp: &str, file: &File) -> io::Result<()
     }
 }
 
-fn verify_named_file(directory: &Dir, name: &str, expected: &Handle) -> io::Result<()> {
+fn verify_named_file(directory: &Dir, name: impl AsRef<Path>, expected: &Handle) -> io::Result<()> {
     #[cfg(unix)]
     let matches = {
         use cap_std::fs::MetadataExt as _;
