@@ -3,9 +3,9 @@
 //! Adding a file does not copy it. The save opens it again without following
 //! a link, and writes it only while it is the file that was staged, with the
 //! same length, modification time and permissions before and after reading.
-//! A mismatch stops the save before it publishes. On Unix the inode change time
-//! must also stay the same while the file is read, which catches a write
-//! that sets the modification time back.
+//! A mismatch stops the save before it publishes. The filesystem change
+//! stamp must stay the same while the file is read whenever it is available.
+//! Windows denies competing write handles during the stream.
 
 use std::fs::File;
 use std::io::{self, Read, Seek, SeekFrom, Write};
@@ -166,7 +166,7 @@ pub(super) fn write_file<W: Write + Seek>(
             }
         }
     };
-    if change_time(&check_unchanged(&file, input)?) != opened {
+    if check_unchanged(&file, input)?.change_time != opened {
         return Err(changed(input));
     }
     let end = checked_write_end(data_start, data.compressed)?;
@@ -211,6 +211,11 @@ fn open_input(input: &StagedInput) -> Result<(File, Option<(i64, i64)>), Archive
     }
     let mut options = OpenOptions::new();
     options.read(true).follow(FollowSymlinks::No);
+    #[cfg(windows)]
+    {
+        use cap_std::fs::OpenOptionsExt;
+        options.share_mode(arcforge_platform_fs::READ_WITHOUT_WRITE_SHARING);
+    }
     // A pipe swapped in after the look must not block the open either.
     #[cfg(unix)]
     {
@@ -221,7 +226,7 @@ fn open_input(input: &StagedInput) -> Result<(File, Option<(i64, i64)>), Archive
         .open_with(leaf, &options)
         .map_err(open_error)?
         .into_std();
-    let opened = change_time(&check_unchanged(&file, input)?);
+    let opened = check_unchanged(&file, input)?.change_time;
     Ok((file, opened))
 }
 
@@ -233,25 +238,10 @@ pub(super) fn copy_verified(
 ) -> Result<u32, ArchiveError> {
     let (mut file, opened) = open_input(input)?;
     let crc32 = read_all(&mut file, input, &|| cancel.check(), sink)?;
-    if change_time(&check_unchanged(&file, input)?) != opened {
+    if check_unchanged(&file, input)?.change_time != opened {
         return Err(changed(input));
     }
     Ok(crc32)
-}
-
-/// The inode change time, which every write and metadata change updates,
-/// even when the modification time is set back. It is compared only within
-/// one save: between adding and saving, an extended attribute that the
-/// system sets would make an unchanged file look changed.
-#[cfg(unix)]
-fn change_time(metadata: &Metadata) -> Option<(i64, i64)> {
-    use cap_std::fs::MetadataExt;
-    Some((metadata.ctime(), metadata.ctime_nsec()))
-}
-
-#[cfg(not(unix))]
-fn change_time(_: &Metadata) -> Option<(i64, i64)> {
-    None
 }
 
 /// Validate folder identity and permissions without reading its descendants.
@@ -269,7 +259,7 @@ pub(super) fn verify_directory(input: &StagedInput) -> Result<(), ArchiveError> 
     input.verify_permissions(&metadata)
 }
 
-fn check_unchanged(file: &File, input: &StagedInput) -> Result<Metadata, ArchiveError> {
+fn check_unchanged(file: &File, input: &StagedInput) -> Result<InputStamp, ArchiveError> {
     let metadata = file
         .metadata()
         .map(Metadata::from_just_metadata)
@@ -289,7 +279,7 @@ fn check_unchanged(file: &File, input: &StagedInput) -> Result<Metadata, Archive
     if input.stamp != stamp {
         return Err(changed(input));
     }
-    Ok(metadata)
+    Ok(stamp)
 }
 
 /// Read the whole file into `sink` and return its CRC-32. The file must

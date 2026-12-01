@@ -993,6 +993,57 @@ fn a_file_above_the_save_limit_is_skipped_as_a_problem() {
 }
 
 #[test]
+fn replacement_plan_refuses_entry_flags_the_writer_cannot_preserve() {
+    for (central_flags, expected) in [(1 << 14, "ZIP flags"), (0, "flags, method, or timestamp")] {
+        check_replacement_flag_review(central_flags, expected);
+    }
+}
+
+fn check_replacement_flag_review(central_flags: u16, expected: &str) {
+    let mut entry = EntryFixture::stored(b"note.txt", b"old payload");
+    entry.flags = 1 << 14;
+    let mut fixture = zip_fixture(&[entry], b"");
+    let flag_start = fixture.central_headers[0] + 8;
+    fixture.bytes[flag_start..flag_start + 2].copy_from_slice(&central_flags.to_le_bytes());
+    let archive = TempArchive::new(&fixture.bytes);
+    let source = archive.open();
+    let input = archive.directory.join("disk/note.txt");
+    write_file(&input, b"new payload", None);
+    let cancel = CancellationToken::new();
+    let removed = BTreeSet::new();
+    let destination = archive.directory.join("saved.zip");
+    let mut files = StagedFiles::new();
+    files
+        .replaced
+        .insert(0, StagedInput::new_for_test(input.clone()));
+    let save_error = save_archive(
+        &source,
+        no_edits(&removed, &files),
+        SaveTarget::NewFile(&destination),
+        &StreamLimits::default(),
+        &cancel,
+    )
+    .expect_err("the writer cannot preserve the entry's ZIP flags");
+    assert!(save_error.to_string().contains(expected), "{save_error}");
+    assert!(!destination.exists());
+    assert_eq!(fs::read(&archive.path).unwrap(), fixture.bytes);
+
+    let error = plan_inputs(
+        &source,
+        no_edits(&removed, &StagedFiles::new()),
+        &InputRequest {
+            sources: &[input],
+            destination: "",
+            mode: UpdateMode::AddReplace,
+        },
+        &InputLimits::default(),
+        &cancel,
+    )
+    .expect_err("review must refuse the same unsupported replacement");
+    assert_eq!(error.to_string(), save_error.to_string());
+}
+
+#[test]
 fn replacement_plan_previews_loss_of_old_metadata_and_the_written_permissions() {
     let mut entry = timed(b"note.txt", b"old", 1_600_000_000);
     entry.local_extra = Some(utc_time(1_600_000_000));

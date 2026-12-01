@@ -7,8 +7,8 @@ mod windows;
 
 #[cfg(windows)]
 pub use windows::{
-    FileIdentity, INPUT_METADATA_ACCESS, REPLACEMENT_ACCESS, REPLACEMENT_SHARING,
-    REVIEWED_STAGE_SHARING, create_metadata_directory, discard_open_file, file_change_time,
+    FileIdentity, INPUT_METADATA_ACCESS, READ_WITHOUT_WRITE_SHARING, REPLACEMENT_ACCESS,
+    REPLACEMENT_SHARING, create_metadata_directory, discard_open_file, file_change_time,
     input_file_identity, open_input_metadata, publish_open_file, replace_open_file,
 };
 

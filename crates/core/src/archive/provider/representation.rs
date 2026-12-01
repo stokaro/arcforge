@@ -3,6 +3,8 @@
 //! Payload replacement can retain `Preserve` for both fields. Serialization
 //! never derives a raw name from display text unless an explicit edit requests it.
 
+use std::collections::BTreeSet;
+
 use super::super::zip_metadata::policy::{RewritableExtra, rewritable_extra};
 use super::super::{ArchiveError, CommentChoice, Utf8EntryMetadata};
 use super::headers::{u16_at, u32_at};
@@ -45,16 +47,41 @@ pub(super) struct SerializedRepresentation {
 
 /// Check framing and the exact set whose semantics survive moving a ZIP record.
 /// Undefined 0x0008 data is never interpreted as an encoding declaration.
-pub(super) fn check_extra_fields(fields: &[u8]) -> Result<(), ArchiveError> {
-    for field in extra_fields(fields)? {
-        let id = u16_at(field, 0);
-        if rewritable_extra(id).is_none() {
-            return Err(ArchiveError::Unsupported(format!(
-                "retained entry has unverified ZIP extra field 0x{id:04x}",
-            )));
+fn check_extra_fields(original: OriginalRepresentation<'_>) -> Result<(), ArchiveError> {
+    const DISPLAYED_FIELDS: usize = 8;
+    let mut unverified = Vec::new();
+    for (header, bytes) in [
+        ("local header", original.local_extra),
+        ("central header", original.central_extra),
+    ] {
+        let fields = extra_fields(bytes)?
+            .into_iter()
+            .map(|field| u16_at(field, 0))
+            .filter(|&id| rewritable_extra(id).is_none())
+            .collect::<BTreeSet<_>>();
+        if fields.is_empty() {
+            continue;
         }
+        let mut detail = fields
+            .iter()
+            .take(DISPLAYED_FIELDS)
+            .map(|id| format!("0x{id:04x}"))
+            .collect::<Vec<_>>()
+            .join(", ");
+        if fields.len() > DISPLAYED_FIELDS {
+            use std::fmt::Write as _;
+            let _ = write!(detail, ", {} more", fields.len() - DISPLAYED_FIELDS);
+        }
+        unverified.push(format!("{header} ({detail})"));
     }
-    Ok(())
+    if unverified.is_empty() {
+        Ok(())
+    } else {
+        Err(ArchiveError::Unsupported(format!(
+            "retained entry has unverified ZIP extra fields in the {}",
+            unverified.join(" and the "),
+        )))
+    }
 }
 
 fn extra_fields(mut bytes: &[u8]) -> Result<Vec<&[u8]>, ArchiveError> {
@@ -127,8 +154,7 @@ pub(super) fn serialize(
     ] {
         length(bytes, label)?;
     }
-    check_extra_fields(original.local_extra)?;
-    check_extra_fields(original.central_extra)?;
+    check_extra_fields(original)?;
     let name_changed = matches!(name, NameWrite::Utf8(_));
     let comment_changed = matches!(comment, CommentWrite::Utf8(_));
     let (local_name, central_name, local_flags, central_flags) = match name {

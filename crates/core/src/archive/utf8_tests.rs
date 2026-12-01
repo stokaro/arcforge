@@ -157,14 +157,15 @@ fn same_display_conversion_sets_both_efs_flags_and_preserves_unselected_raw_reco
 fn selected_conversion_reports_unverified_metadata_on_a_retained_record() {
     let selected = EntryFixture::stored(b"S\x9bren.txt", b"selected");
     let retired = EntryFixture::stored(b"retired.txt", b"unselected");
-    for local in [false, true] {
+    for (local, central) in [(true, false), (false, true), (true, true)] {
         let mut retained = retired.clone();
-        let unknown_field = vec![0xfe, 0xca, 1, 0, 42];
-        if local {
-            retained.local_extra = Some(unknown_field);
+        retained.local_extra = Some(if local {
+            vec![0xfe, 0xca, 1, 0, 42]
         } else {
-            retained.extra = unknown_field;
-            retained.local_extra = Some(Vec::new());
+            Vec::new()
+        });
+        if central {
+            retained.extra = vec![0xef, 0xbe, 1, 0, 43];
         }
         let fixture = zip_fixture(&[selected.clone(), retained], b"raw archive comment");
         let file = TempArchive::new(&fixture.bytes);
@@ -180,8 +181,15 @@ fn selected_conversion_reports_unverified_metadata_on_a_retained_record() {
             &cancel,
         )
         .expect_err("the conversion would have to retain the unverified field");
-        assert!(matches!(error, ArchiveError::Unsupported(detail) if
-                detail.contains("entry 1") && detail.contains("0xcafe")));
+        let ArchiveError::Unsupported(detail) = error else {
+            panic!("expected unsupported metadata, got {error}");
+        };
+        assert!(detail.contains("entry 1"), "{detail}");
+        assert_eq!(detail.contains("local header"), local, "{detail}");
+        assert_eq!(detail.contains("0xcafe"), local, "{detail}");
+        assert_eq!(detail.contains("central header"), central, "{detail}");
+        assert_eq!(detail.contains("0xbeef"), central, "{detail}");
+        assert_eq!(fs::read(&file.path).unwrap(), fixture.bytes);
 
         let removed = BTreeSet::from([1]);
         let allowed = plan_utf8_conversion(
