@@ -202,7 +202,7 @@ The core validates the entire selected set before creating output. Portable path
 
 A preflight failure returns an error without creating a destination. Once the new directory exists, or once writing into an existing folder begins, the operation returns a report for completion, failure, or cancellation, including completed entry IDs, written bytes, replaced, kept-both and skipped outputs, and any current incomplete file. It retains output and never recursively deletes paths after a failure. Existing files are never truncated or written through: a replacement is a complete temporary copy renamed over the old name, links are replaced rather than followed, and folders are never replaced. Every existing path is decided again as it is written. Parent/root identity checks detect observed replacement; handles and no-follow opens do not establish exclusive ownership against a process with the same filesystem permissions.
 
-This is incremental extraction, not an atomic whole-tree transaction. No metadata/permission restoration, link extraction, or silent filename renaming is promised; Keep Both renames only on request. See [extraction contracts](zip-browser.md#extraction) for limits and threat-model details.
+Extraction commits each output as it completes. Requested metadata restoration uses the held handles of verified files and the directories this operation created. On Unix a stage is prepared under a protected parent before it can enter a shared destination. The read-only review and execution both validate the source's bounded download mark. Keep Both renames only on request. See [extraction contracts](zip-browser.md#extraction) for limits and failure outcomes.
 
 ## UI and platform decisions
 

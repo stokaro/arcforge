@@ -556,6 +556,12 @@ fn list_attributes_bounded(file: &File, max_bytes: usize) -> io::Result<Vec<Vec<
 fn read_attribute(file: &File, name: &[u8]) -> io::Result<Vec<u8>> {
     for _ in 0..4 {
         let size = rustix::fs::fgetxattr_query(file, name)?;
+        #[cfg(target_os = "macos")]
+        if name == QUARANTINE && size > MAX_REVIEW_ATTRIBUTE_BYTES {
+            return Err(io::Error::other(
+                "the download mark exceeds the metadata limit",
+            ));
+        }
         if size == 0 {
             return Ok(Vec::new());
         }

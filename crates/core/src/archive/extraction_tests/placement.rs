@@ -946,6 +946,85 @@ fn failed_staging_setup_reports_the_retained_directory() {
     assert!(root.join(&stage.leaf).is_dir());
 }
 
+#[cfg(target_os = "linux")]
+#[test]
+fn linux_mount_group_policy_uses_the_exact_mounts_superblock_options() {
+    let mounts = b"41 29 8:1 / /mnt/a rw shared:1 - ext4 /dev/vda rw,grpid\n\
+                   42 29 8:1 /other /mnt/b rw - ext4 /dev/vda rw,bsdgroups\n\
+                   43 29 8:1 / /mnt/c rw - ext4 /dev/vda rw,nogrpid\n\
+                   44 29 8:1 / /mnt/d rw";
+    assert_eq!(linux_mount_inherits_group(mounts, b"41"), Some(true));
+    assert_eq!(linux_mount_inherits_group(mounts, b"42"), Some(true));
+    assert_eq!(linux_mount_inherits_group(mounts, b"43"), Some(false));
+    assert_eq!(linux_mount_inherits_group(mounts, b"44"), None);
+    assert_eq!(linux_mount_inherits_group(mounts, b"45"), None);
+}
+
+#[cfg(target_os = "linux")]
+#[test]
+fn a_protected_stage_preserves_inheritance_in_a_shared_linux_parent() {
+    use std::os::unix::fs::{MetadataExt, PermissionsExt};
+
+    const DEFAULT_ACL: &str = "system.posix_acl_default";
+    let fixture = Fixture::new(&[
+        Entry {
+            mode: 0o40750,
+            extra: extended_time(1_600_000_000),
+            ..Entry::directory("folder/")
+        },
+        Entry::file("folder/child", b"verified contents"),
+    ]);
+    let root = fixture.existing_root();
+    if rustix::process::geteuid().is_root() {
+        rustix::fs::chown(&root, None, Some(rustix::fs::Gid::from_raw(65534))).unwrap();
+    }
+    fs::set_permissions(&root, fs::Permissions::from_mode(0o2777)).unwrap();
+    let mut acl = 2_u32.to_le_bytes().to_vec();
+    for (tag, mode, id) in [
+        (1_u16, 7_u16, u32::MAX), // user::rwx
+        (2, 4, 65534),            // user:65534:r--
+        (4, 5, u32::MAX),         // group::r-x
+        (16, 5, u32::MAX),        // mask::r-x
+        (32, 0, u32::MAX),        // other::---
+    ] {
+        acl.extend_from_slice(&tag.to_le_bytes());
+        acl.extend_from_slice(&mode.to_le_bytes());
+        acl.extend_from_slice(&id.to_le_bytes());
+    }
+    rustix::fs::setxattr(&root, DEFAULT_ACL, &acl, rustix::fs::XattrFlags::empty()).unwrap();
+    let parent = Dir::open_ambient_dir(&root, ambient_authority()).unwrap();
+    assert!(!private_cleanup_parent(&parent).unwrap());
+    let direct = root.join("direct");
+    fs::create_dir(&direct).unwrap();
+    let report = completed(
+        fixture
+            .extract_with(&ExtractionOptions {
+                preserve_metadata: true,
+                ..options(ConflictChoice::Stop, ConflictChoice::Merge)
+            })
+            .unwrap(),
+    );
+    assert_eq!(report.files_written, 1);
+    let placed = root.join("folder");
+    assert_eq!(
+        fs::read(placed.join("child")).unwrap(),
+        b"verified contents"
+    );
+    assert_eq!(
+        fs::metadata(&placed).unwrap().gid(),
+        fs::metadata(&direct).unwrap().gid()
+    );
+    let read_acl = |path: &Path| {
+        let length = rustix::fs::getxattr_query(path, DEFAULT_ACL).unwrap();
+        let mut bytes = vec![0_u8; length];
+        let length = rustix::fs::getxattr(path, DEFAULT_ACL, &mut bytes[..]).unwrap();
+        bytes.truncate(length);
+        bytes
+    };
+    assert_eq!(read_acl(&placed), read_acl(&direct));
+    assert_eq!(read_acl(&placed), acl);
+}
+
 #[cfg(unix)]
 #[test]
 fn replacement_keeps_staged_data_inside_a_private_directory() {
@@ -1120,6 +1199,36 @@ fn replacement_keeps_the_download_mark_on_the_published_file() {
     assert_eq!(marks::get(&destination).as_deref(), Some(marks::VALUE));
     assert_eq!(fs::read(destination).unwrap(), b"replacement");
     assert_no_temporary_files(&fixture.output());
+}
+
+#[cfg(target_os = "macos")]
+#[test]
+fn an_inherited_delete_grant_disqualifies_a_sticky_stage_parent() {
+    use std::os::unix::fs::PermissionsExt;
+    use std::process::Command;
+
+    let fixture = Fixture::new(&[]);
+    let root = fixture.existing_root();
+    fs::set_permissions(&root, fs::Permissions::from_mode(0o1777)).unwrap();
+    let parent = Dir::open_ambient_dir(&root, ambient_authority()).unwrap();
+    assert!(private_cleanup_parent(&parent).unwrap());
+    let grant = |entry| {
+        let output = Command::new("/bin/chmod")
+            .args(["+a", entry])
+            .arg(&root)
+            .output()
+            .unwrap();
+        assert!(
+            output.status.success(),
+            "{}",
+            String::from_utf8_lossy(&output.stderr)
+        );
+    };
+    grant("everyone allow delete,file_inherit,only_inherit");
+    assert!(private_cleanup_parent(&parent).unwrap());
+    grant("everyone allow delete,directory_inherit,only_inherit");
+    assert!(arcforge_platform_fs::directory_inherits_mutating_grants(&parent).unwrap());
+    assert!(!private_cleanup_parent(&parent).unwrap());
 }
 
 #[cfg(target_os = "macos")]
@@ -1325,6 +1434,67 @@ fn staged_directory_receives_an_inherited_deny_delete_after_publication() {
     let report = completed(report);
     assert!(report.warnings.is_empty(), "{:?}", report.warnings);
     assert_eq!(removal.unwrap_err().kind(), io::ErrorKind::PermissionDenied);
+}
+
+#[cfg(target_os = "macos")]
+#[test]
+fn staged_directory_accepts_children_and_restores_metadata_with_a_deny_list_acl() {
+    use std::os::unix::fs::PermissionsExt;
+    use std::process::Command;
+
+    let fixture = Fixture::new(&[
+        Entry {
+            mode: 0o40750,
+            extra: extended_time(1_600_000_000),
+            ..Entry::directory("folder/")
+        },
+        Entry::file("folder/child", b"verified contents"),
+    ]);
+    let root = fixture.existing_root();
+    let rule = Command::new("/bin/chmod")
+        .args(["+a", "everyone deny list,directory_inherit,only_inherit"])
+        .arg(&root)
+        .output()
+        .unwrap();
+    assert!(rule.status.success(), "{:?}", rule.stderr);
+    let direct = root.join("direct");
+    let placed = root.join("folder");
+    fs::create_dir(&direct).unwrap();
+    let direct_list = fs::read_dir(&direct).err().map(|error| error.kind());
+    fs::write(direct.join("child"), b"ordinary creation").unwrap();
+    let report = fixture.extract_with(&ExtractionOptions {
+        preserve_metadata: true,
+        ..options(ConflictChoice::Stop, ConflictChoice::Merge)
+    });
+    let placed_list = fs::read_dir(&placed).err().map(|error| error.kind());
+
+    // Drop the test-only ACL before deleting these fixtures, including when
+    // extraction failed after publishing the directory.
+    for path in [&direct, &placed] {
+        if path.exists() {
+            let result = Command::new("/bin/chmod")
+                .arg("-N")
+                .arg(path)
+                .output()
+                .unwrap();
+            assert!(result.status.success(), "{:?}", result.stderr);
+        }
+    }
+    assert_eq!(direct_list, Some(io::ErrorKind::PermissionDenied));
+    assert_eq!(placed_list, direct_list);
+    let report = completed(report.unwrap());
+    assert_eq!(report.files_written, 1);
+    assert!(report.warnings.is_empty(), "{:?}", report.warnings);
+    assert_eq!(
+        fs::read(placed.join("child")).unwrap(),
+        b"verified contents"
+    );
+    let metadata = fs::metadata(placed).unwrap();
+    assert_eq!(metadata.permissions().mode() & 0o777, 0o750);
+    assert_eq!(
+        metadata.modified().unwrap(),
+        std::time::UNIX_EPOCH + std::time::Duration::from_secs(1_600_000_000)
+    );
 }
 
 #[cfg(target_os = "macos")]

@@ -128,9 +128,18 @@ pub fn has_extended_acl(file: &impl AsFd) -> io::Result<bool> {
     }
 }
 
-/// Whether an effective ACL grant could let another user change this folder.
-/// Treat any non-read grant as shared, regardless of which principal owns it.
+/// Whether an ACL grant can change this folder or a new child directory.
+/// Treat non-read grants as shared regardless of the named principal.
 pub fn directory_has_mutating_grants(directory: &impl AsFd) -> io::Result<bool> {
+    has_mutating_grants(directory, true)
+}
+
+/// Whether a newly created child directory can inherit a write grant.
+pub fn directory_inherits_mutating_grants(directory: &impl AsFd) -> io::Result<bool> {
+    has_mutating_grants(directory, false)
+}
+
+fn has_mutating_grants(directory: &impl AsFd, include_current: bool) -> io::Result<bool> {
     let Some(acl) = Acl::read(directory)? else {
         return Ok(false);
     };
@@ -143,7 +152,12 @@ pub fn directory_has_mutating_grants(directory: &impl AsFd) -> io::Result<bool> 
         // SAFETY: The entry is live and both output values have the SDK's
         // required type and alignment.
         status(unsafe { acl_get_tag_type(entry.as_ptr(), &mut tag) })?;
-        if tag == ACL_ALLOW && !has_flag(flags_for(entry)?, ONLY_INHERIT)? {
+        if tag == ACL_ALLOW {
+            let flags = flags_for(entry)?;
+            let effective_here = include_current && !has_flag(flags, ONLY_INHERIT)?;
+            if !effective_here && !has_flag(flags, DIRECTORY_INHERIT)? {
+                continue;
+            }
             status(unsafe { acl_get_permset_mask_np(entry.as_ptr(), &mut rights) })?;
             if rights & !READ_ONLY_GRANTS != 0 {
                 return Ok(true);
