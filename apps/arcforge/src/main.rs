@@ -269,6 +269,7 @@ impl eframe::App for DesktopApp {
                 self.native_shell.window_id(),
                 panel,
                 alert,
+                self.native_shell.filename_review_window_id(),
             );
             capture.service_native_capture_input(&self.native_shell, ui.ctx());
             if let Some(panel_id) = capture.take_panel_to_cancel() {

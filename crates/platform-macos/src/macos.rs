@@ -10,13 +10,14 @@ use objc2::rc::{Retained, Weak};
 use objc2::runtime::{AnyObject, ProtocolObject, Sel};
 use objc2::{DefinedClass, MainThreadOnly, define_class, msg_send, sel};
 use objc2_app_kit::{
-    NSAlert, NSAlertStyle, NSApplication, NSAutoresizingMaskOptions, NSColor, NSControl,
-    NSControlSize, NSControlStateValueOn, NSEventModifierFlags, NSFont, NSImage,
-    NSLayoutConstraint, NSMenu, NSMenuItem, NSMenuToolbarItem, NSModalResponseCancel, NSScrollView,
-    NSSearchField, NSSearchToolbarItem, NSSplitViewController, NSTextView,
-    NSTitlebarSeparatorStyle, NSToolbar, NSToolbarDelegate, NSToolbarDisplayMode,
-    NSToolbarFlexibleSpaceItemIdentifier, NSToolbarItem, NSToolbarItemGroup,
-    NSToolbarItemGroupControlRepresentation, NSToolbarItemGroupSelectionMode,
+    NSAlert, NSAlertStyle, NSAppearanceCustomization, NSApplication, NSAutoresizingMaskOptions,
+    NSButton, NSColor, NSColorSpace, NSControl, NSControlSize, NSControlStateValueOn,
+    NSControlTextEditingDelegate, NSEventModifierFlags, NSFont, NSImage, NSLayoutConstraint,
+    NSMenu, NSMenuItem, NSMenuToolbarItem, NSModalResponseCancel, NSPopUpButton, NSScrollView,
+    NSSearchField, NSSearchToolbarItem, NSSplitViewController, NSTableColumn, NSTableView,
+    NSTableViewDataSource, NSTableViewDelegate, NSTextView, NSTitlebarSeparatorStyle, NSToolbar,
+    NSToolbarDelegate, NSToolbarDisplayMode, NSToolbarFlexibleSpaceItemIdentifier, NSToolbarItem,
+    NSToolbarItemGroup, NSToolbarItemGroupControlRepresentation, NSToolbarItemGroupSelectionMode,
     NSToolbarItemIdentifier, NSToolbarItemVisibilityPriorityHigh,
     NSToolbarSidebarTrackingSeparatorItemIdentifier, NSToolbarSpaceItemIdentifier,
     NSToolbarToggleSidebarItemIdentifier, NSView, NSWindow, NSWindowOrderingMode,
@@ -25,19 +26,23 @@ use objc2_app_kit::{
 #[cfg(feature = "native-capture")]
 use objc2_app_kit::{NSEvent, NSEventType, NSOpenPanel, NSSavePanel};
 use objc2_foundation::{
-    MainThreadMarker, NSArray, NSObject, NSObjectProtocol, NSPoint, NSRect, NSRunLoop,
-    NSRunLoopCommonModes, NSSize, NSString, NSTimer,
+    MainThreadMarker, NSArray, NSNotification, NSObject, NSObjectProtocol, NSPoint, NSRect,
+    NSRunLoop, NSRunLoopCommonModes, NSSize, NSString, NSTimer,
 };
 use raw_window_handle::{HasWindowHandle, RawWindowHandle};
 
 #[cfg(feature = "native-capture")]
 use crate::{AlertSheetInfo, FilePanelInfo};
-use crate::{Appearance, AttachError, Command, HelpItem, InputReview, MenuItem, MoveItem, State};
+use crate::{
+    Appearance, AttachError, Command, FilenameReviewAction, FilenameReviewForm, HelpItem,
+    InputReview, MenuItem, MoveItem, State,
+};
 
 mod file_icons;
+mod filename_review;
 mod settings;
 mod sidebar_surface;
-pub use file_icons::file_type_icon;
+pub use file_icons::{disclosure_icons, file_type_icon};
 
 #[cfg(feature = "native-capture")]
 #[derive(Clone, Copy, Debug)]
@@ -565,6 +570,7 @@ struct TargetIvars {
     split_view: OnceCell<Retained<NSView>>,
     search_width: RefCell<Option<Retained<NSLayoutConstraint>>>,
     settings: OnceCell<settings::SettingsPanel>,
+    filename_review: OnceCell<filename_review::FilenameReviewSheet>,
     menu_items: RefCell<Vec<(Action, Retained<NSMenuItem>)>>,
     /// Whether new menu items are kept in `menu_items` for state updates.
     /// Items built for the customization sheet's palette are not: the sheet
@@ -620,6 +626,34 @@ define_class!(
         }
     }
 
+    // SAFETY: The table never enters text editing. Its delegate and data
+    // source methods use the exact AppKit signatures and bounded row indexes.
+    unsafe impl NSControlTextEditingDelegate for ShellTarget {}
+
+    unsafe impl NSTableViewDataSource for ShellTarget {
+        #[unsafe(method(numberOfRowsInTableView:))]
+        fn filename_row_count(&self, _table: &NSTableView) -> isize {
+            self.ivars().filename_review.get().map_or(0, filename_review::FilenameReviewSheet::row_count)
+        }
+    }
+
+    unsafe impl NSTableViewDelegate for ShellTarget {
+        #[unsafe(method_id(tableView:viewForTableColumn:row:))]
+        fn filename_path_cell(&self, _table: &NSTableView, column: Option<&NSTableColumn>, row: isize) -> Option<Retained<NSView>> {
+            column.and_then(|column| {
+                let proposed = column.identifier().to_string() == "Proposed Path";
+                self.ivars().filename_review.get().and_then(|review| review.path_cell(row, proposed))
+            })
+        }
+
+        #[unsafe(method(tableViewSelectionDidChange:))]
+        fn filename_selection_changed(&self, _notification: &NSNotification) {
+            if let Some(review) = self.ivars().filename_review.get() {
+                review.update_details();
+            }
+        }
+    }
+
     impl ShellTarget {
         // SAFETY: A target-action receives one Objective-C object. A toolbar
         // overflow representation may send an NSMenuItem instead of the toolbar
@@ -646,6 +680,11 @@ define_class!(
             let Some(action) = Action::from_tag(sender.tag()) else {
                 return;
             };
+            if matches!(action, Action::Close)
+                && self.ivars().filename_review.get().is_some_and(filename_review::FilenameReviewSheet::close_if_key)
+            {
+                return;
+            }
             if matches!(action, Action::Close)
                 && let Some(settings) = self.ivars().settings.get()
                 && settings.close_if_key()
@@ -788,6 +827,52 @@ define_class!(
             self.enqueue(Command::ResetWorkspaceSettings);
         }
 
+        // SAFETY: These selectors are installed only on the sheet controls
+        // with the given one-object sender type.
+        #[unsafe(method(filenameScopeChanged:))]
+        fn filename_scope_changed(&self, sender: &NSPopUpButton) {
+            if let Ok(index) = usize::try_from(sender.indexOfSelectedItem()) {
+                self.enqueue(Command::FilenameReview(FilenameReviewAction::Scope(index)));
+            }
+        }
+
+        #[unsafe(method(filenameEncodingChanged:))]
+        fn filename_encoding_changed(&self, sender: &NSPopUpButton) {
+            if let Ok(index) = usize::try_from(sender.indexOfSelectedItem()) {
+                self.enqueue(Command::FilenameReview(FilenameReviewAction::Encoding(index)));
+            }
+        }
+
+        #[unsafe(method(filenameRecoveryChanged:))]
+        fn filename_recovery_changed(&self, sender: &NSButton) {
+            self.enqueue(Command::FilenameReview(FilenameReviewAction::Recovery(sender.state() == NSControlStateValueOn)));
+        }
+
+        #[unsafe(method(filenameRememberChanged:))]
+        fn filename_remember_changed(&self, sender: &NSButton) {
+            self.enqueue(Command::FilenameReview(FilenameReviewAction::Remember(sender.state() == NSControlStateValueOn)));
+        }
+
+        #[unsafe(method(resetFilenameReview:))]
+        fn reset_filename_review(&self, _sender: &NSButton) {
+            self.enqueue(Command::FilenameReview(FilenameReviewAction::Reset));
+        }
+
+        #[unsafe(method(forgetFilenameReview:))]
+        fn forget_filename_review(&self, _sender: &NSButton) {
+            self.enqueue(Command::FilenameReview(FilenameReviewAction::Forget));
+        }
+
+        #[unsafe(method(applyFilenameReview:))]
+        fn apply_filename_review(&self, _sender: &NSButton) {
+            self.enqueue(Command::FilenameReview(FilenameReviewAction::Apply));
+        }
+
+        #[unsafe(method(cancelFilenameReview:))]
+        fn cancel_filename_review(&self, _sender: &NSButton) {
+            self.enqueue(Command::FilenameReview(FilenameReviewAction::Cancel));
+        }
+
         #[unsafe(method(showSettingsCommands:))]
         fn show_settings_commands(&self, _sender: &NSControl) {
             self.enqueue(Command::SettingsCommandAvailability);
@@ -806,6 +891,7 @@ impl ShellTarget {
             split_view: OnceCell::new(),
             search_width: RefCell::new(None),
             settings: OnceCell::new(),
+            filename_review: OnceCell::new(),
             menu_items: RefCell::new(Vec::new()),
             register_items: Cell::new(true),
             pending_menu: RefCell::new(None),
@@ -1998,6 +2084,96 @@ impl NativeShell {
         panel.show(generation, option, recovery, enabled);
     }
 
+    pub fn workspace_colors(&self) -> Option<crate::WorkspaceColors> {
+        fn srgb(color: &NSColor, space: &NSColorSpace) -> Option<[u8; 4]> {
+            let color = color.colorUsingColorSpace(space)?;
+            Some(
+                [
+                    color.redComponent(),
+                    color.greenComponent(),
+                    color.blueComponent(),
+                    color.alphaComponent(),
+                ]
+                .map(|component| (component.clamp(0.0, 1.0) * 255.0).round() as u8),
+            )
+        }
+
+        let key = self.window.isKeyWindow();
+        let emphasized = key
+            && self.window.firstResponder().is_some_and(|responder| {
+                responder.downcast_ref::<NSView>().is_some_and(|view| {
+                    std::ptr::eq(view, &*self.render_view) || view.isDescendantOf(&self.render_view)
+                })
+            });
+        let result = Cell::new(None);
+        let draws = RcBlock::new(|| {
+            let space = NSColorSpace::sRGBColorSpace();
+            let (background, text) = if emphasized {
+                (
+                    NSColor::selectedContentBackgroundColor(),
+                    NSColor::alternateSelectedControlTextColor(),
+                )
+            } else {
+                (
+                    NSColor::unemphasizedSelectedContentBackgroundColor(),
+                    NSColor::unemphasizedSelectedTextColor(),
+                )
+            };
+            let disclosure = if key {
+                NSColor::secondaryLabelColor()
+            } else {
+                NSColor::tertiaryLabelColor()
+            };
+            if let (
+                Some(selected_background),
+                Some(selected_text),
+                Some(disclosure),
+                Some(separator),
+            ) = (
+                srgb(&background, &space),
+                srgb(&text, &space),
+                srgb(&disclosure, &space),
+                srgb(&NSColor::separatorColor(), &space),
+            ) {
+                result.set(Some(crate::WorkspaceColors {
+                    selected_background,
+                    selected_text,
+                    disclosure,
+                    separator,
+                }));
+            }
+        });
+        self.window
+            .effectiveAppearance()
+            .performAsCurrentDrawingAppearance(&draws);
+        result.take()
+    }
+
+    pub fn update_filename_review(&self, form: Option<FilenameReviewForm<'_>>) {
+        let sheet = &self.target.ivars().filename_review;
+        if let Some(form) = form {
+            sheet
+                .get_or_init(|| filename_review::FilenameReviewSheet::new(&self.target))
+                .update(&self.window, form);
+        } else if let Some(sheet) = sheet.get() {
+            sheet.dismiss();
+        }
+    }
+
+    #[cfg(feature = "native-capture")]
+    pub fn capture_filename_review(&self, action: FilenameReviewAction) -> bool {
+        self.target
+            .ivars()
+            .filename_review
+            .get()
+            .is_some_and(|sheet| sheet.capture(action))
+    }
+
+    #[cfg(feature = "native-capture")]
+    pub fn filename_review_window_number(&self) -> Option<isize> {
+        self.target.ivars().filename_review.get()?.window_number()
+    }
+
     pub fn update_settings(
         &self,
         generation: u64,
@@ -2068,9 +2244,17 @@ impl NativeShell {
                     .settings
                     .get()
                     .is_some_and(settings::SettingsPanel::is_visible);
+            let closes_filename_review = matches!(action, Action::Close)
+                && self
+                    .target
+                    .ivars()
+                    .filename_review
+                    .get()
+                    .is_some_and(filename_review::FilenameReviewSheet::is_visible);
             item.setEnabled(
                 !customizing
                     && (closes_settings
+                        || closes_filename_review
                         || action.edit_selector().is_some()
                         || action.enabled(state)),
             );
@@ -2631,6 +2815,7 @@ impl NativeShell {
 
 impl Drop for NativeShell {
     fn drop(&mut self) {
+        self.update_filename_review(None);
         self.inspector_tabs.removeFromSuperview();
         self.split_view.removeFromSuperview();
         // SAFETY: split_controller is an NSViewController retained by

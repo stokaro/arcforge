@@ -679,6 +679,8 @@ pub(super) struct WorkflowState {
 pub enum FilenameInteraction {
     Click(egui::Pos2),
     Key(egui::Key, egui::Modifiers),
+    #[cfg(target_os = "macos")]
+    Native(crate::FilenameReviewAction),
 }
 
 #[derive(Clone, Debug, Eq, PartialEq)]
@@ -790,7 +792,7 @@ impl ArchiveWorkspace {
         self.capture_pane_fractions
             == Some([
                 visible(self.show_sidebar),
-                visible(self.show_inspector && !self.filename_review.open),
+                visible(self.show_inspector && !self.inline_filename_review()),
             ])
     }
 

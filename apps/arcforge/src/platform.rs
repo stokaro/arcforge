@@ -280,6 +280,17 @@ impl NativeShell {
                     Ok(shell) => {
                         self.inner = Some(shell);
                         workspace.set_native_toolbar_attached(true);
+                        workspace.set_native_filename_review_attached(true);
+                        const DISCLOSURE_PIXELS: u16 = 32;
+                        if let Some(icons) =
+                            arcforge_platform_macos::disclosure_icons(DISCLOSURE_PIXELS)
+                        {
+                            workspace.set_native_disclosure_icons(
+                                context,
+                                usize::from(DISCLOSURE_PIXELS),
+                                icons,
+                            );
+                        }
                         workspace.set_native_context_menus(true);
                     }
                     Err(error) => {
@@ -290,9 +301,26 @@ impl NativeShell {
             if let Some(shell) = &self.inner {
                 let zoom = context.zoom_factor().max(0.01);
                 workspace.set_native_titlebar_inset(shell.content_top_inset() / zoom);
+                workspace.set_native_workspace_colors(shell.workspace_colors().map(|colors| {
+                    use eframe::egui::Color32;
+                    let color = |[r, g, b, a]: [u8; 4]| Color32::from_rgba_unmultiplied(r, g, b, a);
+                    arcforge_ui_egui::NativeWorkspaceColors {
+                        selected_background: color(colors.selected_background),
+                        selected_text: color(colors.selected_text),
+                        disclosure: color(colors.disclosure),
+                        separator: color(colors.separator),
+                    }
+                }));
                 for command in shell.drain_commands() {
                     match command {
                         arcforge_platform_macos::Command::FocusSearch => shell.focus_search(),
+                        arcforge_platform_macos::Command::FilenameReview(action) => {
+                            workspace.answer_native_filename_review(
+                                filename_review_action(action),
+                                context,
+                            );
+                        }
+
                         arcforge_platform_macos::Command::ContextMenuChoice(choice) => {
                             workspace.answer_context_menu(choice, context);
                         }
@@ -440,6 +468,7 @@ impl NativeShell {
                     state.can_filename_encoding,
                     state.can_open,
                 );
+                sync_filename_review(shell, workspace);
                 shell.update(&native_state(state, context.zoom_factor().max(0.01)));
                 if let Some(menu) = workspace.take_context_menu() {
                     shell.show_context_menu(
@@ -552,6 +581,28 @@ impl NativeShell {
             .as_ref()
             .ok_or("native shell is unavailable")?
             .capture_pane_input(input)
+    }
+
+    #[cfg(feature = "native-capture")]
+    pub(crate) fn filename_review_window_id(&self) -> Option<u32> {
+        #[cfg(target_os = "macos")]
+        {
+            u32::try_from(self.inner.as_ref()?.filename_review_window_number()?)
+                .ok()
+                .filter(|id| *id != 0)
+        }
+        #[cfg(not(target_os = "macos"))]
+        None
+    }
+
+    #[cfg(all(feature = "native-capture", target_os = "macos"))]
+    pub(crate) fn capture_filename_review(
+        &self,
+        action: arcforge_ui_egui::FilenameReviewAction,
+    ) -> bool {
+        self.inner.as_ref().is_some_and(|shell| {
+            shell.capture_filename_review(native_filename_review_action(action))
+        })
     }
 
     #[cfg(feature = "native-capture")]
@@ -720,6 +771,80 @@ fn windows_menu(
 }
 
 #[cfg(target_os = "macos")]
+fn filename_review_action(
+    action: arcforge_platform_macos::FilenameReviewAction,
+) -> arcforge_ui_egui::FilenameReviewAction {
+    use arcforge_platform_macos::FilenameReviewAction as Native;
+    use arcforge_ui_egui::FilenameReviewAction as Workspace;
+    match action {
+        Native::Scope(index) => Workspace::Scope(index),
+        Native::Encoding(index) => Workspace::Encoding(index),
+        Native::Recovery(value) => Workspace::Recovery(value),
+        Native::Remember(value) => Workspace::Remember(value),
+        Native::Reset => Workspace::Reset,
+        Native::Forget => Workspace::Forget,
+        Native::Apply => Workspace::Apply,
+        Native::Cancel => Workspace::Cancel,
+    }
+}
+
+#[cfg(all(feature = "native-capture", target_os = "macos"))]
+fn native_filename_review_action(
+    action: arcforge_ui_egui::FilenameReviewAction,
+) -> arcforge_platform_macos::FilenameReviewAction {
+    use arcforge_platform_macos::FilenameReviewAction as Native;
+    use arcforge_ui_egui::FilenameReviewAction as Workspace;
+    match action {
+        Workspace::Scope(index) => Native::Scope(index),
+        Workspace::Encoding(index) => Native::Encoding(index),
+        Workspace::Recovery(value) => Native::Recovery(value),
+        Workspace::Remember(value) => Native::Remember(value),
+        Workspace::Reset => Native::Reset,
+        Workspace::Forget => Native::Forget,
+        Workspace::Apply => Native::Apply,
+        Workspace::Cancel => Native::Cancel,
+    }
+}
+
+#[cfg(target_os = "macos")]
+fn sync_filename_review(
+    shell: &arcforge_platform_macos::NativeShell,
+    workspace: &ArchiveWorkspace,
+) {
+    use arcforge_platform_macos::{FilenameReviewForm, FilenameReviewRows};
+
+    let Some(review) = workspace.native_filename_review() else {
+        shell.update_filename_review(None);
+        return;
+    };
+    let rows = review.preview.map(|preview| {
+        let detail = preview.clone();
+        FilenameReviewRows {
+            identity: preview.identity(),
+            count: preview.row_count(),
+            path: Box::new(move |index, proposed| preview.path(index, proposed)),
+            detail: Box::new(move |index| detail.detail(index)),
+        }
+    });
+    shell.update_filename_review(Some(FilenameReviewForm {
+        conversion: review.conversion,
+        scopes: &review.scopes,
+        scope: review.scope,
+        encodings: &review.encodings,
+        encoding: review.encoding,
+        recovery: review.recovery,
+        can_recover: review.can_recover,
+        remember: review.remember,
+        can_remember: review.can_remember,
+        can_forget: review.can_forget,
+        applying: review.applying,
+        can_apply: review.can_apply,
+        summary: &review.summary,
+        rows,
+    }));
+}
+
+#[cfg(target_os = "macos")]
 fn settings_filename_option(workspace: &ArchiveWorkspace) -> (u64, usize, bool) {
     use arcforge_core::archive::FilenameEncoding;
     let (generation, choice) = workspace.settings_filename_fallback();
@@ -762,6 +887,7 @@ fn workspace_command(
     use arcforge_ui_egui::{HelpItem, WorkspaceCommand as Workspace};
     Some(match command {
         Native::ContextMenuChoice(_)
+        | Native::FilenameReview(_)
         | Native::SettingsCommandAvailability
         | Native::ResetWorkspaceSettings
         | Native::ConfirmedSettingsReset => return None,

@@ -37,6 +37,9 @@ pub mod typography;
 pub mod zenity;
 
 pub use arcforge_core::settings::{Appearance, FavoritePlace, PaneSizes, Settings, WindowSize};
+pub use filename_review::native::{
+    FilenameReviewAction, FilenameReviewPreview, FilenameReviewView,
+};
 pub use help::{Desktop, HelpItem, TrashFile};
 pub use open_with::{Application, Applications, Chooser};
 pub use preferences::settings_path;
@@ -372,6 +375,13 @@ enum PreviewDisplay {
     Hex,
 }
 
+pub struct NativeWorkspaceColors {
+    pub selected_background: egui::Color32,
+    pub selected_text: egui::Color32,
+    pub disclosure: egui::Color32,
+    pub separator: egui::Color32,
+}
+
 pub struct ArchiveWorkspace {
     initial_path: Option<PathBuf>,
     worker: Option<Worker>,
@@ -483,6 +493,9 @@ pub struct ArchiveWorkspace {
     write_limits_dialog: Option<preferences::WriteLimitsDialog>,
     reset_settings_dialog: Option<preferences::ResetSettingsDialog>,
     native_toolbar_attached: bool,
+    native_filename_review_attached: bool,
+    native_workspace_colors: Option<NativeWorkspaceColors>,
+    native_disclosure_icons: Option<[egui::TextureHandle; 2]>,
     /// Height, in egui points, obscured by AppKit's full-size titlebar and
     /// toolbar. Only their background continues through this region.
     native_titlebar_inset: f32,
@@ -676,6 +689,9 @@ impl ArchiveWorkspace {
             write_limits_dialog: None,
             reset_settings_dialog: None,
             native_toolbar_attached: false,
+            native_filename_review_attached: false,
+            native_workspace_colors: None,
+            native_disclosure_icons: None,
             native_titlebar_inset: 0.0,
             native_toolbar_width: 0.0,
             native_favorites_width: 0.0,
@@ -1160,6 +1176,29 @@ impl ArchiveWorkspace {
 
     /// Keep workspace content below AppKit's toolbar while allowing the
     /// source-list material to continue behind the native titlebar controls.
+    pub fn set_native_filename_review_attached(&mut self, attached: bool) {
+        self.native_filename_review_attached = attached;
+    }
+
+    pub fn set_native_workspace_colors(&mut self, colors: Option<NativeWorkspaceColors>) {
+        self.native_workspace_colors = colors;
+    }
+
+    pub fn set_native_disclosure_icons(
+        &mut self,
+        context: &egui::Context,
+        side: usize,
+        images: [Vec<u8>; 2],
+    ) {
+        self.native_disclosure_icons = Some(images.map(|image| {
+            context.load_texture(
+                "macOS disclosure symbol",
+                egui::ColorImage::from_rgba_premultiplied([side, side], &image),
+                egui::TextureOptions::LINEAR,
+            )
+        }));
+    }
+
     pub fn set_native_titlebar_inset(&mut self, inset: f32) {
         self.native_titlebar_inset = inset.max(0.0);
     }
@@ -1963,7 +2002,7 @@ impl ArchiveWorkspace {
             self.toolbar(ui, workspace_width, sidebar);
         }
         let inspector = side_pane::SidePane::Inspector
-            .fraction(ui, self.show_inspector && !self.filename_review.open);
+            .fraction(ui, self.show_inspector && !self.inline_filename_review());
         #[cfg(feature = "native-capture")]
         {
             self.capture_pane_fractions = Some([sidebar, inspector]);
@@ -1984,7 +2023,7 @@ impl ArchiveWorkspace {
                 after_favorites - archive,
             ];
         }
-        if self.filename_review.open {
+        if self.inline_filename_review() {
             self.show_filename_review(ui);
         } else {
             self.filename_banner(ui);
@@ -1996,6 +2035,10 @@ impl ArchiveWorkspace {
         self.extraction_window(ui.ctx());
         self.settings_window(ui.ctx());
         self.commands_window(ui.ctx());
+    }
+
+    fn inline_filename_review(&self) -> bool {
+        self.filename_review.open && !self.native_filename_review_attached
     }
 
     fn native_titlebar_background(&mut self, ui: &mut egui::Ui) {
@@ -2012,7 +2055,7 @@ impl ArchiveWorkspace {
                 .width(width, self.sidebar_width)
                 .min(width);
         let inspector_fraction = side_pane::SidePane::Inspector
-            .fraction(ui, self.show_inspector && !self.filename_review.open);
+            .fraction(ui, self.show_inspector && !self.inline_filename_review());
         let inspector = inspector_fraction
             * side_pane::SidePane::Inspector
                 .width(width, self.inspector_width)
@@ -2045,7 +2088,22 @@ impl ArchiveWorkspace {
             ),
         );
         if central.is_positive() {
-            ui.painter().rect_filled(central, 0, chrome_color(ui));
+            let background = if ui.visuals().dark_mode {
+                chrome_color(ui)
+            } else {
+                content_color(ui)
+            };
+            ui.painter().rect_filled(central, 0, background);
+            // The transparent AppKit titlebar suppresses its own separator.
+            // Draw the same semantic color inside the last backing pixel.
+            if let Some(colors) = &self.native_workspace_colors {
+                let height = side_pane::hairline_width(ui.ctx().pixels_per_point());
+                let edge = egui::Rect::from_min_max(
+                    egui::pos2(central.left(), central.bottom() - height),
+                    central.max,
+                );
+                ui.painter().rect_filled(edge, 0, colors.separator);
+            }
         }
         if sidebar > 0.0 {
             let source_list = egui::Rect::from_min_max(
@@ -4858,7 +4916,10 @@ impl ArchiveWorkspace {
                                                 egui::vec2(DISCLOSURE_WIDTH, DISCLOSURE_WIDTH),
                                             ),
                                             expanded,
-                                            color,
+                                            self.native_workspace_colors
+                                                .as_ref()
+                                                .map_or(color, |colors| colors.disclosure),
+                                            self.native_disclosure_icons.as_ref(),
                                         );
                                         if !prioritize_names {
                                             paint_file_type_icon(
@@ -4951,7 +5012,19 @@ impl ArchiveWorkspace {
                                     FavoritesRowKind::Notice => bounded_display(&row.label),
                                     _ => native_path::bounded_label(&row.label),
                                 };
-                                if prioritize_names {
+                                if cfg!(target_os = "macos") {
+                                    let inset = if prioritize_names {
+                                        0.0
+                                    } else {
+                                        CELL_HORIZONTAL_INSET
+                                    };
+                                    paint_sidebar_name(
+                                        ui,
+                                        text_rect.shrink2(egui::vec2(inset, 0.0)),
+                                        &label,
+                                        color,
+                                    );
+                                } else if prioritize_names {
                                     let mut job = egui::text::LayoutJob::simple_singleline(
                                         label.to_string(),
                                         typography::regular(METRICS.body),
@@ -5274,7 +5347,14 @@ impl ArchiveWorkspace {
                                     let label = mark.as_ref().map_or_else(|| name.clone(), |mark| format!("{name}, {}", mark.text));
                                     egui::WidgetInfo::selected(egui::Role::Row, ui.is_enabled(), selected, label)
                                 });
-                                let fill = if selected { selection_color() } else if index % 2 == 1 { stripe_color(ui) } else { content_color(ui) };
+                                let native_colors = self.native_workspace_colors.as_ref();
+                                let fill = if selected {
+                                    native_colors.map_or_else(selection_color, |colors| colors.selected_background)
+                                } else if index % 2 == 1 {
+                                    stripe_color(ui)
+                                } else {
+                                    content_color(ui)
+                                };
                                 ui.painter().rect_filled(rect, 0, fill);
                                 // The row a macOS context menu acts on without
                                 // selecting it, ringed as NSTableView rings its
@@ -5282,7 +5362,11 @@ impl ArchiveWorkspace {
                                 if self.menu_target() == Some(&key) {
                                     ui.painter().rect_stroke(rect.shrink(1.0), 4, egui::Stroke::new(2.0, selection_color()), egui::StrokeKind::Inside);
                                 }
-                                let color = if selected { egui::Color32::WHITE } else { ui.visuals().text_color() };
+                                let color = if selected {
+                                    native_colors.map_or(egui::Color32::WHITE, |colors| colors.selected_text)
+                                } else {
+                                    ui.visuals().text_color()
+                                };
                                 let indent = (row.depth.min(12) as f32) * METRICS.indent;
                                 let disclosure_rect = egui::Rect::from_center_size(
                                     egui::pos2(rect.left() + 4.0 + indent + DISCLOSURE_WIDTH / 2.0, rect.center().y),
@@ -5294,7 +5378,10 @@ impl ArchiveWorkspace {
                                 {
                                     let path = &document.folders[folder];
                                     let expanded = self.outline_all_open() || self.expanded_folders.contains(path);
-                                    paint_disclosure(ui.painter(), disclosure_rect, expanded, color);
+                                    let disclosure_color = if selected { color } else {
+                                        native_colors.map_or(color, |colors| colors.disclosure)
+                                    };
+                                    paint_disclosure(ui.painter(), disclosure_rect, expanded, disclosure_color, self.native_disclosure_icons.as_ref());
                                     let disclosure = ui.interact(disclosure_rect, ui.scope_id().with(("disclosure", folder)), egui::Sense::click());
                                     disclosure.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Button, ui.is_enabled(), if expanded { "Collapse folder" } else { "Expand folder" }));
                                     disclosure_clicked = disclosure.clicked() && !self.outline_all_open();
@@ -7511,8 +7598,18 @@ fn paint_disclosure(
     rect: egui::Rect,
     expanded: bool,
     color: egui::Color32,
+    icons: Option<&[egui::TextureHandle; 2]>,
 ) {
     let center = rect.center();
+    if let Some(icons) = icons {
+        painter.image(
+            icons[usize::from(expanded)].id(),
+            egui::Rect::from_center_size(center, egui::vec2(8.0, 8.0)),
+            egui::Rect::from_min_max(egui::Pos2::ZERO, egui::pos2(1.0, 1.0)),
+            color,
+        );
+        return;
+    }
     let points = if expanded {
         vec![
             center + egui::vec2(-3.5, -2.0),
@@ -7615,6 +7712,34 @@ fn paint_cell(
             typography::regular(METRICS.body),
             color,
         )
+}
+
+/// Fade the glyphs themselves so selection and the native material remain
+/// visible through the trailing edge.
+fn paint_sidebar_name(ui: &egui::Ui, rect: egui::Rect, name: &str, color: egui::Color32) {
+    let clip = rect.intersect(ui.clip_rect());
+    if !clip.is_positive() {
+        return;
+    }
+    let mut galley =
+        ui.painter()
+            .layout_no_wrap(name.to_owned(), typography::regular(METRICS.body), color);
+    let origin = rect.left_center() - egui::vec2(0.0, galley.size().y / 2.0);
+    let cutoff = clip.right() - origin.x;
+    if galley.mesh_bounds.right() > cutoff {
+        let fade_width = 12.0_f32.min(clip.width());
+        for row in &mut Arc::make_mut(&mut galley).rows {
+            let right = cutoff - row.pos.x;
+            let visuals = &mut Arc::make_mut(&mut row.row).visuals;
+            for vertex in &mut visuals.mesh.vertices[visuals.glyph_vertex_range.clone()] {
+                let opacity = ((right - vertex.pos.x) / fade_width).clamp(0.0, 1.0);
+                vertex.color = vertex.color.gamma_multiply(opacity);
+            }
+        }
+    }
+    ui.painter()
+        .with_clip_rect(clip)
+        .galley(origin, galley, color);
 }
 
 fn property(ui: &mut egui::Ui, name: &str, value: &str) {

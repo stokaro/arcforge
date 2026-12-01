@@ -55,6 +55,17 @@ fn accept_filename_review(workspace: &mut ArchiveWorkspace, context: &egui::Cont
 #[cfg(feature = "native-capture")]
 #[test]
 fn filename_capture_sequence_reaches_preview_cancel_reset_remember_and_keyboard_undo_redo() {
+    exercise_filename_capture_sequence(false);
+}
+
+#[cfg(all(feature = "native-capture", target_os = "macos"))]
+#[test]
+fn native_filename_capture_sequence_uses_worker_gates_and_preserves_input() {
+    exercise_filename_capture_sequence(true);
+}
+
+#[cfg(feature = "native-capture")]
+fn exercise_filename_capture_sequence(native_review: bool) {
     use super::native_capture::{FilenameInteraction, ReadyScene, Scene};
     use std::collections::VecDeque;
     let fixture = Fixture::new(b"unused.txt");
@@ -73,6 +84,7 @@ fn filename_capture_sequence_reaches_preview_cancel_reset_remember_and_keyboard_
     .unwrap();
     let context = egui::Context::default();
     let mut workspace = ArchiveWorkspace::default();
+    workspace.set_native_filename_review_attached(native_review);
     workspace.capture_filename_preferences(
         fixture
             .directory
@@ -112,12 +124,29 @@ fn filename_capture_sequence_reaches_preview_cancel_reset_remember_and_keyboard_
                 .unwrap_or_else(|error| panic!("{}: {error}", scene.name()));
             if let Some(ReadyScene::FilenameWorkflow(ready)) = ready {
                 assert!(!ready.paths.is_empty());
+                if native_review {
+                    let form = workspace.native_filename_review();
+                    assert_eq!(form.is_some(), ready.review_open);
+                    if let Some(form) = form {
+                        assert_eq!(form.can_apply, ready.can_apply);
+                        let preview = form.preview.expect("a ready sheet has a worker preview");
+                        assert_eq!(preview.row_count(), ready.proposed_paths.len());
+                        assert_eq!(
+                            preview.path(0, true).as_deref(),
+                            Some(ready.proposed_paths[0].2.as_str())
+                        );
+                    }
+                }
                 break;
             }
             if input.is_empty()
                 && let Some(action) = workspace.capture_filename_interaction(scene, &context)
             {
                 match action {
+                    #[cfg(target_os = "macos")]
+                    FilenameInteraction::Native(action) => {
+                        workspace.answer_native_filename_review(action, &context);
+                    }
                     FilenameInteraction::Click(position) => {
                         input.push_back(egui::Event::PointerMoved(position));
                         for pressed in [true, false] {
@@ -4350,12 +4379,19 @@ fn zoomed_favorites_fits_single_line_heading_and_names() {
     );
     let (heading, clip) = painted_text_rect(&output, "Files").expect("the Files heading");
     assert!(clip.contains_rect(heading));
-    for (name, should_elide) in [("Home", false), ("Documents and downloads", true)] {
+    for (name, overflows) in [("Home", false), ("Documents and downloads", true)] {
         let (rect, clip) = painted_text_rect(&output, name).expect("a visible Favorites name");
-        assert!(
-            clip.contains_rect(rect),
-            "{name} overflows the text lane: {rect:?}, {clip:?}"
-        );
+        let fades = cfg!(target_os = "macos") && overflows;
+        if fades {
+            assert!(clip.contains(rect.left_top()));
+            assert!(clip.contains(rect.left_bottom()));
+            assert!(rect.right() > clip.right());
+        } else {
+            assert!(
+                clip.contains_rect(rect),
+                "{name} overflows the text lane: {rect:?}, {clip:?}"
+            );
+        }
         let galley = output
             .shapes
             .iter()
@@ -4367,7 +4403,7 @@ fn zoomed_favorites_fits_single_line_heading_and_names() {
             })
             .expect("a Favorites text galley");
         assert_eq!(galley.rows.len(), 1);
-        assert_eq!(galley.elided, should_elide);
+        assert_eq!(galley.elided, overflows && !fades);
     }
     assert!(painted_text_rect(&output, "512").is_none());
 }
@@ -6089,4 +6125,53 @@ fn an_answer_before_the_first_poll_and_a_failed_dialog_both_arrive() {
         wait_for_answer(failed),
         NativeAlertAnswer::Unavailable(_)
     ));
+}
+
+#[test]
+fn files_sidebar_fades_only_overflowing_glyphs_in_place() {
+    fn draw(width: f32) -> egui::epaint::TextShape {
+        let context = egui::Context::default();
+        configure_style(&context);
+        let mut output = context.run_ui(egui::RawInput::default(), |ui| {
+            let (rect, _) = ui.allocate_exact_size(egui::vec2(width, 24.0), egui::Sense::hover());
+            paint_sidebar_name(
+                ui,
+                rect,
+                "A long synthetic filename.zip",
+                egui::Color32::WHITE,
+            );
+        });
+        output.textures_delta.clear();
+        output
+            .shapes
+            .into_iter()
+            .find_map(|clipped| match clipped.shape {
+                egui::Shape::Text(text) => Some(text),
+                _ => None,
+            })
+            .expect("the sidebar painted its filename")
+    }
+
+    let full = draw(240.0);
+    let narrow = draw(90.0);
+    let full_row = &full.galley.rows[0].visuals;
+    let narrow_row = &narrow.galley.rows[0].visuals;
+    let full_vertices = &full_row.mesh.vertices[full_row.glyph_vertex_range.clone()];
+    let narrow_vertices = &narrow_row.mesh.vertices[narrow_row.glyph_vertex_range.clone()];
+    assert_eq!(full.pos, narrow.pos);
+    assert_eq!(full_vertices.len(), narrow_vertices.len());
+    assert!(full_vertices.iter().all(|vertex| vertex.color.a() == 255));
+    assert!(
+        narrow_vertices
+            .iter()
+            .any(|vertex| (1..255).contains(&vertex.color.a()))
+    );
+    for (full, narrow) in full_vertices.iter().zip(narrow_vertices) {
+        assert_eq!(full.pos, narrow.pos);
+        if narrow.pos.x <= 78.0 {
+            assert_eq!(full.color, narrow.color);
+        } else if narrow.pos.x >= 90.0 {
+            assert_eq!(narrow.color.a(), 0);
+        }
+    }
 }

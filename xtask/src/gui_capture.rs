@@ -708,6 +708,52 @@ fn capture(
                         )?;
                     }
                 }
+                if cfg!(target_os = "macos")
+                    && matches!(
+                        *scene,
+                        "19-filename-group-preview"
+                            | "24-filename-conversion-preview"
+                            | "28-filename-collision"
+                    )
+                {
+                    let review = &observed["native_filename_review"];
+                    let sheet = review["window_id"]
+                        .as_u64()
+                        .and_then(|id| u32::try_from(id).ok())
+                        .filter(|id| *id != 0);
+                    let parent = review["parent_window_id"]
+                        .as_u64()
+                        .filter(|id| *id != 0 && Some(*id) != sheet.map(u64::from));
+                    if sheet.is_none()
+                        || parent.is_none()
+                        || parent != observed["native_window_id"].as_u64()
+                    {
+                        return Err(format!(
+                            "the {scene} AppKit sheet was not attached to its archive"
+                        )
+                        .into());
+                    }
+                    let mut capture = capture_mac_window(
+                        &mac_helper,
+                        directory,
+                        scene,
+                        child.0.id(),
+                        sheet,
+                        None,
+                    );
+                    if capture["status"] != "captured"
+                        || capture["capture_presentation"] != "sheet"
+                        || capture["window_id"].as_u64() != sheet.map(u64::from)
+                        || capture["process_id"].as_u64() != Some(u64::from(child.0.id()))
+                    {
+                        return Err(format!(
+                            "the actual {scene} AppKit sheet was not captured: {capture}"
+                        )
+                        .into());
+                    }
+                    capture["window_role"] = json!("filename-review");
+                    recorded["native_window"] = capture;
+                }
                 if expected_theme(scene) == "dark" {
                     recorded["client_mean_luma"] =
                         json!(dark_luma(&png, &format!("the {scene} client image"))?);
@@ -2922,7 +2968,10 @@ fn capture_mac_window(
                 | "46-test-damaged-alert"
                 | "07-save-panel"
                 | "14-listing-save-panel"
+                | "19-filename-group-preview"
+                | "24-filename-conversion-preview"
                 | "26-filename-conversion-save-panel"
+                | "28-filename-collision"
         ) {
             command.arg("--sheet");
         }

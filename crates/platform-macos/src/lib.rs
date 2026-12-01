@@ -12,7 +12,7 @@ mod macos;
 #[cfg(all(target_os = "macos", feature = "native-capture"))]
 pub use macos::PaneCaptureInput;
 #[cfg(target_os = "macos")]
-pub use macos::{NativeShell, file_type_icon, reduce_motion, review_inputs};
+pub use macos::{NativeShell, disclosure_icons, file_type_icon, reduce_motion, review_inputs};
 
 /// A native document sheet for reviewing archive changes.
 #[cfg(target_os = "macos")]
@@ -111,6 +111,53 @@ pub fn reveal(path: &std::path::Path) -> Result<(), String> {
 }
 
 /// Intent from an actual AppKit menu, toolbar control, or search field.
+/// Colors in sRGB, resolved against the owning AppKit window's appearance.
+pub struct WorkspaceColors {
+    pub selected_background: [u8; 4],
+    pub selected_text: [u8; 4],
+    pub disclosure: [u8; 4],
+    pub separator: [u8; 4],
+}
+
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub enum FilenameReviewAction {
+    Scope(usize),
+    Encoding(usize),
+    Recovery(bool),
+    Remember(bool),
+    Reset,
+    Forget,
+    Apply,
+    Cancel,
+}
+
+pub type ReviewPath = dyn Fn(usize, bool) -> Option<String>;
+pub type ReviewDetail = dyn Fn(usize) -> Option<String>;
+
+pub struct FilenameReviewRows {
+    pub identity: usize,
+    pub count: usize,
+    pub path: Box<ReviewPath>,
+    pub detail: Box<ReviewDetail>,
+}
+
+pub struct FilenameReviewForm<'a> {
+    pub conversion: bool,
+    pub scopes: &'a [String],
+    pub scope: usize,
+    pub encodings: &'a [String],
+    pub encoding: usize,
+    pub recovery: bool,
+    pub can_recover: bool,
+    pub remember: bool,
+    pub can_remember: bool,
+    pub can_forget: bool,
+    pub applying: bool,
+    pub can_apply: bool,
+    pub summary: &'a str,
+    pub rows: Option<FilenameReviewRows>,
+}
+
 #[derive(Clone, Debug, Eq, PartialEq)]
 pub enum Command {
     PortableCleanup,
@@ -146,6 +193,7 @@ pub enum Command {
     /// Open the current archive from disk again.
     ReopenArchive,
     FilenameEncoding,
+    FilenameReview(FilenameReviewAction),
     ConvertFilenamesToUtf8,
     ExportArchiveCsv,
     ExportViewCsv,
