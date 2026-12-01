@@ -72,6 +72,7 @@ const SCENES: &[(&str, Option<&str>)] = &[
     ("45-open-failure-alert", None),
     ("46-test-damaged-alert", None),
     ("47-before-add", None),
+    ("64-write-limits", None),
     ("48-add-review", None),
     ("49-add-cancelled", None),
     ("50-save-review", None),
@@ -102,6 +103,7 @@ pub(super) fn alert_scene(scene: &str) -> bool {
             | "42-dark-discard-prompt"
             | "45-open-failure-alert"
             | "46-test-damaged-alert"
+            | "64-write-limits"
             | "48-add-review"
             | "50-save-review"
             | "53-add-picked-review"
@@ -2080,6 +2082,9 @@ pub(super) fn validate_alert_state(value: &Value, scene: &str) -> Result<()> {
     if scene == "50-save-review" {
         return validate_save_review(value, false);
     }
+    if scene == "64-write-limits" {
+        return validate_write_limits_state(value);
+    }
     if scene.contains("-new-archive-") {
         return validate_new_archive_state(value, scene);
     }
@@ -2089,6 +2094,26 @@ pub(super) fn validate_alert_state(value: &Value, scene: &str) -> Result<()> {
     validate_staged_changes_state(value)?;
     if value["discard_prompt"] != true {
         return Err("the dark alert capture has no pending unsaved-changes alert".into());
+    }
+    Ok(())
+}
+
+fn validate_write_limits_state(value: &Value) -> Result<()> {
+    let alert = &value["zip_write_limits"];
+    if value["archive_open"] != true
+        || alert["question"] != "ZIP Write Limits"
+        || !alert["detail"].as_str().is_some_and(|detail| {
+            detail.contains(
+                "Active · Standard · 1 GiB per entry, 4 GiB total, 8 GiB read, 5 minutes, up to 100000 entries.",
+            )
+                && detail.contains(
+                    "Large Archives · 16 GiB per entry, 64 GiB total, 160 GiB read, 30 minutes, up to 100000 entries.",
+                )
+                && detail.contains("Applies to New Archive, Add and Replace, and Save.")
+        })
+        || alert["actions"] != json!(["Use Large Archives"])
+    {
+        return Err("ZIP Write Limits did not present the expected native profile review".into());
     }
     Ok(())
 }
@@ -2234,7 +2259,9 @@ fn validate_add_state(value: &Value, scene: &str) -> Result<()> {
         if review["question"] != "Add and Replace"
             || review["actions"] != json!(["Stage Changes"])
             || !review["detail"].as_str().is_some_and(|detail| {
-                detail.contains("Archive root") && detail.contains("1 added, 0 replaced")
+                detail.contains("Archive root")
+                    && detail.contains("1 added, 0 replaced")
+                    && detail.contains("ZIP write limits · Standard · 1 GiB per entry")
             })
             || !agenda_review_has_metadata(review, "Add · Agenda.txt")
         {
@@ -2820,8 +2847,10 @@ fn capture_mac_window(
         // Sheets are smaller than an ordinary window and attach to it.
         if let Some(sheet) = sheet_in_region {
             command.arg("--with-sheet").arg(sheet.to_string());
-        } else if matches!(scene, "48-add-review" | "50-save-review")
-            || (scene.contains("-new-archive-") && alert_scene(scene))
+        } else if matches!(
+            scene,
+            "48-add-review" | "50-save-review" | "64-write-limits"
+        ) || (scene.contains("-new-archive-") && alert_scene(scene))
         {
             command.arg("--sheet-region");
         } else if matches!(
@@ -3174,6 +3203,25 @@ mod tests {
     }
 
     #[test]
+    fn write_limits_capture_requires_both_profiles_and_the_native_action() {
+        let mut scene = json!({
+            "archive_open": true,
+            "zip_write_limits": {
+                "question": "ZIP Write Limits",
+                "detail": "Active · Standard · 1 GiB per entry, 4 GiB total, 8 GiB read, 5 minutes, up to 100000 entries.\n\nLarge Archives · 16 GiB per entry, 64 GiB total, 160 GiB read, 30 minutes, up to 100000 entries.\n\nApplies to New Archive, Add and Replace, and Save.",
+                "details": null,
+                "actions": ["Use Large Archives"],
+            },
+        });
+        assert!(validate_write_limits_state(&scene).is_ok());
+        scene["zip_write_limits"]["actions"] = json!(["Continue"]);
+        assert!(validate_write_limits_state(&scene).is_err());
+        scene["zip_write_limits"]["actions"] = json!(["Use Large Archives"]);
+        scene["zip_write_limits"]["detail"] = json!("Active · Standard");
+        assert!(validate_write_limits_state(&scene).is_err());
+    }
+
+    #[test]
     fn new_archive_error_needs_the_occupied_name_and_the_original_staged_path() {
         let error = "destination already exists: /capture/Occupied.zip";
         let mut scene = json!({
@@ -3215,12 +3263,19 @@ mod tests {
 
         outline["add_review"] = json!({
             "question": "Add and Replace",
-            "detail": "Archive folder · Archive root\n1 added, 0 replaced",
+            "detail": "Archive folder · Archive root\n1 added, 0 replaced\nZIP write limits · Standard · 1 GiB per entry",
             "details": format!("Add · Agenda.txt · 1970-01-01 00:16:40 UTC only · {AGENDA_SOURCE_LABEL} · ZIP mode {AGENDA_ZIP_MODE:04o}"),
             "actions": ["Stage Changes"],
         });
         assert!(validate_add_state(&outline, "48-add-review").is_ok());
         assert!(validate_add_state(&outline, "49-add-cancelled").is_err());
+
+        outline["add_review"]["detail"] =
+            json!("Archive folder · Archive root\n1 added, 0 replaced");
+        assert!(validate_add_state(&outline, "48-add-review").is_err());
+        outline["add_review"]["detail"] = json!(
+            "Archive folder · Archive root\n1 added, 0 replaced\nZIP write limits · Standard · 1 GiB per entry"
+        );
 
         let reviewed = outline["add_review"]["details"].clone();
         outline["add_review"]["details"] = json!(format!(

@@ -28,8 +28,10 @@ and Rust 1.100.1. They cover headless ZIP creation and editing for [#93](https:/
 
 The workspace gate also passed cooperative cancellation before publication and
 a concurrent source change before commit. Those tests use small fixtures.
-The evidence covers CLI archive operations. Desktop write profiles are
-tracked in [#243](https://github.com/stokaro/arcforge/issues/243).
+The evidence covers CLI archive operations. The desktop carries an explicit
+Standard or Large Archives profile through input planning, review and writing.
+The native capture suite records the system ZIP Write Limits dialog on macOS,
+Windows and Linux. [#243](https://github.com/stokaro/arcforge/issues/243)
 
 ## Packaged conformance
 

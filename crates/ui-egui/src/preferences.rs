@@ -227,6 +227,12 @@ pub(super) fn write_limit_error(error: &ArchiveError) -> String {
 }
 
 impl ArchiveWorkspace {
+    #[cfg(feature = "native-capture")]
+    pub(super) fn capture_write_limits_alert(&self) -> Option<NativeAlert> {
+        self.write_limits_dialog.as_ref()?.alert.as_ref()?;
+        Some(write_limits_alert(self.zip_write_profile, self.appearance).0)
+    }
+
     pub(super) fn set_zip_write_profile(
         &mut self,
         profile: ZipWriteProfile,

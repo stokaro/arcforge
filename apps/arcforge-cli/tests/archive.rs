@@ -1648,7 +1648,7 @@ fn ordinary_rename_and_copy_can_preview_the_selected_publication_without_writes(
 fn ordinary_rewrites_plan_the_existing_destination_without_writing_either_file() {
     let fixture = Fixture::new();
     let source = fixture.path();
-    let original = empty_entries_zip(&["old.txt"]);
+    let original = empty_entries_zip(&["old.txt", "dest/"]);
     fs::write(&source, &original).unwrap();
     let target = fixture.0.join("target.zip");
     let previous = b"previous destination";
@@ -1667,11 +1667,12 @@ fn ordinary_rewrites_plan_the_existing_destination_without_writing_either_file()
         "--json",
     ];
     for (command, operands) in [
-        ("delete", ["--entry", "0"]),
-        ("new-folder", ["--name", "fresh"]),
-        ("comment", ["--text", "new archive comment"]),
+        ("delete", &["--entry", "0"][..]),
+        ("move", &["--entry", "0", "--to", "dest"][..]),
+        ("new-folder", &["--name", "fresh"][..]),
+        ("comment", &["--text", "new archive comment"][..]),
     ] {
-        let args = [common.as_slice(), &operands].concat();
+        let args = [common.as_slice(), operands].concat();
         let preview = success(cli(command, &source, &args));
         assert_eq!(preview["kind"], "rewrite_metadata_preview", "{command}");
         assert_eq!(preview["data"]["publication"], "replace_existing");
