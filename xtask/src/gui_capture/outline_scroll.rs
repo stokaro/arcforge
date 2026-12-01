@@ -30,7 +30,7 @@ pub(super) fn capture(
             "status": "blocked",
             "reason": "the desktop observer did not confirm Quartz event posting",
         });
-        return Ok(());
+        return Err("the requested outline test needs Quartz event posting".into());
     }
 
     let directory = directory.join("outline-scroll");
@@ -124,7 +124,7 @@ pub(super) fn capture(
             if post["status"] == "blocked" {
                 report["status"] = json!("blocked");
                 report["blocked_at"] = json!({"frame": frame, "phase": phase, "result": post});
-                return Ok(());
+                return Err(format!("Quartz event posting was blocked at frame {frame}").into());
             }
             if post["status"] != "posted" {
                 return Err(format!("Quartz could not post frame {frame}: {post}").into());
@@ -178,7 +178,9 @@ pub(super) fn capture(
         Ok(())
     })();
     if let Err(error) = &outcome {
-        report["status"] = json!("failed");
+        if report["status"] != "blocked" {
+            report["status"] = json!("failed");
+        }
         report["reason"] = json!(error.to_string());
     }
     evidence["outline_scroll"] = report;
@@ -212,6 +214,9 @@ fn verify_frame(
     limit: f64,
     prior: f64,
 ) -> Result<f64> {
+    if observed["presented"] != true {
+        return Err("the outline frame lacks a presentation receipt".into());
+    }
     let event = &observed["event"];
     let source = if phase.starts_with("momentum") {
         "Momentum"
@@ -228,9 +233,9 @@ fn verify_frame(
     if event["source"] != source
         || event["phase"] != event_phase
         || event["unit"] != "Point"
-        || !event["delta_y"]
-            .as_f64()
-            .is_some_and(|actual| (actual - f64::from(delta)).abs() <= TOLERANCE)
+        || !event["delta_y"].as_f64().is_some_and(|actual| {
+            actual * f64::from(delta) > 0.0 && (actual - f64::from(delta)).abs() <= TOLERANCE
+        })
     {
         return Err(
             format!("Quartz {phase} {delta} did not reach the outline intact: {event}").into(),
@@ -279,6 +284,7 @@ mod tests {
     #[test]
     fn rejects_a_transient_overshoot_that_lands_back_on_the_edge() {
         let report = json!({
+            "presented": true,
             "event": {"source": "Momentum", "phase": "Move", "unit": "Point", "delta_y": -250},
             "offsets_and_limits": [[400, 400], [405, 400], [400, 400], [400, 400]],
         });
@@ -298,6 +304,7 @@ mod tests {
     #[test]
     fn reversal_must_move_in_the_first_updated_frame() {
         let mut report = json!({
+            "presented": true,
             "event": {"source": "Trackpad", "phase": "Move", "unit": "Point", "delta_y": 70},
             "offsets_and_limits": [[400, 400], [400, 400], [330, 400], [330, 400]],
         });
@@ -324,5 +331,22 @@ mod tests {
             )
             .is_ok()
         );
+    }
+
+    #[test]
+    fn a_zero_tick_or_missing_presentation_cannot_verify_a_gesture_end() {
+        let mut report = json!({
+            "presented": true,
+            "event": {"source": "Trackpad", "phase": "End", "unit": "Point", "delta_y": 0},
+            "offsets_and_limits": [[0, 400], [0, 400], [0, 400], [0, 400]],
+        });
+        let verify = |report: &serde_json::Value| {
+            verify_frame(report, "touch-ended", 1, Position::Top, 400., 0.)
+        };
+        assert!(verify(&report).is_err());
+        report["event"]["delta_y"] = json!(1);
+        assert!(verify(&report).is_ok());
+        report["presented"] = json!(false);
+        assert!(verify(&report).is_err());
     }
 }

@@ -147,7 +147,12 @@ mod windows_alerts {
 /// Other platforms retain the portable toolbar and their real OS decorations.
 #[derive(Default)]
 pub(crate) struct NativeShell {
-    #[cfg(any(target_os = "macos", windows))]
+    #[cfg(any(
+        target_os = "macos",
+        windows,
+        target_os = "linux",
+        target_os = "freebsd"
+    ))]
     reduce_motion: bool,
     #[cfg(target_os = "macos")]
     attempted: bool,
@@ -175,7 +180,9 @@ pub(crate) struct NativeShell {
     #[cfg(any(target_os = "linux", target_os = "freebsd"))]
     color_scheme: std::sync::Arc<std::sync::atomic::AtomicU8>,
     #[cfg(any(target_os = "linux", target_os = "freebsd"))]
-    watching_color_scheme: bool,
+    desktop_reduce_motion: std::sync::Arc<std::sync::atomic::AtomicBool>,
+    #[cfg(any(target_os = "linux", target_os = "freebsd"))]
+    watching_appearance: bool,
 }
 
 /// Builds the dismiss check for one menu.
@@ -323,24 +330,43 @@ impl NativeShell {
             }
         }
         #[cfg(any(target_os = "linux", target_os = "freebsd"))]
-        if !self.watching_color_scheme {
-            self.watching_color_scheme = true;
-            let scheme = self.color_scheme.clone();
-            let repaint = context.clone();
-            let started = arcforge_platform_linux::watch_color_scheme(move |color_scheme| {
-                let value = if color_scheme.is_dark() { 2 } else { 1 };
-                scheme.store(value, std::sync::atomic::Ordering::Relaxed);
-                repaint.request_repaint();
-            });
-            if let Err(error) = started {
-                eprintln!("arcforge: cannot follow the desktop color scheme: {error}");
+        {
+            use arcforge_platform_linux::AppearanceChange;
+            use std::sync::atomic::Ordering::Relaxed;
+
+            self.apply_motion_preference(context, self.desktop_reduce_motion.load(Relaxed));
+            if !self.watching_appearance {
+                self.watching_appearance = true;
+                let scheme = self.color_scheme.clone();
+                let reduce_motion = self.desktop_reduce_motion.clone();
+                let repaint = context.clone();
+                let started = arcforge_platform_linux::watch_appearance(move |change| {
+                    match change {
+                        AppearanceChange::ColorScheme(color_scheme) => {
+                            let value = if color_scheme.is_dark() { 2 } else { 1 };
+                            scheme.store(value, Relaxed);
+                        }
+                        AppearanceChange::ReduceMotion(reduce) => {
+                            reduce_motion.store(reduce, Relaxed);
+                        }
+                    }
+                    repaint.request_repaint();
+                });
+                if let Err(error) = started {
+                    eprintln!("arcforge: cannot follow desktop appearance settings: {error}");
+                }
             }
         }
         #[cfg(not(target_os = "macos"))]
         let _ = (workspace, context, frame);
     }
 
-    #[cfg(any(target_os = "macos", windows))]
+    #[cfg(any(
+        target_os = "macos",
+        windows,
+        target_os = "linux",
+        target_os = "freebsd"
+    ))]
     fn apply_motion_preference(&mut self, context: &eframe::egui::Context, reduce_motion: bool) {
         if self.reduce_motion != reduce_motion {
             self.reduce_motion = reduce_motion;

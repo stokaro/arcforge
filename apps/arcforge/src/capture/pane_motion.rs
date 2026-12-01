@@ -1,4 +1,6 @@
 use arcforge_platform_macos::PaneCaptureInput;
+use arcforge_ui_egui::ArchiveWorkspace;
+use eframe::egui;
 use serde_json::{Value, json};
 
 #[derive(Clone, Copy, Default, PartialEq, Eq)]
@@ -29,6 +31,7 @@ impl Stage {
 pub(super) struct Probe {
     stage: Stage,
     initial_widths: [f32; 3],
+    initial_selection: Option<(String, u64)>,
     reverse_from: f32,
     saw_intermediate: bool,
     reduced_motion: bool,
@@ -41,6 +44,7 @@ pub(super) struct Probe {
 impl Probe {
     pub(super) fn observe(
         &mut self,
+        workspace: &ArchiveWorkspace,
         fractions: [f32; 2],
         widths: [f32; 3],
         context: &eframe::egui::Context,
@@ -53,6 +57,10 @@ impl Probe {
                 return Err("pane motion requires two open side panes".into());
             }
             self.initial_widths = widths;
+            let (snapshot, entry) = workspace
+                .capture_verified_text_selection()
+                .ok_or("pane motion requires the original verified text selection")?;
+            self.initial_selection = Some((snapshot.to_owned(), entry));
             self.reduced_motion = arcforge_platform_macos::reduce_motion();
             let animation_disabled = context.global_style().animation_time == 0.0;
             if animation_disabled != self.reduced_motion {
@@ -109,6 +117,7 @@ impl Probe {
                     return Err("Favorites moved farther closed after the keyboard reversal".into());
                 }
                 self.saw_intermediate |= favorites > self.reverse_from && intermediate(favorites);
+                self.reverse_from = favorites;
                 if favorites == 1.0 {
                     self.require_intermediate("Favorites reversal")?;
                     self.go_to(Stage::InspectorClosing, PaneCaptureInput::InspectorToolbar);
@@ -139,6 +148,24 @@ impl Probe {
         }
         context.request_repaint();
         Ok(false)
+    }
+
+    pub(super) fn verify_state(
+        &self,
+        workspace: &ArchiveWorkspace,
+        context: &egui::Context,
+    ) -> Result<(), String> {
+        if let Some((snapshot, entry)) = &self.initial_selection {
+            if !context.input(|input| input.viewport().focused == Some(true)) {
+                return Err("a pane action took focus from the archive window".into());
+            }
+            if workspace.capture_verified_text_selection() != Some((snapshot.as_str(), *entry)) {
+                return Err(
+                    "a pane action changed the selected entry or its verified preview".into(),
+                );
+            }
+        }
+        Ok(())
     }
 
     fn record(&mut self, fractions: [f32; 2], widths: [f32; 3], context: &eframe::egui::Context) {
@@ -182,6 +209,7 @@ impl Probe {
     pub(super) fn report(&self) -> Value {
         json!({
             "reduce_motion": self.reduced_motion,
+            "initial_selection": self.initial_selection,
             "inputs": self.actions,
             "frames": self.frames,
         })

@@ -169,10 +169,8 @@ pub(crate) struct Session {
     filename_selection_sent: bool,
     pending_input: VecDeque<egui::Event>,
     native_history_shortcut: Option<bool>,
-    #[cfg(target_os = "macos")]
-    wide_toolbar_size: Option<egui::Vec2>,
-    #[cfg(target_os = "macos")]
-    restore_wide_toolbar: bool,
+    wide_workspace_size: Option<egui::Vec2>,
+    restore_wide_workspace: bool,
     #[cfg(target_os = "macos")]
     pane_motion: pane_motion::Probe,
     #[cfg(target_os = "macos")]
@@ -239,10 +237,8 @@ impl Session {
             filename_selection_sent: false,
             pending_input: VecDeque::new(),
             native_history_shortcut: None,
-            #[cfg(target_os = "macos")]
-            wide_toolbar_size: None,
-            #[cfg(target_os = "macos")]
-            restore_wide_toolbar: false,
+            wide_workspace_size: None,
+            restore_wide_workspace: false,
             #[cfg(target_os = "macos")]
             pane_motion: pane_motion::Probe::default(),
             #[cfg(target_os = "macos")]
@@ -269,8 +265,7 @@ impl Session {
         workspace.capture_creation_destination(scene, preparing, &self.saved_copy, context)
     }
 
-    #[cfg(target_os = "macos")]
-    fn resize_for_toolbar_capture(
+    fn resize_for_workspace_capture(
         &mut self,
         finished: Scene,
         context: &egui::Context,
@@ -279,8 +274,8 @@ impl Session {
             Scene::Text => {
                 let wide = context
                     .input(|input| input.viewport().inner_rect.map(|rect| rect.size()))
-                    .ok_or("the wide toolbar capture has no window size")?;
-                self.wide_toolbar_size = Some(wide);
+                    .ok_or("the wide workspace capture has no window size")?;
+                self.wide_workspace_size = Some(wide);
                 egui::vec2(crate::window_size::MIN_INNER_SIZE[0], wide.y)
             }
             Scene::CompactToolbar => {
@@ -289,7 +284,7 @@ impl Session {
             }
             Scene::ZoomedWorkspace => {
                 context.set_zoom_factor(1.0);
-                self.restore_wide_toolbar = true;
+                self.restore_wide_workspace = true;
                 return Ok(());
             }
             _ => return Ok(()),
@@ -298,12 +293,16 @@ impl Session {
         Ok(())
     }
 
-    #[cfg(target_os = "macos")]
-    fn toolbar_capture_width_is_ready(&mut self, scene: Scene, context: &egui::Context) -> bool {
-        if matches!(
-            scene,
-            Scene::Text | Scene::CompactToolbar | Scene::ZoomedWorkspace | Scene::PaneMotion
-        ) && !context.input(|input| input.viewport().focused == Some(true))
+    fn workspace_capture_size_is_ready(&mut self, scene: Scene, context: &egui::Context) -> bool {
+        if cfg!(target_os = "macos")
+            && matches!(
+                scene,
+                Scene::Text
+                    | Scene::CompactToolbar
+                    | Scene::ZoomedWorkspace
+                    | Scene::RestoredWorkspace
+            )
+            && !context.input(|input| input.viewport().focused == Some(true))
         {
             return false;
         }
@@ -315,32 +314,39 @@ impl Session {
         };
         if matches!(
             scene,
-            Scene::CompactToolbar | Scene::ZoomedWorkspace | Scene::PaneMotion | Scene::EntryMenu
+            Scene::CompactToolbar
+                | Scene::ZoomedWorkspace
+                | Scene::RestoredWorkspace
+                | Scene::EntryMenu
         ) && zoom != expected_zoom
         {
             return false;
         }
-        if scene == Scene::PaneMotion && self.restore_wide_toolbar {
+        if scene == Scene::RestoredWorkspace && self.restore_wide_workspace {
             // The resize command uses egui's current zoom. Restore 1x before
             // sending the original logical width back to the windowing layer.
-            if let Some(size) = self.wide_toolbar_size {
+            if let Some(size) = self.wide_workspace_size {
                 context.send_viewport_cmd(egui::ViewportCommand::InnerSize(size));
             }
-            self.restore_wide_toolbar = false;
+            self.restore_wide_workspace = false;
         }
         let expected = match scene {
             Scene::CompactToolbar | Scene::ZoomedWorkspace => {
                 Some(crate::window_size::MIN_INNER_SIZE[0])
             }
-            Scene::PaneMotion | Scene::EntryMenu => self.wide_toolbar_size.map(|size| size.x),
+            Scene::RestoredWorkspace | Scene::EntryMenu => {
+                self.wide_workspace_size.map(|size| size.x)
+            }
             _ => None,
         };
         expected.is_none_or(|width| {
             context.input(|input| {
-                input
-                    .viewport()
-                    .inner_rect
-                    .is_some_and(|rect| (rect.width() * zoom - width).abs() < 1.0)
+                input.viewport().inner_rect.is_some_and(|rect| {
+                    (rect.width() * zoom - width).abs() < 1.0
+                        && self
+                            .wide_workspace_size
+                            .is_none_or(|size| (rect.height() * zoom - size.y).abs() < 1.0)
+                })
             })
         })
     }
@@ -427,8 +433,7 @@ impl Session {
                             .push_back(egui::Event::PointerMoved(egui::pos2(2.0, 2.0)));
                     }
                     let current = Scene::ALL[self.scene_index];
-                    #[cfg(target_os = "macos")]
-                    if let Err(error) = self.resize_for_toolbar_capture(current, context) {
+                    if let Err(error) = self.resize_for_workspace_capture(current, context) {
                         self.finish(Err(error), context);
                         return;
                     }
@@ -474,26 +479,34 @@ impl Session {
                 }
             }
         }
+        let scene = Scene::ALL[self.scene_index];
+        #[cfg(target_os = "macos")]
+        if scene == Scene::RestoredWorkspace
+            && let Err(error) = self.pane_motion.verify_state(workspace, context)
+        {
+            self.finish(Err(error), context);
+            return;
+        }
         if matches!(self.phase, Phase::AwaitingPaint(_) | Phase::Saving) {
             context.request_repaint_after(Duration::from_millis(50));
             return;
         }
-        let scene = Scene::ALL[self.scene_index];
-        #[cfg(target_os = "macos")]
-        if !self.toolbar_capture_width_is_ready(scene, context) {
+        if !self.workspace_capture_size_is_ready(scene, context) {
             context.request_repaint_after(Duration::from_millis(25));
             return;
         }
         #[cfg(target_os = "macos")]
-        if scene == Scene::PaneMotion {
+        if scene == Scene::RestoredWorkspace {
             let Some(fractions) = workspace.capture_pane_fractions() else {
                 context.request_repaint();
                 return;
             };
-            match self
-                .pane_motion
-                .observe(fractions, workspace.capture_pane_widths(), context)
-            {
+            match self.pane_motion.observe(
+                workspace,
+                fractions,
+                workspace.capture_pane_widths(),
+                context,
+            ) {
                 Ok(true) => {}
                 Ok(false) => return,
                 Err(error) => {
@@ -845,7 +858,7 @@ impl Session {
                 let mut metadata = scene_metadata(scene, &ready, context, native_window_id);
                 metadata["pane_widths_points"] = json!(workspace.capture_pane_widths());
                 #[cfg(target_os = "macos")]
-                if scene == Scene::PaneMotion {
+                if scene == Scene::RestoredWorkspace {
                     metadata["pane_motion"] = self.pane_motion.report();
                 }
                 // Client captures exclude the title bar; record the title it shows.

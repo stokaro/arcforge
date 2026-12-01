@@ -1,5 +1,7 @@
 use std::fs;
 use std::path::PathBuf;
+use std::sync::Arc;
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::time::Duration;
 
 use arcforge_ui_egui::ArchiveWorkspace;
@@ -12,6 +14,7 @@ pub(super) struct Probe {
     directory: PathBuf,
     index: usize,
     pending: Option<(Value, Vec<[f32; 2]>)>,
+    awaiting_paint: Option<(Value, Arc<AtomicBool>)>,
 }
 
 impl Probe {
@@ -20,6 +23,7 @@ impl Probe {
             directory,
             index: 0,
             pending: None,
+            awaiting_paint: None,
         })
     }
 
@@ -82,7 +86,19 @@ impl Probe {
                     })
                     .collect::<Vec<_>>()
             });
-            if let [event] = events.as_slice()
+            if let Some((_, painted)) = &self.awaiting_paint {
+                if !events.is_empty() {
+                    return Err(
+                        "a wheel event arrived before the previous frame was presented".into(),
+                    );
+                }
+                if painted.load(Ordering::Acquire) {
+                    // This UI pass follows the paint callback and buffer swap.
+                    let (mut report, _) = self.awaiting_paint.take().expect("awaiting paint");
+                    report["presented"] = json!(true);
+                    self.publish(report)?;
+                }
+            } else if let [event] = events.as_slice()
                 && self.pending.is_none()
             {
                 let pointer = context.input(|input| input.pointer.latest_pos());
@@ -101,8 +117,14 @@ impl Probe {
                 frames.push(offsets);
                 if frames.len() == FRAMES_PER_EVENT {
                     let report = json!({"event": event, "offsets_and_limits": frames});
-                    self.publish(report)?;
                     self.pending = None;
+                    let painted = Arc::new(AtomicBool::new(false));
+                    self.awaiting_paint = Some((report, painted.clone()));
+                    let repaint = context.clone();
+                    context.request_screenshot(move |_| {
+                        painted.store(true, Ordering::Release);
+                        repaint.request_repaint();
+                    });
                 }
             }
         }
