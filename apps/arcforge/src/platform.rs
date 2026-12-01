@@ -303,7 +303,6 @@ impl NativeShell {
                         }
                     }
                 }
-                shell.update(&native_state(workspace.toolbar_state(), zoom));
             }
         }
         #[cfg(windows)]
@@ -370,7 +369,9 @@ impl NativeShell {
         target_os = "freebsd"
     ))]
     fn apply_motion_preference(&mut self, context: &eframe::egui::Context, reduce_motion: bool) {
-        if self.reduce_motion != reduce_motion {
+        if self.reduce_motion != reduce_motion
+            || (reduce_motion && context.global_style().animation_time != 0.0)
+        {
             self.reduce_motion = reduce_motion;
             let duration = if reduce_motion {
                 0.0
@@ -888,6 +889,18 @@ fn the_workspace_can_continue_sidebar_material_behind_the_native_toolbar() {
     let viewport = native_options(None).viewport;
     assert_eq!(viewport.fullsize_content_view, Some(true));
     assert_eq!(viewport.titlebar_shown, Some(true));
+}
+
+#[cfg(all(test, target_os = "macos"))]
+#[test]
+fn reduce_motion_is_restored_if_style_initialization_resets_it() {
+    let context = eframe::egui::Context::default();
+    let mut shell = NativeShell::default();
+    shell.apply_motion_preference(&context, true);
+    assert_eq!(context.global_style().animation_time, 0.0);
+    context.all_styles_mut(|style| style.animation_time = arcforge_ui_egui::pane_animation_time());
+    shell.apply_motion_preference(&context, true);
+    assert_eq!(context.global_style().animation_time, 0.0);
 }
 
 #[cfg(all(test, target_os = "macos"))]

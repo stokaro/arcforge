@@ -22,6 +22,47 @@ pub(super) enum SidePane {
     Inspector,
 }
 
+#[cfg(target_os = "macos")]
+#[derive(Clone, Copy)]
+struct PaneMotion {
+    expanded: bool,
+    progress: f32,
+    last_frame: f64,
+}
+
+#[cfg(target_os = "macos")]
+fn macos_progress(ui: &Ui, id: egui::Id, expanded: bool, duration: f32) -> f32 {
+    let target = f32::from(expanded);
+    let now = ui.input(|input| input.time);
+    let progress = ui.data_mut(|data| {
+        let mut motion = data.get_temp::<PaneMotion>(id).unwrap_or(PaneMotion {
+            expanded,
+            progress: target,
+            last_frame: now,
+        });
+        if duration == 0.0 {
+            motion.progress = target;
+        } else if motion.expanded == expanded {
+            let step = ((now - motion.last_frame).max(0.0) / f64::from(duration)) as f32;
+            motion.progress = if expanded {
+                (motion.progress + step).min(target)
+            } else {
+                (motion.progress - step).max(target)
+            };
+        }
+        // A toggle starts from the last displayed position at this frame's
+        // timestamp. Time spent idle belongs to the preceding position.
+        motion.expanded = expanded;
+        motion.last_frame = now;
+        data.insert_temp(id, motion);
+        motion.progress
+    });
+    if progress != target {
+        ui.ctx().request_repaint();
+    }
+    progress
+}
+
 impl SidePane {
     fn name(self) -> &'static str {
         match self {
@@ -39,11 +80,12 @@ impl SidePane {
 
     pub(super) fn fraction(self, ui: &Ui, expanded: bool) -> f32 {
         let context = ui.ctx();
-        let progress = context.animate_bool_with_time(
-            ui.scope_id().with((self.name(), "slide")),
-            expanded,
-            context.global_style().animation_time,
-        );
+        let id = ui.scope_id().with((self.name(), "slide"));
+        let duration = context.global_style().animation_time;
+        #[cfg(target_os = "macos")]
+        let progress = macos_progress(ui, id, expanded, duration);
+        #[cfg(not(target_os = "macos"))]
+        let progress = context.animate_bool_with_time(id, expanded, duration);
         // Ease the position in both directions. Using the same curve when
         // reversing keeps the visible fraction continuous.
         progress * progress * (3.0 - 2.0 * progress)
@@ -170,6 +212,32 @@ impl SidePane {
 #[cfg(test)]
 mod tests {
     use super::hairline_width;
+
+    #[cfg(target_os = "macos")]
+    #[test]
+    fn sidebar_motion_starts_at_the_click_after_an_idle_frame() {
+        let context = egui::Context::default();
+        context.all_styles_mut(|style| style.animation_time = 0.25);
+        let tick = |time, expanded| {
+            let mut fraction = 0.0;
+            let mut output = context.run_ui(
+                egui::RawInput {
+                    time: Some(time),
+                    ..Default::default()
+                },
+                |ui| {
+                    fraction = super::SidePane::Favorites.fraction(ui, expanded);
+                    ui.ctx().request_repaint();
+                },
+            );
+            output.textures_delta.clear();
+            fraction
+        };
+        assert_eq!(tick(1.0, true), 1.0);
+        assert_eq!(tick(10.0, false), 1.0);
+        assert!((0.0..1.0).contains(&tick(10.125, false)));
+        assert_eq!(tick(10.26, false), 0.0);
+    }
 
     #[test]
     fn a_separator_is_one_display_pixel_at_every_scale() {

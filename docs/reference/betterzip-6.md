@@ -136,16 +136,11 @@ ArcForge's pane widths: Files and the inspector retain ArcForge's
 archive-oriented proportions and user-resizable limits.
 
 The [default macOS toolbar](https://github.com/stokaro/arcforge/issues/275)
-uses an AppKit sidebar tracking separator. The sidebar toggle is a custom
-`NSToolbarItem` with the standard `sidebar.left` symbol, but no menu chevron:
-ArcForge has no sidebar menu to expose. While Files is open, the item belongs
-to the tracked sidebar section and sits against its divider, as in Preview.
-When Files is closed, AppKit retains a 138-point leading titlebar section so
-the same item remains visible and clickable beside the traffic lights. A high
-visibility priority keeps the item in that compact section; it is deliberately
-not marked as a navigational item, which would move it out of the sidebar.
-The saved toolbar identifier is versioned so older customized ordering cannot
-override this default grouping.
+uses AppKit's standard Sidebar item and a tracking separator. While Files is
+open, the button sits against the tracked sidebar divider. When the section
+gets too narrow, AppKit places the button beside the traffic lights so it
+remains available to reopen Files. The split controller routes the standard
+button action through the same command as the View menu and Command-B.
 
 Search uses a compact standalone width derived from the window and capped at
 240 points. In the integrated-inspector variant it follows the inspector's
@@ -155,17 +150,16 @@ their glass backgrounds do not merge into one control.
 
 [Files and the inspector](https://github.com/stokaro/arcforge/issues/273)
 slide at their full wrapping width. The outline follows the visible pane
-width, and reversing direction keeps the current position. The macOS
-transition lasts 0.25 seconds, matching AppKit's standard contextual animation;
-Reduce Motion still switches immediately. A semantic `NSSplitView` is a sibling
+width, and reversing direction keeps the current position. A full macOS
+transition takes 0.25 seconds from the first frame that sees the action.
+Reduce Motion switches immediately. A semantic `NSSplitView` is a sibling
 of Winit's render view: it gives AppKit the real tracked divider and
-`NSVisualEffectMaterialSidebar`, while egui remains the sole owner of the pane
-transition and archive interaction. The sidebar material continues through the
+`NSVisualEffectMaterialSidebar`, while egui drives the rendered pane widths
+and archive interaction. The sidebar material continues through the
 full-size titlebar, follows active/inactive window state, and uses AppKit's
 behind-window blending instead of a fixed translucent color. The central
-workspace begins below `contentLayoutRect`; its opaque chrome covers the compact
-semantic sidebar remainder when Files is closed. This avoids both the black
-seam below the toolbar and a second AppKit animation competing with egui.
+workspace begins below `contentLayoutRect` and fills the space released by the
+sidebar when Files closes.
 
 The idle macOS status strip is omitted. Errors, source conflicts, staged edits,
 blocking work, and extraction results still expose their actionable status. A

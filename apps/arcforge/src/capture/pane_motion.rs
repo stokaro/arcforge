@@ -11,6 +11,8 @@ enum Stage {
     FavoritesOpening,
     FavoritesClosingAgain,
     FavoritesOpeningAgain,
+    FavoritesReversingClose,
+    FavoritesReversingOpen,
     InspectorClosing,
     InspectorOpening,
     Restored,
@@ -24,6 +26,8 @@ impl Stage {
             Self::FavoritesOpening => "favorites-opening",
             Self::FavoritesClosingAgain => "favorites-closing-again",
             Self::FavoritesOpeningAgain => "favorites-opening-again",
+            Self::FavoritesReversingClose => "favorites-reversing-close",
+            Self::FavoritesReversingOpen => "favorites-reversing-open",
             Self::InspectorClosing => "inspector-closing",
             Self::InspectorOpening => "inspector-opening",
             Self::Restored => "restored",
@@ -36,6 +40,7 @@ pub(super) struct Probe {
     stage: Stage,
     initial_widths: [f32; 3],
     initial_selection: Option<(String, u64)>,
+    reverse_from: f32,
     saw_intermediate: bool,
     reduced_motion: bool,
     input: Option<PaneCaptureInput>,
@@ -77,7 +82,9 @@ impl Probe {
             Stage::FavoritesClosing
             | Stage::FavoritesOpening
             | Stage::FavoritesClosingAgain
-            | Stage::FavoritesOpeningAgain => Some(("Inspector", inspector)),
+            | Stage::FavoritesOpeningAgain
+            | Stage::FavoritesReversingClose
+            | Stage::FavoritesReversingOpen => Some(("Inspector", inspector)),
             Stage::InspectorClosing | Stage::InspectorOpening => Some(("Files", favorites)),
             Stage::Open | Stage::Restored => None,
         };
@@ -140,6 +147,30 @@ impl Probe {
                 self.saw_intermediate |= intermediate(favorites);
                 if favorites == 1.0 {
                     self.require_intermediate("Sidebar opening again")?;
+                    self.go_to(
+                        Stage::FavoritesReversingClose,
+                        PaneCaptureInput::FavoritesMenu,
+                    );
+                }
+            }
+            Stage::FavoritesReversingClose if favorites <= 0.65 => {
+                if favorites == 0.0 && !self.reduced_motion {
+                    return Err("Sidebar closed before Command-B could reverse its motion".into());
+                }
+                self.reverse_from = favorites;
+                self.go_to(
+                    Stage::FavoritesReversingOpen,
+                    PaneCaptureInput::FavoritesShortcut,
+                );
+            }
+            Stage::FavoritesReversingOpen => {
+                if favorites < self.reverse_from {
+                    return Err("Sidebar moved farther closed after Command-B".into());
+                }
+                self.saw_intermediate |= favorites > self.reverse_from && intermediate(favorites);
+                self.reverse_from = favorites;
+                if favorites == 1.0 {
+                    self.require_intermediate("Sidebar reversal")?;
                     self.go_to(Stage::InspectorClosing, PaneCaptureInput::InspectorToolbar);
                 }
             }
@@ -164,7 +195,7 @@ impl Probe {
                     return Ok(true);
                 }
             }
-            Stage::Restored => {}
+            Stage::FavoritesReversingClose | Stage::Restored => {}
         }
         context.request_repaint();
         Ok(false)

@@ -1345,6 +1345,17 @@ fn validate_workspace_transition(scene: &str, observed: &Value, wide: &Value) ->
     Ok(())
 }
 
+const PANE_MOTION_INPUTS: [&str; 8] = [
+    "appkit-toolbar-sidebar",
+    "appkit-toolbar-sidebar",
+    "appkit-toolbar-sidebar",
+    "appkit-toolbar-sidebar",
+    "appkit-view-menu-favorites",
+    "appkit-command-b",
+    "appkit-toolbar-inspector",
+    "appkit-toolbar-inspector",
+];
+
 fn validate_pane_motion(report: &Value, baseline: &Value) -> Result<()> {
     let frames = report["frames"]
         .as_array()
@@ -1363,31 +1374,27 @@ fn validate_pane_motion(report: &Value, baseline: &Value) -> Result<()> {
                 && first["fractions"] == json!([1.0, 1.0])
                 && last["fractions"] == json!([1.0, 1.0])
         });
-    if report["inputs"]
-        != json!([
-            "appkit-view-menu-favorites",
-            "appkit-command-b",
-            "appkit-toolbar-inspector",
-            "appkit-toolbar-inspector"
-        ])
-        || !endpoints
-    {
+    if report["inputs"] != json!(PANE_MOTION_INPUTS) || !endpoints {
         return Err(
             "the capture did not exercise the attached pane controls and restore both widths"
                 .into(),
         );
     }
-    for (stage, pane) in [
-        ("favorites-closing", 0),
-        ("favorites-opening", 0),
-        ("inspector-closing", 1),
-        ("inspector-opening", 1),
+    for (stage, pane, end) in [
+        ("favorites-closing", 0, Some(0.0)),
+        ("favorites-opening", 0, Some(1.0)),
+        ("favorites-closing-again", 0, Some(0.0)),
+        ("favorites-opening-again", 0, Some(1.0)),
+        ("favorites-reversing-close", 0, None),
+        ("favorites-reversing-open", 0, Some(1.0)),
+        ("inspector-closing", 1, Some(0.0)),
+        ("inspector-opening", 1, Some(1.0)),
     ] {
-        let moving = frames.iter().any(|frame| {
-            frame["stage"] == stage
-                && frame["fractions"][pane]
-                    .as_f64()
-                    .is_some_and(|value| value > 0.0 && value < 1.0)
+        let samples = || frames.iter().filter(|frame| frame["stage"] == stage);
+        let moving = samples().any(|frame| {
+            frame["fractions"][pane]
+                .as_f64()
+                .is_some_and(|value| value > 0.0 && value < 1.0)
         });
         if moving == reduced {
             return Err(format!(
@@ -1395,23 +1402,23 @@ fn validate_pane_motion(report: &Value, baseline: &Value) -> Result<()> {
             )
             .into());
         }
-    }
-    if !reduced {
-        for stage in ["inspector-closing", "inspector-opening"] {
-            let samples: Vec<_> = frames
-                .iter()
-                .filter(|frame| frame["stage"] == stage)
-                .collect();
-            let intermediate = samples
-                .iter()
+        let actual_end = samples()
+            .next_back()
+            .and_then(|frame| frame["fractions"][pane].as_f64());
+        if actual_end.is_none() || end.is_some_and(|end| actual_end != Some(end)) {
+            return Err(
+                format!("the {stage} transition did not reach its expected endpoint").into(),
+            );
+        }
+        if !reduced && !stage.starts_with("favorites-reversing") {
+            let intermediate = samples()
                 .filter(|frame| {
-                    frame["fractions"][1]
+                    frame["fractions"][pane]
                         .as_f64()
                         .is_some_and(|value| value > 0.0 && value < 1.0)
                 })
                 .count();
-            let times: Option<Vec<_>> = samples
-                .iter()
+            let times: Option<Vec<_>> = samples()
                 .map(|frame| frame["time_seconds"].as_f64())
                 .collect();
             let Some(times) = times else {
@@ -3170,17 +3177,10 @@ mod tests {
         let baseline = json!([230.0, 628.0, 422.0]);
         let report = json!({
             "reduce_motion": false,
-            "inputs": [
-                "appkit-view-menu-favorites",
-                "appkit-command-b",
-                "appkit-toolbar-inspector",
-                "appkit-toolbar-inspector"
-            ],
+            "inputs": PANE_MOTION_INPUTS,
             "frames": [
                 {"stage": "open", "time_seconds": 1.00, "fractions": [1.0, 1.0], "widths_points": baseline},
-                {"stage": "favorites-closing", "time_seconds": 1.01, "fractions": [0.8, 1.0]},
-                {"stage": "favorites-opening", "time_seconds": 1.02, "fractions": [0.9, 1.0]},
-                {"stage": "favorites-opening", "time_seconds": 1.03, "fractions": [1.0, 1.0]},
+                {"stage": "favorites-closing", "time_seconds": 1.01, "fractions": [0.0, 1.0]},
                 {"stage": "inspector-closing", "time_seconds": 1.04, "fractions": [1.0, 0.5]},
                 {"stage": "inspector-closing", "time_seconds": 1.05, "fractions": [1.0, 0.0]},
                 {"stage": "inspector-opening", "time_seconds": 1.06, "fractions": [1.0, 0.5]},
@@ -3195,42 +3195,52 @@ mod tests {
     fn pane_motion_accepts_full_appkit_length_transitions() {
         let baseline = json!([230.0, 628.0, 422.0]);
         let mut frames = vec![
-            json!({"stage": "open", "time_seconds": 1.0, "fractions": [1.0, 1.0], "widths_points": baseline}),
-            json!({"stage": "favorites-closing", "time_seconds": 1.05, "fractions": [0.8, 1.0]}),
-            json!({"stage": "favorites-opening", "time_seconds": 1.10, "fractions": [0.9, 1.0]}),
-            json!({"stage": "favorites-opening", "time_seconds": 1.15, "fractions": [1.0, 1.0]}),
+            json!({"stage": "open", "time_seconds": 0.0, "fractions": [1.0, 1.0], "widths_points": baseline}),
         ];
-        for index in 0..=10 {
-            let progress = f64::from(index) / 10.0;
-            frames.push(json!({
-                "stage": "inspector-closing",
-                "time_seconds": 1.20 + progress * 0.25,
-                "fractions": [1.0, 1.0 - progress]
-            }));
+        for (index, (stage, pane, closing)) in [
+            ("favorites-closing", 0, true),
+            ("favorites-opening", 0, false),
+            ("favorites-closing-again", 0, true),
+            ("favorites-opening-again", 0, false),
+            ("inspector-closing", 1, true),
+            ("inspector-opening", 1, false),
+        ]
+        .into_iter()
+        .enumerate()
+        {
+            let start = index as f64 * 0.30;
+            for step in 0..=10 {
+                let progress = f64::from(step) / 10.0;
+                let mut fractions = [1.0, 1.0];
+                fractions[pane] = if closing { 1.0 - progress } else { progress };
+                frames.push(json!({
+                    "stage": stage,
+                    "time_seconds": start + progress * 0.25,
+                    "fractions": fractions,
+                }));
+            }
         }
-        for index in 0..=10 {
-            let progress = f64::from(index) / 10.0;
-            frames.push(json!({
-                "stage": "inspector-opening",
-                "time_seconds": 1.46 + progress * 0.25,
-                "fractions": [1.0, progress]
-            }));
-        }
+        frames.extend([
+            json!({"stage": "favorites-reversing-close", "time_seconds": 1.20, "fractions": [0.6, 1.0]}),
+            json!({"stage": "favorites-reversing-open", "time_seconds": 1.22, "fractions": [0.8, 1.0]}),
+            json!({"stage": "favorites-reversing-open", "time_seconds": 1.24, "fractions": [1.0, 1.0]}),
+        ]);
         frames.push(json!({
-            "stage": "restored", "time_seconds": 1.71,
+            "stage": "restored", "time_seconds": 1.76,
             "fractions": [1.0, 1.0], "widths_points": baseline
         }));
         let report = json!({
             "reduce_motion": false,
-            "inputs": [
-                "appkit-view-menu-favorites",
-                "appkit-command-b",
-                "appkit-toolbar-inspector",
-                "appkit-toolbar-inspector"
-            ],
+            "inputs": PANE_MOTION_INPUTS,
             "frames": frames
         });
         assert!(validate_pane_motion(&report, &baseline).is_ok());
+        let mut missing_second_reopen = report;
+        missing_second_reopen["frames"]
+            .as_array_mut()
+            .unwrap()
+            .retain(|frame| frame["stage"] != "favorites-opening-again");
+        assert!(validate_pane_motion(&missing_second_reopen, &baseline).is_err());
     }
 
     #[test]

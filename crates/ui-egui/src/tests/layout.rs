@@ -131,7 +131,13 @@ fn toggling_side_panes_animates_the_archive_viewport() {
     #[cfg(feature = "native-capture")]
     assert!(!workspace.capture_panes_settled());
     toggle(&mut workspace);
-    let reversing = bounds(&mut workspace, 0.12);
+    let turn = bounds(&mut workspace, 0.12);
+    let reversing = if cfg!(target_os = "macos") {
+        assert_eq!(closing.x_range(), turn.x_range());
+        bounds(&mut workspace, 0.14)
+    } else {
+        turn
+    };
     assert!(closing.left() < reversing.left() && reversing.left() < open.left());
     assert!(open.right() < reversing.right() && reversing.right() < closing.right());
     assert!((reversing.left() - closing.left()) < open.left() / 4.0);
@@ -144,7 +150,12 @@ fn toggling_side_panes_animates_the_archive_viewport() {
     assert!(open.right() < closing.right() && closing.right() < closed.right());
 
     toggle(&mut workspace);
-    let opening = bounds(&mut workspace, 0.45);
+    let first_opening = bounds(&mut workspace, 0.45);
+    let opening = if cfg!(target_os = "macos") {
+        bounds(&mut workspace, 0.48)
+    } else {
+        first_opening
+    };
     bounds(&mut workspace, 0.55);
     let reopened = bounds(&mut workspace, 0.7);
     #[cfg(feature = "native-capture")]
@@ -168,7 +179,12 @@ fn side_pane_contents_stay_attached_to_their_window_edges_during_motion() {
     let open = native_workspace_frame(&context, &mut workspace, size, 0, vec![]);
     let open_favorites = painted_text_rect(&open, "Files").expect("Files heading").0;
     workspace.dispatch_command(WorkspaceCommand::ToggleFavorites, &context);
-    let closing = native_workspace_frame(&context, &mut workspace, size, 1, vec![]);
+    let first_closing = native_workspace_frame(&context, &mut workspace, size, 1, vec![]);
+    let closing = if cfg!(target_os = "macos") {
+        native_workspace_frame(&context, &mut workspace, size, 2, vec![])
+    } else {
+        first_closing
+    };
     let closing_favorites = painted_text_rect(&closing, "Files")
         .expect("Files remains visible during the first half of close")
         .0;
