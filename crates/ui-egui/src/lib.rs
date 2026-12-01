@@ -4536,6 +4536,7 @@ impl ArchiveWorkspace {
         !cfg!(target_os = "macos")
             || self.error.is_some()
             || self.source_changed
+            || self.testing.running.is_some()
             // A preview request is deliberately non-blocking and must not
             // make the client area jump when the first click starts it. Show
             // transient progress only for work that actually blocks the

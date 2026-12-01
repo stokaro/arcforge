@@ -87,7 +87,7 @@ Show in Finder is **Open file location** on Windows and **Show in Folder** on Li
 
 **Test Archive** (the toolbar's Test button and File > Test Archive on macOS, the Archive menu on Windows and Linux) reads every entry of the file on disk to its end and checks its size and CRC32, without writing anything. It runs in the background like an extraction: the status bar counts the entries, and Cancel Operation (Command-period or Escape) stops it. Staged edits are not part of the file yet, so the test covers the archive as saved.
 
-A test that finds nothing wrong says so in the status bar, for example “Tested “report.zip”: all 12 entries are intact.” Damaged entries, entries that could not be checked, or a test that stopped at a limit are reported in the platform's alert:
+A test that finds nothing wrong uses a native completion report on macOS, where the idle workspace has no persistent status strip. Windows and Linux say so in the status bar, for example “Tested “report.zip”: all 12 entries are intact.” Damaged entries, entries that could not be checked, or a test that stopped at a limit are reported in the platform's alert:
 
 | Case | Alert | Icon on Windows | Action |
 | --- | --- | --- | --- |

@@ -40,7 +40,7 @@ fn recorded_alerts(
 }
 
 #[test]
-fn an_intact_archive_says_so_in_the_status_bar_without_an_alert() {
+fn an_intact_archive_uses_the_platform_completion_report() {
     let fixture = Fixture::new(b"entry.txt");
     let context = egui::Context::default();
     let mut workspace = opened_workspace(&fixture, &context);
@@ -59,7 +59,17 @@ fn an_intact_archive_says_so_in_the_status_bar_without_an_alert() {
         "Tested “fixture.zip”: the entry is intact."
     );
     assert!(workspace.error.is_none());
-    assert!(asked.lock().unwrap().is_empty());
+    if cfg!(target_os = "macos") {
+        let alerts = asked.lock().unwrap();
+        assert_eq!(alerts.len(), 1);
+        assert_eq!(alerts[0].question, "The entry in “fixture.zip” is intact.");
+        assert_eq!(alerts[0].kind, AlertKind::Question);
+        assert_eq!(alerts[0].dismiss, Dismiss::Ok);
+        assert!(alerts[0].actions.is_empty());
+        assert!(alerts[0].details.is_none());
+    } else {
+        assert!(asked.lock().unwrap().is_empty());
+    }
     assert_eq!(
         workspace.test_verdict(0),
         Some(&arcforge_core::archive::EntryVerdict::Verified { bytes: 16 })
