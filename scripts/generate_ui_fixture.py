@@ -108,6 +108,7 @@ def main() -> None:
         ])
     if args.file_types:
         contents.extend([
+            ("Empty/", b""),
             ("Image.png", color_study_png()),
             ("Unknown.arcforge-unknown-type-test", b"Archive icon test fixture\n"),
         ])

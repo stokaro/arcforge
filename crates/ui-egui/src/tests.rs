@@ -3234,6 +3234,7 @@ fn folder_totals_include_each_nested_payload_once_for_explicit_and_implicit_fold
             (b"Root/Sub/item.txt", b"four"),
             (b"Root/Sub/Deeper/item.bin", b"xy"),
             (b"Empty/", b""),
+            (b"Empty children/Empty/", b""),
             (b"outside.txt", b"outside"),
         ]),
     )
@@ -3243,17 +3244,19 @@ fn folder_totals_include_each_nested_payload_once_for_explicit_and_implicit_fold
         document.snapshot.entries[0].size, 0,
         "directory payload is not its contents size"
     );
-    for (path, size, entries) in [
-        ("Root/", 21, 5),
-        ("Root/Nested/", 10, 2),
-        ("Root/Sub/", 6, 2),
-        ("Root/Sub/Deeper/", 2, 1),
-        ("Empty/", 0, 0),
+    for (path, size, entries, subfolders) in [
+        ("Root/", 21, 5, true),
+        ("Root/Nested/", 10, 2, false),
+        ("Root/Sub/", 6, 2, true),
+        ("Root/Sub/Deeper/", 2, 1, false),
+        ("Empty/", 0, 0, false),
+        ("Empty children/", 0, 0, true),
     ] {
         let folder = document
             .folders
             .binary_search(&path.to_owned())
             .expect("prepared folder");
+        assert_eq!(document.folder_has_subfolders(folder), subfolders, "{path}");
         assert_eq!(
             document.folder_totals[folder],
             FolderTotals {

@@ -1,16 +1,26 @@
+use std::fs;
 use std::path::Path;
+use std::sync::atomic::{AtomicU64, Ordering};
+use std::sync::mpsc;
+use std::time::Duration;
 
+use block2::RcBlock;
 use objc2::AnyThread;
-use objc2::rc::autoreleasepool;
+use objc2::msg_send;
+use objc2::rc::{Allocated, Retained, autoreleasepool};
+use objc2::runtime::{AnyClass, AnyObject};
 use objc2_app_kit::{
     NSBitmapFormat, NSBitmapImageRep, NSColorSpace, NSDeviceRGBColorSpace, NSGraphicsContext,
     NSImage, NSWorkspace,
 };
-use objc2_foundation::{NSPoint, NSRect, NSSize, NSString};
+use objc2_foundation::{NSError, NSPoint, NSRect, NSSize, NSString, NSURL};
 use objc2_uniform_type_identifiers::UTType;
 
 const DATA_TYPE: &str = "public.data";
 const FOLDER_TYPE: &str = "public.folder";
+
+#[link(name = "QuickLookThumbnailing", kind = "framework")]
+unsafe extern "C" {}
 
 /// The system icon for a virtual entry’s type. No file is opened.
 pub fn file_type_icon(extension: Option<&str>, pixels: u16) -> Option<Vec<u8>> {
@@ -51,6 +61,68 @@ pub fn generic_file_icon(pixels: u16) -> Option<Vec<u8>> {
         let image = NSWorkspace::sharedWorkspace().iconForContentType(&content_type);
         render_icon(&image, pixels)
     })
+}
+
+/// Ask Quick Look for the system icon of a folder with a child folder. Only a
+/// synthetic directory is used: archive filenames and data never leave the app.
+pub fn folder_with_subfolders_icon(pixels: u16) -> Option<Vec<u8>> {
+    if !(8..=64).contains(&pixels) || !objc2::available!(macos = 26.0) {
+        return None;
+    }
+    static NEXT_FIXTURE: AtomicU64 = AtomicU64::new(0);
+    let parent = std::env::temp_dir();
+    let folder = (0..8).find_map(|_| {
+        let sequence = NEXT_FIXTURE.fetch_add(1, Ordering::Relaxed);
+        let path = parent.join(format!("ArcForge-Icon-{}-{sequence}", std::process::id()));
+        fs::create_dir(&path).ok().map(|()| path)
+    })?;
+    let child = folder.join("Folder");
+    let icon = fs::create_dir(&child)
+        .ok()
+        .and_then(|()| autoreleasepool(|_| folder_thumbnail(&folder, pixels)));
+    let _ = fs::remove_dir(child);
+    let _ = fs::remove_dir(folder);
+    icon
+}
+
+fn folder_thumbnail(folder: &Path, pixels: u16) -> Option<Vec<u8>> {
+    let url = NSURL::fileURLWithPath_isDirectory(&NSString::from_str(folder.to_str()?), true);
+    let generator = AnyClass::get(c"QLThumbnailGenerator")?;
+    let request = AnyClass::get(c"QLThumbnailGenerationRequest")?;
+    let (send, receive) = mpsc::sync_channel(1);
+    let completion = RcBlock::new(
+        move |representation: *mut AnyObject, _error: *mut NSError| {
+            let icon = if representation.is_null() {
+                None
+            } else {
+                // Quick Look keeps the representation alive during its callback.
+                let image: Retained<NSImage> = unsafe { msg_send![representation, NSImage] };
+                render_icon(&image, pixels)
+            };
+            let _ = send.try_send(icon);
+        },
+    );
+    let points = f64::from(pixels) / 2.0;
+    // These are the public QuickLookThumbnailing selectors and argument types.
+    // 1 is QLThumbnailGenerationRequestRepresentationTypeIcon.
+    unsafe {
+        let generator: Retained<AnyObject> = msg_send![generator, sharedGenerator];
+        let request: Allocated<AnyObject> = msg_send![request, alloc];
+        let request: Retained<AnyObject> = msg_send![
+            request, initWithFileAtURL: &*url,
+            size: NSSize::new(points, points), scale: 2.0_f64, representationTypes: 1_usize
+        ];
+        let _: () = msg_send![&*generator, generateBestRepresentationForRequest: &*request, completionHandler: &*completion];
+        // The resolver already runs on the icon worker. Bound the wait and
+        // cancel the request on timeout before cleaning up the test directory.
+        match receive.recv_timeout(Duration::from_secs(2)) {
+            Ok(icon) => icon,
+            Err(_) => {
+                let _: () = msg_send![&*generator, cancelRequest: &*request];
+                None
+            }
+        }
+    }
 }
 
 /// System disclosure symbols as tintable premultiplied white masks.
@@ -117,6 +189,17 @@ mod tests {
     use objc2::rc::autoreleasepool;
     use objc2_app_kit::{NSImage, NSWorkspace, NSWorkspaceIconCreationOptions};
     use objc2_foundation::NSString;
+
+    #[test]
+    fn quick_look_renders_a_system_icon_for_a_folder_with_a_child() {
+        if !objc2::available!(macos = 26.0) {
+            return;
+        }
+        let icon = super::folder_with_subfolders_icon(32).expect("Quick Look folder icon");
+        assert_eq!(icon.len(), 32 * 32 * 4);
+        assert!(icon.as_chunks::<4>().0.iter().any(|pixel| pixel[3] != 0));
+        assert_ne!(Some(icon), super::file_type_icon(None, 32));
+    }
 
     #[test]
     fn disk_icon_preserves_a_folders_custom_finder_icon() {

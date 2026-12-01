@@ -42,7 +42,10 @@ mod file_icons;
 mod filename_review;
 mod settings;
 mod sidebar_surface;
-pub use file_icons::{disclosure_icons, file_path_icon, file_type_icon, generic_file_icon};
+pub use file_icons::{
+    disclosure_icons, file_path_icon, file_type_icon, folder_with_subfolders_icon,
+    generic_file_icon,
+};
 
 #[cfg(feature = "native-capture")]
 #[derive(Clone, Copy, Debug)]

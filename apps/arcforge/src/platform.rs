@@ -8,11 +8,14 @@ pub(crate) fn install_file_icons(
 ) {
     #[cfg(target_os = "macos")]
     workspace.set_native_file_icon_resolver(context, |source, pixels| {
-        use arcforge_platform_macos::{file_path_icon, file_type_icon, generic_file_icon};
+        use arcforge_platform_macos::{
+            file_path_icon, file_type_icon, folder_with_subfolders_icon, generic_file_icon,
+        };
         use arcforge_ui_egui::FileIconSource;
 
         match source {
             FileIconSource::Folder => file_type_icon(None, pixels),
+            FileIconSource::FolderWithSubfolders => folder_with_subfolders_icon(pixels),
             FileIconSource::GenericFile => generic_file_icon(pixels),
             FileIconSource::Extension(extension) => file_type_icon(Some(extension), pixels),
             FileIconSource::DiskPath(path) => file_path_icon(path, pixels),

@@ -144,6 +144,14 @@ fn staged_disk_row(path: &str, size: u64) -> ArchiveEntry {
 }
 
 impl PreparedDocument {
+    pub fn folder_has_subfolders(&self, index: usize) -> bool {
+        // Full folder paths are sorted and end in a slash, so descendants
+        // immediately follow their parent.
+        self.folders
+            .get(index + 1)
+            .is_some_and(|next| next.starts_with(&self.folders[index]))
+    }
+
     pub fn new(
         snapshot: ArchiveSnapshot,
         cancel: &CancellationToken,

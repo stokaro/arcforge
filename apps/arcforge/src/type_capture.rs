@@ -151,6 +151,8 @@ impl Session {
                     ("text", "README.txt"),
                     ("image", "Image.png"),
                     ("folder", LABEL_ROW),
+                    ("empty_folder", "Empty/"),
+                    ("files_only_folder", "Data/"),
                     ("unknown", "Unknown.arcforge-unknown-type-test"),
                 ]
                 .map(|(kind, name)| (kind, workspace.capture_file_type_icon(name)));

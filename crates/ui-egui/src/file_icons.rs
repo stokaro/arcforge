@@ -11,6 +11,7 @@ const MAX_PENDING: usize = 16;
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub enum FileIconSource<'a> {
     Folder,
+    FolderWithSubfolders,
     GenericFile,
     Extension(&'a str),
     DiskPath(&'a Path),
@@ -19,6 +20,7 @@ pub enum FileIconSource<'a> {
 #[derive(Clone, Debug, Eq, Hash, PartialEq)]
 enum Source {
     Folder,
+    FolderWithSubfolders,
     GenericFile,
     Extension(String),
     DiskPath { path: PathBuf, generation: u64 },
@@ -28,6 +30,7 @@ impl Source {
     fn borrowed(&self) -> FileIconSource<'_> {
         match self {
             Self::Folder => FileIconSource::Folder,
+            Self::FolderWithSubfolders => FileIconSource::FolderWithSubfolders,
             Self::GenericFile => FileIconSource::GenericFile,
             Self::Extension(extension) => FileIconSource::Extension(extension),
             Self::DiskPath { path, .. } => FileIconSource::DiskPath(path),
@@ -35,7 +38,10 @@ impl Source {
     }
 
     fn generic(&self) -> bool {
-        matches!(self, Self::Folder | Self::GenericFile)
+        matches!(
+            self,
+            Self::Folder | Self::FolderWithSubfolders | Self::GenericFile
+        )
     }
 }
 
@@ -129,18 +135,20 @@ impl FileIcons {
         rect: egui::Rect,
         name: Option<&str>,
         path: Option<&Path>,
+        has_subfolders: bool,
     ) -> bool {
         let pixels = backing_size(rect.width(), ui.ctx().pixels_per_point());
         let key = path
             .filter(|path| self.native_fallbacks && path.is_absolute())
             .map(|path| self.disk_key(path, pixels))
-            .or_else(|| Key::for_row(name, pixels, self.native_fallbacks));
+            .or_else(|| self.archive_key(name, pixels, has_subfolders));
         let Some(key) = key else {
             return false;
         };
-        let fallback = (self.native_fallbacks && !key.source.generic())
-            .then(|| self.request_texture(Self::fallback(name, pixels)))
-            .flatten();
+        let fallback = (self.native_fallbacks
+            && !matches!(key.source, Source::Folder | Source::GenericFile))
+        .then(|| self.request_texture(Self::fallback(name, pixels)))
+        .flatten();
         let texture = self.request_texture(key).or(fallback);
         let Some(texture) = texture else {
             return false;
@@ -152,6 +160,17 @@ impl FileIcons {
             egui::Color32::WHITE,
         );
         true
+    }
+
+    fn archive_key(&self, name: Option<&str>, pixels: u16, has_subfolders: bool) -> Option<Key> {
+        if self.native_fallbacks && has_subfolders && name.is_none() {
+            Some(Key {
+                source: Source::FolderWithSubfolders,
+                pixels,
+            })
+        } else {
+            Key::for_row(name, pixels, self.native_fallbacks)
+        }
     }
 
     fn fallback(name: Option<&str>, pixels: u16) -> Key {
@@ -186,8 +205,14 @@ impl FileIcons {
     }
 
     #[cfg(feature = "native-capture")]
-    pub(super) fn completed(&self, width: f32, scale: f32, name: Option<&str>) -> Option<bool> {
-        let key = Key::for_row(name, backing_size(width, scale), self.native_fallbacks)?;
+    pub(super) fn completed(
+        &self,
+        width: f32,
+        scale: f32,
+        name: Option<&str>,
+        has_subfolders: bool,
+    ) -> Option<bool> {
+        let key = self.archive_key(name, backing_size(width, scale), has_subfolders)?;
         self.textures
             .get(&key)
             .or_else(|| self.generic.get(&key))

@@ -13,8 +13,8 @@ mod macos;
 pub use macos::PaneCaptureInput;
 #[cfg(target_os = "macos")]
 pub use macos::{
-    NativeShell, disclosure_icons, file_path_icon, file_type_icon, generic_file_icon,
-    reduce_motion, review_inputs,
+    NativeShell, disclosure_icons, file_path_icon, file_type_icon, folder_with_subfolders_icon,
+    generic_file_icon, reduce_motion, review_inputs,
 };
 
 /// A native document sheet for reviewing archive changes.

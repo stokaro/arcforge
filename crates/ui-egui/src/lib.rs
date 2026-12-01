@@ -4947,6 +4947,7 @@ impl ArchiveWorkspace {
                                                 icon_rect,
                                                 None,
                                                 Some(&row.path),
+                                                false,
                                             );
                                         }
                                         let badge_size = egui::vec2(
@@ -5010,6 +5011,7 @@ impl ArchiveWorkspace {
                                             icon_rect,
                                             Some(name.as_deref().unwrap_or(&row.label)),
                                             Some(&row.path),
+                                            false,
                                         );
                                     }
                                     FavoritesRowKind::Archive | FavoritesRowKind::Notice => {}
@@ -5414,10 +5416,11 @@ impl ArchiveWorkspace {
                                 let entry = row.entry.map(|entry| document.row_entry(entry));
                                 let icon_name = entry.filter(|entry| row.folder.is_none() && !entry.is_directory)
                                     .map(|entry| entry.name.display.as_str());
-                                let _native_icon = paint_file_type_icon(&mut self.file_icons, ui, icon_rect, icon_name, None);
+                                let has_subfolders = row.folder.is_some_and(|folder| document.folder_has_subfolders(folder));
+                                let _native_icon = paint_file_type_icon(&mut self.file_icons, ui, icon_rect, icon_name, None, has_subfolders);
                                 #[cfg(feature = "native-capture")]
                                 if ui.clip_rect().contains_rect(icon_rect) && self.file_icons.as_ref()
-                                    .and_then(|icons| icons.completed(icon_rect.width(), ui.ctx().pixels_per_point(), icon_name))
+                                    .and_then(|icons| icons.completed(icon_rect.width(), ui.ctx().pixels_per_point(), icon_name, has_subfolders))
                                     .is_some()
                                 {
                                     self.capture_icon_rows.push((row_full_path(&document, row), icon_rect, _native_icon));
@@ -7542,10 +7545,11 @@ fn paint_file_type_icon(
     rect: egui::Rect,
     name: Option<&str>,
     path: Option<&Path>,
+    has_subfolders: bool,
 ) -> bool {
     if icons
         .as_mut()
-        .is_some_and(|icons| icons.paint(ui, rect, name, path))
+        .is_some_and(|icons| icons.paint(ui, rect, name, path, has_subfolders))
     {
         return true;
     }

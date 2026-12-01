@@ -329,7 +329,14 @@ fn capture_run(
 
 fn verify_file_type_icons(report: &Value, require_native_unknown: bool) -> Result<()> {
     let [width, height]: [f64; 2] = serde_json::from_value(report["pixel_dimensions"].clone())?;
-    for kind in ["text", "image", "folder", "unknown"] {
+    for kind in [
+        "text",
+        "image",
+        "folder",
+        "empty_folder",
+        "files_only_folder",
+        "unknown",
+    ] {
         let icon = &report["file_type_icons"][kind];
         let [left, top, right, bottom]: [f64; 4] =
             serde_json::from_value(icon["bounds_px"].clone())?;
@@ -656,7 +663,11 @@ mod tests {
         let generic = json!({"native": false, "bounds_px": [244, 164, 260, 180]});
         let mut frame = json!({
             "pixel_dimensions": [1280, 800],
-            "file_type_icons": {"text": native, "image": native, "folder": native, "unknown": generic},
+            "file_type_icons": {
+                "text": native, "image": native, "folder": native, "empty_folder": native,
+                "files_only_folder": native,
+                "unknown": generic,
+            },
         });
         verify_file_type_icons(&frame, false).unwrap();
         assert!(verify_file_type_icons(&frame, true).is_err());
