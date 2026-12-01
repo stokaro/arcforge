@@ -9,6 +9,8 @@ enum Stage {
     Open,
     FavoritesClosing,
     FavoritesOpening,
+    FavoritesClosingAgain,
+    FavoritesOpeningAgain,
     InspectorClosing,
     InspectorOpening,
     Restored,
@@ -20,6 +22,8 @@ impl Stage {
             Self::Open => "open",
             Self::FavoritesClosing => "favorites-closing",
             Self::FavoritesOpening => "favorites-opening",
+            Self::FavoritesClosingAgain => "favorites-closing-again",
+            Self::FavoritesOpeningAgain => "favorites-opening-again",
             Self::InspectorClosing => "inspector-closing",
             Self::InspectorOpening => "inspector-opening",
             Self::Restored => "restored",
@@ -32,7 +36,6 @@ pub(super) struct Probe {
     stage: Stage,
     initial_widths: [f32; 3],
     initial_selection: Option<(String, u64)>,
-    reverse_from: f32,
     saw_intermediate: bool,
     reduced_motion: bool,
     input: Option<PaneCaptureInput>,
@@ -71,7 +74,10 @@ impl Probe {
         }
         let [favorites, inspector] = fractions;
         let fixed_pane = match self.stage {
-            Stage::FavoritesClosing | Stage::FavoritesOpening => Some(("Inspector", inspector)),
+            Stage::FavoritesClosing
+            | Stage::FavoritesOpening
+            | Stage::FavoritesClosingAgain
+            | Stage::FavoritesOpeningAgain => Some(("Inspector", inspector)),
             Stage::InspectorClosing | Stage::InspectorOpening => Some(("Files", favorites)),
             Stage::Open | Stage::Restored => None,
         };
@@ -101,25 +107,39 @@ impl Probe {
         }
         match self.stage {
             Stage::Open => {
-                self.go_to(Stage::FavoritesClosing, PaneCaptureInput::FavoritesMenu);
+                self.go_to(Stage::FavoritesClosing, PaneCaptureInput::FavoritesToolbar);
             }
-            Stage::FavoritesClosing if favorites <= 0.65 => {
-                if favorites == 0.0 && !self.reduced_motion {
-                    return Err(
-                        "Favorites closed before an intermediate frame could reverse it".into(),
-                    );
+            Stage::FavoritesClosing => {
+                self.saw_intermediate |= intermediate(favorites);
+                if favorites == 0.0 {
+                    self.require_intermediate("Sidebar closing")?;
+                    self.go_to(Stage::FavoritesOpening, PaneCaptureInput::FavoritesToolbar);
                 }
-                self.reverse_from = favorites;
-                self.go_to(Stage::FavoritesOpening, PaneCaptureInput::FavoritesShortcut);
             }
             Stage::FavoritesOpening => {
-                if favorites < self.reverse_from {
-                    return Err("Favorites moved farther closed after the keyboard reversal".into());
-                }
-                self.saw_intermediate |= favorites > self.reverse_from && intermediate(favorites);
-                self.reverse_from = favorites;
+                self.saw_intermediate |= intermediate(favorites);
                 if favorites == 1.0 {
-                    self.require_intermediate("Favorites reversal")?;
+                    self.require_intermediate("Sidebar opening")?;
+                    self.go_to(
+                        Stage::FavoritesClosingAgain,
+                        PaneCaptureInput::FavoritesToolbar,
+                    );
+                }
+            }
+            Stage::FavoritesClosingAgain => {
+                self.saw_intermediate |= intermediate(favorites);
+                if favorites == 0.0 {
+                    self.require_intermediate("Sidebar closing again")?;
+                    self.go_to(
+                        Stage::FavoritesOpeningAgain,
+                        PaneCaptureInput::FavoritesToolbar,
+                    );
+                }
+            }
+            Stage::FavoritesOpeningAgain => {
+                self.saw_intermediate |= intermediate(favorites);
+                if favorites == 1.0 {
+                    self.require_intermediate("Sidebar opening again")?;
                     self.go_to(Stage::InspectorClosing, PaneCaptureInput::InspectorToolbar);
                 }
             }
@@ -144,7 +164,7 @@ impl Probe {
                     return Ok(true);
                 }
             }
-            Stage::FavoritesClosing | Stage::Restored => {}
+            Stage::Restored => {}
         }
         context.request_repaint();
         Ok(false)
@@ -200,6 +220,7 @@ impl Probe {
             self.actions.push(match input {
                 PaneCaptureInput::FavoritesMenu => "appkit-view-menu-favorites",
                 PaneCaptureInput::FavoritesShortcut => "appkit-command-b",
+                PaneCaptureInput::FavoritesToolbar => "appkit-toolbar-sidebar",
                 PaneCaptureInput::InspectorToolbar => "appkit-toolbar-inspector",
             });
         }
