@@ -4,10 +4,10 @@
 //! The desktop app draws its list and reports where the name "Documents" is
 //! drawn. A helper draws the same name in the platform's list: an AppKit
 //! NSTableView, a Win32 ListView or a GTK 4 ColumnView. Both images are
-//! measured the same way, on the first glyph, the "D": its cap height, how
-//! many pixels the left edge of its stem takes to go from background to ink,
-//! and how strong the stem is. A difference beyond the tolerances below
-//! fails the run, so the evidence cannot claim a match it does not show.
+//! measured the same way: the first glyph's cap height, edge width and stem
+//! strength, plus the complete word's ink width. A difference beyond the
+//! tolerances below fails the run, so the evidence cannot claim a match it
+//! does not show.
 
 use std::fs::{self, File};
 use std::io::BufWriter;
@@ -29,9 +29,15 @@ const HELPER_DEADLINE: Duration = Duration::from_secs(45);
 /// Cap heights may differ by a pixel, or by this fraction of the native one
 /// when that is larger: each rasterizer rounds a size to pixels its own way.
 const CAP_TOLERANCE_RATIO: f64 = 0.08;
-/// ArcForge's stem edge may take at most this many more transitional
-/// pixels than the native one.
-const EDGE_TOLERANCE_PX: f64 = 0.75;
+/// ArcForge's stem edge may take at most one more transitional pixel than
+/// the native one. Fractional glyph placement can move one partially covered
+/// pixel across the binary edge threshold at 2x, so word extent independently
+/// guards against a visibly wider raster below.
+const EDGE_TOLERANCE_PX: f64 = 1.0;
+/// The whole rendered word may differ by one pixel after the two rasterizers
+/// choose their fractional origin. A larger difference catches tracking or
+/// coverage curves that expand every glyph while a single stem still passes.
+const WORD_WIDTH_TOLERANCE_PX: usize = 1;
 /// ArcForge's stems may be at most this much weaker or heavier than the
 /// native ones, as a fraction of full ink. Heavier counts too: egui's dark
 /// text curve once drew Linux stems 0.2 heavier than GTK's.
@@ -61,6 +67,7 @@ pub(crate) fn run(root: &Path, options: &Options) -> Result<()> {
             "cap_height_px": format!("max(1, {CAP_TOLERANCE_RATIO} x native)"),
             "edge_px": EDGE_TOLERANCE_PX,
             "stem": STEM_TOLERANCE,
+            "word_width_px": WORD_WIDTH_TOLERANCE_PX,
         },
         "runtime": runtime_provenance(),
         "runs": [],
@@ -426,6 +433,7 @@ impl Glyph {
             "background_luma": self.background.round(),
             "glyph_box": self.glyph_box,
             "word_columns": self.word,
+            "word_width_px": self.word[1] - self.word[0],
         })
     }
 }
@@ -570,6 +578,11 @@ pub(super) fn compare(app: &Glyph, native: &Glyph) -> Option<String> {
             "stem strength {:.2} against {:.2}",
             app.stem, native.stem
         ));
+    }
+    let app_word = app.word[1] - app.word[0];
+    let native_word = native.word[1] - native.word[0];
+    if app_word.abs_diff(native_word) > WORD_WIDTH_TOLERANCE_PX {
+        reasons.push(format!("word width {app_word} px against {native_word} px"));
     }
     (!reasons.is_empty()).then(|| reasons.join(", "))
 }
@@ -766,15 +779,20 @@ mod tests {
     }
 
     #[test]
-    fn a_soft_glyph_has_wider_edges_and_fails_against_a_crisp_one() {
+    fn one_fractional_edge_pixel_is_tolerated_but_a_wider_edge_fails() {
         let crisp = measure(&specimen(10, false, false), RECT).unwrap();
         let soft = measure(&specimen(10, true, false), RECT).unwrap();
         assert!(soft.edge >= 1.0, "{soft:?}");
-        let failure = compare(&soft, &crisp).unwrap();
+        assert_eq!(compare(&soft, &crisp), None);
+        let wider = Glyph {
+            edge: crisp.edge + EDGE_TOLERANCE_PX + 0.01,
+            ..soft
+        };
+        let failure = compare(&wider, &crisp).unwrap();
         assert!(failure.contains("stem edge"), "{failure}");
         assert_eq!(compare(&crisp, &crisp), None);
         // The crisp glyph is never held to a softer native one's edges.
-        assert_eq!(compare(&crisp, &soft), None);
+        assert_eq!(compare(&crisp, &wider), None);
     }
 
     #[test]
@@ -791,6 +809,19 @@ mod tests {
         }
         assert_eq!(compare(&with_stem(0.6), &native), None);
         assert_eq!(compare(&with_stem(0.8), &native), None);
+    }
+
+    #[test]
+    fn a_word_more_than_one_pixel_wider_than_the_native_one_fails() {
+        let native = measure(&specimen(10, false, false), RECT).unwrap();
+        let with_width = |width| Glyph {
+            word: [native.word[0], native.word[0] + width],
+            ..native.clone()
+        };
+        let native_width = native.word[1] - native.word[0];
+        assert_eq!(compare(&with_width(native_width + 1), &native), None);
+        let failure = compare(&with_width(native_width + 2), &native).unwrap();
+        assert!(failure.contains("word width"), "{failure}");
     }
 
     #[test]

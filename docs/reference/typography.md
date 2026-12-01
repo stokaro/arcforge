@@ -141,9 +141,12 @@ records the 1x and Retina measurements side by side.
 | Dark | 18.00 / 18.97 | 0.00 / 0.00 | 1.00 / 1.00 |
 
 `cargo xtask type-capture` compares the list text with an AppKit, Win32 or
-GTK 4 list on the same display and fails when the cap height, the width of a
-stem's edge or the stem's strength (weaker or heavier) differ beyond set tolerances, in the light
-and dark appearances and, on Linux, at 1x and 2x. The method is in
+GTK 4 list on the same display and fails when the cap height, stem-edge width,
+stem strength (weaker or heavier), or complete word width differ beyond set
+tolerances, in the light and dark appearances and, on Linux, at 1x and 2x.
+A one-pixel edge difference is accepted only while the whole word stays within
+one pixel, avoiding a false failure from a fractional glyph origin without
+allowing repeated width drift. The method is in
 [Native GUI captures](../native-captures.md#type-comparison-with-the-native-list).
 
 ## Native macOS titlebar
