@@ -23,6 +23,7 @@ Real ArcForge application captures are grouped by feature. This organization fol
 | [Native workspace refinements](workspace-refinements/README.md) | Wide and compact macOS toolbar, zoomed workspace and native file types on macOS, Windows, and Linux |
 | [Archive table on macOS](macos-archive-table/README.md) | Light and dark client frames with one-pixel rules, system typography and file icons; interactive column and path checks |
 | [Inspector preview on macOS](macos-inspector-preview/README.md) | PNG preview below the file name and the system file icon with a Hex link |
+| [Desktop preview size and PDF scrolling](preview-limits/README.md) | macOS client frames at the 25 MiB boundary and on the second PDF page |
 | [Native type sizes](native-type-metrics/README.md) | Each platform's body, row and monospace sizes with a text preview, and list text measured against the AppKit, Win32 and GTK lists in light and dark, on macOS 26, Windows and Linux |
 | [Dark appearance](system-appearance/README.md) | The staged-changes window, the unsaved-changes alert and the row menu in the dark appearance on macOS 26, Windows and Linux |
 | [Drop targets while dragging](zip-drag-targets/README.md) | A collapsed folder opened under a held drag with its rows outlined, and the staged move, on macOS 26, Windows and Linux |

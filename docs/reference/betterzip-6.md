@@ -158,6 +158,7 @@ large system file icon and a **View in Hex** link. The link selects the fourth
 tab and uses those same bytes. Both tabs explain the size limit for oversized
 files before scheduling a read. On macOS, momentum stops at the scroll limits
 in Files and Inspector, as it does in the outline. The [Inspector captures](../../screenshots/macos-inspector-preview/README.md) show both preview states.
+The [preview size and scrolling captures](../../screenshots/preview-limits/README.md) show the 25 MiB boundary and the second PDF page.
 
 Space on a single selected file and the inspector's **Open Preview Window**
 button open a native secondary window on all three desktop platforms.
