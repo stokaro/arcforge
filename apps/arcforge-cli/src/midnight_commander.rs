@@ -1,22 +1,29 @@
 //! Foreground extraction for the Midnight Commander user menu.
 
+mod report;
+
 use std::ffi::OsString;
 use std::fmt::Write as _;
-use std::fs;
-use std::io::{self, IsTerminal, Read};
+use std::fs::{self, File, OpenOptions};
+use std::io::{self, BufRead, BufReader, IsTerminal, Read, Write as _};
 use std::os::unix::ffi::{OsStrExt, OsStringExt};
 use std::os::unix::fs::MetadataExt;
 use std::path::{Path, PathBuf};
+use std::sync::Arc;
+use std::sync::atomic::AtomicBool;
 
 use arcforge_core::archive::{
-    ArchiveLimits, CancellationToken, ExtractionLimits, ExtractionSelection, ExtractionStatus,
-    FilenamePolicy, escape_display, extract_archive, open_archive,
+    ArchiveError, ArchiveLimits, CancellationToken, ExtractionLimits, ExtractionSelection,
+    ExtractionStatus, FilenamePolicy, escape_display, extract_archive, open_archive,
 };
 
 use super::{Output, encoding, usage_error};
+use report::BatchReport;
 
 const MAX_PACKET_BYTES: usize = 1024 * 1024;
 const MAX_SELECTED: usize = 4096;
+const MAX_REPLY_BYTES: u64 = 4096;
+const CANCELED_EXIT: u8 = 130;
 const OTHER_PANEL: &[u8] = b"\n|other|\n";
 const SELECTION: &[u8] = b"\n|selection|\n";
 const ALWAYS_QUOTED: &[u8] = b"'\\\r\n\t\"; ?|[]{}<>`!$&*()";
@@ -24,11 +31,13 @@ const ALWAYS_QUOTED: &[u8] = b"'\\\r\n\t\"; ?|[]{}<>`!$&*()";
 enum Destination {
     Explicit(PathBuf),
     OtherPanel,
+    Interactive,
 }
 
 struct Options {
     destination: Destination,
     policy: FilenamePolicy,
+    prompt_encoding: bool,
 }
 
 impl Options {
@@ -40,6 +49,9 @@ impl Options {
         let mut args = args.iter();
         while let Some(option) = args.next() {
             match option.to_str() {
+                Some("--interactive") if destination.is_none() => {
+                    destination = Some(Destination::Interactive);
+                }
                 Some("--other-panel") if destination.is_none() => {
                     destination = Some(Destination::OtherPanel);
                 }
@@ -73,10 +85,16 @@ impl Options {
                 _ => return Err("unrecognized or repeated Midnight Commander option".into()),
             }
         }
-        policy.validate()?;
+        let destination =
+            destination.ok_or("choose --destination DIR, --other-panel, or --interactive")?;
+        let prompt_encoding = matches!(destination, Destination::Interactive) && !encoding_given;
+        if !prompt_encoding {
+            policy.validate()?;
+        }
         Ok(Self {
-            destination: destination.ok_or("choose --destination DIR or --other-panel")?,
+            destination,
             policy,
+            prompt_encoding,
         })
     }
 }
@@ -178,12 +196,14 @@ fn decode_words(bytes: &[u8], limit: usize) -> Result<Vec<Vec<u8>>, String> {
 }
 
 fn local_panel(path: &Path) -> bool {
-    path.is_absolute()
-        && !path
-            .as_os_str()
-            .as_bytes()
-            .windows(3)
-            .any(|bytes| bytes == b"://")
+    path.is_absolute() && !vfs_path(path)
+}
+
+fn vfs_path(path: &Path) -> bool {
+    path.as_os_str()
+        .as_bytes()
+        .windows(3)
+        .any(|bytes| bytes == b"://")
 }
 
 #[derive(Debug)]
@@ -194,6 +214,9 @@ struct LocalDirectory {
 
 impl LocalDirectory {
     fn open(path: &Path) -> Result<Self, String> {
+        if vfs_path(path) {
+            return Err("choose a local OS directory".into());
+        }
         let path = fs::canonicalize(path)
             .map_err(|error| format!("could not open a local directory: {error}"))?;
         let identity = Self::identity(&path)
@@ -214,10 +237,7 @@ impl LocalDirectory {
     }
 }
 
-fn directories(
-    packet: &Packet,
-    destination: Destination,
-) -> Result<(LocalDirectory, LocalDirectory), String> {
+fn source_directory(packet: &Packet) -> Result<LocalDirectory, String> {
     if !local_panel(&packet.source) {
         return Err("the current panel must be a local directory".into());
     }
@@ -228,46 +248,195 @@ fn directories(
     if source.path != cwd {
         return Err("the current panel does not match the command's working directory".into());
     }
-    let destination = match destination {
-        Destination::Explicit(path) => LocalDirectory::open(&path)?,
-        Destination::OtherPanel => {
-            let path = packet
-                .other
-                .as_deref()
-                .filter(|path| local_panel(path))
-                .ok_or(
-                    "the opposite panel must be a local directory; choose an explicit destination",
-                )?;
-            LocalDirectory::open(path)?
-        }
+    Ok(source)
+}
+
+fn other_directory(packet: &Packet) -> Result<LocalDirectory, String> {
+    let path = packet
+        .other
+        .as_deref()
+        .filter(|path| local_panel(path))
+        .ok_or("the opposite panel must be a local directory; choose an explicit destination")?;
+    LocalDirectory::open(path)
+}
+
+fn prompt(terminal: &mut BufReader<File>, question: &str) -> Result<Option<Vec<u8>>, String> {
+    let mut ask = || -> io::Result<_> {
+        require_foreground(terminal.get_ref())?;
+        terminal.get_mut().write_all(question.as_bytes())?;
+        terminal.get_mut().flush()?;
+        let mut reply = Vec::new();
+        terminal
+            .take(MAX_REPLY_BYTES + 1)
+            .read_until(b'\n', &mut reply)?;
+        Ok(reply)
     };
-    Ok((source, destination))
+    let mut reply = ask().map_err(|error| format!("could not read the terminal reply: {error}"))?;
+    if reply.is_empty() {
+        return Ok(None);
+    }
+    if reply.pop() != Some(b'\n') || reply.contains(&0) {
+        return Err("invalid or overlong terminal reply".into());
+    }
+    Ok(Some(reply))
+}
+
+fn require_foreground(terminal: &File) -> io::Result<()> {
+    if rustix::termios::tcgetpgrp(terminal)? != rustix::process::getpgrp() {
+        return Err(io::Error::other(
+            "bring the Midnight Commander action to the foreground",
+        ));
+    }
+    Ok(())
+}
+
+fn interactive_destination(
+    terminal: &mut BufReader<File>,
+    packet: &Packet,
+) -> Result<Option<LocalDirectory>, String> {
+    let opposite = other_directory(packet).ok();
+    let question = match &opposite {
+        Some(dir) => format!(
+            "Output folder [opposite panel, {}]: ",
+            escape_display(&dir.path.to_string_lossy())
+        ),
+        None => "Enter an existing local output folder, or leave empty to cancel: ".into(),
+    };
+    let Some(reply) = prompt(terminal, &question)? else {
+        return Ok(None);
+    };
+    if reply.is_empty() {
+        return Ok(opposite);
+    }
+    let path = PathBuf::from(OsString::from_vec(reply));
+    LocalDirectory::open(&path).map(Some)
+}
+
+struct Job {
+    policy: FilenamePolicy,
+    source: LocalDirectory,
+    destination: LocalDirectory,
+    selected: Vec<OsString>,
+}
+
+impl Job {
+    fn prepare(args: &[OsString]) -> Result<Option<Self>, String> {
+        let mut options = Options::parse(args)?;
+        let mut terminal = if matches!(options.destination, Destination::Interactive) {
+            if !io::stderr().is_terminal() {
+                return Err("interactive extraction requires a foreground terminal".into());
+            }
+            let file = OpenOptions::new()
+                .read(true)
+                .write(true)
+                .open("/dev/tty")
+                .map_err(|error| format!("could not open a foreground terminal: {error}"))?;
+            require_foreground(&file).map_err(|error| error.to_string())?;
+            Some(BufReader::new(file))
+        } else {
+            None
+        };
+        let stdin = io::stdin();
+        if stdin.is_terminal() {
+            return Err("run this action from the Midnight Commander user menu".into());
+        }
+        let packet = Packet::read(stdin.lock())?;
+        let source = source_directory(&packet)?;
+        let destination = match options.destination {
+            Destination::Explicit(path) => LocalDirectory::open(&path)?,
+            Destination::OtherPanel => other_directory(&packet)?,
+            Destination::Interactive => {
+                let terminal = terminal.as_mut().expect("opened for interactive mode");
+                let Some(destination) = interactive_destination(terminal, &packet)? else {
+                    return Ok(None);
+                };
+                if options.prompt_encoding {
+                    let Some(reply) = prompt(terminal, "Archive filename encoding [automatic]: ")?
+                    else {
+                        return Ok(None);
+                    };
+                    let label = std::str::from_utf8(&reply)
+                        .map_err(|_| "the filename encoding label must be UTF-8")?
+                        .trim();
+                    options.policy.archive.encoding = if label.is_empty() {
+                        None
+                    } else {
+                        encoding(label, true)?
+                    };
+                }
+                options.policy.validate()?;
+                destination
+            }
+        };
+        Ok(Some(Self {
+            policy: options.policy,
+            source,
+            destination,
+            selected: packet.selected,
+        }))
+    }
 }
 
 pub(super) fn run(args: &[OsString]) -> Output {
-    let prepare = || {
-        let options = Options::parse(args)?;
-        let stdin = io::stdin();
-        if stdin.is_terminal() {
-            return Err("run this action from the Midnight Commander user menu".to_owned());
+    let job = match Job::prepare(args) {
+        Ok(Some(job)) => job,
+        Ok(None) => {
+            return Output {
+                code: CANCELED_EXIT,
+                text: "Canceled.\n".into(),
+            };
         }
-        let packet = Packet::read(stdin.lock())?;
-        let (source, destination) = directories(&packet, options.destination)?;
-        Ok((options.policy, source, destination, packet.selected))
-    };
-    let (policy, source, destination, selected) = match prepare() {
-        Ok(selection) => selection,
         Err(error) => return usage_error(&error),
     };
+    let flag = Arc::new(AtomicBool::new(false));
+    let signal = match signal_hook::flag::register(signal_hook::consts::SIGINT, Arc::clone(&flag)) {
+        Ok(signal) => signal,
+        Err(error) => return setup_error(format!("could not register cancellation: {error}")),
+    };
+    let cancel = CancellationToken::from_shared_flag(flag);
+    let output = match BatchReport::create() {
+        Ok(report) => extract_batch(job, &cancel, report),
+        Err(error) => setup_error(format!("could not create the batch report: {error}")),
+    };
+    signal_hook::low_level::unregister(signal);
+    output
+}
 
-    let mut text = String::new();
+fn setup_error(message: String) -> Output {
+    Output {
+        code: 1,
+        text: format!("arcforge-cli: {}\n", escape_display(&message)),
+    }
+}
+
+fn extract_batch(job: Job, cancel: &CancellationToken, mut batch: BatchReport) -> Output {
+    let Job {
+        policy,
+        source,
+        destination,
+        selected,
+    } = job;
     let mut succeeded = 0;
+    let mut canceled = 0;
     let mut processed = 0;
-    let cancel = CancellationToken::new();
+    let mut interrupted = false;
+    let mut changed = false;
+    batch.append(&format!(
+        "ArcForge extraction to {}\n",
+        escape_display(&destination.path.to_string_lossy())
+    ));
     let archive_limits = ArchiveLimits::default();
     let extraction_limits = ExtractionLimits::default();
     for name in &selected {
+        if batch.failed() {
+            break;
+        }
+        if cancel.is_cancelled() {
+            interrupted = true;
+            break;
+        }
         if !source.matches() || !destination.matches() {
+            changed = true;
             break;
         }
         let input = source.path.join(name);
@@ -277,18 +446,32 @@ pub(super) fn run(args: &[OsString]) -> Output {
             .unwrap_or(name);
         let output = destination.path.join(stem);
         let label = escape_display(&name.to_string_lossy());
-        let opened = open_archive(&input, &policy, &archive_limits, &cancel);
-        if !source.matches() || !destination.matches() {
+        let started = format!(
+            "Extracting {} of {}. {label}\n",
+            processed + 1,
+            selected.len()
+        );
+        batch.save(&started);
+        if batch.failed() {
+            break;
+        }
+        if io::stderr().is_terminal() {
+            let _ = io::stderr().write_all(started.as_bytes());
+        }
+        let opened = open_archive(&input, &policy, &archive_limits, cancel);
+        if !cancel.is_cancelled() && (!source.matches() || !destination.matches()) {
+            changed = true;
             break;
         }
         processed += 1;
+        let mut text = String::new();
         match opened.and_then(|snapshot| {
             extract_archive(
                 &snapshot,
                 &ExtractionSelection::All,
                 &output,
                 &extraction_limits,
-                &cancel,
+                cancel,
                 &mut |_| {},
             )
         }) {
@@ -297,6 +480,10 @@ pub(super) fn run(args: &[OsString]) -> Output {
                     succeeded += 1;
                     let _ = writeln!(text, "{label}: extracted {} file(s)", report.files_written);
                 } else {
+                    if report.status == ExtractionStatus::Cancelled {
+                        canceled += 1;
+                        interrupted = true;
+                    }
                     let detail = report.error.map_or_else(
                         || "extraction stopped".into(),
                         |error| escape_display(&error.to_string()),
@@ -314,24 +501,51 @@ pub(super) fn run(args: &[OsString]) -> Output {
                     let _ = writeln!(text, "  Warning: {}", escape_display(&warning));
                 }
             }
+            Err(ArchiveError::Cancelled) => {
+                canceled += 1;
+                interrupted = true;
+                let _ = writeln!(text, "{label}: canceled");
+            }
             Err(error) => {
                 let _ = writeln!(text, "{label}: {}", escape_display(&error.to_string()));
             }
         }
+        batch.append(&text);
+        if interrupted {
+            break;
+        }
     }
-    let failed = processed - succeeded;
+    let failed = processed - succeeded - canceled;
     let skipped = selected.len() - processed;
-    if skipped > 0 {
-        text.push_str("The source or destination directory changed during the batch.\n");
+    let mut ending = String::new();
+    if changed {
+        ending.push_str("The source or destination directory changed during the batch.\n");
+    }
+    for name in &selected[processed..] {
+        let _ = writeln!(
+            ending,
+            "{}: skipped",
+            escape_display(&name.to_string_lossy())
+        );
     }
     let _ = writeln!(
-        text,
+        ending,
         "{succeeded} succeeded, {failed} failed, {skipped} skipped"
     );
-    Output {
-        code: if failed == 0 && skipped == 0 { 0 } else { 4 },
-        text,
+    if interrupted {
+        let _ = writeln!(
+            ending,
+            "Batch canceled. {canceled} active archive(s) canceled."
+        );
     }
+    batch.append(&ending);
+    batch.finish(if interrupted {
+        CANCELED_EXIT
+    } else if failed == 0 && skipped == 0 {
+        0
+    } else {
+        4
+    })
 }
 
 #[cfg(test)]

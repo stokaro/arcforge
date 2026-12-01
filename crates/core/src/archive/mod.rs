@@ -384,6 +384,12 @@ impl CancellationToken {
         Self::default()
     }
 
+    /// Share a monotonic cancellation flag with the process integration.
+    /// All owners may set it to true, and no owner should reset it.
+    pub fn from_shared_flag(flag: Arc<AtomicBool>) -> Self {
+        Self(flag)
+    }
+
     pub fn cancel(&self) {
         self.0.store(true, Ordering::Release);
     }

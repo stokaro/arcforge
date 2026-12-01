@@ -5444,6 +5444,26 @@ SHA-256: `503558bfefe66ca15e4e3f7955b3cb0ec87fd52f29bf24b336af7bd00e946d5c`.
 
 [Full notice](#notice-503558bfefe66ca15e4e3f7955b3cb0ec87fd52f29bf24b336af7bd00e946d5c).
 
+## signal-hook@0.3.18
+
+Declared license: `Apache-2.0 OR MIT`.
+
+Upstream: <https://github.com/vorner/signal-hook>.
+
+Manifest authors (not a substituted copyright notice): Michal 'vorner' Vaner <vorner@vorner.cz>; Thomas Himmelstoss <thimm@posteo.de>.
+
+### Packaged source: LICENSE-APACHE
+
+SHA-256: `a60eea817514531668d7e00765731449fe14d059d3249e0bc93b36de45f759f2`.
+
+[Full notice](#notice-a60eea817514531668d7e00765731449fe14d059d3249e0bc93b36de45f759f2).
+
+### Packaged source: LICENSE-MIT
+
+SHA-256: `503558bfefe66ca15e4e3f7955b3cb0ec87fd52f29bf24b336af7bd00e946d5c`.
+
+[Full notice](#notice-503558bfefe66ca15e4e3f7955b3cb0ec87fd52f29bf24b336af7bd00e946d5c).
+
 ## simd-adler32@0.3.10
 
 Declared license: `MIT`.
