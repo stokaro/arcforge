@@ -217,6 +217,17 @@ settings reset use sheets owned by the Settings panel. Cancel dismisses the
 reset sheet and returns to Settings. The archive window keeps its own toolbar
 and document commands.
 
+### macOS filename review — 2026-12-01
+
+**File > Filename Encoding…** and **Convert Filenames to UTF-8…** open
+an AppKit sheet attached to the archive window. The scope and encoding
+menus update the same worker preview used by the workspace commands.
+The native table compares current and proposed paths. Selecting a row
+reveals the full paths and available evidence. The archive window stays
+visible behind the sheet, and Apply uses the worker’s compatibility and
+destination checks. [Native filename review screenshots](../../screenshots/macos-filename-review/README.md)
+show the encoding, staging, collision, and active outline scenes.
+
 ### Native document alert labels — 2026-11-29
 
 **ArcForge decision (#138):** keep the existing Save/Don't Save/Cancel document
