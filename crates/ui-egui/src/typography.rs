@@ -126,7 +126,7 @@ pub struct Metrics {
 /// headline is 13 pt semibold and title 3 is 15 pt. Table headers are 11 pt.
 /// NSTableView rows are
 /// 24 pt with 16 pt icons in Finder's list, NSOutlineView indents 13 pt per
-/// level, and a medium source-list row is 32 pt.
+/// level. BetterZip's active Favorites source list uses compact 24 pt rows.
 #[cfg(target_os = "macos")]
 pub const METRICS: Metrics = Metrics {
     body: 13.0,
@@ -138,7 +138,7 @@ pub const METRICS: Metrics = Metrics {
     header: 11.0,
     list_row: 24.0,
     list_icon: 16.0,
-    sidebar_row: 28.0,
+    sidebar_row: 24.0,
     sidebar_icon: 16.0,
     indent: 13.0,
 };
@@ -208,11 +208,18 @@ pub(super) fn uses_retina_text(context: &egui::Context) -> bool {
         })
 }
 
-pub(super) fn apply_transfer(style: &mut egui::Style, _retina: bool) {
-    // Keep CoreText-calibrated light/dark transfer at every backing scale.
-    // The old Retina-only gamma 0.2 saturated most edge pixels, making the
-    // otherwise regular San Francisco face read as semibold next to BetterZip.
-    style.visuals.text_options.color_transfer_function = color_transfer(style.visuals.dark_mode);
+pub(super) fn apply_transfer(style: &mut egui::Style, retina: bool) {
+    style.visuals.text_options.color_transfer_function = if retina {
+        // The 2x CoreText comparison needs the sharper edge transfer in both
+        // appearances. Sidebar density is matched separately with tracking.
+        egui::epaint::FontColorTransferFunction::Gamma(0.2)
+    } else {
+        color_transfer(style.visuals.dark_mode)
+    };
+}
+
+pub(super) fn sidebar_letter_spacing() -> f32 {
+    if cfg!(target_os = "macos") { 0.5 } else { 0.0 }
 }
 
 pub fn regular(size: f32) -> FontId {

@@ -4337,7 +4337,8 @@ impl ArchiveWorkspace {
                 ui.add(
                     egui::Label::new(
                         egui::RichText::new("Favorites")
-                            .font(typography::semibold(METRICS.small))
+                            .font(typography::regular(METRICS.small))
+                            .extra_letter_spacing(typography::sidebar_letter_spacing())
                             .color(quiet_color(ui)),
                     )
                     .truncate(),
@@ -4526,6 +4527,8 @@ impl ArchiveWorkspace {
                                         typography::regular(METRICS.body),
                                         color,
                                     );
+                                    job.sections[0].format.extra_letter_spacing =
+                                        typography::sidebar_letter_spacing();
                                     job.wrap.max_width = text_rect.width();
                                     job.wrap.max_rows = 1;
                                     job.wrap.break_anywhere = true;
@@ -4536,7 +4539,7 @@ impl ArchiveWorkspace {
                                         .with_clip_rect(text_rect.intersect(ui.clip_rect()))
                                         .galley(position, galley, color);
                                 } else {
-                                    paint_cell(ui, text_rect, &label, color, false);
+                                    paint_sidebar_cell(ui, text_rect, &label, color);
                                 }
                                 response.widget_info(|| {
                                     egui::WidgetInfo::selected(
@@ -6824,6 +6827,33 @@ fn table_stripes(ui: &egui::Ui, viewport: egui::Rect, origin_y: f32) -> egui::Sh
             })
             .collect(),
     )
+}
+
+/// Paint one cell's text and return where the text is drawn.
+fn paint_sidebar_cell(
+    ui: &egui::Ui,
+    rect: egui::Rect,
+    text: &str,
+    color: egui::Color32,
+) -> egui::Rect {
+    let rect = rect.shrink2(egui::vec2(CELL_HORIZONTAL_INSET, 0.0));
+    let mut job = egui::text::LayoutJob::single_section(
+        text.to_owned(),
+        egui::TextFormat {
+            font_id: typography::regular(METRICS.body),
+            extra_letter_spacing: typography::sidebar_letter_spacing(),
+            color,
+            ..Default::default()
+        },
+    );
+    job.wrap.max_width = rect.width();
+    job.wrap.max_rows = 1;
+    let galley = ui.painter().layout_job(job);
+    let position = rect.left_center() - egui::vec2(0.0, galley.size().y / 2.0);
+    ui.painter()
+        .with_clip_rect(rect.intersect(ui.clip_rect()))
+        .galley(position, galley.clone(), color);
+    egui::Rect::from_min_size(position, galley.size())
 }
 
 /// Paint one cell's text and return where the text is drawn.

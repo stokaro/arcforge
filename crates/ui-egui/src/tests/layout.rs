@@ -166,6 +166,13 @@ fn macos_side_panes_use_appkit_motion_timing() {
     assert_eq!(context.global_style().animation_time, 0.25);
 }
 
+#[cfg(target_os = "macos")]
+#[test]
+fn macos_favorites_use_betterzip_density_and_system_tracking() {
+    assert_eq!(METRICS.sidebar_row, 24.0);
+    assert_eq!(typography::sidebar_letter_spacing(), 0.5);
+}
+
 #[test]
 fn a_zoomed_compact_workspace_reserves_archive_space_and_restores_pane_widths() {
     let fixture = Fixture::new(b"guide.txt");
@@ -304,7 +311,7 @@ fn macos_text_transfer_follows_the_backing_scale_in_both_themes() {
     let mut workspace = ArchiveWorkspace::default();
     for (native_scale, zoom, light, dark) in [
         (1.0, 1.0, Transfer::Gamma(0.5), Transfer::DARK_MODE_DEFAULT),
-        (2.0, 1.0, Transfer::Gamma(0.5), Transfer::DARK_MODE_DEFAULT),
+        (2.0, 1.0, Transfer::Gamma(0.2), Transfer::Gamma(0.2)),
         (1.0, 2.0, Transfer::Gamma(0.5), Transfer::DARK_MODE_DEFAULT),
     ] {
         context.set_zoom_factor(zoom);
