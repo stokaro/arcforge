@@ -78,6 +78,37 @@ The first updated frame after reversal moved to 70 and 1611 points. The
 following frames held those offsets. The fixture remained byte-identical.
 [Native scroll artifact](https://github.com/stokaro/arcforge/actions/runs/46539804562/artifacts/15435443443).
 
+## Compact and restored Windows and Linux workspaces
+
+| Scene | Platform and capture area | Image |
+| --- | --- | --- |
+| 62 Narrow Favorites and toolbar at 2× UI zoom | Windows x64, build 26100.33828, client area, 900 × 768 | [PNG](x86_64-pc-windows-msvc/02-zoomed-favorites.png) |
+| 63 Restored workspace at 1× UI zoom | Windows x64, build 26100.33828, client area, 1024 × 768 | [PNG](x86_64-pc-windows-msvc/03-restored-workspace.png) |
+| 62 Narrow Favorites and toolbar at 2× UI zoom | Ubuntu 24.04 x64, X11/Xvfb client area, 900 × 800 | [PNG](x86_64-unknown-linux-gnu/03-zoomed-favorites.png) |
+| 63 Restored workspace at 1× UI zoom | Ubuntu 24.04 x64, X11/Xvfb client area, 1280 × 800 | [PNG](x86_64-unknown-linux-gnu/04-restored-workspace.png) |
+
+The original PNGs are from PR #313 head
+`fe726bca8093381517888e9edd6b9e42e4459646`, trial merge
+`eb3b2b32f5a731138003c54b4fc467a3f701503b`, and source tree
+`526b1ec1ef119e3843f7d3eac871849bee97ac2a`. Both use light appearance,
+a 1× desktop, Glow, and the synthetic `workspace-demo.zip` fixture.
+[Windows x64 artifact](https://github.com/stokaro/arcforge/actions/runs/46576607387/artifacts/15453052513) ·
+[Linux x64 artifact](https://github.com/stokaro/arcforge/actions/runs/46576607387/artifacts/15453336595).
+
+2× zoom keeps both pane toggles, search, extraction, Save, and the action
+menu inside the toolbar. The caption elides long text. Favorites prefers
+one-line names and retains disclosure. The archive keeps 280 UI points,
+the selected `Guide.txt` row, and recognizable platform icons. The narrow
+inspector shows fewer metadata and preview lines. Restoring the original
+size brings back the full-width panes, type names, and the verified text
+preview. The rendered search field and short-window action menu also have
+click regressions.
+
+The same source tree reproduced the two AppKit Favorites and restoration
+frames byte for byte. Its owned AppKit window passed all 19 nonzero Quartz
+phases with presentation receipts, stayed at the two limits, and moved in
+the first updated frame after reversal. [macOS 26 artifact](https://github.com/stokaro/arcforge/actions/runs/46576607387/artifacts/15453655329).
+
 ## Reproduce
 
 On the recorded source commit, `cargo xtask gui-capture --target
@@ -86,6 +117,12 @@ builds ArcForge with `native-capture` and creates the synthetic
 `workspace-demo.zip` with `scripts/generate_ui_fixture.py --images`.
 Scenes 01, 61, and 62 open Guide.txt and wait for its verified preview and
 the wide, compact, and zoomed layouts, respectively.
+
+Use the corresponding Windows target or
+`bash scripts/run_linux_gui_capture.sh --target x86_64-unknown-linux-gnu
+--directory target/native-gui/workspace-refinements` to reproduce the
+Windows and Linux client scenes. Scene 63 restores the starting window size,
+zoom, and pane widths with the same selected entry.
 
 For the file-type scenes run `cargo xtask type-capture --target <target>
 --directory target/native-gui/workspace-types`. The command creates
