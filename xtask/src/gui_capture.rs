@@ -850,17 +850,22 @@ fn capture(
                 }
                 recorded["client_png"] = json!(format!("client/{scene}.png"));
                 recorded["client_sha256"] = json!(file_sha256(&png)?);
-                let window_id = observed["native_window_id"]
-                    .as_u64()
-                    .and_then(|id| u32::try_from(id).ok());
-                recorded["native_window"] = capture_mac_window(
-                    &mac_helper,
-                    directory,
-                    scene,
-                    child.0.id(),
-                    window_id,
-                    None,
-                );
+                // An owned sheet capture already supplied this scene's
+                // native window. A second capture would overwrite the PNG
+                // and replace its sheet identity with the archive window.
+                if recorded["native_window"].is_null() {
+                    let window_id = observed["native_window_id"]
+                        .as_u64()
+                        .and_then(|id| u32::try_from(id).ok());
+                    recorded["native_window"] = capture_mac_window(
+                        &mac_helper,
+                        directory,
+                        scene,
+                        child.0.id(),
+                        window_id,
+                        None,
+                    );
+                }
                 if recorded["titlebar_and_toolbar_height_points"].is_number()
                     && recorded["native_window"]["status"] != "captured"
                 {

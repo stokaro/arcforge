@@ -143,6 +143,7 @@ impl FilenameReviewSheet {
         status.setTextColor(Some(&NSColor::secondaryLabelColor()));
         let details =
             NSScrollView::initWithFrame(NSScrollView::alloc(mtm), rect(INSET, 71.0, BODY, 40.0));
+        details.setDrawsBackground(false);
         details.setHasVerticalScroller(true);
         details.setAutohidesScrollers(true);
         let detail = NSTextView::initWithFrame(NSTextView::alloc(mtm), rect(0.0, 0.0, BODY, 40.0));

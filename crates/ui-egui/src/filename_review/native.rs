@@ -223,19 +223,20 @@ impl ArchiveWorkspace {
         } else {
             match review.prepared.as_deref().map(|prepared| &prepared.change) {
                 Some(PreparedChange::Interpretation(preview)) => {
+                    let mut summary = match preview.rows.len() {
+                        1 => "1 path reviewed".into(),
+                        count => format!("{count} paths reviewed"),
+                    };
                     let unresolved = preview.unresolved_entries.len();
-                    let collisions = preview.collisions.len();
-                    if collisions > 0 || unresolved > 0 {
-                        format!(
-                            "{} paths reviewed, {unresolved} unresolved, {collisions} conflicts",
-                            preview.rows.len()
-                        )
-                    } else {
-                        match preview.rows.len() {
-                            1 => "1 path reviewed".into(),
-                            count => format!("{count} paths reviewed"),
-                        }
+                    if unresolved > 0 {
+                        summary.push_str(&format!(" · {unresolved} unresolved"));
                     }
+                    match preview.collisions.len() {
+                        0 => {}
+                        1 => summary.push_str(" · 1 conflict"),
+                        count => summary.push_str(&format!(" · {count} conflicts")),
+                    }
+                    summary
                 }
                 Some(PreparedChange::Conversion(plan)) => {
                     if plan.conversions.is_empty() {

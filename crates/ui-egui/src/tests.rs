@@ -129,6 +129,9 @@ fn exercise_filename_capture_sequence(native_review: bool) {
                     assert_eq!(form.is_some(), ready.review_open);
                     if let Some(form) = form {
                         assert_eq!(form.can_apply, ready.can_apply);
+                        if scene == Scene::FilenameCollision {
+                            assert_eq!(form.summary, "2 paths reviewed · 1 conflict");
+                        }
                         let preview = form.preview.expect("a ready sheet has a worker preview");
                         assert_eq!(preview.row_count(), ready.proposed_paths.len());
                         assert_eq!(
