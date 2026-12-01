@@ -29,3 +29,12 @@ showed a selected file's nested path. Files pagination was tested against
 temporary directories. The test exceeded the first 512-entry page and checked
 that the earlier results stayed visible while the next scan ran. Windows and
 Linux captures are unverified for this change.
+
+## Files footer
+
+Commit `50b8599` places the native search field and refresh button in a
+reserved Files footer row. A macOS regression verifies the row, the initial
+disabled refresh action, query isolation from archive search, clearing, and
+removal of the row after collapse. The packaged app opened a 1280 × 800 point
+window on the same macOS host. The Screen Recording restriction prevented a
+capture that includes those AppKit controls.
