@@ -464,11 +464,9 @@ fn decode_inventory_path(encoded: &Value) -> std::ffi::OsString {
     {
         use std::os::windows::ffi::OsStringExt;
         assert_eq!(encoded["encoding"], "windows-utf16le");
-        assert_eq!(bytes.len() % 2, 0);
-        let units: Vec<_> = bytes
-            .chunks_exact(2)
-            .map(|pair| u16::from_le_bytes([pair[0], pair[1]]))
-            .collect();
+        let (pairs, remainder) = bytes.as_chunks::<2>();
+        assert!(remainder.is_empty());
+        let units: Vec<_> = pairs.iter().copied().map(u16::from_le_bytes).collect();
         std::ffi::OsString::from_wide(&units)
     }
 }
