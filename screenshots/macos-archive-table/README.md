@@ -61,3 +61,21 @@ Information, and synthesized Back and Forward inputs. The native path
 action compiles against the AppKit SDK. The capture does not exercise a
 physical mouse or clicking the AppKit path control. The Linux and Windows
 desktop captures remain unverified.
+
+## Files footer spacing and context menu
+
+[04 — Files footer](macos-27/04-files-footer.png) shows the dark client
+framebuffer on macOS 27.2.1 ARM64 with Glow, 1280 × 800 pt, and 2× scale.
+The capture window launched in the background. It uses the Files footer from source
+`e6bb081`. The temporary `--capture-type` runner replaced the filesystem
+browser with one selected synthetic folder, **Sample Archives**, to avoid
+capturing personal paths. Open the `table-demo.zip` fixture described above
+and leave the Files pane open to reproduce the layout. The macOS pane inset and
+footer margins put the bottom toolbar 8 pt closer to the window edge.
+
+The screenshot omits native materials, the AppKit search and refresh controls,
+and menus. The Screen Recording preflight reported no access on this host. Windows
+and Linux desktop captures were not run. The macOS check covers right-click on
+both Files row types, preserving selection when opening the menu, choosing
+**Show Archive Info**, and the Launch Services application list. A focused
+AppKit probe recorded the physical mouse's separate horizontal swipe events.
