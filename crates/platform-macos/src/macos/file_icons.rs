@@ -1,3 +1,5 @@
+use std::path::Path;
+
 use objc2::AnyThread;
 use objc2::rc::autoreleasepool;
 use objc2_app_kit::{
@@ -7,20 +9,45 @@ use objc2_app_kit::{
 use objc2_foundation::{NSPoint, NSRect, NSSize, NSString};
 use objc2_uniform_type_identifiers::UTType;
 
-/// Finder's icon for a uniform type, rendered into owned premultiplied RGBA.
-/// `None` requests the generic folder. No file or UI window is involved.
+const DATA_TYPE: &str = "public.data";
+const FOLDER_TYPE: &str = "public.folder";
+
+/// The system icon for a virtual entry’s type. No file is opened.
 pub fn file_type_icon(extension: Option<&str>, pixels: u16) -> Option<Vec<u8>> {
     if !(8..=64).contains(&pixels) {
         return None;
     }
     autoreleasepool(|_| {
         let content_type = match extension {
-            Some(extension) => UTType::typeWithFilenameExtension(&NSString::from_str(extension))?,
-            None => UTType::typeWithIdentifier(&NSString::from_str("public.folder"))?,
+            Some(extension) => UTType::typeWithFilenameExtension(&NSString::from_str(extension))
+                .filter(|content_type| !content_type.isDynamic())
+                .or_else(|| UTType::typeWithIdentifier(&NSString::from_str(DATA_TYPE)))?,
+            None => UTType::typeWithIdentifier(&NSString::from_str(FOLDER_TYPE))?,
         };
-        if content_type.isDynamic() {
-            return None;
-        }
+        let image = NSWorkspace::sharedWorkspace().iconForContentType(&content_type);
+        render_icon(&image, pixels)
+    })
+}
+
+/// The system's icon for a real item, including folder and per-item artwork.
+/// NSWorkspace documents this lookup as safe on the icon worker thread.
+pub fn file_path_icon(path: &Path, pixels: u16) -> Option<Vec<u8>> {
+    if !(8..=64).contains(&pixels) || !path.is_absolute() {
+        return None;
+    }
+    let path = path.to_str()?;
+    autoreleasepool(|_| {
+        let image = NSWorkspace::sharedWorkspace().iconForFile(&NSString::from_str(path));
+        render_icon(&image, pixels)
+    })
+}
+
+pub fn generic_file_icon(pixels: u16) -> Option<Vec<u8>> {
+    if !(8..=64).contains(&pixels) {
+        return None;
+    }
+    autoreleasepool(|_| {
+        let content_type = UTType::typeWithIdentifier(&NSString::from_str(DATA_TYPE))?;
         let image = NSWorkspace::sharedWorkspace().iconForContentType(&content_type);
         render_icon(&image, pixels)
     })
@@ -84,6 +111,41 @@ fn render_icon(image: &NSImage, pixels: u16) -> Option<Vec<u8>> {
 
 #[cfg(test)]
 mod tests {
+    use std::fs;
+    use std::time::{SystemTime, UNIX_EPOCH};
+
+    use objc2::rc::autoreleasepool;
+    use objc2_app_kit::{NSImage, NSWorkspace, NSWorkspaceIconCreationOptions};
+    use objc2_foundation::NSString;
+
+    #[test]
+    fn disk_icon_preserves_a_folders_custom_finder_icon() {
+        let nonce = SystemTime::now()
+            .duration_since(UNIX_EPOCH)
+            .unwrap()
+            .as_nanos();
+        let folder =
+            std::env::temp_dir().join(format!("arcforge-icon-{}-{nonce}", std::process::id()));
+        fs::create_dir(&folder).expect("create isolated icon fixture");
+        let applied = autoreleasepool(|_| {
+            // Use an AppKit image with visibly different artwork from a folder.
+            let image = NSImage::imageNamed(&NSString::from_str("NSComputer"));
+            image.is_some_and(|image| {
+                NSWorkspace::sharedWorkspace().setIcon_forFile_options(
+                    Some(&image),
+                    &NSString::from_str(folder.to_str().unwrap()),
+                    NSWorkspaceIconCreationOptions::empty(),
+                )
+            })
+        });
+        let disk = super::file_path_icon(&folder, 32);
+        fs::remove_dir_all(&folder).expect("remove isolated icon fixture");
+        assert!(applied, "install the fixture's custom Finder icon");
+        let disk = disk.expect("AppKit returns the custom folder icon");
+        assert!(disk.as_chunks::<4>().0.iter().any(|pixel| pixel[3] != 0));
+        assert_ne!(Some(disk), super::file_type_icon(None, 32));
+    }
+
     #[test]
     fn disclosure_uses_distinct_system_glyph_masks() {
         let [closed, open] = super::disclosure_icons(32).expect("AppKit disclosure symbols");
@@ -110,7 +172,11 @@ mod tests {
                 assert!(rgba.as_chunks::<4>().0.iter().any(|pixel| pixel[3] != 0));
             }
         }
-        assert!(super::file_type_icon(Some("arcforge-unknown-type-test"), 16).is_none());
+        assert_eq!(
+            super::file_type_icon(Some("arcforge-unknown-type-test"), 16),
+            super::generic_file_icon(16)
+        );
+        assert!(super::generic_file_icon(16).is_some());
         assert!(super::file_type_icon(None, 65).is_none());
     }
 }

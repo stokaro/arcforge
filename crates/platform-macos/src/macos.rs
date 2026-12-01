@@ -42,7 +42,7 @@ mod file_icons;
 mod filename_review;
 mod settings;
 mod sidebar_surface;
-pub use file_icons::{disclosure_icons, file_type_icon};
+pub use file_icons::{disclosure_icons, file_path_icon, file_type_icon, generic_file_icon};
 
 #[cfg(feature = "native-capture")]
 #[derive(Clone, Copy, Debug)]
@@ -1749,6 +1749,9 @@ impl NativeShell {
         // SAFETY: AppKit retains the frame view for at least as long as its
         // content view remains installed in this retained window.
         let frame_view = unsafe { render_view.superview() }.ok_or(AttachError::WindowNotFound)?;
+        // Glow supplies sRGB pixels. Let WindowServer convert them from
+        // that space to the screen profile, just as it does for AppKit.
+        window.setColorSpace(Some(&NSColorSpace::sRGBColorSpace()));
 
         // SAFETY: The classes and selectors in this block are public AppKit
         // API. NSSplitViewItem's semantic sidebar and inspector constructors

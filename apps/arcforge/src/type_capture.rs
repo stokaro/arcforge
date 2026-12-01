@@ -9,7 +9,7 @@ use std::process::ExitCode;
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 
-use arcforge_ui_egui::{Appearance, ArchiveWorkspace};
+use arcforge_ui_egui::{Appearance, ArchiveWorkspace, WorkspaceCommand};
 use eframe::egui;
 use serde_json::{Value, json};
 
@@ -44,6 +44,8 @@ pub(crate) fn run(options: Options) -> ExitCode {
         Box::new(move |context| {
             let mut workspace = super::desktop_workspace(Some(options.archive));
             super::platform::install_file_icons(&mut workspace, &context.egui_ctx);
+            // The archive specimen must only show files from its fixture.
+            workspace.dispatch_command(WorkspaceCommand::ToggleFavorites, &context.egui_ctx);
             workspace.show_appearance(Appearance::Light, &context.egui_ctx);
             Ok(Box::new(super::DesktopApp {
                 workspace,

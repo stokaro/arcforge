@@ -37,6 +37,7 @@ pub mod typography;
 pub mod zenity;
 
 pub use arcforge_core::settings::{Appearance, FavoritePlace, PaneSizes, Settings, WindowSize};
+pub use file_icons::FileIconSource;
 pub use filename_review::native::{
     FilenameReviewAction, FilenameReviewPreview, FilenameReviewView,
 };
@@ -987,6 +988,9 @@ impl ArchiveWorkspace {
             changed = true;
         }
         if changed {
+            if let Some(icons) = &mut self.file_icons {
+                icons.invalidate_disk_icons();
+            }
             self.rebuild_favorites_rows();
         }
     }
@@ -1160,7 +1164,22 @@ impl ArchiveWorkspace {
         context: &egui::Context,
         resolve: impl Fn(Option<&str>, u16) -> Option<Vec<u8>> + Send + 'static,
     ) {
-        self.file_icons = file_icons::FileIcons::start(context, resolve);
+        self.file_icons =
+            file_icons::FileIcons::start(context, false, move |source, pixels| match source {
+                FileIconSource::Folder => resolve(None, pixels),
+                FileIconSource::Extension(extension) => resolve(Some(extension), pixels),
+                _ => None,
+            });
+    }
+
+    /// Install a resolver that supports item-specific disk icons and a system
+    /// fallback for generic files and folders.
+    pub fn set_native_file_icon_resolver(
+        &mut self,
+        context: &egui::Context,
+        resolve: impl Fn(FileIconSource<'_>, u16) -> Option<Vec<u8>> + Send + 'static,
+    ) {
+        self.file_icons = file_icons::FileIcons::start(context, true, resolve);
     }
 
     /// Install the platform's scrolling input review. Other hosts use
@@ -4927,6 +4946,7 @@ impl ArchiveWorkspace {
                                                 ui,
                                                 icon_rect,
                                                 None,
+                                                Some(&row.path),
                                             );
                                         }
                                         let badge_size = egui::vec2(
@@ -4989,6 +5009,7 @@ impl ArchiveWorkspace {
                                             ui,
                                             icon_rect,
                                             Some(name.as_deref().unwrap_or(&row.label)),
+                                            Some(&row.path),
                                         );
                                     }
                                     FavoritesRowKind::Archive | FavoritesRowKind::Notice => {}
@@ -5393,7 +5414,7 @@ impl ArchiveWorkspace {
                                 let entry = row.entry.map(|entry| document.row_entry(entry));
                                 let icon_name = entry.filter(|entry| row.folder.is_none() && !entry.is_directory)
                                     .map(|entry| entry.name.display.as_str());
-                                let _native_icon = paint_file_type_icon(&mut self.file_icons, ui, icon_rect, icon_name);
+                                let _native_icon = paint_file_type_icon(&mut self.file_icons, ui, icon_rect, icon_name, None);
                                 #[cfg(feature = "native-capture")]
                                 if ui.clip_rect().contains_rect(icon_rect) && self.file_icons.as_ref()
                                     .and_then(|icons| icons.completed(icon_rect.width(), ui.ctx().pixels_per_point(), icon_name))
@@ -7520,12 +7541,16 @@ fn paint_file_type_icon(
     ui: &egui::Ui,
     rect: egui::Rect,
     name: Option<&str>,
+    path: Option<&Path>,
 ) -> bool {
     if icons
         .as_mut()
-        .is_some_and(|icons| icons.paint(ui, rect, name))
+        .is_some_and(|icons| icons.paint(ui, rect, name, path))
     {
         return true;
+    }
+    if cfg!(target_os = "macos") {
+        return false;
     }
     if let Some(name) = name {
         paint_archive_icon(ui.painter(), rect, is_image_name(name));
