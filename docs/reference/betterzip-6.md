@@ -369,7 +369,10 @@ Use shared styling tokens and native scale factors. Evaluate real text, long pat
 
 ### Archive table and Files sidebar
 
-The archive table sorts by column and keeps each folder's children together.
+The archive table sorts by column and keeps each folder's children together
+in Outline. List shows each name with its full path inside the archive.
+The Name column grows to fit sampled paths. In a narrow cell it shortens
+the parent path and keeps the file name in view.
 The column menu provides Auto Size Columns and lets users select which
 metadata to display. The interoperable ZIP metadata remains available
 through ArcForge's own outline and inspector. macOS also has an independent

@@ -60,6 +60,7 @@ pub mod native_capture;
 #[cfg(test)]
 mod tests;
 
+use std::borrow::Cow;
 use std::collections::BTreeSet;
 use std::ffi::OsStr;
 use std::future::Future;
@@ -4307,7 +4308,7 @@ impl ArchiveWorkspace {
     fn view_menu(&mut self, ui: &mut egui::Ui) {
         for (mode, label) in [
             (ViewMode::Outline, "Outline   Ctrl/Cmd+2"),
-            (ViewMode::Flat, "Flat   Ctrl/Cmd+1"),
+            (ViewMode::Flat, "List   Ctrl/Cmd+1"),
         ] {
             if ui.selectable_label(self.view_mode == mode, label).clicked() {
                 self.set_view(mode, ui.ctx());
@@ -5289,7 +5290,7 @@ impl ArchiveWorkspace {
         const MINIMUM_BREADCRUMB_WIDTH: f32 = 122.0;
         let view = match self.view_mode {
             ViewMode::Outline => "Outline",
-            ViewMode::Flat => "Flat",
+            ViewMode::Flat => "List",
         };
         let gap = ui.spacing().item_spacing.x;
         let mut trailing_width = navigation_text_width(ui, view);
@@ -5554,7 +5555,13 @@ impl ArchiveWorkspace {
             ui.spacing_mut().scroll.kinetic.rubber_band = false;
             egui::ScrollArea::horizontal().id_salt("contents_horizontal").auto_shrink([false, false]).show(ui, |ui| {
                 let columns = table_columns(
-                    ui, &document, &self.rows, self.column_mask, self.auto_size_columns, (self.generation, self.request, self.current.is_some()),
+                    ui,
+                    &document,
+                    &self.rows,
+                    self.column_mask,
+                    self.auto_size_columns,
+                    (self.generation, self.request, self.current.is_some()),
+                    (self.view_mode == ViewMode::Flat).then_some(icon_size),
                 );
                 let width = columns.iter().map(|(_, width)| width).sum();
                 ui.set_min_width(width);
@@ -5693,7 +5700,12 @@ impl ArchiveWorkspace {
                                 let name_rect = egui::Rect::from_min_max(egui::pos2(icon_rect.right() + LABEL_GAP - 6.0, rect.top()), egui::pos2(rect.left() + columns[0].1, rect.bottom()));
                                 let editing_name = self.rename_cell(ui, &key, name_rect);
                                 if !editing_name {
-                                    let _text = paint_cell(ui, name_rect, &name, color, false);
+                                    let visible_name = if self.view_mode == ViewMode::Flat {
+                                        fit_list_path(ui, name_rect.width() - 2.0 * CELL_HORIZONTAL_INSET, &name)
+                                    } else {
+                                        Cow::Borrowed(name.as_str())
+                                    };
+                                    let _text = paint_cell(ui, name_rect, &visible_name, color, false);
                                     #[cfg(feature = "native-capture")]
                                     self.capture_names.push((row_full_path(&document, row), _text));
                                 }
@@ -7976,11 +7988,12 @@ fn table_columns(
     mask: u16,
     auto_size: bool,
     view_revision: (u64, u64, bool),
+    list_icon_size: Option<f32>,
 ) -> Vec<(Column, f32)> {
-    type LayoutKey = (u16, bool, (u64, u64, bool));
+    type LayoutKey = (u16, bool, (u64, u64, bool), Option<f32>);
     type ColumnWidths = Vec<(Column, f32)>;
     let key = ui.scope_id().with("archive-column-widths");
-    let signature = (mask, auto_size, view_revision);
+    let signature = (mask, auto_size, view_revision, list_icon_size);
     let measure = |text: String| {
         ui.painter()
             .layout_no_wrap(
@@ -8013,12 +8026,29 @@ fn table_columns(
                                 width.max(measure(columns::cell(document, row, column)).min(320.0));
                         }
                     }
+                    if auto_size
+                        && column == Column::Name
+                        && let Some(icon_size) = list_icon_size
+                    {
+                        let gutter = DISCLOSURE_WIDTH + icon_size + LABEL_GAP;
+                        for &row in rows.iter().take(64) {
+                            let path = row_display_name(document, row, ViewMode::Flat);
+                            width = width.max((measure(path) + gutter).min(480.0));
+                        }
+                    }
                     (column, width)
                 })
                 .collect();
             ui.data_mut(|data| data.insert_temp(key, (signature, widths.clone())));
             widths
         });
+    if list_icon_size.is_some() {
+        // Keep the entire name cell within the initial viewport, even if
+        // the additional metadata columns need horizontal scrolling.
+        columns[0].1 = columns[0]
+            .1
+            .min(ui.available_width().max(Column::Name.width()));
+    }
     let total: f32 = columns.iter().map(|(_, width)| width).sum();
     columns[0].1 += (ui.available_width().max(600.0) - total).max(0.0);
     columns
@@ -8051,6 +8081,49 @@ fn table_stripes(ui: &egui::Ui, viewport: egui::Rect, origin_y: f32, row: f32) -
             })
             .collect(),
     )
+}
+
+/// Keep the filename and useful parent context when a path exceeds its cell.
+fn fit_list_path<'a>(ui: &egui::Ui, width: f32, path: &'a str) -> Cow<'a, str> {
+    let Some((parent, name)) = path.trim_end_matches('/').rsplit_once('/') else {
+        return Cow::Borrowed(path);
+    };
+    let fits = |text: &str| {
+        ui.fonts_mut(|fonts| {
+            fonts.layout_no_wrap(
+                text.to_owned(),
+                typography::regular(METRICS.body),
+                egui::Color32::WHITE,
+            )
+        })
+        .size()
+        .x <= width
+    };
+    if fits(path) {
+        return Cow::Borrowed(path);
+    }
+    let slash = if path.ends_with('/') { "/" } else { "" };
+    if let Some((first, rest)) = parent.split_once('/')
+        && let Some((_, last)) = rest.rsplit_once('/')
+    {
+        let compact = format!("{first}/…/{last}/{name}{slash}");
+        if fits(&compact) {
+            return Cow::Owned(compact);
+        }
+    }
+    let last = parent.rsplit('/').next().unwrap_or(parent);
+    if last != parent {
+        let compact = format!("…/{last}/{name}{slash}");
+        if fits(&compact) {
+            return Cow::Owned(compact);
+        }
+    }
+    let compact = format!("…/{name}{slash}");
+    if fits(&compact) {
+        Cow::Owned(compact)
+    } else {
+        Cow::Borrowed(&path[parent.len() + 1..])
+    }
 }
 
 /// Paint one cell's text and return where the text is drawn.

@@ -4359,6 +4359,67 @@ fn macos_sidebars_stop_at_both_ends_under_trackpad_momentum() {
 }
 
 #[test]
+fn list_view_fits_archive_paths_for_files_with_the_same_basename() {
+    let fixture = Fixture::new(b"unused.txt");
+    let paths = [
+        "Projects/2026/September/Report.txt",
+        "Projects/2026/October/Report.txt",
+    ];
+    fs::write(
+        &fixture.path,
+        stored_zip_entries(&[
+            (paths[0].as_bytes(), b"first"),
+            (paths[1].as_bytes(), b"second"),
+        ]),
+    )
+    .unwrap();
+
+    let context = egui::Context::default();
+    let mut workspace = opened_workspace(&fixture, &context);
+    workspace.set_view(ViewMode::Flat, &context);
+    finish_job(&mut workspace);
+    let output = native_workspace_frame(
+        &context,
+        &mut workspace,
+        egui::vec2(1280.0, 800.0),
+        0,
+        vec![],
+    );
+    for path in paths {
+        let (text, clip) =
+            painted_text_rect(&output, path).expect("path painted in the Name column");
+        assert!(
+            clip.contains_rect(text),
+            "List clipped {path:?} at {clip:?}: {text:?}"
+        );
+    }
+}
+
+#[test]
+fn list_view_keeps_the_file_name_visible_when_the_parent_path_is_too_long() {
+    let fixture = Fixture::new(b"unused.txt");
+    let path = format!(
+        "Projects/{}/Review/Report.txt",
+        "Long folder name/".repeat(18).trim_end_matches('/')
+    );
+    fs::write(&fixture.path, stored_zip(path.as_bytes(), b"report")).unwrap();
+    let context = egui::Context::default();
+    let mut workspace = opened_workspace(&fixture, &context);
+    workspace.set_view(ViewMode::Flat, &context);
+    finish_job(&mut workspace);
+    let output = native_workspace_frame(
+        &context,
+        &mut workspace,
+        egui::vec2(1280.0, 800.0),
+        0,
+        vec![],
+    );
+    let (text, clip) =
+        painted_text_rect(&output, "Projects/…/Review/Report.txt").expect("shortened parent path");
+    assert!(clip.contains_rect(text));
+}
+
+#[test]
 fn the_modified_column_fits_an_exact_utc_time_in_a_real_archive_row() {
     use arcforge_core::archive::{
         CreateOptions, InputLimits, StreamLimits, create_archive, plan_new_archive_inputs,
