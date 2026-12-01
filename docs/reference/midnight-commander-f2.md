@@ -6,12 +6,51 @@ archive. Each archive gets a new directory named after its filename stem.
 Completed and partial output stays in place. Existing destinations cause
 an error, and the action preserves the archive bytes and the marks.
 
-## Menu and terminal choices
+## Install for one user
 
-Use the [menu fragment](../../integrations/midnight-commander/extract.menu)
-with the `arcforge-cli` executable from the same build on `PATH`. It can
-be exercised in an isolated Midnight Commander profile. The regular
-installer and uninstaller are tracked in [#30](https://github.com/stokaro/arcforge/issues/30).
+Run the CLI from its intended permanent location. Plan and installation
+support native macOS and Linux builds of Midnight Commander 4.8.33.
+
+```sh
+arcforge-cli mc plan
+arcforge-cli mc install
+arcforge-cli mc plan --remove
+arcforge-cli mc uninstall
+```
+
+The plan reports the effective menu and association sources, the CLI
+that the action will run, and the backup needed for an edit. It queries
+the installed MC in a disposable profile so a plan leaves the target
+profile untouched. Use `--mc PATH` if MC is outside `PATH`. Use the same
+`HOME`, `MC_PROFILE_ROOT`, and absolute XDG settings as MC, or specify the
+absolute `--config-dir` and `--data-dir` overrides for an intentional
+target. The configured MC supplies system paths. [MC path discovery](https://github.com/MidnightCommander/mc/blob/4.8.33/lib/mcconfig/paths.c#L105-L172)
+
+Installation adds one marked action to the user menu. When a system or
+legacy menu supplies the defaults, the installer copies it into the new
+user menu and appends the action. Existing menu actions remain usable.
+An unchanged installation is a no-op. Run `mc install` from the updated
+CLI if it moves or a matching helper is unavailable. Reopen F2 to load
+the change. A trusted `.mc.menu` in the open directory takes precedence
+over the user menu. Change directories or add the action to that menu
+if the project needs it.
+
+Before each actual edit to an existing menu, the installer retains its
+previous bytes in a mode-`0600` `.menu.arcforge-backup-*` file in the same
+config directory. Removal keeps unrelated edits and lets MC read its
+fallback again when ArcForge's copy is unchanged. For removal after MC
+has been uninstalled, pass the recorded `--config-dir`. For an edited
+ArcForge block, review the backup and remove the marked block manually
+or repair it before retrying. Menus with symlinks or extended ACLs require
+manual setup to preserve the original file and its access rules.
+
+For manual setup, review the [menu fragment](../../integrations/midnight-commander/extract.menu)
+and use the matching `arcforge-cli` on `PATH`. The installer leaves
+`mc.ext.ini` and the existing ZIP, TAR, and other file associations in
+place. Descriptor and extfs associations require compatible host and
+adapter behavior. WSL, FreeBSD, and Windows MC ports remain unverified.
+
+## Menu and terminal choices
 
 Press F2 and choose **Extract with ArcForge**. The output prompt offers
 the opposite panel as the Enter default when it resolves to an openable

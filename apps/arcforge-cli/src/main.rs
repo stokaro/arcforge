@@ -38,7 +38,7 @@ Usage: arcforge-cli <command> [arguments]
   doctor                     Report compiled capabilities (no system probes)
   list ZIP [--csv]           List every ZIP central-directory entry
   inventory ZIP              Write a versioned archive inventory as JSON
-  export-entry ZIP --entry ID --view-revision SHA256 --output FILE
+{mc_commands}  export-entry ZIP --entry ID --view-revision SHA256 --output FILE
                              Write one verified entry to a new file
   info ZIP                   Inspect ZIP metadata and filename diagnostics
   export-listing ZIP --output FILE [--format csv|text] [--entry ID]
@@ -198,7 +198,13 @@ fn help() -> String {
         wrapped.push_str(name);
         width += name.len();
     }
+    let mc = if cfg!(any(target_os = "linux", target_os = "macos")) {
+        "  mc plan|install|uninstall  Manage ArcForge's Midnight Commander F2 action\n"
+    } else {
+        ""
+    };
     HELP.replace("{filename_encodings}", &wrapped)
+        .replace("{mc_commands}", mc)
 }
 
 fn main() -> ExitCode {
@@ -238,6 +244,10 @@ fn run(args: &[OsString], stdout: &mut dyn Write) -> Output {
     #[cfg(any(target_os = "linux", target_os = "macos"))]
     if name == "__mc-extract" {
         return midnight_commander::run(&args[1..]);
+    }
+    #[cfg(any(target_os = "linux", target_os = "macos"))]
+    if name == "mc" {
+        return midnight_commander::installer::run(&args[1..]);
     }
     if matches!(name, "help" | "--help" | "-h") {
         return if args.len() == 1 {

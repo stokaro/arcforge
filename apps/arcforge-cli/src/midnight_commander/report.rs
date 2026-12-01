@@ -126,7 +126,7 @@ fn open_owned_child(parent: &Dir, name: &str, forbidden: u32) -> io::Result<Dir>
     Ok(directory)
 }
 
-fn verify_directory(directory: &Dir, forbidden: u32) -> io::Result<()> {
+pub(super) fn verify_directory(directory: &Dir, forbidden: u32) -> io::Result<()> {
     let info = directory.dir_metadata()?;
     let owned = info.uid() == rustix::process::geteuid().as_raw() && info.mode() & forbidden == 0;
     #[cfg(target_os = "macos")]
@@ -135,7 +135,7 @@ fn verify_directory(directory: &Dir, forbidden: u32) -> io::Result<()> {
         Ok(())
     } else {
         Err(io::Error::other(
-            "report storage requires a user-owned private directory",
+            "expected a user-owned directory with exclusive write access",
         ))
     }
 }

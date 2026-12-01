@@ -2091,6 +2091,10 @@ mod integrity;
 #[path = "archive/midnight_commander.rs"]
 mod midnight_commander;
 
+#[cfg(any(target_os = "linux", target_os = "macos"))]
+#[path = "archive/mc_installer.rs"]
+mod mc_installer;
+
 /// `update ARGS... -- ARCHIVE PATHS...`
 fn update(archive: &Path, paths: &[&Path], args: &[&str]) -> Output {
     Command::new(env!("CARGO_BIN_EXE_arcforge-cli"))

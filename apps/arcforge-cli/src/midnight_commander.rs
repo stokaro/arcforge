@@ -1,5 +1,6 @@
 //! Foreground extraction for the Midnight Commander user menu.
 
+pub(super) mod installer;
 mod report;
 
 use std::ffi::OsString;
@@ -378,6 +379,12 @@ impl Job {
 }
 
 pub(super) fn run(args: &[OsString]) -> Output {
+    if args == ["--protocol"] {
+        return Output {
+            code: 0,
+            text: format!("{}\n", installer::MENU_PROTOCOL),
+        };
+    }
     let job = match Job::prepare(args) {
         Ok(Some(job)) => job,
         Ok(None) => {
