@@ -38,3 +38,26 @@ disabled refresh action, query isolation from archive search, clearing, and
 removal of the row after collapse. The packaged app opened a 1280 × 800 point
 window on the same macOS host. The Screen Recording restriction prevented a
 capture that includes those AppKit controls.
+
+## Folders First, manual widths, and Information
+
+[03 — Folders First with manual widths and the selected CRC32](macos-27/03-folders-first-and-information.png)
+shows source `cf0b178` on macOS 27.2.1 ARM64 with Glow, dark appearance,
+1280 × 800 pt, and 2× scale. The unaltered framebuffer excludes AppKit
+controls and the material below the GPU view. The window was inactive.
+
+Generate `table-demo.zip` with the fixture command above and open it in
+Outline. Enable **Folders First** and drag the **Name** divider to a width
+of 140 pt. Select `README.txt` and open **Information** once the preview
+verifies the file. The temporary capture runner loaded saved manual widths,
+selected the row, and waited for its verified preview. **Source** is above
+**Image.png**, the shorter Name column leaves the remaining space after
+Ratio, and CRC32 appears beneath Archive metadata.
+
+The macOS `cargo xtask check` passed. Tests cover both sort directions,
+the trailing movement in the divider release frame, reapplying manual
+widths, deselection through Files and modifier-click, the checksum in
+Information, and synthesized Back and Forward inputs. The native path
+action compiles against the AppKit SDK. The capture does not exercise a
+physical mouse or clicking the AppKit path control. The Linux and Windows
+desktop captures remain unverified.
