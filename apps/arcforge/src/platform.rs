@@ -1018,6 +1018,7 @@ fn workspace_command(
         Native::SelectAllPreview => Workspace::SelectAllPreview,
         Native::CopyPreview => Workspace::CopyPreview,
         Native::ToggleLargeListIcons => Workspace::ToggleLargeListIcons,
+        Native::ToggleFoldersFirst => Workspace::ToggleFoldersFirst,
         Native::OpenArchivePathLevel(_) => return None,
         Native::ToggleStagedChanges => Workspace::ToggleStagedChanges,
         Native::GoBack => Workspace::GoBack,
@@ -1127,6 +1128,8 @@ fn native_state(
             }
         },
         large_list_icons: state.large_list_icons,
+        can_change_folder_order: state.can_change_folder_order,
+        folders_first: state.folders_first,
         can_show_changes: state.can_show_changes,
         showing_changes: state.showing_changes,
         search_query: state.search_query,

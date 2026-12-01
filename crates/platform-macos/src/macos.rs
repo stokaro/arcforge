@@ -326,6 +326,7 @@ enum Action {
     Columns,
     EntryIcons,
     FlatList,
+    FoldersFirst,
 }
 
 impl Action {
@@ -405,6 +406,7 @@ impl Action {
             71 => Self::Columns,
             72 => Self::EntryIcons,
             73 => Self::FlatList,
+            74 => Self::FoldersFirst,
             _ => return None,
         })
     }
@@ -450,6 +452,7 @@ impl Action {
                 state.can_change_view
             }
             Self::LargeListIcons => true,
+            Self::FoldersFirst => state.can_change_folder_order,
             Self::Search => state.can_search,
             // The Rust dispatcher may have a text editor focused even when an
             // archive selection is unavailable; it owns that distinction.
@@ -531,6 +534,7 @@ impl Action {
             Self::EntryIcons => Command::ViewIcons,
             Self::FlatList => Command::ViewFlatList,
             Self::LargeListIcons => Command::ToggleLargeListIcons,
+            Self::FoldersFirst => Command::ToggleFoldersFirst,
             Self::Back => Command::GoBack,
             Self::Forward => Command::GoForward,
             Self::Favorites => Command::ToggleFavorites,
@@ -842,16 +846,14 @@ define_class!(
             self.enqueue(Command::OpenPreviewWindow);
         }
 
-        // SAFETY: Installed only on the four-segment Inspector control made
-        // below. AppKit guarantees that selectedSegment is -1 or an index in
-        // that control; only the four valid indices cross the typed boundary.
+        // SAFETY: Installed only on the NSPathControl created in attach.
         #[unsafe(method(openArchivePath:))]
         fn open_archive_path(&self, sender: &NSControl) {
-            // The clicked cell is one of the NSPathControl's own cells; its
-            // identity distinguishes repeated folder names in one path.
+            // The clicked item is one of the items installed with setPathItems.
+            // Its identity distinguishes repeated folder names.
             let level = unsafe {
-                let clicked: Option<Retained<AnyObject>> = msg_send![sender, clickedPathComponentCell];
-                let items: Retained<NSArray<AnyObject>> = msg_send![sender, pathComponentCells];
+                let clicked: Option<Retained<AnyObject>> = msg_send![sender, clickedPathItem];
+                let items: Retained<NSArray<AnyObject>> = msg_send![sender, pathItems];
                 clicked.and_then(|clicked| items.iter().position(|item| std::ptr::eq(&*item, &*clicked)))
             };
             if let Some(level) = level {
@@ -865,7 +867,7 @@ define_class!(
             // NSSegmentedControl created in `attach`.
             let selected: isize = unsafe { msg_send![sender, selectedSegment] };
             if let Ok(tab) = u8::try_from(selected)
-                && tab < 4
+                && tab < 3
             {
                 self.enqueue(Command::SelectInspectorTab(tab));
             }
@@ -1579,6 +1581,7 @@ fn build_menus(target: &ShellTarget) -> (Retained<NSMenu>, Retained<NSMenu>, Ret
     target.add_menu_item(&view, "as Columns", "3", Action::Columns);
     target.add_menu_item(&view, "as Icons", "4", Action::EntryIcons);
     target.add_menu_item(&view, "as Flat List", "5", Action::FlatList);
+    target.add_menu_item(&view, "Folders First", "", Action::FoldersFirst);
     target.add_menu_item(&view, "Large List Icons", "", Action::LargeListIcons);
     view.addItem(&NSMenuItem::separatorItem(mtm));
     target.add_menu_item(&view, "Only Staged Changes", "", Action::StagedChanges);
@@ -1952,7 +1955,7 @@ impl NativeShell {
             let class = objc2::runtime::AnyClass::get(c"NSSegmentedControl")
                 .expect("NSSegmentedControl is available on macOS 11+");
             let control: Retained<NSControl> = msg_send![class, new];
-            let _: () = msg_send![&*control, setSegmentCount: 4isize];
+            let _: () = msg_send![&*control, setSegmentCount: 3isize];
             let _: () = msg_send![&*control, setTrackingMode: 0usize];
             let _: () = msg_send![&*control, setSegmentDistribution: 2isize];
             let _: () = msg_send![&*control, setSelectedSegment: 0isize];
@@ -1963,8 +1966,7 @@ impl NativeShell {
         inspector_tabs.setControlSize(NSControlSize::Large);
         for (segment, (symbol, description)) in [
             ("doc", "Overview"),
-            ("info", "Metadata"),
-            ("magnifyingglass", "Checksum"),
+            ("info", "Information"),
             ("number", "Hex"),
         ]
         .into_iter()
@@ -2054,7 +2056,7 @@ impl NativeShell {
                 .expect("NSPathControl is available on macOS 11+");
             let control: Retained<NSControl> = msg_send![class, new];
             let _: () = msg_send![&*control, setEditable: false];
-            let _: () = msg_send![&*control, setDoubleAction: Some(sel!(openArchivePath:))];
+            control.setAction(Some(sel!(openArchivePath:)));
             control.setTarget(Some(&*target));
             control
         };
@@ -2568,6 +2570,7 @@ impl NativeShell {
                 Action::EntryIcons => state.archive_view == crate::ArchiveView::Icons,
                 Action::FlatList => state.archive_view == crate::ArchiveView::FlatList,
                 Action::LargeListIcons => state.large_list_icons,
+                Action::FoldersFirst => state.folders_first,
                 Action::StagedChanges => state.showing_changes,
                 Action::Favorites => state.favorites_visible,
                 Action::Inspector => state.inspector_visible,
@@ -2692,12 +2695,12 @@ impl NativeShell {
                 self.render_view
                     .convertRect_fromView(tabs_rect, Some(&inspector_view)),
             );
-            let tab = state.inspector_tab.min(3);
+            let tab = state.inspector_tab.min(2);
             // AppKit sets the segment while tracking the press and sends the
             // action on release. Ordinary workspace repaints must leave that
             // in-progress selection alone until the action reaches Rust.
             if self.previous_inspector_tab.replace(tab) != tab {
-                // SAFETY: This is the four-segment NSSegmentedControl created in attach.
+                // SAFETY: This is the three-segment NSSegmentedControl created in attach.
                 unsafe {
                     let _: () =
                         msg_send![&*self.inspector_tabs, setSelectedSegment: isize::from(tab)];

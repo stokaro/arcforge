@@ -13,7 +13,8 @@ use std::time::{Duration, Instant};
 
 use arcforge_core::archive::{ArchiveError, escape_display};
 use arcforge_core::settings::{
-    self, Appearance, FavoritePlace, PaneSizes, Settings, WindowSize, ZipWriteProfile,
+    self, ARCHIVE_COLUMN_SLOTS, Appearance, FavoritePlace, PaneSizes, Settings, WindowSize,
+    ZipWriteProfile,
 };
 use raw_window_handle::{HasDisplayHandle, HasWindowHandle};
 
@@ -33,10 +34,18 @@ const SAVE_ON_EXIT: Duration = Duration::from_secs(2);
 pub(super) enum Change {
     Appearance(Appearance),
     ShowHiddenFiles(bool),
-    Panes { favorites: bool, inspector: bool },
+    Panes {
+        favorites: bool,
+        inspector: bool,
+    },
     ListView(ViewMode),
     LargeListIcons(bool),
-    ArchiveColumns { mask: u16, auto_size: bool },
+    ArchiveColumns {
+        mask: u16,
+        auto_size: bool,
+        widths: [u16; ARCHIVE_COLUMN_SLOTS],
+    },
+    FoldersFirst(bool),
     ZipWriteProfile(ZipWriteProfile),
     Window(WindowSize),
     Favorites(Vec<FavoritePlace>),
@@ -58,9 +67,15 @@ impl Change {
             }
             Self::ListView(mode) => settings.set_list_view(*mode),
             Self::LargeListIcons(value) => settings.set_large_list_icons(*value),
-            Self::ArchiveColumns { mask, auto_size } => {
-                settings.set_archive_columns(*mask, *auto_size)
+            Self::ArchiveColumns {
+                mask,
+                auto_size,
+                widths,
+            } => {
+                settings.set_archive_columns(*mask, *auto_size);
+                settings.set_archive_column_widths(*widths);
             }
+            Self::FoldersFirst(value) => settings.set_folders_first(*value),
             Self::ZipWriteProfile(profile) => settings.set_zip_write_profile(*profile),
             Self::Window(size) => settings.set_window_size(*size),
             Self::Favorites(places) => settings.set_favorite_places(places),
@@ -77,6 +92,7 @@ impl Change {
             Self::ListView(_) => "list view",
             Self::LargeListIcons(_) => "list icon size",
             Self::ArchiveColumns { .. } => "archive columns",
+            Self::FoldersFirst(_) => "folder ordering",
             Self::ZipWriteProfile(_) => "ZIP write limits",
             Self::Window(_) => "window size",
             Self::Favorites(_) => "Favorites",
@@ -408,6 +424,11 @@ impl ArchiveWorkspace {
         self.large_list_icons = false;
         self.column_mask = super::Column::DEFAULT_MASK;
         self.auto_size_columns = true;
+        self.column_widths = [0; ARCHIVE_COLUMN_SLOTS];
+        self.column_resize = None;
+        let reorder = self.list_order.folders_first && self.document.is_some();
+        self.list_order.folders_first = false;
+        self.saved_folders_first = false;
         if self.document.is_none() {
             self.view_mode = ViewMode::Outline;
             self.applied_view_mode = ViewMode::Outline;
@@ -438,6 +459,9 @@ impl ArchiveWorkspace {
         }
         self.settings_unreadable = false;
         self.save_setting(Change::ResetOwned, context);
+        if reorder {
+            self.filter(context);
+        }
         self.status = "ArcForge settings were reset.".into();
     }
 
@@ -479,6 +503,9 @@ impl ArchiveWorkspace {
                     .unwrap_or(super::Column::DEFAULT_MASK)
                     | super::Column::Name.bit();
                 self.auto_size_columns = settings.auto_size_columns();
+                self.column_widths = settings.archive_column_widths();
+                self.list_order.folders_first = settings.folders_first();
+                self.saved_folders_first = settings.folders_first();
                 if self.document.is_none() {
                     self.view_mode = self.preferred_view;
                     self.applied_view_mode = self.preferred_view;
@@ -539,6 +566,17 @@ impl ArchiveWorkspace {
         }
     }
 
+    pub(super) fn save_folder_order(&mut self, context: &egui::Context) {
+        let applied = self.applied_list_order.folders_first;
+        if self.document.is_some()
+            && self.list_order.folders_first == applied
+            && self.saved_folders_first != applied
+        {
+            self.saved_folders_first = applied;
+            self.save_setting(Change::FoldersFirst(applied), context);
+        }
+    }
+
     /// Save the main window's size, for platforms where ArcForge restores
     /// it itself. macOS keeps the frame with AppKit.
     ///
@@ -553,6 +591,7 @@ impl ArchiveWorkspace {
     /// Save layout changes not saved yet, before quitting.
     pub fn save_layout(&mut self, context: &egui::Context) {
         self.save_pane_changes(context);
+        self.save_folder_order(context);
         if self.sidebar_width > 0.0 && self.inspector_width > 0.0 {
             self.save_setting(
                 Change::PaneSizes(PaneSizes {

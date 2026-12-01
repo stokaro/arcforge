@@ -46,11 +46,17 @@ exceeds the available width, the cell shortens the parent path and
 the row tooltip shows the full path. In **Outline**, the tree shows
 the folder hierarchy and each row shows its own name.
 
-Click a column heading to sort. Click it again to reverse the order. Outline
-sorts siblings and keeps each folder's children with it. Right-click a heading
-to choose columns or switch **Auto Size Columns** on and off. **Name** always
-stays visible. Auto sizing samples the filtered list and keeps widths stable
-while you scroll. ArcForge remembers the visible columns and the sizing choice.
+Click a column heading to sort. Click it again to reverse the order. Turn on
+**Folders First** from **View** or the column header menu to put folders
+ahead of files in either direction. Outline applies the split among siblings
+at each level, keeping every folder with its children. Columns applies it
+within each folder pane.
+
+Right-click a heading to choose visible columns or toggle **Auto Size
+Columns**. Drag a heading's right divider to set a manual width and switch
+off auto sizing. ArcForge remembers the manual widths when auto sizing is
+turned back on. **Name** always stays visible. Auto sizing samples the
+filtered list and holds widths steady while you scroll.
 
 **Size** shows the entry's uncompressed bytes, or the sum for an Outline
 folder. **Packed** shows the stored compressed bytes. **Total Size** adds
@@ -59,15 +65,19 @@ ArcForge reads those sizes from the archive directory.
 
 On macOS, **View > Large List Icons** changes the archive list's icons and row
 height while retaining the text size and the application's zoom commands.
-The path bar below the list follows a single selected item. Double-click a
-folder in the path bar to navigate to that folder inside the archive.
+The macOS path bar below the list follows a single selected item. Click a
+folder once to navigate to it, or click the archive name to go to its root.
+The mouse's Back and Forward buttons follow the same folder history as the
+navigation arrows.
 
 On macOS, the Inspector's first tab shows the preview below the selected
 file's name. If ArcForge reads the file but cannot render its contents, the tab shows its system icon with a **View in Hex** link. The link
-opens the fourth tab using the verified bytes already in memory. A file
+opens the **Hex** tab using the verified bytes already in memory. A file
 over the 25 MiB desktop preview limit shows its size and the limit. Clicking a
 blank area below the archive rows clears the selection and returns the
-inspector to the archive overview.
+inspector to the archive overview. Clicking the open archive in Files also
+clears the selection and shows the archive overview. A selected file's
+CRC32, verification, and copy controls appear on the **Information** tab.
 
 ### Open a file in the default app
 

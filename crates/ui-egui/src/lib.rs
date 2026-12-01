@@ -153,6 +153,7 @@ pub enum WorkspaceCommand {
     ViewIcons,
     ViewFlatList,
     ToggleLargeListIcons,
+    ToggleFoldersFirst,
     /// View > Show Staged Changes: show only the rows the next save
     /// changes, or every row again.
     ToggleStagedChanges,
@@ -239,6 +240,8 @@ pub struct ToolbarState {
     pub titlebar_overlays_visible: bool,
     pub archive_view: arcforge_core::settings::ListView,
     pub large_list_icons: bool,
+    pub can_change_folder_order: bool,
+    pub folders_first: bool,
     /// Show Staged Changes is available: some row has a staged change, or
     /// the filter is on.
     pub can_show_changes: bool,
@@ -401,6 +404,14 @@ pub struct NativeWorkspaceColors {
     pub separator: egui::Color32,
 }
 
+#[derive(Clone, Copy)]
+struct ColumnResize {
+    column: Column,
+    press_x: f32,
+    start_width: f32,
+    changed: bool,
+}
+
 pub struct ArchiveWorkspace {
     initial_path: Option<PathBuf>,
     worker: Option<Worker>,
@@ -510,8 +521,11 @@ pub struct ArchiveWorkspace {
     large_list_icons: bool,
     column_mask: u16,
     auto_size_columns: bool,
-    list_sort: Option<columns::Sort>,
-    applied_list_sort: Option<columns::Sort>,
+    column_widths: [u16; arcforge_core::settings::ARCHIVE_COLUMN_SLOTS],
+    column_resize: Option<ColumnResize>,
+    list_order: columns::Order,
+    applied_list_order: columns::Order,
+    saved_folders_first: bool,
     sidebar_width: f32,
     inspector_width: f32,
     show_search: bool,
@@ -724,8 +738,11 @@ impl ArchiveWorkspace {
             large_list_icons: false,
             column_mask: Column::DEFAULT_MASK,
             auto_size_columns: true,
-            list_sort: None,
-            applied_list_sort: None,
+            column_widths: [0; arcforge_core::settings::ARCHIVE_COLUMN_SLOTS],
+            column_resize: None,
+            list_order: columns::Order::default(),
+            applied_list_order: columns::Order::default(),
+            saved_folders_first: false,
             sidebar_width: 0.0,
             inspector_width: 0.0,
             show_search: false,
@@ -958,6 +975,8 @@ impl ArchiveWorkspace {
             titlebar_overlays_visible: !self.show_open_path,
             archive_view: self.view_mode,
             large_list_icons: self.large_list_icons,
+            can_change_folder_order: self.can_change_folder_order(),
+            folders_first: self.applied_list_order.folders_first,
             can_show_changes: idle
                 && self
                     .document
@@ -1253,17 +1272,86 @@ impl ArchiveWorkspace {
             preferences::Change::ArchiveColumns {
                 mask: self.column_mask,
                 auto_size: self.auto_size_columns,
+                widths: self.column_widths,
             },
             context,
         );
         context.request_repaint();
     }
 
+    fn resize_archive_column(
+        &mut self,
+        column: Column,
+        width: f32,
+        columns: &[(Column, f32)],
+        response: &egui::Response,
+    ) {
+        let (press, pointer, down) = response.ctx.input(|input| {
+            let press = input
+                .pointer
+                .button_pressed(egui::PointerButton::Primary)
+                .then(|| input.pointer.press_origin())
+                .flatten();
+            (
+                press,
+                input.pointer.latest_pos(),
+                input.pointer.primary_down(),
+            )
+        });
+        if response.is_pointer_button_down_on()
+            && let Some(press) = press
+        {
+            self.column_resize = Some(ColumnResize {
+                column,
+                press_x: press.x,
+                start_width: width,
+                changed: false,
+            });
+        }
+        let Some(mut resize) = self.column_resize.filter(|resize| resize.column == column) else {
+            return;
+        };
+        if let Some(pointer) = pointer {
+            let delta = pointer.x - resize.press_x;
+            if resize.changed || delta.abs() >= 3.0 {
+                if !resize.changed {
+                    for &(visible, width) in columns {
+                        self.column_widths[visible as usize] =
+                            columns::manual_width(visible, width);
+                    }
+                    self.auto_size_columns = false;
+                    resize.changed = true;
+                }
+                self.column_widths[column as usize] =
+                    columns::manual_width(column, resize.start_width + delta);
+            }
+        }
+        self.column_resize = down.then_some(resize);
+        if resize.changed {
+            if down {
+                response.ctx.request_repaint();
+            } else {
+                self.save_archive_columns(&response.ctx);
+            }
+        }
+    }
+
+    fn can_change_folder_order(&self) -> bool {
+        self.document.is_some()
+            && self.workspace_idle()
+            && !self.blocks_selection
+            && !self.edit_pending
+            && self.transition.is_none()
+            && self.reverting.is_none()
+            && !self.native_picker_pending()
+    }
+
     fn sort_archive_rows(&mut self, column: Column, context: &egui::Context) {
         let descending = self
-            .list_sort
+            .list_order
+            .sort
             .is_some_and(|sort| sort.column == column && !sort.descending);
-        self.list_sort = Some(columns::Sort { column, descending });
+        self.list_order.sort = Some(columns::Sort { column, descending });
         self.filter(context);
     }
 
@@ -1459,6 +1547,10 @@ impl ArchiveWorkspace {
             WorkspaceCommand::ViewFlatList if !self.native_picker_pending() => {
                 self.set_view(ViewMode::FlatList, context);
             }
+            WorkspaceCommand::ToggleFoldersFirst if self.can_change_folder_order() => {
+                self.list_order.folders_first = !self.list_order.folders_first;
+                self.filter(context);
+            }
             WorkspaceCommand::ToggleStagedChanges if self.toolbar_state().can_show_changes => {
                 self.show_changes = !self.show_changes;
                 self.filter(context);
@@ -1471,7 +1563,7 @@ impl ArchiveWorkspace {
             }
             WorkspaceCommand::ToggleFavorites => self.show_sidebar = !self.show_sidebar,
             WorkspaceCommand::ToggleInspector => self.show_inspector = !self.show_inspector,
-            WorkspaceCommand::SelectInspectorTab(tab) => self.inspector_tab = tab.min(3),
+            WorkspaceCommand::SelectInspectorTab(tab) => self.inspector_tab = tab.min(2),
             WorkspaceCommand::ToggleHiddenFiles => {
                 let show = !self.show_hidden_files;
                 self.set_hidden_files_shown(show);
@@ -1500,10 +1592,7 @@ impl ArchiveWorkspace {
                 }
             }
             WorkspaceCommand::ClearSelection if !self.blocks_selection && self.workspace_idle() => {
-                if self.selection_count() != 0 {
-                    self.clear_selection();
-                    self.inspector_tab = 0;
-                }
+                self.clear_selection();
             }
             WorkspaceCommand::SelectAll if self.preview_window_focused(context) => {
                 self.preview_all_text_selected = true;
@@ -1942,6 +2031,7 @@ impl ArchiveWorkspace {
         self.poll();
         self.poll_settings();
         self.save_pane_changes(ui.ctx());
+        self.save_folder_order(ui.ctx());
         self.poll_open_with(ui.ctx());
         if let Some(icons) = &mut self.file_icons {
             icons.poll(ui.ctx());
@@ -2010,6 +2100,22 @@ impl ArchiveWorkspace {
         {
             self.show_search = true;
             ui.memory_mut(|memory| memory.request_focus(egui::Id::unique("archive_search")));
+        }
+        if self.workspace_idle()
+            && !self.blocks_selection
+            && self.inline_rename.is_none()
+            && !self.show_open_path
+            && !self.show_settings
+            && !self.extraction.open
+            && !self.drawn_menu_open()
+            && !egui::Popup::is_any_open(ui.ctx())
+            && !self.preview_window_focused(ui.ctx())
+        {
+            if ui.input(|input| input.pointer.button_released(egui::PointerButton::Extra1)) {
+                self.dispatch_command(WorkspaceCommand::GoBack, ui.ctx());
+            } else if ui.input(|input| input.pointer.button_released(egui::PointerButton::Extra2)) {
+                self.dispatch_command(WorkspaceCommand::GoForward, ui.ctx());
+            }
         }
         // A drawn menu takes the keyboard while it is open, as GTK's does.
         if self.inline_rename.is_none()
@@ -2352,8 +2458,12 @@ impl ArchiveWorkspace {
             }
             None => return,
         };
+        let had_selection = self.selection_count() != 0;
         for reply in replies {
             self.apply(reply);
+        }
+        if had_selection && self.selection_count() == 0 {
+            self.clear_selection();
         }
     }
 
@@ -2533,7 +2643,7 @@ impl ArchiveWorkspace {
                 self.folder = folder;
                 self.view_mode = mode;
                 self.applied_view_mode = mode;
-                self.applied_list_sort = self.list_sort;
+                self.applied_list_order = self.list_order;
                 self.applied_expanded_folders = expanded.clone();
                 self.expanded_folders = expanded;
             }
@@ -2740,6 +2850,7 @@ impl ArchiveWorkspace {
         );
         self.document = Some(document);
         self.rows = rows;
+        self.applied_list_order = self.list_order;
         self.applied_query = query.clone();
         self.query = query;
         self.applied_folder = None;
@@ -2810,7 +2921,7 @@ impl ArchiveWorkspace {
         let request = Request {
             ticket,
             cancel: CancellationToken::new(),
-            sort: self.list_sort,
+            order: self.list_order,
             zip_write_profile: self.new_archive.as_ref().map_or(
                 self.zip_write_profile,
                 new_archive::NewArchive::write_profile,
@@ -2878,12 +2989,7 @@ impl ArchiveWorkspace {
     /// Reset selection, navigation, filters and per-document dialogs for a
     /// newly opened or reverted document.
     fn reset_document_view(&mut self) {
-        self.selected = None;
-        self.selected_entries.clear();
-        self.selected_folders.clear();
-        self.selected_staged.clear();
-        self.selected_folder = None;
-        self.selection_anchor = None;
+        self.clear_selection();
         self.view_mode = self.preferred_view;
         self.applied_view_mode = self.preferred_view;
         self.show_changes = false;
@@ -3065,7 +3171,7 @@ impl ArchiveWorkspace {
         // not the selected archive entry or its already checked preview. Search,
         // navigation, view changes and reinterpretation still reset the inspector.
         let layout_only = self.view_mode == self.applied_view_mode
-            && (self.view_mode == ViewMode::Outline || self.list_sort != self.applied_list_sort)
+            && (self.view_mode == ViewMode::Outline || self.list_order != self.applied_list_order)
             && self.show_changes == self.applied_show_changes
             && self.query == self.applied_query
             && self.folder == self.applied_folder
@@ -3080,6 +3186,7 @@ impl ArchiveWorkspace {
             self.selected = None;
             self.selected_folder = None;
             self.clear_preview();
+            self.inspector_tab = 0;
         }
         // A changed search must not replace a pending name reinterpretation with
         // a filter of the previous names while displaying the new encoding policy.
@@ -3108,7 +3215,7 @@ impl ArchiveWorkspace {
         self.query = self.applied_query.clone();
         self.folder = self.applied_folder.clone();
         self.view_mode = self.applied_view_mode;
-        self.list_sort = self.applied_list_sort;
+        self.list_order = self.applied_list_order;
         self.show_changes = self.applied_show_changes;
         self.expanded_folders = self.applied_expanded_folders.clone();
         if let Some(index) = self
@@ -3976,6 +4083,7 @@ impl ArchiveWorkspace {
         let Some(document) = self.document.clone() else {
             return;
         };
+        let had_selection = self.selection_count() != 0;
         let mut entries = BTreeSet::new();
         let mut folders = BTreeSet::new();
         let mut staged = BTreeSet::new();
@@ -4006,6 +4114,9 @@ impl ArchiveWorkspace {
         {
             self.selected_folder = None;
         }
+        if had_selection && self.selection_count() == 0 {
+            self.clear_selection();
+        }
     }
 
     /// Deselect every row, as a click on the empty area does.
@@ -4015,9 +4126,9 @@ impl ArchiveWorkspace {
         self.selected_staged.clear();
         self.selection_anchor = None;
         self.selected_folder = None;
-        if self.selected.take().is_some() {
-            self.clear_preview();
-        }
+        self.selected = None;
+        self.clear_preview();
+        self.inspector_tab = 0;
     }
 
     /// Search results and the staged-changes list show every folder open,
@@ -4140,6 +4251,9 @@ impl ArchiveWorkspace {
                 }
                 RowKey::Staged(_) => {}
             }
+        }
+        if self.selection_count() == 0 {
+            self.clear_selection();
         }
     }
 
@@ -4619,6 +4733,17 @@ impl ArchiveWorkspace {
         }
         ui.separator();
         let state = self.toolbar_state();
+        let mut folders_first = self.applied_list_order.folders_first;
+        if ui
+            .add_enabled(
+                self.can_change_folder_order(),
+                egui::Checkbox::new(&mut folders_first, "Folders First"),
+            )
+            .clicked()
+        {
+            self.dispatch_command(WorkspaceCommand::ToggleFoldersFirst, ui.ctx());
+            ui.close();
+        }
         let mut showing = state.showing_changes;
         if ui
             .add_enabled(
@@ -5538,15 +5663,10 @@ impl ArchiveWorkspace {
                                     FavoritesRowKind::Directory { .. } => {
                                         toggle = Some(row.path.clone())
                                     }
-                                    FavoritesRowKind::Archive
-                                        if current.as_ref() != Some(&row.path) =>
-                                    {
-                                        open = Some(row.path.clone())
-                                    }
+                                    FavoritesRowKind::Archive => open = Some(row.path.clone()),
                                     FavoritesRowKind::Notice | FavoritesRowKind::LoadMore => {
                                         refresh = Some(row.path.clone())
                                     }
-                                    _ => {}
                                 }
                             }
                         }
@@ -5567,7 +5687,12 @@ impl ArchiveWorkspace {
                 }
                 if let Some(path) = open {
                     self.selected_place = path.parent().map(Path::to_path_buf);
-                    self.open(path, ui.ctx());
+                    if current.as_ref() == Some(&path) {
+                        self.clear_selection();
+                        self.show_inspector = true;
+                    } else {
+                        self.open(path, ui.ctx());
+                    }
                 }
             },
         );
@@ -5853,7 +5978,8 @@ impl ArchiveWorkspace {
             // Trackpad momentum ends at the outline's last row (or column).
             ui.spacing_mut().scroll.kinetic.rubber_band = false;
             egui::ScrollArea::horizontal().id_salt("contents_horizontal").auto_shrink([false, false]).show(ui, |ui| {
-                let columns = table_columns(
+                let viewport_width = ui.available_width();
+                let mut columns = table_columns(
                     ui,
                     &document,
                     &self.rows,
@@ -5862,16 +5988,28 @@ impl ArchiveWorkspace {
                     (self.generation, self.request, self.current.is_some()),
                     (display_mode == ViewMode::List).then_some(icon_size),
                 );
-                let width = columns.iter().map(|(_, width)| width).sum();
+                if !self.auto_size_columns {
+                    for (column, width) in &mut columns {
+                        let saved = self.column_widths[*column as usize];
+                        if saved != 0 {
+                            *width = f32::from(columns::manual_width(*column, f32::from(saved)));
+                        }
+                    }
+                }
+                let width = columns.iter().map(|(_, width)| width).sum::<f32>().max(viewport_width);
                 ui.set_min_width(width);
                 ui.spacing_mut().item_spacing.y = 0.0;
                 let (header, _) = ui.allocate_exact_size(egui::vec2(width, 27.0), egui::Sense::hover());
                 ui.painter().rect_filled(header, 0, chrome_color(ui));
                 let mut x = header.left();
-                for &(column, cell_width) in &columns {
+                const RESIZE_HANDLE: f32 = 4.0;
+                for (index, &(column, cell_width)) in columns.iter().enumerate() {
                     let rect = egui::Rect::from_min_size(egui::pos2(x, header.top()), egui::vec2(cell_width, header.height()));
-                    let sort = self.applied_list_sort.filter(|sort| sort.column == column);
-                    let response = ui.interact(rect, ui.scope_id().with(("archive-column", column as u8)), egui::Sense::click());
+                    let sort = self.applied_list_order.sort.filter(|sort| sort.column == column);
+                    let mut sort_rect = rect;
+                    sort_rect.min.x += if index == 0 { 0.0 } else { RESIZE_HANDLE };
+                    sort_rect.max.x -= RESIZE_HANDLE;
+                    let response = ui.interact(sort_rect, ui.scope_id().with(("archive-column", column as u8)), egui::Sense::click());
                     response.widget_info(|| egui::WidgetInfo::labeled(egui::Role::ColumnHeader, true, column.title()));
                     paint_header_cell(ui, rect, column, sort);
                     if response.clicked() && !self.blocks_selection && self.workspace_idle() {
@@ -5881,6 +6019,16 @@ impl ArchiveWorkspace {
                         columns_menu = response.interact_pointer_pos();
                     }
                     x += cell_width;
+                    let divider = egui::Rect::from_x_y_ranges(
+                        (x - RESIZE_HANDLE)..=(x + RESIZE_HANDLE), header.y_range(),
+                    );
+                    let resize = ui.interact(
+                        divider, ui.scope_id().with(("archive-column-divider", column as u8)), egui::Sense::click_and_drag(),
+                    ).on_hover_and_drag_cursor(egui::CursorIcon::ResizeHorizontal);
+                    if resize.secondary_clicked() {
+                        columns_menu = resize.interact_pointer_pos();
+                    }
+                    self.resize_archive_column(column, cell_width, &columns, &resize);
                     side_pane::paint_vertical_hairline(
                         ui,
                         x,
@@ -5956,7 +6104,9 @@ impl ArchiveWorkspace {
                                 } else {
                                     ui.visuals().text_color()
                                 };
-                                let indent = (row.depth.min(12) as f32) * METRICS.indent;
+                                let name_gutter = 4.0 + DISCLOSURE_WIDTH + 2.0 + icon_size + LABEL_GAP + CELL_HORIZONTAL_INSET;
+                                let indent = ((row.depth.min(12) as f32) * METRICS.indent)
+                                    .min((columns[0].1 - name_gutter).max(0.0));
                                 let disclosure_rect = egui::Rect::from_center_size(
                                     egui::pos2(rect.left() + 4.0 + indent + DISCLOSURE_WIDTH / 2.0, rect.center().y),
                                     egui::vec2(DISCLOSURE_WIDTH, rect.height()),
@@ -6152,7 +6302,10 @@ impl ArchiveWorkspace {
                 });
             });
             if let Some(anchor) = columns_menu {
-                self.open_context_menu(columns::menu(self.column_mask, self.auto_size_columns), anchor);
+                self.open_context_menu(columns::menu(
+                    self.column_mask, self.auto_size_columns, self.applied_list_order.folders_first,
+                    self.can_change_folder_order(),
+                ), anchor);
             }
             if let Some(column) = sort_click {
                 self.sort_archive_rows(column, ui.ctx());
@@ -6324,7 +6477,7 @@ impl ArchiveWorkspace {
             return;
         };
 
-        if self.inspector_tab == 3 {
+        if self.inspector_tab == 2 {
             egui::Frame::NONE
                 .inner_margin(egui::Margin::symmetric(12, 12))
                 .show(ui, |ui| {
@@ -6344,7 +6497,7 @@ impl ArchiveWorkspace {
                     .inner_margin(egui::Margin::symmetric(12, 16))
                     .show(ui, |ui| match self.inspector_tab {
                         0 => self.macos_inspector_overview(ui, document),
-                        1 => {
+                        _ => {
                             centered_heading(ui, "Archive metadata");
                             ui.add_space(18.0);
                             let rows =
@@ -6389,10 +6542,17 @@ impl ArchiveWorkspace {
                                 ];
                             macos_inspector_card(ui, &rows);
                             ui.add_space(12.0);
-                            ui.small("Payload integrity has not been verified.");
+                            if self.selected_preview_entry(document).is_some() {
+                                ui.add_space(12.0);
+                                horizontal_hairline(ui);
+                                ui.add_space(8.0);
+                                self.checksum_bar(ui, document, false);
+                            }
+                            ui.small(
+                                "Payload integrity has not been verified for the entire archive.",
+                            );
                             show_diagnostics(ui, &document.snapshot.warnings);
                         }
-                        _ => self.checksum_bar(ui, document, false),
                     });
             });
     }
@@ -6452,7 +6612,7 @@ impl ArchiveWorkspace {
                         notice.on_hover_text(error);
                     }
                     if ui.link("View in Hex").clicked() {
-                        self.inspector_tab = 3;
+                        self.inspector_tab = 2;
                     }
                 });
             } else {

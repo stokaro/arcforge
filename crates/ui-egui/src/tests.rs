@@ -1770,12 +1770,240 @@ fn archive_column_sort_reverses_numeric_siblings_without_detaching_children() {
 }
 
 #[test]
+fn folders_first_keeps_each_outline_group_and_both_sort_directions() {
+    let fixture = Fixture::new(b"unused.txt");
+    fs::write(
+        &fixture.path,
+        stored_zip_entries(&[
+            (b"root-big.txt", &[0; 90]),
+            (b"root-small.txt", &[0; 8]),
+            (b"A/big.txt", &[0; 25]),
+            (b"A/Sub/item.txt", &[0; 1]),
+            (b"B/other.txt", &[0; 20]),
+        ]),
+    )
+    .unwrap();
+    let context = egui::Context::default();
+    let mut workspace = opened_workspace(&fixture, &context);
+    workspace.expanded_folders = BTreeSet::from(["A/".into(), "A/Sub/".into(), "B/".into()]);
+    workspace.filter(&context);
+    finish_job(&mut workspace);
+    workspace.sort_archive_rows(Column::Size, &context);
+    finish_job(&mut workspace);
+    workspace.dispatch_command(WorkspaceCommand::ToggleFoldersFirst, &context);
+    finish_job(&mut workspace);
+    let paths = |workspace: &ArchiveWorkspace| {
+        let document = workspace.document.as_ref().unwrap();
+        workspace
+            .rows
+            .iter()
+            .map(|&row| row_full_path(document, row))
+            .collect::<Vec<_>>()
+    };
+    assert_eq!(
+        paths(&workspace),
+        [
+            "B/",
+            "B/other.txt",
+            "A/",
+            "A/Sub/",
+            "A/Sub/item.txt",
+            "A/big.txt",
+            "root-small.txt",
+            "root-big.txt",
+        ]
+    );
+    workspace.sort_archive_rows(Column::Size, &context);
+    finish_job(&mut workspace);
+    assert_eq!(
+        paths(&workspace),
+        [
+            "A/",
+            "A/Sub/",
+            "A/Sub/item.txt",
+            "A/big.txt",
+            "B/",
+            "B/other.txt",
+            "root-big.txt",
+            "root-small.txt",
+        ]
+    );
+    workspace.dispatch_command(WorkspaceCommand::ToggleFoldersFirst, &context);
+    finish_job(&mut workspace);
+    assert_eq!(
+        paths(&workspace),
+        [
+            "root-big.txt",
+            "A/",
+            "A/big.txt",
+            "A/Sub/",
+            "A/Sub/item.txt",
+            "B/",
+            "B/other.txt",
+            "root-small.txt",
+        ]
+    );
+}
+
+#[test]
+fn dragging_the_name_divider_sets_a_manual_width_without_sorting() {
+    let fixture = Fixture::new(b"guide.txt");
+    let context = egui::Context::default();
+    let mut workspace = opened_workspace(&fixture, &context);
+    workspace.show_sidebar = false;
+    workspace.show_inspector = false;
+    let size = egui::vec2(1280.0, 620.0);
+    let original = native_workspace_frame(&context, &mut workspace, size, 1, vec![]);
+    let (modified, _) = painted_text_rect(&original, "Modified").expect("Modified heading");
+    let divider = egui::pos2(modified.left() - CELL_HORIZONTAL_INSET, modified.center().y);
+    let moved = divider - egui::vec2(85.0, 0.0);
+    let released = divider - egui::vec2(110.0, 0.0);
+    let button = |pos, pressed| egui::Event::PointerButton {
+        pos,
+        button: egui::PointerButton::Primary,
+        pressed,
+        modifiers: egui::Modifiers::NONE,
+    };
+    native_workspace_frame(
+        &context,
+        &mut workspace,
+        size,
+        2,
+        vec![egui::Event::PointerMoved(divider), button(divider, true)],
+    );
+    native_workspace_frame(
+        &context,
+        &mut workspace,
+        size,
+        3,
+        vec![egui::Event::PointerMoved(moved)],
+    );
+    native_workspace_frame(
+        &context,
+        &mut workspace,
+        size,
+        4,
+        vec![egui::Event::PointerMoved(released), button(released, false)],
+    );
+    let resized = native_workspace_frame(&context, &mut workspace, size, 5, vec![]);
+    let (heading, _) =
+        painted_text_rect(&resized, "Modified").expect("Modified heading after resize");
+    assert!((heading.left() - (modified.left() - 110.0)).abs() < 2.0);
+    assert!(!workspace.auto_size_columns);
+    assert!(workspace.list_order.sort.is_none());
+    workspace.run_menu_command(MenuCommand::ToggleAutoSizeColumns, &context);
+    let automatic = native_workspace_frame(&context, &mut workspace, size, 6, vec![]);
+    let (heading, _) = painted_text_rect(&automatic, "Modified").expect("automatic heading");
+    assert!((heading.left() - modified.left()).abs() < 2.0);
+    workspace.run_menu_command(MenuCommand::ToggleAutoSizeColumns, &context);
+    let manual = native_workspace_frame(&context, &mut workspace, size, 7, vec![]);
+    let (heading, _) = painted_text_rect(&manual, "Modified").expect("restored manual heading");
+    assert!((heading.left() - (modified.left() - 110.0)).abs() < 2.0);
+}
+
+#[test]
+fn clicking_the_open_archive_in_files_clears_the_selection_without_reopening() {
+    let fixture = Fixture::new(b"guide.txt");
+    let context = egui::Context::default();
+    let mut workspace = opened_workspace(&fixture, &context);
+    workspace.favorites_rows = vec![FavoritesRow {
+        path: fixture.path.clone(),
+        label: "Opened ZIP".into(),
+        depth: 0,
+        kind: FavoritesRowKind::Archive,
+        status: None,
+    }];
+    workspace.show_sidebar = true;
+    workspace.show_inspector = false;
+    workspace.select_row_key(&RowKey::Entry(0), egui::Modifiers::NONE, &context);
+    finish_job(&mut workspace);
+    workspace.dispatch_command(WorkspaceCommand::SelectInspectorTab(2), &context);
+    let generation = workspace.generation;
+    let size = egui::vec2(1280.0, 620.0);
+    let initial = native_workspace_frame(&context, &mut workspace, size, 1, vec![]);
+    let (label, _) = painted_text_rect(&initial, "Opened ZIP").expect("open archive in Files");
+    click_workspace(
+        &context,
+        &mut workspace,
+        size,
+        label.center(),
+        egui::PointerButton::Primary,
+        2,
+    );
+    assert_eq!(workspace.selection_count(), 0);
+    assert_eq!(workspace.inspector_tab, 0);
+    assert!(workspace.show_inspector);
+    assert!(workspace.preview.is_none());
+    assert_eq!(workspace.generation, generation);
+    assert!(workspace.current.is_none());
+}
+
+#[cfg(target_os = "macos")]
+#[test]
+fn inspector_info_contains_the_selected_checksum_and_deselect_returns_to_overview() {
+    let fixture = Fixture::new(b"guide.txt");
+    let context = egui::Context::default();
+    let mut workspace = opened_workspace(&fixture, &context);
+    workspace.set_native_toolbar_attached(true);
+    workspace.set_native_inspector_in_titlebar(false);
+    workspace.select_row_key(&RowKey::Entry(0), egui::Modifiers::NONE, &context);
+    finish_job(&mut workspace);
+    workspace.dispatch_command(WorkspaceCommand::SelectInspectorTab(1), &context);
+    let size = egui::vec2(1280.0, 800.0);
+    let info = native_workspace_frame(&context, &mut workspace, size, 1, vec![]);
+    assert!(painted_text_rect(&info, "Archive metadata").is_some());
+    assert!(painted_text_rect(&info, "CRC32").is_some());
+    workspace.select_row_key(&RowKey::Entry(0), egui::Modifiers::COMMAND, &context);
+    assert_eq!(workspace.selection_count(), 0);
+    assert_eq!(workspace.inspector_tab, 0);
+    let overview = native_workspace_frame(&context, &mut workspace, size, 2, vec![]);
+    assert!(painted_text_rect(&overview, "Archive info").is_some());
+}
+
+#[test]
+fn mouse_back_and_forward_buttons_follow_archive_folder_history() {
+    let fixture = Fixture::new(b"Folder/guide.txt");
+    let context = egui::Context::default();
+    let mut workspace = opened_workspace(&fixture, &context);
+    workspace.navigate(Some("Folder/".into()), &context);
+    finish_job(&mut workspace);
+    let size = egui::vec2(1280.0, 620.0);
+    native_workspace_frame(&context, &mut workspace, size, 1, vec![]);
+    let pointer = workspace.list_rect.unwrap().center();
+    click_workspace(
+        &context,
+        &mut workspace,
+        size,
+        pointer,
+        egui::PointerButton::Extra1,
+        2,
+    );
+    finish_job(&mut workspace);
+    assert!(workspace.applied_folder.is_none());
+    click_workspace(
+        &context,
+        &mut workspace,
+        size,
+        pointer,
+        egui::PointerButton::Extra2,
+        5,
+    );
+    finish_job(&mut workspace);
+    assert_eq!(workspace.applied_folder.as_deref(), Some("Folder/"));
+}
+
+#[test]
 fn columns_menu_keeps_name_and_switches_packed_column() {
     let context = egui::Context::default();
     let mut workspace = ArchiveWorkspace::default();
     workspace.set_native_context_menus(true);
     workspace.open_context_menu(
-        columns::menu(workspace.column_mask, workspace.auto_size_columns),
+        columns::menu(
+            workspace.column_mask,
+            workspace.auto_size_columns,
+            false,
+            false,
+        ),
         egui::Pos2::ZERO,
     );
     let menu = workspace.take_context_menu().unwrap();
@@ -3040,7 +3268,7 @@ fn worker_keeps_a_cancelled_pending_extraction_until_its_result() {
     };
     let open_request = |ticket| Request {
         zip_write_profile: Default::default(),
-        sort: None,
+        order: columns::Order::default(),
         ticket,
         cancel: CancellationToken::new(),
         task: Task::Open {
@@ -3058,7 +3286,7 @@ fn worker_keeps_a_cancelled_pending_extraction_until_its_result() {
     worker
         .submit(Request {
             zip_write_profile: Default::default(),
-            sort: None,
+            order: columns::Order::default(),
             ticket: extraction,
             cancel: cancel.clone(),
             task: Task::Extract {
@@ -4046,7 +4274,7 @@ fn macos_inspector_places_preview_between_filename_and_properties() {
     assert!(clip.intersects(preview));
     assert!(painted_text_rect(&overview, &hex_row).is_none());
 
-    workspace.dispatch_command(WorkspaceCommand::SelectInspectorTab(3), &context);
+    workspace.dispatch_command(WorkspaceCommand::SelectInspectorTab(2), &context);
     let hex = native_workspace_frame(&context, &mut workspace, size, 2, vec![]);
     assert!(painted_text_rect(&hex, &hex_row).is_some());
     assert!(painted_text_rect(&hex, "Fixture preview").is_none());
@@ -4110,7 +4338,7 @@ fn macos_binary_preview_opens_hex_from_the_overview() {
         egui::PointerButton::Primary,
         2,
     );
-    assert_eq!(workspace.toolbar_state().inspector_tab, 3);
+    assert_eq!(workspace.toolbar_state().inspector_tab, 2);
     assert!(painted_text_rect(&hex, &hex_row).is_some());
     assert_eq!(workspace.selected, Some(0));
     assert!(workspace.current.is_none(), "Hex reuses the checked bytes");
@@ -4154,7 +4382,7 @@ fn macos_inspector_explains_the_preview_limit_without_starting_a_read() {
         "oversized selection started a read"
     );
     let size = egui::vec2(1280.0, 800.0);
-    for (frame, tab) in [0, 2, 3].into_iter().enumerate() {
+    for (frame, tab) in [0, 1, 2].into_iter().enumerate() {
         workspace.dispatch_command(WorkspaceCommand::SelectInspectorTab(tab), &context);
         let output = native_workspace_frame(&context, &mut workspace, size, frame as u32, vec![]);
         let (message, clip) =
@@ -4177,7 +4405,7 @@ fn clicking_empty_archive_space_clears_the_selected_file() {
     workspace.set_native_inspector_in_titlebar(false);
     workspace.select_row_key(&RowKey::Entry(0), egui::Modifiers::NONE, &context);
     finish_job(&mut workspace);
-    workspace.dispatch_command(WorkspaceCommand::SelectInspectorTab(3), &context);
+    workspace.dispatch_command(WorkspaceCommand::SelectInspectorTab(2), &context);
     let size = egui::vec2(1280.0, 800.0);
     native_workspace_frame(&context, &mut workspace, size, 1, vec![]);
     let list = workspace.list_rect.expect("archive row viewport");

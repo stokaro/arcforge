@@ -217,6 +217,7 @@ pub enum Command {
     SelectAllPreview,
     CopyPreview,
     ToggleLargeListIcons,
+    ToggleFoldersFirst,
     OpenArchivePathLevel(usize),
     ToggleStagedChanges,
     GoBack,
@@ -377,12 +378,14 @@ pub struct State {
     pub inspector_width: u16,
     pub inspector_fraction_per_mille: u16,
     pub inspector_in_titlebar: bool,
-    /// Selected native Inspector segment: overview, metadata, checksum or preview.
+    /// Selected native Inspector segment: overview, information, or Hex.
     pub inspector_tab: u8,
     /// AppKit overlays are hidden while an egui-owned modal covers the titlebar.
     pub titlebar_overlays_visible: bool,
     pub archive_view: ArchiveView,
     pub large_list_icons: bool,
+    pub can_change_folder_order: bool,
+    pub folders_first: bool,
     pub can_show_changes: bool,
     pub showing_changes: bool,
     pub search_query: String,
@@ -440,6 +443,8 @@ impl Default for State {
             titlebar_overlays_visible: true,
             archive_view: ArchiveView::Outline,
             large_list_icons: false,
+            can_change_folder_order: false,
+            folders_first: false,
             can_show_changes: false,
             showing_changes: false,
             search_query: String::new(),

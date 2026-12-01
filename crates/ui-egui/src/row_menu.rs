@@ -401,6 +401,7 @@ impl ArchiveWorkspace {
             }
             MenuCommand::ToggleColumn(_) => {}
             MenuCommand::ToggleAutoSizeColumns => {
+                self.column_resize = None;
                 self.auto_size_columns = !self.auto_size_columns;
                 self.save_archive_columns(context);
             }

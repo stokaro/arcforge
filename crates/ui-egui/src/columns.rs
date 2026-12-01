@@ -3,6 +3,7 @@
 use std::{borrow::Cow, cmp::Ordering, collections::BTreeMap};
 
 use arcforge_core::archive::{CancellationToken, NameProvenance, NameState, entry_properties};
+use arcforge_core::settings::{MAX_ARCHIVE_COLUMN_WIDTH, MIN_ARCHIVE_COLUMN_WIDTH};
 
 use super::jobs::{PreparedDocument, ViewRow};
 use super::row_menu::{MenuCommand, MenuEntry};
@@ -91,10 +92,33 @@ impl Column {
     }
 }
 
+pub(super) fn manual_width(column: Column, width: f32) -> u16 {
+    let minimum = if column == Column::Name {
+        84
+    } else {
+        MIN_ARCHIVE_COLUMN_WIDTH
+    };
+    width
+        .round()
+        .clamp(f32::from(minimum), f32::from(MAX_ARCHIVE_COLUMN_WIDTH)) as u16
+}
+
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub(super) struct Sort {
     pub column: Column,
     pub descending: bool,
+}
+
+#[derive(Clone, Copy, Debug, Default, Eq, PartialEq)]
+pub(super) struct Order {
+    pub sort: Option<Sort>,
+    pub folders_first: bool,
+}
+
+impl Order {
+    pub fn active(self) -> bool {
+        self.sort.is_some() || self.folders_first
+    }
 }
 
 #[derive(Clone, Debug, Eq, Ord, PartialEq, PartialOrd)]
@@ -263,7 +287,12 @@ pub(super) fn cell(document: &PreparedDocument, row: ViewRow, column: Column) ->
     value(document, row, column).map_or_else(|| "—".into(), Value::display)
 }
 
-pub(super) fn menu(mask: u16, auto_size: bool) -> Vec<MenuEntry> {
+pub(super) fn menu(
+    mask: u16,
+    auto_size: bool,
+    folders_first: bool,
+    can_sort: bool,
+) -> Vec<MenuEntry> {
     let item = |title: &str, enabled, checked, command| MenuEntry::Item {
         title: title.into(),
         enabled,
@@ -273,6 +302,13 @@ pub(super) fn menu(mask: u16, auto_size: bool) -> Vec<MenuEntry> {
         command,
     };
     let mut entries = vec![
+        item(
+            "Folders First",
+            can_sort,
+            folders_first,
+            MenuCommand::Workspace(super::WorkspaceCommand::ToggleFoldersFirst),
+        ),
+        MenuEntry::Separator,
         item(
             "Auto Size Columns",
             true,
@@ -297,20 +333,32 @@ pub(super) fn menu(mask: u16, auto_size: bool) -> Vec<MenuEntry> {
 pub(super) fn sort_rows(
     document: &PreparedDocument,
     rows: &mut Vec<ViewRow>,
-    sort: Sort,
+    order: Order,
     cancel: &CancellationToken,
 ) {
     let root = rows.len();
     let mut parents: Vec<(usize, usize, &str)> = Vec::new();
     let mut groups = BTreeMap::<usize, Vec<usize>>::new();
     let mut keys = Vec::with_capacity(rows.len());
+    let mut directories = Vec::with_capacity(rows.len());
     for (index, row) in rows.iter().copied().enumerate() {
         if cancel.is_cancelled() {
             return;
         }
+        keys.push(
+            order
+                .sort
+                .and_then(|sort| option_sort_key(document, row, sort.column)),
+        );
+        directories.push(
+            order.folders_first
+                && (row.folder.is_some()
+                    || row
+                        .entry
+                        .is_some_and(|entry| document.row_entry(entry).is_directory)),
+        );
         if let Some(column) = row.column {
             groups.entry(root + column).or_default().push(index);
-            keys.push(option_sort_key(document, row, sort.column));
             continue;
         }
         let name = path(document, row);
@@ -327,21 +375,24 @@ pub(super) fn sort_rows(
         if row.folder.is_some() {
             parents.push((index, row.depth, name));
         }
-        keys.push(option_sort_key(document, row, sort.column));
     }
     for siblings in groups.values_mut() {
         if cancel.is_cancelled() {
             return;
         }
         siblings.sort_unstable_by(|&left, &right| {
-            let order = match (&keys[left], &keys[right]) {
-                (Some(a), Some(b)) if sort.descending => b.cmp(a),
+            let folder_order = directories[right].cmp(&directories[left]);
+            if folder_order != Ordering::Equal {
+                return folder_order;
+            }
+            let key_order = match (&keys[left], &keys[right]) {
+                (Some(a), Some(b)) if order.sort.is_some_and(|sort| sort.descending) => b.cmp(a),
                 (Some(a), Some(b)) => a.cmp(b),
                 (Some(_), None) => Ordering::Less,
                 (None, Some(_)) => Ordering::Greater,
                 (None, None) => Ordering::Equal,
             };
-            order.then_with(|| left.cmp(&right))
+            key_order.then_with(|| left.cmp(&right))
         });
     }
     let mut order: Vec<_> = groups

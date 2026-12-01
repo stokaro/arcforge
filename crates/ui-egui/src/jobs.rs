@@ -1114,7 +1114,7 @@ pub(super) enum Task {
 
 pub(super) struct Request {
     pub ticket: Ticket,
-    pub sort: Option<super::columns::Sort>,
+    pub order: super::columns::Order,
     pub cancel: CancellationToken,
     pub task: Task,
     pub zip_write_profile: arcforge_core::settings::ZipWriteProfile,
@@ -1199,7 +1199,7 @@ pub(super) enum Completed {
 fn sort_completed(
     completed: &mut Completed,
     task: &Task,
-    sort: super::columns::Sort,
+    order: super::columns::Order,
     cancel: &CancellationToken,
 ) {
     use super::filename_review::FilenameCompleted;
@@ -1219,19 +1219,19 @@ fn sort_completed(
         } => {
             // These operations have already published their filesystem
             // result. A late cancellation must still deliver its sorted view.
-            super::columns::sort_rows(document, rows, sort, &CancellationToken::new());
+            super::columns::sort_rows(document, rows, order, &CancellationToken::new());
             return;
         }
         Completed::Filter { rows, .. } => {
             let Task::Filter { document, .. } = task else {
                 return;
             };
-            super::columns::sort_rows(document, rows, sort, cancel);
+            super::columns::sort_rows(document, rows, order, cancel);
             return;
         }
         _ => return,
     };
-    super::columns::sort_rows(document, rows, sort, cancel);
+    super::columns::sort_rows(document, rows, order, cancel);
 }
 
 pub(super) struct Reply {
@@ -1298,8 +1298,10 @@ impl Worker {
                         }
                         context.request_repaint();
                     });
-                    if let (Ok(completed), Some(sort)) = (&mut result, request.sort) {
-                        sort_completed(completed, &request.task, sort, &request.cancel);
+                    if let Ok(completed) = &mut result
+                        && request.order.active()
+                    {
+                        sort_completed(completed, &request.task, request.order, &request.cancel);
                     }
                     if outgoing
                         .send(Reply {
@@ -2092,7 +2094,7 @@ mod tests {
             },
             cancel: CancellationToken::new(),
             zip_write_profile: Default::default(),
-            sort: None,
+            order: super::super::columns::Order::default(),
             task: Task::Open {
                 path: "not-opened.zip".into(),
                 policy: FilenamePolicy::default(),

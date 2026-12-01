@@ -154,11 +154,16 @@ segmented control with the system-selected appearance. Overview places the
 preview directly below the file name. It uses roughly half the remaining pane
 height while reserving space for the property card and closed metadata
 disclosure. Expanded metadata extends the scroll area. When verified bytes have no renderable preview, Overview shows a
-large system file icon and a **View in Hex** link. The link selects the fourth
+large system file icon and a **View in Hex** link. The link selects the Hex
 tab and uses those same bytes. Both tabs explain the size limit for oversized
 files before scheduling a read. On macOS, momentum stops at the scroll limits
 in Files and Inspector, as it does in the outline. The [Inspector captures](../../screenshots/macos-inspector-preview/README.md) show both preview states.
 The [preview size and scrolling captures](../../screenshots/preview-limits/README.md) show the 25 MiB boundary and the second PDF page.
+The Information segment includes the selected file's CRC32 controls.
+Deselecting the last entry returns to the archive overview. Clicking the
+open archive in Files brings that overview forward without reopening it.
+The AppKit path bar navigates on one click. Mouse Back and Forward follow
+the folder history.
 
 Space on a single selected file and the inspector's **Open Preview Window**
 button open a native secondary window on all three desktop platforms.
@@ -384,7 +389,9 @@ The Name column grows to fit sampled paths. In a narrow cell it shortens
 the parent path and keeps the file name in view. Flat List shows basenames.
 Columns retain the navigable parents, and Icons shows the open folder as a
 grid. All five modes work with the same archive and selection model.
-The column menu provides Auto Size Columns and lets users select which
+The column menu provides Folders First and Auto Size Columns. Heading
+dividers can be dragged to set persistent manual widths. The menu also lets
+users select which
 metadata to display. The interoperable ZIP metadata remains available
 through ArcForge's own outline and inspector. macOS also has an independent
 large-icon list setting and a native path bar for the selected item. **Files**
