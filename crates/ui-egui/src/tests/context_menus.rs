@@ -998,7 +998,7 @@ fn a_native_choice_inside_a_submenu_runs_that_item() {
     assert!(workspace.take_context_menu().is_some());
     // as List, the second item of the submenu.
     workspace.answer_context_menu(Some(4), &context);
-    assert_eq!(workspace.view_mode, ViewMode::Flat);
+    assert_eq!(workspace.view_mode, ViewMode::List);
 }
 
 #[test]
@@ -1052,5 +1052,5 @@ fn a_drawn_submenu_slides_in_and_the_arrow_keys_go_in_and_back() {
     assert_eq!(workspace.view_mode, ViewMode::Outline);
     press(&mut workspace, egui::Key::Enter);
     assert!(workspace.drawn_menu.is_none());
-    assert_eq!(workspace.view_mode, ViewMode::Flat);
+    assert_eq!(workspace.view_mode, ViewMode::List);
 }

@@ -210,6 +210,12 @@ pub enum Command {
     PreviewSelected,
     ViewOutline,
     ViewFlat,
+    ViewColumns,
+    ViewIcons,
+    ViewFlatList,
+    OpenPreviewWindow,
+    SelectAllPreview,
+    CopyPreview,
     ToggleLargeListIcons,
     OpenArchivePathLevel(usize),
     ToggleStagedChanges,
@@ -320,6 +326,16 @@ pub enum MenuItem {
 }
 
 /// Presentation state obtained from the workspace, never inferred by AppKit.
+#[derive(Clone, Copy, Debug, Default, Eq, PartialEq)]
+pub enum ArchiveView {
+    #[default]
+    Outline,
+    List,
+    Columns,
+    Icons,
+    FlatList,
+}
+
 #[derive(Clone, Debug, Eq, PartialEq)]
 pub struct State {
     pub title: String,
@@ -365,7 +381,7 @@ pub struct State {
     pub inspector_tab: u8,
     /// AppKit overlays are hidden while an egui-owned modal covers the titlebar.
     pub titlebar_overlays_visible: bool,
-    pub outline_view: bool,
+    pub archive_view: ArchiveView,
     pub large_list_icons: bool,
     pub can_show_changes: bool,
     pub showing_changes: bool,
@@ -422,7 +438,7 @@ impl Default for State {
             inspector_in_titlebar: true,
             inspector_tab: 0,
             titlebar_overlays_visible: true,
-            outline_view: true,
+            archive_view: ArchiveView::Outline,
             large_list_icons: false,
             can_show_changes: false,
             showing_changes: false,

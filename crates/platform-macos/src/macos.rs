@@ -323,6 +323,9 @@ enum Action {
     PortableCleanup,
     ZipWriteLimits,
     LargeListIcons,
+    Columns,
+    EntryIcons,
+    FlatList,
 }
 
 impl Action {
@@ -399,6 +402,9 @@ impl Action {
             68 => Self::PortableCleanup,
             69 => Self::ZipWriteLimits,
             70 => Self::LargeListIcons,
+            71 => Self::Columns,
+            72 => Self::EntryIcons,
+            73 => Self::FlatList,
             _ => return None,
         })
     }
@@ -440,7 +446,9 @@ impl Action {
                 state.can_export_listing_selection
             }
             Self::Preview => state.can_preview,
-            Self::Outline | Self::Flat => state.can_change_view,
+            Self::Outline | Self::Flat | Self::Columns | Self::EntryIcons | Self::FlatList => {
+                state.can_change_view
+            }
             Self::LargeListIcons => true,
             Self::Search => state.can_search,
             // The Rust dispatcher may have a text editor focused even when an
@@ -519,6 +527,9 @@ impl Action {
             Self::Preview => Command::PreviewSelected,
             Self::Outline => Command::ViewOutline,
             Self::Flat => Command::ViewFlat,
+            Self::Columns => Command::ViewColumns,
+            Self::EntryIcons => Command::ViewIcons,
+            Self::FlatList => Command::ViewFlatList,
             Self::LargeListIcons => Command::ToggleLargeListIcons,
             Self::Back => Command::GoBack,
             Self::Forward => Command::GoForward,
@@ -571,6 +582,7 @@ impl Action {
 struct TargetIvars {
     queue: RefCell<VecDeque<Command>>,
     state: RefCell<State>,
+    preview_window_title: RefCell<Option<String>>,
     wake: Box<dyn Fn()>,
     toolbar: OnceCell<Retained<NSToolbar>>,
     /// The semantic split view tracked by AppKit's standard sidebar toolbar
@@ -699,6 +711,19 @@ define_class!(
             {
                 return;
             }
+            if matches!(action, Action::SelectAll | Action::Copy | Action::Cut | Action::Paste)
+                && self.ivars().preview_window_title.borrow().as_ref().is_some_and(|title| {
+                    NSApplication::sharedApplication(self.mtm()).keyWindow()
+                        .is_some_and(|window| window.title().to_string() == *title)
+                })
+            {
+                match action {
+                    Action::SelectAll => self.enqueue(Command::SelectAllPreview),
+                    Action::Copy => self.enqueue(Command::CopyPreview),
+                    _ => {}
+                }
+                return;
+            }
             if let Some(selector) = action.edit_selector() {
                 let app = NSApplication::sharedApplication(self.mtm());
                 let native_history = !matches!(action, Action::Undo | Action::Redo)
@@ -812,6 +837,11 @@ define_class!(
             self.enqueue(Command::RefreshSelectedPlace);
         }
 
+        #[unsafe(method(openInspectorPreview:))]
+        fn open_inspector_preview(&self, _sender: &NSButton) {
+            self.enqueue(Command::OpenPreviewWindow);
+        }
+
         // SAFETY: Installed only on the four-segment Inspector control made
         // below. AppKit guarantees that selectedSegment is -1 or an index in
         // that control; only the four valid indices cross the typed boundary.
@@ -923,6 +953,7 @@ impl ShellTarget {
         let allocated = Self::alloc(mtm).set_ivars(TargetIvars {
             queue: RefCell::new(VecDeque::new()),
             state: RefCell::new(State::default()),
+            preview_window_title: RefCell::new(None),
             wake: Box::new(wake),
             toolbar: OnceCell::new(),
             split_view: OnceCell::new(),
@@ -1545,6 +1576,9 @@ fn build_menus(target: &ShellTarget) -> (Retained<NSMenu>, Retained<NSMenu>, Ret
     let view = new_menu(mtm, "View");
     target.add_menu_item(&view, "as Outline", "2", Action::Outline);
     target.add_menu_item(&view, "as List", "1", Action::Flat);
+    target.add_menu_item(&view, "as Columns", "3", Action::Columns);
+    target.add_menu_item(&view, "as Icons", "4", Action::EntryIcons);
+    target.add_menu_item(&view, "as Flat List", "5", Action::FlatList);
     target.add_menu_item(&view, "Large List Icons", "", Action::LargeListIcons);
     view.addItem(&NSMenuItem::separatorItem(mtm));
     target.add_menu_item(&view, "Only Staged Changes", "", Action::StagedChanges);
@@ -1754,6 +1788,8 @@ pub struct NativeShell {
     split_view: Retained<NSView>,
     render_view: Retained<NSView>,
     inspector_tabs: Retained<NSControl>,
+    inspector_preview: Retained<NSButton>,
+    previous_inspector_tab: Cell<u8>,
     files_search: Retained<NSSearchField>,
     files_refresh: Retained<NSButton>,
     archive_path: Retained<NSControl>,
@@ -1957,6 +1993,28 @@ impl NativeShell {
         }
         inspector_tabs.setHidden(true);
         render_view.addSubview(&inspector_tabs);
+        let inspector_preview = NSButton::new(mtm);
+        let preview_label = NSString::from_str("Open Preview Window");
+        let preview_image = NSImage::imageWithSystemSymbolName_accessibilityDescription(
+            &NSString::from_str("arrow.up.right.square"),
+            Some(&preview_label),
+        );
+        if let Some(image) = preview_image.as_deref() {
+            inspector_preview.setImage(Some(image));
+            inspector_preview.setImagePosition(NSCellImagePosition::ImageOnly);
+        } else {
+            inspector_preview.setTitle(&NSString::from_str("↗"));
+        }
+        inspector_preview.setBezelStyle(NSBezelStyle::AccessoryBarAction);
+        inspector_preview.setToolTip(Some(&NSString::from_str("Open Preview Window (Space)")));
+        inspector_preview.setHidden(true);
+        // SAFETY: The shell retains the target and this is its NSButton action.
+        unsafe {
+            inspector_preview.setTarget(Some(&*target));
+            inspector_preview.setAction(Some(sel!(openInspectorPreview:)));
+            let _: () = msg_send![&*inspector_preview, setAccessibilityLabel: &*preview_label];
+        }
+        render_view.addSubview(&inspector_preview);
         let files_search = NSSearchField::new(mtm);
         let search_label = NSString::from_str("Search Files");
         files_search.setPlaceholderString(Some(&search_label));
@@ -2056,6 +2114,8 @@ impl NativeShell {
             split_view,
             render_view,
             inspector_tabs,
+            inspector_preview,
+            previous_inspector_tab: Cell::new(0),
             files_search,
             files_refresh,
             archive_path,
@@ -2240,6 +2300,25 @@ impl NativeShell {
         self.files_refresh.setHidden(!show_refresh);
     }
 
+    pub fn update_preview_window_title(&self, title: Option<String>) {
+        *self.target.ivars().preview_window_title.borrow_mut() = title;
+    }
+
+    pub fn update_inspector_preview(&self, bounds: Option<[f64; 4]>) {
+        self.inspector_preview.setHidden(bounds.is_none());
+        if let Some([x, y, width, height]) = bounds {
+            let origin = if self.render_view.isFlipped() {
+                y
+            } else {
+                self.render_view.bounds().size.height - y - height
+            };
+            self.inspector_preview.setFrame(NSRect::new(
+                NSPoint::new(x, origin),
+                NSSize::new(width, height),
+            ));
+        }
+    }
+
     /// Shows a virtual path in the archive body's reserved AppKit rectangle.
     pub fn update_archive_path(
         &self,
@@ -2298,6 +2377,14 @@ impl NativeShell {
             let _: () = msg_send![&*self.archive_path, setPathItems: &*items];
         }
         *previous = (folders, file);
+    }
+
+    pub fn is_editing_text(&self) -> bool {
+        self.window.firstResponder().is_some_and(|responder| {
+            responder
+                .downcast_ref::<NSTextView>()
+                .is_some_and(NSTextView::isEditable)
+        })
     }
 
     pub fn workspace_colors(&self) -> Option<crate::WorkspaceColors> {
@@ -2475,8 +2562,11 @@ impl NativeShell {
                         || action.enabled(state)),
             );
             let checked = match action {
-                Action::Outline => state.outline_view,
-                Action::Flat => !state.outline_view,
+                Action::Outline => state.archive_view == crate::ArchiveView::Outline,
+                Action::Flat => state.archive_view == crate::ArchiveView::List,
+                Action::Columns => state.archive_view == crate::ArchiveView::Columns,
+                Action::EntryIcons => state.archive_view == crate::ArchiveView::Icons,
+                Action::FlatList => state.archive_view == crate::ArchiveView::FlatList,
                 Action::LargeListIcons => state.large_list_icons,
                 Action::StagedChanges => state.showing_changes,
                 Action::Favorites => state.favorites_visible,
@@ -2602,8 +2692,16 @@ impl NativeShell {
                 self.render_view
                     .convertRect_fromView(tabs_rect, Some(&inspector_view)),
             );
-            unsafe {
-                let _: () = msg_send![&*self.inspector_tabs, setSelectedSegment: isize::from(state.inspector_tab.min(3))];
+            let tab = state.inspector_tab.min(3);
+            // AppKit sets the segment while tracking the press and sends the
+            // action on release. Ordinary workspace repaints must leave that
+            // in-progress selection alone until the action reaches Rust.
+            if self.previous_inspector_tab.replace(tab) != tab {
+                // SAFETY: This is the four-segment NSSegmentedControl created in attach.
+                unsafe {
+                    let _: () =
+                        msg_send![&*self.inspector_tabs, setSelectedSegment: isize::from(tab)];
+                }
             }
         }
     }
@@ -3042,6 +3140,7 @@ impl Drop for NativeShell {
         self.files_refresh.removeFromSuperview();
         self.archive_path.removeFromSuperview();
         self.inspector_tabs.removeFromSuperview();
+        self.inspector_preview.removeFromSuperview();
         self.split_view.removeFromSuperview();
         // SAFETY: split_controller is an NSViewController retained by
         // NativeShell and is not installed as the window's content controller.

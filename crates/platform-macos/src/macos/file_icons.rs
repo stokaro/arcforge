@@ -24,7 +24,7 @@ unsafe extern "C" {}
 
 /// The system icon for a virtual entry’s type. No file is opened.
 pub fn file_type_icon(extension: Option<&str>, pixels: u16) -> Option<Vec<u8>> {
-    if !(8..=128).contains(&pixels) {
+    if !(8..=512).contains(&pixels) {
         return None;
     }
     autoreleasepool(|_| {
@@ -53,7 +53,7 @@ pub fn file_path_icon(path: &Path, pixels: u16) -> Option<Vec<u8>> {
 }
 
 pub fn generic_file_icon(pixels: u16) -> Option<Vec<u8>> {
-    if !(8..=128).contains(&pixels) {
+    if !(8..=512).contains(&pixels) {
         return None;
     }
     autoreleasepool(|_| {
@@ -266,6 +266,7 @@ mod tests {
             super::generic_file_icon(16)
         );
         assert_eq!(super::generic_file_icon(128).unwrap().len(), 128 * 128 * 4);
-        assert!(super::file_type_icon(None, 129).is_none());
+        assert_eq!(super::generic_file_icon(512).unwrap().len(), 512 * 512 * 4);
+        assert!(super::file_type_icon(None, 513).is_none());
     }
 }

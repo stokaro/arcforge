@@ -700,7 +700,6 @@ impl ArchiveWorkspace {
     /// The menu for the open folder, from a click on the empty area.
     pub(super) fn background_menu(&self) -> Vec<MenuEntry> {
         let state = self.toolbar_state();
-        let outline = state.outline_view;
         let mut entries = vec![item(
             "New Folder",
             state.can_new_folder,
@@ -745,22 +744,18 @@ impl ArchiveWorkspace {
                 MenuCommand::Workspace(WorkspaceCommand::SelectAll),
             ),
             MenuEntry::Separator,
-            MenuEntry::Item {
-                title: "as Outline".into(),
+        ]);
+        entries.extend(
+            super::entry_views::VIEWS.map(|(mode, title, key, command)| MenuEntry::Item {
+                title: format!("as {title}"),
                 enabled: state.can_change_view,
-                checked: outline,
+                checked: state.archive_view == mode,
                 radio: true,
-                shortcut: shortcut(COMMAND, egui::Key::Num2, true),
-                command: MenuCommand::Workspace(WorkspaceCommand::ViewOutline),
-            },
-            MenuEntry::Item {
-                title: "as List".into(),
-                enabled: state.can_change_view,
-                checked: !outline,
-                radio: true,
-                shortcut: shortcut(COMMAND, egui::Key::Num1, true),
-                command: MenuCommand::Workspace(WorkspaceCommand::ViewFlat),
-            },
+                shortcut: shortcut(COMMAND, key, true),
+                command: MenuCommand::Workspace(command),
+            }),
+        );
+        entries.extend([
             MenuEntry::Separator,
             item(
                 INFO_TITLE,

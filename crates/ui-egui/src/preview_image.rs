@@ -4,7 +4,7 @@ use std::io::Cursor;
 
 use image::{DynamicImage, ImageDecoder, ImageFormat, ImageReader, Limits};
 
-const MAX_INPUT_BYTES: usize = 256 * 1024;
+const MAX_INPUT_BYTES: usize = super::jobs::DESKTOP_PREVIEW_BYTES as usize;
 const MAX_SIDE: u32 = 2048;
 const MAX_PIXELS: u64 = 4 * 1024 * 1024;
 const MAX_DECODED_BYTES: u64 = 32 * 1024 * 1024;
@@ -23,7 +23,7 @@ pub(super) fn decode(bytes: &[u8]) -> Option<Result<egui::ColorImage, String>> {
 
 fn decode_image(bytes: &[u8], format: ImageFormat) -> Result<egui::ColorImage, String> {
     if bytes.len() > MAX_INPUT_BYTES {
-        return Err("Image preview exceeds the 256 KiB entry limit.".into());
+        return Err("Image preview exceeds the 25 MiB entry limit.".into());
     }
     let mut limits = Limits::default();
     limits.max_image_width = Some(MAX_SIDE);

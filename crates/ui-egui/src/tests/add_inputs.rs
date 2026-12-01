@@ -236,7 +236,7 @@ fn an_added_empty_disk_folder_has_a_row_in_both_views_and_the_change_filter() {
     workspace.answer_add_alert(NativeAlertAnswer::Action(0), &context);
     finish_job(&mut workspace);
     let document = workspace.document.as_ref().unwrap();
-    for mode in [ViewMode::Outline, ViewMode::Flat] {
+    for mode in [ViewMode::Outline, ViewMode::List] {
         for changed_only in [false, true] {
             let rows = document
                 .view_rows_with(

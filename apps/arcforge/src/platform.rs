@@ -313,6 +313,7 @@ impl NativeShell {
             }
             if let Some(shell) = &self.inner {
                 let zoom = context.zoom_factor().max(0.01);
+                workspace.set_native_text_editing(shell.is_editing_text());
                 workspace.set_native_titlebar_inset(shell.content_top_inset() / zoom);
                 workspace.set_native_workspace_colors(shell.workspace_colors().map(|colors| {
                     use eframe::egui::Color32;
@@ -503,6 +504,14 @@ impl NativeShell {
                             (bounds, query, refresh)
                         });
                 shell.update_files_controls(files_controls);
+                let preview_control = workspace
+                    .native_preview_control()
+                    .filter(|_| state.titlebar_overlays_visible);
+                shell.update_preview_window_title(workspace.preview_window_title());
+                shell.update_inspector_preview(preview_control.map(|rect| {
+                    [rect.left(), rect.top(), rect.width(), rect.height()]
+                        .map(|point| f64::from(point * zoom))
+                }));
                 shell.update(
                     &native_state(state, zoom),
                     f64::from(workspace.native_inspector_width() * zoom),
@@ -1002,6 +1011,12 @@ fn workspace_command(
         Native::PreviewSelected => Workspace::PreviewSelected,
         Native::ViewOutline => Workspace::ViewOutline,
         Native::ViewFlat => Workspace::ViewFlat,
+        Native::ViewColumns => Workspace::ViewColumns,
+        Native::ViewIcons => Workspace::ViewIcons,
+        Native::ViewFlatList => Workspace::ViewFlatList,
+        Native::OpenPreviewWindow => Workspace::OpenPreviewWindow,
+        Native::SelectAllPreview => Workspace::SelectAllPreview,
+        Native::CopyPreview => Workspace::CopyPreview,
         Native::ToggleLargeListIcons => Workspace::ToggleLargeListIcons,
         Native::OpenArchivePathLevel(_) => return None,
         Native::ToggleStagedChanges => Workspace::ToggleStagedChanges,
@@ -1100,7 +1115,17 @@ fn native_state(
         inspector_in_titlebar: state.inspector_in_titlebar,
         inspector_tab: state.inspector_tab,
         titlebar_overlays_visible: state.titlebar_overlays_visible,
-        outline_view: state.outline_view,
+        archive_view: {
+            use arcforge_core::settings::ListView;
+            use arcforge_platform_macos::ArchiveView;
+            match state.archive_view {
+                ListView::Outline => ArchiveView::Outline,
+                ListView::List => ArchiveView::List,
+                ListView::Columns => ArchiveView::Columns,
+                ListView::Icons => ArchiveView::Icons,
+                ListView::FlatList => ArchiveView::FlatList,
+            }
+        },
         large_list_icons: state.large_list_icons,
         can_show_changes: state.can_show_changes,
         showing_changes: state.showing_changes,

@@ -1,6 +1,7 @@
 [workspace]
 resolver = "3"
 members = ["crates/*", "apps/*", "xtask"]
+exclude = ["vendor/pdfcraft-renderer/*"]
 default-members = ["apps/arcforge", "apps/arcforge-cli"]
 
 [workspace.package]
@@ -58,3 +59,14 @@ todo = "deny"
 [profile.release]
 lto = "thin"
 codegen-units = 1
+
+# PdfCraft's bounded renderer, without its editor, user interface, or JavaScript.
+[patch.crates-io]
+hayro = { path = "vendor/pdfcraft-renderer/hayro" }
+hayro-interpret = { path = "vendor/pdfcraft-renderer/hayro-interpret" }
+hayro-syntax = { path = "vendor/pdfcraft-renderer/hayro-syntax" }
+hayro-cmap = { path = "vendor/pdfcraft-renderer/hayro-cmap" }
+hayro-postscript = { path = "vendor/pdfcraft-renderer/hayro-postscript" }
+hayro-jbig2 = { path = "vendor/pdfcraft-renderer/hayro-jbig2" }
+vello_common = { path = "vendor/pdfcraft-renderer/vello_common" }
+vello_cpu = { path = "vendor/pdfcraft-renderer/vello_cpu" }

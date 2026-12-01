@@ -73,16 +73,31 @@ pub enum ListView {
     Outline,
     /// Every entry in one list with its path.
     List,
+    /// Every entry in one list by basename.
+    FlatList,
+    /// One column for each level of the open folder.
+    Columns,
+    /// An icon grid for the open folder.
+    Icons,
 }
 
 impl ListView {
-    pub const ALL: [Self; 2] = [Self::Outline, Self::List];
+    pub const ALL: [Self; 5] = [
+        Self::Outline,
+        Self::List,
+        Self::FlatList,
+        Self::Columns,
+        Self::Icons,
+    ];
 
     /// The value stored in the settings file.
     pub fn key(self) -> &'static str {
         match self {
             Self::Outline => "outline",
             Self::List => "list",
+            Self::FlatList => "flat_list",
+            Self::Columns => "columns",
+            Self::Icons => "icons",
         }
     }
 
@@ -935,7 +950,7 @@ mod tests {
         ] {
             fs::write(
                 &path,
-                format!(r#"{{"window": {window}, "list_view": "icons"}}"#),
+                format!(r#"{{"window": {window}, "list_view": "unknown_layout"}}"#),
             )
             .unwrap();
             let settings = Settings::load(&path).unwrap();

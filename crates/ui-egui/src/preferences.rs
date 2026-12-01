@@ -13,7 +13,7 @@ use std::time::{Duration, Instant};
 
 use arcforge_core::archive::{ArchiveError, escape_display};
 use arcforge_core::settings::{
-    self, Appearance, FavoritePlace, ListView, PaneSizes, Settings, WindowSize, ZipWriteProfile,
+    self, Appearance, FavoritePlace, PaneSizes, Settings, WindowSize, ZipWriteProfile,
 };
 use raw_window_handle::{HasDisplayHandle, HasWindowHandle};
 
@@ -56,7 +56,7 @@ impl Change {
                 settings.set_favorites_visible(*favorites);
                 settings.set_inspector_visible(*inspector);
             }
-            Self::ListView(mode) => settings.set_list_view(list_view(*mode)),
+            Self::ListView(mode) => settings.set_list_view(*mode),
             Self::LargeListIcons(value) => settings.set_large_list_icons(*value),
             Self::ArchiveColumns { mask, auto_size } => {
                 settings.set_archive_columns(*mask, *auto_size)
@@ -83,20 +83,6 @@ impl Change {
             Self::PaneSizes(_) => "pane sizes",
             Self::ResetOwned => "workspace settings",
         }
-    }
-}
-
-fn list_view(mode: ViewMode) -> ListView {
-    match mode {
-        ViewMode::Outline => ListView::Outline,
-        ViewMode::Flat => ListView::List,
-    }
-}
-
-fn view_mode(view: ListView) -> ViewMode {
-    match view {
-        ListView::Outline => ViewMode::Outline,
-        ListView::List => ViewMode::Flat,
     }
 }
 
@@ -486,7 +472,7 @@ impl ArchiveWorkspace {
                     self.inspector_width = sizes.inspector;
                 }
                 self.saved_panes = (self.show_sidebar, self.show_inspector);
-                self.preferred_view = view_mode(settings.list_view());
+                self.preferred_view = settings.list_view();
                 self.large_list_icons = settings.large_list_icons();
                 self.column_mask = settings
                     .archive_columns()

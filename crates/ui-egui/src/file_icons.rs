@@ -285,8 +285,14 @@ impl FileIcons {
 }
 
 fn backing_size(width: f32, scale: f32, large: bool) -> u16 {
-    let limit = if large { 128.0 } else { 64.0 };
-    (width * scale).round().clamp(8.0, limit) as u16
+    let pixels = (width * scale).round().max(8.0);
+    if large && pixels > 128.0 {
+        // Bucket enlarged icons so live resize does not cache one full
+        // backing texture for every intermediate Inspector width.
+        if pixels <= 256.0 { 256 } else { 512 }
+    } else {
+        pixels.min(if large { 128.0 } else { 64.0 }) as u16
+    }
 }
 
 #[cfg(test)]

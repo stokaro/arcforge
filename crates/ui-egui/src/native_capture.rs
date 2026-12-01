@@ -1448,12 +1448,12 @@ impl ArchiveWorkspace {
             if !copy.path.ends_with(scene.entry_name()) || !self.status.starts_with("Opened ") {
                 return Err("file-open result does not match the selected fixture entry".into());
             }
-            let expected = &preview.preview.bytes;
+            let expected = preview.preview.bytes.as_slice();
             let mut bytes = Vec::new();
             std::fs::File::open(&copy.path)
                 .and_then(|file| file.take(expected.len() as u64 + 1).read_to_end(&mut bytes))
                 .map_err(|error| format!("could not check the opened copy: {error}"))?;
-            if &bytes != expected {
+            if bytes != expected {
                 return Err("opened copy differs from the CRC-verified preview".into());
             }
             Some(bytes.len())
@@ -1953,7 +1953,7 @@ impl ArchiveWorkspace {
         };
         if preview.preview.entry_id != entry.id
             || !preview.preview.crc32_verified
-            || preview.preview.bytes != b"Legacy filename fixture.\n"
+            || preview.preview.bytes.as_slice() != b"Legacy filename fixture.\n"
         {
             return Err("the selected CP850 entry lost its verified payload".into());
         }

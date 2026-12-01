@@ -308,6 +308,11 @@ pub(super) fn sort_rows(
         if cancel.is_cancelled() {
             return;
         }
+        if let Some(column) = row.column {
+            groups.entry(root + column).or_default().push(index);
+            keys.push(option_sort_key(document, row, sort.column));
+            continue;
+        }
         let name = path(document, row);
         while parents
             .last()
@@ -339,7 +344,12 @@ pub(super) fn sort_rows(
             order.then_with(|| left.cmp(&right))
         });
     }
-    let mut order: Vec<_> = groups.remove(&root).into_iter().flatten().rev().collect();
+    let mut order: Vec<_> = groups
+        .split_off(&root)
+        .into_values()
+        .rev()
+        .flat_map(|rows| rows.into_iter().rev())
+        .collect();
     let mut sorted = Vec::with_capacity(rows.len());
     while let Some(index) = order.pop() {
         if cancel.is_cancelled() {

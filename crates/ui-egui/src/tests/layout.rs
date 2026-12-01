@@ -331,18 +331,18 @@ fn the_list_view_chosen_last_opens_the_next_archive() {
     workspace.load_settings(folder.settings(), &context);
     assert_eq!(workspace.view_mode, ViewMode::Outline);
     workspace.dispatch_command(WorkspaceCommand::ViewFlat, &context);
-    assert_eq!(workspace.view_mode, ViewMode::Flat);
+    assert_eq!(workspace.view_mode, ViewMode::List);
     wait_for_settings(&folder.settings(), |settings| {
         settings.list_view() == arcforge_core::settings::ListView::List
     });
 
     let mut again = restarted(&folder);
-    assert_eq!(again.view_mode, ViewMode::Flat);
+    assert_eq!(again.view_mode, ViewMode::List);
     // Opening or reverting a document starts in it rather than in Outline.
     again.view_mode = ViewMode::Outline;
     again.reset_document_view();
-    assert_eq!(again.view_mode, ViewMode::Flat);
-    assert_eq!(again.applied_view_mode, ViewMode::Flat);
+    assert_eq!(again.view_mode, ViewMode::List);
+    assert_eq!(again.applied_view_mode, ViewMode::List);
 }
 
 #[cfg(target_os = "macos")]
