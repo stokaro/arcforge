@@ -203,16 +203,24 @@ impl ColorScheme {
     }
 }
 
-/// Follow the desktop's color scheme on a thread of its own: `changed`
-/// runs with the current scheme once it is read and again after each
-/// change. Without a session bus or the Settings portal it never runs.
+/// An initial value or update published by the desktop Settings portal.
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub enum AppearanceChange {
+    ColorScheme(ColorScheme),
+    ReduceMotion(bool),
+}
+
+/// Read and watch desktop appearance on a worker thread. Without a session
+/// bus or the Settings portal, the caller keeps its defaults.
 #[cfg(any(target_os = "linux", target_os = "freebsd"))]
-pub fn watch_color_scheme(changed: impl Fn(ColorScheme) + Send + 'static) -> std::io::Result<()> {
+pub fn watch_appearance(
+    changed: impl Fn(AppearanceChange) + Send + 'static,
+) -> std::io::Result<()> {
     std::thread::Builder::new()
-        .name("arcforge-color-scheme".into())
+        .name("arcforge-appearance".into())
         .spawn(move || {
             if let Err(error) = async_io::block_on(portal::watch(changed)) {
-                eprintln!("arcforge: the desktop color scheme is unavailable: {error}");
+                eprintln!("arcforge: the desktop appearance settings are unavailable: {error}");
             }
         })
         .map(drop)

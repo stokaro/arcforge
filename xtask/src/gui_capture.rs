@@ -13,14 +13,18 @@ use crate::{Options, Result};
 
 mod native_dialog;
 mod native_menu;
+#[cfg(target_os = "macos")]
+mod outline_scroll;
 pub(crate) mod type_capture;
 
 const SCENES: &[(&str, Option<&str>)] = &[
     ("01-text-preview", Some("Documents/Guide.txt")),
-    #[cfg(target_os = "macos")]
     ("61-compact-toolbar", Some("Documents/Guide.txt")),
-    #[cfg(target_os = "macos")]
     ("62-zoomed-workspace", Some("Documents/Guide.txt")),
+    #[cfg(target_os = "macos")]
+    ("63-pane-motion", Some("Documents/Guide.txt")),
+    #[cfg(not(target_os = "macos"))]
+    ("63-restored-workspace", Some("Documents/Guide.txt")),
     ("11-entry-context-menu", Some("Documents/Guide.txt")),
     #[cfg(not(any(target_os = "macos", windows)))]
     ("44-open-with-submenu", None),
@@ -661,7 +665,7 @@ fn capture(
                 validate_scene(&observed, scene, *entry, dimensions)?;
                 if cfg!(target_os = "macos")
                     && let Some((outer_width, zoom)) = match *scene {
-                        "01-text-preview" => Some((1280.0, 1.0)),
+                        "01-text-preview" | "63-pane-motion" => Some((1280.0, 1.0)),
                         "61-compact-toolbar" => Some((900.0, 1.0)),
                         "62-zoomed-workspace" => Some((900.0, 2.0)),
                         _ => None,
@@ -675,29 +679,27 @@ fn capture(
                     let width = outer_width / zoom;
                     let band = validate_macos_toolbar_layout(&observed["viewport"], width)?;
                     recorded["titlebar_and_toolbar_height_points"] = json!(band * zoom);
-                    if zoom == 2.0 {
-                        validate_zoomed_archive_layout(&observed["pane_widths_points"], width)?;
-                    }
                 }
-                if cfg!(target_os = "macos")
-                    && matches!(
-                        *scene,
-                        "61-compact-toolbar" | "62-zoomed-workspace" | "11-entry-context-menu"
-                    )
-                {
+                if matches!(
+                    *scene,
+                    "61-compact-toolbar"
+                        | "62-zoomed-workspace"
+                        | "63-pane-motion"
+                        | "63-restored-workspace"
+                        | "11-entry-context-menu"
+                ) {
                     let wide = read_json(&clients.join("01-text-preview.json"))?;
-                    if observed["native_window_id"] != wide["native_window_id"]
-                        || observed["snapshot_id"] != wide["snapshot_id"]
-                    {
-                        return Err(format!("{scene} changed the document or AppKit window").into());
-                    }
-                    if *scene == "11-entry-context-menu"
-                        && (observed["ui_zoom"] != wide["ui_zoom"]
-                            || observed["pane_widths_points"] != wide["pane_widths_points"])
-                    {
-                        return Err(
-                            "the wide workspace did not restore its zoom and pane widths".into(),
-                        );
+                    validate_workspace_transition(scene, &observed, &wide)?;
+                    if *scene == "63-pane-motion" {
+                        if observed["pane_motion"]["initial_selection"]
+                            != json!([wide["snapshot_id"], wide["selected_entry_id"]])
+                        {
+                            return Err("pane controls started with a different selection".into());
+                        }
+                        validate_pane_motion(
+                            &observed["pane_motion"],
+                            &wide["pane_widths_points"],
+                        )?;
                     }
                 }
                 if expected_theme(scene) == "dark" {
@@ -977,6 +979,10 @@ fn capture(
         &fixture,
         evidence,
     )?;
+    #[cfg(target_os = "macos")]
+    if std::env::var("ARCFORGE_VERIFY_OUTLINE_SCROLL").as_deref() == Ok("1") {
+        outline_scroll::capture(root, &binary, directory, &mac_helper, evidence)?;
+    }
     evidence["binary_sha256_after_capture"] = json!(bounded_sha256(&binary, 1024 * 1024 * 1024)?);
     if evidence["binary_sha256"] != evidence["binary_sha256_after_capture"] {
         return Err("native executable changed during capture".into());
@@ -1280,6 +1286,98 @@ fn validate_zoomed_archive_layout(panes: &Value, width: f64) -> Result<()> {
         )
         .into())
     }
+}
+
+fn validate_workspace_transition(scene: &str, observed: &Value, wide: &Value) -> Result<()> {
+    for key in [
+        "process_id",
+        "native_window_id",
+        "snapshot_id",
+        "selected_entry_id",
+    ] {
+        if observed[key] != wide[key] {
+            return Err(format!("{scene} changed the workspace's {key}").into());
+        }
+    }
+    let size = |image: &Value| -> Result<[f64; 2]> {
+        let [_, _, width, height]: [f64; 4] =
+            serde_json::from_value(image["viewport"]["inner_rect_points"].clone())?;
+        Ok([width, height])
+    };
+    let [width, height] = size(observed)?;
+    let [wide_width, wide_height] = size(wide)?;
+    let zoom = if scene == "62-zoomed-workspace" {
+        2.0
+    } else {
+        1.0
+    };
+    let compact = matches!(scene, "61-compact-toolbar" | "62-zoomed-workspace");
+    let expected_width = if compact { 900.0 } else { wide_width };
+    if observed["ui_zoom"].as_f64() != Some(zoom)
+        || (width * zoom - expected_width).abs() >= 1.0
+        || (height * zoom - wide_height).abs() >= 1.0
+        || (!compact && observed["pane_widths_points"] != wide["pane_widths_points"])
+    {
+        return Err(format!("{scene} did not reach the expected workspace size and zoom").into());
+    }
+    if zoom == 2.0 {
+        validate_zoomed_archive_layout(&observed["pane_widths_points"], width)?;
+    }
+    Ok(())
+}
+
+fn validate_pane_motion(report: &Value, baseline: &Value) -> Result<()> {
+    let frames = report["frames"]
+        .as_array()
+        .ok_or("the AppKit pane report has no rendered frames")?;
+    let reduced = report["reduce_motion"]
+        .as_bool()
+        .ok_or("the pane report is missing the motion preference")?;
+    let endpoints = frames
+        .first()
+        .zip(frames.last())
+        .is_some_and(|(first, last)| {
+            first["stage"] == "open"
+                && last["stage"] == "restored"
+                && first["widths_points"] == *baseline
+                && last["widths_points"] == *baseline
+                && first["fractions"] == json!([1.0, 1.0])
+                && last["fractions"] == json!([1.0, 1.0])
+        });
+    if report["inputs"]
+        != json!([
+            "appkit-view-menu-favorites",
+            "appkit-command-b",
+            "appkit-toolbar-inspector",
+            "appkit-toolbar-inspector"
+        ])
+        || !endpoints
+    {
+        return Err(
+            "the capture did not exercise the attached pane controls and restore both widths"
+                .into(),
+        );
+    }
+    for (stage, pane) in [
+        ("favorites-closing", 0),
+        ("favorites-opening", 0),
+        ("inspector-closing", 1),
+        ("inspector-opening", 1),
+    ] {
+        let moving = frames.iter().any(|frame| {
+            frame["stage"] == stage
+                && frame["fractions"][pane]
+                    .as_f64()
+                    .is_some_and(|value| value > 0.0 && value < 1.0)
+        });
+        if moving == reduced {
+            return Err(format!(
+                "the rendered {stage} frames do not match Reduce Motion={reduced}"
+            )
+            .into());
+        }
+    }
+    Ok(())
 }
 
 fn validate_scene(
@@ -2984,6 +3082,26 @@ fn write_json(path: &Path, value: &Value) -> Result<()> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn restored_workspace_requires_both_dimensions_and_the_original_selection() {
+        let wide = json!({
+            "process_id": 1,
+            "snapshot_id": "demo",
+            "selected_entry_id": 2,
+            "ui_zoom": 1,
+            "pane_widths_points": [220, 660, 400],
+            "viewport": {"inner_rect_points": [0, 0, 1280, 832]},
+        });
+        let mut observed = wide.clone();
+        let scene = "63-restored-workspace";
+        assert!(validate_workspace_transition(scene, &observed, &wide).is_ok());
+        observed["viewport"]["inner_rect_points"][3] = json!(800);
+        assert!(validate_workspace_transition(scene, &observed, &wide).is_err());
+        observed = wide.clone();
+        observed["selected_entry_id"] = json!(3);
+        assert!(validate_workspace_transition(scene, &observed, &wide).is_err());
+    }
 
     #[test]
     fn macos_toolbar_capture_requires_full_width_content_below_active_chrome() {

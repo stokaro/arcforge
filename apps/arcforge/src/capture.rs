@@ -20,6 +20,11 @@ use serde_json::{Value, json};
 
 use super::platform::{AlertSheetInfo, FilePanelInfo};
 
+#[cfg(target_os = "macos")]
+mod outline_scroll;
+#[cfg(target_os = "macos")]
+mod pane_motion;
+
 const DEADLINE: Duration = Duration::from_secs(180);
 const ACK_DEADLINE: Duration = Duration::from_secs(45);
 const MAX_PIXELS: usize = 16 * 1024 * 1024;
@@ -164,10 +169,12 @@ pub(crate) struct Session {
     filename_selection_sent: bool,
     pending_input: VecDeque<egui::Event>,
     native_history_shortcut: Option<bool>,
+    wide_workspace_size: Option<egui::Vec2>,
+    restore_wide_workspace: bool,
     #[cfg(target_os = "macos")]
-    wide_toolbar_size: Option<egui::Vec2>,
+    pane_motion: pane_motion::Probe,
     #[cfg(target_os = "macos")]
-    restore_wide_toolbar: bool,
+    outline_scroll: Option<outline_scroll::Probe>,
 }
 
 impl Session {
@@ -185,6 +192,8 @@ impl Session {
             .parent()
             .ok_or_else(|| std::io::Error::other("capture directory requires a parent"))?
             .join("workspace-demo-edited.zip");
+        #[cfg(target_os = "macos")]
+        let outline_scroll = outline_scroll::Probe::from_environment(directory.clone());
         let (writer, shots) = mpsc::sync_channel::<Shot>(1);
         let (event_sender, events) = mpsc::sync_channel(4);
         let sender = event_sender.clone();
@@ -228,10 +237,12 @@ impl Session {
             filename_selection_sent: false,
             pending_input: VecDeque::new(),
             native_history_shortcut: None,
+            wide_workspace_size: None,
+            restore_wide_workspace: false,
             #[cfg(target_os = "macos")]
-            wide_toolbar_size: None,
+            pane_motion: pane_motion::Probe::default(),
             #[cfg(target_os = "macos")]
-            restore_wide_toolbar: false,
+            outline_scroll,
         })
     }
 
@@ -254,8 +265,7 @@ impl Session {
         workspace.capture_creation_destination(scene, preparing, &self.saved_copy, context)
     }
 
-    #[cfg(target_os = "macos")]
-    fn resize_for_toolbar_capture(
+    fn resize_for_workspace_capture(
         &mut self,
         finished: Scene,
         context: &egui::Context,
@@ -264,8 +274,8 @@ impl Session {
             Scene::Text => {
                 let wide = context
                     .input(|input| input.viewport().inner_rect.map(|rect| rect.size()))
-                    .ok_or("the wide toolbar capture has no window size")?;
-                self.wide_toolbar_size = Some(wide);
+                    .ok_or("the wide workspace capture has no window size")?;
+                self.wide_workspace_size = Some(wide);
                 egui::vec2(crate::window_size::MIN_INNER_SIZE[0], wide.y)
             }
             Scene::CompactToolbar => {
@@ -274,7 +284,7 @@ impl Session {
             }
             Scene::ZoomedWorkspace => {
                 context.set_zoom_factor(1.0);
-                self.restore_wide_toolbar = true;
+                self.restore_wide_workspace = true;
                 return Ok(());
             }
             _ => return Ok(()),
@@ -283,12 +293,16 @@ impl Session {
         Ok(())
     }
 
-    #[cfg(target_os = "macos")]
-    fn toolbar_capture_width_is_ready(&mut self, scene: Scene, context: &egui::Context) -> bool {
-        if matches!(
-            scene,
-            Scene::Text | Scene::CompactToolbar | Scene::ZoomedWorkspace
-        ) && !context.input(|input| input.viewport().focused == Some(true))
+    fn workspace_capture_size_is_ready(&mut self, scene: Scene, context: &egui::Context) -> bool {
+        if cfg!(target_os = "macos")
+            && matches!(
+                scene,
+                Scene::Text
+                    | Scene::CompactToolbar
+                    | Scene::ZoomedWorkspace
+                    | Scene::RestoredWorkspace
+            )
+            && !context.input(|input| input.viewport().focused == Some(true))
         {
             return false;
         }
@@ -300,32 +314,39 @@ impl Session {
         };
         if matches!(
             scene,
-            Scene::CompactToolbar | Scene::ZoomedWorkspace | Scene::EntryMenu
+            Scene::CompactToolbar
+                | Scene::ZoomedWorkspace
+                | Scene::RestoredWorkspace
+                | Scene::EntryMenu
         ) && zoom != expected_zoom
         {
             return false;
         }
-        if scene == Scene::EntryMenu && self.restore_wide_toolbar {
+        if scene == Scene::RestoredWorkspace && self.restore_wide_workspace {
             // The resize command uses egui's current zoom. Restore 1x before
             // sending the original logical width back to the windowing layer.
-            if let Some(size) = self.wide_toolbar_size {
+            if let Some(size) = self.wide_workspace_size {
                 context.send_viewport_cmd(egui::ViewportCommand::InnerSize(size));
             }
-            self.restore_wide_toolbar = false;
+            self.restore_wide_workspace = false;
         }
         let expected = match scene {
             Scene::CompactToolbar | Scene::ZoomedWorkspace => {
                 Some(crate::window_size::MIN_INNER_SIZE[0])
             }
-            Scene::EntryMenu => self.wide_toolbar_size.map(|size| size.x),
+            Scene::RestoredWorkspace | Scene::EntryMenu => {
+                self.wide_workspace_size.map(|size| size.x)
+            }
             _ => None,
         };
         expected.is_none_or(|width| {
             context.input(|input| {
-                input
-                    .viewport()
-                    .inner_rect
-                    .is_some_and(|rect| (rect.width() * zoom - width).abs() < 1.0)
+                input.viewport().inner_rect.is_some_and(|rect| {
+                    (rect.width() * zoom - width).abs() < 1.0
+                        && self
+                            .wide_workspace_size
+                            .is_none_or(|size| (rect.height() * zoom - size.y).abs() < 1.0)
+                })
             })
         })
     }
@@ -363,6 +384,22 @@ impl Session {
             );
             return;
         }
+        #[cfg(target_os = "macos")]
+        if let Some(probe) = &mut self.outline_scroll {
+            let Some(window_id) = native_window_id else {
+                self.finish(
+                    Err("native outline capture has no owned window".into()),
+                    context,
+                );
+                return;
+            };
+            match probe.observe(workspace, context, window_id) {
+                Ok(true) => self.finish(Ok(()), context),
+                Ok(false) => {}
+                Err(error) => self.finish(Err(error), context),
+            }
+            return;
+        }
         while let Ok(event) = self.events.try_recv() {
             match event {
                 Event::Failed(error) => {
@@ -396,8 +433,7 @@ impl Session {
                             .push_back(egui::Event::PointerMoved(egui::pos2(2.0, 2.0)));
                     }
                     let current = Scene::ALL[self.scene_index];
-                    #[cfg(target_os = "macos")]
-                    if let Err(error) = self.resize_for_toolbar_capture(current, context) {
+                    if let Err(error) = self.resize_for_workspace_capture(current, context) {
                         self.finish(Err(error), context);
                         return;
                     }
@@ -443,15 +479,41 @@ impl Session {
                 }
             }
         }
+        let scene = Scene::ALL[self.scene_index];
+        #[cfg(target_os = "macos")]
+        if scene == Scene::RestoredWorkspace
+            && let Err(error) = self.pane_motion.verify_state(workspace, context)
+        {
+            self.finish(Err(error), context);
+            return;
+        }
         if matches!(self.phase, Phase::AwaitingPaint(_) | Phase::Saving) {
             context.request_repaint_after(Duration::from_millis(50));
             return;
         }
-        let scene = Scene::ALL[self.scene_index];
-        #[cfg(target_os = "macos")]
-        if !self.toolbar_capture_width_is_ready(scene, context) {
+        if !self.workspace_capture_size_is_ready(scene, context) {
             context.request_repaint_after(Duration::from_millis(25));
             return;
+        }
+        #[cfg(target_os = "macos")]
+        if scene == Scene::RestoredWorkspace {
+            let Some(fractions) = workspace.capture_pane_fractions() else {
+                context.request_repaint();
+                return;
+            };
+            match self.pane_motion.observe(
+                workspace,
+                fractions,
+                workspace.capture_pane_widths(),
+                context,
+            ) {
+                Ok(true) => {}
+                Ok(false) => return,
+                Err(error) => {
+                    self.finish(Err(error), context);
+                    return;
+                }
+            }
         }
         if !workspace.capture_panes_settled() {
             context.request_repaint_after(Duration::from_millis(25));
@@ -795,6 +857,10 @@ impl Session {
             Phase::Painted(previous) if previous == &ready => {
                 let mut metadata = scene_metadata(scene, &ready, context, native_window_id);
                 metadata["pane_widths_points"] = json!(workspace.capture_pane_widths());
+                #[cfg(target_os = "macos")]
+                if scene == Scene::RestoredWorkspace {
+                    metadata["pane_motion"] = self.pane_motion.report();
+                }
                 // Client captures exclude the title bar; record the title it shows.
                 #[cfg(not(target_os = "macos"))]
                 {
@@ -895,11 +961,16 @@ impl Session {
         }
     }
 
-    pub(crate) fn service_native_shortcut(
+    pub(crate) fn service_native_capture_input(
         &mut self,
         shell: &super::platform::NativeShell,
         context: &egui::Context,
     ) {
+        #[cfg(target_os = "macos")]
+        if let Err(error) = self.pane_motion.dispatch(shell) {
+            self.finish(Err(error), context);
+            return;
+        }
         if let Some(redo) = self.native_history_shortcut.take()
             && let Err(error) = shell.capture_history_menu_action(redo)
         {

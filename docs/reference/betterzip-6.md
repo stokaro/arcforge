@@ -151,9 +151,14 @@ least 280 UI points when the workspace has room. At smaller effective widths
 the archive gets at least two thirds of the available space. This limit
 clamps displayed widths while keeping each pane's preferred width for the
 return to a larger window. Favorites and the inspector wrap their controls
-when they are narrow.
+when they are narrow. Below 100 UI points, Favorites gives the row names and
+disclosure arrows the space used by icons and counts at the regular width.
+Names stay on one line and retain their full labels for hover and accessibility.
 [The archive outline](https://github.com/stokaro/arcforge/issues/272)
 stops at either end of scrolling and accepts reverse input immediately.
+
+The [workspace screenshot gallery](../../screenshots/workspace-refinements/README.md)
+records the toolbar, compact and zoomed layouts, and file-type rendering.
 
 ### Native document alert labels — 2026-11-29
 
@@ -376,6 +381,14 @@ Native ArcForge evidence is indexed in [screenshots](../../screenshots/README.md
 The [ZIP extraction scenes](../../screenshots/zip-extraction/README.md) record five actual Linux captures: workspace, selected destination, completion, existing-destination rejection, and cancellation with retained output. Native interaction and an independent file-content check accompany the images. They preserve extraction behavior evidence for their recorded source snapshots. Their text toolbar menus, thin typography and narrow inspector are known visual defects identified by the owner; the captures are not a full-parity sign-off or the target appearance for future work.
 
 ## Recording a design decision
+
+**Compact archive controls (#314).** At a 900-point window and 2× UI zoom,
+the Windows and Linux capture showed the trailing toolbar controls clipped.
+The compact layout keeps both pane toggles, Extract, Save, Search, and the
+action menu visible. View joins the existing Delete entry in the portable
+menu, which scrolls when the window is short. The search field uses a full-width
+row when the toolbar lacks space. The [workspace gallery](../../screenshots/workspace-refinements/README.md)
+records the native AppKit layout and the Windows and Linux workspace evidence.
 
 **Filesystem path labels (#159).** The owner identified doubled Windows separators in the extraction captures. ArcForge now displays native path separators directly instead of treating an OS path as an archive entry name. The shared formatter keeps controls, bidirectional overrides and invalid native units visible as escapes; Unix literal backslashes still need escaping because they are filename characters. This retains readable Windows paths without weakening archive-name presentation. The change covers existing controls and does not introduce a custom dialog. Native visual evidence follows the source-bound capture workflow; unit and rendered-text checks do not establish appearance on an unrun OS.
 

@@ -415,6 +415,8 @@ pub struct ArchiveWorkspace {
     capture_pane_fractions: Option<[f32; 2]>,
     #[cfg(feature = "native-capture")]
     capture_pane_widths: [f32; 3],
+    #[cfg(all(feature = "native-capture", target_os = "macos"))]
+    capture_outline_viewport: Option<egui::Rect>,
     view_mode: ViewMode,
     expanded_folders: BTreeSet<String>,
     applied_view_mode: ViewMode,
@@ -598,6 +600,8 @@ impl ArchiveWorkspace {
             capture_pane_fractions: None,
             #[cfg(feature = "native-capture")]
             capture_pane_widths: [0.0; 3],
+            #[cfg(all(feature = "native-capture", target_os = "macos"))]
+            capture_outline_viewport: None,
             view_mode: ViewMode::Outline,
             expanded_folders: BTreeSet::new(),
             applied_view_mode: ViewMode::Outline,
@@ -3562,30 +3566,48 @@ impl ArchiveWorkspace {
             .as_ref()
             .map(|document| archive_label(document.snapshot.path()))
             .unwrap_or_else(|| "Untitled".into());
-        egui::Panel::top("toolbar")
+        let margins = egui::Margin::symmetric(12, 10);
+        let width = ui.available_width() - margins.sum().x;
+        let wide = width >= 1100.0;
+        let full = width >= 1560.0;
+        let native_inset = if cfg!(target_os = "macos") { 80.0 } else { 0.0 };
+        let full_sidebar_span =
+            side_pane::SidePane::Favorites.width(workspace_width, self.sidebar_width) - 12.0;
+        let normal_sidebar =
+            egui::lerp((native_inset + 42.0)..=full_sidebar_span, sidebar).max(native_inset + 36.0);
+        let normal_controls = if full {
+            760.0
+        } else if wide {
+            610.0
+        } else {
+            450.0
+        };
+        let regular_width = normal_sidebar + 110.0 + normal_controls;
+        let compact = width < regular_width;
+        let searching = self.show_search || !self.query.is_empty();
+        let search_row = searching && width < regular_width + 180.0;
+        let mut panel = egui::Panel::top("toolbar");
+        if search_row {
+            // Reserve the search row before the panel sets its frame clip.
+            panel = panel.min_size(100.0);
+        }
+        panel
             .frame(
                 egui::Frame::NONE
                     .fill(chrome_color(ui))
-                    .inner_margin(egui::Margin::symmetric(12, 10)),
+                    .inner_margin(margins),
             )
             .show(ui, |ui| {
                 let width = ui.available_width();
-                let wide = width >= 1100.0;
-                let full = width >= 1560.0;
-                let native_inset = if cfg!(target_os = "macos") { 80.0 } else { 0.0 };
-                let full_sidebar_span = side_pane::SidePane::Favorites
-                    .width(workspace_width, self.sidebar_width)
-                    - 12.0;
-                let sidebar_span = egui::lerp((native_inset + 42.0)..=full_sidebar_span, sidebar);
-                let searching = self.show_search || !self.query.is_empty();
-                let controls_width = if full {
-                    760.0
-                } else if wide {
-                    610.0
+                let sidebar_span = if compact {
+                    native_inset + 36.0
                 } else {
-                    450.0
-                } + if searching { 170.0 } else { 0.0 };
-                let title_width = (width - sidebar_span - controls_width).clamp(110.0, 340.0);
+                    normal_sidebar
+                };
+                let controls_width = if compact { 260.0 } else { normal_controls }
+                    + if searching && !search_row { 180.0 } else { 0.0 };
+                let title_width = (width - sidebar_span - controls_width)
+                    .clamp(if compact { 42.0 } else { 110.0 }, 340.0);
                 ui.horizontal(|ui| {
                     ui.allocate_ui_with_layout(
                         egui::vec2(sidebar_span.max(native_inset + 36.0), 40.0),
@@ -3618,20 +3640,28 @@ impl ArchiveWorkspace {
                         ),
                         false,
                     );
+                    let color = ui.visuals().strong_text_color();
+                    let mut job = egui::text::LayoutJob::simple_singleline(
+                        title.clone(),
+                        typography::semibold(METRICS.section),
+                        color,
+                    );
+                    job.wrap.max_width = (caption.width() - 27.0).max(0.0);
+                    job.wrap.max_rows = 1;
+                    job.wrap.break_anywhere = true;
+                    let text = ui.painter().layout_job(job);
                     ui.painter()
                         .with_clip_rect(caption.intersect(ui.clip_rect()))
-                        .text(
-                            caption.left_center() + egui::vec2(27.0, 0.0),
-                            egui::Align2::LEFT_CENTER,
-                            title.as_str(),
-                            typography::semibold(METRICS.section),
-                            ui.visuals().strong_text_color(),
+                        .galley(
+                            caption.left_center() + egui::vec2(27.0, -text.size().y / 2.0),
+                            text,
+                            color,
                         );
                     if drag.drag_started() {
                         ui.ctx().send_viewport_cmd(egui::ViewportCommand::StartDrag);
                     }
                     drag.on_hover_text(&title);
-                    toolbar_group(ui, |ui| {
+                    toolbar_group(ui, !compact, |ui| {
                         toolbar_menu(ui, LineIcon::Extract, "Extract", ready, |ui| {
                             self.extract_menu(ui)
                         });
@@ -3651,8 +3681,10 @@ impl ArchiveWorkspace {
                         {
                             self.dispatch_command(WorkspaceCommand::Save, ui.ctx());
                         }
-                        toolbar_icon(ui, LineIcon::Check, "Test — planned", false, false);
-                        if wide {
+                        if !compact {
+                            toolbar_icon(ui, LineIcon::Check, "Test — planned", false, false);
+                        }
+                        if wide && !compact {
                             let response = toolbar_icon(
                                 ui,
                                 LineIcon::Move,
@@ -3667,53 +3699,61 @@ impl ArchiveWorkspace {
                             }
                         }
                     });
-                    toolbar_group(ui, |ui| {
-                        if wide
-                            && toolbar_icon(ui, LineIcon::Add, "Add files…", self.can_add(), false)
+                    if !compact {
+                        toolbar_group(ui, true, |ui| {
+                            if wide
+                                && toolbar_icon(
+                                    ui,
+                                    LineIcon::Add,
+                                    "Add files…",
+                                    self.can_add(),
+                                    false,
+                                )
                                 .clicked()
-                        {
-                            self.dispatch_command(
-                                WorkspaceCommand::AddFiles(UpdateMode::AddReplace),
-                                ui.ctx(),
-                            );
-                        }
-                        if toolbar_icon(
-                            ui,
-                            LineIcon::Preview,
-                            "View selected item",
-                            self.toolbar_state().can_preview,
-                            false,
-                        )
-                        .clicked()
-                        {
-                            self.dispatch_command(WorkspaceCommand::PreviewSelected, ui.ctx());
-                        }
-                        if toolbar_icon(
-                            ui,
-                            LineIcon::Delete,
-                            "Delete selected items",
-                            self.toolbar_state().can_delete,
-                            false,
-                        )
-                        .clicked()
-                        {
-                            self.dispatch_command(WorkspaceCommand::DeleteSelected, ui.ctx());
-                        }
-                        if wide
-                            && toolbar_icon(
+                            {
+                                self.dispatch_command(
+                                    WorkspaceCommand::AddFiles(UpdateMode::AddReplace),
+                                    ui.ctx(),
+                                );
+                            }
+                            if toolbar_icon(
                                 ui,
-                                LineIcon::NewFolder,
-                                "New folder",
-                                self.toolbar_state().can_new_folder,
+                                LineIcon::Preview,
+                                "View selected item",
+                                self.toolbar_state().can_preview,
                                 false,
                             )
                             .clicked()
-                        {
-                            self.dispatch_command(WorkspaceCommand::NewFolder, ui.ctx());
-                        }
-                    });
-                    if full {
-                        toolbar_group(ui, |ui| {
+                            {
+                                self.dispatch_command(WorkspaceCommand::PreviewSelected, ui.ctx());
+                            }
+                            if toolbar_icon(
+                                ui,
+                                LineIcon::Delete,
+                                "Delete selected items",
+                                self.toolbar_state().can_delete,
+                                false,
+                            )
+                            .clicked()
+                            {
+                                self.dispatch_command(WorkspaceCommand::DeleteSelected, ui.ctx());
+                            }
+                            if wide
+                                && toolbar_icon(
+                                    ui,
+                                    LineIcon::NewFolder,
+                                    "New folder",
+                                    self.toolbar_state().can_new_folder,
+                                    false,
+                                )
+                                .clicked()
+                            {
+                                self.dispatch_command(WorkspaceCommand::NewFolder, ui.ctx());
+                            }
+                        });
+                    }
+                    if full && !compact {
+                        toolbar_group(ui, true, |ui| {
                             toolbar_icon(ui, LineIcon::Collect, "Collect — planned", false, false);
                             toolbar_icon(
                                 ui,
@@ -3723,17 +3763,22 @@ impl ArchiveWorkspace {
                                 false,
                             );
                         });
-                        toolbar_group(ui, |ui| {
+                        toolbar_group(ui, true, |ui| {
                             toolbar_icon(ui, LineIcon::Share, "Share — planned", false, false);
                         });
                     }
-                    toolbar_group(ui, |ui| {
+                    toolbar_group(ui, !compact, |ui| {
                         toolbar_menu(
                             ui,
                             LineIcon::More,
                             "Archive actions and settings",
                             true,
-                            |ui| self.archive_menu(ui),
+                            |ui| {
+                                let available = ui.ctx().content_rect().height() - 70.0;
+                                egui::ScrollArea::vertical()
+                                    .max_height(available.max(40.0))
+                                    .show(ui, |ui| self.archive_menu(ui, compact));
+                            },
                         );
                     });
                     ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
@@ -3748,26 +3793,10 @@ impl ArchiveWorkspace {
                         {
                             self.show_inspector = !self.show_inspector;
                         }
-                        if searching {
-                            ui.add_enabled_ui(
-                                self.document.is_some() && idle && !self.source_changed,
-                                |ui| {
-                                    if ui
-                                        .add(
-                                            egui::TextEdit::singleline(&mut self.query)
-                                                .id(egui::Id::unique("archive_search"))
-                                                .font(typography::regular(METRICS.body))
-                                                .hint_text("Search archive")
-                                                .desired_width(170.0),
-                                        )
-                                        .changed()
-                                    {
-                                        self.filter(ui.ctx());
-                                    }
-                                },
-                            );
+                        if searching && !search_row {
+                            self.archive_search_field(ui, idle, 170.0);
                         }
-                        toolbar_group(ui, |ui| {
+                        toolbar_group(ui, !compact, |ui| {
                             if toolbar_icon(
                                 ui,
                                 LineIcon::Search,
@@ -3787,7 +3816,26 @@ impl ArchiveWorkspace {
                         });
                     });
                 });
+                if search_row {
+                    self.archive_search_field(ui, idle, ui.available_width());
+                }
             });
+    }
+
+    fn archive_search_field(&mut self, ui: &mut egui::Ui, idle: bool, width: f32) {
+        if ui
+            .add_enabled(
+                self.document.is_some() && idle && !self.source_changed,
+                egui::TextEdit::singleline(&mut self.query)
+                    .id(egui::Id::unique("archive_search"))
+                    .font(typography::regular(METRICS.body))
+                    .hint_text("Search archive")
+                    .desired_width(width),
+            )
+            .changed()
+        {
+            self.filter(ui.ctx());
+        }
     }
 
     fn view_menu(&mut self, ui: &mut egui::Ui) {
@@ -3862,8 +3910,19 @@ impl ArchiveWorkspace {
         }
     }
 
-    fn archive_menu(&mut self, ui: &mut egui::Ui) {
+    fn archive_menu(&mut self, ui: &mut egui::Ui, compact: bool) {
         let idle = self.workspace_idle();
+        if compact
+            && ui
+                .add_enabled(
+                    self.toolbar_state().can_preview,
+                    egui::Button::new("View selected item"),
+                )
+                .clicked()
+        {
+            self.dispatch_command(WorkspaceCommand::PreviewSelected, ui.ctx());
+            ui.close();
+        }
         if ui
             .add_enabled(idle, egui::Button::new("Open archive…"))
             .clicked()
@@ -4212,12 +4271,17 @@ impl ArchiveWorkspace {
             .as_ref()
             .map(|document| document.snapshot.path().to_path_buf());
         let can_open = self.workspace_idle();
-        self.sidebar_width = side_pane::SidePane::Favorites.show(
+        let sidebar = side_pane::SidePane::Favorites;
+        let prioritize_names = sidebar.width(workspace_width, self.sidebar_width) < 100.0;
+        let horizontal_margin = if prioritize_names { 2 } else { 9 };
+        self.sidebar_width = sidebar.show(
             ui,
             workspace_width,
             self.sidebar_width,
             fraction,
-            egui::Frame::NONE.fill(sidebar_color(ui)).inner_margin(9),
+            egui::Frame::NONE
+                .fill(sidebar_color(ui))
+                .inner_margin(egui::Margin::symmetric(horizontal_margin, 9)),
             |ui| {
                 let compact = ui.available_width() < 110.0;
                 let footer = egui::Panel::bottom(if compact {
@@ -4270,10 +4334,13 @@ impl ArchiveWorkspace {
                     }
                 });
                 ui.add_space(6.0);
-                ui.label(
-                    egui::RichText::new("Favorites")
-                        .font(typography::semibold(METRICS.small))
-                        .color(quiet_color(ui)),
+                ui.add(
+                    egui::Label::new(
+                        egui::RichText::new("Favorites")
+                            .font(typography::semibold(METRICS.small))
+                            .color(quiet_color(ui)),
+                    )
+                    .truncate(),
                 );
                 ui.add_space(8.0);
                 if let Some(error) = self.filesystem_error.as_deref().or_else(|| {
@@ -4303,7 +4370,13 @@ impl ArchiveWorkspace {
                 let mut open = None;
                 let mut refresh = None;
                 ui.spacing_mut().item_spacing.y = 0.0;
-                egui::ScrollArea::both()
+                let scroll = if prioritize_names {
+                    // Start compact rows at their leading edge on the first frame.
+                    egui::ScrollArea::vertical().horizontal_scroll_offset(0.0)
+                } else {
+                    egui::ScrollArea::both()
+                };
+                scroll
                     .id_salt("filesystem_favorites")
                     .auto_shrink([false, false])
                     .show_rows(
@@ -4311,9 +4384,11 @@ impl ArchiveWorkspace {
                         METRICS.sidebar_row,
                         self.favorites_rows.len(),
                         |ui, range| {
-                            ui.set_min_width(
-                                self.favorites_content_width.max(ui.available_width()),
-                            );
+                            if !prioritize_names {
+                                ui.set_min_width(
+                                    self.favorites_content_width.max(ui.available_width()),
+                                );
+                            }
                             for index in range {
                                 let row = &self.favorites_rows[index];
                                 let (rect, response) = ui.allocate_exact_size(
@@ -4333,12 +4408,22 @@ impl ArchiveWorkspace {
                                     ui.painter()
                                         .rect_filled(rect, 6, sidebar_selection_color(ui));
                                 }
-                                let left = rect.left() + row.depth as f32 * METRICS.indent;
+                                let indent = row.depth as f32 * METRICS.indent;
+                                let left = rect.left()
+                                    + if prioritize_names {
+                                        indent.min(4.0)
+                                    } else {
+                                        indent
+                                    };
                                 let icon_size = METRICS.sidebar_icon;
                                 let icon_left = left + DISCLOSURE_WIDTH;
                                 // Deep folders may widen the scrollable content, but
                                 // counts belong to the visible row's trailing edge.
-                                let row_right = rect.right().min(ui.clip_rect().right()) - 6.0;
+                                let row_right = if prioritize_names {
+                                    rect.right() - 2.0
+                                } else {
+                                    rect.right().min(ui.clip_rect().right()) - 6.0
+                                };
                                 let mut label_right = row_right;
                                 let enabled = !self.native_picker_pending()
                                     && (!matches!(row.kind, FavoritesRowKind::Archive) || can_open);
@@ -4366,17 +4451,20 @@ impl ArchiveWorkspace {
                                             expanded,
                                             color,
                                         );
-                                        paint_file_type_icon(
-                                            &mut self.file_icons,
-                                            ui,
-                                            icon_rect,
-                                            None,
-                                        );
+                                        if !prioritize_names {
+                                            paint_file_type_icon(
+                                                &mut self.file_icons,
+                                                ui,
+                                                icon_rect,
+                                                None,
+                                            );
+                                        }
                                         let badge_size = egui::vec2(
                                             METRICS.small * 2.6,
                                             (METRICS.small + 5.0).round(),
                                         );
-                                        if let Some(count) = count
+                                        if !prioritize_names
+                                            && let Some(count) = count
                                             && icon_left + icon_size + LABEL_GAP
                                                 < row_right - badge_size.x
                                         {
@@ -4402,7 +4490,7 @@ impl ArchiveWorkspace {
                                             label_right = badge.left() - 3.0;
                                         }
                                     }
-                                    FavoritesRowKind::Archive => {
+                                    FavoritesRowKind::Archive if !prioritize_names => {
                                         let name = row.path.file_name().map(OsStr::to_string_lossy);
                                         paint_file_type_icon(
                                             &mut self.file_icons,
@@ -4411,9 +4499,15 @@ impl ArchiveWorkspace {
                                             Some(name.as_deref().unwrap_or(&row.label)),
                                         );
                                     }
-                                    FavoritesRowKind::Notice => {}
+                                    FavoritesRowKind::Archive | FavoritesRowKind::Notice => {}
                                 }
-                                let label_left = if matches!(row.kind, FavoritesRowKind::Notice) {
+                                let label_left = if prioritize_names {
+                                    if matches!(row.kind, FavoritesRowKind::Directory { .. }) {
+                                        icon_left
+                                    } else {
+                                        left + 2.0
+                                    }
+                                } else if matches!(row.kind, FavoritesRowKind::Notice) {
                                     icon_left
                                 } else {
                                     icon_left + icon_size
@@ -4426,7 +4520,24 @@ impl ArchiveWorkspace {
                                     FavoritesRowKind::Notice => bounded_display(&row.label),
                                     _ => native_path::bounded_label(&row.label),
                                 };
-                                paint_cell(ui, text_rect, &label, color, false);
+                                if prioritize_names {
+                                    let mut job = egui::text::LayoutJob::simple_singleline(
+                                        label.to_string(),
+                                        typography::regular(METRICS.body),
+                                        color,
+                                    );
+                                    job.wrap.max_width = text_rect.width();
+                                    job.wrap.max_rows = 1;
+                                    job.wrap.break_anywhere = true;
+                                    let galley = ui.painter().layout_job(job);
+                                    let position = text_rect.left_center()
+                                        - egui::vec2(0.0, galley.size().y / 2.0);
+                                    ui.painter()
+                                        .with_clip_rect(text_rect.intersect(ui.clip_rect()))
+                                        .galley(position, galley, color);
+                                } else {
+                                    paint_cell(ui, text_rect, &label, color, false);
+                                }
                                 response.widget_info(|| {
                                     egui::WidgetInfo::selected(
                                         egui::Role::ListBoxOption,
@@ -4618,6 +4729,10 @@ impl ArchiveWorkspace {
     fn entries(&mut self, ui: &mut egui::Ui) {
         self.finish_pending_drop(ui.ctx());
         self.keyboard_context_menu(ui.ctx());
+        #[cfg(all(feature = "native-capture", target_os = "macos"))]
+        {
+            self.capture_outline_viewport = None;
+        }
         #[cfg(feature = "native-capture")]
         {
             self.capture_entry_menu = None;
@@ -4870,6 +4985,10 @@ impl ArchiveWorkspace {
                     // The empty space below the rows takes a drop into the
                     // open folder.
                     self.list_rect = Some(list);
+                    #[cfg(all(feature = "native-capture", target_os = "macos"))]
+                    {
+                        self.capture_outline_viewport = Some(list.intersect(ui.clip_rect()));
+                    }
                     let rows_bottom = row_paths.last().map_or(list.top(), |(rect, _)| rect.bottom()).max(list.top());
                     if rows_bottom < list.bottom() - 1.0 {
                         let empty = egui::Rect::from_min_max(egui::pos2(list.left(), rows_bottom), list.max);
@@ -6148,7 +6267,11 @@ enum LineIcon {
     File,
 }
 
-fn toolbar_group(ui: &mut egui::Ui, contents: impl FnOnce(&mut egui::Ui)) {
+fn toolbar_group(ui: &mut egui::Ui, framed: bool, contents: impl FnOnce(&mut egui::Ui)) {
+    if !framed {
+        ui.horizontal(contents);
+        return;
+    }
     egui::Frame::NONE
         .fill(palette(ui).toolbar_group)
         .stroke(egui::Stroke::new(1.0, palette(ui).toolbar_group_stroke))

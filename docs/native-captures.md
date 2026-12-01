@@ -79,6 +79,8 @@ macOS-specific.
 | `client/01-text-preview.png` | `Documents/Guide.txt` | Complete UTF-8 text preview with verified CRC32 |
 | `61-compact-toolbar-native-window.png` (macOS) | `Documents/Guide.txt` | The same AppKit window and archive at 900 points wide. The controller checks that the content spans the full width below the toolbar in this and the 1280-point text scene. |
 | `62-zoomed-workspace-native-window.png` (macOS) | `Documents/Guide.txt` | The 900-point window at 2x ArcForge UI zoom, with both panes still visible and the archive viewport at least 280 UI points wide (within one point for rounding). The controller restores the original zoom, window width, and pane widths before opening the row menu. |
+| `63-pane-motion-native-window.png` (macOS) | `Documents/Guide.txt` | The installed View menu starts closing Favorites, the AppKit Command-B equivalent reverses it in motion, and the visible Inspector toolbar item closes and reopens the inspector. Client metadata records pane fractions, reserved layout space, the AppKit motion preference, the original text selection, and the restored size. The full window frame shows the settled state. |
+| `61-compact-toolbar.png`, `62-zoomed-workspace.png`, and `63-restored-workspace.png` (Windows and Linux) | `Documents/Guide.txt` | With both panes open, resize the native window to 900 points, raise app zoom to 2×, then restore the starting zoom and window size. The observer checks the reserved archive width at 2× and the same archive, entry, and pane widths after restoration. These frames record the client area. |
 | `client/11-entry-context-menu.png` | `Documents/Guide.txt` | Secondary-button input opens the selected row's menu: drawn in the client image on Linux; on macOS and Windows the platform's own menu, captured as `11-entry-context-menu-native-menu.png` |
 | `client/12-rename-editor.png` | `Documents/Guide.txt` | The focused inline editor presents the original basename |
 | `client/13-staged-rename.png` | `Documents/Handbook.txt` | The renamed item retains its identity and the workspace reports one pending rename |
@@ -534,6 +536,27 @@ is Apache 2.0 with LLVM exceptions and retains its additional component notices.
 These terms apply to the CI toolchain runtime, independently of ArcForge's MIT
 license. A future decision to distribute that runtime with the product requires
 its own complete source/notice inventory.
+
+## Native macOS outline scrolling
+
+The macOS 26 hosted capture also opens a separate synthetic archive with
+100 numbered rows. The driver confirms that Quartz event posting is
+available and that the expected window is the top window owned by the
+launched ArcForge process at the outline position. A desktop accessibility
+hit test also confirms that ArcForge owns the point and is the active app.
+The driver posts precise touch and momentum phases through the HID event tap.
+The application checks focus and pointer position, then records the phase and
+delta received by its normal input path and the laid-out row origin over the
+next four frames. The check requires a hard stop during outward trackpad motion
+and momentum at both ends, and movement on the first update after a reverse
+gesture.
+
+The run report records the two boundary frames and the scroll trace. An
+unavailable event-posting permission or a window that no longer owns the
+target point is recorded as blocked. The runner reports an error if it posts
+a phase that does not reach the application, if the observed list drifts
+outside its range, or if the ZIP changes. The test only posts input on the
+disposable GitHub-hosted desktop.
 
 ## Type comparison with the native list
 

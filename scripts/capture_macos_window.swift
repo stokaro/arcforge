@@ -1,6 +1,8 @@
 // Actual macOS window evidence, including native chrome or an owned native panel.
 // This tool never requests or changes screen-recording permission. Workspace
 // client pixels are separate; the Open-panel scene requires a real OS capture.
+import AppKit
+import ApplicationServices
 import CoreGraphics
 import Darwin
 import Foundation
@@ -40,6 +42,7 @@ func describeDesktop() {
         "display_id": display,
         "mode": modeDescription(mode),
         "bounds": displayBounds(display),
+        "can_post_quartz_events": CGPreflightPostEventAccess(),
     ])
 }
 
@@ -216,6 +219,98 @@ func hidpiDesktop() {
     output(report)
 }
 
+func windowBounds(_ window: [String: Any]) -> CGRect? {
+    guard let bounds = window[kCGWindowBounds as String] as? [String: NSNumber],
+          let x = bounds["X"], let y = bounds["Y"],
+          let width = bounds["Width"], let height = bounds["Height"] else { return nil }
+    return CGRect(x: x.doubleValue, y: y.doubleValue, width: width.doubleValue, height: height.doubleValue)
+}
+
+/// Post one precise scroll phase on the disposable hosted desktop. Confirm
+/// the exact ArcForge window, foreground process, and hit-tested accessibility
+/// owner before using the system event tap.
+func postOutlineScroll() {
+    let arguments = CommandLine.arguments
+    let environment = ProcessInfo.processInfo.environment
+    guard environment["GITHUB_ACTIONS"] == "true",
+          environment["RUNNER_ENVIRONMENT"] == "github-hosted",
+          CGPreflightPostEventAccess() else {
+        output(["status": "blocked", "reason": "hosted Quartz event posting is unavailable"])
+        return
+    }
+    guard arguments.count == 8,
+          let pid = Int32(arguments[2]), pid > 0,
+          let windowID = UInt32(arguments[3]), windowID != kCGNullWindowID,
+          let x = Double(arguments[4]), x.isFinite,
+          let y = Double(arguments[5]), y.isFinite,
+          let delta = Int32(arguments[7]), (-16_000...16_000).contains(delta) else {
+        output(["status": "invalid", "reason": "expected PID, window ID, screen x and y, phase and pixel delta"])
+        return
+    }
+    let phase = arguments[6]
+    let touch: UInt32
+    let momentum: UInt32
+    switch phase {
+    case "touch-began": (touch, momentum) = (CGScrollPhase.began.rawValue, 0)
+    case "touch-changed": (touch, momentum) = (CGScrollPhase.changed.rawValue, 0)
+    case "touch-ended": (touch, momentum) = (CGScrollPhase.ended.rawValue, 0)
+    case "momentum-began": (touch, momentum) = (0, CGMomentumScrollPhase.begin.rawValue)
+    case "momentum-changed": (touch, momentum) = (0, 2) // kCGMomentumScrollPhaseContinue
+    case "momentum-ended": (touch, momentum) = (0, CGMomentumScrollPhase.end.rawValue)
+    default:
+        output(["status": "invalid", "reason": "unknown scroll phase"])
+        return
+    }
+    let point = CGPoint(x: x, y: y)
+    let windows = CGWindowListCopyWindowInfo(
+        [.optionOnScreenOnly, .excludeDesktopElements], kCGNullWindowID
+    ) as? [[String: Any]] ?? []
+    let ownedWindowsAtPoint = windows.filter { window in
+        let opacity = (window[kCGWindowAlpha as String] as? NSNumber)?.doubleValue ?? 0
+        return (window[kCGWindowOwnerPID as String] as? NSNumber)?.int32Value == pid
+            && opacity >= 0.99 && windowBounds(window)?.contains(point) == true
+    }
+    let topOwnedID = (ownedWindowsAtPoint.first?[kCGWindowNumber as String] as? NSNumber)?.uint32Value
+    guard topOwnedID == windowID else {
+        output(["status": "blocked",
+                "reason": "the expected window is not the top ArcForge window at the outline point",
+                "expected_window_id": windowID,
+                "top_owned_window_id": topOwnedID.map { $0 as Any } ?? NSNull(),
+                "owned_windows_at_point": ownedWindowsAtPoint.count])
+        return
+    }
+    let system = AXUIElementCreateSystemWide()
+    var target: AXUIElement?
+    let hit = AXUIElementCopyElementAtPosition(system, Float(x), Float(y), &target)
+    var hitPID: pid_t = 0
+    guard hit == .success, let target,
+          AXUIElementGetPid(target, &hitPID) == .success, hitPID == pid,
+          NSWorkspace.shared.frontmostApplication?.processIdentifier == pid else {
+        output(["status": "blocked",
+                "reason": "the desktop hit test did not confirm active ArcForge at the outline point",
+                "hit_test_status": hit.rawValue,
+                "hit_process_matches": hitPID == pid,
+                "active_process_matches": NSWorkspace.shared.frontmostApplication?.processIdentifier == pid])
+        return
+    }
+    guard let event = CGEvent(scrollWheelEvent2Source: nil, units: .pixel,
+                              wheelCount: 1, wheel1: delta, wheel2: 0, wheel3: 0) else {
+        output(["status": "unavailable", "reason": "Core Graphics did not create the precise scroll event"])
+        return
+    }
+    event.location = point
+    event.setIntegerValueField(.scrollWheelEventScrollPhase, value: Int64(touch))
+    event.setIntegerValueField(.scrollWheelEventMomentumPhase, value: Int64(momentum))
+    event.post(tap: .cghidEventTap)
+    output(["status": "posted", "process_id": pid, "window_id": windowID,
+            "phase": phase, "pixel_delta": delta, "hit_process_matches": true])
+}
+
+if CommandLine.arguments.dropFirst().first == "--outline-scroll" {
+    postOutlineScroll()
+    exit(0)
+}
+
 if CommandLine.arguments.count == 2 && CommandLine.arguments[1] == "--fit-desktop" {
     fitDesktop()
     exit(0)
@@ -259,12 +354,6 @@ if captureWorkspace && (workspaceSheetID == nil || workspaceSheetID == kCGNullWi
     || workspaceSheetID == requestedWindowID) {
     output(["status": "unavailable", "reason": "invalid companion sheet ID"])
     exit(2)
-}
-func windowBounds(_ window: [String: Any]) -> CGRect? {
-    guard let bounds = window[kCGWindowBounds as String] as? [String: NSNumber],
-          let x = bounds["X"], let y = bounds["Y"],
-          let width = bounds["Width"], let height = bounds["Height"] else { return nil }
-    return CGRect(x: x.doubleValue, y: y.doubleValue, width: width.doubleValue, height: height.doubleValue)
 }
 func showsSheet(over parent: [String: Any], in windows: [[String: Any]]) -> Bool {
     guard let sheetID = workspaceSheetID, let parentBounds = windowBounds(parent) else { return false }

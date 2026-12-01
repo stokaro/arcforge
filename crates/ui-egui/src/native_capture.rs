@@ -40,6 +40,7 @@ pub enum Scene {
     Text,
     CompactToolbar,
     ZoomedWorkspace,
+    RestoredWorkspace,
     EntryMenu,
     /// Scene 11's menu with its Open With submenu opened by the keyboard.
     /// Only Linux draws it; macOS and Windows show their own cascading menu.
@@ -118,10 +119,9 @@ pub enum Scene {
 impl Scene {
     pub const ALL: &'static [Self] = &[
         Self::Text,
-        #[cfg(target_os = "macos")]
         Self::CompactToolbar,
-        #[cfg(target_os = "macos")]
         Self::ZoomedWorkspace,
+        Self::RestoredWorkspace,
         Self::EntryMenu,
         #[cfg(not(any(target_os = "macos", windows)))]
         Self::OpenWithSubmenu,
@@ -194,6 +194,8 @@ impl Scene {
             Self::Text => "01-text-preview",
             Self::CompactToolbar => "61-compact-toolbar",
             Self::ZoomedWorkspace => "62-zoomed-workspace",
+            Self::RestoredWorkspace if cfg!(target_os = "macos") => "63-pane-motion",
+            Self::RestoredWorkspace => "63-restored-workspace",
             Self::EntryMenu => "11-entry-context-menu",
             #[cfg(not(any(target_os = "macos", windows)))]
             Self::OpenWithSubmenu => "44-open-with-submenu",
@@ -264,6 +266,7 @@ impl Scene {
             Self::Text
             | Self::CompactToolbar
             | Self::ZoomedWorkspace
+            | Self::RestoredWorkspace
             | Self::EntryMenu
             | Self::RenameEditor => ORIGINAL_ENTRY,
             Self::StagedRename | Self::OpenFile => RENAMED_ENTRY,
@@ -690,9 +693,40 @@ pub struct ReadyPreview {
 }
 
 impl ArchiveWorkspace {
+    pub fn capture_pane_fractions(&self) -> Option<[f32; 2]> {
+        self.capture_pane_fractions
+    }
+
     /// Widths of the rendered Favorites, archive, and inspector in egui points.
     pub fn capture_pane_widths(&self) -> [f32; 3] {
         self.capture_pane_widths
+    }
+
+    /// Identify the current text selection without selecting or loading it.
+    #[cfg(target_os = "macos")]
+    pub fn capture_verified_text_selection(&self) -> Option<(&str, u64)> {
+        let document = self.document.as_ref()?;
+        let entry = self.selected?;
+        let preview = self.preview.as_ref()?;
+        (self.archive_selection_count() == 1
+            && preview.preview.entry_id == entry
+            && preview.preview.crc32_verified
+            && preview.text_rows.is_some()
+            && !self.preview_hex)
+            .then_some((document.snapshot.id.as_str(), entry))
+    }
+
+    /// The rendered row origin relative to the visible outline and its limit.
+    #[cfg(target_os = "macos")]
+    pub fn capture_outline_scroll(&self) -> Option<(egui::Rect, [f32; 2])> {
+        let list = self.list_rect?;
+        let viewport = self.capture_outline_viewport?;
+        let (_, first_visible) = self.capture_rows.first()?;
+        let row_height = super::METRICS.list_row;
+        let origin = first_visible.top() - self.visible_rows.start as f32 * row_height;
+        let limit = self.rows.len() as f32 * row_height - list.height();
+        (limit > row_height && viewport.width() > row_height)
+            .then_some((viewport, [list.top() - origin, limit]))
     }
 
     /// The document alert that is being asked, for the external observer.
@@ -1315,6 +1349,7 @@ impl ArchiveWorkspace {
             Scene::Text
             | Scene::CompactToolbar
             | Scene::ZoomedWorkspace
+            | Scene::RestoredWorkspace
             | Scene::EntryMenu
             | Scene::OpenFile
                 if preview.text_rows.is_some() && !self.preview_hex =>
@@ -1324,6 +1359,7 @@ impl ArchiveWorkspace {
             Scene::Text
             | Scene::CompactToolbar
             | Scene::ZoomedWorkspace
+            | Scene::RestoredWorkspace
             | Scene::EntryMenu
             | Scene::OpenFile => {
                 return Err("text capture did not produce a text preview".into());

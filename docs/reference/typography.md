@@ -117,8 +117,10 @@ The measurements after the choice are in the
 At a native macOS backing scale of 2x, both appearances use gamma 0.2.
 The workspace chooses the curve again when the window moves between display
 scales. ArcForge's UI zoom uses the curve for the window's native backing scale.
-On macOS 27.2.1, the native 2x comparison at `dc250ea` measured these values
-from the ArcForge client and the AppKit list's own content view.
+On macOS 27.2.1, the native 2x comparison at `6d649f8` reproduced the
+measurements from the ArcForge client and the AppKit list's content view.
+The [capture gallery](../../screenshots/native-type-metrics/README.md#comparison-with-the-native-list)
+records the 1x and Retina measurements side by side.
 
 | Appearance | Cap height, ArcForge / AppKit (px) | Stem edge, ArcForge / AppKit (px) | Stem strength, ArcForge / AppKit |
 | --- | ---: | ---: | ---: |

@@ -3952,6 +3952,168 @@ fn narrow_favorites_keeps_count_badges_inside_the_visible_right_gutter() {
 }
 
 #[test]
+fn zoomed_toolbar_keeps_the_inspector_toggle_and_search_reachable() {
+    let fixture = Fixture::new(b"Guide.txt");
+    for width in [450.0, 600.0, 700.0, 900.0, 1280.0] {
+        let context = egui::Context::default();
+        configure_style(&context);
+        let mut workspace = opened_workspace(&fixture, &context);
+        let size = egui::vec2(width, 400.0);
+        native_workspace_frame(&context, &mut workspace, size, 1, vec![]);
+        assert!(workspace.show_inspector);
+        click_workspace(
+            &context,
+            &mut workspace,
+            size,
+            egui::pos2(width - 29.0, 30.0),
+            egui::PointerButton::Primary,
+            2,
+        );
+        assert!(
+            !workspace.show_inspector,
+            "the rightmost toggle must be on screen at {width} points"
+        );
+
+        let output = click_workspace(
+            &context,
+            &mut workspace,
+            size,
+            egui::pos2(width - 70.0, 30.0),
+            egui::PointerButton::Primary,
+            5,
+        );
+        assert!(
+            workspace.show_search,
+            "the search control beside it must be reachable at {width} points"
+        );
+        let (hint, clip) =
+            painted_text_rect(&output, "Search archive").expect("visible search field");
+        assert!(
+            clip.expand(1.0).contains_rect(hint),
+            "search hint {hint:?}, clip {clip:?} at {width} points"
+        );
+    }
+}
+
+#[test]
+fn the_compact_toolbar_menu_opens_the_preview_in_a_short_window() {
+    let fixture = Fixture::new(b"Guide.txt");
+    let context = egui::Context::default();
+    configure_style(&context);
+    let mut workspace = opened_workspace(&fixture, &context);
+    workspace.show_inspector = false;
+    workspace.select_row(0, egui::Modifiers::NONE);
+    let size = egui::vec2(450.0, 220.0);
+    native_workspace_frame(&context, &mut workspace, size, 1, vec![]);
+    let output = click_workspace(
+        &context,
+        &mut workspace,
+        size,
+        egui::pos2(313.0, 30.0),
+        egui::PointerButton::Primary,
+        2,
+    );
+    let (label, clip) =
+        painted_text_rect(&output, "View selected item").expect("compact menu preview action");
+    assert!(clip.contains(label.center()));
+    click_workspace(
+        &context,
+        &mut workspace,
+        size,
+        label.center(),
+        egui::PointerButton::Primary,
+        5,
+    );
+    assert!(workspace.show_inspector);
+}
+
+#[test]
+fn zoomed_favorites_fits_single_line_heading_and_names() {
+    let context = egui::Context::default();
+    configure_style(&context);
+    let mut workspace = ArchiveWorkspace {
+        favorites_rows: vec![
+            FavoritesRow {
+                path: PathBuf::from("Home"),
+                label: "Home".into(),
+                depth: 0,
+                kind: FavoritesRowKind::Directory {
+                    expanded: true,
+                    count: Some(512),
+                },
+            },
+            FavoritesRow {
+                path: PathBuf::from("Home/Documents and downloads"),
+                label: "Documents and downloads".into(),
+                depth: 8,
+                kind: FavoritesRowKind::Directory {
+                    expanded: false,
+                    count: None,
+                },
+            },
+        ],
+        favorites_content_width: 550.0,
+        ..Default::default()
+    };
+    workspace.set_native_toolbar_attached(true);
+    let wide = egui::vec2(1280.0, 400.0);
+    native_workspace_frame(&context, &mut workspace, wide, 0, vec![]);
+    let normal = native_workspace_frame(&context, &mut workspace, wide, 1, vec![]);
+    let (home, clip) = painted_text_rect(&normal, "Home").expect("the wide Favorites row");
+    native_workspace_frame(
+        &context,
+        &mut workspace,
+        wide,
+        2,
+        vec![
+            egui::Event::PointerMoved(egui::pos2(clip.center().x, home.center().y)),
+            egui::Event::MouseWheel {
+                unit: egui::MouseWheelUnit::Point,
+                delta: egui::vec2(-180.0, 0.0),
+                phase: egui::TouchPhase::Move,
+                source: egui::MouseWheelSource::Trackpad,
+                modifiers: egui::Modifiers::NONE,
+            },
+        ],
+    );
+    let scrolled = native_workspace_frame(&context, &mut workspace, wide, 3, vec![]);
+    let (shifted, _) = painted_text_rect(&scrolled, "Home").expect("the scrolled Favorites row");
+    assert!(
+        shifted.left() < home.left() - 10.0,
+        "wide Favorites must scroll"
+    );
+    let output = native_workspace_frame(
+        &context,
+        &mut workspace,
+        egui::vec2(450.0, 400.0),
+        4,
+        vec![],
+    );
+    let (heading, clip) = painted_text_rect(&output, "Favorites").expect("the Favorites heading");
+    assert!(clip.contains_rect(heading));
+    for (name, should_elide) in [("Home", false), ("Documents and downloads", true)] {
+        let (rect, clip) = painted_text_rect(&output, name).expect("a visible Favorites name");
+        assert!(
+            clip.contains_rect(rect),
+            "{name} overflows the text lane: {rect:?}, {clip:?}"
+        );
+        let galley = output
+            .shapes
+            .iter()
+            .find_map(|shape| match &shape.shape {
+                egui::epaint::Shape::Text(text) if text.galley.job.text == name => {
+                    Some(&text.galley)
+                }
+                _ => None,
+            })
+            .expect("a Favorites text galley");
+        assert_eq!(galley.rows.len(), 1);
+        assert_eq!(galley.elided, should_elide);
+    }
+    assert!(painted_text_rect(&output, "512").is_none());
+}
+
+#[test]
 fn narrow_inspector_shows_metadata_disclosure_and_scrolls_expanded_details() {
     let fixture = Fixture::new(b"Photos/Color-study.png");
     let document = fixture.document();
