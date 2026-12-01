@@ -125,7 +125,7 @@ pub struct Metrics {
 /// macOS 26: the system font is 13 pt and the small system font 11 pt;
 /// headline is 13 pt semibold and title 3 is 15 pt. Table headers are 11 pt.
 /// NSTableView rows are
-/// 24 pt with 16 pt icons in Finder's list, NSOutlineView indents 13 pt per
+/// 20 pt with 16 pt icons in Finder's list, NSOutlineView indents 13 pt per
 /// level. BetterZip's active Favorites source list uses compact 24 pt rows.
 #[cfg(target_os = "macos")]
 pub const METRICS: Metrics = Metrics {
@@ -136,7 +136,7 @@ pub const METRICS: Metrics = Metrics {
     title: 17.0,
     mono: 12.0,
     header: 11.0,
-    list_row: 24.0,
+    list_row: 20.0,
     list_icon: 16.0,
     sidebar_row: 24.0,
     sidebar_icon: 16.0,

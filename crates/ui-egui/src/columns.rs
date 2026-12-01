@@ -1,0 +1,359 @@
+//! Archive table columns. Display cells and worker sorting read the same values.
+
+use std::{borrow::Cow, cmp::Ordering, collections::BTreeMap};
+
+use arcforge_core::archive::{CancellationToken, NameProvenance, NameState, entry_properties};
+
+use super::jobs::{PreparedDocument, ViewRow};
+use super::row_menu::{MenuCommand, MenuEntry};
+
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub enum Column {
+    Name,
+    Modified,
+    Size,
+    Kind,
+    Packed,
+    Ratio,
+    Attributes,
+    Path,
+    Crc32,
+    Comment,
+    Index,
+    Status,
+    TotalSize,
+    Method,
+}
+
+impl Column {
+    pub(super) const ALL: [Self; 14] = [
+        Self::Name,
+        Self::Modified,
+        Self::Size,
+        Self::Kind,
+        Self::Packed,
+        Self::Ratio,
+        Self::Attributes,
+        Self::Path,
+        Self::Crc32,
+        Self::Comment,
+        Self::Index,
+        Self::Status,
+        Self::TotalSize,
+        Self::Method,
+    ];
+    pub(super) const DEFAULT_MASK: u16 = Self::Name.bit()
+        | Self::Modified.bit()
+        | Self::Size.bit()
+        | Self::Kind.bit()
+        | Self::Ratio.bit();
+
+    pub(super) const fn bit(self) -> u16 {
+        1 << (self as u16)
+    }
+
+    pub(super) fn title(self) -> &'static str {
+        match self {
+            Self::Name => "Name",
+            Self::Modified => "Modified",
+            Self::Size => "Size",
+            Self::Kind => "Kind",
+            Self::Packed => "Packed",
+            Self::Ratio => "Ratio",
+            Self::Attributes => "Attributes",
+            Self::Path => "Path",
+            Self::Crc32 => "CRC-32",
+            Self::Comment => "Comment",
+            Self::Index => "Index",
+            Self::Status => "Status",
+            Self::TotalSize => "Total Size",
+            Self::Method => "Method",
+        }
+    }
+
+    pub(super) fn right_aligned(self) -> bool {
+        matches!(
+            self,
+            Self::Size | Self::Packed | Self::Ratio | Self::Index | Self::TotalSize
+        )
+    }
+
+    pub(super) fn width(self) -> f32 {
+        match self {
+            Self::Name => 160.0,
+            Self::Modified => 178.0,
+            Self::Size | Self::Packed => 74.0,
+            Self::Kind | Self::Attributes | Self::Status => 100.0,
+            Self::Ratio | Self::Index => 56.0,
+            Self::Crc32 | Self::TotalSize | Self::Method => 82.0,
+            Self::Path | Self::Comment => 220.0,
+        }
+    }
+}
+
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub(super) struct Sort {
+    pub column: Column,
+    pub descending: bool,
+}
+
+#[derive(Clone, Debug, Eq, Ord, PartialEq, PartialOrd)]
+enum Value<'a> {
+    Date(i64, &'a str),
+    Bytes(u64),
+    Number(u64),
+    Hex(u32),
+    Ratio(u128),
+    Mode(u32, String),
+    Method(u16),
+    Text(Cow<'a, str>),
+}
+
+impl Value<'_> {
+    fn display(self) -> String {
+        match self {
+            Self::Date(_, text) => text.to_owned(),
+            Self::Bytes(value) => super::format_bytes(value),
+            Self::Number(value) => value.to_string(),
+            Self::Hex(value) => format!("{value:08X}"),
+            Self::Ratio(value) => format!("{value}%"),
+            Self::Mode(_, label) => label,
+            Self::Method(value) => super::method_name(value),
+            Self::Text(value) => super::bounded_display(&value),
+        }
+    }
+}
+
+fn path(document: &PreparedDocument, row: ViewRow) -> &str {
+    row.folder.map_or_else(
+        || {
+            row.entry
+                .map_or("", |index| &document.row_entry(index).name.display)
+        },
+        |folder| &document.folders[folder],
+    )
+}
+
+fn value(document: &PreparedDocument, row: ViewRow, column: Column) -> Option<Value<'_>> {
+    let entry = row.entry.map(|index| document.row_entry(index));
+    let folder = row.folder.map(|index| document.folder_totals[index]);
+    let replacement = entry.and_then(|entry| document.edits.files().replaced.get(&entry.id));
+    let staged_file = row
+        .entry
+        .and_then(|index| document.staged_path(index))
+        .is_some_and(|path| document.edits.files().added.contains_key(path));
+    let packed = folder
+        .map(|totals| totals.compressed_size)
+        .or_else(|| entry.map(|entry| entry.compressed_size));
+    let size = folder
+        .map(|totals| totals.size)
+        .or_else(|| replacement.map(|input| input.size))
+        .or_else(|| entry.map(|entry| entry.size));
+    let pending = replacement.is_some()
+        || staged_file
+        || folder.is_some_and(|totals| totals.pending_compression);
+    let text = |text| Some(Value::Text(Cow::Borrowed(text)));
+    match column {
+        Column::Name => text(
+            path(document, row)
+                .trim_end_matches('/')
+                .rsplit('/')
+                .next()?,
+        ),
+        Column::Modified => {
+            let entry = entry?;
+            let time = entry
+                .modified_time
+                .utc_seconds
+                .or(entry.modified_time.dos_seconds)?;
+            Some(Value::Date(time, entry.modified.as_deref()?))
+        }
+        Column::Size => size.map(Value::Bytes),
+        Column::TotalSize => {
+            let path = path(document, row);
+            let companion = if row.folder.is_some() && !path.starts_with("__MACOSX/") {
+                let mirror = format!("__MACOSX/{path}");
+                document
+                    .folders
+                    .binary_search(&mirror)
+                    .ok()
+                    .map_or(0, |index| document.folder_totals[index].size)
+            } else {
+                document.apple_double_size(path)
+            };
+            Some(Value::Bytes(size?.checked_add(companion)?))
+        }
+        Column::Kind if row.folder.is_some() => text("Folder"),
+        Column::Kind => Some(Value::Text(Cow::Owned(super::entry_kind(entry?)))),
+        Column::Packed => (!pending).then_some(Value::Bytes(packed?)),
+        Column::Ratio
+            if !pending
+                && size? != 0
+                && !entry.is_some_and(|entry| entry.is_directory && folder.is_none()) =>
+        {
+            super::packed_percentage(size?, packed?).map(Value::Ratio)
+        }
+        Column::Ratio => None,
+        Column::Attributes => Some(Value::Mode(
+            entry?.unix_mode?,
+            super::unix_permissions(entry?),
+        )),
+        Column::Path => text(path(document, row)),
+        Column::Crc32
+            if !pending
+                && row
+                    .entry
+                    .is_some_and(|index| document.staged_path(index).is_none()) =>
+        {
+            Some(Value::Hex(entry?.crc32))
+        }
+        Column::Comment
+            if row
+                .entry
+                .is_some_and(|index| document.staged_path(index).is_none())
+                && !entry?.raw_comment_hex.is_empty() =>
+        {
+            let properties = entry_properties(&document.snapshot, entry?);
+            properties
+                .comment
+                .text
+                .map(|text| Value::Text(Cow::Owned(super::bounded_display(&text))))
+        }
+        Column::Index
+            if row
+                .entry
+                .is_some_and(|index| document.staged_path(index).is_none()) =>
+        {
+            Some(Value::Number(entry?.id))
+        }
+        Column::Status => {
+            if row.folder.is_some_and(|index| {
+                let path = &document.folders[index];
+                document.changes.folders.contains_key(path)
+                    || document.edits.new_folders().contains(path.as_str())
+            }) || row.entry.is_some_and(|index| document.row_changed(index))
+            {
+                return text("Staged");
+            }
+            let entry = entry?;
+            if entry.encrypted {
+                return text("Encrypted");
+            }
+            match entry.name.state {
+                NameState::Invalid => text("Invalid name"),
+                NameState::Conflict => text("Name conflict"),
+                NameState::Provisional => text("Provisional name"),
+                NameState::Resolved if !entry.warnings.is_empty() => text("Warning"),
+                NameState::Resolved => None,
+            }
+        }
+        Column::Method
+            if !pending
+                && row.entry.is_some_and(|index| {
+                    document.row_entry(index).name.provenance != NameProvenance::StagedDiskInput
+                }) =>
+        {
+            Some(Value::Method(entry?.compression_method))
+        }
+        _ => None,
+    }
+}
+
+pub(super) fn cell(document: &PreparedDocument, row: ViewRow, column: Column) -> String {
+    value(document, row, column).map_or_else(|| "—".into(), Value::display)
+}
+
+pub(super) fn menu(mask: u16, auto_size: bool) -> Vec<MenuEntry> {
+    let item = |title: &str, enabled, checked, command| MenuEntry::Item {
+        title: title.into(),
+        enabled,
+        checked,
+        radio: false,
+        shortcut: None,
+        command,
+    };
+    let mut entries = vec![
+        item(
+            "Auto Size Columns",
+            true,
+            auto_size,
+            MenuCommand::ToggleAutoSizeColumns,
+        ),
+        MenuEntry::Separator,
+    ];
+    entries.extend(Column::ALL.map(|column| {
+        item(
+            column.title(),
+            column != Column::Name,
+            mask & column.bit() != 0,
+            MenuCommand::ToggleColumn(column),
+        )
+    }));
+    entries
+}
+
+/// In an outline, rows are in preorder and each visible folder's children
+/// follow it. Sort siblings independently, then walk the new order iteratively.
+pub(super) fn sort_rows(
+    document: &PreparedDocument,
+    rows: &mut Vec<ViewRow>,
+    sort: Sort,
+    cancel: &CancellationToken,
+) {
+    let root = rows.len();
+    let mut parents: Vec<(usize, usize, &str)> = Vec::new();
+    let mut groups = BTreeMap::<usize, Vec<usize>>::new();
+    let mut keys = Vec::with_capacity(rows.len());
+    for (index, row) in rows.iter().copied().enumerate() {
+        if cancel.is_cancelled() {
+            return;
+        }
+        let name = path(document, row);
+        while parents
+            .last()
+            .is_some_and(|&(_, depth, path)| row.depth <= depth || !name.starts_with(path))
+        {
+            parents.pop();
+        }
+        groups
+            .entry(parents.last().map_or(root, |(parent, _, _)| *parent))
+            .or_default()
+            .push(index);
+        if row.folder.is_some() {
+            parents.push((index, row.depth, name));
+        }
+        keys.push(option_sort_key(document, row, sort.column));
+    }
+    for siblings in groups.values_mut() {
+        if cancel.is_cancelled() {
+            return;
+        }
+        siblings.sort_unstable_by(|&left, &right| {
+            let order = match (&keys[left], &keys[right]) {
+                (Some(a), Some(b)) if sort.descending => b.cmp(a),
+                (Some(a), Some(b)) => a.cmp(b),
+                (Some(_), None) => Ordering::Less,
+                (None, Some(_)) => Ordering::Greater,
+                (None, None) => Ordering::Equal,
+            };
+            order.then_with(|| left.cmp(&right))
+        });
+    }
+    let mut order: Vec<_> = groups.remove(&root).into_iter().flatten().rev().collect();
+    let mut sorted = Vec::with_capacity(rows.len());
+    while let Some(index) = order.pop() {
+        if cancel.is_cancelled() {
+            return;
+        }
+        sorted.push(rows[index]);
+        order.extend(groups.remove(&index).into_iter().flatten().rev());
+    }
+    *rows = sorted;
+}
+
+fn option_sort_key(document: &PreparedDocument, row: ViewRow, column: Column) -> Option<Value<'_>> {
+    match value(document, row, column)? {
+        Value::Text(text) => Some(Value::Text(Cow::Owned(text.to_lowercase()))),
+        value => Some(value),
+    }
+}

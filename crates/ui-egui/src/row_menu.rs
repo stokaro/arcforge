@@ -23,6 +23,8 @@ pub enum MenuCommand {
     /// Show the inspector for the selection, or for the archive when
     /// nothing is selected.
     ShowInfo,
+    ToggleColumn(super::Column),
+    ToggleAutoSizeColumns,
 }
 
 /// One line of a context menu.
@@ -393,6 +395,15 @@ impl ArchiveWorkspace {
                 self.open_file_in(entry, super::open_file::OpenTarget::Chooser, context)
             }
             MenuCommand::ShowInfo => self.show_inspector = true,
+            MenuCommand::ToggleColumn(column) if column != super::Column::Name => {
+                self.column_mask ^= column.bit();
+                self.save_archive_columns(context);
+            }
+            MenuCommand::ToggleColumn(_) => {}
+            MenuCommand::ToggleAutoSizeColumns => {
+                self.auto_size_columns = !self.auto_size_columns;
+                self.save_archive_columns(context);
+            }
         }
     }
 

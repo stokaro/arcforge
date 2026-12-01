@@ -144,6 +144,51 @@ fn staged_disk_row(path: &str, size: u64) -> ArchiveEntry {
 }
 
 impl PreparedDocument {
+    /// Central directory sizes suffice to count a conventionally named
+    /// AppleDouble companion. This lookup never opens the companion payload.
+    pub fn apple_double_size(&self, path: &str) -> u64 {
+        if path.starts_with("__MACOSX/") {
+            return 0;
+        }
+        let (parent, name) = path.rsplit_once('/').unwrap_or(("", path));
+        if name.starts_with("._") {
+            return 0;
+        }
+        let parent = if parent.is_empty() {
+            String::new()
+        } else {
+            format!("{parent}/")
+        };
+        let companion = format!("__MACOSX/{parent}._{name}");
+        let row_path = |row: &ViewRow| match row.folder {
+            Some(folder) => self.folders[folder].as_str(),
+            None => row
+                .entry
+                .map_or("", |index| self.row_entry(index).name.display.as_str()),
+        };
+        let first = self
+            .outline
+            .partition_point(|row| row_path(row) < companion.as_str());
+        let Some(row) = self
+            .outline
+            .get(first)
+            .filter(|row| row_path(row) == companion)
+        else {
+            return 0;
+        };
+        if self
+            .outline
+            .get(first + 1)
+            .is_some_and(|row| row_path(row) == companion)
+        {
+            return 0; // A duplicate name is ambiguous.
+        }
+        row.entry
+            .map(|index| self.row_entry(index))
+            .filter(|entry| matches!(entry.kind, arcforge_core::archive::EntryKind::File))
+            .map_or(0, |entry| displayed_sizes(&self.edits, entry).size)
+    }
+
     pub fn folder_has_subfolders(&self, index: usize) -> bool {
         // Full folder paths are sorted and end in a slash, so descendants
         // immediately follow their parent.
@@ -974,6 +1019,7 @@ pub(super) enum Task {
 
 pub(super) struct Request {
     pub ticket: Ticket,
+    pub sort: Option<super::columns::Sort>,
     pub cancel: CancellationToken,
     pub task: Task,
     pub zip_write_profile: arcforge_core::settings::ZipWriteProfile,
@@ -1055,6 +1101,44 @@ pub(super) enum Completed {
     },
 }
 
+fn sort_completed(
+    completed: &mut Completed,
+    task: &Task,
+    sort: super::columns::Sort,
+    cancel: &CancellationToken,
+) {
+    use super::filename_review::FilenameCompleted;
+    let (document, rows) = match completed {
+        Completed::Document { document, rows, .. }
+        | Completed::Edited { document, rows, .. }
+        | Completed::Filenames(FilenameCompleted::Applied { document, rows, .. }) => {
+            (document, rows)
+        }
+        Completed::Created {
+            view: Ok((document, rows)),
+            ..
+        }
+        | Completed::Saved {
+            view: Ok((document, rows)),
+            ..
+        } => {
+            // These operations have already published their filesystem
+            // result. A late cancellation must still deliver its sorted view.
+            super::columns::sort_rows(document, rows, sort, &CancellationToken::new());
+            return;
+        }
+        Completed::Filter { rows, .. } => {
+            let Task::Filter { document, .. } = task else {
+                return;
+            };
+            super::columns::sort_rows(document, rows, sort, cancel);
+            return;
+        }
+        _ => return,
+    };
+    super::columns::sort_rows(document, rows, sort, cancel);
+}
+
 pub(super) struct Reply {
     pub ticket: Ticket,
     pub result: Result<Completed, ArchiveError>,
@@ -1110,7 +1194,7 @@ impl Worker {
             .name("arcforge-archive".into())
             .spawn(move || {
                 while let Ok(request) = incoming.recv() {
-                    let result = execute(&request, &mut |progress| {
+                    let mut result = execute(&request, &mut |progress| {
                         if let Ok(mut latest) = worker_progress.lock() {
                             *latest = Some(ProgressReply {
                                 ticket: request.ticket,
@@ -1119,6 +1203,9 @@ impl Worker {
                         }
                         context.request_repaint();
                     });
+                    if let (Ok(completed), Some(sort)) = (&mut result, request.sort) {
+                        sort_completed(completed, &request.task, sort, &request.cancel);
+                    }
                     if outgoing
                         .send(Reply {
                             ticket: request.ticket,
@@ -1901,6 +1988,7 @@ mod tests {
             },
             cancel: CancellationToken::new(),
             zip_write_profile: Default::default(),
+            sort: None,
             task: Task::Open {
                 path: "not-opened.zip".into(),
                 policy: FilenamePolicy::default(),

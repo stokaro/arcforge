@@ -21,6 +21,9 @@ const SHOW_HIDDEN_FILES: &str = "show_hidden_files";
 const FAVORITES_VISIBLE: &str = "favorites_visible";
 const INSPECTOR_VISIBLE: &str = "inspector_visible";
 const LIST_VIEW: &str = "list_view";
+const LARGE_LIST_ICONS: &str = "large_list_icons";
+const ARCHIVE_COLUMNS: &str = "archive_columns";
+const AUTO_SIZE_COLUMNS: &str = "auto_size_columns";
 const ZIP_WRITE_PROFILE: &str = "zip_write_profile";
 const WINDOW: &str = "window";
 const SCHEMA_VERSION: &str = "schema_version";
@@ -346,6 +349,39 @@ impl Settings {
         self.values.insert(PANE_SIZES.into(), Value::Object(values));
     }
 
+    pub fn archive_columns(&self) -> Option<u16> {
+        self.values
+            .get(ARCHIVE_COLUMNS)
+            .and_then(Value::as_u64)
+            .and_then(|value| u16::try_from(value).ok())
+    }
+
+    pub fn auto_size_columns(&self) -> bool {
+        self.values
+            .get(AUTO_SIZE_COLUMNS)
+            .and_then(Value::as_bool)
+            .unwrap_or(true)
+    }
+
+    pub fn set_archive_columns(&mut self, mask: u16, auto_size: bool) {
+        self.values
+            .insert(ARCHIVE_COLUMNS.into(), Value::from(mask));
+        self.values
+            .insert(AUTO_SIZE_COLUMNS.into(), Value::from(auto_size));
+    }
+
+    pub fn large_list_icons(&self) -> bool {
+        self.values
+            .get(LARGE_LIST_ICONS)
+            .and_then(Value::as_bool)
+            .unwrap_or_default()
+    }
+
+    pub fn set_large_list_icons(&mut self, value: bool) {
+        self.values
+            .insert(LARGE_LIST_ICONS.into(), Value::from(value));
+    }
+
     /// Remove only settings ArcForge currently owns. Keys written by a newer
     /// version or another tool stay intact.
     pub fn reset_owned(&mut self) {
@@ -355,6 +391,9 @@ impl Settings {
             FAVORITES_VISIBLE,
             INSPECTOR_VISIBLE,
             LIST_VIEW,
+            LARGE_LIST_ICONS,
+            ARCHIVE_COLUMNS,
+            AUTO_SIZE_COLUMNS,
             ZIP_WRITE_PROFILE,
             WINDOW,
             FAVORITE_PLACES,
@@ -847,6 +886,9 @@ mod tests {
         let settings = Settings::load(&path).unwrap();
         assert!(settings.favorites_visible());
         assert!(settings.inspector_visible());
+        assert!(!settings.large_list_icons());
+        assert_eq!(settings.archive_columns(), None);
+        assert!(settings.auto_size_columns());
         assert_eq!(settings.list_view(), ListView::Outline);
         assert_eq!(settings.window_size(), None);
         let size = WindowSize {
@@ -857,6 +899,8 @@ mod tests {
         update(&path, |settings| {
             settings.set_favorites_visible(false);
             settings.set_inspector_visible(false);
+            settings.set_large_list_icons(true);
+            settings.set_archive_columns(0x31, false);
             settings.set_list_view(ListView::List);
             settings.set_window_size(size);
         })
@@ -864,6 +908,9 @@ mod tests {
         let settings = Settings::load(&path).unwrap();
         assert!(!settings.favorites_visible());
         assert!(!settings.inspector_visible());
+        assert!(settings.large_list_icons());
+        assert_eq!(settings.archive_columns(), Some(0x31));
+        assert!(!settings.auto_size_columns());
         assert_eq!(settings.list_view(), ListView::List);
         assert_eq!(
             settings.window_size(),

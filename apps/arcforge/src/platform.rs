@@ -327,6 +327,9 @@ impl NativeShell {
                 for command in shell.drain_commands() {
                     match command {
                         arcforge_platform_macos::Command::FocusSearch => shell.focus_search(),
+                        arcforge_platform_macos::Command::OpenArchivePathLevel(level) => {
+                            workspace.open_archive_path_level(level, context);
+                        }
                         arcforge_platform_macos::Command::FilenameReview(action) => {
                             workspace.answer_native_filename_review(
                                 filename_review_action(action),
@@ -482,6 +485,14 @@ impl NativeShell {
                     state.can_open,
                 );
                 sync_filename_review(shell, workspace);
+                if let Some((rect, folders, file)) = workspace.native_archive_path() {
+                    let zoom = context.zoom_factor();
+                    let bounds = [rect.left(), rect.top(), rect.width(), rect.height()]
+                        .map(|point| f64::from(point * zoom));
+                    shell.update_archive_path(Some(bounds), folders, file);
+                } else {
+                    shell.update_archive_path(None, Vec::new(), None);
+                }
                 shell.update(&native_state(state, context.zoom_factor().max(0.01)));
                 if let Some(menu) = workspace.take_context_menu() {
                     shell.show_context_menu(
@@ -978,6 +989,8 @@ fn workspace_command(
         Native::PreviewSelected => Workspace::PreviewSelected,
         Native::ViewOutline => Workspace::ViewOutline,
         Native::ViewFlat => Workspace::ViewFlat,
+        Native::ToggleLargeListIcons => Workspace::ToggleLargeListIcons,
+        Native::OpenArchivePathLevel(_) => return None,
         Native::ToggleStagedChanges => Workspace::ToggleStagedChanges,
         Native::GoBack => Workspace::GoBack,
         Native::GoForward => Workspace::GoForward,
@@ -1073,6 +1086,7 @@ fn native_state(
         inspector_tab: state.inspector_tab,
         titlebar_overlays_visible: state.titlebar_overlays_visible,
         outline_view: state.outline_view,
+        large_list_icons: state.large_list_icons,
         can_show_changes: state.can_show_changes,
         showing_changes: state.showing_changes,
         search_query: state.search_query,

@@ -3,14 +3,26 @@ use egui::{AsIdSalt, Frame, Panel, PanelState, Ui, UiBuilder};
 const MIN_ARCHIVE_WIDTH: f32 = 280.0;
 
 pub(super) fn hairline_width(pixels_per_point: f32) -> f32 {
-    1.0 / pixels_per_point.max(1.0)
+    1.0 / pixels_per_point.max(0.01)
 }
 
 pub(super) fn paint_vertical_hairline(ui: &Ui, x: f32, y_range: egui::Rangef, inside_left: bool) {
     let width = hairline_width(ui.ctx().pixels_per_point());
+    let x = (x / width).round() * width;
     let left = if inside_left { x - width } else { x };
     ui.painter().rect_filled(
         egui::Rect::from_x_y_ranges(left..=left + width, y_range),
+        0,
+        ui.visuals().widgets.noninteractive.bg_stroke.color,
+    );
+}
+
+pub(super) fn paint_horizontal_hairline(ui: &Ui, y: f32, x_range: egui::Rangef, inside_top: bool) {
+    let width = hairline_width(ui.ctx().pixels_per_point());
+    let y = (y / width).round() * width;
+    let top = if inside_top { y - width } else { y };
+    ui.painter().rect_filled(
+        egui::Rect::from_x_y_ranges(x_range, top..=top + width),
         0,
         ui.visuals().widgets.noninteractive.bg_stroke.color,
     );

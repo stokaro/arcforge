@@ -14,11 +14,11 @@ use objc2_app_kit::{
     NSButton, NSColor, NSColorSpace, NSControl, NSControlSize, NSControlStateValueOn,
     NSControlTextEditingDelegate, NSEventModifierFlags, NSFont, NSImage, NSLayoutConstraint,
     NSMenu, NSMenuItem, NSMenuToolbarItem, NSModalResponseCancel, NSPopUpButton, NSScrollView,
-    NSSearchField, NSSearchToolbarItem, NSSplitViewController, NSTableColumn, NSTableView,
-    NSTableViewDataSource, NSTableViewDelegate, NSTextView, NSTitlebarSeparatorStyle, NSToolbar,
-    NSToolbarDelegate, NSToolbarDisplayMode, NSToolbarFlexibleSpaceItemIdentifier, NSToolbarItem,
-    NSToolbarItemGroup, NSToolbarItemGroupControlRepresentation, NSToolbarItemGroupSelectionMode,
-    NSToolbarItemIdentifier, NSToolbarItemVisibilityPriorityHigh,
+    NSSearchField, NSSearchToolbarItem, NSSplitView, NSSplitViewController, NSTableColumn,
+    NSTableView, NSTableViewDataSource, NSTableViewDelegate, NSTextView, NSTitlebarSeparatorStyle,
+    NSToolbar, NSToolbarDelegate, NSToolbarDisplayMode, NSToolbarFlexibleSpaceItemIdentifier,
+    NSToolbarItem, NSToolbarItemGroup, NSToolbarItemGroupControlRepresentation,
+    NSToolbarItemGroupSelectionMode, NSToolbarItemIdentifier, NSToolbarItemVisibilityPriorityHigh,
     NSToolbarSidebarTrackingSeparatorItemIdentifier, NSToolbarSpaceItemIdentifier,
     NSToolbarToggleSidebarItemIdentifier, NSView, NSWindow, NSWindowOrderingMode,
     NSWindowTitleVisibility, NSWindowToolbarStyle,
@@ -321,6 +321,7 @@ enum Action {
     NewArchive,
     PortableCleanup,
     ZipWriteLimits,
+    LargeListIcons,
 }
 
 impl Action {
@@ -396,6 +397,7 @@ impl Action {
             67 => Self::NewArchive,
             68 => Self::PortableCleanup,
             69 => Self::ZipWriteLimits,
+            70 => Self::LargeListIcons,
             _ => return None,
         })
     }
@@ -438,6 +440,7 @@ impl Action {
             }
             Self::Preview => state.can_preview,
             Self::Outline | Self::Flat => state.can_change_view,
+            Self::LargeListIcons => true,
             Self::Search => state.can_search,
             // The Rust dispatcher may have a text editor focused even when an
             // archive selection is unavailable; it owns that distinction.
@@ -515,6 +518,7 @@ impl Action {
             Self::Preview => Command::PreviewSelected,
             Self::Outline => Command::ViewOutline,
             Self::Flat => Command::ViewFlat,
+            Self::LargeListIcons => Command::ToggleLargeListIcons,
             Self::Back => Command::GoBack,
             Self::Forward => Command::GoForward,
             Self::Favorites => Command::ToggleFavorites,
@@ -798,6 +802,20 @@ define_class!(
         // SAFETY: Installed only on the four-segment Inspector control made
         // below. AppKit guarantees that selectedSegment is -1 or an index in
         // that control; only the four valid indices cross the typed boundary.
+        #[unsafe(method(openArchivePath:))]
+        fn open_archive_path(&self, sender: &NSControl) {
+            // The clicked cell is one of the NSPathControl's own cells; its
+            // identity distinguishes repeated folder names in one path.
+            let level = unsafe {
+                let clicked: Option<Retained<AnyObject>> = msg_send![sender, clickedPathComponentCell];
+                let items: Retained<NSArray<AnyObject>> = msg_send![sender, pathComponentCells];
+                clicked.and_then(|clicked| items.iter().position(|item| std::ptr::eq(&*item, &*clicked)))
+            };
+            if let Some(level) = level {
+                self.enqueue(Command::OpenArchivePathLevel(level));
+            }
+        }
+
         #[unsafe(method(selectInspectorTab:))]
         fn select_inspector_tab(&self, sender: &NSControl) {
             // SAFETY: This selector is installed only on the native
@@ -1509,6 +1527,7 @@ fn build_menus(target: &ShellTarget) -> (Retained<NSMenu>, Retained<NSMenu>, Ret
     let view = new_menu(mtm, "View");
     target.add_menu_item(&view, "as Outline", "2", Action::Outline);
     target.add_menu_item(&view, "as List", "1", Action::Flat);
+    target.add_menu_item(&view, "Large List Icons", "", Action::LargeListIcons);
     view.addItem(&NSMenuItem::separatorItem(mtm));
     target.add_menu_item(&view, "Only Staged Changes", "", Action::StagedChanges);
     view.addItem(&NSMenuItem::separatorItem(mtm));
@@ -1594,6 +1613,19 @@ define_class!(
                 target.perform(Action::Favorites);
             }
         }
+    }
+);
+
+define_class!(
+    // SAFETY: NSSplitView owns layout and dragging as usual. The background
+    // split view contributes materials. The foreground owns the separators.
+    #[unsafe(super = NSSplitView)]
+    #[thread_kind = MainThreadOnly]
+    struct WorkspaceMaterialSplitView;
+
+    impl WorkspaceMaterialSplitView {
+        #[unsafe(method(drawDividerInRect:))]
+        fn draw_divider(&self, _rect: NSRect) {}
     }
 );
 
@@ -1704,6 +1736,8 @@ pub struct NativeShell {
     split_view: Retained<NSView>,
     render_view: Retained<NSView>,
     inspector_tabs: Retained<NSControl>,
+    archive_path: Retained<NSControl>,
+    path_items: RefCell<(Vec<String>, Option<String>)>,
     target: Retained<ShellTarget>,
     main_menu: Retained<NSMenu>,
     previous_menu: Option<Retained<NSMenu>>,
@@ -1809,19 +1843,21 @@ impl NativeShell {
             let controller = WorkspaceSplitController::alloc(mtm).set_ivars(Weak::new(&target));
             let split_controller: Retained<WorkspaceSplitController> =
                 msg_send![super(controller), init];
+            // AppKit supports replacing its split view before loading the
+            // controller's view. The foreground renderer will draw the one
+            // matching hairline at each pane boundary.
+            let background_split: Retained<WorkspaceMaterialSplitView> = msg_send![super(WorkspaceMaterialSplitView::alloc(mtm).set_ivars(())), initWithFrame: NSRect::ZERO];
+            background_split.setVertical(true);
+            background_split.setDividerStyle(objc2_app_kit::NSSplitViewDividerStyle::Thin);
+            split_controller.setSplitView(&background_split);
             let _: () = msg_send![&*split_controller, addSplitViewItem: &*favorites_split_item];
             let _: () = msg_send![&*split_controller, addSplitViewItem: &*archive_split_item];
             let _: () = msg_send![&*split_controller, addSplitViewItem: &*inspector_split_item];
             (split_controller, favorites_split_item, inspector_split_item)
         };
-        // SAFETY: The controller owns its root and the NSSplitView inside it.
-        // NSSplitViewDividerStyleThin (2) draws the system's one-line divider.
-        let (split_view, divider_view): (Retained<NSView>, Retained<NSView>) = unsafe {
-            let root = msg_send![&*split_controller, view];
-            let dividers: Retained<NSView> = msg_send![&*split_controller, splitView];
-            let _: () = msg_send![&*dividers, setDividerStyle: 2isize];
-            (root, dividers)
-        };
+        // The controller owns its root and the NSSplitView inside it.
+        let split_view = split_controller.view();
+        let divider_view = Retained::into_super(split_controller.splitView());
         split_view.setFrame(render_view.frame());
         split_view.setAutoresizingMask(
             NSAutoresizingMaskOptions::ViewWidthSizable
@@ -1901,6 +1937,18 @@ impl NativeShell {
         }
         inspector_tabs.setHidden(true);
         render_view.addSubview(&inspector_tabs);
+        // NSPathControl's standard style includes container overflow handling.
+        let archive_path: Retained<NSControl> = unsafe {
+            let class = objc2::runtime::AnyClass::get(c"NSPathControl")
+                .expect("NSPathControl is available on macOS 11+");
+            let control: Retained<NSControl> = msg_send![class, new];
+            let _: () = msg_send![&*control, setEditable: false];
+            let _: () = msg_send![&*control, setDoubleAction: Some(sel!(openArchivePath:))];
+            control.setTarget(Some(&*target));
+            control
+        };
+        archive_path.setHidden(true);
+        render_view.addSubview(&archive_path);
         let toolbar = NSToolbar::initWithIdentifier(
             NSToolbar::alloc(mtm),
             // Version the autosaved layout so the Preview-style grouping is
@@ -1955,6 +2003,8 @@ impl NativeShell {
             split_view,
             render_view,
             inspector_tabs,
+            archive_path,
+            path_items: RefCell::new((Vec::new(), None)),
             target,
             main_menu,
             previous_menu,
@@ -2091,6 +2141,66 @@ impl NativeShell {
             .settings
             .get_or_init(|| settings::SettingsPanel::new(&self.target, codecs));
         panel.show(generation, option, recovery, enabled);
+    }
+
+    /// Shows a virtual path in the archive body's reserved AppKit rectangle.
+    pub fn update_archive_path(
+        &self,
+        bounds: Option<[f64; 4]>,
+        folders: Vec<String>,
+        file: Option<String>,
+    ) {
+        self.archive_path.setHidden(bounds.is_none());
+        let Some([x, y, width, height]) = bounds else {
+            return;
+        };
+        let rect = self.render_view.bounds();
+        let bottom = if self.render_view.isFlipped() {
+            y
+        } else {
+            rect.size.height - y - height
+        };
+        self.archive_path.setFrame(NSRect::new(
+            NSPoint::new(x + 6.0, bottom),
+            NSSize::new((width - 12.0).max(0.0), height),
+        ));
+        let mut previous = self.path_items.borrow_mut();
+        if previous.0 == folders && previous.1 == file {
+            return;
+        }
+        // NSPathControl and NSPathControlItem are public AppKit classes.
+        // Installing items directly avoids treating archive names as disk paths.
+        unsafe {
+            let class = objc2::runtime::AnyClass::get(c"NSPathControlItem")
+                .expect("NSPathControlItem is available on macOS 11+");
+            let part = |title: &str, image_name: &str| {
+                let item: Retained<AnyObject> = msg_send![class, new];
+                let _: () = msg_send![&*item, setTitle: &*NSString::from_str(title)];
+                let image = NSImage::imageNamed(&NSString::from_str(image_name));
+                let _: () = msg_send![&*item, setImage: image.as_deref()];
+                item
+            };
+            let mut items: Vec<_> = folders
+                .iter()
+                .enumerate()
+                .map(|(index, title)| {
+                    part(
+                        title,
+                        if index == 0 {
+                            "NSMultipleDocuments"
+                        } else {
+                            "NSFolder"
+                        },
+                    )
+                })
+                .collect();
+            if let Some(file) = &file {
+                items.push(part(file, "NSMultipleDocuments"));
+            }
+            let items = NSArray::from_retained_slice(&items);
+            let _: () = msg_send![&*self.archive_path, setPathItems: &*items];
+        }
+        *previous = (folders, file);
     }
 
     pub fn workspace_colors(&self) -> Option<crate::WorkspaceColors> {
@@ -2270,6 +2380,7 @@ impl NativeShell {
             let checked = match action {
                 Action::Outline => state.outline_view,
                 Action::Flat => !state.outline_view,
+                Action::LargeListIcons => state.large_list_icons,
                 Action::StagedChanges => state.showing_changes,
                 Action::Favorites => state.favorites_visible,
                 Action::Inspector => state.inspector_visible,
@@ -2825,6 +2936,7 @@ impl NativeShell {
 impl Drop for NativeShell {
     fn drop(&mut self) {
         self.update_filename_review(None);
+        self.archive_path.removeFromSuperview();
         self.inspector_tabs.removeFromSuperview();
         self.split_view.removeFromSuperview();
         // SAFETY: split_controller is an NSViewController retained by

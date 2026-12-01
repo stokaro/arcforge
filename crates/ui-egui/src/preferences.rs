@@ -35,6 +35,8 @@ pub(super) enum Change {
     ShowHiddenFiles(bool),
     Panes { favorites: bool, inspector: bool },
     ListView(ViewMode),
+    LargeListIcons(bool),
+    ArchiveColumns { mask: u16, auto_size: bool },
     ZipWriteProfile(ZipWriteProfile),
     Window(WindowSize),
     Favorites(Vec<FavoritePlace>),
@@ -55,6 +57,10 @@ impl Change {
                 settings.set_inspector_visible(*inspector);
             }
             Self::ListView(mode) => settings.set_list_view(list_view(*mode)),
+            Self::LargeListIcons(value) => settings.set_large_list_icons(*value),
+            Self::ArchiveColumns { mask, auto_size } => {
+                settings.set_archive_columns(*mask, *auto_size)
+            }
             Self::ZipWriteProfile(profile) => settings.set_zip_write_profile(*profile),
             Self::Window(size) => settings.set_window_size(*size),
             Self::Favorites(places) => settings.set_favorite_places(places),
@@ -69,6 +75,8 @@ impl Change {
             Self::ShowHiddenFiles(_) => "hidden files choice",
             Self::Panes { .. } => "pane layout",
             Self::ListView(_) => "list view",
+            Self::LargeListIcons(_) => "list icon size",
+            Self::ArchiveColumns { .. } => "archive columns",
             Self::ZipWriteProfile(_) => "ZIP write limits",
             Self::Window(_) => "window size",
             Self::Favorites(_) => "Favorites",
@@ -411,6 +419,9 @@ impl ArchiveWorkspace {
         self.show_inspector = true;
         self.saved_panes = (true, true);
         self.preferred_view = ViewMode::Outline;
+        self.large_list_icons = false;
+        self.column_mask = super::Column::DEFAULT_MASK;
+        self.auto_size_columns = true;
         if self.document.is_none() {
             self.view_mode = ViewMode::Outline;
             self.applied_view_mode = ViewMode::Outline;
@@ -476,6 +487,12 @@ impl ArchiveWorkspace {
                 }
                 self.saved_panes = (self.show_sidebar, self.show_inspector);
                 self.preferred_view = view_mode(settings.list_view());
+                self.large_list_icons = settings.large_list_icons();
+                self.column_mask = settings
+                    .archive_columns()
+                    .unwrap_or(super::Column::DEFAULT_MASK)
+                    | super::Column::Name.bit();
+                self.auto_size_columns = settings.auto_size_columns();
                 if self.document.is_none() {
                     self.view_mode = self.preferred_view;
                     self.applied_view_mode = self.preferred_view;

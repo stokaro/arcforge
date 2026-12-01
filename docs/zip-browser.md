@@ -10,7 +10,7 @@ Filesystem path labels use native separators: Windows shows `C:\Downloads\Projec
 
 On Linux, native Open, Save As and extraction-parent panels require a working desktop portal with a FileChooser backend, or the existing `zenity` fallback; see [runtime prerequisites](development.md#linux-native-file-panels-at-runtime). The current `rfd` API can return the same empty result for cancellation and backend failure, so a missing backend can leave Open with no visible dialog or error. This is an unresolved diagnostic limitation, not verified picker behavior. Startup paths, file drops, and the headless CLI remain available independently of the file chooser.
 
-The workspace follows ArcForge's [design reference](reference/betterzip-6.md), with macOS the primary visual target: filesystem Favorites on the left, a central expandable **Outline** or **Flat** list, and Info/Preview on the right. Open visual and native-integration gaps are recorded there; the broad arrangement is not a claim that the design work is complete. Duplicate central-directory records stay separate. Search is case-insensitive substring matching over decoded names; outline ancestors remain visible. Prepared rows are virtualized. Selection supports modifiers, ranges, and Select All. The inspector exposes sizes, method, CRC, filename evidence, diagnostics, and original bytes. Read-only cancellation invalidates the request; extraction cancellation keeps its ticket until the terminal report is received. Close waits for an active file operation; with staged edits it asks Save, Don't Save or Cancel in a native alert. While the document has unsaved changes (staged edits or a typed comment that is not yet staged), macOS shows the dot in the close button and "Edited" under the document name in the title bar, as document apps do; Windows and Linux put `*` before the window title.
+The workspace follows ArcForge's [design reference](reference/betterzip-6.md), with macOS the primary visual target: the Files sidebar on the left, a central expandable **Outline** or **Flat** list, and Info/Preview on the right. Open visual and native-integration gaps are recorded there; the broad arrangement is not a claim that the design work is complete. Duplicate central-directory records stay separate. Search is case-insensitive substring matching over decoded names; outline ancestors remain visible. Prepared rows are virtualized. Selection supports modifiers, ranges, and Select All. The inspector exposes sizes, method, CRC, filename evidence, diagnostics, and original bytes. Read-only cancellation invalidates the request; extraction cancellation keeps its ticket until the terminal report is received. Close waits for an active file operation; with staged edits it asks Save, Don't Save or Cancel in a native alert. While the document has unsaved changes (staged edits or a typed comment that is not yet staged), macOS shows the dot in the close button and "Edited" under the document name in the title bar, as document apps do; Windows and Linux put `*` before the window title.
 
 **View > Appearance** chooses **System**, **Light** or **Dark** ("Use system setting" on Windows, "Follow System Style" on Linux, as Windows Terminal and GNOME apps label it). System is the default and follows the system as it changes: macOS and Windows tell the window, and on Linux ArcForge reads `color-scheme` from the desktop's Settings portal (`org.freedesktop.appearance`) and watches it. A chosen appearance also sets the native window's: on macOS the title bar, toolbar, menus and sheets, on Windows the title bar and the context menus (Windows 10 version 1903 and later). On Linux the unsaved-changes alert follows it through zenity's environment; the Windows task dialog stays light, because Windows has no dark task dialog. The choice is saved in `settings.json` in ArcForge's folder of the user configuration directory (`~/Library/Application Support/ArcForge` on macOS, `%APPDATA%\ArcForge` on Windows, `$XDG_CONFIG_HOME/ArcForge` on Linux). Setting `ARCFORGE_PORTABLE_HOME` to an absolute directory keeps the same bounded file there and never falls back to the user profile if the value is invalid. The file is replaced in one rename, its schema and unknown keys from a newer version stay intact, and a file that cannot be read is reported in the status bar and left as it is. Both appearances meet WCAG AA contrast: 4.5:1 for text and 3:1 for the staged-change markers.
 
@@ -21,6 +21,30 @@ Choose **Filename Encoding…** from the archive menu or press **Command/Ctrl+Sh
 Reinterpretation retains entry IDs, source evidence and staged edits. It rebuilds folders/search state on the worker and never dirties the archive. Extract, Open in Default App and conversion route unresolved affected entries to the same review before producing paths; explicitly choosing CP437 accepts a provisional CP437 interpretation. Listing, whole-archive Test and safe ID-addressed previews remain usable without that decision. Invalid names and conflicts need a valid resolution; Apply cannot bypass path/collision checks. Automatic reset may restore unresolved browsing, but placement still requires resolution.
 
 **Remember for this archive** is opt-in. The workspace shows when remembered choices are active and offers Forget. Matching uses verified provider/format, metadata revision and entry count, including local-header evidence, without storing source paths, passwords or payloads. Encrypted archives remain session-only. Reading, remembering, resetting and forgetting are non-dirty operations. The [profile contract](filename-profiles.md) documents rename/copy behavior, retention, atomic storage, corrupt-store diagnostics and explicit CLI loading.
+
+The **Files** sidebar lists folders and ZIP archives. Scrolling to the end of
+a partial folder listing loads more entries in the background. The listing
+is bounded to 4,096 entries per folder and may stop earlier on slow storage.
+Hover over a folder to see whether its listing is incomplete. You can open
+a ZIP directly through **Open**.
+
+### Sort and configure the archive list
+
+Click a column heading to sort. Click it again to reverse the order. Outline
+sorts siblings and keeps each folder's children with it. Right-click a heading
+to choose columns or switch **Auto Size Columns** on and off. **Name** always
+stays visible. Auto sizing samples the filtered list and keeps widths stable
+while you scroll. ArcForge remembers the visible columns and the sizing choice.
+
+**Size** shows the entry's uncompressed bytes, or the sum for an Outline
+folder. **Packed** shows the stored compressed bytes. **Total Size** adds
+conventionally named AppleDouble metadata stored under `__MACOSX/`.
+ArcForge reads those sizes from the archive directory.
+
+On macOS, **View > Large List Icons** changes the archive list's icons and row
+height while retaining the text size and the application's zoom commands.
+The path bar below the list follows a single selected item. Double-click a
+folder in the path bar to navigate to that folder inside the archive.
 
 ### Open a file in the default app
 

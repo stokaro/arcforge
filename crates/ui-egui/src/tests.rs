@@ -1696,6 +1696,142 @@ struct Fixture {
 }
 
 #[test]
+fn archive_path_follows_the_selected_file_and_opens_its_parent_folder() {
+    let fixture = Fixture::new(b"Documents/Notes/Guide.txt");
+    let context = egui::Context::default();
+    let mut workspace = opened_workspace(&fixture, &context);
+    workspace.set_view(ViewMode::Flat, &context);
+    finish_job(&mut workspace);
+    workspace.native_archive_path_bounds = Some(egui::Rect::ZERO);
+    workspace.select_row_key(&RowKey::Entry(0), egui::Modifiers::NONE, &context);
+    let (_, folders, file) = workspace.native_archive_path().unwrap();
+    assert_eq!(folders, ["fixture.zip", "Documents", "Notes"]);
+    assert_eq!(file.as_deref(), Some("Guide.txt"));
+
+    workspace.open_archive_path_level(3, &context);
+    assert!(
+        workspace.folder.is_none(),
+        "a file is not a folder destination"
+    );
+    workspace.open_archive_path_level(2, &context);
+    assert_eq!(workspace.folder.as_deref(), Some("Documents/Notes/"));
+    finish_job(&mut workspace);
+    workspace.open_archive_path_level(0, &context);
+    assert!(workspace.folder.is_none());
+}
+
+#[test]
+fn archive_column_sort_reverses_numeric_siblings_without_detaching_children() {
+    let fixture = Fixture::new(b"unused.txt");
+    fs::write(
+        &fixture.path,
+        stored_zip_entries(&[
+            (b"A/big.txt", &[0; 100]),
+            (b"A/small.txt", &[0; 9]),
+            (b"B/other.txt", &[0; 20]),
+        ]),
+    )
+    .unwrap();
+    let context = egui::Context::default();
+    let mut workspace = opened_workspace(&fixture, &context);
+    workspace.expanded_folders = BTreeSet::from(["A/".into(), "B/".into()]);
+    workspace.filter(&context);
+    finish_job(&mut workspace);
+    workspace.select_row_key(&RowKey::Entry(0), egui::Modifiers::NONE, &context);
+    finish_job(&mut workspace);
+    let paths = |workspace: &ArchiveWorkspace| {
+        let document = workspace.document.as_ref().unwrap();
+        workspace
+            .rows
+            .iter()
+            .map(|&row| row_full_path(document, row))
+            .collect::<Vec<_>>()
+    };
+    workspace.sort_archive_rows(Column::Size, &context);
+    finish_job(&mut workspace);
+    assert_eq!(
+        paths(&workspace),
+        ["B/", "B/other.txt", "A/", "A/small.txt", "A/big.txt"]
+    );
+    assert_eq!(workspace.selected, Some(0));
+    workspace.sort_archive_rows(Column::Size, &context);
+    finish_job(&mut workspace);
+    assert_eq!(
+        paths(&workspace),
+        ["A/", "A/big.txt", "A/small.txt", "B/", "B/other.txt"]
+    );
+
+    workspace.set_view(ViewMode::Flat, &context);
+    finish_job(&mut workspace);
+    assert_eq!(
+        paths(&workspace),
+        ["A/big.txt", "B/other.txt", "A/small.txt"]
+    );
+}
+
+#[test]
+fn columns_menu_keeps_name_and_switches_packed_column() {
+    let context = egui::Context::default();
+    let mut workspace = ArchiveWorkspace::default();
+    workspace.set_native_context_menus(true);
+    workspace.open_context_menu(
+        columns::menu(workspace.column_mask, workspace.auto_size_columns),
+        egui::Pos2::ZERO,
+    );
+    let menu = workspace.take_context_menu().unwrap();
+    let name = menu.entries.iter().find(|line| {
+        matches!(
+            line,
+            MenuEntry::Item {
+                command: MenuCommand::ToggleColumn(Column::Name),
+                ..
+            }
+        )
+    });
+    assert!(matches!(
+        name,
+        Some(MenuEntry::Item {
+            enabled: false,
+            checked: true,
+            ..
+        })
+    ));
+    let packed = menu.entries.iter().position(|line| {
+        matches!(
+            line,
+            MenuEntry::Item {
+                command: MenuCommand::ToggleColumn(Column::Packed),
+                ..
+            }
+        )
+    });
+    workspace.answer_context_menu(packed, &context);
+    assert_ne!(workspace.column_mask & Column::Packed.bit(), 0);
+    assert_ne!(workspace.column_mask & Column::Name.bit(), 0);
+}
+
+#[test]
+fn total_size_counts_the_conventional_metadata_companion() {
+    let fixture = Fixture::new(b"unused.txt");
+    fs::write(
+        &fixture.path,
+        stored_zip_entries(&[
+            (b"example/entry.txt", b"entry"),
+            (b"__MACOSX/example/._entry.txt", b"metadata"),
+        ]),
+    )
+    .unwrap();
+    let document = fixture.document();
+    let row = ViewRow {
+        entry: Some(0),
+        folder: None,
+        depth: 0,
+    };
+    assert_eq!(columns::cell(&document, row, Column::Size), "5 B");
+    assert_eq!(columns::cell(&document, row, Column::TotalSize), "13 B");
+}
+
+#[test]
 fn extraction_waits_for_the_native_metadata_choice_before_submitting_work() {
     let fixture = Fixture::new(b"item.txt");
     let context = egui::Context::default();
@@ -2902,6 +3038,7 @@ fn worker_keeps_a_cancelled_pending_extraction_until_its_result() {
     };
     let open_request = |ticket| Request {
         zip_write_profile: Default::default(),
+        sort: None,
         ticket,
         cancel: CancellationToken::new(),
         task: Task::Open {
@@ -2919,6 +3056,7 @@ fn worker_keeps_a_cancelled_pending_extraction_until_its_result() {
     worker
         .submit(Request {
             zip_write_profile: Default::default(),
+            sort: None,
             ticket: extraction,
             cancel: cancel.clone(),
             task: Task::Extract {
@@ -3330,18 +3468,18 @@ fn ratio_column_reports_packed_size_instead_of_space_saved() {
     let fixture = Fixture::new(b"entry.txt");
     let mut entry = fixture.document().snapshot.entries[0].clone();
     assert_eq!(
-        compression_ratio(&entry),
+        size_ratio(entry.size, entry.compressed_size),
         "100%",
         "stored entries preserve their full size"
     );
     entry.size = 106_398;
     entry.compressed_size = 106_056;
-    assert_eq!(compression_ratio(&entry), "99%");
+    assert_eq!(size_ratio(entry.size, entry.compressed_size), "99%");
     entry.size = 1_000;
     entry.compressed_size = 250;
-    assert_eq!(compression_ratio(&entry), "25%");
+    assert_eq!(size_ratio(entry.size, entry.compressed_size), "25%");
     entry.size = 0;
-    assert_eq!(compression_ratio(&entry), "—");
+    assert_eq!(size_ratio(entry.size, entry.compressed_size), "—");
 }
 
 #[test]
