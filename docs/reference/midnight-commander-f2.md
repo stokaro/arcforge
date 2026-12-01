@@ -71,6 +71,26 @@ See [host qualification](https://github.com/stokaro/arcforge/issues/28),
 [read-only panel state](https://github.com/stokaro/arcforge/issues/293),
 and [cached reads](https://github.com/stokaro/arcforge/issues/295).
 
+Qualify the exact host, CLI, and launcher with Python 3.10 or later on
+macOS or Linux. Run the following from the source checkout as a regular
+user. Use a fresh directory for each run and keep the artifacts local.
+
+```sh
+mkdir -p .research
+evidence_dir=$(mktemp -d .research/mc-qualification.XXXXXX)
+python3 scripts/qualify_mc_host.py --mc /path/to/mc \
+  --arcforge-cli /path/to/arcforge-cli \
+  --terminal-logs "$evidence_dir/terminal" > "$evidence_dir/report.json"
+```
+
+The report records the platform, host version, component hashes, and
+results from disposable profiles and synthetic fixtures. Once argument
+validation succeeds, status 0 means the host passed the extfs failure
+matrix and adapter checks for viewing, copying, rejected writes, and
+cached reads. Status 1 means the harness could not validate the run.
+Status 2 means the tested pair did not qualify. A report applies to the
+recorded executable and launcher bytes on the tested platform.
+
 The listing contains regular stored or deflated members and their explicit
 or inferred directories. Modes, owner/group IDs, link counts and dates are
 synthetic MC metadata. F3 and F5 use the exact member path and verified

@@ -151,6 +151,17 @@ def read_terminal(master, seconds=2.0):
     return bytes(data)
 
 
+def await_terminal(master, markers, seconds=10, *, ready=None):
+    """Keep reading through startup pauses until a usable screen arrives."""
+    data = bytearray()
+    deadline = time.monotonic() + seconds
+    while time.monotonic() < deadline:
+        data.extend(read_terminal(master, 0.4))
+        if any(marker in data for marker in markers) or (ready is not None and ready()):
+            break
+    return bytes(data)
+
+
 def stop_panel(child, master):
     pid, status = os.waitpid(child, os.WNOHANG)
     if pid:
@@ -229,7 +240,10 @@ def run_case(mc, root, case, logs):
 
     trace = {}
     try:
-        trace["initial"] = read_terminal(master)
+        markers = (b"\x1b]0;mc ", b"EXTFS virtual file system", b"Cannot open")
+        if case.startswith("view_"):
+            markers += (b"Raw",)
+        trace["initial"] = await_terminal(master, markers)
         last = trace["initial"]
         if case.startswith("copy_"):
             if case == "copy_helper_disappears":
@@ -237,10 +251,13 @@ def run_case(mc, root, case, logs):
             os.write(master, b"\x1bOB")  # Down selects the member below the parent row.
             trace["selection"] = read_terminal(master, 1)
             os.write(master, b"\x1b[15~")  # F5.
-            trace["dialog"] = read_terminal(master)
-            if b"Copy" in trace["dialog"]:
+            trace["dialog"] = await_terminal(master, (b'Copy file "',))
+            if b'Copy file "' in trace["dialog"]:
                 os.write(master, b"\r")
-                trace["after"] = read_terminal(master, 3)
+                trace["after"] = await_terminal(
+                    master, (b"EXTFS virtual file system", b"Cannot open"),
+                    ready=lambda: any((sandbox / "dest").iterdir()),
+                )
                 last = trace["after"]
         # A diagnostic can suspend copying in a modal. Observe the actual
         # destination after the user acknowledges it.
@@ -273,23 +290,30 @@ def run_case(mc, root, case, logs):
         "local_panel_shown": LOCAL_SENTINEL.encode() in display,
         "launch_error_shown": any(marker in display for marker in (b"not found", b"No such file")),
         "visible_error_markers": [word.decode() for word in error_words if word in display],
-        "copy_dialog": b"Copy" in trace.get("dialog", b""),
+        "copy_dialog": b'Copy file "' in trace.get("dialog", b""),
         "viewer_shown": b"Hex" in display and b"Raw" in display,
         "viewer_payload_shown": PAYLOAD.rstrip() in display,
         "destinations_hex": destinations,
         "destinations_after_shutdown_hex": destination_contents(),
         "archive_unchanged": archive.read_bytes() == SOURCE,
         "panel_shutdown": panel_status,
+        "diagnostic_unsettled": b"EXTFS virtual file system" in last,
     }
 
 
 def validate_case(result):
     case = result["case"]
     phase = case.split("_", maxsplit=1)[0]
-    if result["panel_shutdown"]["reason"] == "exited_before_shutdown" and not (
-        phase == "view" and case != "view_success" and result["visible_error_markers"]
-    ):
-        return "panel exited unexpectedly"
+    if result["diagnostic_unsettled"] or result["panel_shutdown"]["reason"] == "harness_killed":
+        return "panel did not settle after acknowledging the diagnostic"
+    shutdown = result["panel_shutdown"]
+    if shutdown["code"] not in (0, 1, -signal.SIGHUP):
+        return "panel terminated with an unexpected exit status"
+    if shutdown["reason"] == "exited_before_shutdown":
+        if shutdown["code"] not in (0, 1) or not (
+            phase == "view" and case != "view_success" and result["visible_error_markers"]
+        ):
+            return "panel exited unexpectedly"
     if not result["archive_unchanged"]:
         return "synthetic archive changed"
     if result["destinations_hex"] != result["destinations_after_shutdown_hex"]:
