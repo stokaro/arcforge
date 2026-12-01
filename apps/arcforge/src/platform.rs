@@ -525,7 +525,7 @@ impl NativeShell {
                 ToolbarAction::Add => WorkspaceCommand::AddFiles(UpdateMode::AddReplace),
                 ToolbarAction::Save => WorkspaceCommand::Save,
                 ToolbarAction::Delete => WorkspaceCommand::DeleteSelected,
-                ToolbarAction::Search => WorkspaceCommand::FocusSearch,
+                ToolbarAction::Search => WorkspaceCommand::ToggleSearch,
                 ToolbarAction::Inspector => WorkspaceCommand::ToggleInspector,
             };
             workspace.dispatch_command(command, context);
@@ -670,7 +670,7 @@ impl NativeShell {
                 ToolbarAction::Save => (state.can_save || state.can_save_as, false),
                 ToolbarAction::Delete => (state.can_delete, false),
                 ToolbarAction::View => (true, false),
-                ToolbarAction::Search => (state.can_search, !state.search_query.is_empty()),
+                ToolbarAction::Search => (state.can_search, state.search_visible),
                 ToolbarAction::Inspector => (true, state.inspector_visible),
             });
         }

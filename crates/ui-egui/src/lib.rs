@@ -170,6 +170,7 @@ pub enum WorkspaceCommand {
     /// Select one of the native macOS Inspector segments.
     SelectInspectorTab(u8),
     FocusSearch,
+    ToggleSearch,
     SearchQuery(String),
     FilesSearchQuery(String),
     RefreshSelectedPlace,
@@ -228,6 +229,7 @@ pub struct ToolbarState {
     pub can_select_all: bool,
     pub can_cancel: bool,
     pub can_search: bool,
+    pub search_visible: bool,
     pub can_change_view: bool,
     pub can_go_back: bool,
     pub can_go_forward: bool,
@@ -973,6 +975,7 @@ impl ArchiveWorkspace {
                         }
                     )),
             can_search: has_archive && !self.source_changed && idle,
+            search_visible: self.show_search || !self.query.is_empty(),
             can_change_view: has_archive && !self.source_changed && idle,
             can_go_back: idle && self.navigation_index > 0,
             can_go_forward: idle && self.navigation_index + 1 < self.navigation.len(),
@@ -1608,6 +1611,9 @@ impl ArchiveWorkspace {
                 self.show_search = true;
                 context
                     .memory_mut(|memory| memory.request_focus(egui::Id::unique("archive_search")));
+            }
+            WorkspaceCommand::ToggleSearch if !self.native_toolbar_attached => {
+                self.toggle_archive_search(context);
             }
             WorkspaceCommand::SearchQuery(query)
                 if self.toolbar_state().can_search && query != self.query =>
@@ -4771,12 +4777,7 @@ impl ArchiveWorkspace {
                             )
                             .clicked()
                             {
-                                self.show_search = !self.show_search;
-                                if self.show_search {
-                                    ui.memory_mut(|memory| {
-                                        memory.request_focus(egui::Id::unique("archive_search"))
-                                    });
-                                }
+                                self.toggle_archive_search(ui.ctx());
                             }
                         });
                     });
@@ -4785,6 +4786,13 @@ impl ArchiveWorkspace {
                     self.archive_search_field(ui, idle, ui.available_width());
                 }
             });
+    }
+
+    fn toggle_archive_search(&mut self, context: &egui::Context) {
+        self.show_search = !self.show_search;
+        if self.show_search {
+            context.memory_mut(|memory| memory.request_focus(egui::Id::unique("archive_search")));
+        }
     }
 
     fn archive_search_field(&mut self, ui: &mut egui::Ui, idle: bool, width: f32) {
@@ -6867,7 +6875,8 @@ impl ArchiveWorkspace {
                 .as_ref()
                 .and_then(|folder| document.folders.binary_search(folder).ok())
                 .map(|folder| document.folder_totals[folder]);
-            self.inspector_file_heading(ui, entry, !entry.is_directory && totals.is_none());
+            let has_preview = self.uses_inspector_tabs() && !entry.is_directory && totals.is_none();
+            self.inspector_file_heading(ui, entry, has_preview);
             if let Some(input) = document.edits.files().replaced.get(&entry.id) {
                 ui.small(format!(
                     "Staged replacement · {}",

@@ -6909,9 +6909,12 @@ fn portable_inspector_heading_opens_the_preview_window() {
             events,
             ..Default::default()
         };
-        let _ = context.run_ui(input, |ui| {
-            workspace.inspector_file_heading(ui, entry, true)
-        });
+        context
+            .run_ui(input, |ui| {
+                workspace.inspector_file_heading(ui, entry, true)
+            })
+            .textures_delta
+            .clear();
     };
     let position = egui::pos2(300.0, 14.0);
     draw(&mut workspace, vec![egui::Event::PointerMoved(position)]);
