@@ -117,8 +117,14 @@ fn mc_extract_keeps_good_outputs_and_reports_a_mixed_marked_batch() {
 fn mc_extract_requires_a_terminal_for_interactive_choices() {
     let fixture = Fixture::new();
     let source = fs::canonicalize(&fixture.0).unwrap();
-    let packet = packet(&source, b"", b"sample.zip");
-    let result = menu_action(&fixture, &["--interactive".as_ref()], &packet);
+    // The preflight rejects the action before it reads any selection data.
+    let result = Command::new(env!("CARGO_BIN_EXE_arcforge-cli"))
+        .args(["__mc-extract", "--interactive"])
+        .current_dir(&source)
+        .env("XDG_STATE_HOME", source.join("state"))
+        .stdin(Stdio::null())
+        .output()
+        .unwrap();
     assert_eq!(result.status.code(), Some(2));
     assert!(String::from_utf8_lossy(&result.stderr).contains("terminal"));
     assert!(!source.join("sample").exists());
