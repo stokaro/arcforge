@@ -54,7 +54,7 @@ impl Drop for Fixture {
     }
 }
 
-#[cfg(any(target_os = "macos", windows))]
+#[cfg(any(target_os = "macos", target_os = "linux", windows))]
 fn inventory_view_revision(snapshot: &ArchiveSnapshot) -> String {
     let mut json = Vec::new();
     super::super::write_archive_inventory(
@@ -851,5 +851,8 @@ fn oversized_windows_download_mark_stops_extraction_before_writing() {
     assert!(!fixture.output().exists());
 }
 
+#[cfg(any(target_os = "macos", target_os = "linux"))]
+#[path = "extraction_tests/mc_temporary.rs"]
+mod mc_temporary;
 #[path = "extraction_tests/placement.rs"]
 mod placement;

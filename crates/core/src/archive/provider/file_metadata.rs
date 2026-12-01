@@ -338,6 +338,34 @@ impl DownloadMark {
         Ok(())
     }
 
+    /// Apply a mark to the held host placeholder without replacing its own mark.
+    #[cfg(target_os = "macos")]
+    pub(in crate::archive) fn commit_to_host_temporary(
+        &self,
+        file: &cap_std::fs::File,
+    ) -> io::Result<()> {
+        match rustix::fs::fsetxattr(
+            file,
+            QUARANTINE,
+            &self.value,
+            rustix::fs::XattrFlags::CREATE,
+        ) {
+            Ok(()) => Ok(()),
+            Err(rustix::io::Errno::EXIST) => {
+                if read_attribute(&file.try_clone()?.into_std(), QUARANTINE)? == self.value {
+                    Ok(())
+                } else {
+                    Err(io::Error::other(
+                        "the MC placeholder already has a different download mark",
+                    ))
+                }
+            }
+            Err(error) => Err(io::Error::other(format!(
+                "could not keep the MC download mark: {error}"
+            ))),
+        }
+    }
+
     /// Mark a folder that extraction just created. Only macOS marks folders.
     pub(in crate::archive) fn set_on_directory(
         &self,

@@ -213,6 +213,35 @@ name untouched. If ArcForge cannot safely clean up its stage, the structured
 result includes a warning. A publication whose name cannot be confirmed
 reports a destination error.
 
+#### Midnight Commander temporary export
+
+The macOS and Linux core expose a separate API for an extfs adapter. The
+adapter passes the host process's `MC_TMPDIR` and the exact callback path to
+`McTemporaryOutput::open`. The path must be a direct child with the MC extfs
+temporary filename shape. The directory must be owned by the user with mode
+`0700`, and the empty placeholder must be a mode-`0600` regular file owned by
+the same user with one link. macOS also checks for extended ACLs. The adapter
+must obtain these paths from the host callback. Filesystem checks establish
+the write boundary and the caller supplies the host context.
+
+`export_entry_to_mc_temporary` checks the same entry ID, revision, stream
+limits, and CRC as ordinary entry export. It decodes to a private stage,
+then writes the verified bytes through the held placeholder descriptor.
+It flushes those bytes and rechecks the archive, placeholder, and name
+before it returns success. On macOS, the source quarantine can be added at
+the end. A different existing quarantine mark is preserved and the export
+fails. On a failed transfer, ArcForge resets its data only when the held
+placeholder has its expected length and modification time and still has one
+link. A detected competing write, added link, or failed reset is reported.
+An unrelated replacement at the name is preserved.
+
+This contract requires a host that waits for the helper and rejects its
+failure before consuming the temporary file. The host owns cleanup after
+forced termination and F5 placement, metadata, and conflict handling at
+the final destination. Support for stock MC archive panels remains gated
+on the [extfs compatibility checks](https://github.com/stokaro/arcforge/issues/28).
+The public `export-entry` command always requires a new file.
+
 ### Filename policy and metadata revisions
 
 For a per-entry override in another invocation, pass the revision from `list` or `info`:

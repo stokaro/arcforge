@@ -34,6 +34,12 @@ use super::{
     NameState, StreamLimits, StreamProgress, StreamedEntry, begin_stream,
 };
 
+#[cfg(any(target_os = "macos", target_os = "linux"))]
+#[path = "extraction_mc.rs"]
+mod mc;
+#[cfg(any(target_os = "macos", target_os = "linux"))]
+pub use mc::{McTemporaryOutput, export_entry_to_mc_temporary};
+
 #[path = "extraction_metadata.rs"]
 mod metadata;
 use metadata::AppliedMetadata;
@@ -393,6 +399,32 @@ pub fn export_entry(
     cancel: &CancellationToken,
     warnings: &mut Vec<String>,
 ) -> Result<StreamedEntry, ArchiveError> {
+    export_entry_to(
+        snapshot,
+        entry,
+        view_revision,
+        EntryExportTarget::New(destination),
+        limits,
+        cancel,
+        warnings,
+    )
+}
+
+enum EntryExportTarget<'a> {
+    New(&'a Path),
+    #[cfg(any(target_os = "macos", target_os = "linux"))]
+    Mc(McTemporaryOutput),
+}
+
+fn export_entry_to(
+    snapshot: &ArchiveSnapshot,
+    entry: EntryId,
+    view_revision: &str,
+    destination: EntryExportTarget<'_>,
+    limits: &StreamLimits,
+    cancel: &CancellationToken,
+    warnings: &mut Vec<String>,
+) -> Result<StreamedEntry, ArchiveError> {
     let started = Instant::now();
     cancel.check()?;
     verify_view_revision(snapshot, view_revision)?;
@@ -406,18 +438,26 @@ pub fn export_entry(
         ));
     }
 
-    let target = DestinationParent::open_file(destination, "entry export requires a new file")?;
-    #[cfg(windows)]
-    if reserved_device_name(&target.leaf.to_string_lossy()) {
-        return Err(ArchiveError::InvalidDestination(
-            "entry export requires a regular filename, not a Windows device name".into(),
-        ));
-    }
-    match target.parent.symlink_metadata(&target.leaf) {
-        Ok(_) => return Err(target.exists_error()),
-        Err(error) if error.kind() == io::ErrorKind::NotFound => {}
-        Err(error) => return Err(error.into()),
-    }
+    let new_target;
+    let target = match &destination {
+        EntryExportTarget::New(path) => {
+            new_target = DestinationParent::open_file(path, "entry export requires a new file")?;
+            #[cfg(windows)]
+            if reserved_device_name(&new_target.leaf.to_string_lossy()) {
+                return Err(ArchiveError::InvalidDestination(
+                    "entry export requires a regular filename, not a Windows device name".into(),
+                ));
+            }
+            match new_target.parent.symlink_metadata(&new_target.leaf) {
+                Ok(_) => return Err(new_target.exists_error()),
+                Err(error) if error.kind() == io::ErrorKind::NotFound => {}
+                Err(error) => return Err(error.into()),
+            }
+            &new_target
+        }
+        #[cfg(any(target_os = "macos", target_os = "linux"))]
+        EntryExportTarget::Mc(host) => host.review_empty()?,
+    };
     let mut stream_limits = limits.clone();
     stream_limits.operation_timeout = limits.operation_timeout.saturating_sub(started.elapsed());
     let mut stream = begin_stream(snapshot, &stream_limits, cancel)?;
@@ -427,7 +467,7 @@ pub fn export_entry(
     let mut moved = false;
     let result = (|| {
         let (directory, leaf) = stage.location(&target.parent);
-        if let Some(mark) = mark {
+        if let Some(mark) = &mark {
             mark.set_on_export_stage(&file, directory, leaf)?;
         }
         let copied = stream.copy_entry(entry, &mut file, &mut |_| {})?;
@@ -440,6 +480,27 @@ pub fn export_entry(
             return Err(ArchiveError::InvalidArchive(
                 "the exported record did not match the inventory".into(),
             ));
+        }
+        #[cfg(any(target_os = "macos", target_os = "linux"))]
+        if let EntryExportTarget::Mc(host) = &destination {
+            use std::io::{Seek as _, SeekFrom};
+            file.seek(SeekFrom::Start(0))?;
+            let check = || {
+                cancel.check()?;
+                if started.elapsed() >= limits.operation_timeout {
+                    return Err(ArchiveError::LimitExceeded("entry export timeout".into()));
+                }
+                Ok(())
+            };
+            host.copy_verified(
+                &mut file,
+                copied.bytes_written,
+                mark.as_ref(),
+                check,
+                || stream.finish().map(|_| ()),
+                warnings,
+            )?;
+            return Ok(copied);
         }
         #[cfg(target_os = "macos")]
         if let Some(acl) = arcforge_platform_fs::inherited_acl(&target.parent, false)? {
@@ -458,7 +519,7 @@ pub fn export_entry(
         if started.elapsed() >= limits.operation_timeout {
             return Err(ArchiveError::LimitExceeded("entry export timeout".into()));
         }
-        let publication = publish_export(&target, directory, leaf, &file);
+        let publication = publish_export(target, directory, leaf, &file);
         moved = publication.is_ok();
         let confirmed =
             verify_named_file(&target.parent, Path::new(&target.leaf), &expected).is_ok();
@@ -2390,8 +2451,12 @@ impl<'a> Placer<'a> {
 }
 
 fn create_file(directory: &Dir, name: &str) -> io::Result<File> {
+    create_file_with_read(directory, name, false)
+}
+
+fn create_file_with_read(directory: &Dir, name: &str, readable: bool) -> io::Result<File> {
     let mut options = OpenOptions::new();
-    options.write(true).create_new(true);
+    options.read(readable).write(true).create_new(true);
     #[cfg(unix)]
     {
         use cap_std::fs::OpenOptionsExt;
@@ -2776,7 +2841,7 @@ impl ReplacementStage {
         #[cfg(unix)]
         {
             let scratch = PrivateStage::new(parent, _parent_path, ".arcforge-extract-")?;
-            match create_file(&scratch.directory, Self::PAYLOAD) {
+            match create_file_with_read(&scratch.directory, Self::PAYLOAD, true) {
                 Ok(file) => Ok((Self { scratch }, file)),
                 Err(error) => Err(scratch.setup_error(parent, error).into()),
             }
