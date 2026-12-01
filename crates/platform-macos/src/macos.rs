@@ -692,16 +692,19 @@ define_class!(
                 return;
             }
             if let Some(selector) = action.edit_selector() {
-                // SAFETY: These are standard one-sender AppKit editing actions.
-                // A nil target uses the native responder chain, which handles
-                // an active search field or file-panel editor before egui.
-                let handled = unsafe {
-                    NSApplication::sharedApplication(self.mtm())
-                        .sendAction_to_from(selector, None, Some(sender))
-                };
-                if handled {
-                    return;
+                let app = NSApplication::sharedApplication(self.mtm());
+                let native_history = !matches!(action, Action::Undo | Action::Redo)
+                    || app.keyWindow().and_then(|window| window.firstResponder())
+                        .is_some_and(|responder| responder.downcast_ref::<NSTextView>().is_some());
+                if native_history {
+                    // SAFETY: These are standard one-sender AppKit editing
+                    // actions with the installed NSMenuItem as sender.
+                    if unsafe { app.sendAction_to_from(selector, None, Some(sender)) } {
+                        return;
+                    }
                 }
+                // NSWindow can claim Undo and Redo even when the list is
+                // focused and its undo manager has no archive operations.
             }
             self.perform(action);
         }
