@@ -2087,6 +2087,10 @@ mod open_failures;
 #[path = "archive/integrity.rs"]
 mod integrity;
 
+#[cfg(any(target_os = "linux", target_os = "macos"))]
+#[path = "archive/midnight_commander.rs"]
+mod midnight_commander;
+
 /// `update ARGS... -- ARCHIVE PATHS...`
 fn update(archive: &Path, paths: &[&Path], args: &[&str]) -> Output {
     Command::new(env!("CARGO_BIN_EXE_arcforge-cli"))

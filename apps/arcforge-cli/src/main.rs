@@ -1,4 +1,6 @@
 mod create;
+#[cfg(any(target_os = "linux", target_os = "macos"))]
+mod midnight_commander;
 mod portable_cleanup;
 mod rewrite_review;
 
@@ -233,6 +235,10 @@ fn run(args: &[OsString], stdout: &mut dyn Write) -> Output {
     let Some(name) = first.to_str() else {
         return usage_error("the command name must be valid UTF-8");
     };
+    #[cfg(any(target_os = "linux", target_os = "macos"))]
+    if name == "__mc-extract" {
+        return midnight_commander::run(&args[1..]);
+    }
     if matches!(name, "help" | "--help" | "-h") {
         return if args.len() == 1 {
             Output {
