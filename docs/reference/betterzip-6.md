@@ -146,7 +146,11 @@ Search uses a compact standalone width derived from the window and capped at
 240 points. In the integrated-inspector variant it follows the inspector's
 animated width; in the Preview-gap variant it remains an independent toolbar
 item. The Inspector/Share group and Search retain a standard AppKit space so
-their glass backgrounds do not merge into one control.
+their glass backgrounds do not merge into one control. The system toolbar
+group reflects the Inspector's open state in its first segment. A toolbar
+click and the View menu use the same workspace command. Share stays disabled
+while its command is unavailable. The separate inspector uses AppKit's large
+segmented control with the system-selected appearance.
 
 [Files and the inspector](https://github.com/stokaro/arcforge/issues/273)
 slide at their full wrapping width. The outline follows the visible pane

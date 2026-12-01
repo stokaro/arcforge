@@ -10,15 +10,16 @@ use objc2::rc::{Retained, Weak};
 use objc2::runtime::{AnyObject, ProtocolObject, Sel};
 use objc2::{DefinedClass, MainThreadOnly, define_class, msg_send, sel};
 use objc2_app_kit::{
-    NSAlert, NSAlertStyle, NSApplication, NSAutoresizingMaskOptions, NSControl,
+    NSAlert, NSAlertStyle, NSApplication, NSAutoresizingMaskOptions, NSControl, NSControlSize,
     NSControlStateValueOn, NSEventModifierFlags, NSFont, NSImage, NSLayoutConstraint, NSMenu,
     NSMenuItem, NSMenuToolbarItem, NSModalResponseCancel, NSScrollView, NSSearchField,
     NSSearchToolbarItem, NSSplitViewController, NSTextView, NSTitlebarSeparatorStyle, NSToolbar,
     NSToolbarDelegate, NSToolbarDisplayMode, NSToolbarFlexibleSpaceItemIdentifier, NSToolbarItem,
-    NSToolbarItemGroup, NSToolbarItemGroupControlRepresentation, NSToolbarItemIdentifier,
-    NSToolbarItemVisibilityPriorityHigh, NSToolbarSidebarTrackingSeparatorItemIdentifier,
-    NSToolbarSpaceItemIdentifier, NSToolbarToggleSidebarItemIdentifier, NSView, NSWindow,
-    NSWindowOrderingMode, NSWindowTitleVisibility, NSWindowToolbarStyle,
+    NSToolbarItemGroup, NSToolbarItemGroupControlRepresentation, NSToolbarItemGroupSelectionMode,
+    NSToolbarItemIdentifier, NSToolbarItemVisibilityPriorityHigh,
+    NSToolbarSidebarTrackingSeparatorItemIdentifier, NSToolbarSpaceItemIdentifier,
+    NSToolbarToggleSidebarItemIdentifier, NSView, NSWindow, NSWindowOrderingMode,
+    NSWindowTitleVisibility, NSWindowToolbarStyle,
 };
 #[cfg(feature = "native-capture")]
 use objc2_app_kit::{NSEvent, NSEventType, NSOpenPanel, NSSavePanel};
@@ -619,6 +620,13 @@ define_class!(
             }
         }
 
+        // SAFETY: Installed only on the system Inspector/Share group.
+        // Inspector is its only enabled segment.
+        #[unsafe(method(toggleGroupedInspector:))]
+        fn toggle_grouped_inspector(&self, _sender: &AnyObject) {
+            self.perform(Action::Inspector);
+        }
+
         // SAFETY: Installed only on NSMenuItem target-actions below.
         #[unsafe(method(runMenuCommand:))]
         fn menu_command(&self, sender: &NSMenuItem) {
@@ -888,14 +896,7 @@ impl ShellTarget {
             SHARE => self.button(SHARE, "Share", "square.and.arrow.up", Action::Unavailable),
             SEARCH => self.search_item(),
             INSPECTOR => self.button(INSPECTOR, "Inspector", "sidebar.right", Action::Inspector),
-            INSPECTOR_GROUP => self.group(
-                INSPECTOR_GROUP,
-                "Inspector and Share",
-                &[
-                    self.button(INSPECTOR, "Inspector", "info", Action::Inspector),
-                    self.button(SHARE, "Share", "square.and.arrow.up", Action::Unavailable),
-                ],
-            ),
+            INSPECTOR_GROUP => self.inspector_toolbar_group(),
             _ => return None,
         };
         update_toolbar_item(&item, &self.ivars().state.borrow());
@@ -942,6 +943,60 @@ impl ShellTarget {
         group.setSubitems(&NSArray::from_retained_slice(items));
         group.setControlRepresentation(NSToolbarItemGroupControlRepresentation::Expanded);
         group.setAutovalidates(false);
+        group.into_super()
+    }
+
+    fn inspector_toolbar_group(&self) -> Retained<NSToolbarItem> {
+        let inspector = NSString::from_str("Inspector");
+        let share = NSString::from_str("Share");
+        let (Some(info_image), Some(share_image)) = (
+            NSImage::imageWithSystemSymbolName_accessibilityDescription(
+                &NSString::from_str("info"),
+                Some(&inspector),
+            ),
+            NSImage::imageWithSystemSymbolName_accessibilityDescription(
+                &NSString::from_str("square.and.arrow.up"),
+                Some(&share),
+            ),
+        ) else {
+            return self.group(
+                INSPECTOR_GROUP,
+                "Inspector and Share",
+                &[
+                    self.button(INSPECTOR, "Inspector", "info", Action::Inspector),
+                    self.button(SHARE, "Share", "square.and.arrow.up", Action::Unavailable),
+                ],
+            );
+        };
+        // SAFETY: The shell retains this target, and toggleGroupedInspector:
+        // takes the action's one AppKit sender. Images and labels align.
+        let group = unsafe {
+            NSToolbarItemGroup::groupWithItemIdentifier_images_selectionMode_labels_target_action(
+                &NSString::from_str(INSPECTOR_GROUP),
+                &NSArray::from_retained_slice(&[info_image, share_image]),
+                NSToolbarItemGroupSelectionMode::SelectAny,
+                Some(&NSArray::from_retained_slice(&[inspector, share])),
+                Some(self),
+                Some(sel!(toggleGroupedInspector:)),
+                self.mtm(),
+            )
+        };
+        let label = NSString::from_str("Inspector and Share");
+        group.setLabel(&label);
+        group.setPaletteLabel(&label);
+        group.setControlRepresentation(NSToolbarItemGroupControlRepresentation::Expanded);
+        group.setAutovalidates(false);
+        group.setVisibilityPriority(NSToolbarItemVisibilityPriorityHigh);
+        for (item, (label, action)) in group.subitems().into_iter().zip([
+            ("Inspector", Action::Inspector),
+            ("Share", Action::Unavailable),
+        ]) {
+            item.setTag(action as isize);
+            item.setAutovalidates(false);
+            item.setToolTip(Some(&NSString::from_str(label)));
+            let overflow = self.make_menu_item(label, "", action);
+            item.setMenuFormRepresentation(Some(&overflow));
+        }
         group.into_super()
     }
 
@@ -1419,6 +1474,12 @@ fn update_toolbar_item(item: &NSToolbarItem, state: &State) {
         return;
     }
     if let Some(group) = item.downcast_ref::<NSToolbarItemGroup>() {
+        if group.itemIdentifier().to_string() == INSPECTOR_GROUP
+            && group.selectionMode() == NSToolbarItemGroupSelectionMode::SelectAny
+            && group.isSelectedAtIndex(0) != state.inspector_visible
+        {
+            group.setSelected_atIndex(state.inspector_visible, 0);
+        }
         for subitem in group.subitems() {
             update_toolbar_item(&subitem, state);
         }
@@ -1445,8 +1506,10 @@ fn update_toolbar_item(item: &NSToolbarItem, state: &State) {
 }
 
 fn is_sidebar_toggle(item: &NSToolbarItem) -> bool {
+    // The automatic group can supply Swift-backed identifier strings whose
+    // isEqual: result encoding differs from NSObject's on Apple Silicon.
     // SAFETY: AppKit exports a process-lifetime identifier string.
-    *item.itemIdentifier() == *unsafe { NSToolbarToggleSidebarItemIdentifier }
+    item.itemIdentifier().to_string() == unsafe { NSToolbarToggleSidebarItemIdentifier }.to_string()
 }
 
 pub(super) fn search_field_width(state: &State) -> f64 {
@@ -1606,9 +1669,14 @@ impl NativeShell {
             let _: () = msg_send![&*split_controller, addSplitViewItem: &*inspector_split_item];
             (split_controller, favorites_split_item, inspector_split_item)
         };
-        // SAFETY: NSSplitViewController.view is the controller's retained root
-        // view. AppKit continues to own its split-item subviews.
-        let split_view: Retained<NSView> = unsafe { msg_send![&*split_controller, view] };
+        // SAFETY: The controller owns its root and the NSSplitView inside it.
+        // NSSplitViewDividerStyleThin (2) draws the system's one-line divider.
+        let (split_view, divider_view): (Retained<NSView>, Retained<NSView>) = unsafe {
+            let root = msg_send![&*split_controller, view];
+            let dividers: Retained<NSView> = msg_send![&*split_controller, splitView];
+            let _: () = msg_send![&*dividers, setDividerStyle: 2isize];
+            (root, dividers)
+        };
         split_view.setFrame(render_view.frame());
         split_view.setAutoresizingMask(
             NSAutoresizingMaskOptions::ViewWidthSizable
@@ -1625,22 +1693,24 @@ impl NativeShell {
             NSWindowOrderingMode::Below,
             Some(&render_view),
         );
-        let _ = target.ivars().split_view.set(split_view.clone());
+        let _ = target.ivars().split_view.set(divider_view);
 
         // SAFETY: NSSegmentedControl is a public NSControl subclass on every
         // supported macOS version. The selectors and enum values below are
-        // stable AppKit API: SelectOne (0), Capsule (5), FillEqually (2).
+        // stable AppKit API: SelectOne (0), FillEqually (2).
         let inspector_tabs: Retained<NSControl> = unsafe {
             let class = objc2::runtime::AnyClass::get(c"NSSegmentedControl")
                 .expect("NSSegmentedControl is available on macOS 11+");
             let control: Retained<NSControl> = msg_send![class, new];
             let _: () = msg_send![&*control, setSegmentCount: 4isize];
             let _: () = msg_send![&*control, setTrackingMode: 0usize];
-            let _: () = msg_send![&*control, setSegmentStyle: 5isize];
             let _: () = msg_send![&*control, setSegmentDistribution: 2isize];
             let _: () = msg_send![&*control, setSelectedSegment: 0isize];
             control
         };
+        // AppKit selects the shape from the control size. Large draws a 28-point
+        // pill on modern macOS, while regular draws a 24-point rounded rectangle.
+        inspector_tabs.setControlSize(NSControlSize::Large);
         for (segment, (symbol, description)) in [
             ("doc", "Overview"),
             ("info", "Metadata"),
@@ -1948,9 +2018,20 @@ impl NativeShell {
         // classes in `attach`. AppKit lays out the native toolbar against
         // the split items. The workspace drives their visibility and widths.
         let split_view: Retained<NSView> = unsafe {
+            let allows_full_height: bool =
+                msg_send![&*self.inspector_split_item, allowsFullHeightLayout];
+            if allows_full_height != state.inspector_in_titlebar {
+                let _: () = msg_send![
+                    &*self.inspector_split_item,
+                    setAllowsFullHeightLayout: state.inspector_in_titlebar
+                ];
+            }
             set_collapsed_without_animation(&self.favorites_split_item, !favorites_present);
             set_collapsed_without_animation(&self.inspector_split_item, !inspector_visible);
             let split_view: Retained<NSView> = msg_send![&*self.split_controller, splitView];
+            // Resolve any resize or collapse layout before applying the
+            // renderer's divider positions for this frame.
+            split_view.layoutSubtreeIfNeeded();
             if favorites_present {
                 let _: () =
                     msg_send![&*split_view, setPosition: favorites_width, ofDividerAtIndex: 0isize];
@@ -2141,8 +2222,18 @@ impl NativeShell {
                     .visibleItems()
                     .and_then(|items| {
                         items.into_iter().find_map(|item| {
+                            if item.itemIdentifier().to_string() == INSPECTOR_GROUP
+                                && item
+                                    .downcast_ref::<NSToolbarItemGroup>()
+                                    .is_some_and(|group| {
+                                        group.selectionMode()
+                                            == NSToolbarItemGroupSelectionMode::SelectAny
+                                    })
+                            {
+                                return Some(item);
+                            }
                             let enabled_inspector = |item: &NSToolbarItem| {
-                                item.itemIdentifier().to_string() == INSPECTOR && item.isEnabled()
+                                item.tag() == Action::Inspector as isize && item.isEnabled()
                             };
                             if enabled_inspector(&item) {
                                 return Some(item);
@@ -2154,10 +2245,37 @@ impl NativeShell {
                         })
                     })
                     .ok_or("the installed toolbar has no visible enabled Inspector item")?;
+                if let Some(group) = item.downcast_ref::<NSToolbarItemGroup>() {
+                    let visible = self.target.ivars().state.borrow().inspector_visible;
+                    let items = group.subitems().to_vec();
+                    let [inspector, share] = items.as_slice() else {
+                        return Err("the native Inspector group has the wrong segment count".into());
+                    };
+                    if group.isSelectedAtIndex(0) != visible
+                        || group.isSelectedAtIndex(1)
+                        || !inspector.isEnabled()
+                        || share.isEnabled()
+                    {
+                        return Err(
+                            "the native Inspector and Share selection is out of sync".into()
+                        );
+                    }
+                    group.setSelected_atIndex(!visible, 0);
+                }
+                let expected_action = if item.downcast_ref::<NSToolbarItemGroup>().is_some() {
+                    sel!(toggleGroupedInspector:)
+                } else {
+                    sel!(runToolbarCommand:)
+                };
                 let action = item
                     .action()
-                    .filter(|action| *action == sel!(runToolbarCommand:))
-                    .ok_or("the Inspector toolbar item has an unexpected action")?;
+                    .filter(|action| *action == expected_action)
+                    .ok_or_else(|| {
+                        format!(
+                            "the Inspector toolbar item has unexpected action {:?}",
+                            item.action()
+                        )
+                    })?;
                 let target = item
                     .target()
                     .filter(|target| {
@@ -2165,8 +2283,8 @@ impl NativeShell {
                             == Retained::as_ptr(&self.target).cast::<()>()
                     })
                     .ok_or("the Inspector toolbar item has an unexpected target")?;
-                // SAFETY: The installed Inspector item and retained ShellTarget
-                // carry the checked one-object selector used by the real toolbar.
+                // SAFETY: The installed toolbar item and retained ShellTarget
+                // carry the checked one-object selector used by the group.
                 if !unsafe { app.sendAction_to_from(action, Some(&target), Some(&item)) } {
                     return Err("AppKit rejected the Inspector toolbar action".into());
                 }
