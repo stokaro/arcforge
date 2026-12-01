@@ -802,6 +802,26 @@ SHA-256: `f51ac2c59a222f7476ce507ca879960e2b64ea64bb2786eefdbeb7b0b538d1b7`.
 
 [Full notice](#notice-f51ac2c59a222f7476ce507ca879960e2b64ea64bb2786eefdbeb7b0b538d1b7).
 
+## bit_field@0.10.4
+
+Declared license: `MIT OR Apache-2.0`.
+
+Upstream: <https://github.com/phil-opp/rust-bit-field>.
+
+Manifest authors (not a substituted copyright notice): Philipp Oppermann <dev@phil-opp.com>.
+
+### Packaged source: LICENSE-APACHE
+
+SHA-256: `b40930bbcf80744c86c46a12bc9da056641d722716c378f5659b9e555ef833e1`.
+
+[Full notice](#notice-b40930bbcf80744c86c46a12bc9da056641d722716c378f5659b9e555ef833e1).
+
+### Packaged source: LICENSE-MIT
+
+SHA-256: `2346961b4509d62a2f1c9327f84c64958593d84d9c3d87dd8fee45e3de1a9a58`.
+
+[Full notice](#notice-2346961b4509d62a2f1c9327f84c64958593d84d9c3d87dd8fee45e3de1a9a58).
+
 ## bitflags@1.3.2
 
 Declared license: `MIT OR Apache-2.0`.
@@ -1340,6 +1360,20 @@ SHA-256: `508a77d2e7b51d98adeed32648ad124b7b30241a8e70b2e72c99f92d8e5874d1`.
 
 [Full notice](#notice-508a77d2e7b51d98adeed32648ad124b7b30241a8e70b2e72c99f92d8e5874d1).
 
+## color_quant@1.1.0
+
+Declared license: `MIT`.
+
+Upstream: <https://github.com/image-rs/color_quant.git>.
+
+Manifest authors (not a substituted copyright notice): nwin <nwin@users.noreply.github.com>.
+
+### Packaged source: LICENSE
+
+SHA-256: `592dc80f1a865d20d61a2006a2d29ce34a2bc28cd7e868ab300fdeed6da154ca`.
+
+[Full notice](#notice-592dc80f1a865d20d61a2006a2d29ce34a2bc28cd7e868ab300fdeed6da154ca).
+
 ## combine@4.6.9
 
 Declared license: `MIT`.
@@ -1563,6 +1597,20 @@ SHA-256: `a60eea817514531668d7e00765731449fe14d059d3249e0bc93b36de45f759f2`.
 SHA-256: `5734ed989dfca1f625b40281ee9f4530f91b2411ec01cb748223e7eb87e201ab`.
 
 [Full notice](#notice-5734ed989dfca1f625b40281ee9f4530f91b2411ec01cb748223e7eb87e201ab).
+
+## crunchy@0.2.4
+
+Declared license: `MIT`.
+
+Upstream: <https://github.com/eira-fransham/crunchy>.
+
+Manifest authors (not a substituted copyright notice): Eira Fransham <jackefransham@gmail.com>.
+
+### Packaged source: LICENSE
+
+SHA-256: `3eab77734a181b2a2e8418af9004f960f715f04aac4d76a26cf774f63a7b13d1`.
+
+[Full notice](#notice-3eab77734a181b2a2e8418af9004f960f715f04aac4d76a26cf774f63a7b13d1).
 
 ## crypto-common@0.1.7
 
@@ -2120,6 +2168,20 @@ SHA-256: `23f18e03dc49df91622fe2a76176497404e46ced8a715d9d2b67a7446571cca3`.
 
 [Full notice](#notice-23f18e03dc49df91622fe2a76176497404e46ced8a715d9d2b67a7446571cca3).
 
+## exr@1.74.3
+
+Declared license: `BSD-3-Clause`.
+
+Upstream: <https://github.com/johannesvollmer/exrs>.
+
+Manifest authors (not a substituted copyright notice): johannesvollmer <contact@johannesvollmer.com>.
+
+### Packaged source: LICENSE.md
+
+SHA-256: `97e4d3aa7a9e8ac31979c16ca8bb2b628a9cb72c3362185ad2bf4ad77f43551f`.
+
+[Full notice](#notice-50cca25ab13f5322d4413a1cf067fd2dfef1b39bd24b015a98000faba5f63ffc).
+
 ## fancy-regex@0.16.2
 
 Declared license: `MIT`.
@@ -2153,6 +2215,20 @@ SHA-256: `a60eea817514531668d7e00765731449fe14d059d3249e0bc93b36de45f759f2`.
 SHA-256: `23f18e03dc49df91622fe2a76176497404e46ced8a715d9d2b67a7446571cca3`.
 
 [Full notice](#notice-23f18e03dc49df91622fe2a76176497404e46ced8a715d9d2b67a7446571cca3).
+
+## fax@0.2.7
+
+Declared license: `MIT`.
+
+Upstream: <https://github.com/pdf-rs/fax>.
+
+Manifest authors (not a substituted copyright notice): Sebastian K <s3bk@protonmail.com>.
+
+### Packaged source: LICENSE
+
+SHA-256: `7101390b4c8edd752f4c0de47f35d61b44d9cf0ee8dd032115e25644e277cfff`.
+
+[Full notice](#notice-7101390b4c8edd752f4c0de47f35d61b44d9cf0ee8dd032115e25644e277cfff).
 
 ## fdeflate@0.3.7
 
@@ -2752,6 +2828,26 @@ SHA-256: `523a42c25d245dde9c015f882cec7f4555aad883382a6cf19b4b7d9b2cd5419b`.
 
 [Full notice](#notice-523a42c25d245dde9c015f882cec7f4555aad883382a6cf19b4b7d9b2cd5419b).
 
+## gif@0.14.2
+
+Declared license: `MIT OR Apache-2.0`.
+
+Upstream: <https://github.com/image-rs/image-gif>.
+
+Manifest authors (not a substituted copyright notice): The image-rs Developers.
+
+### Packaged source: LICENSE-APACHE
+
+SHA-256: `769f80b5bcb42ed0af4e4d2fd74e1ac9bf843cb80c5a29219d1ef3544428a6bb`.
+
+[Full notice](#notice-769f80b5bcb42ed0af4e4d2fd74e1ac9bf843cb80c5a29219d1ef3544428a6bb).
+
+### Packaged source: LICENSE-MIT
+
+SHA-256: `77257f3d2181236b1aee78920238062ae64efe13c5d858b2db126e79c9e1b14f`.
+
+[Full notice](#notice-77257f3d2181236b1aee78920238062ae64efe13c5d858b2db126e79c9e1b14f).
+
 ## gio-sys@0.22.11
 
 Declared license: `MIT`.
@@ -3110,6 +3206,26 @@ SHA-256: `cab31b979edfb1d6ff72a9a84e1092a9b68954022fc3f253338e64879961b8d2`.
 
 [Full notice](#notice-cab31b979edfb1d6ff72a9a84e1092a9b68954022fc3f253338e64879961b8d2).
 
+## half@2.7.1
+
+Declared license: `MIT OR Apache-2.0`.
+
+Upstream: <https://github.com/VoidStarKat/half-rs>.
+
+Manifest authors (not a substituted copyright notice): Kathryn Long <squeeself@gmail.com>.
+
+### Packaged source: LICENSE-APACHE
+
+SHA-256: `a6cba85bc92e0cff7a450b1d873c0eaa2e9fc96bf472df0247a26bec77bf3ff9`.
+
+[Full notice](#notice-a6cba85bc92e0cff7a450b1d873c0eaa2e9fc96bf472df0247a26bec77bf3ff9).
+
+### Packaged source: LICENSE-MIT
+
+SHA-256: `508a77d2e7b51d98adeed32648ad124b7b30241a8e70b2e72c99f92d8e5874d1`.
+
+[Full notice](#notice-508a77d2e7b51d98adeed32648ad124b7b30241a8e70b2e72c99f92d8e5874d1).
+
 ## harfrust@0.12.0
 
 Declared license: `MIT`.
@@ -3379,6 +3495,24 @@ SHA-256: `c6596eb7be8581c18be736c846fb9173b69eccf6ef94c5135893ec56bd92ba08`.
 SHA-256: `f7bdb3426d045cd50efd4953026e3eb5a83d0199f458a075602611b9344da5b9`.
 
 [Full notice](#notice-f7bdb3426d045cd50efd4953026e3eb5a83d0199f458a075602611b9344da5b9).
+
+## image-webp@0.2.4
+
+Declared license: `MIT OR Apache-2.0`.
+
+Upstream: <https://github.com/image-rs/image-webp>.
+
+### Packaged source: LICENSE-APACHE
+
+SHA-256: `0d542e0c8804e39aa7f37eb00da5a762149dc682d7829451287e11b938e94594`.
+
+[Full notice](#notice-0d542e0c8804e39aa7f37eb00da5a762149dc682d7829451287e11b938e94594).
+
+### Packaged source: LICENSE-MIT
+
+SHA-256: `c77a4cf9da729987d0fe7ccd811e3bd27393914ddf3d23467c18cc22954513b3`.
+
+[Full notice](#notice-c77a4cf9da729987d0fe7ccd811e3bd27393914ddf3d23467c18cc22954513b3).
 
 ## image@0.25.10
 
@@ -3898,6 +4032,20 @@ SHA-256: `23c23145f6eac25c28cdcc03d38506a5712a9a8cffb5bd5301457f6173ea696e`.
 
 [Full notice](#notice-23c23145f6eac25c28cdcc03d38506a5712a9a8cffb5bd5301457f6173ea696e).
 
+## lebe@0.5.3
+
+Declared license: `BSD-3-Clause`.
+
+Upstream: <https://github.com/johannesvollmer/lebe>.
+
+Manifest authors (not a substituted copyright notice): johannesvollmer <contact@johannesvollmer.com>.
+
+### Packaged source: LICENSE-BSD-3-Clause
+
+SHA-256: `f1b2855ae21da69e0a02499e13f57f3be92db7abbbffe9a89f33e04e9e21ec81`.
+
+[Full notice](#notice-e5d7cead4e81691552c82591d1a5bc74d01982175126db3fe8e21cba7354d8f2).
+
 ## libadwaita-sys@0.9.2
 
 Declared license: `MIT`.
@@ -4277,6 +4425,46 @@ SHA-256: `90bf2d659c43045111b65c733ab2a6d4cbcb422a098368c8c58a9ba3db4ed0c5`.
 SHA-256: `2aa92cada6431e75615e3fe6cb1a9082c98f777d48ae1c087c0da0e37f7b8bff`.
 
 [Full notice](#notice-2aa92cada6431e75615e3fe6cb1a9082c98f777d48ae1c087c0da0e37f7b8bff).
+
+## multiversion-macros@0.8.1
+
+Declared license: `MIT OR Apache-2.0`.
+
+Upstream: <https://github.com/calebzulawski/multiversion>.
+
+Manifest authors (not a substituted copyright notice): Caleb Zulawski <caleb.zulawski@gmail.com>.
+
+### Packaged source: LICENSE-APACHE
+
+SHA-256: `cfc7749b96f63bd31c3c42b5c471bf756814053e847c10f3eb003417bc523d30`.
+
+[Full notice](#notice-cfc7749b96f63bd31c3c42b5c471bf756814053e847c10f3eb003417bc523d30).
+
+### Packaged source: LICENSE-MIT
+
+SHA-256: `3c92a19e541755a97e51b4c963aa4335bbf93b64574dfbc36a5636c2899f3ab9`.
+
+[Full notice](#notice-3c92a19e541755a97e51b4c963aa4335bbf93b64574dfbc36a5636c2899f3ab9).
+
+## multiversion@0.8.1
+
+Declared license: `MIT OR Apache-2.0`.
+
+Upstream: <https://github.com/calebzulawski/multiversion>.
+
+Manifest authors (not a substituted copyright notice): Caleb Zulawski <caleb.zulawski@gmail.com>.
+
+### Packaged source: LICENSE-APACHE
+
+SHA-256: `cfc7749b96f63bd31c3c42b5c471bf756814053e847c10f3eb003417bc523d30`.
+
+[Full notice](#notice-cfc7749b96f63bd31c3c42b5c471bf756814053e847c10f3eb003417bc523d30).
+
+### Packaged source: LICENSE-MIT
+
+SHA-256: `3c92a19e541755a97e51b4c963aa4335bbf93b64574dfbc36a5636c2899f3ab9`.
+
+[Full notice](#notice-3c92a19e541755a97e51b4c963aa4335bbf93b64574dfbc36a5636c2899f3ab9).
 
 ## multiversion_no_op@1.0.0
 
@@ -5285,6 +5473,46 @@ SHA-256: `90bf2d659c43045111b65c733ab2a6d4cbcb422a098368c8c58a9ba3db4ed0c5`.
 SHA-256: `2aa92cada6431e75615e3fe6cb1a9082c98f777d48ae1c087c0da0e37f7b8bff`.
 
 [Full notice](#notice-2aa92cada6431e75615e3fe6cb1a9082c98f777d48ae1c087c0da0e37f7b8bff).
+
+## qoi@0.4.1
+
+Declared license: `MIT OR Apache-2.0`.
+
+Upstream: <https://github.com/aldanor/qoi-rust>.
+
+Manifest authors (not a substituted copyright notice): Ivan Smirnov <rust@ivan.smirnov.ie>.
+
+### Packaged source: LICENSE-APACHE
+
+SHA-256: `8173d5c29b4f956d532781d2b86e4e30f83e6b7878dce18c919451d6ba707c90`.
+
+[Full notice](#notice-8173d5c29b4f956d532781d2b86e4e30f83e6b7878dce18c919451d6ba707c90).
+
+### Packaged source: LICENSE-MIT
+
+SHA-256: `45adbcb6d50e4b2875f22f2b997bbf6689c6825fbf7e8285a29ed35896dbfa21`.
+
+[Full notice](#notice-45adbcb6d50e4b2875f22f2b997bbf6689c6825fbf7e8285a29ed35896dbfa21).
+
+## quick-error@2.0.1
+
+Declared license: `MIT OR Apache-2.0`.
+
+Upstream: <http://github.com/tailhook/quick-error>.
+
+Manifest authors (not a substituted copyright notice): Paul Colomiets <paul@colomiets.name>; Colin Kiegel <kiegel@gmx.de>.
+
+### Packaged source: LICENSE-APACHE
+
+SHA-256: `c6596eb7be8581c18be736c846fb9173b69eccf6ef94c5135893ec56bd92ba08`.
+
+[Full notice](#notice-c6596eb7be8581c18be736c846fb9173b69eccf6ef94c5135893ec56bd92ba08).
+
+### Packaged source: LICENSE-MIT
+
+SHA-256: `058f01fe181608d027fcde7e528fc03ea3cf90f30903c407644b0a9bbc54f500`.
+
+[Full notice](#notice-058f01fe181608d027fcde7e528fc03ea3cf90f30903c407644b0a9bbc54f500).
 
 ## quick-xml@0.41.0
 
@@ -6372,6 +6600,26 @@ SHA-256: `8ca6b96cea9e67c6c5c63f452c31bd396db8bd2406231fdea5d48ef462b48077`.
 
 [Full notice](#notice-8ca6b96cea9e67c6c5c63f452c31bd396db8bd2406231fdea5d48ef462b48077).
 
+## target-features@0.1.6
+
+Declared license: `MIT OR Apache-2.0`.
+
+Upstream: <https://github.com/calebzulawski/target-features>.
+
+Manifest authors (not a substituted copyright notice): Caleb Zulawski <caleb.zulawski@gmail.com>.
+
+### Packaged source: LICENSE-APACHE
+
+SHA-256: `cfc7749b96f63bd31c3c42b5c471bf756814053e847c10f3eb003417bc523d30`.
+
+[Full notice](#notice-cfc7749b96f63bd31c3c42b5c471bf756814053e847c10f3eb003417bc523d30).
+
+### Packaged source: LICENSE-MIT
+
+SHA-256: `6cfe51b21bd30814a17d34967ae9372bd7ec3ea043afafbf2f0ec0fc6371d7a1`.
+
+[Full notice](#notice-6cfe51b21bd30814a17d34967ae9372bd7ec3ea043afafbf2f0ec0fc6371d7a1).
+
 ## target-lexicon@0.13.5
 
 Declared license: `Apache-2.0 WITH LLVM-exception`.
@@ -6485,6 +6733,26 @@ SHA-256: `62c7a1e35f56406896d7aa7ca52d0cc0d272ac022b5d2796e7d6905db8a3636a`.
 SHA-256: `23f18e03dc49df91622fe2a76176497404e46ced8a715d9d2b67a7446571cca3`.
 
 [Full notice](#notice-23f18e03dc49df91622fe2a76176497404e46ced8a715d9d2b67a7446571cca3).
+
+## tiff@0.11.3
+
+Declared license: `MIT`.
+
+Upstream: <https://github.com/image-rs/image-tiff>.
+
+Manifest authors (not a substituted copyright notice): The image-rs Developers.
+
+### Packaged source: LICENSE
+
+SHA-256: `20c097d0de27e2adc179140a3d542091951a030699c7e1c78655f2a2d08d4e3e`.
+
+[Full notice](#notice-20c097d0de27e2adc179140a3d542091951a030699c7e1c78655f2a2d08d4e3e).
+
+### Packaged source: tests/COPYRIGHT
+
+SHA-256: `c6d1d56bb6e2fe4f0aed4aa8553261dd65247db6db50c87c9e9f3fbe095e2202`.
+
+[Full notice](#notice-c6d1d56bb6e2fe4f0aed4aa8553261dd65247db6db50c87c9e9f3fbe095e2202).
 
 ## tinyvec@1.13.3
 
@@ -7728,6 +7996,26 @@ SHA-256: `f428305bbf2e70fbd807af0f3c7ac1b7acfb95311640f451e9d2e48db6d7e96b`.
 
 [Full notice](#notice-f428305bbf2e70fbd807af0f3c7ac1b7acfb95311640f451e9d2e48db6d7e96b).
 
+## weezl@0.1.12
+
+Declared license: `MIT OR Apache-2.0`.
+
+Upstream: <https://github.com/image-rs/weezl>.
+
+Manifest authors (not a substituted copyright notice): The image-rs Developers.
+
+### Packaged source: LICENSE-APACHE
+
+SHA-256: `769f80b5bcb42ed0af4e4d2fd74e1ac9bf843cb80c5a29219d1ef3544428a6bb`.
+
+[Full notice](#notice-769f80b5bcb42ed0af4e4d2fd74e1ac9bf843cb80c5a29219d1ef3544428a6bb).
+
+### Packaged source: LICENSE-MIT
+
+SHA-256: `573f5227db835cd30bbdd3aed3f82615f80119a4d5c82b4daf642dbfe2b6afde`.
+
+[Full notice](#notice-573f5227db835cd30bbdd3aed3f82615f80119a4d5c82b4daf642dbfe2b6afde).
+
 ## winapi-util@0.1.11
 
 Declared license: `Unlicense OR MIT`.
@@ -8522,6 +8810,30 @@ SHA-256: `59871bb1612f8a0569655c10b995636827eceab42c6578cebdc45ad2922e0142`.
 
 [Full notice](#notice-59871bb1612f8a0569655c10b995636827eceab42c6578cebdc45ad2922e0142).
 
+## zerocopy-derive@0.8.66
+
+Declared license: `BSD-2-Clause OR Apache-2.0 OR MIT`.
+
+Upstream: <https://github.com/google/zerocopy>.
+
+### Packaged source: LICENSE-APACHE
+
+SHA-256: `9d185ac6703c4b0453974c0d85e9eee43e6941009296bb1f5eb0b54e2329e9f3`.
+
+[Full notice](#notice-9d185ac6703c4b0453974c0d85e9eee43e6941009296bb1f5eb0b54e2329e9f3).
+
+### Packaged source: LICENSE-BSD
+
+SHA-256: `83c1763356e822adde0a2cae748d938a73fdc263849ccff6b27776dff213bd32`.
+
+[Full notice](#notice-83c1763356e822adde0a2cae748d938a73fdc263849ccff6b27776dff213bd32).
+
+### Packaged source: LICENSE-MIT
+
+SHA-256: `1a2f5c12ddc934d58956aa5dbdd3255fe55fd957633ab7d0d39e4f0daa73f7df`.
+
+[Full notice](#notice-1a2f5c12ddc934d58956aa5dbdd3255fe55fd957633ab7d0d39e4f0daa73f7df).
+
 ## zerocopy@0.8.66
 
 Declared license: `BSD-2-Clause OR Apache-2.0 OR MIT`.
@@ -8665,6 +8977,18 @@ SHA-256: `d30047bca3b516639339a3c279bb84c3483124fb5a9dafe3c75056a85090e745`.
 SHA-256: `d201d14804d3bcd3b944147173175e4abfbd838b7c8069b6bd3452496bf13e6c`.
 
 [Full notice](#notice-d201d14804d3bcd3b944147173175e4abfbd838b7c8069b6bd3452496bf13e6c).
+
+## zune-inflate@0.2.54
+
+Declared license: `MIT OR Apache-2.0 OR Zlib`.
+
+### Pinned upstream notice
+
+Source: <https://github.com/etemesi254/zune-image/blob/69502ce83fdfecdd0beefd677e2abb3781b29d98/LICENSE-ZLIB>.
+
+The published zune-inflate package omits the repository's license text. The pinned revision comes from its packaged Cargo VCS metadata.
+
+[Full notice](#notice-7fa429541e55b1509909e058f2d21a37467e4958ec713b357f6e0cf9dc4ee352).
 
 ## zune-jpeg@0.5.15
 
@@ -9109,6 +9433,30 @@ distributed under the License is distributed on an "AS IS" BASIS,
 WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
 See the License for the specific language governing permissions and
 limitations under the License.
+````
+
+## Notice 058f01fe181608d027fcde7e528fc03ea3cf90f30903c407644b0a9bbc54f500
+
+````text
+Copyright (c) 2015 The quick-error Developers
+
+Permission is hereby granted, free of charge, to any person obtaining a copy
+of this software and associated documentation files (the "Software"), to deal
+in the Software without restriction, including without limitation the rights
+to use, copy, modify, merge, publish, distribute, sublicense, and/or sell
+copies of the Software, and to permit persons to whom the Software is
+furnished to do so, subject to the following conditions:
+
+The above copyright notice and this permission notice shall be included in all
+copies or substantial portions of the Software.
+
+THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
+IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
+FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
+AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
+LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
+OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
+SOFTWARE.
 ````
 
 ## Notice 06669a758d91bf0e165d400261b09f633f608a129117347ab818280c131e39bd
@@ -10749,6 +11097,32 @@ The `cfg_aliases!` macro uses a lot of the code from [`tectonic_cfg_support::tar
   </copyright>
 ````
 
+## Notice 20c097d0de27e2adc179140a3d542091951a030699c7e1c78655f2a2d08d4e3e
+
+````text
+MIT License
+
+Copyright (c) 2018 PistonDevelopers
+
+Permission is hereby granted, free of charge, to any person obtaining a copy
+of this software and associated documentation files (the "Software"), to deal
+in the Software without restriction, including without limitation the rights
+to use, copy, modify, merge, publish, distribute, sublicense, and/or sell
+copies of the Software, and to permit persons to whom the Software is
+furnished to do so, subject to the following conditions:
+
+The above copyright notice and this permission notice shall be included in all
+copies or substantial portions of the Software.
+
+THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
+IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
+FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
+AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
+LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
+OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
+SOFTWARE.
+````
+
 ## Notice 219920e865eee70b7dcfc948a86b099e7f4fe2de01bcca2ca9a20c0a033f2b59
 
 ````text
@@ -10759,6 +11133,32 @@ Permission is hereby granted, free of charge, to any person obtaining a copy of 
 The above copyright notice and this permission notice shall be included in all copies or substantial portions of the Software.
 
 THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY, FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM, OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.
+````
+
+## Notice 2346961b4509d62a2f1c9327f84c64958593d84d9c3d87dd8fee45e3de1a9a58
+
+````text
+The MIT License (MIT)
+
+Copyright (c) 2016 Philipp Oppermann
+
+Permission is hereby granted, free of charge, to any person obtaining a copy
+of this software and associated documentation files (the "Software"), to deal
+in the Software without restriction, including without limitation the rights
+to use, copy, modify, merge, publish, distribute, sublicense, and/or sell
+copies of the Software, and to permit persons to whom the Software is
+furnished to do so, subject to the following conditions:
+
+The above copyright notice and this permission notice shall be included in all
+copies or substantial portions of the Software.
+
+THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
+IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
+FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
+AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
+LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
+OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
+SOFTWARE.
 ````
 
 ## Notice 23860c2a7b5d96b21569afedf033469bab9fe14a1b24a35068b8641c578ce24d
@@ -12590,6 +12990,18 @@ THE SOFTWARE.
   </copyright>
 ````
 
+## Notice 3c92a19e541755a97e51b4c963aa4335bbf93b64574dfbc36a5636c2899f3ab9
+
+````text
+Copyright 2019 Caleb Zulawski
+
+Permission is hereby granted, free of charge, to any person obtaining a copy of this software and associated documentation files (the "Software"), to deal in the Software without restriction, including without limitation the rights to use, copy, modify, merge, publish, distribute, sublicense, and/or sell copies of the Software, and to permit persons to whom the Software is furnished to do so, subject to the following conditions:
+
+The above copyright notice and this permission notice shall be included in all copies or substantial portions of the Software.
+
+THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY, FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM, OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.
+````
+
 ## Notice 3d180008e36922a4e8daec11c34c7af264fed5962d07924aea928c38e8663c94
 
 ````text
@@ -12620,6 +13032,32 @@ THE SOFTWARE.
 The MIT License (MIT)
 
 Copyright (c) 2015-2019 Jeremy Soller
+
+Permission is hereby granted, free of charge, to any person obtaining a copy
+of this software and associated documentation files (the "Software"), to deal
+in the Software without restriction, including without limitation the rights
+to use, copy, modify, merge, publish, distribute, sublicense, and/or sell
+copies of the Software, and to permit persons to whom the Software is
+furnished to do so, subject to the following conditions:
+
+The above copyright notice and this permission notice shall be included in all
+copies or substantial portions of the Software.
+
+THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
+IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
+FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
+AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
+LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
+OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
+SOFTWARE.
+````
+
+## Notice 3eab77734a181b2a2e8418af9004f960f715f04aac4d76a26cf774f63a7b13d1
+
+````text
+The MIT License (MIT)
+
+Copyright 2017-2023 Eira Fransham.
 
 Permission is hereby granted, free of charge, to any person obtaining a copy
 of this software and associated documentation files (the "Software"), to deal
@@ -12919,6 +13357,36 @@ THE SOFTWARE.
 
     SPDX-License-Identifier: LGPL-2.1-or-later
   ]]></copyright>
+````
+
+## Notice 45adbcb6d50e4b2875f22f2b997bbf6689c6825fbf7e8285a29ed35896dbfa21
+
+````text
+Copyright (c) 2022 Ivan Smirnov
+
+Permission is hereby granted, free of charge, to any
+person obtaining a copy of this software and associated
+documentation files (the "Software"), to deal in the
+Software without restriction, including without
+limitation the rights to use, copy, modify, merge,
+publish, distribute, sublicense, and/or sell copies of
+the Software, and to permit persons to whom the Software
+is furnished to do so, subject to the following
+conditions:
+
+The above copyright notice and this permission notice
+shall be included in all copies or substantial portions
+of the Software.
+
+THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF
+ANY KIND, EXPRESS OR IMPLIED, INCLUDING BUT NOT LIMITED
+TO THE WARRANTIES OF MERCHANTABILITY, FITNESS FOR A
+PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT
+SHALL THE AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY
+CLAIM, DAMAGES OR OTHER LIABILITY, WHETHER IN AN ACTION
+OF CONTRACT, TORT OR OTHERWISE, ARISING FROM, OUT OF OR
+IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER
+DEALINGS IN THE SOFTWARE.
 ````
 
 ## Notice 45f522cacecb1023856e46df79ca625dfc550c94910078bd8aec6e02880b3d42
@@ -13297,6 +13765,44 @@ pub const LicenseKeyUnprotected: LicenseProtectionStatus = LicenseProtectionStat
 #[derive(Clone, Copy, Debug, Default, Eq, PartialEq)]
 pub struct LicenseProtectionStatus(pub i32);
 pub const Success: LicenseProtectionStatus = LicenseProtectionStatus(0i32);
+````
+
+## Notice 50cca25ab13f5322d4413a1cf067fd2dfef1b39bd24b015a98000faba5f63ffc
+
+````text
+# Licenses
+
+This Rust implementation of the OpenEXR image format
+and the exrs crate are not affiliated with the 
+[OpenEXR project](https://www.openexr.com/) or the 
+[ACADEMY SOFTWARE FOUNDATION](https://www.aswf.io/).
+
+
+## The OpenEXR Image Format: [BSD-3-Clause](https://github.com/AcademySoftwareFoundation/openexr/blob/master/LICENSE.md)
+Copyright (c) Contributors to the OpenEXR Project. All rights reserved.
+
+Redistribution and use in source and binary forms, with or without modification, are permitted provided that the following conditions are met:
+
+1. Redistributions of source code must retain the above copyright notice, this list of conditions and the following disclaimer.
+
+2. Redistributions in binary form must reproduce the above copyright notice, this list of conditions and the following disclaimer in the documentation and/or other materials provided with the distribution.
+
+3. Neither the name of the copyright holder nor the names of its contributors may be used to endorse or promote products derived from this software without specific prior written permission.
+
+THIS SOFTWARE IS PROVIDED BY THE COPYRIGHT HOLDERS AND CONTRIBUTORS "AS IS" AND ANY EXPRESS OR IMPLIED WARRANTIES, INCLUDING, BUT NOT LIMITED TO, THE IMPLIED WARRANTIES OF MERCHANTABILITY AND FITNESS FOR A PARTICULAR PURPOSE ARE DISCLAIMED. IN NO EVENT SHALL THE COPYRIGHT HOLDER OR CONTRIBUTORS BE LIABLE FOR ANY DIRECT, INDIRECT, INCIDENTAL, SPECIAL, EXEMPLARY, OR CONSEQUENTIAL DAMAGES (INCLUDING, BUT NOT LIMITED TO, PROCUREMENT OF SUBSTITUTE GOODS OR SERVICES; LOSS OF USE, DATA, OR PROFITS; OR BUSINESS INTERRUPTION) HOWEVER CAUSED AND ON ANY THEORY OF LIABILITY, WHETHER IN CONTRACT, STRICT LIABILITY, OR TORT (INCLUDING NEGLIGENCE OR OTHERWISE) ARISING IN ANY WAY OUT OF THE USE OF THIS SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
+
+## The `exrs` Project, and independent Rust implementation of the official OpenEXR Image Format: Also [BSD-3-Clause](https://github.com/AcademySoftwareFoundation/openexr/blob/master/LICENSE.md)
+Copyright (c) Contributors to the exrs Project. All rights reserved.
+
+Redistribution and use in source and binary forms, with or without modification, are permitted provided that the following conditions are met:
+
+1. Redistributions of source code must retain the above copyright notice, this list of conditions and the following disclaimer.
+
+2. Redistributions in binary form must reproduce the above copyright notice, this list of conditions and the following disclaimer in the documentation and/or other materials provided with the distribution.
+
+3. Neither the name of the copyright holder nor the names of its contributors may be used to endorse or promote products derived from this software without specific prior written permission.
+
+THIS SOFTWARE IS PROVIDED BY THE COPYRIGHT HOLDERS AND CONTRIBUTORS "AS IS" AND ANY EXPRESS OR IMPLIED WARRANTIES, INCLUDING, BUT NOT LIMITED TO, THE IMPLIED WARRANTIES OF MERCHANTABILITY AND FITNESS FOR A PARTICULAR PURPOSE ARE DISCLAIMED. IN NO EVENT SHALL THE COPYRIGHT HOLDER OR CONTRIBUTORS BE LIABLE FOR ANY DIRECT, INDIRECT, INCIDENTAL, SPECIAL, EXEMPLARY, OR CONSEQUENTIAL DAMAGES (INCLUDING, BUT NOT LIMITED TO, PROCUREMENT OF SUBSTITUTE GOODS OR SERVICES; LOSS OF USE, DATA, OR PROFITS; OR BUSINESS INTERRUPTION) HOWEVER CAUSED AND ON ANY THEORY OF LIABILITY, WHETHER IN CONTRACT, STRICT LIABILITY, OR TORT (INCLUDING NEGLIGENCE OR OTHERWISE) ARISING IN ANY WAY OUT OF THE USE OF THIS SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
 ````
 
 ## Notice 50e6751797c50dedd75ef1b8a0d9e42f5f8472e9fbce91f34718e9f97b0c780a
@@ -14066,6 +14572,33 @@ IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER
 DEALINGS IN THE SOFTWARE.
 ````
 
+## Notice 573f5227db835cd30bbdd3aed3f82615f80119a4d5c82b4daf642dbfe2b6afde
+
+````text
+The MIT License (MIT)
+
+Copyright (c) HeroicKatora 2020
+
+Permission is hereby granted, free of charge, to any person obtaining a copy
+of this software and associated documentation files (the "Software"), to deal
+in the Software without restriction, including without limitation the rights
+to use, copy, modify, merge, publish, distribute, sublicense, and/or sell
+copies of the Software, and to permit persons to whom the Software is
+furnished to do so, subject to the following conditions:
+
+The above copyright notice and this permission notice shall be included in all
+copies or substantial portions of the Software.
+
+THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
+IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
+FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
+AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
+LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
+OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
+SOFTWARE.
+
+````
+
 ## Notice 577bcdce29392adc2d1eb2233d999589e2950bd0ea5aa5e6525568794571fead
 
 ````text
@@ -14152,6 +14685,32 @@ required `.tbd` files, which is why we choose to still use the normal SPDX
 identifiers in the crates (Xcode is required to use the crates, and when using
 Xcode you have already agreed to the Xcode license).
 
+````
+
+## Notice 592dc80f1a865d20d61a2006a2d29ce34a2bc28cd7e868ab300fdeed6da154ca
+
+````text
+The MIT License (MIT)
+
+Copyright (c) 2016 PistonDevelopers
+
+Permission is hereby granted, free of charge, to any person obtaining a copy
+of this software and associated documentation files (the "Software"), to deal
+in the Software without restriction, including without limitation the rights
+to use, copy, modify, merge, publish, distribute, sublicense, and/or sell
+copies of the Software, and to permit persons to whom the Software is
+furnished to do so, subject to the following conditions:
+
+The above copyright notice and this permission notice shall be included in all
+copies or substantial portions of the Software.
+
+THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
+IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
+FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
+AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
+LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
+OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
+SOFTWARE.
 ````
 
 ## Notice 59871bb1612f8a0569655c10b995636827eceab42c6578cebdc45ad2922e0142
@@ -15429,6 +15988,18 @@ the following restrictions:
  3. This notice may not be removed or altered from any source distribution.
 ````
 
+## Notice 6cfe51b21bd30814a17d34967ae9372bd7ec3ea043afafbf2f0ec0fc6371d7a1
+
+````text
+Copyright 2022 Caleb Zulawski
+
+Permission is hereby granted, free of charge, to any person obtaining a copy of this software and associated documentation files (the "Software"), to deal in the Software without restriction, including without limitation the rights to use, copy, modify, merge, publish, distribute, sublicense, and/or sell copies of the Software, and to permit persons to whom the Software is furnished to do so, subject to the following conditions:
+
+The above copyright notice and this permission notice shall be included in all copies or substantial portions of the Software.
+
+THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY, FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM, OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.
+````
+
 ## Notice 6da61c67477940fc0bfc3a5f65ae1813b1c54c4e3b2572de26f802f097d8b03c
 
 ````text
@@ -15983,6 +16554,18 @@ OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 SOFTWARE.
 ````
 
+## Notice 7101390b4c8edd752f4c0de47f35d61b44d9cf0ee8dd032115e25644e277cfff
+
+````text
+Copyright © 2021 The pdf-rs contributers.
+
+Permission is hereby granted, free of charge, to any person obtaining a copy of this software and associated documentation files (the “Software”), to deal in the Software without restriction, including without limitation the rights to use, copy, modify, merge, publish, distribute, sublicense, and/or sell copies of the Software, and to permit persons to whom the Software is furnished to do so, subject to the following conditions:
+
+The above copyright notice and this permission notice shall be included in all copies or substantial portions of the Software.
+
+THE SOFTWARE IS PROVIDED “AS IS”, WITHOUT WARRANTY OF ANY KIND, EXPRESS OR IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY, FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM, OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.
+````
+
 ## Notice 7206e5cec3869d1c394ba80866d1cc25c0a749e3d4e0d229801a722e37b670c6
 
 ````text
@@ -16439,6 +17022,32 @@ See the License for the specific language governing permissions and
 limitations under the License.
 ````
 
+## Notice 77257f3d2181236b1aee78920238062ae64efe13c5d858b2db126e79c9e1b14f
+
+````text
+The MIT License (MIT)
+
+Copyright (c) 2015 nwin
+
+Permission is hereby granted, free of charge, to any person obtaining a copy
+of this software and associated documentation files (the "Software"), to deal
+in the Software without restriction, including without limitation the rights
+to use, copy, modify, merge, publish, distribute, sublicense, and/or sell
+copies of the Software, and to permit persons to whom the Software is
+furnished to do so, subject to the following conditions:
+
+The above copyright notice and this permission notice shall be included in all
+copies or substantial portions of the Software.
+
+THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
+IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
+FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
+AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
+LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
+OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
+SOFTWARE.
+````
+
 ## Notice 78c152ae913c73de8cf241c9149257033fc3f316307188615d4fe5370e21783a
 
 ````text
@@ -16740,6 +17349,26 @@ to generate C header files for WGL, can always be found in the Khronos
 Registry at
         https://github.com/KhronosGroup/OpenGL-Registry
     </comment>
+````
+
+## Notice 7fa429541e55b1509909e058f2d21a37467e4958ec713b357f6e0cf9dc4ee352
+
+````text
+This software is provided 'as-is', without any express or implied
+warranty. In no event will the authors be held liable for any damages
+arising from the use of this software.
+
+Permission is granted to anyone to use this software for any purpose,
+including commercial applications, and to alter it and redistribute it
+freely, subject to the following restrictions:
+
+1. The origin of this software must not be misrepresented; you must not
+   claim that you wrote the original software. If you use this software
+   in a product, an acknowledgment in the product documentation would be
+   appreciated but is not required.
+2. Altered source versions must be plainly marked as such, and must not be
+   misrepresented as being the original software.
+3. This notice may not be removed or altered from any source distribution.
 ````
 
 ## Notice 8173d5c29b4f956d532781d2b86e4e30f83e6b7878dce18c919451d6ba707c90
@@ -23440,6 +24069,19 @@ OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 SOFTWARE.
 ````
 
+## Notice c6d1d56bb6e2fe4f0aed4aa8553261dd65247db6db50c87c9e9f3fbe095e2202
+
+````text
+subsubifd.tif:
+  url: https://data.kitware.com/api/v1/file/hashsum/sha512/372ca32735c8a8fdbe2286dabead9e779da63f10ba81eda84625e5273f76d74ca1a47a978f67e9c00c12f7f72009c7b2c07a641e643bb0c463812f4ae7f15d6e/download
+  credit: https://github.com/DigitalSlideArchive/tifftools/commit/4d00c70dbce828262f86c1431f7c66b1748965ac
+  license: CC0
+usda/*.tif
+  url: https://registry.opendata.aws/naip/index.html
+  credit: NAIP on AWS was accessed on 2026-01-28 from https://registry.opendata.aws/naip.
+  license: Public Domain
+````
+
 ## Notice c71d239df91726fc519c6eb72d318ec65820627232b2f796219e87dcf35d0ab4
 
 ````text
@@ -25353,6 +25995,37 @@ limitations under the License.
    WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
    See the License for the specific language governing permissions and
    limitations under the License.
+````
+
+## Notice e5d7cead4e81691552c82591d1a5bc74d01982175126db3fe8e21cba7354d8f2
+
+````text
+Copyright (c) 2022 Contributors to the lebe Project. All rights reserved.
+
+Redistribution and use in source and binary forms, with or without modification,
+are permitted provided that the following conditions are met:
+
+1. Redistributions of source code must retain the above copyright notice,
+this list of conditions and the following disclaimer.
+
+2. Redistributions in binary form must reproduce the above copyright notice,
+this list of conditions and the following disclaimer in the documentation
+and/or other materials provided with the distribution.
+
+3. Neither the name of the copyright holder nor the names of its contributors
+may be used to endorse or promote products derived from this software without
+specific prior written permission.
+
+THIS SOFTWARE IS PROVIDED BY THE COPYRIGHT HOLDERS AND CONTRIBUTORS "AS IS"
+AND ANY EXPRESS OR IMPLIED WARRANTIES, INCLUDING, BUT NOT LIMITED TO, THE
+IMPLIED WARRANTIES OF MERCHANTABILITY AND FITNESS FOR A PARTICULAR PURPOSE
+ARE DISCLAIMED. IN NO EVENT SHALL THE COPYRIGHT HOLDER OR CONTRIBUTORS BE
+LIABLE FOR ANY DIRECT, INDIRECT, INCIDENTAL, SPECIAL, EXEMPLARY, OR CONSEQUENTIAL
+DAMAGES (INCLUDING, BUT NOT LIMITED TO, PROCUREMENT OF SUBSTITUTE GOODS OR
+SERVICES; LOSS OF USE, DATA, OR PROFITS; OR BUSINESS INTERRUPTION) HOWEVER
+CAUSED AND ON ANY THEORY OF LIABILITY, WHETHER IN CONTRACT, STRICT LIABILITY,
+OR TORT (INCLUDING NEGLIGENCE OR OTHERWISE) ARISING IN ANY WAY OUT OF THE
+USE OF THIS SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
 ````
 
 ## Notice e63690624d604aa626c3c62b6ead1a9f4a916d2260ac8132022acbafe2556045

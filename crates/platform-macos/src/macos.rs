@@ -2187,6 +2187,16 @@ impl NativeShell {
                             .copy();
                         image.setSize(NSSize::new(16.0, 16.0));
                         native.setImage(Some(&image));
+                        if objc2::available!(macos = 27.0) {
+                            // macOS 27 can hide menu images in Automatic mode.
+                            // The installed SDK defines Visible as NSInteger 1.
+                            const IMAGE_VISIBLE: isize = 1;
+                            // SAFETY: NSMenuItem exposes this public setter on macOS 27+.
+                            unsafe {
+                                let _: () =
+                                    msg_send![&*native, setPreferredImageVisibility: IMAGE_VISIBLE];
+                            }
+                        }
                     }
                     if *checked {
                         native.setState(NSControlStateValueOn);

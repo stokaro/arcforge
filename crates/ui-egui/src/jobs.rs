@@ -3,6 +3,7 @@
 use std::cell::RefCell;
 use std::collections::BTreeSet;
 use std::fmt::Write as _;
+use std::ops::Range;
 use std::path::PathBuf;
 use std::sync::mpsc::{self, Receiver, SyncSender, TryRecvError, TrySendError};
 use std::sync::{Arc, Mutex};
@@ -30,8 +31,27 @@ use super::new_archive::CreationPlan;
 const MAX_VIEW_BYTES: usize = 64 * 1024 * 1024;
 const MAX_FOLDER_BYTES: usize = 8 * 1024 * 1024;
 const MAX_FOLDERS: usize = 10_000;
-const MAX_TEXT_ROWS: usize = 16_384;
 pub(super) const DESKTOP_PREVIEW_BYTES: u64 = 25 * 1024 * 1024;
+pub(super) const EXTENDED_PREVIEW_BYTES: u64 = 64 * 1024 * 1024;
+
+#[derive(Clone, Copy)]
+pub(super) enum PreviewLoad {
+    Automatic,
+    OnDemand,
+}
+
+impl PreviewLoad {
+    pub fn byte_limit(self) -> u64 {
+        match self {
+            Self::Automatic => DESKTOP_PREVIEW_BYTES,
+            Self::OnDemand => EXTENDED_PREVIEW_BYTES,
+        }
+    }
+
+    pub fn permits(self, entry: &ArchiveEntry) -> bool {
+        entry.size <= self.byte_limit() && entry.compressed_size <= self.byte_limit() + 1024 * 1024
+    }
+}
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub(super) struct Ticket {
@@ -865,10 +885,67 @@ pub(super) fn check_cancel(cancel: &CancellationToken) -> Result<(), ArchiveErro
     }
 }
 
+const TEXT_ROW_COLUMNS: usize = 200;
+const TEXT_ROW_CHECKPOINT: usize = 256;
+
+/// Byte offsets into the verified UTF-8 payload. Seeking to any visible row
+/// scans at most one checkpoint interval, even for files with many short lines.
+pub(super) struct PreviewText {
+    checkpoints: Vec<usize>,
+    rows: usize,
+}
+
+impl PreviewText {
+    fn new(text: &str, cancel: &CancellationToken) -> Result<Self, ArchiveError> {
+        let mut rows = 0;
+        let mut checkpoints = Vec::new();
+        let mut scan = TextRows(Some(text.as_bytes()));
+        while let Some(remaining) = scan.0 {
+            if rows % TEXT_ROW_CHECKPOINT == 0 {
+                check_cancel(cancel)?;
+                checkpoints.push(text.len() - remaining.len());
+            }
+            scan.next();
+            rows += 1;
+        }
+        Ok(Self { checkpoints, rows })
+    }
+
+    pub fn len(&self) -> usize {
+        self.rows
+    }
+
+    pub fn range<'a>(&self, text: &'a [u8], range: Range<usize>) -> impl Iterator<Item = &'a str> {
+        let offset = self.checkpoints.get(range.start / TEXT_ROW_CHECKPOINT);
+        TextRows(offset.map(|&offset| &text[offset..]))
+            .skip(range.start % TEXT_ROW_CHECKPOINT)
+            .take(range.len())
+    }
+}
+
+/// Each slice ends at a newline or the next UTF-8 character after a full row.
+struct TextRows<'a>(Option<&'a [u8]>);
+
+impl<'a> Iterator for TextRows<'a> {
+    type Item = &'a str;
+
+    fn next(&mut self) -> Option<Self::Item> {
+        let remaining = self.0.take()?;
+        let mut columns = 0;
+        for (index, &byte) in remaining.iter().enumerate() {
+            if byte == b'\n' || (byte & 0b1100_0000 != 0b1000_0000 && columns == TEXT_ROW_COLUMNS) {
+                self.0 = Some(&remaining[index + usize::from(byte == b'\n')..]);
+                return std::str::from_utf8(&remaining[..index]).ok();
+            }
+            columns += usize::from(byte & 0b1100_0000 != 0b1000_0000);
+        }
+        std::str::from_utf8(remaining).ok()
+    }
+}
+
 pub(super) struct PreparedPreview {
     pub preview: EntryPreviewPayload,
-    pub text_rows: Option<Vec<String>>,
-    pub text_limited: bool,
+    pub text_rows: Option<PreviewText>,
     pub syntax_rows: Vec<Vec<super::preview_syntax::Span>>,
     pub image: Option<egui::ColorImage>,
     pub pdf: bool,
@@ -883,7 +960,7 @@ impl PreparedPreview {
     ) -> Result<Self, ArchiveError> {
         check_cancel(cancel)?;
         let pdf = super::preview_pdf::recognizes(&preview.bytes);
-        let decoded = super::preview_image::decode(&preview.bytes);
+        let decoded = super::preview_image::decode(&preview.bytes, name);
         let (image, image_error) = match decoded {
             Some(Ok(image)) => (Some(image), None),
             Some(Err(error)) => (None, Some(error)),
@@ -892,44 +969,23 @@ impl PreparedPreview {
         // Pixel decoding is bounded but not preemptible. Discard a cancelled
         // result before preparing or delivering any UI presentation.
         check_cancel(cancel)?;
-        let mut text_limited = false;
-        let text_rows = if let Some(text) = preview.text() {
-            let mut rows = Vec::new();
-            let mut row = String::new();
-            let mut columns = 0;
-            for character in text.chars() {
-                check_cancel(cancel)?;
-                if character == '\n' || columns == 200 {
-                    rows.push(std::mem::take(&mut row));
-                    columns = 0;
-                    if rows.len() == MAX_TEXT_ROWS {
-                        text_limited = true;
-                        break;
-                    }
-                }
-                if character != '\n' {
-                    row.push(character);
-                    columns += 1;
-                }
-            }
-            if !text_limited {
-                rows.push(row);
-            }
-            Some(rows)
-        } else {
-            None
-        };
-        let syntax_rows = match (name, preview.text(), text_rows.as_deref()) {
-            (Some(name), Some(text), Some(rows)) => {
-                super::preview_syntax::highlight(name, text, rows, cancel)
-            }
+        let text = preview.text();
+        let text_rows = text
+            .map(|text| PreviewText::new(text, cancel))
+            .transpose()?;
+        let syntax_rows = match (name, text) {
+            (Some(name), Some(text)) => super::preview_syntax::highlight(
+                name,
+                text,
+                TextRows(Some(text.as_bytes())),
+                cancel,
+            ),
             _ => Vec::new(),
         };
         check_cancel(cancel)?;
         Ok(Self {
             preview,
             text_rows,
-            text_limited,
             syntax_rows,
             image,
             pdf,
@@ -1064,6 +1120,7 @@ pub(super) enum Task {
     Preview {
         document: Arc<PreparedDocument>,
         entry: EntryId,
+        load: PreviewLoad,
     },
     OpenFile {
         document: Arc<PreparedDocument>,
@@ -1612,10 +1669,14 @@ fn execute(
                 expanded: expanded.clone(),
             })
         }
-        Task::Preview { document, entry } => {
+        Task::Preview {
+            document,
+            entry,
+            load,
+        } => {
             let limits = ArchiveLimits {
-                max_preview_bytes: DESKTOP_PREVIEW_BYTES,
-                max_preview_compressed_bytes: DESKTOP_PREVIEW_BYTES + 1024 * 1024,
+                max_preview_bytes: load.byte_limit(),
+                max_preview_compressed_bytes: load.byte_limit() + 1024 * 1024,
                 ..limits
             };
             let preview =
@@ -2145,8 +2206,9 @@ mod tests {
     }
 
     #[test]
-    fn text_view_is_bounded_while_hex_keeps_the_complete_checked_bytes() {
-        let bytes = vec![b'\n'; MAX_TEXT_ROWS + 5];
+    fn text_preview_reaches_the_last_row_beyond_the_old_cap() {
+        let mut bytes = vec![b'\n'; 30_000];
+        bytes.extend_from_slice("last café row".as_bytes());
         let preview = EntryPreviewPayload {
             entry_id: 0,
             bytes: Arc::new(bytes),
@@ -2155,10 +2217,11 @@ mod tests {
         let cancel = CancellationToken::new();
         let prepared =
             PreparedPreview::new(preview.clone(), None, &cancel).expect("prepared preview");
-        assert!(prepared.text_limited);
+        let rows = prepared.text_rows.as_ref().expect("text rows");
+        assert_eq!(rows.len(), 30_001);
         assert_eq!(
-            prepared.text_rows.as_ref().expect("text rows").len(),
-            MAX_TEXT_ROWS
+            rows.range(&prepared.preview.bytes, 30_000..30_001).next(),
+            Some("last café row")
         );
         assert_eq!(prepared.hex_row_count(), preview.bytes.len().div_ceil(16));
         assert_eq!(prepared.preview.bytes, preview.bytes);

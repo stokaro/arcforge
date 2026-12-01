@@ -4430,12 +4430,64 @@ fn desktop_previews_a_complete_entry_at_the_25_mib_limit() {
     assert!(last.ends_with("verified payload"));
 }
 
+#[test]
+fn files_footer_tooltip_keeps_clear_of_native_search_controls() {
+    let context = egui::Context::default();
+    context.all_styles_mut(|style| {
+        style.interaction.tooltip_delay = 0.0;
+        style.interaction.show_tooltips_only_when_still = false;
+    });
+    let screen = egui::Rect::from_min_size(egui::Pos2::ZERO, egui::vec2(400.0, 200.0));
+    let search = egui::Rect::from_min_size(egui::pos2(8.0, 130.0), egui::vec2(200.0, 26.0));
+    let mut button = egui::Pos2::ZERO;
+    for frame in 0..6 {
+        let events = if frame == 0 {
+            Vec::new()
+        } else {
+            vec![egui::Event::PointerMoved(button)]
+        };
+        let mut output = context.run_ui(
+            egui::RawInput {
+                screen_rect: Some(screen),
+                time: Some(f64::from(frame) * 0.2),
+                events,
+                ..Default::default()
+            },
+            |ui| {
+                egui::CentralPanel::default().show(ui, |ui| {
+                    ui.add_space(150.0);
+                    let response = files_footer_button(
+                        ui,
+                        LineIcon::NewFolder,
+                        "Pin Folder to Sidebar",
+                        true,
+                        Some(search),
+                    );
+                    button = response.rect.center();
+                });
+            },
+        );
+        output.textures_delta.clear();
+        if let Some((label, clip)) = painted_text_rect(&output, "Pin Folder to Sidebar") {
+            assert!(
+                label.bottom() < search.top(),
+                "{label:?} overlaps {search:?}"
+            );
+            assert!(clip.contains_rect(label));
+            return;
+        }
+    }
+    panic!("the Files tooltip did not appear on hover");
+}
+
 #[cfg(target_os = "macos")]
 #[test]
-fn macos_inspector_explains_the_preview_limit_without_starting_a_read() {
+fn macos_inspector_loads_a_large_preview_only_after_the_user_asks() {
     let fixture = Fixture::new(b"large.bin");
-    let size = jobs::DESKTOP_PREVIEW_BYTES as usize + 1;
-    fs::write(&fixture.path, stored_zip(b"large.bin", &vec![b'x'; size])).unwrap();
+    let payload_size = jobs::DESKTOP_PREVIEW_BYTES as usize + 1;
+    let mut payload = vec![0xff; payload_size];
+    payload[payload_size - 13..].copy_from_slice(b"verified tail");
+    fs::write(&fixture.path, stored_zip(b"large.bin", &payload)).unwrap();
     let context = egui::Context::default();
     configure_style(&context);
     let mut workspace = opened_workspace(&fixture, &context);
@@ -4444,20 +4496,37 @@ fn macos_inspector_explains_the_preview_limit_without_starting_a_read() {
     workspace.select_row_key(&RowKey::Entry(0), egui::Modifiers::NONE, &context);
     assert!(
         workspace.current.is_none(),
-        "oversized selection started a read"
+        "large selection began an automatic read"
     );
     let size = egui::vec2(1280.0, 800.0);
     for (frame, tab) in [0, 1, 2].into_iter().enumerate() {
         workspace.dispatch_command(WorkspaceCommand::SelectInspectorTab(tab), &context);
         let output = native_workspace_frame(&context, &mut workspace, size, frame as u32, vec![]);
-        let (message, clip) =
-            painted_text_rect(&output, "This file is too large to preview.").expect("size message");
-        assert!(clip.intersects(message));
+        let (button, clip) =
+            painted_text_rect(&output, "Load Full Preview").expect("large preview action");
+        assert!(clip.intersects(button));
         assert!(painted_text_rect(&output, "File size: 25.0 MiB (26,214,401 bytes)").is_some());
-        assert!(painted_text_rect(&output, "Preview limit: 25.0 MiB (26,214,400 bytes)").is_some());
-        assert!(painted_text_rect(&output, "Load preview").is_none());
-        assert!(painted_text_rect(&output, "View in Hex").is_none());
+        assert!(workspace.current.is_none());
     }
+    let output = native_workspace_frame(&context, &mut workspace, size, 4, vec![]);
+    let (button, _) = painted_text_rect(&output, "Load Full Preview").unwrap();
+    click_workspace(
+        &context,
+        &mut workspace,
+        size,
+        button.center(),
+        egui::PointerButton::Primary,
+        5,
+    );
+    finish_job(&mut workspace);
+    let preview = &workspace
+        .preview
+        .as_ref()
+        .expect("explicit preview completed")
+        .preview;
+    assert!(preview.crc32_verified);
+    assert_eq!(preview.bytes.len(), payload_size);
+    assert!(preview.bytes.ends_with(b"verified tail"));
 }
 
 #[test]
@@ -5477,7 +5546,14 @@ fn narrow_preview_keeps_prepared_rows_on_one_line_and_scrolls_horizontally() {
         let expected = if hex {
             prepared.hex_row(0)
         } else {
-            prepared.text_rows.as_ref().expect("UTF-8 preview")[0].clone()
+            prepared
+                .text_rows
+                .as_ref()
+                .expect("UTF-8 preview")
+                .range(&prepared.preview.bytes, 0..1)
+                .next()
+                .unwrap()
+                .to_owned()
         };
         let mut workspace = ArchiveWorkspace {
             preview: Some(prepared),

@@ -579,11 +579,25 @@ Listing and reinterpretation use the same retained central/local evidence as pre
 
 Preview supports unencrypted Stored (0) and Deflate (8) entries. It reads a complete small entry, verifies declared/actual output length and CRC at EOF, and returns text only if all bytes are valid UTF-8; hex is always available. CRC is an integrity check, not cryptographic authentication. Large entries, directories, encrypted content, and unsupported methods return explicit errors. Partial prefixes are not presented as verified content.
 
-The desktop reads up to **25 MiB of uncompressed entry data** and keeps a single verified payload for the inspector and preview window. The Hex view formats visible rows on demand. Copying all Hex for a large entry runs on a worker. PNG and JPEG decoding runs on the worker with a **2048-pixel limit per side** and a **64 MiB best-effort decoder allocation budget**. EXIF orientation is applied. The PDF viewport scrolls through the document and rasterizes visible pages on a dedicated worker at up to **1600 pixels per side** using an embedded Rust renderer. See the [PDF renderer inventory](reference/pdfcraft-renderer.md) for the rendering and cancellation limits. Both renderers leave the verified bytes available in Hex if they cannot display the file. Other image formats, image color management, and animated playback remain unsupported.
+The desktop automatically reads up to **25 MiB of uncompressed entry data**.
+Choose **Load Full Preview** for an entry up to **64 MiB**. ArcForge reads
+and verifies the complete payload on a cancellable background job and shares
+it between the inspector and the preview window. Text and Hex display only
+visible rows, with access to the end of the file. Very long views have page
+controls to keep scrolling precise. Syntax highlighting is
+bounded separately. Copying all Hex up to 25 MiB runs on a worker.
+Raster previews support BMP, DDS, Farbfeld, GIF, HDR, ICO, JPEG, OpenEXR, PNG,
+PNM, QOI, TGA, TIFF, and WebP. The renderer applies EXIF orientation, reads
+the first frame of an animated image, and downsizes to **2048 pixels per side**.
+The source is bounded to 24 Mi pixels and a best-effort decoder budget of
+128 MiB. PDF preview rasterizes visible pages on a dedicated worker at up to
+**1600 pixels per side** using an embedded Rust renderer. See the [PDF
+renderer inventory](reference/pdfcraft-renderer.md) for its limits.
+The verified bytes remain available in Hex if no rendered preview is available.
 
 Text previews use syntax highlighting for recognized names and script shebangs. The worker applies color to the first 64 KiB and at most 1,024 lines. Highlighting ends before a line longer than 2 KiB. The remaining text and the Hex representation stay available. The file names and verified bytes remain unchanged.
 
-On macOS, Windows, and Linux, press **Space** with one file selected or use the **Open Preview Window** button in its inspector. The resizable window shares the verified preview with the inspector and offers Text, Image, PDF, and Hex when available. Use **Command/Ctrl+A** to select all preview text or Hex and **Command/Ctrl+C** to copy it. Press **Escape** or **Space**, or use the window's close control. It closes when the selection or archive changes. An entry over the preview limit displays the size notice without reading its payload.
+On macOS, Windows, and Linux, press **Space** with one file selected or use the **Open Preview Window** button in its inspector. The resizable window shares the verified preview with the inspector and offers Text, Image, PDF, and Hex when available. Use **Command/Ctrl+A** to select all preview text or Hex and **Command/Ctrl+C** to copy it. Press **Escape** or **Space**, or use the window's close control. It closes when the selection or archive changes. An entry above the automatic limit shows its size and offers **Load Full Preview** if it fits the on-demand limit.
 
 An opened snapshot retains a file-identity handle, native path, length/modified observations, directory/footer fingerprint, and immutable provider records. Preview opens an independent reader, checks path/file identity and observations before/after reading, and rechecks the directory/footer and all retained local metadata. It additionally validates the selected entry’s structural metadata. Rechecks read only the original bounded local extents; changed length fields do not authorize a larger read or allocation. Replacing, truncating, or changing observed metadata invalidates the snapshot. This does not lock the source or provide an atomic filesystem snapshot: concurrent payload changes are additionally detected by the selected entry's CRC, and unselected payloads are not hashed.
 

@@ -252,6 +252,18 @@
       "file": "licenses/upstream/dropbox-rust-alloc-no-stdlib-ae42d22078b9-BSD-3-Clause.txt",
       "source_url": "https://raw.githubusercontent.com/dropbox/rust-alloc-no-stdlib/ae42d22078b98549e987d2f03d12df7b984fde47/LICENSE",
       "note": "The published alloc-stdlib package omits the repository license. The pinned revision comes from its packaged Cargo VCS metadata."
+    },
+    {
+      "repo": "etemesi254/zune-image",
+      "ref": "69502ce83fdfecdd0beefd677e2abb3781b29d98",
+      "license": "Zlib",
+      "packages": [
+        "zune-inflate@0.2.54"
+      ],
+      "path": "LICENSE-ZLIB",
+      "file": "licenses/upstream/etemesi254-zune-image-69502ce83fdf-LICENSE-ZLIB",
+      "source_url": "https://github.com/etemesi254/zune-image/blob/69502ce83fdfecdd0beefd677e2abb3781b29d98/LICENSE-ZLIB",
+      "note": "The published zune-inflate package omits the repository's license text. The pinned revision comes from its packaged Cargo VCS metadata."
     }
   ],
   "metadata_only": [

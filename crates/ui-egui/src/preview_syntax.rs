@@ -23,10 +23,10 @@ pub(super) struct Span {
     token: Token,
 }
 
-pub(super) fn highlight(
+pub(super) fn highlight<'a>(
     name: &str,
     text: &str,
-    rows: &[String],
+    rows: impl IntoIterator<Item = &'a str>,
     cancel: &CancellationToken,
 ) -> Vec<Vec<Span>> {
     let name = name.rsplit('/').next().unwrap_or(name).to_ascii_lowercase();
@@ -213,8 +213,13 @@ mod tests {
         let text = format!("{first}\n{last}\n");
         let wrapped: String = first.chars().take(200).collect();
         let remainder = first[wrapped.len()..].to_owned();
-        let rows = vec![wrapped, remainder, last.to_owned(), String::new()];
-        let spans = highlight("src/MODULE.RS", &text, &rows, &CancellationToken::new());
+        let rows = [wrapped, remainder, last.to_owned(), String::new()];
+        let spans = highlight(
+            "src/MODULE.RS",
+            &text,
+            rows.iter().map(String::as_str),
+            &CancellationToken::new(),
+        );
         assert_eq!(colored(&rows[0], &spans[0], Token::Comment), [&rows[0]]);
         assert_eq!(colored(&rows[1], &spans[1], Token::Comment), [&rows[1]]);
         assert!(colored(&rows[2], &spans[2], Token::Keyword).contains(&"let"));
@@ -237,7 +242,12 @@ mod tests {
             "\n// End of the preview fixture.\nfunc last() string { return \"last literal\" }\n",
         );
         let rows: Vec<_> = text.lines().map(str::to_owned).collect();
-        let spans = highlight("fcntl_test.go", &text, &rows, &CancellationToken::new());
+        let spans = highlight(
+            "fcntl_test.go",
+            &text,
+            rows.iter().map(String::as_str),
+            &CancellationToken::new(),
+        );
         let index = rows.len() - 1;
         assert!(
             spans.get(index).is_some_and(|spans| {
@@ -260,17 +270,17 @@ mod tests {
         ] {
             let rows: Vec<_> = text.lines().map(str::to_owned).collect();
             assert!(
-                highlight(name, text, &rows, &cancel)
+                highlight(name, text, rows.iter().map(String::as_str), &cancel)
                     .iter()
                     .any(|row| !row.is_empty()),
                 "{name} should be highlighted"
             );
         }
         let plain = "This is ordinary text.";
-        let rows = [plain.to_owned()];
-        assert!(highlight("README.txt", plain, &rows, &cancel).is_empty());
-        assert!(highlight("file.unknown", plain, &rows, &cancel).is_empty());
+        let rows = [plain];
+        assert!(highlight("README.txt", plain, rows, &cancel).is_empty());
+        assert!(highlight("file.unknown", plain, rows, &cancel).is_empty());
         cancel.cancel();
-        assert!(highlight("main.rs", plain, &rows, &cancel).is_empty());
+        assert!(highlight("main.rs", plain, rows, &cancel).is_empty());
     }
 }

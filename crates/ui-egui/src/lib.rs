@@ -628,6 +628,7 @@ pub struct ArchiveWorkspace {
     preview_texture: Option<egui::TextureHandle>,
     preview_show_image: bool,
     preview_hex: bool,
+    preview_pages: [usize; 2],
     policy: FilenamePolicy,
     query: String,
     folder: Option<String>,
@@ -819,6 +820,7 @@ impl ArchiveWorkspace {
             preview_texture: None,
             preview_show_image: false,
             preview_hex: false,
+            preview_pages: [0; 2],
             policy: FilenamePolicy::default(),
             query: String::new(),
             folder: None,
@@ -3285,20 +3287,27 @@ impl ArchiveWorkspace {
         self.pdf_preview = None;
         self.preview_hex_copy = None;
         self.preview = None;
+        self.preview_pages = [0; 2];
         self.preview_request = None;
         self.preview_texture = None;
         self.preview_show_image = false;
     }
 
     fn preview_selected(&mut self, context: &egui::Context) {
+        self.load_preview(jobs::PreviewLoad::Automatic, context);
+    }
+
+    fn load_preview(&mut self, load: jobs::PreviewLoad, context: &egui::Context) {
         let (Some(document), Some(entry)) = (self.document.clone(), self.selected) else {
             return;
         };
         if !self.toolbar_state().can_preview || self.preview_is_loading(entry) {
             return;
         }
-        if document.entry(entry).is_some_and(preview_exceeds_limit)
-            || (self.uses_macos_inspector_tabs()
+        if document
+            .entry(entry)
+            .is_none_or(|entry| !load.permits(entry))
+            || ((self.uses_macos_inspector_tabs() || matches!(load, jobs::PreviewLoad::OnDemand))
                 && document
                     .snapshot
                     .check_entry(EntryAccess::Preview, entry)
@@ -3309,7 +3318,11 @@ impl ArchiveWorkspace {
         self.clear_preview();
         let previous = self.current;
         self.submit(
-            Task::Preview { document, entry },
+            Task::Preview {
+                document,
+                entry,
+                load,
+            },
             false,
             "Reading and checking preview…",
             context,
@@ -3414,9 +3427,7 @@ impl ArchiveWorkspace {
                 return true;
             }
             let mut contents = |ui: &mut egui::Ui| {
-                if preview_exceeds_limit(entry) {
-                    preview_size_notice(ui, entry);
-                } else if let Err(error) = document
+                if let Err(error) = document
                     .snapshot
                     .check_entry(EntryAccess::Preview, entry_id)
                 {
@@ -3424,9 +3435,11 @@ impl ArchiveWorkspace {
                 } else if self
                     .preview
                     .as_ref()
-                    .is_some_and(|preview| preview.preview.entry_id == entry_id)
+                    .is_some_and(|p| p.preview.entry_id == entry_id)
                 {
                     self.preview_view(ui, PreviewDisplay::Window);
+                } else if preview_exceeds_limit(entry) {
+                    self.large_preview_controls(ui, entry);
                 } else if self.preview_is_loading(entry_id) {
                     ui.horizontal(|ui| {
                         ui.spinner();
@@ -5299,50 +5312,45 @@ impl ArchiveWorkspace {
                     }
                     let selected = self.selected_favorite_index();
                     let can_manage = self.workspace_idle() && !self.native_picker_pending();
+                    let search = self.native_files_controls;
+                    let action = |ui: &mut egui::Ui, icon, label, enabled| {
+                        files_footer_button(ui, icon, label, enabled, search)
+                    };
                     ui.horizontal_wrapped(|ui| {
-                        add_favorite |= icon_button(
-                            ui,
-                            LineIcon::NewFolder,
-                            "Pin Folder to Sidebar",
-                            can_manage,
-                            false,
-                        )
-                        .clicked();
-                        remove_favorite |= icon_button(
+                        add_favorite |=
+                            action(ui, LineIcon::NewFolder, "Pin Folder to Sidebar", can_manage)
+                                .clicked();
+                        remove_favorite |= action(
                             ui,
                             LineIcon::Delete,
                             "Unpin Folder",
                             can_manage && selected.is_some(),
-                            false,
                         )
                         .clicked();
-                        rename_favorite |= icon_button(
+                        rename_favorite |= action(
                             ui,
                             LineIcon::Edit,
                             "Rename Pinned Folder",
                             can_manage && selected.is_some(),
-                            false,
                         )
                         .clicked();
-                        if icon_button(
+                        if action(
                             ui,
                             LineIcon::Up,
                             "Move Location Up",
                             can_manage && selected.is_some_and(|index| index > 0),
-                            false,
                         )
                         .clicked()
                         {
                             move_favorite = -1;
                         }
-                        if icon_button(
+                        if action(
                             ui,
                             LineIcon::Down,
                             "Move Location Down",
                             can_manage
                                 && selected
                                     .is_some_and(|index| index + 1 < self.favorite_places.len()),
-                            false,
                         )
                         .clicked()
                         {
@@ -6499,10 +6507,10 @@ impl ArchiveWorkspace {
                         ui.weak("Folder preview");
                     } else if let Some(entry) = entry {
                         self.preview_window_button(ui);
-                        if preview_exceeds_limit(entry) {
-                            preview_size_notice(ui, entry);
-                        } else if self.preview.as_ref().is_some_and(|preview| preview.preview.entry_id == entry.id) {
+                        if self.preview.as_ref().is_some_and(|preview| preview.preview.entry_id == entry.id) {
                             self.preview_view(ui, PreviewDisplay::Switchable);
+                        } else if preview_exceeds_limit(entry) {
+                            self.large_preview_controls(ui, entry);
                         } else {
                             ui.label(egui::RichText::new("Preview").font(typography::semibold(METRICS.section)));
                             ui.add_space(8.0);
@@ -6636,9 +6644,7 @@ impl ArchiveWorkspace {
             ui.weak("Select a file.");
             return;
         };
-        if preview_exceeds_limit(entry) {
-            preview_size_notice(ui, entry);
-        } else if let Some(preview) = self
+        if let Some(preview) = self
             .preview
             .as_ref()
             .filter(|preview| preview.preview.entry_id == entry.id)
@@ -6683,6 +6689,8 @@ impl ArchiveWorkspace {
             .check_entry(EntryAccess::Preview, entry.id)
         {
             ui.weak(native_path::archive_error(&error));
+        } else if preview_exceeds_limit(entry) {
+            self.large_preview_controls(ui, entry);
         } else if ui
             .add_enabled(
                 self.toolbar_state().can_preview,
@@ -7109,11 +7117,61 @@ impl ArchiveWorkspace {
                     .color(quiet_color(ui)),
                 );
             });
-            if exceeds_limit {
-                preview_size_notice(ui, entry);
+            if exceeds_limit
+                && !self
+                    .preview
+                    .as_ref()
+                    .is_some_and(|p| p.preview.entry_id == entry.id)
+            {
+                self.large_preview_controls(ui, entry);
             }
         } else {
             ui.weak("Select a file to inspect its checksum.");
+        }
+    }
+
+    fn large_preview_controls(&mut self, ui: &mut egui::Ui, entry: &ArchiveEntry) {
+        if self.preview_is_loading(entry.id) {
+            ui.horizontal(|ui| {
+                ui.spinner();
+                ui.weak("Loading and verifying preview…");
+            });
+            return;
+        }
+        if let Some(error) = self.document.as_ref().and_then(|document| {
+            document
+                .snapshot
+                .check_entry(EntryAccess::Preview, entry.id)
+                .err()
+        }) {
+            ui.weak(native_path::archive_error(&error));
+            return;
+        }
+        let can_load = jobs::PreviewLoad::OnDemand.permits(entry);
+        ui.label(if can_load {
+            "Load this large file on demand."
+        } else {
+            "This file is too large to preview."
+        });
+        ui.small(format!("File size: {}", detailed_size(entry.size)));
+        if can_load {
+            if let Some(error) = &self.error {
+                ui.colored_label(ui.visuals().error_fg_color, error);
+            }
+            if ui
+                .add_enabled(
+                    self.toolbar_state().can_preview,
+                    egui::Button::new("Load Full Preview"),
+                )
+                .clicked()
+            {
+                self.load_preview(jobs::PreviewLoad::OnDemand, ui.ctx());
+            }
+        } else {
+            ui.small(format!(
+                "Preview limit: {}",
+                detailed_size(jobs::EXTENDED_PREVIEW_BYTES)
+            ));
         }
     }
 
@@ -7184,7 +7242,11 @@ impl ArchiveWorkspace {
                     ui.input_mut(|input| input.events.retain(|event| *event != egui::Event::Copy));
                     if show_hex {
                         let bytes = &preview.preview.bytes;
-                        if bytes.len() <= 256 * 1024 {
+                        if bytes.len() > jobs::DESKTOP_PREVIEW_BYTES as usize {
+                            self.preview_all_text_selected = false;
+                            self.status =
+                                "Select a smaller range to copy large Hex previews.".into();
+                        } else if bytes.len() <= 256 * 1024 {
                             if let Ok(text) =
                                 jobs::format_preview_hex(bytes, &CancellationToken::new())
                             {
@@ -7271,15 +7333,17 @@ impl ArchiveWorkspace {
                 .small()
                 .color(quiet_color(ui)),
         );
-        if !show_hex && preview.text_limited {
-            ui.small("Text view capped; the hex view contains the full checked payload.");
+        let text_rows = preview.text_rows.as_ref().filter(|_| !show_hex);
+        let row_count = text_rows.map_or_else(|| preview.hex_row_count(), jobs::PreviewText::len);
+        let page = preview_row_page(
+            ui,
+            row_count,
+            &mut self.preview_pages[usize::from(show_hex)],
+        );
+        if window && show_hex && preview.preview.bytes.len() > jobs::DESKTOP_PREVIEW_BYTES as usize
+        {
+            ui.small("Select a range to copy Hex from large files.");
         }
-        let text_rows = if show_hex {
-            None
-        } else {
-            preview.text_rows.as_deref()
-        };
-        let row_count = text_rows.map_or_else(|| preview.hex_row_count(), <[String]>::len);
         let minimum_height = if display == PreviewDisplay::ImageOrText {
             ui.text_style_height(&egui::TextStyle::Monospace)
         } else {
@@ -7292,18 +7356,21 @@ impl ArchiveWorkspace {
             ..egui::style::ScrollStyle::solid()
         };
         egui::ScrollArea::both()
-            .id_salt(("preview", preview.preview.entry_id, show_hex))
+            .id_salt(("preview", preview.preview.entry_id, show_hex, page.start))
             .auto_shrink([false, true])
             .max_height(height)
             .show_rows(
                 ui,
                 ui.text_style_height(&egui::TextStyle::Monospace),
-                row_count,
+                page.len(),
                 |ui, range| {
+                    let range = page.start + range.start..page.start + range.end;
+                    let mut visible_text_rows =
+                        text_rows.map(|rows| rows.range(&preview.preview.bytes, range.clone()));
                     for index in range {
-                        let row = text_rows.map_or_else(
+                        let row = visible_text_rows.as_mut().map_or_else(
                             || Cow::Owned(preview.hex_row(index)),
-                            |rows| Cow::Borrowed(rows[index].as_str()),
+                            |rows| Cow::Borrowed(rows.next().unwrap_or_default()),
                         );
                         let row = row.as_ref();
                         let spans = preview
@@ -8185,7 +8252,7 @@ fn toolbar_icon(
         icon,
         color,
     );
-    response.on_hover_text(label).on_disabled_hover_text(label)
+    response
 }
 
 fn toolbar_menu(
@@ -8236,6 +8303,58 @@ fn toolbar_menu(
 }
 
 fn icon_button(
+    ui: &mut egui::Ui,
+    icon: LineIcon,
+    label: &str,
+    enabled: bool,
+    selected: bool,
+) -> egui::Response {
+    draw_icon_button(ui, icon, label, enabled, selected)
+        .on_hover_text(label)
+        .on_disabled_hover_text(label)
+}
+
+fn files_footer_button(
+    ui: &mut egui::Ui,
+    icon: LineIcon,
+    label: &str,
+    enabled: bool,
+    search: Option<egui::Rect>,
+) -> egui::Response {
+    let Some(search) = search else {
+        return icon_button(ui, icon, label, enabled, false);
+    };
+    let response = draw_icon_button(ui, icon, label, enabled, false);
+    if egui::Tooltip::should_show_tooltip(&response, false) {
+        // AppKit search controls are above the egui renderer, including popups.
+        let frame = egui::Frame::popup(ui.style());
+        let margin = frame.total_margin();
+        let bounds = ui.ctx().content_rect();
+        let color = ui.visuals().text_color();
+        let text = ui.painter().layout_no_wrap(
+            label.to_owned(),
+            egui::TextStyle::Body.resolve(ui.style()),
+            color,
+        );
+        let x =
+            (response.rect.left() + margin.left).min(bounds.right() - text.size().x - margin.right);
+        let y = search.top() - margin.bottom - text.size().y - 6.0;
+        let rect = egui::Rect::from_min_size(egui::pos2(x, y), text.size());
+        let painter = ui.ctx().layer_painter(egui::LayerId::new(
+            egui::Order::Tooltip,
+            response.id.with("files_tooltip"),
+        ));
+        let painter = painter.with_clip_rect(egui::Rect::from_min_max(
+            bounds.min,
+            egui::pos2(bounds.right(), search.top()),
+        ));
+        painter.add(frame.paint(rect));
+        painter.galley(rect.min, text, color);
+    }
+    response
+}
+
+fn draw_icon_button(
     ui: &mut egui::Ui,
     icon: LineIcon,
     label: &str,
@@ -9657,16 +9776,41 @@ fn take_preview_space(ui: &egui::Ui) -> bool {
 }
 
 fn preview_exceeds_limit(entry: &ArchiveEntry) -> bool {
-    entry.size > jobs::DESKTOP_PREVIEW_BYTES
+    !jobs::PreviewLoad::Automatic.permits(entry)
 }
 
-fn preview_size_notice(ui: &mut egui::Ui, entry: &ArchiveEntry) {
-    ui.label("This file is too large to preview.");
-    ui.small(format!("File size: {}", detailed_size(entry.size)));
-    ui.small(format!(
-        "Preview limit: {}",
-        detailed_size(jobs::DESKTOP_PREVIEW_BYTES)
-    ));
+fn preview_row_page(ui: &mut egui::Ui, rows: usize, page: &mut usize) -> std::ops::Range<usize> {
+    // Limit each scroll surface to keep f32 scroll positions precise enough
+    // for line-by-line movement even at the end of a large payload.
+    const ROWS_PER_PAGE: usize = 262_144;
+    if rows <= ROWS_PER_PAGE {
+        return 0..rows;
+    }
+    let count = rows.div_ceil(ROWS_PER_PAGE);
+    let mut number = (*page).saturating_add(1).min(count);
+    ui.horizontal_wrapped(|ui| {
+        if ui
+            .add_enabled(number > 1, egui::Button::new("Previous"))
+            .clicked()
+        {
+            number -= 1;
+        }
+        ui.add(
+            egui::DragValue::new(&mut number)
+                .range(1..=count)
+                .prefix("Page ")
+                .suffix(format!(" of {count}")),
+        );
+        if ui
+            .add_enabled(number < count, egui::Button::new("Next"))
+            .clicked()
+        {
+            number += 1;
+        }
+    });
+    *page = number - 1;
+    let start = *page * ROWS_PER_PAGE;
+    start..(start + ROWS_PER_PAGE).min(rows)
 }
 
 fn preview_summary(preview: &arcforge_core::archive::EntryPreviewPayload) -> String {
