@@ -679,7 +679,11 @@ fn capture(
                         );
                     }
                     let width = outer_width / zoom;
-                    let band = validate_macos_toolbar_layout(&observed["viewport"], width)?;
+                    let band = validate_macos_toolbar_layout(
+                        &observed["viewport"],
+                        width,
+                        observed["native_titlebar_inset_points"].as_f64(),
+                    )?;
                     recorded["titlebar_and_toolbar_height_points"] = json!(band * zoom);
                 }
                 if matches!(
@@ -1252,26 +1256,39 @@ fn validate_unselected_row_menu_state(value: &Value, os: &str) -> Result<()> {
     Ok(())
 }
 
-fn validate_macos_toolbar_layout(viewport: &Value, width: f64) -> Result<f64> {
+fn validate_macos_toolbar_layout(
+    viewport: &Value,
+    width: f64,
+    full_size_inset: Option<f64>,
+) -> Result<f64> {
     // Both rectangles are expressed in screen points, from the top left.
     let [inner_x, inner_y, inner_width, inner_height]: [f64; 4] =
         serde_json::from_value(viewport["inner_rect_points"].clone())?;
     let [outer_x, outer_y, outer_width, outer_height]: [f64; 4] =
         serde_json::from_value(viewport["outer_rect_points"].clone())?;
-    let toolbar_height = inner_y - outer_y;
+    let standard_inset = inner_y - outer_y;
+    let full_size = (inner_x - outer_x).abs() < 1.0
+        && (inner_y - outer_y).abs() < 1.0
+        && (inner_width - outer_width).abs() < 1.0
+        && (inner_height - outer_height).abs() < 1.0;
+    let toolbar_height = if full_size {
+        full_size_inset.filter(|inset| *inset >= 1.0)
+    } else {
+        (standard_inset >= 1.0).then_some(standard_inset)
+    };
     if viewport["focused"] != true
         || (inner_width - width).abs() >= 1.0
         || (outer_width - width).abs() >= 1.0
         || (inner_x - outer_x).abs() >= 1.0
-        || toolbar_height < 1.0
         || (inner_y + inner_height - (outer_y + outer_height)).abs() >= 1.0
+        || toolbar_height.is_none()
     {
         return Err(format!(
-            "expected an active {width}-point AppKit window with full-width content below the toolbar, got {viewport}"
+            "expected an active {width}-point AppKit window with measured full-size titlebar underlap, got viewport={viewport}, inset={full_size_inset:?}"
         )
         .into());
     }
-    Ok(toolbar_height)
+    Ok(toolbar_height.expect("checked above"))
 }
 
 fn validate_zoomed_archive_layout(panes: &Value, width: f64) -> Result<()> {
@@ -3237,25 +3254,29 @@ mod tests {
     }
 
     #[test]
-    fn macos_toolbar_capture_requires_full_width_content_below_active_chrome() {
+    fn macos_toolbar_capture_accepts_measured_full_size_content_under_active_chrome() {
         let viewport = json!({
             "focused": true,
             "inner_rect_points": [160.0, 148.0, 900.0, 832.0],
             "outer_rect_points": [160.0, 96.0, 900.0, 884.0],
         });
         assert_eq!(
-            validate_macos_toolbar_layout(&viewport, 900.0).unwrap(),
+            validate_macos_toolbar_layout(&viewport, 900.0, None).unwrap(),
             52.0
         );
-        assert!(validate_macos_toolbar_layout(&viewport, 1280.0).is_err());
+        assert!(validate_macos_toolbar_layout(&viewport, 1280.0, None).is_err());
 
-        let mut underlap = viewport.clone();
-        underlap["inner_rect_points"] = viewport["outer_rect_points"].clone();
-        assert!(validate_macos_toolbar_layout(&underlap, 900.0).is_err());
+        let mut full_size = viewport.clone();
+        full_size["inner_rect_points"] = viewport["outer_rect_points"].clone();
+        assert_eq!(
+            validate_macos_toolbar_layout(&full_size, 900.0, Some(52.0)).unwrap(),
+            52.0
+        );
+        assert!(validate_macos_toolbar_layout(&full_size, 900.0, None).is_err());
 
         let mut inactive = viewport;
         inactive["focused"] = json!(false);
-        assert!(validate_macos_toolbar_layout(&inactive, 900.0).is_err());
+        assert!(validate_macos_toolbar_layout(&inactive, 900.0, None).is_err());
     }
 
     #[test]

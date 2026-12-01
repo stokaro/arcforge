@@ -158,6 +158,36 @@ fn toggling_side_panes_animates_the_archive_viewport() {
     assert_eq!(closed.x_range(), bounds(&mut workspace, 0.72).x_range());
 }
 
+#[test]
+fn side_pane_contents_stay_attached_to_their_window_edges_during_motion() {
+    let context = egui::Context::default();
+    configure_style(&context);
+    let mut workspace = ArchiveWorkspace::default();
+    workspace.set_native_toolbar_attached(true);
+    let size = egui::vec2(1280.0, 800.0);
+    let open = native_workspace_frame(&context, &mut workspace, size, 0, vec![]);
+    let open_favorites = painted_text_rect(&open, "Favorites")
+        .expect("Favorites heading")
+        .0;
+    workspace.dispatch_command(WorkspaceCommand::ToggleFavorites, &context);
+    let closing = native_workspace_frame(&context, &mut workspace, size, 1, vec![]);
+    let closing_favorites = painted_text_rect(&closing, "Favorites")
+        .expect("Favorites remains visible during the first half of close")
+        .0;
+    assert_eq!(open_favorites.left(), closing_favorites.left());
+}
+
+#[cfg(target_os = "macos")]
+#[test]
+fn macos_omits_the_idle_status_strip_but_keeps_actionable_state() {
+    let mut workspace = ArchiveWorkspace::default();
+    assert!(!workspace.status_bar_visible());
+    workspace.status = "Tested fixture.zip: all entries are intact.".into();
+    assert!(!workspace.status_bar_visible());
+    workspace.error = Some("The archive could not be opened.".into());
+    assert!(workspace.status_bar_visible());
+}
+
 #[cfg(target_os = "macos")]
 #[test]
 fn macos_side_panes_use_appkit_motion_timing() {

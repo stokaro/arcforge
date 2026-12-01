@@ -113,11 +113,16 @@ fn main() -> ExitCode {
     #[cfg(target_os = "macos")]
     let restored = None;
     let options = platform::native_options(restored);
+    #[cfg(target_os = "macos")]
+    let inspector_in_titlebar =
+        std::env::var("ARCFORGE_MACOS_INSPECTOR_CHROME").is_ok_and(|value| value == "integrated");
     match eframe::run_native(
         "ArcForge",
         options,
         Box::new(move |creation| {
             let mut workspace = ArchiveWorkspace::new(path);
+            #[cfg(target_os = "macos")]
+            workspace.set_native_inspector_in_titlebar(inspector_in_titlebar);
             // A few bytes, read once before the window first draws, so it
             // opens in the saved appearance and layout.
             if let Some(settings) = settings {
@@ -152,6 +157,21 @@ struct DesktopApp {
 }
 
 impl eframe::App for DesktopApp {
+    fn clear_color(&self, visuals: &eframe::egui::Visuals) -> [f32; 4] {
+        if cfg!(target_os = "macos") {
+            // Native AppKit sidebar materials live below the GPU view. The
+            // archive content paints its own opaque panel; only the side-pane
+            // regions remain transparent to reveal those semantic materials.
+            return [0.0, 0.0, 0.0, 0.0];
+        }
+        // A full-size AppKit content view exposes a narrow compositor band
+        // while the transparent titlebar and the first egui frame settle.
+        // Use the current system-derived panel color for that band instead of
+        // eframe's translucent near-black default. Preview leaves the same
+        // area visually continuous with its document chrome.
+        visuals.panel_fill.to_normalized_gamma_f32()
+    }
+
     fn raw_input_hook(
         &mut self,
         context: &eframe::egui::Context,

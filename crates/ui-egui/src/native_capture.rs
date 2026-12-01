@@ -707,6 +707,12 @@ impl ArchiveWorkspace {
         self.capture_pane_widths
     }
 
+    /// AppKit points reserved for the native titlebar and toolbar in a
+    /// full-size content view.
+    pub fn capture_native_titlebar_inset(&self) -> f32 {
+        self.native_titlebar_inset
+    }
+
     /// Identify the current text selection without selecting or loading it.
     #[cfg(target_os = "macos")]
     pub fn capture_verified_text_selection(&self) -> Option<(&str, u64)> {

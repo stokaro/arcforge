@@ -288,6 +288,9 @@ impl NativeShell {
                 }
             }
             if let Some(shell) = &self.inner {
+                workspace.set_native_titlebar_inset(
+                    shell.content_top_inset() / context.zoom_factor().max(1.0),
+                );
                 for command in shell.drain_commands() {
                     match command {
                         arcforge_platform_macos::Command::FocusSearch => shell.focus_search(),
@@ -740,6 +743,7 @@ fn workspace_command(
         Native::GoForward => Workspace::GoForward,
         Native::ToggleFavorites => Workspace::ToggleFavorites,
         Native::ToggleInspector => Workspace::ToggleInspector,
+        Native::SelectInspectorTab(tab) => Workspace::SelectInspectorTab(tab),
         Native::FocusSearch => Workspace::FocusSearch,
         Native::SearchQuery(query) => Workspace::SearchQuery(query),
         Native::SelectAll => Workspace::SelectAll,
@@ -810,6 +814,13 @@ fn native_state(state: arcforge_ui_egui::ToolbarState) -> arcforge_platform_maco
         can_go_forward: state.can_go_forward,
         favorites_visible: state.favorites_visible,
         inspector_visible: state.inspector_visible,
+        window_width: state.window_width,
+        favorites_width: state.favorites_width,
+        favorites_fraction_per_mille: state.favorites_fraction_per_mille,
+        inspector_width: state.inspector_width,
+        inspector_fraction_per_mille: state.inspector_fraction_per_mille,
+        inspector_in_titlebar: state.inspector_in_titlebar,
+        inspector_tab: state.inspector_tab,
         outline_view: state.outline_view,
         can_show_changes: state.can_show_changes,
         showing_changes: state.showing_changes,
@@ -840,11 +851,13 @@ pub(crate) fn native_options(
         .with_icon(eframe::egui::IconData::default())
         .with_decorations(true);
 
-    // AppKit owns the titlebar and toolbar. The outline and both sliding panes
-    // begin below their layout rectangle.
+    // AppKit owns the controls in the titlebar and toolbar. A full-size content
+    // view lets the source-list material and its hairline continue behind that
+    // native chrome, while the workspace keeps its rows below contentLayoutRect.
     #[cfg(target_os = "macos")]
     let viewport = viewport
-        .with_fullsize_content_view(false)
+        .with_fullsize_content_view(true)
+        .with_transparent(true)
         .with_titlebar_shown(true)
         .with_title_shown(true)
         .with_titlebar_buttons_shown(true)
@@ -858,8 +871,8 @@ pub(crate) fn native_options(
 
 #[cfg(all(test, target_os = "macos"))]
 #[test]
-fn the_workspace_uses_the_content_area_below_the_native_toolbar() {
+fn the_workspace_can_continue_sidebar_material_behind_the_native_toolbar() {
     let viewport = native_options(None).viewport;
-    assert_eq!(viewport.fullsize_content_view, Some(false));
+    assert_eq!(viewport.fullsize_content_view, Some(true));
     assert_eq!(viewport.titlebar_shown, Some(true));
 }

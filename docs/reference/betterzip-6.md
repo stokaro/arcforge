@@ -130,6 +130,11 @@ Normal archive opening must use the native platform file picker. Manual path ent
 
 ### macOS toolbar defaults and pane motion — 2026-11-30
 
+Preview is the visual reference for corresponding AppKit materials, controls,
+separator rendering, window-state changes, and motion. It is not the source of
+ArcForge's pane widths: Favorites and the inspector retain ArcForge's
+archive-oriented proportions and user-resizable limits.
+
 The [default macOS toolbar](https://github.com/stokaro/arcforge/issues/275)
 uses AppKit flexible space on both sides of the available Archive and Files
 groups. Search prefers 168 points on focus and has a 208-point natural width

@@ -156,6 +156,7 @@ pub enum Command {
     GoForward,
     ToggleFavorites,
     ToggleInspector,
+    SelectInspectorTab(u8),
     FocusSearch,
     SearchQuery(String),
     SelectAll,
@@ -291,6 +292,14 @@ pub struct State {
     pub can_go_forward: bool,
     pub favorites_visible: bool,
     pub inspector_visible: bool,
+    pub window_width: u16,
+    pub favorites_width: u16,
+    pub favorites_fraction_per_mille: u16,
+    pub inspector_width: u16,
+    pub inspector_fraction_per_mille: u16,
+    pub inspector_in_titlebar: bool,
+    /// Selected native Inspector segment: overview, metadata, checksum or preview.
+    pub inspector_tab: u8,
     pub outline_view: bool,
     pub can_show_changes: bool,
     pub showing_changes: bool,
@@ -339,6 +348,13 @@ impl Default for State {
             can_go_forward: false,
             favorites_visible: true,
             inspector_visible: true,
+            window_width: 0,
+            favorites_width: 0,
+            favorites_fraction_per_mille: 0,
+            inspector_width: 0,
+            inspector_fraction_per_mille: 0,
+            inspector_in_titlebar: true,
+            inspector_tab: 0,
             outline_view: true,
             can_show_changes: false,
             showing_changes: false,
@@ -396,6 +412,27 @@ pub struct FilePanelInfo {
 #[cfg(all(test, target_os = "macos"))]
 mod tests {
     use super::*;
+
+    #[test]
+    fn search_joins_the_inspector_then_returns_to_standalone_width() {
+        let mut state = State {
+            window_width: 1_200,
+            inspector_width: 380,
+            inspector_fraction_per_mille: 1_000,
+            ..State::default()
+        };
+        assert_eq!(macos::search_field_width(&state), 308.0);
+        state.inspector_width = 0;
+        state.inspector_fraction_per_mille = 0;
+        assert_eq!(macos::search_field_width(&state), 264.0);
+        state.inspector_width = 190;
+        state.inspector_fraction_per_mille = 500;
+        assert_eq!(macos::search_field_width(&state), 202.0);
+        state.inspector_in_titlebar = false;
+        state.inspector_width = 380;
+        state.inspector_fraction_per_mille = 1_000;
+        assert_eq!(macos::search_field_width(&state), 264.0);
+    }
 
     #[test]
     fn launch_services_lists_textedit_for_text_from_a_worker_thread() {

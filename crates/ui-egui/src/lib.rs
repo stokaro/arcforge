@@ -138,6 +138,8 @@ pub enum WorkspaceCommand {
     GoForward,
     ToggleFavorites,
     ToggleInspector,
+    /// Select one of the native macOS Inspector segments.
+    SelectInspectorTab(u8),
     FocusSearch,
     SearchQuery(String),
     SelectAll,
@@ -199,6 +201,15 @@ pub struct ToolbarState {
     pub can_go_forward: bool,
     pub favorites_visible: bool,
     pub inspector_visible: bool,
+    /// Full native titlebar width and the current animated Inspector geometry,
+    /// in points. AppKit uses these to size the trailing Search group.
+    pub window_width: u16,
+    pub favorites_width: u16,
+    pub favorites_fraction_per_mille: u16,
+    pub inspector_width: u16,
+    pub inspector_fraction_per_mille: u16,
+    pub inspector_in_titlebar: bool,
+    pub inspector_tab: u8,
     pub outline_view: bool,
     /// Show Staged Changes is available: some row has a staged change, or
     /// the filter is on.
@@ -457,6 +468,16 @@ pub struct ArchiveWorkspace {
     write_limits_dialog: Option<preferences::WriteLimitsDialog>,
     reset_settings_dialog: Option<preferences::ResetSettingsDialog>,
     native_toolbar_attached: bool,
+    /// Height, in egui points, obscured by AppKit's full-size titlebar and
+    /// toolbar. Only their background continues through this region.
+    native_titlebar_inset: f32,
+    native_toolbar_width: f32,
+    native_favorites_width: f32,
+    native_favorites_fraction: f32,
+    native_inspector_width: f32,
+    native_inspector_fraction: f32,
+    native_inspector_in_titlebar: bool,
+    inspector_tab: u8,
     /// The shell's own alert dialog, used instead of rfd's when set.
     native_alerts: Option<lifecycle::NativeAlertPresenter>,
     add_review: Option<add_inputs::AddReview>,
@@ -640,6 +661,14 @@ impl ArchiveWorkspace {
             write_limits_dialog: None,
             reset_settings_dialog: None,
             native_toolbar_attached: false,
+            native_titlebar_inset: 0.0,
+            native_toolbar_width: 0.0,
+            native_favorites_width: 0.0,
+            native_favorites_fraction: 0.0,
+            native_inspector_width: 0.0,
+            native_inspector_fraction: 0.0,
+            native_inspector_in_titlebar: true,
+            inspector_tab: 0,
             native_alerts: None,
             add_review: None,
             cleanup_review: None,
@@ -820,6 +849,26 @@ impl ArchiveWorkspace {
             can_go_forward: idle && self.navigation_index + 1 < self.navigation.len(),
             favorites_visible: self.show_sidebar,
             inspector_visible: self.show_inspector,
+            window_width: self
+                .native_toolbar_width
+                .round()
+                .clamp(0.0, f32::from(u16::MAX)) as u16,
+            favorites_width: self
+                .native_favorites_width
+                .round()
+                .clamp(0.0, f32::from(u16::MAX)) as u16,
+            favorites_fraction_per_mille: (self.native_favorites_fraction * 1_000.0)
+                .round()
+                .clamp(0.0, 1_000.0) as u16,
+            inspector_width: self
+                .native_inspector_width
+                .round()
+                .clamp(0.0, f32::from(u16::MAX)) as u16,
+            inspector_fraction_per_mille: (self.native_inspector_fraction * 1_000.0)
+                .round()
+                .clamp(0.0, 1_000.0) as u16,
+            inspector_in_titlebar: self.native_inspector_in_titlebar,
+            inspector_tab: self.inspector_tab,
             outline_view: self.view_mode == ViewMode::Outline,
             can_show_changes: idle
                 && self
@@ -1095,6 +1144,19 @@ impl ArchiveWorkspace {
         self.native_toolbar_attached = attached;
     }
 
+    /// Keep workspace content below AppKit's toolbar while allowing the
+    /// source-list material to continue behind the native titlebar controls.
+    pub fn set_native_titlebar_inset(&mut self, inset: f32) {
+        self.native_titlebar_inset = inset.max(0.0);
+    }
+
+    /// Choose the macOS Inspector chrome used for an A/B comparison. The
+    /// default integrates Search with the full-height Inspector; `false`
+    /// keeps Preview's restrained break below the native toolbar.
+    pub fn set_native_inspector_in_titlebar(&mut self, integrated: bool) {
+        self.native_inspector_in_titlebar = integrated;
+    }
+
     pub fn dispatch_command(&mut self, command: WorkspaceCommand, context: &egui::Context) {
         if self.write_limits_dialog.is_some() || self.reset_settings_dialog.is_some() {
             return;
@@ -1217,6 +1279,7 @@ impl ArchiveWorkspace {
             }
             WorkspaceCommand::ToggleFavorites => self.show_sidebar = !self.show_sidebar,
             WorkspaceCommand::ToggleInspector => self.show_inspector = !self.show_inspector,
+            WorkspaceCommand::SelectInspectorTab(tab) => self.inspector_tab = tab.min(3),
             WorkspaceCommand::ToggleHiddenFiles => {
                 let show = !self.show_hidden_files;
                 self.set_hidden_files_shown(show);
@@ -1643,6 +1706,7 @@ impl ArchiveWorkspace {
             }
             Some(_) => {}
         }
+        self.native_titlebar_background(ui);
         self.poll();
         self.poll_settings();
         self.save_pane_changes(ui.ctx());
@@ -1871,7 +1935,9 @@ impl ArchiveWorkspace {
         {
             self.capture_pane_fractions = Some([sidebar, inspector]);
         }
-        self.status_bar(ui);
+        if self.status_bar_visible() {
+            self.status_bar(ui);
+        }
         self.favorites(ui, workspace_width, sidebar);
         #[cfg(feature = "native-capture")]
         let after_favorites = ui.available_width();
@@ -1897,6 +1963,64 @@ impl ArchiveWorkspace {
         self.extraction_window(ui.ctx());
         self.settings_window(ui.ctx());
         self.commands_window(ui.ctx());
+    }
+
+    fn native_titlebar_background(&mut self, ui: &mut egui::Ui) {
+        if !cfg!(target_os = "macos")
+            || !self.native_toolbar_attached
+            || self.native_titlebar_inset <= 0.0
+        {
+            return;
+        }
+        let width = ui.available_width();
+        let sidebar_fraction = side_pane::SidePane::Favorites.fraction(ui, self.show_sidebar);
+        let sidebar = sidebar_fraction
+            * side_pane::SidePane::Favorites
+                .width(width, self.sidebar_width)
+                .min(width);
+        let inspector_fraction = side_pane::SidePane::Inspector
+            .fraction(ui, self.show_inspector && !self.filename_review.open);
+        let inspector = inspector_fraction
+            * side_pane::SidePane::Inspector
+                .width(width, self.inspector_width)
+                .min((width - sidebar).max(0.0));
+        self.native_toolbar_width = width;
+        self.native_favorites_width = sidebar;
+        self.native_favorites_fraction = sidebar_fraction;
+        self.native_inspector_width = inspector;
+        self.native_inspector_fraction = inspector_fraction;
+        let (rect, _) = ui.allocate_exact_size(
+            egui::vec2(width, self.native_titlebar_inset),
+            egui::Sense::hover(),
+        );
+        let central = egui::Rect::from_min_max(
+            egui::pos2((rect.left() + sidebar).min(rect.right()), rect.top()),
+            egui::pos2(
+                if self.native_inspector_in_titlebar {
+                    (rect.right() - inspector).max(rect.left())
+                } else {
+                    rect.right()
+                },
+                rect.bottom(),
+            ),
+        );
+        if central.is_positive() {
+            ui.painter().rect_filled(central, 0, chrome_color(ui));
+        }
+        if sidebar > 0.0 {
+            let source_list = egui::Rect::from_min_max(
+                rect.min,
+                egui::pos2((rect.left() + sidebar).min(rect.right()), rect.bottom()),
+            );
+            side_pane::paint_vertical_hairline(ui, source_list.right(), rect.y_range(), true);
+        }
+        if self.native_inspector_in_titlebar && inspector > 0.0 {
+            let inspector_list = egui::Rect::from_min_max(
+                egui::pos2((rect.right() - inspector).max(rect.left()), rect.top()),
+                rect.max,
+            );
+            side_pane::paint_vertical_hairline(ui, inspector_list.left(), rect.y_range(), false);
+        }
     }
 
     fn poll(&mut self) {
@@ -4398,6 +4522,16 @@ impl ArchiveWorkspace {
             });
     }
 
+    fn status_bar_visible(&self) -> bool {
+        !cfg!(target_os = "macos")
+            || self.error.is_some()
+            || self.source_changed
+            || self.current.is_some()
+            || self.has_unsaved_changes()
+            || self.extraction_active()
+            || matches!(self.extraction.state, ExtractionState::Interrupted(_))
+    }
+
     fn favorites(&mut self, ui: &mut egui::Ui, workspace_width: f32, fraction: f32) {
         let current = self
             .document
@@ -5002,7 +5136,7 @@ impl ArchiveWorkspace {
                 return;
             };
             self.navigation_bar(ui, &document);
-            ui.separator();
+            horizontal_hairline(ui);
             if document.folders_limited {
                 ui.small("Outline folder cache reached its limit. Flat view and search retain every entry.");
             }
@@ -5033,7 +5167,12 @@ impl ArchiveWorkspace {
                     let rect = egui::Rect::from_min_size(egui::pos2(x, header.top()), egui::vec2(cell_width, header.height()));
                     paint_header_cell(ui, rect, label);
                     x += cell_width;
-                    ui.painter().line_segment([egui::pos2(x, header.top() + 5.0), egui::pos2(x, header.bottom() - 5.0)], egui::Stroke::new(1.0, ui.visuals().widgets.noninteractive.bg_stroke.color));
+                    side_pane::paint_vertical_hairline(
+                        ui,
+                        x,
+                        ((header.top() + 5.0)..=(header.bottom() - 5.0)).into(),
+                        true,
+                    );
                 }
                 if self.rows.is_empty() {
                     ui.add_space(12.0);
@@ -5323,6 +5462,13 @@ impl ArchiveWorkspace {
             fraction,
             egui::Frame::NONE.fill(inspector_color(ui)),
             |ui| {
+                if cfg!(target_os = "macos")
+                    && self.native_toolbar_attached
+                    && !self.native_inspector_in_titlebar
+                {
+                    self.macos_inspector(ui, document.as_deref());
+                    return;
+                }
                 let Some(document) = document else {
                     egui::Panel::top("empty_inspector_properties")
                         .exact_size(190.0)
@@ -5405,6 +5551,119 @@ impl ArchiveWorkspace {
                         ui.weak("Select an item to preview it.");
                     }
                 });
+            });
+    }
+
+    fn macos_inspector(&mut self, ui: &mut egui::Ui, document: Option<&PreparedDocument>) {
+        // The native NSSegmentedControl occupies the first 48 points of the
+        // Preview-style Inspector. Keep egui content out of its hit and paint
+        // rectangle instead of drawing a second imitation underneath it.
+        ui.add_space(48.0);
+        let Some(document) = document else {
+            egui::Frame::NONE
+                .inner_margin(egui::Margin::symmetric(18, 16))
+                .show(ui, |ui| {
+                    centered_heading(ui, "No files selected");
+                    ui.add_space(18.0);
+                    for label in ["Path", "Kind", "Size", "Modified"] {
+                        inspector_property(ui, label, "");
+                    }
+                });
+            return;
+        };
+
+        egui::ScrollArea::vertical()
+            .id_salt(("macos_inspector", self.inspector_tab))
+            .auto_shrink([false, false])
+            .show(ui, |ui| {
+                egui::Frame::NONE
+                    .inner_margin(egui::Margin::symmetric(18, 16))
+                    .show(ui, |ui| match self.inspector_tab {
+                        0 => self.inspector_info(ui, document),
+                        1 => {
+                            centered_heading(ui, "Archive metadata");
+                            ui.add_space(22.0);
+                            inspector_property(
+                                ui,
+                                "Provider",
+                                &format!(
+                                    "{} {}",
+                                    document.properties.provider,
+                                    document.properties.provider_version
+                                ),
+                            );
+                            inspector_property(
+                                ui,
+                                "Volumes",
+                                &document
+                                    .properties
+                                    .volume_count
+                                    .map_or_else(|| "Unknown".into(), |count| count.to_string()),
+                            );
+                            inspector_property(
+                                ui,
+                                "Encrypted entries",
+                                &document.properties.archive.encrypted_entries.to_string(),
+                            );
+                            inspector_property(
+                                ui,
+                                "Header encryption",
+                                document
+                                    .properties
+                                    .header_encrypted
+                                    .map_or(
+                                        "Unknown",
+                                        |value| if value { "Declared" } else { "No" },
+                                    ),
+                            );
+                            inspector_property(
+                                ui,
+                                "Save copy",
+                                if document.properties.save_copy_supported {
+                                    "Supported"
+                                } else {
+                                    "Unavailable"
+                                },
+                            );
+                            ui.add_space(12.0);
+                            ui.small("Payload integrity has not been verified.");
+                            show_diagnostics(ui, &document.snapshot.warnings);
+                        }
+                        2 => self.checksum_bar(ui, document, false),
+                        _ => {
+                            let entry = self.selected.and_then(|id| document.entry(id));
+                            if entry.is_some_and(|entry| entry.is_directory)
+                                || self.selected_folder.is_some()
+                            {
+                                ui.weak("Folder preview");
+                            } else if let Some(entry) = entry {
+                                if self
+                                    .preview
+                                    .as_ref()
+                                    .is_some_and(|preview| preview.preview.entry_id == entry.id)
+                                {
+                                    self.preview_view(ui);
+                                } else {
+                                    centered_heading(ui, "Preview");
+                                    ui.add_space(16.0);
+                                    ui.weak("Select a small file to preview its contents.");
+                                    if ui
+                                        .add_enabled(
+                                            !self.blocks_selection
+                                                && !self.source_changed
+                                                && self.workspace_idle(),
+                                            egui::Button::new("Load preview"),
+                                        )
+                                        .clicked()
+                                    {
+                                        self.preview_selected(ui.ctx());
+                                    }
+                                }
+                            } else {
+                                ui.weak("Select an item to preview it.");
+                            }
+                        }
+                    });
             });
     }
 
@@ -6432,6 +6691,7 @@ struct Palette {
     quiet: egui::Color32,
     chrome: egui::Color32,
     sidebar: egui::Color32,
+    inactive_sidebar: egui::Color32,
     content: egui::Color32,
     stripe: egui::Color32,
     sidebar_selection: egui::Color32,
@@ -6456,10 +6716,16 @@ impl Palette {
             egui::Color32::from_rgb(108, 109, 114)
         },
         chrome: egui::Color32::from_rgb(250, 250, 251),
-        // BetterZip's active AppKit side panes measure about 238/237/236 on
-        // macOS 27 at 2x. Keep the portable neutral on the other platforms.
+        // A 360x650 empty-source-list sample from active Preview on macOS 27
+        // measures 239.23/238.78/238.45. Keep the portable neutral on the
+        // other platforms.
         sidebar: if cfg!(target_os = "macos") {
-            egui::Color32::from_rgb(238, 237, 236)
+            egui::Color32::from_rgb(239, 239, 238)
+        } else {
+            egui::Color32::from_rgb(247, 247, 248)
+        },
+        inactive_sidebar: if cfg!(target_os = "macos") {
+            egui::Color32::from_rgb(246, 246, 247)
         } else {
             egui::Color32::from_rgb(247, 247, 248)
         },
@@ -6484,6 +6750,7 @@ impl Palette {
         quiet: egui::Color32::from_rgb(160, 160, 165),
         chrome: egui::Color32::from_rgb(44, 44, 46),
         sidebar: egui::Color32::from_rgb(40, 40, 42),
+        inactive_sidebar: egui::Color32::from_rgb(47, 47, 49),
         content: egui::Color32::from_rgb(30, 30, 30),
         stripe: egui::Color32::from_rgb(38, 38, 39),
         sidebar_selection: egui::Color32::from_rgb(66, 66, 70),
@@ -6511,7 +6778,25 @@ fn chrome_color(ui: &egui::Ui) -> egui::Color32 {
 }
 
 fn sidebar_color(ui: &egui::Ui) -> egui::Color32 {
-    palette(ui).sidebar
+    if cfg!(target_os = "macos") {
+        return egui::Color32::TRANSPARENT;
+    }
+    let active = !cfg!(target_os = "macos") || ui.ctx().input(|input| input.focused);
+    if active {
+        palette(ui).sidebar
+    } else {
+        palette(ui).inactive_sidebar
+    }
+}
+
+fn horizontal_hairline(ui: &mut egui::Ui) {
+    let height = side_pane::hairline_width(ui.ctx().pixels_per_point());
+    let (rect, _) = ui.allocate_exact_size(
+        egui::vec2(ui.available_width(), height),
+        egui::Sense::hover(),
+    );
+    ui.painter()
+        .rect_filled(rect, 0, ui.visuals().widgets.noninteractive.bg_stroke.color);
 }
 
 fn content_color(ui: &egui::Ui) -> egui::Color32 {
@@ -6520,7 +6805,7 @@ fn content_color(ui: &egui::Ui) -> egui::Color32 {
 
 fn inspector_color(ui: &egui::Ui) -> egui::Color32 {
     if cfg!(target_os = "macos") {
-        sidebar_color(ui)
+        egui::Color32::TRANSPARENT
     } else {
         content_color(ui)
     }

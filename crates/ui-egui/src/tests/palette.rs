@@ -120,9 +120,16 @@ fn the_style_uses_each_appearance_text_colors() {
 
 #[cfg(target_os = "macos")]
 #[test]
-fn macos_side_panes_use_the_measured_betterzip_material_color() {
+fn macos_side_panes_reveal_the_native_appkit_material() {
+    let context = egui::Context::default();
+    let mut colors = None;
+    let mut output = context.run_ui(egui::RawInput::default(), |ui| {
+        colors = Some((sidebar_color(ui), inspector_color(ui)));
+    });
+    output.textures_delta.clear();
+
     assert_eq!(
-        Palette::LIGHT.sidebar,
-        egui::Color32::from_rgb(238, 237, 236)
+        colors,
+        Some((egui::Color32::TRANSPARENT, egui::Color32::TRANSPARENT))
     );
 }

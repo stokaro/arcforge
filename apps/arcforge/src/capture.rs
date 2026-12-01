@@ -857,6 +857,8 @@ impl Session {
             Phase::Painted(previous) if previous == &ready => {
                 let mut metadata = scene_metadata(scene, &ready, context, native_window_id);
                 metadata["pane_widths_points"] = json!(workspace.capture_pane_widths());
+                metadata["native_titlebar_inset_points"] =
+                    json!(workspace.capture_native_titlebar_inset());
                 #[cfg(target_os = "macos")]
                 if scene == Scene::RestoredWorkspace {
                     metadata["pane_motion"] = self.pane_motion.report();

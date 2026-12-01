@@ -10,12 +10,13 @@ use objc2::rc::Retained;
 use objc2::runtime::{AnyObject, ProtocolObject, Sel};
 use objc2::{DefinedClass, MainThreadOnly, define_class, msg_send, sel};
 use objc2_app_kit::{
-    NSAlert, NSAlertStyle, NSApplication, NSControlStateValueOn, NSEventModifierFlags, NSFont,
-    NSImage, NSMenu, NSMenuItem, NSMenuToolbarItem, NSModalResponseCancel, NSScrollView,
-    NSSearchField, NSSearchToolbarItem, NSTextView, NSToolbar, NSToolbarDelegate,
+    NSAlert, NSAlertStyle, NSApplication, NSAutoresizingMaskOptions, NSControl,
+    NSControlStateValueOn, NSEventModifierFlags, NSFont, NSImage, NSLayoutConstraint, NSMenu,
+    NSMenuItem, NSMenuToolbarItem, NSModalResponseCancel, NSScrollView, NSSearchField,
+    NSSearchToolbarItem, NSTextView, NSTitlebarSeparatorStyle, NSToolbar, NSToolbarDelegate,
     NSToolbarDisplayMode, NSToolbarFlexibleSpaceItemIdentifier, NSToolbarItem, NSToolbarItemGroup,
     NSToolbarItemGroupControlRepresentation, NSToolbarItemIdentifier, NSToolbarSpaceItemIdentifier,
-    NSView, NSWindow, NSWindowTitleVisibility, NSWindowToolbarStyle,
+    NSView, NSWindow, NSWindowOrderingMode, NSWindowTitleVisibility, NSWindowToolbarStyle,
 };
 #[cfg(feature = "native-capture")]
 use objc2_app_kit::{NSEvent, NSEventType, NSOpenPanel, NSSavePanel};
@@ -45,6 +46,21 @@ pub fn reduce_motion() -> bool {
     objc2_app_kit::NSWorkspace::sharedWorkspace().accessibilityDisplayShouldReduceMotion()
 }
 
+fn view_tree_contains(view: &NSView, target: *const std::ffi::c_void) -> bool {
+    if std::ptr::from_ref(view).cast::<std::ffi::c_void>() == target {
+        return true;
+    }
+    view.subviews()
+        .iter()
+        .any(|child| view_tree_contains(&child, target))
+}
+
+fn window_owns_view(window: &NSWindow, target: *const std::ffi::c_void) -> bool {
+    window
+        .contentView()
+        .is_some_and(|view| view_tree_contains(&view, target))
+}
+
 /// Present a native sheet with a read-only, scrollable list. Buttons are
 /// installed in AppKit order and mapped back to the caller's action index.
 pub fn review_inputs(
@@ -67,12 +83,7 @@ pub fn review_inputs(
     let window = NSApplication::sharedApplication(mtm)
         .windows()
         .into_iter()
-        .find(|window| {
-            window.contentView().is_some_and(|view| {
-                Retained::as_ptr(&view).cast::<std::ffi::c_void>()
-                    == handle.ns_view.as_ptr().cast_const()
-            })
-        })
+        .find(|window| window_owns_view(window, handle.ns_view.as_ptr().cast_const()))
         .ok_or("could not find the archive window")?;
     let alert = NSAlert::new(mtm);
     alert.setMessageText(&NSString::from_str(review.heading));
@@ -212,6 +223,7 @@ const MODE_GROUP: &str = "org.stokaro.arcforge.mode";
 const SHARE: &str = "org.stokaro.arcforge.share";
 const SEARCH: &str = "org.stokaro.arcforge.search";
 const INSPECTOR: &str = "org.stokaro.arcforge.inspector";
+const INSPECTOR_GROUP: &str = "org.stokaro.arcforge.inspector-share";
 
 #[derive(Clone, Copy)]
 #[repr(isize)]
@@ -533,6 +545,7 @@ struct TargetIvars {
     state: RefCell<State>,
     wake: Box<dyn Fn()>,
     toolbar: OnceCell<Retained<NSToolbar>>,
+    search_width: RefCell<Option<Retained<NSLayoutConstraint>>>,
     menu_items: RefCell<Vec<(Action, Retained<NSMenuItem>)>>,
     /// Whether new menu items are kept in `menu_items` for state updates.
     /// Items built for the customization sheet's palette are not: the sheet
@@ -704,6 +717,21 @@ define_class!(
                 self.enqueue(Command::SearchQuery(sender.stringValue().to_string()));
             }
         }
+
+        // SAFETY: Installed only on the four-segment Inspector control made
+        // below. AppKit guarantees that selectedSegment is -1 or an index in
+        // that control; only the four valid indices cross the typed boundary.
+        #[unsafe(method(selectInspectorTab:))]
+        fn select_inspector_tab(&self, sender: &NSControl) {
+            // SAFETY: This selector is installed only on the native
+            // NSSegmentedControl created in `attach`.
+            let selected: isize = unsafe { msg_send![sender, selectedSegment] };
+            if let Ok(tab) = u8::try_from(selected)
+                && tab < 4
+            {
+                self.enqueue(Command::SelectInspectorTab(tab));
+            }
+        }
     }
 );
 
@@ -714,6 +742,7 @@ impl ShellTarget {
             state: RefCell::new(State::default()),
             wake: Box::new(wake),
             toolbar: OnceCell::new(),
+            search_width: RefCell::new(None),
             menu_items: RefCell::new(Vec::new()),
             register_items: Cell::new(true),
             pending_menu: RefCell::new(None),
@@ -831,6 +860,14 @@ impl ShellTarget {
             SHARE => self.button(SHARE, "Share", "square.and.arrow.up", Action::Unavailable),
             SEARCH => self.search_item(),
             INSPECTOR => self.button(INSPECTOR, "Inspector", "sidebar.right", Action::Inspector),
+            INSPECTOR_GROUP => self.group(
+                INSPECTOR_GROUP,
+                "Inspector and Share",
+                &[
+                    self.button(INSPECTOR, "Inspector", "info", Action::Inspector),
+                    self.button(SHARE, "Share", "square.and.arrow.up", Action::Unavailable),
+                ],
+            ),
             _ => return None,
         };
         update_toolbar_item(&item, &self.ivars().state.borrow());
@@ -938,6 +975,14 @@ impl ShellTarget {
             &NSString::from_str(SEARCH),
         );
         item.setLabel(&NSString::from_str("Search"));
+        if self.ivars().register_items.get() {
+            let width = item
+                .searchField()
+                .widthAnchor()
+                .constraintEqualToConstant(180.0);
+            width.setActive(true);
+            *self.ivars().search_width.borrow_mut() = Some(width);
+        }
         item.setTag(Action::Search as isize);
         item.setAutovalidates(false);
         item.setPreferredWidthForSearchField(168.0);
@@ -1034,7 +1079,7 @@ fn default_identifiers() -> Retained<NSArray<NSString>> {
         NSString::from_str(EDIT_GROUP),
         NSString::from_str(&flexible.to_string()),
         NSString::from_str(SEARCH),
-        NSString::from_str(INSPECTOR),
+        NSString::from_str(INSPECTOR_GROUP),
     ])
 }
 
@@ -1050,6 +1095,9 @@ fn allowed_identifiers() -> Retained<NSArray<NSString>> {
     let mut identifiers = default_identifiers().to_vec();
     identifiers.retain(|identifier| **identifier != *flexible);
     identifiers.push(NSString::from_str(MODE_GROUP));
+    // Keep the historical standalone identifiers available to customized
+    // toolbars while the default uses Preview's compact trailing group.
+    identifiers.push(NSString::from_str(INSPECTOR));
     identifiers.push(NSString::from_str(SHARE));
     identifiers.push(NSString::from_str(&space.to_string()));
     identifiers.push(NSString::from_str(&flexible.to_string()));
@@ -1319,11 +1367,27 @@ fn update_toolbar_item(item: &NSToolbarItem, state: &State) {
         item.setEnabled(enabled);
     }
     if let Some(search) = item.downcast_ref::<NSSearchToolbarItem>() {
+        let width = search_field_width(state);
+        search.setPreferredWidthForSearchField(width);
+        // Keep Search and the Inspector toggle inside the same trailing region
+        // while the pane is present. During collapse the width interpolates
+        // back to the standalone toolbar rule, avoiding a final-frame jump.
         let field = search.searchField();
         if field.stringValue().to_string() != state.search_query {
             field.setStringValue(&NSString::from_str(&state.search_query));
         }
     }
+}
+
+pub(super) fn search_field_width(state: &State) -> f64 {
+    let window = f64::from(state.window_width);
+    let standalone = (window * 0.22).clamp(180.0, 300.0);
+    if !state.inspector_in_titlebar {
+        return standalone;
+    }
+    let pane = (f64::from(state.inspector_width) - 72.0).clamp(140.0, 420.0);
+    let fraction = f64::from(state.inspector_fraction_per_mille.min(1_000)) / 1_000.0;
+    standalone + (pane - standalone) * fraction
 }
 
 /// A context menu, the point it opens at, and the view the point is in.
@@ -1334,6 +1398,12 @@ type PendingMenu = (Retained<NSMenu>, NSPoint, Retained<NSView>);
 pub struct NativeShell {
     window: Retained<NSWindow>,
     toolbar: Retained<NSToolbar>,
+    split_controller: Retained<AnyObject>,
+    favorites_split_item: Retained<AnyObject>,
+    inspector_split_item: Retained<AnyObject>,
+    split_view: Retained<NSView>,
+    render_view: Retained<NSView>,
+    inspector_tabs: Retained<NSControl>,
     target: Retained<ShellTarget>,
     main_menu: Retained<NSMenu>,
     previous_menu: Option<Retained<NSMenu>>,
@@ -1343,6 +1413,7 @@ pub struct NativeShell {
     previous_toolbar_style: NSWindowToolbarStyle,
     previous_title_visibility: NSWindowTitleVisibility,
     previous_titlebar_transparent: bool,
+    previous_titlebar_separator: NSTitlebarSeparatorStyle,
 }
 
 impl NativeShell {
@@ -1364,12 +1435,7 @@ impl NativeShell {
         let window = app
             .windows()
             .into_iter()
-            .find(|window| {
-                window.contentView().is_some_and(|view| {
-                    Retained::as_ptr(&view).cast::<std::ffi::c_void>()
-                        == handle.ns_view.as_ptr().cast_const()
-                })
-            })
+            .find(|window| window_owns_view(window, handle.ns_view.as_ptr().cast_const()))
             .ok_or(AttachError::WindowNotFound)?;
         let previous_menu = app.mainMenu();
         let previous_windows_menu = app.windowsMenu();
@@ -1378,8 +1444,124 @@ impl NativeShell {
         let previous_toolbar_style = window.toolbarStyle();
         let previous_title_visibility = window.titleVisibility();
         let previous_titlebar_transparent = window.titlebarAppearsTransparent();
+        let previous_titlebar_separator = window.titlebarSeparatorStyle();
 
         let target = ShellTarget::new(mtm, wake);
+        let render_view = window.contentView().ok_or(AttachError::WindowNotFound)?;
+        // SAFETY: AppKit retains the frame view for at least as long as its
+        // content view remains installed in this retained window.
+        let frame_view = unsafe { render_view.superview() }.ok_or(AttachError::WindowNotFound)?;
+
+        // SAFETY: The classes and selectors in this block are public AppKit
+        // API. NSSplitViewItem's semantic sidebar and inspector constructors
+        // are the system path that supplies the current macOS material,
+        // active-state behavior, and window-edge treatment.
+        let (split_controller, favorites_split_item, inspector_split_item) = unsafe {
+            let controller_class = objc2::runtime::AnyClass::get(c"NSViewController")
+                .expect("NSViewController is available on macOS 11+");
+            let item_class = objc2::runtime::AnyClass::get(c"NSSplitViewItem")
+                .expect("NSSplitViewItem is available on macOS 11+");
+            let split_controller_class = objc2::runtime::AnyClass::get(c"NSSplitViewController")
+                .expect("NSSplitViewController is available on macOS 11+");
+            let pane_controller = || {
+                let controller: Retained<AnyObject> = msg_send![controller_class, new];
+                let view = NSView::initWithFrame(NSView::alloc(mtm), render_view.bounds());
+                let _: () = msg_send![&*controller, setView: &*view];
+                controller
+            };
+            let favorites_controller = pane_controller();
+            let archive_controller = pane_controller();
+            let inspector_controller = pane_controller();
+            let favorites_split_item: Retained<AnyObject> =
+                msg_send![item_class, sidebarWithViewController: &*favorites_controller];
+            let archive_split_item: Retained<AnyObject> =
+                msg_send![item_class, splitViewItemWithViewController: &*archive_controller];
+            let inspector_split_item: Retained<AnyObject> =
+                msg_send![item_class, inspectorWithViewController: &*inspector_controller];
+            // ArcForge keeps its own archive-oriented width rules. The
+            // semantic split item controls the material and behavior, not the
+            // proportions.
+            for item in [&favorites_split_item, &inspector_split_item] {
+                let _: () = msg_send![&**item, setMinimumThickness: 0.0f64];
+                let _: () = msg_send![&**item, setMaximumThickness: 10_000.0f64];
+                let _: () = msg_send![&**item, setCanCollapse: true];
+            }
+            let _: () = msg_send![&*favorites_split_item, setPreferredThicknessFraction: 0.18f64];
+            let _: () = msg_send![&*inspector_split_item, setPreferredThicknessFraction: 0.33f64];
+            let _: () = msg_send![&*archive_split_item, setCanCollapse: false];
+
+            let split_controller: Retained<AnyObject> = msg_send![split_controller_class, new];
+            let _: () = msg_send![&*split_controller, addSplitViewItem: &*favorites_split_item];
+            let _: () = msg_send![&*split_controller, addSplitViewItem: &*archive_split_item];
+            let _: () = msg_send![&*split_controller, addSplitViewItem: &*inspector_split_item];
+            (split_controller, favorites_split_item, inspector_split_item)
+        };
+        // SAFETY: NSSplitViewController.view is the controller's retained root
+        // view. AppKit continues to own its split-item subviews.
+        let split_view: Retained<NSView> = unsafe { msg_send![&*split_controller, view] };
+        split_view.setFrame(render_view.frame());
+        split_view.setAutoresizingMask(
+            NSAutoresizingMaskOptions::ViewWidthSizable
+                | NSAutoresizingMaskOptions::ViewHeightSizable,
+        );
+        // Winit casts NSWindow.contentView back to its private WinitView for
+        // cursor, IME and raw-window-handle operations, so it must remain the
+        // root content view. The window frame view gives us a legitimate
+        // sibling layer: the semantic AppKit split view sits immediately below
+        // the transparent WinitView and therefore supplies the live material
+        // without violating winit's ownership contract.
+        frame_view.addSubview_positioned_relativeTo(
+            &split_view,
+            NSWindowOrderingMode::Below,
+            Some(&render_view),
+        );
+
+        // SAFETY: NSSegmentedControl is a public NSControl subclass on every
+        // supported macOS version. The selectors and enum values below are
+        // stable AppKit API: SelectOne (0), Capsule (5), FillEqually (2).
+        let inspector_tabs: Retained<NSControl> = unsafe {
+            let class = objc2::runtime::AnyClass::get(c"NSSegmentedControl")
+                .expect("NSSegmentedControl is available on macOS 11+");
+            let control: Retained<NSControl> = msg_send![class, new];
+            let _: () = msg_send![&*control, setSegmentCount: 4isize];
+            let _: () = msg_send![&*control, setTrackingMode: 0usize];
+            let _: () = msg_send![&*control, setSegmentStyle: 5isize];
+            let _: () = msg_send![&*control, setSegmentDistribution: 2isize];
+            let _: () = msg_send![&*control, setSelectedSegment: 0isize];
+            control
+        };
+        for (segment, (symbol, description)) in [
+            ("doc", "Overview"),
+            ("info", "Metadata"),
+            ("magnifyingglass", "Checksum"),
+            ("pencil", "Preview"),
+        ]
+        .into_iter()
+        .enumerate()
+        {
+            let description = NSString::from_str(description);
+            if let Some(image) = NSImage::imageWithSystemSymbolName_accessibilityDescription(
+                &NSString::from_str(symbol),
+                Some(&description),
+            ) {
+                // SAFETY: image is retained for the duration of this AppKit
+                // setter and the segment index is one of the four above.
+                unsafe {
+                    let _: () = msg_send![&*inspector_tabs, setImage: Some(&*image), forSegment: segment as isize];
+                }
+            }
+            unsafe {
+                let _: () = msg_send![&*inspector_tabs, setToolTip: Some(&*description), forSegment: segment as isize];
+            }
+        }
+        // SAFETY: ShellTarget is retained by NativeShell for longer than this
+        // subview, and selectInspectorTab: accepts this exact sender type.
+        unsafe {
+            inspector_tabs.setTarget(Some(&*target));
+            inspector_tabs.setAction(Some(sel!(selectInspectorTab:)));
+        }
+        inspector_tabs.setHidden(true);
+        render_view.addSubview(&inspector_tabs);
         let toolbar = NSToolbar::initWithIdentifier(
             NSToolbar::alloc(mtm),
             &NSString::from_str("org.stokaro.arcforge.main-toolbar"),
@@ -1394,7 +1576,13 @@ impl NativeShell {
         toolbar.setAllowsUserCustomization(true);
         toolbar.setAutosavesConfiguration(cfg!(not(feature = "native-capture")));
         window.setTitleVisibility(NSWindowTitleVisibility::Visible);
-        window.setTitlebarAppearsTransparent(false);
+        // The full-size content view carries the source-list material behind
+        // the toolbar. AppKit still owns every titlebar control; only the
+        // background is transparent, as in Preview and Finder sidebars.
+        window.setTitlebarAppearsTransparent(true);
+        // Automatic becomes a heavy shadow with a transparent full-size
+        // titlebar on macOS 26/27. Preview uses the one-pixel line variant.
+        window.setTitlebarSeparatorStyle(NSTitlebarSeparatorStyle::Line);
         window.setToolbarStyle(NSWindowToolbarStyle::Unified);
         window.setToolbar(Some(&toolbar));
         // Autosave restores whether the toolbar is shown; captures always
@@ -1420,6 +1608,12 @@ impl NativeShell {
         let shell = Self {
             window,
             toolbar,
+            split_controller,
+            favorites_split_item,
+            inspector_split_item,
+            split_view,
+            render_view,
+            inspector_tabs,
             target,
             main_menu,
             previous_menu,
@@ -1429,6 +1623,7 @@ impl NativeShell {
             previous_toolbar_style,
             previous_title_visibility,
             previous_titlebar_transparent,
+            previous_titlebar_separator,
         };
         shell.update(&State::default());
         Ok(shell)
@@ -1556,6 +1751,13 @@ impl NativeShell {
         for item in self.toolbar.items() {
             update_toolbar_item(&item, state);
         }
+        if let Some(constraint) = self.target.ivars().search_width.borrow().as_ref() {
+            let width = search_field_width(state);
+            if (constraint.constant() - width).abs() > 0.25 {
+                constraint.setConstant(width);
+            }
+        }
+        self.update_side_panes(state);
         // Clone retained handles before native calls so an AppKit callback can
         // enqueue commands without a reentrant borrow of the menu collection.
         let items = self.target.ivars().menu_items.borrow().clone();
@@ -1610,6 +1812,79 @@ impl NativeShell {
                 _ => {}
             }
         }
+    }
+
+    fn update_side_panes(&self, state: &State) {
+        let bounds = self.render_view.bounds();
+        let height = bounds.size.height.max(0.0);
+        let favorites_width = f64::from(state.favorites_width).min(bounds.size.width.max(0.0));
+        let inspector_width =
+            f64::from(state.inspector_width).min((bounds.size.width - favorites_width).max(0.0));
+
+        let favorites_visible = favorites_width > 0.25 && state.favorites_fraction_per_mille > 0;
+        let inspector_visible = inspector_width > 0.25 && state.inspector_fraction_per_mille > 0;
+        // SAFETY: These objects were created from the matching public AppKit
+        // classes in `attach`. The semantic items stay uncollapsed for the
+        // whole egui transition so AppKit's material boundary follows every
+        // animated width instead of disappearing on the first frame.
+        let split_view: Retained<NSView> = unsafe {
+            let favorites_collapsed: bool = msg_send![&*self.favorites_split_item, isCollapsed];
+            if favorites_collapsed == favorites_visible {
+                let _: () =
+                    msg_send![&*self.favorites_split_item, setCollapsed: !favorites_visible];
+            }
+            let inspector_collapsed: bool = msg_send![&*self.inspector_split_item, isCollapsed];
+            if inspector_collapsed == inspector_visible {
+                let _: () =
+                    msg_send![&*self.inspector_split_item, setCollapsed: !inspector_visible];
+            }
+            let split_view: Retained<NSView> = msg_send![&*self.split_controller, splitView];
+            if favorites_visible {
+                let _: () =
+                    msg_send![&*split_view, setPosition: favorites_width, ofDividerAtIndex: 0isize];
+            }
+            if inspector_visible {
+                let _: () = msg_send![&*split_view, setPosition: bounds.size.width - inspector_width, ofDividerAtIndex: 1isize];
+            }
+            split_view
+        };
+        split_view.layoutSubtreeIfNeeded();
+
+        let layout = self.window.contentLayoutRect();
+        let inspector_height = if state.inspector_in_titlebar {
+            height
+        } else {
+            (layout.origin.y + layout.size.height).clamp(0.0, height)
+        };
+
+        let tabs_visible = inspector_visible
+            && !state.inspector_in_titlebar
+            && inspector_width >= 80.0
+            && inspector_height >= 48.0;
+        self.inspector_tabs.setHidden(!tabs_visible);
+        if tabs_visible {
+            self.inspector_tabs.setFrame(NSRect::new(
+                NSPoint::new(
+                    bounds.size.width - inspector_width + 10.0,
+                    inspector_height - 38.0,
+                ),
+                NSSize::new((inspector_width - 20.0).max(60.0), 28.0),
+            ));
+            unsafe {
+                let _: () = msg_send![&*self.inspector_tabs, setSelectedSegment: isize::from(state.inspector_tab.min(3))];
+            }
+        }
+    }
+
+    /// Height in native AppKit points covered by the titlebar and toolbar in
+    /// this full-size content view. Workspace rows stay below this inset.
+    pub fn content_top_inset(&self) -> f32 {
+        let Some(content) = self.window.contentView() else {
+            return 0.0;
+        };
+        let bounds = content.bounds();
+        let layout = self.window.contentLayoutRect();
+        (bounds.size.height - (layout.origin.y + layout.size.height)).max(0.0) as f32
     }
 
     /// Begin typing in the toolbar's search field. Find brings back a
@@ -1910,6 +2185,13 @@ impl NativeShell {
 
 impl Drop for NativeShell {
     fn drop(&mut self) {
+        self.inspector_tabs.removeFromSuperview();
+        self.split_view.removeFromSuperview();
+        // SAFETY: split_controller is an NSViewController retained by
+        // NativeShell and is not installed as the window's content controller.
+        unsafe {
+            let _: () = msg_send![&*self.split_controller, removeFromParentViewController];
+        }
         // Detach while the weak delegate/targets still have a strong owner.
         if self
             .window
@@ -1923,6 +2205,8 @@ impl Drop for NativeShell {
                 .setTitleVisibility(self.previous_title_visibility);
             self.window
                 .setTitlebarAppearsTransparent(self.previous_titlebar_transparent);
+            self.window
+                .setTitlebarSeparatorStyle(self.previous_titlebar_separator);
         }
         self.toolbar.setDelegate(None);
         let app = NSApplication::sharedApplication(self.target.mtm());
