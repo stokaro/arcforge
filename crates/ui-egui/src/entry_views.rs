@@ -267,6 +267,8 @@ impl ArchiveWorkspace {
         response: egui::Response,
         grid: bool,
     ) {
+        self.marquee_items
+            .push((index, rect.intersect(ui.clip_rect())));
         let row = self.rows[index];
         let key = row_key(document, row);
         let name = row_display_name(document, row, self.applied_view_mode);
@@ -407,6 +409,7 @@ impl ArchiveWorkspace {
             }
         }
         if response.drag_started_by(PointerButton::Primary)
+            && !self.start_marquee(&response, false)
             && let Some(payload) = self.drag_payload(&key, index)
         {
             response.dnd_set_drag_payload(payload);
@@ -449,8 +452,9 @@ impl ArchiveWorkspace {
         let response = ui.interact(
             rect,
             ui.scope_id().with(("spatial_empty", folder.as_str())),
-            Sense::click(),
+            Sense::click_and_drag(),
         );
+        self.start_marquee(&response, true);
         if folder == self.applied_folder.as_deref().unwrap_or_default() {
             self.empty_area_context_menu(&response);
         }

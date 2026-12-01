@@ -19,6 +19,7 @@ mod jobs;
 mod kdialog;
 mod lifecycle;
 mod listing;
+mod marquee;
 mod moving;
 mod native_path;
 mod new_archive;
@@ -40,10 +41,9 @@ mod testing;
 pub mod typography;
 pub mod zenity;
 
+mod desktop_menu;
 #[cfg(windows)]
-mod windows_toolbar;
-#[cfg(windows)]
-pub use windows_toolbar::WindowsToolbarMenu;
+pub use desktop_menu::WindowsToolbarMenu;
 
 pub use arcforge_core::settings::{Appearance, FavoritePlace, PaneSizes, Settings, WindowSize};
 pub use columns::Column;
@@ -425,6 +425,8 @@ pub struct ArchiveWorkspace {
     selected: Option<EntryId>,
     selected_folder: Option<String>,
     selected_entries: BTreeSet<EntryId>,
+    marquee: Option<marquee::Marquee>,
+    marquee_items: Vec<(usize, egui::Rect)>,
     selected_folders: BTreeSet<String>,
     /// Selected rows of staged copies, by path.
     selected_staged: BTreeSet<String>,
@@ -544,6 +546,8 @@ pub struct ArchiveWorkspace {
     native_toolbar_attached: bool,
     #[cfg(windows)]
     windows_command_bar_height: f32,
+    #[cfg(windows)]
+    windows_menu_bar_attached: bool,
     native_archive_path_bounds: Option<egui::Rect>,
     native_files_controls: Option<egui::Rect>,
     native_preview_control: Option<egui::Rect>,
@@ -676,6 +680,8 @@ impl ArchiveWorkspace {
             selected: None,
             selected_folder: None,
             selected_entries: BTreeSet::new(),
+            marquee: None,
+            marquee_items: Vec::new(),
             selected_folders: BTreeSet::new(),
             selected_staged: BTreeSet::new(),
             selection_anchor: None,
@@ -767,6 +773,8 @@ impl ArchiveWorkspace {
             native_toolbar_attached: false,
             #[cfg(windows)]
             windows_command_bar_height: 0.0,
+            #[cfg(windows)]
+            windows_menu_bar_attached: false,
             native_archive_path_bounds: None,
             native_files_controls: None,
             native_preview_control: None,
@@ -1373,7 +1381,8 @@ impl ArchiveWorkspace {
     }
 
     #[cfg(windows)]
-    pub fn set_windows_command_bar_height(&mut self, height: f32) {
+    pub fn set_windows_command_bar_height(&mut self, height: f32, menu_bar_attached: bool) {
+        self.windows_menu_bar_attached = menu_bar_attached;
         self.windows_command_bar_height = height;
     }
 
@@ -2272,7 +2281,9 @@ impl ArchiveWorkspace {
             && !self.native_picker_pending()
             && ui.input_mut(|input| input.consume_key(egui::Modifiers::NONE, egui::Key::Escape))
         {
-            if self.inline_rename.take().is_some() {
+            if self.marquee.is_some() {
+                self.cancel_marquee();
+            } else if self.inline_rename.take().is_some() {
                 rename::release_editor_focus(ui.ctx());
             } else if self.drawn_menu.take().is_some() {
             } else if egui::Popup::is_any_open(ui.ctx()) {
@@ -2293,6 +2304,13 @@ impl ArchiveWorkspace {
             } else if self.current.is_some() {
                 self.cancel();
             }
+        }
+        #[cfg(windows)]
+        let show_menu_bar = !self.windows_menu_bar_attached;
+        #[cfg(not(windows))]
+        let show_menu_bar = !cfg!(target_os = "macos");
+        if show_menu_bar {
+            self.show_desktop_menu_bar(ui);
         }
         let workspace_width = ui.available_width();
         let sidebar = side_pane::SidePane::Favorites.fraction(ui, self.show_sidebar);
@@ -5999,6 +6017,7 @@ impl ArchiveWorkspace {
     }
 
     fn entries(&mut self, ui: &mut egui::Ui) {
+        self.marquee_items.clear();
         if cfg!(target_os = "macos")
             && self.native_toolbar_attached
             && self.document.is_some()
@@ -6036,6 +6055,7 @@ impl ArchiveWorkspace {
         let document = self.document.clone();
         egui::CentralPanel::default().frame(egui::Frame::NONE.fill(content_color(ui)).inner_margin(6)).show(ui, |ui| {
             let Some(document) = document else {
+                self.marquee = None;
                 self.empty_workspace(ui);
                 return;
             };
@@ -6051,6 +6071,7 @@ impl ArchiveWorkspace {
                     && self.applied_query.is_empty() && !self.applied_show_changes)
             {
                 self.spatial_entries(ui, &document);
+                self.finish_marquee_frame(ui, &document);
                 return;
             }
             let display_mode = if self.applied_view_mode == ViewMode::Columns {
@@ -6182,6 +6203,7 @@ impl ArchiveWorkspace {
                                 let name = row_display_name(&document, row, display_mode);
                                 let mark = row_mark(&document, row, self.row_collapsed(&document, row));
                                 let (rect, response) = ui.allocate_exact_size(egui::vec2(width, row_height), egui::Sense::click_and_drag());
+                                self.marquee_items.push((index, rect.intersect(ui.clip_rect())));
                                 response.widget_info(|| {
                                     let label = mark.as_ref().map_or_else(|| name.clone(), |mark| format!("{name}, {}", mark.text));
                                     egui::WidgetInfo::selected(egui::Role::Row, ui.is_enabled(), selected, label)
@@ -6301,6 +6323,7 @@ impl ArchiveWorkspace {
                                 // press opens the context menu and may slide
                                 // onto one of its items.
                                 if response.drag_started_by(egui::PointerButton::Primary)
+                                    && !self.start_marquee(&response, false)
                                     && let Some(payload) = self.drag_payload(&key, index)
                                 {
                                     response.dnd_set_drag_payload(payload);
@@ -6361,7 +6384,8 @@ impl ArchiveWorkspace {
                     let rows_bottom = row_paths.last().map_or(list.top(), |(rect, _)| rect.bottom()).max(list.top());
                     if rows_bottom < list.bottom() - 1.0 {
                         let empty = egui::Rect::from_min_max(egui::pos2(list.left(), rows_bottom), list.max);
-                        let response = ui.interact(empty, ui.scope_id().with("contents_empty_drop"), egui::Sense::click());
+                        let response = ui.interact(empty, ui.scope_id().with("contents_empty_drop"), egui::Sense::click_and_drag());
+                        self.start_marquee(&response, true);
                         self.empty_area_context_menu(&response);
                         let control_click = cfg!(target_os = "macos") && ui.input(|input| input.modifiers.ctrl);
                         clicked_empty = !control_click
@@ -6403,6 +6427,7 @@ impl ArchiveWorkspace {
                     spring_open = step.open;
                 });
             });
+            self.finish_marquee_frame(ui, &document);
             if let Some(anchor) = columns_menu {
                 self.open_context_menu(columns::menu(
                     self.column_mask, self.auto_size_columns, self.applied_list_order.folders_first,

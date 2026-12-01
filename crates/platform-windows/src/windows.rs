@@ -8,6 +8,7 @@
 //! `TaskDialogIndirect` does not retain them after it returns.
 
 mod toolbar;
+mod toolbar_graphics;
 pub use toolbar::{Toolbar, ToolbarAction};
 
 use windows_sys::Win32::Foundation::HWND;
@@ -25,13 +26,13 @@ use windows_sys::Win32::Graphics::Gdi::{
     DeleteObject, HBITMAP, RDW_INTERNALPAINT, RDW_UPDATENOW, RedrawWindow,
 };
 use windows_sys::Win32::UI::WindowsAndMessaging::{
-    AppendMenuW, CheckMenuRadioItem, CreatePopupMenu, CreateWindowExW, DefWindowProcW, DestroyMenu,
-    EndMenu, GWLP_HINSTANCE, GetSystemMetrics, GetWindowLongPtrW, HMENU, HWND_MESSAGE, KillTimer,
-    MENUITEMINFOW, MF_BYCOMMAND, MF_CHECKED, MF_GRAYED, MF_POPUP, MF_SEPARATOR, MF_STRING,
-    MIIM_BITMAP, PostMessageW, RegisterClassExW, SM_MENUDROPALIGNMENT, SPI_GETCLIENTAREAANIMATION,
-    SendMessageW, SetMenuDefaultItem, SetMenuItemInfoW, SetTimer, SystemParametersInfoW,
-    TPM_LEFTALIGN, TPM_NONOTIFY, TPM_RETURNCMD, TPM_RIGHTALIGN, TPM_RIGHTBUTTON, TrackPopupMenuEx,
-    WM_APP, WNDCLASSEXW,
+    AppendMenuW, CheckMenuRadioItem, CreateMenu, CreatePopupMenu, CreateWindowExW, DefWindowProcW,
+    DestroyMenu, EndMenu, GWLP_HINSTANCE, GetSystemMetrics, GetWindowLongPtrW, HMENU, HWND_MESSAGE,
+    KillTimer, MENUITEMINFOW, MF_BYCOMMAND, MF_CHECKED, MF_GRAYED, MF_POPUP, MF_SEPARATOR,
+    MF_STRING, MIIM_BITMAP, PostMessageW, RegisterClassExW, SM_MENUDROPALIGNMENT,
+    SPI_GETCLIENTAREAANIMATION, SendMessageW, SetMenuDefaultItem, SetMenuItemInfoW, SetTimer,
+    SystemParametersInfoW, TPM_LEFTALIGN, TPM_NONOTIFY, TPM_RETURNCMD, TPM_RIGHTALIGN,
+    TPM_RIGHTBUTTON, TrackPopupMenuEx, WM_APP, WNDCLASSEXW,
 };
 
 use windows_sys::Wdk::System::SystemServices::RtlGetVersion;
@@ -498,7 +499,7 @@ pub(super) fn show_alert(
 fn show_menu(owner: OwnerWindow, items: &[MenuItem], point: (i32, i32)) -> Option<usize> {
     let hwnd = owner as HWND;
     let mut images = MenuImages::default();
-    let menu = build_menu(items, 0, &mut images)?;
+    let menu = build_menu(items, 0, &mut images, false)?;
     // SAFETY: GetSystemMetrics takes an index and has no other inputs.
     let align = if unsafe { GetSystemMetrics(SM_MENUDROPALIGNMENT) } != 0 {
         TPM_RIGHTALIGN
@@ -545,7 +546,12 @@ fn show_menu(owner: OwnerWindow, items: &[MenuItem], point: (i32, i32)) -> Optio
 /// A popup menu of one level of `items`, the first at position `first`,
 /// with its submenus attached. The caller destroys it; DestroyMenu also
 /// destroys the attached submenus.
-fn build_menu(items: &[MenuItem], first: usize, images: &mut MenuImages) -> Option<HMENU> {
+fn build_menu(
+    items: &[MenuItem],
+    first: usize,
+    images: &mut MenuImages,
+    menu_bar: bool,
+) -> Option<HMENU> {
     let positions = positions(items, first);
     let texts: Vec<Option<Vec<u16>>> = menu_texts(items)
         .into_iter()
@@ -553,7 +559,13 @@ fn build_menu(items: &[MenuItem], first: usize, images: &mut MenuImages) -> Opti
         .collect();
     // SAFETY: CreatePopupMenu takes no arguments and returns a menu handle,
     // null on failure.
-    let menu = unsafe { CreatePopupMenu() };
+    let menu = unsafe {
+        if menu_bar {
+            CreateMenu()
+        } else {
+            CreatePopupMenu()
+        }
+    };
     if menu.is_null() {
         return None;
     }
@@ -585,7 +597,7 @@ fn build_menu(items: &[MenuItem], first: usize, images: &mut MenuImages) -> Opti
                 (flags, id, text.as_ptr())
             }
             (MenuItem::Submenu { enabled, items, .. }, Some(text)) => {
-                let Some(submenu) = build_menu(items, id, images) else {
+                let Some(submenu) = build_menu(items, id, images, false) else {
                     // SAFETY: `menu` was created above and is not attached.
                     unsafe { DestroyMenu(menu) };
                     return None;

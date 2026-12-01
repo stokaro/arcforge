@@ -182,6 +182,8 @@ pub(crate) struct NativeShell {
     command_bar_attempted: bool,
     #[cfg(windows)]
     command_bar: Option<arcforge_platform_windows::Toolbar>,
+    #[cfg(windows)]
+    desktop_menu_entries: Vec<arcforge_ui_egui::MenuEntry>,
     /// The choice in the last Win32 context menu, once it closed.
     #[cfg(windows)]
     menu_answer: std::rc::Rc<std::cell::Cell<Option<Option<usize>>>>,
@@ -495,12 +497,18 @@ impl NativeShell {
             self.command_bar =
                 Toolbar::attach(handle.hwnd.get(), move || repaint.request_repaint());
         }
-        let Some(bar) = &self.command_bar else {
+        let Some(bar) = &mut self.command_bar else {
             return;
         };
+        if let Some(index) = bar.take_menu_command() {
+            workspace.activate_desktop_menu(&self.desktop_menu_entries, index, context);
+        }
         let scale = context.pixels_per_point();
         let native_scale = scale / context.zoom_factor();
-        workspace.set_windows_command_bar_height(bar.layout(native_scale) as f32 / scale);
+        workspace.set_windows_command_bar_height(
+            bar.layout(native_scale, context.theme() == eframe::egui::Theme::Dark) as f32 / scale,
+            !self.desktop_menu_entries.is_empty(),
+        );
         if let Some((action, [x, y])) = bar.take_click() {
             let anchor = eframe::egui::pos2(x as f32 / scale, y as f32 / scale);
             let command = match action {
@@ -644,7 +652,12 @@ impl NativeShell {
         #[cfg(not(any(target_os = "macos", windows)))]
         let _ = frame;
         #[cfg(windows)]
-        if let Some(bar) = &self.command_bar {
+        if let Some(bar) = &mut self.command_bar {
+            let menu = workspace.desktop_menus();
+            if self.desktop_menu_entries != menu && bar.set_menu_bar(&windows_menu(&menu)) {
+                self.desktop_menu_entries = menu;
+                context.request_repaint();
+            }
             let state = workspace.toolbar_state();
             bar.update([
                 (state.can_open, false),

@@ -81,7 +81,7 @@ pub enum MenuEntry {
 
 impl MenuEntry {
     /// This line and every line inside it.
-    fn lines(&self) -> usize {
+    pub(super) fn lines(&self) -> usize {
         match self {
             Self::Submenu { entries, .. } => 1 + entries.iter().map(Self::lines).sum::<usize>(),
             Self::Item { .. } | Self::Separator => 1,

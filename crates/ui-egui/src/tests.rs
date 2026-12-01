@@ -7217,3 +7217,68 @@ fn inspector_reserves_half_for_preview_and_scrolls_expanded_metadata() {
     let (detail, clip) = painted_text_rect(&scrolled, "Entry ID: 0").expect("expanded metadata");
     assert!(clip.intersects(detail));
 }
+
+#[test]
+fn dragging_a_selection_rectangle_marks_items_in_every_archive_view() {
+    use egui::{Event, Modifiers, PointerButton, RawInput, Rect, pos2, vec2};
+
+    let fixture = Fixture::new(b"unused.txt");
+    fs::write(
+        &fixture.path,
+        stored_zip_entries(&[
+            (b"one.txt", b"one"),
+            (b"two.txt", b"two"),
+            (b"three.txt", b"three"),
+        ]),
+    )
+    .unwrap();
+    for mode in ViewMode::ALL {
+        let context = egui::Context::default();
+        let mut workspace = ArchiveWorkspace::default();
+        workspace.open(fixture.path.clone(), &context);
+        finish_job(&mut workspace);
+        workspace.set_view(mode, &context);
+        finish_job(&mut workspace);
+        let render = |workspace: &mut ArchiveWorkspace, events| {
+            let mut output = context.run_ui(
+                RawInput {
+                    screen_rect: Some(Rect::from_min_size(pos2(0.0, 0.0), vec2(1200.0, 800.0))),
+                    events,
+                    ..RawInput::default()
+                },
+                |ui| workspace.show(ui),
+            );
+            output.textures_delta.clear();
+        };
+        render(&mut workspace, vec![]);
+        let visible = workspace.list_rect.unwrap();
+        let footprint = workspace
+            .marquee_items
+            .iter()
+            .map(|(_, rect)| *rect)
+            .reduce(|area, rect| area.union(rect))
+            .unwrap();
+        let origin = pos2(
+            footprint.right().min(visible.right()) - 8.0,
+            visible.bottom() - 12.0,
+        );
+        let tip = pos2(footprint.left() + 4.0, footprint.top() + 3.0);
+        let press = |pos, pressed| Event::PointerButton {
+            pos,
+            button: PointerButton::Primary,
+            pressed,
+            modifiers: Modifiers::NONE,
+        };
+        render(&mut workspace, vec![Event::PointerMoved(origin)]);
+        render(&mut workspace, vec![press(origin, true)]);
+        render(&mut workspace, vec![Event::PointerMoved(tip)]);
+        assert_eq!(workspace.selection_count(), 3, "live marquee in {mode:?}");
+        render(&mut workspace, vec![press(tip, false)]);
+        assert_eq!(
+            workspace.selection_count(),
+            3,
+            "finished marquee in {mode:?}"
+        );
+        assert!(workspace.marquee.is_none());
+    }
+}
