@@ -962,6 +962,32 @@ fn linux_mount_group_policy_uses_the_exact_mounts_superblock_options() {
 
 #[cfg(target_os = "linux")]
 #[test]
+fn overlay_group_probe_matches_direct_creation_without_a_public_name() {
+    use std::os::unix::fs::MetadataExt as _;
+
+    let fixture = Fixture::new(&[]);
+    let root = fixture.existing_root();
+    let parent = Dir::open_ambient_dir(&root, ambient_authority()).unwrap();
+    if rustix::fs::fstatfs(&parent).unwrap().f_type as u32 != OVERLAYFS_SUPER_MAGIC
+        || !rustix::process::geteuid().is_root()
+    {
+        return;
+    }
+    let group = if rustix::process::getegid().as_raw() == 65534 {
+        65533
+    } else {
+        65534
+    };
+    rustix::fs::chown(&root, None, Some(rustix::fs::Gid::from_raw(group))).unwrap();
+    let probed = linux_relocated_stage_group(&parent, &parent.dir_metadata().unwrap()).unwrap();
+    assert_eq!(fs::read_dir(&root).unwrap().count(), 0);
+    let direct = root.join("direct");
+    fs::create_dir(&direct).unwrap();
+    assert_eq!(probed, fs::metadata(direct).unwrap().gid());
+}
+
+#[cfg(target_os = "linux")]
+#[test]
 fn a_protected_stage_preserves_inheritance_in_a_shared_linux_parent() {
     use std::os::unix::fs::{MetadataExt, PermissionsExt};
 

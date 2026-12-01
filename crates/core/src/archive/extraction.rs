@@ -2866,10 +2866,24 @@ fn linux_relocated_stage_group(
     use cap_std::fs::MetadataExt;
     use std::io::Read as _;
 
+    use rustix::fs::{Mode, OFlags, fstat, fstatfs, openat};
+
     let group = destination.gid();
     let effective_group = rustix::process::getegid().as_raw();
     if destination.mode() & 0o2000 != 0 || group == effective_group {
         return Ok(group);
+    }
+
+    if fstatfs(parent)?.f_type as u32 == OVERLAYFS_SUPER_MAGIC {
+        // OverlayFS does not expose the upper filesystem's group option.
+        // An unlinked inode gets the group of an ordinary new output.
+        let flags = OFlags::TMPFILE | OFlags::EXCL | OFlags::WRONLY | OFlags::CLOEXEC;
+        let sample = openat(parent, ".", flags, Mode::RUSR | Mode::WUSR).map_err(|error| {
+            io::Error::other(format!(
+                "could not verify the overlay destination's group policy: {error}"
+            ))
+        })?;
+        return Ok(fstat(sample)?.st_gid);
     }
 
     // The local filesystem may use the parent group even without SGID.
@@ -2991,6 +3005,9 @@ fn macos_stage_permissions(flags: u32, filesystem: &[std::ffi::c_char]) -> bool 
 }
 
 #[cfg(target_os = "linux")]
+const OVERLAYFS_SUPER_MAGIC: u32 = 0x794c_7630;
+
+#[cfg(target_os = "linux")]
 fn linux_stage_permissions(filesystem: u32) -> bool {
     // Linux UAPI linux/magic.h. These drivers enforce local permissions
     // and represent the effective POSIX ACL mask with the group mode bits.
@@ -3000,7 +3017,6 @@ fn linux_stage_permissions(filesystem: u32) -> bool {
     const F2FS_SUPER_MAGIC: u32 = 0xf2f5_2010;
     const TMPFS_MAGIC: u32 = 0x0102_1994;
     const RAMFS_MAGIC: u32 = 0x8584_58f6;
-    const OVERLAYFS_SUPER_MAGIC: u32 = 0x794c_7630;
     matches!(
         filesystem,
         EXT_SUPER_MAGIC
