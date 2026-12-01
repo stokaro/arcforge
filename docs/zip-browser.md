@@ -722,8 +722,12 @@ reasons. On macOS the AppKit sheet has a scrollable list. Windows and Linux
 use paged system dialogs. The archive list stays visible behind the dialog.
 A single Undo or Redo covers the entire accepted plan.
 
-The review has no filesystem write side effects. Save verifies the selected
+The review has no filesystem write side effects. A replacement with
+unsupported ZIP flags is refused during review. Save verifies the selected
 files on disk again and publishes only after validating the new archive.
+On Windows, Create and Save hold each disk input against concurrent writes
+while streaming it. Close any application holding a conflicting write
+handle and retry. A conflict leaves existing archives and staged edits intact.
 Save to include the new disk payloads in preview or extraction. Until the
 save succeeds, compression ratios for pending disk payloads are unavailable.
 
@@ -782,7 +786,7 @@ The dry run returns every affected name/comment/flag/extra effect and creates no
 
 Preflight requires resolved selected names, strict comment decoding, ZIP byte-length limits and portable collision checks. Conversion sets UTF-8 names and EFS in both local and central headers, writes a consistent UTF-8 entry comment, and removes the now-replaced `0x7075`/`0x6375` fields from both headers. Unicode Comment validation independently checks version 1, original-comment CRC32 and strict UTF-8; conflicting/invalid declarations require explicit recovery. Undefined `0x0008` is not an encoding authority and remains an unsupported write field.
 
-Entries outside the conversion set retain original names, flags, supported extra fields, comments, compressed data and descriptors, including unresolved names. EOCD archive-comment bytes remain independent and unchanged. When a conversion would stage a change, the preview uses the same output metadata checks as Save for retained and copied records, including records outside the selection. It reports unverified fields or unsupported stream capabilities before staging. A removed entry is only subject to those checks if a staged copy still uses it. Save checks the source layout and verifies payloads before publication. The shared serializer keeps the original name and comment bytes unless an explicit edit requests a new representation. [#250](https://github.com/stokaro/arcforge/issues/250)
+Entries outside the conversion set retain original names, flags, supported extra fields, comments, compressed data and descriptors, including unresolved names. EOCD archive-comment bytes remain independent and unchanged. When a conversion would stage a change, the preview uses the same output metadata checks as Save for retained and copied records, including records outside the selection. It reports unsupported stream capabilities and identifies unverified ZIP fields in each header of the blocking record. A removed entry is only subject to those checks if a staged copy still uses it. Save checks the source layout and verifies payloads before publication. The shared serializer keeps the original name and comment bytes unless an explicit edit requests a new representation. [#250](https://github.com/stokaro/arcforge/issues/250)
 
 A regular file with a staged disk replacement can be converted even when ArcForge cannot decode its original compression method. Save writes and verifies the reviewed file from disk. A staged copy of the original still requires a supported original codec. [#251](https://github.com/stokaro/arcforge/issues/251)
 

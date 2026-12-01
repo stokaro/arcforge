@@ -2111,6 +2111,40 @@ fn update(archive: &Path, paths: &[&Path], args: &[&str]) -> Output {
 }
 
 #[test]
+fn update_preview_refuses_the_same_unsupported_zip_flags_as_update() {
+    let fixture = Fixture::new();
+    let source = fixture.path();
+    let mut original = fs::read(&source).unwrap();
+    let central = original
+        .windows(4)
+        .position(|bytes| bytes == b"PK\x01\x02")
+        .expect("the fixture's first central directory header");
+    // hello.txt is the first entry in both header sequences. Set bit 14.
+    original[7] |= 0x40;
+    original[central + 9] |= 0x40;
+    fs::write(&source, &original).unwrap();
+    let input = fixture.0.join("hello.txt");
+    fs::write(&input, b"replacement").unwrap();
+    let destination = fixture.0.join("updated.zip");
+    let output_path = destination.to_str().unwrap();
+    let preview = archive_failure(update(&source, &[&input], &["--json", "--dry-run"]));
+    let actual = archive_failure(update(
+        &source,
+        &[&input],
+        &["--json", "--output", output_path],
+    ));
+    let error = &preview["data"]["error"];
+    assert_eq!(*error, actual["data"]["error"]);
+    assert_eq!(error["kind"], "unsupported");
+    assert_eq!(
+        error["detail"],
+        "entry 0 uses ZIP flags that cannot be saved"
+    );
+    assert!(!destination.exists());
+    assert_eq!(fs::read(&source).unwrap(), original);
+}
+
+#[test]
 fn update_plans_then_adds_and_replaces_files_from_disk() {
     let fixture = Fixture::new();
     let source = fixture.path();

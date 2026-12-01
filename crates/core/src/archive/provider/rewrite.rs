@@ -1329,7 +1329,9 @@ pub(super) fn replacement_metadata(
     edits: ArchiveEdits<'_>,
     mode: u32,
 ) -> Result<ZipReplacementMetadata, ArchiveError> {
+    record.check_rewrite_payload(id, true)?;
     let encoded = serialized_entry(record, id, revision, edits)?;
+    record.check_writable_flags(id)?;
     Ok(ZipReplacementMetadata {
         permissions: replacement_permissions(&record.raw.header, encoded.central_flags, mode),
         discarded_local_extra_fields: representation::discarded_replacement_fields(
@@ -1956,7 +1958,7 @@ impl<'a> StagingZip<'a> {
         options
             .read(true)
             .follow(FollowSymlinks::No)
-            .share_mode(arcforge_platform_fs::REVIEWED_STAGE_SHARING);
+            .share_mode(arcforge_platform_fs::READ_WITHOUT_WRITE_SHARING);
         let file = self.directory.open_with(STAGED_FILE, &options)?.into_std();
         if arcforge_platform_fs::input_file_identity(&file)? != expected {
             return Err(ArchiveError::DestinationChanged);

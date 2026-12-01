@@ -221,10 +221,28 @@ impl ProviderRecord {
     }
 
     fn check_writable_flags(&self, id: EntryId) -> Result<(), ArchiveError> {
+        self.check_local_declarations()?;
         if self.raw.flags() & !(0x0800 | 0x000e) != 0 {
             return Err(ArchiveError::Unsupported(format!(
                 "entry {id} uses ZIP flags that cannot be saved",
             )));
+        }
+        Ok(())
+    }
+
+    fn check_local_declarations(&self) -> Result<(), ArchiveError> {
+        // EFS is reconciled with filename declarations. Operational flag
+        // disagreement still cannot change how the payload is read.
+        let local = &self.local;
+        let central = &self.raw;
+        if (local.flags() ^ central.flags()) & !representation::UTF8_FLAG != 0
+            || u16_at(&local.header, 8) != central.method()
+            || u16_at(&local.header, 10) != u16_at(&central.header, 12)
+            || u16_at(&local.header, 12) != u16_at(&central.header, 14)
+        {
+            return invalid(
+                "selected local flags, method, or timestamp disagree with central metadata",
+            );
         }
         Ok(())
     }
@@ -1214,17 +1232,7 @@ fn validate_local<'a>(
     let central = &record.raw;
     let local = &record.local;
     let header = &local.header;
-    // EFS is reconciled with filename declarations. Operational flag
-    // disagreement still cannot change how the payload is read.
-    if (local.flags() ^ central.flags()) & !(1 << 11) != 0
-        || u16_at(header, 8) != central.method()
-        || u16_at(header, 10) != u16_at(&central.header, 12)
-        || u16_at(header, 12) != u16_at(&central.header, 14)
-    {
-        return invalid(
-            "selected local flags, method, or timestamp disagree with central metadata",
-        );
-    }
+    record.check_local_declarations()?;
     checked_end(
         central.local_offset,
         local.metadata_len(),

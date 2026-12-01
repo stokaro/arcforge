@@ -68,7 +68,8 @@ pub(super) struct InputStamp {
 }
 
 // Ordinary Add/Create/Save compares the reviewed ZIP input. The change
-// time separately binds an explicit CLI receipt across invocations.
+// time separately binds an explicit CLI receipt across invocations and
+// checks for a mutation during a single stream.
 impl PartialEq for InputStamp {
     fn eq(&self, other: &Self) -> bool {
         self.identity == other.identity && self.len == other.len && self.modified == other.modified
