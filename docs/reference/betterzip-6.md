@@ -156,7 +156,7 @@ scroll area. When verified bytes have no renderable preview, Overview shows a
 large system file icon and a **View in Hex** link. The link selects the fourth
 tab and uses those same bytes. Both tabs explain the size limit for oversized
 files before scheduling a read. On macOS, momentum stops at the scroll limits
-in Files and Inspector, as it does in the outline.
+in Files and Inspector, as it does in the outline. The [Inspector captures](../../screenshots/macos-inspector-preview/README.md) show both preview states.
 
 [Files and the inspector](https://github.com/stokaro/arcforge/issues/273)
 slide at their full wrapping width. The outline follows the visible pane
