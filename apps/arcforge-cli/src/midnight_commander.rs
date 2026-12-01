@@ -1,5 +1,6 @@
 //! Foreground extraction for the Midnight Commander user menu.
 
+pub(super) mod extfs;
 pub(super) mod installer;
 mod report;
 

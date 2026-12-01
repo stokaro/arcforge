@@ -2091,6 +2091,9 @@ mod integrity;
 #[path = "archive/midnight_commander.rs"]
 mod midnight_commander;
 
+#[cfg(any(target_os = "macos", target_os = "linux"))]
+#[path = "archive/mc_extfs.rs"]
+mod mc_extfs;
 #[cfg(any(target_os = "linux", target_os = "macos"))]
 #[path = "archive/mc_installer.rs"]
 mod mc_installer;

@@ -167,7 +167,15 @@ impl Serialize for FilenameEncoding {
     }
 }
 
-#[derive(Clone, Copy, Debug, Default, Eq, PartialEq, Serialize)]
+impl<'de> serde::Deserialize<'de> for FilenameEncoding {
+    fn deserialize<D: serde::Deserializer<'de>>(deserializer: D) -> Result<Self, D::Error> {
+        let value = String::deserialize(deserializer)?;
+        Self::parse(&value).ok_or_else(|| serde::de::Error::custom("invalid filename encoding"))
+    }
+}
+
+#[derive(Clone, Copy, Debug, Default, Eq, PartialEq, Serialize, serde::Deserialize)]
+#[serde(deny_unknown_fields)]
 pub struct FilenameChoice {
     /// None means automatic metadata resolution with provisional CP437 fallback.
     pub encoding: Option<FilenameEncoding>,
@@ -177,7 +185,8 @@ pub struct FilenameChoice {
     pub representation: Option<NameCandidateId>,
 }
 
-#[derive(Clone, Debug, Default, Eq, PartialEq, Serialize)]
+#[derive(Clone, Debug, Default, Eq, PartialEq, Serialize, serde::Deserialize)]
+#[serde(deny_unknown_fields)]
 pub struct FilenamePolicy {
     pub archive: FilenameChoice,
     pub entries: BTreeMap<EntryId, FilenameChoice>,
@@ -309,6 +318,14 @@ impl Serialize for NameCandidateId {
         S: serde::Serializer,
     {
         serializer.collect_str(self)
+    }
+}
+
+impl<'de> serde::Deserialize<'de> for NameCandidateId {
+    fn deserialize<D: serde::Deserializer<'de>>(deserializer: D) -> Result<Self, D::Error> {
+        let value = String::deserialize(deserializer)?;
+        Self::parse(&value)
+            .ok_or_else(|| serde::de::Error::custom("invalid filename representation"))
     }
 }
 

@@ -18,11 +18,13 @@ use menu::Edit;
 
 pub(super) const MENU_PROTOCOL: u8 = 1;
 const HELP: &str = "Usage: arcforge-cli mc plan|install|uninstall [options]
+       arcforge-cli mc prepare-view PRIVATE-DIRECTORY ZIP [filename options]
 
   plan                Inspect F2 installation without changing the user profile
   plan --remove       Inspect removal without changing the user profile
   install             Install or update the F2 action
   uninstall           Remove the ArcForge-owned F2 action
+  prepare-view        Prepare a read-only descriptor for a qualified extfs host
 
   --mc PATH           Midnight Commander executable (default: mc on PATH)
   --config-dir DIR    Explicit absolute user config directory

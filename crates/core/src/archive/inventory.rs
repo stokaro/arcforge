@@ -153,6 +153,11 @@ fn view_revision(
     Ok(format!("{:x}", Sha256::digest(identity)))
 }
 
+#[cfg(any(target_os = "macos", target_os = "linux"))]
+pub(super) fn mc_view_revision(snapshot: &ArchiveSnapshot) -> Result<String, ArchiveError> {
+    view_revision(snapshot, &NativePath::new(snapshot.path()))
+}
+
 /// Distinguish invalid source views from failures writing the protocol.
 #[derive(Debug)]
 pub enum InventoryError {

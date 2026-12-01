@@ -28,7 +28,7 @@ impl McTemporaryOutput {
             name.as_encoded_bytes()
                 .strip_prefix(b"extfs")
                 .is_some_and(|suffix| {
-                    suffix.len() > 6 && suffix[..6].iter().all(u8::is_ascii_alphanumeric)
+                    suffix.len() >= 6 && suffix[..6].iter().all(u8::is_ascii_alphanumeric)
                 })
         });
         let description =

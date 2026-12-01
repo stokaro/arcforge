@@ -50,6 +50,35 @@ and use the matching `arcforge-cli` on `PATH`. The installer leaves
 place. Descriptor and extfs associations require compatible host and
 adapter behavior. WSL, FreeBSD, and Windows MC ports remain unverified.
 
+## Prepared read-only archive views
+
+On macOS and Linux, `arcforge-cli mc prepare-view PRIVATE-DIRECTORY ZIP`
+writes a mode-`0400` `.afview` descriptor and prints its absolute path.
+Use an existing private directory. The descriptor preserves the native
+archive path, the identity and revision at preparation, and the selected
+filename decisions. Its name is derived from these contents. Pass the
+same filename options as `inventory` to prepare an explicitly decoded
+view, including an optional filename profile. An unresolved legacy name
+requires a separate decision before the view can be prepared.
+
+In an isolated profile on a separately qualified host, the
+[uarcforge callback](../../integrations/midnight-commander/uarcforge) can
+open the descriptor using `mc '/absolute/view.afview/uarcforge://'`.
+The host must be tested for failure propagation, refusal of mutations,
+and source revalidation on cached reads before release enrollment. The F2
+installer leaves extfs configuration and existing archive associations intact.
+See [host qualification](https://github.com/stokaro/arcforge/issues/28),
+[read-only panel state](https://github.com/stokaro/arcforge/issues/293),
+and [cached reads](https://github.com/stokaro/arcforge/issues/295).
+
+The listing contains regular stored or deflated members and their explicit
+or inferred directories. Modes, owner/group IDs, link counts and dates are
+synthetic MC metadata. F3 and F5 use the exact member path and verified
+temporary export. MC owns final F5 placement, metadata and conflict
+handling. The adapter rejects edit, delete, and other write callbacks.
+The host may still display commands for these actions. Use direct ArcForge
+extraction if the view contains a colliding, unresolved, or unsupported name.
+
 ## Menu and terminal choices
 
 Press F2 and choose **Extract with ArcForge**. The output prompt offers

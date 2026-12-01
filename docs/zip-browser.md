@@ -218,7 +218,9 @@ reports a destination error.
 The macOS and Linux core expose a separate API for an extfs adapter. The
 adapter passes the host process's `MC_TMPDIR` and the exact callback path to
 `McTemporaryOutput::open`. The path must be a direct child with the MC extfs
-temporary filename shape. The directory must be owned by the user with mode
+temporary filename shape.
+MC may omit the sanitized basename suffix, so the prefix plus six random
+characters can be the complete filename. The directory must be owned by the user with mode
 `0700`, and the empty placeholder must be a mode-`0600` regular file owned by
 the same user with one link. macOS also checks for extended ACLs. The adapter
 must obtain these paths from the host callback. Filesystem checks establish

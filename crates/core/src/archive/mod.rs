@@ -13,6 +13,8 @@ mod inputs;
 mod integrity;
 mod inventory;
 mod listing;
+#[cfg(any(target_os = "macos", target_os = "linux"))]
+mod mc_tree;
 mod metadata_policy;
 mod names;
 mod placement;
@@ -60,6 +62,8 @@ pub use integrity::{
 };
 pub use inventory::{InventoryError, write_archive_inventory};
 pub use listing::*;
+#[cfg(any(target_os = "macos", target_os = "linux"))]
+pub use mc_tree::McArchiveTree;
 pub use metadata_policy::*;
 pub use names::*;
 pub use placement::{BlockReason, ConflictChoice, ExistingKind, SkipReason};

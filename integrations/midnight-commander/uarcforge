@@ -1,0 +1,3 @@
+#!/bin/sh
+# extfs callback for a separately qualified Midnight Commander host.
+exec arcforge-cli __mc-extfs "$@"
