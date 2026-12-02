@@ -327,8 +327,12 @@ platform's own save prompt rather than one shared layout.
   shows a parent row click reaching ArcForge while the Qt integrity report
   is open. The workspace holds archive input until it receives the report's
   answer, including when a compositor forwards the click.
-  The same evidence record describes the Wayland compositor and component
-  timeouts. Wayland verification and portable bundle integration remain open.
+  Debian 13 packages the external modality fix in KWindowSystem 6.13.0.
+  The companion detects the backported package at configuration time.
+  A [nested Plasma Wayland replay](../../screenshots/kde-alerts/README.md#debian-13-plasma-wayland)
+  verified the owned Breeze extraction and guarded Save dialogs. The
+  optional Qt companion still needs portable bundle integration. The
+  full Plasma integrity report and Save deadline expiration remain open.
 - macOS keeps rfd's AppKit sheet, which already follows the HIG.
 
 ### Context menus — 2026-11-29
