@@ -118,13 +118,15 @@ func record(_ name: String, expected: Double) throws {
     try require(abs(body - expected) <= 1.5, "\(name): Files edge \(body) did not follow \(expected)")
 }
 
-let start = CGPoint(x: 230, y: 367)
+// Grab the divider across from the Files heading, above the scroll viewport.
+let start = CGPoint(x: 230, y: 76)
 let preferred = min(242.0, floor((rect.width - 280) * 0.375) - 2)
 try require(rect.width > 900 && preferred > 233, "The hosted display is too narrow for the resize probe")
 try record("01-initial", expected: start.x)
 try post(.mouseMoved, start)
 pause(0.10)
 try post(.leftMouseDown, start)
+pause(0.06)
 var last = start
 var held = true
 defer { if held { try? post(.leftMouseUp, last) } }
