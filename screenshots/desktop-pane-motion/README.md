@@ -26,7 +26,9 @@ The composed frames include the ArcForge title band and Windows caption buttons.
 1. Use the isolated Windows workflow described in [Native GUI capture](../../docs/native-captures.md). The harness generates `marquee-demo.zip` with `python scripts/generate_ui_fixture.py marquee-demo.zip --long-outline`, opens it in Outline, then tests dragging with the pointer outside the window. Fixture SHA-256 `75e4b65a7d2c9844fc4df4702ce951a3b9731d57d2f2258881edccfb24331aaa`.
 2. Leave the selection in place. The harness resolves Files and Inspector through Windows UI Automation, clicks each control with `SendInput`, and measures the dividers from the composed desktop. It runs with the session's client-area animation setting disabled, enabled, and disabled again, then restores the original value.
 
-The [divider trace](windows-x64/divider-trace.json) records eight disabled transitions with only the start and end widths, reaching the first changed frame in 46–124 ms. The four enabled transitions showed three to six intermediate widths and ended in 270–316 ms. The opposite divider stayed fixed throughout. The Windows ARM64 run on [46871032147](https://github.com/stokaro/arcforge/actions/runs/46871032147) did not acquire a usable foreground window, so animation on that target remains unverified.
+The [divider trace](windows-x64/divider-trace.json) records eight disabled transitions with only the start and end widths, reaching the first changed frame in 46–124 ms. The four enabled transitions showed three to six intermediate widths and ended in 270–316 ms. The opposite divider stayed fixed throughout.
+
+Windows ARM64 motion remains unverified. In the [ARM64 diagnostic run](https://github.com/stokaro/arcforge/actions/runs/46874244248), build 26200 reported a 902 × 572 ArcForge frame. `SetForegroundWindow` declined activation, and the ArcForge title band did not pass the hit test for an activation click.
 
 | Composed frame | Visible state | PNG SHA-256 |
 | --- | --- | --- |
