@@ -316,8 +316,15 @@ platform's own save prompt rather than one shared layout.
   route has regression coverage for backend selection, compatibility,
   and startup failure. The test container's KWin Wayland process could
   not initialize its Qt platform plugin, so parenting and appearance in
-  Plasma Wayland remain unverified. #210 also tracks the alerts that
-  require a dedicated KDE dialog.
+  Plasma Wayland remain unverified. The [optional Qt companion](../../crates/platform-linux/README.md#plasma-document-alerts)
+  addresses the alerts in #210 that need a safe default or expandable
+  Details with a separate action. The component uses explicit Qt button
+  roles and keeps arbitrary archive text in plain-text labels. The
+  [KWin X11 captures](../../screenshots/kde-alerts/README.md)
+  cover the safe Revert and Discard defaults, Escape in the unsaved-changes
+  prompt, and the Details and damaged-entry selection actions in ArcForge.
+  The same evidence record describes the Wayland compositor and component
+  timeouts. Wayland verification and portable bundle integration remain open.
 - macOS keeps rfd's AppKit sheet, which already follows the HIG.
 
 ### Context menus — 2026-11-29
