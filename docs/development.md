@@ -13,6 +13,8 @@ The desktop uses pinned `rfd` 0.18.0 with the `xdg-portal` backend. Open and ext
 - The `libdbus-1` runtime library, a session D-Bus, `xdg-desktop-portal`, and a desktop portal backend that implements **FileChooser**, such as the GTK, GNOME, or KDE backend.
 - The `zenity` executable on the application's `PATH`, which `rfd` uses when its portal request fails.
 
+The GTK portal under nested Mutter and the KDE portal under nested Plasma 6.3 kept the Open dialog above ArcForge and restored archive-list keyboard focus after dismissal. When a separate container denied the portal request, the Zenity fallback opened but could drop behind the workspace. [Wayland file chooser evidence](../screenshots/linux-file-chooser/README.md)
+
 The portable Linux bundle installs `arcforge-alert-gtk` next to the `arcforge` executable. It shows an owned libadwaita message dialog with GNOME button order and styles. The presenter supplies the window as `x11:WINDOW` under X11 or exports an `xdg-foreign` handle via ashpd under Wayland. A development build finds the GTK helper next to its executable or at `ARCFORGE_ALERT_GTK`. The desktop portal handles file panels separately.
 
 A report's details (the damaged entries, or the technical reason a file did not open) sit under a collapsed **Details** expander, as under See details on Windows.
