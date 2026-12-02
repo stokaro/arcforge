@@ -286,6 +286,24 @@ SHA-256: `e6cf2125132847ba7e2f46d64e64869873d0c097493329e2b4af3db04793151f`.
 
 [Full notice](#notice-e6cf2125132847ba7e2f46d64e64869873d0c097493329e2b4af3db04793151f).
 
+## arboard@3.7.0
+
+Declared license: `MIT OR Apache-2.0`.
+
+Upstream: <https://github.com/1Password/arboard>.
+
+### Packaged source: LICENSE-APACHE.txt
+
+SHA-256: `0d542e0c8804e39aa7f37eb00da5a762149dc682d7829451287e11b938e94594`.
+
+[Full notice](#notice-0d542e0c8804e39aa7f37eb00da5a762149dc682d7829451287e11b938e94594).
+
+### Packaged source: LICENSE-MIT.txt
+
+SHA-256: `f35468024534e0f4f16bb94cd0e88c87fbd1314f919c2645a07d350fb77b40c0`.
+
+[Full notice](#notice-f35468024534e0f4f16bb94cd0e88c87fbd1314f919c2645a07d350fb77b40c0).
+
 ## arcforge-alert-gtk@0.1.0-dev
 
 Declared license: `MIT`.
@@ -1114,7 +1132,35 @@ SHA-256: `e7ed841a425ba764fd8599031dcf67c5b3d8de2d638779eb3e740a21d3d6eb1c`.
 
 [Full notice](#notice-e7ed841a425ba764fd8599031dcf67c5b3d8de2d638779eb3e740a21d3d6eb1c).
 
+## calloop-wayland-source@0.4.1
+
+Declared license: `MIT`.
+
+Upstream: <https://github.com/smithay/calloop-wayland-source>.
+
+Manifest authors (not a substituted copyright notice): Kirill Chibisov <contact@kchibisov.com>.
+
+### Packaged source: LICENSE.txt
+
+SHA-256: `e7ed841a425ba764fd8599031dcf67c5b3d8de2d638779eb3e740a21d3d6eb1c`.
+
+[Full notice](#notice-e7ed841a425ba764fd8599031dcf67c5b3d8de2d638779eb3e740a21d3d6eb1c).
+
 ## calloop@0.13.0
+
+Declared license: `MIT`.
+
+Upstream: <https://github.com/Smithay/calloop>.
+
+Manifest authors (not a substituted copyright notice): Elinor Berger <elinor@safaradeg.net>.
+
+### Packaged source: LICENSE.txt
+
+SHA-256: `4b71658d3410d813b6fc6ceb654ce2aa8c2d3094c944dc59c2041da6227810e3`.
+
+[Full notice](#notice-4b71658d3410d813b6fc6ceb654ce2aa8c2d3094c944dc59c2041da6227810e3).
+
+## calloop@0.14.5
 
 Declared license: `MIT`.
 
@@ -1341,6 +1387,20 @@ SHA-256: `a60eea817514531668d7e00765731449fe14d059d3249e0bc93b36de45f759f2`.
 SHA-256: `62065228e42caebca7e7d7db1204cbb867033de5982ca4009928915e4095f3a3`.
 
 [Full notice](#notice-62065228e42caebca7e7d7db1204cbb867033de5982ca4009928915e4095f3a3).
+
+## clipboard-win@5.4.3
+
+Declared license: `BSL-1.0`.
+
+Upstream: <https://github.com/DoumanAsh/clipboard-win>.
+
+Manifest authors (not a substituted copyright notice): Douman <douman@gmx.se>.
+
+### Pinned upstream notice
+
+Source: <https://github.com/DoumanAsh/clipboard-win/blob/ed27008ae5d1f10cfbb266de039f0fb35fd05a56/LICENSE>.
+
+[Full notice](#notice-c9bff75738922193e67fa726fa225535870d2aa1059f91452c411736284ad566).
 
 ## color@0.3.3
 
@@ -2102,6 +2162,20 @@ SHA-256: `8764a597675778ddfd4e25f81b08a05dbcf089ac05662df7613fe67f150e3aa2`.
 
 [Full notice](#notice-8764a597675778ddfd4e25f81b08a05dbcf089ac05662df7613fe67f150e3aa2).
 
+## error-code@3.4.0
+
+Declared license: `BSL-1.0`.
+
+Upstream: <https://github.com/DoumanAsh/error-code>.
+
+Manifest authors (not a substituted copyright notice): Douman <douman@gmx.se>.
+
+### Packaged source: LICENSE
+
+SHA-256: `c9bff75738922193e67fa726fa225535870d2aa1059f91452c411736284ad566`.
+
+[Full notice](#notice-c9bff75738922193e67fa726fa225535870d2aa1059f91452c411736284ad566).
+
 ## euclid@0.22.14
 
 Declared license: `MIT OR Apache-2.0`.
@@ -2328,6 +2402,26 @@ SHA-256: `378f5840b258e2779c39418f3f2d7b2ba96f1c7917dd6be0713f88305dbda397`.
 
 [Full notice](#notice-378f5840b258e2779c39418f3f2d7b2ba96f1c7917dd6be0713f88305dbda397).
 
+## fixedbitset@0.5.9
+
+Declared license: `MIT OR Apache-2.0`.
+
+Upstream: <https://github.com/petgraph/fixedbitset>.
+
+Manifest authors (not a substituted copyright notice): bluss.
+
+### Packaged source: LICENSE-APACHE
+
+SHA-256: `a60eea817514531668d7e00765731449fe14d059d3249e0bc93b36de45f759f2`.
+
+[Full notice](#notice-a60eea817514531668d7e00765731449fe14d059d3249e0bc93b36de45f759f2).
+
+### Packaged source: LICENSE-MIT
+
+SHA-256: `ce592787ff2321feab698a4c612237f4378cc658ebb1d472913e5802cc47afb4`.
+
+[Full notice](#notice-ce592787ff2321feab698a4c612237f4378cc658ebb1d472913e5802cc47afb4).
+
 ## flate2@1.1.11
 
 Declared license: `MIT OR Apache-2.0`.
@@ -2367,6 +2461,20 @@ SHA-256: `a60eea817514531668d7e00765731449fe14d059d3249e0bc93b36de45f759f2`.
 SHA-256: `65fdb6c76cd61612070c066eec9ecdb30ee74fb27859d0d9af58b9f499fd0c3e`.
 
 [Full notice](#notice-65fdb6c76cd61612070c066eec9ecdb30ee74fb27859d0d9af58b9f499fd0c3e).
+
+## foldhash@0.1.5
+
+Declared license: `Zlib`.
+
+Upstream: <https://github.com/orlp/foldhash>.
+
+Manifest authors (not a substituted copyright notice): Orson Peters <orsonpeters@gmail.com>.
+
+### Packaged source: LICENSE
+
+SHA-256: `b1181a40b2a7b25cf66fd01481713bc1005df082c53ef73e851e55071b102744`.
+
+[Full notice](#notice-b1181a40b2a7b25cf66fd01481713bc1005df082c53ef73e851e55071b102744).
 
 ## foldhash@0.2.0
 
@@ -3237,6 +3345,26 @@ Upstream: <https://github.com/harfbuzz/harfrust>.
 SHA-256: `3a7c3f0b887abb7c638faf022d29257418458614c6724b120ceeffb279f9c7d2`.
 
 [Full notice](#notice-3a7c3f0b887abb7c638faf022d29257418458614c6724b120ceeffb279f9c7d2).
+
+## hashbrown@0.15.5
+
+Declared license: `MIT OR Apache-2.0`.
+
+Upstream: <https://github.com/rust-lang/hashbrown>.
+
+Manifest authors (not a substituted copyright notice): Amanieu d'Antras <amanieu@gmail.com>.
+
+### Packaged source: LICENSE-APACHE
+
+SHA-256: `a60eea817514531668d7e00765731449fe14d059d3249e0bc93b36de45f759f2`.
+
+[Full notice](#notice-a60eea817514531668d7e00765731449fe14d059d3249e0bc93b36de45f759f2).
+
+### Packaged source: LICENSE-MIT
+
+SHA-256: `ff8f68cb076caf8cefe7a6430d4ac086ce6af2ca8ce2c4e5a2004d4552ef52a2`.
+
+[Full notice](#notice-ff8f68cb076caf8cefe7a6430d4ac086ce6af2ca8ce2c4e5a2004d4552ef52a2).
 
 ## hashbrown@0.17.2
 
@@ -4566,6 +4694,20 @@ SHA-256: `ec353d4fecf7963b4c054384557e5dbc3c7a717997eb4a3815b315721a6aa75a`.
 
 [Full notice](#notice-ec353d4fecf7963b4c054384557e5dbc3c7a717997eb4a3815b315721a6aa75a).
 
+## nom@8.0.0
+
+Declared license: `MIT`.
+
+Upstream: <https://github.com/rust-bakery/nom>.
+
+Manifest authors (not a substituted copyright notice): contact@geoffroycouprie.com.
+
+### Packaged source: LICENSE
+
+SHA-256: `4dbda04344456f09a7a588140455413a9ac59b6b26a1ef7cdf9c800c012d87f0`.
+
+[Full notice](#notice-4dbda04344456f09a7a588140455413a9ac59b6b26a1ef7cdf9c800c012d87f0).
+
 ## num-traits@0.2.19
 
 Declared license: `MIT OR Apache-2.0`.
@@ -4677,6 +4819,18 @@ Source: <https://github.com/madsmtm/objc2/blob/7b1abfd750a2cacaea71d6a56ecfb83cb
 [Full notice](#notice-5901c82bb42bfbe9015097ebed64a7756eb617c7d403b1ae598990fca9a42e27).
 
 ## objc2-core-foundation@0.3.2
+
+Declared license: `Zlib OR Apache-2.0 OR MIT`.
+
+Upstream: <https://github.com/madsmtm/objc2>.
+
+### Pinned upstream notice
+
+Source: <https://github.com/madsmtm/objc2/blob/7b1abfd750a2cacaea71d6a56ecfb83cb7de560b/LICENSE.md>.
+
+[Full notice](#notice-5901c82bb42bfbe9015097ebed64a7756eb617c7d403b1ae598990fca9a42e27).
+
+## objc2-core-graphics@0.3.2
 
 Declared license: `Zlib OR Apache-2.0 OR MIT`.
 
@@ -4902,6 +5056,20 @@ SHA-256: `23f18e03dc49df91622fe2a76176497404e46ced8a715d9d2b67a7446571cca3`.
 
 [Full notice](#notice-23f18e03dc49df91622fe2a76176497404e46ced8a715d9d2b67a7446571cca3).
 
+## os_pipe@1.2.3
+
+Declared license: `MIT`.
+
+Upstream: <https://github.com/oconnor663/os_pipe.rs>.
+
+Manifest authors (not a substituted copyright notice): Jack O'Connor.
+
+### Packaged source: LICENSE
+
+SHA-256: `8f71659370c5268d9a1dc962a46232540e8fca63462586d8efaa95aab492a208`.
+
+[Full notice](#notice-8f71659370c5268d9a1dc962a46232540e8fca63462586d8efaa95aab492a208).
+
 ## pango-sys@0.22.11
 
 Declared license: `MIT`.
@@ -5039,6 +5207,32 @@ SHA-256: `a60eea817514531668d7e00765731449fe14d059d3249e0bc93b36de45f759f2`.
 SHA-256: `b38f11f6096706e6de553dabe2a7ed142d59b6fa8c97e290c67496154745cdd5`.
 
 [Full notice](#notice-b38f11f6096706e6de553dabe2a7ed142d59b6fa8c97e290c67496154745cdd5).
+
+## petgraph@0.8.3
+
+Declared license: `MIT OR Apache-2.0`.
+
+Upstream: <https://github.com/petgraph/petgraph>.
+
+Manifest authors (not a substituted copyright notice): bluss; mitchmindtree.
+
+### Packaged source: LICENSE-APACHE
+
+SHA-256: `a60eea817514531668d7e00765731449fe14d059d3249e0bc93b36de45f759f2`.
+
+[Full notice](#notice-a60eea817514531668d7e00765731449fe14d059d3249e0bc93b36de45f759f2).
+
+### Packaged source: LICENSE-MIT
+
+SHA-256: `7576269ea71f767b99297934c0b2367532690f8c4badc695edf8e04ab6a1e545`.
+
+[Full notice](#notice-7576269ea71f767b99297934c0b2367532690f8c4badc695edf8e04ab6a1e545).
+
+### Packaged source: assets/images/LICENSE.md
+
+SHA-256: `608fdcbb7daea2541c57228f21fc97deec310b19dafde70b2f4b84a96bf779f8`.
+
+[Full notice](#notice-37ecdbc1c72e7651b5d06b51be11a3873ed7aed6d0a050dfd3c34fa99c56e3ef).
 
 ## phf@0.13.1
 
@@ -6392,6 +6586,34 @@ SHA-256: `13c0147abe1c7607fde840e2dffcde75bf925aea504b2845b7be4869a5af2afc`.
 
 [Full notice](#notice-13c0147abe1c7607fde840e2dffcde75bf925aea504b2845b7be4869a5af2afc).
 
+## smithay-client-toolkit@0.20.0
+
+Declared license: `MIT`.
+
+Upstream: <https://github.com/smithay/client-toolkit>.
+
+Manifest authors (not a substituted copyright notice): Elinor Berger <elinor@safaradeg.net>; i509VCB <mail@i509.me>; Ashley Wulber <ashley@system76.com>.
+
+### Packaged source: LICENSE.txt
+
+SHA-256: `13c0147abe1c7607fde840e2dffcde75bf925aea504b2845b7be4869a5af2afc`.
+
+[Full notice](#notice-13c0147abe1c7607fde840e2dffcde75bf925aea504b2845b7be4869a5af2afc).
+
+## smithay-clipboard@0.7.3
+
+Declared license: `MIT`.
+
+Upstream: <https://github.com/smithay/smithay-clipboard>.
+
+Manifest authors (not a substituted copyright notice): Kirill Chibisov <contact@kchibisov.com>; Elinor Berger <elinor@safaradeg.net>.
+
+### Packaged source: LICENSE
+
+SHA-256: `21c2bc064d4ad1bba2a66c6b6d111b859a616283687a11f7a32c1350814542c9`.
+
+[Full notice](#notice-21c2bc064d4ad1bba2a66c6b6d111b859a616283687a11f7a32c1350814542c9).
+
 ## smol_str@0.2.2
 
 Declared license: `MIT OR Apache-2.0`.
@@ -6913,6 +7135,20 @@ Manifest authors (not a substituted copyright notice): Eliza Weisman <eliza@buoy
 SHA-256: `898b1ae9821e98daf8964c8d6c7f61641f5f5aa78ad500020771c0939ee0dea1`.
 
 [Full notice](#notice-898b1ae9821e98daf8964c8d6c7f61641f5f5aa78ad500020771c0939ee0dea1).
+
+## tree_magic_mini@3.2.2
+
+Declared license: `MIT`.
+
+Upstream: <https://github.com/mbrubeck/tree_magic/>.
+
+Manifest authors (not a substituted copyright notice): Matt Brubeck <mbrubeck@limpet.net>; Allison Hancock <aahancoc@umich.edu>.
+
+### Packaged source: LICENSE
+
+SHA-256: `a7cea8a5a56ba02950d098a7c56eed312fc745ceecd437e4aad2f7f8d38661b8`.
+
+[Full notice](#notice-a7cea8a5a56ba02950d098a7c56eed312fc745ceecd437e4aad2f7f8d38661b8).
 
 ## two-face@0.5.2+bat-0.26.1
 
@@ -7469,6 +7705,58 @@ Manifest authors (not a substituted copyright notice): Elinor Berger <elinor@saf
 SHA-256: `1cb6f4dee8c649f175736380495f0af0c753c87f22d50931692968bb24bf2161`.
 
 [Full notice](#notice-1cb6f4dee8c649f175736380495f0af0c753c87f22d50931692968bb24bf2161).
+
+## wayland-protocols-experimental@20250721.0.1
+
+Declared license: `MIT`.
+
+Upstream: <https://github.com/smithay/wayland-rs>.
+
+Manifest authors (not a substituted copyright notice): Elinor Berger <elinor@safaradeg.net>.
+
+### Packaged source: LICENSE.txt
+
+SHA-256: `1cb6f4dee8c649f175736380495f0af0c753c87f22d50931692968bb24bf2161`.
+
+[Full notice](#notice-1cb6f4dee8c649f175736380495f0af0c753c87f22d50931692968bb24bf2161).
+
+### Protocol source: protocols/xx-input-method/xx-input-method-v2.xml
+
+[Full notice](#notice-44aa267366a338588445bf42508c8ffb158e8cc7a3a0fe7e13ea412a1117a59f).
+
+### Protocol source: protocols/xx-session-management/xx-session-management-v1.xml
+
+[Full notice](#notice-5356565d59fd23812ce2cb920cb9150d0fac98bc988a98042d4b09d5f63fb765).
+
+## wayland-protocols-misc@0.3.12
+
+Declared license: `MIT`.
+
+Upstream: <https://github.com/smithay/wayland-rs>.
+
+Manifest authors (not a substituted copyright notice): Elinor Berger <elinor@safaradeg.net>.
+
+### Packaged source: LICENSE.txt
+
+SHA-256: `1cb6f4dee8c649f175736380495f0af0c753c87f22d50931692968bb24bf2161`.
+
+[Full notice](#notice-1cb6f4dee8c649f175736380495f0af0c753c87f22d50931692968bb24bf2161).
+
+### Protocol source: protocols/gtk-primary-selection.xml
+
+[Full notice](#notice-54d59f75cf7b7e8d47364c2e48bb77f10406cb41e88c3babb9ddcbacb168d873).
+
+### Protocol source: protocols/input-method-unstable-v2.xml
+
+[Full notice](#notice-f61e0fd72ebba5e5f47d7d8552b638bef3c0d70fd506a7c237d676d8498a7105).
+
+### Protocol source: protocols/server-decoration.xml
+
+[Full notice](#notice-d2444b2052eccb99d8d47036bc722bf8415ec0aed505e35ec93721f8da60c06d).
+
+### Protocol source: protocols/virtual-keyboard-unstable-v1.xml
+
+[Full notice](#notice-3823b76c1cce980392f77c9ccfb8d938676c7fd3673b98cc4ad8e4510a9bd65a).
 
 ## wayland-protocols-plasma@0.3.12
 
@@ -8541,6 +8829,26 @@ Manifest authors (not a substituted copyright notice): Jakub Konka <kubkon@jakub
 SHA-256: `268872b9816f90fd8e85db5a28d33f8150ebb8dd016653fb39ef1f94f2686bc5`.
 
 [Full notice](#notice-268872b9816f90fd8e85db5a28d33f8150ebb8dd016653fb39ef1f94f2686bc5).
+
+## wl-clipboard-rs@0.9.5
+
+Declared license: `MIT OR Apache-2.0`.
+
+Upstream: <https://github.com/YaLTeR/wl-clipboard-rs>.
+
+Manifest authors (not a substituted copyright notice): Ivan Molodetskikh <yalterz@gmail.com>.
+
+### Packaged source: LICENSE-APACHE
+
+SHA-256: `a60eea817514531668d7e00765731449fe14d059d3249e0bc93b36de45f759f2`.
+
+[Full notice](#notice-a60eea817514531668d7e00765731449fe14d059d3249e0bc93b36de45f759f2).
+
+### Packaged source: LICENSE-MIT
+
+SHA-256: `d0235d2a1f657b6fd18fd4ce98988348969a9284d94281b6d117830aa259a07a`.
+
+[Full notice](#notice-d0235d2a1f657b6fd18fd4ce98988348969a9284d94281b6d117830aa259a07a).
 
 ## x11-dl@2.21.0
 
@@ -11135,6 +11443,30 @@ The above copyright notice and this permission notice shall be included in all c
 THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY, FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM, OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.
 ````
 
+## Notice 21c2bc064d4ad1bba2a66c6b6d111b859a616283687a11f7a32c1350814542c9
+
+````text
+Copyright (c) 2018 Lucas Timmins & Victor Berger
+
+Permission is hereby granted, free of charge, to any person obtaining a copy
+of this software and associated documentation files (the "Software"), to deal
+in the Software without restriction, including without limitation the rights
+to use, copy, modify, merge, publish, distribute, sublicense, and/or sell
+copies of the Software, and to permit persons to whom the Software is
+furnished to do so, subject to the following conditions:
+
+The above copyright notice and this permission notice shall be included in
+all copies or substantial portions of the Software.
+
+THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
+IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
+FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
+AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
+LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
+OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN
+THE SOFTWARE.
+````
+
 ## Notice 2346961b4509d62a2f1c9327f84c64958593d84d9c3d87dd8fee45e3de1a9a58
 
 ````text
@@ -12898,6 +13230,48 @@ DEALINGS IN THE SOFTWARE.
   </copyright>
 ````
 
+## Notice 37ecdbc1c72e7651b5d06b51be11a3873ed7aed6d0a050dfd3c34fa99c56e3ef
+
+````text
+Graphosaurus (c) by the petgraph project.
+
+Graphosaurus is licensed under a
+Creative Commons Attribution-ShareAlike 4.0 International License.
+
+You should have received a copy of the license along with this
+work.  If not, see <http://creativecommons.org/licenses/by-sa/4.0/>.
+````
+
+## Notice 3823b76c1cce980392f77c9ccfb8d938676c7fd3673b98cc4ad8e4510a9bd65a
+
+````text
+<copyright>
+    Copyright © 2008-2011  Kristian Høgsberg
+    Copyright © 2010-2013  Intel Corporation
+    Copyright © 2012-2013  Collabora, Ltd.
+    Copyright © 2018       Purism SPC
+
+    Permission is hereby granted, free of charge, to any person obtaining a
+    copy of this software and associated documentation files (the "Software"),
+    to deal in the Software without restriction, including without limitation
+    the rights to use, copy, modify, merge, publish, distribute, sublicense,
+    and/or sell copies of the Software, and to permit persons to whom the
+    Software is furnished to do so, subject to the following conditions:
+
+    The above copyright notice and this permission notice (including the next
+    paragraph) shall be included in all copies or substantial portions of the
+    Software.
+
+    THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
+    IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
+    FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT.  IN NO EVENT SHALL
+    THE AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
+    LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING
+    FROM, OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER
+    DEALINGS IN THE SOFTWARE.
+  </copyright>
+````
+
 ## Notice 3a7c3f0b887abb7c638faf022d29257418458614c6724b120ceeffb279f9c7d2
 
 ````text
@@ -13359,6 +13733,40 @@ THE SOFTWARE.
   ]]></copyright>
 ````
 
+## Notice 44aa267366a338588445bf42508c8ffb158e8cc7a3a0fe7e13ea412a1117a59f
+
+````text
+<copyright>
+    Copyright © 2008-2011 Kristian Høgsberg
+    Copyright © 2010-2011 Intel Corporation
+    Copyright © 2012-2013 Collabora, Ltd.
+    Copyright © 2012, 2013 Intel Corporation
+    Copyright © 2015, 2016 Jan Arne Petersen
+    Copyright © 2017, 2018 Red Hat, Inc.
+    Copyright © 2018       Purism SPC
+    Copyright © 2025       DorotaC
+
+    Permission is hereby granted, free of charge, to any person obtaining a
+    copy of this software and associated documentation files (the "Software"),
+    to deal in the Software without restriction, including without limitation
+    the rights to use, copy, modify, merge, publish, distribute, sublicense,
+    and/or sell copies of the Software, and to permit persons to whom the
+    Software is furnished to do so, subject to the following conditions:
+
+    The above copyright notice and this permission notice (including the next
+    paragraph) shall be included in all copies or substantial portions of the
+    Software.
+
+    THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
+    IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
+    FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT.  IN NO EVENT SHALL
+    THE AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
+    LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING
+    FROM, OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER
+    DEALINGS IN THE SOFTWARE.
+  </copyright>
+````
+
 ## Notice 45adbcb6d50e4b2875f22f2b997bbf6689c6825fbf7e8285a29ed35896dbfa21
 
 ````text
@@ -13653,6 +14061,31 @@ CLAIM, DAMAGES OR OTHER LIABILITY, WHETHER IN AN ACTION
 OF CONTRACT, TORT OR OTHERWISE, ARISING FROM, OUT OF OR
 IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER
 DEALINGS IN THE SOFTWARE.
+````
+
+## Notice 4dbda04344456f09a7a588140455413a9ac59b6b26a1ef7cdf9c800c012d87f0
+
+````text
+Copyright (c) 2014-2019 Geoffroy Couprie
+
+Permission is hereby granted, free of charge, to any person obtaining
+a copy of this software and associated documentation files (the
+"Software"), to deal in the Software without restriction, including
+without limitation the rights to use, copy, modify, merge, publish,
+distribute, sublicense, and/or sell copies of the Software, and to
+permit persons to whom the Software is furnished to do so, subject to
+the following conditions:
+
+The above copyright notice and this permission notice shall be
+included in all copies or substantial portions of the Software.
+
+THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND,
+EXPRESS OR IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF
+MERCHANTABILITY, FITNESS FOR A PARTICULAR PURPOSE AND
+NONINFRINGEMENT. IN NO EVENT SHALL THE AUTHORS OR COPYRIGHT HOLDERS BE
+LIABLE FOR ANY CLAIM, DAMAGES OR OTHER LIABILITY, WHETHER IN AN ACTION
+OF CONTRACT, TORT OR OTHERWISE, ARISING FROM, OUT OF OR IN CONNECTION
+WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.
 ````
 
 ## Notice 4fdd78942927003a95e2a2f334d52fb4b78514fb6799e1d090a2799a9c9601f6
@@ -18635,6 +19068,30 @@ WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM, OUT OF
 OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.
 ````
 
+## Notice 8f71659370c5268d9a1dc962a46232540e8fca63462586d8efaa95aab492a208
+
+````text
+The MIT License (MIT)
+
+Permission is hereby granted, free of charge, to any person obtaining a copy
+of this software and associated documentation files (the "Software"), to deal
+in the Software without restriction, including without limitation the rights
+to use, copy, modify, merge, publish, distribute, sublicense, and/or sell
+copies of the Software, and to permit persons to whom the Software is
+furnished to do so, subject to the following conditions:
+
+The above copyright notice and this permission notice shall be included in
+all copies or substantial portions of the Software.
+
+THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
+IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
+FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
+AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
+LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
+OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN
+THE SOFTWARE.
+````
+
 ## Notice 8f99e42fcfdca74b314ae6eec4af5e6ee6e074825e2a881ebb9c789893c9a9df
 
 ````text
@@ -21002,6 +21459,32 @@ DEALINGS IN THE SOFTWARE.
     FROM, OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER
     DEALINGS IN THE SOFTWARE.
   </copyright>
+````
+
+## Notice a7cea8a5a56ba02950d098a7c56eed312fc745ceecd437e4aad2f7f8d38661b8
+
+````text
+MIT License
+
+Copyright (c) 2017 Aaron Hancock
+
+Permission is hereby granted, free of charge, to any person obtaining a copy
+of this software and associated documentation files (the "Software"), to deal
+in the Software without restriction, including without limitation the rights
+to use, copy, modify, merge, publish, distribute, sublicense, and/or sell
+copies of the Software, and to permit persons to whom the Software is
+furnished to do so, subject to the following conditions:
+
+The above copyright notice and this permission notice shall be included in all
+copies or substantial portions of the Software.
+
+THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
+IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
+FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
+AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
+LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
+OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
+SOFTWARE.
 ````
 
 ## Notice a825bd853ab71619a4923d7b4311221427848070ff44d990da39b0b274c1683f
@@ -24400,6 +24883,34 @@ IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER
 DEALINGS IN THE SOFTWARE.
 ````
 
+## Notice c9bff75738922193e67fa726fa225535870d2aa1059f91452c411736284ad566
+
+````text
+Boost Software License - Version 1.0 - August 17th, 2003
+
+Permission is hereby granted, free of charge, to any person or organization
+obtaining a copy of the software and accompanying documentation covered by
+this license (the "Software") to use, reproduce, display, distribute,
+execute, and transmit the Software, and to prepare derivative works of the
+Software, and to permit third-parties to whom the Software is furnished to
+do so, all subject to the following:
+
+The copyright notices in the Software and this entire statement, including
+the above license grant, this restriction and the following disclaimer,
+must be included in all copies of the Software, in whole or in part, and
+all derivative works of the Software, unless such copies or derivative
+works are solely in the form of machine-executable object code generated by
+a source language processor.
+
+THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
+IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
+FITNESS FOR A PARTICULAR PURPOSE, TITLE AND NON-INFRINGEMENT. IN NO EVENT
+SHALL THE COPYRIGHT HOLDERS OR ANYONE DISTRIBUTING THE SOFTWARE BE LIABLE
+FOR ANY DAMAGES OR OTHER LIABILITY, WHETHER IN CONTRACT, TORT OR OTHERWISE,
+ARISING FROM, OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER
+DEALINGS IN THE SOFTWARE.
+````
+
 ## Notice ca3e92114c9f5740a96ec95a583a4379028a93c8732f9e4bd50c042951fd6669
 
 ````text
@@ -24535,6 +25046,36 @@ WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.
 
 ````text
 Copyright (c) 2020-2021 Joshua Barretto
+
+Permission is hereby granted, free of charge, to any
+person obtaining a copy of this software and associated
+documentation files (the "Software"), to deal in the
+Software without restriction, including without
+limitation the rights to use, copy, modify, merge,
+publish, distribute, sublicense, and/or sell copies of
+the Software, and to permit persons to whom the Software
+is furnished to do so, subject to the following
+conditions:
+
+The above copyright notice and this permission notice
+shall be included in all copies or substantial portions
+of the Software.
+
+THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF
+ANY KIND, EXPRESS OR IMPLIED, INCLUDING BUT NOT LIMITED
+TO THE WARRANTIES OF MERCHANTABILITY, FITNESS FOR A
+PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT
+SHALL THE AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY
+CLAIM, DAMAGES OR OTHER LIABILITY, WHETHER IN AN ACTION
+OF CONTRACT, TORT OR OTHERWISE, ARISING FROM, OUT OF OR
+IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER
+DEALINGS IN THE SOFTWARE.
+````
+
+## Notice ce592787ff2321feab698a4c612237f4378cc658ebb1d472913e5802cc47afb4
+
+````text
+Copyright (c) 2015-2017
 
 Permission is hereby granted, free of charge, to any
 person obtaining a copy of this software and associated
@@ -24825,6 +25366,36 @@ is licensed under:
    <http://opensource.org/licenses/MIT>,
 
 at your option.
+````
+
+## Notice d0235d2a1f657b6fd18fd4ce98988348969a9284d94281b6d117830aa259a07a
+
+````text
+Copyright (c) 2019 Ivan Molodetskikh
+
+Permission is hereby granted, free of charge, to any
+person obtaining a copy of this software and associated
+documentation files (the "Software"), to deal in the
+Software without restriction, including without
+limitation the rights to use, copy, modify, merge,
+publish, distribute, sublicense, and/or sell copies of
+the Software, and to permit persons to whom the Software
+is furnished to do so, subject to the following
+conditions:
+
+The above copyright notice and this permission notice
+shall be included in all copies or substantial portions
+of the Software.
+
+THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF
+ANY KIND, EXPRESS OR IMPLIED, INCLUDING BUT NOT LIMITED
+TO THE WARRANTIES OF MERCHANTABILITY, FITNESS FOR A
+PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT
+SHALL THE AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY
+CLAIM, DAMAGES OR OTHER LIABILITY, WHETHER IN AN ACTION
+OF CONTRACT, TORT OR OTHERWISE, ARISING FROM, OUT OF OR
+IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER
+DEALINGS IN THE SOFTWARE.
 ````
 
 ## Notice d13669f0eaff9b7015bff0d8637297213b53d9f239826636c07a15633acf7052
@@ -26673,6 +27244,32 @@ The above is the version of the MIT "Expat" License used by X.org:
     http://cgit.freedesktop.org/xorg/xserver/tree/COPYING
 ````
 
+## Notice f35468024534e0f4f16bb94cd0e88c87fbd1314f919c2645a07d350fb77b40c0
+
+````text
+MIT License
+
+Copyright (c) 2022 The Arboard contributors
+
+Permission is hereby granted, free of charge, to any person obtaining a copy
+of this software and associated documentation files (the "Software"), to deal
+in the Software without restriction, including without limitation the rights
+to use, copy, modify, merge, publish, distribute, sublicense, and/or sell
+copies of the Software, and to permit persons to whom the Software is
+furnished to do so, subject to the following conditions:
+
+The above copyright notice and this permission notice shall be included in all
+copies or substantial portions of the Software.
+
+THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
+IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
+FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
+AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
+LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
+OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
+SOFTWARE.
+````
+
 ## Notice f367c1b8e1aa262435251e442901da4607b4650e0e63a026f5044473ecfb90f2
 
 ````text
@@ -26778,6 +27375,39 @@ CLAIM, DAMAGES OR OTHER LIABILITY, WHETHER IN AN ACTION
 OF CONTRACT, TORT OR OTHERWISE, ARISING FROM, OUT OF OR
 IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER
 DEALINGS IN THE SOFTWARE.
+````
+
+## Notice f61e0fd72ebba5e5f47d7d8552b638bef3c0d70fd506a7c237d676d8498a7105
+
+````text
+<copyright>
+    Copyright © 2008-2011 Kristian Høgsberg
+    Copyright © 2010-2011 Intel Corporation
+    Copyright © 2012-2013 Collabora, Ltd.
+    Copyright © 2012, 2013 Intel Corporation
+    Copyright © 2015, 2016 Jan Arne Petersen
+    Copyright © 2017, 2018 Red Hat, Inc.
+    Copyright © 2018       Purism SPC
+
+    Permission is hereby granted, free of charge, to any person obtaining a
+    copy of this software and associated documentation files (the "Software"),
+    to deal in the Software without restriction, including without limitation
+    the rights to use, copy, modify, merge, publish, distribute, sublicense,
+    and/or sell copies of the Software, and to permit persons to whom the
+    Software is furnished to do so, subject to the following conditions:
+
+    The above copyright notice and this permission notice (including the next
+    paragraph) shall be included in all copies or substantial portions of the
+    Software.
+
+    THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
+    IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
+    FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT.  IN NO EVENT SHALL
+    THE AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
+    LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING
+    FROM, OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER
+    DEALINGS IN THE SOFTWARE.
+  </copyright>
 ````
 
 ## Notice f7bdb3426d045cd50efd4953026e3eb5a83d0199f458a075602611b9344da5b9
