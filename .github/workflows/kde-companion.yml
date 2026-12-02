@@ -65,6 +65,8 @@ jobs:
             *) exit 1 ;;
           esac
           test "$(dpkg --print-architecture)" = "$architecture"
+          # The host owns the mounted checkout. Trust only this path for the metadata read.
+          source_commit=$(git -c safe.directory="$GITHUB_WORKSPACE" rev-parse --verify HEAD)
           version=$(python3 -c 'import tomllib; print(tomllib.load(open("Cargo.toml", "rb"))["workspace"]["package"]["version"].replace("-", "~", 1))')
           build="$PWD/target/kde-companion/build"
           out="$PWD/target/kde-companion/out"
@@ -84,7 +86,7 @@ jobs:
           test "$status" -eq 2
           grep -Fx 'arcforge-alert-kde: invalid alert request' "$out/startup.txt"
           {
-            git rev-parse HEAD
+            printf '%s\n' "$source_commit"
             dpkg-deb --field "$package"
             dpkg-query -W libkf6windowsystem6 libqt6core6t64 kde-style-breeze
           } > "$out/BUILD-INFO.txt"
