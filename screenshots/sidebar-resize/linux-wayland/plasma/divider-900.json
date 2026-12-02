@@ -1,0 +1,156 @@
+{
+  "status": "passed",
+  "outer_pixels": [
+    1600,
+    1000
+  ],
+  "requested_client": [
+    900,
+    680
+  ],
+  "stages": [
+    {
+      "stage": "initial",
+      "widths_px": [
+        219,
+        330
+      ],
+      "held_at_outer_px": null
+    },
+    {
+      "stage": "files-drag-1",
+      "widths_px": [
+        189,
+        330
+      ],
+      "held_at_outer_px": [
+        563,
+        500
+      ]
+    },
+    {
+      "stage": "files-drag-2",
+      "widths_px": [
+        225,
+        330
+      ],
+      "held_at_outer_px": [
+        599,
+        500
+      ]
+    },
+    {
+      "stage": "files-drag-3",
+      "widths_px": [
+        187,
+        330
+      ],
+      "held_at_outer_px": [
+        561,
+        500
+      ]
+    },
+    {
+      "stage": "files-collapsed-while-held",
+      "widths_px": [
+        0,
+        330
+      ],
+      "held_at_outer_px": [
+        493,
+        500
+      ]
+    },
+    {
+      "stage": "files-released",
+      "widths_px": [
+        0,
+        330
+      ],
+      "held_at_outer_px": null
+    },
+    {
+      "stage": "files-reopened",
+      "widths_px": [
+        159,
+        330
+      ],
+      "held_at_outer_px": null
+    },
+    {
+      "stage": "inspector-drag-1",
+      "widths_px": [
+        159,
+        304
+      ],
+      "held_at_outer_px": [
+        969,
+        500
+      ]
+    },
+    {
+      "stage": "inspector-drag-2",
+      "widths_px": [
+        159,
+        355
+      ],
+      "held_at_outer_px": [
+        918,
+        500
+      ]
+    },
+    {
+      "stage": "inspector-drag-3",
+      "widths_px": [
+        159,
+        310
+      ],
+      "held_at_outer_px": [
+        963,
+        500
+      ]
+    },
+    {
+      "stage": "inspector-collapsed-while-held",
+      "widths_px": [
+        159,
+        0
+      ],
+      "held_at_outer_px": [
+        1048,
+        500
+      ]
+    },
+    {
+      "stage": "inspector-released",
+      "widths_px": [
+        159,
+        0
+      ],
+      "held_at_outer_px": null
+    },
+    {
+      "stage": "inspector-reopened",
+      "widths_px": [
+        159,
+        280
+      ],
+      "held_at_outer_px": null
+    }
+  ],
+  "surface_edges": [
+    373,
+    1273
+  ],
+  "sample_y": 610,
+  "toolbar": {
+    "Files": [
+      426,
+      220
+    ],
+    "Inspector": [
+      1219,
+      220
+    ]
+  }
+}

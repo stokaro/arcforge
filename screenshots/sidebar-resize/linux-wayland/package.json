@@ -1,0 +1,9 @@
+{
+  "source_commit": "69425a813042f6b0bd773d6d9a3976d834f125cf",
+  "source_dirty": false,
+  "target": "aarch64-unknown-linux-gnu",
+  "run_id": 46994296133,
+  "artifact_id": 15667158431,
+  "package": "arcforge-0.1.0-dev-aarch64-unknown-linux-gnu.tar.gz",
+  "package_sha256": "00e7e7a2e3185531739317b0d04d28b7918aebc316c868f3bc65d70a6e6ce8ad"
+}
