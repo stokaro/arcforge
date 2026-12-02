@@ -96,13 +96,17 @@ fn hidden_panes_stay_hidden_after_a_restart() {
 }
 
 #[test]
-fn side_pane_dividers_snap_closed_below_the_usable_width() {
+fn side_pane_dividers_collapse_and_reopen_from_their_platform_thresholds() {
     for (workspace_width, pane, usable, overshoot, command) in [
         (
             1280.0,
             0,
             Some(185.0),
-            120.0,
+            if cfg!(target_os = "macos") {
+                70.0
+            } else {
+                120.0
+            },
             WorkspaceCommand::ToggleFavorites,
         ),
         (
@@ -160,6 +164,24 @@ fn side_pane_dividers_snap_closed_below_the_usable_width() {
             assert!(sizes(&workspace)[pane] < before[pane]);
         }
 
+        let macos_files = cfg!(target_os = "macos") && pane == 0;
+        if macos_files && usable.is_some() {
+            for x in [125.0, 85.0, 180.0, 85.0] {
+                render(
+                    &mut workspace,
+                    vec![egui::Event::PointerMoved(egui::pos2(x, divider.y))],
+                );
+                assert!(
+                    visible(&workspace)[pane],
+                    "Files closed with the pointer at {x}"
+                );
+                assert!((sizes(&workspace)[pane] - x.max(160.0)).abs() <= 1.0);
+            }
+            // The threshold belongs to the drag. It remains immediate even
+            // while command-triggered transitions are animated.
+            context.all_styles_mut(|style| style.animation_time = 0.25);
+        }
+
         let past_minimum = egui::pos2(overshoot, divider.y);
         render(
             &mut workspace,
@@ -169,7 +191,13 @@ fn side_pane_dividers_snap_closed_below_the_usable_width() {
         assert!(visible(&workspace)[1 - pane]);
         let width_at_collapse = sizes(&workspace)[pane];
         assert!(width_at_collapse > 40.0);
+        render(&mut workspace, vec![]);
+        if macos_files {
+            assert_eq!(workspace.native_side_pane_widths()[0], 0.0);
+            assert!((workspace.native_side_pane_widths()[1] - before[1]).abs() <= 1.0);
+        }
         render(&mut workspace, vec![button(past_minimum, false)]);
+        context.all_styles_mut(|style| style.animation_time = 0.0);
         workspace.dispatch_command(command, &context);
         render(&mut workspace, vec![]);
         assert_eq!(visible(&workspace), [true, true]);

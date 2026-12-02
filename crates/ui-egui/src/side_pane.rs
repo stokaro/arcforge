@@ -127,9 +127,13 @@ impl SidePane {
         }
     }
 
+    fn motion_id(self, ui: &Ui) -> egui::Id {
+        ui.scope_id().with((self.name(), "slide"))
+    }
+
     pub(super) fn fraction(self, ui: &Ui, expanded: bool) -> f32 {
         let context = ui.ctx();
-        let id = ui.scope_id().with((self.name(), "slide"));
+        let id = self.motion_id(ui);
         let duration = context.global_style().animation_time;
         let progress = pane_progress(ui, id, expanded, duration);
         // Ease the position in both directions. Using the same curve when
@@ -230,14 +234,33 @@ impl SidePane {
             }
             draw(&mut content);
         };
-        let response = if fraction == 1.0 {
-            // egui detects when the resize handle crosses the minimum usable
-            // width. ArcForge's pane motion still owns the ensuing slide.
+        let macos_files_drag = cfg!(target_os = "macos")
+            && matches!(self, Self::Favorites)
+            && ui.input(|input| {
+                let pointer = &input.pointer;
+                let primary = egui::PointerButton::Primary;
+                (pointer.primary_down() || pointer.button_released(primary))
+                    && !pointer.button_double_clicked(primary)
+            });
+        let response = if fraction < 1.0 {
+            panel.show(ui, contents)
+        } else if macos_files_drag {
+            // AppKit holds the sidebar at its minimum width until the pointer
+            // crosses the midpoint between that width and the window edge.
+            // Use egui's alternate panel only to set the pointer threshold.
+            // Each call starts expanded, so the alternate panel is never laid out.
+            Panel::show_switched(
+                ui,
+                &mut expanded,
+                self.panel((name, "drag threshold"))
+                    .exact_size(minimum * 0.5),
+                panel,
+                |ui, _| contents(ui),
+            )
+        } else {
             panel
                 .show_collapsible(ui, &mut expanded, contents)
                 .expect("the pane starts the resize frame expanded")
-        } else {
-            panel.show(ui, contents)
         };
         let rect = response.response.rect;
         paint_vertical_hairline(
@@ -266,6 +289,11 @@ impl SidePane {
                 data.insert_persisted(panel_id, PanelState { outer_rect });
             });
             if !expanded {
+                if macos_files_drag {
+                    // The drag owns the divider through the snap. Menu and
+                    // toolbar actions continue to use the normal pane slide.
+                    pane_progress(ui, self.motion_id(ui), false, 0.0);
+                }
                 ui.ctx().request_repaint();
             }
             return (remember, !expanded);
