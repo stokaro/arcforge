@@ -34,7 +34,11 @@ impl Platform {
 
 #[cfg(target_os = "macos")]
 impl arcforge_ui_egui::Applications for Platform {
-    fn list(&self, name: &str) -> Result<Vec<arcforge_ui_egui::Application>, String> {
+    fn list(
+        &self,
+        name: &str,
+        _icon_pixels: Option<u16>,
+    ) -> Result<Vec<arcforge_ui_egui::Application>, String> {
         Ok(arcforge_platform_macos::applications_for(name)?
             .into_iter()
             .map(|application| arcforge_ui_egui::Application {
@@ -81,16 +85,22 @@ impl Platform {
 
 #[cfg(windows)]
 impl arcforge_ui_egui::Applications for Platform {
-    fn list(&self, name: &str) -> Result<Vec<arcforge_ui_egui::Application>, String> {
-        Ok(arcforge_platform_windows::applications_for(name)?
-            .into_iter()
-            .map(|application| arcforge_ui_egui::Application {
-                id: application.id,
-                name: application.name,
-                default: application.default,
-                windows_icon: application.icon,
-            })
-            .collect())
+    fn list(
+        &self,
+        name: &str,
+        icon_pixels: Option<u16>,
+    ) -> Result<Vec<arcforge_ui_egui::Application>, String> {
+        Ok(
+            arcforge_platform_windows::applications_for(name, icon_pixels)?
+                .into_iter()
+                .map(|application| arcforge_ui_egui::Application {
+                    id: application.id,
+                    name: application.name,
+                    default: application.default,
+                    windows_icon: application.icon,
+                })
+                .collect(),
+        )
     }
 
     fn open(
@@ -128,7 +138,11 @@ impl Platform {
 
 #[cfg(any(target_os = "linux", target_os = "freebsd"))]
 impl arcforge_ui_egui::Applications for Platform {
-    fn list(&self, name: &str) -> Result<Vec<arcforge_ui_egui::Application>, String> {
+    fn list(
+        &self,
+        name: &str,
+        _icon_pixels: Option<u16>,
+    ) -> Result<Vec<arcforge_ui_egui::Application>, String> {
         Ok(arcforge_platform_linux::applications_for(name, &self.0)?
             .into_iter()
             .map(|application| arcforge_ui_egui::Application {
