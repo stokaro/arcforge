@@ -211,7 +211,9 @@ final class Scene {
     func drag(_ initial: [Row], down: Bool) throws -> [Row] {
         let name = down ? "down" : "up"
         step = name + "-in-list"
-        let start = initial[down ? 1 : initial.count - 2]
+        // The last AX rows include clipped padding and the horizontal bar
+        // overlays the bottom of the table. Start clear of that hit area.
+        let start = initial[down ? 1 : initial.count - 5]
         let end = initial[down ? initial.count / 2 : initial.count / 2 - 1]
         let press = CGPoint(x: start.frame.midX, y: start.frame.midY)
         try post(.mouseMoved, press)
@@ -248,7 +250,7 @@ final class Scene {
         // virtual rows is slower than the drag and can reach the end before
         // we release the button, hiding a failure to stop on mouse-up.
         let outsideStart = ProcessInfo.processInfo.systemUptime
-        Thread.sleep(forTimeInterval: down ? 1.46 : 1.12)
+        Thread.sleep(forTimeInterval: down ? 2.22 : 1.66)
         let startingRow = inside[0].index
         try checkPointer(at: outside)
         let held = try captureFile(name + "-02-outside-window", keep: true)
