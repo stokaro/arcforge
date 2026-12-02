@@ -46,7 +46,6 @@ public static class ArcForgeWorkspaceCapture
     [DllImport("user32.dll", CharSet = CharSet.Unicode)] static extern int GetWindowText(IntPtr window, StringBuilder text, int length);
     [DllImport("user32.dll", CharSet = CharSet.Unicode)] static extern int GetClassName(IntPtr window, StringBuilder text, int length);
     [DllImport("user32.dll")] static extern IntPtr GetMenu(IntPtr window);
-    [DllImport("user32.dll", CharSet = CharSet.Unicode)] static extern IntPtr FindWindowEx(IntPtr owner, IntPtr previous, string className, IntPtr title);
     [DllImport("user32.dll")] static extern int GetSystemMetrics(int index);
     [DllImport("user32.dll")] static extern uint GetDpiForWindow(IntPtr window);
     [DllImport("user32.dll")] static extern IntPtr SetThreadDpiAwarenessContext(IntPtr context);
@@ -62,8 +61,7 @@ public static class ArcForgeWorkspaceCapture
             GetWindowThreadProcessId(window, out owner) == 0 || owner != process ||
             GetWindowText(window, name, name.Capacity) == 0 || name.ToString() != title ||
             GetClassName(window, className, className.Capacity) == 0 ||
-            className.ToString() == "#32770" || GetMenu(window) == IntPtr.Zero ||
-            FindWindowEx(window, IntPtr.Zero, "ToolbarWindow32", IntPtr.Zero) == IntPtr.Zero)
+            className.ToString() == "#32770" || GetMenu(window) == IntPtr.Zero)
             return Rectangle.Empty;
         NativeRect rect;
         if (DwmGetWindowAttribute(window, 9, out rect, Marshal.SizeOf<NativeRect>()) != 0)
@@ -115,7 +113,7 @@ public static class ArcForgeWorkspaceCapture
                     Thread.Sleep(100);
                 }
             }
-            throw new TimeoutException("The owned foreground workspace with a menu and toolbar did not settle.");
+            throw new TimeoutException("The owned foreground workspace with a native menu did not settle.");
         }
         finally { SetThreadDpiAwarenessContext(previousDpi); }
     }
@@ -131,7 +129,7 @@ $Capture = [ArcForgeWorkspaceCapture]::Capture($AppProcessId, $Title, $Output)
     ownership_verified = $true
     app_process_id = $AppProcessId
     window_title = $Title
-    menu_and_toolbar_present = $true
+    native_menu_present = $true
     pixel_dimensions = @($Capture[0], $Capture[1])
     dpi = $Capture[2]
 } | ConvertTo-Json -Compress

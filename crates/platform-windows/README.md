@@ -30,10 +30,11 @@ icon before returning a bounded RGBA bitmap. The worker releases the native icon
 and COM interfaces on the same thread.
 [Shell icon lookup](https://learn.microsoft.com/en-us/windows/win32/api/shellapi/nf-shellapi-shgetfileinfow) · [Windows Imaging Component](https://learn.microsoft.com/en-us/windows/win32/api/wincodec/nn-wincodec-iwicimagingfactory)
 
-- The toolbar owns its Windows child control, DPI-sized fonts and image lists.
-  Its parent subclass delivers menu and button commands on the owner thread.
-  Win32 copies the native button strings and destroys the attached menu on
-  window destruction. Detached menus are released before their item bitmaps.
+- The native menu adapter keeps menu command IDs in order on the owner thread.
+  The desktop host retains the corresponding command tree until it has applied
+  the queued actions. Windows destroys an attached menu with its window.
+  Detached menus are released before their item bitmaps. The client command
+  strip is documented in the [design reference](../../docs/reference/betterzip-6.md).
 - Association workers get application glyphs through `IAssocHandler`, extract
   icon handles with the Shell, and convert the pixels with WIC before returning
   them. The menu holds premultiplied bitmaps through popup tracking.

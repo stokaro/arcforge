@@ -7,9 +7,8 @@
 //! array owned by this function's stack frame, which outlives the call.
 //! `TaskDialogIndirect` does not retain them after it returns.
 
-mod toolbar;
-mod toolbar_graphics;
-pub use toolbar::{Toolbar, ToolbarAction};
+mod menu_bar;
+pub use menu_bar::DesktopMenuBar;
 
 use windows_sys::Win32::Foundation::HWND;
 use windows_sys::Win32::UI::Controls::{

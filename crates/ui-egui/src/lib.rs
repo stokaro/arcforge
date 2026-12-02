@@ -42,8 +42,7 @@ pub mod typography;
 pub mod zenity;
 
 mod desktop_menu;
-#[cfg(windows)]
-pub use desktop_menu::WindowsToolbarMenu;
+mod desktop_toolbar;
 
 pub use arcforge_core::settings::{Appearance, FavoritePlace, PaneSizes, Settings, WindowSize};
 pub use columns::Column;
@@ -548,8 +547,6 @@ pub struct ArchiveWorkspace {
     reset_settings_dialog: Option<preferences::ResetSettingsDialog>,
     native_toolbar_attached: bool,
     #[cfg(windows)]
-    windows_command_bar_height: f32,
-    #[cfg(windows)]
     windows_menu_bar_attached: bool,
     native_archive_path_bounds: Option<egui::Rect>,
     native_files_controls: Option<egui::Rect>,
@@ -774,8 +771,6 @@ impl ArchiveWorkspace {
             write_limits_dialog: None,
             reset_settings_dialog: None,
             native_toolbar_attached: false,
-            #[cfg(windows)]
-            windows_command_bar_height: 0.0,
             #[cfg(windows)]
             windows_menu_bar_attached: false,
             native_archive_path_bounds: None,
@@ -1385,9 +1380,8 @@ impl ArchiveWorkspace {
     }
 
     #[cfg(windows)]
-    pub fn set_windows_command_bar_height(&mut self, height: f32, menu_bar_attached: bool) {
+    pub fn set_windows_menu_bar_attached(&mut self, menu_bar_attached: bool) {
         self.windows_menu_bar_attached = menu_bar_attached;
-        self.windows_command_bar_height = height;
     }
 
     pub fn set_native_toolbar_attached(&mut self, attached: bool) {
@@ -2322,22 +2316,8 @@ impl ArchiveWorkspace {
         }
         let workspace_width = ui.available_width();
         let sidebar = side_pane::SidePane::Favorites.fraction(ui, self.show_sidebar);
-        #[cfg(windows)]
-        let command_bar = self.windows_command_bar_height;
-        #[cfg(not(windows))]
-        let command_bar = 0.0;
-        if command_bar > 0.0 {
-            egui::Panel::top("native_command_bar")
-                .exact_size(command_bar)
-                .frame(egui::Frame::NONE.fill(chrome_color(ui)))
-                .show(ui, |_| {});
-            if self.show_search || !self.query.is_empty() {
-                egui::Panel::top("archive_search_row")
-                    .frame(egui::Frame::NONE.fill(chrome_color(ui)).inner_margin(6.0))
-                    .show(ui, |ui| {
-                        self.archive_search_field(ui, self.workspace_idle(), ui.available_width())
-                    });
-            }
+        if !cfg!(target_os = "macos") {
+            self.desktop_toolbar(ui);
         } else if !self.native_toolbar_attached {
             self.toolbar(ui, workspace_width, sidebar);
         }
@@ -8314,6 +8294,7 @@ enum LineIcon {
     Forward,
     Folder,
     File,
+    Grid,
 }
 
 fn toolbar_group(ui: &mut egui::Ui, framed: bool, contents: impl FnOnce(&mut egui::Ui)) {
@@ -8509,7 +8490,7 @@ fn draw_icon_button(
         icon,
         color,
     );
-    response.on_hover_text(label).on_disabled_hover_text(label)
+    response
 }
 
 // Original geometric line icons. No platform symbol artwork or reference assets.
@@ -8536,6 +8517,17 @@ fn paint_icon(painter: &egui::Painter, rect: egui::Rect, icon: LineIcon, color: 
             line(&[(13.0, 2.0), (13.0, 18.0)]);
             line(&[(15.0, 6.0), (17.0, 6.0)]);
             line(&[(15.0, 9.0), (17.0, 9.0)]);
+        }
+        LineIcon::Grid => {
+            for (x, y) in [(3.0, 3.0), (11.0, 3.0), (3.0, 11.0), (11.0, 11.0)] {
+                line(&[
+                    (x, y),
+                    (x + 6.0, y),
+                    (x + 6.0, y + 6.0),
+                    (x, y + 6.0),
+                    (x, y),
+                ]);
+            }
         }
         LineIcon::Move | LineIcon::Folder => {
             line(&[

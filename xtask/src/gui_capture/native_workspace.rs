@@ -12,7 +12,11 @@ pub(super) fn windows_scene(scene: &str) -> bool {
     cfg!(windows)
         && matches!(
             scene,
-            "01-text-preview" | "02-image-preview" | "41-dark-staged-changes"
+            "01-text-preview"
+                | "02-image-preview"
+                | "03-empty-window"
+                | "41-dark-staged-changes"
+                | "61-compact-toolbar"
         )
 }
 
@@ -60,7 +64,7 @@ fn capture_checked(
         || report["app_process_id"] != pid
         || report["window_title"] != title
         || report["ownership_verified"] != true
-        || report["menu_and_toolbar_present"] != true
+        || report["native_menu_present"] != true
         || report["pixel_dimensions"] != json!(native_png_dimensions(&png, false)?)
     {
         return Err("the Windows workspace observer did not verify the composited window".into());

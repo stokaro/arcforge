@@ -9,13 +9,6 @@ use super::{
     relocation,
 };
 
-#[cfg(windows)]
-#[derive(Clone, Copy)]
-pub enum WindowsToolbarMenu {
-    Extract,
-    View,
-}
-
 fn action(title: &str, enabled: bool, command: Command) -> MenuEntry {
     super::row_menu::item(title, enabled, None, MenuCommand::Workspace(command))
 }
@@ -40,16 +33,6 @@ fn submenu(title: &str, enabled: bool, entries: Vec<MenuEntry>) -> MenuEntry {
 }
 
 impl ArchiveWorkspace {
-    #[cfg(windows)]
-    pub fn open_windows_toolbar_menu(&mut self, menu: WindowsToolbarMenu, anchor: egui::Pos2) {
-        let state = self.toolbar_state();
-        let entries = match menu {
-            WindowsToolbarMenu::Extract => extract(&state),
-            WindowsToolbarMenu::View => view(&state, self.can_open_preview_window()),
-        };
-        self.open_context_menu(entries, anchor);
-    }
-
     /// The current menu-bar commands and checked states for the native shell.
     pub fn desktop_menus(&self) -> Vec<MenuEntry> {
         let state = self.toolbar_state();
@@ -61,7 +44,7 @@ impl ArchiveWorkspace {
         ]
     }
 
-    #[cfg(windows)]
+    #[cfg(any(windows, test))]
     pub fn activate_desktop_menu(
         &mut self,
         menu: &[MenuEntry],
@@ -292,7 +275,7 @@ impl ArchiveWorkspace {
     }
 }
 
-fn extract(state: &ToolbarState) -> Vec<MenuEntry> {
+pub(super) fn extract(state: &ToolbarState) -> Vec<MenuEntry> {
     vec![
         action(
             "Extract selected…",
@@ -303,7 +286,7 @@ fn extract(state: &ToolbarState) -> Vec<MenuEntry> {
     ]
 }
 
-fn view(state: &ToolbarState, can_open_preview_window: bool) -> Vec<MenuEntry> {
+pub(super) fn view(state: &ToolbarState, can_open_preview_window: bool) -> Vec<MenuEntry> {
     let mut entries: Vec<_> = [
         ("Outline", ListView::Outline, Command::ViewOutline),
         ("Full paths", ListView::List, Command::ViewFlat),

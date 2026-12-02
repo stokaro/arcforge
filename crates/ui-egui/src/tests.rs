@@ -4431,7 +4431,90 @@ fn desktop_previews_a_complete_entry_at_the_25_mib_limit() {
 }
 
 #[test]
+fn desktop_toolbar_shows_full_disabled_labels_and_toggles_files_without_an_archive() {
+    let context = egui::Context::default();
+    configure_style(&context);
+    let mut workspace = ArchiveWorkspace::new(None);
+    assert!(!workspace.toolbar_state().can_add);
+    assert!(!workspace.toolbar_state().can_extract_all);
+    let render = |workspace: &mut ArchiveWorkspace, events| {
+        let input = egui::RawInput {
+            screen_rect: Some(egui::Rect::from_min_size(
+                egui::Pos2::ZERO,
+                egui::vec2(920.0, 620.0),
+            )),
+            events,
+            ..Default::default()
+        };
+        let mut output = context.run_ui(input, |ui| workspace.desktop_toolbar(ui));
+        output.textures_delta.clear();
+        output
+    };
+    let output = render(&mut workspace, vec![]);
+    for label in ["Add files", "Extract"] {
+        let (text, clip) = painted_text_rect(&output, label).expect("full startup label");
+        assert!(
+            clip.contains_rect(text),
+            "label {label} at {text:?} is clipped to {clip:?}"
+        );
+    }
+    let position = painted_text_rect(&output, "Files").unwrap().0.center();
+    render(&mut workspace, vec![egui::Event::PointerMoved(position)]);
+    assert!(workspace.toolbar_state().favorites_visible);
+    for pressed in [true, false] {
+        render(
+            &mut workspace,
+            vec![egui::Event::PointerButton {
+                pos: position,
+                button: egui::PointerButton::Primary,
+                pressed,
+                modifiers: egui::Modifiers::NONE,
+            }],
+        );
+    }
+    assert!(!workspace.toolbar_state().favorites_visible);
+    assert!(workspace.document.is_none());
+
+    let menus = workspace.desktop_menus();
+    let mut position = 0;
+    for menu in &menus {
+        if let MenuEntry::Submenu { title, entries, .. } = menu
+            && title == "View"
+        {
+            position += 1;
+            for entry in entries {
+                if matches!(
+                    entry,
+                    MenuEntry::Item {
+                        command: MenuCommand::Workspace(WorkspaceCommand::ToggleFavorites),
+                        ..
+                    }
+                ) {
+                    workspace.activate_desktop_menu(&menus, position, &context);
+                    assert!(workspace.toolbar_state().favorites_visible);
+                    return;
+                }
+                position += entry.lines();
+            }
+            break;
+        }
+        position += menu.lines();
+    }
+    panic!("View should include the Files pane command");
+}
+
+#[test]
 fn files_footer_tooltip_keeps_clear_of_native_search_controls() {
+    const TOOLTIP: &str = "Unpin Folder";
+
+    fn count_labels(shape: &egui::Shape) -> usize {
+        match shape {
+            egui::Shape::Text(text) => usize::from(text.galley.job.text == TOOLTIP),
+            egui::Shape::Vec(shapes) => shapes.iter().map(count_labels).sum(),
+            _ => 0,
+        }
+    }
+
     let context = egui::Context::default();
     context.all_styles_mut(|style| {
         style.interaction.tooltip_delay = 0.0;
@@ -4456,19 +4539,22 @@ fn files_footer_tooltip_keeps_clear_of_native_search_controls() {
             |ui| {
                 egui::CentralPanel::default().show(ui, |ui| {
                     ui.add_space(150.0);
-                    let response = files_footer_button(
-                        ui,
-                        LineIcon::NewFolder,
-                        "Pin Folder to Sidebar",
-                        true,
-                        Some(search),
-                    );
+                    let response =
+                        files_footer_button(ui, LineIcon::NewFolder, TOOLTIP, true, Some(search));
                     button = response.rect.center();
                 });
             },
         );
         output.textures_delta.clear();
-        if let Some((label, clip)) = painted_text_rect(&output, "Pin Folder to Sidebar") {
+        if let Some((label, clip)) = painted_text_rect(&output, TOOLTIP) {
+            assert_eq!(
+                output
+                    .shapes
+                    .iter()
+                    .map(|shape| count_labels(&shape.shape))
+                    .sum::<usize>(),
+                1
+            );
             assert!(
                 label.bottom() < search.top(),
                 "{label:?} overlaps {search:?}"
@@ -4941,6 +5027,7 @@ fn narrow_favorites_keeps_count_badges_inside_the_visible_right_gutter() {
     }
 }
 
+#[cfg(target_os = "macos")]
 #[test]
 fn zoomed_toolbar_keeps_the_inspector_toggle_and_search_reachable() {
     let fixture = Fixture::new(b"Guide.txt");
@@ -4985,6 +5072,7 @@ fn zoomed_toolbar_keeps_the_inspector_toggle_and_search_reachable() {
     }
 }
 
+#[cfg(target_os = "macos")]
 #[test]
 fn the_compact_toolbar_menu_opens_the_preview_in_a_short_window() {
     let fixture = Fixture::new(b"Guide.txt");
