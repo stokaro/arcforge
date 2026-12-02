@@ -27,7 +27,7 @@ native toolbar, the Files search and refresh controls, the path bar, and the
 Inspector backing. The run timed out at the filename-conflict scene after
 saving the two preview windows. [macOS capture artifact](https://github.com/stokaro/arcforge/actions/runs/46761031412/artifacts/15546973627)
 
-The Windows 11 x64 runner (build 26100.33828) recorded opaque 1024 × 768 client
+The Windows Server 2025 x64 runner (build 26100.33828) recorded opaque 1024 × 768 client
 pixels at 1× and completed its capture sequence. These frames exclude OS
 window chrome. At this width, the Kind column clips, Ratio starts outside the
 visible table, and the final Files footer control wraps. Text and image

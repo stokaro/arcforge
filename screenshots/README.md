@@ -4,7 +4,7 @@ Real ArcForge application captures are grouped by feature. This organization fol
 
 | Topic | Evidence |
 | --- | --- |
-| [Desktop workspace controls](desktop-workspace/README.md) | macOS 26 native window and held file drag, Windows 11 title band and clean-start Files toggle, and Linux light and dark client scenes |
+| [Desktop workspace controls](desktop-workspace/README.md) | macOS 26 native window and held file drag, Windows title band and Windows Server 2025 clean-start Files toggle, and Linux light and dark client scenes |
 | [Side pane collapse and macOS Files scrollbar](sidebar-resize/README.md) | Native scrollbar states on macOS and divider collapse before mouse-up on macOS, Windows x64, and Linux X11 x64 |
 | [Toolbar settings](toolbar-settings/README.md) | Linux X11 Settings, customized toolbar after restart, and Restore defaults followed through actual input |
 | [Archive rectangle selection](desktop-marquee/README.md) | macOS 26, Windows x64, GNOME and KWin X11 during selection, autoscroll, and release outside |

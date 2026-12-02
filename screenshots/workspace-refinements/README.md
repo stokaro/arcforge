@@ -12,7 +12,7 @@ The capture source was `756536282d020a222549d6b10adea52d4d9fdf8d`, tree
 | 61 Compact toolbar | macOS 26.7.2 ARM64, AppKit window, 900 × 884 | [PNG](macos-26-aarch64-apple-darwin/02-compact-toolbar.png) |
 | 62 Narrow workspace with 2× UI zoom | macOS 26.7.2 ARM64, AppKit window, 900 × 884 | [PNG](macos-26-aarch64-apple-darwin/03-zoomed-workspace.png) |
 | File types | macOS 26.7.2 ARM64, client area, 1280 × 832 | [PNG](macos-26-aarch64-apple-darwin/04-file-types.png) |
-| File types | Windows 11 x64, build 26100, client area, 1024 × 768 | [PNG](x86_64-pc-windows-msvc/01-file-types.png) |
+| File types | Windows Server 2025 x64, build 26100, client area, 1024 × 768 | [PNG](x86_64-pc-windows-msvc/01-file-types.png) |
 | File types at 1× | Ubuntu 24.04 x64, X11/Xvfb client area, 1280 × 800 | [PNG](x86_64-unknown-linux-gnu/01-file-types.png) |
 | File types at 2× | Ubuntu 24.04 x64, X11/Xvfb client area, 1800 × 1000 | [PNG](x86_64-unknown-linux-gnu/02-file-types-2x.png) |
 
