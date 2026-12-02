@@ -40,14 +40,20 @@ pub(crate) struct Options {
 fn capture_options() -> eframe::NativeOptions {
     let options = super::platform::native_options(None);
     #[cfg(windows)]
-    let options = eframe::NativeOptions {
-        // The hosted Windows desktop is smaller than the default workspace.
-        // Keep the entire frame on screen, including the native caption.
-        viewport: options
-            .viewport
-            .with_inner_size([960.0, 640.0])
-            .with_position([24.0, 24.0]),
-        ..options
+    let options = {
+        // The probe sets this only after verifying a larger native desktop.
+        let size = if std::env::var_os("ARCFORGE_CAPTURE_WIDE_WINDOWS").is_some() {
+            [1280.0, 820.0]
+        } else {
+            [960.0, 640.0]
+        };
+        eframe::NativeOptions {
+            viewport: options
+                .viewport
+                .with_inner_size(size)
+                .with_position([24.0, 24.0]),
+            ..options
+        }
     };
     options
 }

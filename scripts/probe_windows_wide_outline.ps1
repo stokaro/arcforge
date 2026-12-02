@@ -99,6 +99,7 @@ try {
     if ($report.observed_size[0] -lt 1440 -or $report.observed_size[1] -lt 960) {
         throw 'No advertised display mode provided enough desktop space for the native window.'
     }
+    $env:ARCFORGE_CAPTURE_WIDE_WINDOWS = '1'
     & cargo xtask gui-capture --target $env:TARGET --directory $capture
     if ($LASTEXITCODE -ne 0) { throw 'The native capture did not complete.' }
     $scene = Get-Content -Raw (Join-Path $capture 'client/01-text-preview.json') | ConvertFrom-Json
