@@ -25,9 +25,24 @@ mod outline_scroll;
 #[cfg(target_os = "macos")]
 mod pane_motion;
 
-const DEADLINE: Duration = Duration::from_secs(180);
+// Leave time to report the active scene before xtask's 240-second process
+// watchdog. A stalled scene gets a shorter budget.
+const SESSION_DEADLINE: Duration = Duration::from_secs(225);
+const SCENE_DEADLINE: Duration = Duration::from_secs(60);
+#[cfg(target_os = "macos")]
+const OUTLINE_DEADLINE: Duration = Duration::from_secs(180);
 const ACK_DEADLINE: Duration = Duration::from_secs(45);
 const MAX_PIXELS: usize = 16 * 1024 * 1024;
+
+fn capture_timeout(elapsed: Duration, scene_elapsed: Duration) -> Option<(&'static str, Duration)> {
+    if elapsed >= SESSION_DEADLINE {
+        Some(("session", SESSION_DEADLINE))
+    } else if scene_elapsed >= SCENE_DEADLINE {
+        Some(("scene", SCENE_DEADLINE))
+    } else {
+        None
+    }
+}
 
 type Outcome = Arc<Mutex<Option<Result<(), String>>>>;
 
@@ -181,6 +196,7 @@ enum Phase {
 
 pub(crate) struct Session {
     started: Instant,
+    scene_started: Instant,
     scene_index: usize,
     /// The scene index shared with the native shell's menu dismiss check.
     current_scene: std::rc::Rc<std::cell::Cell<usize>>,
@@ -196,6 +212,8 @@ pub(crate) struct Session {
     /// The button that closes the captured alert sheet: Cancel is the
     /// second on macOS (Save, Cancel, Don't Save); a report's OK the first.
     alert_close_button: isize,
+    #[cfg(target_os = "macos")]
+    save_review_focus_requested: bool,
     saved_copy: PathBuf,
     entry_menu_click_sent: bool,
     background_menu_click_sent: bool,
@@ -256,8 +274,10 @@ impl Session {
             })?;
         // The writer has bounded work and exits when the session closes its channel.
         drop(thread);
+        let started = Instant::now();
         Ok(Self {
-            started: Instant::now(),
+            started,
+            scene_started: started,
             scene_index: 0,
             current_scene,
             phase: Phase::Preparing,
@@ -270,6 +290,8 @@ impl Session {
             alert_window_id: None,
             alert_to_cancel: None,
             alert_close_button: 1,
+            #[cfg(target_os = "macos")]
+            save_review_focus_requested: false,
             saved_copy,
             entry_menu_click_sent: false,
             background_menu_click_sent: false,
@@ -422,23 +444,12 @@ impl Session {
             );
             return;
         }
-        if self.started.elapsed() > DEADLINE {
-            let viewport = context.input(|input| input.viewport().clone());
-            self.finish(
-                Err(format!(
-                    "native capture exceeded 180 seconds at {} (zoom {}, inner rect {:?}, focused {:?}, pane widths {:?})",
-                    Scene::ALL[self.scene_index].name(),
-                    context.zoom_factor(),
-                    viewport.inner_rect,
-                    viewport.focused,
-                    workspace.capture_pane_widths()
-                )),
-                context,
-            );
-            return;
-        }
         #[cfg(target_os = "macos")]
         if let Some(probe) = &mut self.outline_scroll {
+            if self.started.elapsed() >= OUTLINE_DEADLINE {
+                self.finish(Err("native outline capture timed out".into()), context);
+                return;
+            }
             let Some(window_id) = native_window_id else {
                 self.finish(
                     Err("native outline capture has no owned window".into()),
@@ -451,6 +462,24 @@ impl Session {
                 Ok(false) => {}
                 Err(error) => self.finish(Err(error), context),
             }
+            return;
+        }
+        if let Some((scope, limit)) =
+            capture_timeout(self.started.elapsed(), self.scene_started.elapsed())
+        {
+            let viewport = context.input(|input| input.viewport().clone());
+            self.finish(
+                Err(format!(
+                    "native capture exceeded the {scope} limit of {} seconds at {} (zoom {}, inner rect {:?}, focused {:?}, pane widths {:?})",
+                    limit.as_secs(),
+                    Scene::ALL[self.scene_index].name(),
+                    context.zoom_factor(),
+                    viewport.inner_rect,
+                    viewport.focused,
+                    workspace.capture_pane_widths()
+                )),
+                context,
+            );
             return;
         }
         while let Ok(event) = self.events.try_recv() {
@@ -513,6 +542,7 @@ impl Session {
                             .push_back(egui::Event::PointerMoved(egui::pos2(2.0, 2.0)));
                     }
                     self.scene_index += 1;
+                    self.scene_started = Instant::now();
                     self.current_scene.set(self.scene_index);
                     if self.scene_index == Scene::ALL.len() {
                         self.finish(Ok(()), context);
@@ -575,6 +605,16 @@ impl Session {
         if scene == Scene::SaveReviewExpired && alert_sheet.is_some() {
             context.request_repaint_after(Duration::from_millis(25));
             return;
+        }
+        #[cfg(target_os = "macos")]
+        if scene == Scene::SaveReviewExpired
+            && !self.save_review_focus_requested
+            && context.input(|input| input.viewport().focused != Some(true))
+        {
+            // Hosted macOS can leave the app inactive after dismissing the
+            // sheet. Request focus once and let the scene verify its return.
+            self.save_review_focus_requested = true;
+            context.send_viewport_cmd(egui::ViewportCommand::Focus);
         }
         // A visible radio can still move while egui smooths an earlier wheel
         // event. Drain queued input and finish that scroll action before using
@@ -1587,6 +1627,22 @@ pub(crate) fn write_png(path: &Path, width: u32, height: u32, bytes: &[u8]) -> R
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn native_capture_allows_slow_progress_but_bounds_a_stalled_scene() {
+        assert_eq!(
+            capture_timeout(Duration::from_secs(182), Duration::from_secs(4)),
+            None
+        );
+        assert_eq!(
+            capture_timeout(Duration::from_secs(190), SCENE_DEADLINE),
+            Some(("scene", SCENE_DEADLINE))
+        );
+        assert_eq!(
+            capture_timeout(SESSION_DEADLINE, Duration::from_secs(4)),
+            Some(("session", SESSION_DEADLINE))
+        );
+    }
 
     #[test]
     fn native_history_shortcuts_do_not_enter_the_workspace_input_queue() {
