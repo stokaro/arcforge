@@ -57,6 +57,7 @@ using AutomationRect = System.Windows.Rect;
 
 public sealed class ArcForgeMarquee
 {
+    const int FixtureRows = 100;
     const uint LeftDown = 0x0002, LeftUp = 0x0004;
     const uint ExtendedFrameBounds = 9;
     const uint RootWindow = 2;
@@ -192,7 +193,7 @@ public sealed class ArcForgeMarquee
     void Move(Point point, bool inside)
     {
         VerifyFrame();
-        if (!display.Contains(point) || (inside && !Hit(point)))
+        if (!display.Contains(point) || Hit(point) != inside)
             throw new InvalidOperationException($"The requested pointer position {point} is outside the verified surface.");
         if (!SetCursorPos(point.X, point.Y)) throw new Win32Exception(Marshal.GetLastWin32Error());
         VerifyPointer(point);
@@ -230,10 +231,13 @@ public sealed class ArcForgeMarquee
     DragEvidence Drag(Outline initial, int visible, bool down)
     {
         int last = initial.Rows.Count - 1;
-        Point start = initial.Rows[down ? 0 : last - 1].Midpoint;
+        // The virtual table can register a clipped last row for layout.
+        Point start = initial.Rows[down ? 0 : last - 3].Midpoint;
         Point inside = initial.Rows[last / 2].Midpoint;
         inside.X -= 20;
-        Point outside = new Point(inside.X, down ? frame.Bottom + 12 : frame.Top - 12);
+        if (!GetWindowRect(window, out NativeRect outer))
+            throw new InvalidOperationException("Could not read the full ArcForge window bounds.");
+        Point outside = new Point(inside.X, down ? outer.Bottom + 12 : outer.Top - 12);
         string name = down ? "down" : "up";
         Move(start, true);
         if ((GetAsyncKeyState(1) & 0x8000) != 0 || !Hit(start))
@@ -249,7 +253,7 @@ public sealed class ArcForgeMarquee
             Move(outside, false);
             // Leave enough rows above the second anchor to verify two
             // viewports on the return drag.
-            int minimum = 2 * visible + (down ? 4 : 0);
+            int minimum = (down ? 3 : 2) * visible;
             outsideState = WaitFor(s => s.Selected >= minimum && (down ? s.First > first.First : s.First >= 0 && s.First < first.First),
                 "selection to grow beyond two viewports with the pressed pointer outside the window", 8000);
             VerifyPointer(outside);
@@ -257,6 +261,7 @@ public sealed class ArcForgeMarquee
                 throw new InvalidOperationException("The Windows mouse button was released during the test.");
             Capture(name + "-02-outside-window");
             beforeRelease = Read();
+            VerifyScrollRoom(beforeRelease, down);
         }
         finally { Button(LeftUp); }
 
@@ -271,6 +276,7 @@ public sealed class ArcForgeMarquee
         }
         if (stopped.Selected > beforeRelease.Selected + Math.Max(3, visible / 3))
             throw new InvalidOperationException("Too many rows were added after mouse-up.");
+        VerifyScrollRoom(stopped, down);
         VerifyPointer(outside);
         Capture(name + "-03-released");
         return new DragEvidence {
@@ -278,6 +284,13 @@ public sealed class ArcForgeMarquee
             Selected = new[] { first.Selected, outsideState.Selected, stopped.Selected },
             FirstRow = new[] { first.First, outsideState.First, stopped.First }
         };
+    }
+
+    static void VerifyScrollRoom(Outline state, bool down)
+    {
+        if (state.Rows.Count == 0 ||
+            (down ? state.Rows[state.Rows.Count - 1].Index >= FixtureRows - 2 : state.First <= 1))
+            throw new InvalidOperationException("The drag reached the end of the range before the release could be tested.");
     }
 
     public static Report Run(Process app, string title, string output)
@@ -316,7 +329,8 @@ public sealed class ArcForgeMarquee
                             Thread.Sleep(150);
                             continue;
                         }
-                        if (!display.Contains(frame) || frame.Top - 12 < display.Top || frame.Bottom + 12 >= display.Bottom)
+                        if (!GetWindowRect(window, out NativeRect outsideBounds) || !display.Contains(frame) ||
+                            outsideBounds.Top - 12 < display.Top || outsideBounds.Bottom + 12 >= display.Bottom)
                             return new Report { Status = "blocked", Reason = "The desktop has no pointer travel outside both vertical window edges." };
                         var scene = new ArcForgeMarquee(window, frame, display, output);
                         var initial = scene.WaitFor(s => s.First == 0 && s.Rows.Count >= 12 && s.Selected == 0,
