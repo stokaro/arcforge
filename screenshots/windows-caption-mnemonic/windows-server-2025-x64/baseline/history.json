@@ -1,0 +1,36 @@
+{
+  "status": "captured",
+  "stages": [
+    {
+      "stage": "01-focused-search",
+      "search": "marker",
+      "present": [
+        "betamarker.txt"
+      ],
+      "absent": [],
+      "frame_pixels": [
+        946,
+        652
+      ]
+    },
+    {
+      "stage": "02-go-open",
+      "search": "gmarker",
+      "present": [
+        "back"
+      ],
+      "absent": [],
+      "frame_pixels": [
+        946,
+        652
+      ]
+    }
+  ],
+  "fixture_sha256": "a1cb45e2ac60acdc67a486e05af2ee05b76a6a82d9f3b21a21013437a01af82b",
+  "platform": "Windows-2025Server-10.0.26100-SP0",
+  "harness_commit": "af67505370ff0f964871ac4797ae1e51027ffb2c",
+  "input": "Win32 keyboard/mouse event injection",
+  "case": "baseline",
+  "observation": "Visible Go and the exact Search field contents in the composed Windows window",
+  "tesseract": "tesseract v5.5.3.20260724"
+}

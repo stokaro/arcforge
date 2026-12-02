@@ -16,6 +16,7 @@ Real ArcForge application captures are grouped by feature. This organization fol
 | [Staged ZIP deletion and Save As](zip-editing/README.md) | Native macOS 26 window and Save As sheet, plus Windows and Linux staging, collision and success scenes |
 | [Unsaved changes when leaving a document](zip-document-lifecycle/README.md) | The native unsaved-changes alert: the AppKit sheet on macOS 26, the TaskDialog on Windows and the libadwaita message dialog on Linux x64 and ARM64 |
 | [Open an archive file](zip-file-open/README.md) | ArcForge after handing a verified temporary copy to the default application on macOS 26, Windows and Linux |
+| [Windows caption menu focus](windows-caption-mnemonic/README.md) | Original before-and-after Win32 Go popup captures and continued typing in Search |
 | [Archive context menus](archive-context-menu/README.md) | The AppKit and Win32 menus for a row, for the open folder and for a row outside the selection (the macOS ring), and the drawn Linux menu |
 | [ZIP rename](zip-rename/README.md) | Inline filename editing and the staged result on macOS 26, Windows and Linux |
 | [ZIP filename evidence](zip-name-evidence/README.md) | Verified conflict and explicit local-name selection across seven OS/architecture variants; representative macOS 26 native windows and Windows/Linux client scenes, with artifact/source/fixture provenance and the full verification matrix |

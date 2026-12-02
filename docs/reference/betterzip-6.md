@@ -419,12 +419,16 @@ record the window's one-pixel separators, typography and native controls.
 
 ### Windows and Linux desktop controls — 2026-12-02
 
-ArcForge exposes File, Edit, View, and Help at the top of the window. On Windows
+ArcForge exposes File, Edit, View, Go, and Help at the top of the window. On Windows
 11 the headings and centered title share the caption row with the system window
 buttons. The owner’s Fork example showed how to reclaim the separate menu row.
 The headings use the workspace layout so they can collapse into a Menu button
 at small widths. They open native Win32 popup menus. F10 focuses the headings,
 arrow keys move between them, and Alt plus the heading's initial opens its menu.
+A caption access key consumes its press and the text it generates. A focused
+editor keeps its contents and receives subsequent ordinary typing.
+[Native caption focus captures](../../screenshots/windows-caption-mnemonic/README.md)
+record opening Go while Search is focused.
 Windows 10 and windows without DWM frame extension use the standard Windows
 title bar and native menu bar. Open with uses Shell association icons. The
 graphical executable and CLI use the Windows GUI and console subsystems,
