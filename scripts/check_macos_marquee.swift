@@ -155,7 +155,8 @@ final class Scene {
     @discardableResult
     func capture(_ name: String, _ reading: [Row], keep: Bool = true) throws -> [Int] {
         try checkWindow()
-        let file = output.appendingPathComponent(keep ? name + ".png" : ".sampling.png")
+        let file = output.appendingPathComponent(keep ? name + ".png" : "sampling/frame.png")
+        if !keep && FileManager.default.fileExists(atPath: file.path) { try FileManager.default.removeItem(at: file) }
         let command = Process()
         command.executableURL = URL(fileURLWithPath: "/usr/sbin/screencapture")
         command.arguments = ["-x", "-o", "-l", String(windowID), file.path]
@@ -289,6 +290,7 @@ do {
     }
     let settings = output.appendingPathComponent("settings", isDirectory: true)
     try FileManager.default.createDirectory(at: settings, withIntermediateDirectories: false)
+    try FileManager.default.createDirectory(at: output.appendingPathComponent("sampling"), withIntermediateDirectories: false)
     try Data("{\"appearance\":\"light\"}".utf8).write(to: settings.appendingPathComponent("settings.json"))
     app.executableURL = URL(fileURLWithPath: args[1])
     app.arguments = [output.appendingPathComponent("marquee-demo.zip").path]
