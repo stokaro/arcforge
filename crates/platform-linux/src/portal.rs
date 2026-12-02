@@ -1,9 +1,12 @@
 //! Desktop appearance through the XDG Settings portal and the OpenURI
 //! portal's application chooser.
 
-use futures_lite::StreamExt;
+use std::collections::HashMap;
+use std::process::Command;
+
+use futures_lite::{StreamExt, stream};
 use zbus::zvariant::{OwnedValue, Value};
-use zbus::{Connection, Proxy};
+use zbus::{Connection, MatchRule, Message, MessageStream, Proxy};
 
 use super::{AppearanceChange, ColorScheme};
 
@@ -15,13 +18,22 @@ const GNOME_INTERFACE: &str = "org.gnome.desktop.interface";
 const COLOR_SCHEME: &str = "color-scheme";
 const REDUCED_MOTION: &str = "reduced-motion";
 const ENABLE_ANIMATIONS: &str = "enable-animations";
+const KDE_ANIMATION_FACTOR: &str = "AnimationDurationFactor";
+
+enum SettingsSignal {
+    Portal(Message),
+    KdeConfig(Message),
+}
 
 pub(super) async fn watch(changed: impl Fn(AppearanceChange)) -> zbus::Result<()> {
     let connection = Connection::session().await?;
     let proxy = Proxy::new(&connection, DESTINATION, PATH, INTERFACE).await?;
     // Subscribe before reading, so a change in between is not lost.
-    let mut signals = proxy.receive_signal("SettingChanged").await?;
-    let mut appearance = Appearance::default();
+    let signals = proxy.receive_signal("SettingChanged").await?;
+    let mut appearance = Appearance {
+        kde_session: in_kde_session(),
+        ..Appearance::default()
+    };
     for (namespace, key) in [
         (APPEARANCE, COLOR_SCHEME),
         (APPEARANCE, REDUCED_MOTION),
@@ -33,17 +45,109 @@ pub(super) async fn watch(changed: impl Fn(AppearanceChange)) -> zbus::Result<()
             changed(change);
         }
     }
-    while let Some(message) = signals.next().await {
-        let Ok((namespace, key, value)) =
-            message.body().deserialize::<(String, String, OwnedValue)>()
-        else {
-            continue;
+    // Older KDE portals do not publish reduced-motion, and their generic
+    // settings can cache kdeglobals across KConfig notifications.
+    let kde_signals = if appearance.portal_reduced_motion.is_none() && appearance.kde_session {
+        let signals = watch_kde_config(&connection).await.ok();
+        if let Some(disabled) = read_kde_motion() {
+            appearance.kde_animations_disabled = Some(disabled);
+            changed(appearance.motion());
+        }
+        signals
+    } else {
+        None
+    };
+    let mut signals = stream::iter(kde_signals)
+        .flatten()
+        .filter_map(Result::ok)
+        .map(SettingsSignal::KdeConfig)
+        .or(signals.map(SettingsSignal::Portal));
+    while let Some(signal) = signals.next().await {
+        let change = match signal {
+            SettingsSignal::Portal(message) => {
+                let Ok((namespace, key, value)) =
+                    message.body().deserialize::<(String, String, OwnedValue)>()
+                else {
+                    continue;
+                };
+                appearance.update(&namespace, &key, &value)
+            }
+            SettingsSignal::KdeConfig(message) => {
+                if appearance.portal_reduced_motion.is_none()
+                    && changes_kde_animation(&message)
+                    && let Some(disabled) = read_kde_motion()
+                {
+                    appearance.kde_animations_disabled = Some(disabled);
+                    Some(appearance.motion())
+                } else {
+                    None
+                }
+            }
         };
-        if let Some(change) = appearance.update(&namespace, &key, &value) {
+        if let Some(change) = change {
             changed(change);
         }
     }
     Ok(())
+}
+
+fn in_kde_session() -> bool {
+    std::env::var("XDG_CURRENT_DESKTOP").is_ok_and(|desktop| {
+        desktop
+            .split(':')
+            .any(|name| name.eq_ignore_ascii_case("KDE"))
+    })
+}
+
+async fn watch_kde_config(connection: &Connection) -> zbus::Result<MessageStream> {
+    let rule = MatchRule::builder()
+        .msg_type(zbus::message::Type::Signal)
+        .path("/kdeglobals")?
+        .interface("org.kde.kconfig.notify")?
+        .member("ConfigChanged")?
+        .build();
+    MessageStream::for_match_rule(rule, connection, Some(16)).await
+}
+
+fn changes_kde_animation(message: &Message) -> bool {
+    message
+        .body()
+        .deserialize::<HashMap<String, Vec<Vec<u8>>>>()
+        .ok()
+        .and_then(|mut groups| groups.remove("KDE"))
+        .is_some_and(|keys| {
+            keys.iter()
+                .any(|key| key == KDE_ANIMATION_FACTOR.as_bytes())
+        })
+}
+
+fn read_kde_motion() -> Option<bool> {
+    ["kreadconfig6", "kreadconfig5"]
+        .into_iter()
+        .find_map(|tool| {
+            let output = Command::new(tool)
+                .args([
+                    "--file",
+                    "kdeglobals",
+                    "--group",
+                    "KDE",
+                    "--key",
+                    KDE_ANIMATION_FACTOR,
+                    "--default",
+                    "1",
+                ])
+                .output()
+                .ok()?;
+            if !output.status.success() {
+                return None;
+            }
+            let factor = std::str::from_utf8(&output.stdout)
+                .ok()?
+                .trim()
+                .parse::<f64>()
+                .ok()?;
+            (factor.is_finite() && factor >= 0.0).then_some(factor == 0.0)
+        })
 }
 
 /// `ReadOne` is in portal version 2. Version 1 has only `Read`, which wraps
@@ -62,7 +166,6 @@ async fn read(proxy: &Proxy<'_>, namespace: &str, key: &str) -> Option<OwnedValu
 /// application (`ask`). The portal answers with a request handle at once;
 /// the chooser and the launch follow in the desktop's own process.
 pub(super) async fn open_file(file: &std::fs::File, parent: &str) -> zbus::Result<()> {
-    use std::collections::HashMap;
     let connection = Connection::session().await?;
     let proxy = Proxy::new(
         &connection,
@@ -98,11 +201,23 @@ pub(super) async fn show_items(uri: &str) -> zbus::Result<()> {
 
 #[derive(Default)]
 struct Appearance {
-    reduced_motion: bool,
+    portal_reduced_motion: Option<bool>,
     animations_disabled: bool,
+    kde_animations_disabled: Option<bool>,
+    kde_session: bool,
 }
 
 impl Appearance {
+    fn motion(&self) -> AppearanceChange {
+        // A mixed Plasma/GTK portal can publish both desktop settings. Honor
+        // the Plasma preference when available, even when GTK reports disabled.
+        let reduced = match self.portal_reduced_motion.or(self.kde_animations_disabled) {
+            Some(disabled) => disabled || (!self.kde_session && self.animations_disabled),
+            None => self.animations_disabled,
+        };
+        AppearanceChange::ReduceMotion(reduced)
+    }
+
     fn update(
         &mut self,
         namespace: &str,
@@ -119,25 +234,28 @@ impl Appearance {
                     *value,
                 )));
             }
-            (APPEARANCE, REDUCED_MOTION, Value::U32(value)) => self.reduced_motion = *value == 1,
+            (APPEARANCE, REDUCED_MOTION, Value::U32(value)) => {
+                self.portal_reduced_motion = Some(*value == 1);
+            }
             (GNOME_INTERFACE, ENABLE_ANIMATIONS, Value::Bool(value)) => {
                 self.animations_disabled = !value;
             }
             _ => return None,
         }
-        Some(AppearanceChange::ReduceMotion(
-            self.reduced_motion || self.animations_disabled,
-        ))
+        Some(self.motion())
     }
 }
 
 #[cfg(test)]
 mod tests {
+    use std::collections::HashMap;
+
+    use zbus::Message;
     use zbus::zvariant::Value;
 
     use super::{
         APPEARANCE, Appearance, AppearanceChange, COLOR_SCHEME, ColorScheme, ENABLE_ANIMATIONS,
-        GNOME_INTERFACE, REDUCED_MOTION,
+        GNOME_INTERFACE, KDE_ANIMATION_FACTOR, REDUCED_MOTION, changes_kde_animation,
     };
 
     #[test]
@@ -196,5 +314,61 @@ mod tests {
             appearance.update(GNOME_INTERFACE, REDUCED_MOTION, &Value::U32(1)),
             None
         );
+    }
+
+    #[test]
+    fn legacy_kde_motion_stays_in_effect_until_the_portal_supplies_a_value() {
+        let mut appearance = Appearance {
+            kde_animations_disabled: Some(true),
+            kde_session: true,
+            ..Appearance::default()
+        };
+        assert_eq!(appearance.motion(), AppearanceChange::ReduceMotion(true));
+        assert_eq!(
+            appearance.update(GNOME_INTERFACE, ENABLE_ANIMATIONS, &Value::Bool(true)),
+            Some(AppearanceChange::ReduceMotion(true))
+        );
+        assert_eq!(
+            appearance.update(APPEARANCE, REDUCED_MOTION, &Value::U32(0)),
+            Some(AppearanceChange::ReduceMotion(false))
+        );
+    }
+
+    #[test]
+    fn a_mixed_plasma_portal_uses_the_plasma_motion_preference() {
+        let mut appearance = Appearance {
+            kde_animations_disabled: Some(false),
+            kde_session: true,
+            ..Appearance::default()
+        };
+        assert_eq!(
+            appearance.update(GNOME_INTERFACE, ENABLE_ANIMATIONS, &Value::Bool(false)),
+            Some(AppearanceChange::ReduceMotion(false))
+        );
+        assert_eq!(
+            appearance.update(APPEARANCE, REDUCED_MOTION, &Value::U32(1)),
+            Some(AppearanceChange::ReduceMotion(true))
+        );
+        assert_eq!(
+            appearance.update(APPEARANCE, REDUCED_MOTION, &Value::U32(0)),
+            Some(AppearanceChange::ReduceMotion(false))
+        );
+    }
+
+    #[test]
+    fn only_a_kde_animation_change_requires_rereading_kdeglobals() {
+        let message = |group, key: &str| {
+            let changes = HashMap::from([(group, vec![key.as_bytes().to_vec()])]);
+            Message::signal("/kdeglobals", "org.kde.kconfig.notify", "ConfigChanged")
+                .unwrap()
+                .build(&changes)
+                .unwrap()
+        };
+        assert!(changes_kde_animation(&message("KDE", KDE_ANIMATION_FACTOR)));
+        assert!(!changes_kde_animation(&message(
+            "General",
+            KDE_ANIMATION_FACTOR
+        )));
+        assert!(!changes_kde_animation(&message("KDE", "widgetStyle")));
     }
 }
