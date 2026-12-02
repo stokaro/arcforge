@@ -174,7 +174,7 @@ Windows shows the error or warning icon in alerts that report a problem, and non
 
 ### Help
 
-The Help menu is in the macOS menu bar, where AppKit adds its search field, and at the end of the toolbar's menu on Windows and Linux:
+Open **Help** from the application menu. On macOS, AppKit adds a search field.
 
 - **ArcForge Help** (Command-? on macOS, **View help** or **Help** with F1 on Windows and Linux) opens this guide online, at the commit a release bundle was built from, or at `main` for a development build.
 - **Release Notes** and **License and Notices** open [release-notes.md](release-notes.md) and `THIRD_PARTY_NOTICES.md` from the installed bundle, so they work offline. A build without a bundle opens them online.
@@ -182,7 +182,17 @@ The Help menu is in the macOS menu bar, where AppKit adds its search field, and 
 - **Copy Diagnostics** puts on the clipboard the version, the build's commit, the operating system, the renderer and display scale, the menu presentation, the providers with their formats, and the settings changed from their defaults. It never contains a path, a file or archive name, or a user or computer name; a test opens an archive with a sentinel name and checks the report.
 - **Show Settings File in Finder** (**Open settings file location** on Windows, **Show Settings File** on Linux) selects `settings.json` in Finder, Explorer, or the file manager that answers the `org.freedesktop.FileManager1` D-Bus interface, falling back to opening its folder. Before any setting is saved it shows the settings folder, or says there is nothing to show yet.
 
-On Windows and Linux the toolbar's menu is still drawn by ArcForge until the native menu bar work in #166 and #146 lands; the Help items there are the same commands. The activity log of #147 does not exist yet, so Help offers no log folder.
+Help offers no log folder while the activity log is pending (#147).
+
+### Linux application menu keyboard shortcuts
+
+Press **F10** to open **File**. **Alt+F**, **Alt+E**, **Alt+V**, **Alt+G**,
+and **Alt+H** open **File**, **Edit**, **View**, **Go**, and **Help**. Use
+**Left** and **Right** to move between headings, **Up** and **Down** to
+highlight items, and **Enter** to choose. **Right** enters a highlighted
+submenu and **Left** returns from it. **Escape** or **F10** dismisses the
+menu and returns keyboard focus to the previous control. **Shift+F10**
+opens the archive row menu when the application menu is closed.
 
 ## CLI use
 
