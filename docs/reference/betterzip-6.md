@@ -418,6 +418,9 @@ graphical executable and CLI use the Windows GUI and console subsystems,
 respectively. Linux’s eframe X11 and Wayland surfaces use a client menu. System
 dialogs use the desktop portals or the current GTK helper.
 
+The [desktop workspace captures](../../screenshots/desktop-workspace/README.md)
+record the resulting control layout and outstanding native evidence.
+
 Windows and Linux share the order of the main controls. Files leads, then Open,
 Add, and Extract. Edit actions form a separate group. View, Search, and
 Inspector align to the trailing edge. Both pane toggles work in the empty
