@@ -1846,6 +1846,27 @@ fn folders_first_keeps_each_outline_group_and_both_sort_directions() {
 }
 
 #[test]
+fn compact_outline_keeps_short_names_readable_with_both_panes_open() {
+    let fixture = Fixture::new(b"entry-064.txt");
+    let context = egui::Context::default();
+    let mut workspace = opened_workspace(&fixture, &context);
+    workspace.show_sidebar = true;
+    workspace.show_inspector = true;
+    let frame = native_workspace_frame(
+        &context,
+        &mut workspace,
+        egui::vec2(900.0, 572.0),
+        1,
+        vec![],
+    );
+    let (text, clip) = painted_text_rect(&frame, "entry-064.txt").expect("archive row name");
+    assert!(
+        text.right() <= clip.right(),
+        "name {text:?} is clipped by {clip:?}"
+    );
+}
+
+#[test]
 fn dragging_the_name_divider_sets_a_manual_width_without_sorting() {
     let fixture = Fixture::new(b"guide.txt");
     let context = egui::Context::default();

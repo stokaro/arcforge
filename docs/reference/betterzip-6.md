@@ -438,6 +438,12 @@ and icon-only buttons with accessible labels at compact sizes. Lower-frequency
 commands remain in the menus. Consistent action placement across desktops was
 an observable strength of Fork in the owner’s macOS and Windows examples.
 
+Automatic sizing keeps the standard Name width in a compact Windows or Linux
+Outline. The table scrolls horizontally when the remaining metadata does not
+fit. At approximately 900 pixels wide with both panes open, the previous
+90-point floor clipped the digits that distinguish the short fixture names.
+[Windows input capture](https://github.com/stokaro/arcforge/blob/f931b34/screenshots/desktop-marquee/windows-x64/down-03-released.png)
+
 **Toolbar settings (#149).** Windows and Linux use a Toolbar page in the
 separate Settings window. View > Customize toolbar opens that page directly.
 Ctrl+, opens Settings. Select a command to move it, clear its Show checkbox to

@@ -38,6 +38,8 @@ The [x64 capture run for `09067fb`](https://github.com/stokaro/arcforge/actions/
 | [Startup window](windows-x64/01-startup-native-window.png) | `03-empty-window`. Menu on the left, title centered, and Windows controls on the right, with the command strip below. | `97a7da6ede208ced0e269180aebf453a7b6b2c91001eddf3a48dd84f3b152ea5` |
 | [Dark window](windows-x64/02-dark-native-window.png) | `41-dark-staged-changes`. The staged archive shows the same caption arrangement and light native glyphs. | `4739966d47502c521344b694b6b90bbd697e3b6dbea0c1e49e2896395f9c7358` |
 
+The [compact outline](windows-x64/03-compact-outline-native-window.png) shows `61-compact-toolbar` with both panes open and `Documents/Guide.txt` selected. `Documents`, `Guide.txt`, and `README.txt` fit in Name. Longer names can still clip, and the trailing metadata remains horizontally scrollable. The light, 902 × 672 native frame is from the [x64 capture run for `716d10a`](https://github.com/stokaro/arcforge/actions/runs/46803840253), using merge commit `b9102bfd973d29569179c9fd160c026fae784423` with the same source tree. It ran on Windows build 26100.33828 at 96 DPI with the `workspace-demo.zip` fixture above. PNG SHA-256 `6ed39c56740dc2edaa68233df3415f3dce445024268fcb66a8363e6c8559bf77`.
+
 ## Linux X11 ARM64
 
 The Ubuntu 24.04 runner uses Xvfb with Openbox, Mesa software rendering and the GTK file chooser portal. Both images show the 1280 × 800 client area at 1×. The complete run includes 62 scenes. A native panel or desktop theme from GNOME or KDE requires independent evidence on that desktop.
