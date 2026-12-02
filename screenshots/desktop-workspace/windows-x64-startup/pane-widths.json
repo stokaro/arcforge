@@ -1,0 +1,19 @@
+{
+  "status": "captured",
+  "bundle_source_commit": "b81fa90bc651cede78e69fa760d271ec1bf52bfc",
+  "bundle_source_tree": "7a2be1585e375b224cb748b7ca6f5bc49f0fca50",
+  "bundle_sha256": "e0f1d208f5f36bcaae9c2ec27c5d826170ea70c2887ebdc2093efbcbf753ffe5",
+  "harness_commit": "72f1e55d080d6656d59be6f4d4c759a28f8f1def",
+  "harness_report_sha256": "f260d8e225e55fb945a75c367783f480fe68437605db698fa2ead3624129f43c",
+  "os_version": "10.0.26100.0",
+  "dpi": 96,
+  "window_pixel_dimensions": [902, 572],
+  "pane_order": ["Files", "Inspector"],
+  "steps": [
+    { "action": "initial", "widths_px": [162, 297] },
+    { "action": "toolbar-hide", "widths_px": [0, 297] },
+    { "action": "view-show", "widths_px": [162, 297] },
+    { "action": "view-hide", "widths_px": [0, 297] },
+    { "action": "toolbar-show", "widths_px": [162, 297] }
+  ]
+}

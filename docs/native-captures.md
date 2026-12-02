@@ -347,7 +347,7 @@ application.
 The application still closes each menu after the scene's `.continue` file
 arrives, using `cancelTracking` on macOS or `EndMenu` on Windows.
 
-### Windows rectangle selection
+### Windows rectangle selection and pane motion
 
 The Windows CI job launches ArcForge normally with a private portable
 settings directory and the synthetic 100-entry `--long-outline` fixture.
@@ -364,6 +364,16 @@ in-list drag, held pointer outside the window, and state after release.
 `marquee.json` records the software revision, dimensions, DPI, and selection
 observations. A desktop that cannot place and activate the ArcForge
 window with room for pointer travel records a blocked result.
+
+On the same isolated desktop the script reads the original client-area
+animation preference, then sets it off, on, and off again through
+`SystemParametersInfoW`. It clicks the Files and Inspector toolbar toggles
+with the OS mouse, sampling both rendered dividers. Each enabled transition
+must show intermediate widths, and each disabled transition must show only
+its two endpoints. The other pane must stay in place. The script restores the
+original session preference in `finally`. The artifact includes the width
+traces, a frame during the live Inspector transition, and a frame with Files
+closed after each disabled phase.
 
 ### New Archive
 
