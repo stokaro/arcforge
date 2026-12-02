@@ -2144,7 +2144,7 @@ impl NativeShell {
             previous_titlebar_separator,
             previous_background,
         };
-        shell.update(&State::default(), 0.0);
+        shell.update(&State::default(), [0.0; 2]);
         Ok(shell)
     }
 
