@@ -394,7 +394,12 @@ public sealed class ArcForgeMarquee
         if (initial[pane] != start || initial[1 - pane] != other)
             throw new InvalidOperationException($"Unexpected pane widths before {label}: {string.Join(", ", initial)}.");
         Move(toggle, true);
+        // Let the window process mouse enter/move after the marquee finished
+        // outside its frame. Send the down and up as separate input frames.
+        Thread.Sleep(60);
+        VerifyPointer(toggle);
         Button(LeftDown);
+        Thread.Sleep(32);
         var clock = Stopwatch.StartNew();
         Button(LeftUp);
         transition.Samples.Add(new[] { 0, start });
@@ -429,7 +434,10 @@ public sealed class ArcForgeMarquee
         transition.EndpointMilliseconds = endpoint;
         transition.LargestSampleGapMilliseconds = maxGap;
         if (previous != end || (enabled ? intermediate < 2 : intermediate != 0 || endpoint > 125 || maxGap > 125))
-            throw new InvalidOperationException($"Unexpected motion for {label}. End {previous}/{end} at {endpoint} ms, intermediate widths {intermediate}, largest sample gap {maxGap} ms. Samples: {string.Join("; ", transition.Samples.ConvertAll(s => $"{s[0]} ms = {s[1]} px"))}.");
+        {
+            Capture(label + "-unexpected");
+            throw new InvalidOperationException($"Unexpected motion for {label}. Click at ({toggle.X - frame.X}, {toggle.Y - frame.Y}) in the composed frame. End {previous}/{end} at {endpoint} ms, intermediate widths {intermediate}, largest sample gap {maxGap} ms. Samples: {string.Join("; ", transition.Samples.ConvertAll(s => $"{s[0]} ms = {s[1]} px"))}.");
+        }
         if (needsIntermediateFrame && !savedIntermediate)
             throw new InvalidOperationException($"Could not capture an intermediate desktop frame during {label}.");
         if (!enabled && closing && pane == 0)
