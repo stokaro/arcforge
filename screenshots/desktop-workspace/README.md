@@ -92,5 +92,39 @@ Open the archive in Outline with Auto Size Columns and the default columns.
 The caption, command strip, pane borders and Archive Info inspector remain
 visible in all three views. These scenes use the unselected archive state.
 The chosen example exercises file-table legibility with both panes open.
-Native Windows and macOS frames for this source are pending inspection in the
-[hosted run](https://github.com/stokaro/arcforge/actions/runs/46910613913).
+
+## Standard archive columns on macOS 26 ARM64
+
+The [hosted run](https://github.com/stokaro/arcforge/actions/runs/46910891606)
+completed 60 scenes with the native AppKit shell and the Glow backend. The
+merge checkout `b6960bf4b2ef0c320281f7fc703bc81b4e1b67ac` has the same tree
+as `89151b1f1fd74cf239c462f5356c0497fa86b1fc`. The macOS 26.7.2 (25G332)
+session ran the `workspace-demo.zip` fixture above in the light appearance
+at 1×. Both originals include the AppKit toolbar and caption controls.
+
+| Original frame | Review |
+| --- | --- |
+| [1280 × 800 text preview](macos-26-default-columns/01-text-preview.png) | `01-text-preview`. Both side panes are open, all standard headings and values fit, and Guide.txt has a blue highlight and a readable preview above its properties. |
+| [900 × 800 compact Outline](macos-26-default-columns/02-compact-outline.png) | `61-compact-toolbar`. Short names and the command overflow remain visible. Guide.txt has an icon in the selected row and an open preview, but its label and selection fill are invisible in the central table. |
+
+Both PNGs match the corresponding [before-fix artifact](https://github.com/stokaro/arcforge/actions/runs/46901419936/artifacts/15615629366)
+byte for byte. The compact selection remains an open macOS defect. The row
+identity in the capture report was `Documents/Guide.txt` in both scenes.
+
+## Standard archive columns on Windows Server 2025 x64
+
+The [Windows native artifact](https://github.com/stokaro/arcforge/actions/runs/46910891606/artifacts/15623846062)
+completed 61 scenes from the same merge checkout and workspace fixture on
+build 26100.33828 at 96 DPI, light appearance. The actual client is 960 × 671
+or 900 × 671 because of the runner's desktop size. Both originals include
+the Windows caption controls, menu headings, and the ArcForge command strip.
+
+| Original frame | Review |
+| --- | --- |
+| [960 × 671 text preview](windows-x64-default-columns/01-text-preview.png) | `01-text-preview`. Both side panes are open. Ratio values begin to appear at the viewport edge. The earlier capture with the same fixture and width showed no Ratio column. |
+| [900 × 671 compact Outline](windows-x64-default-columns/02-compact-outline.png) | `61-compact-toolbar`. Name and the Kind heading are readable. Guide.txt stays selected and its preview remains above its properties. Ratio lies to the right of the viewport. |
+
+The [real pointer input run](https://github.com/stokaro/arcforge/actions/runs/46910891606/artifacts/15623855760)
+shows the Ratio heading and full values during the Inspector collapse as
+the Outline gains space. With both side panes open, an actual 1280-point
+Windows window remains unverified. [Before-fix Windows artifact](https://github.com/stokaro/arcforge/actions/runs/46901419936/artifacts/15618175845)
