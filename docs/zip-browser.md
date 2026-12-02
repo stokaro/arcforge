@@ -66,6 +66,9 @@ Columns**. Drag a heading's right divider to set a manual width and switch
 off auto sizing. ArcForge remembers the manual widths when auto sizing is
 turned back on. **Name** always stays visible. Auto sizing samples the
 filtered list and holds widths steady while you scroll.
+On Windows and Linux, Outline and Flat List with the standard columns let
+metadata columns use less space when the pane narrows. Name keeps its usual
+width. If the columns still overflow, scroll sideways to reach them.
 
 **Size** shows the entry's uncompressed bytes, or the sum for an Outline
 folder. **Packed** shows the stored compressed bytes. **Total Size** adds

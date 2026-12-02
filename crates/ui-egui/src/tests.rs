@@ -1866,6 +1866,101 @@ fn compact_outline_keeps_short_names_readable_with_both_panes_open() {
     );
 }
 
+#[cfg(not(target_os = "macos"))]
+#[test]
+fn automatic_outline_fits_default_columns_with_both_panes_open() {
+    let fixture = Fixture::new(b"entry-064.txt");
+    let context = egui::Context::default();
+    let mut workspace = opened_workspace(&fixture, &context);
+    workspace.show_sidebar = true;
+    workspace.show_inspector = true;
+    workspace.sort_archive_rows(Column::Ratio, &context);
+    finish_job(&mut workspace);
+    let frame = native_workspace_frame(
+        &context,
+        &mut workspace,
+        egui::vec2(1280.0, 840.0),
+        1,
+        vec![],
+    );
+    for label in ["entry-064.txt", "Modified", "Size", "Kind", "Ratio", "100%"] {
+        let (text, clip) = painted_text_rect(&frame, label)
+            .unwrap_or_else(|| panic!("the archive table must paint {label}"));
+        assert!(
+            text.left() >= clip.left() && text.right() <= clip.right(),
+            "{label} {text:?} is clipped by {clip:?}"
+        );
+    }
+
+    let narrow = egui::vec2(900.0, 840.0);
+    let frame = native_workspace_frame(&context, &mut workspace, narrow, 2, vec![]);
+    let (name, clip) = painted_text_rect(&frame, "entry-064.txt").expect("narrow archive row");
+    assert!(name.right() <= clip.right(), "Name must stay readable");
+    native_workspace_frame(
+        &context,
+        &mut workspace,
+        narrow,
+        3,
+        vec![
+            egui::Event::PointerMoved(name.center()),
+            egui::Event::MouseWheel {
+                unit: egui::MouseWheelUnit::Point,
+                delta: egui::vec2(-1_000.0, 0.0),
+                phase: egui::TouchPhase::Move,
+                source: egui::MouseWheelSource::Trackpad,
+                modifiers: egui::Modifiers::NONE,
+            },
+        ],
+    );
+    let frame = native_workspace_frame(&context, &mut workspace, narrow, 4, vec![]);
+    let (ratio, clip) = painted_text_rect(&frame, "Ratio").expect("Ratio after scrolling");
+    assert!(ratio.left() >= clip.left() && ratio.right() <= clip.right());
+}
+
+#[cfg(not(target_os = "macos"))]
+#[test]
+fn compact_metadata_keeps_a_kind_label_beyond_the_first_64_rows_readable() {
+    let fixture = Fixture::new(b"sample");
+    let mut names: Vec<_> = (0..64).map(|index| format!("entry-{index:03}")).collect();
+    names.push("late.jpg".into());
+    let entries: Vec<_> = names
+        .iter()
+        .map(|name| (name.as_bytes(), &b"x"[..]))
+        .collect();
+    fs::write(&fixture.path, stored_zip_entries(&entries)).unwrap();
+    let context = egui::Context::default();
+    let mut workspace = opened_workspace(&fixture, &context);
+    workspace.show_sidebar = true;
+    workspace.show_inspector = true;
+    let size = egui::vec2(900.0, 620.0);
+    let frame = native_workspace_frame(&context, &mut workspace, size, 1, vec![]);
+    let (name, _) = painted_text_rect(&frame, "entry-000").expect("first archive row");
+    workspace.reveal_keyboard_row = Some(64);
+    native_workspace_frame(&context, &mut workspace, size, 2, vec![]);
+    native_workspace_frame(
+        &context,
+        &mut workspace,
+        size,
+        3,
+        vec![
+            egui::Event::PointerMoved(name.center()),
+            egui::Event::MouseWheel {
+                unit: egui::MouseWheelUnit::Point,
+                delta: egui::vec2(-1_000.0, 0.0),
+                phase: egui::TouchPhase::Move,
+                source: egui::MouseWheelSource::Trackpad,
+                modifiers: egui::Modifiers::NONE,
+            },
+        ],
+    );
+    let frame = native_workspace_frame(&context, &mut workspace, size, 4, vec![]);
+    let (kind, clip) = painted_text_rect(&frame, "JPEG image").expect("late JPEG Kind");
+    assert!(
+        kind.left() >= clip.left() && kind.right() <= clip.right(),
+        "Kind text {kind:?} is clipped by {clip:?}"
+    );
+}
+
 #[test]
 fn dragging_the_name_divider_sets_a_manual_width_without_sorting() {
     let fixture = Fixture::new(b"guide.txt");

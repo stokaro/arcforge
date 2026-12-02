@@ -449,11 +449,15 @@ and icon-only buttons with accessible labels at compact sizes. Lower-frequency
 commands remain in the menus. Consistent action placement across desktops was
 an observable strength of Fork in the owner’s macOS and Windows examples.
 
-Automatic sizing keeps the standard Name width in a compact Windows or Linux
-Outline. The table scrolls horizontally when the remaining metadata does not
-fit. At approximately 900 pixels wide with both panes open, the previous
-90-point floor clipped the digits that distinguish the short fixture names.
-[Windows input capture](https://github.com/stokaro/arcforge/blob/f931b34/screenshots/desktop-marquee/windows-x64/down-03-released.png)
+Windows and Linux Outline and Flat List keep the standard Name width in
+compact windows. With automatic sizing and the standard columns, metadata
+can give up unused space before the horizontal scrollbar is needed. The
+minimums account for the sorted header and visible cell labels. A bounded
+record of distinct metadata values protects longer labels farther down the
+list. If the record exceeds its budget for a column, that column keeps its
+ordinary width. Manual widths, extra columns, and the full-path List keep
+their sizing rules. The table scrolls horizontally whenever it still overflows.
+[Windows input capture for the Name baseline](https://github.com/stokaro/arcforge/blob/f931b34/screenshots/desktop-marquee/windows-x64/down-03-released.png)
 
 **Toolbar settings (#149).** Windows and Linux use a Toolbar page in the
 separate Settings window. View > Customize toolbar opens that page directly.

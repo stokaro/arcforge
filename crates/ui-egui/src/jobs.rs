@@ -25,6 +25,7 @@ use arcforge_core::archive::{
 };
 
 use super::RowKey;
+use super::columns::{AUTO_SIZE_SAMPLE_ROWS, MetadataSamples};
 use super::edits::{EditAction, EditHistory, FolderRelocation};
 use super::new_archive::CreationPlan;
 
@@ -111,6 +112,7 @@ pub(super) struct PreparedDocument {
     /// The rows staged renames and moves change, and the folders holding
     /// any staged change.
     pub changes: super::changes::Changes,
+    pub metadata_samples: MetadataSamples,
     search_keys: Vec<String>,
     outline: Vec<ViewRow>,
 }
@@ -453,7 +455,7 @@ impl PreparedDocument {
         let properties = archive_properties(&snapshot, &edits.removed, &BTreeSet::new(), cancel)?;
         let changes =
             super::changes::Changes::compute(&source, &snapshot, &edits, &staged, cancel)?;
-        Ok(Self {
+        let mut document = Self {
             properties,
             changes,
             source,
@@ -469,7 +471,13 @@ impl PreparedDocument {
             staged,
             search_keys,
             outline,
-        })
+            metadata_samples: MetadataSamples::default(),
+        };
+        if !cfg!(target_os = "macos") && document.outline.len() > AUTO_SIZE_SAMPLE_ROWS {
+            document.metadata_samples =
+                MetadataSamples::for_rows(&document, &document.outline, cancel)?;
+        }
+        Ok(document)
     }
 
     /// The entry a row shows: an archive entry, or a staged copy.
