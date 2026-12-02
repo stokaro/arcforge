@@ -90,6 +90,34 @@ interactive Windows 11 check remains open. On a desktop, open the row's
 between displays at those scales. Verify the application icons remain
 visible and proportional to the native menu text.
 
+### Windows x64 at 125%
+
+[Desktop-scale probe 46976729508](https://github.com/stokaro/arcforge/actions/runs/46976729508)
+used a Windows x64 hosted desktop on build 26100 in light appearance. It
+built `788a4aef77a066a7fd7b53b56eeb1a54222b7c13`. The two files unique to
+that commit are the probe workflow and its Display Settings script. The
+application and capture observer match [PR #370](https://github.com/stokaro/arcforge/pull/370)
+at `4b05bfceef0da7aaed523c43703f251d24aa69c7`.
+
+The probe selected 125% in Windows Display Settings. A newly created
+per-monitor-aware window, ArcForge's document window, and the submenu
+each reported 120 DPI. In scene 11, the native mouse hovered over
+**Open with** for `Documents/Guide.txt` in the generated
+`workspace-demo.zip`. The in-process measurement and the desktop observer
+matched the PID, the parent and submenu handles, and bitmap position 0.
+The installed Notepad bitmap measured 20 × 20 pixels.
+
+| Original desktop popup | Size | PNG SHA-256 |
+| --- | --- | --- |
+| [Row menu](x86_64-pc-windows-msvc/05-open-with-125-parent.png) | 256 × 347 | `ab093f49ec46c88cde0f18a4300ed76a5709a32b061732d15e4429682e4bb754` |
+| [Open with submenu](x86_64-pc-windows-msvc/05-open-with-125-submenu.png) | 249 × 71 | `4479c6dda369dea148076dd1ed104c698baffd9a9a3c1f2a90b689a4a95cb91a` |
+
+Both desktop copies passed the observer's nine-point occlusion check.
+The submenu shows the Notepad icon at the left of its label, then a
+separator and **Choose another app**. The report's `scale-200.json`
+records 1600 × 1200 and 1920 × 1080 at 64 Hz. Both modes exposed 100%
+and 125%. Desktop evidence at 200% and across a monitor move remains open.
+
 ## Reproduce
 
 Run `cargo xtask gui-capture --directory target/native-gui/context-menus` in a

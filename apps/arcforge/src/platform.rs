@@ -232,6 +232,8 @@ pub(crate) struct NativeShell {
     /// menu closes as dismissed once that check returns true.
     #[cfg(feature = "native-capture")]
     menu_dismiss: Option<std::rc::Rc<MenuDismiss>>,
+    #[cfg(all(windows, feature = "native-capture"))]
+    open_with_inspector: Option<std::rc::Rc<dyn Fn(arcforge_platform_windows::MenuBitmapEvidence)>>,
     /// The desktop's color scheme from the Settings portal, which winit does
     /// not report: 0 until it is read, then 1 for light and 2 for dark.
     #[cfg(any(target_os = "linux", target_os = "freebsd"))]
@@ -271,6 +273,14 @@ impl NativeShell {
     #[cfg(feature = "native-capture")]
     pub(crate) fn set_context_menu_dismiss(&mut self, dismiss: std::rc::Rc<MenuDismiss>) {
         self.menu_dismiss = Some(dismiss);
+    }
+
+    #[cfg(all(windows, feature = "native-capture"))]
+    pub(crate) fn set_open_with_inspector(
+        &mut self,
+        inspector: impl Fn(arcforge_platform_windows::MenuBitmapEvidence) + 'static,
+    ) {
+        self.open_with_inspector = Some(std::rc::Rc::new(inspector));
     }
 
     /// The dismiss check for the next native context menu.
@@ -679,6 +689,8 @@ impl NativeShell {
                             (menu.anchor.y * scale).round() as i32,
                         ),
                         dismiss: self.menu_dismiss(),
+                        #[cfg(feature = "native-capture")]
+                        inspect_open_with: self.open_with_inspector.clone(),
                         wants_frame: Some({
                             let context = context.clone();
                             Box::new(move || context.has_requested_repaint())
