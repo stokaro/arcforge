@@ -11,6 +11,7 @@ mod entry_views;
 mod extract_into;
 mod extraction_metadata;
 mod file_icons;
+mod file_picker;
 mod filename_review;
 mod filesystem;
 pub mod gtk_alert;
@@ -68,12 +69,12 @@ pub mod native_capture;
 #[cfg(test)]
 mod tests;
 
+pub use file_picker::{FilePickerFuture, FilePickerMode, FilePickerPresenter, FilePickerRequest};
+
 use std::borrow::Cow;
 use std::collections::BTreeSet;
 use std::ffi::OsStr;
-use std::future::Future;
 use std::path::{Path, PathBuf};
-use std::pin::Pin;
 use std::sync::{Arc, mpsc};
 use std::task::{Context as TaskContext, Poll, Wake, Waker};
 
@@ -97,7 +98,7 @@ use raw_window_handle::{HasDisplayHandle, HasWindowHandle};
 struct PendingNativePicker {
     generation: u64,
     purpose: NativePickerPurpose,
-    future: Pin<Box<dyn Future<Output = Option<Vec<PathBuf>>> + Send>>,
+    future: FilePickerFuture,
     waker: Waker,
 }
 
@@ -661,6 +662,7 @@ pub struct ArchiveWorkspace {
     show_open_path: bool,
     native_picker_request: Option<NativePickerPurpose>,
     native_picker: Option<PendingNativePicker>,
+    native_picker_presenter: Option<FilePickerPresenter>,
     show_inspector: bool,
     show_commands: bool,
     generation: u64,
@@ -867,6 +869,7 @@ impl ArchiveWorkspace {
             show_open_path: false,
             native_picker_request: None,
             native_picker: None,
+            native_picker_presenter: None,
             show_inspector: true,
             show_commands: false,
             generation: 0,
@@ -1731,6 +1734,10 @@ impl ArchiveWorkspace {
         }
     }
 
+    pub fn set_native_file_picker(&mut self, presenter: FilePickerPresenter) {
+        self.native_picker_presenter = Some(presenter);
+    }
+
     /// Queue the same native Open action used by menus, toolbar and shortcuts.
     /// The desktop host starts the dialog with its real parent window after `show`.
     pub fn request_open_archive(&mut self) {
@@ -1827,52 +1834,47 @@ impl ArchiveWorkspace {
                 .and_then(|doc| doc.snapshot.path().file_name())
                 .map(|name| name.to_string_lossy().into_owned())
                 .unwrap_or_default();
-            let mut dialog =
-                rfd::AsyncFileDialog::new()
-                    .set_parent(parent)
-                    .set_title(match purpose {
-                        NativePickerPurpose::OpenArchive => "Open archive".to_owned(),
-                        NativePickerPurpose::Favorite => "Pin Folder to Sidebar".to_owned(),
-                        NativePickerPurpose::CreateSources { folders: false } => {
-                            "Choose Files for New Archive".into()
-                        }
-                        NativePickerPurpose::CreateSources { folders: true } => {
-                            "Choose Folders for New Archive".into()
-                        }
-                        NativePickerPurpose::CreateDestination { separate: false } => {
-                            "Create ZIP Archive".into()
-                        }
-                        NativePickerPurpose::CreateDestination { separate: true } => {
-                            "Choose Folder for New ZIP Archives".into()
-                        }
-                        NativePickerPurpose::Add(ref target) => {
-                            match (target.mode, target.folder_picker) {
-                                (UpdateMode::AddReplace, false) => "Add Files",
-                                (UpdateMode::AddReplace, true) => "Add Folder",
-                                (UpdateMode::UpdateNewer, false) => "Choose Files to Update",
-                                (UpdateMode::UpdateNewer, true) => "Choose Folder to Update From",
-                                (UpdateMode::Freshen, false) => "Choose Files to Freshen",
-                                (UpdateMode::Freshen, true) => "Choose Folder to Freshen From",
-                                (UpdateMode::Synchronize, _) => "Choose Folder to Synchronize From",
-                            }
-                            .to_owned()
-                        }
-                        NativePickerPurpose::Application(_) => "Choose Application".to_owned(),
-                        NativePickerPurpose::SaveAs => {
-                            format!(
-                                "Save {} As",
-                                save_format.map_or("Archive", |format| format.label.as_str())
-                            )
-                        }
-                        NativePickerPurpose::ExportListing => self.listing_picker_title(),
-                        NativePickerPurpose::ExtractionParent { .. } => {
-                            "Choose a folder for extraction".to_owned()
-                        }
-                        NativePickerPurpose::MoveFolder => {
-                            format!("Move “{archive_name}” To")
-                        }
-                        NativePickerPurpose::MoveAs => format!("Rename “{archive_name}”"),
-                    });
+            let title = match purpose {
+                NativePickerPurpose::OpenArchive => "Open archive".to_owned(),
+                NativePickerPurpose::Favorite => "Pin Folder to Sidebar".to_owned(),
+                NativePickerPurpose::CreateSources { folders: false } => {
+                    "Choose Files for New Archive".into()
+                }
+                NativePickerPurpose::CreateSources { folders: true } => {
+                    "Choose Folders for New Archive".into()
+                }
+                NativePickerPurpose::CreateDestination { separate: false } => {
+                    "Create ZIP Archive".into()
+                }
+                NativePickerPurpose::CreateDestination { separate: true } => {
+                    "Choose Folder for New ZIP Archives".into()
+                }
+                NativePickerPurpose::Add(ref target) => match (target.mode, target.folder_picker) {
+                    (UpdateMode::AddReplace, false) => "Add Files",
+                    (UpdateMode::AddReplace, true) => "Add Folder",
+                    (UpdateMode::UpdateNewer, false) => "Choose Files to Update",
+                    (UpdateMode::UpdateNewer, true) => "Choose Folder to Update From",
+                    (UpdateMode::Freshen, false) => "Choose Files to Freshen",
+                    (UpdateMode::Freshen, true) => "Choose Folder to Freshen From",
+                    (UpdateMode::Synchronize, _) => "Choose Folder to Synchronize From",
+                }
+                .to_owned(),
+                NativePickerPurpose::Application(_) => "Choose Application".to_owned(),
+                NativePickerPurpose::SaveAs => {
+                    format!(
+                        "Save {} As",
+                        save_format.map_or("Archive", |format| format.label.as_str())
+                    )
+                }
+                NativePickerPurpose::ExportListing => self.listing_picker_title(),
+                NativePickerPurpose::ExtractionParent { .. } => {
+                    "Choose a folder for extraction".to_owned()
+                }
+                NativePickerPurpose::MoveFolder => {
+                    format!("Move “{archive_name}” To")
+                }
+                NativePickerPurpose::MoveAs => format!("Rename “{archive_name}”"),
+            };
             let archive_directory = self
                 .document
                 .as_ref()
@@ -1889,117 +1891,86 @@ impl ArchiveWorkspace {
                 }
                 _ => archive_directory,
             };
-            if let Some(directory) = directory {
-                dialog = dialog.set_directory(directory);
-            }
-            // Calling pick_file here creates the macOS sheet on the main thread.
-            // Windows/Linux native backends perform their blocking work internally.
-            let future: Pin<Box<dyn Future<Output = Option<Vec<PathBuf>>> + Send>> = if matches!(&purpose, NativePickerPurpose::Add(target) if !target.folder_picker)
-                || matches!(
-                    purpose,
-                    NativePickerPurpose::CreateSources { folders: false }
-                ) {
-                let chosen = dialog.pick_files();
-                Box::pin(async move {
-                    chosen
-                        .await
-                        .map(|files| files.into_iter().map(PathBuf::from).collect())
-                })
-            } else if matches!(
-                purpose,
-                NativePickerPurpose::CreateSources { folders: true }
-            ) {
-                let chosen = dialog.pick_folders();
-                Box::pin(async move {
-                    chosen
-                        .await
-                        .map(|folders| folders.into_iter().map(PathBuf::from).collect())
-                })
-            } else {
-                let chosen: Pin<Box<dyn Future<Output = Option<rfd::FileHandle>> + Send>> =
-                    match &purpose {
-                        NativePickerPurpose::OpenArchive => Box::pin(dialog.pick_file()),
-                        NativePickerPurpose::Favorite => Box::pin(dialog.pick_folder()),
-                        NativePickerPurpose::Add(_) => Box::pin(dialog.pick_folder()),
-                        NativePickerPurpose::CreateSources { .. } => {
-                            unreachable!("multi-selection above")
-                        }
-                        NativePickerPurpose::CreateDestination { separate: true } => {
-                            Box::pin(dialog.pick_folder())
-                        }
-                        NativePickerPurpose::CreateDestination { separate: false } => Box::pin(
-                            dialog
-                                .add_filter("ZIP archive", &["zip"])
-                                .set_file_name("Untitled.zip")
-                                .save_file(),
-                        ),
-                        // Finder's Other… panel lists applications in
-                        // /Applications; an app bundle is picked as a file.
-                        NativePickerPurpose::Application(_) => {
-                            Box::pin(dialog.add_filter("Applications", &["app"]).pick_file())
-                        }
-                        NativePickerPurpose::SaveAs => {
-                            let (Some(document), Some(format)) = (&self.document, save_format)
-                            else {
-                                return;
-                            };
-                            let stem = document
-                                .snapshot
-                                .path()
-                                .file_stem()
-                                .unwrap_or(OsStr::new("Archive"));
-                            Box::pin(
-                                dialog
-                                    .add_filter(
-                                        format!("{} archive", format.label),
-                                        &[&format.extension],
-                                    )
-                                    .set_file_name(format!(
-                                        "{} edited.{}",
-                                        stem.to_string_lossy(),
-                                        format.extension
-                                    ))
-                                    .save_file(),
-                            )
-                        }
-                        NativePickerPurpose::ExportListing => {
-                            let Some(prepared) = &self.listing.prepared else {
-                                return;
-                            };
-                            let extension = self.listing.format.extension();
-                            let filter = match self.listing.format {
-                                ListingFormat::Csv => "CSV archive listing",
-                                ListingFormat::Text => "Escaped text archive listing",
-                            };
-                            let scope = match self.listing.scope {
-                                ListingScope::Archive => "full archive",
-                                ListingScope::CurrentView => "current view",
-                                ListingScope::Selection => "selection",
-                            };
-                            let stem = prepared
-                                .document
-                                .snapshot
-                                .path()
-                                .file_stem()
-                                .unwrap_or(OsStr::new("Archive"));
-                            Box::pin(
-                                dialog
-                                    .add_filter(filter, &[extension])
-                                    .set_file_name(format!(
-                                        "{} {scope} listing.{extension}",
-                                        stem.to_string_lossy()
-                                    ))
-                                    .save_file(),
-                            )
-                        }
-                        NativePickerPurpose::ExtractionParent { .. }
-                        | NativePickerPurpose::MoveFolder => Box::pin(dialog.pick_folder()),
-                        NativePickerPurpose::MoveAs => {
-                            Box::pin(dialog.set_file_name(archive_name.clone()).save_file())
-                        }
+            use FilePickerMode::{Files, Folders, Save};
+            let mut filter = None;
+            let mode = match &purpose {
+                NativePickerPurpose::OpenArchive => Files { multiple: false },
+                NativePickerPurpose::Favorite
+                | NativePickerPurpose::ExtractionParent { .. }
+                | NativePickerPurpose::MoveFolder
+                | NativePickerPurpose::CreateDestination { separate: true } => {
+                    Folders { multiple: false }
+                }
+                NativePickerPurpose::Add(target) if target.folder_picker => {
+                    Folders { multiple: false }
+                }
+                NativePickerPurpose::Add(_)
+                | NativePickerPurpose::CreateSources { folders: false } => Files { multiple: true },
+                NativePickerPurpose::CreateSources { folders: true } => Folders { multiple: true },
+                NativePickerPurpose::Application(_) => {
+                    filter = Some(("Applications".into(), "app".into()));
+                    Files { multiple: false }
+                }
+                NativePickerPurpose::CreateDestination { separate: false } => {
+                    filter = Some(("ZIP archive".into(), "zip".into()));
+                    Save {
+                        name: "Untitled.zip".into(),
+                    }
+                }
+                NativePickerPurpose::SaveAs => {
+                    let (Some(document), Some(format)) = (&self.document, save_format) else {
+                        return;
                     };
-                Box::pin(async move { chosen.await.map(|file| vec![PathBuf::from(file)]) })
+                    let stem = document
+                        .snapshot
+                        .path()
+                        .file_stem()
+                        .unwrap_or(OsStr::new("Archive"));
+                    filter = Some((
+                        format!("{} archive", format.label),
+                        format.extension.to_owned(),
+                    ));
+                    Save {
+                        name: format!("{} edited.{}", stem.to_string_lossy(), format.extension),
+                    }
+                }
+                NativePickerPurpose::ExportListing => {
+                    let Some(prepared) = &self.listing.prepared else {
+                        return;
+                    };
+                    let extension = self.listing.format.extension();
+                    let label = match self.listing.format {
+                        ListingFormat::Csv => "CSV archive listing",
+                        ListingFormat::Text => "Escaped text archive listing",
+                    };
+                    let scope = match self.listing.scope {
+                        ListingScope::Archive => "full archive",
+                        ListingScope::CurrentView => "current view",
+                        ListingScope::Selection => "selection",
+                    };
+                    let stem = prepared
+                        .document
+                        .snapshot
+                        .path()
+                        .file_stem()
+                        .unwrap_or(OsStr::new("Archive"));
+                    filter = Some((label.into(), extension.into()));
+                    Save {
+                        name: format!("{} {scope} listing.{extension}", stem.to_string_lossy()),
+                    }
+                }
+                NativePickerPurpose::MoveAs => Save { name: archive_name },
             };
+            let request = FilePickerRequest {
+                title,
+                directory: directory.map(Path::to_path_buf),
+                mode,
+                filter,
+            };
+            let future = self
+                .native_picker_presenter
+                .and_then(|present| present(&request, AlertParent::of(parent)))
+                .unwrap_or_else(|| request.present(parent));
             self.native_picker = Some(PendingNativePicker {
                 generation: self.generation,
                 purpose,
@@ -2025,9 +1996,27 @@ impl ArchiveWorkspace {
         if let Some((generation, purpose, paths)) = completed {
             self.native_picker = None;
             // A later drop/open/close takes precedence over an older chooser.
-            // Cancellation (and backend failures exposed by rfd as None) leaves
-            // the existing document, selection, preview and worker untouched.
+            // Cancellation leaves the document, selection, preview and worker untouched.
             if generation == self.generation && !self.file_job_active() {
+                let paths = match paths {
+                    Ok(paths) => paths,
+                    Err(error) => {
+                        if purpose == NativePickerPurpose::ExportListing {
+                            self.listing = listing::ListingExportState::default();
+                        }
+                        if matches!(
+                            purpose,
+                            NativePickerPurpose::CreateSources { .. }
+                                | NativePickerPurpose::CreateDestination { .. }
+                        ) {
+                            self.cancel_new_archive();
+                        }
+                        self.error = Some(escape_display(&format!(
+                            "Could not open the file chooser: {error}"
+                        )));
+                        return;
+                    }
+                };
                 if let NativePickerPurpose::Add(target) = purpose {
                     if let Some(paths) = paths {
                         self.plan_add_inputs(target, paths, context);

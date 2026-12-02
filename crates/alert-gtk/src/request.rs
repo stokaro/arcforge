@@ -89,7 +89,7 @@ fn response(value: &str) -> Result<Response, String> {
     })
 }
 
-fn parent(value: &str) -> Result<Parent, String> {
+pub(crate) fn parent(value: &str) -> Result<Parent, String> {
     if let Some(window) = value.strip_prefix("x11:") {
         let window = window.strip_prefix("0x").unwrap_or(window);
         return u32::from_str_radix(window, 16)

@@ -39,17 +39,27 @@ pub fn export_window(
 ) -> Option<WindowExport> {
     #[cfg(any(target_os = "linux", target_os = "freebsd"))]
     {
-        async_io::block_on(ashpd::WindowIdentifier::from_raw_handle(window, display))
-            .map(|identifier| WindowExport { identifier })
-            // A compositor that sent no handle leaves "wayland:" alone,
-            // which names no window.
-            .filter(|export| !export.identifier().ends_with(':'))
+        async_io::block_on(export_window_async(window, display))
     }
     #[cfg(not(any(target_os = "linux", target_os = "freebsd")))]
     {
         let _ = (window, display);
         None
     }
+}
+
+/// Obtain the parent identifier without waiting on the window's event loop.
+#[cfg(any(target_os = "linux", target_os = "freebsd"))]
+pub async fn export_window_async(
+    window: &RawWindowHandle,
+    display: Option<&RawDisplayHandle>,
+) -> Option<WindowExport> {
+    ashpd::WindowIdentifier::from_raw_handle(window, display)
+        .await
+        .map(|identifier| WindowExport { identifier })
+        // A compositor that sent no handle leaves "wayland:" alone,
+        // which names no window.
+        .filter(|export| !export.identifier().ends_with(':'))
 }
 
 #[cfg(all(test, any(target_os = "linux", target_os = "freebsd")))]

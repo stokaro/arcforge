@@ -14,14 +14,20 @@
 
 pub mod applications;
 #[cfg(target_os = "linux")]
+mod file_chooser;
+#[cfg(target_os = "linux")]
 mod file_icons;
 #[cfg(any(target_os = "linux", target_os = "freebsd"))]
 mod portal;
 mod window;
 
+#[cfg(any(target_os = "linux", target_os = "freebsd"))]
+pub use window::export_window_async;
 pub use window::{WindowExport, export_window};
 
 pub use applications::{Application, Environment, applications_for};
+#[cfg(target_os = "linux")]
+pub use file_chooser::{ChooserMode, ChooserRequest, choose_files};
 #[cfg(target_os = "linux")]
 pub use file_icons::file_type_icon;
 

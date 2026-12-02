@@ -34,6 +34,13 @@ terminal applications behave as in GNOME Files. `choose_application` asks
 the OpenURI portal to open the file with `ask` set, which shows the
 desktop's own chooser; the file is passed as a descriptor.
 
+For native file panels, `choose_files` keeps the exported parent alive
+through the XDG FileChooser request and the bundled GTK helper fallback.
+The worker falls back after a portal call fails. A terminal portal reply
+ends the request, including the GTK reply code used for Escape. Both paths
+return native path bytes, and the GTK helper delimits paths with NUL bytes
+so names can contain newlines.
+
 The crate uses `zbus` with its `async-io` runtime, so it starts no Tokio
 runtime; `zbus` and its dependencies were already in the lockfile through
 `rfd`'s portal support.

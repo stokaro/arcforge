@@ -39,6 +39,9 @@ pub(crate) fn install_file_icons(
 pub(crate) fn install_alerts(workspace: &mut ArchiveWorkspace) {
     crate::applications::install(workspace);
     crate::applications::install_desktop(workspace);
+    #[cfg(target_os = "linux")]
+    workspace.set_native_file_picker(linux_file_picker);
+
     #[cfg(target_os = "macos")]
     workspace.set_native_input_review(Box::new(|alert, parent| {
         use arcforge_platform_macos::{InputReview, review_inputs};
@@ -84,6 +87,39 @@ pub(crate) fn install_alerts(workspace: &mut ArchiveWorkspace) {
     }));
     #[cfg(not(any(windows, target_os = "linux", target_os = "freebsd")))]
     let _ = workspace;
+}
+
+#[cfg(target_os = "linux")]
+fn linux_file_picker(
+    request: &arcforge_ui_egui::FilePickerRequest,
+    parent: arcforge_ui_egui::AlertParent,
+) -> Option<arcforge_ui_egui::FilePickerFuture> {
+    use arcforge_platform_linux::{ChooserMode, ChooserRequest, choose_files, export_window_async};
+    use arcforge_ui_egui::FilePickerMode;
+
+    let helper = arcforge_ui_egui::gtk_alert::helper()?;
+    let mode = match &request.mode {
+        FilePickerMode::Files { multiple } => ChooserMode::Files {
+            multiple: *multiple,
+        },
+        FilePickerMode::Folders { multiple } => ChooserMode::Folders {
+            multiple: *multiple,
+        },
+        FilePickerMode::Save { name } => ChooserMode::Save { name: name.clone() },
+    };
+    let request = ChooserRequest {
+        title: request.title.clone(),
+        directory: request.directory.clone(),
+        mode,
+        filter: request.filter.clone(),
+    };
+    Some(Box::pin(async move {
+        let export = match parent.window {
+            Some(window) => export_window_async(&window, parent.display.as_ref()).await,
+            None => None,
+        };
+        choose_files(request, export, helper).await
+    }))
 }
 
 #[cfg(windows)]
