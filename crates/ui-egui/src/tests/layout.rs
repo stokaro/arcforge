@@ -102,6 +102,7 @@ fn toggling_side_panes_animates_the_archive_viewport() {
     let mut workspace = opened_workspace(&fixture, &context);
     workspace.set_native_toolbar_attached(true);
     let bounds = |workspace: &mut ArchiveWorkspace, time| {
+        let mut archive = None;
         let mut output = context.run_ui(
             egui::RawInput {
                 screen_rect: Some(egui::Rect::from_min_size(
@@ -111,10 +112,14 @@ fn toggling_side_panes_animates_the_archive_viewport() {
                 time: Some(time),
                 ..Default::default()
             },
-            |ui| workspace.show(ui),
+            |ui| {
+                workspace.show(ui);
+                // The scrollable table can extend beyond the animated pane boundaries.
+                archive = Some(ui.cursor().x_range());
+            },
         );
         output.textures_delta.clear();
-        workspace.list_rect.expect("archive list bounds")
+        archive.expect("archive viewport")
     };
     let toggle = |workspace: &mut ArchiveWorkspace| {
         workspace.dispatch_command(WorkspaceCommand::ToggleFavorites, &context);
@@ -132,34 +137,34 @@ fn toggling_side_panes_animates_the_archive_viewport() {
     assert!(!workspace.capture_panes_settled());
     toggle(&mut workspace);
     let turn = bounds(&mut workspace, 0.12);
-    assert_eq!(closing.x_range(), turn.x_range());
+    assert_eq!(closing, turn);
     let reversing = bounds(&mut workspace, 0.14);
-    assert!(closing.left() < reversing.left() && reversing.left() < open.left());
-    assert!(open.right() < reversing.right() && reversing.right() < closing.right());
-    assert!((reversing.left() - closing.left()) < open.left() / 4.0);
+    assert!(closing.min < reversing.min && reversing.min < open.min);
+    assert!(open.max < reversing.max && reversing.max < closing.max);
+    assert!((reversing.min - closing.min) < open.min / 4.0);
 
     toggle(&mut workspace);
     let closing = bounds(&mut workspace, 0.17);
     bounds(&mut workspace, 0.25);
     let closed = bounds(&mut workspace, 0.4);
-    assert!(closed.left() < closing.left() && closing.left() < open.left());
-    assert!(open.right() < closing.right() && closing.right() < closed.right());
+    assert!(closed.min < closing.min && closing.min < open.min);
+    assert!(open.max < closing.max && closing.max < closed.max);
 
     toggle(&mut workspace);
     let first_opening = bounds(&mut workspace, 0.45);
-    assert_eq!(first_opening.x_range(), closed.x_range());
+    assert_eq!(first_opening, closed);
     let opening = bounds(&mut workspace, 0.48);
     bounds(&mut workspace, 0.55);
     let reopened = bounds(&mut workspace, 0.7);
     #[cfg(feature = "native-capture")]
     assert!(workspace.capture_panes_settled());
-    assert!(closed.left() < opening.left() && opening.left() < open.left());
-    assert!(open.right() < opening.right() && opening.right() < closed.right());
-    assert_eq!(open.x_range(), reopened.x_range());
+    assert!(closed.min < opening.min && opening.min < open.min);
+    assert!(open.max < opening.max && opening.max < closed.max);
+    assert_eq!(open, reopened);
 
     context.all_styles_mut(|style| style.animation_time = 0.0);
     toggle(&mut workspace);
-    assert_eq!(closed.x_range(), bounds(&mut workspace, 0.72).x_range());
+    assert_eq!(closed, bounds(&mut workspace, 0.72));
 }
 
 #[test]
