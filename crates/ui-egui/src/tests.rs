@@ -4699,6 +4699,139 @@ fn desktop_toolbar_shows_full_disabled_labels_and_toggles_files_without_an_archi
 }
 
 #[test]
+fn desktop_toolbar_settings_apply_reorder_visibility_and_label_mode_and_restore() {
+    use arcforge_core::settings::ToolbarLabels;
+
+    let fixture = Fixture::new(b"Guide.txt");
+    let settings = fixture.path.with_file_name("toolbar-settings.json");
+    let context = egui::Context::default();
+    configure_style(&context);
+    let mut workspace = ArchiveWorkspace::new(None);
+    workspace.load_settings(settings.clone(), &context);
+    let settings_frame = |workspace: &mut ArchiveWorkspace, events| {
+        let mut output = context.run_ui(
+            egui::RawInput {
+                screen_rect: Some(egui::Rect::from_min_size(
+                    egui::Pos2::ZERO,
+                    egui::vec2(520.0, 620.0),
+                )),
+                events,
+                ..Default::default()
+            },
+            |ui| workspace.toolbar_settings(ui),
+        );
+        output.textures_delta.clear();
+        output
+    };
+    let click = |workspace: &mut ArchiveWorkspace, pos| {
+        settings_frame(workspace, vec![egui::Event::PointerMoved(pos)]);
+        for pressed in [true, false] {
+            settings_frame(
+                workspace,
+                vec![egui::Event::PointerButton {
+                    pos,
+                    pressed,
+                    button: egui::PointerButton::Primary,
+                    modifiers: egui::Modifiers::NONE,
+                }],
+            );
+        }
+    };
+    for label in ["Open", "Move up", "Text only"] {
+        let frame = settings_frame(&mut workspace, vec![]);
+        click(
+            &mut workspace,
+            painted_text_rect(&frame, label).expect(label).0.center(),
+        );
+    }
+    let frame = settings_frame(&mut workspace, vec![]);
+    let show = painted_text_rect(&frame, "Show").unwrap().0;
+    let files = painted_text_rect(&frame, "Files").unwrap().0;
+    click(
+        &mut workspace,
+        egui::pos2(show.left() + 8.0, files.center().y),
+    );
+    assert_eq!(workspace.desktop_toolbar_layout.labels, ToolbarLabels::Text);
+    assert_eq!(
+        workspace.desktop_toolbar_layout.items()[..2],
+        [(ToolbarItem::Open, true), (ToolbarItem::Files, false)]
+    );
+    drop(workspace);
+
+    let mut workspace = ArchiveWorkspace::new(None);
+    workspace.load_settings(settings, &context);
+    let mut output = context.run_ui(
+        egui::RawInput {
+            screen_rect: Some(egui::Rect::from_min_size(
+                egui::Pos2::ZERO,
+                egui::vec2(920.0, 620.0),
+            )),
+            ..Default::default()
+        },
+        |ui| workspace.desktop_toolbar(ui),
+    );
+    output.textures_delta.clear();
+    let open = painted_text_rect(&output, "Open")
+        .expect("first toolbar button")
+        .0;
+    let add = painted_text_rect(&output, "Add files")
+        .expect("next visible toolbar button")
+        .0;
+    assert!(open.right() < add.left());
+    assert!(painted_text_rect(&output, "Files").is_none());
+    let frame = settings_frame(&mut workspace, vec![]);
+    let restore = painted_text_rect(&frame, "Restore defaults")
+        .unwrap()
+        .0
+        .center();
+    click(&mut workspace, restore);
+    assert_eq!(workspace.desktop_toolbar_layout, DesktopToolbar::default());
+}
+
+#[test]
+fn desktop_toolbar_search_can_close_with_its_button_hidden() {
+    let context = egui::Context::default();
+    let mut workspace = ArchiveWorkspace::new(None);
+    workspace
+        .desktop_toolbar_layout
+        .set_visible(ToolbarItem::Search, false);
+    workspace.show_search = true;
+    let render = |workspace: &mut ArchiveWorkspace, events| {
+        let mut output = context.run_ui(
+            egui::RawInput {
+                screen_rect: Some(egui::Rect::from_min_size(
+                    egui::Pos2::ZERO,
+                    egui::vec2(920.0, 620.0),
+                )),
+                events,
+                ..Default::default()
+            },
+            |ui| workspace.desktop_toolbar(ui),
+        );
+        output.textures_delta.clear();
+        output
+    };
+    let frame = render(&mut workspace, vec![]);
+    let pos = painted_text_rect(&frame, "Close search")
+        .unwrap()
+        .0
+        .center();
+    render(&mut workspace, vec![egui::Event::PointerMoved(pos)]);
+    for pressed in [true, false] {
+        render(
+            &mut workspace,
+            vec![egui::Event::PointerButton {
+                pos,
+                pressed,
+                button: egui::PointerButton::Primary,
+                modifiers: egui::Modifiers::NONE,
+            }],
+        );
+    }
+    assert!(!workspace.show_search);
+}
+
+#[test]
 fn files_footer_tooltip_keeps_clear_of_native_search_controls() {
     const TOOLTIP: &str = "Unpin Folder";
 

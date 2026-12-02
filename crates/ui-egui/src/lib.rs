@@ -45,6 +45,7 @@ mod desktop_menu;
 mod desktop_toolbar;
 
 pub use arcforge_core::settings::{Appearance, FavoritePlace, PaneSizes, Settings, WindowSize};
+use arcforge_core::settings::{DesktopToolbar, ToolbarItem};
 pub use columns::Column;
 pub use file_icons::FileIconSource;
 pub use filename_review::native::{
@@ -120,6 +121,7 @@ pub enum WorkspaceCommand {
     OpenArchive,
     OpenByPath,
     OpenSettings,
+    OpenToolbarSettings,
     ShowCommandAvailability,
     ReviewSettingsFilenameFallback {
         generation: u64,
@@ -542,6 +544,9 @@ pub struct ArchiveWorkspace {
     inspector_width: f32,
     show_search: bool,
     show_settings: bool,
+    settings_toolbar_page: bool,
+    settings_toolbar_selection: ToolbarItem,
+    desktop_toolbar_layout: DesktopToolbar,
     zip_write_profile: arcforge_core::settings::ZipWriteProfile,
     write_limits_dialog: Option<preferences::WriteLimitsDialog>,
     reset_settings_dialog: Option<preferences::ResetSettingsDialog>,
@@ -771,6 +776,9 @@ impl ArchiveWorkspace {
             inspector_width: 0.0,
             show_search: false,
             show_settings: false,
+            settings_toolbar_page: false,
+            settings_toolbar_selection: ToolbarItem::Files,
+            desktop_toolbar_layout: DesktopToolbar::default(),
             zip_write_profile: arcforge_core::settings::ZipWriteProfile::default(),
             write_limits_dialog: None,
             reset_settings_dialog: None,
@@ -1482,8 +1490,15 @@ impl ArchiveWorkspace {
                 self.show_open_path = true
             }
             WorkspaceCommand::ShowCommandAvailability => self.show_commands = true,
-            WorkspaceCommand::OpenSettings if self.toolbar_state().can_open => {
-                self.show_settings = true
+            WorkspaceCommand::OpenSettings | WorkspaceCommand::OpenToolbarSettings
+                if self.toolbar_state().can_open =>
+            {
+                self.settings_toolbar_page = command == WorkspaceCommand::OpenToolbarSettings;
+                self.show_settings = true;
+                if !cfg!(target_os = "macos") {
+                    context
+                        .send_viewport_cmd_to(settings_window_id(), egui::ViewportCommand::Focus);
+                }
             }
             WorkspaceCommand::ReviewSettingsFilenameFallback { generation, choice }
                 if generation == self.generation
@@ -2145,6 +2160,13 @@ impl ArchiveWorkspace {
         {
             self.request_open_archive();
         }
+        if !cfg!(target_os = "macos")
+            && self.toolbar_state().can_open
+            && !self.drawn_menu_open()
+            && ui.input_mut(|input| input.consume_key(egui::Modifiers::COMMAND, egui::Key::Comma))
+        {
+            self.dispatch_command(WorkspaceCommand::OpenSettings, ui.ctx());
+        }
         if !self.native_toolbar_attached
             && ui.input_mut(|input| input.consume_key(egui::Modifiers::COMMAND, egui::Key::B))
         {
@@ -2170,7 +2192,7 @@ impl ArchiveWorkspace {
             && !self.extraction.open
             && !self.drawn_menu_open()
         {
-            if !self.show_settings
+            if !self.settings_block_workspace(ui.ctx())
                 && !self.native_text_editing
                 && !egui::Popup::is_any_open(ui.ctx())
                 && !ui.ctx().egui_wants_keyboard_input()
@@ -2230,7 +2252,7 @@ impl ArchiveWorkspace {
             if !self.native_text_editing
                 && self.context_menu.is_none()
                 && !egui::Popup::is_any_open(ui.ctx())
-                && !self.show_settings
+                && !self.settings_block_workspace(ui.ctx())
                 && !self.blocks_selection
             {
                 self.archive_arrow_keys(ui);
@@ -5872,7 +5894,7 @@ impl ArchiveWorkspace {
             && !self.blocks_selection
             && self.inline_rename.is_none()
             && !self.show_open_path
-            && !self.show_settings
+            && !self.settings_block_workspace(context)
             && !self.extraction.open
             && !self.drawn_menu_open()
             && !egui::Popup::is_any_open(context)
@@ -7928,37 +7950,92 @@ impl ArchiveWorkspace {
         self.toolbar_state().can_filename_encoding
     }
 
+    fn settings_block_workspace(&self, context: &egui::Context) -> bool {
+        self.show_settings && (cfg!(target_os = "macos") || context.embed_viewports())
+    }
+
     fn settings_window(&mut self, context: &egui::Context) {
         if !self.show_settings {
             return;
         }
-        let mut visible = true;
-        egui::Window::new("Settings")
-            .open(&mut visible)
-            .default_width(390.0)
-            .collapsible(false)
-            .show(context, |ui| {
-                ui.strong("Archive filename fallback");
-                ui.small("Automatic uses archive filename evidence. Choose a fallback for legacy names; explicit recovery can override conflicting metadata.");
-                let mut policy = self.policy.clone();
-                let mut changed = false;
-                ui.add_enabled_ui(self.can_change_settings_filename_fallback(), |ui| {
-                    changed = encoding_picker(ui, "archive_encoding", &mut policy.archive);
-                });
-                if changed {
-                    self.dispatch_command(WorkspaceCommand::ReviewSettingsFilenameFallback { generation: self.generation, choice: policy.archive }, context);
-                }
-                ui.small("Interpretation does not rewrite the source archive.");
-                ui.separator();
-                if ui.button("Command availability…").clicked() {
-                    self.show_commands = true;
-                }
-                ui.separator();
-                if ui.button("Reset Workspace Settings…").clicked() {
-                    self.dispatch_command(WorkspaceCommand::ResetWorkspaceSettings, context);
-                }
+        if cfg!(target_os = "macos") || context.embed_viewports() {
+            let mut visible = true;
+            egui::Window::new("Settings")
+                .open(&mut visible)
+                .default_width(430.0)
+                .show(context, |ui| self.settings_contents(ui));
+            self.show_settings &= visible;
+            return;
+        }
+        let builder = egui::ViewportBuilder::default()
+            .with_title("ArcForge Settings")
+            .with_inner_size([500.0, 500.0])
+            .with_min_inner_size([360.0, 300.0])
+            .with_transparent(false)
+            .with_app_id("org.stokaro.arcforge");
+        context.show_viewport_immediate(settings_window_id(), builder, |ui, _| {
+            if ui.input(|input| input.viewport().close_requested())
+                || !egui::Popup::is_any_open(ui.ctx())
+                    && ui.input_mut(|input| {
+                        input.consume_key(egui::Modifiers::NONE, egui::Key::Escape)
+                    })
+            {
+                self.show_settings = false;
+            } else {
+                egui::CentralPanel::default().show(ui, |ui| self.settings_contents(ui));
+            }
+            if !self.show_settings {
+                ui.ctx().send_viewport_cmd(egui::ViewportCommand::Close);
+                ui.ctx()
+                    .send_viewport_cmd_to(egui::ViewportId::ROOT, egui::ViewportCommand::Focus);
+            }
+        });
+    }
+
+    fn settings_contents(&mut self, ui: &mut egui::Ui) {
+        if !cfg!(target_os = "macos") {
+            ui.horizontal(|ui| {
+                ui.selectable_value(&mut self.settings_toolbar_page, false, "General");
+                ui.selectable_value(&mut self.settings_toolbar_page, true, "Toolbar");
             });
-        self.show_settings = visible && !self.filename_review.open;
+            ui.separator();
+            if self.settings_toolbar_page {
+                egui::ScrollArea::vertical().show(ui, |ui| self.toolbar_settings(ui));
+                return;
+            }
+        }
+        ui.strong("Archive filename fallback");
+        ui.small("Automatic uses archive filename evidence. Choose a fallback for legacy names; explicit recovery can override conflicting metadata.");
+        let mut policy = self.policy.clone();
+        let mut changed = false;
+        ui.add_enabled_ui(self.can_change_settings_filename_fallback(), |ui| {
+            changed = encoding_picker(ui, "archive_encoding", &mut policy.archive);
+        });
+        if changed {
+            self.dispatch_command(
+                WorkspaceCommand::ReviewSettingsFilenameFallback {
+                    generation: self.generation,
+                    choice: policy.archive,
+                },
+                ui.ctx(),
+            );
+            self.show_settings = !self.filename_review.open;
+        }
+        ui.small("Interpretation does not rewrite the source archive.");
+        ui.separator();
+        if ui.button("Command availability…").clicked() {
+            if !cfg!(target_os = "macos") {
+                self.show_settings = false;
+            }
+            self.show_commands = true;
+        }
+        ui.separator();
+        if ui.button("Reset Workspace Settings…").clicked() {
+            if !cfg!(target_os = "macos") {
+                self.show_settings = false;
+            }
+            self.dispatch_command(WorkspaceCommand::ResetWorkspaceSettings, ui.ctx());
+        }
     }
 
     fn commands_window(&mut self, context: &egui::Context) {
@@ -7983,6 +8060,10 @@ impl ArchiveWorkspace {
                     });
             });
     }
+}
+
+fn settings_window_id() -> egui::ViewportId {
+    egui::ViewportId::from_hash_of("arcforge-settings")
 }
 
 fn build_favorites_rows(
