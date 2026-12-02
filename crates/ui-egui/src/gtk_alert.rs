@@ -12,8 +12,8 @@
 //! choice loses data, or OK after a report; Escape always chooses Cancel or
 //! OK.
 //!
-//! Under KDE Plasma, an alert that kdialog can ask exactly is asked with
-//! kdialog instead, in the Plasma style (see [`super::kdialog`]).
+//! Under Plasma, prefer the companion KDE alert helper when installed.
+//! KDialog remains available for questions it can express exactly.
 //!
 //! When the helper is not installed or cannot start (no GTK 4 or libadwaita
 //! on the system), the alert falls back to zenity, which asks the same
@@ -26,12 +26,14 @@ use std::process::{Command, Output, Stdio};
 use arcforge_core::settings::Appearance;
 
 use super::lifecycle::{
-    AlertParent, NativeAlert, NativeAlertAnswer, NativeAlertPresenter, answer_on_thread,
+    AlertKind, AlertParent, Dismiss, NativeAlert, NativeAlertAnswer, NativeAlertPresenter,
+    answer_on_thread,
 };
 use super::{kdialog, zenity};
 
 /// The helper's file name, next to the ArcForge executable.
 pub const HELPER: &str = "arcforge-alert-gtk";
+const KDE_HELPER: &str = "arcforge-alert-kde";
 /// A helper at another path, for a development build and for tests.
 pub const HELPER_VARIABLE: &str = "ARCFORGE_ALERT_GTK";
 
@@ -135,11 +137,11 @@ pub fn helper() -> Option<PathBuf> {
     let named = std::env::var_os(HELPER_VARIABLE)
         .map(PathBuf::from)
         .filter(|path| path.is_file());
-    named.or_else(installed_helper)
+    named.or_else(|| installed_helper(HELPER))
 }
 
-fn installed_helper() -> Option<PathBuf> {
-    let installed = std::env::current_exe().ok()?.with_file_name(HELPER);
+fn installed_helper(name: &str) -> Option<PathBuf> {
+    let installed = std::env::current_exe().ok()?.with_file_name(name);
     installed.is_file().then_some(installed)
 }
 
@@ -156,22 +158,63 @@ fn backend(parent: Option<&str>) -> Option<&'static str> {
     }
 }
 
+#[derive(Clone, Copy)]
+enum Toolkit {
+    Gtk,
+    Kde,
+}
+
+fn command(
+    helper: &Path,
+    alert: &NativeAlert,
+    parent: Option<&str>,
+    toolkit: Toolkit,
+) -> Result<(Command, Invocation), String> {
+    let invocation = invocation(alert, parent);
+    let mut command = Command::new(helper);
+    command.args(&invocation.arguments).stdin(Stdio::null());
+    match toolkit {
+        Toolkit::Gtk => {
+            if let Some(backend) = backend(parent) {
+                command.env("GDK_BACKEND", backend);
+            }
+        }
+        Toolkit::Kde => {
+            let platform = match backend(parent) {
+                Some("x11") => "xcb",
+                Some("wayland") => "wayland",
+                _ => return Err("the KDE alert requires an X11 or Wayland parent".into()),
+            };
+            let icon = match alert.kind {
+                AlertKind::Question => "--icon=question",
+                AlertKind::Warning => "--icon=warning",
+                AlertKind::Error => "--icon=error",
+            };
+            let dismiss = match alert.dismiss {
+                Dismiss::Ok => "--dismiss-role=accept",
+                Dismiss::Cancel => "--dismiss-role=reject",
+            };
+            command
+                .env("QT_QPA_PLATFORM", platform)
+                .env_remove("QT_WAYLAND_RECONNECT")
+                .args([icon, dismiss]);
+        }
+    }
+    if alert.close_requested.is_some() {
+        command.arg("--dismiss-on-stdin=eof");
+    }
+    Ok((command, invocation))
+}
+
 fn ask(
     helper: &Path,
     alert: &NativeAlert,
     parent: Option<&str>,
+    toolkit: Toolkit,
 ) -> Result<NativeAlertAnswer, String> {
-    let invocation = invocation(alert, parent);
-    let mut command = Command::new(helper);
-    command.args(&invocation.arguments).stdin(Stdio::null());
-    if let Some(backend) = backend(parent) {
-        command.env("GDK_BACKEND", backend);
-    }
+    let (mut command, invocation) = command(helper, alert, parent, toolkit)?;
     let output = match alert.close_requested.as_deref() {
-        Some(close_requested) => {
-            command.arg("--dismiss-on-stdin=eof");
-            super::alert_process::output(&mut command, close_requested)
-        }
+        Some(close_requested) => super::alert_process::output(&mut command, close_requested),
         None => command.output().map(Some),
     }
     .map_err(|error| format!("could not run the alert helper: {error}"))?;
@@ -181,16 +224,17 @@ fn ask(
     }
 }
 
-/// Show document alerts with kdialog under Plasma where it can ask them,
-/// otherwise with the GTK helper, on a thread of their own, and with zenity
-/// when the helper cannot. `parent` names the ArcForge window for them; it
-/// runs on the event loop, before the thread starts.
+/// Show an owned dialog on a worker. `parent` names the ArcForge window
+/// on the event loop before the worker starts.
 pub fn presenter(parent: impl Fn(AlertParent) -> Option<Parent> + 'static) -> NativeAlertPresenter {
     zenity::warm_up();
     kdialog::warm_up();
     Box::new(move |alert, window| {
-        let helper = if alert.close_requested.is_some() {
-            installed_helper()
+        let kde = kdialog::on_plasma()
+            .then(|| installed_helper(KDE_HELPER))
+            .flatten();
+        let gtk = if alert.close_requested.is_some() {
+            installed_helper(HELPER)
         } else {
             helper()
         };
@@ -199,11 +243,19 @@ pub fn presenter(parent: impl Fn(AlertParent) -> Option<Parent> + 'static) -> Na
         let parent = parent(window);
         answer_on_thread(move || {
             let identifier = parent.as_ref().map(|parent| parent.identifier.as_str());
+            if let Some(kde) = kde {
+                match ask(&kde, &alert, identifier, Toolkit::Kde) {
+                    Ok(answer) => return answer,
+                    Err(reason) => eprintln!("arcforge: {reason}; falling back from the KDE alert"),
+                }
+            }
             if alert.close_requested.is_some() {
-                return helper
+                return gtk
                     .as_deref()
-                    .ok_or_else(|| "the ArcForge GTK helper is required for this review".to_owned())
-                    .and_then(|helper| ask(helper, &alert, identifier))
+                    .ok_or_else(|| {
+                        "an installed ArcForge alert helper is required for this review".to_owned()
+                    })
+                    .and_then(|helper| ask(helper, &alert, identifier, Toolkit::Gtk))
                     .unwrap_or_else(NativeAlertAnswer::Unavailable);
             }
             match kdialog::ask(&alert, identifier) {
@@ -211,9 +263,9 @@ pub fn presenter(parent: impl Fn(AlertParent) -> Option<Parent> + 'static) -> Na
                 Some(Err(reason)) => eprintln!("arcforge: {reason}; asking with the GTK alert"),
                 None => {}
             }
-            match helper
+            match gtk
                 .as_deref()
-                .map(|helper| ask(helper, &alert, identifier))
+                .map(|helper| ask(helper, &alert, identifier, Toolkit::Gtk))
             {
                 Some(Ok(answer)) => answer,
                 Some(Err(reason)) => {
@@ -229,7 +281,7 @@ pub fn presenter(parent: impl Fn(AlertParent) -> Option<Parent> + 'static) -> Na
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::lifecycle::{AlertAction, AlertKind, Dismiss, Prompt};
+    use crate::lifecycle::{AlertAction, Prompt};
 
     fn output(code: i32, stdout: &str, stderr: &str) -> Output {
         #[cfg(unix)]
@@ -331,6 +383,30 @@ mod tests {
                 "--parent=x11:1a00007",
             ]
         );
+    }
+
+    #[test]
+    fn the_kde_helper_receives_safe_defaults_and_the_native_parent() {
+        let mut alert = Prompt::Discard {
+            source_changed: false,
+        }
+        .native_alert("report.zip");
+        alert.close_requested = Some(std::sync::Arc::default());
+        let helper = Path::new(KDE_HELPER);
+        assert!(command(helper, &alert, None, Toolkit::Kde).is_err());
+        for (parent, platform) in [("x11:1a00007", "xcb"), ("wayland:9f2c", "wayland")] {
+            let (command, _) = command(helper, &alert, Some(parent), Toolkit::Kde).unwrap();
+            let args = command.get_args().collect::<Vec<_>>();
+            assert!(args.contains(&std::ffi::OsStr::new("--default=dismiss")));
+            assert!(args.contains(&std::ffi::OsStr::new("--close=dismiss")));
+            assert!(args.contains(&std::ffi::OsStr::new("--dismiss-on-stdin=eof")));
+            assert!(args.contains(&std::ffi::OsStr::new("--icon=warning")));
+            assert!(args.contains(&std::ffi::OsStr::new("--dismiss-role=reject")));
+            assert!(args.contains(&std::ffi::OsStr::new(&format!("--parent={parent}"))));
+            assert!(command.get_envs().any(|(key, value)| {
+                key == "QT_QPA_PLATFORM" && value == Some(std::ffi::OsStr::new(platform))
+            }));
+        }
     }
 
     #[test]

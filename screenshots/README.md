@@ -8,6 +8,7 @@ Real ArcForge application captures are grouped by feature. This organization fol
 | [Toolbar settings](toolbar-settings/README.md) | Linux X11 Settings, customized toolbar after restart, and Restore defaults followed through actual input |
 | [Archive rectangle selection](desktop-marquee/README.md) | Composed GNOME and KWin X11 windows during selection, autoscroll, and release outside |
 | [KDE pane motion](kde-pane-motion/README.md) | KWin window frames and divider measurements with animation enabled and disabled at startup and while ArcForge is running |
+| [KDE alert component](kde-alerts/README.md) | KWin X11 native dialog captures for a safe Cancel default and an expanded report |
 | [Archive listings and CP850](archive-usability/README.md) | Actual macOS listing Save sheet, completed exports and CP850 selection on macOS, Windows and Linux; explicit native-control coverage limits |
 | [BetterZip native workspace](betterzip-native-workspace/README.md) | Actual macOS 26 window/Open panel and Windows/Linux client scenes; source hashes and remaining fidelity differences |
 | [Staged ZIP deletion and Save As](zip-editing/README.md) | Native macOS 26 window and Save As sheet, plus Windows and Linux staging, collision and success scenes |

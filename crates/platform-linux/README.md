@@ -37,3 +37,29 @@ desktop's own chooser; the file is passed as a descriptor.
 The crate uses `zbus` with its `async-io` runtime, so it starts no Tokio
 runtime; `zbus` and its dependencies were already in the lockfile through
 `rfd`'s portal support.
+
+## Plasma document alerts
+
+The optional `arcforge-alert-kde` executable runs the dialog in a separate
+Qt process. It uses the Plasma widget style, Cancel as the default for
+Discard and Revert, and Qt's expandable Details for reports. It follows
+Plasma's palette in System appearance and loads the corresponding Breeze
+scheme in ArcForge's Light or Dark appearance.
+
+Build it with CMake, a C++17 compiler, Qt Widgets 6.8 or later,
+KColorScheme 6.6 or later, and KWindowSystem 6.0 or later. Wayland also
+requires [KWindowSystem 6.14 or later](https://kde.org/announcements/frameworks/6/6.14.0/)
+and its Qt plugin for external modality. Breeze icons use Qt's SVG plugin.
+Install the executable next to
+`arcforge` in the same `bin` directory.
+
+```sh
+cmake -S crates/platform-linux/kde-alert -B target/kde-alert -DCMAKE_BUILD_TYPE=Release
+cmake --build target/kde-alert
+cmake --install target/kde-alert --prefix "$ARCFORGE_PREFIX"
+```
+
+The portable Linux bundle uses the GTK helper. Plasma installations can
+add the optional Qt companion. If the companion cannot present an alert
+with the supplied parent, ArcForge uses its existing KDialog, GTK, and
+Zenity routes, according to the alert's requirements.
