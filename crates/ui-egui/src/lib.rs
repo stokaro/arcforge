@@ -2100,7 +2100,7 @@ impl ArchiveWorkspace {
             let separator = titlebar_surface.blend(colors.separator);
             ui.visuals_mut().widgets.noninteractive.bg_stroke = egui::Stroke::new(width, separator);
         }
-        self.native_titlebar_background(ui);
+        let native_titlebar = self.reserve_native_titlebar(ui);
         self.poll();
         self.poll_settings();
         self.save_pane_changes(ui.ctx());
@@ -2387,13 +2387,20 @@ impl ArchiveWorkspace {
         let after_favorites = ui.available_width();
         self.inspector(ui, workspace_width, inspector);
         let archive = ui.available_width();
+        self.native_favorites_width = workspace_width - after_favorites;
         self.native_inspector_width = after_favorites - archive;
+        if let Some(bounds) = native_titlebar {
+            self.native_toolbar_width = bounds.width();
+            self.native_favorites_fraction = sidebar;
+            self.native_inspector_fraction = inspector;
+            self.paint_native_titlebar(ui, bounds);
+        }
         #[cfg(feature = "native-capture")]
         {
             self.capture_pane_widths = [
-                workspace_width - after_favorites,
+                self.native_favorites_width,
                 archive,
-                after_favorites - archive,
+                self.native_inspector_width,
             ];
         }
         if self.inline_filename_review() {
@@ -2411,9 +2418,9 @@ impl ArchiveWorkspace {
         self.show_preview_window(ui.ctx());
     }
 
-    /// The rendered Inspector width, before rounding or converting to AppKit points.
-    pub fn native_inspector_width(&self) -> f32 {
-        self.native_inspector_width
+    /// The measured Files and Inspector widths of this frame, in egui points.
+    pub fn native_side_pane_widths(&self) -> [f32; 2] {
+        [self.native_favorites_width, self.native_inspector_width]
     }
 
     pub fn set_native_files_scrollbar_always_visible(&mut self, always_visible: bool) {
@@ -2424,30 +2431,14 @@ impl ArchiveWorkspace {
         self.filename_review.open && !self.native_filename_review_attached
     }
 
-    fn native_titlebar_background(&mut self, ui: &mut egui::Ui) {
+    fn reserve_native_titlebar(&self, ui: &mut egui::Ui) -> Option<egui::Rect> {
         if !cfg!(target_os = "macos")
             || !self.native_toolbar_attached
             || self.native_titlebar_inset <= 0.0
         {
-            return;
+            return None;
         }
         let width = ui.available_width();
-        let sidebar_fraction = side_pane::SidePane::Favorites.fraction(ui, self.show_sidebar);
-        let sidebar = sidebar_fraction
-            * side_pane::SidePane::Favorites
-                .width(width, self.sidebar_width)
-                .min(width);
-        let inspector_fraction = side_pane::SidePane::Inspector
-            .fraction(ui, self.show_inspector && !self.inline_filename_review());
-        let inspector = inspector_fraction
-            * side_pane::SidePane::Inspector
-                .width(width, self.inspector_width)
-                .min((width - sidebar).max(0.0));
-        self.native_toolbar_width = width;
-        self.native_favorites_width = sidebar;
-        self.native_favorites_fraction = sidebar_fraction;
-        self.native_inspector_width = inspector;
-        self.native_inspector_fraction = inspector_fraction;
         // `allocate_exact_size` normally advances by item_spacing.y. With a
         // transparent full-size window that unused strip reveals the clear
         // compositor as a black seam below the toolbar. Preview's content and
@@ -2459,6 +2450,13 @@ impl ArchiveWorkspace {
             egui::Sense::hover(),
         );
         ui.spacing_mut().item_spacing.y = item_spacing_y;
+        Some(rect)
+    }
+
+    fn paint_native_titlebar(&self, ui: &egui::Ui, rect: egui::Rect) {
+        // The split materials and the titlebar above them follow the pane
+        // slots just laid out, including the latest divider drag or cap.
+        let [sidebar, inspector] = self.native_side_pane_widths();
         let central = egui::Rect::from_min_max(
             egui::pos2((rect.left() + sidebar).min(rect.right()), rect.top()),
             egui::pos2(

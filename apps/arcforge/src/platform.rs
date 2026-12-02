@@ -594,7 +594,9 @@ impl NativeShell {
                 }));
                 shell.update(
                     &native_state(state, zoom),
-                    f64::from(workspace.native_inspector_width() * zoom),
+                    workspace
+                        .native_side_pane_widths()
+                        .map(|width| f64::from(width * zoom)),
                 );
                 if let Some(menu) = workspace.take_context_menu() {
                     shell.show_context_menu(

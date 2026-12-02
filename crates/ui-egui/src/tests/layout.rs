@@ -202,6 +202,63 @@ fn reopening_hidden_panes_after_restart_keeps_the_saved_sizes() {
     assert!((workspace.inspector_width - 280.0).abs() <= 1.0);
 }
 
+#[cfg(target_os = "macos")]
+#[test]
+fn macos_files_material_tracks_the_divider_in_the_current_frame() {
+    let context = egui::Context::default();
+    let mut workspace = ArchiveWorkspace::new(None);
+    workspace.set_native_toolbar_attached(true);
+    workspace.set_native_titlebar_inset(70.0);
+
+    let mut render = |width, events| {
+        let mut edge = 0.0;
+        let mut input = egui::RawInput {
+            screen_rect: Some(egui::Rect::from_min_size(
+                egui::Pos2::ZERO,
+                egui::vec2(width, 800.0),
+            )),
+            events,
+            ..Default::default()
+        };
+        input
+            .viewports
+            .get_mut(&egui::ViewportId::ROOT)
+            .unwrap()
+            .native_pixels_per_point = Some(2.0);
+        let mut output = context.run_ui(input, |ui| {
+            workspace.show(ui);
+            edge = ui.cursor().left();
+        });
+        output.textures_delta.clear();
+        assert!(
+            (workspace.native_favorites_width - edge).abs() <= 0.25,
+            "AppKit got {} while the Files divider was at {edge}",
+            workspace.native_favorites_width
+        );
+        edge
+    };
+
+    let before = render(1280.0, vec![]);
+    let divider = egui::pos2(before, 320.0);
+    let button = |pos, pressed| egui::Event::PointerButton {
+        pos,
+        button: egui::PointerButton::Primary,
+        pressed,
+        modifiers: egui::Modifiers::NONE,
+    };
+    render(1280.0, vec![egui::Event::PointerMoved(divider)]);
+    render(1280.0, vec![button(divider, true)]);
+    for offset in [-10.5, -24.0, -4.5, 23.5] {
+        let cursor = divider + egui::vec2(offset, 0.0);
+        let edge = render(1280.0, vec![egui::Event::PointerMoved(cursor)]);
+        assert!((edge - cursor.x).abs() <= 1.0, "{edge} vs {cursor:?}");
+    }
+    let release = divider + egui::vec2(23.5, 0.0);
+    let resting = render(1280.0, vec![button(release, false)]);
+    assert!(render(740.0, vec![]) < resting);
+    assert!((render(1280.0, vec![]) - resting).abs() <= 1.0);
+}
+
 #[test]
 fn toggling_side_panes_animates_the_archive_viewport() {
     let fixture = Fixture::new(b"guide.txt");

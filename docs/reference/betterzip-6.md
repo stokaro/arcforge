@@ -504,6 +504,12 @@ more opaque over a translucent rounded track. In the persistent style a narrow
 strip remains available even when the pointer leaves the list. Use neutral
 contrast appropriate to the active appearance and preserve the Files rows'
 text and selection colors. See [the composed scrollbar and divider captures](../../screenshots/sidebar-resize/README.md).
+
+On macOS, the native titlebar backing and AppKit split view use the pane
+widths measured after the workspace lays out both panes in the current
+frame. The Files divider is aligned to the closest backing pixel, including
+on Retina displays. During a divider drag or a window resize, estimating the
+width from the previous frame separates the AppKit material from the divider.
 The [KWin screenshot and timing traces](../../screenshots/kde-pane-motion/README.md)
 cover both panes and two changes made while ArcForge was open.
 Drag a rectangle from blank archive space or the
