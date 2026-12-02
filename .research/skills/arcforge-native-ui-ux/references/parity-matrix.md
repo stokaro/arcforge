@@ -87,5 +87,8 @@ Record gaps against [#334](https://github.com/stokaro/arcforge/issues/334) or th
 
 Debian 13 Plasma Wayland verified the optional Qt companion for extraction
 confirmation, metadata review, cancellation, and byte-checked output.
-Portable Qt bundling and the other extraction scopes and conflict choices
-remain open. [Plasma confirmations](../../../../screenshots/kde-alerts/README.md#debian-13-plasma-wayland)
+The Debian companion package also verified the integrity report, expanded
+Details, damaged-entry selection, and fallback after removal. The remaining
+extraction scopes and conflict choices, Save expiration, and verification
+on other Plasma distributions remain open.
+[Plasma confirmations](../../../../screenshots/kde-alerts/README.md#debian-13-plasma-wayland) · [Installed package replay](../../../../screenshots/kde-alerts/README.md#installed-debian-companion-on-plasma-wayland)

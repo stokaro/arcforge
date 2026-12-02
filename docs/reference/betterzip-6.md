@@ -331,8 +331,11 @@ platform's own save prompt rather than one shared layout.
   The companion detects the backported package at configuration time.
   A [nested Plasma Wayland replay](../../screenshots/kde-alerts/README.md#debian-13-plasma-wayland)
   verified the owned Breeze extraction and guarded Save dialogs. The
-  optional Qt companion still needs portable bundle integration. The
-  full Plasma integrity report and Save deadline expiration remain open.
+  optional Qt companion can be installed from the
+  [Debian 13 package](../../crates/platform-linux/README.md#debian-13-companion-package).
+  The [installed-package replay](../../screenshots/kde-alerts/README.md#installed-debian-companion-on-plasma-wayland)
+  also verified the integrity report, expanded Details, and damaged-entry selection.
+  The guarded Save deadline expiration remains open on Plasma Wayland.
 - macOS keeps rfd's AppKit sheet, which already follows the HIG.
 
 ### Context menus — 2026-11-29
