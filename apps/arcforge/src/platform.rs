@@ -308,7 +308,12 @@ impl NativeShell {
         frame: &eframe::Frame,
     ) {
         #[cfg(target_os = "macos")]
-        self.apply_motion_preference(context, arcforge_platform_macos::reduce_motion());
+        {
+            self.apply_motion_preference(context, arcforge_platform_macos::reduce_motion());
+            workspace.set_native_files_scrollbar_always_visible(
+                arcforge_platform_macos::persistent_scrollbars(),
+            );
+        }
         #[cfg(windows)]
         {
             self.apply_motion_preference(context, arcforge_platform_windows::reduce_motion());

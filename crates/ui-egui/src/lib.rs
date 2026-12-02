@@ -563,6 +563,7 @@ pub struct ArchiveWorkspace {
     native_filename_review_attached: bool,
     native_workspace_colors: Option<NativeWorkspaceColors>,
     native_text_editing: bool,
+    native_files_scrollbar_always_visible: bool,
     native_disclosure_icons: Option<[egui::TextureHandle; 2]>,
     /// Height, in egui points, obscured by AppKit's full-size titlebar and
     /// toolbar. Only their background continues through this region.
@@ -795,6 +796,7 @@ impl ArchiveWorkspace {
             native_filename_review_attached: false,
             native_workspace_colors: None,
             native_text_editing: false,
+            native_files_scrollbar_always_visible: false,
             native_disclosure_icons: None,
             native_titlebar_inset: 0.0,
             native_toolbar_width: 0.0,
@@ -2412,6 +2414,10 @@ impl ArchiveWorkspace {
     /// The rendered Inspector width, before rounding or converting to AppKit points.
     pub fn native_inspector_width(&self) -> f32 {
         self.native_inspector_width
+    }
+
+    pub fn set_native_files_scrollbar_always_visible(&mut self, always_visible: bool) {
+        self.native_files_scrollbar_always_visible = always_visible;
     }
 
     fn inline_filename_review(&self) -> bool {
@@ -5355,7 +5361,7 @@ impl ArchiveWorkspace {
             sidebar_margin.bottom = 7;
             footer_margin.bottom = 0;
         }
-        self.sidebar_width = sidebar.show(
+        let (width, collapsed) = sidebar.show(
             ui,
             workspace_width,
             self.sidebar_width,
@@ -5558,6 +5564,12 @@ impl ArchiveWorkspace {
                 let mut refresh = None;
                 let mut load_more = None;
                 ui.spacing_mut().item_spacing.y = 0.0;
+                let row_style = cfg!(target_os = "macos").then(|| {
+                    side_pane::macos_files_scroll_style(
+                        ui,
+                        self.native_files_scrollbar_always_visible,
+                    )
+                });
                 let scroll = egui::ScrollArea::both().id_salt("filesystem_favorites");
                 let scroll = if changed_density && prioritize_names {
                     scroll.horizontal_scroll_offset(0.0)
@@ -5569,6 +5581,9 @@ impl ArchiveWorkspace {
                     METRICS.sidebar_row,
                     self.favorites_rows.len(),
                     |ui, range| {
+                        if let Some(style) = row_style {
+                            ui.set_style(style);
+                        }
                         // Shape only the virtualized rows. Keep the widest known
                         // row so vertical scrolling cannot pull the horizontal
                         // position back when a long name leaves the viewport.
@@ -5871,6 +5886,8 @@ impl ArchiveWorkspace {
                 }
             },
         );
+        self.sidebar_width = width;
+        self.show_sidebar &= !collapsed;
     }
 
     fn open_files_archive(&mut self, path: PathBuf, context: &egui::Context) {
@@ -6576,7 +6593,7 @@ impl ArchiveWorkspace {
             self.capture_filename_disclosure = None;
         }
         let document = self.document.clone();
-        self.inspector_width = side_pane::SidePane::Inspector.show(
+        let (width, collapsed) = side_pane::SidePane::Inspector.show(
             ui,
             workspace_width,
             self.inspector_width,
@@ -6685,6 +6702,8 @@ impl ArchiveWorkspace {
                     }
                 });
             });
+        self.inspector_width = width;
+        self.show_inspector &= !collapsed;
     }
 
     fn tabbed_inspector(&mut self, ui: &mut egui::Ui, document: Option<&PreparedDocument>) {

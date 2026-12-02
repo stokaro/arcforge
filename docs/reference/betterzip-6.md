@@ -485,6 +485,25 @@ metadata. Info includes the checksum and Hex has its own tab. Pane transitions
 use a quarter-second motion with immediate layout changes under the platform's
 reduced-motion setting. Plasma can disable the transition through the XDG
 Settings portal or its native zero animation-duration factor on older releases.
+
+#### Sidebar resize and macOS Files scrollbars
+
+Dragging a divider inward past its minimum usable width collapses the pane and
+hands the remaining motion to the same transition. Files and Inspector use their
+existing 160 and 280 logical-point minimums, capped for smaller workspaces.
+The toolbar and View menu reopen the pane at its last usable width, including
+after a restart. The opposite pane keeps its size and the archive keeps its
+selection. A temporary window or zoom limit preserves the wider saved width.
+
+The macOS Files list uses the workspace renderer to virtualize large trees and
+scroll them horizontally and vertically. Its scrollbar follows the AppKit
+[preferred scroller style](https://developer.apple.com/documentation/appkit/nsscroller/preferredscrollerstyle).
+The idle visible knob is 6 pt wide and neutral, with a transparent track. On
+hover over the bar or while dragging it, the knob expands to 11 pt and becomes
+more opaque over a translucent rounded track. In the persistent style a narrow
+strip remains available even when the pointer leaves the list. Use neutral
+contrast appropriate to the active appearance and preserve the Files rows'
+text and selection colors.
 The [KWin screenshot and timing traces](../../screenshots/kde-pane-motion/README.md)
 cover both panes and two changes made while ArcForge was open.
 Drag a rectangle from blank archive space or the

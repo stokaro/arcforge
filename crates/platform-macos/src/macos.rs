@@ -62,6 +62,13 @@ pub fn reduce_motion() -> bool {
     objc2_app_kit::NSWorkspace::sharedWorkspace().accessibilityDisplayShouldReduceMotion()
 }
 
+/// Whether AppKit reserves space for persistent scrollbars in this session.
+pub fn persistent_scrollbars() -> bool {
+    use objc2_app_kit::{NSScroller, NSScrollerStyle};
+    MainThreadMarker::new()
+        .is_some_and(|mtm| NSScroller::preferredScrollerStyle(mtm) == NSScrollerStyle::Legacy)
+}
+
 fn view_tree_contains(view: &NSView, target: *const std::ffi::c_void) -> bool {
     if std::ptr::from_ref(view).cast::<std::ffi::c_void>() == target {
         return true;
