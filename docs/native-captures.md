@@ -347,6 +347,24 @@ application.
 The application still closes each menu after the scene's `.continue` file
 arrives, using `cancelTracking` on macOS or `EndMenu` on Windows.
 
+### Windows rectangle selection
+
+The Windows CI job launches ArcForge normally with a private portable
+settings directory and the synthetic 100-entry `--long-outline` fixture.
+`scripts/check_windows_marquee.ps1` verifies the foreground window's process
+and geometry before moving the OS pointer and using Win32 `SendInput` for the
+button. Each drag starts within a populated Outline row and continues
+outside the window. UI Automation supplies the selected count and first
+visible row. The count must span at least two viewports, and selection and
+scrolling must settle after mouse-up while the pointer is still outside.
+The source ZIP must retain its original hash.
+
+The `native-marquee-<target>` artifact has one composed desktop copy for each
+in-list drag, held pointer outside the window, and state after release.
+`marquee.json` records the software revision, dimensions, DPI, and selection
+observations. A desktop that cannot place and activate the ArcForge
+window with room for pointer travel records a blocked result.
+
 ### New Archive
 
 Scenes 55–60 supply a synthetic input at the file picker callback and two
