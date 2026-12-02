@@ -18,11 +18,11 @@ The [measurement report](macos-26/sidebar.json) records the hover and rest width
 
 The workspace regression exercises both pane dividers at ordinary and compact widths, including reopening.
 
-## Windows 11 x64 and Linux X11 x64
+## Windows Server 2025 x64 and Linux X11 x64
 
 The [native probe](https://github.com/stokaro/arcforge/actions/runs/46883832720) verified and unpacked the two [development bundles](https://github.com/stokaro/arcforge/actions/runs/46882126204) from PR #348. The package source `d8eb729f3291501d6bd5c6daa6a2c08b74143bcd` has the same tree `7a294ceb1856e14b308ead5858c6dd06c2d1d02c` as `c3c6d1a`. The [standalone probe checkout](https://github.com/stokaro/arcforge/tree/b9b139d1609a2a9f0556a3d37d4f8ccb72b758e0) records the source used to operate those packages.
 
-- **Windows 11 x64, build 26100 at 96 DPI.** The 946 × 622 composed frames include the Windows caption. The driver uses Win32 `SendInput`, reads the rendered dividers, and locates the reopening buttons through Windows UI Automation. [Measurements](windows-x64/divider.json) · [Package identity](windows-x64/provenance.json) · [Raw artifact](https://github.com/stokaro/arcforge/actions/runs/46883832720/artifacts/15603948989)
+- **Windows Server 2025 x64, build 26100 at 96 DPI.** The 946 × 622 composed frames include the Windows caption. The driver uses Win32 `SendInput`, reads the rendered dividers, and locates the reopening buttons through Windows UI Automation. [Measurements](windows-x64/divider.json) · [Package identity](windows-x64/provenance.json) · [Raw artifact](https://github.com/stokaro/arcforge/actions/runs/46883832720/artifacts/15603948989)
 - **Ubuntu 24.04 x64 with Openbox on X11.** The 1600 × 1000 Xvfb desktop at 1× contains the 944 × 590 client and its native window frame. The driver uses X11 XTEST on an isolated display and verifies the held button and pointer coordinates. The home directory contains only synthetic examples. [Measurements](linux-x11-x64/divider.json) · [Package identity](linux-x11-x64/provenance.json) · [Raw artifact](https://github.com/stokaro/arcforge/actions/runs/46883832720/artifacts/15604172244)
 
 In both sessions start with fresh light settings, no archive, Files at 220 pt and Inspector at 330 pt. Drag Files inward to 190 pt and observe that it stays open. Move the same held pointer to 120 pt from the left edge and verify that Files closes. Release and reopen it from the toolbar at 160 pt. Repeat from the opposite edge for Inspector, going through 305 pt and 225 pt, then reopen it at 280 pt. Both runs keep the opposite divider fixed. The sampled Linux hairlines land one pixel inside the corresponding pane edges.
