@@ -438,10 +438,14 @@ editor keeps its contents and receives subsequent ordinary typing.
 [Native caption focus captures](../../screenshots/windows-caption-mnemonic/README.md)
 record opening Go while Search is focused.
 Windows 10 and windows without DWM frame extension use the standard Windows
-title bar and native menu bar. Open with uses Shell association icons. The
-graphical executable and CLI use the Windows GUI and console subsystems,
-respectively. Linux’s eframe X11 and Wayland surfaces use a client menu. System
-dialogs use the desktop portals or the current GTK helper.
+title bar and native menu bar. Open with requests Shell association icons at
+the Windows display scale. Its icon bitmaps are 16 physical pixels at 100%,
+20 at 125%, and 32 at 200%. The worker caches each file type at the requested size
+so moving the window between monitors can refresh the icons. ArcForge's
+interface zoom has no effect on the Windows menu. The graphical executable
+and CLI use the Windows GUI and console subsystems, respectively. Linux’s
+eframe X11 and Wayland surfaces use a client menu. System dialogs use the
+desktop portals or the current GTK helper.
 
 The [desktop workspace captures](../../screenshots/desktop-workspace/README.md)
 record the resulting control layout and outstanding native evidence.

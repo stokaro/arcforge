@@ -74,6 +74,22 @@ Windows ARM64 observer reported a covering `Windows.UI.Core.CoreWindow`
 and skipped the hover. Selecting a handler and observing its launch
 remains a separate native check.
 
+### Windows display scaling
+
+The 96 DPI captures above precede the display-scaling change. A native
+Win32 regression test builds an ArcForge popup and reads back the attached
+GDI bitmap through `GetMenuItemInfoW` and `GetObjectW`. The test passed at 16,
+20, 24, 32, and 80 pixels on Windows Server 2022 Datacenter x64 (build
+20348.5499). With the test added to base `2f96724`, the 16-pixel case passed
+and the 20-pixel case returned no bitmap.
+
+This test ran in a Windows Server Core container where
+`Environment.UserInteractive` was false and Explorer was absent. The
+interactive Windows 11 check remains open. On a desktop, open the row's
+**Open with** submenu at 100% and 200%, and repeat after moving the window
+between displays at those scales. Verify the application icons remain
+visible and proportional to the native menu text.
+
 ## Reproduce
 
 Run `cargo xtask gui-capture --directory target/native-gui/context-menus` in a

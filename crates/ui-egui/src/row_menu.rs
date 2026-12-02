@@ -271,13 +271,15 @@ impl ArchiveWorkspace {
 
     /// Whether a list in `menu` is still being looked up.
     fn open_with_looking(&self, menu: &ContextMenu) -> bool {
-        let (Some(document), Some(open_with)) = (&self.document, &self.open_with) else {
+        let (Some(document), Some(open_with), Some(context)) =
+            (&self.document, &self.open_with, &self.open_with_context)
+        else {
             return false;
         };
         menu.entries.iter().any(|line| match line {
             MenuEntry::Submenu { entries, .. } => super::open_with::submenu_entry(entries)
                 .and_then(|entry| document.entry(entry))
-                .is_some_and(|entry| open_with.looking(&entry.name.display)),
+                .is_some_and(|entry| open_with.looking(&entry.name.display, context)),
             _ => false,
         })
     }

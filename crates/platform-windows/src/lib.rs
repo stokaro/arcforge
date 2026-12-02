@@ -74,28 +74,29 @@ pub struct Application {
     pub name: String,
     /// Windows opens the type with it by default.
     pub default: bool,
-    /// A 16-pixel premultiplied BGRA image from the Windows Shell.
+    /// A square premultiplied BGRA image from the Windows Shell.
     pub icon: Option<std::sync::Arc<[u8]>>,
 }
 
 /// The applications Windows recommends for a file named `name`, from
 /// `SHAssocEnumHandlers`, and which one is the default. A name without an
-/// extension has none. Blocks while the shell reads its associations, so
-/// call it off the event loop.
-pub fn applications_for(name: &str) -> Result<Vec<Application>, String> {
+/// extension has none. Supply the native icon side length (16–80 pixels)
+/// when menu images are needed. Blocks while the Shell reads its associations,
+/// so call it off the event loop.
+pub fn applications_for(name: &str, icon_pixels: Option<u16>) -> Result<Vec<Application>, String> {
     #[cfg(windows)]
     {
-        windows::applications_for(name)
+        windows::applications_for(name, icon_pixels)
     }
     #[cfg(not(windows))]
     {
-        let _ = name;
+        let _ = (name, icon_pixels);
         Err("Open with is only on Windows".into())
     }
 }
 
 /// Open `file` with the handler `application` (an [`Application::id`]
-/// from `applications_for(listed_for)`), as Explorer's Open with does.
+/// from `applications_for`), as Explorer's Open with does.
 /// Off the event loop, like [`applications_for`].
 pub fn open_with(
     file: &std::path::Path,
@@ -187,7 +188,7 @@ pub enum MenuItem {
         radio: bool,
         /// The bold default item, the action a double-click takes.
         default: bool,
-        /// A 16-pixel premultiplied BGRA image from the Windows Shell.
+        /// A square premultiplied BGRA image from the Windows Shell.
         icon: Option<std::sync::Arc<[u8]>>,
         /// The standard access key for this command, as Explorer uses
         /// (`t` for Cut, `c` for Copy). It is used when the title contains
@@ -519,7 +520,7 @@ mod tests {
     #[cfg(windows)]
     #[test]
     fn the_shell_recommends_applications_for_text_from_a_worker_thread() {
-        let applications = std::thread::spawn(|| applications_for("notes.txt"))
+        let applications = std::thread::spawn(|| applications_for("notes.txt", Some(16)))
             .join()
             .unwrap()
             .expect("the shell's handlers for .txt");
@@ -538,7 +539,7 @@ mod tests {
                 <= 1,
             "{applications:?}"
         );
-        assert_eq!(applications_for("Makefile"), Ok(Vec::new()));
+        assert_eq!(applications_for("Makefile", None), Ok(Vec::new()));
     }
 
     #[test]

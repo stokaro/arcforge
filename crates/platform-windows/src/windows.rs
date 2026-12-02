@@ -654,10 +654,14 @@ struct MenuImages(Vec<HBITMAP>);
 
 impl MenuImages {
     fn attach(&mut self, menu: HMENU, id: u32, bgra: &[u8]) {
-        let side = i32::from(file_icons::MENU_ICON_PIXELS);
-        if bgra.len() != (4 * side * side) as usize {
+        let Ok(side) = u16::try_from((bgra.len() / 4).isqrt()) else {
+            return;
+        };
+        let pixels = usize::from(side);
+        if !file_icons::MENU_ICON_SIDES.contains(&side) || bgra.len() != 4 * pixels * pixels {
             return;
         }
+        let side = i32::from(side);
         let description = BITMAPINFO {
             bmiHeader: BITMAPINFOHEADER {
                 biSize: std::mem::size_of::<BITMAPINFOHEADER>() as u32,
@@ -710,6 +714,51 @@ impl Drop for MenuImages {
         for bitmap in self.0.drain(..) {
             // SAFETY: The containing menu was already destroyed.
             unsafe { DeleteObject(bitmap) };
+        }
+    }
+}
+
+#[cfg(test)]
+mod menu_image_tests {
+    use super::*;
+    use windows_sys::Win32::Graphics::Gdi::{BITMAP, GetObjectW};
+    use windows_sys::Win32::UI::WindowsAndMessaging::GetMenuItemInfoW;
+
+    #[test]
+    fn native_menu_keeps_the_requested_shell_icon_dimensions() {
+        for side in [16, 20, 24, 32, 80] {
+            let item = MenuItem::Item {
+                title: "Test association handler".into(),
+                shortcut: None,
+                enabled: true,
+                checked: false,
+                radio: false,
+                default: false,
+                icon: Some(vec![255; 4 * side * side].into()),
+                access_key: None,
+            };
+            let mut images = MenuImages::default();
+            let menu = build_menu(&[item], 0, &mut images, false).expect("native popup menu");
+            let mut info = MENUITEMINFOW {
+                cbSize: std::mem::size_of::<MENUITEMINFOW>() as u32,
+                fMask: MIIM_BITMAP,
+                ..Default::default()
+            };
+            let mut bitmap = BITMAP::default();
+            let bitmap_size = std::mem::size_of::<BITMAP>() as i32;
+            // SAFETY: The first item belongs to the live menu. The size-tagged
+            // output and bitmap buffer are initialized and valid during the
+            // calls. DestroyMenu releases the menu before images is dropped.
+            let (item_found, bytes) = unsafe {
+                let item_found = GetMenuItemInfoW(menu, 0, 1, &mut info);
+                let bytes = GetObjectW(info.hbmpItem, bitmap_size, (&raw mut bitmap).cast());
+                DestroyMenu(menu);
+                (item_found, bytes)
+            };
+            assert_ne!(item_found, 0, "menu item at {side}px");
+            assert_eq!(bytes, bitmap_size, "menu bitmap at {side}px");
+            assert_eq!(bitmap.bmWidth, side as i32);
+            assert_eq!(bitmap.bmHeight, side as i32);
         }
     }
 }
@@ -960,7 +1009,10 @@ fn default_name(extension: &str) -> Option<String> {
     Some(String::from_utf16_lossy(&buffer[..end])).filter(|name| !name.is_empty())
 }
 
-pub(super) fn applications_for(name: &str) -> Result<Vec<Application>, String> {
+pub(super) fn applications_for(
+    name: &str,
+    icon_pixels: Option<u16>,
+) -> Result<Vec<Application>, String> {
     let Some(extension) = extension(name) else {
         return Ok(Vec::new());
     };
@@ -970,14 +1022,14 @@ pub(super) fn applications_for(name: &str) -> Result<Vec<Application>, String> {
         .into_iter()
         .map(|(handler, id, name)| Application {
             default: default.as_deref() == Some(name.as_str()),
-            icon: association_icon(&handler),
+            icon: icon_pixels.and_then(|pixels| association_icon(&handler, pixels)),
             id,
             name,
         })
         .collect())
 }
 
-fn association_icon(handler: &Com) -> Option<std::sync::Arc<[u8]>> {
+fn association_icon(handler: &Com, icon_pixels: u16) -> Option<std::sync::Arc<[u8]>> {
     let mut location = std::ptr::null_mut();
     let mut index = 0;
     // SAFETY: handler is an IAssocHandler. Its optional returned string is
@@ -990,7 +1042,7 @@ fn association_icon(handler: &Com) -> Option<std::sync::Arc<[u8]>> {
         )
     };
     let location = unsafe { take_string(location) }.filter(|_| result == S_OK)?;
-    file_icons::application_icon(&location, index).map(Into::into)
+    file_icons::application_icon(&location, index, icon_pixels).map(Into::into)
 }
 
 pub(super) fn open_with(

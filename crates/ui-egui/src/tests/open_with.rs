@@ -6,7 +6,7 @@ use std::sync::{Mutex, mpsc};
 use std::time::{Duration, Instant};
 
 use super::*;
-use crate::open_with::{Application, Applications, Chooser, OTHER, TITLE};
+use crate::open_with::{Application, Applications, Chooser, Listing, OTHER, OpenWith, TITLE};
 use crate::row_menu::{MenuCommand, MenuEntry};
 
 /// An application's id and the bytes it was handed.
@@ -17,6 +17,7 @@ type Opened = (String, Vec<u8>);
 #[derive(Default)]
 struct FakeApplications {
     list: Option<Result<Vec<Application>, String>>,
+    listed_sizes: Mutex<Vec<u16>>,
     /// Holds back a list until the test lets it through.
     gate: Mutex<Option<mpsc::Receiver<()>>>,
     opened: Arc<Mutex<Vec<Opened>>>,
@@ -25,7 +26,8 @@ struct FakeApplications {
 }
 
 impl Applications for FakeApplications {
-    fn list(&self, _name: &str) -> Result<Vec<Application>, String> {
+    fn list(&self, _name: &str, icon_pixels: Option<u16>) -> Result<Vec<Application>, String> {
+        self.listed_sizes.lock().unwrap().extend(icon_pixels);
         if let Some(gate) = self.gate.lock().unwrap().as_ref() {
             let _ = gate.recv();
         }
@@ -54,6 +56,65 @@ impl Applications for FakeApplications {
 
     fn has_chooser(&self) -> bool {
         self.chooser
+    }
+}
+
+#[test]
+fn application_lists_cache_a_file_type_at_each_native_icon_size() {
+    let context = egui::Context::default();
+    let applications = Arc::new(FakeApplications::default());
+    let mut open_with = OpenWith::new(applications.clone());
+    assert_eq!(
+        open_with.listing_at("notes.txt", 16, &context),
+        Listing::Looking
+    );
+    assert_eq!(
+        open_with.listing_at("other.TXT", 32, &context),
+        Listing::Looking
+    );
+
+    let deadline = Instant::now() + Duration::from_secs(10);
+    loop {
+        open_with.poll();
+        if matches!(
+            open_with.listing_at("other.TXT", 32, &context),
+            Listing::Found(_)
+        ) {
+            break;
+        }
+        assert!(Instant::now() < deadline, "both menu sizes were looked up");
+        std::thread::sleep(Duration::from_millis(2));
+    }
+
+    assert_eq!(
+        open_with.listing_at("readme.TXT", 16, &context),
+        Listing::Found(vec![])
+    );
+    assert_eq!(*applications.listed_sizes.lock().unwrap(), [16, 32]);
+}
+
+#[cfg(windows)]
+#[test]
+fn native_windows_menu_icon_size_uses_the_monitor_scale_without_app_zoom() {
+    let context = egui::Context::default();
+    for (native_scale, zoom, side) in [
+        (None, 1.0, 16),
+        (Some(1.0), 2.0, 16),
+        (Some(1.25), 1.5, 20),
+        (Some(1.5), 1.0, 24),
+        (Some(2.0), 0.75, 32),
+        (Some(5.0), 1.0, 80),
+    ] {
+        context.set_zoom_factor(zoom);
+        let mut input = egui::RawInput::default();
+        input
+            .viewports
+            .get_mut(&egui::ViewportId::ROOT)
+            .unwrap()
+            .native_pixels_per_point = native_scale;
+        let mut output = context.run_ui(input, |_| {});
+        output.textures_delta.clear();
+        assert_eq!(crate::open_with::menu_icon_pixels(&context), side);
     }
 }
 
@@ -246,7 +307,7 @@ fn a_native_menu_waits_briefly_for_a_list_and_then_opens_without_it() {
     while workspace
         .open_with
         .as_ref()
-        .is_some_and(|open_with| open_with.looking("notes.txt"))
+        .is_some_and(|open_with| open_with.looking("notes.txt", &context))
     {
         workspace.poll_open_with(&context);
         assert!(Instant::now() < deadline);
