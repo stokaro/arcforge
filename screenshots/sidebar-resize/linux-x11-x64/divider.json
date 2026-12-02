@@ -1,0 +1,106 @@
+{
+  "status": "captured",
+  "harness_commit": "b9b139d1609a2a9f0556a3d37d4f8ccb72b758e0",
+  "stages": [
+    {
+      "stage": "initial",
+      "widths_pt": [
+        219,
+        329
+      ],
+      "pointer_held_at": null
+    },
+    {
+      "stage": "files-narrow-while-held",
+      "widths_pt": [
+        189,
+        329
+      ],
+      "pointer_held_at": [
+        190,
+        354
+      ]
+    },
+    {
+      "stage": "files-closed-while-held",
+      "widths_pt": [
+        0,
+        329
+      ],
+      "pointer_held_at": [
+        120,
+        354
+      ]
+    },
+    {
+      "stage": "files-released",
+      "widths_pt": [
+        0,
+        329
+      ],
+      "pointer_held_at": null
+    },
+    {
+      "stage": "files-restored",
+      "widths_pt": [
+        159,
+        329
+      ],
+      "pointer_held_at": null
+    },
+    {
+      "stage": "inspector-narrow-while-held",
+      "widths_pt": [
+        159,
+        304
+      ],
+      "pointer_held_at": [
+        639,
+        354
+      ]
+    },
+    {
+      "stage": "inspector-closed-while-held",
+      "widths_pt": [
+        159,
+        0
+      ],
+      "pointer_held_at": [
+        719,
+        354
+      ]
+    },
+    {
+      "stage": "inspector-released",
+      "widths_pt": [
+        159,
+        0
+      ],
+      "pointer_held_at": null
+    },
+    {
+      "stage": "inspector-restored",
+      "widths_pt": [
+        159,
+        279
+      ],
+      "pointer_held_at": null
+    }
+  ],
+  "client_points": [
+    944,
+    590
+  ],
+  "desktop_pixels": [
+    1600,
+    1000
+  ],
+  "window_origin": [
+    321,
+    205
+  ],
+  "dpi_scale": 1,
+  "window_manager": "Openbox X11",
+  "input": "X11 XTEST",
+  "sampling": "two rendered divider pixels in the client"
+}

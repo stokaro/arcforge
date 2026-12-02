@@ -40,6 +40,22 @@ The [x64 capture run for `09067fb`](https://github.com/stokaro/arcforge/actions/
 
 The [compact outline](windows-x64/03-compact-outline-native-window.png) shows `61-compact-toolbar` with both panes open and `Documents/Guide.txt` selected. `Documents`, `Guide.txt`, and `README.txt` fit in Name. Longer names can still clip, and the trailing metadata remains horizontally scrollable. The light, 902 × 672 native frame is from the [x64 capture run for `716d10a`](https://github.com/stokaro/arcforge/actions/runs/46803840253), using merge commit `b9102bfd973d29569179c9fd160c026fae784423` with the same source tree. It ran on Windows build 26100.33828 at 96 DPI with the `workspace-demo.zip` fixture above. PNG SHA-256 `6ed39c56740dc2edaa68233df3415f3dce445024268fcb66a8363e6c8559bf77`.
 
+## Windows x64 Files pane at startup
+
+The [native pointer run](https://github.com/stokaro/arcforge/actions/runs/46875453704) launches ArcForge with no archive argument and a fresh portable settings directory. The capture uses Windows 11 build 26100 at 96 DPI, a 902 × 572 window, and light appearance. It includes the system caption buttons and the real View popup. The runner verified the x64 bundle from `b81fa90bc651cede78e69fa760d271ec1bf52bfc`, which has the same source tree as main `ebe4ae3106ba18976e2de0f4a99bc0b5cc1009c3`. The [pointer harness](https://github.com/stokaro/arcforge/blob/72f1e55d080d6656d59be6f4d4c759a28f8f1def/scripts/check_windows_marquee.ps1) ran from a separate revision. See the [complete run artifact](https://github.com/stokaro/arcforge/actions/runs/46875453704/artifacts/15600817065) and the [startup trace](windows-x64-startup/pane-widths.json) for both identities.
+
+1. Open ArcForge with the default command strip and both panes visible. Wait until the center says “Drop an archive here to open.”
+2. Click **Files** in the command strip to hide it. From the caption menu, click **View → Files pane** to bring it back, then use the same menu to hide it again.
+3. Click **Files** in the command strip to bring it back. The restored frame is byte-identical to the initial frame.
+
+UI Automation locates each visible control and confirms the empty-workspace prompt after each click. Windows receives the mouse input through `SendInput`. The probe waits for the dividers to settle in composed desktop pixels. Files alternates between 162 and 0 pixels. Inspector stays at 297 pixels. This run covers the integrated Windows 11 caption and light appearance at 96 DPI. The fallback Windows menu bar, Windows ARM64, and other display scales are outside this run's coverage.
+
+| Composed frame | Visible state | PNG SHA-256 |
+| --- | --- | --- |
+| [Fresh startup](windows-x64-startup/01-fresh-start.png) | Both panes are open. Archive-dependent commands are disabled, and Open archive and New Archive are available. | `51989a43a4dac2bee2ce9f622a33399a8e8fea0211e01e5934bf6c8422ca7f5d` |
+| [Files hidden](windows-x64-startup/02-toolbar-hidden.png) | The empty workspace fills the space vacated by Files, with Inspector still open. | `702114f180659e7c81924115be3dd7ac46abab1987c27dff47a48acd71515339` |
+| [View menu](windows-x64-startup/03-view-menu.png) | The native popup offers Files pane while the archive-dependent commands remain disabled. | `a2aaf15e66c2ad311af7f3b7e39ca0e4e854265ba7c02c8bc5726c0e84f0c01f` |
+
 ## Linux X11 ARM64
 
 The Ubuntu 24.04 runner uses Xvfb with Openbox, Mesa software rendering and the GTK file chooser portal. Both images show the 1280 × 800 client area at 1×. The complete run includes 62 scenes. A native panel or desktop theme from GNOME or KDE requires independent evidence on that desktop.

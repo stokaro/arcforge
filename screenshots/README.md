@@ -4,11 +4,13 @@ Real ArcForge application captures are grouped by feature. This organization fol
 
 | Topic | Evidence |
 | --- | --- |
-| [Desktop workspace controls](desktop-workspace/README.md) | macOS 26 native window and held file drag, Windows 11 title band client, and Linux light and dark client scenes |
+| [Desktop workspace controls](desktop-workspace/README.md) | macOS 26 native window and held file drag, Windows 11 title band and clean-start Files toggle, and Linux light and dark client scenes |
+| [Side pane collapse and macOS Files scrollbar](sidebar-resize/README.md) | Native scrollbar states on macOS and divider collapse before mouse-up on macOS, Windows x64, and Linux X11 x64 |
 | [Toolbar settings](toolbar-settings/README.md) | Linux X11 Settings, customized toolbar after restart, and Restore defaults followed through actual input |
-| [Archive rectangle selection](desktop-marquee/README.md) | Composed GNOME and KWin X11 windows during selection, autoscroll, and release outside |
+| [Archive rectangle selection](desktop-marquee/README.md) | macOS 26, Windows x64, GNOME and KWin X11 during selection, autoscroll, and release outside |
 | [KDE pane motion](kde-pane-motion/README.md) | KWin window frames and divider measurements with animation enabled and disabled at startup and while ArcForge is running |
 | [KDE document alerts](kde-alerts/README.md) | ArcForge's owned KWin X11 Revert, Discard, unsaved-changes and integrity dialogs plus component evidence for timed dismissal |
+| [Desktop pane motion](desktop-pane-motion/README.md) | Native toolbar clicks and rendered divider traces for desktop animation preferences |
 | [Archive listings and CP850](archive-usability/README.md) | Actual macOS listing Save sheet, completed exports and CP850 selection on macOS, Windows and Linux; explicit native-control coverage limits |
 | [BetterZip native workspace](betterzip-native-workspace/README.md) | Actual macOS 26 window/Open panel and Windows/Linux client scenes; source hashes and remaining fidelity differences |
 | [Staged ZIP deletion and Save As](zip-editing/README.md) | Native macOS 26 window and Save As sheet, plus Windows and Linux staging, collision and success scenes |
