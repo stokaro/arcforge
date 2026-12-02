@@ -44,6 +44,35 @@ probe exported the owner's handle, then timed out before it observed a
 dialog import or modal request. End-to-end Wayland ownership, modality and
 appearance remain unverified.
 
+## Archive report modality on labwc Wayland
+
+This regression was reproduced with ArcForge and the Qt Breeze companion
+under labwc 0.9.6 on Fedora 44 x64. The outer Xvfb screen was 1600 × 1000
+at 96 dpi (1×), and the nested Wayland output was 1024 × 768. These light
+appearance frames include the labwc window decorations. The Qt 6.11.2
+companion used the Breeze 6.8.3 style and the generic Qt platform theme in
+the isolated session.
+
+The ArcForge binary reports source commit `6ee07b1e679476acf1ab0b57d212668e72a12020`
+in the [Linux CI bundle](https://github.com/stokaro/arcforge/actions/runs/46920886404).
+The Qt companion was built from `2c3b6b0bd7e595735983fb8837d63929f2ec91a6`.
+The stored ZIP fixture is the two-entry archive described above, named
+`broken.zip`, with one data byte changed in `Guide.txt`.
+
+| Scene | Actual input and result |
+| --- | --- |
+| [Parent row click](labwc-wayland/01-parent-row-click-before.png) | Choose File → Test archive and click `Notes.txt` above the open report. ArcForge highlights the intact entry and switches the Inspector to its preview. |
+| [Report Details](labwc-wayland/02-report-details-before.png) | Click Show Details. The dialog displays `Guide.txt: Invalid checksum` while `Notes.txt` remains selected behind it. |
+
+The [client trace](labwc-wayland/protocol-before.txt) shows `zxdg_importer_v2.import_toplevel`,
+`zxdg_imported_v2.set_parent_of`, and `xdg_dialog_v1.set_modal`. The parent
+row click shows that the requests alone did not block archive input in
+this session. The shared regression test checks that archive commands,
+selection and parent close wait for the dialog reply. On subsequent
+attempts with the current main build, the Qt client stopped at its initial
+`wl_display.get_registry` request before opening a dialog. This probe still
+needs a native replay of the patched build and a full Plasma Wayland run.
+
 ## Component coverage
 
 These KWin X11 captures exercise ArcForge's optional Qt alert executable for
