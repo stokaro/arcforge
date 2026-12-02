@@ -8041,7 +8041,7 @@ impl ArchiveWorkspace {
             });
             ui.separator();
             if self.settings_toolbar_page {
-                egui::ScrollArea::vertical().show(ui, |ui| self.toolbar_settings(ui));
+                self.toolbar_settings(ui);
                 return;
             }
         }

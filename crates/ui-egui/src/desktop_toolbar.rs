@@ -67,6 +67,32 @@ impl ArchiveWorkspace {
     pub(super) fn toolbar_settings(&mut self, ui: &mut Ui) {
         let mut layout = self.desktop_toolbar_layout;
         let state = self.toolbar_state();
+        egui::Panel::bottom("toolbar_settings_actions")
+            .frame(Frame::NONE.inner_margin(Margin {
+                top: 6,
+                ..Margin::ZERO
+            }))
+            .show(ui, |ui| {
+                ui.horizontal_wrapped(|ui| {
+                    let index = layout
+                        .items()
+                        .iter()
+                        .position(|(item, _)| *item == self.settings_toolbar_selection)
+                        .expect("the toolbar contains each known command");
+                    if ui.add_enabled(index > 0, Button::new("Move up")).clicked() {
+                        layout.swap(index, index - 1);
+                    }
+                    if ui
+                        .add_enabled(index + 1 < layout.items().len(), Button::new("Move down"))
+                        .clicked()
+                    {
+                        layout.swap(index, index + 1);
+                    }
+                    if ui.button("Restore defaults").clicked() {
+                        layout = DesktopToolbar::default();
+                    }
+                });
+            });
         ui.label("Button labels");
         ui.horizontal_wrapped(|ui| {
             for (mode, label) in [
@@ -79,50 +105,34 @@ impl ArchiveWorkspace {
             }
         });
         ui.add_space(12.0);
-        egui::Grid::new("desktop_toolbar_order")
-            .min_col_width(82.0)
+        egui::ScrollArea::vertical()
+            .auto_shrink([false, false])
             .show(ui, |ui| {
-                ui.strong("Command");
-                ui.strong("Show");
-                ui.end_row();
-                for &(item, mut visible) in self.desktop_toolbar_layout.items() {
-                    let label = tool(item, &state).label;
-                    ui.selectable_value(&mut self.settings_toolbar_selection, item, label);
-                    let response = ui.checkbox(&mut visible, "");
-                    response.widget_info(|| {
-                        egui::WidgetInfo::selected(
-                            egui::Role::CheckBox,
-                            true,
-                            visible,
-                            format!("Show {label}"),
-                        )
+                egui::Grid::new("desktop_toolbar_order")
+                    .min_col_width(82.0)
+                    .show(ui, |ui| {
+                        ui.strong("Command");
+                        ui.strong("Show");
+                        ui.end_row();
+                        for &(item, mut visible) in self.desktop_toolbar_layout.items() {
+                            let label = tool(item, &state).label;
+                            ui.selectable_value(&mut self.settings_toolbar_selection, item, label);
+                            let response = ui.checkbox(&mut visible, "");
+                            response.widget_info(|| {
+                                egui::WidgetInfo::selected(
+                                    egui::Role::CheckBox,
+                                    true,
+                                    visible,
+                                    format!("Show {label}"),
+                                )
+                            });
+                            if response.changed() {
+                                layout.set_visible(item, visible);
+                            }
+                            ui.end_row();
+                        }
                     });
-                    if response.changed() {
-                        layout.set_visible(item, visible);
-                    }
-                    ui.end_row();
-                }
             });
-        ui.add_space(8.0);
-        ui.horizontal_wrapped(|ui| {
-            let index = layout
-                .items()
-                .iter()
-                .position(|(item, _)| *item == self.settings_toolbar_selection)
-                .expect("the toolbar contains each known command");
-            if ui.add_enabled(index > 0, Button::new("Move up")).clicked() {
-                layout.swap(index, index - 1);
-            }
-            if ui
-                .add_enabled(index + 1 < layout.items().len(), Button::new("Move down"))
-                .clicked()
-            {
-                layout.swap(index, index + 1);
-            }
-            if ui.button("Restore defaults").clicked() {
-                layout = DesktopToolbar::default();
-            }
-        });
         if layout != self.desktop_toolbar_layout {
             self.desktop_toolbar_layout = layout;
             self.save_setting(super::preferences::Change::DesktopToolbar(layout), ui.ctx());
