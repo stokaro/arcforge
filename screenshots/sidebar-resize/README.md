@@ -1,0 +1,65 @@
+# Side pane collapse and macOS Files scrollbar
+
+## macOS 26 ARM64
+
+The [native run](https://github.com/stokaro/arcforge/actions/runs/46881498047) built ArcForge with the normal Glow backend and the production source from `19032f0daa8649579daff9619f58ef69b5186ff1`. The checkout `315813424b0eb06b34cd8f6548441a3a45c21b06` adds the isolated [fixture and capture workflow](https://github.com/stokaro/arcforge/blob/315813424b0eb06b34cd8f6548441a3a45c21b06/.github/workflows/macos-sidebar-visual.yml). The 944 × 628 composed images are macOS 26.7.2 (25G332), 1×, light appearance, with native toolbar and caption buttons. There is no open archive.
+
+1. Use a fresh portable settings directory with Files at 230 pt, Inspector at 300 pt, and 32 synthetic pinned folders named `Saved folder 01` through `Saved folder 32`.
+2. Move the pointer across the Files rows without touching the scrollbar. Capture the idle thumb. Move onto the thumb and capture once hover settles.
+3. Place the pointer on the Files divider at x = 230 pt and drag it to x = 120 pt. Hold the button while the pane finishes closing. Capture before mouse-up. The Inspector divider remains in place.
+
+The [measurement report](macos-26/sidebar.json) records the hover and rest widths and the pointer position at collapse. The [full CI artifact](https://github.com/stokaro/arcforge/actions/runs/46881498047/artifacts/15601619987) contains the original files.
+
+| Composed frame | Visible state | PNG SHA-256 |
+| --- | --- | --- |
+| [Idle](macos-26/01-idle.png) | Neutral 6 pt thumb with a transparent track. | `ae16dd9e4bb7b8104fb1cdfafc9e6d6bdbb5541b17f7e44af8ba43ed9f5f23ad` |
+| [Hovered](macos-26/02-hovered.png) | An 11 pt thumb over the translucent track. | `59eeb2ef3f07b8fe01cc2d565e45b903e85c3ed53445af4f59b3ff51a2863421` |
+| [Collapsed while held](macos-26/03-collapsed-while-held.png) | Files is closed while the pointer is still 120 pt from the window edge. | `13be41787aa8f44a1eb8307e7df116c50553f7e088bd32e7b7826436ebcdbc6e` |
+
+The workspace regression exercises both pane dividers at ordinary and compact widths, including reopening.
+
+### Files divider during live resize
+
+The [native resize run](https://github.com/stokaro/arcforge/actions/runs/46904908774)
+built and launched the normal Glow application on macOS 26.7.2 (25G332),
+ARM64, at 1×. It used the same light fixture and empty archive workspace
+as above. The build source is `ec2c87757a1890b3a6c84e497b1e12cc9aa77528`.
+The [probe checkout](https://github.com/stokaro/arcforge/tree/25c5fed19ac5bc7fd3748abf09499895f2fea640)
+adds only the workflow and driver to that checkout.
+
+1. In the 944 × 628 window, grab the Files divider alongside the Files
+   heading, above the scrolling list. Hold the button while moving inward
+   to 192 pt, then outward to 242 pt, pausing to capture each step.
+2. Release. Narrow the window to 922 and then 900 points. Expand it to
+   944 points again and verify the preferred width returns within one point.
+
+The titlebar edge and the Files edge matched in all ten measured frames.
+In the narrowest frame both were at 233 pt. After expanding the window
+both were at 241 pt. The separate 2× renderer regression checks the width
+sent to AppKit on every input frame. [Measurement trace](macos-26-live-resize/trace.json)
+
+| Composed frame | Result |
+| --- | --- |
+| [Dragging inward](macos-26-live-resize/01-inward-drag.png) | Both edges are at 192 pt. |
+| [Dragging outward](macos-26-live-resize/02-outward-drag.png) | Both edges are at 242 pt. |
+| [Narrow window](macos-26-live-resize/03-narrowed-window.png) | At 900 points, both edges follow the temporary cap. |
+| [Window restored](macos-26-live-resize/04-restored-window.png) | At 944 points, both edges return to the saved width within one point. |
+
+## Windows Server 2025 x64 and Linux X11 x64
+
+The [native probe](https://github.com/stokaro/arcforge/actions/runs/46883832720) verified and unpacked the two [development bundles](https://github.com/stokaro/arcforge/actions/runs/46882126204) from PR #348. The package source `d8eb729f3291501d6bd5c6daa6a2c08b74143bcd` has the same tree `7a294ceb1856e14b308ead5858c6dd06c2d1d02c` as `c3c6d1a`. The [standalone probe checkout](https://github.com/stokaro/arcforge/tree/b9b139d1609a2a9f0556a3d37d4f8ccb72b758e0) records the source used to operate those packages.
+
+- **Windows Server 2025 x64, build 26100 at 96 DPI.** The 946 × 622 composed frames include the Windows caption. The driver uses Win32 `SendInput`, reads the rendered dividers, and locates the reopening buttons through Windows UI Automation. [Measurements](windows-x64/divider.json) · [Package identity](windows-x64/provenance.json) · [Raw artifact](https://github.com/stokaro/arcforge/actions/runs/46883832720/artifacts/15603948989)
+- **Ubuntu 24.04 x64 with Openbox on X11.** The 1600 × 1000 Xvfb desktop at 1× contains the 944 × 590 client and its native window frame. The driver uses X11 XTEST on an isolated display and verifies the held button and pointer coordinates. The home directory contains only synthetic examples. [Measurements](linux-x11-x64/divider.json) · [Package identity](linux-x11-x64/provenance.json) · [Raw artifact](https://github.com/stokaro/arcforge/actions/runs/46883832720/artifacts/15604172244)
+
+In both sessions start with fresh light settings, no archive, Files at 220 pt and Inspector at 330 pt. Drag Files inward to 190 pt and observe that it stays open. Move the same held pointer to 120 pt from the left edge and verify that Files closes. Release and reopen it from the toolbar at 160 pt. Repeat from the opposite edge for Inspector, going through 305 pt and 225 pt, then reopen it at 280 pt. Both runs keep the opposite divider fixed. The sampled Linux hairlines land one pixel inside the corresponding pane edges.
+
+The empty-archive drop outline independently confirms the larger central viewport in the composed frames. Its horizontal center moves from 418 to 308 px when Files closes on Windows and from 417 to 307 px on X11. With Files reopened and Inspector closed it lies at 553 and 552 px, respectively. All figures are relative to the application frame or X11 client.
+
+| State | Windows composed frame | X11 desktop frame |
+| --- | --- | --- |
+| Both panes open | [Windows](windows-x64/01-open.png) · `a51f776d976087348a1ad0c52d3f62c545fe5bf09b097e20afaca3bf3be05b19` | [X11](linux-x11-x64/01-open.png) · `ac0fc88c8ed60b791126fda580d11a8e54f7d22bcbca4caf800e84f109e23d4e` |
+| Files closed before mouse-up | [Windows](windows-x64/02-files-closed-while-held.png) · `6e980b3118d87c423a0158969a5ce25c4268aaa1e1bfcbd04fd6213c8706f121` | [X11](linux-x11-x64/02-files-closed-while-held.png) · `22c32038c128a4b32d6350cd85bcca2e9a703495ebd3b9e70b765097e9448950` |
+| Inspector closed before mouse-up | [Windows](windows-x64/03-inspector-closed-while-held.png) · `f1de72dc6854d61b2a54ee59e05a042f354bc2dc67adab77e20bd5af3053734a` | [X11](linux-x11-x64/03-inspector-closed-while-held.png) · `8755a130a8af258e1ad2db79b4f5b25f1d2859cebaa56a5151623c48602a7f81` |
+
+The divider gestures at other DPI settings, on Windows ARM64, and on Wayland remain open.

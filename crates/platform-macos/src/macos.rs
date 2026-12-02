@@ -62,6 +62,13 @@ pub fn reduce_motion() -> bool {
     objc2_app_kit::NSWorkspace::sharedWorkspace().accessibilityDisplayShouldReduceMotion()
 }
 
+/// Whether AppKit reserves space for persistent scrollbars in this session.
+pub fn persistent_scrollbars() -> bool {
+    use objc2_app_kit::{NSScroller, NSScrollerStyle};
+    MainThreadMarker::new()
+        .is_some_and(|mtm| NSScroller::preferredScrollerStyle(mtm) == NSScrollerStyle::Legacy)
+}
+
 fn view_tree_contains(view: &NSView, target: *const std::ffi::c_void) -> bool {
     if std::ptr::from_ref(view).cast::<std::ffi::c_void>() == target {
         return true;
@@ -2137,7 +2144,7 @@ impl NativeShell {
             previous_titlebar_separator,
             previous_background,
         };
-        shell.update(&State::default(), 0.0);
+        shell.update(&State::default(), [0.0; 2]);
         Ok(shell)
     }
 
@@ -2536,7 +2543,7 @@ impl NativeShell {
         }
     }
 
-    pub fn update(&self, state: &State, inspector_width: f64) {
+    pub fn update(&self, state: &State, pane_widths: [f64; 2]) {
         *self.target.ivars().state.borrow_mut() = state.clone();
         if self.window.title().to_string() != state.title {
             self.window.setTitle(&NSString::from_str(&state.title));
@@ -2558,7 +2565,7 @@ impl NativeShell {
                 constraint.setConstant(width);
             }
         }
-        self.update_side_panes(state, inspector_width);
+        self.update_side_panes(state, pane_widths);
         // Clone retained handles before native calls so an AppKit callback can
         // enqueue commands without a reentrant borrow of the menu collection.
         let items = self.target.ivars().menu_items.borrow().clone();
@@ -2638,10 +2645,10 @@ impl NativeShell {
         }
     }
 
-    fn update_side_panes(&self, state: &State, inspector_width: f64) {
+    fn update_side_panes(&self, state: &State, pane_widths: [f64; 2]) {
         let bounds = self.render_view.bounds();
         let height = bounds.size.height.max(0.0);
-        let requested_favorites_width = f64::from(state.favorites_width);
+        let [requested_favorites_width, inspector_width] = pane_widths;
         let favorites_width = if state.favorites_visible && state.window_width == 0 {
             // Attachment precedes egui's first measured panel. Start with the
             // source-list share instead of collapsing the semantic sidebar.
@@ -2673,14 +2680,15 @@ impl NativeShell {
             // Resolve any resize or collapse layout before applying the
             // renderer's divider positions for this frame.
             split_view.layoutSubtreeIfNeeded();
+            let scale = self.window.backingScaleFactor().max(1.0);
             if favorites_present {
-                split_view.setPosition_ofDividerAtIndex(favorites_width, 0);
+                let edge = (favorites_width * scale).round() / scale;
+                split_view.setPosition_ofDividerAtIndex(edge, 0);
             }
             if inspector_visible {
                 // AppKit places the right pane after the divider rectangle.
                 // Keep that gap underneath the opaque archive, so it cannot
                 // expose the desktop beyond the renderer's one-pixel rule.
-                let scale = self.window.backingScaleFactor().max(1.0);
                 let edge = ((bounds.size.width - inspector_width) * scale).floor() / scale;
                 let position = (edge - split_view.dividerThickness()).max(0.0);
                 split_view.setPosition_ofDividerAtIndex(position, 1);
