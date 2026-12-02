@@ -449,7 +449,9 @@ The [native rectangle selection captures](../../screenshots/desktop-marquee/READ
 record where a drag can start, how autoscroll extends the selection past
 the viewport, and what happens on release outside the window. The same
 menu, pane toggle, and out-of-window pointer paths were exercised under
-[standalone Mutter Wayland](../../screenshots/mutter-wayland/README.md).
+[standalone Mutter Wayland](../../screenshots/mutter-wayland/README.md) and
+[nested Plasma Wayland](../../screenshots/plasma-wayland/README.md). The Plasma
+replay also covers the live motion preference and compact Outline scrolling.
 
 Windows and Linux share the order of the main controls. Files leads, then Open,
 Add, and Extract. Edit actions form a separate group. View, Search, and
