@@ -10,9 +10,13 @@ motion through the [XDG Settings portal](https://flatpak.github.io/xdg-desktop-p
 reads the initial values with `ReadOne` (portal version 2) or `Read`
 (version 1). The desktop executable applies the system theme and animation
 preference on the next frame. Either `reduced-motion` or disabled legacy
-GNOME `enable-animations` removes the pane transition. Desktops without
-these motion settings use the default transition. Without a session bus
-or portal, ArcForge uses its light appearance and default motion.
+GNOME `enable-animations` removes the pane transition. When Plasma's portal
+does not supply `reduced-motion`, the worker reads the animation factor from
+`kdeglobals` with `kreadconfig6` or `kreadconfig5`. A zero factor makes pane
+changes immediate. The worker rereads the value on KConfig notifications,
+including while an archive is open. Desktops without an available motion
+preference use the default transition. Without a session bus ArcForge uses
+its light appearance and default motion.
 
 The second is Open With (#163). `applications_for` reads, with plain
 bounded file reads and no toolkit, what GIO reads: the type of a name from

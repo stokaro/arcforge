@@ -483,7 +483,11 @@ The button next to the filename opens the separate preview window, as does Space
 The main tab places properties under the preview and collapses detailed
 metadata. Info includes the checksum and Hex has its own tab. Pane transitions
 use a quarter-second motion with immediate layout changes under the platform's
-reduced-motion setting. Drag a rectangle from blank archive space or the
+reduced-motion setting. Plasma can disable the transition through the XDG
+Settings portal or its native zero animation-duration factor on older releases.
+The [KWin screenshot and timing traces](../../screenshots/kde-pane-motion/README.md)
+cover both panes and two changes made while ArcForge was open.
+Drag a rectangle from blank archive space or the
 space in a row outside its icon and name. Shift-drag can start on the item
 and keeps previously selected items. Dragging the icon or filename still
 moves or copies entries. The rectangle stays anchored in the list while
