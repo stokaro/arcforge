@@ -72,6 +72,13 @@ Menu entry points come from the [AppKit menu](../../../../crates/platform-macos/
 | Window title, recent paths, bounds, restore and app/document separation | AppKit document proxy, edited indicator, window role and separate native panes | I/G. Title and saved sizing; compare document and preview separate focus | I/U. WM restore under X11/Wayland | I/U. KWin restore | [Workspace scenes](../../../../screenshots/workspace-refinements/README.md) | #334. Real titlebar/preview and maximize/restore. |
 | Help, release notes, notices, issue reporting, diagnostics and settings file reveal | Help routes through system application or clipboard | I. Help menu and Shell | I/U. Desktop API handoff | I/U. Desktop API handoff | [Help adapter](../../../../apps/arcforge/src/platform.rs) | #334. Verify paths, no sensitive diagnostics and expected focus. |
 
+## Supplemental Wayland evidence
+
+Standalone Mutter 46.2 on Ubuntu 24.04 x64 exercised View, both pane controls,
+and downward and upward rectangle selection with release outside the window.
+The protocol records a native Wayland client. Full GNOME Shell and KDE Wayland
+remain open for these scenarios. [Original frames and pointer trace](../../../../screenshots/mutter-wayland/README.md)
+
 ## Keep acceptance auditable
 
 Record gaps against [#334](https://github.com/stokaro/arcforge/issues/334) or the listed implementation owner. Link evidence for the actual desktop and relevant revision before changing I, G or U to V. Keep the known gaps in [#186](https://github.com/stokaro/arcforge/issues/186) and [#210](https://github.com/stokaro/arcforge/issues/210) open until their own native scenarios pass. Use [#180](https://github.com/stokaro/arcforge/issues/180) for native input and reuse the cross-platform [capture harness](../../../../docs/native-captures.md).
