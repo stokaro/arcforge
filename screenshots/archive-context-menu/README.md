@@ -53,6 +53,27 @@ Known differences:
 - The macOS menus cover part of the Modified column.
 - On Linux the sidebar lists the runner's home folders.
 
+## Windows Open with application icons
+
+[Windows x64 scene 11](https://github.com/stokaro/arcforge/actions/runs/46795679755)
+opened the [row menu](x86_64-pc-windows-msvc/04-open-with-parent.png) for
+`Documents/Guide.txt` in the generated `workspace-demo.zip`. An OS pointer
+hover opened the [native Open with submenu](x86_64-pc-windows-msvc/04-open-with-submenu.png).
+The screenshot shows Notepad's system icon to the left of its name and
+**Choose another app** below a separator. The observer matched the second
+popup to the parent menu's submenu handle, and Win32 reported a bitmap on
+the Notepad item. Both are unaltered desktop copies of their individual
+popup windows at 96 DPI in light mode. The dimensions are 211 × 293 for the
+row menu and 205 × 59 for the submenu.
+
+The capture ran on Windows build 26100.33828 from
+`4a0ab686e02541835b700223d72a3589dce59b54`, whose tree
+`7b094e809bad862d86baed9792928c09e05940a4` matches
+[#337](https://github.com/stokaro/arcforge/pull/337) at `7fa4c8b`. The
+Windows ARM64 observer reported a covering `Windows.UI.Core.CoreWindow`
+and skipped the hover. Selecting a handler and observing its launch
+remains a separate native check.
+
 ## Reproduce
 
 Run `cargo xtask gui-capture --directory target/native-gui/context-menus` in a

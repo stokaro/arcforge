@@ -244,6 +244,45 @@ pub(super) fn validate_report(
     Ok(())
 }
 
+fn validate_windows_open_with(
+    report: &Value,
+    app_pid: u32,
+    parent: u64,
+    dimensions: [u32; 2],
+) -> Result<()> {
+    let items = report["menu_items"]
+        .as_array()
+        .ok_or("the Win32 Open with submenu has no item names")?;
+    let icons = report["bitmap_items"]
+        .as_array()
+        .ok_or("the Win32 Open with submenu has no bitmap inspection")?;
+    if report["status"] != "captured"
+        || report["window_id"]
+            .as_u64()
+            .is_none_or(|id| id == 0 || id == parent)
+        || report["parent_window_id"] != parent
+        || report["process_id"] != app_pid
+        || report["window_class"] != "#32768"
+        || report["input"] != "pointer-hover"
+        || !matches!(
+            report["capture_mode"].as_str(),
+            Some("desktop-copy" | "print-window")
+        )
+        || report["pixel_dimensions"] != json!(dimensions)
+        || items.last().and_then(Value::as_str) != Some("Choose another app")
+        || items.iter().any(|name| name == "Looking for Applications…")
+        || icons.is_empty()
+        || icons.iter().any(|name| {
+            name.as_str().is_none_or(str::is_empty)
+                || name == "Choose another app"
+                || !items.contains(name)
+        })
+    {
+        return Err(format!("invalid native Windows Open with evidence: {report}").into());
+    }
+    Ok(())
+}
+
 /// Capture the scene's open native menu, or None where the menu is drawn in
 /// the client image.
 pub(super) fn capture(
@@ -261,6 +300,9 @@ pub(super) fn capture(
     }
     let stem = format!("{}-native-menu", scene.scene);
     let png = directory.join(format!("{stem}.png"));
+    let open_with = cfg!(windows) && scene.scene == "11-entry-context-menu";
+    let submenu_name = format!("{}-open-with.png", scene.scene);
+    let submenu_png = directory.join(&submenu_name);
     let helper = if cfg!(windows) {
         "scripts/capture_windows_menu.ps1"
     } else {
@@ -275,6 +317,9 @@ pub(super) fn capture(
             .arg(app_pid.to_string())
             .arg("-Output")
             .arg(&png);
+        if open_with {
+            command.arg("-OpenWithOutput").arg(&submenu_png);
+        }
         command
     } else {
         let binary = mac_helper
@@ -289,6 +334,22 @@ pub(super) fn capture(
     let mut report = read_json(&directory.join(format!("{stem}.stdout.log")))?;
     let dimensions = png_dimensions_at_least(&png, MENU_MINIMUM)?;
     validate_report(&report, app_pid, os, &items, dimensions)?;
+    if open_with {
+        let parent = report["window_id"]
+            .as_u64()
+            .ok_or("the Win32 context menu has no window ID")?;
+        let submenu = &mut report["open_with"];
+        match submenu["status"].as_str() {
+            Some("blocked") if submenu["reason"].as_str().is_some_and(|s| !s.is_empty()) => {}
+            Some("captured") => {
+                let dimensions = png_dimensions_at_least(&submenu_png, MENU_MINIMUM)?;
+                validate_windows_open_with(submenu, app_pid, parent, dimensions)?;
+                submenu["png"] = json!(submenu_name);
+                submenu["sha256"] = json!(file_sha256(&submenu_png)?);
+            }
+            _ => return Err(format!("missing native Windows Open with capture: {submenu}").into()),
+        }
+    }
     if scene.dark {
         report["mean_luma"] = json!(dark_luma(&png, &format!("the {} menu", scene.scene))?);
     }
@@ -338,6 +399,44 @@ mod tests {
 
     fn entry() -> &'static MenuScene {
         menu_scene("11-entry-context-menu").unwrap()
+    }
+
+    #[test]
+    fn windows_open_with_requires_native_application_bitmaps() {
+        let report = json!({
+            "status": "captured",
+            "window_id": 25,
+            "parent_window_id": 24,
+            "process_id": 7,
+            "window_class": "#32768",
+            "input": "pointer-hover",
+            "capture_mode": "desktop-copy",
+            "menu_items": ["Notepad", "Choose another app"],
+            "bitmap_items": ["Notepad"],
+            "pixel_dimensions": [200, 80],
+        });
+        validate_windows_open_with(&report, 7, 24, [200, 80]).unwrap();
+
+        for (field, invalid) in [
+            ("parent_window_id", json!(23)),
+            ("process_id", json!(8)),
+            ("window_id", json!(24)),
+            ("capture_mode", json!("client")),
+            ("bitmap_items", json!([])),
+            ("bitmap_items", json!(["Choose another app"])),
+            ("bitmap_items", json!(["Word"])),
+            (
+                "menu_items",
+                json!(["Notepad", "Looking for Applications…", "Choose another app"]),
+            ),
+        ] {
+            let mut altered = report.clone();
+            altered[field] = invalid;
+            assert!(
+                validate_windows_open_with(&altered, 7, 24, [200, 80]).is_err(),
+                "{field}"
+            );
+        }
     }
 
     #[test]
