@@ -14,7 +14,7 @@ import subprocess
 import time
 import zipfile
 
-from PIL import ImageGrab
+from PIL import Image, ImageGrab
 
 
 class Windows:
@@ -23,6 +23,9 @@ class Windows:
         self.user.GetForegroundWindow.restype = wintypes.HWND
         self.user.GetWindowThreadProcessId.argtypes = [wintypes.HWND, ctypes.POINTER(wintypes.DWORD)]
         self.user.GetWindowRect.argtypes = [wintypes.HWND, ctypes.POINTER(wintypes.RECT)]
+        self.user.SystemParametersInfoW.argtypes = [wintypes.UINT, wintypes.UINT, ctypes.POINTER(wintypes.RECT), wintypes.UINT]
+        self.user.SetWindowPos.argtypes = [wintypes.HWND, wintypes.HWND, ctypes.c_int, ctypes.c_int, ctypes.c_int, ctypes.c_int, wintypes.UINT]
+        self.positioned = False
         self.user.GetDpiForWindow.argtypes = [wintypes.HWND]
         self.user.SetThreadDpiAwarenessContext.argtypes = [ctypes.c_void_p]
         self.user.SetThreadDpiAwarenessContext.restype = ctypes.c_void_p
@@ -40,6 +43,19 @@ class Windows:
         assert self.user.GetDpiForWindow(window) == 96, 'Windows probe requires 96 DPI'
         frame = wintypes.RECT()
         assert self.dwm.DwmGetWindowAttribute(window, 9, ctypes.byref(frame), ctypes.sizeof(frame)) == 0
+        work = wintypes.RECT()
+        assert self.user.SystemParametersInfoW(0x0030, 0, ctypes.byref(work), 0)
+        width, height = frame.right - frame.left, frame.bottom - frame.top
+        assert width <= work.right - work.left and height <= work.bottom - work.top, 'ArcForge exceeds the Windows work area'
+        if not self.positioned:
+            outer = wintypes.RECT()
+            assert self.user.GetWindowRect(window, ctypes.byref(outer))
+            x = (work.left + work.right - width) // 2 + outer.left - frame.left
+            y = (work.top + work.bottom - height) // 2 + outer.top - frame.top
+            assert self.user.SetWindowPos(window, None, x, y, 0, 0, 0x0015)
+            self.positioned = True
+            return None
+        assert work.left <= frame.left < frame.right <= work.right and work.top <= frame.top < frame.bottom <= work.bottom
         return frame.left, frame.top, frame.right, frame.bottom
 
     def key(self, *keys):
@@ -93,7 +109,9 @@ class X11:
         subprocess.run(['xdotool', 'key', '+'.join(keys)], check=True)
 
     def click(self, point, count):
-        subprocess.run(['xdotool', 'mousemove', '--sync', *map(str, point), 'click', '--repeat', str(count), '--delay', '100', '1'], check=True, timeout=5)
+        subprocess.run(['xdotool', 'mousemove', *map(str, point)], check=True, timeout=5)
+        time.sleep(0.07)
+        subprocess.run(['xdotool', 'click', '--repeat', str(count), '--delay', '100', '1'], check=True, timeout=5)
 
 
 def run(options):
@@ -110,7 +128,9 @@ def run(options):
     fixture = root / 'Navigation.zip'
     with zipfile.ZipFile(fixture, 'w') as archive:
         for name in ['RootMarker.txt', 'Alpha/AlphaMarker.txt', 'Alpha/Beta/BetaMarker.txt']:
-            archive.writestr(zipfile.ZipInfo(name, (2026, 1, 15, 10, 30, 0)), b'Sample\n')
+            record = zipfile.ZipInfo(name, (2026, 1, 15, 10, 30, 0))
+            record.create_system = 3
+            archive.writestr(record, b'Sample\n')
     checksum = hashlib.sha256(fixture.read_bytes()).hexdigest()
     desktop = Windows() if os.name == 'nt' else X11()
     env = {**os.environ, 'HOME': str(home), 'ARCFORGE_PORTABLE_HOME': str(settings)}
@@ -132,11 +152,13 @@ def run(options):
                 frame = ImageGrab.grab(bbox=bounds)
                 candidate = root / 'last-frame.png'
                 frame.save(candidate)
-                tsv = subprocess.check_output([options.ocr, str(candidate), 'stdout', '--psm', '11', 'tsv'], stderr=subprocess.DEVNULL, encoding='utf-8', timeout=5)
+                input_image = root / 'ocr-input.png'
+                frame.resize((2 * frame.width, 2 * frame.height), Image.Resampling.LANCZOS).save(input_image)
+                tsv = subprocess.check_output([options.ocr, str(input_image), 'stdout', '--psm', '11', 'tsv'], stderr=subprocess.DEVNULL, encoding='utf-8', timeout=5)
                 rows = list(csv.DictReader(tsv.splitlines(), delimiter='\t'))
                 words = {row['text'].casefold().strip(): (
-                    bounds[0] + int(row['left']) + int(row['width']) // 2,
-                    bounds[1] + int(row['top']) + int(row['height']) // 2,
+                    bounds[0] + (int(row['left']) + int(row['width']) // 2) // 2,
+                    bounds[1] + (int(row['top']) + int(row['height']) // 2) // 2,
                 ) for row in rows if row['text'] and row['text'].strip()}
                 if all(word in words for word in need) and not any(word in words for word in exclude):
                     if capture:

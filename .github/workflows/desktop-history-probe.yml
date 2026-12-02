@@ -93,7 +93,8 @@ jobs:
         with:
           name: desktop-history-${{ matrix.target }}
           path: |
-            ${{ runner.temp }}/history/*.png
+            ${{ runner.temp }}/history/0*.png
+            ${{ runner.temp }}/history/last-frame.png
             ${{ runner.temp }}/history/history.json
             ${{ runner.temp }}/provenance/application.json
           retention-days: 7
