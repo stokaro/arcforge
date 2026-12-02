@@ -420,6 +420,8 @@ at small widths. They open native Win32 popup menus. F10 focuses the headings,
 arrow keys move between them, and Alt plus the heading's initial opens its menu.
 A caption access key consumes its press and the text it generates. A focused
 editor keeps its contents and receives subsequent ordinary typing.
+[Native caption focus captures](../../screenshots/windows-caption-mnemonic/README.md)
+record opening Go while Search is focused.
 Windows 10 and windows without DWM frame extension use the standard Windows
 title bar and native menu bar. Open with uses Shell association icons. The
 graphical executable and CLI use the Windows GUI and console subsystems,
