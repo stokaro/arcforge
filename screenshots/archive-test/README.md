@@ -3,8 +3,9 @@
 File > Test Archive reads every entry to its end and checks it. A clean
 result is a line in the status bar; a damaged entry comes up in the
 platform's own alert, which names the entry, offers to select it and ends
-with OK. The case shown is the demo archive with one byte of
-`Documents/Guide.txt` inverted.
+with OK. The archive window holds selection, archive commands and window
+closing until the report returns its answer. The case shown is the demo
+archive with one byte of `Documents/Guide.txt` inverted.
 
 | Scene | macOS 26 ARM64 | Windows x64 | Linux x64 |
 | --- | --- | --- | --- |
