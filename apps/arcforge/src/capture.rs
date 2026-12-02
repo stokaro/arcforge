@@ -93,6 +93,32 @@ pub(crate) fn run(options: Options) -> ExitCode {
                     })
                 })
             });
+            #[cfg(windows)]
+            native_shell.set_open_with_inspector({
+                let current_scene = std::rc::Rc::clone(&current_scene);
+                let path = options.directory.join(format!("{}-bitmaps.json", Scene::EntryMenu.name()));
+                move |evidence| {
+                    if !matches!(Scene::ALL.get(current_scene.get()), Some(Scene::EntryMenu)) {
+                        return;
+                    }
+                    let path = path.clone();
+                    std::thread::spawn(move || {
+                        let report = json!({
+                            "process_id": std::process::id(),
+                            "menu_handle": evidence.menu_handle,
+                            "parent_menu_handle": evidence.parent_menu_handle,
+                            "application_dpi": evidence.application_dpi,
+                            "bitmaps": evidence.bitmaps,
+                        });
+                        let temporary = path.with_extension("tmp");
+                        if let Err(error) = fs::write(&temporary, report.to_string())
+                            .and_then(|()| fs::rename(&temporary, &path))
+                        {
+                            eprintln!("arcforge capture: could not record the native menu bitmaps: {error}");
+                        }
+                    });
+                }
+            });
             let capture = Session::new(
                 options.directory,
                 context.egui_ctx.clone(),

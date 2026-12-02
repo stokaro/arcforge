@@ -9,9 +9,9 @@ items through UI Automation. When another process's window covers the menu
 (a hosted runner can show a system surface on top), it asks DWM for the
 menu's own content with PrintWindow(PW_RENDERFULLCONTENT) instead and
 records which window covered it. With -OpenWithOutput, it also hovers over
-Open with in an unobstructed foreground menu, records the submenu and reads
-the application items that have native bitmaps. The application closes the
-menu once the capture driver acknowledges the scene.
+Open with in an unobstructed foreground menu, records its native handles
+and reads which items have native bitmaps. The application closes the menu
+once the capture driver acknowledges the scene.
 Win32 contracts: learn.microsoft.com/windows/win32/menurc/about-menus
 learn.microsoft.com/windows/win32/api/winuser/nf-winuser-setthreaddpiawarenesscontext
 #>
@@ -108,6 +108,8 @@ namespace ArcForge.Capture
         public MenuCaptureResult OpenWith;
         public string OpenWithBlocked;
         public string[] BitmapItems;
+        public int[] BitmapPositions;
+        public ulong MenuHandle, ParentMenuHandle;
     }
 
     public static class WindowsNativeMenu
@@ -287,9 +289,10 @@ namespace ArcForge.Capture
             return Regex.Replace(text.ToString(), "&(.)", "$1");
         }
 
-        private static string[] BitmapItems(IntPtr menu)
+        private static void ReadBitmaps(IntPtr menu, MenuCaptureResult capture)
         {
             var names = new List<string>();
+            var positions = new List<int>();
             int count = GetMenuItemCount(menu);
             for (uint position = 0; position < count; position++)
             {
@@ -299,10 +302,13 @@ namespace ArcForge.Capture
                 // hbmpItem also accepts small predefined HBMMENU values and
                 // the HBMMENU_CALLBACK sentinel. Only count actual HBITMAPs.
                 long bitmap = info.Bitmap.ToInt64();
-                if (bitmap < -1 || bitmap > 11)
-                    names.Add(Title(menu, position));
+                if (bitmap >= -1 && bitmap <= 11) continue;
+
+                names.Add(Title(menu, position));
+                positions.Add((int)position);
             }
-            return names.ToArray();
+            capture.BitmapItems = names.ToArray();
+            capture.BitmapPositions = positions.ToArray();
         }
 
         private static string HoverBlocker(IntPtr parent, uint appProcessId, NativePoint point)
@@ -350,7 +356,9 @@ namespace ArcForge.Capture
                     if (result.OpenWithBlocked != null)
                         return;
                     var capture = CapturePopup(window, Bounds(window), appProcessId, output);
-                    capture.BitmapItems = BitmapItems(submenu);
+                    ReadBitmaps(submenu, capture);
+                    capture.MenuHandle = unchecked((ulong)submenu.ToInt64());
+                    capture.ParentMenuHandle = unchecked((ulong)menu.ToInt64());
                     result.OpenWith = capture;
                     return;
                 }
@@ -505,6 +513,9 @@ namespace ArcForge.Capture
             process_id = $Submenu.ProcessId
             menu_items = $Submenu.Items
             bitmap_items = $Submenu.BitmapItems
+            bitmap_positions = $Submenu.BitmapPositions
+            menu_handle = $Submenu.MenuHandle
+            parent_menu_handle = $Submenu.ParentMenuHandle
             item_inspection = 'UI Automation and GetMenuItemInfoW (MIIM_BITMAP)'
             pixel_dimensions = @($Submenu.Width, $Submenu.Height)
             dpi = $Submenu.Dpi

@@ -338,11 +338,14 @@ opens the menu once that frame ends. `xtask` then captures the menu window:
 For Windows scene 11, the observer hovers over Open with when ArcForge owns
 the foreground and the menu is unobstructed. It matches the new popup to the
 parent item's native submenu handle. The `open_with` record names the Shell
-application items with native bitmaps, includes the separate
-`11-entry-context-menu-open-with.png` image and reports any foreground or
-occlusion blocker. This scene verifies opening the submenu and displaying
-its icons. Scene 10 verifies opening a synthetic text entry in the default
-application.
+application items with native bitmaps and the popup's DPI. ArcForge reads
+the attached GDI bitmap dimensions and the document window's DPI before the
+popup opens. `xtask` matches the process, both Win32 menu handles, and item
+positions to the desktop observer's report. At 96 DPI it expects 16 × 16
+pixels, and at 192 DPI it expects 32 × 32 pixels. The record includes the
+separate `11-entry-context-menu-open-with.png` image and reports any foreground
+or occlusion blocker. Scene 10 verifies opening a synthetic text entry in
+the default application.
 
 The application still closes each menu after the scene's `.continue` file
 arrives, using `cancelTracking` on macOS or `EndMenu` on Windows.
