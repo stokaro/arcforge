@@ -420,6 +420,9 @@ dialogs use the desktop portals or the current GTK helper.
 
 The [desktop workspace captures](../../screenshots/desktop-workspace/README.md)
 record the resulting control layout and outstanding native evidence.
+The [native rectangle selection captures](../../screenshots/desktop-marquee/README.md)
+record where a drag can start, how autoscroll extends the selection past
+the viewport, and what happens on release outside the window.
 
 Windows and Linux share the order of the main controls. Files leads, then Open,
 Add, and Extract. Edit actions form a separate group. View, Search, and
