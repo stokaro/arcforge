@@ -6344,6 +6344,7 @@ impl ArchiveWorkspace {
                                         "selection-probe viewport={viewport:?} rect={rect:?} clip={:?} fill={:?} text={:?} enabled={} zoom={}",
                                         ui.clip_rect(), fill.to_array(), color.to_array(), ui.is_enabled(), ui.ctx().zoom_factor(),
                                     );
+                                    trace_selection_shapes(ui, rect, viewport);
                                 }
                                 let name_gutter = 4.0 + DISCLOSURE_WIDTH + 2.0 + icon_size + LABEL_GAP + CELL_HORIZONTAL_INSET;
                                 let indent = ((row.depth.min(12) as f32) * METRICS.indent)
@@ -9048,6 +9049,84 @@ fn paint_disclosure(
 }
 
 const CELL_HORIZONTAL_INSET: f32 = 6.0;
+
+#[cfg(all(feature = "native-capture", target_os = "macos"))]
+fn trace_selection_shapes(ui: &egui::Ui, row: egui::Rect, viewport: Option<egui::Rect>) {
+    use std::sync::atomic::{AtomicUsize, Ordering};
+
+    let id = egui::Id::unique("selection-shapes-probe");
+    let zoom = ui.ctx().zoom_factor();
+    let width = viewport.map_or(0.0, |rect| rect.width() * zoom);
+    let compact = (width - 900.0).abs() < 1.0 && zoom == 1.0;
+    let wide = (width - 1280.0).abs() < 1.0 && zoom == 1.0;
+    if !compact && !wide {
+        return;
+    }
+    type Sample = (egui::LayerId, egui::Pos2, bool);
+    let point = egui::pos2(row.left() + 90.0, row.center().y);
+    let register = ui.ctx().data_mut(|data| {
+        data.insert_temp(id, (ui.layer_id(), point, compact));
+        let registered = data.get_temp::<bool>(id).unwrap_or(false);
+        data.insert_temp(id, true);
+        !registered
+    });
+    if !register {
+        return;
+    }
+    let samples = [AtomicUsize::new(0), AtomicUsize::new(0)];
+    ui.ctx().on_end_pass(
+        "selection paint trace",
+        Arc::new(move |ui| {
+            let Some((layer, point, compact)) = ui.ctx().data_mut(|data| {
+                let sample = data.get_temp::<Sample>(id);
+                data.remove::<Sample>(id);
+                sample
+            }) else {
+                return;
+            };
+            if samples[usize::from(compact)].fetch_add(1, Ordering::Relaxed) >= 24 {
+                return;
+            }
+            let shapes = ui
+                .ctx()
+                .graphics(|graphics| graphics.clone().drain(&[layer], &Default::default()));
+            eprintln!("selection-shapes compact={compact} point={point:?} layer={layer:?}");
+            for (index, shape) in shapes
+                .iter()
+                .enumerate()
+                .filter(|(_, shape)| shape.clip_rect.contains(point))
+            {
+                let mut pending = vec![&shape.shape];
+                while let Some(item) = pending.pop() {
+                    if let egui::Shape::Vec(children) = item {
+                        pending.extend(children.iter().rev());
+                    } else if shape
+                        .transform_after_tessellation
+                        .mul_rect(item.visual_bounding_rect())
+                        .contains(point)
+                    {
+                        match item {
+                            egui::Shape::Rect(rect) => eprintln!(
+                                "selection-shape index={index} rect={:?} fill={:?}",
+                                rect.rect,
+                                rect.fill.to_array()
+                            ),
+                            egui::Shape::Text(text) => eprintln!(
+                                "selection-shape index={index} text={:?} color={:?}",
+                                text.galley.text(),
+                                text.override_text_color
+                            ),
+                            _ => eprintln!(
+                                "selection-shape index={index} kind={:?}",
+                                std::mem::discriminant(item)
+                            ),
+                        }
+                    }
+                }
+            }
+        }),
+    );
+}
 
 /// Keep measured widths stable while the viewport scrolls. A bounded
 /// sample of filtered rows informs the automatic preset.
