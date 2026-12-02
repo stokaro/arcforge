@@ -990,8 +990,8 @@ impl ArchiveWorkspace {
             can_search: has_archive && !self.source_changed && idle,
             search_visible: self.show_search || !self.query.is_empty(),
             can_change_view: has_archive && !self.source_changed && idle,
-            can_go_back: idle && self.navigation_index > 0,
-            can_go_forward: idle && self.navigation_index + 1 < self.navigation.len(),
+            can_go_back: idle && self.history_index(true).is_some(),
+            can_go_forward: idle && self.history_index(false).is_some(),
             favorites_visible: self.show_sidebar,
             inspector_visible: self.show_inspector,
             window_width: self
@@ -2257,6 +2257,7 @@ impl ArchiveWorkspace {
                 && !self.settings_block_workspace(ui.ctx())
                 && !self.blocks_selection
             {
+                self.desktop_history_shortcut(ui);
                 self.archive_arrow_keys(ui);
             }
             for (mode, _, key, _) in entry_views::VIEWS {
@@ -4494,18 +4495,20 @@ impl ArchiveWorkspace {
         self.filter(context);
     }
 
-    fn navigate_history(&mut self, back: bool, context: &egui::Context) {
-        if !self.workspace_idle() {
-            return;
-        }
-        let next = if back {
+    fn history_index(&self, back: bool) -> Option<usize> {
+        if back {
             self.navigation_index.checked_sub(1)
         } else {
             self.navigation_index
                 .checked_add(1)
                 .filter(|index| *index < self.navigation.len())
-        };
-        if let Some(index) = next {
+        }
+    }
+
+    fn navigate_history(&mut self, back: bool, context: &egui::Context) {
+        if self.workspace_idle()
+            && let Some(index) = self.history_index(back)
+        {
             self.navigation_index = index;
             self.folder = self.navigation[index].clone();
             self.filter(context);
@@ -5902,9 +5905,8 @@ impl ArchiveWorkspace {
         }
     }
 
-    /// Handle history input from hardware buttons or the native window shell.
-    pub fn navigate_with_pointer_history(&mut self, back: bool, context: &egui::Context) {
-        if self.workspace_idle()
+    fn history_input_available(&self, context: &egui::Context) -> bool {
+        self.workspace_idle()
             && !self.native_picker_pending()
             && !self.blocks_selection
             && self.inline_rename.is_none()
@@ -5914,7 +5916,11 @@ impl ArchiveWorkspace {
             && !self.drawn_menu_open()
             && !egui::Popup::is_any_open(context)
             && !self.preview_window_focused(context)
-        {
+    }
+
+    /// Handle history input from hardware buttons or the native window shell.
+    pub fn navigate_with_pointer_history(&mut self, back: bool, context: &egui::Context) {
+        if self.history_input_available(context) {
             let command = if back {
                 WorkspaceCommand::GoBack
             } else {

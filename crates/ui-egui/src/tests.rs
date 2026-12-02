@@ -2079,6 +2079,102 @@ fn mouse_back_and_forward_buttons_follow_archive_folder_history() {
 }
 
 #[test]
+fn desktop_history_shortcuts_share_menu_state_and_leave_text_editing_alone() {
+    use egui::{Event, Key, KeyboardShortcut, Modifiers, os::OperatingSystem};
+
+    let fixture = Fixture::new(b"Folder/guide.txt");
+    let size = egui::vec2(1280.0, 620.0);
+    for os in [OperatingSystem::Windows, OperatingSystem::Nix] {
+        let context = egui::Context::default();
+        context.set_os(os);
+        let mut workspace = opened_workspace(&fixture, &context);
+        let assert_go_menu = |workspace: &ArchiveWorkspace, back, forward| {
+            let menus = workspace.desktop_menus();
+            let entries = menus
+                .iter()
+                .find_map(|menu| match menu {
+                    MenuEntry::Submenu { title, entries, .. } if title == "Go" => Some(entries),
+                    _ => None,
+                })
+                .expect("Go menu");
+            for (entry, (title, key, command, available)) in entries.iter().zip([
+                ("Back", Key::ArrowLeft, WorkspaceCommand::GoBack, back),
+                (
+                    "Forward",
+                    Key::ArrowRight,
+                    WorkspaceCommand::GoForward,
+                    forward,
+                ),
+            ]) {
+                assert!(
+                    matches!(entry,
+                        MenuEntry::Item {
+                            title: label, enabled, shortcut: Some(shortcut),
+                            command: MenuCommand::Workspace(action), ..
+                        } if label == title && *enabled == available && *action == command
+                            && *shortcut == KeyboardShortcut::new(Modifiers::ALT, key)
+                    ),
+                    "unexpected {title} menu entry: {entry:?}"
+                );
+            }
+            assert_eq!(entries.len(), 2);
+        };
+        let press = |workspace: &mut ArchiveWorkspace, frame, keys: &[Key], modifiers| {
+            native_workspace_frame_with(
+                &context,
+                workspace,
+                size,
+                frame,
+                keys.iter()
+                    .flat_map(|&key| {
+                        [true, false].map(|pressed| Event::Key {
+                            key,
+                            physical_key: None,
+                            pressed,
+                            repeat: false,
+                            modifiers,
+                        })
+                    })
+                    .collect(),
+                modifiers,
+            );
+            finish_job(workspace);
+        };
+        assert_go_menu(&workspace, false, false);
+        workspace.navigate(Some("Folder/".into()), &context);
+        finish_job(&mut workspace);
+        assert_go_menu(&workspace, true, false);
+        native_workspace_frame(&context, &mut workspace, size, 1, vec![]);
+
+        press(
+            &mut workspace,
+            2,
+            &[Key::ArrowLeft],
+            Modifiers::ALT | Modifiers::SHIFT,
+        );
+        assert_eq!(workspace.applied_folder.as_deref(), Some("Folder/"));
+        press(&mut workspace, 3, &[Key::ArrowLeft], Modifiers::ALT);
+        assert!(workspace.applied_folder.is_none());
+        assert_go_menu(&workspace, false, true);
+        // A disabled Back must not swallow a Forward that arrived in the same frame.
+        press(
+            &mut workspace,
+            4,
+            &[Key::ArrowLeft, Key::ArrowRight],
+            Modifiers::ALT,
+        );
+        assert_eq!(workspace.applied_folder.as_deref(), Some("Folder/"));
+
+        workspace.dispatch_command(WorkspaceCommand::FocusSearch, &context);
+        native_workspace_frame(&context, &mut workspace, size, 5, vec![]);
+        assert!(context.text_edit_focused());
+        press(&mut workspace, 6, &[Key::ArrowLeft], Modifiers::ALT);
+        assert!(context.text_edit_focused());
+        assert_eq!(workspace.applied_folder.as_deref(), Some("Folder/"));
+    }
+}
+
+#[test]
 fn columns_menu_keeps_name_and_switches_packed_column() {
     let context = egui::Context::default();
     let mut workspace = ArchiveWorkspace::default();

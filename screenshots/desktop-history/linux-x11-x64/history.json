@@ -1,0 +1,79 @@
+{
+  "status": "captured",
+  "stages": [
+    {
+      "stage": "01-go-at-history-tip",
+      "present": [
+        "back"
+      ],
+      "absent": [],
+      "frame_pixels": [
+        946,
+        645
+      ]
+    },
+    {
+      "stage": "02-keyboard-back",
+      "present": [
+        "alphamarker.txt"
+      ],
+      "absent": [
+        "rootmarker.txt",
+        "betamarker.txt"
+      ],
+      "frame_pixels": [
+        946,
+        645
+      ]
+    },
+    {
+      "stage": "03-keyboard-forward",
+      "present": [
+        "betamarker.txt"
+      ],
+      "absent": [
+        "rootmarker.txt",
+        "alphamarker.txt"
+      ],
+      "frame_pixels": [
+        946,
+        645
+      ]
+    },
+    {
+      "stage": "04-menu-back",
+      "present": [
+        "alphamarker.txt"
+      ],
+      "absent": [
+        "rootmarker.txt",
+        "betamarker.txt"
+      ],
+      "frame_pixels": [
+        946,
+        645
+      ]
+    },
+    {
+      "stage": "05-focused-search",
+      "present": [
+        "betamarker.txt",
+        "marker"
+      ],
+      "absent": [
+        "rootmarker.txt",
+        "alphamarker.txt"
+      ],
+      "frame_pixels": [
+        946,
+        645
+      ]
+    }
+  ],
+  "fixture_sha256": "a1cb45e2ac60acdc67a486e05af2ee05b76a6a82d9f3b21a21013437a01af82b",
+  "platform": "Linux-7.0.0-1020-azure-x86_64-with-glibc2.39",
+  "harness_commit": "885b596e06b93e0c8aeb42189cc88a4a92807b72",
+  "input": "X11 XTEST through xdotool",
+  "observation": "Archive row markers in composed desktop pixels read by Tesseract",
+  "tesseract": "tesseract 5.3.4"
+}

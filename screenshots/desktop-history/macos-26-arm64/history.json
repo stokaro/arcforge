@@ -1,0 +1,17 @@
+{
+  "harness_commit" : "1069a3868a3a544ffbba0b9e6ad363ab2455c9a1",
+  "input" : "Quartz events with a foreground ArcForge AppKit window",
+  "menu" : [
+    {
+      "enabled" : true,
+      "key" : "[",
+      "title" : "Back"
+    },
+    {
+      "enabled" : false,
+      "key" : "]",
+      "title" : "Forward"
+    }
+  ],
+  "status" : "captured"
+}

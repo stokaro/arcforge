@@ -541,6 +541,17 @@ that the native menu is attached. Windows and Linux workspaces use the remaining
 outline width for the automatic Name column while preserving horizontal scroll
 for extra fields. The Files footer keeps its five controls in one row.
 
+#### Back and Forward keyboard shortcuts
+
+The Go menu uses the archive's navigation history and disables directions that
+are unavailable. Windows and Linux display **Alt+←** and **Alt+→** beside the
+commands, following [File Explorer](https://support.microsoft.com/en-us/accessibility/windows/keyboard-shortcuts-in-windows),
+[GNOME's standard shortcuts](https://developer.gnome.org/hig/reference/keyboard.html),
+and [Dolphin's Go menu](https://docs.kde.org/stable_kf6/en/dolphin/dolphin/command-reference.html).
+Plain arrows still navigate archive rows. A focused editor, menu, settings window,
+or separate preview keeps its own input. macOS gets the history commands through
+AppKit's **Command+[** and **Command+]** menu equivalents. See the [native history captures](../../screenshots/desktop-history/README.md).
+
 ### Light and dark appearance — 2026-11-29
 
 **ArcForge decision (#173, #182):** ArcForge follows the system appearance by
