@@ -1,0 +1,118 @@
+name: Desktop divider probe
+
+on:
+  push:
+    branches: [probe/desktop-divider-collapse]
+
+permissions:
+  actions: read
+  contents: read
+
+jobs:
+  probe:
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 18
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - runner: windows-2025
+            target: x86_64-pc-windows-msvc
+          - runner: ubuntu-24.04
+            target: x86_64-unknown-linux-gnu
+    env:
+      TARGET: ${{ matrix.target }}
+      OWNER_RUN: 46882126204
+      EXPECTED_TREE: 7a294ceb1856e14b308ead5858c6dd06c2d1d02c
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+      - name: Fetch and verify the exact PR package
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          dist="$RUNNER_TEMP/package"
+          mkdir -p "$dist"
+          downloaded=false
+          for attempt in {1..50}; do
+            if gh run download "$OWNER_RUN" -R "$GITHUB_REPOSITORY" -n "arcforge-$TARGET" -D "$dist" > "$RUNNER_TEMP/package-download.log" 2>&1; then
+              downloaded=true
+              break
+            fi
+            sleep 7
+          done
+          if [[ "$downloaded" != true ]]; then
+            cat "$RUNNER_TEMP/package-download.log"
+            exit 1
+          fi
+          if [[ "$RUNNER_OS" == Windows ]]; then python_bin=python; else python_bin=python3; fi
+          "$python_bin" - "$dist" <<'PY'
+          import hashlib, json, os, re, subprocess, sys
+          from pathlib import Path
+          dist = Path(sys.argv[1])
+          evidence = json.loads(next(dist.glob('*.evidence.json')).read_text())
+          archive = dist / evidence['archive']
+          digest = hashlib.sha256(archive.read_bytes()).hexdigest()
+          assert digest == evidence['archive_sha256']
+          build = evidence['build']
+          assert build['target'] == os.environ['TARGET'] and not build['source_dirty']
+          sha = build['source_commit']
+          assert re.fullmatch('[a-f0-9]{40}', sha)
+          tree = subprocess.check_output([
+              'gh', 'api', 'repos/' + os.environ['GITHUB_REPOSITORY'] + '/commits/' + sha,
+              '--jq', '.commit.tree.sha',
+          ], text=True).strip()
+          assert tree == os.environ['EXPECTED_TREE'], (sha, tree, os.environ['EXPECTED_TREE'])
+          (dist / 'provenance.json').write_text(json.dumps({
+              'bundle_source_commit': sha, 'bundle_source_tree': tree,
+              'bundle_sha256': digest, 'target': build['target'], 'bundle_run': os.environ['OWNER_RUN'],
+          }, indent=2) + '\n')
+          PY
+      - name: Prepare the Windows package and capture driver
+        if: runner.os == 'Windows'
+        shell: pwsh
+        run: |
+          $dist = Join-Path $env:RUNNER_TEMP 'package'
+          $zip = Get-ChildItem -LiteralPath $dist -Filter '*.zip'
+          Expand-Archive -LiteralPath $zip.FullName -DestinationPath $dist
+          $package = Get-ChildItem -LiteralPath $dist -Directory | Select-Object -First 1
+          New-Item -ItemType Directory -Force "target/$env:TARGET" | Out-Null
+          Move-Item $package.FullName "target/$env:TARGET/debug"
+          ./scripts/prepare_windows_capture_driver.ps1 -Target $env:TARGET
+      - name: Drag both dividers through the minimum on Windows
+        if: runner.os == 'Windows'
+        shell: pwsh
+        run: |
+          ./scripts/check_windows_divider_probe.ps1 -Application "target/$env:TARGET/debug/arcforge.exe" `
+            -Output "$env:RUNNER_TEMP/divider"
+      - name: Install Linux desktop test prerequisites
+        if: runner.os == 'Linux'
+        run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y xvfb xauth openbox xdotool dbus-x11 python3-xlib python3-pil libgl1-mesa-dri libxkbcommon-x11-0
+      - name: Drag both dividers through the minimum on X11
+        if: runner.os == 'Linux'
+        env:
+          LIBGL_ALWAYS_SOFTWARE: "1"
+        run: |
+          mkdir -p "$RUNNER_TEMP/app"
+          packages=("$RUNNER_TEMP"/package/*.tar.gz)
+          [[ ${#packages[@]} == 1 ]]
+          tar -xf "${packages[0]}" --strip-components=1 -C "$RUNNER_TEMP/app"
+          xvfb-run -a -s '-screen 0 1600x1000x24 -nolisten tcp' dbus-run-session -- \
+            /usr/bin/python3 scripts/check_x11_divider_probe.py "$RUNNER_TEMP/app/arcforge" "$RUNNER_TEMP/divider"
+      - name: Upload evidence
+        if: always()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
+        with:
+          name: divider-${{ matrix.target }}
+          path: |
+            ${{ runner.temp }}/divider/*.png
+            ${{ runner.temp }}/divider/divider.json
+            ${{ runner.temp }}/package/provenance.json
+          retention-days: 7
+          if-no-files-found: warn
+      - name: Remove the Windows capture driver
+        if: always() && runner.os == 'Windows' && env.ARCFORGE_CAPTURE_GL_LIBRARY_PATH != ''
+        shell: pwsh
+        run: ./scripts/prepare_windows_capture_driver.ps1 -Target $env:TARGET -Cleanup
