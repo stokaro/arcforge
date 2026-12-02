@@ -304,14 +304,20 @@ platform's own save prompt rather than one shared layout.
   they use. kdialog cannot express every alert: its Continue/Cancel box
   makes Continue the default, so Discard and Revert, where Return must
   choose Cancel, stay with the GTK helper, and so do reports with details
-  and extra buttons, and alerts under Wayland, where `--attach` takes only
-  an X11 window ID. Because kdialog exits 1 for "No" and for an unknown
-  option alike, ArcForge first checks that its `--help` lists every
-  option used; otherwise a refused request would read as Don't Save. The
-  title bar reads "ArcForge — KDialog", which Qt appends and kdialog
-  cannot change. Checked by hand with kdialog 22.12 under Openbox; no CI
-  job runs Plasma. #210 tracks the remaining alerts and Wayland, with a
-  Qt helper as the main option.
+  and extra buttons. The alerts kdialog can express also use it on
+  Wayland with [KDE Gear 24.02 or newer](https://github.com/KDE/kdialog/blob/v24.02.0/src/kdialog.cpp#L55-L88).
+  ArcForge keeps the exported Wayland parent alive and uses the Qt backend
+  that matches the parent. KDialog must advertise the options it needs
+  and report a displayed window on Wayland before ArcForge accepts an
+  answer. ArcForge disables Qt Wayland reconnect for the helper so a
+  compositor disconnect also retains the edits. The title bar reads
+  "ArcForge — KDialog", which Qt appends and kdialog
+  cannot change. KDialog 22.12 was checked under Openbox. The Wayland
+  route has regression coverage for backend selection, compatibility,
+  and startup failure. The test container's KWin Wayland process could
+  not initialize its Qt platform plugin, so parenting and appearance in
+  Plasma Wayland remain unverified. #210 also tracks the alerts that
+  require a dedicated KDE dialog.
 - macOS keeps rfd's AppKit sheet, which already follows the HIG.
 
 ### Context menus — 2026-11-29
@@ -420,6 +426,9 @@ dialogs use the desktop portals or the current GTK helper.
 
 The [desktop workspace captures](../../screenshots/desktop-workspace/README.md)
 record the resulting control layout and outstanding native evidence.
+The [native rectangle selection captures](../../screenshots/desktop-marquee/README.md)
+record where a drag can start, how autoscroll extends the selection past
+the viewport, and what happens on release outside the window.
 
 Windows and Linux share the order of the main controls. Files leads, then Open,
 Add, and Extract. Edit actions form a separate group. View, Search, and
@@ -434,6 +443,29 @@ Outline. The table scrolls horizontally when the remaining metadata does not
 fit. At approximately 900 pixels wide with both panes open, the previous
 90-point floor clipped the digits that distinguish the short fixture names.
 [Windows input capture](https://github.com/stokaro/arcforge/blob/f931b34/screenshots/desktop-marquee/windows-x64/down-03-released.png)
+
+**Toolbar settings (#149).** Windows and Linux use a Toolbar page in the
+separate Settings window. View > Customize toolbar opens that page directly.
+Ctrl+, opens Settings. Select a command to move it, clear its Show checkbox to
+hide it, or restore the default set and automatic label mode. Changes update
+an open workspace immediately and use the application's existing settings
+worker. Newly added commands follow the saved order and use their defaults.
+Unknown command IDs are ignored by the current toolbar, and unrelated saved
+fields remain available to newer versions.
+
+The automatic setting keeps the default command order above. Icons only, Icons
+and text, and Text only apply to the user's chosen order. Commands that do not
+fit move into the More commands menu, retaining split menus and disabled state.
+The File, Edit and View menus still offer the workspace commands when a user
+hides toolbar buttons. An open search row includes its own Close search action.
+The workspace's existing renderer supplies the Settings content because the
+current Windows and Linux shells expose no native preferences page. The OS
+provides the secondary window frame. Mac toolbar customization stays with AppKit.
+The [toolbar settings captures](../../screenshots/toolbar-settings/README.md)
+verify the X11 workflow and record the other desktop evidence still needed.
+[Windows command bar guidance](https://learn.microsoft.com/en-us/windows/apps/develop/ui/controls/command-bar) ·
+[GNOME keyboard guidance](https://developer.gnome.org/hig/reference/keyboard.html) ·
+[KDE toolbar layout](https://develop.kde.org/hig/layout_and_nav/)
 
 **Command strip rendering exception (#334).** The Windows `ToolbarWindow32`
 control clipped disabled labels in the owner’s startup capture, including

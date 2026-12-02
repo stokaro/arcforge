@@ -335,9 +335,35 @@ opens the menu once that frame ends. `xtask` then captures the menu window:
   window's class in `occlusion_check`. `xtask` requires the same item titles, in order, as the
   application's ready record.
 
-Neither helper sends input. The application closes the menu itself: its shell
-polls for the scene's `.continue` file while the menu is open, then calls
-`cancelTracking` on macOS or `EndMenu` on Windows.
+For Windows scene 11, the observer hovers over Open with when ArcForge owns
+the foreground and the menu is unobstructed. It matches the new popup to the
+parent item's native submenu handle. The `open_with` record names the Shell
+application items with native bitmaps, includes the separate
+`11-entry-context-menu-open-with.png` image and reports any foreground or
+occlusion blocker. This scene verifies opening the submenu and displaying
+its icons. Scene 10 verifies opening a synthetic text entry in the default
+application.
+
+The application still closes each menu after the scene's `.continue` file
+arrives, using `cancelTracking` on macOS or `EndMenu` on Windows.
+
+### Windows rectangle selection
+
+The Windows CI job launches ArcForge normally with a private portable
+settings directory and the synthetic 100-entry `--long-outline` fixture.
+`scripts/check_windows_marquee.ps1` verifies the foreground window's process
+and geometry before moving the OS pointer and using Win32 `SendInput` for the
+button. Each drag starts within a populated Outline row and continues
+outside the window. UI Automation supplies the selected count and first
+visible row. The count must span at least two viewports, and selection and
+scrolling must settle after mouse-up while the pointer is still outside.
+The source ZIP must retain its original hash.
+
+The `native-marquee-<target>` artifact has one composed desktop copy for each
+in-list drag, held pointer outside the window, and state after release.
+`marquee.json` records the software revision, dimensions, DPI, and selection
+observations. A desktop that cannot place and activate the ArcForge
+window with room for pointer travel records a blocked result.
 
 ### New Archive
 

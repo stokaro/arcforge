@@ -64,11 +64,8 @@ impl ArchiveWorkspace {
                     vec2(ui.available_width(), height),
                 );
                 let menu_width = (band.width() - caption_buttons).max(0.0);
-                // DWM composites the caption buttons where the client pixels
-                // are clear. Keep the opaque UI background out of that area.
-                let content = egui::Rect::from_min_size(band.min, vec2(menu_width, height));
-                ui.painter()
-                    .rect_filled(content, 0.0, super::chrome_color(ui));
+                // Leave the entire backdrop to DWM so it matches the native
+                // caption controls in both themes.
                 let compact = menu_width < 206.0 * scale;
                 let mut popup = None;
                 let access_key = |title: &str| match title {
@@ -421,7 +418,15 @@ impl ArchiveWorkspace {
                 state.can_choose_write_limits,
                 Command::ZipWriteLimits,
             ),
-            action("Settings…", state.can_open, Command::OpenSettings),
+            super::row_menu::item(
+                "Settings…",
+                state.can_open,
+                Some(egui::KeyboardShortcut::new(
+                    egui::Modifiers::COMMAND,
+                    egui::Key::Comma,
+                )),
+                MenuCommand::Workspace(Command::OpenSettings),
+            ),
             MenuEntry::Separator,
             action(
                 "Cancel operation",
@@ -580,5 +585,13 @@ pub(super) fn view(state: &ToolbarState, can_open_preview_window: bool) -> Vec<M
                 .into(),
         ),
     ]);
+    if !cfg!(target_os = "macos") {
+        entries.push(MenuEntry::Separator);
+        entries.push(action(
+            "Customize toolbar…",
+            state.can_open,
+            Command::OpenToolbarSettings,
+        ));
+    }
     entries
 }

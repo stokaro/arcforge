@@ -2,132 +2,61 @@
 //! the window, menus and dialogs. All buttons use ordinary egui interaction.
 
 use arcforge_core::archive::UpdateMode;
+use arcforge_core::settings::{DesktopToolbar, ToolbarItem, ToolbarLabels};
 use egui::{Align, Button, Color32, Frame, Layout, Margin, Rect, Response, Ui, pos2, vec2};
 
 use super::{
-    ArchiveWorkspace, LineIcon, WorkspaceCommand as Command, chrome_color, desktop_menu,
-    horizontal_hairline, paint_icon, selection_color, side_pane,
+    ArchiveWorkspace, LineIcon, MenuCommand, MenuEntry, ToolbarState, WorkspaceCommand as Command,
+    chrome_color, desktop_menu, horizontal_hairline, paint_icon, selection_color, side_pane,
 };
 
 impl ArchiveWorkspace {
     pub(super) fn desktop_toolbar(&mut self, ui: &mut Ui) {
         let state = self.toolbar_state();
         let search = state.search_visible;
+        let controls = self
+            .desktop_toolbar_layout
+            .items()
+            .iter()
+            .any(|(_, visible)| *visible);
+        if !controls && !search {
+            return;
+        }
         let commands_enabled = !self.inline_filename_review() && !self.drawn_menu_open();
-        let height = 44.0 + side_pane::hairline_width(ui.ctx().pixels_per_point());
+        let height = if controls { 44.0 } else { 0.0 }
+            + side_pane::hairline_width(ui.ctx().pixels_per_point());
         egui::Panel::top("desktop_command_strip")
             .exact_size(height + if search { 36.0 } else { 0.0 })
             .frame(Frame::NONE.fill(chrome_color(ui)))
             .show(ui, |ui| {
                 ui.spacing_mut().item_spacing.y = 0.0;
-                Frame::NONE
-                    .inner_margin(Margin::symmetric(10, 5))
-                    .show(ui, |ui| {
-                        ui.spacing_mut().item_spacing.x = 3.0;
-                        let width = ui.available_width();
-                        let labels = width >= 738.0;
-                        ui.horizontal(|ui| {
-                            if !commands_enabled {
-                                ui.disable();
-                            }
-                            let files =
-                                Tool::toggle(LineIcon::Sidebar, "Files", state.favorites_visible);
-                            self.toolbar_command(ui, files, labels, Command::ToggleFavorites);
-                            command_divider(ui);
-                            self.toolbar_command(
-                                ui,
-                                Tool::new(LineIcon::Folder, "Open", state.can_open),
-                                labels,
-                                Command::OpenArchive,
-                            );
-                            if width >= 390.0 {
-                                self.toolbar_command(
-                                    ui,
-                                    Tool::new(LineIcon::Add, "Add files", state.can_add),
-                                    labels,
-                                    Command::AddFiles(UpdateMode::AddReplace),
-                                );
-                            }
-                            if width >= 280.0 {
-                                let extract = Tool::menu(
-                                    LineIcon::Extract,
-                                    "Extract",
-                                    state.can_extract_all || state.can_extract_selected,
-                                );
-                                let response = extract.show(ui, labels);
-                                if response.clicked() {
-                                    self.open_context_menu(
-                                        desktop_menu::extract(&state),
-                                        response.rect.left_bottom(),
-                                    );
+                if controls {
+                    Frame::NONE
+                        .inner_margin(Margin::symmetric(10, 5))
+                        .show(ui, |ui| {
+                            ui.spacing_mut().item_spacing.x = 3.0;
+                            ui.horizontal(|ui| {
+                                if !commands_enabled {
+                                    ui.disable();
                                 }
-                            }
-                            if width >= 472.0 {
-                                command_divider(ui);
-                                self.toolbar_command(
-                                    ui,
-                                    Tool::new(
-                                        LineIcon::Save,
-                                        "Save changes",
-                                        state.can_save || state.can_save_as,
-                                    ),
-                                    false,
-                                    Command::Save,
-                                );
-                                self.toolbar_command(
-                                    ui,
-                                    Tool::new(
-                                        LineIcon::Delete,
-                                        "Delete selected",
-                                        state.can_delete,
-                                    ),
-                                    false,
-                                    Command::DeleteSelected,
-                                );
-                            }
-                            let inspector = Tool::toggle(
-                                LineIcon::SidebarRight,
-                                "Inspector",
-                                state.inspector_visible,
-                            );
-                            let search = Tool::toggle(
-                                LineIcon::Search,
-                                "Search archive",
-                                state.search_visible,
-                            )
-                            .enabled(state.can_search);
-                            let view = Tool::menu(LineIcon::Grid, "View", true);
-                            let gap = ui.spacing().item_spacing.x;
-                            let mut trailing =
-                                search.width(ui, false) + inspector.width(ui, labels) + gap;
-                            if width >= 280.0 {
-                                trailing += view.width(ui, labels) + 8.0 + 2.0 * gap;
-                            }
-                            ui.add_space((ui.available_width() - trailing).max(0.0));
-                            if width >= 280.0 {
-                                let response = view.show(ui, labels);
-                                if response.clicked() {
-                                    self.open_context_menu(
-                                        desktop_menu::view(&state, self.can_open_preview_window()),
-                                        response.rect.left_bottom(),
-                                    );
-                                }
-                                command_divider(ui);
-                            }
-                            self.toolbar_command(ui, search, false, Command::ToggleSearch);
-                            self.toolbar_command(ui, inspector, labels, Command::ToggleInspector);
+                                self.toolbar_items(ui, &state);
+                            });
                         });
-                    });
+                }
                 if search {
                     Frame::NONE
                         .inner_margin(Margin::symmetric(10, 4))
                         .show(ui, |ui| {
                             ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
-                                self.archive_search_field(
-                                    ui,
-                                    self.workspace_idle(),
-                                    ui.available_width().min(360.0),
-                                );
+                                if ui.button("Close search").clicked() {
+                                    self.toggle_archive_search(ui.ctx());
+                                } else {
+                                    self.archive_search_field(
+                                        ui,
+                                        self.workspace_idle(),
+                                        ui.available_width().min(360.0),
+                                    );
+                                }
                             });
                         });
                 }
@@ -135,9 +64,292 @@ impl ArchiveWorkspace {
             });
     }
 
-    fn toolbar_command(&mut self, ui: &mut Ui, tool: Tool, label: bool, command: Command) {
-        if tool.show(ui, label).clicked() {
-            self.dispatch_command(command, ui.ctx());
+    pub(super) fn toolbar_settings(&mut self, ui: &mut Ui) {
+        let mut layout = self.desktop_toolbar_layout;
+        let state = self.toolbar_state();
+        ui.label("Button labels");
+        ui.horizontal_wrapped(|ui| {
+            for (mode, label) in [
+                (ToolbarLabels::Automatic, "Automatic"),
+                (ToolbarLabels::Icons, "Icons only"),
+                (ToolbarLabels::IconsAndText, "Icons and text"),
+                (ToolbarLabels::Text, "Text only"),
+            ] {
+                ui.radio_value(&mut layout.labels, mode, label);
+            }
+        });
+        ui.add_space(12.0);
+        egui::Grid::new("desktop_toolbar_order")
+            .min_col_width(82.0)
+            .show(ui, |ui| {
+                ui.strong("Command");
+                ui.strong("Show");
+                ui.end_row();
+                for &(item, mut visible) in self.desktop_toolbar_layout.items() {
+                    let label = tool(item, &state).label;
+                    ui.selectable_value(&mut self.settings_toolbar_selection, item, label);
+                    let response = ui.checkbox(&mut visible, "");
+                    response.widget_info(|| {
+                        egui::WidgetInfo::selected(
+                            egui::Role::CheckBox,
+                            true,
+                            visible,
+                            format!("Show {label}"),
+                        )
+                    });
+                    if response.changed() {
+                        layout.set_visible(item, visible);
+                    }
+                    ui.end_row();
+                }
+            });
+        ui.add_space(8.0);
+        ui.horizontal_wrapped(|ui| {
+            let index = layout
+                .items()
+                .iter()
+                .position(|(item, _)| *item == self.settings_toolbar_selection)
+                .expect("the toolbar contains each known command");
+            if ui.add_enabled(index > 0, Button::new("Move up")).clicked() {
+                layout.swap(index, index - 1);
+            }
+            if ui
+                .add_enabled(index + 1 < layout.items().len(), Button::new("Move down"))
+                .clicked()
+            {
+                layout.swap(index, index + 1);
+            }
+            if ui.button("Restore defaults").clicked() {
+                layout = DesktopToolbar::default();
+            }
+        });
+        if layout != self.desktop_toolbar_layout {
+            self.desktop_toolbar_layout = layout;
+            self.save_setting(super::preferences::Change::DesktopToolbar(layout), ui.ctx());
+            ui.ctx().request_repaint_of(egui::ViewportId::ROOT);
+        }
+    }
+
+    fn toolbar_items(&mut self, ui: &mut Ui, state: &ToolbarState) {
+        let layout = self.desktop_toolbar_layout;
+        let space = ui.available_width();
+        let gap = ui.spacing().item_spacing.x;
+        let automatic = layout == DesktopToolbar::default();
+        let mut visible = Vec::new();
+        let mut overflow = Vec::new();
+        for &(item, enabled) in layout.items() {
+            if !enabled {
+                continue;
+            }
+            let mode = match layout.labels {
+                ToolbarLabels::Automatic
+                    if space >= 738.0
+                        && !matches!(
+                            item,
+                            ToolbarItem::Save | ToolbarItem::Delete | ToolbarItem::Search
+                        ) =>
+                {
+                    ToolbarLabels::IconsAndText
+                }
+                ToolbarLabels::Automatic => ToolbarLabels::Icons,
+                mode => mode,
+            };
+            let separator = if automatic
+                && space >= 400.0
+                && matches!(
+                    item,
+                    ToolbarItem::Open | ToolbarItem::Save | ToolbarItem::View
+                ) {
+                8.0 + gap
+            } else {
+                0.0
+            };
+            let entry = (
+                item,
+                mode,
+                tool(item, state).width(ui, mode) + gap + separator,
+            );
+            let preferred = !automatic
+                || match item {
+                    ToolbarItem::Add => space >= 390.0,
+                    ToolbarItem::Extract | ToolbarItem::View => space >= 280.0,
+                    ToolbarItem::Save | ToolbarItem::Delete => space >= 472.0,
+                    _ => true,
+                };
+            if preferred {
+                visible.push(entry);
+            } else {
+                overflow.push(item);
+            }
+        }
+
+        let more = Tool::menu(LineIcon::More, "More commands", true);
+        let more_width = more.width(ui, ToolbarLabels::Icons) + gap;
+        let mut width: f32 = visible.iter().map(|(_, _, width)| width).sum();
+        while width + if overflow.is_empty() { 0.0 } else { more_width } > space {
+            let Some((item, _, removed)) = visible.pop() else {
+                break;
+            };
+            width -= removed;
+            overflow.push(item);
+        }
+        if !overflow.is_empty() {
+            // Keep the user's order, including commands suppressed by compact mode.
+            overflow = layout
+                .items()
+                .iter()
+                .map(|&(item, _)| item)
+                .filter(|item| overflow.contains(item))
+                .collect();
+        }
+
+        if automatic {
+            let split = visible
+                .iter()
+                .position(|(item, _, _)| {
+                    matches!(
+                        item,
+                        ToolbarItem::View | ToolbarItem::Search | ToolbarItem::Inspector
+                    )
+                })
+                .unwrap_or(visible.len());
+            for &(item, mode, _) in &visible[..split] {
+                if space >= 400.0 && matches!(item, ToolbarItem::Open | ToolbarItem::Save) {
+                    command_divider(ui);
+                }
+                self.show_toolbar_item(ui, state, item, mode);
+            }
+            let trailing = visible[split..]
+                .iter()
+                .map(|(_, _, width)| width)
+                .sum::<f32>();
+            let menu_width = if overflow.is_empty() { 0.0 } else { more_width };
+            let separator = if space >= 400.0
+                && visible[split..]
+                    .iter()
+                    .any(|(item, _, _)| *item == ToolbarItem::View)
+            {
+                8.0 + gap
+            } else {
+                0.0
+            };
+            ui.add_space((ui.available_width() - trailing - menu_width).max(0.0));
+            self.show_toolbar_overflow(ui, state, &overflow, more);
+            for &(item, mode, _) in &visible[split..] {
+                if item == ToolbarItem::Search && separator > 0.0 {
+                    command_divider(ui);
+                }
+                self.show_toolbar_item(ui, state, item, mode);
+            }
+        } else {
+            for (item, mode, _) in visible {
+                self.show_toolbar_item(ui, state, item, mode);
+            }
+            self.show_toolbar_overflow(ui, state, &overflow, more);
+        }
+    }
+
+    fn show_toolbar_item(
+        &mut self,
+        ui: &mut Ui,
+        state: &ToolbarState,
+        item: ToolbarItem,
+        mode: ToolbarLabels,
+    ) {
+        let response = tool(item, state).show(ui, mode);
+        if response.clicked() {
+            match toolbar_command(item) {
+                Some(command) => self.dispatch_command(command, ui.ctx()),
+                None => self.open_context_menu(
+                    self.toolbar_submenu(item, state),
+                    response.rect.left_bottom(),
+                ),
+            }
+        }
+    }
+
+    fn toolbar_submenu(&self, item: ToolbarItem, state: &ToolbarState) -> Vec<MenuEntry> {
+        match item {
+            ToolbarItem::Extract => desktop_menu::extract(state),
+            ToolbarItem::View => desktop_menu::view(state, self.can_open_preview_window()),
+            _ => Vec::new(),
+        }
+    }
+
+    fn show_toolbar_overflow(
+        &mut self,
+        ui: &mut Ui,
+        state: &ToolbarState,
+        overflow: &[ToolbarItem],
+        more: Tool,
+    ) {
+        if overflow.is_empty() {
+            return;
+        }
+        let response = more.show(ui, ToolbarLabels::Icons);
+        if response.clicked() {
+            let entries = overflow
+                .iter()
+                .map(|&item| {
+                    let tool = tool(item, state);
+                    match toolbar_command(item) {
+                        Some(command) => MenuEntry::Item {
+                            title: tool.label.into(),
+                            enabled: tool.enabled,
+                            checked: tool.selected.unwrap_or(false),
+                            radio: false,
+                            shortcut: None,
+                            command: MenuCommand::Workspace(command),
+                        },
+                        None => MenuEntry::Submenu {
+                            title: tool.label.into(),
+                            enabled: tool.enabled,
+                            entries: self.toolbar_submenu(item, state),
+                        },
+                    }
+                })
+                .collect();
+            self.open_context_menu(entries, response.rect.left_bottom());
+        }
+    }
+}
+
+fn toolbar_command(item: ToolbarItem) -> Option<Command> {
+    Some(match item {
+        ToolbarItem::Files => Command::ToggleFavorites,
+        ToolbarItem::Open => Command::OpenArchive,
+        ToolbarItem::Add => Command::AddFiles(UpdateMode::AddReplace),
+        ToolbarItem::Save => Command::Save,
+        ToolbarItem::Delete => Command::DeleteSelected,
+        ToolbarItem::Search => Command::ToggleSearch,
+        ToolbarItem::Inspector => Command::ToggleInspector,
+        ToolbarItem::Extract | ToolbarItem::View => return None,
+    })
+}
+
+fn tool(item: ToolbarItem, state: &ToolbarState) -> Tool {
+    match item {
+        ToolbarItem::Files => Tool::toggle(LineIcon::Sidebar, "Files", state.favorites_visible),
+        ToolbarItem::Open => Tool::new(LineIcon::Folder, "Open", state.can_open),
+        ToolbarItem::Add => Tool::new(LineIcon::Add, "Add files", state.can_add),
+        ToolbarItem::Extract => Tool::menu(
+            LineIcon::Extract,
+            "Extract",
+            state.can_extract_all || state.can_extract_selected,
+        ),
+        ToolbarItem::Save => Tool::new(
+            LineIcon::Save,
+            "Save changes",
+            state.can_save || state.can_save_as,
+        ),
+        ToolbarItem::Delete => Tool::new(LineIcon::Delete, "Delete selected", state.can_delete),
+        ToolbarItem::View => Tool::menu(LineIcon::Grid, "View", true),
+        ToolbarItem::Search => {
+            Tool::toggle(LineIcon::Search, "Search archive", state.search_visible)
+                .enabled(state.can_search)
+        }
+        ToolbarItem::Inspector => {
+            Tool::toggle(LineIcon::SidebarRight, "Inspector", state.inspector_visible)
         }
     }
 }
@@ -189,23 +401,30 @@ impl Tool {
         })
     }
 
-    fn width(&self, ui: &Ui, show_label: bool) -> f32 {
-        let label_width = self
-            .label(ui, show_label)
-            .map_or(0.0, |label| 6.0 + label.size().x);
-        (33.0 + label_width + if self.dropdown { 12.0 } else { 0.0 })
+    fn width(&self, ui: &Ui, mode: ToolbarLabels) -> f32 {
+        let label = self.label(ui, mode != ToolbarLabels::Icons);
+        (self.content_width(mode, label.as_deref()) + 16.0)
             .ceil()
             .max(34.0)
     }
 
-    fn show(self, ui: &mut Ui, show_label: bool) -> Response {
+    fn content_width(&self, mode: ToolbarLabels, label: Option<&egui::Galley>) -> f32 {
+        let icon = if mode == ToolbarLabels::Text {
+            0.0
+        } else {
+            17.0
+        };
+        let text = label.map_or(0.0, |label| {
+            label.size().x + if icon > 0.0 { 6.0 } else { 0.0 }
+        });
+        icon + text + if self.dropdown { 12.0 } else { 0.0 }
+    }
+
+    fn show(self, ui: &mut Ui, mode: ToolbarLabels) -> Response {
         let dark = ui.visuals().dark_mode;
-        let label = self.label(ui, show_label);
+        let label = self.label(ui, mode != ToolbarLabels::Icons);
         let icon_size = 17.0;
-        let gap = 6.0;
-        let label_width = label.as_ref().map_or(0.0, |label| gap + label.size().x);
-        let dropdown_width = if self.dropdown { 12.0 } else { 0.0 };
-        let content_width = icon_size + label_width + dropdown_width;
+        let content_width = self.content_width(mode, label.as_deref());
         let selected = self.selected == Some(true);
         let response = ui
             .scope(|ui| {
@@ -250,24 +469,29 @@ impl Tool {
             ui.visuals().weak_text_color()
         };
         let left = center.x - content_width / 2.0;
-        paint_icon(
-            ui.painter(),
-            Rect::from_center_size(
-                pos2(left + icon_size / 2.0, center.y),
-                vec2(icon_size, icon_size),
-            ),
-            self.icon,
-            color,
-        );
+        let text_start = if mode == ToolbarLabels::Text {
+            left
+        } else {
+            paint_icon(
+                ui.painter(),
+                Rect::from_center_size(
+                    pos2(left + icon_size / 2.0, center.y),
+                    vec2(icon_size, icon_size),
+                ),
+                self.icon,
+                color,
+            );
+            left + icon_size + 6.0
+        };
         if let Some(label) = label {
             ui.painter().galley(
-                pos2(left + icon_size + gap, center.y - label.size().y / 2.0),
+                pos2(text_start, center.y - label.size().y / 2.0),
                 label,
                 color,
             );
         }
         if self.dropdown {
-            let x = left + icon_size + dropdown_width + label_width - 3.0;
+            let x = left + content_width - 3.0;
             ui.painter().add(egui::Shape::line(
                 vec![
                     pos2(x - 5.0, center.y - 1.5),

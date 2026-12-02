@@ -7,15 +7,16 @@
 //! kdialog can ask a question with two actions and Cancel, or one action
 //! and Cancel, where Return chooses the first action. It has no box where
 //! Return chooses Cancel (its Continue/Cancel box makes Continue the
-//! default), none with details next to extra buttons, and it attaches only
-//! to an X11 window. Every other alert, and every alert under Wayland, goes
-//! to the GTK helper.
+//! default) and none with details next to extra buttons. It attaches on
+//! X11 and, since KDE Gear 24.02, to an exported Wayland parent. Other
+//! alerts go to the GTK helper.
 //!
 //! kdialog exits 1 for "No" and also when it does not know an option, so a
 //! version without one of the options used here would turn a refused
 //! request into the second action, Don't Save. kdialog is therefore used
 //! only after its `--help` lists every option ArcForge passes.
 
+use std::borrow::Cow;
 use std::process::{Command, Output, Stdio};
 use std::sync::OnceLock;
 
@@ -46,7 +47,7 @@ pub(crate) fn on_plasma() -> bool {
 }
 
 /// Whether `help`, kdialog's `--help` output, lists every option used.
-fn lists_options(help: &str) -> bool {
+fn lists_options(help: &str, options: &[&str]) -> bool {
     // Only the option that starts a line counts, after an optional short
     // form ("-v, --version"); a name inside a description does not.
     let listed: Vec<&str> = help
@@ -63,24 +64,55 @@ fn lists_options(help: &str) -> bool {
             }
         })
         .collect();
-    OPTIONS.iter().all(|option| listed.contains(option))
+    options.iter().all(|option| listed.contains(option))
 }
 
-/// Whether kdialog is installed and knows every option used. Asked once.
-pub(crate) fn supported() -> bool {
-    static SUPPORTED: OnceLock<bool> = OnceLock::new();
-    *SUPPORTED.get_or_init(|| {
-        // --help needs no display; the offscreen platform keeps Qt from
-        // looking for one.
-        Command::new("kdialog")
-            .arg("--help")
-            .env("QT_QPA_PLATFORM", "offscreen")
-            .stdin(Stdio::null())
-            .stderr(Stdio::null())
-            .output()
-            .is_ok_and(|output| {
-                output.status.success() && lists_options(&String::from_utf8_lossy(&output.stdout))
-            })
+#[derive(Clone, Copy, Default)]
+struct Support {
+    x11: bool,
+    wayland: bool,
+}
+
+fn inspect(option: &str) -> Option<String> {
+    let output = Command::new("kdialog")
+        .arg(option)
+        // Help and version do not need a display.
+        .env("QT_QPA_PLATFORM", "offscreen")
+        .stdin(Stdio::null())
+        .stderr(Stdio::null())
+        .output()
+        .ok()?;
+    output
+        .status
+        .success()
+        .then(|| String::from_utf8_lossy(&output.stdout).into_owned())
+}
+
+fn accepts_foreign_parent(version: &str) -> bool {
+    // The --attach spelling stayed the same when KDE Gear 24.02 switched
+    // to the KWindowSystem overload that imports a Wayland parent token.
+    let Some(version) = version.trim().strip_prefix("kdialog ") else {
+        return false;
+    };
+    let Some((major, rest)) = version.split_once('.') else {
+        return false;
+    };
+    let minor = rest.split('.').next().unwrap_or_default();
+    matches!((major.parse::<u32>(), minor.parse::<u32>()), (Ok(major), Ok(minor)) if (major, minor) >= (24, 2))
+}
+
+/// Check the exact options once, off the UI thread.
+fn support() -> Support {
+    static SUPPORT: OnceLock<Support> = OnceLock::new();
+    *SUPPORT.get_or_init(|| {
+        let Some(help) = inspect("--help") else {
+            return Support::default();
+        };
+        let x11 = lists_options(&help, &OPTIONS);
+        let wayland = x11
+            && lists_options(&help, &["--print-winid"])
+            && inspect("--version").is_some_and(|version| accepts_foreign_parent(&version));
+        Support { x11, wayland }
     })
 }
 
@@ -90,7 +122,7 @@ pub(crate) fn warm_up() {
     if on_plasma() {
         let _ = std::thread::Builder::new()
             .name("arcforge-kdialog-options".into())
-            .spawn(supported);
+            .spawn(support);
     }
 }
 
@@ -122,7 +154,7 @@ fn text(alert: &NativeAlert) -> String {
     }
 }
 
-/// kdialog's arguments for `alert` attached to X11 window `window`, and the
+/// kdialog's arguments for `alert` attached to a parent window, and the
 /// answer for exit codes 0, 1 and 2; None when kdialog cannot ask it exactly.
 #[derive(Debug, Eq, PartialEq)]
 struct Invocation {
@@ -130,7 +162,7 @@ struct Invocation {
     answers: [NativeAlertAnswer; 3],
 }
 
-fn invocation(alert: &NativeAlert, window: u32) -> Option<Invocation> {
+fn invocation(alert: &NativeAlert, parent: &str) -> Option<Invocation> {
     if alert.dismiss != Dismiss::Cancel
         || alert
             .details
@@ -182,7 +214,7 @@ fn invocation(alert: &NativeAlert, window: u32) -> Option<Invocation> {
         "--title".to_owned(),
         "ArcForge".to_owned(),
         "--attach".to_owned(),
-        window.to_string(),
+        parent.to_owned(),
         mode.to_owned(),
         text(alert),
     ];
@@ -201,20 +233,50 @@ pub(crate) fn x11_window(parent: &str) -> Option<u32> {
         .filter(|&window| window != 0)
 }
 
+fn target(parent: &str, support: Support) -> Option<(&'static str, Cow<'_, str>)> {
+    if support.x11
+        && let Some(window) = x11_window(parent)
+    {
+        return Some(("xcb", Cow::Owned(window.to_string())));
+    }
+    let token = parent.strip_prefix("wayland:")?;
+    (support.wayland && !token.is_empty()).then_some(("wayland", Cow::Borrowed(token)))
+}
+
+fn shown_on_wayland(output: &Output) -> bool {
+    String::from_utf8_lossy(&output.stdout).lines().any(|line| {
+        line.strip_prefix("winId: ")
+            .and_then(|id| id.parse::<u64>().ok())
+            .is_some_and(|id| id != 0)
+    })
+}
+
 /// What Qt and kdialog print when they exit 1 without an answer: a broken
-/// X connection (the dialog's client killed, as xkill does) or a refused
+/// desktop connection (such as the dialog's client killed with xkill) or a refused
 /// command line. A real "No" prints none of them, though Qt may print other
 /// warnings then.
-const FAILURES: [&str; 5] = [
+const FAILURES: [&str; 7] = [
     "connection broke",
+    "The Wayland connection experienced a fatal error",
     "could not connect",
+    "Failed to create wl_display",
     "Unknown option",
     "Missing value",
     "Could not load the Qt platform plugin",
 ];
 
-fn answer(output: &Output, answers: &[NativeAlertAnswer; 3]) -> Result<NativeAlertAnswer, String> {
+fn answer(
+    output: &Output,
+    answers: &[NativeAlertAnswer; 3],
+    wayland: bool,
+) -> Result<NativeAlertAnswer, String> {
     let stderr = String::from_utf8_lossy(&output.stderr);
+    if wayland && !shown_on_wayland(output) {
+        return Err(format!(
+            "kdialog did not report showing a Wayland window: {}",
+            stderr.trim()
+        ));
+    }
     match output.status.code() {
         Some(1) if FAILURES.iter().any(|failure| stderr.contains(failure)) => {
             Err(format!("kdialog failed: {}", stderr.trim()))
@@ -227,8 +289,8 @@ fn answer(output: &Output, answers: &[NativeAlertAnswer; 3]) -> Result<NativeAle
     }
 }
 
-/// Ask with kdialog when the session is Plasma, kdialog is usable, the
-/// window is an X11 window and kdialog can ask this alert exactly. None
+/// Ask with kdialog when the session is Plasma and kdialog can attach to
+/// the parent and ask this alert exactly. None
 /// means it was not asked; an error means kdialog did not answer. Blocking;
 /// call it off the event loop.
 pub(crate) fn ask(
@@ -238,20 +300,32 @@ pub(crate) fn ask(
     if !on_plasma() {
         return None;
     }
-    let invocation = invocation(alert, x11_window(parent?)?)?;
-    if !supported() {
-        return None;
+    let (platform, parent) = target(parent?, support())?;
+    let mut invocation = invocation(alert, &parent)?;
+    let wayland = platform == "wayland";
+    if wayland {
+        invocation.arguments.push("--print-winid".to_owned());
+    }
+    let mut command = Command::new("kdialog");
+    // Match the parent, including an XWayland window in a Plasma session.
+    command
+        .args(&invocation.arguments)
+        .env("QT_QPA_PLATFORM", platform)
+        .stdin(Stdio::null());
+    if wayland {
+        // Qt 6.5 can report compositor loss with the same exit code as No.
+        // Later Qt versions can do so when reconnect is enabled.
+        command
+            .env_remove("QT_WAYLAND_RECONNECT")
+            .env("QT_LOGGING_RULES", "*.warning=true")
+            .env("QT_MESSAGE_PATTERN", "%{message}")
+            .env("QT_FORCE_STDERR_LOGGING", "1");
     }
     Some(
-        Command::new("kdialog")
-            .args(&invocation.arguments)
-            // --attach takes an X11 window ID, which Qt's Wayland backend
-            // cannot use under Plasma Wayland with ArcForge on XWayland.
-            .env("QT_QPA_PLATFORM", "xcb")
-            .stdin(Stdio::null())
+        command
             .output()
             .map_err(|error| format!("could not run kdialog: {error}"))
-            .and_then(|output| answer(&output, &invocation.answers)),
+            .and_then(|output| answer(&output, &invocation.answers, wayland)),
     )
 }
 
@@ -291,26 +365,91 @@ mod tests {
         let help = "  --title <text>  Dialog title\n  --attach <winid>\n  --yesnocancel <text>\n  \
             --warningyesnocancel <text>\n  --warningyesno <text>\n  --yes-label <text>\n  \
             --no-label <text>\n  --cancel-label <text>\n";
-        assert!(lists_options(help));
-        assert!(!lists_options(&help.replace("--cancel-label", "--cancel")));
+        assert!(lists_options(help, &OPTIONS));
+        assert!(!lists_options(
+            &help.replace("--cancel-label", "--cancel"),
+            &OPTIONS
+        ));
         // A name in another option's description is not listed.
         let described = help.replace(
             "  --cancel-label <text>\n",
             "  --no-label <text>  not --cancel-label\n",
         );
-        assert!(!lists_options(&described));
-        assert!(lists_options(&format!("  -h, --help\n{help}")));
+        assert!(!lists_options(&described, &OPTIONS));
+        assert!(lists_options(&format!("  -h, --help\n{help}"), &OPTIONS));
         // A prefix of another option does not count.
         assert!(!lists_options(
-            &help.replace("--warningyesno ", "--warningyesnox ")
+            &help.replace("--warningyesno ", "--warningyesnox "),
+            &OPTIONS
         ));
+    }
+
+    #[test]
+    fn wayland_requires_a_version_with_foreign_parent_support() {
+        for version in ["kdialog 24.02.0", "kdialog 25.04.0\n", "kdialog 26.0.1"] {
+            assert!(accepts_foreign_parent(version), "{version}");
+        }
+        for version in [
+            "kdialog 22.12.3",
+            "kdialog 23.08.5",
+            "kdialog 24.01.90",
+            "kdialog 24",
+            "Qt 6.8.2",
+        ] {
+            assert!(!accepts_foreign_parent(version), "{version}");
+        }
+    }
+
+    #[test]
+    fn attaches_to_the_parent_using_its_actual_window_system() {
+        let legacy = Support {
+            x11: true,
+            wayland: false,
+        };
+        assert_eq!(
+            target("x11:0x2c", legacy),
+            Some(("xcb", Cow::Owned("44".into())))
+        );
+        assert_eq!(target("wayland:abc-123", legacy), None);
+
+        let modern = Support {
+            wayland: true,
+            ..legacy
+        };
+        let (platform, parent) = target("wayland:abc-123", modern).unwrap();
+        assert_eq!(platform, "wayland");
+        let alert = Prompt::SaveChanges.native_alert("a.zip");
+        let arguments = invocation(&alert, &parent).unwrap().arguments;
+        assert_eq!(arguments[2..4], ["--attach", "abc-123"]);
+        assert_eq!(target("wayland:", modern), None);
+        assert_eq!(target("wayland:abc-123", Support::default()), None);
+    }
+
+    #[test]
+    fn wayland_requires_kdialog_to_report_a_shown_window() {
+        let alert = Prompt::SaveChanges.native_alert("a.zip");
+        let answers = invocation(&alert, "abc-123").unwrap().answers;
+        let mut failure = output(1);
+        assert!(answer(&failure, &answers, true).is_err());
+        failure.stdout = b"winId: 0\n".to_vec();
+        assert!(answer(&failure, &answers, true).is_err());
+        failure.stdout = b"winId: invalid\n".to_vec();
+        assert!(answer(&failure, &answers, true).is_err());
+        failure.stdout = b"winId: 1\n".to_vec();
+        assert_eq!(
+            answer(&failure, &answers, true),
+            Ok(NativeAlertAnswer::Action(1))
+        );
+        failure.stderr =
+            b"The Wayland connection experienced a fatal error: Protocol error".to_vec();
+        assert!(answer(&failure, &answers, true).is_err());
     }
 
     #[test]
     fn the_save_question_is_a_warning_with_save_first() {
         let mut alert = Prompt::SaveChanges.native_alert("a<b>&c.zip");
         alert.appearance = Appearance::Dark;
-        let invocation = invocation(&alert, 0x1a0_0007).unwrap();
+        let invocation = invocation(&alert, "27262983").unwrap();
         let arguments = &invocation.arguments;
         assert_eq!(
             arguments[..5],
@@ -357,7 +496,7 @@ mod tests {
                 source_changed: true,
             },
         ] {
-            assert_eq!(invocation(&prompt.native_alert("a.zip"), 7), None);
+            assert_eq!(invocation(&prompt.native_alert("a.zip"), "7"), None);
         }
         let report = NativeAlert {
             question: "“a.zip” has a damaged entry.".into(),
@@ -374,13 +513,13 @@ mod tests {
             dismiss: Dismiss::Ok,
             appearance: Appearance::System,
         };
-        assert_eq!(invocation(&report, 7), None);
+        assert_eq!(invocation(&report, "7"), None);
         let with_details = NativeAlert {
             dismiss: Dismiss::Cancel,
             details: Some("Guide.txt".into()),
             ..report.clone()
         };
-        assert_eq!(invocation(&with_details, 7), None);
+        assert_eq!(invocation(&with_details, "7"), None);
     }
 
     #[test]
@@ -400,22 +539,22 @@ mod tests {
             dismiss: Dismiss::Cancel,
             appearance: Appearance::System,
         };
-        let invocation = invocation(&alert, 7).unwrap();
+        let invocation = invocation(&alert, "7").unwrap();
         assert_eq!(invocation.arguments[4], "--warningyesno");
         assert_eq!(
             invocation.arguments[6..],
             ["--yes-label", "&Scan for Entries", "--no-label", "&Cancel"]
         );
         assert_eq!(
-            answer(&output(0), &invocation.answers),
+            answer(&output(0), &invocation.answers, false),
             Ok(NativeAlertAnswer::Action(0))
         );
         assert_eq!(
-            answer(&output(1), &invocation.answers),
+            answer(&output(1), &invocation.answers, false),
             Ok(NativeAlertAnswer::Cancel)
         );
         assert_eq!(
-            answer(&output(2), &invocation.answers),
+            answer(&output(2), &invocation.answers, false),
             Ok(NativeAlertAnswer::Cancel)
         );
     }
@@ -423,16 +562,17 @@ mod tests {
     #[test]
     fn other_exit_codes_and_parents_are_not_answers() {
         let alert = Prompt::SaveChanges.native_alert("a.zip");
-        let answers = invocation(&alert, 7).unwrap().answers;
+        let answers = invocation(&alert, "7").unwrap().answers;
         for code in [3, 127, 139, 255] {
-            assert!(answer(&output(code), &answers).is_err(), "{code}");
+            assert!(answer(&output(code), &answers, false).is_err(), "{code}");
         }
         // Exit 1 is Don't Save only when nothing says kdialog failed; Qt's
         // ordinary warnings come with a real answer too.
         assert_eq!(
             answer(
                 &output_with(1, "QStandardPaths: XDG_RUNTIME_DIR not set\n"),
-                &answers
+                &answers,
+                false
             ),
             Ok(NativeAlertAnswer::Action(1))
         );
@@ -440,9 +580,10 @@ mod tests {
             "The X11 connection broke (error 1). Did the X11 server die?",
             "kdialog: Unknown option 'warningyesnocancel'.",
             "qt.qpa.xcb: could not connect to display :0",
+            "qt.qpa.wayland: Failed to create wl_display (No such file or directory)",
         ] {
             assert!(
-                answer(&output_with(1, failure), &answers).is_err(),
+                answer(&output_with(1, failure), &answers, false).is_err(),
                 "{failure}"
             );
         }
