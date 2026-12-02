@@ -145,20 +145,22 @@ func recordClosed(_ name: String, pointerX: Double?) throws {
         .write(to: out.appendingPathComponent("sidebar.json"))
 }
 
-let start = CGPoint(x: 230, y: 76)
-try record("01-open", expected: start.x)
+let start = CGPoint(x: 229, y: 76)
+try record("01-open", expected: 230)
 try post(.mouseMoved, start)
 pause(0.10)
 try post(.leftMouseDown, start)
-pause(0.06)
+pause(0.15)
 var last = start
 var held = true
 defer { if held { try? post(.leftMouseUp, last) } }
 for (name, x, expected) in [
-    ("02-minimum", 125.0, 160.0),
-    ("03-near-midpoint", 86.0, 160.0),
-    ("04-reversed-while-held", 185.0, 185.0),
-    ("05-returned-to-minimum", 86.0, 160.0),
+    ("02-grabbed", 219.0, 219.0),
+    ("03-resizing", 195.0, 195.0),
+    ("04-minimum", 125.0, 160.0),
+    ("05-near-midpoint", 86.0, 160.0),
+    ("06-reversed-while-held", 185.0, 185.0),
+    ("07-returned-to-minimum", 86.0, 160.0),
 ] {
     last = CGPoint(x: x, y: start.y)
     try post(.leftMouseDragged, last)
@@ -168,11 +170,11 @@ for (name, x, expected) in [
 last = CGPoint(x: 72, y: start.y)
 try post(.leftMouseDragged, last)
 pause(0.10)
-try recordClosed("06-collapsed-while-held", pointerX: last.x)
+try recordClosed("08-collapsed-while-held", pointerX: last.x)
 try post(.leftMouseUp, last)
 held = false
 pause(0.08)
-try recordClosed("07-collapsed-after-release", pointerX: nil)
+try recordClosed("09-collapsed-after-release", pointerX: nil)
 for down in [true, false] {
     guard let event = CGEvent(keyboardEventSource: nil, virtualKey: 11, keyDown: down) else {
         throw ProbeFailure(description: "Could not make a Quartz keyboard event")
@@ -181,4 +183,4 @@ for down in [true, false] {
     event.post(tap: .cghidEventTap)
 }
 pause(0.55)
-try record("08-reopened-from-view-shortcut", expected: 160)
+try record("10-reopened-from-view-shortcut", expected: 160)
