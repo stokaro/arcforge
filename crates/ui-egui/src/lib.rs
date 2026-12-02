@@ -9058,40 +9058,55 @@ fn table_columns(
     view_revision: (u64, u64, bool),
     list_icon_size: Option<f32>,
 ) -> Vec<(Column, f32)> {
+    #[derive(Clone, Copy)]
+    struct MeasuredColumn {
+        column: Column,
+        preferred: f32,
+        minimum: f32,
+    }
+
     type LayoutKey = (u16, bool, (u64, u64, bool), Option<f32>);
-    type ColumnWidths = Vec<(Column, f32)>;
     let key = ui.scope_id().with("archive-column-widths");
     let signature = (mask, auto_size, view_revision, list_icon_size);
-    let measure = |text: String| {
+    let auto_basename_table = auto_size && list_icon_size.is_none() && !cfg!(target_os = "macos");
+    let fit_metadata = auto_basename_table && mask & !Column::DEFAULT_MASK == 0;
+    let body_font = typography::regular(METRICS.body);
+    let measure = |text: String, font: egui::FontId| {
         ui.painter()
-            .layout_no_wrap(
-                text,
-                typography::regular(METRICS.body),
-                egui::Color32::WHITE,
-            )
+            .layout_no_wrap(text, font, egui::Color32::WHITE)
             .size()
             .x
             .ceil()
             + 2.0 * CELL_HORIZONTAL_INSET
     };
-    let mut columns = ui
-        .data_mut(|data| data.get_temp::<(LayoutKey, ColumnWidths)>(key))
+    let measured = ui
+        .data_mut(|data| data.get_temp::<(LayoutKey, Vec<MeasuredColumn>)>(key))
         .and_then(|(previous, widths)| (previous == signature).then_some(widths))
         .unwrap_or_else(|| {
             let scale = METRICS.body / 13.0;
-            let widths: ColumnWidths = Column::ALL
+            let widths: Vec<_> = Column::ALL
                 .into_iter()
                 .filter(|column| mask & column.bit() != 0)
                 .map(|column| {
-                    let mut width = (column.width() * scale).round();
-                    if column == Column::Modified {
-                        width = width.max(measure("8888-88-88 88:88:88 UTC".into()));
-                    }
+                    let mut content = if column == Column::Modified {
+                        measure("8888-88-88 88:88:88 UTC".into(), body_font.clone())
+                    } else {
+                        0.0
+                    };
                     if auto_size && column != Column::Name {
-                        width = width.max(measure(column.title().into()) + 15.0);
-                        for &row in rows.iter().take(64) {
-                            width =
-                                width.max(measure(columns::cell(document, row, column)).min(320.0));
+                        let heading = if fit_metadata {
+                            typography::semibold(METRICS.header)
+                        } else {
+                            body_font.clone()
+                        };
+                        // Reserve enough room for the sort indicator in every
+                        // heading so changing the sort keeps widths stable.
+                        content = content.max(measure(column.title().into(), heading) + 15.0);
+                        for &row in rows.iter().take(columns::AUTO_SIZE_SAMPLE_ROWS) {
+                            content = content.max(
+                                measure(columns::cell(document, row, column), body_font.clone())
+                                    .min(320.0),
+                            );
                         }
                     }
                     if auto_size
@@ -9099,17 +9114,62 @@ fn table_columns(
                         && let Some(icon_size) = list_icon_size
                     {
                         let gutter = DISCLOSURE_WIDTH + icon_size + LABEL_GAP;
-                        for &row in rows.iter().take(64) {
+                        for &row in rows.iter().take(columns::AUTO_SIZE_SAMPLE_ROWS) {
                             let path = row_display_name(document, row, ViewMode::List);
-                            width = width.max((measure(path) + gutter).min(480.0));
+                            content =
+                                content.max((measure(path, body_font.clone()) + gutter).min(480.0));
                         }
                     }
-                    (column, width)
+                    let can_fit = fit_metadata && column != Column::Name;
+                    if can_fit {
+                        content = content
+                            .max(f32::from(arcforge_core::settings::MIN_ARCHIVE_COLUMN_WIDTH));
+                    }
+                    let preferred = (column.width() * scale).round().max(content);
+                    let minimum = if !can_fit {
+                        preferred
+                    } else if rows.len() <= columns::AUTO_SIZE_SAMPLE_ROWS
+                        || column == Column::Modified
+                    {
+                        content
+                    } else if let Some(values) = document.metadata_samples.values(column) {
+                        values.iter().fold(content, |width, text| {
+                            width.max(measure(text.clone(), body_font.clone()).min(preferred))
+                        })
+                    } else {
+                        preferred
+                    };
+                    MeasuredColumn {
+                        column,
+                        preferred,
+                        minimum,
+                    }
                 })
                 .collect();
             ui.data_mut(|data| data.insert_temp(key, (signature, widths.clone())));
             widths
         });
+    let viewport_width = ui.available_width().min(ui.clip_rect().width());
+    // Narrow the default metadata columns together, down to their measured
+    // contents. Preserve the Name baseline and scroll if the text cannot fit.
+    let mut shrink = 0.0;
+    if fit_metadata {
+        let preferred: f32 = measured.iter().map(|column| column.preferred).sum();
+        let spare: f32 = measured
+            .iter()
+            .map(|column| column.preferred - column.minimum)
+            .sum();
+        if spare > 0.0 {
+            shrink = ((preferred - viewport_width) / spare).clamp(0.0, 1.0);
+        }
+    }
+    let mut columns: Vec<_> = measured
+        .into_iter()
+        .map(|column| {
+            let width = column.preferred - (column.preferred - column.minimum) * shrink;
+            (column.column, width)
+        })
+        .collect();
     if list_icon_size.is_some() {
         // Keep the entire name cell within the initial viewport, even if
         // the additional metadata columns need horizontal scrolling.
@@ -9118,11 +9178,10 @@ fn table_columns(
             .min(ui.available_width().max(Column::Name.width()));
     }
     let metadata_width: f32 = columns[1..].iter().map(|(_, width)| width).sum();
-    if auto_size && list_icon_size.is_none() && !cfg!(target_os = "macos") {
+    if auto_basename_table {
         // Fill extra room with Name. Keep its normal width when metadata
         // needs horizontal scrolling so short filenames stay readable.
-        columns[0].1 =
-            (ui.available_width().min(ui.clip_rect().width()) - metadata_width).max(columns[0].1);
+        columns[0].1 = (viewport_width - metadata_width).max(columns[0].1);
     } else {
         columns[0].1 = columns[0]
             .1
