@@ -6821,10 +6821,7 @@ impl ArchiveWorkspace {
                                         },
                                     ),
                                 ];
-                            let mut rows = rows.to_vec();
-                            rows.extend(implementation_row(document));
                             macos_inspector_card(ui, &rows);
-                            show_unavailable_reasons(ui, document);
                             ui.add_space(12.0);
                             if self.selected_preview_entry(document).is_some() {
                                 ui.add_space(12.0);
@@ -6832,6 +6829,14 @@ impl ArchiveWorkspace {
                                 ui.add_space(8.0);
                                 self.checksum_bar(ui, document, false);
                             }
+                            // Below the checksum, which a short inspector
+                            // must still show without scrolling.
+                            if let Some(row) = implementation_row(document) {
+                                ui.add_space(8.0);
+                                macos_inspector_card(ui, &[row]);
+                            }
+                            show_unavailable_reasons(ui, document);
+                            ui.add_space(8.0);
                             ui.small(
                                 "Payload integrity has not been verified for the entire archive.",
                             );
