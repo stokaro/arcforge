@@ -48,6 +48,21 @@ ArcForge reads as OK.
 
 Known difference: on macOS the list of entries is not in the alert.
 
+## Modal regression build
+
+[Native CI run 46929061313](https://github.com/stokaro/arcforge/actions/runs/46929061313)
+built source `a0c7bd2b3b90594cc3aa7fcca5f523de06a19630` and used the
+same damaged demo fixture. Both scenes use the light appearance.
+
+- The [AppKit sheet on macOS 26.7.2 ARM64](macos-26-aarch64-apple-darwin/02-modal-regression-build.png)
+  shows the default OK and Select Damaged Entries buttons. The harness
+  captured the sheet on the 1280 × 800 native window at 1× and dismissed it.
+- The [TaskDialog on Windows Server 2025 x64](x86_64-pc-windows-msvc/02-modal-regression-build.png)
+  shows the error icon, collapsed details, Select damaged entries and the
+  default OK. The native capture is 367 × 174 pixels at 96 dpi.
+- The [labwc Wayland scenes](../kde-alerts/README.md#archive-report-modality-on-labwc-wayland)
+  exercise the click and close behind the Qt report.
+
 ## Capture details
 
 The PNGs came from

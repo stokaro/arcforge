@@ -1,11 +1,15 @@
 ArcForge and Qt companion Wayland client trace excerpts
 The exporter and importer handles matched. The handle is redacted.
 
-ArcForge
-[16:34:41.412221]  -> zxdg_exporter_v2#38.export_toplevel(new id zxdg_exported_v2#40, wl_surface#29)
-[16:34:41.412344] zxdg_exported_v2#40.handle("<redacted>")
+ArcForge exports the parent
+[16:58:04.314975]  -> zxdg_exporter_v2#38.export_toplevel(new id zxdg_exported_v2#40, wl_surface#29)
+[16:58:04.315038] zxdg_exported_v2#40.handle("<redacted>")
 
-Qt companion
-[16:34:41.516624] {Default Queue}  -> xdg_dialog_v1#42.set_modal()
-[16:34:41.516665] {Default Queue}  -> zxdg_importer_v2#43.import_toplevel(new id zxdg_imported_v2#44, "<redacted>")
-[16:34:41.516670] {Default Queue}  -> zxdg_imported_v2#44.set_parent_of(wl_surface#34)
+Qt companion requests modality and attaches to the parent
+[16:58:04.397062] {Default Queue}  -> xdg_dialog_v1#42.set_modal()
+[16:58:04.397098] {Default Queue}  -> zxdg_importer_v2#43.import_toplevel(new id zxdg_imported_v2#44, "<redacted>")
+[16:58:04.397103] {Default Queue}  -> zxdg_imported_v2#44.set_parent_of(wl_surface#34)
+
+ArcForge receives the Notes.txt button press and release
+[16:58:06.565167] wl_pointer#23.button(17, 2358172716, 272, 1)
+[16:58:06.666124] wl_pointer#23.button(18, 2358172817, 272, 0)
