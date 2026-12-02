@@ -84,8 +84,12 @@ func luminance(_ bitmap: NSBitmapImageRep, _ x: Int, _ y: Int) -> Double {
     return (c.redComponent + c.greenComponent + c.blueComponent) / 3
 }
 let divider = 230
-try post(.mouseMoved, CGPoint(x: 120, y: 380))
-pause(0.42)
+// Stay over the list while its thumb settles, but move between rows so a
+// path tooltip does not cover the screenshot.
+for y in [380, 405, 430, 455] {
+    try post(.mouseMoved, CGPoint(x: 120, y: y))
+    pause(0.105)
+}
 let idle = try capture("01-idle")
 let thumb = (divider - 22..<divider - 2).filter { x in
     (228...260).allSatisfy { luminance(idle, x, $0) < 0.75 }
@@ -100,7 +104,9 @@ let expanded = (divider - 25..<divider - 2).filter { x in
 }
 try require((10...12).contains(expanded.count), "Hovered thumb width was \(expanded.count) pt at \(expanded)")
 let track = luminance(hovered, thumb[thumb.count / 2], 510)
-try require((0.43...0.77).contains(track), "The translucent hovered track was not visible")
+let rest = luminance(idle, thumb[thumb.count / 2], 510)
+let hoveredThumb = luminance(hovered, thumb[thumb.count / 2], 245)
+try require(track < rest - 0.10 && track > hoveredThumb + 0.12, "The hovered track did not separate the knob from the background")
 let start = CGPoint(x: divider, y: 367)
 let crossed = CGPoint(x: 120, y: 367)
 try post(.mouseMoved, start)
@@ -112,7 +118,9 @@ do {
     try post(.leftMouseDragged, crossed)
     pause(0.55)
     let collapsed = try capture("03-collapsed-while-held")
-    try require(luminance(collapsed, 40, 510) > luminance(idle, 40, 510) + 0.04, "The Files surface did not disappear before release")
+    try require((490...530).allSatisfy { y in
+        luminance(collapsed, divider - 1, y) > luminance(idle, divider - 1, y) + 0.04
+    }, "The Files divider did not disappear before release")
 }
 let evidence: [String: Any] = ["status": "captured", "commit": env["GITHUB_SHA"] ?? "unknown",
     "window_points": [rect.width, rect.height], "os_version": ProcessInfo.processInfo.operatingSystemVersionString,
