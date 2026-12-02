@@ -428,7 +428,7 @@ pub struct ArchiveWorkspace {
     selected_folder: Option<String>,
     selected_entries: BTreeSet<EntryId>,
     marquee: Option<marquee::Marquee>,
-    marquee_items: Vec<(usize, egui::Rect)>,
+    marquee_lanes: Vec<marquee::Lane>,
     selected_folders: BTreeSet<String>,
     /// Selected rows of staged copies, by path.
     selected_staged: BTreeSet<String>,
@@ -681,7 +681,7 @@ impl ArchiveWorkspace {
             selected_folder: None,
             selected_entries: BTreeSet::new(),
             marquee: None,
-            marquee_items: Vec::new(),
+            marquee_lanes: Vec::new(),
             selected_folders: BTreeSet::new(),
             selected_staged: BTreeSet::new(),
             selection_anchor: None,
@@ -6033,7 +6033,7 @@ impl ArchiveWorkspace {
     }
 
     fn entries(&mut self, ui: &mut egui::Ui) {
-        self.marquee_items.clear();
+        self.marquee_lanes.clear();
         if cfg!(target_os = "macos")
             && self.native_toolbar_attached
             && self.document.is_some()
@@ -6182,6 +6182,7 @@ impl ArchiveWorkspace {
                 ui.add_enabled_ui(!self.blocks_selection && self.workspace_idle(), |ui| {
                     let background = ui.painter().add(egui::Shape::Noop);
                     let mut content_origin_y = ui.cursor().top();
+                    let marquee_id = ui.scope_id().with("archive_rows_marquee");
                     let mut scrolling = egui::ScrollArea::vertical().id_salt("contents_rows").auto_shrink([false, false]);
                     if let Some(index) = self.inline_rename.as_mut().and_then(|rename| rename.reveal.take())
                         .or_else(|| self.reveal_keyboard_row.take())
@@ -6192,6 +6193,9 @@ impl ArchiveWorkspace {
                     let scrolling = scrolling.show_rows(ui, row_height, self.rows.len(), |ui, range| {
                             self.visible_rows = range.clone();
                             content_origin_y = ui.max_rect().top() - range.start as f32 * row_height;
+                            self.track_marquee_lane(ui, marquee::Lane::new(
+                                ui, marquee_id, range.start, 0..self.rows.len(), egui::vec2(width, row_height), 1,
+                            ));
                             // A drag held at the top or bottom edge scrolls the
                             // list while there is more of it that way.
                             if egui::DragAndDrop::has_payload_of_type::<moving::MovePayload>(ui.ctx())
@@ -6219,7 +6223,6 @@ impl ArchiveWorkspace {
                                 let name = row_display_name(&document, row, display_mode);
                                 let mark = row_mark(&document, row, self.row_collapsed(&document, row));
                                 let (rect, response) = ui.allocate_exact_size(egui::vec2(width, row_height), egui::Sense::click_and_drag());
-                                self.marquee_items.push((index, rect.intersect(ui.clip_rect())));
                                 response.widget_info(|| {
                                     let label = mark.as_ref().map_or_else(|| name.clone(), |mark| format!("{name}, {}", mark.text));
                                     egui::WidgetInfo::selected(egui::Role::Row, ui.is_enabled(), selected, label)
@@ -6339,7 +6342,7 @@ impl ArchiveWorkspace {
                                 // press opens the context menu and may slide
                                 // onto one of its items.
                                 if response.drag_started_by(egui::PointerButton::Primary)
-                                    && !self.start_marquee(&response, false)
+                                    && !self.start_marquee(&response, Some(marquee::file_grip(ui, icon_rect, name_rect, &name, false)))
                                     && let Some(payload) = self.drag_payload(&key, index)
                                 {
                                     response.dnd_set_drag_payload(payload);
@@ -6390,6 +6393,7 @@ impl ArchiveWorkspace {
                         });
                     ui.painter().set(background, table_stripes(ui, scrolling.inner_rect, content_origin_y, row_height));
                     let list = scrolling.inner_rect;
+                    self.set_marquee_lane_viewport(list.intersect(ui.clip_rect()));
                     // The empty space below the rows takes a drop into the
                     // open folder.
                     self.list_rect = Some(list);
@@ -6401,7 +6405,7 @@ impl ArchiveWorkspace {
                     if rows_bottom < list.bottom() - 1.0 {
                         let empty = egui::Rect::from_min_max(egui::pos2(list.left(), rows_bottom), list.max);
                         let response = ui.interact(empty, ui.scope_id().with("contents_empty_drop"), egui::Sense::click_and_drag());
-                        self.start_marquee(&response, true);
+                        self.start_marquee(&response, None);
                         self.empty_area_context_menu(&response);
                         let control_click = cfg!(target_os = "macos") && ui.input(|input| input.modifiers.ctrl);
                         clicked_empty = !control_click

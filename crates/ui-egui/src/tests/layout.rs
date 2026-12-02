@@ -132,12 +132,8 @@ fn toggling_side_panes_animates_the_archive_viewport() {
     assert!(!workspace.capture_panes_settled());
     toggle(&mut workspace);
     let turn = bounds(&mut workspace, 0.12);
-    let reversing = if cfg!(target_os = "macos") {
-        assert_eq!(closing.x_range(), turn.x_range());
-        bounds(&mut workspace, 0.14)
-    } else {
-        turn
-    };
+    assert_eq!(closing.x_range(), turn.x_range());
+    let reversing = bounds(&mut workspace, 0.14);
     assert!(closing.left() < reversing.left() && reversing.left() < open.left());
     assert!(open.right() < reversing.right() && reversing.right() < closing.right());
     assert!((reversing.left() - closing.left()) < open.left() / 4.0);

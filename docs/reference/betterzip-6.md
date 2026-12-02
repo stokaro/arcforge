@@ -436,9 +436,14 @@ The button next to the filename opens the separate preview window, as does Space
 The main tab places properties under the preview and collapses detailed
 metadata. Info includes the checksum and Hex has its own tab. Pane transitions
 use a quarter-second motion with immediate layout changes under the platform's
-reduced-motion setting. Drag a rectangle from blank archive space to select
-visible rows or icon tiles. Shift-drag starts a rectangle from a row and keeps
-previously selected items. The regular row drag still moves or copies entries.
+reduced-motion setting. Drag a rectangle from blank archive space or the
+space in a row outside its icon and name. Shift-drag can start on the item
+and keeps previously selected items. Dragging the icon or filename still
+moves or copies entries. The rectangle stays anchored in the list while
+holding the pointer at either scroll edge. Outside the window, the last
+pointer position keeps the selection active until release. In Columns, the
+rectangle follows the starting column’s scroll area. Switching apps during the
+drag cancels it and restores the previous selection.
 
 The desktop capture observer records the composed Windows window and checks
 that the native menu is attached. Windows and Linux workspaces use the remaining

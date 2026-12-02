@@ -3002,13 +3002,24 @@ fn inspector_name_choice_dispatches_a_representation_instead_of_raw_recovery() {
     // First pass establishes layout; the next pass contains settled disclosure text.
     native_workspace_frame(&context, &mut workspace, size, 0, vec![]);
     let output = native_workspace_frame(&context, &mut workspace, size, 1, vec![]);
-    let (_, clip) =
+    let (disclosure, clip) =
         painted_text_rect(&output, "Filename and archive metadata").expect("filename disclosure");
+    if workspace.uses_inspector_tabs() {
+        assert!(clip.contains_rect(disclosure));
+        click_workspace(
+            &context,
+            &mut workspace,
+            size,
+            disclosure.center(),
+            egui::PointerButton::Primary,
+            2,
+        );
+    }
     native_workspace_frame(
         &context,
         &mut workspace,
         size,
-        2,
+        5,
         vec![
             egui::Event::PointerMoved(clip.center()),
             egui::Event::MouseWheel {
@@ -3021,7 +3032,7 @@ fn inspector_name_choice_dispatches_a_representation_instead_of_raw_recovery() {
         ],
     );
     let mut output = output;
-    for frame in 3..8 {
+    for frame in 6..11 {
         output = native_workspace_frame(&context, &mut workspace, size, frame, vec![]);
     }
     let (candidate, clip) = painted_text_rect(&output, "Local header Unicode name: Local name.txt")
@@ -3036,7 +3047,7 @@ fn inspector_name_choice_dispatches_a_representation_instead_of_raw_recovery() {
         size,
         candidate.center(),
         egui::PointerButton::Primary,
-        8,
+        11,
     );
     finish_job(&mut workspace);
     assert!(workspace.filename_review.open);
@@ -5307,11 +5318,18 @@ fn narrow_inspector_shows_metadata_disclosure_and_scrolls_expanded_details() {
             clip.contains_rect(last),
             "last metadata disclosure is fully reachable at {size:?}"
         );
-        let (checksum, _) = painted_text_rect(&output, "CRC32").expect("checksum remains visible");
-        assert!(
-            last.bottom() < checksum.top(),
-            "metadata must stay above the checksum panel"
-        );
+        if workspace.uses_inspector_tabs() {
+            workspace.inspector_tab = 1;
+            let info = native_workspace_frame(&context, &mut workspace, size, 17, vec![]);
+            assert!(painted_text_rect(&info, "CRC32").is_some());
+        } else {
+            let (checksum, _) =
+                painted_text_rect(&output, "CRC32").expect("checksum remains visible");
+            assert!(
+                last.bottom() < checksum.top(),
+                "metadata must stay above the checksum panel"
+            );
+        }
         assert_eq!(workspace.selected, Some(0));
         assert!(workspace.preview.is_some());
         assert!(workspace.worker.is_none());
@@ -5339,7 +5357,13 @@ fn empty_populated_and_error_workspaces_render_without_a_native_window() {
     assert!(text.contains("Path"));
     assert!(text.contains("folder"));
     assert!(text.contains("Attributes"));
-    assert!(text.contains("CRC32"));
+    if workspace.uses_inspector_tabs() {
+        workspace.inspector_tab = 1;
+        assert!(frame(&mut workspace).contains("CRC32"));
+        workspace.inspector_tab = 0;
+    } else {
+        assert!(text.contains("CRC32"));
+    }
     assert!(text.contains("Load preview"));
     workspace.error = Some("Fixture archive is truncated".into());
     assert!(frame(&mut workspace).contains("Fixture archive is truncated"));
@@ -7388,13 +7412,9 @@ fn dragging_a_selection_rectangle_marks_items_in_every_archive_view() {
             output.textures_delta.clear();
         };
         render(&mut workspace, vec![]);
-        let visible = workspace.list_rect.unwrap();
-        let footprint = workspace
-            .marquee_items
-            .iter()
-            .map(|(_, rect)| *rect)
-            .reduce(|area, rect| area.union(rect))
-            .unwrap();
+        let lane = &workspace.marquee_lanes[0];
+        let visible = lane.viewport;
+        let footprint = lane.footprint().intersect(visible);
         let origin = pos2(
             footprint.right().min(visible.right()) - 8.0,
             visible.bottom() - 12.0,
@@ -7409,7 +7429,17 @@ fn dragging_a_selection_rectangle_marks_items_in_every_archive_view() {
         render(&mut workspace, vec![Event::PointerMoved(origin)]);
         render(&mut workspace, vec![press(origin, true)]);
         render(&mut workspace, vec![Event::PointerMoved(tip)]);
-        assert_eq!(workspace.selection_count(), 3, "live marquee in {mode:?}");
+        assert_eq!(
+            workspace.selection_count(),
+            3,
+            "live marquee in {mode:?}, lanes {:?}, footprint {footprint:?}, start {origin:?}, end {tip:?}, active {}",
+            workspace
+                .marquee_lanes
+                .iter()
+                .map(|lane| lane.viewport)
+                .collect::<Vec<_>>(),
+            workspace.marquee.is_some()
+        );
         render(&mut workspace, vec![press(tip, false)]);
         assert_eq!(
             workspace.selection_count(),
@@ -7418,4 +7448,109 @@ fn dragging_a_selection_rectangle_marks_items_in_every_archive_view() {
         );
         assert!(workspace.marquee.is_none());
     }
+}
+
+#[test]
+fn archive_marquee_scrolls_in_both_directions_and_survives_pointer_exit() {
+    use egui::{Event, Modifiers, PointerButton, RawInput, Rect, pos2, vec2};
+
+    let fixture = Fixture::new(b"unused.txt");
+    let names: Vec<_> = (0..100)
+        .map(|index| format!("file-{index:03}.txt"))
+        .collect();
+    let entries: Vec<_> = names
+        .iter()
+        .map(|name| (name.as_bytes(), b"text".as_slice()))
+        .collect();
+    fs::write(&fixture.path, stored_zip_entries(&entries)).unwrap();
+    let context = egui::Context::default();
+    let mut workspace = opened_workspace(&fixture, &context);
+    let mut time = 0.0;
+    let mut render = |workspace: &mut ArchiveWorkspace, events: Vec<Event>| {
+        time += 1.0 / 30.0;
+        let focused = !events.contains(&Event::WindowFocused(false));
+        let mut output = context.run_ui(
+            RawInput {
+                screen_rect: Some(Rect::from_min_size(pos2(0.0, 0.0), vec2(1200.0, 540.0))),
+                time: Some(time),
+                focused,
+                events,
+                ..Default::default()
+            },
+            |ui| workspace.show(ui),
+        );
+        output.textures_delta.clear();
+    };
+    let press = |pos, pressed| Event::PointerButton {
+        pos,
+        button: PointerButton::Primary,
+        pressed,
+        modifiers: Modifiers::NONE,
+    };
+    render(&mut workspace, vec![]);
+    render(&mut workspace, vec![]);
+    let viewport = workspace.marquee_lanes[0].viewport;
+    let screens = workspace.visible_rows.len() * 2;
+    for downward in [true, false] {
+        let before = workspace.visible_rows.start;
+        let (start_y, end_y) = if downward {
+            (viewport.top() + 38.0, viewport.bottom() + 35.0)
+        } else {
+            (viewport.bottom() - 38.0, viewport.top() - 35.0)
+        };
+        // Start on the body of a row away from its file name and icon.
+        let start = pos2(viewport.right() - 20.0, start_y);
+        let end = pos2(viewport.right() - 58.0, end_y);
+        render(&mut workspace, vec![Event::PointerMoved(start)]);
+        render(&mut workspace, vec![press(start, true)]);
+        render(&mut workspace, vec![Event::PointerMoved(end)]);
+        assert!(
+            workspace.marquee.is_some(),
+            "whitespace in a row starts selection"
+        );
+        for _ in 0..70 {
+            render(&mut workspace, vec![]);
+        }
+        let after = workspace.visible_rows.start;
+        assert!(
+            if downward {
+                after > before
+            } else {
+                after < before
+            },
+            "edge should scroll. Before {before}, after {after}"
+        );
+        assert!(
+            workspace.selection_count() > screens,
+            "selection must cover more than two screens"
+        );
+        let selected = workspace.selection_count();
+        render(&mut workspace, vec![Event::PointerGone]);
+        assert!(
+            workspace.marquee.is_some(),
+            "leaving the window preserves an active drag"
+        );
+        assert!(workspace.selection_count() >= selected);
+        render(&mut workspace, vec![press(end, false)]);
+        assert!(workspace.marquee.is_none());
+        assert!(
+            workspace.selection_count() >= selected,
+            "release outside keeps the marks"
+        );
+    }
+
+    let prior = workspace.selected_keys();
+    let start = viewport.right_center() - vec2(20.0, 0.0);
+    let end = start - vec2(30.0, 90.0);
+    render(&mut workspace, vec![Event::PointerMoved(start)]);
+    render(&mut workspace, vec![press(start, true)]);
+    render(&mut workspace, vec![Event::PointerMoved(end)]);
+    assert!(workspace.marquee.is_some());
+    render(&mut workspace, vec![Event::WindowFocused(false)]);
+    assert!(workspace.marquee.is_none());
+    assert_eq!(
+        workspace.selected_keys(),
+        prior,
+        "switching apps cancels the gesture"
+    );
 }
