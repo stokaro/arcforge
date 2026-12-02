@@ -584,6 +584,17 @@ Plain arrows still navigate archive rows. A focused editor, menu, settings windo
 or separate preview keeps its own input. macOS gets the history commands through
 AppKit's **Command+[** and **Command+]** menu equivalents. See the [native history captures](../../screenshots/desktop-history/README.md).
 
+#### Linux application menu access
+
+The portable Linux window has no native menu bar host. The menu drawn in the
+window uses the same commands for pointer and keyboard input. **F10** opens
+File and **Alt** plus a heading's first letter opens that heading. Arrow
+keys navigate the bar and its submenus. A stationary pointer can stay over
+another heading while the keyboard works. Dismissing a keyboard-opened menu
+returns focus to the previous editor, and an inline rename keeps its
+keyboard input. **Shift+F10** remains the archive row menu shortcut.
+[GNOME keyboard guidance](https://developer.gnome.org/hig/guidelines/keyboard.html) · [Openbox, GNOME, and Plasma window captures](../../screenshots/desktop-menu-keyboard/README.md)
+
 ### Light and dark appearance — 2026-11-29
 
 **ArcForge decision (#173, #182):** ArcForge follows the system appearance by

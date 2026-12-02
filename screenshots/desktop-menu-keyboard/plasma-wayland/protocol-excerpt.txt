@@ -1,0 +1,4 @@
+[2668460.273]  -> xdg_wm_base#13.get_xdg_surface(new id xdg_surface#30, wl_surface#28)
+[2668463.614] wl_surface#28.preferred_buffer_scale(1)
+[2670643.071] wl_keyboard#19.key(10, 956153377, 68, 1)
+[2670643.080] wl_keyboard#19.key(11, 956153381, 68, 0)

@@ -717,7 +717,10 @@ impl ArchiveWorkspace {
         // The row rectangle is the last frame's, and only while the selected
         // row was drawn; the rows record it again as they are drawn.
         let selected_rect = self.selected_row_rect.take();
-        if cfg!(target_os = "macos") || context.text_edit_focused() {
+        if cfg!(target_os = "macos")
+            || context.text_edit_focused()
+            || egui::Popup::is_any_open(context)
+        {
             return;
         }
         // The keyboard's menu key and Shift+F10, as on Windows and in GTK.

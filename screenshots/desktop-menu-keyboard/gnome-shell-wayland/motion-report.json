@@ -1,0 +1,521 @@
+{
+  "outer_size": [
+    1600,
+    1000
+  ],
+  "composed_area": [
+    4,
+    1436
+  ],
+  "sample_y": 650,
+  "initial_widths": [
+    229,
+    422
+  ],
+  "transitions": [
+    {
+      "transition": "startup-disabled-files-close",
+      "portal": "(<false>,)",
+      "initial_width": 229,
+      "settled": 0,
+      "samples_ms_px": [
+        [
+          0.1,
+          229
+        ],
+        [
+          18.2,
+          0
+        ]
+      ],
+      "interpolated": false
+    },
+    {
+      "transition": "startup-disabled-files-open",
+      "portal": "(<false>,)",
+      "initial_width": 229,
+      "settled": 229,
+      "samples_ms_px": [
+        [
+          0.3,
+          0
+        ],
+        [
+          30.6,
+          229
+        ]
+      ],
+      "interpolated": false
+    },
+    {
+      "transition": "startup-disabled-inspector-close",
+      "portal": "(<false>,)",
+      "initial_width": 422,
+      "settled": 0,
+      "samples_ms_px": [
+        [
+          0.1,
+          422
+        ],
+        [
+          14.4,
+          0
+        ]
+      ],
+      "interpolated": false
+    },
+    {
+      "transition": "startup-disabled-inspector-open",
+      "portal": "(<false>,)",
+      "initial_width": 422,
+      "settled": 422,
+      "samples_ms_px": [
+        [
+          0.3,
+          0
+        ],
+        [
+          20.9,
+          422
+        ]
+      ],
+      "interpolated": false
+    },
+    {
+      "transition": "live-enabled-files-close",
+      "portal": "(<true>,)",
+      "initial_width": 229,
+      "settled": 0,
+      "samples_ms_px": [
+        [
+          0.1,
+          229
+        ],
+        [
+          38.3,
+          227
+        ],
+        [
+          59.9,
+          223
+        ],
+        [
+          64.7,
+          209
+        ],
+        [
+          84.5,
+          201
+        ],
+        [
+          93.9,
+          180
+        ],
+        [
+          114.1,
+          170
+        ],
+        [
+          124.4,
+          142
+        ],
+        [
+          133.6,
+          130
+        ],
+        [
+          141.9,
+          120
+        ],
+        [
+          146.5,
+          109
+        ],
+        [
+          157.8,
+          98
+        ],
+        [
+          162.3,
+          87
+        ],
+        [
+          172.0,
+          76
+        ],
+        [
+          181.8,
+          66
+        ],
+        [
+          186.0,
+          56
+        ],
+        [
+          195.7,
+          47
+        ],
+        [
+          204.3,
+          38
+        ],
+        [
+          209.2,
+          31
+        ],
+        [
+          218.2,
+          23
+        ],
+        [
+          224.9,
+          17
+        ],
+        [
+          235.0,
+          11
+        ],
+        [
+          246.2,
+          0
+        ]
+      ],
+      "interpolated": true
+    },
+    {
+      "transition": "live-enabled-files-open",
+      "portal": "(<true>,)",
+      "initial_width": 229,
+      "settled": 229,
+      "samples_ms_px": [
+        [
+          0.3,
+          0
+        ],
+        [
+          71.2,
+          12
+        ],
+        [
+          75.6,
+          30
+        ],
+        [
+          97.1,
+          38
+        ],
+        [
+          106.9,
+          63
+        ],
+        [
+          126.5,
+          74
+        ],
+        [
+          137.4,
+          101
+        ],
+        [
+          158.1,
+          113
+        ],
+        [
+          165.5,
+          140
+        ],
+        [
+          181.6,
+          152
+        ],
+        [
+          190.3,
+          176
+        ],
+        [
+          200.7,
+          186
+        ],
+        [
+          210.3,
+          194
+        ],
+        [
+          219.3,
+          203
+        ],
+        [
+          239.0,
+          211
+        ],
+        [
+          248.6,
+          225
+        ],
+        [
+          269.6,
+          228
+        ],
+        [
+          280.8,
+          229
+        ]
+      ],
+      "interpolated": true
+    },
+    {
+      "transition": "live-enabled-inspector-close",
+      "portal": "(<true>,)",
+      "initial_width": 422,
+      "settled": 0,
+      "samples_ms_px": [
+        [
+          0.2,
+          422
+        ],
+        [
+          23.4,
+          421
+        ],
+        [
+          39.6,
+          416
+        ],
+        [
+          51.3,
+          396
+        ],
+        [
+          73.5,
+          381
+        ],
+        [
+          80.1,
+          347
+        ],
+        [
+          84.8,
+          331
+        ],
+        [
+          94.0,
+          312
+        ],
+        [
+          104.0,
+          291
+        ],
+        [
+          126.1,
+          269
+        ],
+        [
+          130.6,
+          222
+        ],
+        [
+          152.0,
+          200
+        ],
+        [
+          162.0,
+          151
+        ],
+        [
+          182.7,
+          129
+        ],
+        [
+          187.5,
+          84
+        ],
+        [
+          197.4,
+          68
+        ],
+        [
+          207.8,
+          53
+        ],
+        [
+          212.0,
+          39
+        ],
+        [
+          223.0,
+          28
+        ],
+        [
+          233.0,
+          18
+        ],
+        [
+          237.2,
+          10
+        ],
+        [
+          254.8,
+          0
+        ]
+      ],
+      "interpolated": true
+    },
+    {
+      "transition": "live-enabled-inspector-open",
+      "portal": "(<true>,)",
+      "initial_width": 422,
+      "settled": 422,
+      "samples_ms_px": [
+        [
+          0.1,
+          0
+        ],
+        [
+          50.0,
+          27
+        ],
+        [
+          59.9,
+          40
+        ],
+        [
+          69.2,
+          54
+        ],
+        [
+          87.7,
+          69
+        ],
+        [
+          96.3,
+          115
+        ],
+        [
+          114.6,
+          136
+        ],
+        [
+          123.8,
+          183
+        ],
+        [
+          146.0,
+          206
+        ],
+        [
+          150.8,
+          253
+        ],
+        [
+          159.5,
+          273
+        ],
+        [
+          168.3,
+          293
+        ],
+        [
+          174.8,
+          311
+        ],
+        [
+          184.4,
+          329
+        ],
+        [
+          196.4,
+          346
+        ],
+        [
+          213.5,
+          362
+        ],
+        [
+          222.4,
+          393
+        ],
+        [
+          243.6,
+          403
+        ],
+        [
+          253.8,
+          421
+        ],
+        [
+          276.2,
+          422
+        ]
+      ],
+      "interpolated": true
+    },
+    {
+      "transition": "live-disabled-files-close",
+      "portal": "(<false>,)",
+      "initial_width": 229,
+      "settled": 0,
+      "samples_ms_px": [
+        [
+          0.1,
+          229
+        ],
+        [
+          21.5,
+          0
+        ]
+      ],
+      "interpolated": false
+    },
+    {
+      "transition": "live-disabled-files-open",
+      "portal": "(<false>,)",
+      "initial_width": 229,
+      "settled": 229,
+      "samples_ms_px": [
+        [
+          0.2,
+          0
+        ],
+        [
+          32.1,
+          229
+        ]
+      ],
+      "interpolated": false
+    },
+    {
+      "transition": "live-disabled-inspector-close",
+      "portal": "(<false>,)",
+      "initial_width": 422,
+      "settled": 0,
+      "samples_ms_px": [
+        [
+          0.2,
+          422
+        ],
+        [
+          17.6,
+          0
+        ]
+      ],
+      "interpolated": false
+    },
+    {
+      "transition": "live-disabled-inspector-open",
+      "portal": "(<false>,)",
+      "initial_width": 422,
+      "settled": 422,
+      "samples_ms_px": [
+        [
+          0.3,
+          0
+        ],
+        [
+          13.8,
+          422
+        ]
+      ],
+      "interpolated": false
+    }
+  ]
+}
