@@ -46,9 +46,10 @@ use zip::{HasZipMetadata, ZipReadOptions};
 use super::{
     ArchiveCapabilities, ArchiveCapability, ArchiveContents, ArchiveEdits, ArchiveEntry,
     ArchiveError, ArchiveLimits, ArchiveSession, ArchiveStream, CancellationToken, CommentChoice,
-    EntryAccess, EntryId, EntryKind, FilenameChoice, FilenamePolicy, FormatCapabilities,
-    HeaderNameEvidence, ModifiedTime, NameState, OpenedArchive, ProviderDescriptor, ProviderSource,
-    Publication, StreamLimits, Utf8EntryMetadata, WrittenArchive, resolve_names,
+    EntryAccess, EntryChecksum, EntryFacts, EntryId, EntryKind, FilenameChoice, FilenamePolicy,
+    FormatCapabilities, HeaderNameEvidence, ModifiedTime, NameState, OpenedArchive,
+    ProviderDescriptor, ProviderSource, Publication, StreamLimits, Utf8EntryMetadata,
+    WrittenArchive, resolve_names,
 };
 use headers::{
     CentralRecord, Footer, LocalRecord, checked_end, invalid, preflight, read_central, read_local,
@@ -57,6 +58,22 @@ use headers::{
 use io::BudgetReader;
 
 const CODECS: &[(u16, &str)] = &[(0, "stored"), (8, "deflate")];
+/// The codec identity of a ZIP method, as in the support records.
+pub(super) fn codec_name(method: u16) -> String {
+    let known = match method {
+        0 => "stored",
+        8 => "deflate",
+        9 => "deflate64",
+        12 => "bzip2",
+        14 => "lzma",
+        93 => "zstd",
+        95 => "xz",
+        98 => "ppmd",
+        other => return format!("zip-method-{other}"),
+    };
+    known.to_owned()
+}
+
 const EDITING: &[ArchiveCapability] = &[
     ArchiveCapability::Delete,
     ArchiveCapability::Rename,
@@ -98,7 +115,10 @@ impl super::ArchiveProvider for ZipProvider {
             extension: "zip".into(),
             operations: read.iter().chain(EDITING).copied().collect(),
             preview_compression: codecs.clone(),
-            extraction_compression: codecs,
+            extraction_compression: codecs.clone(),
+            // Creation offers both, and a rewrite copies retained entries
+            // only when they use one of them.
+            write_compression: codecs,
             encrypted_content: false,
             multi_disk: false,
             metadata_policies: super::zip_metadata::policy::ZIP_METADATA_POLICIES.to_vec(),
@@ -885,6 +905,12 @@ fn build_entries(
             modified,
             modified_time,
             warnings,
+            container: EntryFacts {
+                size: Some(raw.size),
+                packed_size: Some(raw.compressed_size),
+                checksums: vec![EntryChecksum::crc32(raw.crc32())],
+                codec: Some(codec_name(raw.method())),
+            },
         });
     }
     add_collision_warnings(&mut entries, records, cancel, started, timeout)?;

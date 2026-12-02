@@ -635,6 +635,7 @@ fn validate_smoke_output(index: usize, stdout: &[u8]) -> Result<()> {
                 "version",
                 "commands",
                 "doctor",
+                "formats",
                 "list",
                 "inventory",
                 "info",

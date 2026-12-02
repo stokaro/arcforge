@@ -252,6 +252,30 @@ impl ArchiveWorkspace {
         }
     }
 
+    /// Opens `path` read-only through the local-header scan, replacing the
+    /// empty window. The caller checks that nothing else is open or running.
+    pub(super) fn scan_for_entries(&mut self, path: PathBuf, context: &egui::Context) {
+        if !self.next_generation() {
+            return;
+        }
+        let name = archive_label(&path);
+        self.document = None;
+        self.rows.clear();
+        self.reset_document_view();
+        self.submit(
+            Task::Open {
+                path,
+                policy: self.policy.clone(),
+                preferences: self.filename_preferences_path.clone(),
+                how: super::jobs::OpenAs::Scan,
+                mode: self.view_mode,
+            },
+            true,
+            &format!("Scanning “{name}” for entries…"),
+            context,
+        );
+    }
+
     pub(super) fn answer_open_failure(
         &mut self,
         failed: &OpenFailed,
@@ -274,24 +298,7 @@ impl ArchiveWorkspace {
                         format!("“{name}” was not scanned: wait for the current task to finish.");
                     return;
                 }
-                if !self.next_generation() {
-                    return;
-                }
-                self.document = None;
-                self.rows.clear();
-                self.reset_document_view();
-                self.submit(
-                    Task::Open {
-                        path: failed.path.clone(),
-                        policy: self.policy.clone(),
-                        preferences: self.filename_preferences_path.clone(),
-                        how: super::jobs::OpenAs::Scan,
-                        mode: self.view_mode,
-                    },
-                    true,
-                    &format!("Scanning “{name}” for entries…"),
-                    context,
-                );
+                self.scan_for_entries(failed.path.clone(), context);
             }
             Some(FailureAction::OpenInDefaultApp) => {
                 let (Some(example), Some(open_with)) =

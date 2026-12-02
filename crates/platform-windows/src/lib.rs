@@ -352,6 +352,15 @@ pub fn radio_groups_at(items: &[MenuItem], positions: &[usize]) -> Vec<(u32, u32
     groups
 }
 
+/// Bitmap measurements from inside the Win32 menu's owning process.
+#[cfg(all(windows, feature = "native-capture"))]
+pub struct MenuBitmapEvidence {
+    pub parent_menu_handle: u64,
+    pub menu_handle: u64,
+    pub application_dpi: u32,
+    pub bitmaps: Vec<(u32, [i32; 2])>,
+}
+
 /// A popup menu to open with [`open_menu`].
 pub struct MenuRequest {
     pub owner: OwnerWindow,
@@ -367,6 +376,9 @@ pub struct MenuRequest {
     /// neither winit's redraw requests nor its wake-ups, so this keeps the
     /// window drawing under the menu.
     pub wants_frame: Option<Box<dyn Fn() -> bool>>,
+    /// Called while the native menu and the attached Open with bitmaps are live.
+    #[cfg(all(windows, feature = "native-capture"))]
+    pub inspect_open_with: Option<std::rc::Rc<dyn Fn(MenuBitmapEvidence)>>,
     /// Receives the index of the chosen item, or None when the menu was
     /// dismissed or could not open.
     pub done: Box<dyn FnOnce(Option<usize>)>,

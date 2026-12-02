@@ -1,0 +1,211 @@
+# Format support
+
+<!-- Generated from crates/core/src/archive/support/records.rs. Do not edit; run `ARCFORGE_UPDATE_FORMAT_DOCS=1 cargo test -p arcforge-core format_support_page` to regenerate. -->
+
+Schema `arcforge.format-support` version 1. The records cover every row of the format matrix in epic #6 ("Complete family coverage", decomposition of 2026-11-28). `arcforge-cli formats --json` prints the same records with this machine's provider availability, and `doctor --json` summarizes them.
+
+## Statuses
+
+| Status | Meaning |
+| --- | --- |
+| verified | Shipped. Independent fixtures and named tests pass on every listed target at the recorded source revision. |
+| partial | Shipped for the subset the note names. Inputs outside it are refused with a typed error, never guessed. |
+| experimental | Shipped behind a provider that lacks complete conformance evidence. Results are checked, but coverage is incomplete. |
+| planned | Not shipped. A linked issue owns the work. |
+| unsupported | Not offered, by decision or because the format has no such operation. The note says which, and a linked issue owns any future work. |
+| unavailable | Supported by a provider that is not present on this machine, such as an optional helper that is not installed. Only computed at run time. |
+
+Operations: detect, list, metadata, read_stream, raw_extract, transformed_export, test, create, rewrite, repair. Features: content_encryption, header_encryption, solid_streams, volumes, comments, metadata_preservation.
+
+## Providers
+
+| Provider | Version | Route | Distribution | Dependencies | Targets | Entry point |
+| --- | --- | --- | --- | --- | --- | --- |
+| `zip-rs` | 9.8.2 | native Rust | bundled | `zip 9.8.2` (deflate-flate2), `flate2 1.1.11` (rust_backend), `miniz_oxide 0.9.1`, `crc32fast 1.5.6` | all six release targets | registered: opening a file whose first bytes are a ZIP signature |
+| `zip-scan` | 0.1.0-dev | native Rust | bundled | `flate2 1.1.11` (rust_backend), `miniz_oxide 0.9.1` | all six release targets | explicit: Scan for Entries on a ZIP whose directory is missing or damaged |
+
+## Shipped formats
+
+### ZIP (`zip`)
+
+Epic #6 row: ZIP/ZIP64 Stored/Deflate/basic edits. Provider: `zip-rs`. Payload operations cover Stored and Deflate entries that are not encrypted.
+
+| Operation | Status | Evidence or issue | Note |
+| --- | --- | --- | --- |
+| detect | verified | 2 fixture(s), 7 test(s), 6 target(s) at `2f967244b1e5` |  |
+| list | verified | 2 fixture(s), 7 test(s), 6 target(s) at `2f967244b1e5` |  |
+| metadata | verified | 2 fixture(s), 7 test(s), 6 target(s) at `2f967244b1e5` |  |
+| read_stream | verified | 2 fixture(s), 7 test(s), 6 target(s) at `2f967244b1e5` |  |
+| raw_extract | verified | 2 fixture(s), 7 test(s), 6 target(s) at `2f967244b1e5` |  |
+| transformed_export | unsupported |  | ZIP stores each payload as a file; there is no decoded or converted representation to export. |
+| test | verified | 2 fixture(s), 7 test(s), 6 target(s) at `2f967244b1e5` |  |
+| create | verified | 2 fixture(s), 7 test(s), 6 target(s) at `2f967244b1e5` |  |
+| rewrite | partial |  | Save refuses an archive that keeps an encrypted entry, a method other than Stored or Deflate, a link or special entry, a folder with data, or general-purpose flags other than UTF-8 names and Deflate options. |
+| repair | unsupported |  | Scan for Entries lists a damaged ZIP read-only; writing a repaired archive is not offered. |
+
+| Feature | Status | Issue | Note |
+| --- | --- | --- | --- |
+| content_encryption | planned | #77, #49 | Encrypted entries are listed and refused for preview, extraction, test and save. |
+| header_encryption | unsupported | #77 | Central directory encryption is detected and the archive is refused. |
+| solid_streams | unsupported |  | ZIP compresses every entry on its own. |
+| volumes | planned | #84 | Multi-disk ZIP is refused; it is never treated as one file. |
+| comments | verified |  | Archive comments are read, edited and written; entry comments are kept on rewrite. |
+| metadata_preservation | partial |  | The metadata policies in docs/zip-browser.md list what create, rewrite and extraction keep, convert or drop. |
+
+| Codec | Decode | Encode | Issue | Note |
+| --- | --- | --- | --- | --- |
+| stored | verified | verified |  |  |
+| deflate | verified | verified |  |  |
+| deflate64 | planned | planned | #77 | Entries with this method are listed and refused for preview, extraction, test and save. |
+| bzip2 | planned | planned | #77 | Entries with this method are listed and refused for preview, extraction, test and save. |
+| lzma | planned | planned | #77 | Entries with this method are listed and refused for preview, extraction, test and save. |
+| zstd | planned | planned | #77 | Entries with this method are listed and refused for preview, extraction, test and save. |
+| xz | planned | planned | #77 | Entries with this method are listed and refused for preview, extraction, test and save. |
+| ppmd | planned | planned | #77 | Entries with this method are listed and refused for preview, extraction, test and save. |
+
+Evidence: fixtures `tests/fixtures/python-zipfile.hex`, `tests/fixtures/python-zip64.hex`; tests `apps/arcforge-cli/tests/archive.rs::independent_python_zip_lists_inspects_and_previews_without_changing_source`, `apps/arcforge-cli/tests/archive.rs::test_reads_every_entry_and_goes_on_past_a_damaged_one`, `apps/arcforge-cli/tests/archive.rs::hash_streams_entry_bytes_and_checks_the_expected_sha256`, `apps/arcforge-cli/tests/archive.rs::info_and_commands_use_zip64_capabilities_from_the_opened_bytes`, `apps/arcforge-cli/tests/archive.rs::delete_writes_a_new_archive_without_changing_the_original`, `crates/core/src/archive/extraction_tests.rs::independent_deflate_fixture_extracts_both_complete_files`, `crates/core/src/archive/provider_tests/creation.rs::creates_a_verified_archive_with_an_empty_folder_and_preserved_input`; targets x86_64-unknown-linux-gnu, aarch64-unknown-linux-gnu, x86_64-pc-windows-msvc, aarch64-pc-windows-msvc, x86_64-apple-darwin, aarch64-apple-darwin; source `2f967244b1e5a93b6338f4ee24fadc59ec48d991`.
+
+Evidence: fixtures `tests/fixtures/python-zipfile.hex`; tests `crates/core/src/archive/provider_tests/archive_comment.rs::an_edited_comment_is_written_as_utf8_and_every_record_keeps_its_bytes`, `crates/core/src/archive/provider_tests/archive_comment.rs::an_empty_comment_removes_it`; targets x86_64-unknown-linux-gnu, aarch64-unknown-linux-gnu, x86_64-pc-windows-msvc, aarch64-pc-windows-msvc, x86_64-apple-darwin, aarch64-apple-darwin; source `2f967244b1e5a93b6338f4ee24fadc59ec48d991`.
+
+### ZIP64 (`zip64`)
+
+Epic #6 row: ZIP/ZIP64 Stored/Deflate/basic edits. Provider: `zip-rs`. The variant an opened ZIP gets when any record or the footer uses ZIP64 fields.
+
+| Operation | Status | Evidence or issue | Note |
+| --- | --- | --- | --- |
+| detect | verified | 2 fixture(s), 7 test(s), 6 target(s) at `2f967244b1e5` |  |
+| list | verified | 2 fixture(s), 7 test(s), 6 target(s) at `2f967244b1e5` |  |
+| metadata | verified | 2 fixture(s), 7 test(s), 6 target(s) at `2f967244b1e5` |  |
+| read_stream | verified | 2 fixture(s), 7 test(s), 6 target(s) at `2f967244b1e5` |  |
+| raw_extract | verified | 2 fixture(s), 7 test(s), 6 target(s) at `2f967244b1e5` |  |
+| transformed_export | unsupported |  | ZIP stores each payload as a file; there is no decoded or converted representation to export. |
+| test | verified | 2 fixture(s), 7 test(s), 6 target(s) at `2f967244b1e5` |  |
+| create | partial |  | ZIP64 records are written when sizes, offsets or counts need them. Writes past 4 GiB are verified on some targets only; see docs/zip64-verification.md. |
+| rewrite | partial |  | Turned off for an archive with a ZIP64 extensible data sector, with the same entry limits as ZIP. Writes past 4 GiB are verified on some targets only; see docs/zip64-verification.md. |
+| repair | unsupported |  | Scan for Entries lists a damaged ZIP read-only; writing a repaired archive is not offered. |
+
+| Feature | Status | Issue | Note |
+| --- | --- | --- | --- |
+| content_encryption | planned | #77, #49 | Encrypted entries are listed and refused for preview, extraction, test and save. |
+| header_encryption | unsupported | #77 | Central directory encryption is detected and the archive is refused. |
+| solid_streams | unsupported |  | ZIP compresses every entry on its own. |
+| volumes | planned | #84 | Multi-disk ZIP is refused; it is never treated as one file. |
+| comments | verified |  | Archive comments are read, edited and written; entry comments are kept on rewrite. |
+| metadata_preservation | partial |  | The metadata policies in docs/zip-browser.md list what create, rewrite and extraction keep, convert or drop. |
+
+| Codec | Decode | Encode | Issue | Note |
+| --- | --- | --- | --- | --- |
+| stored | verified | verified |  |  |
+| deflate | verified | verified |  |  |
+| deflate64 | planned | planned | #77 | Entries with this method are listed and refused for preview, extraction, test and save. |
+| bzip2 | planned | planned | #77 | Entries with this method are listed and refused for preview, extraction, test and save. |
+| lzma | planned | planned | #77 | Entries with this method are listed and refused for preview, extraction, test and save. |
+| zstd | planned | planned | #77 | Entries with this method are listed and refused for preview, extraction, test and save. |
+| xz | planned | planned | #77 | Entries with this method are listed and refused for preview, extraction, test and save. |
+| ppmd | planned | planned | #77 | Entries with this method are listed and refused for preview, extraction, test and save. |
+
+Evidence: fixtures `tests/fixtures/python-zipfile.hex`, `tests/fixtures/python-zip64.hex`; tests `apps/arcforge-cli/tests/archive.rs::independent_python_zip_lists_inspects_and_previews_without_changing_source`, `apps/arcforge-cli/tests/archive.rs::test_reads_every_entry_and_goes_on_past_a_damaged_one`, `apps/arcforge-cli/tests/archive.rs::hash_streams_entry_bytes_and_checks_the_expected_sha256`, `apps/arcforge-cli/tests/archive.rs::info_and_commands_use_zip64_capabilities_from_the_opened_bytes`, `apps/arcforge-cli/tests/archive.rs::delete_writes_a_new_archive_without_changing_the_original`, `crates/core/src/archive/extraction_tests.rs::independent_deflate_fixture_extracts_both_complete_files`, `crates/core/src/archive/provider_tests/creation.rs::creates_a_verified_archive_with_an_empty_folder_and_preserved_input`; targets x86_64-unknown-linux-gnu, aarch64-unknown-linux-gnu, x86_64-pc-windows-msvc, aarch64-pc-windows-msvc, x86_64-apple-darwin, aarch64-apple-darwin; source `2f967244b1e5a93b6338f4ee24fadc59ec48d991`.
+
+Evidence: fixtures `tests/fixtures/python-zipfile.hex`; tests `crates/core/src/archive/provider_tests/archive_comment.rs::an_edited_comment_is_written_as_utf8_and_every_record_keeps_its_bytes`, `crates/core/src/archive/provider_tests/archive_comment.rs::an_empty_comment_removes_it`; targets x86_64-unknown-linux-gnu, aarch64-unknown-linux-gnu, x86_64-pc-windows-msvc, aarch64-pc-windows-msvc, x86_64-apple-darwin, aarch64-apple-darwin; source `2f967244b1e5a93b6338f4ee24fadc59ec48d991`.
+
+### ZIP (recovered entries) (`zip-recovered`)
+
+Epic #6 row: ZIP/ZIP64 Stored/Deflate/basic edits. Provider: `zip-scan`. A read-only listing of a damaged ZIP; it never replaces the source.
+
+| Operation | Status | Evidence or issue | Note |
+| --- | --- | --- | --- |
+| detect | unsupported |  | Not detected: the user starts Scan for Entries after opening fails. |
+| list | partial |  | Entries come from local headers up to the first damaged byte; the listing says where the scan stopped. |
+| metadata | partial |  | Local-header metadata only; links, permissions and comments live in the missing directory. |
+| read_stream | partial |  | Stored and Deflate entries, checked against the local header's size and CRC. |
+| raw_extract | partial |  | Stored and Deflate entries, checked against the local header's size and CRC. |
+| transformed_export | unsupported |  | ZIP stores each payload as a file; there is no decoded or converted representation to export. |
+| test | partial |  | Every recovered entry is read and checked; damaged entries are reported one by one. |
+| create | unsupported |  | A recovered listing describes an existing file. |
+| rewrite | unsupported |  | Saving a recovered listing would publish unconfirmed metadata. |
+| repair | unsupported |  | Scan for Entries lists a damaged ZIP read-only; writing a repaired archive is not offered. |
+
+| Feature | Status | Issue | Note |
+| --- | --- | --- | --- |
+| content_encryption | unsupported |  | Encrypted entries are listed and refused. |
+| header_encryption | unsupported |  | The directory, where header encryption lives, is missing. |
+| solid_streams | unsupported |  | ZIP compresses every entry on its own. |
+| volumes | unsupported |  | A scan reads one file. |
+| comments | unsupported |  | Comments live in the missing directory. |
+| metadata_preservation | partial |  | Extraction follows the recovered-entry metadata policy in docs/zip-browser.md. |
+
+| Codec | Decode | Encode | Issue | Note |
+| --- | --- | --- | --- | --- |
+| stored | partial | unsupported |  | Read only; checked against the local header's size and CRC. |
+| deflate | partial | unsupported |  | Read only; checked against the local header's size and CRC. |
+
+## Pending formats
+
+Each row is planned for every operation; the linked issues own the work and the boundary says what a future provider must not assume.
+
+| Format | Epic #6 row | Aliases | Issues | Boundary |
+| --- | --- | --- | --- | --- |
+| ZIP with extended codecs and encryption (`zip-extended`) | Extended ZIP codecs/AES-256 read-create-rewrite/legacy encrypted input/comments |  | #77, #34, #35, #49, #7 | Codec and encryption support need independent evidence per method and direction; #7 owns name and comment interpretation. |
+| ZIP-based document and package formats (`zip-aliases`) | ZIP aliases JAR/WAR/EAR/EPUB/APK/OOXML/CBZ, CBR/CB7/CBT | jar, war, ear, epub, apk, docx, xlsx, pptx, cbz | #77 | Semantic and signature validity is separate from repacking. CBR, CB7 and CBT map to their actual RAR, 7z or TAR container. |
+| 7z (`7z`) | 7z, solid/non-solid, codecs/filters, encrypted headers/content |  | #78 | Decoding a codec does not imply encoding it; rewrites share the safe writer contract. |
+| 7z volumes and self-extracting archives (`7z-volumes-sfx`) | 7z volumes and Windows SFX creation | 7z.001, 7z sfx | #84, #120 | Creating an SFX is an explicit output mode with stub provenance; rewriting arbitrary executables stays disabled. |
+| TAR (USTAR, PAX, GNU) and compressed TAR (`tar`) | USTAR/PAX/GNU TAR and compressed TAR | ustar, pax, gnu tar, tgz, tbz2, txz, tzst | #79, #80 | Sparse files, links, unknown PAX keys and metadata preservation are explicit. |
+| gzip stream (`gzip`) | gzip/zlib/Deflate/bzip2/XZ/LZMA/LZMA2/Zstandard/Brotli/LZIP/.Z | gz | #80 | Members, header name and time, CRC and ISIZE semantics are explicit per stream. |
+| zlib stream (`zlib`) | gzip/zlib/Deflate/bzip2/XZ/LZMA/LZMA2/Zstandard/Brotli/LZIP/.Z |  | #80 | Dictionary and Adler-32 handling are explicit. |
+| Raw Deflate stream (`deflate-raw`) | gzip/zlib/Deflate/bzip2/XZ/LZMA/LZMA2/Zstandard/Brotli/LZIP/.Z |  | #80 | A raw stream has no header or check; it is never chosen from an extension alone. |
+| bzip2 stream (`bzip2`) | gzip/zlib/Deflate/bzip2/XZ/LZMA/LZMA2/Zstandard/Brotli/LZIP/.Z | bz2 | #80 | Concatenated streams and block CRCs are explicit. |
+| XZ stream (`xz`) | gzip/zlib/Deflate/bzip2/XZ/LZMA/LZMA2/Zstandard/Brotli/LZIP/.Z |  | #80 | Index sizes, block checks and concatenated streams are explicit. |
+| LZMA (.lzma) stream (`lzma-alone`) | gzip/zlib/Deflate/bzip2/XZ/LZMA/LZMA2/Zstandard/Brotli/LZIP/.Z | lzma | #80 | The declared size may be unknown; the end marker decides completion. |
+| Raw LZMA2 stream (`lzma2-raw`) | gzip/zlib/Deflate/bzip2/XZ/LZMA/LZMA2/Zstandard/Brotli/LZIP/.Z |  | #80 | Needs an explicit framing contract rather than extension guessing. |
+| Zstandard stream (`zstd`) | gzip/zlib/Deflate/bzip2/XZ/LZMA/LZMA2/Zstandard/Brotli/LZIP/.Z | zst | #80 | Frames, skippable frames, dictionaries and content checksums are explicit. |
+| Brotli stream (`brotli`) | gzip/zlib/Deflate/bzip2/XZ/LZMA/LZMA2/Zstandard/Brotli/LZIP/.Z | br | #80 | Brotli has no magic number; it is never detected from content alone. |
+| LZIP stream (`lzip`) | gzip/zlib/Deflate/bzip2/XZ/LZMA/LZMA2/Zstandard/Brotli/LZIP/.Z | lz | #80 | Members, trailer sizes and CRCs are explicit. |
+| Unix compress (.Z) stream (`compress`) | gzip/zlib/Deflate/bzip2/XZ/LZMA/LZMA2/Zstandard/Brotli/LZIP/.Z | z | #80 | Block mode and code widths are explicit; there is no check value. |
+| RAR (`rar`) | RAR generations/RAR5/new versions/solid/passwords/volumes/recovery | rar5 | #81, #82, #83, #84 | Native writing is neither impossible nor verified until evidence exists; creating recovery records is not repair. |
+| Unix ar (`ar`) | AR/DEB/CPIO/CPGZ/RPM/XAR | a | #85 | Static payload export only. |
+| Debian package (`deb`) | AR/DEB/CPIO/CPGZ/RPM/XAR |  | #85 | Static payload export; signatures and rebuilding are separate. |
+| cpio (`cpio`) | AR/DEB/CPIO/CPGZ/RPM/XAR | cpgz | #85 | CPGZ is cpio inside gzip and composes with the gzip stream. |
+| RPM package (`rpm`) | AR/DEB/CPIO/CPGZ/RPM/XAR |  | #85 | Static payload export; scripts never run. |
+| XAR (`xar`) | AR/DEB/CPIO/CPGZ/RPM/XAR | pkg | #85 | Static payload export; signatures are reported, not trusted. |
+| Microsoft Cabinet (`cab`) | CAB None/MSZIP/LZX/Quantum, cabinet sets |  | #86 | Distinct from InstallShield CAB; codec and encoder claims cover a subset. |
+| WIM, split WIM and ESD (`wim`) | WIM/split WIM/ESD/solid variants | swm, esd | #87, #84 | Per-image, per-codec and preservation evidence. |
+| LHA and ARJ (`lha`) | LHA/LZH/ARJ/CHM/HXS | lzh, arj | #113 | Research needs production follow-ups; the family stays pending until then. |
+| Compiled HTML Help (`chm`) | LHA/LZH/ARJ/CHM/HXS | hxs | #113 | Research needs production follow-ups; the family stays pending until then. |
+| Byte splits and archive volumes (`split-volumes`) | Numbered raw byte splits/native ZIP/7z/RAR/SFX volumes | 001 | #84 | No ZIP64 or concatenation substitute for a genuine multi-disk ZIP. |
+| PE executables (`pe`) | PE EXE/DLL/SYS sections/resource tree/overlay | exe, dll, sys | #88 | Raw resources and ICO, BMP or text transforms are separate representations. |
+| ELF, Mach-O, COFF and TE objects (`object-files`) | ELF/Mach-O universal/COFF/TE | elf, mach-o, coff, te | #88 | Bounded read-only object views. |
+| Self-extracting and embedded archives (`embedded-archives`) | SFX and embedded archive alternate views | sfx | #53, #88 | Structural detection keeps the outer view; the first magic match is not trusted. |
+| MSI and MSM (`msi`) | MSI/MSM tables and logical payload tree | msm | #90, #86, #89 | Static cross-platform extraction; no Windows Installer or administrative install. |
+| NSIS installer (`nsis`) | NSIS |  | #91 | Version, compressor, solid and custom layouts; setup code never runs. |
+| Inno Setup installer (`inno`) | Inno Setup |  | #92 | Version-aware native and fallback coverage, with no blind fallback assumption. |
+| InstallShield (`installshield`) | InstallShield CAB/HDR/old .Z/EXE wrappers | hdr | #105 | Independent layouts, helpers and versions; portable gaps stay recorded. |
+| Wise, Setup Factory, CreateInstall, Gentee and VISE (`legacy-installers`) | Wise/Setup Factory/CreateInstall/Gentee/VISE | wise, setup factory, createinstall, gentee, vise | #105 | Per-family research and implementation follow-ups; a Windows worker is not portable parity. |
+| Install4j installer (`install4j`) | Install4j |  | #105 | Overlay tables with ZIP and LZMA composition, not a magic-only scan. |
+| ISO-9660 and UDF images (`iso9660`) | ISO-9660/Joliet/Rock Ridge/UDF | iso, joliet, rock ridge, udf | #106 | Extensions and revisions are explicit; ISO writing needs its own decision record. |
+| NRG, CUE/BIN, MDF/MDS and ISZ images (`optical-wrappers`) | NRG/CUE-BIN/MDF-MDS/ISZ | nrg, cue, bin, mdf, mds, isz | #106 | One task per wrapper, track layout or chunk format; no generic 7-Zip assumption. |
+| MBR, GPT and Apple partition maps (`partition-tables`) | MBR/GPT/Apple Partition Map | mbr, gpt, apm | #115 | Checked source slices, overlaps and sector sizes. |
+| Virtual disk images (`virtual-disks`) | Raw/VDI/VMDK/VHD-VHDX/QCOW-QCOW2/XVA | vdi, vmdk, vhd, vhdx, qcow, qcow2, xva | #107 | Sparse, differencing and backing extents go through an authorized resolver. |
+| DMG (UDIF) (`dmg`) | DMG/UDIF compressed/encrypted | udif | #116 | Reading the outer image is separate from its filesystem and from release DMG creation. |
+| FAT, NTFS and ext filesystem images (`pc-filesystems`) | FAT/NTFS/ext2/ext3/ext4 | fat, ntfs, ext2, ext3, ext4 | #108 | Per feature and read-only; no inference from a name. |
+| HFS, HFS+ and APFS images (`apple-filesystems`) | HFS/HFS+/APFS | hfs, hfs+, apfs | #117 | Forks, snapshots, encryption and compression are explicit. |
+| SquashFS and CramFS images (`squashfs`) | SquashFS/CramFS | cramfs | #118 | Bounded inode, fragment and compressor subsets. |
+| exFAT images (`exfat`) | exFAT |  | #108 | Verified separately; no inferred 7-Zip coverage. |
+| UEFI/FFS and Intel HEX (`firmware`) | UEFI/FFS/Intel HEX | uefi, ffs, intel hex | #119 | Inspection only, with checked ranges; nothing is flashed. |
+| OLE compound storage (`ole-cfb`) | OLE/CFB compound storage | cfb, ole | #89 | Raw streams reused by MSI, not semantic document claims. |
+| MIME messages and mailboxes (`mime`) | MIME/EML/MHT/MBox | eml, mht, mbox | #109 | Nested messages and ID or location preservation; no remote content is fetched. |
+| PST and OST mailboxes (`pst`) | PST/OST | ost | #110 | Distinct compatibility matrices and production follow-ups. |
+| The Bat! TBB mailbox (`tbb`) | TBB/TNEF-winmail.dat |  | #110 | Distinct from MBox. |
+| TNEF (winmail.dat) (`tnef`) | TBB/TNEF-winmail.dat | winmail.dat | #109 | Attachments keep their message identity. |
+| PDF resources (`pdf`) | PDF attachments/annotations/scripts/metadata/images/media |  | #111 | Embedded files, encoded streams and decoded exports are separate representations. |
+| PDB, MSF and MSFZ (`pdb`) | PDB/MSF/MSFZ | msf, msfz | #111 | Source paths are not reconstruction; MSFZ is separate. |
+| SWF and FLV (`swf`) | SWF/compressed SWF/FLV | flv | #111 | Decompression is not every asset export; ActionScript never runs. |
+| Egosoft, FreeSpace and Relic containers (`game-space`) | Egosoft CAT/PCK/PBD/PBB; FreeSpace VP; Relic BIG/SGA | cat, pck, pbd, pbb, vp, big, sga | #112 | One fixture and production follow-up per family and version. |
+| Valve containers (`game-valve`) | Valve VPK/GCF/WAD/XZP/PAK/BSP/VBSP | vpk, gcf, wad, xzp, bsp, vbsp | #112 | A VPK library does not cover the other formats. |
+| MPQ (MoPaQ) (`mpq`) | MPQ/MoPaQ/relevant SC2 variants | mopaq | #112 | Listfile and hash names are explicit; CASC is excluded. |
+| Ren'Py, RGSS, Zanzarah, Godot, WolfRPG and Unity containers (`game-engines`) | Ren'Py RPA/RGSS/Zanzarah PAK/Godot PCK/WolfRPG/Unity | rpa, rgss, godot pck, wolfrpg, unity | #112 | Per engine and version; raw and converted resources are separate. |
+| StuffIt, BinHex, MacBinary and AppleDouble (`mac-envelopes`) | SIT/SITX/HQX/MacBinary/AppleDouble/resource forks | sit, sitx, hqx, macbinary, appledouble | #113 | Envelopes and forks are distinct from codecs; metadata is preserved. |
+| ACE, classic ARC and HA (`ace-arc`) | ACE/classic ARC/HA | ace, arc, ha | #113 | Classic ARC is not FreeArc; helper hosting and terms are evaluated. |
+| IMP, AIN, UC2, RK, Limit and old JAR (`legacy-archives`) | IMP/AIN/UC2/RK/Limit-LIM/old JAR .j | imp, ain, uc2, rk, lim, j | #113 | Old .j is not a Java JAR; each family stays tracked. |
+| User helper formats and WCX compatibility (`helper-formats`) | User helper formats/Windows WCX/Observer compatibility | wcx, observer | #114 | A portable protocol is distinct from the Windows plugin ABI; host isolation is required. |
+
+65 records cover 47 matrix rows; aliases and extensions are not counted as formats.

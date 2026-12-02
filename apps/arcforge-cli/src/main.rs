@@ -20,10 +20,11 @@ use arcforge_core::archive::{
     ListingScope, MAX_ARCHIVE_COMMENT_BYTES, MAX_LIST_BYTES, MetadataAction, MetadataPolicy,
     MetadataScope, NameCandidateId, NameState, NewFolders, OutputAction, Placement, PlanSummary,
     Publication, RenameTarget, RewriteMetadataPreview, SaveTarget, StagedFiles, StreamLimits,
-    UpdateMode, archive_properties, diagnose_open, entry_properties, escape_display, export_entry,
-    export_listing, extract_archive_with, open_archive, parse_checksum_list, plan_copy,
-    plan_inputs, plan_move, plan_new_folder, plan_rename, preview_archive_rewrite, preview_entry,
-    preview_extraction, scan_entries, supports_zip_removal, write_archive_inventory,
+    UpdateMode, archive_properties, container_listing, diagnose_open, entry_properties,
+    escape_display, export_entry, export_listing, extract_archive_with, open_archive,
+    parse_checksum_list, plan_copy, plan_inputs, plan_move, plan_new_folder, plan_rename,
+    preview_archive_rewrite, preview_entry, preview_extraction, scan_entries, supports_zip_removal,
+    write_archive_inventory,
 };
 use arcforge_core::{
     ArchiveOperation, Availability, Command, CommandError, CommandResult, diagnostics, execute,
@@ -36,7 +37,10 @@ Usage: arcforge-cli <command> [arguments]
   version                    Show application version
   commands                   List commands and implementation status
   doctor                     Report compiled capabilities (no system probes)
+  formats [--markdown]       Report each tracked format's operations, providers and issues
   list ZIP [--csv]           List every ZIP central-directory entry
+  list ZIP --container --json  List entries in the provider-neutral model, with
+                             parents, synthetic folders and unknown values as null
   inventory ZIP              Write a versioned archive inventory as JSON
 {mc_commands}  export-entry ZIP --entry ID --view-revision SHA256 --output FILE
                              Write one verified entry to a new file
@@ -74,6 +78,7 @@ Options:
   -V, --version              Show application version
   --json                     Structured output (archive and planned command failures go to stderr)
   --csv                      Stream a UTF-8 CSV listing to stdout (list only)
+  --container                Provider-neutral entries (list --json only)
   --filename-encoding NAME   {filename_encodings}
   --filename-encoding-mode MODE  fallback (default) or force (explicit recovery)
   --filename-profile FILE    Load only this explicit profile; cannot combine with policy flags
@@ -157,7 +162,9 @@ digest that differs from --expect exits 4 with a hash_mismatch error.
 Exit codes: 0 success, 1 output error, 2 invalid usage, 3 operation not implemented,
 4 archive operation failed or cancelled. A file that does not open exits with
 5 empty, 6 not an archive, 7 a format this build does not read, 8 incomplete
-(--scan-entries may list it) or 9 damaged (--scan-entries may list it).
+(--scan-entries may list it) or 9 damaged (--scan-entries may list it). 13
+(provider not available on this computer) and 14 (password rejected) are reserved
+for providers that can report them; none ships yet.
 test and hash exit with 10 when an entry is damaged or a listed digest differs, 11 when
 nothing is damaged but some entries could not be checked (encrypted, unsupported,
 missing from the archive, or a listing from --scan-entries, which no directory
@@ -301,9 +308,21 @@ fn run(args: &[OsString], stdout: &mut dyn Write) -> Output {
             return command_error(error, json);
         }
     };
+    if command == Command::Formats
+        && let [option] = &args[1..]
+        && option == "--markdown"
+    {
+        return Output {
+            code: 0,
+            text: arcforge_core::archive::support::render_markdown(),
+        };
+    }
     let json = match &args[1..] {
         [] => false,
         [option] if option == "--json" => true,
+        _ if command == Command::Formats => {
+            return usage_error("formats accepts only --json or --markdown");
+        }
         _ => return usage_error("this command accepts only the optional --json flag"),
     };
     if json {
@@ -345,6 +364,8 @@ struct ArchiveOptions {
     path: PathBuf,
     json: bool,
     csv: bool,
+    /// List the provider-neutral container model instead of ZIP records.
+    container: bool,
     policy: FilenamePolicy,
     entries: Vec<u64>,
     folders: Vec<String>,
@@ -388,6 +409,7 @@ fn archive_options(
         ArchiveOperation::Inventory | ArchiveOperation::ExportEntry
     );
     let mut csv = false;
+    let mut container = false;
     let mut policy = FilenamePolicy::default();
     let mut entries = Vec::new();
     let mut folders = Vec::new();
@@ -445,6 +467,10 @@ fn archive_options(
             }
             if option == "--csv" {
                 csv = true;
+                continue;
+            }
+            if option == "--container" {
+                container = true;
                 continue;
             }
             if option == "--comment-recovery" {
@@ -796,6 +822,9 @@ fn archive_options(
     if csv && (json || operation != ArchiveOperation::List) {
         return Err("--csv is a list option and cannot be combined with --json".into());
     }
+    if container && (!json || operation != ArchiveOperation::List) {
+        return Err("--container is a list option and requires --json".into());
+    }
     if expected_sha256.is_some() && (operation != ArchiveOperation::Hash || entries.len() != 1) {
         return Err("--expect requires hash with exactly one --entry ID".into());
     }
@@ -1028,6 +1057,7 @@ fn archive_options(
         path,
         json,
         csv,
+        container,
         policy,
         entries,
         folders,
@@ -1470,6 +1500,9 @@ fn archive_operation(
                 },
             }
         }
+        ArchiveOperation::List if options.container => json_output(
+            &serde_json::json!({"kind":"container","data":container_listing(&snapshot)}),
+        ),
         ArchiveOperation::List if options.json => {
             json_output(&serde_json::json!({"kind":"list","data":snapshot}))
         }
@@ -1484,8 +1517,12 @@ fn archive_operation(
                     text,
                     "{}\t{}\t{}\t{}\t{:?}\t{}",
                     entry.id,
-                    entry.size,
-                    entry.compressed_size,
+                    entry
+                        .recorded_size()
+                        .map_or_else(|| "?".into(), |size| size.to_string()),
+                    entry
+                        .recorded_packed_size()
+                        .map_or_else(|| "?".into(), |size| size.to_string()),
                     entry.compression_method,
                     entry.name.state,
                     escape_display(&entry.name.display)
@@ -2469,15 +2506,70 @@ fn render_text(result: CommandResult) -> String {
             .collect::<Vec<_>>()
             .join("\n"),
         CommandResult::Doctor(report) => format!(
-            "ArcForge {} ({})\nReady for archive operations: {}\nArchive providers: {}\nSupported archive formats: {}\n{}",
+            "ArcForge {} ({})\nReady for archive operations: {}\nArchive providers: {}\nSupported archive formats: {}\nFormat records: {} ({} offered, {} pending; see formats)\n{}",
             report.application.version,
             report.application.stage,
             report.ready_for_archive_operations,
             report.archive_provider_count,
             report.supported_archive_formats.join(", "),
+            report.format_support.records,
+            report.format_support.offered.len(),
+            report.format_support.pending,
             report.scope
         ),
+        CommandResult::Formats(report) => render_formats(&report),
     }
+}
+
+/// One line per format record: its summary status, provider and either
+/// the operations it offers here or the issues that own it.
+fn render_formats(report: &arcforge_core::archive::support::SupportReport) -> String {
+    use std::fmt::Write;
+    let mut text = format!(
+        "Format support ({} version {}); --json for every record, --markdown for the page\n{:<18} {:<12} {:<9} Operations or issues\n",
+        report.schema, report.version, "Format", "Status", "Provider"
+    );
+    for format in &report.formats {
+        let record = format.record;
+        let detail = if record.operations.is_empty() {
+            record
+                .pending
+                .iter()
+                .map(|issue| format!("#{issue}"))
+                .collect::<Vec<_>>()
+                .join(", ")
+        } else {
+            record
+                .operations
+                .iter()
+                .filter(|operation| operation.status.offered())
+                .map(|operation| match operation.status {
+                    arcforge_core::archive::support::SupportStatus::Verified => {
+                        operation.operation.name().to_owned()
+                    }
+                    status => format!("{} ({})", operation.operation.name(), status.name()),
+                })
+                .collect::<Vec<_>>()
+                .join(", ")
+        };
+        let _ = writeln!(
+            text,
+            "{:<18} {:<12} {:<9} {}",
+            record.id,
+            format.summary.name(),
+            record.provider.unwrap_or("-"),
+            detail
+        );
+        for unavailable in &format.unavailable_here {
+            let _ = writeln!(
+                text,
+                "  {} is unavailable here: {}",
+                unavailable.operation.name(),
+                unavailable.reason
+            );
+        }
+    }
+    text.trim_end().to_owned()
 }
 
 fn usage_error(message: &str) -> Output {

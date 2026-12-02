@@ -20,6 +20,7 @@ use super::*;
 
 mod add_files;
 mod archive_comment;
+mod container;
 mod copies;
 mod creation;
 mod integrity;
@@ -2317,6 +2318,7 @@ impl ArchiveProvider for FixtureProvider {
                 ],
                 preview_compression: vec!["fixture-store".into()],
                 extraction_compression: vec!["fixture-store".into()],
+                write_compression: Vec::new(),
                 encrypted_content: false,
                 multi_disk: false,
                 metadata_policies: Vec::new(),
@@ -2374,6 +2376,12 @@ impl ArchiveProvider for FixtureProvider {
                     modified: None,
                     modified_time: Default::default(),
                     warnings: Vec::new(),
+                    container: EntryFacts {
+                        size: Some(4),
+                        packed_size: Some(4),
+                        checksums: vec![EntryChecksum::crc32(crc32)],
+                        codec: None,
+                    },
                 }],
                 compressed_size: 4,
                 uncompressed_size: 4,

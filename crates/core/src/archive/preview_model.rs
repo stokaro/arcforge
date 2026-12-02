@@ -125,6 +125,9 @@ pub struct PreviewCounts {
     /// Inferred directories contribute zero, not another copy of descendant bytes.
     pub original_bytes: u64,
     pub compressed_bytes: u64,
+    /// Records whose size or packed size is not recorded; the byte sums
+    /// leave them out and are then lower bounds.
+    pub unknown_sizes: u64,
 }
 
 impl PreviewCounts {
@@ -143,6 +146,7 @@ impl PreviewCounts {
                 .checked_add(other.inferred_directories)?,
             original_bytes: self.original_bytes.checked_add(other.original_bytes)?,
             compressed_bytes: self.compressed_bytes.checked_add(other.compressed_bytes)?,
+            unknown_sizes: self.unknown_sizes.checked_add(other.unknown_sizes)?,
         })
     }
 
@@ -154,8 +158,11 @@ impl PreviewCounts {
             directory_records: u64::from(entry.kind == EntryKind::Directory),
             symlinks: u64::from(entry.kind == EntryKind::Symlink),
             special: u64::from(entry.kind == EntryKind::Special),
-            original_bytes: entry.size,
-            compressed_bytes: entry.compressed_size,
+            original_bytes: entry.recorded_size().unwrap_or(0),
+            compressed_bytes: entry.recorded_packed_size().unwrap_or(0),
+            unknown_sizes: u64::from(
+                entry.recorded_size().is_none() || entry.recorded_packed_size().is_none(),
+            ),
             ..Self::default()
         }
     }
@@ -593,8 +600,8 @@ impl<'a> Builder<'a> {
             name: entry.name.clone(),
             raw_name_hex: entry.raw_name_hex.clone(),
             kind: entry.kind,
-            original_size: Some(entry.size),
-            compressed_size: Some(entry.compressed_size),
+            original_size: entry.recorded_size(),
+            compressed_size: entry.recorded_packed_size(),
             modified: entry.modified.clone(),
             encrypted: entry.encrypted,
             compression_method: entry.compression_method,
@@ -681,8 +688,11 @@ impl<'a> Builder<'a> {
                     directory_records: u64::from(record.kind == EntryKind::Directory),
                     symlinks: u64::from(record.kind == EntryKind::Symlink),
                     special: u64::from(record.kind == EntryKind::Special),
-                    original_bytes: record.original_size.expect("ZIP sizes are known"),
-                    compressed_bytes: record.compressed_size.expect("ZIP sizes are known"),
+                    original_bytes: record.original_size.unwrap_or(0),
+                    compressed_bytes: record.compressed_size.unwrap_or(0),
+                    unknown_sizes: u64::from(
+                        record.original_size.is_none() || record.compressed_size.is_none(),
+                    ),
                     ..PreviewCounts::default()
                 }
             } else {

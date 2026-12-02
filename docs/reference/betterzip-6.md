@@ -169,8 +169,10 @@ Space on a single selected file and the inspector's **Open Preview Window**
 button open a native secondary window on all three desktop platforms.
 On macOS the AppKit button sits at the trailing edge of the filename heading. Space,
 Escape, and the window's close control dismiss it. The preview shares the
-inspector's verified payload and syntax colors. Egui's embedded fallback
-provides a close button when a backend cannot open secondary windows.
+inspector's verified payload and syntax colors. Text and Hex copy through
+the desktop's system clipboard. The [Plasma Wayland replay](../../screenshots/plasma-wayland/README.md#detached-preview-and-system-clipboard)
+checks copied bytes and focus return. Egui's embedded fallback provides
+a close button when a backend cannot open secondary windows.
 
 [Files and the inspector](https://github.com/stokaro/arcforge/issues/273)
 slide at their full wrapping width. The outline follows the visible pane

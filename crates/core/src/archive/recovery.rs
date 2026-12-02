@@ -20,9 +20,10 @@ use sha2::{Digest, Sha256};
 use super::registry::{ArchiveContents, ArchiveSession, ProviderSource, snapshot_id};
 use super::{
     ArchiveCapabilities, ArchiveCapability, ArchiveEntry, ArchiveError, ArchiveLimits,
-    ArchiveSnapshot, ArchiveStream, CancellationToken, DownloadMark, EntryAccess, EntryId,
-    EntryKind, EntryStream, FilenamePolicy, FormatCapabilities, HeaderNameEvidence, ModifiedTime,
-    ProviderDescriptor, StreamLimits, StreamProgress, StreamTotals, StreamedEntry, resolve_names,
+    ArchiveSnapshot, ArchiveStream, CancellationToken, DownloadMark, EntryAccess, EntryChecksum,
+    EntryFacts, EntryId, EntryKind, EntryStream, FilenamePolicy, FormatCapabilities,
+    HeaderNameEvidence, ModifiedTime, ProviderDescriptor, StreamLimits, StreamProgress,
+    StreamTotals, StreamedEntry, resolve_names,
 };
 
 const LOCAL: &[u8; 4] = b"PK\x03\x04";
@@ -173,7 +174,7 @@ fn counted(count: usize) -> String {
 }
 
 /// A read-only format: list, inspect, preview, extract, test and hash.
-fn descriptor() -> ProviderDescriptor {
+pub(super) fn descriptor() -> ProviderDescriptor {
     let codecs = vec!["stored".to_owned(), "deflate".to_owned()];
     ProviderDescriptor {
         id: "zip-scan".into(),
@@ -192,6 +193,7 @@ fn descriptor() -> ProviderDescriptor {
             ],
             preview_compression: codecs.clone(),
             extraction_compression: codecs,
+            write_compression: Vec::new(),
             encrypted_content: false,
             multi_disk: false,
             metadata_policies: super::zip_metadata::policy::RECOVERED_METADATA_POLICIES.to_vec(),
@@ -724,6 +726,20 @@ fn entries(
                     dos_seconds: dos_seconds(record.dos_date, record.dos_time),
                 },
                 warnings,
+                // The local header's values, which a data descriptor may
+                // have replaced; extraction checks them against the data.
+                container: EntryFacts {
+                    size: Some(record.size),
+                    packed_size: Some(record.compressed_size),
+                    // A header that defers its CRC to a data descriptor may
+                    // hold zero instead of the value.
+                    checksums: if record.flags & 8 != 0 && record.crc32 == 0 {
+                        Vec::new()
+                    } else {
+                        vec![EntryChecksum::crc32(record.crc32)]
+                    },
+                    codec: Some(super::provider::codec_name(record.method)),
+                },
             })
         })
         .collect()

@@ -660,7 +660,7 @@ fn preview_hierarchy_totals_overflow_does_not_wrap_or_publish_a_false_total() {
     );
     let file = TempArchive::new(&fixture.bytes);
     let mut snapshot = file.open();
-    snapshot.entries[0].size = u64::MAX;
+    snapshot.entries[0].container.size = Some(u64::MAX);
     let result = model(&snapshot);
     assert_eq!(
         result.state,

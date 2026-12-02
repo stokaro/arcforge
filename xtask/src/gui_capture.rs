@@ -71,6 +71,7 @@ const SCENES: &[(&str, Option<&str>)] = &[
     ("43-dark-row-menu", None),
     ("03-empty-window", None),
     ("45-open-failure-alert", None),
+    ("65-scanned-archive-info", None),
     ("46-test-damaged-alert", None),
     ("47-before-add", None),
     ("64-write-limits", None),
@@ -524,9 +525,11 @@ fn capture(
     let started = Instant::now();
     loop {
         if started.elapsed() > PROCESS_DEADLINE {
-            return Err(
-                "native GUI did not finish within 210 seconds; inspect app.stderr.log".into(),
-            );
+            return Err(format!(
+                "native GUI did not finish within {} seconds; inspect app.stderr.log",
+                PROCESS_DEADLINE.as_secs()
+            )
+            .into());
         }
         for path in [&stdout, &stderr] {
             if fs::metadata(path)?.len() > MAX_FILE_BYTES {
@@ -1104,6 +1107,43 @@ fn validate_new_folder_state(value: &Value) -> Result<()> {
     }
 }
 
+/// Scan for Entries on the cut-off demo archive, with the Info tab: the
+/// support record names the implementation and says why saving is off.
+fn validate_scanned_info_state(value: &Value) -> Result<()> {
+    let reasons = value["unavailable_reasons"].as_array();
+    if value["archive_open"] == true
+        && value["archive_name"] == "Download.zip"
+        && value["snapshot_id"]
+            .as_str()
+            .is_some_and(|id| !id.is_empty())
+        && value["provider"] == "zip-scan"
+        && value["format"] == "zip-recovered"
+        && value["entry_count"].as_u64().is_some_and(|count| count > 0)
+        && value["inspector_tab"] == 1
+        && value["inspector_visible"] == true
+        && value["implementation"] == "Native Rust, bundled"
+        && reasons.is_some_and(|reasons| {
+            reasons.iter().any(|reason| {
+                reason
+                    .as_str()
+                    .is_some_and(|text| text.contains("does not support saving"))
+            })
+        })
+        && value["document_dirty"] == false
+        // A scan always reports where its names and sizes came from.
+        && value["workspace_error"]
+            .as_str()
+            .is_some_and(|notice| notice.contains("recovered from local headers"))
+    {
+        Ok(())
+    } else {
+        Err(format!(
+            "the scanned archive capture lacks the Info tab with the implementation and saving reason: {value}"
+        )
+        .into())
+    }
+}
+
 /// The platform file manager's name for the first copy of `README.txt`.
 fn first_copy_name(os: &str) -> &'static str {
     match os {
@@ -1586,6 +1626,8 @@ fn validate_scene(
         validate_extraction_state(value, scene == "36-extract-conflicts")?;
     } else if scene == "37-staged-copies" {
         validate_copies_state(value)?;
+    } else if scene == "65-scanned-archive-info" {
+        validate_scanned_info_state(value)?;
     } else if scene == "38-staged-changes" {
         validate_staged_changes_state(value)?;
     } else if scene == "41-dark-staged-changes" {
@@ -3958,6 +4000,42 @@ mod tests {
             invalid[key] = value;
             assert!(
                 validate_scene(&invalid, "34-new-folder", None, [1280, 800]).is_err(),
+                "{key}"
+            );
+        }
+    }
+
+    #[test]
+    fn scanned_info_capture_requires_the_implementation_and_saving_reason() {
+        let mut info = scene();
+        info["scene"] = json!("65-scanned-archive-info");
+        info["archive_open"] = json!(true);
+        info["archive_name"] = json!("Download.zip");
+        info["snapshot_id"] = json!("scan");
+        info["provider"] = json!("zip-scan");
+        info["format"] = json!("zip-recovered");
+        info["entry_count"] = json!(3);
+        info["inspector_tab"] = json!(1);
+        info["inspector_visible"] = json!(true);
+        info["implementation"] = json!("Native Rust, bundled");
+        info["unavailable_reasons"] = json!(["ZIP (recovered entries) does not support saving."]);
+        info["document_dirty"] = json!(false);
+        info["workspace_error"] = json!(
+            "14 entries were recovered from local headers. The archive's directory is missing or damaged."
+        );
+        assert!(validate_scene(&info, "65-scanned-archive-info", None, [1280, 800]).is_ok());
+        for (key, value) in [
+            ("provider", json!("zip-rs")),
+            ("inspector_tab", json!(0)),
+            ("implementation", json!(null)),
+            ("unavailable_reasons", json!([])),
+            ("workspace_error", json!("refused")),
+            ("workspace_error", json!(null)),
+        ] {
+            let mut invalid = info.clone();
+            invalid[key] = value;
+            assert!(
+                validate_scene(&invalid, "65-scanned-archive-info", None, [1280, 800]).is_err(),
                 "{key}"
             );
         }

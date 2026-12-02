@@ -246,6 +246,7 @@ pub(super) fn validate_report(
 
 fn validate_windows_open_with(
     report: &Value,
+    measurement: &Value,
     app_pid: u32,
     parent: u64,
     dimensions: [u32; 2],
@@ -256,6 +257,28 @@ fn validate_windows_open_with(
     let icons = report["bitmap_items"]
         .as_array()
         .ok_or("the Win32 Open with submenu has no bitmap inspection")?;
+    let positions = report["bitmap_positions"]
+        .as_array()
+        .ok_or("the Win32 Open with submenu has no bitmap item positions")?;
+    let menu = report["menu_handle"]
+        .as_u64()
+        .filter(|&handle| handle != 0)
+        .ok_or("the Win32 Open with submenu has no menu handle")?;
+    let parent_menu = report["parent_menu_handle"]
+        .as_u64()
+        .filter(|&handle| handle != 0 && handle != menu)
+        .ok_or("the Win32 Open with submenu has no distinct parent menu handle")?;
+    let bitmaps = measurement["bitmaps"]
+        .as_array()
+        .ok_or("the Win32 Open with submenu has no measured bitmap dimensions")?;
+    let application_dpi = measurement["application_dpi"]
+        .as_u64()
+        .filter(|&dpi| dpi > 0 && u32::try_from(dpi).is_ok())
+        .ok_or("the Win32 Open with submenu has no ArcForge window DPI")?;
+    // The Windows command menu uses a 16-pixel icon at 96 DPI, rounded to the
+    // nearest pixel, with an 80-pixel maximum at 500% desktop scaling.
+    let icon_pixels = ((16 * application_dpi + 48) / 96).clamp(16, 80);
+    let expected_bitmap = json!([icon_pixels, icon_pixels]);
     if report["status"] != "captured"
         || report["window_id"]
             .as_u64()
@@ -269,6 +292,7 @@ fn validate_windows_open_with(
             Some("desktop-copy" | "print-window")
         )
         || report["pixel_dimensions"] != json!(dimensions)
+        || report["dpi"].as_u64().is_none_or(|dpi| dpi == 0)
         || items.last().and_then(Value::as_str) != Some("Choose another app")
         || items.iter().any(|name| name == "Looking for Applications…")
         || icons.is_empty()
@@ -279,6 +303,26 @@ fn validate_windows_open_with(
         })
     {
         return Err(format!("invalid native Windows Open with evidence: {report}").into());
+    }
+    if measurement["process_id"] != app_pid
+        || measurement["menu_handle"] != menu
+        || measurement["parent_menu_handle"] != parent_menu
+    {
+        return Err(format!(
+            "ArcForge's bitmap measurement belongs to a different menu: {measurement}"
+        )
+        .into());
+    }
+    if icons.len() != positions.len()
+        || bitmaps.len() != positions.len()
+        || positions.iter().zip(bitmaps).any(|(position, bitmap)| {
+            position.as_u64().is_none() || *bitmap != json!([position, expected_bitmap])
+        })
+    {
+        return Err(format!(
+            "Win32 Open with expected {icon_pixels} × {icon_pixels} icons at positions {positions:?} for ArcForge at {application_dpi} DPI: {measurement}"
+        )
+        .into());
     }
     Ok(())
 }
@@ -343,7 +387,17 @@ pub(super) fn capture(
             Some("blocked") if submenu["reason"].as_str().is_some_and(|s| !s.is_empty()) => {}
             Some("captured") => {
                 let dimensions = png_dimensions_at_least(&submenu_png, MENU_MINIMUM)?;
-                validate_windows_open_with(submenu, app_pid, parent, dimensions)?;
+                let bitmaps = directory
+                    .join("client")
+                    .join(format!("{}-bitmaps.json", scene.scene));
+                let deadline = std::time::Instant::now() + Duration::from_secs(2);
+                while !bitmaps.try_exists()? && std::time::Instant::now() < deadline {
+                    std::thread::sleep(Duration::from_millis(25));
+                }
+                let measurement = read_json(&bitmaps)?;
+                validate_windows_open_with(submenu, &measurement, app_pid, parent, dimensions)?;
+                submenu["bitmap_measurement"] = measurement;
+                submenu["bitmap_measurement_sha256"] = json!(file_sha256(&bitmaps)?);
                 submenu["png"] = json!(submenu_name);
                 submenu["sha256"] = json!(file_sha256(&submenu_png)?);
             }
@@ -413,9 +467,25 @@ mod tests {
             "capture_mode": "desktop-copy",
             "menu_items": ["Notepad", "Choose another app"],
             "bitmap_items": ["Notepad"],
+            "bitmap_positions": [0],
+            "menu_handle": 35,
+            "parent_menu_handle": 34,
+            "dpi": 192,
             "pixel_dimensions": [200, 80],
         });
-        validate_windows_open_with(&report, 7, 24, [200, 80]).unwrap();
+        let measurement = json!({
+            "process_id": 7,
+            "parent_menu_handle": 34,
+            "menu_handle": 35,
+            "application_dpi": 192,
+            "bitmaps": [[0, [32, 32]]],
+        });
+        for (dpi, size) in [(96, 16), (120, 20), (168, 28), (192, 32), (480, 80)] {
+            let mut scaled = measurement.clone();
+            scaled["application_dpi"] = json!(dpi);
+            scaled["bitmaps"] = json!([[0, [size, size]]]);
+            validate_windows_open_with(&report, &scaled, 7, 24, [200, 80]).unwrap();
+        }
 
         for (field, invalid) in [
             ("parent_window_id", json!(23)),
@@ -425,6 +495,9 @@ mod tests {
             ("bitmap_items", json!([])),
             ("bitmap_items", json!(["Choose another app"])),
             ("bitmap_items", json!(["Word"])),
+            ("dpi", json!(0)),
+            ("bitmap_positions", json!([1])),
+            ("bitmap_positions", json!([0, 1])),
             (
                 "menu_items",
                 json!(["Notepad", "Looking for Applications…", "Choose another app"]),
@@ -433,7 +506,23 @@ mod tests {
             let mut altered = report.clone();
             altered[field] = invalid;
             assert!(
-                validate_windows_open_with(&altered, 7, 24, [200, 80]).is_err(),
+                validate_windows_open_with(&altered, &measurement, 7, 24, [200, 80]).is_err(),
+                "{field}"
+            );
+        }
+        for (field, invalid) in [
+            ("process_id", json!(8)),
+            ("menu_handle", json!(36)),
+            ("parent_menu_handle", json!(36)),
+            ("application_dpi", json!(0)),
+            ("bitmaps", json!([])),
+            ("bitmaps", json!([[0, [16, 16]]])),
+            ("bitmaps", json!([[0, [32, 16]]])),
+        ] {
+            let mut altered = measurement.clone();
+            altered[field] = invalid;
+            assert!(
+                validate_windows_open_with(&report, &altered, 7, 24, [200, 80]).is_err(),
                 "{field}"
             );
         }

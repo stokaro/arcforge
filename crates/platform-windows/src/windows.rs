@@ -215,7 +215,13 @@ fn open_pending_menu() {
         // and the callback below. The menu's modal loop dispatches it.
         unsafe { SetTimer(std::ptr::null_mut(), 0, MENU_POLL_MS, Some(poll_menu)) }
     });
-    let choice = show_menu(request.owner, &request.items, request.point);
+    let choice = show_menu(
+        request.owner,
+        &request.items,
+        request.point,
+        #[cfg(feature = "native-capture")]
+        request.inspect_open_with.as_deref(),
+    );
     if let Some(poll) = poll {
         if poll != 0 {
             // SAFETY: `poll` is the timer created above.
@@ -497,10 +503,23 @@ pub(super) fn show_alert(
 /// Build a popup menu, track it, and destroy it. An item's ID is its
 /// position in the walk `MenuItem::Submenu` describes, plus one, since 0
 /// means that nothing was chosen.
-fn show_menu(owner: OwnerWindow, items: &[MenuItem], point: (i32, i32)) -> Option<usize> {
+fn show_menu(
+    owner: OwnerWindow,
+    items: &[MenuItem],
+    point: (i32, i32),
+    #[cfg(feature = "native-capture")] inspect_open_with: Option<
+        &dyn Fn(super::MenuBitmapEvidence),
+    >,
+) -> Option<usize> {
     let hwnd = owner as HWND;
     let mut images = MenuImages::default();
     let menu = build_menu(items, 0, &mut images, false)?;
+    #[cfg(feature = "native-capture")]
+    if let Some(inspect) = inspect_open_with
+        && let Some(evidence) = measure_open_with(hwnd, menu, items)
+    {
+        inspect(evidence);
+    }
     // SAFETY: GetSystemMetrics takes an index and has no other inputs.
     let align = if unsafe { GetSystemMetrics(SM_MENUDROPALIGNMENT) } != 0 {
         TPM_RIGHTALIGN
@@ -542,6 +561,64 @@ fn show_menu(owner: OwnerWindow, items: &[MenuItem], point: (i32, i32)) -> Optio
         .ok()
         .and_then(|id| id.checked_sub(1))
         .filter(|index| *index < lines(items))
+}
+
+#[cfg(feature = "native-capture")]
+fn measure_open_with(
+    owner: HWND,
+    parent: HMENU,
+    items: &[MenuItem],
+) -> Option<super::MenuBitmapEvidence> {
+    use windows_sys::Win32::UI::HiDpi::GetDpiForWindow;
+    use windows_sys::Win32::UI::WindowsAndMessaging::{GetMenuItemCount, GetSubMenu};
+
+    let position = items.iter().position(|item| {
+        matches!(
+            item, MenuItem::Submenu { title, .. } if title == "Open with"
+        )
+    })?;
+    // SAFETY: The caller owns the live menu and window. build_menu
+    // appends items in order, and the submenu is borrowed from parent.
+    let menu = unsafe { GetSubMenu(parent, i32::try_from(position).ok()?) };
+    if menu.is_null() {
+        return None;
+    }
+    // SAFETY: Both handles are live and borrowed for these queries.
+    let (count, dpi) = unsafe { (GetMenuItemCount(menu), GetDpiForWindow(owner)) };
+    let bitmaps = (0..u32::try_from(count).ok()?)
+        .filter_map(|position| menu_bitmap_dimensions(menu, position).map(|size| (position, size)))
+        .collect();
+    Some(super::MenuBitmapEvidence {
+        parent_menu_handle: parent as usize as u64,
+        menu_handle: menu as usize as u64,
+        application_dpi: dpi,
+        bitmaps,
+    })
+}
+
+#[cfg(any(test, feature = "native-capture"))]
+fn menu_bitmap_dimensions(menu: HMENU, position: u32) -> Option<[i32; 2]> {
+    use windows_sys::Win32::Graphics::Gdi::{BITMAP, GetObjectW};
+    use windows_sys::Win32::UI::WindowsAndMessaging::GetMenuItemInfoW;
+
+    let mut info = MENUITEMINFOW {
+        cbSize: std::mem::size_of::<MENUITEMINFOW>() as u32,
+        fMask: MIIM_BITMAP,
+        ..Default::default()
+    };
+    // SAFETY: The caller keeps the menu and any bitmaps it references
+    // alive. The size-tagged structure is a valid out parameter.
+    if unsafe { GetMenuItemInfoW(menu, position, 1, &mut info) } == 0
+        || matches!(info.hbmpItem as isize, -1..=11)
+    {
+        return None;
+    }
+    let mut image = BITMAP::default();
+    let size = std::mem::size_of::<BITMAP>() as i32;
+    // SAFETY: The menu holds an application-owned bitmap. The initialized
+    // BITMAP can receive size bytes and is borrowed only for this call.
+    let read = unsafe { GetObjectW(info.hbmpItem, size, (&raw mut image).cast()) };
+    (read == size).then_some([image.bmWidth, image.bmHeight])
 }
 
 /// A popup menu of one level of `items`, the first at position `first`,
@@ -721,8 +798,6 @@ impl Drop for MenuImages {
 #[cfg(test)]
 mod menu_image_tests {
     use super::*;
-    use windows_sys::Win32::Graphics::Gdi::{BITMAP, GetObjectW};
-    use windows_sys::Win32::UI::WindowsAndMessaging::GetMenuItemInfoW;
 
     #[test]
     fn native_menu_keeps_the_requested_shell_icon_dimensions() {
@@ -739,26 +814,15 @@ mod menu_image_tests {
             };
             let mut images = MenuImages::default();
             let menu = build_menu(&[item], 0, &mut images, false).expect("native popup menu");
-            let mut info = MENUITEMINFOW {
-                cbSize: std::mem::size_of::<MENUITEMINFOW>() as u32,
-                fMask: MIIM_BITMAP,
-                ..Default::default()
-            };
-            let mut bitmap = BITMAP::default();
-            let bitmap_size = std::mem::size_of::<BITMAP>() as i32;
-            // SAFETY: The first item belongs to the live menu. The size-tagged
-            // output and bitmap buffer are initialized and valid during the
-            // calls. DestroyMenu releases the menu before images is dropped.
-            let (item_found, bytes) = unsafe {
-                let item_found = GetMenuItemInfoW(menu, 0, 1, &mut info);
-                let bytes = GetObjectW(info.hbmpItem, bitmap_size, (&raw mut bitmap).cast());
-                DestroyMenu(menu);
-                (item_found, bytes)
-            };
-            assert_ne!(item_found, 0, "menu item at {side}px");
-            assert_eq!(bytes, bitmap_size, "menu bitmap at {side}px");
-            assert_eq!(bitmap.bmWidth, side as i32);
-            assert_eq!(bitmap.bmHeight, side as i32);
+            let dimensions = menu_bitmap_dimensions(menu, 0);
+            // SAFETY: This test still owns the live menu. Destroy it before
+            // releasing the bitmaps it references.
+            unsafe { DestroyMenu(menu) };
+            assert_eq!(
+                dimensions,
+                Some([side as i32; 2]),
+                "menu bitmap at {side}px"
+            );
         }
     }
 }

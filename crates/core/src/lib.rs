@@ -42,6 +42,11 @@ pub const COMMANDS: &[CommandDescriptor] = &[
         availability: Availability::Implemented,
     },
     CommandDescriptor {
+        name: "formats",
+        description: "Report every tracked format's operation support and provider availability",
+        availability: Availability::Implemented,
+    },
+    CommandDescriptor {
         name: "list",
         description: "List ZIP central-directory entries",
         availability: Availability::Implemented,
@@ -237,6 +242,7 @@ pub enum Command {
     Version,
     Commands,
     Doctor,
+    Formats,
     Archive(ArchiveOperation),
 }
 
@@ -246,6 +252,7 @@ impl Command {
             "version" => Ok(Self::Version),
             "commands" => Ok(Self::Commands),
             "doctor" => Ok(Self::Doctor),
+            "formats" => Ok(Self::Formats),
             "list" => Ok(Self::Archive(ArchiveOperation::List)),
             "inventory" => Ok(Self::Archive(ArchiveOperation::Inventory)),
             "export-entry" => Ok(Self::Archive(ArchiveOperation::ExportEntry)),
@@ -348,9 +355,70 @@ pub struct DiagnosticReport {
     pub archive_provider_count: usize,
     pub supported_archive_formats: Vec<String>,
     pub providers: Vec<ProviderCapabilities>,
+    /// The support records in brief; `formats --json` has them in full.
+    pub format_support: FormatSupportSummary,
     pub os: &'static str,
     pub architecture: &'static str,
     pub scope: &'static str,
+}
+
+#[derive(Clone, Debug, Eq, PartialEq, Serialize)]
+pub struct FormatSupportSummary {
+    pub schema: &'static str,
+    pub version: u32,
+    /// Format records, one per variant or epic #6 matrix row; aliases are
+    /// not counted.
+    pub records: usize,
+    /// Records with at least one operation offered in this build.
+    pub offered: Vec<&'static str>,
+    /// Records with no shipped operation, each owned by linked issues.
+    pub pending: usize,
+    /// Offered operations whose provider is not available on this machine.
+    pub unavailable_here: usize,
+    pub providers: Vec<ProviderAvailabilitySummary>,
+}
+
+#[derive(Clone, Debug, Eq, PartialEq, Serialize)]
+pub struct ProviderAvailabilitySummary {
+    pub id: &'static str,
+    pub route: archive::support::ProviderRoute,
+    pub distribution: archive::support::Distribution,
+    pub availability: archive::support::ProviderAvailability,
+}
+
+fn format_support_summary() -> FormatSupportSummary {
+    let report = archive::support::support_report();
+    FormatSupportSummary {
+        schema: report.schema,
+        version: report.version,
+        records: report.formats.len(),
+        offered: report
+            .formats
+            .iter()
+            .filter(|format| format.summary.offered())
+            .map(|format| format.record.id)
+            .collect(),
+        pending: report
+            .formats
+            .iter()
+            .filter(|format| format.record.operations.is_empty())
+            .count(),
+        unavailable_here: report
+            .formats
+            .iter()
+            .map(|format| format.unavailable_here.len())
+            .sum(),
+        providers: report
+            .providers
+            .iter()
+            .map(|provider| ProviderAvailabilitySummary {
+                id: provider.record.id,
+                route: provider.record.route,
+                distribution: provider.record.distribution,
+                availability: provider.availability.clone(),
+            })
+            .collect(),
+    }
 }
 
 pub fn diagnostics() -> DiagnosticReport {
@@ -364,6 +432,7 @@ pub fn diagnostics() -> DiagnosticReport {
         archive_provider_count: providers.len(),
         supported_archive_formats: unique(providers.iter().flat_map(|provider| &provider.formats)),
         providers,
+        format_support: format_support_summary(),
         os: std::env::consts::OS,
         architecture: std::env::consts::ARCH,
         scope: "ZIP creation, listing, metadata, bounded previews and streamed extraction into a new or an existing directory with explicit conflict choices. Delete and rename save a verified ZIP or ZIP64 copy to a new filename. Extraction requires resolved safe paths and rejects links, special files, collisions and encrypted content. Compiled capabilities only.",
@@ -375,7 +444,8 @@ pub fn diagnostics() -> DiagnosticReport {
 pub enum CommandResult {
     Version(ApplicationInfo),
     Commands(&'static [CommandDescriptor]),
-    Doctor(DiagnosticReport),
+    Doctor(Box<DiagnosticReport>),
+    Formats(Box<archive::support::SupportReport>),
 }
 
 #[derive(Clone, Debug, Eq, PartialEq)]
@@ -407,7 +477,10 @@ pub fn execute(command: Command) -> Result<CommandResult, CommandError> {
     match command {
         Command::Version => Ok(CommandResult::Version(application_info())),
         Command::Commands => Ok(CommandResult::Commands(COMMANDS)),
-        Command::Doctor => Ok(CommandResult::Doctor(diagnostics())),
+        Command::Doctor => Ok(CommandResult::Doctor(Box::new(diagnostics()))),
+        Command::Formats => Ok(CommandResult::Formats(Box::new(
+            archive::support::support_report(),
+        ))),
         Command::Archive(operation) if operation.capability().is_some() => {
             Err(CommandError::ArgumentsRequired(operation.name()))
         }
@@ -479,5 +552,23 @@ mod tests {
         );
         assert!(report.providers[0].write);
         assert!(!report.providers[0].encrypted_content);
+    }
+
+    #[test]
+    fn doctor_formats_and_the_registry_use_the_same_records() {
+        let report = diagnostics();
+        let support = report.format_support;
+        assert_eq!(support.schema, "arcforge.format-support");
+        assert_eq!(support.records, crate::archive::support::RECORDS.len());
+        assert_eq!(support.offered, ["zip", "zip64", "zip-recovered"]);
+        assert_eq!(support.unavailable_here, 0);
+        // Every format the registry opens is offered in the records.
+        for format in &report.supported_archive_formats {
+            assert!(support.offered.contains(&format.as_str()), "{format}");
+        }
+        let Ok(super::CommandResult::Formats(formats)) = execute(Command::Formats) else {
+            panic!("formats is implemented");
+        };
+        assert_eq!(formats.formats.len(), support.records);
     }
 }

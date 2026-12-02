@@ -95,6 +95,10 @@ pub enum Scene {
     /// Opening a cut-off copy of the demo archive asks the native alert
     /// that says it is incomplete and offers Scan for Entries.
     OpenFailure,
+    /// The same cut-off file opened by Scan for Entries, with the
+    /// inspector's Info tab: the support record's implementation and why
+    /// saving is off.
+    ScannedInfo,
     /// Testing a copy of the demo archive with a damaged entry reports it
     /// in a native alert with the error icon.
     TestFailure,
@@ -168,6 +172,7 @@ impl Scene {
         Self::DarkRowMenu,
         Self::Empty,
         Self::OpenFailure,
+        Self::ScannedInfo,
         Self::TestFailure,
         Self::BeforeAddReview,
         Self::WriteLimits,
@@ -243,6 +248,7 @@ impl Scene {
             Self::DarkRowMenu => "43-dark-row-menu",
             Self::Empty => "03-empty-window",
             Self::OpenFailure => "45-open-failure-alert",
+            Self::ScannedInfo => "65-scanned-archive-info",
             Self::TestFailure => "46-test-damaged-alert",
             Self::BeforeAddReview => "47-before-add",
             Self::WriteLimits => "64-write-limits",
@@ -356,6 +362,7 @@ pub enum ReadyScene {
     },
     Empty,
     OpenFailure(ReadyOpenFailure),
+    ScannedInfo(ReadyScannedInfo),
     TestFailure(ReadyTestFailure),
     WriteLimits(ReadyInputAlert),
     Add(ReadyAdd),
@@ -483,6 +490,25 @@ pub struct ReadyNewFolder {
     pub editor_text: String,
     pub new_folders: usize,
     pub pending_renames: usize,
+    pub dirty: bool,
+    pub status: String,
+    pub error: Option<String>,
+}
+
+/// A recovered listing in the inspector's Info tab.
+#[derive(Clone, Debug, Eq, PartialEq)]
+pub struct ReadyScannedInfo {
+    pub snapshot_id: String,
+    pub archive_name: String,
+    pub provider: String,
+    pub format: String,
+    pub entries: usize,
+    pub inspector_tab: u8,
+    pub inspector_visible: bool,
+    /// The Implementation row the Info tab draws.
+    pub implementation: Option<String>,
+    /// The disabled-command reasons the Info tab draws.
+    pub reasons: Vec<String>,
     pub dirty: bool,
     pub status: String,
     pub error: Option<String>,
@@ -1239,6 +1265,12 @@ impl ArchiveWorkspace {
                     &saved_copy.with_file_name(INCOMPLETE_FIXTURE),
                 );
             }
+            Scene::ScannedInfo => {
+                return self.prepare_scanned_info_capture(
+                    context,
+                    &saved_copy.with_file_name(INCOMPLETE_FIXTURE),
+                );
+            }
             Scene::TestFailure => {
                 return self
                     .prepare_test_capture(context, &saved_copy.with_file_name(DAMAGED_FIXTURE));
@@ -1519,6 +1551,60 @@ impl ArchiveWorkspace {
                 .map(|action| action.label.to_owned())
                 .collect(),
             details: alert.details.is_some(),
+            status: self.status.clone(),
+            error: self.error.clone(),
+        })))
+    }
+
+    /// Scene 65 follows scene 45, whose alert the harness canceled. It runs
+    /// the scan the alert's Scan for Entries runs on the same file, then
+    /// shows the Info tab of the inspector.
+    fn prepare_scanned_info_capture(
+        &mut self,
+        context: &egui::Context,
+        fixture: &Path,
+    ) -> Result<Option<ReadyScene>, String> {
+        if self.current.is_some() || self.open_failure.is_some() {
+            return Ok(None);
+        }
+        let Some(document) = self
+            .document
+            .clone()
+            .filter(|document| document.snapshot.path() == fixture)
+        else {
+            if self.capture_scan_requested {
+                return Err(format!(
+                    "scanning {INCOMPLETE_FIXTURE} opened nothing: {}",
+                    self.error.as_deref().unwrap_or(&self.status)
+                ));
+            }
+            if self.document.is_some() {
+                return Err("the scan scene must start from the empty window".into());
+            }
+            self.capture_scan_requested = true;
+            self.scan_for_entries(fixture.to_path_buf(), context);
+            return Ok(None);
+        };
+        if !self.show_inspector {
+            self.show_inspector = true;
+            return Ok(None);
+        }
+        if self.inspector_tab != 1 {
+            self.dispatch_command(WorkspaceCommand::SelectInspectorTab(1), context);
+            return Ok(None);
+        }
+        let capabilities = document.snapshot.capabilities();
+        Ok(Some(ReadyScene::ScannedInfo(ReadyScannedInfo {
+            snapshot_id: document.snapshot.id.clone(),
+            archive_name: super::archive_label(fixture),
+            provider: capabilities.provider.clone(),
+            format: capabilities.format.id.clone(),
+            entries: document.snapshot.entries.len(),
+            inspector_tab: self.inspector_tab,
+            inspector_visible: self.show_inspector,
+            implementation: super::implementation_row(&document).map(|(_, text)| text),
+            reasons: super::unavailable_reasons(capabilities),
+            dirty: document.edits.is_dirty(),
             status: self.status.clone(),
             error: self.error.clone(),
         })))
@@ -2685,7 +2771,7 @@ impl ArchiveWorkspace {
     /// moved README, selects `MOVE_TARGET` and pastes, which stages
     /// "README copy.txt" (or the platform's copy name) next to the original
     /// and selects it.
-    fn prepare_copies_capture(
+    pub(super) fn prepare_copies_capture(
         &mut self,
         context: &egui::Context,
     ) -> Result<Option<ReadyScene>, String> {
@@ -2711,6 +2797,11 @@ impl ArchiveWorkspace {
             .map(|path| path.to_string())
             .collect();
         if copies.is_empty() {
+            // The window integration returns clipboard content in a later frame.
+            // A capture scene submits one Paste and waits for its result.
+            if self.capture_copies_paste_requested {
+                return Ok(None);
+            }
             let (path, key) = if self.has_clipboard_items() {
                 let folder = format!("{MOVE_TARGET}/");
                 (folder.clone(), super::RowKey::Folder(folder))
@@ -2738,6 +2829,7 @@ impl ArchiveWorkspace {
                 return Ok(None);
             }
             if self.has_clipboard_items() {
+                self.capture_copies_paste_requested = true;
                 self.dispatch_command(WorkspaceCommand::Paste, context);
             } else if self.toolbar_state().can_copy {
                 self.dispatch_command(WorkspaceCommand::Copy, context);

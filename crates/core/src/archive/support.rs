@@ -1,0 +1,1343 @@
+//! The format support inventory: every format family ArcForge tracks, each
+//! operation's status, the provider that implements it and the evidence for
+//! it. The command catalog, `doctor`, the desktop and the generated
+//! [format support page](../../../../docs/formats.md) read these records, so
+//! they cannot disagree.
+//!
+//! A record states what is shipped, not what a backend could do. A status
+//! other than planned, unsupported or unavailable needs a registered
+//! provider; a verified status also needs fixtures, tests, targets and the
+//! source revision they ran on. [`validate`] rejects a record that breaks
+//! these rules or contradicts a compiled provider descriptor.
+
+use std::collections::BTreeSet;
+use std::fmt::Write as _;
+
+use serde::Serialize;
+
+use super::{ArchiveCapability, FormatCapabilities, ProviderDescriptor};
+
+mod records;
+
+pub use records::{MATRIX_ROWS, MATRIX_SOURCE, PROVIDERS, RECORDS};
+
+/// Schema identifier of the serialized inventory.
+pub const SUPPORT_SCHEMA: &str = "arcforge.format-support";
+/// Raised on any incompatible change to the serialized inventory.
+pub const SUPPORT_SCHEMA_VERSION: u32 = 1;
+
+/// How far an operation, feature or codec is supported. The meanings are
+/// part of the schema; see [`SupportStatus::meaning`].
+#[derive(Clone, Copy, Debug, Eq, Ord, PartialEq, PartialOrd, Serialize)]
+#[serde(rename_all = "snake_case")]
+pub enum SupportStatus {
+    Verified,
+    Partial,
+    Experimental,
+    Planned,
+    Unsupported,
+    Unavailable,
+}
+
+impl SupportStatus {
+    pub const ALL: [Self; 6] = [
+        Self::Verified,
+        Self::Partial,
+        Self::Experimental,
+        Self::Planned,
+        Self::Unsupported,
+        Self::Unavailable,
+    ];
+
+    pub const fn name(self) -> &'static str {
+        match self {
+            Self::Verified => "verified",
+            Self::Partial => "partial",
+            Self::Experimental => "experimental",
+            Self::Planned => "planned",
+            Self::Unsupported => "unsupported",
+            Self::Unavailable => "unavailable",
+        }
+    }
+
+    pub const fn meaning(self) -> &'static str {
+        match self {
+            Self::Verified => {
+                "Shipped. Independent fixtures and named tests pass on every listed target at the recorded source revision."
+            }
+            Self::Partial => {
+                "Shipped for the subset the note names. Inputs outside it are refused with a typed error, never guessed."
+            }
+            Self::Experimental => {
+                "Shipped behind a provider that lacks complete conformance evidence. Results are checked, but coverage is incomplete."
+            }
+            Self::Planned => "Not shipped. A linked issue owns the work.",
+            Self::Unsupported => {
+                "Not offered, by decision or because the format has no such operation. The note says which, and a linked issue owns any future work."
+            }
+            Self::Unavailable => {
+                "Supported by a provider that is not present on this machine, such as an optional helper that is not installed. Only computed at run time."
+            }
+        }
+    }
+
+    /// The operation runs in this build.
+    pub const fn offered(self) -> bool {
+        matches!(self, Self::Verified | Self::Partial | Self::Experimental)
+    }
+}
+
+/// The operations a format record tracks. They are finer than
+/// [`ArchiveCapability`]: a capability maps to exactly one of them.
+#[derive(Clone, Copy, Debug, Eq, Ord, PartialEq, PartialOrd, Serialize)]
+#[serde(rename_all = "snake_case")]
+pub enum SupportOperation {
+    /// Recognize the format from the source's first bytes.
+    Detect,
+    /// List entries.
+    List,
+    /// Archive and entry metadata, including filename reinterpretation.
+    Metadata,
+    /// Read an entry's payload for preview or hashing.
+    ReadStream,
+    /// Write an entry's stored payload to disk as it is.
+    RawExtract,
+    /// Export a decoded or converted representation instead of the stored bytes.
+    TransformedExport,
+    /// Verify every payload against its recorded checks.
+    Test,
+    /// Create a new archive from disk inputs.
+    Create,
+    /// Save an edited archive as a verified new file or replacement.
+    Rewrite,
+    /// Write a repaired archive from damaged input.
+    Repair,
+}
+
+impl SupportOperation {
+    pub const ALL: [Self; 10] = [
+        Self::Detect,
+        Self::List,
+        Self::Metadata,
+        Self::ReadStream,
+        Self::RawExtract,
+        Self::TransformedExport,
+        Self::Test,
+        Self::Create,
+        Self::Rewrite,
+        Self::Repair,
+    ];
+
+    pub const fn name(self) -> &'static str {
+        match self {
+            Self::Detect => "detect",
+            Self::List => "list",
+            Self::Metadata => "metadata",
+            Self::ReadStream => "read_stream",
+            Self::RawExtract => "raw_extract",
+            Self::TransformedExport => "transformed_export",
+            Self::Test => "test",
+            Self::Create => "create",
+            Self::Rewrite => "rewrite",
+            Self::Repair => "repair",
+        }
+    }
+
+    /// The support operation an archive capability belongs to. Every
+    /// capability has one, so a provider descriptor can be checked against
+    /// its record.
+    pub const fn of(capability: ArchiveCapability) -> Self {
+        match capability {
+            ArchiveCapability::List => Self::List,
+            ArchiveCapability::Info | ArchiveCapability::ReinterpretNames => Self::Metadata,
+            ArchiveCapability::Preview | ArchiveCapability::Hash => Self::ReadStream,
+            ArchiveCapability::Extract => Self::RawExtract,
+            ArchiveCapability::Test => Self::Test,
+            ArchiveCapability::Create => Self::Create,
+            ArchiveCapability::Delete
+            | ArchiveCapability::Rename
+            | ArchiveCapability::EditComment
+            | ArchiveCapability::NewFolder
+            | ArchiveCapability::AddFiles
+            | ArchiveCapability::CopyEntries
+            | ArchiveCapability::ConvertFilenames
+            | ArchiveCapability::SaveCopy
+            | ArchiveCapability::ReplaceArchive => Self::Rewrite,
+        }
+    }
+}
+
+/// Format features whose support is tracked apart from the operations.
+#[derive(Clone, Copy, Debug, Eq, Ord, PartialEq, PartialOrd, Serialize)]
+#[serde(rename_all = "snake_case")]
+pub enum SupportFeature {
+    ContentEncryption,
+    HeaderEncryption,
+    SolidStreams,
+    Volumes,
+    Comments,
+    MetadataPreservation,
+}
+
+impl SupportFeature {
+    pub const ALL: [Self; 6] = [
+        Self::ContentEncryption,
+        Self::HeaderEncryption,
+        Self::SolidStreams,
+        Self::Volumes,
+        Self::Comments,
+        Self::MetadataPreservation,
+    ];
+
+    pub const fn name(self) -> &'static str {
+        match self {
+            Self::ContentEncryption => "content_encryption",
+            Self::HeaderEncryption => "header_encryption",
+            Self::SolidStreams => "solid_streams",
+            Self::Volumes => "volumes",
+            Self::Comments => "comments",
+            Self::MetadataPreservation => "metadata_preservation",
+        }
+    }
+}
+
+/// How a provider's code runs.
+#[derive(Clone, Copy, Debug, Eq, PartialEq, Serialize)]
+#[serde(rename_all = "snake_case")]
+pub enum ProviderRoute {
+    /// Rust code compiled into ArcForge.
+    NativeRust,
+    /// A C or C++ library behind a narrow adapter.
+    Ffi,
+    /// A separate helper process behind a bounded worker contract.
+    Worker,
+}
+
+impl ProviderRoute {
+    pub const fn label(self) -> &'static str {
+        match self {
+            Self::NativeRust => "native Rust",
+            Self::Ffi => "native library (FFI)",
+            Self::Worker => "helper process",
+        }
+    }
+}
+
+/// Whether a provider ships with ArcForge.
+#[derive(Clone, Copy, Debug, Eq, PartialEq, Serialize)]
+#[serde(rename_all = "snake_case")]
+pub enum Distribution {
+    /// Compiled into or packaged with every build for its targets.
+    Bundled,
+    /// Installed by the user; its presence is checked at run time.
+    Optional,
+}
+
+/// A crate a provider uses, with the exact version and enabled features
+/// from `Cargo.lock` and the manifest, not the wrapper crate's name alone.
+#[derive(Clone, Copy, Debug, Eq, PartialEq, Serialize)]
+pub struct Dependency {
+    pub name: &'static str,
+    pub version: &'static str,
+    pub features: &'static [&'static str],
+}
+
+#[derive(Clone, Copy, Debug, Eq, PartialEq, Serialize)]
+pub struct ProviderRecord {
+    /// Matches [`ProviderDescriptor::id`] for a registered provider.
+    pub id: &'static str,
+    pub version: &'static str,
+    pub route: ProviderRoute,
+    pub distribution: Distribution,
+    pub dependencies: &'static [Dependency],
+    /// Rust target triples the provider is built and tested for.
+    pub targets: &'static [&'static str],
+    /// How a document reaches the provider.
+    pub entry_point: &'static str,
+}
+
+/// What shows that a verified status holds.
+#[derive(Clone, Copy, Debug, Eq, PartialEq, Serialize)]
+pub struct Evidence {
+    /// Independent inputs, relative to the repository root.
+    pub fixtures: &'static [&'static str],
+    /// Tests as `path::function`, relative to the repository root.
+    pub tests: &'static [&'static str],
+    pub targets: &'static [&'static str],
+    /// The source commit whose CI ran the tests on every target.
+    pub revision: &'static str,
+}
+
+#[derive(Clone, Copy, Debug, Eq, PartialEq, Serialize)]
+pub struct OperationRecord {
+    pub operation: SupportOperation,
+    pub status: SupportStatus,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub provider: Option<&'static str>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub evidence: Option<&'static Evidence>,
+    /// Issues that own the remaining work.
+    #[serde(skip_serializing_if = "<[u32]>::is_empty")]
+    pub pending: &'static [u32],
+    #[serde(skip_serializing_if = "str::is_empty")]
+    pub note: &'static str,
+}
+
+#[derive(Clone, Copy, Debug, Eq, PartialEq, Serialize)]
+pub struct FeatureRecord {
+    pub feature: SupportFeature,
+    pub status: SupportStatus,
+    /// Required for a verified feature.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub evidence: Option<&'static Evidence>,
+    #[serde(skip_serializing_if = "<[u32]>::is_empty")]
+    pub pending: &'static [u32],
+    #[serde(skip_serializing_if = "str::is_empty")]
+    pub note: &'static str,
+}
+
+/// A codec inside a format, by direction.
+#[derive(Clone, Copy, Debug, Eq, PartialEq, Serialize)]
+pub struct CodecRecord {
+    /// Stable codec identity, the same string as the provider's codec list.
+    pub id: &'static str,
+    pub decode: SupportStatus,
+    pub encode: SupportStatus,
+    /// Required when either direction is verified.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub evidence: Option<&'static Evidence>,
+    #[serde(skip_serializing_if = "<[u32]>::is_empty")]
+    pub pending: &'static [u32],
+    #[serde(skip_serializing_if = "str::is_empty")]
+    pub note: &'static str,
+}
+
+/// One format or variant. A record covers one row of the format matrix in
+/// epic #6, or one distinct variant of it; several records can share a row.
+/// Aliases and extensions name the same record and are never counted as
+/// formats of their own.
+#[derive(Clone, Copy, Debug, Eq, PartialEq, Serialize)]
+pub struct FormatRecord {
+    /// Stable identity; for a registered variant, its [`FormatCapabilities::id`].
+    pub id: &'static str,
+    pub label: &'static str,
+    /// The epic #6 matrix row this record belongs to, verbatim.
+    pub matrix_row: &'static str,
+    /// Other names of this format or of formats it covers.
+    #[serde(skip_serializing_if = "<[&str]>::is_empty")]
+    pub aliases: &'static [&'static str],
+    #[serde(skip_serializing_if = "<[&str]>::is_empty")]
+    pub extensions: &'static [&'static str],
+    /// The registered provider whose descriptor declares this variant.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub provider: Option<&'static str>,
+    /// One record per operation. Empty only for a pending record.
+    #[serde(skip_serializing_if = "<[OperationRecord]>::is_empty")]
+    pub operations: &'static [OperationRecord],
+    #[serde(skip_serializing_if = "<[FeatureRecord]>::is_empty")]
+    pub features: &'static [FeatureRecord],
+    #[serde(skip_serializing_if = "<[CodecRecord]>::is_empty")]
+    pub codecs: &'static [CodecRecord],
+    /// For a pending record: the issues that own every operation.
+    #[serde(skip_serializing_if = "<[u32]>::is_empty")]
+    pub pending: &'static [u32],
+    /// What this record does not imply.
+    #[serde(skip_serializing_if = "str::is_empty")]
+    pub boundary: &'static str,
+}
+
+impl FormatRecord {
+    /// The record's status for `operation`. A pending record is planned for
+    /// every operation.
+    pub fn status(&self, operation: SupportOperation) -> SupportStatus {
+        self.operation(operation)
+            .map_or(SupportStatus::Planned, |record| record.status)
+    }
+
+    pub fn operation(&self, operation: SupportOperation) -> Option<&'static OperationRecord> {
+        self.operations
+            .iter()
+            .find(|record| record.operation == operation)
+    }
+
+    pub fn feature(&self, feature: SupportFeature) -> Option<&'static FeatureRecord> {
+        self.features
+            .iter()
+            .find(|record| record.feature == feature)
+    }
+
+    /// The summary status: the best status of any operation, or planned.
+    pub fn summary(&self) -> SupportStatus {
+        self.operations
+            .iter()
+            .map(|record| record.status)
+            .min()
+            .unwrap_or(SupportStatus::Planned)
+    }
+
+    /// The summary on this machine: unavailable when every offered
+    /// operation's provider is missing here.
+    pub fn summary_with(
+        &self,
+        availability: impl Fn(&str) -> ProviderAvailability,
+    ) -> SupportStatus {
+        self.operations
+            .iter()
+            .map(|record| effective_status(record, &availability).0)
+            .min()
+            .unwrap_or(SupportStatus::Planned)
+    }
+}
+
+/// The record of a format identity.
+pub fn format_record(id: &str) -> Option<&'static FormatRecord> {
+    RECORDS.iter().find(|record| record.id == id)
+}
+
+pub fn provider_record(id: &str) -> Option<&'static ProviderRecord> {
+    PROVIDERS.iter().find(|record| record.id == id)
+}
+
+/// Whether a provider can run on this machine.
+#[derive(Clone, Debug, Eq, PartialEq, Serialize)]
+#[serde(tag = "state", content = "reason", rename_all = "snake_case")]
+pub enum ProviderAvailability {
+    Available,
+    /// An optional provider that is missing, with what is missing.
+    Missing(String),
+    /// A bundled provider that this build's target does not include.
+    NotBuilt,
+}
+
+/// Probe for an optional provider. Returns why it is missing, or `None`
+/// when it is present. No optional provider ships yet; #76 adds the first.
+pub type ProviderProbe = fn(&ProviderRecord) -> Option<String>;
+
+fn no_optional_probe(record: &ProviderRecord) -> Option<String> {
+    Some(format!("{} is not installed", record.id))
+}
+
+fn current_target() -> Option<&'static str> {
+    // The six release targets. A build for any other target was made from
+    // source for it, so its bundled providers count as built (`None`).
+    match (std::env::consts::OS, std::env::consts::ARCH) {
+        ("linux", "x86_64") => Some("x86_64-unknown-linux-gnu"),
+        ("linux", "aarch64") => Some("aarch64-unknown-linux-gnu"),
+        ("windows", "x86_64") => Some("x86_64-pc-windows-msvc"),
+        ("windows", "aarch64") => Some("aarch64-pc-windows-msvc"),
+        ("macos", "x86_64") => Some("x86_64-apple-darwin"),
+        ("macos", "aarch64") => Some("aarch64-apple-darwin"),
+        _ => None,
+    }
+}
+
+impl ProviderRecord {
+    pub fn availability(&self) -> ProviderAvailability {
+        self.availability_with(no_optional_probe, current_target())
+    }
+
+    pub fn availability_with(
+        &self,
+        probe: ProviderProbe,
+        target: Option<&str>,
+    ) -> ProviderAvailability {
+        match self.distribution {
+            Distribution::Bundled if target.is_none_or(|target| self.targets.contains(&target)) => {
+                ProviderAvailability::Available
+            }
+            Distribution::Bundled => ProviderAvailability::NotBuilt,
+            Distribution::Optional => match probe(self) {
+                None => ProviderAvailability::Available,
+                Some(reason) => ProviderAvailability::Missing(reason),
+            },
+        }
+    }
+}
+
+/// An operation's status on this machine: an offered status becomes
+/// unavailable when its provider is missing here.
+pub fn effective_status(
+    operation: &OperationRecord,
+    availability: impl Fn(&str) -> ProviderAvailability,
+) -> (SupportStatus, Option<String>) {
+    let Some(provider) = operation.provider.filter(|_| operation.status.offered()) else {
+        return (operation.status, None);
+    };
+    match availability(provider) {
+        ProviderAvailability::Available => (operation.status, None),
+        ProviderAvailability::Missing(reason) => (SupportStatus::Unavailable, Some(reason)),
+        ProviderAvailability::NotBuilt => (
+            SupportStatus::Unavailable,
+            Some(format!("{provider} is not built for this target")),
+        ),
+    }
+}
+
+/// The inventory with this machine's provider availability.
+#[derive(Clone, Debug, Eq, PartialEq, Serialize)]
+pub struct SupportReport {
+    pub schema: &'static str,
+    pub version: u32,
+    pub matrix_source: &'static str,
+    pub statuses: Vec<StatusMeaning>,
+    pub providers: Vec<ProviderReport>,
+    pub formats: Vec<FormatReport>,
+}
+
+#[derive(Clone, Debug, Eq, PartialEq, Serialize)]
+pub struct StatusMeaning {
+    pub status: SupportStatus,
+    pub meaning: &'static str,
+}
+
+#[derive(Clone, Debug, Eq, PartialEq, Serialize)]
+pub struct ProviderReport {
+    #[serde(flatten)]
+    pub record: &'static ProviderRecord,
+    pub availability: ProviderAvailability,
+}
+
+#[derive(Clone, Debug, Eq, PartialEq, Serialize)]
+pub struct FormatReport {
+    #[serde(flatten)]
+    pub record: &'static FormatRecord,
+    pub summary: SupportStatus,
+    /// Offered operations that cannot run on this machine, and why.
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub unavailable_here: Vec<UnavailableOperation>,
+}
+
+#[derive(Clone, Debug, Eq, PartialEq, Serialize)]
+pub struct UnavailableOperation {
+    pub operation: SupportOperation,
+    pub reason: String,
+}
+
+pub fn support_report() -> SupportReport {
+    let providers: Vec<_> = PROVIDERS
+        .iter()
+        .map(|record| ProviderReport {
+            record,
+            availability: record.availability(),
+        })
+        .collect();
+    let availability = |id: &str| {
+        providers
+            .iter()
+            .find(|provider| provider.record.id == id)
+            .map_or_else(
+                || ProviderAvailability::Missing(format!("{id} has no provider record")),
+                |provider| provider.availability.clone(),
+            )
+    };
+    let formats = RECORDS
+        .iter()
+        .map(|record| FormatReport {
+            record,
+            summary: record.summary_with(availability),
+            unavailable_here: record
+                .operations
+                .iter()
+                .filter_map(
+                    |operation| match effective_status(operation, availability) {
+                        (SupportStatus::Unavailable, Some(reason))
+                            if operation.status.offered() =>
+                        {
+                            Some(UnavailableOperation {
+                                operation: operation.operation,
+                                reason,
+                            })
+                        }
+                        _ => None,
+                    },
+                )
+                .collect(),
+        })
+        .collect();
+    SupportReport {
+        schema: SUPPORT_SCHEMA,
+        version: SUPPORT_SCHEMA_VERSION,
+        matrix_source: MATRIX_SOURCE,
+        statuses: SupportStatus::ALL
+            .iter()
+            .map(|&status| StatusMeaning {
+                status,
+                meaning: status.meaning(),
+            })
+            .collect(),
+        providers,
+        formats,
+    }
+}
+
+/// What a capability is called in a sentence shown to people.
+pub const fn capability_label(capability: ArchiveCapability) -> &'static str {
+    match capability {
+        ArchiveCapability::List => "Listing",
+        ArchiveCapability::Info => "Archive information",
+        ArchiveCapability::Preview => "Preview",
+        ArchiveCapability::Extract => "Extraction",
+        ArchiveCapability::Create => "Creating archives",
+        ArchiveCapability::Test => "Testing",
+        ArchiveCapability::Hash => "Checksums",
+        ArchiveCapability::Delete => "Deleting items",
+        ArchiveCapability::Rename => "Renaming",
+        ArchiveCapability::EditComment => "Editing the comment",
+        ArchiveCapability::NewFolder => "Adding folders",
+        ArchiveCapability::AddFiles => "Adding files",
+        ArchiveCapability::CopyEntries => "Copying items",
+        ArchiveCapability::ReinterpretNames => "Changing the filename encoding",
+        ArchiveCapability::ConvertFilenames => "Converting filenames",
+        ArchiveCapability::SaveCopy => "Saving",
+        ArchiveCapability::ReplaceArchive => "Saving over the archive",
+    }
+}
+
+fn machine_availability(provider: &str) -> ProviderAvailability {
+    provider_record(provider).map_or_else(
+        || ProviderAvailability::Missing(format!("{provider} has no provider record")),
+        ProviderRecord::availability,
+    )
+}
+
+/// Why an operation is not offered for an opened variant, for a disabled
+/// command's explanation. `None` when the capability is offered.
+pub fn unavailable_reason(
+    capabilities: &super::ArchiveCapabilities,
+    capability: ArchiveCapability,
+) -> Option<String> {
+    unavailable_reason_with(capabilities, capability, machine_availability)
+}
+
+pub fn unavailable_reason_with(
+    capabilities: &super::ArchiveCapabilities,
+    capability: ArchiveCapability,
+    availability: impl Fn(&str) -> ProviderAvailability,
+) -> Option<String> {
+    if capabilities.supports(capability) {
+        return None;
+    }
+    let label = &capabilities.format.label;
+    let what = capability_label(capability);
+    let operation = SupportOperation::of(capability);
+    if capabilities.declares(capability) {
+        return Some(match operation {
+            SupportOperation::Rewrite => format!(
+                "This {label} archive cannot be saved by ArcForge: it uses a layout whose rewrite has not been verified, so editing is turned off for it."
+            ),
+            _ => format!("{what} is turned off for this {label} archive."),
+        });
+    }
+    let Some(record) = format_record(&capabilities.format.id) else {
+        return Some(format!("{what} is not available for {label}."));
+    };
+    let entry = record.operation(operation);
+    let mut reason = match entry {
+        Some(item) if item.status.offered() => match effective_status(item, &availability) {
+            (SupportStatus::Unavailable, Some(missing)) => format!(
+                "{what} for {label} needs {}, which is not available on this computer: {missing}.",
+                item.provider.unwrap_or("a provider")
+            ),
+            // The record's operation is broader than this capability.
+            _ => format!("{what} is not offered for {label}."),
+        },
+        Some(item) if item.status == SupportStatus::Unsupported => {
+            format!("{label} does not support {}.", what.to_lowercase())
+        }
+        _ => format!("{what} for {label} is planned."),
+    };
+    let note = entry
+        .filter(|item| !item.status.offered())
+        .map_or("", |item| item.note);
+    if !note.is_empty() {
+        reason.push(' ');
+        reason.push_str(note);
+    }
+    let pending = entry.map_or(record.pending, |item| item.pending);
+    if !pending.is_empty() {
+        let _ = write!(reason, " Tracked in {}.", issues(pending));
+    }
+    Some(reason)
+}
+
+/// One way a record breaks the inventory rules.
+#[derive(Clone, Debug, Eq, PartialEq)]
+pub struct SupportViolation {
+    pub record: String,
+    pub problem: String,
+}
+
+impl std::fmt::Display for SupportViolation {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        write!(f, "{}: {}", self.record, self.problem)
+    }
+}
+
+/// Check the inventory against its own rules and against the compiled
+/// provider descriptors. An empty result means the records are complete and
+/// do not contradict the code.
+pub fn validate(
+    records: &[FormatRecord],
+    providers: &[ProviderRecord],
+    descriptors: &[ProviderDescriptor],
+    matrix_rows: &[&str],
+) -> Vec<SupportViolation> {
+    let mut problems = Vec::new();
+    let mut fail = |record: &str, problem: String| {
+        problems.push(SupportViolation {
+            record: record.to_owned(),
+            problem,
+        });
+    };
+
+    let mut provider_ids = BTreeSet::new();
+    for provider in providers {
+        if !provider_ids.insert(provider.id) {
+            fail(provider.id, "duplicate provider record".into());
+        }
+        if provider.targets.is_empty() {
+            fail(provider.id, "a provider lists no targets".into());
+        }
+        if provider.dependencies.is_empty() && provider.route != ProviderRoute::NativeRust {
+            fail(
+                provider.id,
+                "a library or helper names no dependency".into(),
+            );
+        }
+    }
+    for descriptor in descriptors {
+        match providers.iter().find(|record| record.id == descriptor.id) {
+            None => fail(&descriptor.id, "a compiled provider has no record".into()),
+            Some(record) if record.version != descriptor.version => fail(
+                &descriptor.id,
+                format!(
+                    "record version {} differs from the compiled {}",
+                    record.version, descriptor.version
+                ),
+            ),
+            Some(_) => {}
+        }
+    }
+
+    let mut ids = BTreeSet::new();
+    let mut names = BTreeSet::new();
+    for record in records {
+        if !ids.insert(record.id) {
+            fail(record.id, "duplicate format identity".into());
+        }
+        if !matrix_rows.contains(&record.matrix_row) {
+            fail(
+                record.id,
+                format!("matrix row {:?} is not in epic #6", record.matrix_row),
+            );
+        }
+        for alias in record.aliases.iter().chain(record.extensions) {
+            if !names.insert(alias.to_ascii_lowercase()) {
+                fail(
+                    record.id,
+                    format!("alias or extension {alias:?} is claimed twice"),
+                );
+            }
+        }
+        validate_record(record, providers, &mut fail);
+    }
+    let lowercase_ids: BTreeSet<_> = ids.iter().map(|id| id.to_ascii_lowercase()).collect();
+    for record in records {
+        for alias in record.aliases.iter().chain(record.extensions) {
+            if alias.to_ascii_lowercase() != record.id
+                && lowercase_ids.contains(&alias.to_ascii_lowercase())
+            {
+                fail(
+                    record.id,
+                    format!("alias {alias:?} is also a format identity"),
+                );
+            }
+        }
+    }
+    for row in matrix_rows {
+        if !records.iter().any(|record| record.matrix_row == *row) {
+            fail(row, "an epic #6 matrix row has no record".into());
+        }
+    }
+
+    for descriptor in descriptors {
+        for variant in &descriptor.variants {
+            match records.iter().find(|record| record.id == variant.id) {
+                None => fail(&variant.id, "a compiled variant has no record".into()),
+                Some(record) => compare_descriptor(record, descriptor, variant, &mut fail),
+            }
+        }
+    }
+    for provider in providers {
+        if provider.distribution == Distribution::Bundled
+            && records
+                .iter()
+                .any(|record| record.provider == Some(provider.id))
+            && !descriptors
+                .iter()
+                .any(|descriptor| descriptor.id == provider.id)
+        {
+            fail(
+                provider.id,
+                "a bundled provider claims formats but is not compiled".into(),
+            );
+        }
+    }
+    for record in records {
+        let bundled = record
+            .provider
+            .and_then(|id| providers.iter().find(|provider| provider.id == id))
+            .is_some_and(|provider| provider.distribution == Distribution::Bundled);
+        if let Some(provider) = record.provider.filter(|_| bundled)
+            && !descriptors.iter().any(|descriptor| {
+                descriptor.id == provider
+                    && descriptor
+                        .variants
+                        .iter()
+                        .any(|variant| variant.id == record.id)
+            })
+        {
+            fail(
+                record.id,
+                format!("provider {provider} does not declare this variant"),
+            );
+        }
+    }
+    problems
+}
+
+fn validate_record(
+    record: &FormatRecord,
+    providers: &[ProviderRecord],
+    fail: &mut impl FnMut(&str, String),
+) {
+    if record.operations.is_empty() {
+        if record.pending.is_empty() {
+            fail(
+                record.id,
+                "a record without operations links no issue".into(),
+            );
+        }
+        if record.provider.is_some() {
+            fail(record.id, "a pending record names a provider".into());
+        }
+        if !record.features.is_empty() || !record.codecs.is_empty() {
+            fail(
+                record.id,
+                "a pending record lists features or codecs".into(),
+            );
+        }
+        return;
+    }
+    if record.operations.iter().any(|item| item.status.offered()) && record.provider.is_none() {
+        fail(
+            record.id,
+            "operations are offered but the record names no provider".into(),
+        );
+    }
+    for operation in SupportOperation::ALL {
+        let count = record
+            .operations
+            .iter()
+            .filter(|item| item.operation == operation)
+            .count();
+        if count != 1 {
+            fail(
+                record.id,
+                format!("{} has {count} records; expected one", operation.name()),
+            );
+        }
+    }
+    for feature in SupportFeature::ALL {
+        let count = record
+            .features
+            .iter()
+            .filter(|item| item.feature == feature)
+            .count();
+        if count != 1 {
+            fail(
+                record.id,
+                format!(
+                    "feature {} has {count} records; expected one",
+                    feature.name()
+                ),
+            );
+        }
+    }
+    let mut codecs = BTreeSet::new();
+    for codec in record.codecs {
+        if !codecs.insert(codec.id) {
+            fail(record.id, format!("codec {} is listed twice", codec.id));
+        }
+    }
+    let provider = record
+        .provider
+        .and_then(|id| providers.iter().find(|item| item.id == id));
+    for item in record.operations {
+        let name = item.operation.name();
+        check_status(record.id, name, item.status, item.pending, item.note, fail);
+        match (item.status.offered(), item.provider) {
+            (true, None) => fail(record.id, format!("{name} is offered without a provider")),
+            (true, Some(provider)) => {
+                if !providers.iter().any(|record| record.id == provider) {
+                    fail(
+                        record.id,
+                        format!("{name} names unknown provider {provider}"),
+                    );
+                }
+                if record.provider.is_some_and(|own| own != provider) {
+                    fail(record.id, format!("{name} names another provider"));
+                }
+            }
+            (false, Some(_)) => fail(
+                record.id,
+                format!("{name} names a provider but is not offered"),
+            ),
+            (false, None) => {}
+        }
+        check_evidence(
+            record.id,
+            name,
+            item.status == SupportStatus::Verified,
+            item.evidence,
+            provider,
+            fail,
+        );
+    }
+    for item in record.features {
+        let name = format!("feature {}", item.feature.name());
+        check_status(record.id, &name, item.status, item.pending, item.note, fail);
+        check_evidence(
+            record.id,
+            &name,
+            item.status == SupportStatus::Verified,
+            item.evidence,
+            provider,
+            fail,
+        );
+    }
+    for codec in record.codecs {
+        let name = format!("codec {}", codec.id);
+        for (direction, status) in [("decode", codec.decode), ("encode", codec.encode)] {
+            check_status(
+                record.id,
+                &format!("{name} {direction}"),
+                status,
+                codec.pending,
+                codec.note,
+                fail,
+            );
+        }
+        check_evidence(
+            record.id,
+            &name,
+            codec.decode == SupportStatus::Verified || codec.encode == SupportStatus::Verified,
+            codec.evidence,
+            provider,
+            fail,
+        );
+    }
+}
+
+/// A verified claim needs complete evidence; evidence on anything else is
+/// a contradiction.
+fn check_evidence(
+    record: &str,
+    name: &str,
+    verified: bool,
+    evidence: Option<&Evidence>,
+    provider: Option<&ProviderRecord>,
+    fail: &mut impl FnMut(&str, String),
+) {
+    match (verified, evidence) {
+        (true, None) => fail(record, format!("{name} is verified without evidence")),
+        (true, Some(evidence)) => {
+            if evidence.fixtures.is_empty()
+                || evidence.tests.is_empty()
+                || evidence.targets.is_empty()
+                || evidence.revision.len() != 40
+                || !evidence
+                    .revision
+                    .bytes()
+                    .all(|byte| matches!(byte, b'0'..=b'9' | b'a'..=b'f'))
+            {
+                fail(
+                    record,
+                    format!(
+                        "{name} evidence needs fixtures, tests, targets and a full lowercase hexadecimal revision"
+                    ),
+                );
+            }
+            if let Some(target) = provider.and_then(|provider| {
+                evidence
+                    .targets
+                    .iter()
+                    .find(|target| !provider.targets.contains(target))
+            }) {
+                fail(
+                    record,
+                    format!("{name} evidence names {target}, which the provider does not build"),
+                );
+            }
+        }
+        (false, Some(_)) => fail(record, format!("{name} has evidence but is not verified")),
+        (false, None) => {}
+    }
+}
+
+fn check_status(
+    record: &str,
+    name: &str,
+    status: SupportStatus,
+    pending: &[u32],
+    note: &str,
+    fail: &mut impl FnMut(&str, String),
+) {
+    match status {
+        SupportStatus::Planned if pending.is_empty() => {
+            fail(record, format!("{name} is planned without a linked issue"));
+        }
+        SupportStatus::Unsupported if pending.is_empty() && note.is_empty() => {
+            fail(
+                record,
+                format!("{name} is unsupported without a reason or issue"),
+            );
+        }
+        SupportStatus::Partial if note.is_empty() => {
+            fail(
+                record,
+                format!("{name} is partial without naming the subset"),
+            );
+        }
+        // Unavailable depends on the machine, so a static record never says it.
+        SupportStatus::Unavailable => {
+            fail(record, format!("{name} records a run-time status"));
+        }
+        _ => {}
+    }
+}
+
+/// The compiled descriptor and the record must offer the same operations,
+/// features and codecs.
+fn compare_descriptor(
+    record: &FormatRecord,
+    descriptor: &ProviderDescriptor,
+    variant: &FormatCapabilities,
+    fail: &mut impl FnMut(&str, String),
+) {
+    if record.provider != Some(descriptor.id.as_str()) {
+        fail(
+            record.id,
+            format!("the record does not name its provider {}", descriptor.id),
+        );
+    }
+    let declared: BTreeSet<_> = variant
+        .operations
+        .iter()
+        .map(|&capability| SupportOperation::of(capability))
+        .collect();
+    for operation in SupportOperation::ALL {
+        if operation == SupportOperation::Detect {
+            continue;
+        }
+        let offered = record.status(operation).offered();
+        if offered != declared.contains(&operation) {
+            fail(
+                record.id,
+                format!(
+                    "{} is {} in the record but {} by {}",
+                    operation.name(),
+                    record.status(operation).name(),
+                    if declared.contains(&operation) {
+                        "declared"
+                    } else {
+                        "not declared"
+                    },
+                    descriptor.id
+                ),
+            );
+        }
+    }
+    let features = [
+        (SupportFeature::ContentEncryption, variant.encrypted_content),
+        (SupportFeature::Volumes, variant.multi_disk),
+        (
+            SupportFeature::Comments,
+            variant.operations.contains(&ArchiveCapability::EditComment),
+        ),
+        (
+            SupportFeature::MetadataPreservation,
+            !variant.metadata_policies.is_empty(),
+        ),
+        // Descriptors cannot declare these yet, so no record may offer them.
+        (SupportFeature::HeaderEncryption, false),
+        (SupportFeature::SolidStreams, false),
+    ];
+    for (feature, declared) in features {
+        let offered = record
+            .feature(feature)
+            .is_some_and(|item| item.status.offered());
+        if offered != declared {
+            fail(
+                record.id,
+                format!(
+                    "feature {} disagrees with the compiled descriptor",
+                    feature.name()
+                ),
+            );
+        }
+    }
+    let decode: BTreeSet<_> = record
+        .codecs
+        .iter()
+        .filter(|codec| codec.decode.offered())
+        .map(|codec| codec.id)
+        .collect();
+    let declared: BTreeSet<_> = variant
+        .extraction_compression
+        .iter()
+        .chain(&variant.preview_compression)
+        .map(String::as_str)
+        .collect();
+    if decode != declared {
+        fail(
+            record.id,
+            format!("decoded codecs {decode:?} differ from the compiled {declared:?}"),
+        );
+    }
+    let encode: BTreeSet<_> = record
+        .codecs
+        .iter()
+        .filter(|codec| codec.encode.offered())
+        .map(|codec| codec.id)
+        .collect();
+    let declared: BTreeSet<_> = variant
+        .write_compression
+        .iter()
+        .map(String::as_str)
+        .collect();
+    if encode != declared {
+        fail(
+            record.id,
+            format!("encoded codecs {encode:?} differ from the compiled {declared:?}"),
+        );
+    }
+    if variant.write != !declared.is_empty() {
+        fail(
+            record.id,
+            "the compiled write flag disagrees with its codec list".into(),
+        );
+    }
+}
+
+/// The generated format support page. A test keeps `docs/formats.md`
+/// equal to this text.
+pub fn render_markdown() -> String {
+    let mut out = String::new();
+    let _ = writeln!(
+        out,
+        "# Format support\n\n<!-- Generated from crates/core/src/archive/support/records.rs. Do not edit; run `ARCFORGE_UPDATE_FORMAT_DOCS=1 cargo test -p arcforge-core format_support_page` to regenerate. -->\n"
+    );
+    let _ = writeln!(
+        out,
+        "Schema `{SUPPORT_SCHEMA}` version {SUPPORT_SCHEMA_VERSION}. The records cover every row of the format matrix in {MATRIX_SOURCE}. `arcforge-cli formats --json` prints the same records with this machine's provider availability, and `doctor --json` summarizes them.\n"
+    );
+    let _ = writeln!(out, "## Statuses\n\n| Status | Meaning |\n| --- | --- |");
+    for status in SupportStatus::ALL {
+        let _ = writeln!(out, "| {} | {} |", status.name(), status.meaning());
+    }
+    let _ = writeln!(
+        out,
+        "\nOperations: {}. Features: {}.\n",
+        SupportOperation::ALL.map(SupportOperation::name).join(", "),
+        SupportFeature::ALL.map(SupportFeature::name).join(", ")
+    );
+    let _ = writeln!(
+        out,
+        "## Providers\n\n| Provider | Version | Route | Distribution | Dependencies | Targets | Entry point |\n| --- | --- | --- | --- | --- | --- | --- |"
+    );
+    for provider in PROVIDERS {
+        let dependencies: Vec<_> = provider
+            .dependencies
+            .iter()
+            .map(|dependency| {
+                if dependency.features.is_empty() {
+                    format!("`{} {}`", dependency.name, dependency.version)
+                } else {
+                    format!(
+                        "`{} {}` ({})",
+                        dependency.name,
+                        dependency.version,
+                        dependency.features.join(", ")
+                    )
+                }
+            })
+            .collect();
+        let _ = writeln!(
+            out,
+            "| `{}` | {} | {} | {} | {} | {} | {} |",
+            provider.id,
+            provider.version,
+            provider.route.label(),
+            match provider.distribution {
+                Distribution::Bundled => "bundled",
+                Distribution::Optional => "optional",
+            },
+            if dependencies.is_empty() {
+                "none".to_owned()
+            } else {
+                dependencies.join(", ")
+            },
+            if provider.targets == records::SIX_TARGETS {
+                "all six release targets".to_owned()
+            } else {
+                provider.targets.join(", ")
+            },
+            provider.entry_point
+        );
+    }
+    let _ = writeln!(out, "\n## Shipped formats\n");
+    for record in RECORDS
+        .iter()
+        .filter(|record| !record.operations.is_empty())
+    {
+        render_record(&mut out, record);
+    }
+    let _ = writeln!(
+        out,
+        "## Pending formats\n\nEach row is planned for every operation; the linked issues own the work and the boundary says what a future provider must not assume.\n\n| Format | Epic #6 row | Aliases | Issues | Boundary |\n| --- | --- | --- | --- | --- |"
+    );
+    for record in RECORDS.iter().filter(|record| record.operations.is_empty()) {
+        let _ = writeln!(
+            out,
+            "| {} (`{}`) | {} | {} | {} | {} |",
+            record.label,
+            record.id,
+            record.matrix_row,
+            record.aliases.join(", "),
+            issues(record.pending),
+            record.boundary
+        );
+    }
+    let _ = writeln!(
+        out,
+        "\n{} records cover {} matrix rows; aliases and extensions are not counted as formats.",
+        RECORDS.len(),
+        MATRIX_ROWS.len()
+    );
+    out
+}
+
+fn issues(pending: &[u32]) -> String {
+    pending
+        .iter()
+        .map(|issue| format!("#{issue}"))
+        .collect::<Vec<_>>()
+        .join(", ")
+}
+
+fn render_record(out: &mut String, record: &FormatRecord) {
+    let _ = writeln!(
+        out,
+        "### {} (`{}`)\n\nEpic #6 row: {}. Provider: `{}`.{}\n",
+        record.label,
+        record.id,
+        record.matrix_row,
+        record.provider.unwrap_or("none"),
+        if record.boundary.is_empty() {
+            String::new()
+        } else {
+            format!(" {}", record.boundary)
+        }
+    );
+    let _ = writeln!(
+        out,
+        "| Operation | Status | Evidence or issue | Note |\n| --- | --- | --- | --- |"
+    );
+    for item in record.operations {
+        let evidence = item.evidence.map_or_else(
+            || issues(item.pending),
+            |evidence| {
+                format!(
+                    "{} fixture(s), {} test(s), {} target(s) at `{}`",
+                    evidence.fixtures.len(),
+                    evidence.tests.len(),
+                    evidence.targets.len(),
+                    evidence.revision.get(..12).unwrap_or(evidence.revision)
+                )
+            },
+        );
+        let _ = writeln!(
+            out,
+            "| {} | {} | {} | {} |",
+            item.operation.name(),
+            item.status.name(),
+            evidence,
+            item.note
+        );
+    }
+    let _ = writeln!(
+        out,
+        "\n| Feature | Status | Issue | Note |\n| --- | --- | --- | --- |"
+    );
+    for item in record.features {
+        let _ = writeln!(
+            out,
+            "| {} | {} | {} | {} |",
+            item.feature.name(),
+            item.status.name(),
+            issues(item.pending),
+            item.note
+        );
+    }
+    if !record.codecs.is_empty() {
+        let _ = writeln!(
+            out,
+            "\n| Codec | Decode | Encode | Issue | Note |\n| --- | --- | --- | --- | --- |"
+        );
+        for codec in record.codecs {
+            let _ = writeln!(
+                out,
+                "| {} | {} | {} | {} | {} |",
+                codec.id,
+                codec.decode.name(),
+                codec.encode.name(),
+                issues(codec.pending),
+                codec.note
+            );
+        }
+    }
+    let mut evidence: Vec<&Evidence> = Vec::new();
+    let all = record
+        .operations
+        .iter()
+        .filter_map(|item| item.evidence)
+        .chain(record.features.iter().filter_map(|item| item.evidence))
+        .chain(record.codecs.iter().filter_map(|item| item.evidence));
+    for item in all {
+        if !evidence.contains(&item) {
+            evidence.push(item);
+        }
+    }
+    let quoted = |items: &[&str]| {
+        items
+            .iter()
+            .map(|item| format!("`{item}`"))
+            .collect::<Vec<_>>()
+            .join(", ")
+    };
+    for item in evidence {
+        let _ = writeln!(
+            out,
+            "\nEvidence: fixtures {}; tests {}; targets {}; source `{}`.",
+            quoted(item.fixtures),
+            quoted(item.tests),
+            item.targets.join(", "),
+            item.revision
+        );
+    }
+    out.push('\n');
+}
+
+#[cfg(test)]
+mod tests;

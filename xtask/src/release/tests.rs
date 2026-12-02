@@ -314,6 +314,7 @@ fn evidence_requires_the_actual_native_command_contract() -> Result<()> {
         "version",
         "commands",
         "doctor",
+        "formats",
         "list",
         "inventory",
         "info",

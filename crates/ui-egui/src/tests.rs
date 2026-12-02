@@ -3950,7 +3950,7 @@ fn folder_totals_include_each_nested_payload_once_for_explicit_and_implicit_fold
                 size,
                 compressed_size: size,
                 entries,
-                pending_compression: false,
+                ..FolderTotals::default()
             },
             "totals for {path}"
         );
@@ -6882,12 +6882,12 @@ fn cut_and_paste_move_the_selection_into_the_selected_folder() {
     workspace.selected_entries.clear();
     workspace.selected = None;
     workspace.selected_folders = BTreeSet::from(["Archive/".to_owned()]);
-    workspace.dispatch_command(WorkspaceCommand::Paste, &context);
+    assert!(workspace.paste_items(Some("notes.txt"), &context));
     finish_job(&mut workspace);
     assert_eq!(entry_name(&workspace, 0), "Archive/notes.txt");
     assert!(!workspace.has_clipboard_items());
     // Without a cut, Paste is left to text fields.
-    assert!(!workspace.paste_items(&context));
+    assert!(!workspace.paste_items(Some("notes.txt"), &context));
 }
 
 #[test]
@@ -6946,7 +6946,7 @@ fn pasting_right_after_cutting_a_folder_keeps_it_out_of_itself() {
     workspace.dispatch_command(WorkspaceCommand::Cut, &context);
     // The cut folder is still selected; the open folder (the root) is the
     // destination, where it already is.
-    workspace.dispatch_command(WorkspaceCommand::Paste, &context);
+    assert!(workspace.paste_items(Some("Docs/"), &context));
     finish_job(&mut workspace);
     assert!(workspace.error.is_none(), "{:?}", workspace.error);
     assert!(!workspace.has_staged_edits());
@@ -6970,14 +6970,14 @@ fn cut_items_follow_a_rename_and_wait_while_moving_is_unavailable() {
     assert_eq!(entry_name(&workspace, 1), "Manuals/guide.txt");
     workspace.selected_folders = BTreeSet::from(["Archive/".to_owned()]);
     workspace.source_changed = true;
-    assert!(workspace.paste_items(&context));
+    assert!(workspace.paste_items(Some("Docs/"), &context));
     assert!(
         workspace.has_clipboard_items(),
         "a refused Paste keeps the cut items"
     );
     assert!(workspace.status.starts_with("Paste is not available"));
     workspace.source_changed = false;
-    workspace.dispatch_command(WorkspaceCommand::Paste, &context);
+    assert!(workspace.paste_items(Some("Docs/"), &context));
     finish_job(&mut workspace);
     assert!(workspace.error.is_none(), "{:?}", workspace.error);
     assert_eq!(entry_name(&workspace, 1), "Archive/Manuals/guide.txt");
@@ -7280,6 +7280,7 @@ mod open_with;
 mod palette;
 mod relocation;
 mod staged_changes;
+mod support;
 mod testing;
 
 /// A parent without native handles, as in a headless test.
@@ -7672,7 +7673,9 @@ fn an_answer_before_the_first_poll_and_a_failed_dialog_both_arrive() {
     let early = answer_on_thread(|| NativeAlertAnswer::Cancel);
     std::thread::sleep(std::time::Duration::from_millis(50));
     assert_eq!(wait_for_answer(early), NativeAlertAnswer::Cancel);
-    let failed = answer_on_thread(|| panic!("the dialog failed"));
+    // Exercise the dialog thread's unwind cleanup without waiting for the
+    // process-wide panic hook to print a backtrace.
+    let failed = answer_on_thread(|| std::panic::resume_unwind(Box::new("the dialog failed")));
     assert!(matches!(
         wait_for_answer(failed),
         NativeAlertAnswer::Unavailable(_)

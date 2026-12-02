@@ -36,3 +36,47 @@ Drag the right KWin window border from `(1463, 560)` to `(1083, 560)` with both 
 Use an isolated D-Bus session, Weston with `--backend=x11 --renderer=pixman` on Xvfb, and a byte-identical KWin executable without its optional scheduling capability. Start KWin with `KWIN_COMPOSE=Q`, `-platform offscreen`, and `--wayland-display` pointing at the outer Weston socket. Start Plasma Shell and ArcForge on the inner KWin socket. Drive the outer display with XTEST pointer events, letting the motion reach the inner client before pressing or releasing the button. Use `xdotool click 7` for repeated horizontal wheel ticks. Capture the outer desktop with `import -window root`.
 
 The default internal Qt Wayland platform plugin failed to initialize in this container. The offscreen Qt setup retained KWin's live compositor output in Weston, as shown by Plasma's panel and the native KWin frame. This run covers Breeze light, integer scale 1, and the pictured Outline and pane actions. Dark appearance, fractional scale, current Plasma generations, and the other archive views need separate evidence. The [X11 motion replay](../kde-pane-motion/README.md) and [Mutter Wayland replay](../mutter-wayland/README.md) cover their own settings and window systems.
+
+
+## Detached preview and system clipboard
+
+The replay used the same compositor setup on Debian 13 ARM64 with Breeze
+light at scale 1. All three PNGs preserve the 1600 × 1000 outer desktop.
+The main Wayland client is 1280 × 800 and KWin configures the detached
+preview as a separate 780 × 540 client. Both builds used Rust 1.100.1 and
+`CARGO_PROFILE_DEV_DEBUG=0 cargo build --locked -p arcforge`. The baseline
+was [`b6a5b0c`](https://github.com/stokaro/arcforge/commit/b6a5b0ce6dcbbae1728bb980d16d3d26cc2e57d2).
+The frames below use the clipboard fix at
+[`74ffb42`](https://github.com/stokaro/arcforge/commit/74ffb42a336f8f89e73ba469b7142de58b17603e).
+
+Generate `outline-demo.zip` with `python3 scripts/generate_ui_fixture.py
+outline-demo.zip --long-outline`. Select `entry-000.txt` and wait for
+CRC32 verification. Click the preview-window icon beside the filename,
+then send Ctrl+A and Ctrl+C through the outer display. On the baseline,
+the text highlighted and the archive still had one selected row.
+`wl-paste` reported an empty clipboard. A separate `wl-copy` control
+populated the system clipboard, and repeating ArcForge's copy left that
+control text in place.
+
+| Scene | Actual input and result |
+| --- | --- |
+| [01 · Text](preview/01-text-copy.png) | The inspector button opens the separate preview. Ctrl+A highlights the text and Ctrl+C copies all 31 member bytes, including the final newline. The archive reports one selected row. |
+| [02 · Hex](preview/02-hex-copy.png) | Click Hex, then use Ctrl+A and Ctrl+C. Both rows are selected. Decoding the copied columns at offsets `00000000` and `00000010` gives the same 31 bytes. |
+| [03 · Focus restored](preview/03-focus-returned.png) | Escape closes the preview. Down selects `entry-001.txt` in the archive and the inspector previews it. |
+
+Read the Wayland selection using `wl-paste --no-newline > copied.bin` from
+the same Wayland session. Compare Text output with
+`zipfile.ZipFile("outline-demo.zip").read("entry-000.txt")`. For Hex,
+decode bytes from columns `[10:58]` of each line and compare with the
+same member. The reads use a separate clipboard process. The fixture
+kept its original SHA-256. A separate archive Copy and Paste replay
+verified the copied path in the system clipboard and staged an
+`entry-001 (copy).txt` row. Undo removed it and the original ZIP still
+matched its starting bytes.
+
+In an independent Debian 13 ARM64 X11 session under Openbox 3.6.1 and
+Xvfb at 1×, Space opened the detached preview. Ctrl+A and Ctrl+C put the
+same 31 bytes on the X11 Clipboard selection, verified with
+`xclip -out -selection clipboard`. Escape closed the preview. Detached
+preview resizing and native Windows and macOS clipboard interactions
+remain unverified in this replay.
