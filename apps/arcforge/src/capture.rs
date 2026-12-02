@@ -1668,6 +1668,7 @@ mod tests {
             .iter()
             .position(|scene| *scene == Scene::FilenameConflict)
             .unwrap();
+        let shell = NativeShell::default();
         let mut scrolled = false;
         let mut resolved = false;
         let mut readiness_settled = true;
@@ -1717,7 +1718,7 @@ mod tests {
             let mut output = context.run_ui(input, |ui| {
                 workspace.enable_filesystem_favorites(ui.ctx());
                 workspace.show(ui);
-                session.after_frame(&mut workspace, ui.ctx(), None, None, None, None);
+                session.after_frame(&mut workspace, ui.ctx(), &shell);
             });
             review_geometry = (
                 text_geometry(&output, "Filename encoding"),
