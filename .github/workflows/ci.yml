@@ -138,7 +138,10 @@ jobs:
         shell: pwsh
         run: ./scripts/prepare_windows_capture_driver.ps1 -Target $env:TARGET
       - name: Exercise Windows Outline selection with native pointer input
+        id: windows-marquee
         if: runner.os == 'Windows'
+        # Collect the independent GUI captures before failing this job.
+        continue-on-error: true
         shell: pwsh
         run: |
           ./scripts/check_windows_marquee.ps1 -Application "target/$env:TARGET/debug/arcforge.exe" `
@@ -183,6 +186,9 @@ jobs:
         if: always() && runner.os == 'Windows' && env.ARCFORGE_CAPTURE_GL_LIBRARY_PATH != ''
         shell: pwsh
         run: ./scripts/prepare_windows_capture_driver.ps1 -Cleanup
+      - name: Require the Windows Outline gesture check
+        if: always() && steps.windows-marquee.outcome == 'failure'
+        run: exit 1
   macos-current-capture:
     name: Native GUI macOS 26 ARM64
     runs-on: macos-26

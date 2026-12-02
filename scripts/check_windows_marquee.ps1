@@ -119,8 +119,6 @@ public sealed class ArcForgeMarquee
     readonly IntPtr window;
     readonly Rectangle frame, display;
     readonly string output;
-    readonly AutomationElement root;
-    readonly CacheRequest request = new CacheRequest();
 
     static Rectangle Frame(IntPtr window)
     {
@@ -135,10 +133,6 @@ public sealed class ArcForgeMarquee
         this.frame = frame;
         this.display = display;
         this.output = output;
-        root = AutomationElement.FromHandle(window);
-        request.Add(AutomationElement.NameProperty);
-        request.Add(AutomationElement.BoundingRectangleProperty);
-        request.Add(AutomationElement.IsOffscreenProperty);
     }
 
     void VerifyFrame()
@@ -153,12 +147,12 @@ public sealed class ArcForgeMarquee
     {
         VerifyFrame();
         var snapshot = new Outline();
-        using (request.Activate())
+        var root = AutomationElement.FromHandle(window);
+        foreach (AutomationElement node in root.FindAll(TreeScope.Descendants, Condition.TrueCondition))
         {
-            foreach (AutomationElement node in root.FindAll(TreeScope.Descendants, Condition.TrueCondition))
+            try
             {
-                var info = node.Cached;
-                if (info.IsOffscreen) continue;
+                var info = node.Current;
                 string name = info.Name ?? "";
                 Match selected = Regex.Match(name, "^([0-9]+) selected$");
                 if (selected.Success) snapshot.Selected = int.Parse(selected.Groups[1].Value);
@@ -168,6 +162,8 @@ public sealed class ArcForgeMarquee
                 if (!bounds.IsEmpty && bounds.Height > 10 && bounds.Top > frame.Top && bounds.Bottom < frame.Bottom - 14)
                     snapshot.Rows.Add(new Row { Index = int.Parse(file.Groups[1].Value), Bounds = bounds });
             }
+            // A virtual row can leave the viewport after FindAll.
+            catch (ElementNotAvailableException) { }
         }
         snapshot.Rows.Sort((left, right) => left.Index.CompareTo(right.Index));
         return snapshot;
@@ -177,6 +173,7 @@ public sealed class ArcForgeMarquee
     {
         var deadline = Stopwatch.StartNew();
         Outline state = new Outline();
+        string lastUnavailable = "";
         while (deadline.ElapsedMilliseconds < milliseconds)
         {
             try
@@ -184,10 +181,13 @@ public sealed class ArcForgeMarquee
                 state = Read();
                 if (condition(state)) return state;
             }
-            catch (ElementNotAvailableException) { }
+            catch (ElementNotAvailableException error)
+            {
+                lastUnavailable = $" UI Automation provider unavailable ({error.HResult:X8}).";
+            }
             Thread.Sleep(65);
         }
-        throw new TimeoutException($"Waiting for {expected}. Windows UI Automation last read {state}.");
+        throw new TimeoutException($"Waiting for {expected}. Windows UI Automation last read {state}.{lastUnavailable}");
     }
 
     void Move(Point point, bool inside)
@@ -299,6 +299,7 @@ public sealed class ArcForgeMarquee
             throw new InvalidOperationException("An isolated interactive desktop session is required.");
         var previousDpi = SetThreadDpiAwarenessContext(new IntPtr(-4));
         if (previousDpi == IntPtr.Zero) throw new InvalidOperationException("Cannot read per-monitor coordinates.");
+        string stage = "locating the foreground window";
         try
         {
             var display = new Rectangle(GetSystemMetrics(76), GetSystemMetrics(77), GetSystemMetrics(78), GetSystemMetrics(79));
@@ -319,6 +320,7 @@ public sealed class ArcForgeMarquee
                             return new Report { Status = "blocked", Reason = "The desktop is too small to hold the test window and its outside pointer positions." };
                         if (!centered)
                         {
+                            stage = "centering the native window";
                             centered = true;
                             if (!GetWindowRect(window, out NativeRect outer) ||
                                 !SetWindowPos(window, IntPtr.Zero,
@@ -333,12 +335,17 @@ public sealed class ArcForgeMarquee
                             outsideBounds.Top - 12 < display.Top || outsideBounds.Bottom + 12 >= display.Bottom)
                             return new Report { Status = "blocked", Reason = "The desktop has no pointer travel outside both vertical window edges." };
                         var scene = new ArcForgeMarquee(window, frame, display, output);
+                        stage = "reading the initial Outline through Windows UI Automation";
                         var initial = scene.WaitFor(s => s.First == 0 && s.Rows.Count >= 12 && s.Selected == 0,
                             "the unselected Outline to finish loading");
                         int visible = initial.Rows.Count;
+                        stage = "dragging down and releasing below the native window";
+                        var below = scene.Drag(initial, visible, true);
+                        stage = "dragging up and releasing above the native window";
+                        var above = scene.Drag(scene.Read(), visible, false);
                         return new Report {
-                            Width = frame.Width, Height = frame.Height, Dpi = (int)GetDpiForWindow(window), VisibleRows = visible,
-                            Below = scene.Drag(initial, visible, true), Above = scene.Drag(scene.Read(), visible, false)
+                            Width = frame.Width, Height = frame.Height, Dpi = (int)GetDpiForWindow(window),
+                            VisibleRows = visible, Below = below, Above = above
                         };
                     }
                     if (!activationRequested) { SetForegroundWindow(window); activationRequested = true; }
@@ -348,6 +355,10 @@ public sealed class ArcForgeMarquee
             if (activationRequested && !app.HasExited)
                 return new Report { Status = "blocked", Reason = "The named ArcForge window did not gain a usable foreground frame." };
             throw new InvalidOperationException("The app did not open the synthetic archive in an ordinary ArcForge window.");
+        }
+        catch (Exception error)
+        {
+            throw new InvalidOperationException($"Failed while {stage}: {error.GetType().FullName} ({error.HResult:X8}) {error.Message}", error);
         }
         finally { SetThreadDpiAwarenessContext(previousDpi); }
     }
@@ -384,7 +395,8 @@ try {
 } catch {
     [ordered]@{
         status = 'failed'
-        reason = $_.Exception.GetBaseException().Message
+        reason = $_.Exception.Message
+        exception = $_.Exception.GetBaseException().GetType().FullName
         source_commit = $env:GITHUB_SHA
         fixture_sha256 = $FixtureHash
     } | ConvertTo-Json | Set-Content -LiteralPath (Join-Path $Output 'marquee.json') -Encoding utf8
