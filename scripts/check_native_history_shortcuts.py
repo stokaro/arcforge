@@ -139,7 +139,7 @@ def run(options):
     report = {'status': 'failed', 'stages': stages, 'fixture_sha256': checksum,
               'platform': platform.platform(), 'harness_commit': os.environ['GITHUB_SHA'],
               'input': 'Win32 keyboard/mouse event injection' if os.name == 'nt' else 'X11 XTEST through xdotool',
-              'observation': 'Archive row markers in composed desktop pixels read by Tesseract'}
+              'observation': 'Archive row markers and Windows breadcrumb in composed desktop pixels read by Tesseract'}
 
     def wait_frame(need=(), exclude=(), capture=None):
         deadline = time.monotonic() + 16
@@ -156,14 +156,29 @@ def run(options):
                 frame.resize((2 * frame.width, 2 * frame.height), Image.Resampling.LANCZOS).save(input_image)
                 tsv = subprocess.check_output([options.ocr, str(input_image), 'stdout', '--psm', '11', 'tsv'], stderr=subprocess.DEVNULL, encoding='utf-8', timeout=5)
                 rows = list(csv.DictReader(tsv.splitlines(), delimiter='\t'))
-                words = {row['text'].casefold().strip(): (
-                    bounds[0] + (int(row['left']) + int(row['width']) // 2) // 2,
-                    bounds[1] + (int(row['top']) + int(row['height']) // 2) // 2,
-                ) for row in rows if row['text'] and row['text'].strip()}
-                if all(word in words for word in need) and not any(word in words for word in exclude):
+                tokens = [(row['text'].casefold().strip(),
+                    (int(row['left']) + int(row['width']) // 2) // 2,
+                    (int(row['top']) + int(row['height']) // 2) // 2,
+                ) for row in rows if row['text'] and row['text'].strip()]
+                words = {word: (bounds[0] + x, bounds[1] + y) for word, x, y in tokens}
+                recognized = set(words)
+                observed_breadcrumb = None
+                if isinstance(desktop, Windows):
+                    # Small native file names can split into separate OCR words. The
+                    # archive bar supplies an independent current-location check.
+                    for token, label_x, label_y in tokens:
+                        if token.replace('.', '') != 'navigationzip' or not (220 < label_x < 430 and 77 < label_y < 162):
+                            continue
+                        location = ' '.join(word for word, x, y in tokens if label_x < x < 640 and abs(label_y - y) <= 6)
+                        folder = 'Beta' if re.search(r'\bbeta\b', location) else 'Alpha' if re.search(r'\balpha\b', location) else None
+                        if folder:
+                            observed_breadcrumb = folder
+                            recognized.add(folder.lower() + 'marker.txt')
+                        break
+                if all(word in recognized for word in need) and not any(word in recognized for word in exclude):
                     if capture:
                         frame.save(root / f'{capture}.png')
-                        stages.append({'stage': capture, 'present': list(need), 'absent': list(exclude), 'frame_pixels': list(frame.size)})
+                        stages.append({'stage': capture, 'present': list(need), 'absent': list(exclude), 'frame_pixels': list(frame.size), 'breadcrumb': observed_breadcrumb})
                     return words
             time.sleep(0.12)
         report['last_ocr'] = sorted(words)
