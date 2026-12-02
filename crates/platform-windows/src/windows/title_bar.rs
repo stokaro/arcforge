@@ -14,10 +14,10 @@ use windows_sys::Win32::UI::Controls::MARGINS;
 use windows_sys::Win32::UI::HiDpi::{GetDpiForWindow, GetSystemMetricsForDpi};
 use windows_sys::Win32::UI::Shell::{DefSubclassProc, RemoveWindowSubclass, SetWindowSubclass};
 use windows_sys::Win32::UI::WindowsAndMessaging::{
-    GetClientRect, HTCAPTION, HTCLIENT, HTTOP, IsZoomed, NCCALCSIZE_PARAMS, SM_CXPADDEDBORDER,
-    SM_CXSIZE, SM_CYSIZEFRAME, SWP_FRAMECHANGED, SWP_NOACTIVATE, SWP_NOMOVE, SWP_NOSIZE,
-    SWP_NOZORDER, SetWindowPos, WM_NCCALCSIZE, WM_NCDESTROY, WM_NCHITTEST, WM_NCLBUTTONDOWN,
-    WM_NCLBUTTONUP, WM_NCMOUSELEAVE, WM_NCMOUSEMOVE,
+    GetClientRect, GetWindowRect, HTCAPTION, HTCLIENT, HTTOP, IsZoomed, NCCALCSIZE_PARAMS,
+    SM_CXPADDEDBORDER, SM_CXSIZE, SM_CYSIZEFRAME, SWP_FRAMECHANGED, SWP_NOACTIVATE, SWP_NOMOVE,
+    SWP_NOSIZE, SWP_NOZORDER, SetWindowPos, WM_NCCALCSIZE, WM_NCDESTROY, WM_NCHITTEST,
+    WM_NCLBUTTONDOWN, WM_NCLBUTTONUP, WM_NCMOUSELEAVE, WM_NCMOUSEMOVE,
 };
 
 use crate::OwnerWindow;
@@ -96,6 +96,35 @@ impl TitleBar {
 
     pub fn set_menu_right(&self, pixels: i32) {
         self.state.menu_right.set(pixels);
+    }
+
+    /// Size the extended client using the frame's measured margins.
+    pub fn resize_client(&self, width: i32, height: i32) -> bool {
+        if !self.state.live.get() || width <= 0 || height <= 0 {
+            return false;
+        }
+        let mut frame = RECT::default();
+        let mut client = RECT::default();
+        // SAFETY: The owner thread retains the window and both output rectangles.
+        unsafe {
+            if IsZoomed(self.window) != 0
+                || GetWindowRect(self.window, &raw mut frame) == 0
+                || GetClientRect(self.window, &raw mut client) == 0
+            {
+                return false;
+            }
+            // Winit's standard adjustment would add the caption height even
+            // though that space now belongs to the extended client area.
+            SetWindowPos(
+                self.window,
+                null_mut(),
+                0,
+                0,
+                width.saturating_add((frame.right - frame.left - client.right).max(0)),
+                height.saturating_add((frame.bottom - frame.top - client.bottom).max(0)),
+                SWP_NOACTIVATE | SWP_NOMOVE | SWP_NOZORDER,
+            ) != 0
+        }
     }
 
     fn refresh_frame(&self) -> bool {

@@ -18,7 +18,7 @@ use eframe::egui;
 use image::ImageEncoder;
 use serde_json::{Value, json};
 
-use super::platform::{AlertSheetInfo, FilePanelInfo};
+use super::platform::NativeShell;
 
 #[cfg(target_os = "macos")]
 mod outline_scroll;
@@ -37,6 +37,21 @@ pub(crate) struct Options {
     pub archive: PathBuf,
 }
 
+fn capture_options() -> eframe::NativeOptions {
+    let options = super::platform::native_options(None);
+    #[cfg(windows)]
+    let options = eframe::NativeOptions {
+        // The hosted Windows desktop is smaller than the default workspace.
+        // Keep the entire frame on screen, including the native caption.
+        viewport: options
+            .viewport
+            .with_inner_size([960.0, 680.0])
+            .with_position([24.0, 24.0]),
+        ..options
+    };
+    options
+}
+
 pub(crate) fn run(options: Options) -> ExitCode {
     let outcome = Outcome::default();
     let app_outcome = outcome.clone();
@@ -47,7 +62,7 @@ pub(crate) fn run(options: Options) -> ExitCode {
     arcforge_ui_egui::typography::prepare();
     let result = eframe::run_native(
         "ArcForge",
-        super::platform::native_options(None),
+        capture_options(),
         Box::new(move |context| {
             let preferences = options
                 .directory
@@ -273,6 +288,7 @@ impl Session {
         &mut self,
         finished: Scene,
         context: &egui::Context,
+        shell: &NativeShell,
     ) -> Result<(), String> {
         let size = match finished {
             Scene::Text => {
@@ -293,11 +309,16 @@ impl Session {
             }
             _ => return Ok(()),
         };
-        context.send_viewport_cmd(egui::ViewportCommand::InnerSize(size));
+        shell.request_inner_size(context, size);
         Ok(())
     }
 
-    fn workspace_capture_size_is_ready(&mut self, scene: Scene, context: &egui::Context) -> bool {
+    fn workspace_capture_size_is_ready(
+        &mut self,
+        scene: Scene,
+        context: &egui::Context,
+        shell: &NativeShell,
+    ) -> bool {
         if cfg!(target_os = "macos")
             && matches!(
                 scene,
@@ -330,7 +351,7 @@ impl Session {
             // The resize command uses egui's current zoom. Restore 1x before
             // sending the original logical width back to the windowing layer.
             if let Some(size) = self.wide_workspace_size {
-                context.send_viewport_cmd(egui::ViewportCommand::InnerSize(size));
+                shell.request_inner_size(context, size);
             }
             self.restore_wide_workspace = false;
         }
@@ -359,11 +380,12 @@ impl Session {
         &mut self,
         workspace: &mut arcforge_ui_egui::ArchiveWorkspace,
         context: &egui::Context,
-        native_window_id: Option<u32>,
-        file_panel: Option<FilePanelInfo>,
-        alert_sheet: Option<AlertSheetInfo>,
-        filename_review_window_id: Option<u32>,
+        shell: &NativeShell,
     ) {
+        let native_window_id = shell.window_id();
+        let file_panel = shell.active_file_panel();
+        let alert_sheet = shell.active_alert_sheet();
+        let filename_review_window_id = shell.filename_review_window_id();
         if matches!(self.phase, Phase::Finished) {
             return;
         }
@@ -438,7 +460,7 @@ impl Session {
                             .push_back(egui::Event::PointerMoved(egui::pos2(2.0, 2.0)));
                     }
                     let current = Scene::ALL[self.scene_index];
-                    if let Err(error) = self.resize_for_workspace_capture(current, context) {
+                    if let Err(error) = self.resize_for_workspace_capture(current, context, shell) {
                         self.finish(Err(error), context);
                         return;
                     }
@@ -496,7 +518,7 @@ impl Session {
             context.request_repaint_after(Duration::from_millis(50));
             return;
         }
-        if !self.workspace_capture_size_is_ready(scene, context) {
+        if !self.workspace_capture_size_is_ready(scene, context, shell) {
             context.request_repaint_after(Duration::from_millis(25));
             return;
         }

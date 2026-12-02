@@ -211,6 +211,22 @@ pub(crate) struct NativeShell {
 pub(crate) type MenuDismiss = dyn Fn() -> Box<dyn Fn() -> bool>;
 
 impl NativeShell {
+    #[cfg(any(not(target_os = "macos"), feature = "native-capture"))]
+    pub(crate) fn request_inner_size(
+        &self,
+        context: &eframe::egui::Context,
+        size: eframe::egui::Vec2,
+    ) {
+        #[cfg(windows)]
+        if let Some(band) = &self.title_bar {
+            let pixels = size * context.pixels_per_point();
+            if band.resize_client(pixels.x.round() as i32, pixels.y.round() as i32) {
+                return;
+            }
+        }
+        context.send_viewport_cmd(eframe::egui::ViewportCommand::InnerSize(size));
+    }
+
     #[cfg(feature = "native-capture")]
     pub(crate) fn set_context_menu_dismiss(&mut self, dismiss: std::rc::Rc<MenuDismiss>) {
         self.menu_dismiss = Some(dismiss);

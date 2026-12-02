@@ -66,10 +66,11 @@ described below. The window and production Glow/WGL backend remain native;
 software OpenGL is recorded as part of the runtime evidence.
 
 On Windows, scenes 01, 02, 03, 41, and 61 also attempt a full foreground
-window capture. The observer verifies the process, title, attached native menu,
-stable DWM bounds, and DPI before copying the screen pixels. Review the rendered
-client command strip and the native menu in the composed image. An unavailable
-observer records its reason alongside any client capture.
+window capture. The observer verifies the process, title, stable DWM bounds,
+and whether the caption is integrated or has the attached fallback menu.
+It records the display DPI and caption button hit codes. Review the title row
+and command strip in the composed image. An unavailable observer records its
+reason alongside the client capture.
 
 Every completed capture contains these client scenes and the native listing
 Save dialog on all three OSes. The harness sets the light appearance whatever

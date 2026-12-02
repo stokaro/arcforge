@@ -43,6 +43,7 @@ public static class ArcForgeWorkspaceCapture
     struct NativeRect { public int Left, Top, Right, Bottom; }
 
     [DllImport("user32.dll")] static extern IntPtr GetForegroundWindow();
+    [DllImport("user32.dll")] static extern bool SetForegroundWindow(IntPtr window);
     [DllImport("user32.dll")] static extern uint GetWindowThreadProcessId(IntPtr window, out uint process);
     [DllImport("user32.dll", CharSet = CharSet.Unicode)] static extern int GetWindowText(IntPtr window, StringBuilder text, int length);
     [DllImport("user32.dll", CharSet = CharSet.Unicode)] static extern int GetClassName(IntPtr window, StringBuilder text, int length);
@@ -55,21 +56,26 @@ public static class ArcForgeWorkspaceCapture
     [DllImport("dwmapi.dll")] static extern int DwmGetWindowAttribute(IntPtr window, uint attribute, out NativeRect bounds, int size);
     [DllImport("dwmapi.dll")] static extern int DwmFlush();
 
-    static Rectangle Observe(IntPtr window, uint process, string title, bool integrated)
+    static Rectangle Observe(IntPtr window, uint process, string title, bool integrated, out string reason)
     {
         var name = new StringBuilder(1025);
         var className = new StringBuilder(128);
         uint owner;
+        reason = "foreground window does not belong to ArcForge";
         if (window == IntPtr.Zero || window != GetForegroundWindow() ||
-            GetWindowThreadProcessId(window, out owner) == 0 || owner != process ||
-            GetWindowText(window, name, name.Capacity) == 0 || name.ToString() != title ||
+            GetWindowThreadProcessId(window, out owner) == 0 || owner != process)
+            return Rectangle.Empty;
+        reason = "foreground ArcForge window did not match the scene title and menu mode";
+        if (GetWindowText(window, name, name.Capacity) == 0 || name.ToString() != title ||
             GetClassName(window, className, className.Capacity) == 0 ||
             className.ToString() == "#32770" || (GetMenu(window) != IntPtr.Zero) == integrated)
             return Rectangle.Empty;
+        reason = "DWM did not report caption button bounds";
         NativeRect buttons;
         if (DwmGetWindowAttribute(window, 5, out buttons, Marshal.SizeOf<NativeRect>()) != 0 ||
             buttons.Right <= buttons.Left || buttons.Bottom <= buttons.Top)
             return Rectangle.Empty;
+        reason = "DWM did not report visible frame bounds";
         NativeRect rect;
         if (DwmGetWindowAttribute(window, 9, out rect, Marshal.SizeOf<NativeRect>()) != 0)
             return Rectangle.Empty;
@@ -77,7 +83,11 @@ public static class ArcForgeWorkspaceCapture
         var virtualScreen = new Rectangle(GetSystemMetrics(76), GetSystemMetrics(77), GetSystemMetrics(78), GetSystemMetrics(79));
         if (bounds.Width < 320 || bounds.Height < 240 || bounds.Width > 4096 || bounds.Height > 4096 ||
             !virtualScreen.Contains(bounds))
+        {
+            reason = "window frame " + bounds + " does not fit the screen " + virtualScreen;
             return Rectangle.Empty;
+        }
+        reason = "frame geometry or activation is changing";
         return bounds;
     }
 
@@ -116,6 +126,7 @@ public static class ArcForgeWorkspaceCapture
             throw new InvalidOperationException("Per-monitor DPI coordinates are unavailable.");
         try
         {
+            var reason = "application exited before the observer could inspect it";
             using (var app = Process.GetProcessById(checked((int)process)))
             using (var helper = Process.GetCurrentProcess())
             {
@@ -124,18 +135,34 @@ public static class ArcForgeWorkspaceCapture
                 var previous = Rectangle.Empty;
                 var window = IntPtr.Zero;
                 var deadline = Stopwatch.StartNew();
+                var activationRequested = false;
                 while (!app.HasExited && deadline.ElapsedMilliseconds < 5000)
                 {
                     var foreground = GetForegroundWindow();
-                    var bounds = Observe(foreground, process, title, integrated);
+                    var bounds = Observe(foreground, process, title, integrated, out reason);
+                    if (!activationRequested && bounds.IsEmpty)
+                    {
+                        app.Refresh();
+                        var candidate = app.MainWindowHandle;
+                        var candidateTitle = new StringBuilder(1025);
+                        uint owner;
+                        if (candidate != IntPtr.Zero && candidate != foreground &&
+                            GetWindowThreadProcessId(candidate, out owner) != 0 && owner == process &&
+                            GetWindowText(candidate, candidateTitle, candidateTitle.Capacity) > 0 &&
+                            candidateTitle.ToString() == title)
+                        {
+                            activationRequested = true;
+                            SetForegroundWindow(candidate);
+                        }
+                    }
                     if (!bounds.IsEmpty && previous == bounds && foreground == window &&
-                        DwmFlush() == 0 && Observe(window, process, title, integrated) == bounds)
+                        DwmFlush() == 0 && Observe(window, process, title, integrated, out reason) == bounds)
                     {
                         using (var bitmap = new Bitmap(bounds.Width, bounds.Height, PixelFormat.Format24bppRgb))
                         using (var graphics = Graphics.FromImage(bitmap))
                         {
                             graphics.CopyFromScreen(bounds.Location, Point.Empty, bounds.Size, CopyPixelOperation.SourceCopy);
-                            if (Observe(window, process, title, integrated) != bounds)
+                            if (Observe(window, process, title, integrated, out reason) != bounds)
                                 throw new InvalidOperationException("The archive window moved or lost focus during capture.");
                             bitmap.Save(output, ImageFormat.Png);
                         }
@@ -146,7 +173,7 @@ public static class ArcForgeWorkspaceCapture
                     Thread.Sleep(100);
                 }
             }
-            throw new TimeoutException("The owned foreground workspace with system caption buttons did not settle.");
+            throw new TimeoutException("The Windows workspace did not settle: " + reason + ".");
         }
         finally { SetThreadDpiAwarenessContext(previousDpi); }
     }

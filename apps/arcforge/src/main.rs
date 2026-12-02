@@ -250,10 +250,8 @@ impl eframe::App for DesktopApp {
             let observation = window_size::Observation::of(ui.ctx());
             if let Some([width, height]) = self.window_size.fit(observation) {
                 let zoom = ui.ctx().zoom_factor();
-                ui.ctx()
-                    .send_viewport_cmd(eframe::egui::ViewportCommand::InnerSize(
-                        eframe::egui::vec2(width / zoom, height / zoom),
-                    ));
+                self.native_shell
+                    .request_inner_size(ui.ctx(), eframe::egui::vec2(width / zoom, height / zoom));
             }
             let (save, again) = self
                 .window_size
@@ -271,16 +269,7 @@ impl eframe::App for DesktopApp {
         }
         #[cfg(feature = "native-capture")]
         if let Some(capture) = &mut self.capture {
-            let panel = self.native_shell.active_file_panel();
-            let alert = self.native_shell.active_alert_sheet();
-            capture.after_frame(
-                &mut self.workspace,
-                ui.ctx(),
-                self.native_shell.window_id(),
-                panel,
-                alert,
-                self.native_shell.filename_review_window_id(),
-            );
+            capture.after_frame(&mut self.workspace, ui.ctx(), &self.native_shell);
             capture.service_native_capture_input(&self.native_shell, ui.ctx());
             if let Some(panel_id) = capture.take_panel_to_cancel() {
                 self.native_shell.cancel_file_panel(panel_id);
