@@ -1,0 +1,43 @@
+{
+  "frame": [
+    1600,
+    1000
+  ],
+  "window_vertical_bounds": [
+    111,
+    791
+  ],
+  "drag": [
+    {
+      "direction": "down",
+      "inside": 17,
+      "held_outside": 33,
+      "released": 40,
+      "stable": 40,
+      "origin": [
+        571,
+        266
+      ],
+      "outside": [
+        595,
+        807
+      ]
+    },
+    {
+      "direction": "up",
+      "inside": 17,
+      "held_outside": 32,
+      "released": 39,
+      "stable": 39,
+      "origin": [
+        571,
+        724
+      ],
+      "outside": [
+        595,
+        95
+      ]
+    }
+  ],
+  "fixture_unchanged": true
+}

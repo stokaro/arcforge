@@ -591,7 +591,7 @@ keys navigate the bar and its submenus. A stationary pointer can stay over
 another heading while the keyboard works. Dismissing a keyboard-opened menu
 returns focus to the previous editor, and an inline rename keeps its
 keyboard input. **Shift+F10** remains the archive row menu shortcut.
-[GNOME keyboard guidance](https://developer.gnome.org/hig/guidelines/keyboard.html) · [Openbox and Plasma window captures](../../screenshots/desktop-menu-keyboard/README.md)
+[GNOME keyboard guidance](https://developer.gnome.org/hig/guidelines/keyboard.html) · [Openbox, GNOME, and Plasma window captures](../../screenshots/desktop-menu-keyboard/README.md)
 
 ### Light and dark appearance — 2026-11-29
 
