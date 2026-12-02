@@ -69,7 +69,38 @@ cmake --build target/kde-alert
 cmake --install target/kde-alert --prefix "$ARCFORGE_PREFIX"
 ```
 
-The portable Linux bundle uses the GTK helper. Plasma installations can
-add the optional Qt companion. If the companion cannot present an alert
-with the supplied parent, ArcForge uses its existing KDialog, GTK, and
-Zenity routes, according to the alert's requirements.
+### Debian 13 companion package
+
+The [Debian 13 KDE companion workflow](https://github.com/stokaro/arcforge/actions/workflows/kde-companion.yml)
+produces `arcforge-alert-kde` packages for amd64 and arm64. Download the
+artifact for your architecture and ArcForge revision, verify its
+`SHA256SUMS`, then install the `.deb` with APT. APT resolves the host
+Qt and KDE dependencies.
+
+```sh
+sha256sum --check SHA256SUMS
+sudo apt install ./arcforge-alert-kde_0.1.0~dev_amd64.deb
+```
+
+Pass `--reinstall` to replace an installed development build with another
+artifact carrying the same Debian version.
+
+The companion installs to `/usr/libexec/arcforge/arcforge-alert-kde`.
+On Plasma, ArcForge tries the adjacent companion first and uses the
+system companion if the adjacent copy is missing or cannot present the
+alert. An unpacked ArcForge development
+archive can use the installed companion. To remove it, run
+`sudo apt remove arcforge-alert-kde`. ArcForge will use its available
+KDialog, GTK, or Zenity routes.
+
+To build the package on Debian 13, install CMake, Ninja, a C++17 compiler,
+`dpkg-dev`, `file`, and the Qt/KF6 development dependencies from the workflow.
+Run the CMake build with `ARCFORGE_DEBIAN_VERSION` set to the workspace
+version in Debian format. For example, `0.1.0-dev` becomes `0.1.0~dev`.
+
+```sh
+cmake -S crates/platform-linux/kde-alert -B target/kde-companion/build -G Ninja \
+  -DCMAKE_BUILD_TYPE=Release -DARCFORGE_DEBIAN_VERSION=0.1.0~dev
+cmake --build target/kde-companion/build
+cpack --config target/kde-companion/build/CPackConfig.cmake -B target/kde-companion/out
+```

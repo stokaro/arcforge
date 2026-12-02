@@ -34,6 +34,7 @@ use super::{kdialog, zenity};
 /// The helper's file name, next to the ArcForge executable.
 pub const HELPER: &str = "arcforge-alert-gtk";
 const KDE_HELPER: &str = "arcforge-alert-kde";
+const SYSTEM_KDE_HELPER: &str = "/usr/libexec/arcforge/arcforge-alert-kde";
 /// A helper at another path, for a development build and for tests.
 pub const HELPER_VARIABLE: &str = "ARCFORGE_ALERT_GTK";
 
@@ -145,6 +146,13 @@ fn installed_helper(name: &str) -> Option<PathBuf> {
     installed.is_file().then_some(installed)
 }
 
+fn kde_helpers() -> impl Iterator<Item = PathBuf> {
+    let adjacent = installed_helper(KDE_HELPER);
+    let system = PathBuf::from(SYSTEM_KDE_HELPER);
+    let system = (adjacent.as_ref() != Some(&system) && system.is_file()).then_some(system);
+    adjacent.into_iter().chain(system)
+}
+
 /// The GDK backend that can attach to `parent`: an X11 window ID means
 /// nothing to GTK on Wayland, which it would pick under XWayland.
 fn backend(parent: Option<&str>) -> Option<&'static str> {
@@ -230,9 +238,6 @@ pub fn presenter(parent: impl Fn(AlertParent) -> Option<Parent> + 'static) -> Na
     zenity::warm_up();
     kdialog::warm_up();
     Box::new(move |alert, window| {
-        let kde = kdialog::on_plasma()
-            .then(|| installed_helper(KDE_HELPER))
-            .flatten();
         let gtk = if alert.close_requested.is_some() {
             installed_helper(HELPER)
         } else {
@@ -243,10 +248,14 @@ pub fn presenter(parent: impl Fn(AlertParent) -> Option<Parent> + 'static) -> Na
         let parent = parent(window);
         answer_on_thread(move || {
             let identifier = parent.as_ref().map(|parent| parent.identifier.as_str());
-            if let Some(kde) = kde {
-                match ask(&kde, &alert, identifier, Toolkit::Kde) {
-                    Ok(answer) => return answer,
-                    Err(reason) => eprintln!("arcforge: {reason}; falling back from the KDE alert"),
+            if kdialog::on_plasma() {
+                for kde in kde_helpers() {
+                    match ask(&kde, &alert, identifier, Toolkit::Kde) {
+                        Ok(answer) => return answer,
+                        Err(reason) => {
+                            eprintln!("arcforge: {reason}; falling back from the KDE alert")
+                        }
+                    }
                 }
             }
             if alert.close_requested.is_some() {
