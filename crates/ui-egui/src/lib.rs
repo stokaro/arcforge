@@ -6325,7 +6325,14 @@ impl ArchiveWorkspace {
                                 } else {
                                     content_color(ui)
                                 };
-                                ui.painter().rect_filled(rect, 0, fill);
+                                let fill_rect = rect;
+                                #[cfg(all(feature = "native-capture", target_os = "macos"))]
+                                let fill_rect = if selected && std::env::var_os("ARCFORGE_TRACE_CLIP_SELECTION").as_deref() == Some(OsStr::new("explicit")) {
+                                    rect.intersect(ui.clip_rect())
+                                } else {
+                                    fill_rect
+                                };
+                                ui.painter().rect_filled(fill_rect, 0, fill);
                                 // The row a macOS context menu acts on without
                                 // selecting it, ringed as NSTableView rings its
                                 // clicked row.
@@ -9084,7 +9091,7 @@ fn trace_selection_shapes(ui: &egui::Ui, row: egui::Rect, viewport: Option<egui:
             }) else {
                 return;
             };
-            if samples[usize::from(compact)].fetch_add(1, Ordering::Relaxed) >= 24 {
+            if samples[usize::from(compact)].fetch_add(1, Ordering::Relaxed) >= 8 {
                 return;
             }
             let shapes = ui
@@ -9121,6 +9128,36 @@ fn trace_selection_shapes(ui: &egui::Ui, row: egui::Rect, viewport: Option<egui:
                                 std::mem::discriminant(item)
                             ),
                         }
+                    }
+                }
+            }
+            let primitives = ui.ctx().tessellate(shapes, ui.ctx().pixels_per_point());
+            for (index, primitive) in primitives.iter().enumerate() {
+                if !primitive.clip_rect.contains(point) {
+                    continue;
+                }
+                let egui::epaint::Primitive::Mesh(mesh) = &primitive.primitive else {
+                    eprintln!("selection-mesh index={index} has a backend callback");
+                    continue;
+                };
+                for triangle in mesh.indices.chunks_exact(3) {
+                    let [a, b, c] = [triangle[0], triangle[1], triangle[2]]
+                        .map(|index| &mesh.vertices[index as usize]);
+                    let edge = |from: egui::Pos2, to: egui::Pos2| {
+                        let side = to - from;
+                        let delta = point - from;
+                        side.x * delta.y - side.y * delta.x
+                    };
+                    let sides = [edge(a.pos, b.pos), edge(b.pos, c.pos), edge(c.pos, a.pos)];
+                    if sides.iter().any(|side| *side != 0.0)
+                        && (sides.iter().all(|side| *side >= 0.0)
+                            || sides.iter().all(|side| *side <= 0.0))
+                    {
+                        let colors = [a, b, c].map(|vertex| vertex.color.to_array());
+                        eprintln!(
+                            "selection-mesh index={index} clip={:?} texture={:?} colors={colors:?}",
+                            primitive.clip_rect, mesh.texture_id
+                        );
                     }
                 }
             }
