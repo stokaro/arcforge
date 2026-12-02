@@ -1670,6 +1670,7 @@ mod tests {
                 _ => None,
             });
             let candidate_before_input = workspace.capture_filename_control();
+            let disclosure_before_input = workspace.capture_filename_disclosure();
             for event in &input.events {
                 if let egui::Event::Key {
                     key: egui::Key::Enter,
@@ -1710,6 +1711,7 @@ mod tests {
                     candidate_before_input,
                     workspace.capture_filename_control(),
                     scrolling,
+                    disclosure_before_input,
                 ));
             }
             if matches!(session.phase, Phase::AwaitingPaint(_) | Phase::Saving) {
@@ -1751,11 +1753,21 @@ mod tests {
         );
         assert_eq!(
             buttons.iter().map(|button| button.0).collect::<Vec<_>>(),
-            [true, false]
+            [true, false, true, false]
         );
         assert!(review_seen && proposal_seen);
         assert_eq!(apply_keys, [true, false]);
-        for (pressed, pos, before, after, scrolling) in buttons {
+        for (pressed, pos, before, _, scrolling, disclosure) in buttons.iter().copied().take(2) {
+            let (control, clip) = disclosure.expect("first open the collapsed metadata section");
+            assert!(
+                before.is_none()
+                    && !scrolling
+                    && clip.contains_rect(control)
+                    && control.contains(pos),
+                "{size:?}: metadata disclosure {pressed} at {pos:?}, live={control:?}, clip={clip:?}"
+            );
+        }
+        for (pressed, pos, before, after, scrolling, _) in buttons.into_iter().skip(2) {
             let (control, clip) =
                 before.expect("the candidate must be visible before each click event");
             assert!(

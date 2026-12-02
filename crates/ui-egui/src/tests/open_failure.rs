@@ -40,11 +40,15 @@ impl crate::Applications for Apps {
                 id: "arcforge".into(),
                 name: "ArcForge".into(),
                 default: true,
+                #[cfg(windows)]
+                windows_icon: None,
             },
             crate::Application {
                 id: "viewer".into(),
                 name: "Viewer".into(),
                 default: false,
+                #[cfg(windows)]
+                windows_icon: None,
             },
         ])
     }
