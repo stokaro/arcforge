@@ -126,5 +126,19 @@ the Windows caption controls, menu headings, and the ArcForge command strip.
 
 The [real pointer input run](https://github.com/stokaro/arcforge/actions/runs/46910891606/artifacts/15623855760)
 shows the Ratio heading and full values during the Inspector collapse as
-the Outline gains space. With both side panes open, an actual 1280-point
-Windows window remains unverified. [Before-fix Windows artifact](https://github.com/stokaro/arcforge/actions/runs/46901419936/artifacts/15618175845)
+the Outline gains space. [Before-fix Windows artifact](https://github.com/stokaro/arcforge/actions/runs/46901419936/artifacts/15618175845)
+
+## Standard archive columns at 1280 points on Windows Server 2022 x64
+
+The [wide native capture](https://github.com/stokaro/arcforge/actions/runs/46915650590/artifacts/15626000620)
+completed 61 scenes with the same `workspace-demo.zip` fixture on
+build 20348.5870 at 96 DPI, light appearance. The [probe source](https://github.com/stokaro/arcforge/tree/17c7aff1e913c77fa14ceb449ee33dd7fb07445e)
+adds desktop and window sizing to the capture tools from `89151b1`.
+Windows reported a supported 1600 × 1200 display mode before ArcForge launched
+and restored the initial mode afterward. This runner uses the standard
+Windows caption and menu bar above the command strip.
+
+| Original frame | Review |
+| --- | --- |
+| [1280 × 800 client](windows-server-2022-default-columns/01-wide-outline.png) | `01-text-preview`. Both side panes are open. All five headings and their values, including Ratio, are legible. The composed PNG measures 1282 × 852 pixels. |
+| [900 × 800 client](windows-server-2022-default-columns/02-compact-outline.png) | `61-compact-toolbar`. Short names and the beginning of Modified fit. Guide.txt remains selected and its text preview is readable. Longer filenames can truncate. The composed PNG measures 902 × 852 pixels. |
