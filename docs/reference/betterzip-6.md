@@ -455,6 +455,10 @@ fit. At approximately 900 pixels wide with both panes open, the previous
 90-point floor clipped the digits that distinguish the short fixture names.
 [Windows input capture](https://github.com/stokaro/arcforge/blob/f931b34/screenshots/desktop-marquee/windows-x64/down-03-released.png)
 
+The selected archive row clips its fill to the table viewport. The compact
+macOS Outline keeps the highlight and filename visible while the Inspector
+continues showing the selected file. [AppKit resize captures](../../screenshots/macos-archive-table/README.md#selected-row-during-a-compact-resize)
+
 **Toolbar settings (#149).** Windows and Linux use a Toolbar page in the
 separate Settings window. View > Customize toolbar opens that page directly.
 Ctrl+, opens Settings. Select a command to move it, clear its Show checkbox to

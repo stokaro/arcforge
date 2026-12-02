@@ -90,3 +90,27 @@ macOS check covers right-click on
 both Files row types, preserving selection when opening the menu, choosing
 **Show Archive Info**, and the Launch Services application list. A focused
 AppKit probe recorded the physical mouse's separate horizontal swipe events.
+
+## Selected row during a compact resize
+
+The [original AppKit evidence](https://github.com/stokaro/arcforge/actions/runs/46920886404/artifacts/15627063147)
+comes from macOS 26.7.2 (25G332) ARM64, light appearance, on a 1× display.
+The Glow application was built by `cargo xtask gui-capture --target
+aarch64-apple-darwin` from clean checkout `6ee07b1e679476acf1ab0b57d212668e72a12020`.
+Its tree is identical to `7a963f5c4dfac20347f92a030aa0ee3f4c82d74c`.
+The native window screenshots include the actual AppKit title band and controls.
+
+Create the fixture with `python3 scripts/generate_ui_fixture.py workspace-demo.zip --images`.
+Open it, expand `Documents`, and select `Guide.txt` in the active Outline window. Wait
+for the verified text preview with both side panes open.
+
+| Original frame | Steps and readable state |
+| --- | --- |
+| [1280 × 800 at 1×](compact-selection/01-wide.png) | Check the selected file and all five default headings before resizing. |
+| [900 × 800 at 1×](compact-selection/02-compact.png) | Narrow the same window and keep the selection. The blue highlight spans the visible row and the white filename remains readable. |
+| [900 × 800 at 2× app zoom](compact-selection/03-compact-zoom.png) | Increase application zoom and check the same row and Inspector title. The Inspector controls wrap within the narrow pane. |
+
+Before the fix, the narrow window retained the file icon and Inspector preview
+while the highlight and filename disappeared from the table. The hosted A/B
+recorded the same selection and viewport with both fill geometries.
+[Before and after capture run](https://github.com/stokaro/arcforge/actions/runs/46917323076)
