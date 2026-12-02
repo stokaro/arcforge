@@ -175,11 +175,11 @@ pub fn choose_application(
 /// A line of a popup menu.
 #[derive(Clone, Debug, Eq, PartialEq)]
 pub enum MenuItem {
-    /// Context menus show no shortcut keys, as the Windows guidelines ask;
-    /// the menu bar shows them.
     Item {
         /// The title without an access key; `show_menu` assigns one.
         title: String,
+        /// Shortcut text for a menu-bar item. Context menus omit it.
+        shortcut: Option<String>,
         enabled: bool,
         checked: bool,
         /// One of a run of adjacent choices that exclude each other; the
@@ -302,6 +302,14 @@ pub fn menu_texts(items: &[MenuItem]) -> Vec<Option<String>> {
                     text.push('&');
                 }
                 text.push(letter);
+            }
+            if let MenuItem::Item {
+                shortcut: Some(shortcut),
+                ..
+            } = item
+            {
+                text.push('\t');
+                text.push_str(shortcut);
             }
             Some(text)
         })
@@ -443,6 +451,7 @@ mod tests {
     fn keyed(title: &str, access_key: Option<char>) -> MenuItem {
         MenuItem::Item {
             title: title.into(),
+            shortcut: None,
             enabled: true,
             checked: false,
             radio: false,
@@ -474,9 +483,19 @@ mod tests {
     }
 
     #[test]
+    fn menu_bar_shortcut_is_aligned_separately_from_the_access_key() {
+        let mut back = item("Back");
+        if let MenuItem::Item { shortcut, .. } = &mut back {
+            *shortcut = Some("Alt+←".into());
+        }
+        assert_eq!(menu_texts(&[back]), [Some("&Back\tAlt+←".into())]);
+    }
+
+    #[test]
     fn adjacent_radio_items_form_one_group_with_their_checked_item() {
         let radio = |title: &str, checked: bool| MenuItem::Item {
             title: title.into(),
+            shortcut: None,
             enabled: true,
             checked,
             radio: true,

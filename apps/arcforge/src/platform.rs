@@ -630,7 +630,7 @@ impl NativeShell {
                     );
                     arcforge_platform_windows::open_menu(arcforge_platform_windows::MenuRequest {
                         owner,
-                        items: windows_menu(&menu.entries),
+                        items: windows_menu(&menu.entries, menu.show_shortcuts.then_some(context)),
                         point: (
                             (menu.anchor.x * scale).round() as i32,
                             (menu.anchor.y * scale).round() as i32,
@@ -668,7 +668,9 @@ impl NativeShell {
         #[cfg(windows)]
         if let Some(bar) = &mut self.desktop_menu {
             let menu = workspace.desktop_menus();
-            if self.desktop_menu_entries != menu && bar.set_items(&windows_menu(&menu)) {
+            if self.desktop_menu_entries != menu
+                && bar.set_items(&windows_menu(&menu, Some(context)))
+            {
                 self.desktop_menu_entries = menu;
                 context.request_repaint();
             }
@@ -857,10 +859,11 @@ fn mac_menu(entries: &[arcforge_ui_egui::MenuEntry]) -> Vec<arcforge_platform_ma
         .collect()
 }
 
-/// The context menu as Win32 items.
+/// Menu-bar entries and context menus as Win32 items.
 #[cfg(windows)]
 fn windows_menu(
     entries: &[arcforge_ui_egui::MenuEntry],
+    shortcuts: Option<&eframe::egui::Context>,
 ) -> Vec<arcforge_platform_windows::MenuItem> {
     use arcforge_platform_windows::MenuItem;
     use arcforge_ui_egui::{MenuCommand, MenuEntry, WorkspaceCommand as Workspace};
@@ -874,9 +877,11 @@ fn windows_menu(
                 checked,
                 radio,
                 command,
-                ..
+                shortcut,
             } => MenuItem::Item {
                 title: title.clone(),
+                shortcut: shortcut
+                    .and_then(|key| shortcuts.map(|context| context.format_shortcut(&key))),
                 enabled: *enabled,
                 checked: *checked,
                 radio: *radio,
@@ -913,7 +918,7 @@ fn windows_menu(
                 enabled: *enabled,
                 // Explorer's letter for Open with.
                 access_key: Some('h'),
-                items: windows_menu(entries),
+                items: windows_menu(entries, shortcuts),
             },
         })
         .collect()
