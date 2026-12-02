@@ -1,0 +1,97 @@
+name: Windows Open With desktop scale probe
+
+on:
+  push:
+    branches: [probe/windows-open-with-actual-scale]
+
+permissions:
+  contents: read
+
+jobs:
+  x64-desktop:
+    runs-on: windows-2025
+    timeout-minutes: 30
+    env:
+      TARGET: x86_64-pc-windows-msvc
+      RUSTUP_TOOLCHAIN: 1.100.1-x86_64-pc-windows-msvc
+      ARCFORGE_CAPTURE_DISPLAY: GitHub-hosted desktop with an independently measured Windows scale
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Select a real Windows scale in Display Settings
+        shell: powershell
+        run: |
+          $root = Join-Path $env:RUNNER_TEMP 'open-with-desktop-scale'
+          $utf8 = [Text.UTF8Encoding]::new($false)
+          foreach ($percent in 200, 175, 150, 125) {
+            $path = Join-Path $root "scale-$percent.json"
+            & powershell.exe -NoProfile -File .\scripts\probe_windows_open_with_scale.ps1 -Report $path -Percent $percent
+            if ($LASTEXITCODE -ne 0) { throw "The $percent% scale probe failed." }
+            $report = Get-Content -Raw -LiteralPath $path | ConvertFrom-Json
+            if ($report.status -eq 'observed-target-dpi') {
+              [IO.File]::AppendAllText($env:GITHUB_ENV, "ARCFORGE_PROBE_DPI=$($report.after_dpi)`n", $utf8)
+              [IO.File]::AppendAllText($env:GITHUB_STEP_SUMMARY, "Display Settings selected $percent% and a new PMv2 window reported $($report.after_dpi) DPI.`n", $utf8)
+              Get-Process -Name SystemSettings -ErrorAction SilentlyContinue | ForEach-Object { [void]$_.CloseMainWindow() }
+              exit 0
+            }
+            if ($report.status -ne 'unsupported-by-runner') {
+              throw "Unexpected display probe status $($report.status)."
+            }
+          }
+          throw 'Display Settings did not offer an elevated scale.'
+      - name: Prepare the pinned toolchain
+        run: rustup toolchain install $env:RUSTUP_TOOLCHAIN --profile minimal
+      - name: Build the native capture application
+        run: cargo build --locked --target $env:TARGET -p arcforge --features native-capture
+      - name: Prepare the pinned software OpenGL driver
+        run: ./scripts/prepare_windows_capture_driver.ps1 -Target $env:TARGET
+      - name: Capture the real Windows popup
+        id: capture
+        continue-on-error: true
+        run: |
+          $directory = Join-Path $env:RUNNER_TEMP 'open-with-desktop-scale/capture'
+          cargo xtask gui-capture --target $env:TARGET --directory $directory
+      - name: Check that the actual popup was captured at the selected scale
+        run: |
+          $root = Join-Path $env:RUNNER_TEMP 'open-with-desktop-scale/capture'
+          $stem = '11-entry-context-menu'
+          $popup = (Get-Content -Raw -LiteralPath (Join-Path $root "$stem-native-menu.stdout.log") | ConvertFrom-Json).open_with
+          $measurement = Get-Content -Raw -LiteralPath (Join-Path $root "client/$stem-bitmaps.json") | ConvertFrom-Json
+          $dpi = [int]$env:ARCFORGE_PROBE_DPI
+          if ($popup.status -ne 'captured' -or $popup.capture_mode -ne 'desktop-copy' -or
+              $popup.dpi -ne $dpi -or $measurement.application_dpi -ne $dpi -or
+              $popup.process_id -ne $measurement.process_id -or $popup.menu_handle -ne $measurement.menu_handle -or
+              $popup.parent_menu_handle -ne $measurement.parent_menu_handle -or
+              $measurement.bitmaps.Count -eq 0 -or
+              -not (Test-Path -LiteralPath (Join-Path $root "$stem-open-with.png"))) {
+            throw 'The target evidence requires a desktop-copy popup and matching owner measurements at the selected DPI.'
+          }
+          $size = [int][Math]::Floor(16.0 * $dpi / 96.0 + 0.5)
+          if ($popup.bitmap_positions.Count -ne $measurement.bitmaps.Count) {
+            throw 'The observer and the app counted different attached bitmaps.'
+          }
+          for ($index = 0; $index -lt $measurement.bitmaps.Count; $index++) {
+            $item = $measurement.bitmaps[$index]
+            if ($item[0] -ne $popup.bitmap_positions[$index] -or $item[1][0] -ne $size -or $item[1][1] -ne $size) {
+              throw "Item $index did not have a verified $size-pixel bitmap."
+            }
+          }
+          Add-Content -LiteralPath $env:GITHUB_STEP_SUMMARY -Value "The composed Open with popup reported $dpi DPI and its Shell bitmaps measured ${size}x${size}." -Encoding UTF8
+          if ($dpi -ne 192) {
+            Add-Content -LiteralPath $env:GITHUB_STEP_SUMMARY -Value 'The 192 DPI comparison is still open.' -Encoding UTF8
+          }
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        if: always()
+        with:
+          name: windows-open-with-desktop-scale-x64
+          path: |
+            ${{ runner.temp }}/open-with-desktop-scale/scale-*.json
+            ${{ runner.temp }}/open-with-desktop-scale/capture/11-entry-context-menu*
+            ${{ runner.temp }}/open-with-desktop-scale/capture/client/11-entry-context-menu*
+            ${{ runner.temp }}/open-with-desktop-scale/capture/evidence.json
+            ${{ runner.temp }}/open-with-desktop-scale/capture/*.log
+          retention-days: 7
+      - name: Remove the capture driver
+        if: always() && env.ARCFORGE_CAPTURE_GL_LIBRARY_PATH != ''
+        run: ./scripts/prepare_windows_capture_driver.ps1 -Cleanup
