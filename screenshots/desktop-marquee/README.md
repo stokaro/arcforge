@@ -51,9 +51,9 @@ With the KWin client origin at `(160, 113)`, press at `(542, 268)` and move to `
 
 The window captions and menu labels remain legible above the command bar on both desktops. File names and metadata remain legible in the active selection, and the inspector stays on archive info for the multi-selection. The app retained window focus during the drag. The KDE title bar uses the generic X11 application icon in this session.
 
-## Windows 11 x64
+## Windows Server 2025 x64
 
-The [native CI run](https://github.com/stokaro/arcforge/actions/runs/46801590670) opened a separate 100-entry `marquee-demo.zip` from `scripts/generate_ui_fixture.py --long-outline`. The ZIP stayed byte-identical. The Windows build was 26100 at 96 DPI, with a 902 × 572 composed ArcForge window in light appearance. Source commit `bd75ab45d570fcc9aea32fe7610b0bb29a82a03f` has the same tree `c6b2440ec0de206bd42c0305abbe0379bdb3f073` as [#339](https://github.com/stokaro/arcforge/pull/339) at `9137f55`.
+The [native CI run](https://github.com/stokaro/arcforge/actions/runs/46801590670) opened a separate 100-entry `marquee-demo.zip` from `scripts/generate_ui_fixture.py --long-outline`. The ZIP stayed byte-identical. Windows Server 2025 ran build 26100 at 96 DPI, with a 902 × 572 composed ArcForge window in light appearance. Source commit `bd75ab45d570fcc9aea32fe7610b0bb29a82a03f` has the same tree `c6b2440ec0de206bd42c0305abbe0379bdb3f073` as [#339](https://github.com/stokaro/arcforge/pull/339) at `9137f55`.
 
 | Input and state | Result |
 | --- | --- |
@@ -65,7 +65,7 @@ The [native CI run](https://github.com/stokaro/arcforge/actions/runs/46801590670
 
 The command strip and inspector remain legible at this width. With both panes open, the Name column clips the distinguishing digits from these short file names. The selected rows cannot be identified by name in these frames. Compact table sizing needs a separate correction.
 
-The hosted Windows ARM64 window did not gain a usable foreground frame. Windows ARM64, full Plasma Shell and Wayland gesture captures remain open.
+The hosted Windows ARM64 window did not gain a usable foreground frame. Consumer Windows 11 x64, Windows ARM64, full Plasma Shell, and Wayland gesture captures remain open.
 
 ## macOS 26 ARM64
 
