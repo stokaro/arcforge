@@ -20,7 +20,7 @@ struct Icon(HICON);
 
 impl Drop for Icon {
     fn drop(&mut self) {
-        // SAFETY: SHGetFileInfoW transferred ownership of the non-null handle.
+        // SAFETY: The Shell transferred ownership of the non-null icon handle.
         unsafe { DestroyIcon(self.0) };
     }
 }
@@ -70,10 +70,13 @@ pub fn file_type_icon(extension: Option<&str>, pixels: u16) -> Option<Vec<u8>> {
     Some(rgba)
 }
 
-pub(super) const MENU_ICON_PIXELS: u16 = 16;
+pub(super) const MENU_ICON_SIDES: std::ops::RangeInclusive<u16> = 16..=80;
 
 /// The handler's installed Windows icon. The association worker owns COM.
-pub(super) fn application_icon(location: &str, index: i32) -> Option<Vec<u8>> {
+pub(super) fn application_icon(location: &str, index: i32, pixels: u16) -> Option<Vec<u8>> {
+    if !MENU_ICON_SIDES.contains(&pixels) {
+        return None;
+    }
     let path = super::wide(location);
     let mut handle = std::ptr::null_mut();
     // SAFETY: The installed association supplies a NUL-terminated icon path.
@@ -85,7 +88,7 @@ pub(super) fn application_icon(location: &str, index: i32) -> Option<Vec<u8>> {
             0,
             &mut handle,
             std::ptr::null_mut(),
-            u32::from(MENU_ICON_PIXELS),
+            u32::from(pixels),
         )
     };
     if handle.is_null() {
@@ -95,7 +98,7 @@ pub(super) fn application_icon(location: &str, index: i32) -> Option<Vec<u8>> {
     if status != 0 {
         return None;
     }
-    premultiplied_bgra(&icon, MENU_ICON_PIXELS)
+    premultiplied_bgra(&icon, pixels)
 }
 
 fn premultiplied_bgra(icon: &Icon, pixels: u16) -> Option<Vec<u8>> {

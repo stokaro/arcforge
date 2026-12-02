@@ -135,7 +135,7 @@ pub(super) fn open_by_content(
     example: &str,
 ) -> Result<(), String> {
     let listed: Vec<_> = applications
-        .list(example)?
+        .list(example, None)?
         .into_iter()
         .filter(|application| application.name != "ArcForge")
         .collect();

@@ -2,10 +2,10 @@
 //! type, and its own chooser for any other.
 //!
 //! The desktop shell supplies the platform's lists through
-//! [`Applications`]. Lists are looked up on a thread of their own, once per
-//! type, and kept; a menu built before its list arrives shows that it is
-//! still looking. The chosen application receives the same temporary copy
-//! as Open in Default App, with the same download mark.
+//! [`Applications`]. A worker caches lists by file type and native icon size.
+//! A menu built before its list arrives shows that it is still looking.
+//! The chosen application receives the same temporary copy as Open in
+//! Default App, with the same download mark.
 
 use std::collections::{HashMap, VecDeque};
 use std::path::Path;
@@ -41,8 +41,9 @@ pub type Chooser = Box<dyn Fn(&Path) -> Result<(), String> + Send + Sync>;
 pub trait Applications: Send + Sync {
     /// The applications for a file named `name`, the default first. An
     /// error is a short reason shown in the menu, such as "No desktop
-    /// portal".
-    fn list(&self, name: &str) -> Result<Vec<Application>, String>;
+    /// portal". Windows uses `icon_pixels` as the icon side length in native
+    /// screen pixels when the caller needs menu images.
+    fn list(&self, name: &str, icon_pixels: Option<u16>) -> Result<Vec<Application>, String>;
 
     /// Open the file at `path` with `application`, which `list` returned
     /// for the name `listed_for`. That is usually the file's own name; it
@@ -63,8 +64,10 @@ pub trait Applications: Send + Sync {
     }
 }
 
-/// Most types whose lists are kept. The least recently asked is dropped.
-const MAX_TYPES: usize = 64;
+/// Most lists kept. The least recently asked is dropped.
+const MAX_LISTS: usize = 64;
+const BASE_ICON_PIXELS: u16 = 16;
+const MAX_ICON_PIXELS: u16 = 80;
 /// How long a native menu waits for a list that is being looked up.
 pub(super) const MENU_WAIT: Duration = Duration::from_millis(300);
 
@@ -76,15 +79,36 @@ pub(super) enum Listing {
     Unavailable(String),
 }
 
-/// A type's key and the platform's answer for it.
-type Reply = (String, Result<Vec<Application>, String>);
+/// On Windows the same file type can be requested on monitors with
+/// different scales while a Shell lookup is still running.
+#[derive(Clone, Debug, Eq, Hash, PartialEq)]
+struct ListKey {
+    file_type: String,
+    icon_pixels: u16,
+}
+
+type Reply = (ListKey, Result<Vec<Application>, String>);
+
+pub(super) fn menu_icon_pixels(context: &egui::Context) -> u16 {
+    // The popup is drawn by Windows. The app's egui zoom does not scale it.
+    if !cfg!(windows) {
+        return BASE_ICON_PIXELS;
+    }
+    let scale = context
+        .native_pixels_per_point()
+        .filter(|scale| scale.is_finite() && *scale > 0.0)
+        .unwrap_or(1.0);
+    (f32::from(BASE_ICON_PIXELS) * scale)
+        .round()
+        .clamp(f32::from(BASE_ICON_PIXELS), f32::from(MAX_ICON_PIXELS)) as u16
+}
 
 /// The lists, and the thread that looks them up.
 pub(super) struct OpenWith {
     pub provider: Arc<dyn Applications>,
-    lists: HashMap<String, Listing>,
-    recent: VecDeque<String>,
-    requests: Option<mpsc::Sender<(String, String)>>,
+    lists: HashMap<ListKey, Listing>,
+    recent: VecDeque<ListKey>,
+    requests: Option<mpsc::Sender<(ListKey, String)>>,
     replies: Option<mpsc::Receiver<Reply>>,
 }
 
@@ -113,7 +137,19 @@ impl OpenWith {
 
     /// The list for a file named `name`, asking for it when it is not known.
     pub fn listing(&mut self, name: &str, context: &egui::Context) -> Listing {
-        let key = type_key(name);
+        self.listing_at(name, menu_icon_pixels(context), context)
+    }
+
+    pub(super) fn listing_at(
+        &mut self,
+        name: &str,
+        icon_pixels: u16,
+        context: &egui::Context,
+    ) -> Listing {
+        let key = ListKey {
+            file_type: type_key(name),
+            icon_pixels,
+        };
         if let Some(listing) = self.lists.get(&key) {
             let listing = listing.clone();
             self.recent.retain(|recent| recent != &key);
@@ -132,7 +168,7 @@ impl OpenWith {
         } else {
             Listing::Unavailable("Applications could not be listed".into())
         };
-        if self.lists.len() >= MAX_TYPES
+        if self.lists.len() >= MAX_LISTS
             && let Some(oldest) = self.recent.pop_front()
         {
             self.lists.remove(&oldest);
@@ -142,8 +178,12 @@ impl OpenWith {
         listing
     }
 
-    pub fn looking(&self, name: &str) -> bool {
-        self.lists.get(&type_key(name)) == Some(&Listing::Looking)
+    pub fn looking(&self, name: &str, context: &egui::Context) -> bool {
+        let key = ListKey {
+            file_type: type_key(name),
+            icon_pixels: menu_icon_pixels(context),
+        };
+        self.lists.get(&key) == Some(&Listing::Looking)
     }
 
     /// Take the lists found since the last frame. True when one arrived.
@@ -165,7 +205,7 @@ impl OpenWith {
     }
 
     fn start(&mut self, context: &egui::Context) {
-        let (requests, incoming) = mpsc::channel::<(String, String)>();
+        let (requests, incoming) = mpsc::channel::<(ListKey, String)>();
         let (outgoing, replies) = mpsc::channel();
         let provider = self.provider.clone();
         let context = context.clone();
@@ -173,7 +213,7 @@ impl OpenWith {
             .name("arcforge-open-with".into())
             .spawn(move || {
                 while let Ok((key, name)) = incoming.recv() {
-                    let mut result = provider.list(&name);
+                    let mut result = provider.list(&name, Some(key.icon_pixels));
                     if let Ok(applications) = &mut result {
                         order(applications);
                     }

@@ -32,7 +32,11 @@ struct Apps {
 }
 
 impl crate::Applications for Apps {
-    fn list(&self, name: &str) -> Result<Vec<crate::Application>, String> {
+    fn list(
+        &self,
+        name: &str,
+        _icon_pixels: Option<u16>,
+    ) -> Result<Vec<crate::Application>, String> {
         self.asked.lock().unwrap().push(name.to_owned());
         // ArcForge registered as the default, as it may be for ZIP files.
         Ok(vec![
