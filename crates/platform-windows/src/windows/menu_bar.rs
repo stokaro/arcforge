@@ -143,7 +143,10 @@ unsafe extern "system" fn on_owner_message(
     }
     match message {
         WM_ENTERMENULOOP => events.tracking.set(true),
-        WM_EXITMENULOOP => events.tracking.set(false),
+        WM_EXITMENULOOP => {
+            events.tracking.set(false);
+            (events.repaint)();
+        }
         WM_NCDESTROY => {
             events.live.set(false);
             // SAFETY: This is the subclass currently handling the message.

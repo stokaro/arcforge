@@ -13,6 +13,7 @@ impl ArchiveWorkspace {
     pub(super) fn desktop_toolbar(&mut self, ui: &mut Ui) {
         let state = self.toolbar_state();
         let search = state.search_visible;
+        let commands_enabled = !self.inline_filename_review() && !self.drawn_menu_open();
         let height = 44.0 + side_pane::hairline_width(ui.ctx().pixels_per_point());
         egui::Panel::top("desktop_command_strip")
             .exact_size(height + if search { 36.0 } else { 0.0 })
@@ -26,6 +27,9 @@ impl ArchiveWorkspace {
                         let width = ui.available_width();
                         let labels = width >= 738.0;
                         ui.horizontal(|ui| {
+                            if !commands_enabled {
+                                ui.disable();
+                            }
                             let files =
                                 Tool::toggle(LineIcon::Sidebar, "Files", state.favorites_visible);
                             self.toolbar_command(ui, files, labels, Command::ToggleFavorites);
@@ -81,40 +85,37 @@ impl ArchiveWorkspace {
                                     Command::DeleteSelected,
                                 );
                             }
-                            ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
-                                let inspector = Tool::toggle(
-                                    LineIcon::SidebarRight,
-                                    "Inspector",
-                                    state.inspector_visible,
-                                );
-                                self.toolbar_command(
-                                    ui,
-                                    inspector,
-                                    labels,
-                                    Command::ToggleInspector,
-                                );
-                                let search = Tool::toggle(
-                                    LineIcon::Search,
-                                    "Search archive",
-                                    state.search_visible,
-                                )
-                                .enabled(state.can_search);
-                                self.toolbar_command(ui, search, false, Command::ToggleSearch);
-                                if width >= 280.0 {
-                                    command_divider(ui);
-                                    let response =
-                                        Tool::menu(LineIcon::Grid, "View", true).show(ui, labels);
-                                    if response.clicked() {
-                                        self.open_context_menu(
-                                            desktop_menu::view(
-                                                &state,
-                                                self.can_open_preview_window(),
-                                            ),
-                                            response.rect.left_bottom(),
-                                        );
-                                    }
+                            let inspector = Tool::toggle(
+                                LineIcon::SidebarRight,
+                                "Inspector",
+                                state.inspector_visible,
+                            );
+                            let search = Tool::toggle(
+                                LineIcon::Search,
+                                "Search archive",
+                                state.search_visible,
+                            )
+                            .enabled(state.can_search);
+                            let view = Tool::menu(LineIcon::Grid, "View", true);
+                            let gap = ui.spacing().item_spacing.x;
+                            let mut trailing =
+                                search.width(ui, false) + inspector.width(ui, labels) + gap;
+                            if width >= 280.0 {
+                                trailing += view.width(ui, labels) + 8.0 + 2.0 * gap;
+                            }
+                            ui.add_space((ui.available_width() - trailing).max(0.0));
+                            if width >= 280.0 {
+                                let response = view.show(ui, labels);
+                                if response.clicked() {
+                                    self.open_context_menu(
+                                        desktop_menu::view(&state, self.can_open_preview_window()),
+                                        response.rect.left_bottom(),
+                                    );
                                 }
-                            });
+                                command_divider(ui);
+                            }
+                            self.toolbar_command(ui, search, false, Command::ToggleSearch);
+                            self.toolbar_command(ui, inspector, labels, Command::ToggleInspector);
                         });
                     });
                 if search {
@@ -178,13 +179,28 @@ impl Tool {
         Self { enabled, ..self }
     }
 
+    fn label(&self, ui: &Ui, show_label: bool) -> Option<std::sync::Arc<egui::Galley>> {
+        show_label.then(|| {
+            ui.painter().layout_no_wrap(
+                self.label.into(),
+                egui::TextStyle::Button.resolve(ui.style()),
+                Color32::PLACEHOLDER,
+            )
+        })
+    }
+
+    fn width(&self, ui: &Ui, show_label: bool) -> f32 {
+        let label_width = self
+            .label(ui, show_label)
+            .map_or(0.0, |label| 6.0 + label.size().x);
+        (33.0 + label_width + if self.dropdown { 12.0 } else { 0.0 })
+            .ceil()
+            .max(34.0)
+    }
+
     fn show(self, ui: &mut Ui, show_label: bool) -> Response {
         let dark = ui.visuals().dark_mode;
-        let text_style = egui::TextStyle::Button.resolve(ui.style());
-        let label = show_label.then(|| {
-            ui.painter()
-                .layout_no_wrap(self.label.into(), text_style, Color32::PLACEHOLDER)
-        });
+        let label = self.label(ui, show_label);
         let icon_size = 17.0;
         let gap = 6.0;
         let label_width = label.as_ref().map_or(0.0, |label| gap + label.size().x);
