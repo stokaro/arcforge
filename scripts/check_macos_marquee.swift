@@ -152,8 +152,7 @@ final class Scene {
         }
     }
 
-    @discardableResult
-    func capture(_ name: String, _ reading: [Row], keep: Bool = true) throws -> [Int] {
+    func captureFile(_ name: String, keep: Bool) throws -> URL {
         try checkWindow()
         let file = output.appendingPathComponent(keep ? name + ".png" : "sampling/frame.png")
         if !keep && FileManager.default.fileExists(atPath: file.path) { try FileManager.default.removeItem(at: file) }
@@ -167,8 +166,13 @@ final class Scene {
             command.terminate()
             throw ProbeError("The native window capture timed out")
         }
-        guard command.terminationStatus == 0, let bitmap = NSBitmapImageRep(data: try Data(contentsOf: file)) else {
-            throw ProbeError("Could not read the native window capture")
+        guard command.terminationStatus == 0 else { throw ProbeError("The native window capture failed") }
+        return file
+    }
+
+    func selectedRows(in file: URL, geometry: [Row]) throws -> [Int] {
+        guard let bitmap = NSBitmapImageRep(data: try Data(contentsOf: file)) else {
+            throw ProbeError("Could not read native window pixels")
         }
         let scaleX = Double(bitmap.pixelsWide) / frame.width
         let scaleY = Double(bitmap.pixelsHigh) / frame.height
@@ -178,7 +182,7 @@ final class Scene {
         // AX provides row labels and geometry. AccessKit's macOS AXRow mapping
         // does not expose AXSelected, so read the focused blue strip from the
         // composed pixels in the fixture's blank margin before the file icon.
-        let selected = reading.filter { row in
+        return geometry.filter { row in
             let y = Int((row.frame.midY - frame.minY) * scaleY)
             let blues = [4.0, 7.0, 10.0, 13.0].filter { margin in
                 let x = Int((row.frame.minX + margin - frame.minX) * scaleX)
@@ -189,6 +193,11 @@ final class Scene {
             }
             return blues.count >= 3
         }.map(\.index)
+    }
+
+    @discardableResult
+    func capture(_ name: String, _ reading: [Row], keep: Bool = true) throws -> [Int] {
+        let selected = try selectedRows(in: captureFile(name, keep: keep), geometry: reading)
         if keep {
             let pointer = CGEvent(source: nil)?.location ?? .zero
             trace.append(["stage": name, "visible_rows_before_frame": reading.map(\.index),
@@ -235,26 +244,34 @@ final class Scene {
         let outside = CGPoint(x: middle.x, y: down ? frame.maxY + 18 : frame.minY - 18)
         guard !frame.contains(outside) else { throw ProbeError("The test point is still within the native window") }
         try post(.leftMouseDragged, outside)
-        Thread.sleep(forTimeInterval: 0.08)
-        try checkPointer(at: outside)
+        // Avoid accessibility queries while the list is moving. Walking the
+        // virtual rows is slower than the drag and can reach the end before
+        // we release the button, hiding a failure to stop on mouse-up.
+        let outsideStart = ProcessInfo.processInfo.systemUptime
+        Thread.sleep(forTimeInterval: down ? 1.46 : 1.12)
         let startingRow = inside[0].index
-        let held = try waitRows("Selection did not autoscroll a full viewport while the pointer was outside") { rows in
-            guard let first = rows.first, let last = rows.last else { return false }
-            return down ? (first.index >= startingRow + initial.count + 8 && last.index < 95)
-                : (first.index <= startingRow - initial.count && first.index > 4)
-        }
         try checkPointer(at: outside)
-        guard try capture(name + "-02-outside-window", held).count >= 3 else {
-            throw ProbeError("The rendered selection was lost while the pointer was outside")
-        }
+        let held = try captureFile(name + "-02-outside-window", keep: true)
+        try checkPointer(at: outside)
         step = name + "-released-outside"
         try post(.leftMouseUp, outside)
+        let hold = ProcessInfo.processInfo.systemUptime - outsideStart
+        let heldSelectedCount = try selectedRows(in: held, geometry: inside).count
+        trace.append(["stage": name + "-02-outside-window",
+                      "counter_used_row_positions_only": true, "selected_pixel_bands": heldSelectedCount,
+                      "pointer": [outside.x, outside.y], "button_held_seconds": hold,
+                      "window_bounds": [frame.minX, frame.minY, frame.width, frame.height]])
+        guard heldSelectedCount >= 3 else { throw ProbeError("The rendered selection was lost while the pointer was outside") }
         Thread.sleep(forTimeInterval: 0.18)
         let released = rows()
         let selected = try capture(name + "-03-released", released)
         guard let first = released.first, let last = released.last, selected.count >= 3,
               down ? last.index < 98 : first.index > 1 else {
             throw ProbeError("Selection was lost or reached the end before release could be verified")
+        }
+        let scroll = down ? first.index - startingRow : startingRow - first.index
+        guard scroll >= initial.count else {
+            throw ProbeError("The pointer was outside for \(hold) seconds and scrolled \(scroll) rows, fewer than the \(initial.count) in one viewport")
         }
         for _ in 0..<3 {
             Thread.sleep(forTimeInterval: 0.22)
