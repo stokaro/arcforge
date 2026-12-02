@@ -1,6 +1,6 @@
 # Archive rectangle selection on native desktops
 
-[#334](https://github.com/stokaro/arcforge/issues/334) and [#180](https://github.com/stokaro/arcforge/issues/180) cover real desktop input. These scenes use an ordinary ArcForge build and X11 XTEST pointer events sent through the desktop. Each PNG shows the complete X11 display with the composited window and its native title bar.
+[#334](https://github.com/stokaro/arcforge/issues/334) and [#180](https://github.com/stokaro/arcforge/issues/180) cover native desktop input. These scenes launch ordinary ArcForge builds and deliver pointer events through each window system. The Linux PNGs show the complete X11 display with the composited window and its native title bar. The macOS and Windows frames show the application window and its native chrome.
 
 ## Build and fixture
 
@@ -65,4 +65,17 @@ The [native CI run](https://github.com/stokaro/arcforge/actions/runs/46801590670
 
 The command strip and inspector remain legible at this width. With both panes open, the Name column clips the distinguishing digits from these short file names. The selected rows cannot be identified by name in these frames. Compact table sizing needs a separate correction.
 
-The hosted ARM64 window did not gain a usable foreground frame. The native gesture remains unverified on Windows ARM64 and macOS. Full Plasma Shell and Wayland gesture captures also remain open.
+The hosted Windows ARM64 window did not gain a usable foreground frame. Windows ARM64, full Plasma Shell and Wayland gesture captures remain open.
+
+## macOS 26 ARM64
+
+The [native run](https://github.com/stokaro/arcforge/actions/runs/46881715244) launched the shipping ARM64 development bundle with a fresh portable settings directory in light appearance. The AppKit window measures 944 × 628 points at 1× on macOS 26.7.2 (25G332). The bundle source `b81fa90bc651cede78e69fa760d271ec1bf52bfc` has the same tree as main `ebe4ae3106ba18976e2de0f4a99bc0b5cc1009c3`. The [Quartz harness](https://github.com/stokaro/arcforge/blob/866beb1e0dbc4248b19fc0405153f44fb807e075/scripts/check_macos_marquee.swift) ran from a separate revision. The run generated the 100-entry ZIP with `python3 scripts/generate_ui_fixture.py marquee-demo.zip --long-outline` and checked that its SHA-256 stayed `75e4b65a7d2c9844fc4df4702ce951a3b9731d57d2f2258881edccfb24331aaa`.
+
+Start the downward drag in row whitespace, move below the window, hold, and release outside. Repeat upward, beginning above the horizontal scrollbar's hit area. The harness verifies the actual pointer is outside the foreground window before release. It reads row positions through Accessibility and selection from the blue bands in the WindowServer frames. The held captures use the row positions only; settled captures also record visible row IDs. The first visible row moves from 0 to 49 downward and from 49 to 15 upward. Both releases retain selection, with visible rows and selection stable in three later samples. [Full artifact](https://github.com/stokaro/arcforge/actions/runs/46881715244/artifacts/15602304305) · [Measurements](macos-26-arm64/marquee.json)
+
+| Composed frame | Visible state | PNG SHA-256 |
+| --- | --- | --- |
+| [Down, held outside](macos-26-arm64/down-02-outside-window.png) | Selection is visible in the scrolled Outline while the pointer is below the window. | `40667b9a5e0d5d1e19db003184399ac9ab0e9de8795bbdea24d88694d9637a59` |
+| [Down, released outside](macos-26-arm64/down-03-released.png) | The scroll and selection settle with space still available below. | `7456e335c926980b54817d229d3bb57e7bb3eea779af42a2da0a59bd5dee09fe` |
+| [Up, held outside](macos-26-arm64/up-02-outside-window.png) | Earlier selected files reappear with the pointer held above the window. | `77ad17c07133b13bcfb36603f5da83b3f3dde2e3f0b2ed75b6c227e4f71a47cc` |
+| [Up, released outside](macos-26-arm64/up-03-released.png) | Selection stays visible with earlier rows still available. | `776f1fa85258403c6d6409f4981d2bde3207f8be88030f569117ada2103da8f5` |
