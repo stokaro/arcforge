@@ -524,9 +524,11 @@ fn capture(
     let started = Instant::now();
     loop {
         if started.elapsed() > PROCESS_DEADLINE {
-            return Err(
-                "native GUI did not finish within 210 seconds; inspect app.stderr.log".into(),
-            );
+            return Err(format!(
+                "native GUI did not finish within {} seconds; inspect app.stderr.log",
+                PROCESS_DEADLINE.as_secs()
+            )
+            .into());
         }
         for path in [&stdout, &stderr] {
             if fs::metadata(path)?.len() > MAX_FILE_BYTES {
