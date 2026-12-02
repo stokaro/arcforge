@@ -46,7 +46,30 @@ XTEST input targeted the nested Mutter window. ArcForge had no X11 display
 and the client recorded the Wayland Settings toplevel. This environment ran
 Mutter without GNOME Shell. The minimum-size test covers reorder, hide,
 labels, restart and restore at 360 × 300 points. The fixed viewport still
-needs native verification on Windows, full GNOME Shell and KDE Plasma.
+needs native verification on Windows and full GNOME Shell.
+
+## Plasma 6.3 on Wayland
+
+Debian 13 ARM64 ran Plasma Shell 6.3.6 and KWin Wayland
+`4:6.3.6-1+deb13u1` with Breeze light. It used the
+[QPainter and Weston setup](../plasma-wayland/README.md#reproduction-boundaries)
+at 1×. The five 1600 × 1000 PNGs preserve the composed outer desktop and
+KWin decorations. ArcForge was a Wayland client with `DISPLAY` unset.
+
+Start with an empty workspace and a fresh portable home. Build
+[`b6a5b0c`](https://github.com/stokaro/arcforge/commit/b6a5b0ce6dcbbae1728bb980d16d3d26cc2e57d2)
+with Rust 1.100.1 and `CARGO_PROFILE_DEV_DEBUG=0 cargo build --locked -p arcforge`.
+The final two settings captures use the
+[clipboard-enabled build](../plasma-wayland/README.md#detached-preview-and-system-clipboard)
+in the same session.
+
+| Scene | Actual input and result |
+| --- | --- |
+| [01 · Default Settings](plasma-wayland/01-default.png) | View → Customize toolbar opens a separate 500 × 500 client. All nine commands and the three action buttons are visible. |
+| [02 · Customized at the minimum](plasma-wayland/02-minimum-customized.png) | Drag the bottom-right KWin resize border until the client reaches 360 × 300. Select Open and click Move up. Clear Show beside Files and choose Text only. The footer stays visible and the saved settings put Open first. |
+| [03 · After restart](plasma-wayland/03-restarted.png) | Close Settings with Escape, close ArcForge through KWin and launch a new process with the same portable home and `outline-demo.zip`. The workspace shows the text toolbar with Open first. The Files button is hidden and the Files pane stays open. |
+| [04 · Scroll at the minimum](plasma-wayland/04-minimum-scrolled.png) | Reopen Toolbar Settings, shrink it to 360 × 300 and scroll the list with the wheel. The list moves under the stationary action row. |
+| [05 · Restored defaults](plasma-wayland/05-restored.png) | Click Restore defaults while scrolled. The app saves Automatic labels and all nine visible commands in default order. The workspace shows the Files button first and retains the selected archive row. |
 
 ## Other desktops
 

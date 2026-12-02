@@ -8,10 +8,10 @@ Real ArcForge application captures are grouped by feature. This organization fol
 | [Archive history shortcuts](desktop-history/README.md) | Go menu labels, native key events, archive folder navigation, and focused Search coverage |
 | [Linux Wayland archive chooser](linux-file-chooser/README.md) | GTK and KDE portal choosers, Zenity fallback, parent stacking, focus, archive selection, and KDE folder and Save flows |
 | [Side pane collapse and macOS Files scrollbar](sidebar-resize/README.md) | Native scrollbar states on macOS and divider collapse before mouse-up on macOS, Windows x64, and Linux X11 x64 |
-| [Toolbar settings](toolbar-settings/README.md) | Linux X11 Settings, customized toolbar after restart, and Restore defaults followed through actual input |
+| [Toolbar settings](toolbar-settings/README.md) | Linux X11, Mutter Wayland, and Plasma Wayland Settings, customization after restart, and Restore defaults |
 | [Archive rectangle selection](desktop-marquee/README.md) | macOS 26, Windows x64, GNOME and KWin X11 during selection, autoscroll, and release outside |
 | [Archive workspace under Mutter Wayland](mutter-wayland/README.md) | Menu, pane toggles, and a real pointer rectangle with release outside both window edges |
-| [Archive workspace in Plasma Wayland](plasma-wayland/README.md) | View menu, pane toggles and live motion preference, outside-window selection, and compact Outline scrolling |
+| [Archive workspace in Plasma Wayland](plasma-wayland/README.md) | View menu, pane motion, outside-window selection, compact Outline, and detached preview clipboard replay |
 | [KDE pane motion](kde-pane-motion/README.md) | KWin window frames and divider measurements with animation enabled and disabled at startup and while ArcForge is running |
 | [KDE document alerts](kde-alerts/README.md) | KWin X11 document alerts, Debian Plasma Wayland extraction and guarded Save, and installed-package archive reports and fallback |
 | [Desktop pane motion](desktop-pane-motion/README.md) | Native toolbar clicks and rendered divider traces for desktop animation preferences |
