@@ -1377,6 +1377,21 @@ fn scene_metadata(
             });
             value["workspace_status"] = json!(failure.status);
         }
+        ReadyScene::ScannedInfo(info) => {
+            value["archive_open"] = json!(true);
+            value["snapshot_id"] = json!(info.snapshot_id);
+            value["archive_name"] = json!(info.archive_name);
+            value["provider"] = json!(info.provider);
+            value["format"] = json!(info.format);
+            value["entry_count"] = json!(info.entries);
+            value["inspector_tab"] = json!(info.inspector_tab);
+            value["inspector_visible"] = json!(info.inspector_visible);
+            value["implementation"] = json!(info.implementation);
+            value["unavailable_reasons"] = json!(info.reasons);
+            value["document_dirty"] = json!(info.dirty);
+            value["workspace_status"] = json!(info.status);
+            value["workspace_error"] = json!(info.error);
+        }
         ReadyScene::OpenFailure(failure) => {
             value["archive_open"] = json!(false);
             value["native_picker_pending"] = json!(false);

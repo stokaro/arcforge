@@ -592,6 +592,9 @@ pub struct ArchiveWorkspace {
     /// Scene 46 has started its test.
     #[cfg(feature = "native-capture")]
     capture_test_requested: bool,
+    /// Scene 65 has scanned the cut-off fixture.
+    #[cfg(feature = "native-capture")]
+    capture_scan_requested: bool,
     #[cfg(feature = "native-capture")]
     capture_add_requested: bool,
     style_retina: Option<bool>,
@@ -819,6 +822,8 @@ impl ArchiveWorkspace {
             capture_open_failure_requested: false,
             #[cfg(feature = "native-capture")]
             capture_test_requested: false,
+            #[cfg(feature = "native-capture")]
+            capture_scan_requested: false,
             #[cfg(feature = "native-capture")]
             capture_add_requested: false,
             style_retina: None,
@@ -6816,7 +6821,10 @@ impl ArchiveWorkspace {
                                         },
                                     ),
                                 ];
+                            let mut rows = rows.to_vec();
+                            rows.extend(implementation_row(document));
                             macos_inspector_card(ui, &rows);
+                            show_unavailable_reasons(ui, document);
                             ui.add_space(12.0);
                             if self.selected_preview_entry(document).is_some() {
                                 ui.add_space(12.0);
@@ -6965,7 +6973,10 @@ impl ArchiveWorkspace {
                     document.properties.archive.encrypted_entries.to_string(),
                 ),
             ];
+            let mut rows = rows.to_vec();
+            rows.extend(implementation_row(document));
             macos_inspector_card(ui, &rows);
+            show_unavailable_reasons(ui, document);
             ui.add_space(8.0);
             ui.small("Payload integrity has not been verified.");
             show_diagnostics(ui, &document.snapshot.warnings);
@@ -7291,12 +7302,10 @@ impl ArchiveWorkspace {
                         "Unavailable"
                     },
                 );
-                if let Some(text) = provider_implementation(&document.properties.provider) {
-                    inspector_property(ui, "Implementation", &text);
+                if let Some((label, text)) = implementation_row(document) {
+                    inspector_property(ui, label, &text);
                 }
-                for reason in unavailable_reasons(document.snapshot.capabilities()) {
-                    ui.small(reason);
-                }
+                show_unavailable_reasons(ui, document);
                 ui.small("Payload integrity has not been verified.");
                 show_diagnostics(ui, &document.snapshot.warnings);
                 show_hex(ui, "archive_comment", &document.snapshot.comment_hex);
@@ -10310,6 +10319,23 @@ fn show_hex(ui: &mut egui::Ui, id: impl std::hash::Hash + std::fmt::Debug, text:
 }
 
 /// How the provider runs, from the format support records.
+/// The support record's route for the open archive's provider.
+fn implementation_row(document: &PreparedDocument) -> Option<(&'static str, String)> {
+    provider_implementation(&document.properties.provider).map(|text| ("Implementation", text))
+}
+
+/// Why commands are off for this archive, from the format support records.
+fn show_unavailable_reasons(ui: &mut egui::Ui, document: &PreparedDocument) {
+    let reasons = unavailable_reasons(document.snapshot.capabilities());
+    if reasons.is_empty() {
+        return;
+    }
+    ui.add_space(6.0);
+    for reason in reasons {
+        ui.small(reason);
+    }
+}
+
 fn provider_implementation(provider: &str) -> Option<String> {
     use arcforge_core::archive::support::{Distribution, provider_record};
     let record = provider_record(provider)?;
