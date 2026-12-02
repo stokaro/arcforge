@@ -68,3 +68,95 @@ The Ubuntu 24.04 runner uses Xvfb with Openbox, Mesa software rendering and the 
 Inspection of the compact 900-point and 2× scenes exposed abbreviated names in the center and clipped inspector tabs at 2×. The [updated 2× inspector](linux-openbox-arm64/03-inspector-at-2x-client.png) shows all three tabs and the detached preview action. At this width Hex wraps onto a second row and filenames remain abbreviated. This `62-zoomed-workspace` frame is 900 × 800 pixels, light appearance, 2× app zoom on the 1× X11 display. Its SHA-256 is `e20a6309b18975fe5161ab61893dd43c4867f94c23195b22ef35eeb8c0116910`.
 
 This newer frame came from the completed 62-scene [run for `da3369c`](https://github.com/stokaro/arcforge/actions/runs/46786357496), using CI merge commit `dfa39b76c3c015abc54ca9243dd5641ded9978c9`. The same test tree completed all 60 macOS 26 native scenes.
+
+## Standard archive columns on Linux X11 x64
+
+The composed frames below show the normal Glow application built with `cargo
+build --locked -p arcforge` at `905dce0a653380d9a6ffbcdc0376ebc01b132e55`.
+The isolated Debian 12.15 x64 session uses Openbox 3.6.1, Mesa software rendering,
+and a 1440 × 960 Xvfb desktop at 96 DPI. Both panes are open in the light
+appearance at 1×. The frames include the Openbox caption and window borders.
+
+Use a fresh portable settings directory and create `outline-demo.zip` with
+Python's `zipfile`. Give both entries the DOS timestamp 2026-01-15 10:30:00.
+Store `entry-064.txt` with the bytes `Outline example\n` and Deflate
+`Notes.txt` with `Notes from the Outline sample.\n` repeated 200 times.
+Open the archive in Outline with Auto Size Columns and the default columns.
+
+| Original frame | Steps and readable state |
+| --- | --- |
+| [Standard columns](linux-x11-default-columns/01-default-columns.png) | Set the client size to 1280 × 840. Wait for both files to appear. All five headings and their values, including Ratio and 100%, fit across the Outline. |
+| [Narrow Outline](linux-x11-default-columns/02-narrow-outline.png) | Resize the same window to a 900 × 680 client. Both filenames remain visible. The metadata continues to the right of the viewport. |
+| [Metadata after horizontal scrolling](linux-x11-default-columns/03-narrow-horizontal-scroll.png) | While over the Outline, send a horizontal mouse-wheel event toward the right. Size, Kind, Ratio, and both ratio values are legible. |
+
+The caption, command strip, pane borders and Archive Info inspector remain
+visible in all three views. These scenes use the unselected archive state.
+The chosen example exercises file-table legibility with both panes open.
+
+## Standard archive columns in GNOME Shell 46
+
+These full-desktop screenshots show the [verified Linux x64 development bundle](https://github.com/stokaro/arcforge/actions/runs/46910891606/artifacts/15623895727)
+from `b6960bf4b2ef0c320281f7fc703bc81b4e1b67ac`. GNOME Shell 46.0 and Mutter 46.2
+ran on Ubuntu 24.04 x64 with Mesa software rendering in a 1600 × 1000 Xvfb
+session at 96 DPI. Both panes are open in the light appearance at 1×. The
+archive is the two-entry `outline-demo.zip` fixture described above.
+
+| Original frame | Steps and readable state |
+| --- | --- |
+| [1280 × 840 standard columns](gnome-x11-default-columns/01-default-columns.png) | Set the client size to 1280 × 840 in GNOME. In Outline, check Name, Modified, Size, Kind, Ratio, and the 100% value with Files and Inspector open. |
+| [900 × 680 narrow Outline](gnome-x11-default-columns/02-narrow-outline.png) | Resize the same window to a 900 × 680 client. Both names remain readable and the date starts at the right edge. |
+| [Metadata after horizontal scrolling](gnome-x11-default-columns/03-narrow-horizontal-scroll.png) | Move the pointer into the Outline and send six rightward X11 wheel events with `xdotool click --repeat 6 7`. Size, Kind, Ratio, and both ratio values are readable. |
+
+The Files pane and Archive Info inspector remain visible throughout the
+resize and scroll. These captures cover the GNOME X11 session. Wayland and
+KDE Plasma column fit still need a native capture.
+
+## Standard archive columns on macOS 26 ARM64
+
+The [hosted run](https://github.com/stokaro/arcforge/actions/runs/46910891606)
+completed 60 scenes with the native AppKit shell and the Glow backend. The
+merge checkout `b6960bf4b2ef0c320281f7fc703bc81b4e1b67ac` has the same tree
+as `89151b1f1fd74cf239c462f5356c0497fa86b1fc`. The macOS 26.7.2 (25G332)
+session ran the `workspace-demo.zip` fixture above in the light appearance
+at 1×. Both originals include the AppKit toolbar and caption controls.
+
+| Original frame | Review |
+| --- | --- |
+| [1280 × 800 text preview](macos-26-default-columns/01-text-preview.png) | `01-text-preview`. Both side panes are open, all standard headings and values fit, and Guide.txt has a blue highlight and a readable preview above its properties. |
+| [900 × 800 compact Outline](macos-26-default-columns/02-compact-outline.png) | `61-compact-toolbar`. Short names and the command overflow remain visible. Guide.txt has an icon in the selected row and an open preview, but its label and selection fill are invisible in the central table. |
+
+Both PNGs match the corresponding [before-fix artifact](https://github.com/stokaro/arcforge/actions/runs/46901419936/artifacts/15615629366)
+byte for byte. The compact selection remains an open macOS defect. The row
+identity in the capture report was `Documents/Guide.txt` in both scenes.
+
+## Standard archive columns on Windows Server 2025 x64
+
+The [Windows native artifact](https://github.com/stokaro/arcforge/actions/runs/46910891606/artifacts/15623846062)
+completed 61 scenes from the same merge checkout and workspace fixture on
+build 26100.33828 at 96 DPI, light appearance. The actual client is 960 × 671
+or 900 × 671 because of the runner's desktop size. Both originals include
+the Windows caption controls, menu headings, and the ArcForge command strip.
+
+| Original frame | Review |
+| --- | --- |
+| [960 × 671 text preview](windows-x64-default-columns/01-text-preview.png) | `01-text-preview`. Both side panes are open. Ratio values begin to appear at the viewport edge. The earlier capture with the same fixture and width showed no Ratio column. |
+| [900 × 671 compact Outline](windows-x64-default-columns/02-compact-outline.png) | `61-compact-toolbar`. Name and the Kind heading are readable. Guide.txt stays selected and its preview remains above its properties. Ratio lies to the right of the viewport. |
+
+The [real pointer input run](https://github.com/stokaro/arcforge/actions/runs/46910891606/artifacts/15623855760)
+shows the Ratio heading and full values during the Inspector collapse as
+the Outline gains space. [Before-fix Windows artifact](https://github.com/stokaro/arcforge/actions/runs/46901419936/artifacts/15618175845)
+
+## Standard archive columns at 1280 points on Windows Server 2022 x64
+
+The [wide native capture](https://github.com/stokaro/arcforge/actions/runs/46915650590/artifacts/15626000620)
+completed 61 scenes with the same `workspace-demo.zip` fixture on
+build 20348.5870 at 96 DPI, light appearance. The [probe source](https://github.com/stokaro/arcforge/tree/17c7aff1e913c77fa14ceb449ee33dd7fb07445e)
+adds desktop and window sizing to the capture tools from `89151b1`.
+Windows reported a supported 1600 × 1200 display mode before ArcForge launched
+and restored the initial mode afterward. This runner uses the standard
+Windows caption and menu bar above the command strip.
+
+| Original frame | Review |
+| --- | --- |
+| [1280 × 800 client](windows-server-2022-default-columns/01-wide-outline.png) | `01-text-preview`. Both side panes are open. All five headings and their values, including Ratio, are legible. The composed PNG measures 1282 × 852 pixels. |
+| [900 × 800 client](windows-server-2022-default-columns/02-compact-outline.png) | `61-compact-toolbar`. Short names and the beginning of Modified fit. Guide.txt remains selected and its text preview is readable. Longer filenames can truncate. The composed PNG measures 902 × 852 pixels. |

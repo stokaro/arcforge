@@ -94,6 +94,8 @@ impl MenuEntry {
 pub struct ContextMenu {
     pub entries: Vec<MenuEntry>,
     pub anchor: egui::Pos2,
+    /// A menu-bar popup displays its keyboard shortcuts.
+    pub show_shortcuts: bool,
 }
 
 impl ContextMenu {
@@ -318,7 +320,20 @@ impl ArchiveWorkspace {
     /// Open `entries` at `anchor`: natively when the shell shows menus,
     /// otherwise as an egui popup on the next frames.
     pub(super) fn open_context_menu(&mut self, entries: Vec<MenuEntry>, anchor: egui::Pos2) {
-        let mut menu = ContextMenu { entries, anchor };
+        self.open_menu(entries, anchor, false);
+    }
+
+    #[cfg(any(windows, test))]
+    pub(super) fn open_desktop_menu(&mut self, entries: Vec<MenuEntry>, anchor: egui::Pos2) {
+        self.open_menu(entries, anchor, true);
+    }
+
+    fn open_menu(&mut self, entries: Vec<MenuEntry>, anchor: egui::Pos2, show_shortcuts: bool) {
+        let mut menu = ContextMenu {
+            entries,
+            anchor,
+            show_shortcuts,
+        };
         // Ask for an Open With list now, or fill it from what is known.
         self.refresh_open_with(&mut menu);
         if self.native_context_menus {
@@ -1040,7 +1055,11 @@ impl ArchiveWorkspace {
                     ui.spacing_mut().item_spacing.y = 0.0;
                     // One width for the menu and its submenus, so a page
                     // that slides in keeps the menu's edges.
-                    let layout = DrawnLayout::measure(ui, &layout_rows);
+                    let layout = DrawnLayout::measure(
+                        ui,
+                        &layout_rows,
+                        menu.show_shortcuts || SHOW_SHORTCUTS,
+                    );
                     for (index, row) in rows.iter().enumerate() {
                         if matches!(row, DrawnRow::Separator) {
                             ui.add(egui::Separator::default().spacing(DRAWN_SEPARATOR));
@@ -1209,10 +1228,11 @@ struct DrawnLayout {
     width: f32,
     height: f32,
     mark: f32,
+    show_shortcuts: bool,
 }
 
 impl DrawnLayout {
-    fn measure(ui: &egui::Ui, rows: &[DrawnRow<'_>]) -> Self {
+    fn measure(ui: &egui::Ui, rows: &[DrawnRow<'_>], show_shortcuts: bool) -> Self {
         let font = egui::TextStyle::Button.resolve(ui.style());
         let context = ui.ctx();
         let text_width = |text: &str| {
@@ -1241,7 +1261,7 @@ impl DrawnLayout {
                 DrawnRow::Entry(MenuEntry::Item {
                     title, shortcut, ..
                 }) => {
-                    let shortcut = shortcut.filter(|_| SHOW_SHORTCUTS).map_or(0.0, |shortcut| {
+                    let shortcut = shortcut.filter(|_| show_shortcuts).map_or(0.0, |shortcut| {
                         DRAWN_GAP + text_width(&context.format_shortcut(&shortcut))
                     });
                     Some(text_width(title) + shortcut)
@@ -1258,6 +1278,7 @@ impl DrawnLayout {
             width: (widest + mark + 2.0 * DRAWN_PADDING).max(160.0),
             height: (ui.text_style_height(&egui::TextStyle::Button) + 12.0).round(),
             mark,
+            show_shortcuts,
         }
     }
 
@@ -1374,7 +1395,7 @@ impl DrawnLayout {
                 );
             }
         }
-        if let Some(shortcut) = shortcut.filter(|_| SHOW_SHORTCUTS) {
+        if let Some(shortcut) = shortcut.filter(|_| self.show_shortcuts) {
             ui.painter().text(
                 egui::pos2(rect.right() - DRAWN_PADDING, center),
                 egui::Align2::RIGHT_CENTER,

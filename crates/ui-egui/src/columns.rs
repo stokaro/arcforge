@@ -1,12 +1,56 @@
 //! Archive table columns. Display cells and worker sorting read the same values.
 
-use std::{borrow::Cow, cmp::Ordering, collections::BTreeMap};
+use std::{
+    borrow::Cow,
+    cmp::Ordering,
+    collections::{BTreeMap, BTreeSet},
+};
 
-use arcforge_core::archive::{CancellationToken, NameProvenance, NameState, entry_properties};
+use arcforge_core::archive::{
+    ArchiveError, CancellationToken, NameProvenance, NameState, entry_properties,
+};
 use arcforge_core::settings::{MAX_ARCHIVE_COLUMN_WIDTH, MIN_ARCHIVE_COLUMN_WIDTH};
 
-use super::jobs::{PreparedDocument, ViewRow};
+use super::jobs::{PreparedDocument, ViewRow, check_cancel};
 use super::row_menu::{MenuCommand, MenuEntry};
+
+pub(super) const AUTO_SIZE_SAMPLE_ROWS: usize = 64;
+const VARIABLE_METADATA: [Column; 3] = [Column::Size, Column::Kind, Column::Ratio];
+
+/// Cache distinct display values for the default columns that lack a fixed
+/// width template. An exhausted budget leaves that column at its normal width.
+#[derive(Default)]
+pub(super) struct MetadataSamples([Option<BTreeSet<String>>; VARIABLE_METADATA.len()]);
+
+impl MetadataSamples {
+    pub(super) fn for_rows(
+        document: &PreparedDocument,
+        rows: &[ViewRow],
+        cancel: &CancellationToken,
+    ) -> Result<Self, ArchiveError> {
+        let mut values = VARIABLE_METADATA.map(|_| Some(BTreeSet::new()));
+        for &row in rows {
+            check_cancel(cancel)?;
+            for (column, slot) in VARIABLE_METADATA.into_iter().zip(&mut values) {
+                if let Some(samples) = slot {
+                    samples.insert(cell(document, row, column));
+                    if samples.len() > AUTO_SIZE_SAMPLE_ROWS {
+                        *slot = None;
+                    }
+                }
+            }
+            if values.iter().all(Option::is_none) {
+                break;
+            }
+        }
+        Ok(Self(values))
+    }
+
+    pub(super) fn values(&self, column: Column) -> Option<&BTreeSet<String>> {
+        let index = VARIABLE_METADATA.iter().position(|&item| item == column)?;
+        self.0[index].as_ref()
+    }
+}
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub enum Column {

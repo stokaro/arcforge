@@ -1,0 +1,140 @@
+{
+  "status": "failed",
+  "stages": [
+    {
+      "stage": "01-go-at-history-tip",
+      "present": [
+        "back"
+      ],
+      "absent": [],
+      "frame_pixels": [
+        946,
+        652
+      ],
+      "breadcrumb": "Beta"
+    },
+    {
+      "stage": "02-keyboard-back",
+      "present": [
+        "alphamarker.txt"
+      ],
+      "absent": [
+        "rootmarker.txt",
+        "betamarker.txt"
+      ],
+      "frame_pixels": [
+        946,
+        652
+      ],
+      "breadcrumb": "Alpha"
+    },
+    {
+      "stage": "03-keyboard-forward",
+      "present": [
+        "betamarker.txt"
+      ],
+      "absent": [
+        "rootmarker.txt",
+        "alphamarker.txt"
+      ],
+      "frame_pixels": [
+        946,
+        652
+      ],
+      "breadcrumb": "Beta"
+    }
+  ],
+  "fixture_sha256": "a1cb45e2ac60acdc67a486e05af2ee05b76a6a82d9f3b21a21013437a01af82b",
+  "platform": "Windows-2025Server-10.0.26100-SP0",
+  "harness_commit": "00eead05b3a00fd8c96d7f1e75e4dc49406df82e",
+  "input": "Win32 keyboard/mouse event injection",
+  "observation": "Archive row markers and Windows breadcrumb in composed desktop pixels read by Tesseract",
+  "last_ocr": [
+    "-",
+    "/",
+    "0.1.0-dev",
+    "1",
+    "10:30:00",
+    "2026-01-15",
+    "21",
+    "3",
+    "7",
+    "7b",
+    "93",
+    "9d",
+    "<",
+    "=",
+    ">",
+    "[4",
+    "a",
+    "add",
+    "alpha/beta",
+    "an",
+    "and",
+    "ap",
+    "arcforge",
+    "archive",
+    "archives",
+    "betamarker.txt",
+    "bytes",
+    "cc",
+    "comment",
+    "compressed",
+    "desktop",
+    "documents",
+    "downloads",
+    "e]",
+    "edit",
+    "entries",
+    "extract",
+    "e}",
+    "f(d",
+    "fa",
+    "file",
+    "files",
+    "g",
+    "go",
+    "help",
+    "hex",
+    "hy",
+    "info",
+    "inspector",
+    "item",
+    "its",
+    "j",
+    "kind",
+    "metadata",
+    "modified",
+    "name",
+    "navigationzip",
+    "no",
+    "oo",
+    "open",
+    "outline",
+    "plain",
+    "preview.",
+    "properties",
+    "q",
+    "row",
+    "s",
+    "search",
+    "see",
+    "select",
+    "selected",
+    "size",
+    "t",
+    "text",
+    "to",
+    "view",
+    "viewy",
+    "visible",
+    "vv",
+    "ww",
+    "x",
+    "y",
+    "zip",
+    "\u00a35",
+    "\u00a5",
+    "\u00bb"
+  ]
+}

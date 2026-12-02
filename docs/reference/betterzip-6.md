@@ -449,11 +449,20 @@ and icon-only buttons with accessible labels at compact sizes. Lower-frequency
 commands remain in the menus. Consistent action placement across desktops was
 an observable strength of Fork in the owner’s macOS and Windows examples.
 
-Automatic sizing keeps the standard Name width in a compact Windows or Linux
-Outline. The table scrolls horizontally when the remaining metadata does not
-fit. At approximately 900 pixels wide with both panes open, the previous
-90-point floor clipped the digits that distinguish the short fixture names.
-[Windows input capture](https://github.com/stokaro/arcforge/blob/f931b34/screenshots/desktop-marquee/windows-x64/down-03-released.png)
+Windows and Linux Outline and Flat List keep the standard Name width in
+compact windows. With automatic sizing and the standard columns, metadata
+can give up unused space before the horizontal scrollbar is needed. The
+minimums account for the sorted header and visible cell labels. A bounded
+record of distinct metadata values protects longer labels farther down the
+list. If the record exceeds its budget for a column, that column keeps its
+ordinary width. Manual widths, extra columns, and the full-path List keep
+their sizing rules. The table scrolls horizontally whenever it still overflows.
+[Windows input capture for the Name baseline](https://github.com/stokaro/arcforge/blob/f931b34/screenshots/desktop-marquee/windows-x64/down-03-released.png)
+[Linux standard and narrow column captures](../../screenshots/desktop-workspace/README.md#standard-archive-columns-on-linux-x11-x64)
+
+The selected archive row clips its fill to the table viewport. The compact
+macOS Outline keeps the highlight and filename visible while the Inspector
+continues showing the selected file. [AppKit resize captures](../../screenshots/macos-archive-table/README.md#selected-row-during-a-compact-resize)
 
 **Toolbar settings (#149).** Windows and Linux use a Toolbar page in the
 separate Settings window. View > Customize toolbar opens that page directly.
@@ -540,6 +549,17 @@ The desktop capture observer records the composed Windows window and checks
 that the native menu is attached. Windows and Linux workspaces use the remaining
 outline width for the automatic Name column while preserving horizontal scroll
 for extra fields. The Files footer keeps its five controls in one row.
+
+#### Back and Forward keyboard shortcuts
+
+The Go menu uses the archive's navigation history and disables directions that
+are unavailable. Windows and Linux display **Alt+←** and **Alt+→** beside the
+commands, following [File Explorer](https://support.microsoft.com/en-us/accessibility/windows/keyboard-shortcuts-in-windows),
+[GNOME's standard shortcuts](https://developer.gnome.org/hig/reference/keyboard.html),
+and [Dolphin's Go menu](https://docs.kde.org/stable_kf6/en/dolphin/dolphin/command-reference.html).
+Plain arrows still navigate archive rows. A focused editor, menu, settings window,
+or separate preview keeps its own input. macOS gets the history commands through
+AppKit's **Command+[** and **Command+]** menu equivalents. See the [native history captures](../../screenshots/desktop-history/README.md).
 
 ### Light and dark appearance — 2026-11-29
 

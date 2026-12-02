@@ -1,4 +1,4 @@
-//! File, Edit, View, and Help menus for the Windows and portable shells.
+//! File, Edit, View, Go, and Help menus for the Windows and portable shells.
 
 use arcforge_core::archive::UpdateMode;
 use arcforge_core::settings::ListView;
@@ -8,6 +8,19 @@ use super::{
     MenuEntry, ToolbarState, WorkspaceCommand as Command, appearance, native_path, preferences,
     relocation,
 };
+
+const HISTORY_ITEMS: [(&str, egui::KeyboardShortcut, Command); 2] = [
+    (
+        "Back",
+        egui::KeyboardShortcut::new(egui::Modifiers::ALT, egui::Key::ArrowLeft),
+        Command::GoBack,
+    ),
+    (
+        "Forward",
+        egui::KeyboardShortcut::new(egui::Modifiers::ALT, egui::Key::ArrowRight),
+        Command::GoForward,
+    ),
+];
 
 fn action(title: &str, enabled: bool, command: Command) -> MenuEntry {
     super::row_menu::item(title, enabled, None, MenuCommand::Workspace(command))
@@ -171,7 +184,7 @@ impl ArchiveWorkspace {
                     }
                 }
                 if let Some((entries, anchor)) = popup {
-                    self.open_context_menu(entries, anchor);
+                    self.open_desktop_menu(entries, anchor);
                 }
 
                 let left = menu_right + 12.0 * scale;
@@ -214,13 +227,61 @@ impl ArchiveWorkspace {
             submenu(
                 "Go",
                 true,
-                vec![
-                    action("Back", state.can_go_back, Command::GoBack),
-                    action("Forward", state.can_go_forward, Command::GoForward),
-                ],
+                HISTORY_ITEMS
+                    .into_iter()
+                    .zip([state.can_go_back, state.can_go_forward])
+                    .map(|((title, shortcut, command), enabled)| {
+                        super::row_menu::item(
+                            title,
+                            enabled,
+                            Some(shortcut),
+                            MenuCommand::Workspace(command),
+                        )
+                    })
+                    .collect(),
             ),
             submenu("Help", true, self.desktop_help_menu()),
         ]
+    }
+
+    pub(super) fn desktop_history_shortcut(&mut self, ui: &egui::Ui) {
+        if ui.ctx().os().is_mac() || !self.history_input_available(ui.ctx()) {
+            return;
+        }
+        let directions = [self.history_index(true), self.history_index(false)];
+        let command = ui.input_mut(|input| {
+            let mut action = None;
+            input.events.retain(|event| {
+                let egui::Event::Key {
+                    key,
+                    modifiers,
+                    pressed: true,
+                    repeat,
+                    ..
+                } = event
+                else {
+                    return true;
+                };
+                let Some(((_, _, command), destination)) = HISTORY_ITEMS
+                    .iter()
+                    .zip(directions)
+                    .find(|((_, shortcut, _), _)| {
+                        *key == shortcut.logical_key && modifiers.matches_exact(shortcut.modifiers)
+                    })
+                else {
+                    return true;
+                };
+                // Ignore repeats and unavailable directions, even if they precede a valid press.
+                if !repeat && destination.is_some() && action.is_none() {
+                    action = Some(command.clone());
+                }
+                false
+            });
+            action
+        });
+        if let Some(command) = command {
+            self.dispatch_command(command, ui.ctx());
+        }
     }
 
     #[cfg(any(windows, test))]
@@ -286,15 +347,18 @@ impl ArchiveWorkspace {
                     enabled,
                     checked,
                     radio,
+                    shortcut,
                     command,
-                    ..
                 } => {
                     let clicked = if *radio {
                         ui.add_enabled(*enabled, egui::RadioButton::new(*checked, title))
                             .clicked()
                     } else {
-                        ui.add_enabled(*enabled, egui::Button::new(title).selected(*checked))
-                            .clicked()
+                        let mut button = egui::Button::new(title).selected(*checked);
+                        if let Some(shortcut) = shortcut {
+                            button = button.shortcut_text(ui.ctx().format_shortcut(shortcut));
+                        }
+                        ui.add_enabled(*enabled, button).clicked()
                     };
                     if clicked {
                         self.run_menu_command(command.clone(), ui.ctx());

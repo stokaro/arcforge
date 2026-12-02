@@ -962,6 +962,7 @@ fn a_menu_numbers_a_submenus_lines_right_after_it() {
     let menu = ContextMenu {
         entries: view_submenu(),
         anchor: egui::Pos2::ZERO,
+        show_shortcuts: false,
     };
     let titles: Vec<&str> = (0..8)
         .map(|position| match menu.entry(position) {

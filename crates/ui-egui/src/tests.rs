@@ -1866,6 +1866,101 @@ fn compact_outline_keeps_short_names_readable_with_both_panes_open() {
     );
 }
 
+#[cfg(not(target_os = "macos"))]
+#[test]
+fn automatic_outline_fits_default_columns_with_both_panes_open() {
+    let fixture = Fixture::new(b"entry-064.txt");
+    let context = egui::Context::default();
+    let mut workspace = opened_workspace(&fixture, &context);
+    workspace.show_sidebar = true;
+    workspace.show_inspector = true;
+    workspace.sort_archive_rows(Column::Ratio, &context);
+    finish_job(&mut workspace);
+    let frame = native_workspace_frame(
+        &context,
+        &mut workspace,
+        egui::vec2(1280.0, 840.0),
+        1,
+        vec![],
+    );
+    for label in ["entry-064.txt", "Modified", "Size", "Kind", "Ratio", "100%"] {
+        let (text, clip) = painted_text_rect(&frame, label)
+            .unwrap_or_else(|| panic!("the archive table must paint {label}"));
+        assert!(
+            text.left() >= clip.left() && text.right() <= clip.right(),
+            "{label} {text:?} is clipped by {clip:?}"
+        );
+    }
+
+    let narrow = egui::vec2(900.0, 840.0);
+    let frame = native_workspace_frame(&context, &mut workspace, narrow, 2, vec![]);
+    let (name, clip) = painted_text_rect(&frame, "entry-064.txt").expect("narrow archive row");
+    assert!(name.right() <= clip.right(), "Name must stay readable");
+    native_workspace_frame(
+        &context,
+        &mut workspace,
+        narrow,
+        3,
+        vec![
+            egui::Event::PointerMoved(name.center()),
+            egui::Event::MouseWheel {
+                unit: egui::MouseWheelUnit::Point,
+                delta: egui::vec2(-1_000.0, 0.0),
+                phase: egui::TouchPhase::Move,
+                source: egui::MouseWheelSource::Trackpad,
+                modifiers: egui::Modifiers::NONE,
+            },
+        ],
+    );
+    let frame = native_workspace_frame(&context, &mut workspace, narrow, 4, vec![]);
+    let (ratio, clip) = painted_text_rect(&frame, "Ratio").expect("Ratio after scrolling");
+    assert!(ratio.left() >= clip.left() && ratio.right() <= clip.right());
+}
+
+#[cfg(not(target_os = "macos"))]
+#[test]
+fn compact_metadata_keeps_a_kind_label_beyond_the_first_64_rows_readable() {
+    let fixture = Fixture::new(b"sample");
+    let mut names: Vec<_> = (0..64).map(|index| format!("entry-{index:03}")).collect();
+    names.push("late.jpg".into());
+    let entries: Vec<_> = names
+        .iter()
+        .map(|name| (name.as_bytes(), &b"x"[..]))
+        .collect();
+    fs::write(&fixture.path, stored_zip_entries(&entries)).unwrap();
+    let context = egui::Context::default();
+    let mut workspace = opened_workspace(&fixture, &context);
+    workspace.show_sidebar = true;
+    workspace.show_inspector = true;
+    let size = egui::vec2(900.0, 620.0);
+    let frame = native_workspace_frame(&context, &mut workspace, size, 1, vec![]);
+    let (name, _) = painted_text_rect(&frame, "entry-000").expect("first archive row");
+    workspace.reveal_keyboard_row = Some(64);
+    native_workspace_frame(&context, &mut workspace, size, 2, vec![]);
+    native_workspace_frame(
+        &context,
+        &mut workspace,
+        size,
+        3,
+        vec![
+            egui::Event::PointerMoved(name.center()),
+            egui::Event::MouseWheel {
+                unit: egui::MouseWheelUnit::Point,
+                delta: egui::vec2(-1_000.0, 0.0),
+                phase: egui::TouchPhase::Move,
+                source: egui::MouseWheelSource::Trackpad,
+                modifiers: egui::Modifiers::NONE,
+            },
+        ],
+    );
+    let frame = native_workspace_frame(&context, &mut workspace, size, 4, vec![]);
+    let (kind, clip) = painted_text_rect(&frame, "JPEG image").expect("late JPEG Kind");
+    assert!(
+        kind.left() >= clip.left() && kind.right() <= clip.right(),
+        "Kind text {kind:?} is clipped by {clip:?}"
+    );
+}
+
 #[test]
 fn dragging_the_name_divider_sets_a_manual_width_without_sorting() {
     let fixture = Fixture::new(b"guide.txt");
@@ -2076,6 +2171,102 @@ fn mouse_back_and_forward_buttons_follow_archive_folder_history() {
     );
     finish_job(&mut workspace);
     assert_eq!(workspace.applied_folder.as_deref(), Some("Folder/"));
+}
+
+#[test]
+fn desktop_history_shortcuts_share_menu_state_and_leave_text_editing_alone() {
+    use egui::{Event, Key, KeyboardShortcut, Modifiers, os::OperatingSystem};
+
+    let fixture = Fixture::new(b"Folder/guide.txt");
+    let size = egui::vec2(1280.0, 620.0);
+    for os in [OperatingSystem::Windows, OperatingSystem::Nix] {
+        let context = egui::Context::default();
+        context.set_os(os);
+        let mut workspace = opened_workspace(&fixture, &context);
+        let assert_go_menu = |workspace: &ArchiveWorkspace, back, forward| {
+            let menus = workspace.desktop_menus();
+            let entries = menus
+                .iter()
+                .find_map(|menu| match menu {
+                    MenuEntry::Submenu { title, entries, .. } if title == "Go" => Some(entries),
+                    _ => None,
+                })
+                .expect("Go menu");
+            for (entry, (title, key, command, available)) in entries.iter().zip([
+                ("Back", Key::ArrowLeft, WorkspaceCommand::GoBack, back),
+                (
+                    "Forward",
+                    Key::ArrowRight,
+                    WorkspaceCommand::GoForward,
+                    forward,
+                ),
+            ]) {
+                assert!(
+                    matches!(entry,
+                        MenuEntry::Item {
+                            title: label, enabled, shortcut: Some(shortcut),
+                            command: MenuCommand::Workspace(action), ..
+                        } if label == title && *enabled == available && *action == command
+                            && *shortcut == KeyboardShortcut::new(Modifiers::ALT, key)
+                    ),
+                    "unexpected {title} menu entry: {entry:?}"
+                );
+            }
+            assert_eq!(entries.len(), 2);
+        };
+        let press = |workspace: &mut ArchiveWorkspace, frame, keys: &[Key], modifiers| {
+            native_workspace_frame_with(
+                &context,
+                workspace,
+                size,
+                frame,
+                keys.iter()
+                    .flat_map(|&key| {
+                        [true, false].map(|pressed| Event::Key {
+                            key,
+                            physical_key: None,
+                            pressed,
+                            repeat: false,
+                            modifiers,
+                        })
+                    })
+                    .collect(),
+                modifiers,
+            );
+            finish_job(workspace);
+        };
+        assert_go_menu(&workspace, false, false);
+        workspace.navigate(Some("Folder/".into()), &context);
+        finish_job(&mut workspace);
+        assert_go_menu(&workspace, true, false);
+        native_workspace_frame(&context, &mut workspace, size, 1, vec![]);
+
+        press(
+            &mut workspace,
+            2,
+            &[Key::ArrowLeft],
+            Modifiers::ALT | Modifiers::SHIFT,
+        );
+        assert_eq!(workspace.applied_folder.as_deref(), Some("Folder/"));
+        press(&mut workspace, 3, &[Key::ArrowLeft], Modifiers::ALT);
+        assert!(workspace.applied_folder.is_none());
+        assert_go_menu(&workspace, false, true);
+        // A disabled Back must not swallow a Forward that arrived in the same frame.
+        press(
+            &mut workspace,
+            4,
+            &[Key::ArrowLeft, Key::ArrowRight],
+            Modifiers::ALT,
+        );
+        assert_eq!(workspace.applied_folder.as_deref(), Some("Folder/"));
+
+        workspace.dispatch_command(WorkspaceCommand::FocusSearch, &context);
+        native_workspace_frame(&context, &mut workspace, size, 5, vec![]);
+        assert!(context.text_edit_focused());
+        press(&mut workspace, 6, &[Key::ArrowLeft], Modifiers::ALT);
+        assert!(context.text_edit_focused());
+        assert_eq!(workspace.applied_folder.as_deref(), Some("Folder/"));
+    }
 }
 
 #[test]
