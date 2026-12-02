@@ -2685,7 +2685,7 @@ impl ArchiveWorkspace {
     /// moved README, selects `MOVE_TARGET` and pastes, which stages
     /// "README copy.txt" (or the platform's copy name) next to the original
     /// and selects it.
-    fn prepare_copies_capture(
+    pub(super) fn prepare_copies_capture(
         &mut self,
         context: &egui::Context,
     ) -> Result<Option<ReadyScene>, String> {
@@ -2711,6 +2711,11 @@ impl ArchiveWorkspace {
             .map(|path| path.to_string())
             .collect();
         if copies.is_empty() {
+            // The window integration returns clipboard content in a later frame.
+            // A capture scene submits one Paste and waits for its result.
+            if self.capture_copies_paste_requested {
+                return Ok(None);
+            }
             let (path, key) = if self.has_clipboard_items() {
                 let folder = format!("{MOVE_TARGET}/");
                 (folder.clone(), super::RowKey::Folder(folder))
@@ -2738,6 +2743,7 @@ impl ArchiveWorkspace {
                 return Ok(None);
             }
             if self.has_clipboard_items() {
+                self.capture_copies_paste_requested = true;
                 self.dispatch_command(WorkspaceCommand::Paste, context);
             } else if self.toolbar_state().can_copy {
                 self.dispatch_command(WorkspaceCommand::Copy, context);
