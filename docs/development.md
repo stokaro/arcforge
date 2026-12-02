@@ -13,23 +13,22 @@ The desktop uses pinned `rfd` 0.18.0 with the `xdg-portal` backend. Open and ext
 - The `libdbus-1` runtime library, a session D-Bus, `xdg-desktop-portal`, and a desktop portal backend that implements **FileChooser**, such as the GTK, GNOME, or KDE backend.
 - The `zenity` executable on the application's `PATH`, which `rfd` uses when its portal request fails.
 
-Document alerts (the unsaved-changes question with Save, Don't Save or Cancel, the revert and discard questions, and the reports after Test Archive or a failed open) are shown by `arcforge-alert-gtk`, a helper installed next to the `arcforge` executable. The portal has no message-dialog interface, so the helper runs as a process of its own and shows a libadwaita message dialog that is modal and transient for the ArcForge window, with the buttons in the GNOME order and styles. ArcForge names its window to the helper as `x11:WINDOW` under X11, or exports it through the `xdg-foreign` protocol (via ashpd) under Wayland. A development build finds the helper next to its own executable when it was built in the same target directory, or at the path in `ARCFORGE_ALERT_GTK`.
+The portable Linux bundle installs `arcforge-alert-gtk` next to the `arcforge` executable. It shows an owned libadwaita message dialog with GNOME button order and styles. The presenter supplies the window as `x11:WINDOW` under X11 or exports an `xdg-foreign` handle via ashpd under Wayland. A development build finds the GTK helper next to its executable or at `ARCFORGE_ALERT_GTK`. The desktop portal handles file panels separately.
 
 A report's details (the damaged entries, or the technical reason a file did not open) sit under a collapsed **Details** expander, as under See details on Windows.
 
-A ZIP Save confirmation that can expire requires the GTK helper shipped with
-ArcForge. The application keeps one pipe open for that dialog. Closing the
-pipe tells the helper to choose Cancel in its GTK event loop. This review
-uses the helper beside the executable. `ARCFORGE_ALERT_GTK` continues to
-select the helper for ordinary alerts.
+A ZIP Save confirmation that can expire requires an alert helper installed
+beside ArcForge. The application keeps one pipe open for that dialog. Closing
+the pipe tells the GTK or Qt helper to choose Cancel in its event loop.
+`ARCFORGE_ALERT_GTK` selects the helper for ordinary alerts.
 When the helper is unavailable, ArcForge keeps the edits staged and reports
 that it could not open the review.
 
-Under KDE Plasma (`KDE` in `XDG_CURRENT_DESKTOP`) the unsaved-changes question is asked with `kdialog` instead, so it has the Plasma style: Save, Don't Save and Cancel with Save as the default, transient for the ArcForge window. kdialog is used only on X11, only for questions it can ask exactly (two actions and Cancel, or one action and Cancel, where Return chooses the first action and there are no details), and only when its `--help` lists every option ArcForge passes, because kdialog exits 1 both for "No" and for an option it does not know. An exit 1 whose output says Qt lost or could not open its X connection (the dialog's client killed, as xkill does) is not taken as "No" either; the GTK helper asks again. kdialog runs on Qt's X11 backend, so it can attach under XWayland too. The Discard and Revert questions, where Return must choose Cancel, the reports with details, and every alert under Wayland still use the GTK helper on Plasma. The kdialog path was checked by hand with kdialog 22.12 under Xvfb and Openbox; no CI job runs Plasma.
+Under KDE Plasma (`KDE` in `XDG_CURRENT_DESKTOP`), ArcForge first tries the [optional Qt companion](../crates/platform-linux/README.md#plasma-document-alerts). Without it, KDialog can show the questions it supports on X11 and on Wayland with KDE Gear 24.02 or later. These include the Save/Don't Save/Cancel question with Save as the default. The GTK route handles the cases KDialog cannot express, including Cancel as the default for Discard and Revert and Details alongside separate report actions. See the [design reference](reference/betterzip-6.md) for platform evidence and limits.
 
-The helper needs the GTK 4 and libadwaita runtime libraries (`libgtk-4-1` and `libadwaita-1-0`). When it is missing or cannot start, the alert falls back to `zenity`, which asks the same question without the button styles. zenity 3 is made modal to the ArcForge window with `--attach` under X11, and asked again without it if it refuses the option; zenity 4 has no option for a parent, so its question is a window of its own. Without either of them ArcForge cannot ask: it keeps the archive or window open and says that the question needs `zenity`. Repeating the same action (closing the window again, for example) then discards the staged edits; any new edit in between makes ArcForge try to ask again.
+The GTK helper needs the GTK 4 and libadwaita runtime libraries (`libgtk-4-1` and `libadwaita-1-0`). When it is missing or cannot start, the alert falls back to `zenity`, which asks the same question without the button styles. zenity 3 is made modal to the ArcForge window with `--attach` under X11, and asked again without it if it refuses the option; zenity 4 has no option for a parent, so its question is a window of its own. When no supported program can present the alert, ArcForge keeps the archive or window open and reports the failure. Repeating the same action (closing the window again, for example) then discards the staged edits; any new edit in between makes ArcForge try to ask again.
 
-The X11 path is verified in CI (Xvfb with Openbox): the capture requires the dialog to be transient for the ArcForge window, with the modal state and the dialog window type. That Openbox centers it on the window was checked by hand in the same setup. **The Wayland path is not verified**: no CI job or local session runs a Wayland compositor, so attaching the dialog to the window with an exported `xdg-foreign` handle is untested.
+The GTK X11 path is verified in CI under Xvfb with Openbox. The capture checks the modal state, dialog window type, and transient parent. Plasma has a separate [native capture record](../screenshots/kde-alerts/README.md).
 
 On Windows, document alerts use the system TaskDialog with **Save**, **Don't
 Save** and **Cancel** labels. The desktop and UI-test build scripts embed the

@@ -320,9 +320,11 @@ platform's own save prompt rather than one shared layout.
   addresses the alerts in #210 that need a safe default or expandable
   Details with a separate action. The component uses explicit Qt button
   roles and keeps arbitrary archive text in plain-text labels. The
-  [KWin X11 component captures](../../screenshots/kde-alerts/README.md)
-  cover the safe default and expanded report. Wayland
-  validation in a Plasma session and portable bundle integration remain open.
+  [KWin X11 captures](../../screenshots/kde-alerts/README.md)
+  cover the safe Revert and Discard defaults, Escape in the unsaved-changes
+  prompt, and the Details and damaged-entry selection actions in ArcForge.
+  The same evidence record describes the Wayland compositor and component
+  timeouts. Wayland verification and portable bundle integration remain open.
 - macOS keeps rfd's AppKit sheet, which already follows the HIG.
 
 ### Context menus — 2026-11-29
