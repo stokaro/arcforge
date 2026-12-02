@@ -45,7 +45,7 @@ fn capture_options() -> eframe::NativeOptions {
         // Keep the entire frame on screen, including the native caption.
         viewport: options
             .viewport
-            .with_inner_size([960.0, 680.0])
+            .with_inner_size([960.0, 640.0])
             .with_position([24.0, 24.0]),
         ..options
     };

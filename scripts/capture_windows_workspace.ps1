@@ -99,7 +99,24 @@ public static class ArcForgeWorkspaceCapture
             ? 0 : hit.ToInt32();
     }
 
-    static int[] InspectCaptionButtons(IntPtr window, Rectangle bounds)
+    static bool CaptionHasContrast(Bitmap bitmap, int x, int y, int radius)
+    {
+        if (x - radius < 0 || y - radius < 0 ||
+            x + radius >= bitmap.Width || y + radius >= bitmap.Height)
+            return false;
+        int low = 255, high = 0;
+        for (int dy = -radius; dy <= radius; dy++)
+            for (int dx = -radius; dx <= radius; dx++)
+            {
+                Color pixel = bitmap.GetPixel(x + dx, y + dy);
+                int level = (pixel.R + pixel.G + pixel.B) / 3;
+                low = Math.Min(low, level);
+                high = Math.Max(high, level);
+            }
+        return high - low >= 40;
+    }
+
+    static int[] InspectCaptionButtons(IntPtr window, Rectangle bounds, Bitmap bitmap)
     {
         NativeRect frame;
         NativeRect buttons;
@@ -109,12 +126,16 @@ public static class ArcForgeWorkspaceCapture
         int x = frame.Left + buttons.Left;
         int y = frame.Top + (buttons.Top + buttons.Bottom) / 2;
         int width = buttons.Right - buttons.Left;
-        return new [] {
-            bounds.Width, bounds.Height, (int)GetDpiForWindow(window),
-            CaptionHit(window, x + width / 6, y),
-            CaptionHit(window, x + width / 2, y),
-            CaptionHit(window, x + 5 * width / 6, y),
-        };
+        int dpi = (int)GetDpiForWindow(window);
+        var centers = new [] { x + width / 6, x + width / 2, x + 5 * width / 6 };
+        var report = new [] { bounds.Width, bounds.Height, dpi, 0, 0, 0, 0, 0, 0 };
+        for (int i = 0; i < centers.Length; i++)
+        {
+            report[3 + i] = CaptionHit(window, centers[i], y);
+            report[6 + i] = CaptionHasContrast(bitmap, centers[i] - bounds.Left,
+                y - bounds.Top, Math.Max(6, dpi / 12)) ? 1 : 0;
+        }
+        return report;
     }
 
     public static int[] Capture(uint process, string title, string output, bool integrated)
@@ -165,8 +186,8 @@ public static class ArcForgeWorkspaceCapture
                             if (Observe(window, process, title, integrated, out reason) != bounds)
                                 throw new InvalidOperationException("The archive window moved or lost focus during capture.");
                             bitmap.Save(output, ImageFormat.Png);
+                            return InspectCaptionButtons(window, bounds, bitmap);
                         }
-                        return InspectCaptionButtons(window, bounds);
                     }
                     previous = bounds;
                     window = foreground;
@@ -192,6 +213,7 @@ $Capture = [ArcForgeWorkspaceCapture]::Capture($AppProcessId, $Title, $Output, $
     integrated_title_bar = $IntegratedTitleBar.IsPresent
     native_caption_bounds_verified = $true
     native_caption_hit_tests = @($Capture[3], $Capture[4], $Capture[5])
+    native_caption_contrast = @($Capture[6], $Capture[7], $Capture[8])
     native_menu_present = -not $IntegratedTitleBar.IsPresent
     pixel_dimensions = @($Capture[0], $Capture[1])
     dpi = $Capture[2]

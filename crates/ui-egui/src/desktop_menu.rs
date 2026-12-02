@@ -57,13 +57,18 @@ impl ArchiveWorkspace {
         let focused = ui.input(|input| input.focused);
         egui::Panel::top("windows_title_bar")
             .exact_size(height)
-            .frame(egui::Frame::NONE.fill(super::chrome_color(ui)))
+            .frame(egui::Frame::NONE)
             .show(ui, |ui| {
                 let band = egui::Rect::from_min_size(
                     ui.max_rect().min,
                     vec2(ui.available_width(), height),
                 );
                 let menu_width = (band.width() - caption_buttons).max(0.0);
+                // DWM composites the caption buttons where the client pixels
+                // are clear. Keep the opaque UI background out of that area.
+                let content = egui::Rect::from_min_size(band.min, vec2(menu_width, height));
+                ui.painter()
+                    .rect_filled(content, 0.0, super::chrome_color(ui));
                 let compact = menu_width < 206.0 * scale;
                 let mut popup = None;
                 let access_key = |title: &str| match title {

@@ -211,6 +211,11 @@ pub(crate) struct NativeShell {
 pub(crate) type MenuDismiss = dyn Fn() -> Box<dyn Fn() -> bool>;
 
 impl NativeShell {
+    #[cfg(windows)]
+    pub(crate) fn windows_caption_is_integrated(&self) -> bool {
+        self.title_bar.is_some()
+    }
+
     #[cfg(any(not(target_os = "macos"), feature = "native-capture"))]
     pub(crate) fn request_inner_size(
         &self,
