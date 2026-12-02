@@ -1,7 +1,8 @@
 # Verify Outline selection and pane motion on an isolated Windows CI desktop.
 param(
     [Parameter(Mandatory)][string]$Application,
-    [Parameter(Mandatory)][string]$Output
+    [Parameter(Mandatory)][string]$Output,
+    [switch]$Startup
 )
 
 $ErrorActionPreference = 'Stop'
@@ -78,6 +79,10 @@ public sealed class ArcForgeMarquee
     [DllImport("user32.dll", CharSet = CharSet.Unicode)] static extern int GetWindowText(IntPtr window, StringBuilder title, int size);
     [DllImport("user32.dll")] static extern IntPtr WindowFromPoint(Point point);
     [DllImport("user32.dll")] static extern IntPtr GetAncestor(IntPtr window, uint flags);
+    delegate bool EnumWindow(IntPtr window, IntPtr context);
+    [DllImport("user32.dll")] static extern bool EnumWindows(EnumWindow callback, IntPtr context);
+    [DllImport("user32.dll")] static extern bool IsWindowVisible(IntPtr window);
+    [DllImport("user32.dll", CharSet = CharSet.Unicode)] static extern int GetClassName(IntPtr window, StringBuilder name, int size);
     [DllImport("user32.dll")] static extern bool GetWindowRect(IntPtr window, out NativeRect bounds);
     [DllImport("user32.dll", SetLastError = true)] static extern bool SetWindowPos(IntPtr window, IntPtr after, int x, int y, int width, int height, uint flags);
     [DllImport("user32.dll")] static extern int GetSystemMetrics(int index);
@@ -101,7 +106,14 @@ public sealed class ArcForgeMarquee
         public int Width, Height, Dpi, VisibleRows;
         public DragEvidence Below, Above;
         public MotionEvidence Motion;
+        public StartupStep[] Startup;
         public string MotionError;
+    }
+
+    public sealed class StartupStep
+    {
+        public string Action;
+        public int[] PaneWidths;
     }
 
     public sealed class DragEvidence
@@ -237,12 +249,16 @@ public sealed class ArcForgeMarquee
             throw new Win32Exception(Marshal.GetLastWin32Error(), "Could not deliver the left button through SendInput.");
     }
 
-    bool Capture(string name, int openInspectorWidth = 0)
+    bool Capture(string name, int openInspectorWidth = 0, IntPtr popup = default)
     {
         VerifyFrame();
         for (int x = frame.Left + 16; x < frame.Right; x += frame.Width / 3)
             for (int y = frame.Top + 16; y < frame.Bottom; y += frame.Height / 3)
-                if (!Hit(new Point(x, y))) throw new InvalidOperationException("Another window covers ArcForge.");
+            {
+                IntPtr hit = GetAncestor(WindowFromPoint(new Point(x, y)), RootWindow);
+                if (hit != window && (popup == IntPtr.Zero || hit != popup))
+                    throw new InvalidOperationException("Another window covers ArcForge.");
+            }
         if (openInspectorWidth == 0 && DwmFlush() != 0)
             throw new InvalidOperationException("Could not flush the Windows desktop compositor.");
         using (var bitmap = new Bitmap(frame.Width, frame.Height, PixelFormat.Format24bppRgb))
@@ -477,7 +493,140 @@ public sealed class ArcForgeMarquee
         }
     }
 
-    public static Report Run(Process app, string title, string output)
+    static Point Center(AutomationRect bounds) => new Point(
+        (int)(bounds.Left + bounds.Width / 2), (int)(bounds.Top + bounds.Height / 2));
+
+    Point ViewHeading()
+    {
+        var root = AutomationElement.FromHandle(window);
+        foreach (AutomationElement heading in root.FindAll(TreeScope.Descendants,
+            new PropertyCondition(AutomationElement.NameProperty, "View")))
+        {
+            var info = heading.Current;
+            var bounds = info.BoundingRectangle;
+            if (info.IsEnabled && !info.IsOffscreen && !bounds.IsEmpty &&
+                bounds.Top >= frame.Top && bounds.Top + bounds.Height / 2 < frame.Top + GetDpiForWindow(window) / 3)
+                return Center(bounds);
+        }
+        throw new InvalidOperationException("The View heading in the title band is unavailable.");
+    }
+
+    void Click(Point point, IntPtr target)
+    {
+        void CheckTarget()
+        {
+            VerifyFrame();
+            if (!display.Contains(point) || GetAncestor(WindowFromPoint(point), RootWindow) != target)
+                throw new InvalidOperationException($"The expected ArcForge surface was not at {point}.");
+        }
+        CheckTarget();
+        if (!SetCursorPos(point.X, point.Y)) throw new Win32Exception(Marshal.GetLastWin32Error());
+        Thread.Sleep(60);
+        VerifyPointer(point);
+        CheckTarget();
+        Button(LeftDown);
+        try { Thread.Sleep(32); }
+        finally { Button(LeftUp); }
+    }
+
+    void ClickFilesMenu(bool capture)
+    {
+        Click(ViewHeading(), window);
+        GetWindowThreadProcessId(window, out uint pid);
+        var deadline = Stopwatch.StartNew();
+        while (deadline.ElapsedMilliseconds < 3800)
+        {
+            VerifyFrame();
+            IntPtr popup = IntPtr.Zero;
+            EnumWindows((candidate, unused) => {
+                if (IsWindowVisible(candidate) && GetWindowThreadProcessId(candidate, out uint owner) != 0 && owner == pid)
+                {
+                    var name = new StringBuilder(32);
+                    if (GetClassName(candidate, name, name.Capacity) > 0 && name.ToString() == "#32768")
+                    {
+                        popup = candidate;
+                        return false;
+                    }
+                }
+                return true;
+            }, IntPtr.Zero);
+            if (popup != IntPtr.Zero)
+            {
+                var matching = new AndCondition(
+                    new PropertyCondition(AutomationElement.NameProperty, "Files pane"),
+                    new PropertyCondition(AutomationElement.ControlTypeProperty, ControlType.MenuItem));
+                var item = AutomationElement.FromHandle(popup).FindFirst(TreeScope.Descendants, matching);
+                if (item != null && item.Current.ProcessId == pid && item.Current.IsEnabled && !item.Current.IsOffscreen)
+                {
+                    var bounds = item.Current.BoundingRectangle;
+                    if (!bounds.IsEmpty)
+                    {
+                        if (capture) Capture("03-view-menu", popup: popup);
+                        Click(Center(bounds), popup);
+                        return;
+                    }
+                }
+            }
+            Thread.Sleep(80);
+        }
+        throw new TimeoutException("The owned Windows View popup did not offer the enabled Files pane item.");
+    }
+
+    StartupStep[] VerifyStartupPane()
+    {
+        using (var strip = new Bitmap(frame.Width, MotionSampleHeight, PixelFormat.Format24bppRgb))
+        using (var graphics = Graphics.FromImage(strip))
+        {
+            var steps = new List<StartupStep>();
+            int open = -1, inspector = -1;
+            void Expect(string action, bool shown)
+            {
+                var deadline = Stopwatch.StartNew();
+                int[] widths = new int[2];
+                int stable = 0;
+                while (deadline.ElapsedMilliseconds < 4000)
+                {
+                    widths = PaneWidths(strip, graphics);
+                    if (widths[1] > frame.Width / 5 && (inspector < 0 || widths[1] == inspector) &&
+                        (shown ? (open < 0 ? widths[0] > frame.Width / 10 : widths[0] == open) : widths[0] == 0))
+                    {
+                        if (++stable >= 4)
+                        {
+                            var root = AutomationElement.FromHandle(window);
+                            var drop = root.FindFirst(TreeScope.Descendants,
+                                new PropertyCondition(AutomationElement.NameProperty, "Drop an archive here to open"));
+                            if (drop != null && !drop.Current.IsOffscreen)
+                            {
+                                steps.Add(new StartupStep { Action = action, PaneWidths = widths });
+                                return;
+                            }
+                        }
+                    }
+                    else stable = 0;
+                    Thread.Sleep(70);
+                }
+                throw new TimeoutException($"Empty startup did not reach '{action}'. Last divider widths: {string.Join(", ", widths)}.");
+            }
+
+            Expect("initial", true);
+            open = steps[0].PaneWidths[0];
+            inspector = steps[0].PaneWidths[1];
+            Capture("01-fresh-start");
+            Click(PaneToggle("Files"), window);
+            Expect("toolbar-hide", false);
+            Capture("02-toolbar-hidden");
+            ClickFilesMenu(true);
+            Expect("view-show", true);
+            ClickFilesMenu(false);
+            Expect("view-hide", false);
+            Click(PaneToggle("Files"), window);
+            Expect("toolbar-show", true);
+            Capture("04-toolbar-restored");
+            return steps.ToArray();
+        }
+    }
+
+    public static Report Run(Process app, string title, string output, bool startup)
     {
         if (!Environment.UserInteractive || app.SessionId != Process.GetCurrentProcess().SessionId)
             throw new InvalidOperationException("An isolated interactive desktop session is required.");
@@ -519,6 +668,12 @@ public sealed class ArcForgeMarquee
                             outsideBounds.Top - 12 < display.Top || outsideBounds.Bottom + 12 >= display.Bottom)
                             return new Report { Status = "blocked", Reason = "The desktop has no pointer travel outside both vertical window edges." };
                         var scene = new ArcForgeMarquee(window, frame, display, output);
+                        if (startup)
+                        {
+                            stage = "checking the Files pane on a fresh startup";
+                            return new Report { Width = frame.Width, Height = frame.Height, Dpi = (int)GetDpiForWindow(window),
+                                Startup = scene.VerifyStartupPane() };
+                        }
                         stage = "reading the initial Outline through Windows UI Automation";
                         var initial = scene.WaitFor(s => s.First == 0 && s.Rows.Count >= 12 && s.Selected == 0,
                             "the unselected Outline to finish loading");
@@ -555,10 +710,11 @@ public sealed class ArcForgeMarquee
 $Start = [Diagnostics.ProcessStartInfo]::new($Application)
 $Start.UseShellExecute = $false
 $Start.Environment['ARCFORGE_PORTABLE_HOME'] = $PortableHome
-$Start.ArgumentList.Add($Fixture)
+if (-not $Startup) { $Start.ArgumentList.Add($Fixture) }
 $App = [Diagnostics.Process]::Start($Start)
 try {
-    $Report = [ArcForgeMarquee]::Run($App, 'marquee-demo.zip - ArcForge', $Output)
+    $Title = if ($Startup) { 'ArcForge' } else { 'marquee-demo.zip - ArcForge' }
+    $Report = [ArcForgeMarquee]::Run($App, $Title, $Output, $Startup.IsPresent)
     if ((Get-FileHash -LiteralPath $Fixture -Algorithm SHA256).Hash.ToLowerInvariant() -ne $FixtureHash) {
         throw 'The selection gesture changed the original fixture.'
     }
@@ -578,6 +734,7 @@ try {
         up = $Report.Above
         pane_motion = $Report.Motion
         pane_motion_error = $Report.MotionError
+        startup_pane = $Report.Startup
         observations = @('in_list', 'outside', 'after_release')
     } | ConvertTo-Json -Depth 7 | Set-Content -LiteralPath (Join-Path $Output 'marquee.json') -Encoding utf8
     if ($Report.Status -eq 'blocked') { Write-Warning $Report.Reason }

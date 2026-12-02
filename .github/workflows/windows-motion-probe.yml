@@ -40,11 +40,15 @@ jobs:
       - name: Configure pinned capture driver
         shell: pwsh
         run: ./scripts/prepare_windows_capture_driver.ps1 -Target $env:TARGET
-      - name: Exercise Windows selection and pane transitions with native input
+      - name: Exercise Files on a clean Windows startup
         shell: pwsh
         run: |
           ./scripts/check_windows_marquee.ps1 -Application "target/$env:TARGET/debug/arcforge.exe" `
-            -Output "$env:RUNNER_TEMP/motion"
+            -Output "$env:RUNNER_TEMP/motion" -Startup
+          $report = Get-Content "$env:RUNNER_TEMP/motion/marquee.json" -Raw | ConvertFrom-Json
+          if ($report.status -ne 'captured' -or -not $report.startup_pane) {
+            throw "Native startup toggle was not observed. $($report.reason)"
+          }
       - name: Upload evidence
         if: always()
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
