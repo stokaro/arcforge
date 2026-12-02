@@ -16,6 +16,9 @@ def probe(application, output):
     output.mkdir()
     settings = output / "settings"
     settings.mkdir()
+    home = output / "home"
+    (home / "Sample folders" / "Nested sample").mkdir(parents=True)
+    (home / "Example archives").mkdir()
     (settings / "settings.json").write_text(json.dumps({
         "appearance": "light", "window": {"width": 944, "height": 590},
         "pane_sizes": {"favorites": 220, "inspector": 330},
@@ -28,7 +31,7 @@ def probe(application, output):
     report = {"status": "failed", "harness_commit": os.environ["GITHUB_SHA"], "stages": trace}
     try:
         time.sleep(0.35)
-        app = subprocess.Popen([application], env={**os.environ, "ARCFORGE_PORTABLE_HOME": str(settings)})
+        app = subprocess.Popen([application], env={**os.environ, "HOME": str(home), "ARCFORGE_PORTABLE_HOME": str(settings)})
         identity = subprocess.check_output([
             "xdotool", "search", "--sync", "--onlyvisible", "--pid", str(app.pid), "--name", "^ArcForge$",
         ], timeout=15, text=True).splitlines()

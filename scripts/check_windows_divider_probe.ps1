@@ -317,6 +317,8 @@ public sealed class ArcForgeDividers
                     var frame = Frame(window);
                     if (!frame.IsEmpty && GetForegroundWindow() == window)
                     {
+                        if (GetDpiForWindow(window) != 96)
+                            return new Report { Status = "blocked", Reason = "The pixel coordinates in this probe require 96 DPI." };
                         if (frame.Height > display.Height || frame.Width > display.Width)
                             return new Report { Status = "blocked", Reason = "The desktop is too small for the test window." };
                         if (!centered)

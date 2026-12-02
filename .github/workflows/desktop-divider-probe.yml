@@ -34,7 +34,7 @@ jobs:
           dist="$RUNNER_TEMP/package"
           mkdir -p "$dist"
           downloaded=false
-          for attempt in {1..50}; do
+          for _attempt in {1..50}; do
             if gh run download "$OWNER_RUN" -R "$GITHUB_REPOSITORY" -n "arcforge-$TARGET" -D "$dist" > "$RUNNER_TEMP/package-download.log" 2>&1; then
               downloaded=true
               break
