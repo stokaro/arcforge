@@ -60,6 +60,27 @@ impl EntryChecksum {
     }
 }
 
+impl ArchiveEntry {
+    /// The uncompressed size the provider recorded; `None` when unknown.
+    /// Display and totals read this, never the ZIP-shaped `size` field.
+    pub fn recorded_size(&self) -> Option<u64> {
+        self.container.size
+    }
+
+    pub fn recorded_packed_size(&self) -> Option<u64> {
+        self.container.packed_size
+    }
+
+    /// The recorded CRC-32, when the format stores one for this entry.
+    pub fn recorded_crc32(&self) -> Option<u32> {
+        self.container
+            .checksums
+            .iter()
+            .find(|checksum| checksum.algorithm == ChecksumAlgorithm::Crc32)
+            .and_then(|checksum| u32::from_str_radix(&checksum.value, 16).ok())
+    }
+}
+
 /// An entry ID bound to the snapshot and source revision it came from.
 #[derive(Clone, Debug, Eq, PartialEq, Serialize)]
 pub struct EntryRef {

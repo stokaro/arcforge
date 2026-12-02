@@ -37,3 +37,26 @@ fn disabled_operations_explain_why_once() {
         "{reasons:?}"
     );
 }
+
+#[test]
+fn unrecorded_sizes_show_as_unknown_never_as_zero() {
+    let fixture = Fixture::new(b"notes.txt");
+    let mut entry = fixture.document().snapshot.entries[0].clone();
+    let known = jobs::FolderTotals::of(&entry);
+    assert_eq!(known.known_size(), entry.recorded_size());
+
+    entry.container = arcforge_core::archive::EntryFacts::default();
+    let unknown = jobs::FolderTotals::of(&entry);
+    assert_eq!(unknown.known_size(), None);
+    assert_eq!(unknown.known_packed(), None);
+    assert!(!jobs::PreviewLoad::Automatic.permits(&entry));
+    assert_eq!(known_size(entry.recorded_size()), "Unknown");
+    assert_eq!(known_ratio(None, Some(10)), "—");
+
+    // A folder with one known and one unknown file is a lower bound.
+    let mut folder = known;
+    folder.add_for_test(unknown);
+    assert_eq!(folder.known_size(), None);
+    assert!(total_size(folder.size, folder.size_unknown).starts_with("At least "));
+    assert_eq!(total_size(0, true), "Unknown");
+}

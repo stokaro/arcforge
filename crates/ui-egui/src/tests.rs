@@ -3950,7 +3950,7 @@ fn folder_totals_include_each_nested_payload_once_for_explicit_and_implicit_fold
                 size,
                 compressed_size: size,
                 entries,
-                pending_compression: false,
+                ..FolderTotals::default()
             },
             "totals for {path}"
         );

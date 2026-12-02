@@ -6926,8 +6926,17 @@ impl ArchiveWorkspace {
         ui.add_space(18.0);
         let rows = [
             ("Entries", document.properties.archive.records.to_string()),
-            ("Size", detailed_size(document.totals.size)),
-            ("Compressed", detailed_size(document.totals.compressed_size)),
+            (
+                "Size",
+                total_size(document.totals.size, document.totals.size_unknown),
+            ),
+            (
+                "Compressed",
+                total_size(
+                    document.totals.compressed_size,
+                    document.totals.packed_unknown,
+                ),
+            ),
         ];
         macos_inspector_card(ui, &rows);
         ui.add_space(18.0);
@@ -6988,17 +6997,20 @@ impl ArchiveWorkspace {
                 .trim_end_matches('/')
                 .rsplit_once('/')
                 .map_or("Archive root", |(path, _)| path);
-            let size = totals.map_or(entry.size, |totals| totals.size);
-            let packed = totals.map_or(entry.compressed_size, |totals| totals.compressed_size);
+            let own = totals.unwrap_or_else(|| jobs::FolderTotals::of(entry));
+            let (size, packed) = (own.known_size(), own.known_packed());
             let mut rows = vec![
                 ("Path", bounded_display(path)),
                 ("Kind", entry_kind(entry)),
-                ("Size", detailed_size(size)),
+                ("Size", total_size(own.size, own.size_unknown)),
             ];
             if totals.is_some_and(|totals| totals.pending_compression) {
                 rows.push(("Compressed", "After Save".into()));
             } else {
-                rows.push(("Compressed", detailed_size(packed)));
+                rows.push((
+                    "Compressed",
+                    total_size(own.compressed_size, own.packed_unknown),
+                ));
             }
             rows.push((
                 "Modified",
@@ -7006,7 +7018,7 @@ impl ArchiveWorkspace {
             ));
             rows.push(("Attributes", unix_permissions(entry)));
             if !totals.is_some_and(|totals| totals.pending_compression) {
-                rows.push(("Ratio", size_ratio(size, packed)));
+                rows.push(("Ratio", known_ratio(size, packed)));
             }
             if let Some(totals) = totals {
                 rows.push(("Items", totals.entries.to_string()));
@@ -7140,10 +7152,10 @@ impl ArchiveWorkspace {
             let mut rows = vec![
                 ("Path", bounded_display(parent)),
                 ("Kind", entry_kind(copy)),
-                ("Size", detailed_size(copy.size)),
+                ("Size", known_size(copy.recorded_size())),
             ];
             if !document.edits.files().added.contains_key(path) {
-                rows.push(("Compressed", detailed_size(copy.compressed_size)));
+                rows.push(("Compressed", known_size(copy.recorded_packed_size())));
                 rows.push((
                     "Modified",
                     copy.modified.as_deref().unwrap_or("Unknown").into(),
@@ -7180,13 +7192,19 @@ impl ArchiveWorkspace {
             let mut rows = vec![("Path", bounded_display(parent)), ("Kind", "Folder".into())];
             if let Ok(index) = document.folders.binary_search(folder) {
                 let totals = document.folder_totals[index];
-                rows.push(("Size", detailed_size(totals.size)));
+                rows.push(("Size", total_size(totals.size, totals.size_unknown)));
                 if totals.pending_compression {
                     rows.push(("Compressed", "After Save".into()));
                 } else {
-                    rows.push(("Compressed", detailed_size(totals.compressed_size)));
+                    rows.push((
+                        "Compressed",
+                        total_size(totals.compressed_size, totals.packed_unknown),
+                    ));
                 }
-                rows.push(("Ratio", size_ratio(totals.size, totals.compressed_size)));
+                rows.push((
+                    "Ratio",
+                    known_ratio(totals.known_size(), totals.known_packed()),
+                ));
                 rows.push(("Items", totals.entries.to_string()));
             }
             inspector_properties(ui, &rows);
@@ -7208,11 +7226,18 @@ impl ArchiveWorkspace {
                 "Entries",
                 &document.properties.archive.records.to_string(),
             );
-            inspector_property(ui, "Size", &detailed_size(document.totals.size));
+            inspector_property(
+                ui,
+                "Size",
+                &total_size(document.totals.size, document.totals.size_unknown),
+            );
             inspector_property(
                 ui,
                 "Compressed",
-                &detailed_size(document.totals.compressed_size),
+                &total_size(
+                    document.totals.compressed_size,
+                    document.totals.packed_unknown,
+                ),
             );
             ui.add_space(16.0);
             ui.weak("Select an item to see its properties and preview.");
@@ -7309,10 +7334,11 @@ impl ArchiveWorkspace {
                 self.preview_selected(ui.ctx());
             }
             let copy = |ui: &mut egui::Ui| {
-                if icon_button(ui, LineIcon::Copy, "Copy CRC32", entry.is_some(), false).clicked()
-                    && let Some(entry) = entry
+                let crc = entry.and_then(ArchiveEntry::recorded_crc32);
+                if icon_button(ui, LineIcon::Copy, "Copy CRC32", crc.is_some(), false).clicked()
+                    && let Some(crc) = crc
                 {
-                    ui.ctx().copy_text(format!("{:08x}", entry.crc32));
+                    ui.ctx().copy_text(format!("{crc:08x}"));
                 }
             };
             if compact {
@@ -7328,7 +7354,11 @@ impl ArchiveWorkspace {
         }
         if let Some(entry) = entry {
             ui.horizontal_wrapped(|ui| {
-                ui.monospace(format!("{:08x}", entry.crc32));
+                ui.monospace(
+                    entry
+                        .recorded_crc32()
+                        .map_or_else(|| "Not recorded".into(), |crc| format!("{crc:08x}")),
+                );
                 let verified = self.preview.as_ref().is_some_and(|preview| {
                     preview.preview.entry_id == entry.id && preview.preview.crc32_verified
                 });
@@ -7378,7 +7408,7 @@ impl ArchiveWorkspace {
         } else {
             "This file is too large to preview."
         });
-        ui.small(format!("File size: {}", detailed_size(entry.size)));
+        ui.small(format!("File size: {}", known_size(entry.recorded_size())));
         if can_load {
             if let Some(error) = &self.error {
                 ui.colored_label(ui.visuals().error_fg_color, error);
@@ -9567,6 +9597,25 @@ fn display_basename(entry: &ArchiveEntry) -> String {
     } else {
         bounded_display(name)
     }
+}
+
+/// A recorded size, or "Unknown" when the format does not state it.
+fn known_size(bytes: Option<u64>) -> String {
+    bytes.map_or_else(|| "Unknown".into(), detailed_size)
+}
+
+/// A sum that may leave out items without a recorded size.
+fn total_size(bytes: u64, incomplete: bool) -> String {
+    match (incomplete, bytes) {
+        (false, _) => detailed_size(bytes),
+        (true, 0) => "Unknown".into(),
+        (true, _) => format!("At least {}", detailed_size(bytes)),
+    }
+}
+
+fn known_ratio(size: Option<u64>, packed: Option<u64>) -> String {
+    size.zip(packed)
+        .map_or_else(|| "—".into(), |(size, packed)| size_ratio(size, packed))
 }
 
 fn detailed_size(bytes: u64) -> String {

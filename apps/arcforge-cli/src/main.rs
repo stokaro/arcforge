@@ -1517,8 +1517,12 @@ fn archive_operation(
                     text,
                     "{}\t{}\t{}\t{}\t{:?}\t{}",
                     entry.id,
-                    entry.size,
-                    entry.compressed_size,
+                    entry
+                        .recorded_size()
+                        .map_or_else(|| "?".into(), |size| size.to_string()),
+                    entry
+                        .recorded_packed_size()
+                        .map_or_else(|| "?".into(), |size| size.to_string()),
                     entry.compression_method,
                     entry.name.state,
                     escape_display(&entry.name.display)

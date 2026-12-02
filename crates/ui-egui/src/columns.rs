@@ -7,7 +7,7 @@ use std::{
 };
 
 use arcforge_core::archive::{
-    ArchiveError, CancellationToken, NameProvenance, NameState, entry_properties,
+    ArchiveEntry, ArchiveError, CancellationToken, NameProvenance, NameState, entry_properties,
 };
 use arcforge_core::settings::{MAX_ARCHIVE_COLUMN_WIDTH, MIN_ARCHIVE_COLUMN_WIDTH};
 
@@ -210,13 +210,17 @@ fn value(document: &PreparedDocument, row: ViewRow, column: Column) -> Option<Va
         .entry
         .and_then(|index| document.staged_path(index))
         .is_some_and(|path| document.edits.files().added.contains_key(path));
-    let packed = folder
-        .map(|totals| totals.compressed_size)
-        .or_else(|| entry.map(|entry| entry.compressed_size));
-    let size = folder
-        .map(|totals| totals.size)
-        .or_else(|| replacement.map(|input| input.size))
-        .or_else(|| entry.map(|entry| entry.size));
+    // Unknown values stay empty; they are never shown as zero.
+    let packed = match folder {
+        Some(totals) => totals.known_packed(),
+        None => entry.and_then(ArchiveEntry::recorded_packed_size),
+    };
+    let size = match folder {
+        Some(totals) => totals.known_size(),
+        None => replacement
+            .map(|input| input.size)
+            .or_else(|| entry.and_then(ArchiveEntry::recorded_size)),
+    };
     let pending = replacement.is_some()
         || staged_file
         || folder.is_some_and(|totals| totals.pending_compression);
@@ -273,7 +277,7 @@ fn value(document: &PreparedDocument, row: ViewRow, column: Column) -> Option<Va
                     .entry
                     .is_some_and(|index| document.staged_path(index).is_none()) =>
         {
-            Some(Value::Hex(entry?.crc32))
+            Some(Value::Hex(entry?.recorded_crc32()?))
         }
         Column::Comment
             if row

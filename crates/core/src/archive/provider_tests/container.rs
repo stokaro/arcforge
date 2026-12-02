@@ -193,3 +193,44 @@ fn names_that_are_not_plain_relative_paths_get_no_folder() {
     );
     assert_eq!(record(&listing, 5).parent, Some(synthetic[0].id));
 }
+
+#[test]
+fn unrecorded_sizes_and_checks_stay_unknown_in_properties_and_totals() {
+    let fixture = zip_fixture(
+        &[
+            EntryFixture::stored(b"known.txt", b"12345"),
+            EntryFixture::stored(b"unknown.txt", b"678"),
+        ],
+        b"",
+    );
+    let file = TempArchive::new(&fixture.bytes);
+    let mut snapshot = file.open();
+    // What a stream format reports when its header has no sizes or CRC.
+    snapshot.entries[1].container = EntryFacts::default();
+    let unknown = &snapshot.entries[1];
+    assert_eq!(unknown.recorded_size(), None);
+    assert_eq!(unknown.recorded_crc32(), None);
+    assert_eq!(snapshot.entries[0].recorded_size(), Some(5));
+
+    let properties = entry_properties(&snapshot, unknown);
+    assert_eq!(properties.size, None);
+    assert_eq!(properties.compressed_size, None);
+    assert_eq!(properties.stored_crc32, None);
+    let json = serde_json::to_value(&properties).unwrap();
+    assert_eq!(json["size"], serde_json::Value::Null);
+
+    let totals = archive_properties(
+        &snapshot,
+        &BTreeSet::new(),
+        &BTreeSet::new(),
+        &CancellationToken::new(),
+    )
+    .unwrap()
+    .archive;
+    assert_eq!(totals.original_bytes, 5, "the unknown entry adds nothing");
+    assert_eq!(totals.unknown_sizes, 1);
+
+    let listing = container_listing(&snapshot);
+    assert_eq!(record(&listing, 1).size, None);
+    assert!(record(&listing, 1).checksums.is_empty());
+}

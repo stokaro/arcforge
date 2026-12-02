@@ -28,9 +28,13 @@ pub struct PropertyTotals {
     /// Explicit directory records only; inferred folders have no stored bytes.
     pub directories: u64,
     pub links_or_special: u64,
+    /// The sum of recorded sizes; see `unknown_sizes`.
     pub original_bytes: u64,
     /// Entry compressed sizes, not the size of the archive file on disk.
     pub compressed_entry_bytes: u64,
+    /// Records whose size or packed size the format does not state. They
+    /// add nothing to the byte totals, which are then lower bounds.
+    pub unknown_sizes: u64,
     pub encrypted_entries: u64,
     pub provisional_names: u64,
     pub unresolved_names: u64,
@@ -46,13 +50,16 @@ impl PropertyTotals {
             entry.kind,
             EntryKind::Symlink | EntryKind::Special
         ));
+        let size = entry.recorded_size();
+        let packed = entry.recorded_packed_size();
+        self.unknown_sizes += u64::from(size.is_none() || packed.is_none());
         self.original_bytes = self
             .original_bytes
-            .checked_add(entry.size)
+            .checked_add(size.unwrap_or(0))
             .ok_or_else(overflow)?;
         self.compressed_entry_bytes = self
             .compressed_entry_bytes
-            .checked_add(entry.compressed_size)
+            .checked_add(packed.unwrap_or(0))
             .ok_or_else(overflow)?;
         self.encrypted_entries += u64::from(entry.encrypted);
         self.provisional_names += u64::from(entry.name.state == NameState::Provisional);
@@ -96,8 +103,9 @@ pub struct EntryProperties {
     pub name_state: NameState,
     pub name_provenance: super::NameProvenance,
     pub kind: EntryKind,
-    pub size: u64,
-    pub compressed_size: u64,
+    /// `None` when the format does not record it.
+    pub size: Option<u64>,
+    pub compressed_size: Option<u64>,
     pub modified: Option<String>,
     pub compression_method: u16,
     pub unix_mode: Option<u32>,
@@ -105,7 +113,7 @@ pub struct EntryProperties {
     pub encryption_method: Option<&'static str>,
     pub payload_read_supported: bool,
     pub payload_limitation: Option<String>,
-    pub stored_crc32: u32,
+    pub stored_crc32: Option<u32>,
     pub crc32_verified: bool,
     pub cryptographic_hash: Option<String>,
     pub comment: CommentProperty,
@@ -128,8 +136,8 @@ pub fn entry_properties(snapshot: &ArchiveSnapshot, entry: &ArchiveEntry) -> Ent
         name_state: entry.name.state,
         name_provenance: entry.name.provenance,
         kind: entry.kind,
-        size: entry.size,
-        compressed_size: entry.compressed_size,
+        size: entry.recorded_size(),
+        compressed_size: entry.recorded_packed_size(),
         modified: entry.modified.clone(),
         compression_method: entry.compression_method,
         unix_mode: entry.unix_mode,
@@ -137,7 +145,7 @@ pub fn entry_properties(snapshot: &ArchiveSnapshot, entry: &ArchiveEntry) -> Ent
         encryption_method: None,
         payload_read_supported: limitation.is_none(),
         payload_limitation: limitation,
-        stored_crc32: entry.crc32,
+        stored_crc32: entry.recorded_crc32(),
         crc32_verified: false,
         cryptographic_hash: None,
         comment: comment_property(&entry.raw_comment_hex, &details),
@@ -444,13 +452,22 @@ pub fn write_listing(
         row[11] = format!("{:?}", entry.name.state);
         row[12] = format!("{:?}", entry.name.provenance);
         row[13] = format!("{:?}", entry.kind);
-        row[14] = entry.size.to_string();
-        row[15] = entry.compressed_size.to_string();
+        row[14] = entry
+            .recorded_size()
+            .map(|size| size.to_string())
+            .unwrap_or_default();
+        row[15] = entry
+            .recorded_packed_size()
+            .map(|size| size.to_string())
+            .unwrap_or_default();
         row[16] = entry.modified.clone().unwrap_or_default();
         row[17] = entry.compression_method.to_string();
         row[18] = entry.encrypted.to_string();
         row[19] = props.payload_read_supported.to_string();
-        row[20] = format!("{:08x}", entry.crc32);
+        row[20] = entry
+            .recorded_crc32()
+            .map(|crc| format!("{crc:08x}"))
+            .unwrap_or_default();
         row[21] = "false".into();
         row[23] = props.comment.text.unwrap_or_default();
         row[24] = props.comment.encoding.unwrap_or("unknown").into();

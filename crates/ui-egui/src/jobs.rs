@@ -49,8 +49,14 @@ impl PreviewLoad {
         }
     }
 
+    /// An entry whose size is not recorded is not loaded automatically.
     pub fn permits(self, entry: &ArchiveEntry) -> bool {
-        entry.size <= self.byte_limit() && entry.compressed_size <= self.byte_limit() + 1024 * 1024
+        entry
+            .recorded_size()
+            .is_some_and(|size| size <= self.byte_limit())
+            && entry
+                .recorded_packed_size()
+                .is_none_or(|packed| packed <= self.byte_limit() + 1024 * 1024)
     }
 }
 
@@ -72,15 +78,44 @@ pub(super) struct ViewRow {
 
 #[derive(Clone, Copy, Debug, Default, Eq, PartialEq)]
 pub(super) struct FolderTotals {
+    /// Sums of recorded values; a `*_unknown` flag says some item had none.
     pub size: u64,
     pub compressed_size: u64,
     pub entries: u64,
     pub pending_compression: bool,
+    pub size_unknown: bool,
+    pub packed_unknown: bool,
 }
 
 impl FolderTotals {
+    /// The totals of one row from its recorded values.
+    pub fn of(entry: &ArchiveEntry) -> Self {
+        Self {
+            size: entry.recorded_size().unwrap_or(0),
+            compressed_size: entry.recorded_packed_size().unwrap_or(0),
+            size_unknown: entry.recorded_size().is_none(),
+            packed_unknown: entry.recorded_packed_size().is_none(),
+            ..Self::default()
+        }
+    }
+
+    pub fn known_size(self) -> Option<u64> {
+        (!self.size_unknown).then_some(self.size)
+    }
+
+    pub fn known_packed(self) -> Option<u64> {
+        (!self.packed_unknown).then_some(self.compressed_size)
+    }
+
+    #[cfg(test)]
+    pub fn add_for_test(&mut self, other: Self) {
+        self.add(other).unwrap();
+    }
+
     fn add(&mut self, other: Self) -> Result<(), ArchiveError> {
         let overflow = || ArchiveError::LimitExceeded("prepared folder totals overflow".into());
+        self.size_unknown |= other.size_unknown;
+        self.packed_unknown |= other.packed_unknown;
         self.size = self.size.checked_add(other.size).ok_or_else(overflow)?;
         self.compressed_size = self
             .compressed_size
@@ -119,11 +154,24 @@ pub(super) struct PreparedDocument {
 
 fn displayed_sizes(edits: &EditHistory, entry: &ArchiveEntry) -> FolderTotals {
     let replacement = edits.files().replaced.get(&entry.id);
+    match replacement {
+        Some(input) => FolderTotals {
+            size: input.size,
+            pending_compression: true,
+            ..FolderTotals::default()
+        },
+        None => FolderTotals::of(entry),
+    }
+}
+
+fn staged_totals(entry: &ArchiveEntry) -> FolderTotals {
+    let pending = entry.name.provenance == NameProvenance::StagedDiskInput;
     FolderTotals {
-        size: replacement.map_or(entry.size, |input| input.size),
-        compressed_size: replacement.map_or(entry.compressed_size, |_| 0),
-        pending_compression: replacement.is_some(),
-        entries: 0,
+        entries: 1,
+        pending_compression: pending,
+        // A disk input has no packed size until it is written.
+        packed_unknown: !pending && entry.recorded_packed_size().is_none(),
+        ..FolderTotals::of(entry)
     }
 }
 
@@ -311,12 +359,7 @@ impl PreparedDocument {
                 return Err(view_limit());
             }
             search_keys.push(key);
-            totals.add(FolderTotals {
-                entries: 1,
-                size: entry.size,
-                compressed_size: entry.compressed_size,
-                pending_compression: entry.name.provenance == NameProvenance::StagedDiskInput,
-            })?;
+            totals.add(staged_totals(entry))?;
         }
         // Staged new folders, copied folders and the parents of staged items
         // have rows even when empty.
@@ -365,12 +408,7 @@ impl PreparedDocument {
         for entry in &staged {
             check_cancel(cancel)?;
             if let Some(folder) = nearest_folder(&folders, &entry.name.display, cancel)? {
-                folder_totals[folder].add(FolderTotals {
-                    size: entry.size,
-                    compressed_size: entry.compressed_size,
-                    entries: 1,
-                    pending_compression: entry.name.provenance == NameProvenance::StagedDiskInput,
-                })?;
+                folder_totals[folder].add(staged_totals(entry))?;
             }
         }
         // Lexically sorted parents precede their children. Propagate each

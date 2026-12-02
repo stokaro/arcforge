@@ -25,14 +25,19 @@ pub fn write_listing(snapshot: &ArchiveSnapshot, output: &mut dyn Write) -> io::
             entry.id,
             snapshot.metadata_revision,
             kind,
-            entry.size,
-            entry.compressed_size,
+            optional(entry.recorded_size()),
+            optional(entry.recorded_packed_size()),
             name_state
         )?;
         write_quoted(&entry.name.display, output)?;
         write!(output, ",{}\r\n", entry.raw_name_hex)?;
     }
     output.flush()
+}
+
+/// An unknown value is an empty field, never zero.
+fn optional(value: Option<u64>) -> String {
+    value.map(|value| value.to_string()).unwrap_or_default()
 }
 
 fn write_quoted(value: &str, output: &mut dyn Write) -> io::Result<()> {
