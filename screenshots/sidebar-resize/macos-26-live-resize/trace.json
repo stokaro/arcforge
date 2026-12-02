@@ -1,0 +1,86 @@
+{
+  "commit" : "25c5fed19ac5bc7fd3748abf09499895f2fea640",
+  "os_version" : "Version 26.7.2 (Build 25G332)",
+  "transitions" : [
+    {
+      "body_edge" : 230,
+      "expected_edge" : 230,
+      "scale" : 1,
+      "scene" : "01-initial",
+      "titlebar_edge" : 230,
+      "window_width" : 944
+    },
+    {
+      "body_edge" : 219,
+      "expected_edge" : 219,
+      "scale" : 1,
+      "scene" : "02-drag",
+      "titlebar_edge" : 219,
+      "window_width" : 944
+    },
+    {
+      "body_edge" : 204,
+      "expected_edge" : 204,
+      "scale" : 1,
+      "scene" : "03-drag",
+      "titlebar_edge" : 204,
+      "window_width" : 944
+    },
+    {
+      "body_edge" : 192,
+      "expected_edge" : 192,
+      "scale" : 1,
+      "scene" : "04-drag",
+      "titlebar_edge" : 192,
+      "window_width" : 944
+    },
+    {
+      "body_edge" : 208,
+      "expected_edge" : 208,
+      "scale" : 1,
+      "scene" : "05-drag",
+      "titlebar_edge" : 208,
+      "window_width" : 944
+    },
+    {
+      "body_edge" : 221,
+      "expected_edge" : 221,
+      "scale" : 1,
+      "scene" : "06-drag",
+      "titlebar_edge" : 221,
+      "window_width" : 944
+    },
+    {
+      "body_edge" : 242,
+      "expected_edge" : 242,
+      "scale" : 1,
+      "scene" : "07-drag",
+      "titlebar_edge" : 242,
+      "window_width" : 944
+    },
+    {
+      "body_edge" : 241,
+      "expected_edge" : 240.75,
+      "scale" : 1,
+      "scene" : "8-window",
+      "titlebar_edge" : 241,
+      "window_width" : 922
+    },
+    {
+      "body_edge" : 233,
+      "expected_edge" : 232.5,
+      "scale" : 1,
+      "scene" : "9-window",
+      "titlebar_edge" : 233,
+      "window_width" : 900
+    },
+    {
+      "body_edge" : 241,
+      "expected_edge" : 242,
+      "scale" : 1,
+      "scene" : "10-window",
+      "titlebar_edge" : 241,
+      "window_width" : 944
+    }
+  ]
+}

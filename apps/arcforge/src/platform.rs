@@ -308,7 +308,12 @@ impl NativeShell {
         frame: &eframe::Frame,
     ) {
         #[cfg(target_os = "macos")]
-        self.apply_motion_preference(context, arcforge_platform_macos::reduce_motion());
+        {
+            self.apply_motion_preference(context, arcforge_platform_macos::reduce_motion());
+            workspace.set_native_files_scrollbar_always_visible(
+                arcforge_platform_macos::persistent_scrollbars(),
+            );
+        }
         #[cfg(windows)]
         {
             self.apply_motion_preference(context, arcforge_platform_windows::reduce_motion());
@@ -589,7 +594,9 @@ impl NativeShell {
                 }));
                 shell.update(
                     &native_state(state, zoom),
-                    f64::from(workspace.native_inspector_width() * zoom),
+                    workspace
+                        .native_side_pane_widths()
+                        .map(|width| f64::from(width * zoom)),
                 );
                 if let Some(menu) = workspace.take_context_menu() {
                     shell.show_context_menu(

@@ -4,16 +4,20 @@ Real ArcForge application captures are grouped by feature. This organization fol
 
 | Topic | Evidence |
 | --- | --- |
-| [Desktop workspace controls](desktop-workspace/README.md) | macOS 26 native window and held file drag, Windows 11 title band client, and Linux light and dark client scenes |
-| [Archive history shortcuts](desktop-history/README.md) | Go menu labels, native key events, archived folder transitions, and focused Search coverage |
+| [Desktop workspace controls](desktop-workspace/README.md) | macOS 26 native window and held file drag, Windows 11 title band and clean-start Files toggle, and Linux light and dark client scenes |
+| [Archive history shortcuts](desktop-history/README.md) | Go menu labels, native key events, archive folder navigation, and focused Search coverage |
+| [Side pane collapse and macOS Files scrollbar](sidebar-resize/README.md) | Native scrollbar states on macOS and divider collapse before mouse-up on macOS, Windows x64, and Linux X11 x64 |
 | [Toolbar settings](toolbar-settings/README.md) | Linux X11 Settings, customized toolbar after restart, and Restore defaults followed through actual input |
-| [Archive rectangle selection](desktop-marquee/README.md) | Composed GNOME and KWin X11 windows during selection, autoscroll, and release outside |
+| [Archive rectangle selection](desktop-marquee/README.md) | macOS 26, Windows x64, GNOME and KWin X11 during selection, autoscroll, and release outside |
 | [KDE pane motion](kde-pane-motion/README.md) | KWin window frames and divider measurements with animation enabled and disabled at startup and while ArcForge is running |
+| [KDE document alerts](kde-alerts/README.md) | ArcForge's owned KWin X11 Revert, Discard, unsaved-changes and integrity dialogs plus component evidence for timed dismissal |
+| [Desktop pane motion](desktop-pane-motion/README.md) | Native toolbar clicks and rendered divider traces for desktop animation preferences |
 | [Archive listings and CP850](archive-usability/README.md) | Actual macOS listing Save sheet, completed exports and CP850 selection on macOS, Windows and Linux; explicit native-control coverage limits |
 | [BetterZip native workspace](betterzip-native-workspace/README.md) | Actual macOS 26 window/Open panel and Windows/Linux client scenes; source hashes and remaining fidelity differences |
 | [Staged ZIP deletion and Save As](zip-editing/README.md) | Native macOS 26 window and Save As sheet, plus Windows and Linux staging, collision and success scenes |
 | [Unsaved changes when leaving a document](zip-document-lifecycle/README.md) | The native unsaved-changes alert: the AppKit sheet on macOS 26, the TaskDialog on Windows and the libadwaita message dialog on Linux x64 and ARM64 |
 | [Open an archive file](zip-file-open/README.md) | ArcForge after handing a verified temporary copy to the default application on macOS 26, Windows and Linux |
+| [Windows caption menu focus](windows-caption-mnemonic/README.md) | Original before-and-after Win32 Go popup captures and continued typing in Search |
 | [Archive context menus](archive-context-menu/README.md) | The AppKit and Win32 menus for a row, for the open folder and for a row outside the selection (the macOS ring), and the drawn Linux menu |
 | [ZIP rename](zip-rename/README.md) | Inline filename editing and the staged result on macOS 26, Windows and Linux |
 | [ZIP filename evidence](zip-name-evidence/README.md) | Verified conflict and explicit local-name selection across seven OS/architecture variants; representative macOS 26 native windows and Windows/Linux client scenes, with artifact/source/fixture provenance and the full verification matrix |

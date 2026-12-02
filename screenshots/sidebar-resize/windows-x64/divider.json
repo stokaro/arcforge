@@ -1,0 +1,100 @@
+{
+  "status": "captured",
+  "reason": null,
+  "harness_commit": "b9b139d1609a2a9f0556a3d37d4f8ccb72b758e0",
+  "os_version": "10.0.26100.0",
+  "input": "SetCursorPos and SendInput on the interactive Windows desktop",
+  "observation": "composed divider pixels, verified pointer coordinate, and toolbar checkbox bounds",
+  "capture": "Composed ArcForge window using Desktop CopyFromScreen",
+  "pixel_dimensions": [
+    946,
+    622
+  ],
+  "dpi": 96,
+  "divider_resize": [
+    {
+      "Action": "initial",
+      "PaneWidths": [
+        220,
+        330
+      ],
+      "Pointer": null
+    },
+    {
+      "Action": "files-narrow-while-held",
+      "PaneWidths": [
+        189,
+        330
+      ],
+      "Pointer": [
+        190,
+        373
+      ]
+    },
+    {
+      "Action": "files-closed-while-held",
+      "PaneWidths": [
+        0,
+        330
+      ],
+      "Pointer": [
+        120,
+        373
+      ]
+    },
+    {
+      "Action": "files-released",
+      "PaneWidths": [
+        0,
+        330
+      ],
+      "Pointer": null
+    },
+    {
+      "Action": "files-restored",
+      "PaneWidths": [
+        160,
+        330
+      ],
+      "Pointer": null
+    },
+    {
+      "Action": "inspector-narrow-while-held",
+      "PaneWidths": [
+        160,
+        304
+      ],
+      "Pointer": [
+        641,
+        373
+      ]
+    },
+    {
+      "Action": "inspector-closed-while-held",
+      "PaneWidths": [
+        160,
+        0
+      ],
+      "Pointer": [
+        721,
+        373
+      ]
+    },
+    {
+      "Action": "inspector-released",
+      "PaneWidths": [
+        160,
+        0
+      ],
+      "Pointer": null
+    },
+    {
+      "Action": "inspector-restored",
+      "PaneWidths": [
+        160,
+        280
+      ],
+      "Pointer": null
+    }
+  ]
+}

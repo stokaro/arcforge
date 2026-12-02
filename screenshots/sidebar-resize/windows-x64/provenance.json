@@ -1,0 +1,7 @@
+{
+  "bundle_source_commit": "d8eb729f3291501d6bd5c6daa6a2c08b74143bcd",
+  "bundle_source_tree": "7a294ceb1856e14b308ead5858c6dd06c2d1d02c",
+  "bundle_sha256": "5ac908a7fe56c276fa78fc7c1afd16214d1c1eecf46910f746d7176d0ebb87cb",
+  "target": "x86_64-pc-windows-msvc",
+  "bundle_run": "46882126204"
+}

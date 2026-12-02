@@ -1,0 +1,69 @@
+[
+  {
+    "scene": "revert",
+    "properties": "_NET_WM_PID(CARDINAL) = 7419\nWM_TRANSIENT_FOR(WINDOW): window id # 0x400003\n_NET_WM_STATE(ATOM) = _NET_WM_STATE_MODAL, _NET_WM_STATE_FOCUSED\n_NET_WM_WINDOW_TYPE(ATOM) = _NET_WM_WINDOW_TYPE_DIALOG, _NET_WM_WINDOW_TYPE_NORMAL",
+    "helper_options": [
+      "--heading=Do you want to revert \u201cstaged-demo.zip\u201d to the version on disk?",
+      "--body=Your current changes will be lost.",
+      "--response=dismiss:default:_Cancel",
+      "--response=action-0:destructive:_Revert",
+      "--default=dismiss",
+      "--close=dismiss",
+      "--parent=x11:400003",
+      "--icon=warning",
+      "--dismiss-role=reject"
+    ],
+    "answer": "Return canceled; Edited.txt stayed staged; source bytes matched"
+  },
+  {
+    "scene": "save prompt",
+    "properties": "_NET_WM_PID(CARDINAL) = 7544\nWM_TRANSIENT_FOR(WINDOW): window id # 0x400003\n_NET_WM_STATE(ATOM) = _NET_WM_STATE_MODAL, _NET_WM_STATE_FOCUSED\n_NET_WM_WINDOW_TYPE(ATOM) = _NET_WM_WINDOW_TYPE_DIALOG, _NET_WM_WINDOW_TYPE_NORMAL",
+    "helper_options": [
+      "--heading=Do you want to save the changes you made to \u201cstaged-demo.zip\u201d?",
+      "--body=Your changes will be lost if you don't save them.",
+      "--response=dismiss:default:_Cancel",
+      "--response=action-1:destructive:Do_n't Save",
+      "--response=action-0:suggested:_Save",
+      "--default=action-0",
+      "--close=dismiss",
+      "--parent=x11:400003",
+      "--icon=question",
+      "--dismiss-role=reject"
+    ],
+    "answer": "Escape canceled; Edited.txt stayed staged"
+  },
+  {
+    "scene": "discard",
+    "properties": "_NET_WM_PID(CARDINAL) = 7681\nWM_TRANSIENT_FOR(WINDOW): window id # 0x400003\n_NET_WM_STATE(ATOM) = _NET_WM_STATE_MODAL, _NET_WM_STATE_FOCUSED\n_NET_WM_WINDOW_TYPE(ATOM) = _NET_WM_WINDOW_TYPE_DIALOG, _NET_WM_WINDOW_TYPE_NORMAL",
+    "helper_options": [
+      "--heading=Do you want to discard the changes you made to \u201cstaged-demo.zip\u201d?",
+      "--body=The archive changed on disk after it was opened, so your changes cannot be saved to it.",
+      "--response=dismiss:default:_Cancel",
+      "--response=action-0:destructive:_Discard Changes",
+      "--default=dismiss",
+      "--close=dismiss",
+      "--parent=x11:400003",
+      "--icon=warning",
+      "--dismiss-role=reject"
+    ],
+    "answer": "Return canceled; Edited.txt stayed staged; replacement bytes matched"
+  },
+  {
+    "scene": "integrity report",
+    "properties": "_NET_WM_PID(CARDINAL) = 7848\nWM_TRANSIENT_FOR(WINDOW): window id # 0x600003\n_NET_WM_STATE(ATOM) = _NET_WM_STATE_MODAL, _NET_WM_STATE_FOCUSED\n_NET_WM_WINDOW_TYPE(ATOM) = _NET_WM_WINDOW_TYPE_DIALOG, _NET_WM_WINDOW_TYPE_NORMAL",
+    "helper_options": [
+      "--heading=\u201cdamaged-demo.zip\u201d has a damaged entry.",
+      "--body=1 other entry is intact. A file extracted from a damaged entry is incomplete or wrong.",
+      "--details=Guide.txt: Invalid checksum",
+      "--response=dismiss:default:_OK",
+      "--response=action-0:default:_Select Damaged Entries",
+      "--default=dismiss",
+      "--close=dismiss",
+      "--parent=x11:600003",
+      "--color-scheme=dark",
+      "--icon=error",
+      "--dismiss-role=accept"
+    ],
+    "answer": "Showing Details expanded the report; the independent action selected one row; source bytes matched"
+  }
+]

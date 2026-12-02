@@ -52,6 +52,31 @@ fn opens_focused_heading(ui: &egui::Ui, response: &egui::Response) -> bool {
         && ui.input_mut(|input| input.consume_key(egui::Modifiers::NONE, egui::Key::ArrowDown))
 }
 
+#[cfg(any(windows, test))]
+fn opens_with_access_key(ui: &egui::Ui, key: egui::Key) -> bool {
+    use egui::{Event, Modifiers};
+
+    ui.input_mut(|input| {
+        let mut matched = false;
+        let mut after_access_key = false;
+        input.events.retain(|event| {
+            // egui-winit appends printable Text directly after the Key event
+            // that produced it. Consume that pair so the focused editor does
+            // not insert the menu mnemonic.
+            if std::mem::take(&mut after_access_key) && matches!(event, Event::Text(_)) {
+                return false;
+            }
+            after_access_key = matches!(event,
+                Event::Key { key: pressed_key, modifiers, pressed: true, .. }
+                    if *pressed_key == key && modifiers.matches_logically(Modifiers::ALT)
+            );
+            matched |= after_access_key;
+            !after_access_key
+        });
+        matched
+    })
+}
+
 impl ArchiveWorkspace {
     #[cfg(any(windows, test))]
     pub(super) fn show_windows_title_bar(
@@ -117,10 +142,7 @@ impl ArchiveWorkspace {
                                 };
                                 let response = ui.add_enabled(enabled, button(title.as_str()));
                                 menu_right = response.rect.right();
-                                let key = enabled
-                                    && ui.input_mut(|input| {
-                                        input.consume_key(Modifiers::ALT, access_key(title))
-                                    });
+                                let key = enabled && opens_with_access_key(ui, access_key(title));
                                 if response.clicked() || key || opens_focused_heading(ui, &response)
                                 {
                                     popup = Some((
@@ -155,9 +177,7 @@ impl ArchiveWorkspace {
                 if compact && enabled {
                     for entry in &entries {
                         if let MenuEntry::Submenu { title, entries, .. } = entry
-                            && ui.input_mut(|input| {
-                                input.consume_key(Modifiers::ALT, access_key(title))
-                            })
+                            && opens_with_access_key(ui, access_key(title))
                         {
                             popup = Some((entries.clone(), menu_point));
                         }

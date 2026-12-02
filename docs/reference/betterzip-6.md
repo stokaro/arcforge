@@ -316,8 +316,15 @@ platform's own save prompt rather than one shared layout.
   route has regression coverage for backend selection, compatibility,
   and startup failure. The test container's KWin Wayland process could
   not initialize its Qt platform plugin, so parenting and appearance in
-  Plasma Wayland remain unverified. #210 also tracks the alerts that
-  require a dedicated KDE dialog.
+  Plasma Wayland remain unverified. The [optional Qt companion](../../crates/platform-linux/README.md#plasma-document-alerts)
+  addresses the alerts in #210 that need a safe default or expandable
+  Details with a separate action. The component uses explicit Qt button
+  roles and keeps arbitrary archive text in plain-text labels. The
+  [KWin X11 captures](../../screenshots/kde-alerts/README.md)
+  cover the safe Revert and Discard defaults, Escape in the unsaved-changes
+  prompt, and the Details and damaged-entry selection actions in ArcForge.
+  The same evidence record describes the Wayland compositor and component
+  timeouts. Wayland verification and portable bundle integration remain open.
 - macOS keeps rfd's AppKit sheet, which already follows the HIG.
 
 ### Context menus — 2026-11-29
@@ -412,12 +419,16 @@ record the window's one-pixel separators, typography and native controls.
 
 ### Windows and Linux desktop controls — 2026-12-02
 
-ArcForge exposes File, Edit, View, and Help at the top of the window. On Windows
+ArcForge exposes File, Edit, View, Go, and Help at the top of the window. On Windows
 11 the headings and centered title share the caption row with the system window
 buttons. The owner’s Fork example showed how to reclaim the separate menu row.
 The headings use the workspace layout so they can collapse into a Menu button
 at small widths. They open native Win32 popup menus. F10 focuses the headings,
 arrow keys move between them, and Alt plus the heading's initial opens its menu.
+A caption access key consumes its press and the text it generates. A focused
+editor keeps its contents and receives subsequent ordinary typing.
+[Native caption focus captures](../../screenshots/windows-caption-mnemonic/README.md)
+record opening Go while Search is focused.
 Windows 10 and windows without DWM frame extension use the standard Windows
 title bar and native menu bar. Open with uses Shell association icons. The
 graphical executable and CLI use the Windows GUI and console subsystems,
@@ -485,8 +496,37 @@ metadata. Info includes the checksum and Hex has its own tab. Pane transitions
 use a quarter-second motion with immediate layout changes under the platform's
 reduced-motion setting. Plasma can disable the transition through the XDG
 Settings portal or its native zero animation-duration factor on older releases.
+
+#### Sidebar resize and macOS Files scrollbars
+
+Dragging a divider inward past its minimum usable width collapses the pane and
+hands the remaining motion to the same transition. Files and Inspector use their
+existing 160 and 280 logical-point minimums, capped for smaller workspaces.
+The toolbar and View menu reopen the pane at its last usable width, including
+after a restart. The opposite pane keeps its size and the archive keeps its
+selection. A temporary window or zoom limit preserves the wider saved width.
+
+The macOS Files list uses the workspace renderer to virtualize large trees and
+scroll them horizontally and vertically. Its scrollbar follows the AppKit
+[preferred scroller style](https://developer.apple.com/documentation/appkit/nsscroller/preferredscrollerstyle).
+The idle visible knob is 6 pt wide and neutral, with a transparent track. On
+hover over the bar or while dragging it, the knob expands to 11 pt and becomes
+more opaque over a translucent rounded track. In the persistent style a narrow
+strip remains available even when the pointer leaves the list. Use neutral
+contrast appropriate to the active appearance and preserve the Files rows'
+text and selection colors. See [the composed scrollbar and divider captures](../../screenshots/sidebar-resize/README.md).
+
+On macOS, the native titlebar backing and AppKit split view use the pane
+widths measured after the workspace lays out both panes in the current
+frame. The Files divider is aligned to the closest backing pixel, including
+on Retina displays. During a divider drag or a window resize, estimating the
+width from the previous frame separates the AppKit material from the divider.
 The [KWin screenshot and timing traces](../../screenshots/kde-pane-motion/README.md)
 cover both panes and two changes made while ArcForge was open.
+The [GNOME portal run](../../screenshots/desktop-pane-motion/README.md#gnome-46-on-x11-arm64)
+observes the same live transitions on GNOME 46 X11 through the public Settings
+portal. The [Windows x64 run](../../screenshots/desktop-pane-motion/README.md#windows-11-x64)
+checks the same transitions with the client-area animation preference and native pointer input.
 Drag a rectangle from blank archive space or the
 space in a row outside its icon and name. Shift-drag can start on the item
 and keeps previously selected items. Dragging the icon or filename still
