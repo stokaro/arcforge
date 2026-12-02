@@ -1,0 +1,94 @@
+name: Windows caption mnemonic focus probe
+
+on:
+  push:
+    branches: [probe/windows-caption-mnemonic]
+
+permissions:
+  contents: read
+
+jobs:
+  focus:
+    runs-on: windows-2025
+    timeout-minutes: 18
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - case: baseline
+            commit: ebe4ae3106ba18976e2de0f4a99bc0b5cc1009c3
+            tree: 7a2be1585e375b224cb748b7ca6f5bc49f0fca50
+          - case: fixed
+            commit: 30c74c7808a6ca121f8e64b34a5c8a8ffef945e3
+            tree: 22818f0db54c2ffe40de538cfb2f9ea5c7db27a5
+    env:
+      SOURCE_COMMIT: ${{ matrix.commit }}
+      SOURCE_TREE: ${{ matrix.tree }}
+      CASE: ${{ matrix.case }}
+      TARGET: x86_64-pc-windows-msvc
+      CARGO_PROFILE_DEV_DEBUG: "0"
+      CARGO_INCREMENTAL: "0"
+      RUSTUP_TOOLCHAIN: 1.100.1-x86_64-pc-windows-msvc
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          ref: ${{ env.SOURCE_COMMIT }}
+          path: source
+          persist-credentials: false
+      - name: Verify the application tree
+        shell: bash
+        run: |
+          [[ $(git -C source rev-parse HEAD) == "$SOURCE_COMMIT" ]]
+          [[ $(git -C source rev-parse 'HEAD^{tree}') == "$SOURCE_TREE" ]]
+          [[ -z $(git -C source status --porcelain) ]]
+          mkdir -p "$RUNNER_TEMP/provenance"
+          printf '{"source_commit":"%s","source_tree":"%s","target":"%s","case":"%s"}\n' "$SOURCE_COMMIT" "$SOURCE_TREE" "$TARGET" "$CASE" > "$RUNNER_TEMP/provenance/application.json"
+      - name: Install pinned Rust toolchain
+        shell: bash
+        run: rustup toolchain install "$RUSTUP_TOOLCHAIN" --profile minimal
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0
+        with:
+          workspaces: source -> target
+          key: history-x86_64-pc-windows-msvc
+          cache-on-failure: true
+      - name: Build the normal application
+        shell: bash
+        working-directory: source
+        run: cargo build --locked --target "$TARGET" -p arcforge
+      - name: Prepare Windows desktop capture
+        shell: pwsh
+        working-directory: source
+        run: |
+          $env:GITHUB_WORKSPACE = (Get-Location).Path
+          ./scripts/prepare_windows_capture_driver.ps1 -Target $env:TARGET
+          python -m pip install Pillow==11.3.0
+          if ($LASTEXITCODE -ne 0) { throw "Unable to install Pillow" }
+          if (-not (Test-Path "${env:ProgramFiles}\Tesseract-OCR\tesseract.exe")) {
+            choco install tesseract --no-progress -y
+            if ($LASTEXITCODE -ne 0) { throw "Unable to install Tesseract" }
+          }
+      - name: Exercise Go while Archive Search has focus
+        shell: pwsh
+        run: |
+          python -B scripts/check_windows_caption_mnemonic.py "source/target/$env:TARGET/debug/arcforge.exe" `
+            "$env:RUNNER_TEMP/focus" --ocr "${env:ProgramFiles}\Tesseract-OCR\tesseract.exe" --case $env:CASE
+      - name: Upload the composed frames and test trace
+        if: always()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
+        with:
+          name: windows-caption-mnemonic-${{ matrix.case }}
+          path: |
+            ${{ runner.temp }}/focus/0*.png
+            ${{ runner.temp }}/focus/last-frame.png
+            ${{ runner.temp }}/focus/history.json
+            ${{ runner.temp }}/provenance/application.json
+          retention-days: 7
+          if-no-files-found: warn
+      - name: Remove the Windows capture driver
+        if: always() && env.ARCFORGE_CAPTURE_GL_LIBRARY_PATH != ''
+        shell: pwsh
+        working-directory: source
+        run: ./scripts/prepare_windows_capture_driver.ps1 -Target $env:TARGET -Cleanup
