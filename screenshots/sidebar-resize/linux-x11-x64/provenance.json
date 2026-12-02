@@ -1,0 +1,7 @@
+{
+  "bundle_source_commit": "d8eb729f3291501d6bd5c6daa6a2c08b74143bcd",
+  "bundle_source_tree": "7a294ceb1856e14b308ead5858c6dd06c2d1d02c",
+  "bundle_sha256": "83d42a8c61fc91194f9e1a098dca6a395fbad19d7bb6641f9529c4da65ef1349",
+  "target": "x86_64-unknown-linux-gnu",
+  "bundle_run": "46882126204"
+}
