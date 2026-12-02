@@ -18,6 +18,33 @@ The [measurement report](macos-26/sidebar.json) records the hover and rest width
 
 The workspace regression exercises both pane dividers at ordinary and compact widths, including reopening.
 
+### Files divider during live resize
+
+The [native resize run](https://github.com/stokaro/arcforge/actions/runs/46904908774)
+built and launched the normal Glow application on macOS 26.7.2 (25G332),
+ARM64, at 1×. It used the same light fixture and empty archive workspace
+as above. The build source is `ec2c87757a1890b3a6c84e497b1e12cc9aa77528`.
+The [probe checkout](https://github.com/stokaro/arcforge/tree/25c5fed19ac5bc7fd3748abf09499895f2fea640)
+adds only the workflow and driver to that checkout.
+
+1. In the 944 × 628 window, grab the Files divider alongside the Files
+   heading, above the scrolling list. Hold the button while moving inward
+   to 192 pt, then outward to 242 pt, pausing to capture each step.
+2. Release. Narrow the window to 922 and then 900 points. Expand it to
+   944 points again and verify the preferred width returns within one point.
+
+The titlebar edge and the Files edge matched in all ten measured frames.
+In the narrowest frame both were at 233 pt. After expanding the window
+both were at 241 pt. The separate 2× renderer regression checks the width
+sent to AppKit on every input frame. [Measurement trace](macos-26-live-resize/trace.json)
+
+| Composed frame | Result |
+| --- | --- |
+| [Dragging inward](macos-26-live-resize/01-inward-drag.png) | Both edges are at 192 pt. |
+| [Dragging outward](macos-26-live-resize/02-outward-drag.png) | Both edges are at 242 pt. |
+| [Narrow window](macos-26-live-resize/03-narrowed-window.png) | At 900 points, both edges follow the temporary cap. |
+| [Window restored](macos-26-live-resize/04-restored-window.png) | At 944 points, both edges return to the saved width within one point. |
+
 ## Windows Server 2025 x64 and Linux X11 x64
 
 The [native probe](https://github.com/stokaro/arcforge/actions/runs/46883832720) verified and unpacked the two [development bundles](https://github.com/stokaro/arcforge/actions/runs/46882126204) from PR #348. The package source `d8eb729f3291501d6bd5c6daa6a2c08b74143bcd` has the same tree `7a294ceb1856e14b308ead5858c6dd06c2d1d02c` as `c3c6d1a`. The [standalone probe checkout](https://github.com/stokaro/arcforge/tree/b9b139d1609a2a9f0556a3d37d4f8ccb72b758e0) records the source used to operate those packages.
