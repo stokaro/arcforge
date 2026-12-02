@@ -1,0 +1,280 @@
+import AppKit
+import ApplicationServices
+import CoreGraphics
+import Foundation
+
+struct ProbeError: Error, CustomStringConvertible {
+    let description: String
+    init(_ description: String) { self.description = description }
+}
+
+func attribute(_ node: AXUIElement, _ name: String) -> CFTypeRef? {
+    var value: CFTypeRef?
+    return AXUIElementCopyAttributeValue(node, name as CFString, &value) == .success ? value : nil
+}
+
+func bounds(_ node: AXUIElement) -> CGRect? {
+    guard let position = attribute(node, "AXPosition"), let size = attribute(node, "AXSize"),
+          CFGetTypeID(position) == AXValueGetTypeID(), CFGetTypeID(size) == AXValueGetTypeID() else {
+        return nil
+    }
+    var origin = CGPoint.zero
+    var dimensions = CGSize.zero
+    guard AXValueGetValue(position as! AXValue, .cgPoint, &origin),
+          AXValueGetValue(size as! AXValue, .cgSize, &dimensions) else { return nil }
+    return CGRect(origin: origin, size: dimensions)
+}
+
+struct Row {
+    var index: Int
+    var frame: CGRect
+    var selected: Bool
+}
+
+final class Scene {
+    let app: Process
+    let ax: AXUIElement
+    let output: URL
+    let display = CGDisplayBounds(CGMainDisplayID())
+    var frame = CGRect.zero
+    var windowID = kCGNullWindowID
+    var window: AXUIElement?
+    var pressedAt: CGPoint?
+    var step = "prepare"
+    var trace: [[String: Any]] = []
+
+    init(_ app: Process, output: URL) {
+        self.app = app
+        self.output = output
+        ax = AXUIElementCreateApplication(app.processIdentifier)
+        AXUIElementSetMessagingTimeout(ax, 0.6)
+    }
+
+    func ownedWindow() -> (CGWindowID, CGRect)? {
+        let all = CGWindowListCopyWindowInfo([.optionOnScreenOnly, .excludeDesktopElements], kCGNullWindowID)
+            as? [[String: Any]] ?? []
+        let only = all.filter {
+            ($0[kCGWindowOwnerPID as String] as? NSNumber)?.int32Value == app.processIdentifier
+                && ($0[kCGWindowLayer as String] as? NSNumber)?.intValue == 0
+                && (($0[kCGWindowAlpha as String] as? NSNumber)?.doubleValue ?? 0) >= 0.99
+        }
+        guard only.count == 1, let info = only.first,
+              let id = (info[kCGWindowNumber as String] as? NSNumber)?.uint32Value,
+              let dictionary = info[kCGWindowBounds as String] as? NSDictionary,
+              let rect = CGRect(dictionaryRepresentation: dictionary) else { return nil }
+        return (id, rect)
+    }
+
+    func prepare() throws {
+        let deadline = Date().addingTimeInterval(10)
+        while Date() < deadline && app.isRunning {
+            if let candidate = attribute(ax, "AXMainWindow"), CFGetTypeID(candidate) == AXUIElementGetTypeID(),
+               let (_, rect) = ownedWindow(), rect.width >= 900, rect.height >= 440 {
+                window = (candidate as! AXUIElement)
+                break
+            }
+            Thread.sleep(forTimeInterval: 0.10)
+        }
+        guard let window else { throw ProbeError("ArcForge did not expose one visible main window") }
+        _ = NSRunningApplication(processIdentifier: app.processIdentifier)?.activate()
+        var size = CGSize(width: min(1120, display.width - 80), height: min(700, display.height - 140))
+        guard size.width >= 900, size.height >= 440 else { throw ProbeError("The desktop is too small") }
+        var origin = CGPoint(x: display.midX - size.width / 2, y: display.midY - size.height / 2)
+        guard let position = AXValueCreate(.cgPoint, &origin), let dimensions = AXValueCreate(.cgSize, &size),
+              AXUIElementSetAttributeValue(window, "AXSize" as CFString, dimensions) == .success,
+              AXUIElementSetAttributeValue(window, "AXPosition" as CFString, position) == .success else {
+            throw ProbeError("Accessibility could not center the ArcForge probe window")
+        }
+        Thread.sleep(forTimeInterval: 0.55)
+        guard let (id, rect) = ownedWindow(), display.insetBy(dx: 4, dy: 35).contains(rect) else {
+            throw ProbeError("The composed window has no verified vertical pointer travel")
+        }
+        windowID = id
+        frame = rect
+        try checkWindow()
+    }
+
+    func checkWindow() throws {
+        guard app.isRunning, NSWorkspace.shared.frontmostApplication?.processIdentifier == app.processIdentifier,
+              let (id, rect) = ownedWindow(), id == windowID, rect == frame else {
+            throw ProbeError("ArcForge lost the foreground or the native window moved")
+        }
+    }
+
+    func rows() -> [Row] {
+        guard let window else { return [] }
+        var queue = [window]
+        var found: [Int: Row] = [:]
+        var cursor = 0
+        while cursor < min(1000, queue.count) {
+            let node = queue[cursor]
+            cursor += 1
+            if attribute(node, "AXRole") as? String == "AXRow" {
+                let labels = ["AXTitle", "AXDescription", "AXValue"].compactMap { attribute(node, $0) as? String }
+                for label in labels where label.hasPrefix("entry-") && label.hasSuffix(".txt") {
+                    if let index = Int(label.dropFirst(6).dropLast(4)), let rect = bounds(node),
+                       frame.contains(CGPoint(x: rect.midX, y: rect.midY)), rect.height > 8 {
+                        found[index] = Row(index: index, frame: rect,
+                                           selected: (attribute(node, "AXSelected") as? NSNumber)?.boolValue == true)
+                    }
+                    break
+                }
+            }
+            if let children = attribute(node, "AXChildren") as? [AXUIElement] { queue.append(contentsOf: children) }
+        }
+        return found.values.sorted { $0.index < $1.index }
+    }
+
+    func waitRows(_ reason: String, matching: ([Row]) -> Bool) throws -> [Row] {
+        let deadline = Date().addingTimeInterval(7)
+        var last: [Row] = []
+        while Date() < deadline {
+            try checkWindow()
+            last = rows()
+            if matching(last) { return last }
+            Thread.sleep(forTimeInterval: 0.08)
+        }
+        throw ProbeError("\(reason). Last AX rows: \(last.map(\.index)), selected: \(last.filter(\.selected).map(\.index))")
+    }
+
+    func post(_ type: CGEventType, _ point: CGPoint) throws {
+        guard display.contains(point),
+              let event = CGEvent(mouseEventSource: nil, mouseType: type, mouseCursorPosition: point, mouseButton: .left) else {
+            throw ProbeError("Could not construct a Quartz mouse event on the main display")
+        }
+        event.flags = []
+        event.setIntegerValueField(.mouseEventClickState, value: 1)
+        event.post(tap: .cghidEventTap)
+        pressedAt = type == .leftMouseUp || type == .mouseMoved ? nil : point
+    }
+
+    func checkPointer(at point: CGPoint) throws {
+        guard let actual = CGEvent(source: nil)?.location, hypot(point.x - actual.x, point.y - actual.y) <= 2 else {
+            throw ProbeError("The WindowServer pointer did not reach the requested point")
+        }
+    }
+
+    func capture(_ name: String, _ reading: [Row]) throws {
+        try checkWindow()
+        let command = Process()
+        command.executableURL = URL(fileURLWithPath: "/usr/sbin/screencapture")
+        command.arguments = ["-x", "-o", "-l", String(windowID), output.appendingPathComponent(name + ".png").path]
+        try command.run()
+        command.waitUntilExit()
+        guard command.terminationStatus == 0 else { throw ProbeError("Could not capture the native window") }
+        trace.append(["stage": name, "visible_rows": reading.map(\.index), "selected_visible_rows": reading.filter(\.selected).map(\.index)])
+    }
+
+    func drag(_ initial: [Row], down: Bool) throws -> [Row] {
+        let name = down ? "down" : "up"
+        step = name + "-in-list"
+        let start = initial[down ? 1 : initial.count - 2].frame
+        let end = initial[down ? initial.count / 2 : initial.count / 2 - 1].frame
+        let press = CGPoint(x: start.midX, y: start.midY)
+        var hit: AXUIElement?
+        var hitPID: pid_t = 0
+        guard AXUIElementCopyElementAtPosition(AXUIElementCreateSystemWide(), Float(press.x), Float(press.y), &hit) == .success,
+              let hit, AXUIElementGetPid(hit, &hitPID) == .success, hitPID == app.processIdentifier else {
+            throw ProbeError("Accessibility hit testing did not confirm ArcForge at the starting row")
+        }
+        try post(.mouseMoved, press)
+        Thread.sleep(forTimeInterval: 0.12)
+        try checkPointer(at: press)
+        try post(.leftMouseDown, press)
+        defer { if let point = pressedAt { try? post(.leftMouseUp, point) } }
+        Thread.sleep(forTimeInterval: 0.08)
+        let middle = CGPoint(x: press.x + 18, y: end.midY)
+        try post(.leftMouseDragged, middle)
+        let inside = try waitRows("The held pointer did not visibly select Outline rows") { rows in
+            rows.filter(\.selected).count >= 3
+        }
+        try capture(name + "-01-in-list", inside)
+        step = name + "-held-outside"
+        let outside = CGPoint(x: middle.x, y: down ? frame.maxY + 18 : frame.minY - 18)
+        guard !frame.contains(outside) else { throw ProbeError("The test point is still within the native window") }
+        try post(.leftMouseDragged, outside)
+        Thread.sleep(forTimeInterval: 0.08)
+        try checkPointer(at: outside)
+        let startingRow = inside[0].index
+        let held = try waitRows("Selection did not autoscroll a full viewport while the pointer was outside") { rows in
+            guard let first = rows.first, let last = rows.last, rows.filter(\.selected).count >= 3 else { return false }
+            return down ? (first.index >= startingRow + initial.count && last.index < 95)
+                : (first.index <= startingRow - initial.count / 2 && first.index > 4)
+        }
+        try checkPointer(at: outside)
+        try capture(name + "-02-outside-window", held)
+        step = name + "-released-outside"
+        try post(.leftMouseUp, outside)
+        Thread.sleep(forTimeInterval: 0.18)
+        let released = rows()
+        let selected = released.filter(\.selected).map(\.index)
+        guard let first = released.first, let last = released.last, selected.count >= 3,
+              down ? last.index < 98 : first.index > 1 else {
+            throw ProbeError("Selection was lost or reached the end before release could be verified")
+        }
+        for _ in 0..<4 {
+            Thread.sleep(forTimeInterval: 0.19)
+            try checkWindow()
+            let later = rows()
+            guard later.map(\.index) == released.map(\.index), later.filter(\.selected).map(\.index) == selected else {
+                throw ProbeError("Selection or scrolling continued after mouse-up outside the window")
+            }
+        }
+        try checkPointer(at: outside)
+        try capture(name + "-03-released", released)
+        return released
+    }
+}
+
+let env = ProcessInfo.processInfo.environment
+let args = CommandLine.arguments
+guard args.count == 3, env["GITHUB_ACTIONS"] == "true", env["RUNNER_ENVIRONMENT"] == "github-hosted" else {
+    fputs("This probe requires a GitHub-hosted desktop and APPLICATION OUTPUT arguments.\n", stderr)
+    exit(2)
+}
+let output = URL(fileURLWithPath: args[2], isDirectory: true)
+var report: [String: Any] = ["harness_commit": env["GITHUB_SHA"] ?? "unknown",
+    "bundle_source_commit": "b81fa90bc651cede78e69fa760d271ec1bf52bfc",
+    "fixture_sha256": env["ARCFORGE_FIXTURE_SHA256"] ?? "unknown",
+    "os_version": ProcessInfo.processInfo.operatingSystemVersionString,
+    "permissions": ["accessibility": AXIsProcessTrusted(), "quartz_post": CGPreflightPostEventAccess(),
+                    "screen_capture": CGPreflightScreenCaptureAccess()]]
+let app = Process()
+var scene: Scene?
+do {
+    guard AXIsProcessTrusted(), CGPreflightPostEventAccess(), CGPreflightScreenCaptureAccess() else {
+        throw ProbeError("The isolated runner lacks native desktop observation or input access")
+    }
+    let settings = output.appendingPathComponent("settings", isDirectory: true)
+    try FileManager.default.createDirectory(at: settings, withIntermediateDirectories: false)
+    try Data("{\"appearance\":\"light\"}".utf8).write(to: settings.appendingPathComponent("settings.json"))
+    app.executableURL = URL(fileURLWithPath: args[1])
+    app.arguments = [output.appendingPathComponent("marquee-demo.zip").path]
+    app.environment = env.merging(["ARCFORGE_PORTABLE_HOME": settings.path]) { _, new in new }
+    try app.run()
+    let check = Scene(app, output: output)
+    scene = check
+    try check.prepare()
+    let initial = try check.waitRows("The empty selection and first visible Outline rows did not load") { rows in
+        rows.first?.index == 0 && rows.count >= 12 && !rows.contains(where: \.selected)
+    }
+    try check.capture("00-initial", initial)
+    let down = try check.drag(initial, down: true)
+    _ = try check.drag(down, down: false)
+    report["status"] = "captured"
+} catch {
+    report["status"] = "failed"
+    report["reason"] = String(describing: error)
+    report["stage"] = scene?.step ?? "setup"
+    if let scene, scene.windowID != kCGNullWindowID { try? scene.capture("unexpected", scene.rows()) }
+    fputs("\(error)\n", stderr)
+}
+if let scene {
+    report["window_points"] = [scene.frame.width, scene.frame.height]
+    report["display_points"] = [scene.display.width, scene.display.height]
+    report["trace"] = scene.trace
+}
+if app.isRunning { app.terminate(); app.waitUntilExit() }
+let data = try JSONSerialization.data(withJSONObject: report, options: [.prettyPrinted, .sortedKeys])
+try data.write(to: output.appendingPathComponent("marquee.json"))
+exit(report["status"] as? String == "captured" ? 0 : 1)

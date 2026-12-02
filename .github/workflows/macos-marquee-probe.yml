@@ -1,0 +1,54 @@
+name: macOS marquee probe
+
+on:
+  push:
+    branches: [probe/macos-native-marquee]
+
+permissions:
+  actions: read
+  contents: read
+
+jobs:
+  macos:
+    runs-on: macos-26
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+      - name: Fetch and verify the previously built package
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          package=arcforge-0.1.0-dev-aarch64-apple-darwin
+          dist="$RUNNER_TEMP/package"
+          gh run download 46861420974 -R "$GITHUB_REPOSITORY" -n arcforge-aarch64-apple-darwin -D "$dist"
+          echo "fec0c954ab6030c3c361fb24f8ed30e9a271b4a84adc94b875c21def7a4b22fb  $dist/$package.zip" | shasum -a 256 -c
+          ditto -x -k "$dist/$package.zip" "$dist"
+          app="$dist/$package/ArcForge.app"
+          python3 - "$app/Contents/Resources/BUILD-INFO.json" <<'PY'
+          import json, sys
+          from pathlib import Path
+          build = json.loads(Path(sys.argv[1]).read_text())
+          assert build['source_commit'] == 'b81fa90bc651cede78e69fa760d271ec1bf52bfc'
+          assert build['target'] == 'aarch64-apple-darwin' and not build['source_dirty']
+          PY
+          echo "ARCFORGE_PROBE_APP=$app/Contents/MacOS/arcforge" >> "$GITHUB_ENV"
+      - name: Verify native rectangle selection and release
+        run: |
+          out="$RUNNER_TEMP/macos-marquee"
+          mkdir -p "$out"
+          python3 scripts/generate_ui_fixture.py "$out/marquee-demo.zip" --long-outline
+          shasum -a 256 "$out/marquee-demo.zip" > "$RUNNER_TEMP/fixture.sha256"
+          export ARCFORGE_FIXTURE_SHA256=$(cut -d ' ' -f 1 "$RUNNER_TEMP/fixture.sha256")
+          swiftc scripts/check_macos_marquee.swift -o "$RUNNER_TEMP/check-macos-marquee"
+          "$RUNNER_TEMP/check-macos-marquee" "$ARCFORGE_PROBE_APP" "$out"
+          shasum -a 256 -c "$RUNNER_TEMP/fixture.sha256"
+      - name: Upload evidence
+        if: always()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
+        with:
+          name: macos-native-marquee
+          path: |
+            ${{ runner.temp }}/macos-marquee/*.png
+            ${{ runner.temp }}/macos-marquee/marquee.json
+          if-no-files-found: warn
+          retention-days: 7
