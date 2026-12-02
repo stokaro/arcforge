@@ -1,0 +1,86 @@
+name: macOS AppKit Go probe
+
+on:
+  push:
+    branches: [probe/macos-go-history]
+
+permissions:
+  actions: read
+  contents: read
+
+jobs:
+  appkit:
+    runs-on: macos-26
+    timeout-minutes: 30
+    env:
+      OWNER_RUN: 46887343131
+      SOURCE_TREE: 63cc9f243a1691952d767eb3933e01cb2cac9e24
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+      - name: Fetch and verify the exact macOS product package
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          dist="$RUNNER_TEMP/package"
+          mkdir -p "$dist"
+          downloaded=false
+          for _attempt in {1..100}; do
+            if gh run download "$OWNER_RUN" -R "$GITHUB_REPOSITORY" -n arcforge-aarch64-apple-darwin -D "$dist" > "$RUNNER_TEMP/package-download.log" 2>&1; then
+              downloaded=true
+              break
+            fi
+            sleep 12
+          done
+          if [[ "$downloaded" != true ]]; then
+            cat "$RUNNER_TEMP/package-download.log"
+            exit 1
+          fi
+          out="$RUNNER_TEMP/appkit-history"
+          mkdir -p "$out/settings"
+          python3 - "$dist" "$out" <<'PY'
+          import hashlib, json, os, re, subprocess, sys, zipfile
+          from pathlib import Path
+          dist, out = map(Path, sys.argv[1:])
+          ev = json.loads(next(dist.glob('*.evidence.json')).read_text())
+          package = dist / ev['archive']
+          sha = ev['build']['source_commit']
+          assert re.fullmatch('[a-f0-9]{40}', sha)
+          assert ev['build']['target'] == 'aarch64-apple-darwin' and not ev['build']['source_dirty']
+          tree = subprocess.check_output(['gh', 'api', 'repos/' + os.environ['GITHUB_REPOSITORY'] + '/commits/' + sha, '--jq', '.commit.tree.sha'], text=True).strip()
+          assert tree == os.environ['SOURCE_TREE'], (sha, tree)
+          assert hashlib.sha256(package.read_bytes()).hexdigest() == ev['archive_sha256']
+          subprocess.run(['ditto', '-x', '-k', str(package), str(dist)], check=True)
+          app = next(dist.glob('*/ArcForge.app/Contents/MacOS/arcforge'))
+          fixture = out / 'Navigation.zip'
+          with zipfile.ZipFile(fixture, 'w') as archive:
+              for name in ['RootMarker.txt', 'Alpha/AlphaMarker.txt', 'Alpha/Beta/BetaMarker.txt']:
+                  archive.writestr(zipfile.ZipInfo(name, (2026, 1, 15, 10, 30, 0)), b'Sample\n')
+          (out / 'settings/settings.json').write_text(json.dumps({
+              'appearance': 'light', 'window': {'width': 944, 'height': 620},
+              'pane_sizes': {'favorites': 180, 'inspector': 300},
+          }))
+          (out / 'provenance.json').write_text(json.dumps({'bundle_commit': sha, 'bundle_tree': tree,
+              'bundle_sha256': ev['archive_sha256'], 'bundle_run': os.environ['OWNER_RUN'],
+              'fixture_sha256': hashlib.sha256(fixture.read_bytes()).hexdigest()}, indent=2) + '\n')
+          with open(os.environ['GITHUB_ENV'], 'a') as target:
+              target.write(f'ARCFORGE_PROBE_APP={app}\n')
+          PY
+      - name: Exercise the AppKit Go menu and native equivalents
+        run: |
+          out="$RUNNER_TEMP/appkit-history"
+          shasum -a 256 "$out/Navigation.zip" > "$RUNNER_TEMP/appkit-zip.sha256"
+          swiftc scripts/check_macos_go_history.swift -o "$RUNNER_TEMP/check-macos-go-history"
+          "$RUNNER_TEMP/check-macos-go-history" "$ARCFORGE_PROBE_APP" "$out"
+          shasum -a 256 -c "$RUNNER_TEMP/appkit-zip.sha256"
+      - name: Upload the AppKit evidence
+        if: always()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
+        with:
+          name: macos-appkit-go
+          path: |
+            ${{ runner.temp }}/appkit-history/*.png
+            ${{ runner.temp }}/appkit-history/*.json
+          retention-days: 7
+          if-no-files-found: warn
