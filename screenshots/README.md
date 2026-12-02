@@ -31,6 +31,7 @@ Real ArcForge application captures are grouped by feature. This organization fol
 | [Staged-change markers](zip-staged-changes/README.md) | Moved, copied and new rows marked, and Only Staged Changes, on macOS 26, Windows and Linux |
 | [Native workspace refinements](workspace-refinements/README.md) | Wide and compact macOS toolbar, zoomed workspace and native file types on macOS, Windows, and Linux |
 | [Archive table on macOS](macos-archive-table/README.md) | macOS native-window captures, cross-platform client scenes, and interactive column and path checks |
+| [Owned Linux file picker fallback](linux-owned-file-chooser/README.md) | X11 and Wayland ownership and focus, Wayland archive Open, folder dismissal, and CSV Save |
 | [Inspector preview on macOS](macos-inspector-preview/README.md) | Native macOS window with the PNG preview below the file name, plus the Hex regression |
 | [Desktop preview size and PDF scrolling](preview-limits/README.md) | Reproduction and test coverage for the 25 MiB boundary, PDF scrolling, and the final lines of a long text preview |
 | [Native type sizes](native-type-metrics/README.md) | Each platform's body, row and monospace sizes with a text preview, and list text measured against the AppKit, Win32 and GTK lists in light and dark, on macOS 26, Windows and Linux |

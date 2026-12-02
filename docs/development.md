@@ -8,9 +8,14 @@ Linux desktop builds need the window-system development dependencies used by egu
 
 ### Linux native file panels at runtime
 
-On Linux, the desktop first uses the session's XDG FileChooser portal. A GNOME, GTK, or KDE backend supplies the corresponding native Open, Save, and folder panels. If the portal request fails, the portable bundle opens a GTK file chooser owned by the ArcForge window. The same parent is used for both presentations. It is the X11 window ID or a Wayland surface exported through `xdg-foreign`. A portal dismissal ends the request.
+The portable Linux build first uses the session's XDG FileChooser portal. A GNOME, GTK, or KDE backend supplies its native Open, Save, and folder panels. If the portal request fails, the bundled GTK helper opens an owned file chooser. The X11 window ID or exported Wayland surface stays valid until the chooser closes. Dismissing a portal dialog ends the request.
 
-The portable Linux bundle installs `arcforge-alert-gtk` beside `arcforge`. The helper also supplies the owned libadwaita alert and uses GTK 4 and libadwaita 1.2 or later. A development build can locate the helper beside its executable or through `ARCFORGE_ALERT_GTK`. Development builds without the helper use the existing `rfd` 0.18.0 picker, which uses the portal through `libdbus-1` or invokes `zenity` when available.
+A development build without the GTK helper uses pinned `rfd` 0.18.0 with the `xdg-portal` backend. This route needs a working graphical session and either:
+
+- The `libdbus-1` runtime library, a session D-Bus, `xdg-desktop-portal`, and a desktop portal backend that implements **FileChooser**, such as the GTK, GNOME, or KDE backend.
+- The `zenity` executable on the application's `PATH`, which `rfd` uses when its portal request fails.
+
+The portable Linux bundle installs `arcforge-alert-gtk` next to the `arcforge` executable. It shows an owned libadwaita message dialog with GNOME button order and styles. The presenter supplies the window as `x11:WINDOW` under X11 or exports an `xdg-foreign` handle via ashpd under Wayland. A development build finds the GTK helper next to its executable or at `ARCFORGE_ALERT_GTK`. The desktop portal handles file panels separately.
 
 A report's details (the damaged entries, or the technical reason a file did not open) sit under a collapsed **Details** expander, as under See details on Windows.
 
