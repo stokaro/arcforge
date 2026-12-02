@@ -458,6 +458,7 @@ list. If the record exceeds its budget for a column, that column keeps its
 ordinary width. Manual widths, extra columns, and the full-path List keep
 their sizing rules. The table scrolls horizontally whenever it still overflows.
 [Windows input capture for the Name baseline](https://github.com/stokaro/arcforge/blob/f931b34/screenshots/desktop-marquee/windows-x64/down-03-released.png)
+[Linux standard and narrow column captures](../../screenshots/desktop-workspace/README.md#standard-archive-columns-on-linux-x11-x64)
 
 **Toolbar settings (#149).** Windows and Linux use a Toolbar page in the
 separate Settings window. View > Customize toolbar opens that page directly.

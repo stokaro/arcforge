@@ -68,3 +68,29 @@ The Ubuntu 24.04 runner uses Xvfb with Openbox, Mesa software rendering and the 
 Inspection of the compact 900-point and 2× scenes exposed abbreviated names in the center and clipped inspector tabs at 2×. The [updated 2× inspector](linux-openbox-arm64/03-inspector-at-2x-client.png) shows all three tabs and the detached preview action. At this width Hex wraps onto a second row and filenames remain abbreviated. This `62-zoomed-workspace` frame is 900 × 800 pixels, light appearance, 2× app zoom on the 1× X11 display. Its SHA-256 is `e20a6309b18975fe5161ab61893dd43c4867f94c23195b22ef35eeb8c0116910`.
 
 This newer frame came from the completed 62-scene [run for `da3369c`](https://github.com/stokaro/arcforge/actions/runs/46786357496), using CI merge commit `dfa39b76c3c015abc54ca9243dd5641ded9978c9`. The same test tree completed all 60 macOS 26 native scenes.
+
+## Standard archive columns on Linux X11 x64
+
+The composed frames below show the normal Glow application built with `cargo
+build --locked -p arcforge` at `905dce0a653380d9a6ffbcdc0376ebc01b132e55`.
+The isolated Debian 12.15 x64 session uses Openbox 3.6.1, Mesa software rendering,
+and a 1440 × 960 Xvfb desktop at 96 DPI. Both panes are open in the light
+appearance at 1×. The frames include the Openbox caption and window borders.
+
+Use a fresh portable settings directory and create `outline-demo.zip` with
+Python's `zipfile`. Give both entries the DOS timestamp 2026-01-15 10:30:00.
+Store `entry-064.txt` with the bytes `Outline example\n` and Deflate
+`Notes.txt` with `Notes from the Outline sample.\n` repeated 200 times.
+Open the archive in Outline with Auto Size Columns and the default columns.
+
+| Original frame | Steps and readable state |
+| --- | --- |
+| [Standard columns](linux-x11-default-columns/01-default-columns.png) | Set the client size to 1280 × 840. Wait for both files to appear. All five headings and their values, including Ratio and 100%, fit across the Outline. |
+| [Narrow Outline](linux-x11-default-columns/02-narrow-outline.png) | Resize the same window to a 900 × 680 client. Both filenames remain visible. The metadata continues to the right of the viewport. |
+| [Metadata after horizontal scrolling](linux-x11-default-columns/03-narrow-horizontal-scroll.png) | While over the Outline, send a horizontal mouse-wheel event toward the right. Size, Kind, Ratio, and both ratio values are legible. |
+
+The caption, command strip, pane borders and Archive Info inspector remain
+visible in all three views. These scenes use the unselected archive state.
+The chosen example exercises file-table legibility with both panes open.
+Native Windows and macOS frames for this source are pending inspection in the
+[hosted run](https://github.com/stokaro/arcforge/actions/runs/46910613913).
