@@ -1,21 +1,21 @@
 {
   "target": "aarch64-apple-darwin",
-  "source_commit": "077b20eb2f7e4426fbe3094c75c7c2ca0b903a0a",
-  "source_note": "GitHub merge checkout of PR #368 head ffc2c703c24c01f788d1a06a58f38251f5cf9c4d into main",
-  "pr_head": "ffc2c703c24c01f788d1a06a58f38251f5cf9c4d",
-  "github_actions_run": 46978972885,
+  "source_commit": "32cc394de0fac3380f35bd2b7ce5c75c32315c11",
+  "source_note": "GitHub merge checkout of PR #368 head abb4b1cd3d181f16574713b546e6c6b2d1fee6ee into main",
+  "pr_head": "abb4b1cd3d181f16574713b546e6c6b2d1fee6ee",
+  "github_actions_run": 46988933216,
   "source_dirty": false,
-  "capture_run_sha256": "4bc04e0197c7da921039b5bb8594f07cb03c3b79cb0c6a6225be600efa62b094",
+  "capture_run_sha256": "9cae2315abe2168e6a6aa26566f97de2a0a0809e2cfe6adcce52a23793bf7122",
   "runtime": {
     "architecture": "aarch64",
     "environment": {
       "ARCFORGE_CAPTURE_DISPLAY": "GitHub-hosted macOS 26 native desktop session",
       "GITHUB_ACTIONS": "true",
       "GITHUB_RUN_ATTEMPT": "1",
-      "GITHUB_RUN_ID": "46978972885",
-      "GITHUB_SHA": "077b20eb2f7e4426fbe3094c75c7c2ca0b903a0a",
+      "GITHUB_RUN_ID": "46988933216",
+      "GITHUB_SHA": "32cc394de0fac3380f35bd2b7ce5c75c32315c11",
       "ImageOS": "macos26",
-      "ImageVersion": "20261123.0526.1",
+      "ImageVersion": "20261130.0538.1",
       "RUNNER_ARCH": "ARM64",
       "RUNNER_OS": "macOS"
     },
@@ -40,7 +40,7 @@
     "profile": "debug",
     "release_bundle": false
   },
-  "binary_sha256": "f2d58f13ce48dcbe1a2c10d93319f3ab44f2f2987686ed43f65abee94d60e08e",
+  "binary_sha256": "a39103adb7834008adfb37a6de1c33889e090cc8d0dc9639c13b27a44f0876ce",
   "fixture": {
     "derived_from": "workspace-demo.zip",
     "file": "Download.zip",
@@ -53,13 +53,24 @@
       "source_file": "65-scanned-archive-info-native-window.png",
       "capture_kind": "native window including OS chrome",
       "sha256": "fb3c43f5b3ceb736561da74a20b48cc7fc10f4eded925cbe6a6dd1f420994cfb",
-      "metadata_sha256": "2e0ae266092d39213802b8efe6209d91de96660939a2e57bc04cfbf4ae322bfa",
-      "scene": "65-scanned-archive-info",
-      "native_window_chrome": false,
+      "metadata_sha256": "bf31bcda168d69fa3ed0cf20ef678b46539d201621dd7aa98a1b94f428f0023c",
+      "window_capture_log_sha256": "8c47ee2fffacd5f6262be6a5e052bcd14f96a547d4d0151020eda0bd709cec02",
+      "capture_api": "/usr/sbin/screencapture -x -o -l",
+      "native_window_chrome": true,
+      "selection": "explicit-owned-window-id",
+      "shadow_included": false,
+      "window_bounds": {
+        "Height": 800,
+        "Width": 1280,
+        "X": 160,
+        "Y": 104
+      },
+      "process_id": 4512,
       "pixel_dimensions": [
         1280,
         800
       ],
+      "scene": "65-scanned-archive-info",
       "pixels_per_point": 1.0,
       "theme": "light",
       "archive_name": "Download.zip",
@@ -140,8 +151,7 @@
           1280.0,
           800.0
         ]
-      },
-      "process_id": 2075
+      }
     }
   ]
 }
