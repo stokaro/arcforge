@@ -1,0 +1,19 @@
+Baseline helper rejection
+arcforge-alert-kde: the window backend cannot attach the requested parent
+
+Patched extraction dialog ownership and modality
+[2516191.656] zxdg_imported_v2#49.set_parent_of(wl_surface#36)
+[2516191.668] xdg_dialog_v1#51.set_modal()
+
+Outside click reached the workspace. Escape returned keyboard focus.
+[2538975.742] wl_pointer#23.button(386, 943136813, 272, 1)
+[2539037.586] wl_pointer#23.button(387, 943136875, 272, 0)
+[2539921.792] wl_keyboard#19.enter(392, wl_surface#28, array[4])
+
+Patched native Save confirmation ownership and modality
+[2749956.768] zxdg_imported_v2#49.set_parent_of(wl_surface#36)
+[2749956.780] xdg_dialog_v1#51.set_modal()
+
+Save confirmation returned focus to the workspace
+[2749963.272] wl_keyboard#19.leave(796, wl_surface#28)
+[2762629.274] wl_keyboard#19.enter(806, wl_surface#28, array[4])

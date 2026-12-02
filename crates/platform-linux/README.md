@@ -47,9 +47,12 @@ Plasma's palette in System appearance and loads the corresponding Breeze
 scheme in ArcForge's Light or Dark appearance.
 
 Build it with CMake, a C++17 compiler, Qt Widgets 6.8 or later,
-KColorScheme 6.6 or later, and KWindowSystem 6.0 or later. Wayland also
-requires [KWindowSystem 6.14 or later](https://kde.org/announcements/frameworks/6/6.14.0/)
-and its Qt plugin for external modality. Breeze icons use Qt's SVG plugin.
+KColorScheme 6.6 or later, and KWindowSystem 6.0 or later. Wayland needs
+external dialog modality from [KWindowSystem 6.14 or later](https://kde.org/announcements/frameworks/6/6.14.0/)
+or [Debian 13's patched 6.13.0 package](https://bugs.debian.org/1107346),
+plus the KWindowSystem Wayland plugin. A native Debian build detects
+the backport from the package that owns the resolved CMake configuration.
+Breeze icons use Qt's SVG plugin.
 Install the executable next to
 `arcforge` in the same `bin` directory.
 

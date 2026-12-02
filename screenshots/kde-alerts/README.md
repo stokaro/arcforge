@@ -41,8 +41,60 @@ and sent ArcForge its toplevel configure. ArcForge committed its initial
 buffer and requested a frame callback. The callback and composed ArcForge
 frame were absent when the observer timed out. A separate Qt component
 probe exported the owner's handle, then timed out before it observed a
-dialog import or modal request. End-to-end Wayland ownership, modality and
-appearance remain unverified.
+dialog import or modal request. This Fedora 44 setup remains unverified.
+
+## Debian 13 Plasma Wayland
+
+Debian's `libkf6windowsystem6` and `libkf6windowsystem-dev` both reported
+`6.13.0-2`. This package includes the external Wayland modality fix from
+KWindowSystem 6.14, while its CMake version reports 6.13.0. The baseline
+companion did not enable the Wayland path and refused the supplied window
+handle. The patched CMake setup enables it when the detected configuration
+belongs to the backported development package. A separate configure of the
+same 6.13 version with package ownership unavailable kept Wayland disabled.
+[Debian backport](https://bugs.debian.org/1107346) · [KDE release notes](https://kde.org/announcements/frameworks/6/6.14.0/)
+
+The matched replay used the same ArcForge ARM64 binary from
+[ce3f999](https://github.com/stokaro/arcforge/commit/ce3f9994aac9c62b25ae2f09433c3b3ccc4759a9).
+Build it with the pinned Rust 1.100.1 and `CARGO_PROFILE_DEV_DEBUG=0 cargo build --locked -p arcforge`.
+Build and install each Qt companion beside ArcForge using the
+[CMake commands](../../crates/platform-linux/README.md#plasma-document-alerts).
+The baseline used the GTK helper from
+[8fd5f5d](https://github.com/stokaro/arcforge/commit/8fd5f5d435eef8984f023030afa688e856c4005c).
+Only the Qt companion changed between the two runs.
+
+The unaltered 1600 × 1000 desktop captures show Plasma Shell 6.3.6,
+KWin Wayland `4:6.3.6-1+deb13u1`, Qt `6.8.2+dfsg-9+deb13u2`, and
+Breeze `4:6.3.5-1` in light appearance. KWin used QPainter at
+1440 × 900 logical pixels, scale 1, inside Weston Pixman at 96 DPI.
+ArcForge, the Qt helper, and Plasma Shell ran as native Wayland clients.
+XTEST pointer input and xdotool keyboard input arrived through the outer display.
+
+For extraction, create `02-next.zip` with a single Stored entry
+`New-file.txt`, timestamp `2026-01-15 10:30:00`, and payload
+`ArcForge synthetic fixture: New-file.txt\n`. Select an empty destination
+folder through the KDE chooser, then click Continue. For guarded Save, use the
+[Unicode Path fixture](../zip-save-review/README.md#reproduce), stage a
+rename from `Guide.txt` to `Revised.txt`, and press Ctrl+S.
+
+| Frame | Actual input and result |
+| --- | --- |
+| [01 · Baseline extraction](debian-13-wayland/01-gtk-fallback.png) | The installed Qt companion rejects the Wayland parent. The extraction confirmation opens in libadwaita. |
+| [02 · KDE extraction](debian-13-wayland/02-kde-confirm-extraction.png) | Repeat with the patched Qt build. ArcForge uses Breeze for Extract, Review Metadata, and Cancel. |
+| [03 · Outside click](debian-13-wayland/03-outside-click.png) | Click the exposed archive row. The Qt dialog stays in front and the workspace selection stays empty. |
+| [04 · Escape](debian-13-wayland/04-canceled-extraction.png) | Escape returns focus to the extraction form. The target directory stays empty. |
+| [05 · Review metadata](debian-13-wayland/05-review-extraction-metadata.png) | Continue again and choose Review Metadata. The Breeze dialog shows the permission action and destination before writing. |
+| [06 · Extraction complete](debian-13-wayland/06-extraction-complete.png) | Choose Extract with Metadata. The destination contains exactly one file, `New-file.txt`, whose 41 bytes match the source ZIP entry. |
+| [07 · Guarded Save](debian-13-wayland/07-save-confirmation.png) | The Breeze review lists the `0x7075` field that the rewrite would drop from both headers. |
+| [08 · Save canceled](debian-13-wayland/08-canceled-save.png) | Escape closes the review and restores focus. The rename stays staged, and the ZIP on disk is byte-identical to the input. |
+
+The [protocol excerpts](debian-13-wayland/protocol-excerpts.txt) show
+`set_parent_of` and `set_modal` for both Qt confirmations. KWin delivered the
+outside pointer event to the archive surface, and ArcForge kept its selection
+blocked while the review was pending. The source ZIPs stayed byte-identical
+through cancellation and successful extraction. The guarded Save deadline
+expiration and the document-integrity report on Plasma Wayland need their own
+replay.
 
 ## Archive report modality on labwc Wayland
 
@@ -84,7 +136,8 @@ Wayland delivered the parent click in both runs and the parent close request
 in the patched run. After the fix, the workspace held both actions until the
 report closed. With the temporary bus address passed to Qt, repeat attempts
 had stopped at the initial `wl_display.get_registry` request. The captured
-runs use the probe-only environment above. Full Plasma Wayland remains unverified.
+runs use the probe-only environment above. The archive report still needs a
+replay under full Plasma Wayland.
 
 ## Component coverage
 
