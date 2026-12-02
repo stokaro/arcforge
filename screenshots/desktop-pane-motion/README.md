@@ -18,3 +18,17 @@ The [divider trace](gnome-x11-arm64/divider-trace.json) records eight disabled t
 | --- | --- | --- |
 | [Files hidden](gnome-x11-arm64/01-files-hidden-with-motion-disabled.png) | The archive fills the space vacated by Files, with Inspector still open. | `31f74b50a15da7025365dd120f6d47ca91b4d302541d80a6e867a533bfa5cb5e` |
 | [Inspector in motion](gnome-x11-arm64/02-inspector-during-enabled-motion.png) | After the live change, the archive expands and the moving divider clips the Inspector at its pinned edge. | `98d06cf090a1cf963e8804f56392dcefd4430824c732d5589385d93d836c1025` |
+
+## Windows 11 x64
+
+The composed frames include the ArcForge title band and Windows caption buttons. The GitHub-hosted desktop was build 26100 at 96 DPI, with an ArcForge frame of 902 × 572 pixels in light appearance. The [focused run](https://github.com/stokaro/arcforge/actions/runs/46873262378) used the x64 development bundle from the same `b81fa90bc651cede78e69fa760d271ec1bf52bfc` source as the GNOME capture. The bundle hash is `e0f1d208f5f36bcaae9c2ec27c5d826170ea70c2887ebdc2093efbcbf753ffe5`. The trace's `source_commit` identifies the harness checkout. The runner verified the executable's bundle identity before launching it.
+
+1. Use the isolated Windows workflow described in [Native GUI capture](../../docs/native-captures.md). The harness generates `marquee-demo.zip` with `python scripts/generate_ui_fixture.py marquee-demo.zip --long-outline`, opens it in Outline, then tests dragging with the pointer outside the window. Fixture SHA-256 `75e4b65a7d2c9844fc4df4702ce951a3b9731d57d2f2258881edccfb24331aaa`.
+2. Leave the selection in place. The harness resolves Files and Inspector through Windows UI Automation, clicks each control with `SendInput`, and measures the dividers from the composed desktop. It runs with the session's client-area animation setting disabled, enabled, and disabled again, then restores the original value.
+
+The [divider trace](windows-x64/divider-trace.json) records eight disabled transitions with only the start and end widths, reaching the first changed frame in 46–124 ms. The four enabled transitions showed three to six intermediate widths and ended in 270–316 ms. The opposite divider stayed fixed throughout. The Windows ARM64 run on [46871032147](https://github.com/stokaro/arcforge/actions/runs/46871032147) did not acquire a usable foreground window, so animation on that target remains unverified.
+
+| Composed frame | Visible state | PNG SHA-256 |
+| --- | --- | --- |
+| [Files hidden](windows-x64/01-files-hidden-with-motion-disabled.png) | Inspector remains fully visible and the outline fills the available width. | `49faf0cfa6a9ae1ea5a60ddbd20d9b8847c19e3e53ae8ec86400eb5926e81be2` |
+| [Inspector in motion](windows-x64/02-inspector-during-enabled-motion.png) | The divider has moved toward the right side of the window and clips the closing Inspector. Files stays open at its original width. | `d0848a5ee73dfe2dde2e7f5c9c4d95fb111fff76862d048008a297b254caf0ef` |
