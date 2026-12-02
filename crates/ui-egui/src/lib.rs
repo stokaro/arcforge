@@ -1726,8 +1726,6 @@ impl ArchiveWorkspace {
             {
                 self.copy_selection(context)
             }
-            WorkspaceCommand::Paste
-                if !context.text_edit_focused() && self.paste_items(context) => {}
             WorkspaceCommand::Cut => context.send_viewport_cmd(egui::ViewportCommand::RequestCut),
             WorkspaceCommand::Copy => context.send_viewport_cmd(egui::ViewportCommand::RequestCopy),
             WorkspaceCommand::Paste => {
@@ -2221,17 +2219,13 @@ impl ArchiveWorkspace {
             }) {
                 self.delete_selection(ui.ctx());
             }
-            // Windows and Linux deliver the clipboard shortcuts as events;
-            // macOS sends them through the Edit menu commands.
+            // macOS sends Cut and Copy through the Edit menu commands.
             if !self.native_toolbar_attached {
-                let (cut, copy, paste) = ui.input(|input| {
+                let (cut, copy) = ui.input(|input| {
                     let any = |wanted: fn(&egui::Event) -> bool| input.events.iter().any(wanted);
                     (
                         any(|event| matches!(event, egui::Event::Cut)),
                         any(|event| matches!(event, egui::Event::Copy)),
-                        any(|event| {
-                            matches!(event, egui::Event::Paste(_) | egui::Event::PasteImage(_))
-                        }),
                     )
                 });
                 if cut {
@@ -2240,8 +2234,46 @@ impl ArchiveWorkspace {
                 if copy && !label_text_selected(ui.ctx()) {
                     self.copy_selection(ui.ctx());
                 }
-                if paste {
-                    self.paste_items(ui.ctx());
+            }
+            // Keyboard Paste and RequestPaste from a menu both deliver the
+            // current system clipboard through the window integration.
+            if !self.native_text_editing
+                && !self.settings_block_workspace(ui.ctx())
+                && !self.preview_window_focused(ui.ctx())
+                && !egui::Popup::is_any_open(ui.ctx())
+                && let Some((paste, follows_write)) = ui.input_mut(|input| {
+                    let index = input.events.iter().position(|event| {
+                        matches!(event, egui::Event::Paste(_) | egui::Event::PasteImage(_))
+                    })?;
+                    let follows_write = !self.native_toolbar_attached
+                        && input
+                            .events
+                            .iter()
+                            .rposition(|event| {
+                                matches!(event, egui::Event::Copy | egui::Event::Cut)
+                            })
+                            .is_some_and(|write_index| write_index < index);
+                    Some((input.events.remove(index), follows_write))
+                })
+            {
+                if ui.ctx().output(|output| {
+                    output
+                        .commands
+                        .iter()
+                        .any(|command| matches!(command, egui::OutputCommand::CopyText(_)))
+                }) {
+                    // This payload was read before our clipboard write reached
+                    // the system. Replay only a Paste after the write shortcut.
+                    if follows_write {
+                        ui.ctx()
+                            .send_viewport_cmd(egui::ViewportCommand::RequestPaste);
+                    }
+                } else {
+                    let text = match &paste {
+                        egui::Event::Paste(text) => Some(text.as_str()),
+                        _ => None,
+                    };
+                    self.paste_items(text, ui.ctx());
                 }
             }
             if !self.native_text_editing

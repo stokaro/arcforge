@@ -35,6 +35,92 @@ fn select_folder(workspace: &mut ArchiveWorkspace, path: &str) {
 }
 
 #[test]
+fn replacing_the_clipboard_prevents_pasting_old_archive_rows() {
+    let fixture = Fixture::new(b"unused.txt");
+    let context = egui::Context::default();
+    let mut workspace = moving_workspace(&fixture, &context);
+    let mut frames = Frames::new(&context, egui::vec2(1300.0, 780.0));
+    workspace.selected_entries = BTreeSet::from([0]);
+    workspace.selected = Some(0);
+    workspace.dispatch_command(WorkspaceCommand::Copy, &context);
+    frames.send(&mut workspace, vec![]);
+    select_folder(&mut workspace, "Archive/");
+    frames.send(
+        &mut workspace,
+        vec![egui::Event::Paste("External text".into())],
+    );
+    finish_job(&mut workspace);
+    assert!(staged_copies(&workspace).is_empty());
+    assert!(!workspace.has_staged_edits());
+    assert!(!workspace.has_clipboard_items());
+    assert!(workspace.status.starts_with("Clipboard changed."));
+}
+
+#[test]
+fn menu_paste_uses_the_clipboard_response_in_a_native_toolbar_window() {
+    let fixture = Fixture::new(b"unused.txt");
+    let context = egui::Context::default();
+    let mut workspace = moving_workspace(&fixture, &context);
+    workspace.set_native_toolbar_attached(true);
+    let mut frames = Frames::new(&context, egui::vec2(1300.0, 780.0));
+    workspace.selected_entries = BTreeSet::from([0]);
+    workspace.selected = Some(0);
+    workspace.dispatch_command(WorkspaceCommand::Copy, &context);
+    select_folder(&mut workspace, "Archive/");
+    workspace.dispatch_command(WorkspaceCommand::Paste, &context);
+    let output = frames.send(&mut workspace, vec![]);
+    let commands = &output.viewport_output[&egui::ViewportId::ROOT].commands;
+    assert!(
+        commands
+            .iter()
+            .any(|command| matches!(command, egui::ViewportCommand::RequestPaste))
+    );
+    assert!(
+        !workspace.has_staged_edits(),
+        "an empty clipboard produces no Paste event"
+    );
+    frames.send(&mut workspace, vec![egui::Event::Paste("notes.txt".into())]);
+    finish_job(&mut workspace);
+    assert_eq!(staged_copies(&workspace), ["Archive/notes.txt"]);
+}
+
+#[test]
+fn paste_in_the_same_frame_as_copy_only_retries_after_the_copy_shortcut() {
+    for paste_after_copy in [false, true] {
+        let fixture = Fixture::new(b"unused.txt");
+        let context = egui::Context::default();
+        let mut workspace = moving_workspace(&fixture, &context);
+        let mut frames = Frames::new(&context, egui::vec2(1300.0, 780.0));
+        workspace.selected_entries = BTreeSet::from([0]);
+        workspace.selected = Some(0);
+        // The window layer read the old text before this frame processed Copy.
+        let mut events = vec![
+            egui::Event::Copy,
+            egui::Event::Paste("Previous text".into()),
+        ];
+        if !paste_after_copy {
+            events.reverse();
+        }
+        let output = frames.send(&mut workspace, events);
+        assert!(output.platform_output.commands.iter().any(|command| {
+            matches!(command, egui::OutputCommand::CopyText(text) if text == "notes.txt")
+        }));
+        let requested_paste = output.viewport_output[&egui::ViewportId::ROOT]
+            .commands
+            .iter()
+            .any(|command| matches!(command, egui::ViewportCommand::RequestPaste));
+        assert_eq!(requested_paste, paste_after_copy);
+        assert!(!workspace.has_staged_edits());
+        frames.send(&mut workspace, vec![egui::Event::Paste("notes.txt".into())]);
+        finish_job(&mut workspace);
+        assert_eq!(
+            staged_copies(&workspace),
+            [copy_name("notes.txt", 1, false)]
+        );
+    }
+}
+
+#[test]
 fn each_paste_of_copied_items_is_one_undo_step() {
     let fixture = Fixture::new(b"unused.txt");
     let context = egui::Context::default();
@@ -52,7 +138,7 @@ fn each_paste_of_copied_items_is_one_undo_step() {
 
     // In another folder the copy keeps its name, and becomes the selection.
     select_folder(&mut workspace, "Archive/");
-    workspace.dispatch_command(WorkspaceCommand::Paste, &context);
+    workspace.paste_items(Some("notes.txt"), &context);
     finish_job(&mut workspace);
     assert!(workspace.error.is_none(), "{:?}", workspace.error);
     assert_eq!(staged_copies(&workspace), ["Archive/notes.txt"]);
@@ -70,9 +156,9 @@ fn each_paste_of_copied_items_is_one_undo_step() {
     // in Finder, so the next copies take the file manager's copy names.
     let first = format!("Archive/{}", copy_name("notes.txt", 1, false));
     let second = format!("Archive/{}", copy_name("notes.txt", 2, false));
-    workspace.dispatch_command(WorkspaceCommand::Paste, &context);
+    workspace.paste_items(Some("notes.txt"), &context);
     finish_job(&mut workspace);
-    workspace.dispatch_command(WorkspaceCommand::Paste, &context);
+    workspace.paste_items(Some("notes.txt"), &context);
     finish_job(&mut workspace);
     assert!(workspace.error.is_none(), "{:?}", workspace.error);
     let mut expected = vec!["Archive/notes.txt".to_owned(), first.clone(), second];
@@ -104,7 +190,7 @@ fn a_copied_folder_brings_its_files_which_rename_and_delete_like_others() {
     workspace.dispatch_command(WorkspaceCommand::Copy, &context);
     // The copied folder is still selected and is not its own destination:
     // the copy goes next to it.
-    workspace.dispatch_command(WorkspaceCommand::Paste, &context);
+    workspace.paste_items(Some("Docs/"), &context);
     finish_job(&mut workspace);
     assert!(workspace.error.is_none(), "{:?}", workspace.error);
     let folder = copy_name("Docs", 1, true);
@@ -242,7 +328,7 @@ fn pasting_a_folder_twice_puts_the_copies_side_by_side() {
     let mut workspace = moving_workspace(&fixture, &context);
     select_folder(&mut workspace, "Docs/");
     workspace.dispatch_command(WorkspaceCommand::Copy, &context);
-    workspace.dispatch_command(WorkspaceCommand::Paste, &context);
+    workspace.paste_items(Some("Docs/"), &context);
     finish_job(&mut workspace);
     let first = copy_name("Docs", 1, true);
     assert_eq!(
@@ -250,7 +336,7 @@ fn pasting_a_folder_twice_puts_the_copies_side_by_side() {
         BTreeSet::from([format!("{first}/")])
     );
     // The selected copy is not the destination of the next Paste.
-    workspace.dispatch_command(WorkspaceCommand::Paste, &context);
+    workspace.paste_items(Some("Docs/"), &context);
     finish_job(&mut workspace);
     assert!(workspace.error.is_none(), "{:?}", workspace.error);
     let second = copy_name("Docs", 2, true);
@@ -265,7 +351,7 @@ fn pasting_a_folder_twice_puts_the_copies_side_by_side() {
 
     // Once another item is selected, Paste follows the selection again.
     select_folder(&mut workspace, "Archive/");
-    workspace.dispatch_command(WorkspaceCommand::Paste, &context);
+    workspace.paste_items(Some("Docs/"), &context);
     finish_job(&mut workspace);
     assert!(
         staged_copies(&workspace).contains(&"Archive/Docs/guide.txt".to_owned()),

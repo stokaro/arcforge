@@ -156,6 +156,8 @@ impl MovePayload {
 pub(super) struct ClipboardItems {
     source: Weak<ArchiveSnapshot>,
     keys: Vec<RowKey>,
+    /// Path text expected back from the system clipboard.
+    text: String,
     /// Paste stages copies and keeps the items for another Paste; after Cut
     /// it moves them once.
     copy: bool,
@@ -444,7 +446,10 @@ impl ArchiveWorkspace {
             .iter()
             .filter_map(|key| key_path(document, key))
             .collect::<Vec<_>>();
-        context.copy_text(paths.join("\n"));
+        let text = paths.join("\n");
+        // The window integration normalizes pasted line endings.
+        let paste_text = text.replace("\r\n", "\n");
+        context.copy_text(text);
         let (verb, action) = if copy {
             ("Copied", "copy")
         } else {
@@ -459,22 +464,27 @@ impl ArchiveWorkspace {
         self.clipboard = Some(ClipboardItems {
             source: Arc::downgrade(&document.source),
             keys,
+            text: paste_text,
             copy,
             pasting: None,
             pasted: None,
         });
     }
 
-    /// Edit > Paste outside a text field: move cut rows, or copy copied
-    /// rows, into the selected folder, or into the open folder when no single
-    /// folder is selected. Returns false when nothing was cut or copied from
-    /// this archive.
-    pub(super) fn paste_items(&mut self, context: &egui::Context) -> bool {
-        let Some(document) = self.document.clone() else {
-            return false;
-        };
+    /// Stage a move or copy if the current system clipboard still holds the
+    /// paths cut or copied from this archive.
+    pub(super) fn paste_items(&mut self, text: Option<&str>, context: &egui::Context) -> bool {
         if !self.has_clipboard_items() {
             self.clipboard = None;
+            return false;
+        }
+        if self
+            .clipboard
+            .as_ref()
+            .is_some_and(|items| Some(items.text.as_str()) != text)
+        {
+            self.clipboard = None;
+            self.status = "Clipboard changed. Cut or copy archive items to paste them.".into();
             return false;
         }
         // Keep the items for a later Paste while the archive is busy or
@@ -484,6 +494,9 @@ impl ArchiveWorkspace {
                 "Paste is not available while the archive is busy or changed on disk.".into();
             return true;
         }
+        let Some(document) = self.document.clone() else {
+            return false;
+        };
         let mut selection = self.selected_keys();
         selection.sort();
         let Some(items) = self.clipboard.as_ref() else {
