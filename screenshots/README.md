@@ -50,6 +50,7 @@ Real ArcForge application captures are grouped by feature. This organization fol
 | [Why a file did not open](zip-open-failure/README.md) | The native alert for an incomplete download with Scan for Entries: the AppKit sheet on macOS 26, the TaskDialog on Windows and the libadwaita message dialog with Details on Linux |
 | [Test an archive](archive-test/README.md) | The native alert for a damaged entry after Test Archive, with OK as the default and Select Damaged Entries: the AppKit sheet on macOS 26, the TaskDialog with the error icon on Windows and the libadwaita message dialog with Details on Linux |
 | [Copy items inside the archive](zip-copy-entries/README.md) | A staged copy with its marker, selected, with the platform copy name on macOS 26, Windows and Linux |
+| [Format support records in the inspector](format-support/README.md) | A scanned archive's Info tab with the provider's implementation and the reason saving is off, on macOS 26, Windows and Linux |
 | [ZIP extraction](zip-extraction/README.md) | Earlier Linux workspace and extraction states; known visual differences from BetterZip 6 |
 
 ## Add or update a scene
