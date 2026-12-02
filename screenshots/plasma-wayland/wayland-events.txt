@@ -1,0 +1,17 @@
+ArcForge Wayland client. wl_pointer.button 272 is BTN_LEFT.
+Pointer coordinates are relative to the 1280 × 800 client surface.
+The 900 × 800 geometry was observed in the later compact-width replay.
+
+[1483290.198]  -> xdg_surface#30.set_window_geometry(0, 0, 1280, 800)
+[1483290.236]  -> xdg_surface#30.set_window_geometry(0, 0, 1280, 800)
+[1585111.283] wl_pointer#23.motion(942182948, 387.00000000, 158.00000000)
+[1585231.342] wl_pointer#23.button(32, 942183069, 272, 1)
+[1585377.723] wl_pointer#23.motion(942183210, 470.00000000, 633.00000000)
+[1585930.472] wl_pointer#23.motion(942183768, 470.00000000, 839.00000000)
+[1586790.748] wl_pointer#23.button(33, 942184626, 272, 0)
+[1616144.961] wl_pointer#23.button(37, 942213977, 272, 1)
+[1616281.453] wl_pointer#23.motion(942214119, 470.00000000, 210.00000000)
+[1616837.322] wl_pointer#23.motion(942214674, 470.00000000, -44.00000000)
+[1617692.967] wl_pointer#23.button(38, 942215530, 272, 0)
+[1715428.471]  -> xdg_surface#30.set_window_geometry(0, 0, 900, 800)
+[1715733.078]  -> xdg_surface#30.set_window_geometry(0, 0, 900, 800)

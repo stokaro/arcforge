@@ -10,6 +10,7 @@ Real ArcForge application captures are grouped by feature. This organization fol
 | [Toolbar settings](toolbar-settings/README.md) | Linux X11 Settings, customized toolbar after restart, and Restore defaults followed through actual input |
 | [Archive rectangle selection](desktop-marquee/README.md) | macOS 26, Windows x64, GNOME and KWin X11 during selection, autoscroll, and release outside |
 | [Archive workspace under Mutter Wayland](mutter-wayland/README.md) | Menu, pane toggles, and a real pointer rectangle with release outside both window edges |
+| [Archive workspace in Plasma Wayland](plasma-wayland/README.md) | View menu, pane toggles and live motion preference, outside-window selection, and compact Outline scrolling |
 | [KDE pane motion](kde-pane-motion/README.md) | KWin window frames and divider measurements with animation enabled and disabled at startup and while ArcForge is running |
 | [KDE document alerts](kde-alerts/README.md) | ArcForge's owned KWin X11 Revert, Discard, unsaved-changes and integrity dialogs plus component evidence for timed dismissal |
 | [Desktop pane motion](desktop-pane-motion/README.md) | Native toolbar clicks and rendered divider traces for desktop animation preferences |
