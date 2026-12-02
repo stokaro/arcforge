@@ -5,6 +5,7 @@ Real ArcForge application captures are grouped by feature. This organization fol
 | Topic | Evidence |
 | --- | --- |
 | [Desktop workspace controls](desktop-workspace/README.md) | macOS 26 native window and held file drag, Windows 11 title band client, and Linux light and dark client scenes |
+| [Archive history shortcuts](desktop-history/README.md) | Go menu labels, native key events, archived folder transitions, and focused Search coverage |
 | [Toolbar settings](toolbar-settings/README.md) | Linux X11 Settings, customized toolbar after restart, and Restore defaults followed through actual input |
 | [Archive rectangle selection](desktop-marquee/README.md) | Composed GNOME and KWin X11 windows during selection, autoscroll, and release outside |
 | [KDE pane motion](kde-pane-motion/README.md) | KWin window frames and divider measurements with animation enabled and disabled at startup and while ArcForge is running |

@@ -1,0 +1,96 @@
+{
+  "status": "captured",
+  "stages": [
+    {
+      "stage": "01-go-at-history-tip",
+      "present": [
+        "back"
+      ],
+      "absent": [],
+      "frame_pixels": [
+        946,
+        652
+      ],
+      "breadcrumb": "Beta"
+    },
+    {
+      "stage": "04-menu-back",
+      "present": [
+        "alphamarker.txt"
+      ],
+      "absent": [
+        "rootmarker.txt",
+        "betamarker.txt"
+      ],
+      "frame_pixels": [
+        946,
+        652
+      ],
+      "breadcrumb": "Alpha"
+    },
+    {
+      "stage": "02-keyboard-back",
+      "present": [
+        "alphamarker.txt"
+      ],
+      "absent": [
+        "rootmarker.txt",
+        "betamarker.txt"
+      ],
+      "frame_pixels": [
+        946,
+        652
+      ],
+      "breadcrumb": "Alpha"
+    },
+    {
+      "stage": "03-keyboard-forward",
+      "present": [
+        "betamarker.txt"
+      ],
+      "absent": [
+        "rootmarker.txt",
+        "alphamarker.txt"
+      ],
+      "frame_pixels": [
+        946,
+        652
+      ],
+      "breadcrumb": "Beta"
+    },
+    {
+      "stage": "05-focused-search",
+      "present": [
+        "betamarker.txt",
+        "marker"
+      ],
+      "absent": [
+        "rootmarker.txt",
+        "alphamarker.txt"
+      ],
+      "frame_pixels": [
+        946,
+        652
+      ],
+      "breadcrumb": "Beta"
+    },
+    {
+      "stage": "06-windows-mnemonic",
+      "present": [
+        "back"
+      ],
+      "absent": [],
+      "frame_pixels": [
+        946,
+        652
+      ],
+      "breadcrumb": "Beta"
+    }
+  ],
+  "fixture_sha256": "a1cb45e2ac60acdc67a486e05af2ee05b76a6a82d9f3b21a21013437a01af82b",
+  "platform": "Windows-2025Server-10.0.26100-SP0",
+  "harness_commit": "ab2b16938056e2a8bc7d72d58f922ecaa72728a8",
+  "input": "Win32 keyboard/mouse event injection",
+  "observation": "Archive row markers and Windows breadcrumb in composed desktop pixels read by Tesseract",
+  "tesseract": "tesseract v5.5.3.20260724"
+}

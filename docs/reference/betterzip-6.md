@@ -510,7 +510,7 @@ commands, following [File Explorer](https://support.microsoft.com/en-us/accessib
 and [Dolphin's Go menu](https://docs.kde.org/stable_kf6/en/dolphin/dolphin/command-reference.html).
 Plain arrows still navigate archive rows. A focused editor, menu, settings window,
 or separate preview keeps its own input. macOS gets the history commands through
-AppKit's **Command+[** and **Command+]** menu equivalents.
+AppKit's **Command+[** and **Command+]** menu equivalents. See the [native history captures](../../screenshots/desktop-history/README.md).
 
 ### Light and dark appearance — 2026-11-29
 
