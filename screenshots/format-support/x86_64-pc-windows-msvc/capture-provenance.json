@@ -1,11 +1,11 @@
 {
   "target": "x86_64-pc-windows-msvc",
-  "source_commit": "077b20eb2f7e4426fbe3094c75c7c2ca0b903a0a",
-  "source_note": "GitHub merge checkout of PR #368 head ffc2c703c24c01f788d1a06a58f38251f5cf9c4d into main",
-  "pr_head": "ffc2c703c24c01f788d1a06a58f38251f5cf9c4d",
-  "github_actions_run": 46978972885,
+  "source_commit": "32cc394de0fac3380f35bd2b7ce5c75c32315c11",
+  "source_note": "GitHub merge checkout of PR #368 head abb4b1cd3d181f16574713b546e6c6b2d1fee6ee into main",
+  "pr_head": "abb4b1cd3d181f16574713b546e6c6b2d1fee6ee",
+  "github_actions_run": 46988933216,
   "source_dirty": false,
-  "capture_run_sha256": "225118e1834c583995e19f3ed734b8d7117858df9eefa5cb0423207e84f1865e",
+  "capture_run_sha256": "5c06a77fa7fe2a57e171b3a5eb9c2654405f654ca44f81ef2600bb0b16391261",
   "runtime": {
     "architecture": "x86_64",
     "environment": {
@@ -18,8 +18,8 @@
       "ARCFORGE_CAPTURE_GL_SOURCE_COMMIT": "73f7cfb6d2ec725d1c036c33eba62f420f87818e",
       "GITHUB_ACTIONS": "true",
       "GITHUB_RUN_ATTEMPT": "1",
-      "GITHUB_RUN_ID": "46978972885",
-      "GITHUB_SHA": "077b20eb2f7e4426fbe3094c75c7c2ca0b903a0a",
+      "GITHUB_RUN_ID": "46988933216",
+      "GITHUB_SHA": "32cc394de0fac3380f35bd2b7ce5c75c32315c11",
       "ImageOS": "win25-vs2026",
       "ImageVersion": "20261123.321.1",
       "RUNNER_ARCH": "X64",
@@ -46,7 +46,7 @@
     "profile": "debug",
     "release_bundle": false
   },
-  "binary_sha256": "e3719f0e78ba2ccff343ad4ed06a234448d18822d2248110ec4b32692de575de",
+  "binary_sha256": "749a8345185a4715170f119fcdcd4880c5e0e1f2d1809601f055b263cf923b76",
   "fixture": {
     "derived_from": "workspace-demo.zip",
     "file": "Download.zip",
@@ -56,16 +56,24 @@
   "scenes": [
     {
       "file": "01-scanned-archive-info.png",
-      "source_file": "client/65-scanned-archive-info.png",
-      "capture_kind": "native application client area",
-      "sha256": "90a7e4ecb259e5c7e1f6e62f4566f9eb7cac5f6c8c4e9c17ab204a7ca9458268",
-      "metadata_sha256": "0d05c2b188b6102fc4990aa7557f607629e59c39b135025034c3591c147c597f",
-      "scene": "65-scanned-archive-info",
-      "native_window_chrome": false,
+      "source_file": "65-scanned-archive-info-native-window.png",
+      "capture_kind": "native window including OS chrome",
+      "sha256": "eb66e179bf6ebd98d6b5975a29a9cc69954a56ff563551538c3cf20cc6a580f3",
+      "metadata_sha256": "afdb43337ad9fe7f2b17c019f607da7304d998e6f0ec62a606512299befa05ba",
+      "window_capture_log_sha256": "20ff858f90b9a03b3d212f2425edc11b72345338a1b7d806c58e46d6fad239ef",
+      "capture_api": "System.Drawing.Graphics.CopyFromScreen (SRCCOPY)",
+      "native_window_chrome": true,
+      "integrated_title_bar": true,
+      "dpi": 96,
+      "window_title": "Download.zip - ArcForge",
+      "ownership_verified": true,
+      "native_caption_bounds_verified": true,
+      "process_id": 5884,
       "pixel_dimensions": [
-        960,
-        671
+        962,
+        672
       ],
+      "scene": "65-scanned-archive-info",
       "pixels_per_point": 1.0,
       "theme": "light",
       "archive_name": "Download.zip",
@@ -80,7 +88,6 @@
       "workspace_status": "14 entries recovered from “Download.zip” · Read-only; extract what you need",
       "workspace_error": "14 entries were recovered from local headers. The archive's directory is missing or damaged, so names, sizes and dates come from each entry's own header; extraction checks each entry's CRC.",
       "document_dirty": false,
-      "window_title": "Download.zip - ArcForge",
       "fonts": {
         "monospace": {
           "embedded": false,
@@ -124,8 +131,7 @@
           976.0,
           679.0
         ]
-      },
-      "process_id": 5000
+      }
     }
   ]
 }
