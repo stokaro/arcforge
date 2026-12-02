@@ -47,7 +47,7 @@ jobs:
         if: runner.os == 'Linux'
         run: |
           sudo apt-get update -qq
-          sudo apt-get install -y pkg-config libxkbcommon-dev libwayland-dev libx11-dev libxrandr-dev libxi-dev libgl1-mesa-dev libegl1-mesa-dev xvfb xauth openbox xdotool x11-utils dbus-x11 python3-pil tesseract-ocr
+          sudo apt-get install -y pkg-config libxkbcommon-dev libwayland-dev libx11-dev libxrandr-dev libxi-dev libgl1-mesa-dev libegl1-mesa-dev libxkbcommon-x11-0 xvfb xauth openbox xdotool x11-utils dbus-x11 python3-pil tesseract-ocr
       - name: Install pinned Rust toolchain
         shell: bash
         run: rustup toolchain install "$RUSTUP_TOOLCHAIN" --profile minimal
@@ -55,6 +55,7 @@ jobs:
         with:
           workspaces: source -> target
           key: history-${{ matrix.target }}
+          cache-on-failure: true
       - name: Build the normal application
         shell: bash
         working-directory: source
@@ -64,8 +65,10 @@ jobs:
         shell: pwsh
         working-directory: source
         run: |
+          $env:GITHUB_WORKSPACE = (Get-Location).Path
           ./scripts/prepare_windows_capture_driver.ps1 -Target $env:TARGET
-          python -m pip install Pillow==12.2.0
+          python -m pip install Pillow==11.3.0
+          if ($LASTEXITCODE -ne 0) { throw "Unable to install Pillow" }
           if (-not (Test-Path "${env:ProgramFiles}\Tesseract-OCR\tesseract.exe")) {
             choco install tesseract --no-progress -y
             if ($LASTEXITCODE -ne 0) { throw "Unable to install Tesseract" }
