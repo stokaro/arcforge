@@ -418,7 +418,15 @@ impl ArchiveWorkspace {
                 state.can_choose_write_limits,
                 Command::ZipWriteLimits,
             ),
-            action("Settings…", state.can_open, Command::OpenSettings),
+            super::row_menu::item(
+                "Settings…",
+                state.can_open,
+                Some(egui::KeyboardShortcut::new(
+                    egui::Modifiers::COMMAND,
+                    egui::Key::Comma,
+                )),
+                MenuCommand::Workspace(Command::OpenSettings),
+            ),
             MenuEntry::Separator,
             action(
                 "Cancel operation",
@@ -577,5 +585,13 @@ pub(super) fn view(state: &ToolbarState, can_open_preview_window: bool) -> Vec<M
                 .into(),
         ),
     ]);
+    if !cfg!(target_os = "macos") {
+        entries.push(MenuEntry::Separator);
+        entries.push(action(
+            "Customize toolbar…",
+            state.can_open,
+            Command::OpenToolbarSettings,
+        ));
+    }
     entries
 }

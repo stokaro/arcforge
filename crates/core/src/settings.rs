@@ -36,6 +36,7 @@ const WINDOW: &str = "window";
 const SCHEMA_VERSION: &str = "schema_version";
 const FAVORITE_PLACES: &str = "favorite_places";
 const PANE_SIZES: &str = "pane_sizes";
+const DESKTOP_TOOLBAR: &str = "desktop_toolbar";
 
 /// Settings written by this ArcForge version. Missing versions are the
 /// original schema and migrate in memory; future versions retain their value.
@@ -110,6 +111,105 @@ impl ListView {
 
     pub fn from_key(key: &str) -> Option<Self> {
         Self::ALL.into_iter().find(|view| view.key() == key)
+    }
+}
+
+/// Commands that may appear in the Windows and Linux toolbar.
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub enum ToolbarItem {
+    Files,
+    Open,
+    Add,
+    Extract,
+    Save,
+    Delete,
+    View,
+    Search,
+    Inspector,
+}
+
+impl ToolbarItem {
+    pub const DEFAULT_ORDER: [Self; 9] = [
+        Self::Files,
+        Self::Open,
+        Self::Add,
+        Self::Extract,
+        Self::Save,
+        Self::Delete,
+        Self::View,
+        Self::Search,
+        Self::Inspector,
+    ];
+
+    fn key(self) -> &'static str {
+        match self {
+            Self::Files => "files",
+            Self::Open => "open",
+            Self::Add => "add",
+            Self::Extract => "extract",
+            Self::Save => "save",
+            Self::Delete => "delete",
+            Self::View => "view",
+            Self::Search => "search",
+            Self::Inspector => "inspector",
+        }
+    }
+}
+
+#[derive(Clone, Copy, Debug, Default, Eq, PartialEq)]
+pub enum ToolbarLabels {
+    #[default]
+    Automatic,
+    Icons,
+    IconsAndText,
+    Text,
+}
+
+impl ToolbarLabels {
+    fn key(self) -> &'static str {
+        match self {
+            Self::Automatic => "automatic",
+            Self::Icons => "icons",
+            Self::IconsAndText => "icons_and_text",
+            Self::Text => "text",
+        }
+    }
+}
+
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub struct DesktopToolbar {
+    pub labels: ToolbarLabels,
+    items: [(ToolbarItem, bool); ToolbarItem::DEFAULT_ORDER.len()],
+}
+
+impl Default for DesktopToolbar {
+    fn default() -> Self {
+        Self {
+            labels: ToolbarLabels::Automatic,
+            items: ToolbarItem::DEFAULT_ORDER.map(|item| (item, true)),
+        }
+    }
+}
+
+impl DesktopToolbar {
+    pub fn items(&self) -> &[(ToolbarItem, bool)] {
+        &self.items
+    }
+
+    pub fn set_visible(&mut self, item: ToolbarItem, visible: bool) {
+        if let Some((_, current)) = self
+            .items
+            .iter_mut()
+            .find(|(candidate, _)| *candidate == item)
+        {
+            *current = visible;
+        }
+    }
+
+    pub fn swap(&mut self, first: usize, second: usize) {
+        if first < self.items.len() && second < self.items.len() {
+            self.items.swap(first, second);
+        }
     }
 }
 
@@ -209,6 +309,80 @@ impl Settings {
             .get(SCHEMA_VERSION)
             .and_then(Value::as_u64)
             .unwrap_or(0)
+    }
+
+    pub fn desktop_toolbar(&self) -> DesktopToolbar {
+        let mut layout = DesktopToolbar::default();
+        let Some(value) = self.values.get(DESKTOP_TOOLBAR) else {
+            return layout;
+        };
+        layout.labels = match value["labels"].as_str() {
+            Some("icons") => ToolbarLabels::Icons,
+            Some("icons_and_text") => ToolbarLabels::IconsAndText,
+            Some("text") => ToolbarLabels::Text,
+            _ => ToolbarLabels::Automatic,
+        };
+        let mut next = 0;
+        if let Some(items) = value["items"].as_array() {
+            for entry in items {
+                let Some(id) = entry["id"].as_str() else {
+                    continue;
+                };
+                if let Some(index) = layout.items[next..]
+                    .iter()
+                    .position(|(item, _)| item.key() == id)
+                {
+                    layout.items[next..=next + index].rotate_right(1);
+                    layout.items[next].1 = entry["visible"].as_bool().unwrap_or(true);
+                    next += 1;
+                }
+            }
+        }
+        layout
+    }
+
+    pub fn set_desktop_toolbar(&mut self, layout: DesktopToolbar) {
+        let mut previous = self
+            .values
+            .remove(DESKTOP_TOOLBAR)
+            .and_then(|value| match value {
+                Value::Object(object) => Some(object),
+                _ => None,
+            })
+            .unwrap_or_default();
+        let saved_items = match previous.remove("items") {
+            Some(Value::Array(items)) => items,
+            _ => Vec::new(),
+        };
+        let mut items: Vec<Value> = layout
+            .items()
+            .iter()
+            .map(|(item, visible)| {
+                let id = item.key();
+                let mut entry = saved_items
+                    .iter()
+                    .find(|value| value["id"].as_str() == Some(id))
+                    .and_then(Value::as_object)
+                    .cloned()
+                    .unwrap_or_default();
+                entry.insert("id".into(), Value::from(id));
+                entry.insert("visible".into(), Value::from(*visible));
+                Value::Object(entry)
+            })
+            .collect();
+        // Unknown items never reach the toolbar. Keep their saved values for
+        // versions that recognize them, as with other unfamiliar settings.
+        items.extend(saved_items.into_iter().filter(|entry| {
+            entry["id"].as_str().is_some_and(|id| {
+                !ToolbarItem::DEFAULT_ORDER
+                    .iter()
+                    .any(|item| item.key() == id)
+            })
+        }));
+        previous.insert("labels".into(), Value::from(layout.labels.key()));
+        previous.insert("items".into(), Value::Array(items));
+        self.values
+            .insert(DESKTOP_TOOLBAR.into(), Value::Object(previous));
     }
 
     pub fn zip_write_profile(&self) -> ZipWriteProfile {
@@ -456,6 +630,7 @@ impl Settings {
             WINDOW,
             FAVORITE_PLACES,
             PANE_SIZES,
+            DESKTOP_TOOLBAR,
         ] {
             self.values.remove(key);
         }
@@ -926,7 +1101,7 @@ mod tests {
         let path = folder.0.join("settings.json");
         fs::write(
             &path,
-            br#"{"appearance":"dark","favorite_places":[],"extension":{"keep":true}}"#,
+            br#"{"appearance":"dark","favorite_places":[],"desktop_toolbar":{"labels":"text"},"extension":{"keep":true}}"#,
         )
         .unwrap();
         update(&path, Settings::reset_owned).unwrap();
@@ -934,7 +1109,48 @@ mod tests {
         assert_eq!(reset["extension"]["keep"], true);
         assert!(reset.get(APPEARANCE).is_none());
         assert!(reset.get(FAVORITE_PLACES).is_none());
+        assert!(reset.get(DESKTOP_TOOLBAR).is_none());
         assert_eq!(reset[SCHEMA_VERSION], CURRENT_SETTINGS_VERSION);
+    }
+
+    #[test]
+    fn desktop_toolbar_preserves_known_order_and_visibility_across_upgrades() {
+        let dir = Folder::new();
+        let path = dir.0.join("settings.json");
+        fs::write(
+            &path,
+            br#"{"future":42,"desktop_toolbar":{"labels":"text","future_layout":true,"items":[
+            {"id":"inspector","visible":false,"future_item":true},
+            {"id":"removed","visible":true},
+            {"id":"search","visible":true},
+            {"id":"inspector","visible":true},
+            {"id":"open","visible":false}
+        ]}}"#,
+        )
+        .unwrap();
+        let mut layout = Settings::load(&path).unwrap().desktop_toolbar();
+        assert_eq!(layout.labels, ToolbarLabels::Text);
+        assert_eq!(
+            layout.items()[..4],
+            [
+                (ToolbarItem::Inspector, false),
+                (ToolbarItem::Search, true),
+                (ToolbarItem::Open, false),
+                (ToolbarItem::Files, true),
+            ]
+        );
+        layout.set_visible(ToolbarItem::Inspector, true);
+        layout.swap(0, 1);
+        layout.labels = ToolbarLabels::IconsAndText;
+        update(&path, |settings| settings.set_desktop_toolbar(layout)).unwrap();
+        assert_eq!(Settings::load(&path).unwrap().desktop_toolbar(), layout);
+        let saved: Value = serde_json::from_slice(&fs::read(&path).unwrap()).unwrap();
+        assert_eq!(saved["future"], 42);
+        assert_eq!(saved[DESKTOP_TOOLBAR]["future_layout"], true);
+        let items = saved[DESKTOP_TOOLBAR]["items"].as_array().unwrap();
+        assert_eq!(items.len(), ToolbarItem::DEFAULT_ORDER.len() + 1);
+        assert_eq!(items[1]["future_item"], true);
+        assert_eq!(items.last().unwrap()["id"], "removed");
     }
 
     #[test]
