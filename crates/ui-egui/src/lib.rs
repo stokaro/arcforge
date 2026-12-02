@@ -2169,6 +2169,7 @@ impl ArchiveWorkspace {
         }
         if !self.native_toolbar_attached
             && self.workspace_idle()
+            && !egui::Popup::is_any_open(ui.ctx())
             && ui.input_mut(|input| input.consume_key(egui::Modifiers::COMMAND, egui::Key::F))
         {
             self.show_search = true;
@@ -2215,10 +2216,12 @@ impl ArchiveWorkspace {
             if ui.input_mut(|input| input.consume_key(egui::Modifiers::COMMAND, egui::Key::A)) {
                 self.dispatch_command(WorkspaceCommand::SelectAll, ui.ctx());
             }
-            if ui.input_mut(|input| {
-                input.consume_key(egui::Modifiers::NONE, egui::Key::Backspace)
-                    || input.consume_key(egui::Modifiers::NONE, egui::Key::Delete)
-            }) {
+            if !egui::Popup::is_any_open(ui.ctx())
+                && ui.input_mut(|input| {
+                    input.consume_key(egui::Modifiers::NONE, egui::Key::Backspace)
+                        || input.consume_key(egui::Modifiers::NONE, egui::Key::Delete)
+                })
+            {
                 self.delete_selection(ui.ctx());
             }
             // Windows and Linux deliver the clipboard shortcuts as events;
@@ -2332,6 +2335,7 @@ impl ArchiveWorkspace {
             } else if self.drawn_menu.take().is_some() {
             } else if egui::Popup::is_any_open(ui.ctx()) {
                 egui::Popup::close_all(ui.ctx());
+                desktop_menu::restore_menu_keyboard_focus(ui.ctx());
             } else if self.preview_window.take().is_some() {
             } else if self.filename_review.open {
                 self.cancel_filename_review();

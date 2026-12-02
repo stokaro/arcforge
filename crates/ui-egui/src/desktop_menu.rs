@@ -52,7 +52,6 @@ fn opens_focused_heading(ui: &egui::Ui, response: &egui::Response) -> bool {
         && ui.input_mut(|input| input.consume_key(egui::Modifiers::NONE, egui::Key::ArrowDown))
 }
 
-#[cfg(any(windows, test))]
 fn opens_with_access_key(ui: &egui::Ui, key: egui::Key) -> bool {
     use egui::{Event, Modifiers};
 
@@ -75,6 +74,91 @@ fn opens_with_access_key(ui: &egui::Ui, key: egui::Key) -> bool {
         });
         matched
     })
+}
+
+fn heading_access_key(title: &str) -> egui::Key {
+    use egui::Key;
+    match title {
+        "File" => Key::F,
+        "Edit" => Key::E,
+        "View" => Key::V,
+        "Go" => Key::G,
+        _ => Key::H,
+    }
+}
+
+fn consume_plain_key(ui: &egui::Ui, target: egui::Key) -> bool {
+    ui.input_mut(|input| {
+        let mut pressed = false;
+        input.events.retain(|event| {
+            if let egui::Event::Key {
+                key,
+                modifiers,
+                pressed: true,
+                repeat,
+                ..
+            } = event
+                && *key == target
+                && modifiers.matches_exact(egui::Modifiers::NONE)
+            {
+                pressed |= !repeat;
+                return false;
+            }
+            true
+        });
+        pressed
+    })
+}
+
+#[derive(Clone, Copy)]
+struct MenuReturnFocus(Option<egui::Id>);
+
+fn menu_return_focus_id(context: &egui::Context) -> egui::Id {
+    egui::Id::unique((context.viewport_id(), "desktop-menu-return-focus"))
+}
+
+pub(super) fn restore_menu_keyboard_focus(context: &egui::Context) {
+    let id = menu_return_focus_id(context);
+    let previous = context.data_mut(|data| {
+        let previous = data.get_temp::<MenuReturnFocus>(id);
+        data.remove::<MenuReturnFocus>(id);
+        previous
+    });
+    if let Some(MenuReturnFocus(previous)) = previous {
+        context.memory_mut(|memory| {
+            if let Some(previous) = previous {
+                memory.request_focus(previous);
+            } else if let Some(current) = memory.focused() {
+                memory.surrender_focus(current);
+            }
+        });
+    }
+}
+
+struct DesktopHeading<'a> {
+    access_key: egui::Key,
+    response: egui::Response,
+    entries: &'a [MenuEntry],
+}
+
+impl DesktopHeading<'_> {
+    fn popup_id(&self) -> egui::Id {
+        egui::Popup::default_response_id(&self.response)
+    }
+
+    fn open(&self, context: &egui::Context) {
+        self.response.request_focus();
+        egui::Popup::open_id(context, self.popup_id());
+        context.request_repaint();
+    }
+}
+
+#[derive(Default, PartialEq, Eq)]
+enum MenuItemFocus {
+    #[default]
+    None,
+    Action,
+    Submenu,
 }
 
 impl ArchiveWorkspace {
@@ -106,13 +190,6 @@ impl ArchiveWorkspace {
                 // caption controls in both themes.
                 let compact = menu_width < 206.0 * scale;
                 let mut popup = None;
-                let access_key = |title: &str| match title {
-                    "File" => Key::F,
-                    "Edit" => Key::E,
-                    "View" => Key::V,
-                    "Go" => Key::G,
-                    _ => Key::H,
-                };
                 let mut menu_right = band.left();
                 let mut menu_point = band.left_bottom();
                 let mut headings = Vec::new();
@@ -142,7 +219,8 @@ impl ArchiveWorkspace {
                                 };
                                 let response = ui.add_enabled(enabled, button(title.as_str()));
                                 menu_right = response.rect.right();
-                                let key = enabled && opens_with_access_key(ui, access_key(title));
+                                let key =
+                                    enabled && opens_with_access_key(ui, heading_access_key(title));
                                 if response.clicked() || key || opens_focused_heading(ui, &response)
                                 {
                                     popup = Some((
@@ -177,7 +255,7 @@ impl ArchiveWorkspace {
                 if compact && enabled {
                     for entry in &entries {
                         if let MenuEntry::Submenu { title, entries, .. } = entry
-                            && opens_with_access_key(ui, access_key(title))
+                            && opens_with_access_key(ui, heading_access_key(title))
                         {
                             popup = Some((entries.clone(), menu_point));
                         }
@@ -328,6 +406,15 @@ impl ArchiveWorkspace {
 
     pub(super) fn show_desktop_menu_bar(&mut self, ui: &mut egui::Ui) {
         let menus = self.desktop_menus();
+        let keyboard_available = self.workspace_idle()
+            && self.inline_rename.is_none()
+            && self.marquee.is_none()
+            && !self.show_open_path
+            && !self.extraction.open
+            && !self.settings_block_workspace(ui.ctx())
+            && !self.preview_window_focused(ui.ctx())
+            && !self.drawn_menu_open()
+            && ui.input(|input| input.focused);
         egui::Panel::top("desktop_menu_bar")
             .frame(
                 egui::Frame::NONE
@@ -335,11 +422,119 @@ impl ArchiveWorkspace {
                     .inner_margin(egui::Margin::symmetric(8, 2)),
             )
             .show(ui, |ui| {
-                egui::MenuBar::new().ui(ui, |ui| self.desktop_menu_lines(ui, &menus));
+                egui::MenuBar::new().ui(ui, |ui| {
+                    let headings: Vec<_> = menus
+                        .iter()
+                        .filter_map(|entry| {
+                            let MenuEntry::Submenu {
+                                title,
+                                entries,
+                                enabled,
+                            } = entry
+                            else {
+                                return None;
+                            };
+                            Some(DesktopHeading {
+                                access_key: heading_access_key(title),
+                                response: ui.add_enabled(*enabled, egui::Button::new(title)),
+                                entries,
+                            })
+                        })
+                        .collect();
+                    self.show_desktop_menu_popups(ui, &headings, keyboard_available);
+                });
             });
     }
 
-    fn desktop_menu_lines(&mut self, ui: &mut egui::Ui, entries: &[MenuEntry]) {
+    fn show_desktop_menu_popups(
+        &mut self,
+        ui: &egui::Ui,
+        headings: &[DesktopHeading<'_>],
+        keyboard_available: bool,
+    ) {
+        use egui::{Key, Popup};
+
+        let context = ui.ctx();
+        let return_focus = menu_return_focus_id(context);
+        let mut active = headings
+            .iter()
+            .position(|heading| Popup::is_id_open(context, heading.popup_id()));
+        if active.is_none() {
+            context.data_mut(|data| data.remove::<MenuReturnFocus>(return_focus));
+        }
+
+        let keyboard_target = if !keyboard_available {
+            None
+        } else if consume_plain_key(ui, Key::F10) {
+            if let Some(active) = active {
+                Popup::close_id(context, headings[active].popup_id());
+                restore_menu_keyboard_focus(context);
+                return;
+            }
+            Some(0)
+        } else {
+            headings.iter().position(|heading| {
+                heading.response.enabled() && opens_with_access_key(ui, heading.access_key)
+            })
+        };
+
+        if let Some(target) = keyboard_target {
+            if active.is_none() {
+                let previous = context.memory(|memory| memory.focused());
+                context.data_mut(|data| data.insert_temp(return_focus, MenuReturnFocus(previous)));
+            }
+            headings[target].open(context);
+            active = Some(target);
+        } else if let Some(target) = headings
+            .iter()
+            .position(|heading| heading.response.clicked())
+        {
+            if active == Some(target) {
+                Popup::close_id(context, headings[target].popup_id());
+                restore_menu_keyboard_focus(context);
+                return;
+            }
+            headings[target].open(context);
+            active = Some(target);
+        } else if let Some(current) = active
+            && ui.input(|input| input.pointer.delta() != egui::Vec2::ZERO)
+            && let Some(target) = headings
+                .iter()
+                .position(|heading| heading.response.hovered())
+            && target != current
+        {
+            headings[target].open(context);
+            active = Some(target);
+        }
+
+        let Some(current) = active else {
+            return;
+        };
+        let heading = &headings[current];
+        let next = Popup::menu(&heading.response).open_memory(None).show(|ui| {
+            let item = self.desktop_menu_lines(ui, heading.entries);
+            if !keyboard_available || (!heading.response.has_focus() && item == MenuItemFocus::None)
+            {
+                return None;
+            }
+            let offset = if consume_plain_key(ui, Key::ArrowLeft) {
+                headings.len() - 1
+            } else if item != MenuItemFocus::Submenu && consume_plain_key(ui, Key::ArrowRight) {
+                1
+            } else {
+                return None;
+            };
+            // Prevent the popup from moving focus back to its own anchor.
+            ui.memory_mut(|memory| memory.move_focus(egui::FocusDirection::None));
+            Some((current + offset) % headings.len())
+        });
+        if let Some(target) = next.and_then(|popup| popup.inner) {
+            headings[target].open(context);
+        }
+    }
+
+    fn desktop_menu_lines(&mut self, ui: &mut egui::Ui, entries: &[MenuEntry]) -> MenuItemFocus {
+        let mut focus = MenuItemFocus::None;
         for entry in entries {
             match entry {
                 MenuEntry::Item {
@@ -350,17 +545,20 @@ impl ArchiveWorkspace {
                     shortcut,
                     command,
                 } => {
-                    let clicked = if *radio {
+                    let response = if *radio {
                         ui.add_enabled(*enabled, egui::RadioButton::new(*checked, title))
-                            .clicked()
                     } else {
                         let mut button = egui::Button::new(title).selected(*checked);
                         if let Some(shortcut) = shortcut {
                             button = button.shortcut_text(ui.ctx().format_shortcut(shortcut));
                         }
-                        ui.add_enabled(*enabled, button).clicked()
+                        ui.add_enabled(*enabled, button)
                     };
-                    if clicked {
+                    if response.has_focus() {
+                        focus = MenuItemFocus::Action;
+                    }
+                    if response.clicked() {
+                        restore_menu_keyboard_focus(ui.ctx());
                         self.run_menu_command(command.clone(), ui.ctx());
                         ui.close();
                     }
@@ -370,15 +568,24 @@ impl ArchiveWorkspace {
                     enabled,
                     entries,
                 } => {
-                    ui.add_enabled_ui(*enabled, |ui| {
-                        ui.menu_button(title, |ui| self.desktop_menu_lines(ui, entries));
-                    });
+                    let response = ui
+                        .add_enabled_ui(*enabled, |ui| {
+                            ui.menu_button(title, |ui| {
+                                self.desktop_menu_lines(ui, entries);
+                            })
+                            .response
+                        })
+                        .inner;
+                    if response.has_focus() {
+                        focus = MenuItemFocus::Submenu;
+                    }
                 }
                 MenuEntry::Separator => {
                     ui.separator();
                 }
             }
         }
+        focus
     }
 
     fn file_menu(&self, state: &ToolbarState) -> Vec<MenuEntry> {

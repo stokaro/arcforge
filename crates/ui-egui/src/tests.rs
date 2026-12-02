@@ -4685,6 +4685,90 @@ fn desktop_previews_a_complete_entry_at_the_25_mib_limit() {
 }
 
 #[test]
+fn desktop_menu_bar_opens_from_f10_and_heading_access_keys() {
+    use egui::{Event, Key, Modifiers};
+
+    let context = egui::Context::default();
+    configure_style(&context);
+    let mut workspace = ArchiveWorkspace::new(None);
+    let key = |key, modifiers, pressed| Event::Key {
+        key,
+        physical_key: Some(key),
+        pressed,
+        repeat: false,
+        modifiers,
+    };
+    let tap = |code, modifiers| vec![key(code, modifiers, true), key(code, modifiers, false)];
+    let render = |workspace: &mut ArchiveWorkspace, events| {
+        let input = egui::RawInput {
+            screen_rect: Some(egui::Rect::from_min_size(
+                egui::Pos2::ZERO,
+                egui::vec2(980.0, 670.0),
+            )),
+            events,
+            ..Default::default()
+        };
+        let mut output = context.run_ui(input, |ui| workspace.show_desktop_menu_bar(ui));
+        output.textures_delta.clear();
+        output
+    };
+    // A keyboard-opened egui popup measures itself before painting.
+    let settle = |workspace: &mut ArchiveWorkspace| {
+        render(workspace, vec![]);
+        render(workspace, vec![])
+    };
+    let headings = render(&mut workspace, vec![]);
+    let (help, _) = painted_text_rect(&headings, "Help").expect("Help heading");
+    render(&mut workspace, vec![Event::PointerMoved(help.center())]);
+
+    let shifted = render(&mut workspace, tap(Key::F10, Modifiers::SHIFT));
+    assert!(painted_text_rect(&shifted, "New archive…").is_none());
+    assert!(context.input(|input| {
+        input
+            .events
+            .contains(&key(Key::F10, Modifiers::SHIFT, true))
+    }));
+
+    render(&mut workspace, tap(Key::F10, Modifiers::NONE));
+    assert!(egui::Popup::is_any_open(&context));
+    let file = settle(&mut workspace);
+    assert!(painted_text_rect(&file, "New archive…").is_some());
+    assert!(painted_text_rect(&file, "ArcForge Help").is_none());
+
+    render(&mut workspace, tap(Key::ArrowDown, Modifiers::NONE));
+    settle(&mut workspace);
+    render(&mut workspace, tap(Key::ArrowRight, Modifiers::NONE));
+    let edit = settle(&mut workspace);
+    assert!(painted_text_rect(&edit, "Undo").is_some());
+
+    render(
+        &mut workspace,
+        vec![
+            key(Key::V, Modifiers::ALT, true),
+            Event::Text("v".into()),
+            key(Key::V, Modifiers::ALT, false),
+        ],
+    );
+    assert!(!context.input(|input| input.events.contains(&Event::Text("v".into()))));
+    let view = settle(&mut workspace);
+    assert!(painted_text_rect(&view, "Files pane").is_some());
+    assert!(painted_text_rect(&view, "New archive…").is_none());
+
+    render(&mut workspace, tap(Key::F10, Modifiers::NONE));
+    assert!(!egui::Popup::is_any_open(&context));
+    assert!(context.memory(|memory| memory.focused()).is_none());
+
+    let fixture = Fixture::new(b"rename-me.txt");
+    let mut workspace = opened_workspace(&fixture, &context);
+    workspace.selected_entries = BTreeSet::from([0]);
+    workspace.selected = Some(0);
+    workspace.begin_inline_rename(&context);
+    assert!(workspace.inline_rename.is_some());
+    render(&mut workspace, tap(Key::F10, Modifiers::NONE));
+    assert!(!egui::Popup::is_any_open(&context));
+}
+
+#[test]
 fn windows_title_band_keeps_the_menu_title_and_caption_area_separate() {
     let context = egui::Context::default();
     configure_style(&context);
