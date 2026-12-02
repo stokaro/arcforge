@@ -6325,7 +6325,15 @@ impl ArchiveWorkspace {
                                 } else {
                                     content_color(ui)
                                 };
-                                ui.painter().rect_filled(rect, 0, fill);
+                                // A selected row can extend beyond the viewport in a
+                                // narrow Outline. Clip its fill geometry as well as
+                                // the painter's scissor to keep it visible on macOS.
+                                let fill_rect = if selected {
+                                    rect.intersect(ui.clip_rect())
+                                } else {
+                                    rect
+                                };
+                                ui.painter().rect_filled(fill_rect, 0, fill);
                                 // The row a macOS context menu acts on without
                                 // selecting it, ringed as NSTableView rings its
                                 // clicked row.
