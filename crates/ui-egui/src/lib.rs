@@ -594,6 +594,8 @@ pub struct ArchiveWorkspace {
     capture_test_requested: bool,
     #[cfg(feature = "native-capture")]
     capture_add_requested: bool,
+    #[cfg(feature = "native-capture")]
+    capture_copies_paste_requested: bool,
     style_retina: Option<bool>,
     extraction: ExtractionDialog,
     extraction_defaults: extract_into::ExtractionDefaults,
@@ -821,6 +823,8 @@ impl ArchiveWorkspace {
             capture_test_requested: false,
             #[cfg(feature = "native-capture")]
             capture_add_requested: false,
+            #[cfg(feature = "native-capture")]
+            capture_copies_paste_requested: false,
             style_retina: None,
             extraction: ExtractionDialog::default(),
             extraction_defaults: extract_into::ExtractionDefaults::default(),

@@ -120,6 +120,36 @@ fn paste_in_the_same_frame_as_copy_only_retries_after_the_copy_shortcut() {
     }
 }
 
+#[cfg(feature = "native-capture")]
+#[test]
+fn copy_capture_requests_paste_once_while_waiting_for_the_clipboard() {
+    let fixture = Fixture::new(b"unused.txt");
+    fs::write(
+        &fixture.path,
+        stored_zip_entries(&[(b"Documents/README.txt", b"fixture")]),
+    )
+    .unwrap();
+    let context = egui::Context::default();
+    let mut workspace = opened_workspace(&fixture, &context);
+    workspace.selected_entries = BTreeSet::from([0]);
+    workspace.selected = Some(0);
+    workspace.dispatch_command(WorkspaceCommand::Copy, &context);
+    select_folder(&mut workspace, "Documents/");
+
+    for expected in [1, 0] {
+        let mut output = context.run_pass(egui::RawInput::default(), |context| {
+            assert!(workspace.prepare_copies_capture(context).unwrap().is_none());
+        });
+        let requests = output.viewport_output[&egui::ViewportId::ROOT]
+            .commands
+            .iter()
+            .filter(|command| matches!(command, egui::ViewportCommand::RequestPaste))
+            .count();
+        output.textures_delta.clear();
+        assert_eq!(requests, expected);
+    }
+}
+
 #[test]
 fn each_paste_of_copied_items_is_one_undo_step() {
     let fixture = Fixture::new(b"unused.txt");
