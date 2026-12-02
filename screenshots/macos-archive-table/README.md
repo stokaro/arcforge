@@ -114,3 +114,13 @@ Before the fix, the narrow window retained the file icon and Inspector preview
 while the highlight and filename disappeared from the table. The hosted A/B
 recorded the same selection and viewport with both fill geometries.
 [Before and after capture run](https://github.com/stokaro/arcforge/actions/runs/46917323076)
+
+The same clean checkout exercised the selected `Guide.txt` row on Windows
+and Linux in the light appearance at 1×. Files and Inspector are open in both
+frames. The highlight ends at the Outline viewport and the preview remains
+readable above its file properties.
+
+| Original frame | Environment |
+| --- | --- |
+| [Linux x64 compact client](compact-selection/04-linux-x64-client.png) | 900 × 800 client pixels on Ubuntu 24.04 with Xvfb, Openbox, and Mesa software OpenGL. The frame excludes window decorations. [Capture artifact](https://github.com/stokaro/arcforge/actions/runs/46920886404/artifacts/15631146125) |
+| [Windows Server 2025 x64 compact window](compact-selection/05-windows-x64-native-window.png) | 902 × 672 composed pixels at 96 DPI, build 26100.33828. The frame includes the native caption buttons and menu. [Capture artifact](https://github.com/stokaro/arcforge/actions/runs/46920886404/artifacts/15629277541) |
