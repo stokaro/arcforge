@@ -179,7 +179,7 @@ impl eframe::App for DesktopApp {
     fn clear_color(&self, visuals: &eframe::egui::Visuals) -> [f32; 4] {
         #[cfg(windows)]
         if self.native_shell.windows_caption_is_integrated() {
-            // The title strip reserves clear pixels for DWM's real buttons.
+            // Clear pixels let DWM paint the backdrop and system buttons.
             return [0.0, 0.0, 0.0, 0.0];
         }
         if cfg!(target_os = "macos") {

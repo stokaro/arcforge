@@ -27,6 +27,15 @@ This image shows the client area. The composed capture failed to find a stable f
 
 PNG SHA-256 `4e8a9a0e58e8c0bd3d5e4c033cfacdcef9dc43841b828f21c74cfb4f56351780`.
 
+## Windows x64 native title bar
+
+The [x64 capture run for `ae47111`](https://github.com/stokaro/arcforge/actions/runs/46789068257) rendered 61 scenes on Windows build 26100.33828 at 96 DPI, using the native Glow window. The CI merge commit is `9b426847e39b19a70eb0bc4435d51692d8581f79` and its source tree matches `ae47111`. Both images are composed native windows at 962 × 672 pixels. The three caption glyphs are visible and Windows reports `HTMINBUTTON`, `HTMAXBUTTON`, and `HTCLOSE` at their centers. At this revision the system background behind the buttons has a different shade than the rest of the caption in dark mode.
+
+| Image | Scene and visible state | PNG SHA-256 |
+| --- | --- | --- |
+| [Startup window](windows-x64/01-startup-native-window.png) | `03-empty-window`. Menu on the left, title centered, and Windows controls on the right, with the command strip below. | `27b972818fb2fb4da8d27472d2b180cd5132253d7b28a1a4b5a06c5c06945dfe` |
+| [Dark window](windows-x64/02-dark-native-window.png) | `41-dark-staged-changes`. The staged archive shows the same caption arrangement and light native glyphs. | `21efe918eed169e5094d0be9f399209e1bca7148994af89c83ea6137e320efce` |
+
 ## Linux X11 ARM64
 
 The Ubuntu 24.04 runner uses Xvfb with Openbox, Mesa software rendering and the GTK file chooser portal. Both images show the 1280 × 800 client area at 1×. The complete run includes 62 scenes. A native panel or desktop theme from GNOME or KDE requires independent evidence on that desktop.
@@ -36,4 +45,6 @@ The Ubuntu 24.04 runner uses Xvfb with Openbox, Mesa software rendering and the 
 | [Text preview](linux-openbox-arm64/01-text-preview-client.png) | `01-text-preview`. Both side panes are open. The headings and grouped toolbar remain visible and the text preview sits above its properties. | `3024f84b46beb5c9e5ad9a07e2af31ade1c992c4b6bdf11141fc1f3ca37457ab` |
 | [Dark staged changes](linux-openbox-arm64/02-dark-staged-changes-client.png) | `41-dark-staged-changes`. The staged-only outline shows moved, copied and added items. The preview, property labels, and separators remain readable in dark mode. | `9ce243761ffb1f8925805c23d62e29432b7a96ebe126c0f3341465733becf52a` |
 
-Inspection of the compact 900-point and 2× scenes exposed abbreviated names in the center and clipped inspector tabs at 2×. The follow-up `e58aa26` covers inspector control visibility and opening the preview with a long filename in geometry tests. That follow-up requires a fresh native screenshot.
+Inspection of the compact 900-point and 2× scenes exposed abbreviated names in the center and clipped inspector tabs at 2×. The [updated 2× inspector](linux-openbox-arm64/03-inspector-at-2x-client.png) shows all three tabs and the detached preview action. At this width Hex wraps onto a second row and filenames remain abbreviated. This `62-zoomed-workspace` frame is 900 × 800 pixels, light appearance, 2× app zoom on the 1× X11 display. Its SHA-256 is `e20a6309b18975fe5161ab61893dd43c4867f94c23195b22ef35eeb8c0116910`.
+
+This newer frame came from the completed 62-scene [run for `da3369c`](https://github.com/stokaro/arcforge/actions/runs/46786357496), using CI merge commit `dfa39b76c3c015abc54ca9243dd5641ded9978c9`. The same test tree completed all 60 macOS 26 native scenes.
