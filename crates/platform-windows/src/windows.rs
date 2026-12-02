@@ -8,7 +8,9 @@
 //! `TaskDialogIndirect` does not retain them after it returns.
 
 mod menu_bar;
+mod title_bar;
 pub use menu_bar::DesktopMenuBar;
+pub use title_bar::{TitleBar, TitleBarMetrics};
 
 use windows_sys::Win32::Foundation::HWND;
 use windows_sys::Win32::UI::Controls::{

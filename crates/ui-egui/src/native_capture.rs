@@ -1127,16 +1127,14 @@ impl ArchiveWorkspace {
         Ok(())
     }
 
-    /// Centers of the row to drag and of the folder row to drop it on, once
-    /// both are drawn in the contents table.
+    /// Centers of the source name and destination row, when both are visible.
     pub fn capture_move_rows(&self) -> Option<(egui::Pos2, egui::Pos2)> {
-        let center = |path: &str| {
-            self.capture_rows
-                .iter()
-                .find(|(row, rect)| row.trim_end_matches('/') == path && rect.is_positive())
-                .map(|(_, rect)| rect.center())
-        };
-        Some((center(MOVED_ENTRY)?, center(MOVE_TARGET)?))
+        let source = self.capture_name_rect(MOVED_ENTRY)?;
+        let (_, target) = self
+            .capture_rows
+            .iter()
+            .find(|(row, rect)| row.trim_end_matches('/') == MOVE_TARGET && rect.is_positive())?;
+        Some((source.center(), target.center()))
     }
 
     pub fn capture_filename_control(&self) -> Option<(egui::Rect, egui::Rect)> {

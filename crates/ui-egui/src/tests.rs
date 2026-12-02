@@ -4442,6 +4442,76 @@ fn desktop_previews_a_complete_entry_at_the_25_mib_limit() {
 }
 
 #[test]
+fn windows_title_band_keeps_the_menu_title_and_caption_area_separate() {
+    let context = egui::Context::default();
+    configure_style(&context);
+    let mut workspace = ArchiveWorkspace::new(None);
+    workspace.set_native_context_menus(true);
+    let title = workspace.portable_window_title();
+    let render = |workspace: &mut ArchiveWorkspace, width, events| {
+        let input = egui::RawInput {
+            screen_rect: Some(egui::Rect::from_min_size(
+                egui::Pos2::ZERO,
+                egui::vec2(width, 420.0),
+            )),
+            events,
+            ..Default::default()
+        };
+        let mut output = context.run_ui(input, |ui| {
+            workspace.show_windows_title_bar(ui, 32.0, 144.0);
+        });
+        output.textures_delta.clear();
+        output
+    };
+    for (width, label) in [(980.0, "File"), (280.0, "Menu")] {
+        let output = render(&mut workspace, width, vec![]);
+        let (menu, clip) = painted_text_rect(&output, label).expect("first menu label");
+        assert!(clip.contains_rect(menu));
+        let (caption, clip) = painted_text_rect(&output, &title).expect("centered title");
+        assert!(caption.right() < width - 144.0);
+        assert!(menu.right() < caption.left());
+        assert!((menu.center().y - caption.center().y).abs() < 2.0);
+        assert!(clip.contains_rect(caption));
+    }
+    render(
+        &mut workspace,
+        980.0,
+        vec![egui::Event::Key {
+            key: egui::Key::F,
+            physical_key: None,
+            pressed: true,
+            repeat: false,
+            modifiers: egui::Modifiers::ALT,
+        }],
+    );
+    let request = workspace
+        .take_context_menu()
+        .expect("Alt+F should request a native menu");
+    assert!(
+        matches!(request.entries.first(), Some(MenuEntry::Item { title, .. }) if title == "New archive…")
+    );
+    assert_eq!(request.anchor.y, 32.0);
+
+    let key = |key| {
+        vec![egui::Event::Key {
+            key,
+            physical_key: None,
+            pressed: true,
+            repeat: false,
+            modifiers: egui::Modifiers::NONE,
+        }]
+    };
+    render(&mut workspace, 980.0, key(egui::Key::F10));
+    assert!(workspace.take_context_menu().is_none());
+    render(&mut workspace, 980.0, key(egui::Key::ArrowRight));
+    render(&mut workspace, 980.0, key(egui::Key::ArrowDown));
+    let edit = workspace
+        .take_context_menu()
+        .expect("Edit menu from F10 and arrows");
+    assert!(edit.anchor.x > request.anchor.x);
+}
+
+#[test]
 fn desktop_toolbar_shows_full_disabled_labels_and_toggles_files_without_an_archive() {
     let context = egui::Context::default();
     configure_style(&context);

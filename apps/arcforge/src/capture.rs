@@ -188,7 +188,7 @@ impl Session {
     ) -> std::io::Result<Self> {
         // Keep the runner's initial pointer off the rows and their tooltips.
         context.send_viewport_cmd(egui::ViewportCommand::CursorPosition(egui::pos2(2.0, 2.0)));
-        #[cfg(target_os = "macos")]
+        #[cfg(any(target_os = "macos", windows))]
         context.send_viewport_cmd(egui::ViewportCommand::Focus);
         let saved_copy = directory
             .parent()
@@ -664,8 +664,8 @@ impl Session {
                         Some(_) => {}
                     }
                 }
-                // Press on the row, then move in steps so egui sees a drag
-                // and the folder row reports the hovered payload.
+                // Start on the name, then move in steps so the folder
+                // row observes the file drag payload.
                 if scene == Scene::MoveDrag
                     && self.move_drop_position.is_none()
                     && self.pending_input.is_empty()
@@ -888,10 +888,15 @@ impl Session {
                 if scene == Scene::RestoredWorkspace {
                     metadata["pane_motion"] = self.pane_motion.report();
                 }
-                // Client captures exclude the title bar; record the title it shows.
+                // Record the system title for matching the window in the compositor.
                 #[cfg(not(target_os = "macos"))]
                 {
                     metadata["window_title"] = json!(workspace.portable_window_title());
+                }
+                #[cfg(windows)]
+                {
+                    metadata["integrated_title_bar"] =
+                        json!(workspace.capture_windows_integrated_title_bar());
                 }
                 self.phase = Phase::Saving;
                 let writer = self.writer.clone();

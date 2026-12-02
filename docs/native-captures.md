@@ -274,6 +274,14 @@ window shadow was excluded. A failed attempt is recorded as `unavailable` with
 its reason; it is never replaced with a drawn titlebar, a different OS frame, or
 a client-area image labelled as a full native window.
 
+On Windows CI, a separate observer copies composed desktop pixels after matching
+ArcForge’s foreground PID and title and verifying the DWM caption bounds. It
+records the actual Win32 hit codes across the three caption buttons alongside
+the PNG, and whether the window has the integrated band or an attached native
+menu. Screenshot inspection establishes whether the system buttons are visible.
+The hit codes cover targeting. Snap Layouts, dragging, and maximize behavior
+require separate interaction checks.
+
 The helper also accepts an explicit CoreGraphics window ID supplied by the
 application for a native dialog. It still requires the requested window to be
 on-screen and owned by the launched application's PID. An identified sheet can

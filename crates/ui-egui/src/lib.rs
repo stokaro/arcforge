@@ -548,6 +548,10 @@ pub struct ArchiveWorkspace {
     native_toolbar_attached: bool,
     #[cfg(windows)]
     windows_menu_bar_attached: bool,
+    #[cfg(windows)]
+    windows_title_bar: Option<[f32; 2]>,
+    #[cfg(windows)]
+    windows_title_menu_right: f32,
     native_archive_path_bounds: Option<egui::Rect>,
     native_files_controls: Option<egui::Rect>,
     native_preview_control: Option<egui::Rect>,
@@ -773,6 +777,10 @@ impl ArchiveWorkspace {
             native_toolbar_attached: false,
             #[cfg(windows)]
             windows_menu_bar_attached: false,
+            #[cfg(windows)]
+            windows_title_bar: None,
+            #[cfg(windows)]
+            windows_title_menu_right: 0.0,
             native_archive_path_bounds: None,
             native_files_controls: None,
             native_preview_control: None,
@@ -1382,6 +1390,21 @@ impl ArchiveWorkspace {
     #[cfg(windows)]
     pub fn set_windows_menu_bar_attached(&mut self, menu_bar_attached: bool) {
         self.windows_menu_bar_attached = menu_bar_attached;
+    }
+
+    #[cfg(windows)]
+    pub fn set_windows_title_bar(&mut self, height: f32, caption_buttons: f32) {
+        self.windows_title_bar = Some([height, caption_buttons]);
+    }
+
+    #[cfg(windows)]
+    pub fn windows_title_menu_right(&self) -> f32 {
+        self.windows_title_menu_right
+    }
+
+    #[cfg(all(windows, feature = "native-capture"))]
+    pub fn capture_windows_integrated_title_bar(&self) -> bool {
+        self.windows_title_bar.is_some()
     }
 
     pub fn set_native_toolbar_attached(&mut self, attached: bool) {
@@ -2308,7 +2331,13 @@ impl ArchiveWorkspace {
             }
         }
         #[cfg(windows)]
-        let show_menu_bar = !self.windows_menu_bar_attached;
+        let show_menu_bar = if let Some([height, caption_buttons]) = self.windows_title_bar {
+            self.windows_title_menu_right =
+                self.show_windows_title_bar(ui, height, caption_buttons);
+            false
+        } else {
+            !self.windows_menu_bar_attached
+        };
         #[cfg(not(windows))]
         let show_menu_bar = !cfg!(target_os = "macos");
         if show_menu_bar {

@@ -42,6 +42,7 @@ fn capture_checked(
         .as_str()
         .filter(|title| !title.is_empty())
         .ok_or("the workspace title is missing")?;
+    let integrated = observed["integrated_title_bar"] == true;
     let helper = "scripts/capture_windows_workspace.ps1";
     let stem = format!("{scene}-native-window");
     let png = directory.join(format!("{stem}.png"));
@@ -56,7 +57,10 @@ fn capture_checked(
         .arg(title)
         .arg("-Output")
         .arg(&png);
-    logged_command(&mut command, directory, &stem, Duration::from_secs(15))?;
+    if integrated {
+        command.arg("-IntegratedTitleBar");
+    }
+    logged_command(&mut command, directory, &stem, Duration::from_secs(25))?;
     let mut report = read_json(&directory.join(format!("{stem}.stdout.log")))?;
     if report["status"] != "captured"
         || report["capture_kind"] != "native-window"
@@ -64,7 +68,12 @@ fn capture_checked(
         || report["app_process_id"] != pid
         || report["window_title"] != title
         || report["ownership_verified"] != true
-        || report["native_menu_present"] != true
+        || report["integrated_title_bar"] != integrated
+        || report["native_caption_bounds_verified"] != true
+        || report["native_caption_hit_tests"]
+            .as_array()
+            .is_none_or(|hits| hits.len() != 3)
+        || report["native_menu_present"] != !integrated
         || report["pixel_dimensions"] != json!(native_png_dimensions(&png, false)?)
     {
         return Err("the Windows workspace observer did not verify the composited window".into());

@@ -32,7 +32,156 @@ fn submenu(title: &str, enabled: bool, entries: Vec<MenuEntry>) -> MenuEntry {
     }
 }
 
+#[cfg(any(windows, test))]
+fn opens_focused_heading(ui: &egui::Ui, response: &egui::Response) -> bool {
+    response.enabled()
+        && response.has_focus()
+        && ui.input_mut(|input| input.consume_key(egui::Modifiers::NONE, egui::Key::ArrowDown))
+}
+
 impl ArchiveWorkspace {
+    #[cfg(any(windows, test))]
+    pub(super) fn show_windows_title_bar(
+        &mut self,
+        ui: &mut egui::Ui,
+        height: f32,
+        caption_buttons: f32,
+    ) -> f32 {
+        use egui::{Align, Button, Key, Layout, Modifiers, RichText, pos2, vec2};
+
+        let entries = self.desktop_menus();
+        let title = self.portable_window_title();
+        let scale = height / 32.0;
+        let font = super::typography::regular(12.0 * scale);
+        let enabled = !self.inline_filename_review();
+        let focused = ui.input(|input| input.focused);
+        egui::Panel::top("windows_title_bar")
+            .exact_size(height)
+            .frame(egui::Frame::NONE.fill(super::chrome_color(ui)))
+            .show(ui, |ui| {
+                let band = egui::Rect::from_min_size(
+                    ui.max_rect().min,
+                    vec2(ui.available_width(), height),
+                );
+                let menu_width = (band.width() - caption_buttons).max(0.0);
+                let compact = menu_width < 206.0 * scale;
+                let mut popup = None;
+                let access_key = |title: &str| match title {
+                    "File" => Key::F,
+                    "Edit" => Key::E,
+                    "View" => Key::V,
+                    "Go" => Key::G,
+                    _ => Key::H,
+                };
+                let mut menu_right = band.left();
+                let mut menu_point = band.left_bottom();
+                let mut headings = Vec::new();
+                ui.allocate_ui_with_layout(
+                    vec2(menu_width, height),
+                    Layout::left_to_right(Align::Center),
+                    |ui| {
+                        ui.spacing_mut().item_spacing.x = 2.0 * scale;
+                        ui.add_space(6.0 * scale);
+                        let button = |label: &str| {
+                            Button::new(RichText::new(label).font(font.clone()))
+                                .min_size(vec2(38.0 * scale, height - 8.0 * scale))
+                                .frame_when_inactive(false)
+                        };
+                        if compact {
+                            let response = ui.add_enabled(enabled, button("Menu"));
+                            menu_point.x = response.rect.left();
+                            menu_right = response.rect.right();
+                            if response.clicked() || opens_focused_heading(ui, &response) {
+                                popup = Some((entries.clone(), menu_point));
+                            }
+                            headings.push(response);
+                        } else {
+                            for entry in &entries {
+                                let MenuEntry::Submenu { title, entries, .. } = entry else {
+                                    continue;
+                                };
+                                let response = ui.add_enabled(enabled, button(title.as_str()));
+                                menu_right = response.rect.right();
+                                let key = enabled
+                                    && ui.input_mut(|input| {
+                                        input.consume_key(Modifiers::ALT, access_key(title))
+                                    });
+                                if response.clicked() || key || opens_focused_heading(ui, &response)
+                                {
+                                    popup = Some((
+                                        entries.clone(),
+                                        pos2(response.rect.left(), band.bottom()),
+                                    ));
+                                }
+                                headings.push(response);
+                            }
+                        }
+                    },
+                );
+                if enabled && let Some(first) = headings.first() {
+                    if ui.input_mut(|input| input.consume_key(Modifiers::NONE, Key::F10)) {
+                        first.request_focus();
+                    } else if let Some(index) = headings.iter().position(egui::Response::has_focus)
+                    {
+                        let offset = ui.input_mut(|input| {
+                            if input.consume_key(Modifiers::NONE, Key::ArrowLeft) {
+                                headings.len() - 1
+                            } else if input.consume_key(Modifiers::NONE, Key::ArrowRight) {
+                                1
+                            } else {
+                                0
+                            }
+                        });
+                        if offset != 0 {
+                            headings[(index + offset) % headings.len()].request_focus();
+                        }
+                    }
+                }
+                if compact && enabled {
+                    for entry in &entries {
+                        if let MenuEntry::Submenu { title, entries, .. } = entry
+                            && ui.input_mut(|input| {
+                                input.consume_key(Modifiers::ALT, access_key(title))
+                            })
+                        {
+                            popup = Some((entries.clone(), menu_point));
+                        }
+                    }
+                }
+                if let Some((entries, anchor)) = popup {
+                    self.open_context_menu(entries, anchor);
+                }
+
+                let left = menu_right + 12.0 * scale;
+                let right = band.right() - caption_buttons - 8.0 * scale;
+                if right - left > 36.0 * scale {
+                    let color = if focused {
+                        ui.visuals().text_color()
+                    } else {
+                        ui.visuals().weak_text_color()
+                    };
+                    let mut layout =
+                        egui::text::LayoutJob::simple_singleline(title, font.clone(), color);
+                    layout.wrap.max_width = right - left;
+                    layout.wrap.max_rows = 1;
+                    layout.wrap.break_anywhere = true;
+                    let title = ui.painter().layout_job(layout);
+                    let half = title.size().x / 2.0;
+                    let x = band
+                        .center()
+                        .x
+                        .clamp(left + half, (right - half).max(left + half));
+                    ui.painter().galley(
+                        pos2(x - half, band.center().y - title.size().y / 2.0),
+                        title,
+                        color,
+                    );
+                }
+                (menu_right + 5.0 * scale).min(band.right() - caption_buttons)
+            })
+            .inner
+    }
+
     /// The current menu-bar commands and checked states for the native shell.
     pub fn desktop_menus(&self) -> Vec<MenuEntry> {
         let state = self.toolbar_state();

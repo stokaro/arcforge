@@ -406,10 +406,16 @@ record the window's one-pixel separators, typography and native controls.
 
 ### Windows and Linux desktop controls — 2026-12-02
 
-ArcForge exposes File, Edit, View, and Help at the top of the window. Windows
-uses the native HMENU bar and shows Shell association icons in Open with. The
-Windows executable uses a graphical subsystem. Its CLI uses the console
-subsystem. Linux’s eframe X11 and Wayland surfaces use a client menu. System
+ArcForge exposes File, Edit, View, and Help at the top of the window. On Windows
+11 the headings and centered title share the caption row with the system window
+buttons. The owner’s Fork example showed how to reclaim the separate menu row.
+The headings use the workspace layout so they can collapse into a Menu button
+at small widths. They open native Win32 popup menus. F10 focuses the headings,
+arrow keys move between them, and Alt plus the heading's initial opens its menu.
+Windows 10 and windows without DWM frame extension use the standard Windows
+title bar and native menu bar. Open with uses Shell association icons. The
+graphical executable and CLI use the Windows GUI and console subsystems,
+respectively. Linux’s eframe X11 and Wayland surfaces use a client menu. System
 dialogs use the desktop portals or the current GTK helper.
 
 Windows and Linux share the order of the main controls. Files leads, then Open,
