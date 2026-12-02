@@ -4816,7 +4816,7 @@ fn desktop_toolbar_settings_apply_reorder_visibility_and_label_mode_and_restore(
             egui::RawInput {
                 screen_rect: Some(egui::Rect::from_min_size(
                     egui::Pos2::ZERO,
-                    egui::vec2(520.0, 620.0),
+                    egui::vec2(360.0, 300.0),
                 )),
                 events,
                 ..Default::default()

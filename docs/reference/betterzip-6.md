@@ -94,7 +94,7 @@ On 2026-11-29 the owner installed BetterZip 6.1 (build 261028.1, from its About 
 | Extensions | Quick Look defaults (hidden files, columns, tar size limit); Finder toolbar button, context actions, submenu, folder limits, external drives | Same choices on each platform's preview and file-manager integration | #96, #56 |
 | Advanced | Concurrency, threads, low priority, learned progress weights, notifications, save-name trimming, binary units, relative dates, ZIP fallback encoding with a confidence threshold, "Do not quarantine extracted apps" | Queue limits and honest progress; clean default save names; display preferences; encoding threshold; download mark carried to extracted files by default | #46, #64, #35, #142, #7, #143 |
 | Menus | File, Edit, View, Go, Window and Help cover every command with shortcuts: Enclosing Folder (Cmd-Up), Folder (Cmd-Down), view modes Cmd-1 to 4, pane focus, Find in sidebar, delete variants, document Rename, Move To, Duplicate and Revert To | Every command in a menu with platform shortcuts; command search on Windows and Linux; keep Save As instead of Duplicate because staged edits are not autosaved | #146, #141, #51, #44, #47, #50 |
-| Toolbar | Labels under icons; split buttons for Extract, Save, Move, View and Delete; » overflow; search collapses to a button; Icon and Text, Icon Only, Text Only and Customize Toolbar with the AppKit sheet | macOS has the AppKit customization sheet, the toolbar's own context menu with Text Only, and View > Hide Toolbar and Customize Toolbar…, all kept by AppKit's autosave (#211). Find brings back a hidden toolbar or a removed search field, because macOS has no other search field. Still to do: a Settings page on Windows and Linux | #149 |
+| Toolbar | Labels under icons; split buttons for Extract, Save, Move, View and Delete; » overflow; search collapses to a button; Icon and Text, Icon Only, Text Only and Customize Toolbar with the AppKit sheet | macOS has the AppKit customization sheet, the toolbar's own context menu with Text Only, and View > Hide Toolbar and Customize Toolbar…, all kept by AppKit's autosave (#211). Find brings back a hidden toolbar or a removed search field, because macOS has no other search field. Windows and Linux provide toolbar customization in Settings | #149 |
 | Toolbar menus | Extract: places, Other Folder… (Cmd-R), extract presets, Edit Presets…. Save: Save, save presets named by outcome (Clean and Zip, Save for PC, Save as Encrypted 7z, Compress and Split for DVD, Zip Contents Individually), Edit Presets…. Delete: Delete Selected, Delete Mac Files, Delete Empty Folders, saved filters, Other…, Edit Filters… | Enable quick places once the destination policy exists; presets and filters appear only for capabilities the build has | #38, #48, #47, #44 |
 | Favorites sidebar | Search with "Hide follow-up parts of multi-volume archives" and "Show only archives" toggles; lists files of any kind | Same toggles, with archives identified by content signature | #67, #150 |
 | Preview | Full-size preview of the selected file, including rendered PDFs, also for ordinary files in Favorites; wrap lines, preview font size, slideshow | Platform preview service on a bounded copy for broad formats; Favorites file preview kept as a low-priority idea | #52 |
@@ -458,9 +458,10 @@ fit. At approximately 900 pixels wide with both panes open, the previous
 **Toolbar settings (#149).** Windows and Linux use a Toolbar page in the
 separate Settings window. View > Customize toolbar opens that page directly.
 Ctrl+, opens Settings. Select a command to move it, clear its Show checkbox to
-hide it, or restore the default set and automatic label mode. Changes update
-an open workspace immediately and use the application's existing settings
-worker. Newly added commands follow the saved order and use their defaults.
+hide it, or restore the default set and automatic label mode. The command list
+scrolls between the label choices and the fixed reorder and reset controls.
+Changes update an open workspace immediately through the settings worker.
+Newly added commands follow the saved order and use their defaults.
 Unknown command IDs are ignored by the current toolbar, and unrelated saved
 fields remain available to newer versions.
 
@@ -473,7 +474,7 @@ The workspace's existing renderer supplies the Settings content because the
 current Windows and Linux shells expose no native preferences page. The OS
 provides the secondary window frame. Mac toolbar customization stays with AppKit.
 The [toolbar settings captures](../../screenshots/toolbar-settings/README.md)
-verify the X11 workflow and record the other desktop evidence still needed.
+record the X11 workflow and the Mutter Wayland startup sizing regression.
 [Windows command bar guidance](https://learn.microsoft.com/en-us/windows/apps/develop/ui/controls/command-bar) ·
 [GNOME keyboard guidance](https://developer.gnome.org/hig/reference/keyboard.html) ·
 [KDE toolbar layout](https://develop.kde.org/hig/layout_and_nav/)
