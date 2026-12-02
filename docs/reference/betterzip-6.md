@@ -406,31 +406,56 @@ record the window's one-pixel separators, typography and native controls.
 
 ### Windows and Linux desktop controls — 2026-12-02
 
-ArcForge exposes File, Edit, View, and Help at the top of the window. Windows
-uses an HMENU bar, a flat Common Controls toolbar, and actual Shell association
-icons in Open with. Toolbar glyphs come from the installed Segoe Fluent Icons
-font. Windows 10 can use Segoe MDL2 Assets. The toolbar groups opening, adding,
-and extracting files ahead of the edit and view controls. Label widths are
-set at the window's DPI so unavailable actions remain readable. Windows uses
-a graphical subsystem for ArcForge and a console subsystem for its CLI.
-[Windows 11 icon font](https://learn.microsoft.com/en-us/windows/apps/design/iconography/segoe-fluent-icons-font)
+ArcForge exposes File, Edit, View, and Help at the top of the window. On Windows
+11 the headings and centered title share the caption row with the system window
+buttons. The owner’s Fork example showed how to reclaim the separate menu row.
+The headings use the workspace layout so they can collapse into a Menu button
+at small widths. They open native Win32 popup menus. F10 focuses the headings,
+arrow keys move between them, and Alt plus the heading's initial opens its menu.
+Windows 10 and windows without DWM frame extension use the standard Windows
+title bar and native menu bar. Open with uses Shell association icons. The
+graphical executable and CLI use the Windows GUI and console subsystems,
+respectively. Linux’s eframe X11 and Wayland surfaces use a client menu. System
+dialogs use the desktop portals or the current GTK helper.
 
-Linux uses an integrated menu bar and flat toolbar within the eframe client.
-The X11 and Wayland eframe surfaces have no embeddable GTK menu bar or toolbar.
-The menus share the Windows command model, including live availability and
-checked view settings. The existing GTK helper presents the system dialogs.
+The [desktop workspace captures](../../screenshots/desktop-workspace/README.md)
+record the resulting control layout and outstanding native evidence.
+
+Windows and Linux share the order of the main controls. Files leads, then Open,
+Add, and Extract. Edit actions form a separate group. View, Search, and
+Inspector align to the trailing edge. Both pane toggles work in the empty
+window. The new strip uses measured label widths, quiet focus and hover states,
+and icon-only buttons with accessible labels at compact sizes. Lower-frequency
+commands remain in the menus. Consistent action placement across desktops was
+an observable strength of Fork in the owner’s macOS and Windows examples.
+
+**Command strip rendering exception (#334).** The Windows `ToolbarWindow32`
+control clipped disabled labels in the owner’s startup capture, including
+after explicit DPI-adjusted widths. eframe provides the workspace and command
+strip so the existing window can arrange and scale them together. Native window
+chrome, menu bar, popup menus, pickers, and dialogs remain on the operating
+system. The original toolbar controls follow the interacting states and action
+grouping of [WinUI 3 Gallery](https://github.com/microsoft/WinUI-Gallery) and
+[Windows command bar guidance](https://learn.microsoft.com/en-us/windows/apps/develop/ui/controls/command-bar).
+Review the Linux strip separately under [GNOME](https://developer.gnome.org/hig/patterns/containers/header-bars.html)
+and [Plasma](https://develop.kde.org/hig/layout_and_nav/).
 
 The Inspector presents the preview below the filename on all three platforms.
 The button next to the filename opens the separate preview window, as does Space.
 The main tab places properties under the preview and collapses detailed
 metadata. Info includes the checksum and Hex has its own tab. Pane transitions
 use a quarter-second motion with immediate layout changes under the platform's
-reduced-motion setting. Drag a rectangle from blank archive space to select
-visible rows or icon tiles. Shift-drag starts a rectangle from a row and keeps
-previously selected items. The regular row drag still moves or copies entries.
+reduced-motion setting. Drag a rectangle from blank archive space or the
+space in a row outside its icon and name. Shift-drag can start on the item
+and keeps previously selected items. Dragging the icon or filename still
+moves or copies entries. The rectangle stays anchored in the list while
+holding the pointer at either scroll edge. Outside the window, the last
+pointer position keeps the selection active until release. In Columns, the
+rectangle follows the starting column’s scroll area. Switching apps during the
+drag cancels it and restores the previous selection.
 
-The desktop capture observer records the Windows command bar and menu bar with
-the actual foreground window. Windows and Linux workspaces use the remaining
+The desktop capture observer records the composed Windows window and checks
+that the native menu is attached. Windows and Linux workspaces use the remaining
 outline width for the automatic Name column while preserving horizontal scroll
 for extra fields. The Files footer keeps its five controls in one row.
 

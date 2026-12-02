@@ -67,6 +67,8 @@ fn editor(default: bool) -> Application {
         .into(),
         name: if default { "TextEdit" } else { "Zed" }.into(),
         default,
+        #[cfg(windows)]
+        windows_icon: None,
     }
 }
 

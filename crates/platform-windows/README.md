@@ -3,9 +3,9 @@
 This crate shows Windows' own task dialog for questions that need a native
 answer, starting with the unsaved-changes alert (#171). The desktop app
 translates the workspace's toolkit-free `NativeAlert` into an `Alert` and
-back. The crate also presents the Win32 command bar, menu bar, and popup
-menus. Its inputs describe available commands and icons without importing egui
-or the archive core.
+back. The crate also provides Windows caption integration, the fallback menu
+bar, and native popup menus. Its inputs describe available commands and icons
+without importing egui or the archive core.
 
 The task dialog shows the question as the main instruction in the larger
 font and the consequence below it. Buttons carry access keys (`&Save`,
@@ -30,10 +30,18 @@ icon before returning a bounded RGBA bitmap. The worker releases the native icon
 and COM interfaces on the same thread.
 [Shell icon lookup](https://learn.microsoft.com/en-us/windows/win32/api/shellapi/nf-shellapi-shgetfileinfow) · [Windows Imaging Component](https://learn.microsoft.com/en-us/windows/win32/api/wincodec/nn-wincodec-iwicimagingfactory)
 
-- The toolbar owns its Windows child control, DPI-sized fonts and image lists.
-  Its parent subclass delivers menu and button commands on the owner thread.
-  Win32 copies the native button strings and destroys the attached menu on
-  window destruction. Detached menus are released before their item bitmaps.
+- On composited Windows 11 windows, a UI-thread subclass extends the top frame
+  into the client so the menu headings and title can share one row. DWM receives
+  caption hit tests first. The subclass preserves the DPI-scaled resize grip and
+  reports the blank part of the row as the title bar for system window gestures.
+  The client menu buttons open the same native popup adapter as context menus.
+  Windows 10 and windows where frame extension is unavailable use the standard
+  title bar and attached Win32 menu. [Microsoft custom frame guidance](https://learn.microsoft.com/en-us/windows/win32/dwm/customframe)
+- The native menu adapter keeps menu command IDs in order on the owner thread.
+  The desktop host retains the corresponding command tree until it has applied
+  the queued actions. Windows destroys an attached menu with its window.
+  Detached menus are released before their item bitmaps. The client command
+  strip is documented in the [design reference](../../docs/reference/betterzip-6.md).
 - Association workers get application glyphs through `IAssocHandler`, extract
   icon handles with the Shell, and convert the pixels with WIC before returning
   them. The menu holds premultiplied bitmaps through popup tracking.
@@ -92,7 +100,7 @@ and COM interfaces on the same thread.
   Explorer does; a cancelled dialog is not an error.
 
 The crate depends on `windows-sys` 0.61 (`Wdk_System_SystemServices`,
-`Win32_Foundation`, `Win32_Graphics_Gdi`, `Win32_System_Com`,
+`Win32_Foundation`, `Win32_Graphics_Dwm`, `Win32_Graphics_Gdi`, `Win32_System_Com`,
 `Win32_System_LibraryLoader`, `Win32_System_SystemInformation`,
-`Win32_UI_Controls`, `Win32_UI_Shell`, `Win32_UI_WindowsAndMessaging`). The desktop
+`Win32_UI_Controls`, `Win32_UI_HiDpi`, `Win32_UI_Shell`, `Win32_UI_WindowsAndMessaging`). The desktop
 executable's Common Controls v6 manifest provides `TaskDialogIndirect`.

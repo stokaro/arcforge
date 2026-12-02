@@ -179,9 +179,11 @@ pub(crate) struct NativeShell {
     #[cfg(not(target_os = "macos"))]
     title: String,
     #[cfg(windows)]
-    command_bar_attempted: bool,
+    desktop_menu_attempted: bool,
     #[cfg(windows)]
-    command_bar: Option<arcforge_platform_windows::Toolbar>,
+    desktop_menu: Option<arcforge_platform_windows::DesktopMenuBar>,
+    #[cfg(windows)]
+    title_bar: Option<arcforge_platform_windows::TitleBar>,
     #[cfg(windows)]
     desktop_menu_entries: Vec<arcforge_ui_egui::MenuEntry>,
     /// The choice in the last Win32 context menu, once it closed.
@@ -209,6 +211,27 @@ pub(crate) struct NativeShell {
 pub(crate) type MenuDismiss = dyn Fn() -> Box<dyn Fn() -> bool>;
 
 impl NativeShell {
+    #[cfg(windows)]
+    pub(crate) fn windows_caption_is_integrated(&self) -> bool {
+        self.title_bar.is_some()
+    }
+
+    #[cfg(any(not(target_os = "macos"), feature = "native-capture"))]
+    pub(crate) fn request_inner_size(
+        &self,
+        context: &eframe::egui::Context,
+        size: eframe::egui::Vec2,
+    ) {
+        #[cfg(windows)]
+        if let Some(band) = &self.title_bar {
+            let pixels = size * context.pixels_per_point();
+            if band.resize_client(pixels.x.round() as i32, pixels.y.round() as i32) {
+                return;
+            }
+        }
+        context.send_viewport_cmd(eframe::egui::ViewportCommand::InnerSize(size));
+    }
+
     #[cfg(feature = "native-capture")]
     pub(crate) fn set_context_menu_dismiss(&mut self, dismiss: std::rc::Rc<MenuDismiss>) {
         self.menu_dismiss = Some(dismiss);
@@ -289,7 +312,7 @@ impl NativeShell {
         #[cfg(windows)]
         {
             self.apply_motion_preference(context, arcforge_platform_windows::reduce_motion());
-            self.service_windows_command_bar(workspace, context, frame);
+            self.service_windows_menu(workspace, context, frame);
         }
         #[cfg(target_os = "macos")]
         {
@@ -478,58 +501,43 @@ impl NativeShell {
     }
 
     #[cfg(windows)]
-    fn service_windows_command_bar(
+    fn service_windows_menu(
         &mut self,
         workspace: &mut ArchiveWorkspace,
         context: &eframe::egui::Context,
         frame: &eframe::Frame,
     ) {
-        use arcforge_core::archive::UpdateMode;
-        use arcforge_platform_windows::{Toolbar, ToolbarAction};
-        use arcforge_ui_egui::{WindowsToolbarMenu, WorkspaceCommand};
+        use arcforge_platform_windows::{DesktopMenuBar, TitleBar};
         use raw_window_handle::{HasWindowHandle, RawWindowHandle};
 
-        if !std::mem::replace(&mut self.command_bar_attempted, true)
+        if !std::mem::replace(&mut self.desktop_menu_attempted, true)
             && let Ok(handle) = frame.window_handle()
             && let RawWindowHandle::Win32(handle) = handle.as_raw()
         {
-            let repaint = context.clone();
-            self.command_bar =
-                Toolbar::attach(handle.hwnd.get(), move || repaint.request_repaint());
+            let owner = handle.hwnd.get();
+            self.title_bar = TitleBar::attach(owner);
+            if self.title_bar.is_none() {
+                let repaint = context.clone();
+                self.desktop_menu =
+                    DesktopMenuBar::attach(owner, move || repaint.request_repaint());
+            }
         }
-        let Some(bar) = &mut self.command_bar else {
+        if let Some(band) = &self.title_bar {
+            let size = band.metrics();
+            let scale = context.pixels_per_point();
+            workspace.set_windows_title_bar(
+                size.height_px as f32 / scale,
+                size.caption_buttons_px as f32 / scale,
+            );
+            return;
+        }
+        let Some(bar) = &self.desktop_menu else {
             return;
         };
-        if let Some(index) = bar.take_menu_command() {
+        while let Some(index) = bar.take_command() {
             workspace.activate_desktop_menu(&self.desktop_menu_entries, index, context);
         }
-        let scale = context.pixels_per_point();
-        let native_scale = scale / context.zoom_factor();
-        workspace.set_windows_command_bar_height(
-            bar.layout(native_scale, context.theme() == eframe::egui::Theme::Dark) as f32 / scale,
-            !self.desktop_menu_entries.is_empty(),
-        );
-        if let Some((action, [x, y])) = bar.take_click() {
-            let anchor = eframe::egui::pos2(x as f32 / scale, y as f32 / scale);
-            let command = match action {
-                ToolbarAction::Extract | ToolbarAction::View => {
-                    let menu = if action == ToolbarAction::Extract {
-                        WindowsToolbarMenu::Extract
-                    } else {
-                        WindowsToolbarMenu::View
-                    };
-                    workspace.open_windows_toolbar_menu(menu, anchor);
-                    return;
-                }
-                ToolbarAction::Open => WorkspaceCommand::OpenArchive,
-                ToolbarAction::Add => WorkspaceCommand::AddFiles(UpdateMode::AddReplace),
-                ToolbarAction::Save => WorkspaceCommand::Save,
-                ToolbarAction::Delete => WorkspaceCommand::DeleteSelected,
-                ToolbarAction::Search => WorkspaceCommand::ToggleSearch,
-                ToolbarAction::Inspector => WorkspaceCommand::ToggleInspector,
-            };
-            workspace.dispatch_command(command, context);
-        }
+        workspace.set_windows_menu_bar_attached(!self.desktop_menu_entries.is_empty());
     }
 
     /// Jobs and the portable content may have changed capabilities this frame.
@@ -652,27 +660,18 @@ impl NativeShell {
         #[cfg(not(any(target_os = "macos", windows)))]
         let _ = frame;
         #[cfg(windows)]
-        if let Some(bar) = &mut self.command_bar {
-            use arcforge_platform_windows::ToolbarAction;
-
+        if let Some(band) = &self.title_bar {
+            band.set_menu_right(
+                (workspace.windows_title_menu_right() * context.pixels_per_point()).ceil() as i32,
+            );
+        }
+        #[cfg(windows)]
+        if let Some(bar) = &mut self.desktop_menu {
             let menu = workspace.desktop_menus();
-            if self.desktop_menu_entries != menu && bar.set_menu_bar(&windows_menu(&menu)) {
+            if self.desktop_menu_entries != menu && bar.set_items(&windows_menu(&menu)) {
                 self.desktop_menu_entries = menu;
                 context.request_repaint();
             }
-            let state = workspace.toolbar_state();
-            bar.update(|action| match action {
-                ToolbarAction::Open => (state.can_open, false),
-                ToolbarAction::Add => (state.can_add, false),
-                ToolbarAction::Extract => {
-                    (state.can_extract_all || state.can_extract_selected, false)
-                }
-                ToolbarAction::Save => (state.can_save || state.can_save_as, false),
-                ToolbarAction::Delete => (state.can_delete, false),
-                ToolbarAction::View => (true, false),
-                ToolbarAction::Search => (state.can_search, state.search_visible),
-                ToolbarAction::Inspector => (true, state.inspector_visible),
-            });
         }
         // The title bar names the document and marks staged edits.
         #[cfg(not(target_os = "macos"))]

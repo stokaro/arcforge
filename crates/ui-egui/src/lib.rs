@@ -42,8 +42,7 @@ pub mod typography;
 pub mod zenity;
 
 mod desktop_menu;
-#[cfg(windows)]
-pub use desktop_menu::WindowsToolbarMenu;
+mod desktop_toolbar;
 
 pub use arcforge_core::settings::{Appearance, FavoritePlace, PaneSizes, Settings, WindowSize};
 pub use columns::Column;
@@ -429,7 +428,7 @@ pub struct ArchiveWorkspace {
     selected_folder: Option<String>,
     selected_entries: BTreeSet<EntryId>,
     marquee: Option<marquee::Marquee>,
-    marquee_items: Vec<(usize, egui::Rect)>,
+    marquee_lanes: Vec<marquee::Lane>,
     selected_folders: BTreeSet<String>,
     /// Selected rows of staged copies, by path.
     selected_staged: BTreeSet<String>,
@@ -548,9 +547,11 @@ pub struct ArchiveWorkspace {
     reset_settings_dialog: Option<preferences::ResetSettingsDialog>,
     native_toolbar_attached: bool,
     #[cfg(windows)]
-    windows_command_bar_height: f32,
-    #[cfg(windows)]
     windows_menu_bar_attached: bool,
+    #[cfg(windows)]
+    windows_title_bar: Option<[f32; 2]>,
+    #[cfg(windows)]
+    windows_title_menu_right: f32,
     native_archive_path_bounds: Option<egui::Rect>,
     native_files_controls: Option<egui::Rect>,
     native_preview_control: Option<egui::Rect>,
@@ -684,7 +685,7 @@ impl ArchiveWorkspace {
             selected_folder: None,
             selected_entries: BTreeSet::new(),
             marquee: None,
-            marquee_items: Vec::new(),
+            marquee_lanes: Vec::new(),
             selected_folders: BTreeSet::new(),
             selected_staged: BTreeSet::new(),
             selection_anchor: None,
@@ -775,9 +776,11 @@ impl ArchiveWorkspace {
             reset_settings_dialog: None,
             native_toolbar_attached: false,
             #[cfg(windows)]
-            windows_command_bar_height: 0.0,
-            #[cfg(windows)]
             windows_menu_bar_attached: false,
+            #[cfg(windows)]
+            windows_title_bar: None,
+            #[cfg(windows)]
+            windows_title_menu_right: 0.0,
             native_archive_path_bounds: None,
             native_files_controls: None,
             native_preview_control: None,
@@ -1385,9 +1388,23 @@ impl ArchiveWorkspace {
     }
 
     #[cfg(windows)]
-    pub fn set_windows_command_bar_height(&mut self, height: f32, menu_bar_attached: bool) {
+    pub fn set_windows_menu_bar_attached(&mut self, menu_bar_attached: bool) {
         self.windows_menu_bar_attached = menu_bar_attached;
-        self.windows_command_bar_height = height;
+    }
+
+    #[cfg(windows)]
+    pub fn set_windows_title_bar(&mut self, height: f32, caption_buttons: f32) {
+        self.windows_title_bar = Some([height, caption_buttons]);
+    }
+
+    #[cfg(windows)]
+    pub fn windows_title_menu_right(&self) -> f32 {
+        self.windows_title_menu_right
+    }
+
+    #[cfg(all(windows, feature = "native-capture"))]
+    pub fn capture_windows_integrated_title_bar(&self) -> bool {
+        self.windows_title_bar.is_some()
     }
 
     pub fn set_native_toolbar_attached(&mut self, attached: bool) {
@@ -2314,7 +2331,13 @@ impl ArchiveWorkspace {
             }
         }
         #[cfg(windows)]
-        let show_menu_bar = !self.windows_menu_bar_attached;
+        let show_menu_bar = if let Some([height, caption_buttons]) = self.windows_title_bar {
+            self.windows_title_menu_right =
+                self.show_windows_title_bar(ui, height, caption_buttons);
+            false
+        } else {
+            !self.windows_menu_bar_attached
+        };
         #[cfg(not(windows))]
         let show_menu_bar = !cfg!(target_os = "macos");
         if show_menu_bar {
@@ -2322,22 +2345,8 @@ impl ArchiveWorkspace {
         }
         let workspace_width = ui.available_width();
         let sidebar = side_pane::SidePane::Favorites.fraction(ui, self.show_sidebar);
-        #[cfg(windows)]
-        let command_bar = self.windows_command_bar_height;
-        #[cfg(not(windows))]
-        let command_bar = 0.0;
-        if command_bar > 0.0 {
-            egui::Panel::top("native_command_bar")
-                .exact_size(command_bar)
-                .frame(egui::Frame::NONE.fill(chrome_color(ui)))
-                .show(ui, |_| {});
-            if self.show_search || !self.query.is_empty() {
-                egui::Panel::top("archive_search_row")
-                    .frame(egui::Frame::NONE.fill(chrome_color(ui)).inner_margin(6.0))
-                    .show(ui, |ui| {
-                        self.archive_search_field(ui, self.workspace_idle(), ui.available_width())
-                    });
-            }
+        if !cfg!(target_os = "macos") {
+            self.desktop_toolbar(ui);
         } else if !self.native_toolbar_attached {
             self.toolbar(ui, workspace_width, sidebar);
         }
@@ -3570,8 +3579,32 @@ impl ArchiveWorkspace {
         can_preview: bool,
     ) {
         let title = display_basename(entry);
-        if can_preview && ui.available_width() >= 112.0 {
-            let native = self.uses_native_inspector_tabs();
+        let native = self.uses_native_inspector_tabs();
+        let width = ui.available_width();
+        if can_preview && !native && width < 175.0 {
+            ui.horizontal(|ui| {
+                let name_width = (width - 29.0 - ui.spacing().item_spacing.x).max(0.0);
+                ui.add_sized(
+                    [name_width, 27.0],
+                    egui::Label::new(
+                        egui::RichText::new(&title).font(typography::semibold(METRICS.heading)),
+                    )
+                    .truncate(),
+                )
+                .on_hover_text(&title);
+                if icon_button(
+                    ui,
+                    LineIcon::OpenPreview,
+                    "Open Preview Window (Space)",
+                    self.can_open_preview_window(),
+                    false,
+                )
+                .clicked()
+                {
+                    self.open_preview_window(ui.ctx());
+                }
+            });
+        } else if can_preview && width >= 112.0 {
             let control_size = if native {
                 egui::vec2(28.0, 24.0)
             } else {
@@ -6053,7 +6086,7 @@ impl ArchiveWorkspace {
     }
 
     fn entries(&mut self, ui: &mut egui::Ui) {
-        self.marquee_items.clear();
+        self.marquee_lanes.clear();
         if cfg!(target_os = "macos")
             && self.native_toolbar_attached
             && self.document.is_some()
@@ -6095,7 +6128,7 @@ impl ArchiveWorkspace {
                 self.empty_workspace(ui);
                 return;
             };
-            let (row_height, icon_size) = if cfg!(target_os = "macos") && self.large_list_icons {
+            let (row_height, icon_size) = if self.large_list_icons {
                 (36.0, 32.0)
             } else {
                 (METRICS.list_row, METRICS.list_icon)
@@ -6202,6 +6235,7 @@ impl ArchiveWorkspace {
                 ui.add_enabled_ui(!self.blocks_selection && self.workspace_idle(), |ui| {
                     let background = ui.painter().add(egui::Shape::Noop);
                     let mut content_origin_y = ui.cursor().top();
+                    let marquee_id = ui.scope_id().with("archive_rows_marquee");
                     let mut scrolling = egui::ScrollArea::vertical().id_salt("contents_rows").auto_shrink([false, false]);
                     if let Some(index) = self.inline_rename.as_mut().and_then(|rename| rename.reveal.take())
                         .or_else(|| self.reveal_keyboard_row.take())
@@ -6212,6 +6246,9 @@ impl ArchiveWorkspace {
                     let scrolling = scrolling.show_rows(ui, row_height, self.rows.len(), |ui, range| {
                             self.visible_rows = range.clone();
                             content_origin_y = ui.max_rect().top() - range.start as f32 * row_height;
+                            self.track_marquee_lane(ui, marquee::Lane::new(
+                                ui, marquee_id, range.start, 0..self.rows.len(), egui::vec2(width, row_height), 1,
+                            ));
                             // A drag held at the top or bottom edge scrolls the
                             // list while there is more of it that way.
                             if egui::DragAndDrop::has_payload_of_type::<moving::MovePayload>(ui.ctx())
@@ -6239,7 +6276,6 @@ impl ArchiveWorkspace {
                                 let name = row_display_name(&document, row, display_mode);
                                 let mark = row_mark(&document, row, self.row_collapsed(&document, row));
                                 let (rect, response) = ui.allocate_exact_size(egui::vec2(width, row_height), egui::Sense::click_and_drag());
-                                self.marquee_items.push((index, rect.intersect(ui.clip_rect())));
                                 response.widget_info(|| {
                                     let label = mark.as_ref().map_or_else(|| name.clone(), |mark| format!("{name}, {}", mark.text));
                                     egui::WidgetInfo::selected(egui::Role::Row, ui.is_enabled(), selected, label)
@@ -6359,7 +6395,7 @@ impl ArchiveWorkspace {
                                 // press opens the context menu and may slide
                                 // onto one of its items.
                                 if response.drag_started_by(egui::PointerButton::Primary)
-                                    && !self.start_marquee(&response, false)
+                                    && !self.start_marquee(&response, Some(marquee::file_grip(ui, icon_rect, name_rect, &name, false)))
                                     && let Some(payload) = self.drag_payload(&key, index)
                                 {
                                     response.dnd_set_drag_payload(payload);
@@ -6410,6 +6446,7 @@ impl ArchiveWorkspace {
                         });
                     ui.painter().set(background, table_stripes(ui, scrolling.inner_rect, content_origin_y, row_height));
                     let list = scrolling.inner_rect;
+                    self.set_marquee_lane_viewport(list.intersect(ui.clip_rect()));
                     // The empty space below the rows takes a drop into the
                     // open folder.
                     self.list_rect = Some(list);
@@ -6421,7 +6458,7 @@ impl ArchiveWorkspace {
                     if rows_bottom < list.bottom() - 1.0 {
                         let empty = egui::Rect::from_min_max(egui::pos2(list.left(), rows_bottom), list.max);
                         let response = ui.interact(empty, ui.scope_id().with("contents_empty_drop"), egui::Sense::click_and_drag());
-                        self.start_marquee(&response, true);
+                        self.start_marquee(&response, None);
                         self.empty_area_context_menu(&response);
                         let control_click = cfg!(target_os = "macos") && ui.input(|input| input.modifiers.ctrl);
                         clicked_empty = !control_click
@@ -6633,10 +6670,16 @@ impl ArchiveWorkspace {
             // AppKit places its control in this region above the inspector.
             ui.add_space(48.0);
         } else {
+            let compact = ui.available_width() < 136.0;
             egui::Frame::NONE
-                .inner_margin(egui::Margin::symmetric(8, 6))
+                .inner_margin(egui::Margin::symmetric(if compact { 5 } else { 8 }, 6))
                 .show(ui, |ui| {
-                    ui.horizontal(|ui| {
+                    ui.horizontal_wrapped(|ui| {
+                        if compact {
+                            ui.spacing_mut().item_spacing.x = 2.0;
+                            ui.spacing_mut().button_padding.x = 3.0;
+                            ui.spacing_mut().interact_size.x = 0.0;
+                        }
                         for (tab, label) in [(0, "File"), (1, "Info"), (2, "Hex")] {
                             ui.selectable_value(&mut self.inspector_tab, tab, label);
                         }
@@ -8314,6 +8357,7 @@ enum LineIcon {
     Forward,
     Folder,
     File,
+    Grid,
 }
 
 fn toolbar_group(ui: &mut egui::Ui, framed: bool, contents: impl FnOnce(&mut egui::Ui)) {
@@ -8509,7 +8553,7 @@ fn draw_icon_button(
         icon,
         color,
     );
-    response.on_hover_text(label).on_disabled_hover_text(label)
+    response
 }
 
 // Original geometric line icons. No platform symbol artwork or reference assets.
@@ -8536,6 +8580,17 @@ fn paint_icon(painter: &egui::Painter, rect: egui::Rect, icon: LineIcon, color: 
             line(&[(13.0, 2.0), (13.0, 18.0)]);
             line(&[(15.0, 6.0), (17.0, 6.0)]);
             line(&[(15.0, 9.0), (17.0, 9.0)]);
+        }
+        LineIcon::Grid => {
+            for (x, y) in [(3.0, 3.0), (11.0, 3.0), (3.0, 11.0), (11.0, 11.0)] {
+                line(&[
+                    (x, y),
+                    (x + 6.0, y),
+                    (x + 6.0, y + 6.0),
+                    (x, y + 6.0),
+                    (x, y),
+                ]);
+            }
         }
         LineIcon::Move | LineIcon::Folder => {
             line(&[

@@ -132,12 +132,8 @@ fn toggling_side_panes_animates_the_archive_viewport() {
     assert!(!workspace.capture_panes_settled());
     toggle(&mut workspace);
     let turn = bounds(&mut workspace, 0.12);
-    let reversing = if cfg!(target_os = "macos") {
-        assert_eq!(closing.x_range(), turn.x_range());
-        bounds(&mut workspace, 0.14)
-    } else {
-        turn
-    };
+    assert_eq!(closing.x_range(), turn.x_range());
+    let reversing = bounds(&mut workspace, 0.14);
     assert!(closing.left() < reversing.left() && reversing.left() < open.left());
     assert!(open.right() < reversing.right() && reversing.right() < closing.right());
     assert!((reversing.left() - closing.left()) < open.left() / 4.0);
@@ -151,11 +147,8 @@ fn toggling_side_panes_animates_the_archive_viewport() {
 
     toggle(&mut workspace);
     let first_opening = bounds(&mut workspace, 0.45);
-    let opening = if cfg!(target_os = "macos") {
-        bounds(&mut workspace, 0.48)
-    } else {
-        first_opening
-    };
+    assert_eq!(first_opening.x_range(), closed.x_range());
+    let opening = bounds(&mut workspace, 0.48);
     bounds(&mut workspace, 0.55);
     let reopened = bounds(&mut workspace, 0.7);
     #[cfg(feature = "native-capture")]
@@ -173,19 +166,29 @@ fn toggling_side_panes_animates_the_archive_viewport() {
 fn side_pane_contents_stay_attached_to_their_window_edges_during_motion() {
     let context = egui::Context::default();
     configure_style(&context);
-    let mut workspace = ArchiveWorkspace::default();
+    let mut workspace = ArchiveWorkspace {
+        favorites_rows: vec![FavoritesRow {
+            path: PathBuf::from("Sample location"),
+            label: "Sample location".into(),
+            depth: 0,
+            kind: FavoritesRowKind::Directory {
+                expanded: false,
+                count: None,
+            },
+            status: None,
+        }],
+        ..Default::default()
+    };
     workspace.set_native_toolbar_attached(true);
     let size = egui::vec2(1280.0, 800.0);
     let open = native_workspace_frame(&context, &mut workspace, size, 0, vec![]);
-    let open_favorites = painted_text_rect(&open, "Files").expect("Files heading").0;
+    let open_favorites = painted_text_rect(&open, "Sample location")
+        .expect("Files row")
+        .0;
     workspace.dispatch_command(WorkspaceCommand::ToggleFavorites, &context);
-    let first_closing = native_workspace_frame(&context, &mut workspace, size, 1, vec![]);
-    let closing = if cfg!(target_os = "macos") {
-        native_workspace_frame(&context, &mut workspace, size, 2, vec![])
-    } else {
-        first_closing
-    };
-    let closing_favorites = painted_text_rect(&closing, "Files")
+    native_workspace_frame(&context, &mut workspace, size, 1, vec![]);
+    let closing = native_workspace_frame(&context, &mut workspace, size, 2, vec![]);
+    let closing_favorites = painted_text_rect(&closing, "Sample location")
         .expect("Files remains visible during the first half of close")
         .0;
     assert_eq!(open_favorites.left(), closing_favorites.left());

@@ -18,7 +18,7 @@ use eframe::egui;
 use image::ImageEncoder;
 use serde_json::{Value, json};
 
-use super::platform::{AlertSheetInfo, FilePanelInfo};
+use super::platform::NativeShell;
 
 #[cfg(target_os = "macos")]
 mod outline_scroll;
@@ -37,6 +37,21 @@ pub(crate) struct Options {
     pub archive: PathBuf,
 }
 
+fn capture_options() -> eframe::NativeOptions {
+    let options = super::platform::native_options(None);
+    #[cfg(windows)]
+    let options = eframe::NativeOptions {
+        // The hosted Windows desktop is smaller than the default workspace.
+        // Keep the entire frame on screen, including the native caption.
+        viewport: options
+            .viewport
+            .with_inner_size([960.0, 640.0])
+            .with_position([24.0, 24.0]),
+        ..options
+    };
+    options
+}
+
 pub(crate) fn run(options: Options) -> ExitCode {
     let outcome = Outcome::default();
     let app_outcome = outcome.clone();
@@ -47,7 +62,7 @@ pub(crate) fn run(options: Options) -> ExitCode {
     arcforge_ui_egui::typography::prepare();
     let result = eframe::run_native(
         "ArcForge",
-        super::platform::native_options(None),
+        capture_options(),
         Box::new(move |context| {
             let preferences = options
                 .directory
@@ -188,7 +203,7 @@ impl Session {
     ) -> std::io::Result<Self> {
         // Keep the runner's initial pointer off the rows and their tooltips.
         context.send_viewport_cmd(egui::ViewportCommand::CursorPosition(egui::pos2(2.0, 2.0)));
-        #[cfg(target_os = "macos")]
+        #[cfg(any(target_os = "macos", windows))]
         context.send_viewport_cmd(egui::ViewportCommand::Focus);
         let saved_copy = directory
             .parent()
@@ -273,6 +288,7 @@ impl Session {
         &mut self,
         finished: Scene,
         context: &egui::Context,
+        shell: &NativeShell,
     ) -> Result<(), String> {
         let size = match finished {
             Scene::Text => {
@@ -293,11 +309,16 @@ impl Session {
             }
             _ => return Ok(()),
         };
-        context.send_viewport_cmd(egui::ViewportCommand::InnerSize(size));
+        shell.request_inner_size(context, size);
         Ok(())
     }
 
-    fn workspace_capture_size_is_ready(&mut self, scene: Scene, context: &egui::Context) -> bool {
+    fn workspace_capture_size_is_ready(
+        &mut self,
+        scene: Scene,
+        context: &egui::Context,
+        shell: &NativeShell,
+    ) -> bool {
         if cfg!(target_os = "macos")
             && matches!(
                 scene,
@@ -330,7 +351,7 @@ impl Session {
             // The resize command uses egui's current zoom. Restore 1x before
             // sending the original logical width back to the windowing layer.
             if let Some(size) = self.wide_workspace_size {
-                context.send_viewport_cmd(egui::ViewportCommand::InnerSize(size));
+                shell.request_inner_size(context, size);
             }
             self.restore_wide_workspace = false;
         }
@@ -359,11 +380,12 @@ impl Session {
         &mut self,
         workspace: &mut arcforge_ui_egui::ArchiveWorkspace,
         context: &egui::Context,
-        native_window_id: Option<u32>,
-        file_panel: Option<FilePanelInfo>,
-        alert_sheet: Option<AlertSheetInfo>,
-        filename_review_window_id: Option<u32>,
+        shell: &NativeShell,
     ) {
+        let native_window_id = shell.window_id();
+        let file_panel = shell.active_file_panel();
+        let alert_sheet = shell.active_alert_sheet();
+        let filename_review_window_id = shell.filename_review_window_id();
         if matches!(self.phase, Phase::Finished) {
             return;
         }
@@ -438,7 +460,7 @@ impl Session {
                             .push_back(egui::Event::PointerMoved(egui::pos2(2.0, 2.0)));
                     }
                     let current = Scene::ALL[self.scene_index];
-                    if let Err(error) = self.resize_for_workspace_capture(current, context) {
+                    if let Err(error) = self.resize_for_workspace_capture(current, context, shell) {
                         self.finish(Err(error), context);
                         return;
                     }
@@ -496,7 +518,7 @@ impl Session {
             context.request_repaint_after(Duration::from_millis(50));
             return;
         }
-        if !self.workspace_capture_size_is_ready(scene, context) {
+        if !self.workspace_capture_size_is_ready(scene, context, shell) {
             context.request_repaint_after(Duration::from_millis(25));
             return;
         }
@@ -664,8 +686,8 @@ impl Session {
                         Some(_) => {}
                     }
                 }
-                // Press on the row, then move in steps so egui sees a drag
-                // and the folder row reports the hovered payload.
+                // Start on the name, then move in steps so the folder
+                // row observes the file drag payload.
                 if scene == Scene::MoveDrag
                     && self.move_drop_position.is_none()
                     && self.pending_input.is_empty()
@@ -888,10 +910,15 @@ impl Session {
                 if scene == Scene::RestoredWorkspace {
                     metadata["pane_motion"] = self.pane_motion.report();
                 }
-                // Client captures exclude the title bar; record the title it shows.
+                // Record the system title for matching the window in the compositor.
                 #[cfg(not(target_os = "macos"))]
                 {
                     metadata["window_title"] = json!(workspace.portable_window_title());
+                }
+                #[cfg(windows)]
+                {
+                    metadata["integrated_title_bar"] =
+                        json!(workspace.capture_windows_integrated_title_bar());
                 }
                 self.phase = Phase::Saving;
                 let writer = self.writer.clone();
@@ -1641,6 +1668,7 @@ mod tests {
             .iter()
             .position(|scene| *scene == Scene::FilenameConflict)
             .unwrap();
+        let shell = NativeShell::default();
         let mut scrolled = false;
         let mut resolved = false;
         let mut readiness_settled = true;
@@ -1670,6 +1698,7 @@ mod tests {
                 _ => None,
             });
             let candidate_before_input = workspace.capture_filename_control();
+            let disclosure_before_input = workspace.capture_filename_disclosure();
             for event in &input.events {
                 if let egui::Event::Key {
                     key: egui::Key::Enter,
@@ -1689,7 +1718,7 @@ mod tests {
             let mut output = context.run_ui(input, |ui| {
                 workspace.enable_filesystem_favorites(ui.ctx());
                 workspace.show(ui);
-                session.after_frame(&mut workspace, ui.ctx(), None, None, None, None);
+                session.after_frame(&mut workspace, ui.ctx(), &shell);
             });
             review_geometry = (
                 text_geometry(&output, "Filename encoding"),
@@ -1710,6 +1739,7 @@ mod tests {
                     candidate_before_input,
                     workspace.capture_filename_control(),
                     scrolling,
+                    disclosure_before_input,
                 ));
             }
             if matches!(session.phase, Phase::AwaitingPaint(_) | Phase::Saving) {
@@ -1751,11 +1781,21 @@ mod tests {
         );
         assert_eq!(
             buttons.iter().map(|button| button.0).collect::<Vec<_>>(),
-            [true, false]
+            [true, false, true, false]
         );
         assert!(review_seen && proposal_seen);
         assert_eq!(apply_keys, [true, false]);
-        for (pressed, pos, before, after, scrolling) in buttons {
+        for (pressed, pos, before, _, scrolling, disclosure) in buttons.iter().copied().take(2) {
+            let (control, clip) = disclosure.expect("first open the collapsed metadata section");
+            assert!(
+                before.is_none()
+                    && !scrolling
+                    && clip.contains_rect(control)
+                    && control.contains(pos),
+                "{size:?}: metadata disclosure {pressed} at {pos:?}, live={control:?}, clip={clip:?}"
+            );
+        }
+        for (pressed, pos, before, after, scrolling, _) in buttons.into_iter().skip(2) {
             let (control, clip) =
                 before.expect("the candidate must be visible before each click event");
             assert!(

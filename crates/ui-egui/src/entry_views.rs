@@ -131,6 +131,17 @@ impl ArchiveWorkspace {
                                 let mut content_bottom = front;
                                 let lane =
                                     scroll.show_rows(ui, row_height, end - start, |ui, range| {
+                                        self.track_marquee_lane(
+                                            ui,
+                                            super::marquee::Lane::new(
+                                                ui,
+                                                previous_rows,
+                                                range.start,
+                                                start..end,
+                                                vec2(ui.available_width(), row_height),
+                                                1,
+                                            ),
+                                        );
                                         ui.data_mut(|data| {
                                             data.insert_temp(
                                                 previous_rows,
@@ -153,6 +164,9 @@ impl ArchiveWorkspace {
                                             );
                                         }
                                     });
+                                self.set_marquee_lane_viewport(
+                                    lane.inner_rect.intersect(ui.clip_rect()),
+                                );
                                 if start == end {
                                     ui.painter().text(
                                         lane.inner_rect.center_top() + vec2(0.0, 10.0),
@@ -208,9 +222,21 @@ impl ArchiveWorkspace {
             scroll
         };
         let mut content_bottom = ui.next_widget_position().y;
+        let marquee_id = ui.scope_id().with("archive_icons_marquee");
         let output = scroll.show_rows(ui, ICON_CELL_HEIGHT, rows, |ui, range| {
             let width = ui.available_width();
             let cell_width = width / columns as f32;
+            self.track_marquee_lane(
+                ui,
+                super::marquee::Lane::new(
+                    ui,
+                    marquee_id,
+                    range.start,
+                    0..self.rows.len(),
+                    vec2(cell_width, ICON_CELL_HEIGHT),
+                    columns,
+                ),
+            );
             self.visible_rows = (range.start * columns)..(range.end * columns).min(self.rows.len());
             for row in range {
                 let (line, _) =
@@ -243,6 +269,7 @@ impl ArchiveWorkspace {
             }
         });
         self.list_rect = Some(output.inner_rect);
+        self.set_marquee_lane_viewport(output.inner_rect.intersect(ui.clip_rect()));
         self.spatial_empty_area(
             ui,
             output.inner_rect,
@@ -267,8 +294,6 @@ impl ArchiveWorkspace {
         response: egui::Response,
         grid: bool,
     ) {
-        self.marquee_items
-            .push((index, rect.intersect(ui.clip_rect())));
         let row = self.rows[index];
         let key = row_key(document, row);
         let name = row_display_name(document, row, self.applied_view_mode);
@@ -409,7 +434,10 @@ impl ArchiveWorkspace {
             }
         }
         if response.drag_started_by(PointerButton::Primary)
-            && !self.start_marquee(&response, false)
+            && !self.start_marquee(
+                &response,
+                Some(super::marquee::file_grip(ui, icon, label, &name, grid)),
+            )
             && let Some(payload) = self.drag_payload(&key, index)
         {
             response.dnd_set_drag_payload(payload);
@@ -454,7 +482,7 @@ impl ArchiveWorkspace {
             ui.scope_id().with(("spatial_empty", folder.as_str())),
             Sense::click_and_drag(),
         );
-        self.start_marquee(&response, true);
+        self.start_marquee(&response, None);
         if folder == self.applied_folder.as_deref().unwrap_or_default() {
             self.empty_area_context_menu(&response);
         }

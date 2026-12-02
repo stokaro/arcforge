@@ -65,6 +65,13 @@ On Windows, CI explicitly prepares the pinned Mesa software OpenGL driver
 described below. The window and production Glow/WGL backend remain native;
 software OpenGL is recorded as part of the runtime evidence.
 
+On Windows, scenes 01, 02, 03, 41, and 61 also attempt a full foreground
+window capture. The observer verifies the process, title, stable DWM bounds,
+and whether the caption is integrated or has the attached fallback menu.
+It records the display DPI and caption button hit codes. Review the title row
+and command strip in the composed image. An unavailable observer records its
+reason alongside the client capture.
+
 Every completed capture contains these client scenes and the native listing
 Save dialog on all three OSes. The harness sets the light appearance whatever
 the runner's system uses. Scenes 41–43 switch to dark, and each scene's
@@ -267,6 +274,14 @@ says `capture_kind: native-window`, includes native chrome, and records that the
 window shadow was excluded. A failed attempt is recorded as `unavailable` with
 its reason; it is never replaced with a drawn titlebar, a different OS frame, or
 a client-area image labelled as a full native window.
+
+On Windows CI, a separate observer copies composed desktop pixels after matching
+ArcForge’s foreground PID and title and verifying the DWM caption bounds. It
+records the actual Win32 hit codes across the three caption buttons alongside
+the PNG, and whether the window has the integrated band or an attached native
+menu. Screenshot inspection establishes whether the system buttons are visible.
+The hit codes cover targeting. Snap Layouts, dragging, and maximize behavior
+require separate interaction checks.
 
 The helper also accepts an explicit CoreGraphics window ID supplied by the
 application for a native dialog. It still requires the requested window to be

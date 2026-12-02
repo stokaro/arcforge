@@ -1,0 +1,50 @@
+# Desktop workspace controls
+
+[PR #335](https://github.com/stokaro/arcforge/pull/335) exercises the desktop command strip, preview-first inspector, and archive file drag after the rectangle selection change. Windows 11 places the menu and title in the caption row above the command strip.
+
+## Reproduction
+
+Run `cargo xtask gui-capture --directory target/native-gui/desktop-workspace` in the native desktop session. On Linux, run the [Openbox and GTK portal wrapper](../../docs/native-captures.md) for the corresponding X11 evidence. The harness generates the original `workspace-demo.zip` fixture with `scripts/generate_ui_fixture.py --images`, then drives the application through the ordinary selection, rendering, and drag paths.
+
+The fixture SHA-256 is `eef9fd6de48a3e465ab99dae9cdb5df13353e25056fe9365584d9e722d0da70e`. The [PR capture run](https://github.com/stokaro/arcforge/actions/runs/46783133769) checked out `d094ee4e2b2af0753a9674b1594ae254751e738b`. Its tree `f44612198372da71ab46ede837a85d01dcc4f0dc` matches the locally built Windows x64 revision `583ed4a3a95c23e2be2ec517befa12fc98077153`. The debug capture binary uses the shipping Glow renderer and enables the developer-only capture feature.
+
+## macOS 26.7.2 ARM64
+
+The hosted AppKit session ran at one pixel per point. Both images include native chrome and measure 1280 × 800 pixels in the light appearance. The capture completed all 60 scenes. Review of the selected images shows the document title, native toolbar and sidebar controls, hairline dividers, and the preview above its properties.
+
+| Image | Scene and visible state | PNG SHA-256 |
+| --- | --- | --- |
+| [Text preview](macos-26/01-text-preview.png) | `01-text-preview`. Open the fixture and select `Documents/Guide.txt`. The preview renders above the file properties. | `bc0ae9cda0702450bac7ba10b1e7658cc4e01b0faa3c6d0a9bb4cae621264ccd` |
+| [File drag](macos-26/02-move-drag.png) | `32-move-drag`. Drag the filename `README.txt` onto `Documents`. The folder and its visible descendants are outlined while the move is held. The next scene verifies the staged path. | `daef3f5fa16eb45c5b8d31d1c536aae5de452730bb678f9d5bbbce84680df23e` |
+
+The file drag uses the capture driver's in-process pointer events. Full OS pointer delivery beyond the window edge remains unverified.
+
+## Windows 11 ARM64
+
+[Title and text preview](windows-11-arm64/01-title-and-preview-client.png) is the `01-text-preview` renderer image on Windows 11 build 26200.9974. It measures 1024 × 799 pixels at 1× in the light appearance. The File through Help headings fit on the left, the document title is centered, and the command strip retains both pane toggles. The inspector shows the selected file and its open-window action. The Segoe UI menus, table text and inspector labels are readable. The column sizing abbreviates the name of the longer Markdown file.
+
+This image shows the client area. The composed capture failed to find a stable foreground frame with verified caption bounds. The next scene failed because the standard inner-size command added a 31-pixel caption offset to the 900-point-wide window. `9c7990a` sizes the extended client by its measured frame and makes the capture use a window that fits the hosted desktop. Native caption rendering and interaction need a successful run after that change.
+
+PNG SHA-256 `4e8a9a0e58e8c0bd3d5e4c033cfacdcef9dc43841b828f21c74cfb4f56351780`.
+
+## Windows x64 native title bar
+
+The [x64 capture run for `09067fb`](https://github.com/stokaro/arcforge/actions/runs/46790485785) rendered 61 scenes on Windows build 26100.33828 at 96 DPI, using the native Glow window. The CI merge commit is `2e4d696bf07925366f230801e11ce671c9e0db16` and its source tree `823fb24a40dff117774f6d002ad1e375d1a35696` matches `09067fb`. Both images are composed native windows at 962 × 672 pixels. The three caption glyphs are visible and Windows reports `HTMINBUTTON`, `HTMAXBUTTON`, and `HTCLOSE` at their centers. At this revision the system background behind the buttons has a different shade than the rest of the caption in dark mode.
+
+| Image | Scene and visible state | PNG SHA-256 |
+| --- | --- | --- |
+| [Startup window](windows-x64/01-startup-native-window.png) | `03-empty-window`. Menu on the left, title centered, and Windows controls on the right, with the command strip below. | `97a7da6ede208ced0e269180aebf453a7b6b2c91001eddf3a48dd84f3b152ea5` |
+| [Dark window](windows-x64/02-dark-native-window.png) | `41-dark-staged-changes`. The staged archive shows the same caption arrangement and light native glyphs. | `4739966d47502c521344b694b6b90bbd697e3b6dbea0c1e49e2896395f9c7358` |
+
+## Linux X11 ARM64
+
+The Ubuntu 24.04 runner uses Xvfb with Openbox, Mesa software rendering and the GTK file chooser portal. Both images show the 1280 × 800 client area at 1×. The complete run includes 62 scenes. A native panel or desktop theme from GNOME or KDE requires independent evidence on that desktop.
+
+| Image | Scene and visible state | PNG SHA-256 |
+| --- | --- | --- |
+| [Text preview](linux-openbox-arm64/01-text-preview-client.png) | `01-text-preview`. Both side panes are open. The headings and grouped toolbar remain visible and the text preview sits above its properties. | `3024f84b46beb5c9e5ad9a07e2af31ade1c992c4b6bdf11141fc1f3ca37457ab` |
+| [Dark staged changes](linux-openbox-arm64/02-dark-staged-changes-client.png) | `41-dark-staged-changes`. The staged-only outline shows moved, copied and added items. The preview, property labels, and separators remain readable in dark mode. | `9ce243761ffb1f8925805c23d62e29432b7a96ebe126c0f3341465733becf52a` |
+
+Inspection of the compact 900-point and 2× scenes exposed abbreviated names in the center and clipped inspector tabs at 2×. The [updated 2× inspector](linux-openbox-arm64/03-inspector-at-2x-client.png) shows all three tabs and the detached preview action. At this width Hex wraps onto a second row and filenames remain abbreviated. This `62-zoomed-workspace` frame is 900 × 800 pixels, light appearance, 2× app zoom on the 1× X11 display. Its SHA-256 is `e20a6309b18975fe5161ab61893dd43c4867f94c23195b22ef35eeb8c0116910`.
+
+This newer frame came from the completed 62-scene [run for `da3369c`](https://github.com/stokaro/arcforge/actions/runs/46786357496), using CI merge commit `dfa39b76c3c015abc54ca9243dd5641ded9978c9`. The same test tree completed all 60 macOS 26 native scenes.

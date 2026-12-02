@@ -9,7 +9,8 @@ mod windows;
 
 #[cfg(windows)]
 pub use windows::{
-    Toolbar, ToolbarAction, attach_command_line_console, file_type_icon, reduce_motion,
+    DesktopMenuBar, TitleBar, TitleBarMetrics, attach_command_line_console, file_type_icon,
+    reduce_motion,
 };
 
 /// The task dialog's main icon. The Windows guidelines give a question no

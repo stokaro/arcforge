@@ -3002,13 +3002,24 @@ fn inspector_name_choice_dispatches_a_representation_instead_of_raw_recovery() {
     // First pass establishes layout; the next pass contains settled disclosure text.
     native_workspace_frame(&context, &mut workspace, size, 0, vec![]);
     let output = native_workspace_frame(&context, &mut workspace, size, 1, vec![]);
-    let (_, clip) =
+    let (disclosure, clip) =
         painted_text_rect(&output, "Filename and archive metadata").expect("filename disclosure");
+    if workspace.uses_inspector_tabs() {
+        assert!(clip.contains_rect(disclosure));
+        click_workspace(
+            &context,
+            &mut workspace,
+            size,
+            disclosure.center(),
+            egui::PointerButton::Primary,
+            2,
+        );
+    }
     native_workspace_frame(
         &context,
         &mut workspace,
         size,
-        2,
+        5,
         vec![
             egui::Event::PointerMoved(clip.center()),
             egui::Event::MouseWheel {
@@ -3021,7 +3032,7 @@ fn inspector_name_choice_dispatches_a_representation_instead_of_raw_recovery() {
         ],
     );
     let mut output = output;
-    for frame in 3..8 {
+    for frame in 6..11 {
         output = native_workspace_frame(&context, &mut workspace, size, frame, vec![]);
     }
     let (candidate, clip) = painted_text_rect(&output, "Local header Unicode name: Local name.txt")
@@ -3036,7 +3047,7 @@ fn inspector_name_choice_dispatches_a_representation_instead_of_raw_recovery() {
         size,
         candidate.center(),
         egui::PointerButton::Primary,
-        8,
+        11,
     );
     finish_job(&mut workspace);
     assert!(workspace.filename_review.open);
@@ -4431,7 +4442,274 @@ fn desktop_previews_a_complete_entry_at_the_25_mib_limit() {
 }
 
 #[test]
+fn windows_title_band_keeps_the_menu_title_and_caption_area_separate() {
+    let context = egui::Context::default();
+    configure_style(&context);
+    let mut workspace = ArchiveWorkspace::new(None);
+    workspace.set_native_context_menus(true);
+    let title = workspace.portable_window_title();
+    let render = |workspace: &mut ArchiveWorkspace, width, events| {
+        let input = egui::RawInput {
+            screen_rect: Some(egui::Rect::from_min_size(
+                egui::Pos2::ZERO,
+                egui::vec2(width, 420.0),
+            )),
+            events,
+            ..Default::default()
+        };
+        let mut output = context.run_ui(input, |ui| {
+            workspace.show_windows_title_bar(ui, 32.0, 144.0);
+        });
+        output.textures_delta.clear();
+        output
+    };
+    for (width, label) in [(980.0, "File"), (280.0, "Menu")] {
+        let output = render(&mut workspace, width, vec![]);
+        let (menu, clip) = painted_text_rect(&output, label).expect("first menu label");
+        assert!(clip.contains_rect(menu));
+        let (caption, clip) = painted_text_rect(&output, &title).expect("centered title");
+        assert!(caption.right() < width - 144.0);
+        assert!(menu.right() < caption.left());
+        assert!((menu.center().y - caption.center().y).abs() < 2.0);
+        assert!(clip.contains_rect(caption));
+    }
+    render(
+        &mut workspace,
+        980.0,
+        vec![egui::Event::Key {
+            key: egui::Key::F,
+            physical_key: None,
+            pressed: true,
+            repeat: false,
+            modifiers: egui::Modifiers::ALT,
+        }],
+    );
+    let request = workspace
+        .take_context_menu()
+        .expect("Alt+F should request a native menu");
+    assert!(
+        matches!(request.entries.first(), Some(MenuEntry::Item { title, .. }) if title == "New archive…")
+    );
+    assert_eq!(request.anchor.y, 32.0);
+
+    let key = |key| {
+        vec![egui::Event::Key {
+            key,
+            physical_key: None,
+            pressed: true,
+            repeat: false,
+            modifiers: egui::Modifiers::NONE,
+        }]
+    };
+    render(&mut workspace, 980.0, key(egui::Key::F10));
+    assert!(workspace.take_context_menu().is_none());
+    render(&mut workspace, 980.0, key(egui::Key::ArrowRight));
+    render(&mut workspace, 980.0, key(egui::Key::ArrowDown));
+    let edit = workspace
+        .take_context_menu()
+        .expect("Edit menu from F10 and arrows");
+    assert!(edit.anchor.x > request.anchor.x);
+}
+
+#[test]
+fn portable_inspector_tabs_fit_at_compact_zoom() {
+    let context = egui::Context::default();
+    configure_style(&context);
+    let mut workspace = ArchiveWorkspace::new(None);
+    let bounds = egui::Rect::from_min_size(egui::Pos2::ZERO, egui::vec2(106.0, 360.0));
+    let mut output = context.run_ui(
+        egui::RawInput {
+            screen_rect: Some(bounds),
+            ..Default::default()
+        },
+        |ui| workspace.tabbed_inspector(ui, None),
+    );
+    output.textures_delta.clear();
+    for label in ["File", "Info", "Hex"] {
+        let (text, clip) = painted_text_rect(&output, label).expect(label);
+        assert!(
+            bounds.intersect(clip).contains_rect(text),
+            "{label} is clipped: {text:?}"
+        );
+    }
+}
+
+#[test]
+fn compact_inspector_heading_leaves_room_for_the_preview_action() {
+    let context = egui::Context::default();
+    configure_style(&context);
+    let fixture = Fixture::new(b"A long filename that must fit next to the preview button.txt");
+    let mut workspace = opened_workspace(&fixture, &context);
+    workspace.select_row_key(&RowKey::Entry(0), egui::Modifiers::NONE, &context);
+    finish_job(&mut workspace);
+    let document = workspace.document.clone().expect("opened ZIP");
+    let entry = document.entry(0).expect("first entry");
+    let bounds = egui::Rect::from_min_size(egui::Pos2::ZERO, egui::vec2(106.0, 360.0));
+    let render = |workspace: &mut ArchiveWorkspace, events| {
+        let mut output = context.run_ui(
+            egui::RawInput {
+                screen_rect: Some(bounds),
+                events,
+                ..Default::default()
+            },
+            |ui| workspace.inspector_file_heading(ui, entry, true),
+        );
+        output.textures_delta.clear();
+    };
+    render(&mut workspace, vec![]);
+    let pos = egui::pos2(bounds.right() - 14.5, 13.5);
+    for pressed in [true, false] {
+        render(
+            &mut workspace,
+            vec![
+                egui::Event::PointerMoved(pos),
+                egui::Event::PointerButton {
+                    pos,
+                    button: egui::PointerButton::Primary,
+                    pressed,
+                    modifiers: egui::Modifiers::NONE,
+                },
+            ],
+        );
+    }
+    assert!(workspace.preview_window_title().is_some());
+}
+
+#[test]
+fn desktop_menus_keep_archive_update_modes_and_list_size_reachable() {
+    fn submenu<'a>(entries: &'a [MenuEntry], name: &str) -> &'a [MenuEntry] {
+        entries
+            .iter()
+            .find_map(|entry| match entry {
+                MenuEntry::Submenu {
+                    title,
+                    entries,
+                    enabled: true,
+                } if title == name => Some(entries.as_slice()),
+                _ => None,
+            })
+            .expect("enabled submenu")
+    }
+
+    fn includes(entries: &[MenuEntry], command: &WorkspaceCommand) -> bool {
+        entries.iter().any(|entry| {
+            matches!(entry, MenuEntry::Item {
+            command: MenuCommand::Workspace(actual), enabled: true, ..
+        } if actual == command)
+        })
+    }
+
+    let fixture = Fixture::new(b"folder/Guide.txt");
+    let context = egui::Context::default();
+    let mut workspace = opened_workspace(&fixture, &context);
+    let menus = workspace.desktop_menus();
+    let update = submenu(submenu(&menus, "File"), "Update from disk");
+    for mode in [UpdateMode::UpdateNewer, UpdateMode::Freshen] {
+        assert!(includes(update, &WorkspaceCommand::AddFiles(mode)));
+        assert!(includes(update, &WorkspaceCommand::AddFolder(mode)));
+    }
+    assert!(includes(
+        update,
+        &WorkspaceCommand::AddFolder(UpdateMode::Synchronize)
+    ));
+    assert!(includes(
+        submenu(&menus, "View"),
+        &WorkspaceCommand::ToggleLargeListIcons
+    ));
+
+    let size = egui::vec2(1280.0, 800.0);
+    native_workspace_frame(&context, &mut workspace, size, 1, vec![]);
+    let ordinary_rows = workspace.marquee_lanes[0].footprint().height();
+    workspace.dispatch_command(WorkspaceCommand::ToggleLargeListIcons, &context);
+    native_workspace_frame(&context, &mut workspace, size, 2, vec![]);
+    assert!(workspace.marquee_lanes[0].footprint().height() > ordinary_rows);
+}
+
+#[test]
+fn desktop_toolbar_shows_full_disabled_labels_and_toggles_files_without_an_archive() {
+    let context = egui::Context::default();
+    configure_style(&context);
+    let mut workspace = ArchiveWorkspace::new(None);
+    assert!(!workspace.toolbar_state().can_add);
+    assert!(!workspace.toolbar_state().can_extract_all);
+    let render = |workspace: &mut ArchiveWorkspace, events| {
+        let input = egui::RawInput {
+            screen_rect: Some(egui::Rect::from_min_size(
+                egui::Pos2::ZERO,
+                egui::vec2(920.0, 620.0),
+            )),
+            events,
+            ..Default::default()
+        };
+        let mut output = context.run_ui(input, |ui| workspace.desktop_toolbar(ui));
+        output.textures_delta.clear();
+        output
+    };
+    let output = render(&mut workspace, vec![]);
+    for label in ["Add files", "Extract"] {
+        let (text, clip) = painted_text_rect(&output, label).expect("full startup label");
+        assert!(
+            clip.contains_rect(text),
+            "label {label} at {text:?} is clipped to {clip:?}"
+        );
+    }
+    let position = painted_text_rect(&output, "Files").unwrap().0.center();
+    render(&mut workspace, vec![egui::Event::PointerMoved(position)]);
+    assert!(workspace.toolbar_state().favorites_visible);
+    for pressed in [true, false] {
+        render(
+            &mut workspace,
+            vec![egui::Event::PointerButton {
+                pos: position,
+                button: egui::PointerButton::Primary,
+                pressed,
+                modifiers: egui::Modifiers::NONE,
+            }],
+        );
+    }
+    assert!(!workspace.toolbar_state().favorites_visible);
+    assert!(workspace.document.is_none());
+
+    let menus = workspace.desktop_menus();
+    let mut position = 0;
+    for menu in &menus {
+        if let MenuEntry::Submenu { title, entries, .. } = menu
+            && title == "View"
+        {
+            position += 1;
+            for entry in entries {
+                if matches!(
+                    entry,
+                    MenuEntry::Item {
+                        command: MenuCommand::Workspace(WorkspaceCommand::ToggleFavorites),
+                        ..
+                    }
+                ) {
+                    workspace.activate_desktop_menu(&menus, position, &context);
+                    assert!(workspace.toolbar_state().favorites_visible);
+                    return;
+                }
+                position += entry.lines();
+            }
+            break;
+        }
+        position += menu.lines();
+    }
+    panic!("View should include the Files pane command");
+}
+
+#[test]
 fn files_footer_tooltip_keeps_clear_of_native_search_controls() {
+    const TOOLTIP: &str = "Unpin Folder";
+
+    fn count_labels(shape: &egui::Shape) -> usize {
+        match shape {
+            egui::Shape::Text(text) => usize::from(text.galley.job.text == TOOLTIP),
+            egui::Shape::Vec(shapes) => shapes.iter().map(count_labels).sum(),
+            _ => 0,
+        }
+    }
+
     let context = egui::Context::default();
     context.all_styles_mut(|style| {
         style.interaction.tooltip_delay = 0.0;
@@ -4456,19 +4734,22 @@ fn files_footer_tooltip_keeps_clear_of_native_search_controls() {
             |ui| {
                 egui::CentralPanel::default().show(ui, |ui| {
                     ui.add_space(150.0);
-                    let response = files_footer_button(
-                        ui,
-                        LineIcon::NewFolder,
-                        "Pin Folder to Sidebar",
-                        true,
-                        Some(search),
-                    );
+                    let response =
+                        files_footer_button(ui, LineIcon::NewFolder, TOOLTIP, true, Some(search));
                     button = response.rect.center();
                 });
             },
         );
         output.textures_delta.clear();
-        if let Some((label, clip)) = painted_text_rect(&output, "Pin Folder to Sidebar") {
+        if let Some((label, clip)) = painted_text_rect(&output, TOOLTIP) {
+            assert_eq!(
+                output
+                    .shapes
+                    .iter()
+                    .map(|shape| count_labels(&shape.shape))
+                    .sum::<usize>(),
+                1
+            );
             assert!(
                 label.bottom() < search.top(),
                 "{label:?} overlaps {search:?}"
@@ -4941,6 +5222,7 @@ fn narrow_favorites_keeps_count_badges_inside_the_visible_right_gutter() {
     }
 }
 
+#[cfg(target_os = "macos")]
 #[test]
 fn zoomed_toolbar_keeps_the_inspector_toggle_and_search_reachable() {
     let fixture = Fixture::new(b"Guide.txt");
@@ -4985,6 +5267,7 @@ fn zoomed_toolbar_keeps_the_inspector_toggle_and_search_reachable() {
     }
 }
 
+#[cfg(target_os = "macos")]
 #[test]
 fn the_compact_toolbar_menu_opens_the_preview_in_a_short_window() {
     let fixture = Fixture::new(b"Guide.txt");
@@ -5219,11 +5502,18 @@ fn narrow_inspector_shows_metadata_disclosure_and_scrolls_expanded_details() {
             clip.contains_rect(last),
             "last metadata disclosure is fully reachable at {size:?}"
         );
-        let (checksum, _) = painted_text_rect(&output, "CRC32").expect("checksum remains visible");
-        assert!(
-            last.bottom() < checksum.top(),
-            "metadata must stay above the checksum panel"
-        );
+        if workspace.uses_inspector_tabs() {
+            workspace.inspector_tab = 1;
+            let info = native_workspace_frame(&context, &mut workspace, size, 17, vec![]);
+            assert!(painted_text_rect(&info, "CRC32").is_some());
+        } else {
+            let (checksum, _) =
+                painted_text_rect(&output, "CRC32").expect("checksum remains visible");
+            assert!(
+                last.bottom() < checksum.top(),
+                "metadata must stay above the checksum panel"
+            );
+        }
         assert_eq!(workspace.selected, Some(0));
         assert!(workspace.preview.is_some());
         assert!(workspace.worker.is_none());
@@ -5251,7 +5541,13 @@ fn empty_populated_and_error_workspaces_render_without_a_native_window() {
     assert!(text.contains("Path"));
     assert!(text.contains("folder"));
     assert!(text.contains("Attributes"));
-    assert!(text.contains("CRC32"));
+    if workspace.uses_inspector_tabs() {
+        workspace.inspector_tab = 1;
+        assert!(frame(&mut workspace).contains("CRC32"));
+        workspace.inspector_tab = 0;
+    } else {
+        assert!(text.contains("CRC32"));
+    }
     assert!(text.contains("Load preview"));
     workspace.error = Some("Fixture archive is truncated".into());
     assert!(frame(&mut workspace).contains("Fixture archive is truncated"));
@@ -7300,13 +7596,9 @@ fn dragging_a_selection_rectangle_marks_items_in_every_archive_view() {
             output.textures_delta.clear();
         };
         render(&mut workspace, vec![]);
-        let visible = workspace.list_rect.unwrap();
-        let footprint = workspace
-            .marquee_items
-            .iter()
-            .map(|(_, rect)| *rect)
-            .reduce(|area, rect| area.union(rect))
-            .unwrap();
+        let lane = &workspace.marquee_lanes[0];
+        let visible = lane.viewport;
+        let footprint = lane.footprint().intersect(visible);
         let origin = pos2(
             footprint.right().min(visible.right()) - 8.0,
             visible.bottom() - 12.0,
@@ -7321,7 +7613,17 @@ fn dragging_a_selection_rectangle_marks_items_in_every_archive_view() {
         render(&mut workspace, vec![Event::PointerMoved(origin)]);
         render(&mut workspace, vec![press(origin, true)]);
         render(&mut workspace, vec![Event::PointerMoved(tip)]);
-        assert_eq!(workspace.selection_count(), 3, "live marquee in {mode:?}");
+        assert_eq!(
+            workspace.selection_count(),
+            3,
+            "live marquee in {mode:?}, lanes {:?}, footprint {footprint:?}, start {origin:?}, end {tip:?}, active {}",
+            workspace
+                .marquee_lanes
+                .iter()
+                .map(|lane| lane.viewport)
+                .collect::<Vec<_>>(),
+            workspace.marquee.is_some()
+        );
         render(&mut workspace, vec![press(tip, false)]);
         assert_eq!(
             workspace.selection_count(),
@@ -7330,4 +7632,109 @@ fn dragging_a_selection_rectangle_marks_items_in_every_archive_view() {
         );
         assert!(workspace.marquee.is_none());
     }
+}
+
+#[test]
+fn archive_marquee_scrolls_in_both_directions_and_survives_pointer_exit() {
+    use egui::{Event, Modifiers, PointerButton, RawInput, Rect, pos2, vec2};
+
+    let fixture = Fixture::new(b"unused.txt");
+    let names: Vec<_> = (0..100)
+        .map(|index| format!("file-{index:03}.txt"))
+        .collect();
+    let entries: Vec<_> = names
+        .iter()
+        .map(|name| (name.as_bytes(), b"text".as_slice()))
+        .collect();
+    fs::write(&fixture.path, stored_zip_entries(&entries)).unwrap();
+    let context = egui::Context::default();
+    let mut workspace = opened_workspace(&fixture, &context);
+    let mut time = 0.0;
+    let mut render = |workspace: &mut ArchiveWorkspace, events: Vec<Event>| {
+        time += 1.0 / 30.0;
+        let focused = !events.contains(&Event::WindowFocused(false));
+        let mut output = context.run_ui(
+            RawInput {
+                screen_rect: Some(Rect::from_min_size(pos2(0.0, 0.0), vec2(1200.0, 540.0))),
+                time: Some(time),
+                focused,
+                events,
+                ..Default::default()
+            },
+            |ui| workspace.show(ui),
+        );
+        output.textures_delta.clear();
+    };
+    let press = |pos, pressed| Event::PointerButton {
+        pos,
+        button: PointerButton::Primary,
+        pressed,
+        modifiers: Modifiers::NONE,
+    };
+    render(&mut workspace, vec![]);
+    render(&mut workspace, vec![]);
+    let viewport = workspace.marquee_lanes[0].viewport;
+    let screens = workspace.visible_rows.len() * 2;
+    for downward in [true, false] {
+        let before = workspace.visible_rows.start;
+        let (start_y, end_y) = if downward {
+            (viewport.top() + 38.0, viewport.bottom() + 35.0)
+        } else {
+            (viewport.bottom() - 38.0, viewport.top() - 35.0)
+        };
+        // Start on the body of a row away from its file name and icon.
+        let start = pos2(viewport.right() - 20.0, start_y);
+        let end = pos2(viewport.right() - 58.0, end_y);
+        render(&mut workspace, vec![Event::PointerMoved(start)]);
+        render(&mut workspace, vec![press(start, true)]);
+        render(&mut workspace, vec![Event::PointerMoved(end)]);
+        assert!(
+            workspace.marquee.is_some(),
+            "whitespace in a row starts selection"
+        );
+        for _ in 0..70 {
+            render(&mut workspace, vec![]);
+        }
+        let after = workspace.visible_rows.start;
+        assert!(
+            if downward {
+                after > before
+            } else {
+                after < before
+            },
+            "edge should scroll. Before {before}, after {after}"
+        );
+        assert!(
+            workspace.selection_count() > screens,
+            "selection must cover more than two screens"
+        );
+        let selected = workspace.selection_count();
+        render(&mut workspace, vec![Event::PointerGone]);
+        assert!(
+            workspace.marquee.is_some(),
+            "leaving the window preserves an active drag"
+        );
+        assert!(workspace.selection_count() >= selected);
+        render(&mut workspace, vec![press(end, false)]);
+        assert!(workspace.marquee.is_none());
+        assert!(
+            workspace.selection_count() >= selected,
+            "release outside keeps the marks"
+        );
+    }
+
+    let prior = workspace.selected_keys();
+    let start = viewport.right_center() - vec2(20.0, 0.0);
+    let end = start - vec2(30.0, 90.0);
+    render(&mut workspace, vec![Event::PointerMoved(start)]);
+    render(&mut workspace, vec![press(start, true)]);
+    render(&mut workspace, vec![Event::PointerMoved(end)]);
+    assert!(workspace.marquee.is_some());
+    render(&mut workspace, vec![Event::WindowFocused(false)]);
+    assert!(workspace.marquee.is_none());
+    assert_eq!(
+        workspace.selected_keys(),
+        prior,
+        "switching apps cancels the gesture"
+    );
 }

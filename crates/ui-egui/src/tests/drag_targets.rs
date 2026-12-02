@@ -472,7 +472,7 @@ fn a_drag_that_starts_at_the_edge_scrolls_only_toward_it() {
     let bottom = list_bottom(&cells);
     // Pressed on the last row inside the band, then moved up but not out
     // of it.
-    let from = egui::pos2(cells[0].1.center().x, bottom - 1.0);
+    let from = egui::pos2(cells[0].0.center().x, bottom - 1.0);
     let up = from - egui::vec2(0.0, 8.0);
     frames.drag(&mut workspace, from, up);
     frames.rest(&mut workspace, up, 6);
