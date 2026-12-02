@@ -93,6 +93,24 @@ The caption, command strip, pane borders and Archive Info inspector remain
 visible in all three views. These scenes use the unselected archive state.
 The chosen example exercises file-table legibility with both panes open.
 
+## Standard archive columns in GNOME Shell 46
+
+These full-desktop screenshots show the [verified Linux x64 development bundle](https://github.com/stokaro/arcforge/actions/runs/46910891606/artifacts/15623895727)
+from `b6960bf4b2ef0c320281f7fc703bc81b4e1b67ac`. GNOME Shell 46.0 and Mutter 46.2
+ran on Ubuntu 24.04 x64 with Mesa software rendering in a 1600 × 1000 Xvfb
+session at 96 DPI. Both panes are open in the light appearance at 1×. The
+archive is the two-entry `outline-demo.zip` fixture described above.
+
+| Original frame | Steps and readable state |
+| --- | --- |
+| [1280 × 840 standard columns](gnome-x11-default-columns/01-default-columns.png) | Set the client size to 1280 × 840 in GNOME. In Outline, check Name, Modified, Size, Kind, Ratio, and the 100% value with Files and Inspector open. |
+| [900 × 680 narrow Outline](gnome-x11-default-columns/02-narrow-outline.png) | Resize the same window to a 900 × 680 client. Both names remain readable and the date starts at the right edge. |
+| [Metadata after horizontal scrolling](gnome-x11-default-columns/03-narrow-horizontal-scroll.png) | Move the pointer into the Outline and send six rightward X11 wheel events with `xdotool click --repeat 6 7`. Size, Kind, Ratio, and both ratio values are readable. |
+
+The Files pane and Archive Info inspector remain visible throughout the
+resize and scroll. These captures cover the GNOME X11 session. Wayland and
+KDE Plasma column fit still need a native capture.
+
 ## Standard archive columns on macOS 26 ARM64
 
 The [hosted run](https://github.com/stokaro/arcforge/actions/runs/46910891606)
