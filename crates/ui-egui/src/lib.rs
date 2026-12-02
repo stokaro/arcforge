@@ -592,6 +592,9 @@ pub struct ArchiveWorkspace {
     /// Scene 46 has started its test.
     #[cfg(feature = "native-capture")]
     capture_test_requested: bool,
+    /// Scene 65 has scanned the cut-off fixture.
+    #[cfg(feature = "native-capture")]
+    capture_scan_requested: bool,
     #[cfg(feature = "native-capture")]
     capture_add_requested: bool,
     #[cfg(feature = "native-capture")]
@@ -821,6 +824,8 @@ impl ArchiveWorkspace {
             capture_open_failure_requested: false,
             #[cfg(feature = "native-capture")]
             capture_test_requested: false,
+            #[cfg(feature = "native-capture")]
+            capture_scan_requested: false,
             #[cfg(feature = "native-capture")]
             capture_add_requested: false,
             #[cfg(feature = "native-capture")]
@@ -5168,7 +5173,8 @@ impl ArchiveWorkspace {
             }
         }
         ui.separator();
-        for label in ["Test", "Add files…", "Collect", "Direct Mode", "Share"] {
+        // Test Archive and Add files… are real items elsewhere in the menus.
+        for label in ["Collect", "Direct Mode", "Share"] {
             disabled_action(ui, label);
         }
         ui.separator();
@@ -6859,6 +6865,14 @@ impl ArchiveWorkspace {
                                 ui.add_space(8.0);
                                 self.checksum_bar(ui, document, false);
                             }
+                            // Below the checksum, which a short inspector
+                            // must still show without scrolling.
+                            if let Some(row) = implementation_row(document) {
+                                ui.add_space(8.0);
+                                macos_inspector_card(ui, &[row]);
+                            }
+                            show_unavailable_reasons(ui, document);
+                            ui.add_space(8.0);
                             ui.small(
                                 "Payload integrity has not been verified for the entire archive.",
                             );
@@ -6961,8 +6975,17 @@ impl ArchiveWorkspace {
         ui.add_space(18.0);
         let rows = [
             ("Entries", document.properties.archive.records.to_string()),
-            ("Size", detailed_size(document.totals.size)),
-            ("Compressed", detailed_size(document.totals.compressed_size)),
+            (
+                "Size",
+                total_size(document.totals.size, document.totals.size_unknown),
+            ),
+            (
+                "Compressed",
+                total_size(
+                    document.totals.compressed_size,
+                    document.totals.packed_unknown,
+                ),
+            ),
         ];
         macos_inspector_card(ui, &rows);
         ui.add_space(18.0);
@@ -6991,7 +7014,10 @@ impl ArchiveWorkspace {
                     document.properties.archive.encrypted_entries.to_string(),
                 ),
             ];
+            let mut rows = rows.to_vec();
+            rows.extend(implementation_row(document));
             macos_inspector_card(ui, &rows);
+            show_unavailable_reasons(ui, document);
             ui.add_space(8.0);
             ui.small("Payload integrity has not been verified.");
             show_diagnostics(ui, &document.snapshot.warnings);
@@ -7023,17 +7049,20 @@ impl ArchiveWorkspace {
                 .trim_end_matches('/')
                 .rsplit_once('/')
                 .map_or("Archive root", |(path, _)| path);
-            let size = totals.map_or(entry.size, |totals| totals.size);
-            let packed = totals.map_or(entry.compressed_size, |totals| totals.compressed_size);
+            let own = totals.unwrap_or_else(|| jobs::FolderTotals::of(entry));
+            let (size, packed) = (own.known_size(), own.known_packed());
             let mut rows = vec![
                 ("Path", bounded_display(path)),
                 ("Kind", entry_kind(entry)),
-                ("Size", detailed_size(size)),
+                ("Size", total_size(own.size, own.size_unknown)),
             ];
             if totals.is_some_and(|totals| totals.pending_compression) {
                 rows.push(("Compressed", "After Save".into()));
             } else {
-                rows.push(("Compressed", detailed_size(packed)));
+                rows.push((
+                    "Compressed",
+                    total_size(own.compressed_size, own.packed_unknown),
+                ));
             }
             rows.push((
                 "Modified",
@@ -7041,7 +7070,7 @@ impl ArchiveWorkspace {
             ));
             rows.push(("Attributes", unix_permissions(entry)));
             if !totals.is_some_and(|totals| totals.pending_compression) {
-                rows.push(("Ratio", size_ratio(size, packed)));
+                rows.push(("Ratio", known_ratio(size, packed)));
             }
             if let Some(totals) = totals {
                 rows.push(("Items", totals.entries.to_string()));
@@ -7175,10 +7204,10 @@ impl ArchiveWorkspace {
             let mut rows = vec![
                 ("Path", bounded_display(parent)),
                 ("Kind", entry_kind(copy)),
-                ("Size", detailed_size(copy.size)),
+                ("Size", known_size(copy.recorded_size())),
             ];
             if !document.edits.files().added.contains_key(path) {
-                rows.push(("Compressed", detailed_size(copy.compressed_size)));
+                rows.push(("Compressed", known_size(copy.recorded_packed_size())));
                 rows.push((
                     "Modified",
                     copy.modified.as_deref().unwrap_or("Unknown").into(),
@@ -7215,13 +7244,19 @@ impl ArchiveWorkspace {
             let mut rows = vec![("Path", bounded_display(parent)), ("Kind", "Folder".into())];
             if let Ok(index) = document.folders.binary_search(folder) {
                 let totals = document.folder_totals[index];
-                rows.push(("Size", detailed_size(totals.size)));
+                rows.push(("Size", total_size(totals.size, totals.size_unknown)));
                 if totals.pending_compression {
                     rows.push(("Compressed", "After Save".into()));
                 } else {
-                    rows.push(("Compressed", detailed_size(totals.compressed_size)));
+                    rows.push((
+                        "Compressed",
+                        total_size(totals.compressed_size, totals.packed_unknown),
+                    ));
                 }
-                rows.push(("Ratio", size_ratio(totals.size, totals.compressed_size)));
+                rows.push((
+                    "Ratio",
+                    known_ratio(totals.known_size(), totals.known_packed()),
+                ));
                 rows.push(("Items", totals.entries.to_string()));
             }
             inspector_properties(ui, &rows);
@@ -7243,11 +7278,18 @@ impl ArchiveWorkspace {
                 "Entries",
                 &document.properties.archive.records.to_string(),
             );
-            inspector_property(ui, "Size", &detailed_size(document.totals.size));
+            inspector_property(
+                ui,
+                "Size",
+                &total_size(document.totals.size, document.totals.size_unknown),
+            );
             inspector_property(
                 ui,
                 "Compressed",
-                &detailed_size(document.totals.compressed_size),
+                &total_size(
+                    document.totals.compressed_size,
+                    document.totals.packed_unknown,
+                ),
             );
             ui.add_space(16.0);
             ui.weak("Select an item to see its properties and preview.");
@@ -7301,6 +7343,10 @@ impl ArchiveWorkspace {
                         "Unavailable"
                     },
                 );
+                if let Some((label, text)) = implementation_row(document) {
+                    inspector_property(ui, label, &text);
+                }
+                show_unavailable_reasons(ui, document);
                 ui.small("Payload integrity has not been verified.");
                 show_diagnostics(ui, &document.snapshot.warnings);
                 show_hex(ui, "archive_comment", &document.snapshot.comment_hex);
@@ -7338,10 +7384,11 @@ impl ArchiveWorkspace {
                 self.preview_selected(ui.ctx());
             }
             let copy = |ui: &mut egui::Ui| {
-                if icon_button(ui, LineIcon::Copy, "Copy CRC32", entry.is_some(), false).clicked()
-                    && let Some(entry) = entry
+                let crc = entry.and_then(ArchiveEntry::recorded_crc32);
+                if icon_button(ui, LineIcon::Copy, "Copy CRC32", crc.is_some(), false).clicked()
+                    && let Some(crc) = crc
                 {
-                    ui.ctx().copy_text(format!("{:08x}", entry.crc32));
+                    ui.ctx().copy_text(format!("{crc:08x}"));
                 }
             };
             if compact {
@@ -7357,7 +7404,11 @@ impl ArchiveWorkspace {
         }
         if let Some(entry) = entry {
             ui.horizontal_wrapped(|ui| {
-                ui.monospace(format!("{:08x}", entry.crc32));
+                ui.monospace(
+                    entry
+                        .recorded_crc32()
+                        .map_or_else(|| "Not recorded".into(), |crc| format!("{crc:08x}")),
+                );
                 let verified = self.preview.as_ref().is_some_and(|preview| {
                     preview.preview.entry_id == entry.id && preview.preview.crc32_verified
                 });
@@ -7407,7 +7458,7 @@ impl ArchiveWorkspace {
         } else {
             "This file is too large to preview."
         });
-        ui.small(format!("File size: {}", detailed_size(entry.size)));
+        ui.small(format!("File size: {}", known_size(entry.recorded_size())));
         if can_load {
             if let Some(error) = &self.error {
                 ui.colored_label(ui.visuals().error_fg_color, error);
@@ -9598,6 +9649,25 @@ fn display_basename(entry: &ArchiveEntry) -> String {
     }
 }
 
+/// A recorded size, or "Unknown" when the format does not state it.
+fn known_size(bytes: Option<u64>) -> String {
+    bytes.map_or_else(|| "Unknown".into(), detailed_size)
+}
+
+/// A sum that may leave out items without a recorded size.
+fn total_size(bytes: u64, incomplete: bool) -> String {
+    match (incomplete, bytes) {
+        (false, _) => detailed_size(bytes),
+        (true, 0) => "Unknown".into(),
+        (true, _) => format!("At least {}", detailed_size(bytes)),
+    }
+}
+
+fn known_ratio(size: Option<u64>, packed: Option<u64>) -> String {
+    size.zip(packed)
+        .map_or_else(|| "—".into(), |(size, packed)| size_ratio(size, packed))
+}
+
 fn detailed_size(bytes: u64) -> String {
     if bytes < 1024 {
         return counted(bytes, "byte", "bytes");
@@ -10287,6 +10357,58 @@ fn show_hex(ui: &mut egui::Ui, id: impl std::hash::Hash + std::fmt::Debug, text:
                 }
             },
         );
+}
+
+/// How the provider runs, from the format support records.
+/// The support record's route for the open archive's provider.
+fn implementation_row(document: &PreparedDocument) -> Option<(&'static str, String)> {
+    provider_implementation(&document.properties.provider).map(|text| ("Implementation", text))
+}
+
+/// Why commands are off for this archive, from the format support records.
+fn show_unavailable_reasons(ui: &mut egui::Ui, document: &PreparedDocument) {
+    let reasons = unavailable_reasons(document.snapshot.capabilities());
+    if reasons.is_empty() {
+        return;
+    }
+    ui.add_space(6.0);
+    for reason in reasons {
+        ui.small(reason);
+    }
+}
+
+fn provider_implementation(provider: &str) -> Option<String> {
+    use arcforge_core::archive::support::{Distribution, provider_record};
+    let record = provider_record(provider)?;
+    let distribution = match record.distribution {
+        Distribution::Bundled => "bundled",
+        Distribution::Optional => "optional",
+    };
+    let route = record.route.label();
+    let mut text = format!("{route}, {distribution}");
+    if let Some(first) = text.get_mut(..1) {
+        first.make_ascii_uppercase();
+    }
+    Some(text)
+}
+
+/// Why the commands this archive cannot offer are off, from the format
+/// support records, once per distinct reason.
+fn unavailable_reasons(capabilities: &arcforge_core::archive::ArchiveCapabilities) -> Vec<String> {
+    let mut reasons = Vec::new();
+    for capability in [
+        ArchiveCapability::Preview,
+        ArchiveCapability::Extract,
+        ArchiveCapability::Test,
+        ArchiveCapability::SaveCopy,
+    ] {
+        if let Some(reason) = capabilities.unavailable_reason(capability)
+            && !reasons.contains(&reason)
+        {
+            reasons.push(reason);
+        }
+    }
+    reasons
 }
 
 fn disabled_action(ui: &mut egui::Ui, label: &str) {

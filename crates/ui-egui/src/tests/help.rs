@@ -72,6 +72,10 @@ fn diagnostics_name_versions_and_changed_settings_but_no_paths_or_names() {
     assert!(report.contains("System: TestOS 1.2"), "{report}");
     assert!(report.contains("zip"), "the providers are listed: {report}");
     assert!(
+        report.contains("Format records: ") && report.contains("offered: zip, zip64"),
+        "the support records are summarized: {report}"
+    );
+    assert!(
         report.contains("Settings changed from the defaults: appearance dark"),
         "{report}"
     );

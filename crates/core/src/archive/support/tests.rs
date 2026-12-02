@@ -1,0 +1,484 @@
+use std::path::{Path, PathBuf};
+
+use super::*;
+use crate::archive::{ArchiveCapabilities, builtin_registry};
+
+fn repository() -> PathBuf {
+    Path::new(env!("CARGO_MANIFEST_DIR")).join("../..")
+}
+
+fn compiled() -> Vec<ProviderDescriptor> {
+    let mut descriptors: Vec<_> = builtin_registry().descriptors().cloned().collect();
+    descriptors.push(crate::archive::recovery::descriptor());
+    descriptors
+}
+
+fn problems() -> Vec<String> {
+    validate(RECORDS, PROVIDERS, &compiled(), MATRIX_ROWS)
+        .iter()
+        .map(ToString::to_string)
+        .collect()
+}
+
+#[test]
+fn shipped_records_are_complete_and_match_the_compiled_providers() {
+    assert_eq!(problems(), Vec::<String>::new());
+}
+
+#[test]
+fn every_matrix_row_has_a_record_and_aliases_are_not_formats() {
+    assert_eq!(MATRIX_ROWS.len(), 47);
+    for row in MATRIX_ROWS {
+        assert!(
+            RECORDS.iter().any(|record| record.matrix_row == *row),
+            "{row}"
+        );
+    }
+    let aliases: usize = RECORDS.iter().map(|record| record.aliases.len()).sum();
+    assert!(aliases > 0);
+    // The serialized report counts records, never aliases or extensions.
+    let report = serde_json::to_value(support_report()).unwrap();
+    assert_eq!(report["formats"].as_array().unwrap().len(), RECORDS.len());
+}
+
+#[test]
+fn verified_evidence_names_existing_fixtures_tests_and_release_targets() {
+    let root = repository();
+    let targets = std::fs::read_to_string(root.join("release/targets.json")).unwrap();
+    for target in records::SIX_TARGETS {
+        assert!(targets.contains(&format!("\"{target}\"")), "{target}");
+    }
+    for record in RECORDS {
+        for evidence in record.operations.iter().filter_map(|item| item.evidence) {
+            for fixture in evidence.fixtures {
+                assert!(root.join(fixture).is_file(), "{fixture}");
+            }
+            for test in evidence.tests {
+                let (path, function) = test.rsplit_once("::").unwrap();
+                let source = std::fs::read_to_string(root.join(path)).unwrap();
+                assert!(source.contains(&format!("fn {function}()")), "{test}");
+            }
+            for target in evidence.targets {
+                assert!(targets.contains(&format!("\"{target}\"")), "{target}");
+            }
+        }
+    }
+}
+
+#[test]
+fn provider_dependencies_match_the_lockfile() {
+    let lock = std::fs::read_to_string(repository().join("Cargo.lock")).unwrap();
+    for provider in PROVIDERS {
+        for dependency in provider.dependencies {
+            assert!(
+                lock.contains(&format!(
+                    "name = \"{}\"\nversion = \"{}\"",
+                    dependency.name, dependency.version
+                )),
+                "{} {}",
+                dependency.name,
+                dependency.version
+            );
+        }
+    }
+}
+
+#[test]
+fn format_support_page() {
+    let path = repository().join("docs/formats.md");
+    let generated = render_markdown();
+    if std::env::var_os("ARCFORGE_UPDATE_FORMAT_DOCS").is_some() {
+        std::fs::write(&path, &generated).unwrap();
+    }
+    let committed = std::fs::read_to_string(&path)
+        .unwrap_or_default()
+        .replace("\r\n", "\n");
+    assert!(
+        committed == generated,
+        "docs/formats.md is stale; run ARCFORGE_UPDATE_FORMAT_DOCS=1 cargo test -p arcforge-core format_support_page"
+    );
+}
+
+fn zip_record() -> FormatRecord {
+    *format_record("zip").unwrap()
+}
+
+fn validate_one(record: FormatRecord) -> Vec<String> {
+    let records = [record];
+    let descriptors = compiled();
+    validate(&records, PROVIDERS, &descriptors, &[record.matrix_row])
+        .iter()
+        .filter(|problem| problem.record == record.id)
+        .map(|problem| problem.problem.clone())
+        .collect()
+}
+
+fn with_operation(operation: OperationRecord) -> FormatRecord {
+    let mut operations = zip_record().operations.to_vec();
+    let slot = operations
+        .iter_mut()
+        .find(|item| item.operation == operation.operation)
+        .unwrap();
+    *slot = operation;
+    FormatRecord {
+        operations: operations.leak(),
+        ..zip_record()
+    }
+}
+
+#[test]
+fn contradictory_or_incomplete_assertions_are_rejected() {
+    // A claimed repair that the compiled provider does not declare.
+    let repair = validate_one(with_operation(OperationRecord {
+        operation: SupportOperation::Repair,
+        status: SupportStatus::Experimental,
+        provider: Some("zip-rs"),
+        evidence: None,
+        pending: &[],
+        note: "",
+    }));
+    assert!(
+        repair.iter().any(
+            |problem| problem.contains("repair is experimental in the record but not declared")
+        ),
+        "{repair:?}"
+    );
+
+    // Verified without evidence.
+    let unproven = validate_one(with_operation(OperationRecord {
+        evidence: None,
+        ..*zip_record().operation(SupportOperation::List).unwrap()
+    }));
+    assert!(
+        unproven
+            .iter()
+            .any(|problem| problem.contains("verified without evidence")),
+        "{unproven:?}"
+    );
+
+    // Planned without an owner, and a static run-time status.
+    let orphan = validate_one(with_operation(OperationRecord {
+        operation: SupportOperation::Repair,
+        status: SupportStatus::Planned,
+        provider: None,
+        evidence: None,
+        pending: &[],
+        note: "",
+    }));
+    assert!(
+        orphan
+            .iter()
+            .any(|problem| problem.contains("planned without a linked issue")),
+        "{orphan:?}"
+    );
+    let runtime = validate_one(with_operation(OperationRecord {
+        operation: SupportOperation::Repair,
+        status: SupportStatus::Unavailable,
+        provider: None,
+        evidence: None,
+        pending: &[],
+        note: "",
+    }));
+    assert!(
+        runtime
+            .iter()
+            .any(|problem| problem.contains("run-time status")),
+        "{runtime:?}"
+    );
+
+    // A missing operation and a codec the compiled provider cannot decode.
+    let missing = validate_one(FormatRecord {
+        operations: &zip_record().operations[1..],
+        codecs: &[CodecRecord {
+            id: "ppmd",
+            decode: SupportStatus::Experimental,
+            encode: SupportStatus::Experimental,
+            evidence: None,
+            pending: &[],
+            note: "",
+        }],
+        ..zip_record()
+    });
+    assert!(
+        missing
+            .iter()
+            .any(|problem| problem.contains("detect has 0 records")),
+        "{missing:?}"
+    );
+    assert!(
+        missing
+            .iter()
+            .any(|problem| problem.contains("decoded codecs")),
+        "{missing:?}"
+    );
+
+    // Duplicate identities, aliases that are formats, an unknown row, and a
+    // compiled variant without a record.
+    let alias = FormatRecord {
+        id: "zip-copy",
+        aliases: &["ZIP"],
+        extensions: &[],
+        ..zip_record()
+    };
+    let duplicate = [zip_record(), zip_record(), alias];
+    let problems: Vec<_> = validate(&duplicate, PROVIDERS, &compiled(), &["other row"])
+        .iter()
+        .map(ToString::to_string)
+        .collect();
+    for expected in [
+        "duplicate format identity",
+        "alias \"ZIP\" is also a format identity",
+        "is not in epic #6",
+        "zip64: a compiled variant has no record",
+        "other row: an epic #6 matrix row has no record",
+    ] {
+        assert!(
+            problems.iter().any(|problem| problem.contains(expected)),
+            "{expected}: {problems:?}"
+        );
+    }
+}
+
+#[test]
+fn provider_versions_and_targets_are_checked() {
+    let mut descriptor = compiled().remove(0);
+    descriptor.version = "0.0.0".into();
+    let problems: Vec<_> = validate(RECORDS, PROVIDERS, &[descriptor], MATRIX_ROWS)
+        .iter()
+        .map(ToString::to_string)
+        .collect();
+    assert!(
+        problems
+            .iter()
+            .any(|problem| problem.contains("differs from the compiled")),
+        "{problems:?}"
+    );
+}
+
+#[test]
+fn a_missing_optional_helper_is_unavailable_not_unsupported() {
+    let helper = ProviderRecord {
+        id: "fixture-helper",
+        version: "1.0",
+        route: ProviderRoute::Worker,
+        distribution: Distribution::Optional,
+        dependencies: &[Dependency {
+            name: "fixture-helper",
+            version: "1.0",
+            features: &[],
+        }],
+        targets: records::SIX_TARGETS,
+        entry_point: "test",
+    };
+    let missing =
+        helper.availability_with(|_| Some("fixture-helper is not installed".into()), None);
+    assert_eq!(
+        missing,
+        ProviderAvailability::Missing("fixture-helper is not installed".into())
+    );
+    assert_eq!(
+        helper.availability_with(|_| None, None),
+        ProviderAvailability::Available
+    );
+    let operation = OperationRecord {
+        operation: SupportOperation::List,
+        status: SupportStatus::Experimental,
+        provider: Some("fixture-helper"),
+        evidence: None,
+        pending: &[],
+        note: "",
+    };
+    let (status, reason) = effective_status(&operation, |_| missing.clone());
+    assert_eq!(status, SupportStatus::Unavailable);
+    assert_eq!(reason.as_deref(), Some("fixture-helper is not installed"));
+
+    // A bundled provider outside its targets is not built, not missing.
+    let bundled = PROVIDERS[0];
+    assert_eq!(
+        bundled.availability_with(|_| None, Some("riscv64gc-unknown-linux-gnu")),
+        ProviderAvailability::NotBuilt
+    );
+    assert_eq!(
+        bundled.availability_with(|_| None, Some("aarch64-apple-darwin")),
+        ProviderAvailability::Available
+    );
+}
+
+#[test]
+fn disabled_commands_explain_themselves_from_the_records() {
+    let descriptor = compiled().remove(0);
+    let zip64 = descriptor.variants[1].clone();
+    let capabilities =
+        ArchiveCapabilities::new(&descriptor, zip64).with_disabled(&[ArchiveCapability::SaveCopy]);
+    assert_eq!(
+        capabilities.unavailable_reason(ArchiveCapability::List),
+        None
+    );
+    let reason = capabilities
+        .unavailable_reason(ArchiveCapability::Delete)
+        .unwrap();
+    assert!(reason.contains("cannot be saved"), "{reason}");
+
+    let recovered = crate::archive::recovery::descriptor();
+    let format = recovered.variants[0].clone();
+    let capabilities = ArchiveCapabilities::new(&recovered, format);
+    let reason = capabilities
+        .unavailable_reason(ArchiveCapability::SaveCopy)
+        .unwrap();
+    assert!(reason.contains("does not support saving"), "{reason}");
+    assert!(reason.contains("unconfirmed metadata"), "{reason}");
+
+    // The record offers metadata, but this variant does not declare
+    // filename reinterpretation: not "planned".
+    let reason = capabilities
+        .unavailable_reason(ArchiveCapability::ReinterpretNames)
+        .unwrap();
+    assert_eq!(
+        reason,
+        "Changing the filename encoding is not offered for ZIP (recovered entries)."
+    );
+    // A provider missing on this machine is named as unavailable.
+    let descriptor = compiled().remove(0);
+    let zip = descriptor.variants[0].clone();
+    let capabilities = ArchiveCapabilities::new(&descriptor, zip)
+        .with_disabled(&[])
+        .without_declared(ArchiveCapability::Preview);
+    let reason = unavailable_reason_with(&capabilities, ArchiveCapability::Preview, |_| {
+        ProviderAvailability::Missing("zip-rs is not installed".into())
+    })
+    .unwrap();
+    assert!(
+        reason.contains("not available on this computer: zip-rs is not installed"),
+        "{reason}"
+    );
+}
+
+#[test]
+fn offered_claims_need_a_compiled_provider_and_complete_evidence() {
+    // Offered operations on a record that names no provider.
+    let orphan = FormatRecord {
+        id: "zip-aliases",
+        provider: None,
+        ..zip_record()
+    };
+    let problems: Vec<_> = validate(&[orphan], PROVIDERS, &compiled(), MATRIX_ROWS)
+        .iter()
+        .filter(|problem| problem.record == "zip-aliases")
+        .map(ToString::to_string)
+        .collect();
+    assert!(
+        problems
+            .iter()
+            .any(|problem| problem.contains("names no provider")),
+        "{problems:?}"
+    );
+
+    // A verified feature without evidence, a duplicate feature, a
+    // duplicate codec, an encoder the provider does not have, and a short
+    // revision.
+    let mut features = zip_record().features.to_vec();
+    features.push(features[0]);
+    let comments = features
+        .iter_mut()
+        .find(|item| item.feature == SupportFeature::Comments)
+        .unwrap();
+    comments.evidence = None;
+    let mut codecs = zip_record().codecs.to_vec();
+    codecs.push(codecs[0]);
+    let deflate64 = codecs
+        .iter_mut()
+        .find(|codec| codec.id == "deflate64")
+        .unwrap();
+    deflate64.encode = SupportStatus::Experimental;
+    static SHORT: Evidence = Evidence {
+        fixtures: &["tests/fixtures/python-zipfile.hex"],
+        tests: &["a.rs::b"],
+        targets: &["aarch64-apple-darwin"],
+        revision: "2F967244B1E5A93B6338F4EE24FADC59EC48D991",
+    };
+    let mut operations = zip_record().operations.to_vec();
+    operations[1].evidence = Some(&SHORT);
+    let broken = validate_one(FormatRecord {
+        features: features.leak(),
+        codecs: codecs.leak(),
+        operations: operations.leak(),
+        ..zip_record()
+    });
+    for expected in [
+        "feature comments is verified without evidence",
+        "feature content_encryption has 2 records",
+        "codec stored is listed twice",
+        "encoded codecs",
+        "lowercase hexadecimal revision",
+    ] {
+        assert!(
+            broken.iter().any(|problem| problem.contains(expected)),
+            "{expected}: {broken:?}"
+        );
+    }
+
+    // A pending record may not list features, and an extension may not be
+    // a format identity in another case.
+    let pending = FormatRecord {
+        features: zip_record().features,
+        extensions: &["GZIP"],
+        ..*format_record("tar").unwrap()
+    };
+    let problems: Vec<_> = validate(
+        &[pending, *format_record("gzip").unwrap()],
+        PROVIDERS,
+        &[],
+        MATRIX_ROWS,
+    )
+    .iter()
+    .map(ToString::to_string)
+    .collect();
+    assert!(
+        problems
+            .iter()
+            .any(|problem| problem.contains("lists features or codecs")),
+        "{problems:?}"
+    );
+    assert!(
+        problems
+            .iter()
+            .any(|problem| problem.contains("\"GZIP\" is also a format identity")),
+        "{problems:?}"
+    );
+
+    // A bundled provider that claims formats without a compiled descriptor.
+    let problems: Vec<_> = validate(RECORDS, PROVIDERS, &[], MATRIX_ROWS)
+        .iter()
+        .map(ToString::to_string)
+        .collect();
+    assert!(
+        problems
+            .iter()
+            .any(|problem| problem.contains("claims formats but is not compiled")),
+        "{problems:?}"
+    );
+}
+
+#[test]
+fn the_report_is_versioned_and_states_every_status_meaning() {
+    let report = serde_json::to_value(support_report()).unwrap();
+    assert_eq!(report["schema"], SUPPORT_SCHEMA);
+    assert_eq!(report["version"], SUPPORT_SCHEMA_VERSION);
+    assert_eq!(report["statuses"].as_array().unwrap().len(), 6);
+    let zip = report["formats"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|format| format["id"] == "zip")
+        .unwrap();
+    assert_eq!(zip["summary"], "verified");
+    assert_eq!(zip["provider"], "zip-rs");
+    let gzip = report["formats"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|format| format["id"] == "gzip")
+        .unwrap();
+    assert_eq!(gzip["summary"], "planned");
+    assert_eq!(gzip["pending"], serde_json::json!([80]));
+}

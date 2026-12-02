@@ -271,6 +271,14 @@ impl ArchiveWorkspace {
                 provider.formats.join(", ")
             ));
         }
+        let support = &report.format_support;
+        lines.push(format!(
+            "Format records: {} (offered: {}; {} pending; {} unavailable here)",
+            support.records,
+            support.offered.join(", "),
+            support.pending,
+            support.unavailable_here
+        ));
         let mut changed = Vec::new();
         if self.appearance != Appearance::System {
             changed.push(format!("appearance {}", self.appearance.key()));

@@ -3950,7 +3950,7 @@ fn folder_totals_include_each_nested_payload_once_for_explicit_and_implicit_fold
                 size,
                 compressed_size: size,
                 entries,
-                pending_compression: false,
+                ..FolderTotals::default()
             },
             "totals for {path}"
         );
@@ -7196,6 +7196,7 @@ mod open_with;
 mod palette;
 mod relocation;
 mod staged_changes;
+mod support;
 mod testing;
 
 /// A parent without native handles, as in a headless test.
@@ -7588,7 +7589,9 @@ fn an_answer_before_the_first_poll_and_a_failed_dialog_both_arrive() {
     let early = answer_on_thread(|| NativeAlertAnswer::Cancel);
     std::thread::sleep(std::time::Duration::from_millis(50));
     assert_eq!(wait_for_answer(early), NativeAlertAnswer::Cancel);
-    let failed = answer_on_thread(|| panic!("the dialog failed"));
+    // Exercise the dialog thread's unwind cleanup without waiting for the
+    // process-wide panic hook to print a backtrace.
+    let failed = answer_on_thread(|| std::panic::resume_unwind(Box::new("the dialog failed")));
     assert!(matches!(
         wait_for_answer(failed),
         NativeAlertAnswer::Unavailable(_)

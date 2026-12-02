@@ -65,7 +65,7 @@ On Windows, CI explicitly prepares the pinned Mesa software OpenGL driver
 described below. The window and production Glow/WGL backend remain native;
 software OpenGL is recorded as part of the runtime evidence.
 
-On Windows, scenes 01, 02, 03, 41, and 61 also attempt a full foreground
+On Windows, scenes 01, 02, 03, 41, 61, and 65 also attempt a full foreground
 window capture. The observer verifies the process, title, stable DWM bounds,
 and whether the caption is integrated or has the attached fallback menu.
 It records the display DPI and caption button hit codes. Review the title row
@@ -101,6 +101,7 @@ macOS-specific.
 | `client/43-dark-row-menu.png` | `Documents/README.txt` | Secondary-button input on the selected README opens its row menu in the dark appearance: the AppKit and Win32 menus captured as `43-dark-row-menu-native-menu.png`, the drawn menu inside the client image on Linux |
 | `client/03-empty-window.png` | None | Closed document, cleared selection/preview, no pending picker, back in the light appearance |
 | `45-open-failure-alert-native-window.png` (all OSes) | None | From the empty window, opening `Download.zip`, which the harness cuts from the demo archive before its central directory, presents the native alert “Download.zip” is incomplete. with Scan for Entries first and the technical reason attached; the harness captures it and answers Cancel |
+| `client/65-scanned-archive-info.png` | None | After scene 45's alert is canceled, the harness runs the scan that the alert's Scan for Entries runs on the same `Download.zip` and chooses the inspector's Info tab. The readiness record requires the `zip-scan` provider, the `zip-recovered` format, the Implementation row "Native Rust, bundled" and a reason that says saving is not supported, all read from the format support records. |
 | `46-test-damaged-alert-native-window.png` (all OSes) | None | Opening `Damaged.zip`, which the harness derives from the demo archive by inverting one byte in the middle of `Documents/Guide.txt`'s data, and choosing Test Archive presents the native alert “Damaged.zip” has a damaged entry. with Select Damaged Entries and OK; the readiness record names the entry in the details, the error kind (the icon the Windows task dialog shows) and OK as the last button, and the harness captures the alert and answers OK |
 | `client/47-before-add.png` | None | The original light archive outline before the review |
 | `64-write-limits-native-window.png` (all OSes) | None | The system ZIP Write Limits dialog shows Standard as active, every Standard and Large Archives budget, and the native action that selects the alternative. The original archive outline remains open behind the dialog, and the harness answers Cancel. |

@@ -2,6 +2,7 @@
 
 mod capabilities;
 mod checksums;
+mod container;
 mod creation;
 mod destination;
 mod diagnosis;
@@ -25,6 +26,7 @@ mod recovery;
 mod registry;
 mod relocation;
 mod rewrite_metadata;
+pub mod support;
 mod utf8;
 mod zip_metadata;
 
@@ -37,6 +39,7 @@ pub use checksums::{
     MAX_LIST_BYTES, MAX_LIST_LINES, checksum_list, list_line, parse_checksum_list,
     verify_checksums,
 };
+pub use container::*;
 pub use creation::*;
 pub use diagnosis::{OpenDiagnosis, OpenFailure, diagnose_open};
 pub use editing::{
@@ -132,6 +135,9 @@ pub struct ArchiveEntry {
     /// The modification time in a form that can be compared.
     pub modified_time: ModifiedTime,
     pub warnings: Vec<String>,
+    /// What the provider recorded, provider-neutrally. The ZIP-shaped
+    /// fields above are zero where this says a value is unknown.
+    pub container: EntryFacts,
 }
 
 /// An entry's modification time as the archive records it.
@@ -438,6 +444,21 @@ pub enum ArchiveError {
         stage_warnings: Vec<String>,
     },
     EntryNotFound(EntryId),
+    /// An entry reference from another snapshot, source revision or
+    /// provider. Reopen the archive and select the entry again.
+    StaleEntryReference(EntryId),
+    /// The format is supported by a provider that is not available on this
+    /// machine, such as an optional helper that is not installed. This is
+    /// not a statement about the input.
+    ProviderUnavailable {
+        provider: String,
+        reason: String,
+    },
+    /// A password was given and the provider rejected it. The input may
+    /// still be intact.
+    WrongPassword {
+        entry_id: Option<EntryId>,
+    },
     HashMismatch {
         entry_id: EntryId,
         expected_sha256: String,
@@ -513,6 +534,17 @@ impl fmt::Display for ArchiveError {
             Self::EntryNotFound(id) => {
                 write!(f, "entry {id} does not belong to this archive snapshot")
             }
+            Self::StaleEntryReference(id) => write!(
+                f,
+                "entry {id} was selected in an earlier view of this archive; reopen it and select the entry again"
+            ),
+            Self::ProviderUnavailable { provider, reason } => {
+                write!(f, "the {provider} provider is not available: {reason}")
+            }
+            Self::WrongPassword { entry_id: Some(id) } => {
+                write!(f, "the password was rejected for entry {id}")
+            }
+            Self::WrongPassword { entry_id: None } => f.write_str("the password was rejected"),
             Self::HashMismatch {
                 entry_id,
                 expected_sha256,

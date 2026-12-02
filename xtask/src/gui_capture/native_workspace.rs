@@ -17,6 +17,9 @@ pub(super) fn windows_scene(scene: &str) -> bool {
                 | "03-empty-window"
                 | "41-dark-staged-changes"
                 | "61-compact-toolbar"
+                // The integrated caption band is transparent in the client
+                // image; the composited window shows the caption DWM draws.
+                | "65-scanned-archive-info"
         )
 }
 

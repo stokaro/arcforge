@@ -145,6 +145,34 @@ fn independent_python_zip_lists_inspects_and_previews_without_changing_source() 
 }
 
 #[test]
+fn list_container_reports_parents_synthetic_folders_and_recorded_facts() {
+    let fixture = Fixture::new();
+    let listing = success(cli("list", &fixture.path(), &["--container", "--json"]));
+    assert_eq!(listing["kind"], "container");
+    let data = &listing["data"];
+    assert_eq!(data["schema"], "arcforge.container-entries");
+    assert_eq!(data["scope"]["format"], "zip");
+    let entries = data["entries"].as_array().unwrap();
+    let folder = entries
+        .iter()
+        .find(|entry| entry["origin"] == "synthetic_folder")
+        .unwrap();
+    assert_eq!(folder["path"], "folder");
+    assert_eq!(folder["raw_name_hex"], Value::Null);
+    assert_eq!(folder["size"], Value::Null);
+    let child = entries
+        .iter()
+        .find(|entry| entry["path"] == "folder/Привет.txt")
+        .unwrap();
+    assert_eq!(child["parent"], folder["id"]);
+    assert_eq!(child["codec"], "deflate");
+    assert_eq!(child["checksums"][0]["algorithm"], "crc32");
+
+    let refused = cli("list", &fixture.path(), &["--container"]);
+    assert_eq!(refused.status.code(), Some(2));
+}
+
+#[test]
 fn test_reads_every_entry_and_goes_on_past_a_damaged_one() {
     let fixture = Fixture::new();
     let path = fixture.path();
