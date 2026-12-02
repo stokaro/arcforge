@@ -8,14 +8,17 @@ application, copies its pixels from the interactive desktop, and reads its
 items through UI Automation. When another process's window covers the menu
 (a hosted runner can show a system surface on top), it asks DWM for the
 menu's own content with PrintWindow(PW_RENDERFULLCONTENT) instead and
-records which window covered it. It sends no input: the application closes the
-menu itself once the capture driver acknowledges the scene.
+records which window covered it. With -OpenWithOutput, it also hovers over
+Open with in an unobstructed foreground menu, records the submenu and reads
+the application items that have native bitmaps. The application closes the
+menu once the capture driver acknowledges the scene.
 Win32 contracts: learn.microsoft.com/windows/win32/menurc/about-menus
 learn.microsoft.com/windows/win32/api/winuser/nf-winuser-setthreaddpiawarenesscontext
 #>
 param(
     [uint32]$AppProcessId = 0,
-    [string]$Output = ''
+    [string]$Output = '',
+    [string]$OpenWithOutput = ''
 )
 
 $ErrorActionPreference = 'Stop'
@@ -39,6 +42,16 @@ try {
     }
     if (Test-Path -LiteralPath $CapturePath) {
         throw 'Refusing to overwrite an existing capture path.'
+    }
+    if ($OpenWithOutput) {
+        if (-not [IO.Path]::IsPathFullyQualified($OpenWithOutput) -or
+            [IO.Path]::GetExtension($OpenWithOutput) -ine '.png' -or
+            [IO.Path]::GetDirectoryName([IO.Path]::GetFullPath($OpenWithOutput)) -ine
+                [IO.Path]::GetDirectoryName($CapturePath) -or
+            [IO.Path]::GetFullPath($OpenWithOutput) -ieq $CapturePath -or
+            (Test-Path -LiteralPath $OpenWithOutput)) {
+            throw 'OpenWithOutput must be a new absolute PNG beside Output.'
+        }
     }
 
     # The same reference set as capture_windows_dialog.ps1: PowerShell 7's
@@ -76,6 +89,7 @@ using System.Drawing.Imaging;
 using System.IO;
 using System.Runtime.InteropServices;
 using System.Text;
+using System.Text.RegularExpressions;
 using System.Threading;
 using System.Windows.Automation;
 
@@ -91,6 +105,9 @@ namespace ArcForge.Capture
         public bool[] Enabled;
         public string Mode;
         public string Occluder;
+        public MenuCaptureResult OpenWith;
+        public string OpenWithBlocked;
+        public string[] BitmapItems;
     }
 
     public static class WindowsNativeMenu
@@ -115,6 +132,24 @@ namespace ArcForge.Capture
             public NativePoint(int x, int y) { X = x; Y = y; }
         }
 
+        [StructLayout(LayoutKind.Sequential)]
+        private struct MenuBarInfo
+        {
+            public uint Size;
+            public Rect Bounds;
+            public IntPtr Menu, Popup;
+            public uint Focus;
+        }
+
+        [StructLayout(LayoutKind.Sequential)]
+        private struct MenuItemInfo
+        {
+            public uint Size, Mask, Type, State, Id;
+            public IntPtr Submenu, Checked, Unchecked, Data, Text;
+            public uint TextLength;
+            public IntPtr Bitmap;
+        }
+
         private delegate bool EnumWindowProc(IntPtr window, IntPtr parameter);
         [DllImport("user32.dll")]
         private static extern bool EnumWindows(EnumWindowProc callback, IntPtr parameter);
@@ -133,6 +168,22 @@ namespace ArcForge.Capture
         [DllImport("user32.dll")]
         private static extern IntPtr GetAncestor(IntPtr window, uint flags);
         [DllImport("user32.dll")]
+        private static extern IntPtr GetForegroundWindow();
+        [DllImport("user32.dll", SetLastError = true)]
+        private static extern bool SetCursorPos(int x, int y);
+        [DllImport("user32.dll", SetLastError = true)]
+        private static extern bool GetMenuBarInfo(IntPtr window, int objectId, int item, ref MenuBarInfo info);
+        [DllImport("user32.dll")]
+        private static extern int GetMenuItemCount(IntPtr menu);
+        [DllImport("user32.dll", CharSet = CharSet.Unicode, ExactSpelling = true)]
+        private static extern int GetMenuStringW(IntPtr menu, uint position, StringBuilder text, int length, uint flags);
+        [DllImport("user32.dll", SetLastError = true)]
+        private static extern bool GetMenuItemRect(IntPtr window, IntPtr menu, uint position, out Rect bounds);
+        [DllImport("user32.dll")]
+        private static extern IntPtr GetSubMenu(IntPtr menu, int position);
+        [DllImport("user32.dll", CharSet = CharSet.Unicode, ExactSpelling = true, SetLastError = true)]
+        private static extern bool GetMenuItemInfoW(IntPtr menu, uint position, bool byPosition, ref MenuItemInfo info);
+        [DllImport("user32.dll")]
         private static extern int GetSystemMetrics(int index);
         [DllImport("user32.dll", SetLastError = true)]
         private static extern IntPtr SetThreadDpiAwarenessContext(IntPtr context);
@@ -143,6 +194,9 @@ namespace ArcForge.Capture
         [DllImport("user32.dll", SetLastError = true)]
         private static extern bool PrintWindow(IntPtr window, IntPtr target, uint flags);
         private const uint PW_RENDERFULLCONTENT = 2;
+        private const int OBJID_CLIENT = -4;
+        private const uint MF_BYPOSITION = 0x400;
+        private const uint MIIM_BITMAP = 0x80;
 
         private static string WindowClass(IntPtr window)
         {
@@ -219,7 +273,93 @@ namespace ArcForge.Capture
                 throw new InvalidOperationException("UI Automation reports no menu items.");
         }
 
-        public static MenuCaptureResult Capture(uint appProcessId, string output)
+        private static IntPtr PopupMenu(IntPtr window)
+        {
+            var info = new MenuBarInfo { Size = (uint)Marshal.SizeOf<MenuBarInfo>() };
+            return GetMenuBarInfo(window, OBJID_CLIENT, 0, ref info) ? info.Menu : IntPtr.Zero;
+        }
+
+        private static string Title(IntPtr menu, uint position)
+        {
+            var text = new StringBuilder(512);
+            GetMenuStringW(menu, position, text, text.Capacity, MF_BYPOSITION);
+            // Strip access-key markers and keep escaped literal ampersands.
+            return Regex.Replace(text.ToString(), "&(.)", "$1");
+        }
+
+        private static string[] BitmapItems(IntPtr menu)
+        {
+            var names = new List<string>();
+            int count = GetMenuItemCount(menu);
+            for (uint position = 0; position < count; position++)
+            {
+                var info = new MenuItemInfo { Size = (uint)Marshal.SizeOf<MenuItemInfo>(), Mask = MIIM_BITMAP };
+                if (!GetMenuItemInfoW(menu, position, true, ref info))
+                    throw new Win32Exception(Marshal.GetLastWin32Error(), "Could not read the Open with bitmap.");
+                // hbmpItem also accepts small predefined HBMMENU values and
+                // the HBMMENU_CALLBACK sentinel. Only count actual HBITMAPs.
+                long bitmap = info.Bitmap.ToInt64();
+                if (bitmap < -1 || bitmap > 11)
+                    names.Add(Title(menu, position));
+            }
+            return names.ToArray();
+        }
+
+        private static string HoverBlocker(IntPtr parent, uint appProcessId, NativePoint point)
+        {
+            if (WindowProcess(GetForegroundWindow()) != appProcessId)
+                return "ArcForge does not own the foreground window.";
+            if (GetAncestor(WindowFromPoint(point), 2) != parent)
+                return "The Open with item is covered by another window.";
+            return null;
+        }
+
+        private static void CaptureOpenWith(IntPtr parent, uint appProcessId, string output, MenuCaptureResult result)
+        {
+            if (WindowProcess(GetForegroundWindow()) != appProcessId || result.Occluder != null)
+            {
+                result.OpenWithBlocked = result.Occluder ?? "ArcForge does not own the foreground window.";
+                return;
+            }
+            IntPtr menu = PopupMenu(parent);
+            int count = GetMenuItemCount(menu);
+            int position = 0;
+            for (; position < count; position++)
+                if (Title(menu, (uint)position) == "Open with") break;
+            IntPtr submenu = GetSubMenu(menu, position);
+            if (submenu == IntPtr.Zero || !GetMenuItemRect(parent, menu, (uint)position, out Rect item))
+                throw new InvalidOperationException("The visible menu has no native Open with submenu.");
+            var point = new NativePoint(item.Left + item.Width / 2, item.Top + item.Height / 2);
+            result.OpenWithBlocked = HoverBlocker(parent, appProcessId, point);
+            if (result.OpenWithBlocked != null)
+                return;
+            if (!SetCursorPos(point.X, point.Y))
+                throw new Win32Exception(Marshal.GetLastWin32Error(), "Could not hover over Open with.");
+
+            var deadline = Stopwatch.StartNew();
+            while (deadline.ElapsedMilliseconds < 5000)
+            {
+                result.OpenWithBlocked = HoverBlocker(parent, appProcessId, point);
+                if (result.OpenWithBlocked != null)
+                    return;
+                foreach (IntPtr window in Menus(appProcessId))
+                {
+                    if (window == parent || PopupMenu(window) != submenu) continue;
+                    Thread.Sleep(200);
+                    result.OpenWithBlocked = HoverBlocker(parent, appProcessId, point);
+                    if (result.OpenWithBlocked != null)
+                        return;
+                    var capture = CapturePopup(window, Bounds(window), appProcessId, output);
+                    capture.BitmapItems = BitmapItems(submenu);
+                    result.OpenWith = capture;
+                    return;
+                }
+                Thread.Sleep(50);
+            }
+            throw new TimeoutException("Hovering over Open with did not open its native submenu.");
+        }
+
+        public static MenuCaptureResult Capture(uint appProcessId, string output, string openWithOutput)
         {
             if (!Environment.UserInteractive)
                 throw new InvalidOperationException("An interactive Windows desktop is required.");
@@ -235,7 +375,6 @@ namespace ArcForge.Capture
                     Rect bounds = new Rect();
                     int stable = 0;
                     string lastReason = "No visible popup menu of the application.";
-                    string occluder = null;
                     while (stable < 4)
                     {
                         if (deadline.ElapsedMilliseconds > 20000)
@@ -252,7 +391,6 @@ namespace ArcForge.Capture
                             stable = menus[0] == menu && current.Same(bounds) ? stable + 1 : 1;
                             menu = menus[0];
                             bounds = current;
-                            occluder = Obscured(menu, current);
                         }
                         catch (InvalidOperationException error)
                         {
@@ -262,62 +400,70 @@ namespace ArcForge.Capture
                         }
                         Thread.Sleep(100);
                     }
-                    string[] items;
-                    bool[] enabled;
-                    Items(menu, appProcessId, out items, out enabled);
-                    if (DwmFlush() != 0 || !IsWindow(menu) || !Bounds(menu).Same(bounds))
-                        throw new InvalidOperationException("The menu did not remain settled for capture.");
-                    occluder = Obscured(menu, bounds);
-                    bool fromScreen = occluder == null;
-                    uint dpi = GetDpiForWindow(menu);
-                    using (var bitmap = new Bitmap(bounds.Width, bounds.Height, PixelFormat.Format24bppRgb))
-                    {
-                        using (Graphics graphics = Graphics.FromImage(bitmap))
-                        {
-                            if (fromScreen)
-                                graphics.CopyFromScreen(bounds.Left, bounds.Top, 0, 0,
-                                    new Size(bounds.Width, bounds.Height), CopyPixelOperation.SourceCopy);
-                            else
-                            {
-                                IntPtr target = graphics.GetHdc();
-                                try
-                                {
-                                    if (!PrintWindow(menu, target, PW_RENDERFULLCONTENT))
-                                        throw new Win32Exception(Marshal.GetLastWin32Error(), "PrintWindow could not render the menu.");
-                                }
-                                finally { graphics.ReleaseHdc(target); }
-                            }
-                        }
-                        if (!IsWindow(menu) || !Bounds(menu).Same(bounds) ||
-                            (fromScreen && Obscured(menu, bounds) != null))
-                            throw new InvalidOperationException("The menu changed during capture.");
-                        var colors = new HashSet<int>();
-                        for (int y = 0; y < bounds.Height; y += Math.Max(1, bounds.Height / 48))
-                            for (int x = 0; x < bounds.Width; x += Math.Max(1, bounds.Width / 32))
-                                colors.Add(bitmap.GetPixel(x, y).ToArgb());
-                        if (colors.Count < 4)
-                            throw new InvalidOperationException("The menu capture has too little pixel variation.");
-                        using (var destination = new FileStream(output, FileMode.CreateNew, FileAccess.Write, FileShare.None))
-                        {
-                            bitmap.Save(destination, ImageFormat.Png);
-                            destination.Flush(true);
-                        }
-                    }
-                    return new MenuCaptureResult {
-                        WindowId = unchecked((ulong)menu.ToInt64()), ProcessId = WindowProcess(menu),
-                        X = bounds.Left, Y = bounds.Top, Width = bounds.Width, Height = bounds.Height,
-                        Dpi = dpi, Items = items, Enabled = enabled,
-                        Mode = fromScreen ? "desktop-copy" : "print-window", Occluder = occluder
-                    };
+                    var result = CapturePopup(menu, bounds, appProcessId, output);
+                    if (!String.IsNullOrEmpty(openWithOutput))
+                        CaptureOpenWith(menu, appProcessId, openWithOutput, result);
+                    return result;
                 }
             }
             finally { SetThreadDpiAwarenessContext(previousDpi); }
+        }
+
+        private static MenuCaptureResult CapturePopup(IntPtr menu, Rect bounds, uint appProcessId, string output)
+        {
+            string[] items;
+            bool[] enabled;
+            Items(menu, appProcessId, out items, out enabled);
+            if (DwmFlush() != 0 || !IsWindow(menu) || !Bounds(menu).Same(bounds))
+                throw new InvalidOperationException("The menu did not remain settled for capture.");
+            string occluder = Obscured(menu, bounds);
+            bool fromScreen = occluder == null;
+            uint dpi = GetDpiForWindow(menu);
+            using (var bitmap = new Bitmap(bounds.Width, bounds.Height, PixelFormat.Format24bppRgb))
+            {
+                using (Graphics graphics = Graphics.FromImage(bitmap))
+                {
+                    if (fromScreen)
+                        graphics.CopyFromScreen(bounds.Left, bounds.Top, 0, 0,
+                            new Size(bounds.Width, bounds.Height), CopyPixelOperation.SourceCopy);
+                    else
+                    {
+                        IntPtr target = graphics.GetHdc();
+                        try
+                        {
+                            if (!PrintWindow(menu, target, PW_RENDERFULLCONTENT))
+                                throw new Win32Exception(Marshal.GetLastWin32Error(), "PrintWindow could not render the menu.");
+                        }
+                        finally { graphics.ReleaseHdc(target); }
+                    }
+                }
+                if (!IsWindow(menu) || !Bounds(menu).Same(bounds) ||
+                    (fromScreen && Obscured(menu, bounds) != null))
+                    throw new InvalidOperationException("The menu changed during capture.");
+                var colors = new HashSet<int>();
+                for (int y = 0; y < bounds.Height; y += Math.Max(1, bounds.Height / 48))
+                    for (int x = 0; x < bounds.Width; x += Math.Max(1, bounds.Width / 32))
+                        colors.Add(bitmap.GetPixel(x, y).ToArgb());
+                if (colors.Count < 4)
+                    throw new InvalidOperationException("The menu capture has too little pixel variation.");
+                using (var destination = new FileStream(output, FileMode.CreateNew, FileAccess.Write, FileShare.None))
+                {
+                    bitmap.Save(destination, ImageFormat.Png);
+                    destination.Flush(true);
+                }
+            }
+            return new MenuCaptureResult {
+                WindowId = unchecked((ulong)menu.ToInt64()), ProcessId = WindowProcess(menu),
+                X = bounds.Left, Y = bounds.Top, Width = bounds.Width, Height = bounds.Height,
+                Dpi = dpi, Items = items, Enabled = enabled,
+                Mode = fromScreen ? "desktop-copy" : "print-window", Occluder = occluder
+            };
         }
     }
 }
 '@
     Add-Type -TypeDefinition $CaptureSource -ReferencedAssemblies $CompilationReferences
-    $Captured = [ArcForge.Capture.WindowsNativeMenu]::Capture($AppProcessId, $CapturePath)
+    $Captured = [ArcForge.Capture.WindowsNativeMenu]::Capture($AppProcessId, $CapturePath, $OpenWithOutput)
     $Evidence = [ordered]@{
         status = 'captured'
         os = 'windows'
@@ -345,6 +491,29 @@ namespace ArcForge.Capture
         dpi_awareness = 'per-monitor-v2'
         dpi = $Captured.Dpi
         dismissal = 'the application closes the menu with EndMenu after the scene is acknowledged'
+    }
+    if ($null -ne $Captured.OpenWith) {
+        $Submenu = $Captured.OpenWith
+        $Evidence['open_with'] = [ordered]@{
+            status = 'captured'
+            capture_mode = $Submenu.Mode
+            occlusion_check = $(if ($null -eq $Submenu.Occluder) { 'verified-nine-points' } else { $Submenu.Occluder })
+            input = 'pointer-hover'
+            window_class = '#32768'
+            window_id = $Submenu.WindowId
+            parent_window_id = $Captured.WindowId
+            process_id = $Submenu.ProcessId
+            menu_items = $Submenu.Items
+            bitmap_items = $Submenu.BitmapItems
+            item_inspection = 'UI Automation and GetMenuItemInfoW (MIIM_BITMAP)'
+            pixel_dimensions = @($Submenu.Width, $Submenu.Height)
+            dpi = $Submenu.Dpi
+        }
+    } elseif ($Captured.OpenWithBlocked) {
+        $Evidence['open_with'] = [ordered]@{
+            status = 'blocked'
+            reason = $Captured.OpenWithBlocked
+        }
     }
     [Console]::Out.WriteLine(($Evidence | ConvertTo-Json -Depth 6 -Compress))
     exit 0
