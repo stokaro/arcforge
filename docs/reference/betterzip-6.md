@@ -304,14 +304,20 @@ platform's own save prompt rather than one shared layout.
   they use. kdialog cannot express every alert: its Continue/Cancel box
   makes Continue the default, so Discard and Revert, where Return must
   choose Cancel, stay with the GTK helper, and so do reports with details
-  and extra buttons, and alerts under Wayland, where `--attach` takes only
-  an X11 window ID. Because kdialog exits 1 for "No" and for an unknown
-  option alike, ArcForge first checks that its `--help` lists every
-  option used; otherwise a refused request would read as Don't Save. The
-  title bar reads "ArcForge — KDialog", which Qt appends and kdialog
-  cannot change. Checked by hand with kdialog 22.12 under Openbox; no CI
-  job runs Plasma. #210 tracks the remaining alerts and Wayland, with a
-  Qt helper as the main option.
+  and extra buttons. The alerts kdialog can express also use it on
+  Wayland with [KDE Gear 24.02 or newer](https://github.com/KDE/kdialog/blob/v24.02.0/src/kdialog.cpp#L55-L88).
+  ArcForge keeps the exported Wayland parent alive and uses the Qt backend
+  that matches the parent. KDialog must advertise the options it needs
+  and report a displayed window on Wayland before ArcForge accepts an
+  answer. ArcForge disables Qt Wayland reconnect for the helper so a
+  compositor disconnect also retains the edits. The title bar reads
+  "ArcForge — KDialog", which Qt appends and kdialog
+  cannot change. KDialog 22.12 was checked under Openbox. The Wayland
+  route has regression coverage for backend selection, compatibility,
+  and startup failure. The test container's KWin Wayland process could
+  not initialize its Qt platform plugin, so parenting and appearance in
+  Plasma Wayland remain unverified. #210 also tracks the alerts that
+  require a dedicated KDE dialog.
 - macOS keeps rfd's AppKit sheet, which already follows the HIG.
 
 ### Context menus — 2026-11-29
