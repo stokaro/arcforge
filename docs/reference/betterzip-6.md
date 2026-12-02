@@ -446,6 +446,8 @@ hides toolbar buttons. An open search row includes its own Close search action.
 The workspace's existing renderer supplies the Settings content because the
 current Windows and Linux shells expose no native preferences page. The OS
 provides the secondary window frame. Mac toolbar customization stays with AppKit.
+The [toolbar settings captures](../../screenshots/toolbar-settings/README.md)
+verify the X11 workflow and record the other desktop evidence still needed.
 [Windows command bar guidance](https://learn.microsoft.com/en-us/windows/apps/develop/ui/controls/command-bar) ·
 [GNOME keyboard guidance](https://developer.gnome.org/hig/reference/keyboard.html) ·
 [KDE toolbar layout](https://develop.kde.org/hig/layout_and_nav/)
