@@ -49,4 +49,20 @@ Debian 13 x86-64, KWin `6.3.6-1+deb13u1`, Xvfb `21.1.16`, 1600 × 1000 pixels at
 
 With the KWin client origin at `(160, 113)`, press at `(542, 268)` and move to `(686, 723)`, `(686, 875)`, then `(686, 967)` before release. For the upward drag start at `(542, 856)`, move to `(686, 261)`, then `(686, 40)`, and release.
 
-The window captions and menu labels remain legible above the command bar on both desktops. File names and metadata remain legible in the active selection, and the inspector stays on archive info for the multi-selection. The app retained window focus during the drag. The KDE title bar uses the generic X11 application icon in this session. These runs cover Outline through GNOME and KWin on X11, including downward and upward scroll and release outside. Full Plasma Shell, Wayland, macOS, and Windows native drag captures remain open.
+The window captions and menu labels remain legible above the command bar on both desktops. File names and metadata remain legible in the active selection, and the inspector stays on archive info for the multi-selection. The app retained window focus during the drag. The KDE title bar uses the generic X11 application icon in this session.
+
+## Windows 11 x64
+
+The [native CI run](https://github.com/stokaro/arcforge/actions/runs/46801590670) opened a separate 100-entry `marquee-demo.zip` from `scripts/generate_ui_fixture.py --long-outline`. The ZIP stayed byte-identical. The Windows build was 26100 at 96 DPI, with a 902 × 572 composed ArcForge window in light appearance. Source commit `bd75ab45d570fcc9aea32fe7610b0bb29a82a03f` has the same tree `c6b2440ec0de206bd42c0305abbe0379bdb3f073` as [#339](https://github.com/stokaro/arcforge/pull/339) at `9137f55`.
+
+| Input and state | Result |
+| --- | --- |
+| Press inside the populated first row and drag down | [8 selected](windows-x64/down-01-in-list.png). |
+| Hold below the full Win32 window bounds | [At least 55 selected](windows-x64/down-02-outside-window.png), with 18 rows fitting the viewport. |
+| Release below the window while additional rows are still available | [60 selected](windows-x64/down-03-released.png), with the first visible row and count stable for the following 800 ms. |
+| Start near the bottom and drag up | [6 selected](windows-x64/up-01-in-list.png). |
+| Hold above the full window bounds, then release | [At least 38 selected while held](windows-x64/up-02-outside-window.png) and [44 after release](windows-x64/up-03-released.png), with the earlier rows still available to scroll. |
+
+The command strip and inspector remain legible at this width. With both panes open, the Name column clips the distinguishing digits from these short file names. The selected rows cannot be identified by name in these frames. Compact table sizing needs a separate correction.
+
+The hosted ARM64 window did not gain a usable foreground frame. The native gesture remains unverified on Windows ARM64 and macOS. Full Plasma Shell and Wayland gesture captures also remain open.
