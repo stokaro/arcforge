@@ -93,8 +93,45 @@ The [protocol excerpts](debian-13-wayland/protocol-excerpts.txt) show
 outside pointer event to the archive surface, and ArcForge kept its selection
 blocked while the review was pending. The source ZIPs stayed byte-identical
 through cancellation and successful extraction. The guarded Save deadline
-expiration and the document-integrity report on Plasma Wayland need their own
-replay.
+expiration needs a separate replay.
+
+## Installed Debian companion on Plasma Wayland
+
+The `arcforge-alert-kde` development packages built and installed on native
+Debian 13 amd64 and arm64. Each installed the helper and its directory as
+root-owned mode 0755, retained the project license, and returned the expected
+usage error on an empty request. A fresh amd64 Debian container installed the
+package using APT with only declared dependencies and received both the
+light and dark Breeze palette files. Removal deleted the system helper.
+[Package procedure](../../crates/platform-linux/README.md#debian-13-companion-package)
+
+The images below are original 1600 × 1000 desktop captures of Debian 13
+ARM64, Plasma Shell 6.3.6, KWin Wayland `4:6.3.6-1+deb13u1` and Breeze
+`4:6.3.5-1` in light appearance. KWin used QPainter within Weston Pixman,
+with a 1440 × 900 logical output at scale 1. Qt was
+`6.8.2+dfsg-9+deb13u2` and KWindowSystem was `6.13.0-2`. Build the
+application and GTK helper from
+[8c259fc](https://github.com/stokaro/arcforge/commit/8c259fccfc5c4fb59742443565a0799d3a778d4e)
+with `CARGO_PROFILE_DEV_DEBUG=0 cargo build --locked -p arcforge -p arcforge-alert-gtk`.
+Keep those two executables together in a user-writable directory and install
+the ARM64 Debian companion package.
+
+Start ArcForge with the two-entry `broken.zip` fixture described in the
+[labwc run](#archive-report-modality-on-labwc-wayland) and use XTEST input in
+the outer display to choose **File → Test archive**.
+
+| Frame | Actual input and result |
+| --- | --- |
+| [01 · Installed Breeze report](debian-13-package/01-installed-qt-report.png) | ArcForge runs the packaged helper from `/usr/libexec/arcforge`. A click on the visible Notes row leaves the selection empty while the report is open. |
+| [02 · Expanded Details](debian-13-package/02-installed-qt-details.png) | Choose Show Details. Breeze displays `Guide.txt: Invalid checksum`. |
+| [03 · Damaged entry](debian-13-package/03-damaged-entry-selected.png) | Select Damaged Entries dismisses the report and highlights `Guide.txt` with its checksum error in the Inspector. |
+| [04 · Older adjacent helper](debian-13-package/04-older-adjacent-helper.png) | Install the pre-backport companion from `2f96724` beside ArcForge and repeat the test. It refuses the Wayland parent. ArcForge uses the installed Debian helper for the Breeze report. |
+| [05 · Report after removal](debian-13-package/05-uninstalled-gtk-fallback.png) | Dismiss the report, remove both Qt copies, and repeat the test. The bundled GTK helper displays the report. |
+
+The [protocol excerpts](debian-13-package/protocol-excerpts.txt) show
+the packaged Qt report importing the archive's Wayland parent and
+requesting modality. The damaged fixture was byte-identical throughout.
+Native amd64 packaging was exercised without a GUI replay.
 
 ## Archive report modality on labwc Wayland
 
@@ -136,8 +173,9 @@ Wayland delivered the parent click in both runs and the parent close request
 in the patched run. After the fix, the workspace held both actions until the
 report closed. With the temporary bus address passed to Qt, repeat attempts
 had stopped at the initial `wl_display.get_registry` request. The captured
-runs use the probe-only environment above. The archive report still needs a
-replay under full Plasma Wayland.
+runs use the probe-only environment above. The separate
+[Debian package replay](#installed-debian-companion-on-plasma-wayland) covers
+the same report in nested Plasma Wayland.
 
 ## Component coverage
 

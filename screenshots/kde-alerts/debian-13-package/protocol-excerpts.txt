@@ -1,0 +1,6 @@
+The system companion imported the archive window and requested modality
+[4060375.455] zxdg_imported_v2#49.set_parent_of(wl_surface#36)
+[4060375.468] xdg_dialog_v1#51.set_modal()
+
+The old adjacent companion refused the Wayland parent
+arcforge-alert-kde: the window backend cannot attach the requested parent

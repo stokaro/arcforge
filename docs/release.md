@@ -52,6 +52,15 @@ exercise the materialized offsets and exact entry counts. See the [ZIP64 verific
 
 Local packages may record a dirty source tree for development. Such a package cannot satisfy the release gate. Run native verification only for a bundle you intentionally built from trusted source: executing its binaries is part of the command.
 
+## Debian 13 KDE companion
+
+The separate [Debian 13 companion workflow](https://github.com/stokaro/arcforge/actions/workflows/kde-companion.yml)
+builds the optional Qt alert helper as native amd64 and arm64 `.deb` files.
+It checks each installed binary's startup contract and includes the source
+commit, package metadata, runtime library versions, and a checksum in the
+workflow artifact. The packages use Debian's system libraries and install
+to `/usr/libexec/arcforge`. See the [companion setup](../crates/platform-linux/README.md#debian-13-companion-package).
+
 ## Complete artifact set
 
 For every manifest target, the expected assets are:

@@ -13,7 +13,7 @@ Real ArcForge application captures are grouped by feature. This organization fol
 | [Archive workspace under Mutter Wayland](mutter-wayland/README.md) | Menu, pane toggles, and a real pointer rectangle with release outside both window edges |
 | [Archive workspace in Plasma Wayland](plasma-wayland/README.md) | View menu, pane toggles and live motion preference, outside-window selection, and compact Outline scrolling |
 | [KDE pane motion](kde-pane-motion/README.md) | KWin window frames and divider measurements with animation enabled and disabled at startup and while ArcForge is running |
-| [KDE document alerts](kde-alerts/README.md) | KWin X11 document and integrity alerts, Debian Plasma Wayland extraction and guarded Save, and timed dismissal component evidence |
+| [KDE document alerts](kde-alerts/README.md) | KWin X11 document alerts, Debian Plasma Wayland extraction and guarded Save, and installed-package archive reports and fallback |
 | [Desktop pane motion](desktop-pane-motion/README.md) | Native toolbar clicks and rendered divider traces for desktop animation preferences |
 | [Archive listings and CP850](archive-usability/README.md) | Actual macOS listing Save sheet, completed exports and CP850 selection on macOS, Windows and Linux; explicit native-control coverage limits |
 | [BetterZip native workspace](betterzip-native-workspace/README.md) | Actual macOS 26 window/Open panel and Windows/Linux client scenes; source hashes and remaining fidelity differences |
