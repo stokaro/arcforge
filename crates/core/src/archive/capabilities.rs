@@ -68,6 +68,8 @@ pub struct FormatCapabilities {
     pub operations: Vec<ArchiveCapability>,
     pub preview_compression: Vec<String>,
     pub extraction_compression: Vec<String>,
+    /// Codecs the writer can produce, for creation and rewritten entries.
+    pub write_compression: Vec<String>,
     pub encrypted_content: bool,
     pub multi_disk: bool,
     #[serde(skip_serializing_if = "Vec::is_empty")]
@@ -167,5 +169,30 @@ impl ArchiveCapabilities {
 
     pub fn supports(&self, capability: ArchiveCapability) -> bool {
         self.format.supports(capability)
+    }
+
+    /// The same capabilities as if the provider never declared `capability`.
+    #[cfg(test)]
+    pub(super) fn without_declared(mut self, capability: ArchiveCapability) -> Self {
+        self.declared_operations = self
+            .declared_operations
+            .iter()
+            .copied()
+            .filter(|item| *item != capability)
+            .collect();
+        self.format.operations.retain(|item| *item != capability);
+        self
+    }
+
+    /// The provider declares `capability` for this variant, whether or not
+    /// this archive's layout turned it off.
+    pub fn declares(&self, capability: ArchiveCapability) -> bool {
+        self.declared_operations.contains(&capability)
+    }
+
+    /// Why `capability` is not offered for this archive, from the support
+    /// records; `None` when it is offered.
+    pub fn unavailable_reason(&self, capability: ArchiveCapability) -> Option<String> {
+        super::support::unavailable_reason(self, capability)
     }
 }

@@ -33,6 +33,11 @@ pub enum OpenFailure {
     Damaged { problem: String },
     /// The file could not be read at all.
     Unreadable { reason: String },
+    /// A provider for the format exists but is not available here, such
+    /// as an optional helper that is not installed. Not a fault of the file.
+    ProviderUnavailable { provider: String, reason: String },
+    /// The provider rejected the given password.
+    WrongPassword,
     /// Anything else, such as a limit, with the reason as given.
     Other { reason: String },
 }
@@ -63,6 +68,10 @@ impl OpenFailure {
             }
             Self::Damaged { .. } => format!("“{name}” is damaged."),
             Self::Unreadable { .. } => format!("“{name}” could not be read."),
+            Self::ProviderUnavailable { .. } => {
+                format!("“{name}” needs a component that is not available on this computer.")
+            }
+            Self::WrongPassword => format!("The password for “{name}” is not correct."),
             Self::Other { .. } => format!("“{name}” could not be opened."),
         }
     }
@@ -81,9 +90,16 @@ impl OpenFailure {
                 "ArcForge found no archive format it knows in this file.".into()
             }
             Self::Incomplete => "The end of this ZIP archive is missing, which usually means its download or copy did not finish. Download or copy it again, or scan it for the entries that are there.".into(),
-            Self::UnsupportedFormat { .. } => {
-                "This version of ArcForge opens ZIP archives. Another application may open this one.".into()
-            }
+            Self::UnsupportedFormat { format } => match planned_issues(format) {
+                Some(issues) => format!(
+                    "This version of ArcForge opens ZIP archives. Support for this format is planned ({issues}); another application may open it now."
+                ),
+                None => "This version of ArcForge opens ZIP archives. Another application may open this one.".into(),
+            },
+            Self::ProviderUnavailable { provider, reason } => format!(
+                "ArcForge opens this format with {provider}, which is not available: {reason}. The file itself was not judged."
+            ),
+            Self::WrongPassword => "Enter the password again. The archive was not changed.".into(),
             Self::Damaged { problem } => format!(
                 "Its list of entries cannot be used: {problem}. Entries may still be recovered by scanning the file."
             ),
@@ -153,6 +169,9 @@ impl OpenFailure {
             Self::UnsupportedFormat { .. } => 7,
             Self::Incomplete => 8,
             Self::Damaged { .. } => 9,
+            // 10 to 12 belong to test and hash reports.
+            Self::ProviderUnavailable { .. } => 13,
+            Self::WrongPassword => 14,
             Self::Unreadable { .. } | Self::Other { .. } => 4,
         }
     }
@@ -169,6 +188,13 @@ pub fn diagnose_open(path: &Path, error: &ArchiveError) -> OpenDiagnosis {
         ArchiveError::Cancelled | ArchiveError::LimitExceeded(_) => OpenFailure::Other {
             reason: technical.clone(),
         },
+        ArchiveError::ProviderUnavailable { provider, reason } => {
+            OpenFailure::ProviderUnavailable {
+                provider: provider.clone(),
+                reason: reason.clone(),
+            }
+        }
+        ArchiveError::WrongPassword { .. } => OpenFailure::WrongPassword,
         _ => match sniff(path) {
             Ok(found) => classify(found, error),
             Err(error) => OpenFailure::Unreadable {
@@ -177,6 +203,35 @@ pub fn diagnose_open(path: &Path, error: &ArchiveError) -> OpenDiagnosis {
         },
     };
     OpenDiagnosis { failure, technical }
+}
+
+/// The issues that own a recognized but unopened format, from the support
+/// records.
+fn planned_issues(format: &str) -> Option<String> {
+    let id = match format {
+        "7-Zip" => "7z",
+        "RAR" => "rar",
+        "gzip" => "gzip",
+        "bzip2" => "bzip2",
+        "xz" => "xz",
+        "Zstandard" => "zstd",
+        "Microsoft Cabinet" => "cab",
+        "XAR" => "xar",
+        "ar" => "ar",
+        "ARJ" | "LHA" => "lha",
+        "lzip" => "lzip",
+        "RPM" => "rpm",
+        "tar" => "tar",
+        "ISO disk image" => "iso9660",
+        _ => return None,
+    };
+    let record = super::support::format_record(id)?;
+    let issues: Vec<_> = record
+        .pending
+        .iter()
+        .map(|issue| format!("#{issue}"))
+        .collect();
+    (!issues.is_empty()).then(|| issues.join(", "))
 }
 
 /// What the start and end of a file show.

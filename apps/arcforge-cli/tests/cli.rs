@@ -227,3 +227,68 @@ fn command_failure_survives_a_closed_stderr_reader() {
         assert!(output.stdout.is_empty());
     }
 }
+
+#[test]
+fn formats_doctor_and_commands_share_the_support_records() {
+    let output = cli(&["formats", "--json"]);
+    assert!(output.status.success(), "{output:?}");
+    let formats: serde_json::Value = serde_json::from_slice(&output.stdout).expect("valid JSON");
+    assert_eq!(formats["kind"], "formats");
+    let data = &formats["data"];
+    assert_eq!(data["schema"], "arcforge.format-support");
+    let records = data["formats"].as_array().unwrap();
+    let zip64 = records
+        .iter()
+        .find(|record| record["id"] == "zip64")
+        .unwrap();
+    let rewrite = zip64["operations"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|operation| operation["operation"] == "rewrite")
+        .unwrap();
+    assert_eq!(rewrite["status"], "partial");
+    let gzip = records
+        .iter()
+        .find(|record| record["id"] == "gzip")
+        .unwrap();
+    assert_eq!(gzip["summary"], "planned");
+
+    let doctor: serde_json::Value =
+        serde_json::from_slice(&cli(&["doctor", "--json"]).stdout).expect("valid JSON");
+    let support = &doctor["data"]["format_support"];
+    assert_eq!(support["records"], records.len());
+    assert_eq!(
+        support["offered"],
+        serde_json::json!(["zip", "zip64", "zip-recovered"])
+    );
+    assert_eq!(
+        support["providers"][0]["availability"]["state"],
+        "available"
+    );
+
+    let commands: serde_json::Value =
+        serde_json::from_slice(&cli(&["commands", "--json"]).stdout).expect("valid JSON");
+    assert!(
+        commands["data"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .any(|command| command["name"] == "formats" && command["availability"] == "implemented")
+    );
+
+    let markdown = cli(&["formats", "--markdown"]);
+    assert!(markdown.status.success());
+    let page = std::fs::read_to_string(concat!(
+        env!("CARGO_MANIFEST_DIR"),
+        "/../../docs/formats.md"
+    ))
+    .unwrap()
+    .replace("\r\n", "\n");
+    assert_eq!(String::from_utf8(markdown.stdout).unwrap(), page);
+
+    let text = String::from_utf8(cli(&["formats"]).stdout).unwrap();
+    assert!(text.contains("zip64"), "{text}");
+    assert!(text.contains("rewrite (partial)"), "{text}");
+    assert_eq!(cli(&["formats", "--csv"]).status.code(), Some(2));
+}

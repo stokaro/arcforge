@@ -5132,7 +5132,8 @@ impl ArchiveWorkspace {
             }
         }
         ui.separator();
-        for label in ["Test", "Add files…", "Collect", "Direct Mode", "Share"] {
+        // Test Archive and Add files… are real items elsewhere in the menus.
+        for label in ["Collect", "Direct Mode", "Share"] {
             disabled_action(ui, label);
         }
         ui.separator();
@@ -7265,6 +7266,12 @@ impl ArchiveWorkspace {
                         "Unavailable"
                     },
                 );
+                if let Some(text) = provider_implementation(&document.properties.provider) {
+                    inspector_property(ui, "Implementation", &text);
+                }
+                for reason in unavailable_reasons(document.snapshot.capabilities()) {
+                    ui.small(reason);
+                }
                 ui.small("Payload integrity has not been verified.");
                 show_diagnostics(ui, &document.snapshot.warnings);
                 show_hex(ui, "archive_comment", &document.snapshot.comment_hex);
@@ -10251,6 +10258,41 @@ fn show_hex(ui: &mut egui::Ui, id: impl std::hash::Hash + std::fmt::Debug, text:
                 }
             },
         );
+}
+
+/// How the provider runs, from the format support records.
+fn provider_implementation(provider: &str) -> Option<String> {
+    use arcforge_core::archive::support::{Distribution, provider_record};
+    let record = provider_record(provider)?;
+    let distribution = match record.distribution {
+        Distribution::Bundled => "bundled",
+        Distribution::Optional => "optional",
+    };
+    let route = record.route.label();
+    let mut text = format!("{route}, {distribution}");
+    if let Some(first) = text.get_mut(..1) {
+        first.make_ascii_uppercase();
+    }
+    Some(text)
+}
+
+/// Why the commands this archive cannot offer are off, from the format
+/// support records, once per distinct reason.
+fn unavailable_reasons(capabilities: &arcforge_core::archive::ArchiveCapabilities) -> Vec<String> {
+    let mut reasons = Vec::new();
+    for capability in [
+        ArchiveCapability::Preview,
+        ArchiveCapability::Extract,
+        ArchiveCapability::Test,
+        ArchiveCapability::SaveCopy,
+    ] {
+        if let Some(reason) = capabilities.unavailable_reason(capability)
+            && !reasons.contains(&reason)
+        {
+            reasons.push(reason);
+        }
+    }
+    reasons
 }
 
 fn disabled_action(ui: &mut egui::Ui, label: &str) {

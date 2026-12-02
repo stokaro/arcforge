@@ -160,6 +160,11 @@ fn staged_disk_row(path: &str, size: u64) -> ArchiveEntry {
         modified: None,
         modified_time: ModifiedTime::default(),
         warnings: Vec::new(),
+        // The size is the disk file's; the rest is known after the save.
+        container: arcforge_core::archive::EntryFacts {
+            size: Some(size),
+            ..Default::default()
+        },
     }
 }
 
