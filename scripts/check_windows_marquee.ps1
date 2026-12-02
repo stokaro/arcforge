@@ -1,4 +1,4 @@
-# Verify Outline selection using the real Windows input stream on an isolated CI desktop.
+# Verify Outline selection and pane motion on an isolated Windows CI desktop.
 param(
     [Parameter(Mandatory)][string]$Application,
     [Parameter(Mandatory)][string]$Output
@@ -9,7 +9,7 @@ Set-StrictMode -Version Latest
 [Console]::OutputEncoding = [Text.UTF8Encoding]::new($false)
 
 if (-not $IsWindows -or $env:GITHUB_ACTIONS -ne 'true') {
-    throw 'The Windows drag check requires an isolated, interactive Windows CI desktop.'
+    throw 'Windows input and animation checks require an isolated, interactive Windows CI desktop.'
 }
 $Application = [IO.Path]::GetFullPath($Application)
 $Output = [IO.Path]::GetFullPath($Output)
@@ -61,6 +61,9 @@ public sealed class ArcForgeMarquee
     const uint LeftDown = 0x0002, LeftUp = 0x0004;
     const uint ExtendedFrameBounds = 9;
     const uint RootWindow = 2;
+    const uint GetClientAreaAnimation = 0x1042, SetClientAreaAnimation = 0x1043;
+    const uint SendSettingChange = 0x0002;
+    const int MotionSampleHeight = 15;
 
     [StructLayout(LayoutKind.Sequential)]
     struct NativeRect { public int Left, Top, Right, Bottom; }
@@ -86,6 +89,10 @@ public sealed class ArcForgeMarquee
     [DllImport("user32.dll", SetLastError = true)] static extern uint SendInput(uint count, ref Input input, int size);
     [DllImport("dwmapi.dll")] static extern int DwmGetWindowAttribute(IntPtr window, uint attribute, out NativeRect bounds, int size);
     [DllImport("dwmapi.dll")] static extern int DwmFlush();
+    [DllImport("user32.dll", EntryPoint = "SystemParametersInfoW", SetLastError = true)]
+    static extern bool ReadSystemParameter(uint action, uint parameter, out int value, uint flags);
+    [DllImport("user32.dll", EntryPoint = "SystemParametersInfoW", SetLastError = true)]
+    static extern bool WriteSystemParameter(uint action, uint parameter, IntPtr value, uint flags);
 
     public sealed class Report
     {
@@ -93,12 +100,30 @@ public sealed class ArcForgeMarquee
         public string Reason;
         public int Width, Height, Dpi, VisibleRows;
         public DragEvidence Below, Above;
+        public MotionEvidence Motion;
+        public string MotionError;
     }
 
     public sealed class DragEvidence
     {
         public int[] Press, Outside;
         public int[] Selected, FirstRow;
+    }
+
+    public sealed class MotionEvidence
+    {
+        public bool OriginalEnabled, RestoredEnabled;
+        public int[] OpenWidths;
+        public List<PaneTransition> Transitions = new List<PaneTransition>();
+    }
+
+    public sealed class PaneTransition
+    {
+        public string Phase, Pane, Direction;
+        public bool AnimationsEnabled;
+        public int EndpointMilliseconds, LargestSampleGapMilliseconds;
+        // Each pair contains elapsed milliseconds and the observed pane width.
+        public List<int[]> Samples = new List<int[]>();
     }
 
     sealed class Row
@@ -212,19 +237,26 @@ public sealed class ArcForgeMarquee
             throw new Win32Exception(Marshal.GetLastWin32Error(), "Could not deliver the left button through SendInput.");
     }
 
-    void Capture(string name)
+    bool Capture(string name, int openInspectorWidth = 0)
     {
         VerifyFrame();
         for (int x = frame.Left + 16; x < frame.Right; x += frame.Width / 3)
             for (int y = frame.Top + 16; y < frame.Bottom; y += frame.Height / 3)
                 if (!Hit(new Point(x, y))) throw new InvalidOperationException("Another window covers ArcForge.");
-        if (DwmFlush() != 0) throw new InvalidOperationException("Could not flush the Windows desktop compositor.");
+        if (openInspectorWidth == 0 && DwmFlush() != 0)
+            throw new InvalidOperationException("Could not flush the Windows desktop compositor.");
         using (var bitmap = new Bitmap(frame.Width, frame.Height, PixelFormat.Format24bppRgb))
         using (var graphics = Graphics.FromImage(bitmap))
         {
             graphics.CopyFromScreen(frame.Location, Point.Empty, frame.Size, CopyPixelOperation.SourceCopy);
             VerifyFrame();
+            if (openInspectorWidth > 0)
+            {
+                int width = ReadPaneWidths(bitmap, MotionSampleRow)[1];
+                if (width <= 0 || width >= openInspectorWidth) return false;
+            }
             bitmap.Save(Path.Combine(output, name + ".png"), ImageFormat.Png);
+            return true;
         }
     }
 
@@ -293,6 +325,150 @@ public sealed class ArcForgeMarquee
             throw new InvalidOperationException("The drag reached the end of the range before the release could be tested.");
     }
 
+    static bool AnimationsEnabled()
+    {
+        if (!ReadSystemParameter(GetClientAreaAnimation, 0, out int value, 0))
+            throw new Win32Exception(Marshal.GetLastWin32Error(), "Could not query the Windows client-area animation setting.");
+        return value != 0;
+    }
+
+    static void SetAnimations(bool enabled)
+    {
+        if (!WriteSystemParameter(SetClientAreaAnimation, 0, new IntPtr(enabled ? 1 : 0), SendSettingChange))
+            throw new Win32Exception(Marshal.GetLastWin32Error(), "Could not set the session's client-area animation preference.");
+        if (AnimationsEnabled() != enabled)
+            throw new InvalidOperationException("Windows returned a different client-area animation preference.");
+    }
+
+    Point PaneToggle(string name)
+    {
+        var root = AutomationElement.FromHandle(window);
+        var checkbox = new AndCondition(new PropertyCondition(AutomationElement.NameProperty, name),
+            new PropertyCondition(AutomationElement.ControlTypeProperty, ControlType.CheckBox));
+        var toggle = root.FindFirst(TreeScope.Descendants, checkbox);
+        if (toggle == null || !toggle.Current.IsEnabled || toggle.Current.BoundingRectangle.IsEmpty)
+            throw new InvalidOperationException($"The {name} toolbar toggle was unavailable.");
+        var bounds = toggle.Current.BoundingRectangle;
+        return new Point((int)(bounds.Left + bounds.Width / 2), (int)(bounds.Top + bounds.Height / 2));
+    }
+
+    // Sample two rows below the inspector card. The same one-pixel divider
+    // runs through both rows, while scrollbar handles and text do not.
+    int MotionSampleRow => frame.Height * 4 / 5;
+
+    int[] PaneWidths(Bitmap strip, Graphics graphics)
+    {
+        VerifyFrame();
+        graphics.CopyFromScreen(frame.Left, frame.Top + MotionSampleRow,
+            0, 0, strip.Size, CopyPixelOperation.SourceCopy);
+        return ReadPaneWidths(strip, 0);
+    }
+
+    static int[] ReadPaneWidths(Bitmap bitmap, int row)
+    {
+        const int Divider = unchecked((int)0xffbebebe);
+        int[] widths = new int[2];
+        for (int x = 1; x < bitmap.Width - 1; x++)
+        {
+            if (bitmap.GetPixel(x, row).ToArgb() != Divider ||
+                bitmap.GetPixel(x, row + MotionSampleHeight - 1).ToArgb() != Divider)
+                continue;
+            if (x < bitmap.Width / 3) widths[0] = x;
+            if (x > bitmap.Width / 2 && widths[1] == 0) widths[1] = bitmap.Width - x - 1;
+        }
+        return widths;
+    }
+
+    PaneTransition TrackMotion(Bitmap strip, Graphics graphics, MotionEvidence evidence,
+        Point toggle, string phase, int pane, bool closing, bool enabled)
+    {
+        var transition = new PaneTransition {
+            Phase = phase, Pane = pane == 0 ? "Files" : "Inspector",
+            Direction = closing ? "close" : "open", AnimationsEnabled = enabled
+        };
+        string label = $"{phase}-{transition.Pane.ToLowerInvariant()}-{transition.Direction}";
+        int open = evidence.OpenWidths[pane];
+        int start = closing ? open : 0, end = closing ? 0 : open;
+        int other = evidence.OpenWidths[1 - pane];
+        var initial = PaneWidths(strip, graphics);
+        if (initial[pane] != start || initial[1 - pane] != other)
+            throw new InvalidOperationException($"Unexpected pane widths before {label}: {string.Join(", ", initial)}.");
+        Move(toggle, true);
+        Button(LeftDown);
+        var clock = Stopwatch.StartNew();
+        Button(LeftUp);
+        transition.Samples.Add(new[] { 0, start });
+        int previous = start, previousTime = 0, maxGap = 0, intermediate = 0, endpoint = -1;
+        bool needsIntermediateFrame = enabled && closing && pane == 1, savedIntermediate = false;
+        while (clock.ElapsedMilliseconds < 550)
+        {
+            var widths = PaneWidths(strip, graphics);
+            if (widths[1 - pane] != other)
+                throw new InvalidOperationException($"The other pane moved during {label}: {string.Join(", ", widths)}.");
+            int now = (int)clock.ElapsedMilliseconds;
+            maxGap = Math.Max(maxGap, now - previousTime);
+            previousTime = now;
+            int width = widths[pane];
+            if (width != previous)
+            {
+                if (closing ? width < end || width > previous : width > end || width < previous)
+                    throw new InvalidOperationException($"The divider reversed or passed its endpoint during {label}: {previous} to {width}, target {end}.");
+                transition.Samples.Add(new[] { now, width });
+                previous = width;
+                if (width == end && endpoint < 0)
+                    endpoint = now;
+                else if (width != start && width != end)
+                {
+                    intermediate++;
+                    if (needsIntermediateFrame && !savedIntermediate && intermediate >= 2)
+                        savedIntermediate = Capture(label + "-intermediate", open);
+                }
+            }
+            Thread.Sleep(4);
+        }
+        transition.EndpointMilliseconds = endpoint;
+        transition.LargestSampleGapMilliseconds = maxGap;
+        if (previous != end || (enabled ? intermediate < 2 : intermediate != 0 || endpoint > 125 || maxGap > 125))
+            throw new InvalidOperationException($"Unexpected motion for {label}. End {previous}/{end} at {endpoint} ms, intermediate widths {intermediate}, largest sample gap {maxGap} ms. Samples: {string.Join("; ", transition.Samples.ConvertAll(s => $"{s[0]} ms = {s[1]} px"))}.");
+        if (needsIntermediateFrame && !savedIntermediate)
+            throw new InvalidOperationException($"Could not capture an intermediate desktop frame during {label}.");
+        if (!enabled && closing && pane == 0)
+            Capture(label + "-settled");
+        return transition;
+    }
+
+    MotionEvidence VerifyPaneMotion()
+    {
+        var toggles = new[] { PaneToggle("Files"), PaneToggle("Inspector") };
+        using (var strip = new Bitmap(frame.Width, MotionSampleHeight, PixelFormat.Format24bppRgb))
+        using (var graphics = Graphics.FromImage(strip))
+        {
+            var evidence = new MotionEvidence { OriginalEnabled = AnimationsEnabled(), OpenWidths = PaneWidths(strip, graphics) };
+            if (evidence.OpenWidths[0] < frame.Width / 10 || evidence.OpenWidths[1] < frame.Width / 5)
+                throw new InvalidOperationException($"Could not find both open pane dividers: {string.Join(", ", evidence.OpenWidths)}.");
+            try
+            {
+                var phases = new[] { "disabled", "enabled", "disabled-again" };
+                for (int phase = 0; phase < phases.Length; phase++)
+                {
+                    bool enabled = phase == 1;
+                    SetAnimations(enabled);
+                    for (int pane = 0; pane < toggles.Length; pane++)
+                    {
+                        evidence.Transitions.Add(TrackMotion(strip, graphics, evidence, toggles[pane], phases[phase], pane, true, enabled));
+                        evidence.Transitions.Add(TrackMotion(strip, graphics, evidence, toggles[pane], phases[phase], pane, false, enabled));
+                    }
+                }
+            }
+            finally
+            {
+                SetAnimations(evidence.OriginalEnabled);
+                evidence.RestoredEnabled = AnimationsEnabled();
+            }
+            return evidence;
+        }
+    }
+
     public static Report Run(Process app, string title, string output)
     {
         if (!Environment.UserInteractive || app.SessionId != Process.GetCurrentProcess().SessionId)
@@ -343,10 +519,13 @@ public sealed class ArcForgeMarquee
                         var below = scene.Drag(initial, visible, true);
                         stage = "dragging up and releasing above the native window";
                         var above = scene.Drag(scene.Read(), visible, false);
-                        return new Report {
+                        var report = new Report {
                             Width = frame.Width, Height = frame.Height, Dpi = (int)GetDpiForWindow(window),
                             VisibleRows = visible, Below = below, Above = above
                         };
+                        try { report.Motion = scene.VerifyPaneMotion(); }
+                        catch (Exception error) { report.MotionError = $"{error.GetType().FullName} ({error.HResult:X8}) {error.Message}"; }
+                        return report;
                     }
                     if (!activationRequested) { SetForegroundWindow(window); activationRequested = true; }
                 }
@@ -389,8 +568,10 @@ try {
         rows_in_view = $Report.VisibleRows
         down = $Report.Below
         up = $Report.Above
+        pane_motion = $Report.Motion
+        pane_motion_error = $Report.MotionError
         observations = @('in_list', 'outside', 'after_release')
-    } | ConvertTo-Json -Depth 4 | Set-Content -LiteralPath (Join-Path $Output 'marquee.json') -Encoding utf8
+    } | ConvertTo-Json -Depth 7 | Set-Content -LiteralPath (Join-Path $Output 'marquee.json') -Encoding utf8
     if ($Report.Status -eq 'blocked') { Write-Warning $Report.Reason }
 } catch {
     [ordered]@{
@@ -407,4 +588,7 @@ try {
         if (-not $App.WaitForExit(5000)) { throw 'The verification app did not exit.' }
     }
     $App.Dispose()
+}
+if ($Report.MotionError) {
+    throw "Windows pane motion check failed: $($Report.MotionError)"
 }
