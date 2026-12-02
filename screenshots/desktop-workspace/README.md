@@ -29,12 +29,12 @@ PNG SHA-256 `4e8a9a0e58e8c0bd3d5e4c033cfacdcef9dc43841b828f21c74cfb4f56351780`.
 
 ## Windows x64 native title bar
 
-The [x64 capture run for `ae47111`](https://github.com/stokaro/arcforge/actions/runs/46789068257) rendered 61 scenes on Windows build 26100.33828 at 96 DPI, using the native Glow window. The CI merge commit is `9b426847e39b19a70eb0bc4435d51692d8581f79` and its source tree matches `ae47111`. Both images are composed native windows at 962 × 672 pixels. The three caption glyphs are visible and Windows reports `HTMINBUTTON`, `HTMAXBUTTON`, and `HTCLOSE` at their centers. At this revision the system background behind the buttons has a different shade than the rest of the caption in dark mode.
+The [x64 capture run for `09067fb`](https://github.com/stokaro/arcforge/actions/runs/46790485785) rendered 61 scenes on Windows build 26100.33828 at 96 DPI, using the native Glow window. The CI merge commit is `2e4d696bf07925366f230801e11ce671c9e0db16` and its source tree `823fb24a40dff117774f6d002ad1e375d1a35696` matches `09067fb`. Both images are composed native windows at 962 × 672 pixels. The three caption glyphs are visible and Windows reports `HTMINBUTTON`, `HTMAXBUTTON`, and `HTCLOSE` at their centers. At this revision the system background behind the buttons has a different shade than the rest of the caption in dark mode.
 
 | Image | Scene and visible state | PNG SHA-256 |
 | --- | --- | --- |
-| [Startup window](windows-x64/01-startup-native-window.png) | `03-empty-window`. Menu on the left, title centered, and Windows controls on the right, with the command strip below. | `27b972818fb2fb4da8d27472d2b180cd5132253d7b28a1a4b5a06c5c06945dfe` |
-| [Dark window](windows-x64/02-dark-native-window.png) | `41-dark-staged-changes`. The staged archive shows the same caption arrangement and light native glyphs. | `21efe918eed169e5094d0be9f399209e1bca7148994af89c83ea6137e320efce` |
+| [Startup window](windows-x64/01-startup-native-window.png) | `03-empty-window`. Menu on the left, title centered, and Windows controls on the right, with the command strip below. | `97a7da6ede208ced0e269180aebf453a7b6b2c91001eddf3a48dd84f3b152ea5` |
+| [Dark window](windows-x64/02-dark-native-window.png) | `41-dark-staged-changes`. The staged archive shows the same caption arrangement and light native glyphs. | `4739966d47502c521344b694b6b90bbd697e3b6dbea0c1e49e2896395f9c7358` |
 
 ## Linux X11 ARM64
 
