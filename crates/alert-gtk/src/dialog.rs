@@ -155,7 +155,7 @@ const DETAILS_LINES: usize = 8;
 const DETAILS_HEIGHT: i32 = 160;
 
 /// Make the dialog transient for the ArcForge window.
-fn attach(dialog: &adw::MessageDialog, parent: &Parent) -> Result<(), String> {
+pub(crate) fn attach(dialog: &impl IsA<gtk::Native>, parent: &Parent) -> Result<(), String> {
     let surface = dialog.surface().ok_or("the dialog has no surface")?;
     match parent {
         Parent::X11(window) => {

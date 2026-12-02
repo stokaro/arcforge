@@ -12,12 +12,14 @@ repository.workspace = true
 [dependencies]
 raw-window-handle.workspace = true
 
-# The same zbus build that accesskit and rfd already use. ashpd adds one
-# crate: its window identifier exports a Wayland surface with xdg-foreign.
+# The Settings and FileChooser portals use zbus, and ashpd exports an
+# xdg-foreign parent for the FileChooser and GTK helper on Wayland.
 [target.'cfg(any(target_os = "linux", target_os = "freebsd"))'.dependencies]
-ashpd.workspace = true
+ashpd = { workspace = true, features = ["file_chooser"] }
 async-io.workspace = true
 futures-lite.workspace = true
+futures-channel = "=0.3.34"
+percent-encoding = "=2.3.2"
 zbus.workspace = true
 
 [lints]

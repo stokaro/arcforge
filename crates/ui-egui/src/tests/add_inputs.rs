@@ -15,7 +15,7 @@ fn choose_inputs(
     workspace.native_picker = Some(PendingNativePicker {
         generation: workspace.generation,
         purpose,
-        future: Box::pin(std::future::ready(paths)),
+        future: Box::pin(std::future::ready(Ok(paths))),
         waker: Waker::from(Arc::new(PickerRepaint(context.clone()))),
     });
     workspace.poll_native_picker(context);

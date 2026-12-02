@@ -884,7 +884,7 @@ fn canceling_the_native_save_as_review_keeps_the_file_that_appeared_after_the_ch
     workspace.native_picker = Some(PendingNativePicker {
         generation: workspace.generation,
         purpose,
-        future: Box::pin(std::future::ready(Some(vec![chosen.clone()]))),
+        future: Box::pin(std::future::ready(Ok(Some(vec![chosen.clone()])))),
         waker: Waker::from(Arc::new(PickerRepaint(context.clone()))),
     });
     fs::write(&chosen, b"another application's file").unwrap();
@@ -2543,9 +2543,9 @@ fn controlled_picker(
 ) {
     let (send, receive) = std::sync::mpsc::sync_channel::<Option<PathBuf>>(1);
     let future = std::future::poll_fn(move |_| match receive.try_recv() {
-        Ok(path) => Poll::Ready(path.map(|path| vec![path])),
+        Ok(path) => Poll::Ready(Ok(path.map(|path| vec![path]))),
         Err(std::sync::mpsc::TryRecvError::Empty) => Poll::Pending,
-        Err(std::sync::mpsc::TryRecvError::Disconnected) => Poll::Ready(None),
+        Err(std::sync::mpsc::TryRecvError::Disconnected) => Poll::Ready(Ok(None)),
     });
     (
         PendingNativePicker {
@@ -2586,6 +2586,37 @@ fn choose_extraction_parent(workspace: &mut ArchiveWorkspace, scope: ExtractionS
         .expect("choose an existing parent");
     workspace.poll_native_picker(&context);
     assert!(workspace.extraction.open);
+}
+
+#[test]
+fn native_picker_failure_reports_the_error_and_keeps_the_current_selection() {
+    let fixture = Fixture::new(b"selected.txt");
+    let document = fixture.document();
+    let context = egui::Context::default();
+    let mut workspace = ArchiveWorkspace {
+        document: Some(document.clone()),
+        selected: Some(0),
+        selected_entries: BTreeSet::from([0]),
+        preview: Some(preview(0)),
+        ..Default::default()
+    };
+    workspace.native_picker = Some(PendingNativePicker {
+        generation: workspace.generation,
+        purpose: NativePickerPurpose::OpenArchive,
+        future: Box::pin(std::future::ready(Err("Desktop portal unavailable".into()))),
+        waker: Waker::noop().clone(),
+    });
+    workspace.poll_native_picker(&context);
+    assert!(!workspace.native_picker_pending());
+    assert_eq!(
+        workspace.error.as_deref(),
+        Some("Could not open the file chooser: Desktop portal unavailable")
+    );
+    assert!(Arc::ptr_eq(workspace.document.as_ref().unwrap(), &document));
+    assert_eq!(workspace.selected, Some(0));
+    assert_eq!(workspace.selected_entries, BTreeSet::from([0]));
+    assert!(workspace.preview.is_some());
+    assert!(workspace.worker.is_none());
 }
 
 #[test]

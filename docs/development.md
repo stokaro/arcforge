@@ -8,7 +8,9 @@ Linux desktop builds need the window-system development dependencies used by egu
 
 ### Linux native file panels at runtime
 
-The desktop uses pinned `rfd` 0.18.0 with the `xdg-portal` backend. Open and extraction-parent selection need a working graphical user session and either:
+The portable Linux build first uses the session's XDG FileChooser portal. A GNOME, GTK, or KDE backend supplies its native Open, Save, and folder panels. If the portal request fails, the bundled GTK helper opens an owned file chooser. The X11 window ID or exported Wayland surface stays valid until the chooser closes. Dismissing a portal dialog ends the request.
+
+A development build without the GTK helper uses pinned `rfd` 0.18.0 with the `xdg-portal` backend. This route needs a working graphical session and either:
 
 - The `libdbus-1` runtime library, a session D-Bus, `xdg-desktop-portal`, and a desktop portal backend that implements **FileChooser**, such as the GTK, GNOME, or KDE backend.
 - The `zenity` executable on the application's `PATH`, which `rfd` uses when its portal request fails.

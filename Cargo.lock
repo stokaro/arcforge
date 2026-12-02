@@ -286,7 +286,9 @@ version = "0.1.0-dev"
 dependencies = [
  "ashpd",
  "async-io",
+ "futures-channel",
  "futures-lite",
+ "percent-encoding",
  "raw-window-handle",
  "zbus",
 ]
@@ -355,6 +357,7 @@ dependencies = [
  "getrandom",
  "raw-window-handle",
  "serde",
+ "serde_repr",
  "wayland-backend",
  "wayland-client",
  "wayland-protocols",

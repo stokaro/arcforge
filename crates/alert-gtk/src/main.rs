@@ -21,6 +21,8 @@ mod request;
 #[cfg(target_os = "linux")]
 mod dialog;
 #[cfg(target_os = "linux")]
+mod file_chooser;
+#[cfg(target_os = "linux")]
 mod file_icons;
 
 use std::process::ExitCode;
@@ -29,6 +31,17 @@ use std::process::ExitCode;
 const UNAVAILABLE: u8 = 3;
 
 fn main() -> ExitCode {
+    #[cfg(target_os = "linux")]
+    {
+        let mut args = std::env::args_os().skip(1);
+        if args
+            .next()
+            .is_some_and(|argument| argument == "--file-chooser")
+        {
+            return file_chooser::run(args);
+        }
+    }
+
     let mut arguments = std::env::args().skip(1).peekable();
     if arguments
         .next_if(|argument| argument == "--file-type-icon")
