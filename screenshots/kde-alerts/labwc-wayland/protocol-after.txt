@@ -1,0 +1,25 @@
+ArcForge and Qt companion Wayland client trace excerpts
+The exporter and importer handles matched. The handle is redacted.
+
+ArcForge exports the parent
+[17:03:17.920433]  -> zxdg_exporter_v2#38.export_toplevel(new id zxdg_exported_v2#40, wl_surface#29)
+[17:03:17.920535] zxdg_exported_v2#40.handle("<redacted>")
+
+Qt companion requests modality and attaches to the parent
+[17:03:17.999057] {Default Queue}  -> xdg_dialog_v1#42.set_modal()
+[17:03:17.999095] {Default Queue}  -> zxdg_importer_v2#43.import_toplevel(new id zxdg_imported_v2#44, "<redacted>")
+[17:03:17.999100] {Default Queue}  -> zxdg_imported_v2#44.set_parent_of(wl_surface#34)
+
+ArcForge receives the Notes.txt button press and release
+[17:03:20.147212] wl_pointer#23.button(17, 2358486298, 272, 1)
+[17:03:20.247523] wl_pointer#23.button(18, 2358486399, 272, 0)
+
+ArcForge receives the parent close request
+[17:03:21.579331] xdg_toplevel#33.close()
+
+Qt companion closes the report after Select Damaged Entries
+[17:03:24.251059] {Default Queue}  -> xdg_dialog_v1#42.destroy()
+
+ArcForge receives the next Notes.txt click
+[17:03:25.499754] wl_pointer#23.button(32, 2358491651, 272, 1)
+[17:03:25.600107] wl_pointer#23.button(33, 2358491751, 272, 0)

@@ -44,6 +44,48 @@ probe exported the owner's handle, then timed out before it observed a
 dialog import or modal request. End-to-end Wayland ownership, modality and
 appearance remain unverified.
 
+## Archive report modality on labwc Wayland
+
+This regression was reproduced with ArcForge and the Qt Breeze companion
+under labwc 0.9.6 on Fedora 44 x64. The outer Xvfb screen was 1600 × 1000
+at 96 dpi (1×), and the nested Wayland output was 1024 × 768. These light
+appearance frames include the labwc window decorations. The Qt 6.11.2
+companion used the Breeze 6.8.3 style and the generic Qt platform theme in
+the isolated session. The probe launched ArcForge with the session bus and
+removed the temporary `DBUS_SESSION_BUS_ADDRESS` only for the Qt companion.
+
+The before scenes use the [Linux main bundle](https://github.com/stokaro/arcforge/actions/runs/46908925223)
+and the Qt companion built from their common source
+`2c3b6b0bd7e595735983fb8837d63929f2ec91a6`. The after scenes use the
+[patched Linux bundle](https://github.com/stokaro/arcforge/actions/runs/46929061313)
+from `a0c7bd2b3b90594cc3aa7fcca5f523de06a19630` and the same Qt companion.
+To reproduce the fixture, write
+`Guide.txt` with `ARC_TEST_REPORT_ENTRY_BYTES\n` and `Notes.txt` with
+`Notes from the ArcForge fixture.\n` in that order as Stored ZIP entries.
+Use the January 15, 2026 10:30:00 timestamp and Unix mode `0600` for both.
+In `broken.zip`, change the first data byte of `Guide.txt` at offset 39
+from `A` to `X` and retain the original CRC. Testing and dismissal leave
+the fixture bytes unchanged.
+
+| Scene | Actual input and result |
+| --- | --- |
+| [Parent row click](labwc-wayland/01-parent-row-click-before.png) | Choose File → Test archive and click `Notes.txt` above the open report. ArcForge highlights the intact entry and switches the Inspector to its preview. |
+| [Report Details](labwc-wayland/02-report-details-before.png) | Click Show Details. The dialog displays `Guide.txt: Invalid checksum` while `Notes.txt` remains selected behind it. |
+| [Parent row click after the fix](labwc-wayland/03-parent-row-click-after.png) | Repeat the same click. The archive stays unselected and Archive info remains in the Inspector. |
+| [Parent close after the fix](labwc-wayland/04-parent-close-after.png) | Click the × in ArcForge's title bar. The report and parent window remain open. |
+| [Report Details after the fix](labwc-wayland/05-report-details-after.png) | Show Details still displays the invalid checksum. |
+| [Damaged entry selected](labwc-wayland/06-damaged-entry-selected.png) | Select Damaged Entries closes the report and highlights `Guide.txt` with its test verdict in the Inspector. |
+| [Parent row click after dismissal](labwc-wayland/07-parent-click-after-dismissal.png) | Click `Notes.txt` again. ArcForge selects it and shows its preview. |
+
+The [before](labwc-wayland/protocol-before.txt) and
+[after traces](labwc-wayland/protocol-after.txt) confirm that the Qt client
+imported ArcForge's handle, set the transient parent, and requested modality.
+Wayland delivered the parent click in both runs and the parent close request
+in the patched run. After the fix, the workspace held both actions until the
+report closed. With the temporary bus address passed to Qt, repeat attempts
+had stopped at the initial `wl_display.get_registry` request. The captured
+runs use the probe-only environment above. Full Plasma Wayland remains unverified.
+
 ## Component coverage
 
 These KWin X11 captures exercise ArcForge's optional Qt alert executable for

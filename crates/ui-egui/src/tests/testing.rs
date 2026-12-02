@@ -268,34 +268,60 @@ fn cancel_stops_the_test_and_says_so() {
 }
 
 #[test]
-fn a_second_test_waits_for_the_first_alert_and_an_edit_outdates_it() {
+fn a_native_test_report_blocks_archive_input_until_answered() {
     let fixture = damaged_fixture();
     let context = egui::Context::default();
     let mut workspace = opened_workspace(&fixture, &context);
-    // The alert stays on screen: its answer has not come.
-    workspace.set_native_alerts(Box::new(|_, _| Box::pin(std::future::pending())));
+    let completion = std::rc::Rc::new(std::cell::RefCell::new(None));
+    let presenter_completion = completion.clone();
+    workspace.set_native_alerts(Box::new(move |_, _| {
+        crate::answer_from_callback(|callback| {
+            *presenter_completion.borrow_mut() = Some(callback);
+            Ok(())
+        })
+    }));
     workspace.dispatch_command(WorkspaceCommand::TestArchive, &context);
     finish_job(&mut workspace);
     workspace.service_native_picker(&NoNativeParent, &context);
-    assert!(workspace.test_alert().is_some());
-    // The command stays available and says what it waits for; no second
-    // test starts while the alert is open.
-    assert!(workspace.toolbar_state().can_test);
-    workspace.dispatch_command(WorkspaceCommand::TestArchive, &context);
-    assert!(workspace.current.is_none(), "no second test");
-    assert_eq!(
-        workspace.status,
-        "Close the alert about the last test to test again."
-    );
+    assert!(completion.borrow().is_some(), "the report is waiting");
 
-    // A staged edit makes another generation; the alert's action then
-    // says why it selects nothing.
-    let finding = workspace.test_finding().expect("the alert's finding");
-    workspace.generation += 1;
-    workspace.select_tested(&finding, &context);
-    assert_eq!(
-        workspace.status,
-        "The test result no longer applies: the archive was edited or opened again."
+    let intact = RowKey::Entry(2);
+    workspace.select_row_key(&intact, egui::Modifiers::NONE, &context);
+    assert!(
+        workspace.selected_entries.is_empty(),
+        "the report blocks row clicks"
     );
-    assert!(workspace.selected_entries.is_empty());
+    workspace.dispatch_command(WorkspaceCommand::SelectAll, &context);
+    assert!(
+        workspace.selected_entries.is_empty(),
+        "the report blocks commands"
+    );
+    workspace.dispatch_command(WorkspaceCommand::CloseArchive, &context);
+    assert!(
+        workspace.document.is_some(),
+        "the report keeps the archive open"
+    );
+    assert!(
+        workspace.hold_window_close(),
+        "the report keeps its parent open"
+    );
+    let another = Fixture::new(b"other.txt");
+    workspace.open(another.path.clone(), &context);
+    assert!(workspace.current.is_none(), "opening another archive waits");
+    assert!(!workspace.toolbar_state().can_test);
+
+    completion.borrow_mut().take().unwrap()(NativeAlertAnswer::Action(0));
+    workspace.service_native_picker(&NoNativeParent, &context);
+    assert_eq!(
+        workspace.selected_entries,
+        std::collections::BTreeSet::from([1])
+    );
+    assert!(workspace.expanded_folders.contains("docs/"));
+    finish_job(&mut workspace);
+    workspace.select_row_key(&intact, egui::Modifiers::NONE, &context);
+    assert_eq!(
+        workspace.selected_entries,
+        std::collections::BTreeSet::from([2])
+    );
+    assert!(!workspace.hold_window_close());
 }

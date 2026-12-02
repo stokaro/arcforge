@@ -53,7 +53,7 @@ enum AlertStage {
 }
 
 /// What the alert reports, and the entries its action selects.
-#[derive(Clone, Debug)]
+#[derive(Debug)]
 pub(super) struct Finding {
     pub generation: u64,
     pub alert: NativeAlert,
@@ -312,9 +312,7 @@ impl ArchiveWorkspace {
         if !self.toolbar_state().can_test {
             return;
         }
-        // One test alert at a time. zenity's window does not block the
-        // ArcForge window, so the command stays available and says what it
-        // waits for; a second alert would orphan the first.
+        // Keep the previous report even if it is still waiting for its presenter.
         if self.testing.alert.is_some() {
             self.status = "Close the alert about the last test to test again.".into();
             return;
@@ -422,18 +420,8 @@ impl ArchiveWorkspace {
         }
     }
 
-    /// What the waiting alert reports and would select.
-    #[cfg(test)]
-    pub(super) fn test_finding(&self) -> Option<Finding> {
-        match self.testing.alert.as_ref()? {
-            AlertStage::Ask(finding) | AlertStage::Asking { finding, .. } => {
-                Some((**finding).clone())
-            }
-        }
-    }
-
-    /// The test alert has been presented and has not closed yet.
-    #[cfg(feature = "native-capture")]
+    /// Keep the workspace modal while the native presenter waits for an answer.
+    /// Some Linux compositors still deliver input to the parent in this state.
     pub(super) fn test_alert_on_screen(&self) -> bool {
         matches!(self.testing.alert, Some(AlertStage::Asking { .. }))
     }

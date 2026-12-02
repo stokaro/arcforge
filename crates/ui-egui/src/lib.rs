@@ -1462,7 +1462,10 @@ impl ArchiveWorkspace {
     }
 
     pub fn dispatch_command(&mut self, command: WorkspaceCommand, context: &egui::Context) {
-        if self.write_limits_dialog.is_some() || self.reset_settings_dialog.is_some() {
+        if self.write_limits_dialog.is_some()
+            || self.reset_settings_dialog.is_some()
+            || self.test_alert_on_screen()
+        {
             return;
         }
         if self.inline_rename.is_some() {
@@ -2170,6 +2173,7 @@ impl ArchiveWorkspace {
             self.dispatch_command(WorkspaceCommand::OpenSettings, ui.ctx());
         }
         if !self.native_toolbar_attached
+            && !self.test_alert_on_screen()
             && ui.input_mut(|input| input.consume_key(egui::Modifiers::COMMAND, egui::Key::B))
         {
             self.show_sidebar = !self.show_sidebar;
@@ -2329,6 +2333,7 @@ impl ArchiveWorkspace {
             .as_ref()
             .is_none_or(PendingTransition::saving)
             && !self.native_picker_pending()
+            && !self.test_alert_on_screen()
             && ui.input_mut(|input| input.consume_key(egui::Modifiers::NONE, egui::Key::Escape))
         {
             if self.marquee.is_some() {
@@ -3795,6 +3800,7 @@ impl ArchiveWorkspace {
 
     fn workspace_idle(&self) -> bool {
         !self.file_job_active()
+            && !self.test_alert_on_screen()
             && !self.edit_pending
             // A transition's save or Save panel is busy on its own account.
             && self
@@ -3821,6 +3827,7 @@ impl ArchiveWorkspace {
             || self.reset_settings_dialog.is_some()
             || self.extraction.metadata_review.is_some()
             || self.save_review.is_some()
+            || self.test_alert_on_screen()
         {
             true
         } else if self.filename_review.applying {
@@ -5892,6 +5899,9 @@ impl ArchiveWorkspace {
     }
 
     fn open_files_archive(&mut self, path: PathBuf, context: &egui::Context) {
+        if !self.workspace_idle() {
+            return;
+        }
         self.selected_place = path.parent().map(Path::to_path_buf);
         if self
             .document

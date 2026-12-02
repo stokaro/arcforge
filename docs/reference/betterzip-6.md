@@ -323,6 +323,10 @@ platform's own save prompt rather than one shared layout.
   [KWin X11 captures](../../screenshots/kde-alerts/README.md)
   cover the safe Revert and Discard defaults, Escape in the unsaved-changes
   prompt, and the Details and damaged-entry selection actions in ArcForge.
+  The [labwc Wayland reproduction](../../screenshots/kde-alerts/README.md#archive-report-modality-on-labwc-wayland)
+  shows a parent row click reaching ArcForge while the Qt integrity report
+  is open. The workspace holds archive input until it receives the report's
+  answer, including when a compositor forwards the click.
   The same evidence record describes the Wayland compositor and component
   timeouts. Wayland verification and portable bundle integration remain open.
 - macOS keeps rfd's AppKit sheet, which already follows the HIG.
