@@ -13,8 +13,8 @@ use std::time::{Duration, Instant};
 
 use arcforge_core::archive::{ArchiveError, escape_display};
 use arcforge_core::settings::{
-    self, ARCHIVE_COLUMN_SLOTS, Appearance, FavoritePlace, PaneSizes, Settings, WindowSize,
-    ZipWriteProfile,
+    self, ARCHIVE_COLUMN_SLOTS, Appearance, DesktopToolbar, FavoritePlace, PaneSizes, Settings,
+    WindowSize, ZipWriteProfile,
 };
 use raw_window_handle::{HasDisplayHandle, HasWindowHandle};
 
@@ -50,6 +50,7 @@ pub(super) enum Change {
     Window(WindowSize),
     Favorites(Vec<FavoritePlace>),
     PaneSizes(PaneSizes),
+    DesktopToolbar(DesktopToolbar),
     ResetOwned,
 }
 
@@ -80,6 +81,7 @@ impl Change {
             Self::Window(size) => settings.set_window_size(*size),
             Self::Favorites(places) => settings.set_favorite_places(places),
             Self::PaneSizes(sizes) => settings.set_pane_sizes(*sizes),
+            Self::DesktopToolbar(layout) => settings.set_desktop_toolbar(*layout),
             Self::ResetOwned => settings.reset_owned(),
         }
     }
@@ -97,6 +99,7 @@ impl Change {
             Self::Window(_) => "window size",
             Self::Favorites(_) => "Favorites",
             Self::PaneSizes(_) => "pane sizes",
+            Self::DesktopToolbar(_) => "toolbar layout",
             Self::ResetOwned => "workspace settings",
         }
     }
@@ -413,6 +416,7 @@ impl ArchiveWorkspace {
     }
 
     fn reset_owned_settings(&mut self, context: &egui::Context) {
+        self.desktop_toolbar_layout = DesktopToolbar::default();
         self.appearance = Appearance::System;
         super::appearance::apply(context, self.appearance);
         self.zip_write_profile = ZipWriteProfile::default();
@@ -485,6 +489,7 @@ impl ArchiveWorkspace {
     pub fn load_settings(&mut self, path: PathBuf, context: &egui::Context) {
         match Settings::load(&path) {
             Ok(settings) => {
+                self.desktop_toolbar_layout = settings.desktop_toolbar();
                 self.appearance = settings.appearance();
                 self.zip_write_profile = settings.zip_write_profile();
                 self.set_hidden_files_shown(settings.show_hidden_files());

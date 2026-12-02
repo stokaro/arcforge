@@ -432,6 +432,29 @@ and icon-only buttons with accessible labels at compact sizes. Lower-frequency
 commands remain in the menus. Consistent action placement across desktops was
 an observable strength of Fork in the owner’s macOS and Windows examples.
 
+**Toolbar settings (#149).** Windows and Linux use a Toolbar page in the
+separate Settings window. View > Customize toolbar opens that page directly.
+Ctrl+, opens Settings. Select a command to move it, clear its Show checkbox to
+hide it, or restore the default set and automatic label mode. Changes update
+an open workspace immediately and use the application's existing settings
+worker. Newly added commands follow the saved order and use their defaults.
+Unknown command IDs are ignored by the current toolbar, and unrelated saved
+fields remain available to newer versions.
+
+The automatic setting keeps the default command order above. Icons only, Icons
+and text, and Text only apply to the user's chosen order. Commands that do not
+fit move into the More commands menu, retaining split menus and disabled state.
+The File, Edit and View menus still offer the workspace commands when a user
+hides toolbar buttons. An open search row includes its own Close search action.
+The workspace's existing renderer supplies the Settings content because the
+current Windows and Linux shells expose no native preferences page. The OS
+provides the secondary window frame. Mac toolbar customization stays with AppKit.
+The [toolbar settings captures](../../screenshots/toolbar-settings/README.md)
+verify the X11 workflow and record the other desktop evidence still needed.
+[Windows command bar guidance](https://learn.microsoft.com/en-us/windows/apps/develop/ui/controls/command-bar) ·
+[GNOME keyboard guidance](https://developer.gnome.org/hig/reference/keyboard.html) ·
+[KDE toolbar layout](https://develop.kde.org/hig/layout_and_nav/)
+
 **Command strip rendering exception (#334).** The Windows `ToolbarWindow32`
 control clipped disabled labels in the owner’s startup capture, including
 after explicit DPI-adjusted widths. eframe provides the workspace and command
