@@ -1,0 +1,44 @@
+name: macOS compact selection probe
+
+on:
+  push:
+    branches: [probe/macos-compact-selection]
+
+permissions:
+  contents: read
+
+jobs:
+  capture:
+    runs-on: macos-26
+    timeout-minutes: 20
+    env:
+      TARGET: aarch64-apple-darwin
+      RUSTUP_TOOLCHAIN: 1.100.1-aarch64-apple-darwin
+      ARCFORGE_CAPTURE_DISPLAY: GitHub-hosted macOS 26 native desktop session
+      ARCFORGE_TRACE_SELECTION: "1"
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Install pinned Rust toolchain
+        run: rustup toolchain install "$RUSTUP_TOOLCHAIN" --profile minimal --target "$TARGET"
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
+        with:
+          key: macos-compact-selection-probe
+          save-if: false
+      - name: Capture the workspace and selection trace
+        run: cargo xtask gui-capture --target "$TARGET" --directory "$RUNNER_TEMP/arcforge-selection-probe"
+      - name: Upload original native evidence
+        if: always()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: macos-compact-selection
+          path: |
+            ${{ runner.temp }}/arcforge-selection-probe/app.stderr.log
+            ${{ runner.temp }}/arcforge-selection-probe/capture-run.json
+            ${{ runner.temp }}/arcforge-selection-probe/*-preview-native-window.png
+            ${{ runner.temp }}/arcforge-selection-probe/6*-native-window.png
+            ${{ runner.temp }}/arcforge-selection-probe/client/01-text-preview.json
+            ${{ runner.temp }}/arcforge-selection-probe/client/6*.json
+          if-no-files-found: warn
+          retention-days: 7

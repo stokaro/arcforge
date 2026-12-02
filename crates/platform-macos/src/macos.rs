@@ -2472,6 +2472,12 @@ impl NativeShell {
                 srgb(&disclosure, &space),
                 srgb(&NSColor::separatorColor(), &space),
             ) {
+                #[cfg(feature = "native-capture")]
+                if std::env::var_os("ARCFORGE_TRACE_SELECTION").is_some() {
+                    eprintln!(
+                        "selection-appkit key={key} emphasized={emphasized} background={selected_background:?} text={selected_text:?}"
+                    );
+                }
                 result.set(Some(crate::WorkspaceColors {
                     selected_background,
                     selected_text,

@@ -6337,6 +6337,14 @@ impl ArchiveWorkspace {
                                 } else {
                                     ui.visuals().text_color()
                                 };
+                                #[cfg(all(feature = "native-capture", target_os = "macos"))]
+                                if selected && name == "Guide.txt" && std::env::var_os("ARCFORGE_TRACE_SELECTION").is_some() {
+                                    let viewport = ui.input(|input| input.viewport().inner_rect);
+                                    eprintln!(
+                                        "selection-probe viewport={viewport:?} rect={rect:?} clip={:?} fill={:?} text={:?} enabled={} zoom={}",
+                                        ui.clip_rect(), fill.to_array(), color.to_array(), ui.is_enabled(), ui.ctx().zoom_factor(),
+                                    );
+                                }
                                 let name_gutter = 4.0 + DISCLOSURE_WIDTH + 2.0 + icon_size + LABEL_GAP + CELL_HORIZONTAL_INSET;
                                 let indent = ((row.depth.min(12) as f32) * METRICS.indent)
                                     .min((columns[0].1 - name_gutter).max(0.0));
