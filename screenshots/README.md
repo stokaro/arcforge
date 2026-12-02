@@ -9,7 +9,7 @@ Real ArcForge application captures are grouped by feature. This organization fol
 | [Linux application menu keyboard access](desktop-menu-keyboard/README.md) | F10, Alt access keys, pointer switching, Search focus, and archive row menu priority |
 | [Archive Paste and the system clipboard](archive-paste-clipboard/README.md) | Openbox X11 and Plasma Wayland Edit → Paste and Ctrl+V before and after replacing the clipboard |
 | [Linux Wayland archive chooser](linux-file-chooser/README.md) | GTK and KDE portal choosers, Zenity fallback, parent stacking, focus, archive selection, and KDE folder and Save flows |
-| [Side pane collapse and macOS Files scrollbar](sidebar-resize/README.md) | Native scrollbar states on macOS and divider collapse before mouse-up on macOS, Windows x64, and Linux X11 x64 |
+| [Side pane collapse and macOS Files scrollbar](sidebar-resize/README.md) | Native scrollbar states on macOS and divider collapse before mouse-up on macOS, Windows x64, Linux X11, GNOME Wayland, and Plasma Wayland |
 | [Toolbar settings](toolbar-settings/README.md) | Linux X11, Mutter Wayland, and Plasma Wayland Settings, customization after restart, and Restore defaults |
 | [Archive rectangle selection](desktop-marquee/README.md) | macOS 26, Windows x64, GNOME and KWin X11 during selection, autoscroll, and release outside |
 | [Archive workspace under Mutter Wayland](mutter-wayland/README.md) | Menu, pane toggles, and a real pointer rectangle with release outside both window edges |

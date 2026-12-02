@@ -62,4 +62,51 @@ The empty-archive drop outline independently confirms the larger central viewpor
 | Files closed before mouse-up | [Windows](windows-x64/02-files-closed-while-held.png) · `6e980b3118d87c423a0158969a5ce25c4268aaa1e1bfcbd04fd6213c8706f121` | [X11](linux-x11-x64/02-files-closed-while-held.png) · `22c32038c128a4b32d6350cd85bcca2e9a703495ebd3b9e70b765097e9448950` |
 | Inspector closed before mouse-up | [Windows](windows-x64/03-inspector-closed-while-held.png) · `f1de72dc6854d61b2a54ee59e05a042f354bc2dc67adab77e20bd5af3053734a` | [X11](linux-x11-x64/03-inspector-closed-while-held.png) · `8755a130a8af258e1ad2db79b4f5b25f1d2859cebaa56a5151623c48602a7f81` |
 
-The divider gestures at other DPI settings, on Windows ARM64, and on Wayland remain open.
+## GNOME Shell and Plasma Wayland
+
+Both sessions used the checksum-verified Linux ARM64 development package
+from main `69425a813042f6b0bd773d6d9a3976d834f125cf`. ArcForge started
+without an open archive in the Light appearance. The Files pane showed an
+isolated home with two synthetic folders. Each session was replayed in
+1100 × 680 and 900 × 680 clients at 1×. The unchanged capture files are
+1600 × 1000 pixels with compositor output and window chrome.
+[CI artifact](https://github.com/stokaro/arcforge/actions/runs/46994296133/artifacts/15667158431) · [Package identity](linux-wayland/package.json)
+
+- **GNOME Shell 46.0 and Mutter 46.2 on Ubuntu 24.04 ARM64.** A nested Shell ran as the GNOME Session Manager display-server component, with a 1440 × 900 logical output in Xvfb at 96 DPI. GNOME Settings reported animations disabled. [Wayland size, scale and button events](linux-wayland/gnome/protocol-excerpt.txt)
+- **Plasma 6.3.6 and KWin 6.3.6 on Debian 13.8 ARM64.** KWin used QPainter on a 1440 × 900 logical output inside Weston 14.0.2 with Pixman. The Breeze test profile set the KDE animation factor to zero. [Wayland size, scale and button events](linux-wayland/plasma/protocol-excerpt.txt)
+
+For a replay, use empty portable settings with Files at 220 points and
+Inspector at 330 points. Start the app in the inner Wayland session with
+`DISPLAY` unset. Use XTEST pointer events on the outer Xvfb display and
+allow motion to arrive at the compositor before each press or release.
+
+1. Grab the Files divider. Move to 190, then 242, then 188 points from the
+   left edge without releasing. In the 900-point client, use 226 points
+   for the outward stop. Capture the moving divider and confirm the right
+   divider stays fixed.
+2. Keep holding at 120 points from the left edge. Files disappears while
+   the primary button is down. Release and reopen Files from the toolbar.
+3. Grab the Inspector divider and keep holding through 304, 355, then
+   310 points from the right edge. Move to 225 points to collapse it.
+   Release and reopen Inspector with its toolbar button.
+4. Measure the rendered hairlines at three vertical positions and check
+   the button mask before every held capture. Verify the opposite pane's
+   position during each move, collapse, release, and reopen.
+
+The same measured positions were observed in both sessions. Files
+followed all three pointer stops and reopened at 160 points, measured
+159 pixels to its inside hairline. Inspector followed its three stops
+and reopened at 280 points. Each collapsed pane stayed closed after
+release, and the opposite pane held its position.
+
+| State | GNOME Shell | Plasma |
+| --- | --- | --- |
+| Files at the outward drag stop in the 1100-point client | [Frame](linux-wayland/gnome/01-files-resizing-1100.png) | [Frame](linux-wayland/plasma/01-files-resizing-1100.png) |
+| Files collapsed while held in the 1100-point client | [Frame](linux-wayland/gnome/02-files-collapsed-1100.png) | [Frame](linux-wayland/plasma/02-files-collapsed-1100.png) |
+| Inspector collapsed while held in the 900-point client | [Frame](linux-wayland/gnome/03-inspector-collapsed-900.png) | [Frame](linux-wayland/plasma/03-inspector-collapsed-900.png) |
+| Both panes reopened in the 900-point client | [Frame](linux-wayland/gnome/04-panes-reopened-900.png) | [Frame](linux-wayland/plasma/04-panes-reopened-900.png) |
+| Measurements | [1100 points](linux-wayland/gnome/divider-1100.json) · [900 points](linux-wayland/gnome/divider-900.json) | [1100 points](linux-wayland/plasma/divider-1100.json) · [900 points](linux-wayland/plasma/divider-900.json) |
+
+The Windows ARM64 gesture, consumer Windows desktops, fractional scale,
+and divider drags with compositor animations enabled still need live
+verification.
