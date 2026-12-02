@@ -50,7 +50,39 @@ use `printf ''` in place of the replacement text. For the positive control,
 use ArcForge's own clipboard contents. Start each run with the fixture
 reopened. Capture the composed frame with `import -window root`.
 
+## Plasma Wayland replay
+
+The same source revisions and fixture ran on Debian 13.8 ARM64 with Plasma
+6.3.6 and KWin Wayland 6.3.6. KWin's 1440 × 900 output at 1× ran inside
+Weston 14.0.2 with Pixman. The unaltered 1600 × 1000 captures include the
+outer display, Plasma panel, and KWin decorations. ArcForge opened a
+1280 × 800 Wayland surface with `DISPLAY` unset and its light appearance
+selected.
+
+Use the same archive steps in the Wayland session. Read the clipboard
+from a separate process with `wl-paste --no-newline --type text/plain`.
+Replace its contents with
+`printf 'External clipboard text' | wl-copy --type text/plain` and verify
+the new payload before pasting. Wait for the selected file's verified
+preview before Copy. The replay used outer desktop pointer and keyboard
+input and confirmed a live Wayland surface in each application's protocol
+trace.
+
+| Scene | Result |
+| --- | --- |
+| [01 · Baseline after Edit → Paste](plasma-wayland-arm64/01-before-menu-external.png) | Both Edit → Paste and Ctrl+V stage a stale copy after another process supplies unrelated text. |
+| [02 · Candidate after Edit → Paste](plasma-wayland-arm64/02-after-menu-external.png) | Both paths leave the original entry selected and report the changed clipboard without staging an edit. |
+| [03 · Candidate after Ctrl+V](plasma-wayland-arm64/03-after-shortcut-own.png) | With its own copied path on the clipboard, ArcForge stages and selects `notes (copy).txt`. |
+
+In separate clean sessions, Edit → Paste also staged the copy with
+ArcForge's own path and left the workspace clean with an empty text
+payload. Supply that payload with `printf '' | wl-copy --type text/plain`.
+The original archive retained its SHA-256 in every completed scenario.
+The composed frames preserve visible menu labels, all default Outline
+columns, selected-row contrast, and the inspector. This replay covers
+the stated clipboard scenarios at 1× in Plasma light appearance.
+
 The workspace checks ran on macOS ARM64, including a simulated clipboard
 response to the command sent by a native toolbar window. Both Windows MSVC
-architectures passed cross-checks. Native macOS, Windows, and Wayland replay
-of these archive Paste scenarios remain unverified.
+architectures passed cross-checks. Native macOS and Windows replay of these
+archive Paste scenarios remains open.
