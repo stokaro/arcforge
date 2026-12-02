@@ -491,8 +491,10 @@ public sealed class ArcForgeMarquee
         {
             var display = new Rectangle(GetSystemMetrics(76), GetSystemMetrics(77), GetSystemMetrics(78), GetSystemMetrics(79));
             var wait = Stopwatch.StartNew();
-            bool activationRequested = false, centered = false;
-            while (wait.ElapsedMilliseconds < 7000 && !app.HasExited)
+            bool activationRequested = false, activationClicked = false, centered = false;
+            long activationRequestedAt = 0;
+            string lastFrame = "missing";
+            while (wait.ElapsedMilliseconds < 12000 && !app.HasExited)
             {
                 app.Refresh();
                 IntPtr window = app.MainWindowHandle;
@@ -501,6 +503,7 @@ public sealed class ArcForgeMarquee
                     owner == app.Id && GetWindowText(window, text, text.Capacity) > 0 && text.ToString() == title)
                 {
                     var frame = Frame(window);
+                    lastFrame = frame.IsEmpty ? "empty" : $"{frame.Width}x{frame.Height}";
                     if (!frame.IsEmpty && GetForegroundWindow() == window)
                     {
                         if (frame.Height + 48 > display.Height || frame.Width + 24 > display.Width)
@@ -538,12 +541,35 @@ public sealed class ArcForgeMarquee
                         catch (Exception error) { report.MotionError = $"{error.GetType().FullName} ({error.HResult:X8}) {error.Message}"; }
                         return report;
                     }
-                    if (!activationRequested) { SetForegroundWindow(window); activationRequested = true; }
+                    if (!activationRequested)
+                    {
+                        activationRequested = true;
+                        activationRequestedAt = wait.ElapsedMilliseconds;
+                        Console.WriteLine($"SetForegroundWindow returned {SetForegroundWindow(window)}; initial frame {lastFrame}.");
+                    }
+                    else if (!activationClicked && !frame.IsEmpty && wait.ElapsedMilliseconds - activationRequestedAt > 250)
+                    {
+                        // Only click the confirmed ArcForge title band on the isolated desktop.
+                        var titlePoint = new Point(frame.Left + frame.Width / 2, frame.Top + (int)GetDpiForWindow(window) / 8);
+                        if (display.Contains(titlePoint) && GetAncestor(WindowFromPoint(titlePoint), RootWindow) == window)
+                        {
+                            activationClicked = true;
+                            if (!SetCursorPos(titlePoint.X, titlePoint.Y)) throw new Win32Exception(Marshal.GetLastWin32Error());
+                            Thread.Sleep(60);
+                            VerifyPointer(titlePoint);
+                            if (GetAncestor(WindowFromPoint(titlePoint), RootWindow) != window)
+                                throw new InvalidOperationException("ArcForge stopped owning the activation point.");
+                            Button(LeftDown);
+                            Thread.Sleep(32);
+                            Button(LeftUp);
+                            Console.WriteLine("Sent an activation click to the visible ArcForge title band.");
+                        }
+                    }
                 }
                 Thread.Sleep(100);
             }
             if (activationRequested && !app.HasExited)
-                return new Report { Status = "blocked", Reason = "The named ArcForge window did not gain a usable foreground frame." };
+                return new Report { Status = "blocked", Reason = $"The named ArcForge window did not gain a usable foreground frame (last frame {lastFrame}; activation click {activationClicked}; foreground window present {GetForegroundWindow() != IntPtr.Zero})." };
             throw new InvalidOperationException("The app did not open the synthetic archive in an ordinary ArcForge window.");
         }
         catch (Exception error)

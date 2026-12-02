@@ -1,0 +1,63 @@
+name: Windows ARM64 motion probe
+
+on:
+  push:
+    branches: [probe/windows-pane-motion-arm64]
+
+permissions:
+  actions: read
+  contents: read
+
+jobs:
+  probe:
+    runs-on: windows-11-arm
+    timeout-minutes: 10
+    env:
+      TARGET: aarch64-pc-windows-msvc
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+      - name: Fetch and verify the previously built package
+        shell: pwsh
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          $dist = Join-Path $env:RUNNER_TEMP 'package'
+          $bundle = "arcforge-0.1.0-dev-$env:TARGET"
+          gh run download 46861420974 -R $env:GITHUB_REPOSITORY -n "arcforge-$env:TARGET" -D $dist
+          if ($LASTEXITCODE -ne 0) { throw 'Package download failed' }
+          $zip = Join-Path $dist "$bundle.zip"
+          if ((Get-FileHash $zip -Algorithm SHA256).Hash -ne '59cf238d1e960b581f953d15366015c07993763df2ca625024ac63d321c10bf8') {
+            throw 'Wrong package hash'
+          }
+          Expand-Archive $zip -DestinationPath $dist
+          $package = Join-Path $dist $bundle
+          $info = Get-Content (Join-Path $package 'BUILD-INFO.json') -Raw | ConvertFrom-Json
+          if ($info.source_commit -ne 'b81fa90bc651cede78e69fa760d271ec1bf52bfc' -or $info.source_dirty -or $info.target -ne $env:TARGET) {
+            throw 'Wrong package build identity'
+          }
+          New-Item -ItemType Directory -Force "target/$env:TARGET" | Out-Null
+          Move-Item $package "target/$env:TARGET/debug"
+      - name: Configure pinned capture driver
+        shell: pwsh
+        run: ./scripts/prepare_windows_capture_driver.ps1 -Target $env:TARGET
+      - name: Exercise Windows selection and pane transitions with native input
+        shell: pwsh
+        run: |
+          ./scripts/check_windows_marquee.ps1 -Application "target/$env:TARGET/debug/arcforge.exe" `
+            -Output "$env:RUNNER_TEMP/motion"
+          $report = Get-Content "$env:RUNNER_TEMP/motion/marquee.json" -Raw | ConvertFrom-Json
+          if ($report.status -ne 'captured' -or -not $report.pane_motion) {
+            throw "Native motion was not observed. $($report.reason)"
+          }
+      - name: Upload evidence
+        if: always()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
+        with:
+          name: windows-motion-arm64
+          path: ${{ runner.temp }}/motion/
+          retention-days: 7
+          if-no-files-found: warn
+      - name: Remove capture driver
+        if: always() && env.ARCFORGE_CAPTURE_GL_LIBRARY_PATH != ''
+        shell: pwsh
+        run: ./scripts/prepare_windows_capture_driver.ps1 -Target $env:TARGET -Cleanup
