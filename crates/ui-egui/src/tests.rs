@@ -4533,6 +4533,88 @@ fn windows_title_band_keeps_the_menu_title_and_caption_area_separate() {
 }
 
 #[test]
+fn windows_caption_mnemonic_opens_go_without_typing_in_the_focused_editor() {
+    use egui::{Event, Key, Modifiers};
+
+    let key = |pressed, modifiers| Event::Key {
+        key: Key::G,
+        physical_key: Some(Key::G),
+        pressed,
+        repeat: false,
+        modifiers,
+    };
+    for width in [980.0, 280.0] {
+        let context = egui::Context::default();
+        configure_style(&context);
+        let mut workspace = ArchiveWorkspace::new(None);
+        workspace.set_native_context_menus(true);
+        let field = egui::Id::unique("windows_caption_search");
+        let render = |workspace: &mut ArchiveWorkspace, query: &mut String, events| {
+            let input = egui::RawInput {
+                screen_rect: Some(egui::Rect::from_min_size(
+                    egui::Pos2::ZERO,
+                    egui::vec2(width, 420.0),
+                )),
+                events,
+                ..Default::default()
+            };
+            let mut output = context.run_ui(input, |ui| {
+                workspace.show_windows_title_bar(ui, 32.0, 144.0);
+                ui.add(egui::TextEdit::singleline(query).id(field));
+            });
+            output.textures_delta.clear();
+        };
+        let mut query = String::new();
+        render(&mut workspace, &mut query, vec![]);
+        context.memory_mut(|memory| memory.request_focus(field));
+        render(
+            &mut workspace,
+            &mut query,
+            vec![Event::Text("marker".into())],
+        );
+        assert_eq!(query, "marker");
+
+        render(
+            &mut workspace,
+            &mut query,
+            vec![
+                Event::ModifiersChanged(Modifiers::ALT),
+                key(true, Modifiers::ALT),
+                Event::Text("g".into()),
+                key(false, Modifiers::ALT),
+                Event::ModifiersChanged(Modifiers::NONE),
+            ],
+        );
+        let menu = workspace.take_context_menu().expect("Alt+G opens Go");
+        assert!(
+            matches!(menu.entries.first(), Some(MenuEntry::Item { title, .. }) if title == "Back")
+        );
+        assert_eq!(query, "marker", "caption width {width}");
+        workspace.answer_context_menu(None, &context);
+
+        render(
+            &mut workspace,
+            &mut query,
+            vec![
+                Event::ModifiersChanged(Modifiers::ALT),
+                key(true, Modifiers::ALT),
+                Event::Text("g".into()),
+                key(false, Modifiers::ALT),
+                Event::ModifiersChanged(Modifiers::NONE),
+                key(true, Modifiers::NONE),
+                Event::Text("g".into()),
+                key(false, Modifiers::NONE),
+            ],
+        );
+        assert!(workspace.take_context_menu().is_some());
+        assert_eq!(
+            query, "markerg",
+            "ordinary same-frame typing survives at width {width}"
+        );
+    }
+}
+
+#[test]
 fn portable_inspector_tabs_fit_at_compact_zoom() {
     let context = egui::Context::default();
     configure_style(&context);
