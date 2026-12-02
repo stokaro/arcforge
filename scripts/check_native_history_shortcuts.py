@@ -68,8 +68,12 @@ class Windows:
         self.dwm.DwmFlush()
 
     def click(self, point, count):
+        # Re-enter the target after a native menu closes even when consecutive
+        # actions use the same screen point.
+        assert self.user.SetCursorPos(point[0] + 8, point[1] + 6)
+        time.sleep(0.04)
         assert self.user.SetCursorPos(*point)
-        time.sleep(0.06)
+        time.sleep(0.10)
         for _ in range(count):
             self.user.mouse_event(0x0002, 0, 0, 0, 0)
             time.sleep(0.035)
@@ -201,18 +205,14 @@ def run(options):
         wait_frame((beta_marker,), (root_marker, alpha_marker))
         click('go')
         wait_frame(('back',), capture='01-go-at-history-tip')
-        press('Escape')
-        wait_frame((beta_marker,), ('back',))
+        click('back')
+        wait_frame((alpha_marker,), (root_marker, beta_marker), '04-menu-back')
+        press('Alt', 'Right')
+        wait_frame((beta_marker,), (root_marker, alpha_marker))
         press('Alt', 'Left')
         wait_frame((alpha_marker,), (root_marker, beta_marker), '02-keyboard-back')
         press('Alt', 'Right')
         wait_frame((beta_marker,), (root_marker, alpha_marker), '03-keyboard-forward')
-        click('go')
-        click('back')
-        wait_frame((alpha_marker,), (root_marker, beta_marker), '04-menu-back')
-        click('go')
-        click('forward')
-        wait_frame((beta_marker,), (root_marker, alpha_marker))
         press('Control', 'f')
         for letter in 'marker':
             press(letter)
@@ -220,6 +220,10 @@ def run(options):
         press('Alt', 'Left')
         time.sleep(0.4)
         wait_frame((beta_marker, 'marker'), (root_marker, alpha_marker), '05-focused-search')
+        if isinstance(desktop, Windows):
+            press('Alt', 'g')
+            wait_frame(('back',), capture='06-windows-mnemonic')
+            press('Escape')
         assert hashlib.sha256(fixture.read_bytes()).hexdigest() == checksum
         report['tesseract'] = subprocess.check_output([options.ocr, '--version'], text=True).splitlines()[0]
         report['status'] = 'captured'
