@@ -9015,10 +9015,10 @@ fn table_columns(
     }
     let metadata_width: f32 = columns[1..].iter().map(|(_, width)| width).sum();
     if auto_size && list_icon_size.is_none() && !cfg!(target_os = "macos") {
-        // Give the ordinary outline's name column the remaining room. The
-        // table still scrolls when the user has enabled extra metadata.
+        // Fill extra room with Name. Keep its normal width when metadata
+        // needs horizontal scrolling so short filenames stay readable.
         columns[0].1 =
-            (ui.available_width().min(ui.clip_rect().width()) - metadata_width).max(90.0);
+            (ui.available_width().min(ui.clip_rect().width()) - metadata_width).max(columns[0].1);
     } else {
         columns[0].1 = columns[0]
             .1
