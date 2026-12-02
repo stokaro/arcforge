@@ -65,7 +65,7 @@ On Windows, CI explicitly prepares the pinned Mesa software OpenGL driver
 described below. The window and production Glow/WGL backend remain native;
 software OpenGL is recorded as part of the runtime evidence.
 
-On Windows, scenes 01, 02, 03, 41, and 61 also attempt a full foreground
+On Windows, scenes 01, 02, 03, 41, 61, and 65 also attempt a full foreground
 window capture. The observer verifies the process, title, stable DWM bounds,
 and whether the caption is integrated or has the attached fallback menu.
 It records the display DPI and caption button hit codes. Review the title row
