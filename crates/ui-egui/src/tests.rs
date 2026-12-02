@@ -4512,6 +4512,120 @@ fn windows_title_band_keeps_the_menu_title_and_caption_area_separate() {
 }
 
 #[test]
+fn portable_inspector_tabs_fit_at_compact_zoom() {
+    let context = egui::Context::default();
+    configure_style(&context);
+    let mut workspace = ArchiveWorkspace::new(None);
+    let bounds = egui::Rect::from_min_size(egui::Pos2::ZERO, egui::vec2(106.0, 360.0));
+    let mut output = context.run_ui(
+        egui::RawInput {
+            screen_rect: Some(bounds),
+            ..Default::default()
+        },
+        |ui| workspace.tabbed_inspector(ui, None),
+    );
+    output.textures_delta.clear();
+    for label in ["File", "Info", "Hex"] {
+        let (text, clip) = painted_text_rect(&output, label).expect(label);
+        assert!(
+            bounds.intersect(clip).contains_rect(text),
+            "{label} is clipped: {text:?}"
+        );
+    }
+}
+
+#[test]
+fn compact_inspector_heading_leaves_room_for_the_preview_action() {
+    let context = egui::Context::default();
+    configure_style(&context);
+    let fixture = Fixture::new(b"A long filename that must fit next to the preview button.txt");
+    let mut workspace = opened_workspace(&fixture, &context);
+    workspace.select_row_key(&RowKey::Entry(0), egui::Modifiers::NONE, &context);
+    finish_job(&mut workspace);
+    let document = workspace.document.clone().expect("opened ZIP");
+    let entry = document.entry(0).expect("first entry");
+    let bounds = egui::Rect::from_min_size(egui::Pos2::ZERO, egui::vec2(106.0, 360.0));
+    let render = |workspace: &mut ArchiveWorkspace, events| {
+        let mut output = context.run_ui(
+            egui::RawInput {
+                screen_rect: Some(bounds),
+                events,
+                ..Default::default()
+            },
+            |ui| workspace.inspector_file_heading(ui, entry, true),
+        );
+        output.textures_delta.clear();
+    };
+    render(&mut workspace, vec![]);
+    let pos = egui::pos2(bounds.right() - 14.5, 13.5);
+    for pressed in [true, false] {
+        render(
+            &mut workspace,
+            vec![
+                egui::Event::PointerMoved(pos),
+                egui::Event::PointerButton {
+                    pos,
+                    button: egui::PointerButton::Primary,
+                    pressed,
+                    modifiers: egui::Modifiers::NONE,
+                },
+            ],
+        );
+    }
+    assert!(workspace.preview_window_title().is_some());
+}
+
+#[test]
+fn desktop_menus_keep_archive_update_modes_and_list_size_reachable() {
+    fn submenu<'a>(entries: &'a [MenuEntry], name: &str) -> &'a [MenuEntry] {
+        entries
+            .iter()
+            .find_map(|entry| match entry {
+                MenuEntry::Submenu {
+                    title,
+                    entries,
+                    enabled: true,
+                } if title == name => Some(entries.as_slice()),
+                _ => None,
+            })
+            .expect("enabled submenu")
+    }
+
+    fn includes(entries: &[MenuEntry], command: &WorkspaceCommand) -> bool {
+        entries.iter().any(|entry| {
+            matches!(entry, MenuEntry::Item {
+            command: MenuCommand::Workspace(actual), enabled: true, ..
+        } if actual == command)
+        })
+    }
+
+    let fixture = Fixture::new(b"folder/Guide.txt");
+    let context = egui::Context::default();
+    let mut workspace = opened_workspace(&fixture, &context);
+    let menus = workspace.desktop_menus();
+    let update = submenu(submenu(&menus, "File"), "Update from disk");
+    for mode in [UpdateMode::UpdateNewer, UpdateMode::Freshen] {
+        assert!(includes(update, &WorkspaceCommand::AddFiles(mode)));
+        assert!(includes(update, &WorkspaceCommand::AddFolder(mode)));
+    }
+    assert!(includes(
+        update,
+        &WorkspaceCommand::AddFolder(UpdateMode::Synchronize)
+    ));
+    assert!(includes(
+        submenu(&menus, "View"),
+        &WorkspaceCommand::ToggleLargeListIcons
+    ));
+
+    let size = egui::vec2(1280.0, 800.0);
+    native_workspace_frame(&context, &mut workspace, size, 1, vec![]);
+    let ordinary_rows = workspace.marquee_lanes[0].footprint().height();
+    workspace.dispatch_command(WorkspaceCommand::ToggleLargeListIcons, &context);
+    native_workspace_frame(&context, &mut workspace, size, 2, vec![]);
+    assert!(workspace.marquee_lanes[0].footprint().height() > ordinary_rows);
+}
+
+#[test]
 fn desktop_toolbar_shows_full_disabled_labels_and_toggles_files_without_an_archive() {
     let context = egui::Context::default();
     configure_style(&context);

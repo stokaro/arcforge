@@ -189,6 +189,14 @@ impl ArchiveWorkspace {
             submenu("File", true, self.file_menu(&state)),
             submenu("Edit", true, self.desktop_edit_menu(&state)),
             submenu("View", true, view(&state, self.can_open_preview_window())),
+            submenu(
+                "Go",
+                true,
+                vec![
+                    action("Back", state.can_go_back, Command::GoBack),
+                    action("Forward", state.can_go_forward, Command::GoForward),
+                ],
+            ),
             submenu("Help", true, self.desktop_help_menu()),
         ]
     }
@@ -354,8 +362,45 @@ impl ArchiveWorkspace {
                 state.can_add,
                 Command::AddFiles(UpdateMode::AddReplace),
             ),
+            submenu(
+                "Update from disk",
+                state.can_add,
+                vec![
+                    action(
+                        "Update files…",
+                        state.can_add,
+                        Command::AddFiles(UpdateMode::UpdateNewer),
+                    ),
+                    action(
+                        "Update folder…",
+                        state.can_add,
+                        Command::AddFolder(UpdateMode::UpdateNewer),
+                    ),
+                    action(
+                        "Freshen files…",
+                        state.can_add,
+                        Command::AddFiles(UpdateMode::Freshen),
+                    ),
+                    action(
+                        "Freshen folder…",
+                        state.can_add,
+                        Command::AddFolder(UpdateMode::Freshen),
+                    ),
+                    MenuEntry::Separator,
+                    action(
+                        "Synchronize folder…",
+                        state.can_add,
+                        Command::AddFolder(UpdateMode::Synchronize),
+                    ),
+                ],
+            ),
             action("New folder", state.can_new_folder, Command::NewFolder),
             MenuEntry::Separator,
+            action(
+                "Portable cleanup…",
+                state.can_cleanup,
+                Command::PortableCleanup,
+            ),
             action(
                 "Filename encoding…",
                 state.can_filename_encoding,
@@ -372,6 +417,12 @@ impl ArchiveWorkspace {
                 Command::ZipWriteLimits,
             ),
             action("Settings…", state.can_open, Command::OpenSettings),
+            MenuEntry::Separator,
+            action(
+                "Cancel operation",
+                state.can_cancel,
+                Command::CancelOperation,
+            ),
         ]);
         menu
     }
@@ -465,6 +516,13 @@ pub(super) fn view(state: &ToolbarState, can_open_preview_window: bool) -> Vec<M
             "Open Preview Window",
             can_open_preview_window,
             Command::OpenPreviewWindow,
+        ),
+        marked(
+            "Large list icons",
+            state.can_change_view,
+            state.large_list_icons,
+            false,
+            Command::ToggleLargeListIcons,
         ),
         marked(
             "Folders first",

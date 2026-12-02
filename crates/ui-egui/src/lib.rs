@@ -3579,8 +3579,32 @@ impl ArchiveWorkspace {
         can_preview: bool,
     ) {
         let title = display_basename(entry);
-        if can_preview && ui.available_width() >= 112.0 {
-            let native = self.uses_native_inspector_tabs();
+        let native = self.uses_native_inspector_tabs();
+        let width = ui.available_width();
+        if can_preview && !native && width < 175.0 {
+            ui.horizontal(|ui| {
+                let name_width = (width - 29.0 - ui.spacing().item_spacing.x).max(0.0);
+                ui.add_sized(
+                    [name_width, 27.0],
+                    egui::Label::new(
+                        egui::RichText::new(&title).font(typography::semibold(METRICS.heading)),
+                    )
+                    .truncate(),
+                )
+                .on_hover_text(&title);
+                if icon_button(
+                    ui,
+                    LineIcon::OpenPreview,
+                    "Open Preview Window (Space)",
+                    self.can_open_preview_window(),
+                    false,
+                )
+                .clicked()
+                {
+                    self.open_preview_window(ui.ctx());
+                }
+            });
+        } else if can_preview && width >= 112.0 {
             let control_size = if native {
                 egui::vec2(28.0, 24.0)
             } else {
@@ -6104,7 +6128,7 @@ impl ArchiveWorkspace {
                 self.empty_workspace(ui);
                 return;
             };
-            let (row_height, icon_size) = if cfg!(target_os = "macos") && self.large_list_icons {
+            let (row_height, icon_size) = if self.large_list_icons {
                 (36.0, 32.0)
             } else {
                 (METRICS.list_row, METRICS.list_icon)
@@ -6646,10 +6670,16 @@ impl ArchiveWorkspace {
             // AppKit places its control in this region above the inspector.
             ui.add_space(48.0);
         } else {
+            let compact = ui.available_width() < 136.0;
             egui::Frame::NONE
-                .inner_margin(egui::Margin::symmetric(8, 6))
+                .inner_margin(egui::Margin::symmetric(if compact { 5 } else { 8 }, 6))
                 .show(ui, |ui| {
-                    ui.horizontal(|ui| {
+                    ui.horizontal_wrapped(|ui| {
+                        if compact {
+                            ui.spacing_mut().item_spacing.x = 2.0;
+                            ui.spacing_mut().button_padding.x = 3.0;
+                            ui.spacing_mut().interact_size.x = 0.0;
+                        }
                         for (tab, label) in [(0, "File"), (1, "Info"), (2, "Hex")] {
                             ui.selectable_value(&mut self.inspector_tab, tab, label);
                         }
