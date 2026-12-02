@@ -503,7 +503,7 @@ hover over the bar or while dragging it, the knob expands to 11 pt and becomes
 more opaque over a translucent rounded track. In the persistent style a narrow
 strip remains available even when the pointer leaves the list. Use neutral
 contrast appropriate to the active appearance and preserve the Files rows'
-text and selection colors.
+text and selection colors. See [the composed macOS capture](../../screenshots/sidebar-resize/README.md).
 The [KWin screenshot and timing traces](../../screenshots/kde-pane-motion/README.md)
 cover both panes and two changes made while ArcForge was open.
 Drag a rectangle from blank archive space or the
