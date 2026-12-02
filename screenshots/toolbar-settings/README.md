@@ -30,14 +30,14 @@ The executable comes from the checked Linux x64 package built at
 | [Defaults restored](mutter-wayland/03-restored-before.png) | Open Toolbar Settings again, maximize and click Restore defaults. The default order, all nine visible commands and Automatic labels are saved. The Files pane stays open. |
 | [Minimum size before the fix](mutter-wayland/04-minimum-height-before.png) | Drag the lower-right corner from `(548, 547)` toward `(316, 239)`. Mutter clamps the toplevel to 368 × 332, including decorations, leaving a 360 × 300 client. The action row is below the visible list. |
 
-The after scenes use source `6d81abe6ad3cf42e8109677a0f932488d936dcfa`,
+The after scenes use source `84aa7c3d0f920ba62fa1d3d35deee3b466512bdd`,
 built on Ubuntu 24.04 x64 with Rust 1.100.1 and
 `CARGO_PROFILE_DEV_DEBUG=0 cargo build --locked -p arcforge` outside GitHub CI.
 
 | Scene | Actual input and result |
 | --- | --- |
 | [Default size after the fix](mutter-wayland/05-default-height-after.png) | The same View command opens Settings at its default size with all three action buttons visible. |
-| [Customized at minimum size](mutter-wayland/06-minimum-custom-after.png) | Repeat the resize. Pick Open and click Move up, Move down and Move up again. Clear Show beside Files and choose Text only. |
+| [Customized at minimum size](mutter-wayland/06-minimum-custom-after.png) | Repeat the resize. Pick Open and use Move up, Move down and Move up again. The saved first command changes to Open, Files and Open in that order. Clear Show beside Files and choose Text only. |
 | [Customized after restart](mutter-wayland/07-restarted-after.png) | Close Settings with Escape, close ArcForge through Mutter and start a different process with the same portable home. Its toolbar opens with Open first, Files hidden and text labels. |
 | [Scrolled at minimum size](mutter-wayland/08-minimum-scrolled-after.png) | Reopen Toolbar Settings and shrink it again. Drag the command-list scrollbar to its bottom. The last rows scroll into view and the footer stays visible. |
 | [Defaults restored at minimum size](mutter-wayland/09-minimum-restored-after.png) | Click Restore defaults while the list is scrolled. The preferences contain Automatic labels and all nine commands visible in default order. |
