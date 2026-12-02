@@ -28,7 +28,6 @@ func bounds(_ node: AXUIElement) -> CGRect? {
 struct Row {
     var index: Int
     var frame: CGRect
-    var selected: Bool
 }
 
 final class Scene {
@@ -114,8 +113,7 @@ final class Scene {
                 for label in labels where label.hasPrefix("entry-") && label.hasSuffix(".txt") {
                     if let index = Int(label.dropFirst(6).dropLast(4)), let rect = bounds(node),
                        frame.contains(CGPoint(x: rect.midX, y: rect.midY)), rect.height > 8 {
-                        found[index] = Row(index: index, frame: rect,
-                                           selected: (attribute(node, "AXSelected") as? NSNumber)?.boolValue == true)
+                        found[index] = Row(index: index, frame: rect)
                     }
                     break
                 }
@@ -134,7 +132,7 @@ final class Scene {
             if matching(last) { return last }
             Thread.sleep(forTimeInterval: 0.08)
         }
-        throw ProbeError("\(reason). Last AX rows: \(last.map(\.index)), selected: \(last.filter(\.selected).map(\.index))")
+        throw ProbeError("\(reason). Last AX rows: \(last.map(\.index))")
     }
 
     func post(_ type: CGEventType, _ point: CGPoint) throws {
@@ -154,41 +152,84 @@ final class Scene {
         }
     }
 
-    func capture(_ name: String, _ reading: [Row]) throws {
+    @discardableResult
+    func capture(_ name: String, _ reading: [Row], keep: Bool = true) throws -> [Int] {
         try checkWindow()
+        let file = output.appendingPathComponent(keep ? name + ".png" : ".sampling.png")
         let command = Process()
         command.executableURL = URL(fileURLWithPath: "/usr/sbin/screencapture")
-        command.arguments = ["-x", "-o", "-l", String(windowID), output.appendingPathComponent(name + ".png").path]
+        command.arguments = ["-x", "-o", "-l", String(windowID), file.path]
         try command.run()
-        command.waitUntilExit()
-        guard command.terminationStatus == 0 else { throw ProbeError("Could not capture the native window") }
-        trace.append(["stage": name, "visible_rows": reading.map(\.index), "selected_visible_rows": reading.filter(\.selected).map(\.index)])
+        let deadline = Date().addingTimeInterval(2.5)
+        while command.isRunning && Date() < deadline { Thread.sleep(forTimeInterval: 0.015) }
+        if command.isRunning {
+            command.terminate()
+            throw ProbeError("The native window capture timed out")
+        }
+        guard command.terminationStatus == 0, let bitmap = NSBitmapImageRep(data: try Data(contentsOf: file)) else {
+            throw ProbeError("Could not read the native window capture")
+        }
+        let scaleX = Double(bitmap.pixelsWide) / frame.width
+        let scaleY = Double(bitmap.pixelsHigh) / frame.height
+        guard abs(scaleX - scaleY) < 0.01, (0.99...2.01).contains(scaleX) else {
+            throw ProbeError("The capture does not match the observed window scale")
+        }
+        // AX provides row labels and geometry. AccessKit's macOS AXRow mapping
+        // does not expose AXSelected, so read the focused blue strip from the
+        // composed pixels in the fixture's blank margin before the file icon.
+        let selected = reading.filter { row in
+            let y = Int((row.frame.midY - frame.minY) * scaleY)
+            let blues = [4.0, 7.0, 10.0, 13.0].filter { margin in
+                let x = Int((row.frame.minX + margin - frame.minX) * scaleX)
+                guard (0..<bitmap.pixelsWide).contains(x), (0..<bitmap.pixelsHigh).contains(y),
+                      let color = bitmap.colorAt(x: x, y: y)?.usingColorSpace(.deviceRGB) else { return false }
+                return color.blueComponent - color.redComponent > 0.35
+                    && color.blueComponent - color.greenComponent > 0.20
+            }
+            return blues.count >= 3
+        }.map(\.index)
+        if keep {
+            let pointer = CGEvent(source: nil)?.location ?? .zero
+            trace.append(["stage": name, "visible_rows_before_frame": reading.map(\.index),
+                          "visible_rows_after_frame": rows().map(\.index),
+                          "selected_pixels_at_before_row_centers": selected, "pointer": [pointer.x, pointer.y],
+                          "window_bounds": [frame.minX, frame.minY, frame.width, frame.height]])
+        }
+        return selected
     }
 
     func drag(_ initial: [Row], down: Bool) throws -> [Row] {
         let name = down ? "down" : "up"
         step = name + "-in-list"
-        let start = initial[down ? 1 : initial.count - 2].frame
-        let end = initial[down ? initial.count / 2 : initial.count / 2 - 1].frame
-        let press = CGPoint(x: start.midX, y: start.midY)
+        let start = initial[down ? 1 : initial.count - 2]
+        let end = initial[down ? initial.count / 2 : initial.count / 2 - 1]
+        let press = CGPoint(x: start.frame.midX, y: start.frame.midY)
+        try post(.mouseMoved, press)
+        Thread.sleep(forTimeInterval: 0.12)
+        try checkPointer(at: press)
+        try checkWindow()
         var hit: AXUIElement?
         var hitPID: pid_t = 0
         guard AXUIElementCopyElementAtPosition(AXUIElementCreateSystemWide(), Float(press.x), Float(press.y), &hit) == .success,
               let hit, AXUIElementGetPid(hit, &hitPID) == .success, hitPID == app.processIdentifier else {
             throw ProbeError("Accessibility hit testing did not confirm ArcForge at the starting row")
         }
-        try post(.mouseMoved, press)
-        Thread.sleep(forTimeInterval: 0.12)
-        try checkPointer(at: press)
         try post(.leftMouseDown, press)
         defer { if let point = pressedAt { try? post(.leftMouseUp, point) } }
         Thread.sleep(forTimeInterval: 0.08)
-        let middle = CGPoint(x: press.x + 18, y: end.midY)
+        let middle = CGPoint(x: press.x + 18, y: end.frame.midY)
         try post(.leftMouseDragged, middle)
-        let inside = try waitRows("The held pointer did not visibly select Outline rows") { rows in
-            rows.filter(\.selected).count >= 3
+        let expected = Array(min(start.index, end.index)...max(start.index, end.index))
+        let deadline = Date().addingTimeInterval(5)
+        var inside: [Row] = []
+        while Date() < deadline {
+            inside = rows()
+            if try capture("sampling", inside, keep: false) == expected { break }
+            Thread.sleep(forTimeInterval: 0.08)
         }
-        try capture(name + "-01-in-list", inside)
+        guard try capture(name + "-01-in-list", inside) == expected else {
+            throw ProbeError("The in-list rectangle did not select the rows between the pressed and dragged points")
+        }
         step = name + "-held-outside"
         let outside = CGPoint(x: middle.x, y: down ? frame.maxY + 18 : frame.minY - 18)
         guard !frame.contains(outside) else { throw ProbeError("The test point is still within the native window") }
@@ -197,31 +238,32 @@ final class Scene {
         try checkPointer(at: outside)
         let startingRow = inside[0].index
         let held = try waitRows("Selection did not autoscroll a full viewport while the pointer was outside") { rows in
-            guard let first = rows.first, let last = rows.last, rows.filter(\.selected).count >= 3 else { return false }
-            return down ? (first.index >= startingRow + initial.count && last.index < 95)
-                : (first.index <= startingRow - initial.count / 2 && first.index > 4)
+            guard let first = rows.first, let last = rows.last else { return false }
+            return down ? (first.index >= startingRow + initial.count + 8 && last.index < 95)
+                : (first.index <= startingRow - initial.count && first.index > 4)
         }
         try checkPointer(at: outside)
-        try capture(name + "-02-outside-window", held)
+        guard try capture(name + "-02-outside-window", held).count >= 3 else {
+            throw ProbeError("The rendered selection was lost while the pointer was outside")
+        }
         step = name + "-released-outside"
         try post(.leftMouseUp, outside)
         Thread.sleep(forTimeInterval: 0.18)
         let released = rows()
-        let selected = released.filter(\.selected).map(\.index)
+        let selected = try capture(name + "-03-released", released)
         guard let first = released.first, let last = released.last, selected.count >= 3,
               down ? last.index < 98 : first.index > 1 else {
             throw ProbeError("Selection was lost or reached the end before release could be verified")
         }
-        for _ in 0..<4 {
-            Thread.sleep(forTimeInterval: 0.19)
+        for _ in 0..<3 {
+            Thread.sleep(forTimeInterval: 0.22)
             try checkWindow()
             let later = rows()
-            guard later.map(\.index) == released.map(\.index), later.filter(\.selected).map(\.index) == selected else {
+            guard later.map(\.index) == released.map(\.index), try capture("sampling", later, keep: false) == selected else {
                 throw ProbeError("Selection or scrolling continued after mouse-up outside the window")
             }
         }
         try checkPointer(at: outside)
-        try capture(name + "-03-released", released)
         return released
     }
 }
@@ -255,10 +297,12 @@ do {
     let check = Scene(app, output: output)
     scene = check
     try check.prepare()
-    let initial = try check.waitRows("The empty selection and first visible Outline rows did not load") { rows in
-        rows.first?.index == 0 && rows.count >= 12 && !rows.contains(where: \.selected)
+    let initial = try check.waitRows("The first visible Outline rows did not load") { rows in
+        rows.first?.index == 0 && rows.count >= 12
     }
-    try check.capture("00-initial", initial)
+    guard try check.capture("00-initial", initial).isEmpty else {
+        throw ProbeError("The initial archive was not unselected")
+    }
     let down = try check.drag(initial, down: true)
     _ = try check.drag(down, down: false)
     report["status"] = "captured"
@@ -266,7 +310,7 @@ do {
     report["status"] = "failed"
     report["reason"] = String(describing: error)
     report["stage"] = scene?.step ?? "setup"
-    if let scene, scene.windowID != kCGNullWindowID { try? scene.capture("unexpected", scene.rows()) }
+    if let scene, scene.windowID != kCGNullWindowID { _ = try? scene.capture("unexpected", scene.rows()) }
     fputs("\(error)\n", stderr)
 }
 if let scene {
