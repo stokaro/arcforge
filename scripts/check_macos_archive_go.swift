@@ -102,19 +102,6 @@ func waitRows(_ present: String, missing: String? = nil) throws {
         } ?? false) ? true : nil
     }
 }
-func clickRow(_ name: String) throws {
-    let result = try wait("Missing folder row \(name)") {
-        words().first { $0.0 == name && $0.1.minX > 0.17 && $0.1.minX < 0.58 && $0.1.minY < 0.85 }
-    }
-    let point = CGPoint(x: window.1.minX + result.1.midX * window.1.width,
-                        y: window.1.minY + (1 - result.1.midY) * window.1.height)
-    for eventType in [CGEventType.leftMouseDown, .leftMouseUp] {
-        guard let event = CGEvent(mouseEventSource: nil, mouseType: eventType, mouseCursorPosition: point, mouseButton: .left) else {
-            throw ProbeFailure(description: "Unable to create the pointer event")
-        }
-        event.post(tap: .cghidEventTap)
-    }
-}
 func key(_ keyCode: CGKeyCode, flags: CGEventFlags) throws {
     try checked(NSWorkspace.shared.frontmostApplication?.processIdentifier == app.processIdentifier,
                 "The ArcForge window is not the active application")
@@ -130,18 +117,26 @@ func enabled(_ title: String) throws -> Bool {
     let item = try findGoItem(title)
     return attribute(item, "AXEnabled") as? Bool ?? false
 }
+func selectFolder() throws {
+    // Each directory in this fixture has only one folder row. Down traverses
+    // the actual workspace, and Go becoming enabled proves the folder was selected.
+    for _ in 0..<4 {
+        if try enabled("Open Folder") { return }
+        try key(125, flags: [])
+        RunLoop.current.run(until: Date().addingTimeInterval(0.20))
+    }
+    try checked(try enabled("Open Folder"), "No selectable archive folder after pressing Down")
+}
 try waitRows("root.txt")
 let dimensions = try capture("01-archive-root")
 let initialOpen = try enabled("Open Folder")
 let initialParent = try enabled("Enclosing Folder")
 try checked(!initialOpen && !initialParent, "Go items should be disabled at the root before selection")
-try clickRow("shelf")
-_ = try wait("Open Folder did not enable for the selected folder") { (try? enabled("Open Folder")) == true ? true : nil }
+try selectFolder()
 try key(125, flags: .maskCommand)
 try waitRows("child.txt", missing: "root.txt")
 _ = try capture("02-command-down-opened-folder")
-try clickRow("branch")
-_ = try wait("Open Folder did not enable for the selected subfolder") { (try? enabled("Open Folder")) == true ? true : nil }
+try selectFolder()
 try press("Open Folder")
 try waitRows("leaf.txt", missing: "child.txt")
 _ = try capture("03-appkit-menu-opened-nested-folder")
@@ -156,6 +151,6 @@ _ = try capture("05-appkit-menu-ascended-to-root")
 let report: [String: Any] = ["source_commit": args[3], "window_pixels": dimensions,
     "window_points": [window.1.width, window.1.height], "os": ProcessInfo.processInfo.operatingSystemVersionString,
     "scale": Double(dimensions[0]) / window.1.width,
-    "input": "CGEvent keyboard and pointer input; Accessibility AXPress on the existing AppKit Go menu",
+    "input": "CGEvent keyboard input; Accessibility AXPress on the existing AppKit Go menu",
     "root_open_enabled": initialOpen, "root_enclosing_enabled": initialParent, "nested_enclosing_enabled": nestedParent]
 try JSONSerialization.data(withJSONObject: report, options: [.prettyPrinted, .sortedKeys]).write(to: output.appendingPathComponent("replay.json"))
