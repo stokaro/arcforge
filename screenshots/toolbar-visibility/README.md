@@ -77,8 +77,30 @@ clean process exits, and original archive bytes.
 | [Restored with search](plasma-wayland/07-restored-with-search.png) | The toolbar returns. The query and the matching entry stay visible. |
 | [Typing after the menu closes](plasma-wayland/08-search-focus-restored.png) | The next letter changes the query to `markerx` and the table shows **No matching entries**. |
 
-The full GNOME Shell Wayland route and nondefault display scales remain open
-for this scenario.
+Nondefault display scales remain unverified for this scenario.
+
+## GNOME Shell Wayland
+
+The same toolbar and Search sequence ran on Ubuntu 24.04.5 ARM64, GNOME
+Shell 46.0 and Mutter 46.2 in a nested 1440 × 900 Wayland session. The
+original 1600 × 1000 desktop frames include the 1280 × 780 client and
+window chrome at 1×. Both runs use light appearance. See the [package
+versions](gnome-wayland/versions.txt) and [comparison report](gnome-wayland/replay.json).
+
+Use the same [fixture and steps](#plasma-wayland) as in Plasma. In GNOME,
+close each application window with Alt+F4. The control used the checked
+Linux ARM64 bundle at `e473964`. The fixed `9e26012` binary was built on
+Ubuntu ARM64 with Rust 1.100.1 and
+`CARGO_PROFILE_DEV_DEBUG=0 cargo build --locked -p arcforge`.
+The Wayland client trace recorded the next key in both runs. The baseline
+kept `marker` and one visible row. The fixed build showed `markerx` and
+zero matching rows. Both windows closed normally and the fixture stayed
+byte-identical.
+
+- [Baseline after typing x](gnome-wayland/00-baseline-search-lost-focus.png)
+- [Toolbar stays hidden after restart](gnome-wayland/01-hidden-after-restart.png)
+- [Show toolbar with the filter active](gnome-wayland/02-show-toolbar-menu.png)
+- [Typing after the menu closes](gnome-wayland/03-search-focus-restored.png)
 
 ## Windows x64
 
