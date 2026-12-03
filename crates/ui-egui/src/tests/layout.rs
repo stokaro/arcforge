@@ -311,7 +311,7 @@ fn side_pane_dividers_collapse_and_reopen_from_their_platform_thresholds() {
         assert!((sizes(&workspace)[pane] - before[pane]).abs() <= 1.0);
         assert!((sizes(&workspace)[1 - pane] - before[1 - pane]).abs() <= 1.0);
 
-        if usable.is_some() {
+        for duration in [0.0, 0.25].into_iter().filter(|_| usable.is_some()) {
             render(&mut workspace, vec![egui::Event::PointerMoved(divider)]);
             render(&mut workspace, vec![button(divider, true)]);
             render(
@@ -320,8 +320,8 @@ fn side_pane_dividers_collapse_and_reopen_from_their_platform_thresholds() {
             );
             assert!(!visible(&workspace)[pane]);
 
-            context.all_styles_mut(|style| style.animation_time = 0.25);
-            workspace.dispatch_command(command, &context);
+            context.all_styles_mut(|style| style.animation_time = duration);
+            workspace.dispatch_command(command.clone(), &context);
             for _ in 0..24 {
                 render(&mut workspace, vec![]);
             }

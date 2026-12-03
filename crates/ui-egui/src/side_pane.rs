@@ -217,6 +217,10 @@ impl SidePane {
         if expanded && let Some(handle) = ui.data(|data| data.get_temp::<egui::Id>(drag_id)) {
             // An explicit show command supersedes an unfinished collapse drag.
             Self::stop_collapsed_drag(ui, drag_id, handle);
+            if context.drag_stopped_id() == Some(handle) {
+                let frame = context.cumulative_frame_nr();
+                ui.data_mut(|data| data.insert_temp(drag_id.with("show command frame"), frame));
+            }
         }
         let progress = pane_progress(ui, id, expanded, duration);
         // Ease the position in both directions. Using the same curve when
@@ -326,6 +330,13 @@ impl SidePane {
     ) -> (f32, Option<bool>) {
         let name = self.name();
         let panel_id = ui.scope_id().with(name);
+        let resize_handle = panel_id.with("__resize");
+        // egui reports a canceled drag as a release in this frame. If the
+        // command opens instantly, that release must not resize the divider.
+        let command_stopped_drag = ui.ctx().drag_stopped_id() == Some(resize_handle)
+            && ui.data(|data| {
+                data.get_temp::<u64>(self.collapsed_drag_id(ui).with("show command frame"))
+            }) == Some(ui.ctx().cumulative_frame_nr());
         let resumed = if fraction == 0.0 {
             self.width_when_dragging_back(ui, workspace_width)
         } else {
@@ -369,7 +380,7 @@ impl SidePane {
             self.panel(name)
                 .default_size(full_width)
                 .size_range(minimum..=maximum)
-                .resizable(maximum > 0.0)
+                .resizable(maximum > 0.0 && !command_stopped_drag)
         } else {
             // Reserve only the visible portion. The transient panel has its
             // own ID so it cannot overwrite the user's full-width resize state.
@@ -487,10 +498,9 @@ impl SidePane {
         }
         let visible = if !expanded {
             if primary_divider_drag {
-                let handle = panel_id.with("__resize");
-                if ui.ctx().is_being_dragged(handle) {
+                if ui.ctx().is_being_dragged(resize_handle) {
                     let drag_id = self.collapsed_drag_id(ui);
-                    ui.data_mut(|data| data.insert_temp(drag_id, handle));
+                    ui.data_mut(|data| data.insert_temp(drag_id, resize_handle));
                 }
                 // A pointer-driven collapse can reverse on the next motion.
                 // Menu and toolbar actions still follow system animation preferences.
