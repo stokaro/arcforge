@@ -50,12 +50,13 @@ def main():
             (iconset / f"icon_{size}x{size}.png").write_bytes(rendered[size])
             (iconset / f"icon_{size}x{size}@2x.png").write_bytes(rendered[2 * size])
         subprocess.run(["iconutil", "-c", "icns", str(iconset)], check=True)
-        write_ico(temporary / "arcforge.ico", [(size, rendered[size]) for size in windows_sizes])
-        (temporary / "arcforge.rc").write_text('1 ICON "arcforge.ico"\n', encoding="utf-8")
+        write_ico(temporary / "ArcForge.ico", [(size, rendered[size]) for size in windows_sizes])
+        (temporary / "arcforge.rc").write_text('1 ICON "ArcForge.ico"\n', encoding="utf-8")
         subprocess.run(
             [resource_compiler, "/fo", "arcforge.res", "arcforge.rc"], cwd=temporary, check=True
         )
         shutil.copyfile(temporary / "ArcForge.icns", BRAND / "ArcForge.icns")
+        shutil.copyfile(temporary / "ArcForge.ico", BRAND / "ArcForge.ico")
         shutil.copyfile(temporary / "arcforge.res", BRAND / "arcforge.res")
     (BRAND / "arcforge.png").write_bytes(rendered[256])
 

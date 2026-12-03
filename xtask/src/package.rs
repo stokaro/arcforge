@@ -191,9 +191,15 @@ pub(crate) fn application_icon_files(target: &str) -> &'static [(&'static str, &
                 "assets/brand/arcforge.svg",
                 "share/icons/hicolor/scalable/apps/org.stokaro.arcforge.svg",
             ),
+            (
+                "assets/brand/arcforge-symbolic.svg",
+                "share/icons/hicolor/symbolic/apps/org.stokaro.arcforge-symbolic.svg",
+            ),
         ]
+    } else if target.contains("windows") {
+        &[("assets/brand/ArcForge.ico", "ArcForge.ico")]
     } else {
-        &[] // The Windows icon is a linked PE resource.
+        &[]
     }
 }
 

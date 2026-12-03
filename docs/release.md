@@ -20,9 +20,10 @@ Packaging always uses the release profile. Each archive has one root directory n
 ### Application icon
 
 The macOS bundle declares `ArcForge.icns` in its Info.plist. The Windows
-executable embeds a multi-size icon that Explorer can display before the
-program runs. Linux bundles include the desktop entry and scalable icon in
-`share/`. Desktop integration uses the existing `org.stokaro.arcforge` app ID.
+executable embeds the same nine sizes as the bundled `ArcForge.ico` for
+Explorer and shortcuts. Linux bundles include the desktop entry and scalable
+color icon in `share/`, plus a symbolic icon for themes such as GNOME High
+Contrast. Desktop integration uses the existing `org.stokaro.arcforge` app ID.
 An installation can put the executable on `PATH` and install the contents of
 `share/` under an XDG data directory such as `~/.local/share`. The portable
 archive does not install these files on extraction.
