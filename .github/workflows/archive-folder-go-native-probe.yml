@@ -1,0 +1,162 @@
+name: Archive Go native probe
+
+on:
+  push:
+    branches: [probe/archive-folder-go-native]
+
+permissions:
+  contents: read
+
+jobs:
+  shortcuts:
+    runs-on: windows-2025
+    timeout-minutes: 18
+    env:
+      TARGET: x86_64-pc-windows-msvc
+      PRODUCT_SHA: c5d124cbd827a55c32ec0fae8c237b084c84f417
+      CARGO_PROFILE_DEV_DEBUG: '0'
+      CARGO_TARGET_DIR: ${{ github.workspace }}/target
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          ref: ${{ env.PRODUCT_SHA }}
+          path: product
+          persist-credentials: false
+      - name: Build exact desktop source
+        shell: pwsh
+        working-directory: product
+        run: |
+          rustup toolchain install 1.100.1 --profile minimal
+          cargo build --locked --target $env:TARGET -p arcforge
+          if ($LASTEXITCODE -ne 0) { throw 'Build failed' }
+      - name: Configure pinned capture driver
+        shell: pwsh
+        run: ./scripts/prepare_windows_capture_driver.ps1 -Target $env:TARGET
+        working-directory: product
+      - name: Set up desktop observation
+        shell: pwsh
+        run: |
+          Get-ComputerInfo -Property WindowsProductName, OsName, OsVersion, OsBuildNumber
+          python -m pip install Pillow==11.3.0
+          if ($LASTEXITCODE -ne 0) { throw "Unable to install Pillow" }
+          if (-not (Test-Path "${env:ProgramFiles}\Tesseract-OCR\tesseract.exe")) {
+            choco install tesseract --no-progress -y
+            if ($LASTEXITCODE -ne 0) { throw "Unable to install Tesseract" }
+          }
+      - name: Exercise the Go caption menus and keyboard shortcuts
+        shell: pwsh
+        run: |
+          python -B scripts/check_windows_archive_go.py "target/$env:TARGET/debug/arcforge.exe" `
+            "$env:RUNNER_TEMP/archive-go" --ocr "${env:ProgramFiles}\Tesseract-OCR\tesseract.exe"
+      - name: Upload evidence
+        if: always()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
+        with:
+          name: windows-archive-go-x64
+          path: |
+            ${{ runner.temp }}/archive-go/0*.png
+            ${{ runner.temp }}/archive-go/last-frame.png
+            ${{ runner.temp }}/archive-go/history.json
+          retention-days: 7
+          if-no-files-found: warn
+      - name: Remove capture driver
+        if: always() && env.ARCFORGE_CAPTURE_GL_LIBRARY_PATH != ''
+        shell: pwsh
+        working-directory: product
+        run: ./scripts/prepare_windows_capture_driver.ps1 -Target $env:TARGET -Cleanup
+
+  macos:
+    runs-on: macos-26
+    timeout-minutes: 18
+    env:
+      PRODUCT_SHA: c5d124cbd827a55c32ec0fae8c237b084c84f417
+      CARGO_PROFILE_DEV_DEBUG: '0'
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          ref: ${{ env.PRODUCT_SHA }}
+          path: product
+          persist-credentials: false
+      - name: Build exact desktop source
+        working-directory: product
+        run: |
+          rustup toolchain install 1.100.1 --profile minimal
+          cargo build --locked -p arcforge
+      - name: Exercise Go through AppKit, CGEvent, and native captures
+        run: |
+          python3 - "$RUNNER_TEMP/Folders.zip" <<'PYFIXTURE'
+          import sys, zipfile
+          with zipfile.ZipFile(sys.argv[1], 'x') as out:
+              for name in ('Root.txt', 'Shelf/Child.txt', 'Shelf/Branch/Leaf.txt'):
+                  out.writestr(name, 'ArcForge synthetic navigation marker.\n')
+          PYFIXTURE
+          swiftc scripts/check_macos_archive_go.swift -o "$RUNNER_TEMP/arcforge-mac-go-probe"
+          "$RUNNER_TEMP/arcforge-mac-go-probe" "$GITHUB_WORKSPACE/product/target/debug/arcforge" \
+            "$RUNNER_TEMP/archive-go" "$PRODUCT_SHA" "$RUNNER_TEMP/Folders.zip"
+      - name: Upload evidence
+        if: always()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
+        with:
+          name: macos-archive-go-arm64
+          path: |
+            ${{ runner.temp }}/archive-go/0*.png
+            ${{ runner.temp }}/archive-go/replay.json
+            ${{ runner.temp }}/archive-go/latest.png
+            ${{ runner.temp }}/archive-go/arcforge.log
+          retention-days: 7
+          if-no-files-found: warn
+
+  linux:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 18
+    env:
+      PRODUCT_SHA: c5d124cbd827a55c32ec0fae8c237b084c84f417
+      CARGO_PROFILE_DEV_DEBUG: 0
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          ref: ${{ env.PRODUCT_SHA }}
+          path: product
+          persist-credentials: false
+      - name: Install native build and capture dependencies
+        run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y --no-install-recommends \
+            pkg-config libxkbcommon-dev libwayland-dev libx11-dev libxrandr-dev libxi-dev libgl1-mesa-dev libegl1-mesa-dev \
+            xvfb xauth openbox libgl1-mesa-dri libxkbcommon-x11-0 dbus-x11 xdotool imagemagick tesseract-ocr fonts-dejavu
+      - name: Build exact desktop source
+        working-directory: product
+        run: |
+          rustup toolchain install 1.100.1 --profile minimal
+          cargo build --locked -p arcforge
+      - name: Exercise Go on the native X11 desktop
+        env:
+          LIBGL_ALWAYS_SOFTWARE: 1
+          ARCFORGE_CAPTURE_ROOT: ${{ runner.temp }}/archive-go
+        run: |
+          xvfb-run -a -s '-screen 0 1600x1000x24 -dpi 96 -nolisten tcp' dbus-run-session -- bash -e -c '
+            openbox --sm-disable &
+            timeout 10 bash -c "until xprop -root _NET_SUPPORTING_WM_CHECK | grep -q 0x; do sleep .1; done"
+            python3 scripts/check_linux_archive_go.py product/target/debug/arcforge "$ARCFORGE_CAPTURE_ROOT"
+          '
+      - name: Upload evidence
+        if: always()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
+        with:
+          name: linux-archive-go-x64
+          path: |
+            ${{ runner.temp }}/archive-go/0*.png
+            ${{ runner.temp }}/archive-go/last-frame.png
+            ${{ runner.temp }}/archive-go/replay.json
+            ${{ runner.temp }}/archive-go/arcforge.log
+          retention-days: 7
+          if-no-files-found: warn
