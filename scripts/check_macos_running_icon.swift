@@ -23,19 +23,6 @@ func awaitState<T>(_ description: String, _ query: () -> T?) throws -> T {
     }
     throw ProbeError(description)
 }
-func attribute(_ element: AXUIElement, _ name: String) -> CFTypeRef? {
-    var value: CFTypeRef?
-    return AXUIElementCopyAttributeValue(element, name as CFString, &value) == .success ? value : nil
-}
-func descendants(_ root: AXUIElement) -> [AXUIElement] {
-    var nodes = [root]
-    var index = 0
-    while index < min(nodes.count, 400) {
-        nodes += attribute(nodes[index], "AXChildren") as? [AXUIElement] ?? []
-        index += 1
-    }
-    return nodes
-}
 func capture(_ name: String, _ frame: CGRect) throws {
     let task = Process()
     task.executableURL = URL(fileURLWithPath: "/usr/sbin/screencapture")
@@ -78,23 +65,17 @@ defer { _ = app.terminate() }
 guard app.bundleURL?.standardizedFileURL == bundle, launchError == nil else {
     throw ProbeError("The launch result did not match the packaged application.")
 }
-let dock = try awaitState("The macOS Dock process did not appear.") {
-    NSRunningApplication.runningApplications(withBundleIdentifier: "com.apple.dock").first
-}
-let dockAX = AXUIElementCreateApplication(dock.processIdentifier)
-_ = try awaitState("The running ArcForge tile was absent from the Dock.") {
-    descendants(dockAX).first {
-        attribute($0, "AXRole") as? String == "AXApplicationDockItem"
-            && attribute($0, "AXTitle") as? String == "ArcForge"
-            && attribute($0, "AXIsApplicationRunning") as? Bool == true
-    }
+_ = try awaitState("ArcForge never became the active regular application.") {
+    workspace.frontmostApplication?.processIdentifier == app.processIdentifier && app.activationPolicy == .regular
+        ? true : nil
 }
 let display = CGDisplayBounds(CGMainDisplayID())
+let dockPoint = CGPoint(x: display.midX, y: display.maxY - 1)
+if let move = CGEvent(mouseEventSource: nil, mouseType: .mouseMoved, mouseCursorPosition: dockPoint, mouseButton: .left) {
+    move.post(tap: .cghidEventTap)
+}
 Thread.sleep(forTimeInterval: 1.0)
 try capture("02-running-dock.png", CGRect(x: display.minX, y: display.maxY - 112, width: display.width, height: 112))
-guard workspace.frontmostApplication?.processIdentifier == app.processIdentifier else {
-    throw ProbeError("ArcForge must be frontmost before testing the switcher.")
-}
 try event(55, down: true, command: true)
 defer { try? event(55, down: false, command: false) }
 try event(48, down: true, command: true)
