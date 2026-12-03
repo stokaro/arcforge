@@ -11,13 +11,16 @@ use windows_sys::Win32::Graphics::Dwm::{
 };
 use windows_sys::Win32::Graphics::Gdi::ScreenToClient;
 use windows_sys::Win32::UI::Controls::MARGINS;
-use windows_sys::Win32::UI::HiDpi::{GetDpiForWindow, GetSystemMetricsForDpi};
+use windows_sys::Win32::UI::HiDpi::{
+    AdjustWindowRectExForDpi, GetDpiForWindow, GetSystemMetricsForDpi,
+};
 use windows_sys::Win32::UI::Shell::{DefSubclassProc, RemoveWindowSubclass, SetWindowSubclass};
 use windows_sys::Win32::UI::WindowsAndMessaging::{
-    GetClientRect, GetWindowRect, HTCAPTION, HTCLIENT, HTTOP, IsZoomed, NCCALCSIZE_PARAMS,
-    SM_CXPADDEDBORDER, SM_CXSIZE, SM_CYSIZEFRAME, SWP_FRAMECHANGED, SWP_NOACTIVATE, SWP_NOMOVE,
-    SWP_NOSIZE, SWP_NOZORDER, SetWindowPos, WM_NCCALCSIZE, WM_NCDESTROY, WM_NCHITTEST,
-    WM_NCLBUTTONDOWN, WM_NCLBUTTONUP, WM_NCMOUSELEAVE, WM_NCMOUSEMOVE,
+    GWL_EXSTYLE, GWL_STYLE, GetClientRect, GetMenu, GetWindowLongW, GetWindowPlacement,
+    GetWindowRect, HTCAPTION, HTCLIENT, HTTOP, IsZoomed, NCCALCSIZE_PARAMS, SM_CXPADDEDBORDER,
+    SM_CXSIZE, SM_CYSIZEFRAME, SWP_FRAMECHANGED, SWP_NOACTIVATE, SWP_NOMOVE, SWP_NOSIZE,
+    SWP_NOZORDER, SetWindowPlacement, SetWindowPos, WINDOWPLACEMENT, WM_NCCALCSIZE, WM_NCDESTROY,
+    WM_NCHITTEST, WM_NCLBUTTONDOWN, WM_NCLBUTTONUP, WM_NCMOUSELEAVE, WM_NCMOUSEMOVE, WS_MAXIMIZE,
 };
 
 use crate::OwnerWindow;
@@ -33,7 +36,6 @@ struct State {
     height: Cell<i32>,
     menu_right: Cell<i32>,
     buttons: Cell<i32>,
-    startup_client_size: Cell<Option<[i32; 2]>>,
 }
 
 /// The title band on a composited Windows 11 window, owned by its UI thread.
@@ -53,6 +55,9 @@ impl TitleBar {
         if unsafe { DwmIsCompositionEnabled(&raw mut composition) } < 0 || composition == 0 {
             return None;
         }
+        let mut startup_client = RECT::default();
+        // SAFETY: Capture the initial client before changing the non-client area.
+        let has_startup_client = unsafe { GetClientRect(window, &raw mut startup_client) } != 0;
         let size = metrics(window);
         if !extend_top(window, size.height_px) {
             return None;
@@ -62,7 +67,6 @@ impl TitleBar {
             height: Cell::new(size.height_px),
             menu_right: Cell::new(i32::MAX),
             buttons: Cell::new(size.caption_buttons_px),
-            startup_client_size: Cell::new(None),
         });
         // SAFETY: Registration is on the owner thread. The boxed state has
         // a stable address throughout the subclass's lifetime.
@@ -79,7 +83,18 @@ impl TitleBar {
             return None;
         }
         let band = Self { window, state };
-        band.refresh_frame().then_some(band)
+        if !band.refresh_frame() {
+            return None;
+        }
+        // Winit created the standard frame with the saved client dimensions.
+        // Extending it adds that frame's top inset unless the outer size is updated.
+        // SAFETY: This method still owns the live window on its UI thread.
+        if unsafe { IsZoomed(window) } != 0 {
+            correct_maximized_restore_bounds(window);
+        } else if has_startup_client {
+            band.resize_client(startup_client.right, startup_client.bottom);
+        }
+        Some(band)
     }
 
     pub fn metrics(&self) -> TitleBarMetrics {
@@ -98,11 +113,6 @@ impl TitleBar {
 
     pub fn set_menu_right(&self, pixels: i32) {
         self.state.menu_right.set(pixels);
-    }
-
-    /// The normal client size in the coordinates Windows uses before this title band attaches.
-    pub fn startup_client_size(&self) -> Option<[i32; 2]> {
-        self.state.startup_client_size.get()
     }
 
     /// Size the extended client using the frame's measured margins.
@@ -171,6 +181,39 @@ fn extend_top(window: HWND, top: i32) -> bool {
     unsafe { DwmExtendFrameIntoClientArea(window, &margins) >= 0 }
 }
 
+fn correct_maximized_restore_bounds(window: HWND) {
+    let mut placement = WINDOWPLACEMENT {
+        length: size_of::<WINDOWPLACEMENT>() as u32,
+        ..WINDOWPLACEMENT::default()
+    };
+    let mut borders = RECT::default();
+    // SAFETY: The live window is on its owner thread. Win32 reads and writes
+    // the local, size-tagged placement and the local frame rectangle.
+    unsafe {
+        let style = GetWindowLongW(window, GWL_STYLE) as u32 & !WS_MAXIMIZE;
+        let extended_style = GetWindowLongW(window, GWL_EXSTYLE) as u32;
+        if GetWindowPlacement(window, &raw mut placement) == 0
+            || AdjustWindowRectExForDpi(
+                &raw mut borders,
+                style,
+                (!GetMenu(window).is_null()).into(),
+                extended_style,
+                GetDpiForWindow(window),
+            ) == 0
+        {
+            return;
+        }
+        // Preserve the monitor, placement, and maximized state. The restored
+        // size needs only the normal frame's bottom and side insets.
+        let normal = &mut placement.rcNormalPosition;
+        let bottom = normal.bottom.saturating_add(borders.top.min(0));
+        if bottom > normal.top {
+            normal.bottom = bottom;
+            SetWindowPlacement(window, &raw const placement);
+        }
+    }
+}
+
 fn metrics(window: HWND) -> TitleBarMetrics {
     let mut bounds = RECT::default();
     // SAFETY: Output is a size-tagged RECT, and the window is owned by
@@ -234,20 +277,12 @@ unsafe extern "system" fn window_message(
             // SAFETY: Delegate using the original arguments. Keep the
             // system's side and bottom resize borders.
             unsafe { DefSubclassProc(window, message, wparam, lparam) };
-            // SAFETY: The message storage is still valid after delegation.
+            // SAFETY: The message storage is still valid. Exclude the
+            // invisible frame from the maximized window's top edge.
             unsafe {
                 let frame = if IsZoomed(window) != 0 {
-                    // The maximized client still excludes the invisible resize frame.
                     resize_frame_height(window)
                 } else {
-                    // Startup applies the system caption before we extend the
-                    // client into it. Save the normal client's original size
-                    // so another launch does not add that caption again.
-                    let rect = &(*params).rgrc[0];
-                    let size = [rect.right - rect.left, rect.bottom - rect.top];
-                    if size[0] > 0 && size[1] > 0 {
-                        state.startup_client_size.set(Some(size));
-                    }
                     0
                 };
                 (*params).rgrc[0].top = top + frame;
