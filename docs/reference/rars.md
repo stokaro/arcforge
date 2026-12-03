@@ -164,6 +164,49 @@ staging and rename.
 - Upstream: to be offered with the provider; it adds one method around the
   existing private file path and changes no behavior.
 
+### List without reading the members between headers
+
+rars walked the headers of a RAR 1.5 to 4 or RAR 5 archive through a reader
+that filled a 16 KiB window whenever a read missed the last one. Where members
+are small, several headers share a window and the walk takes few reads. Over
+members of 16 KiB or more, every header cost a whole window of the member
+data after it, which the walk then skipped: listing a non-solid archive of 64
+members of 64 KiB read 1.0 MiB of its 4.0 MiB.
+
+The reader now fills 256 bytes, enough for most headers, after a skip of
+16 KiB or more, on its first read and after a step back. Each miss after a
+shorter skip doubles the window, up to 16 KiB as before. A header past a
+large member costs one read of 256 bytes; a longer header takes a second
+read of 512. Extraction reads members through other readers and is
+unchanged. The evaluation harness (`run --only adapter`) counts:
+
+| Archive | Size | Listing read before | After | Last member read |
+| --- | --- | --- | --- | --- |
+| Non-solid, 64 members | 4.0 MiB | 1,048,600 B | 16,408 B | 65,536 B, unchanged |
+| Solid, 64 members | 4.0 MiB | 1,048,600 B | 16,408 B | 4,195,200 B, unchanged |
+| Non-solid, 512 members | 64 MiB | 8,388,632 B | 131,096 B | 131,072 B, unchanged |
+
+The headers of the non-solid 4 MiB archive take 2,259 bytes. RAR 1.5, 2.0
+and 2.9 archives of 64 stored members of 64 KiB read 1,048,584 bytes before
+and 16,392 after. Archives of small members keep their windows: in RAR 5,
+1,000 stored members of 1,500 bytes take 98 reads instead of 93, and read
+about the same 1.5 MB as before, since their windows hold the data between
+headers too.
+
+RAR 1.3 archives, which rars writes as `ArchiveVersion::Rar14`, are not
+changed. Their walk reads the headers alone already, but the signature scan
+reads up to `SFX_SCAN_LIMIT` (8 MiB), since a RAR 1.5 or RAR 5 signature in
+that range takes precedence over a RAR 1.3 one at the start. Stopping
+earlier would change which archive opens.
+
+- Files: `src/io_util.rs` (`ReadAhead`).
+- Tests: `read_ahead_reads_little_past_headers_a_window_apart` in
+  `src/io_util.rs`; `parsing_reads_headers_and_not_the_members_between_them`
+  in `tests/reader_source.rs`, which failed before the change (RAR 1.5 read
+  524,296 bytes for 32 headers).
+- Issue: #406.
+- Upstream: to be offered.
+
 ### Manifest
 
 `Cargo.toml` registers the three new test targets, since the published

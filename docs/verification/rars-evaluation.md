@@ -221,13 +221,14 @@ rars reads from the archive file:
 
 | Archive | Size | Listing reads | Last member reads |
 | --- | --- | --- | --- |
-| Non-solid, 64 members | 4.0 MiB | 1.0 MiB | 64 KiB, the member itself |
-| Non-solid, 512 members | 64 MiB | 8.0 MiB | 128 KiB, the member itself |
-| Solid, 64 members | 4.0 MiB | 1.0 MiB | 4.0 MiB: a solid member needs the whole stream before it |
+| Non-solid, 64 members | 4.0 MiB | 16 KiB | 64 KiB, the member itself |
+| Non-solid, 512 members | 64 MiB | 128 KiB | 128 KiB, the member itself |
+| Solid, 64 members | 4.0 MiB | 16 KiB | 4.0 MiB: a solid member needs the whole stream before it |
 
-Extracted bytes match in all three. Listing reads 1 MiB or 8 MiB, a quarter
-and an eighth of these archives, because the reader buffers ahead.
-Reading less to list is #406.
+Extracted bytes match in all three. Listing reads 256 bytes for each header.
+Before #406 the header walk filled a 16 KiB window for each one, so listing
+read 1 MiB and 8 MiB of these archives; see the
+[inventory](../reference/rars.md#list-without-reading-the-members-between-headers).
 
 ## Benchmarks
 
