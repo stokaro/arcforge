@@ -581,12 +581,15 @@ starts resizing after a point of horizontal motion. View and toolbar commands
 use the system-aware slide. [AppKit split-view collapse behavior](https://developer.apple.com/documentation/appkit/nssplitviewdelegate/splitview%28_%3Acancollapsesubview%3A%29)
 [Native first-movement comparison](../../screenshots/sidebar-resize/README.md#first-movement-of-a-held-divider)
 
-The other desktop divider paths collapse past their existing minimum.
-Files and Inspector use 160 and 280 logical-point minimums, capped for
-smaller workspaces. When a drag ends with the pane closed, the toolbar and
-View menu restore its preferred width from the start of the drag, including
-after a restart. The opposite pane keeps its size and the archive keeps its
-selection. A temporary window or zoom limit preserves the wider saved width.
+The Windows and Linux dividers collapse when pulled below their minimum.
+Pulling the same held divider back past that threshold reopens the pane and
+resumes resizing. Files and Inspector use 160 and 280 logical-point minimums,
+capped for smaller workspaces. Releasing while collapsed commits the close.
+The toolbar and View menu restore the width from the start of the drag,
+including after a restart. A show command ends any held collapse gesture
+and uses the system-aware slide. The opposite pane keeps its size and the
+archive keeps its selection. A temporary window or zoom limit preserves
+the wider saved width.
 [Native restoration replay](../../screenshots/sidebar-resize/README.md#restoring-the-width-from-the-start-of-the-drag)
 
 The macOS Files list uses the workspace renderer to virtualize large trees and

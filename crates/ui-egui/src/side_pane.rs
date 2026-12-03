@@ -213,6 +213,15 @@ impl SidePane {
         let context = ui.ctx();
         let id = self.motion_id(ui);
         let duration = context.global_style().animation_time;
+        let drag_id = self.collapsed_drag_id(ui);
+        if expanded && let Some(handle) = ui.data(|data| data.get_temp::<egui::Id>(drag_id)) {
+            // An explicit show command supersedes an unfinished collapse drag.
+            Self::stop_collapsed_drag(ui, drag_id, handle);
+            if context.drag_stopped_id() == Some(handle) {
+                let frame = context.cumulative_frame_nr();
+                ui.data_mut(|data| data.insert_temp(drag_id.with("show command frame"), frame));
+            }
+        }
         let progress = pane_progress(ui, id, expanded, duration);
         // Ease the position in both directions. Using the same curve when
         // reversing keeps the visible fraction continuous.
@@ -246,9 +255,24 @@ impl SidePane {
         ui.scope_id().with((self.name(), "collapsed drag"))
     }
 
+    fn collapse_threshold(minimum: f32) -> f32 {
+        if cfg!(target_os = "macos") {
+            minimum * 0.5
+        } else {
+            minimum
+        }
+    }
+
     pub(super) fn holds_collapsed_drag(self, ui: &Ui) -> bool {
         ui.data(|data| data.get_temp::<egui::Id>(self.collapsed_drag_id(ui)))
             .is_some_and(|handle| ui.ctx().is_being_dragged(handle))
+    }
+
+    fn stop_collapsed_drag(ui: &Ui, drag_id: egui::Id, handle: egui::Id) {
+        ui.data_mut(|data| data.remove::<egui::Id>(drag_id));
+        if ui.ctx().is_being_dragged(handle) {
+            ui.ctx().stop_dragging();
+        }
     }
 
     fn width_when_dragging_back(self, ui: &Ui, workspace_width: f32) -> Option<f32> {
@@ -264,10 +288,7 @@ impl SidePane {
         });
         if !focused {
             // Mouse-up may go to the newly active window.
-            ui.data_mut(|data| data.remove::<egui::Id>(drag_id));
-            if ui.ctx().is_being_dragged(handle) {
-                ui.ctx().stop_dragging();
-            }
+            Self::stop_collapsed_drag(ui, drag_id, handle);
             return None;
         }
         let dragging = held && ui.ctx().is_being_dragged(handle);
@@ -284,7 +305,8 @@ impl SidePane {
                     Self::Inspector => outer.right() - pointer.x,
                 };
                 let (_, minimum, maximum) = self.widths(workspace_width);
-                (distance >= minimum * 0.5).then(|| distance.clamp(minimum, maximum))
+                (distance >= Self::collapse_threshold(minimum))
+                    .then(|| distance.clamp(minimum, maximum))
             });
         if resumed.is_some() || !dragging {
             ui.data_mut(|data| data.remove::<egui::Id>(drag_id));
@@ -308,7 +330,14 @@ impl SidePane {
     ) -> (f32, Option<bool>) {
         let name = self.name();
         let panel_id = ui.scope_id().with(name);
-        let resumed = if cfg!(target_os = "macos") && fraction == 0.0 {
+        let resize_handle = panel_id.with("__resize");
+        // egui reports a canceled drag as a release in this frame. If the
+        // command opens instantly, that release must not resize the divider.
+        let command_stopped_drag = ui.ctx().drag_stopped_id() == Some(resize_handle)
+            && ui.data(|data| {
+                data.get_temp::<u64>(self.collapsed_drag_id(ui).with("show command frame"))
+            }) == Some(ui.ctx().cumulative_frame_nr());
+        let resumed = if fraction == 0.0 {
             self.width_when_dragging_back(ui, workspace_width)
         } else {
             None
@@ -351,7 +380,7 @@ impl SidePane {
             self.panel(name)
                 .default_size(full_width)
                 .size_range(minimum..=maximum)
-                .resizable(maximum > 0.0)
+                .resizable(maximum > 0.0 && !command_stopped_drag)
         } else {
             // Reserve only the visible portion. The transient panel has its
             // own ID so it cannot overwrite the user's full-width resize state.
@@ -396,13 +425,12 @@ impl SidePane {
             }
             draw(&mut content);
         };
-        let macos_divider_drag = cfg!(target_os = "macos")
-            && ui.input(|input| {
-                let pointer = &input.pointer;
-                let primary = egui::PointerButton::Primary;
-                (pointer.primary_down() || pointer.button_released(primary))
-                    && !pointer.button_double_clicked(primary)
-            });
+        let primary_divider_drag = ui.input(|input| {
+            let pointer = &input.pointer;
+            let primary = egui::PointerButton::Primary;
+            (pointer.primary_down() || pointer.button_released(primary))
+                && !pointer.button_double_clicked(primary)
+        });
         // Use the handle that egui hit-tested, including the pane's actual
         // clipping and widgets in other layers. This is egui 0.37's
         // resize_widget_id for the persistent panel ID.
@@ -418,7 +446,7 @@ impl SidePane {
         }
         let response = if fraction < 1.0 {
             panel.show(ui, contents)
-        } else if macos_divider_drag {
+        } else if cfg!(target_os = "macos") && primary_divider_drag {
             // AppKit holds the sidebar at its minimum width until the pointer
             // crosses the midpoint between that width and the window edge.
             // Use egui's alternate panel only to set the pointer threshold.
@@ -427,7 +455,7 @@ impl SidePane {
                 ui,
                 &mut expanded,
                 self.panel((name, "drag threshold"))
-                    .exact_size(minimum * 0.5),
+                    .exact_size(Self::collapse_threshold(minimum)),
                 panel,
                 |ui, _| contents(ui),
             )
@@ -469,13 +497,13 @@ impl SidePane {
             Self::remember_width(ui, panel_id, rect, preferred);
         }
         let visible = if !expanded {
-            if macos_divider_drag {
-                if let Some(handle) = ui.ctx().dragged_id() {
+            if primary_divider_drag {
+                if ui.ctx().is_being_dragged(resize_handle) {
                     let drag_id = self.collapsed_drag_id(ui);
-                    ui.data_mut(|data| data.insert_temp(drag_id, handle));
+                    ui.data_mut(|data| data.insert_temp(drag_id, resize_handle));
                 }
-                // The held gesture owns the snap alongside the native
-                // divider. Menu and toolbar actions still animate.
+                // A pointer-driven collapse can reverse on the next motion.
+                // Menu and toolbar actions still follow system animation preferences.
                 pane_progress(ui, self.motion_id(ui), false, 0.0);
             }
             ui.ctx().request_repaint();

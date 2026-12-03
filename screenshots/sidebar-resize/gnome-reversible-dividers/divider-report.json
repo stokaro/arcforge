@@ -1,0 +1,233 @@
+{
+  "status": "passed",
+  "source_commit": "ab1c409381f5be56358c3975bd58071e4318b1c9",
+  "output_scale": 1.25,
+  "outer_pixels": [
+    1600,
+    1000
+  ],
+  "requested_client": [
+    900,
+    600
+  ],
+  "stages": [
+    {
+      "stage": "initial",
+      "widths_px": [
+        218,
+        330
+      ],
+      "held_at_outer_px": null
+    },
+    {
+      "stage": "files-drag-1",
+      "widths_px": [
+        188,
+        330
+      ],
+      "held_at_outer_px": [
+        405,
+        328
+      ]
+    },
+    {
+      "stage": "files-drag-2",
+      "widths_px": [
+        224,
+        330
+      ],
+      "held_at_outer_px": [
+        441,
+        328
+      ]
+    },
+    {
+      "stage": "files-drag-3",
+      "widths_px": [
+        186,
+        330
+      ],
+      "held_at_outer_px": [
+        403,
+        328
+      ]
+    },
+    {
+      "stage": "files-collapsed-while-held",
+      "widths_px": [
+        0,
+        330
+      ],
+      "held_at_outer_px": [
+        335,
+        328
+      ]
+    },
+    {
+      "stage": "files-reversed-while-held",
+      "widths_px": [
+        192,
+        330
+      ],
+      "held_at_outer_px": [
+        409,
+        328
+      ]
+    },
+    {
+      "stage": "files-collapsed-again-while-held",
+      "widths_px": [
+        0,
+        330
+      ],
+      "held_at_outer_px": [
+        335,
+        328
+      ]
+    },
+    {
+      "stage": "files-released",
+      "widths_px": [
+        0,
+        330
+      ],
+      "held_at_outer_px": null
+    },
+    {
+      "stage": "files-reopened",
+      "widths_px": [
+        218,
+        330
+      ],
+      "held_at_outer_px": null
+    },
+    {
+      "stage": "inspector-drag-1",
+      "widths_px": [
+        218,
+        304
+      ],
+      "held_at_outer_px": [
+        811,
+        328
+      ]
+    },
+    {
+      "stage": "inspector-drag-2",
+      "widths_px": [
+        218,
+        355
+      ],
+      "held_at_outer_px": [
+        760,
+        328
+      ]
+    },
+    {
+      "stage": "inspector-drag-3",
+      "widths_px": [
+        218,
+        310
+      ],
+      "held_at_outer_px": [
+        805,
+        328
+      ]
+    },
+    {
+      "stage": "inspector-collapsed-while-held",
+      "widths_px": [
+        218,
+        0
+      ],
+      "held_at_outer_px": [
+        890,
+        328
+      ]
+    },
+    {
+      "stage": "inspector-reversed-while-held",
+      "widths_px": [
+        218,
+        321
+      ],
+      "held_at_outer_px": [
+        794,
+        328
+      ]
+    },
+    {
+      "stage": "inspector-collapsed-again-while-held",
+      "widths_px": [
+        218,
+        0
+      ],
+      "held_at_outer_px": [
+        890,
+        328
+      ]
+    },
+    {
+      "stage": "inspector-released",
+      "widths_px": [
+        218,
+        0
+      ],
+      "held_at_outer_px": null
+    },
+    {
+      "stage": "inspector-reopened",
+      "widths_px": [
+        218,
+        330
+      ],
+      "held_at_outer_px": null
+    }
+  ],
+  "outer_pixels_per_point": 1.0,
+  "surface_edges": [
+    216,
+    1115
+  ],
+  "sample_y": 356,
+  "toolbar": {
+    "Files": [
+      272,
+      175
+    ],
+    "Inspector": [
+      1059,
+      175
+    ]
+  },
+  "pointer_calibration": {
+    "outer_points": [
+      [
+        486,
+        356
+      ],
+      [
+        876,
+        406
+      ]
+    ],
+    "wayland_points": [
+      [
+        270.80078125,
+        227.796875
+      ],
+      [
+        660.80078125,
+        277.75390625
+      ]
+    ]
+  },
+  "wayland_client": [
+    900,
+    450
+  ],
+  "client_buffer_px": [
+    1125,
+    563
+  ]
+}

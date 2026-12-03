@@ -232,17 +232,13 @@ fn side_pane_dividers_collapse_and_reopen_from_their_platform_thresholds() {
             before[pane],
         );
         render(&mut workspace, vec![]);
-        if macos {
-            assert_eq!(workspace.native_side_pane_widths()[pane], 0.0);
-            assert!(
-                (workspace.native_side_pane_widths()[1 - pane] - visible_widths[1 - pane]).abs()
-                    <= 1.0
-            );
-        }
-        if macos && usable.is_some() {
-            for (distance, expected) in
-                [(minimum * 0.55, minimum), (minimum + 35.0, minimum + 35.0)]
-            {
+        assert_eq!(workspace.native_side_pane_widths()[pane], 0.0);
+        assert!(
+            (workspace.native_side_pane_widths()[1 - pane] - visible_widths[1 - pane]).abs() <= 1.0
+        );
+        if usable.is_some() {
+            let just_past_threshold = if macos { minimum * 0.55 } else { minimum + 5.0 };
+            for distance in [just_past_threshold, minimum + 35.0] {
                 render(
                     &mut workspace,
                     vec![egui::Event::PointerMoved(from_edge(distance))],
@@ -251,15 +247,21 @@ fn side_pane_dividers_collapse_and_reopen_from_their_platform_thresholds() {
                     visible(&workspace)[pane],
                     "Pane {pane} did not reopen while held"
                 );
-                assert!((workspace.native_side_pane_widths()[pane] - expected).abs() <= 1.0);
-                assert_eq!(
-                    [
-                        workspace.native_favorites_fraction,
-                        workspace.native_inspector_fraction
-                    ][pane],
-                    1.0,
-                    "The native split item must reopen in the same frame",
+                assert!(
+                    (workspace.native_side_pane_widths()[pane] - distance.max(minimum)).abs()
+                        <= 1.0,
+                    "Pane {pane} should track the held pointer in this frame",
                 );
+                if macos {
+                    assert_eq!(
+                        [
+                            workspace.native_favorites_fraction,
+                            workspace.native_inspector_fraction
+                        ][pane],
+                        1.0,
+                        "The native split item must reopen in the same frame",
+                    );
+                }
             }
             render(
                 &mut workspace,
@@ -269,7 +271,7 @@ fn side_pane_dividers_collapse_and_reopen_from_their_platform_thresholds() {
             render(&mut workspace, vec![]);
             assert_eq!(workspace.native_side_pane_widths()[pane], 0.0);
         }
-        if macos && pane == 0 && usable.is_some() {
+        if pane == 0 && usable.is_some() {
             // The pointer release can be delivered to a different window.
             render_focused(&mut workspace, vec![], false);
             render(
@@ -291,7 +293,7 @@ fn side_pane_dividers_collapse_and_reopen_from_their_platform_thresholds() {
             let shown = [saved.favorites_visible(), saved.inspector_visible()];
             !shown[pane] && (widths[pane] - before[pane]).abs() <= 1.0
         });
-        if macos && usable.is_some() {
+        if usable.is_some() {
             assert_ne!(workspace.saved_panes, (true, true));
             render(
                 &mut workspace,
@@ -303,11 +305,34 @@ fn side_pane_dividers_collapse_and_reopen_from_their_platform_thresholds() {
             );
         }
         context.all_styles_mut(|style| style.animation_time = 0.0);
-        workspace.dispatch_command(command, &context);
+        workspace.dispatch_command(command.clone(), &context);
         render(&mut workspace, vec![]);
         assert_eq!(visible(&workspace), [true, true]);
         assert!((sizes(&workspace)[pane] - before[pane]).abs() <= 1.0);
         assert!((sizes(&workspace)[1 - pane] - before[1 - pane]).abs() <= 1.0);
+
+        for duration in [0.0, 0.25].into_iter().filter(|_| usable.is_some()) {
+            render(&mut workspace, vec![egui::Event::PointerMoved(divider)]);
+            render(&mut workspace, vec![button(divider, true)]);
+            render(
+                &mut workspace,
+                vec![egui::Event::PointerMoved(past_minimum)],
+            );
+            assert!(!visible(&workspace)[pane]);
+
+            context.all_styles_mut(|style| style.animation_time = duration);
+            workspace.dispatch_command(command.clone(), &context);
+            for _ in 0..24 {
+                render(&mut workspace, vec![]);
+            }
+            assert!(visible(&workspace)[pane], "The show command must take over");
+            assert!(
+                (workspace.native_side_pane_widths()[pane] - before[pane]).abs() <= 1.0,
+                "The old drag must not resize a pane reopened by a command",
+            );
+            render(&mut workspace, vec![button(past_minimum, false)]);
+            assert_eq!(visible(&workspace), [true, true]);
+        }
     }
 }
 
