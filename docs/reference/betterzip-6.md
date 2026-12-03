@@ -400,7 +400,7 @@ drawn in the window, since a winit window has no toolkit menu.
 On Linux, **Open With → Other Application…** uses the desktop's OpenURI
 chooser. An exported Wayland handle or X11 window ID connects the dialog to
 the archive window. ArcForge waits for the portal's response to report
-opening or cancellation accurately. [XDG portal parent and open request](https://flatpak.github.io/xdg-desktop-portal/docs/doc-org.freedesktop.portal.OpenURI.html#org-freedesktop-portal-openuri-openfile)
+opening or cancellation accurately. [Native GNOME and Plasma replay](../../screenshots/linux-open-with/README.md). [XDG portal parent and open request](https://flatpak.github.io/xdg-desktop-portal/docs/doc-org.freedesktop.portal.OpenURI.html#org-freedesktop-portal-openuri-openfile)
 
 The current arrangement, first derived from the BetterZip main-window image, is ArcForge's baseline. Change it only through a recorded design decision:
 
