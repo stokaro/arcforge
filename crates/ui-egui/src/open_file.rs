@@ -1,5 +1,7 @@
 use std::path::{Path, PathBuf};
 
+use super::open_with::ChooserOutcome;
+
 use arcforge_core::archive::{
     ArchiveError, ArchiveSnapshot, CancellationToken, DownloadMarkOutcome, EntryId, EntryKind,
     ExtractionLimits, ExtractionSelection, ExtractionStatus, extract_archive, plan_extraction,
@@ -24,24 +26,30 @@ pub(super) enum Handoff {
     Chooser(super::open_with::Chooser),
 }
 
+pub(super) enum OpenedIn {
+    Default,
+    Named(String),
+    Chosen,
+    Unconfirmed(String),
+}
+
 impl Handoff {
-    /// Give the copy at `path` to its application. Returns the
-    /// application's name when the user chose one by name, Some(None) for
-    /// the platform's chooser, and None for the default app.
-    pub fn run(&self, path: &Path) -> Result<Option<Option<String>>, ArchiveError> {
+    /// Give the copy at `path` to its application.
+    pub fn run(&self, path: &Path, cancel: &CancellationToken) -> Result<OpenedIn, ArchiveError> {
         match self {
-            Self::DefaultApp => handoff(path).map(|()| None),
+            Self::DefaultApp => handoff(path).map(|()| OpenedIn::Default),
             Self::Application(applications, application) => applications
                 .open(
                     path,
                     &path.file_name().unwrap_or_default().to_string_lossy(),
                     application,
                 )
-                .map(|()| Some(Some(application.name.clone())))
+                .map(|()| OpenedIn::Named(application.name.clone()))
                 .map_err(|error| ArchiveError::Io(format!("{}: {error}", application.name))),
-            Self::Chooser(chooser) => match chooser(path) {
-                Ok(true) => Ok(Some(None)),
-                Ok(false) => Err(ArchiveError::Cancelled),
+            Self::Chooser(chooser) => match chooser(path, cancel) {
+                Ok(ChooserOutcome::Opened) => Ok(OpenedIn::Chosen),
+                Ok(ChooserOutcome::Canceled) => Err(ArchiveError::Cancelled),
+                Ok(ChooserOutcome::Unconfirmed(reason)) => Ok(OpenedIn::Unconfirmed(reason)),
                 Err(error) => Err(ArchiveError::Io(format!("application chooser: {error}"))),
             },
         }

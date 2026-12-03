@@ -1279,7 +1279,7 @@ pub(super) enum Completed {
     },
     Preview(PreparedPreview),
     /// The copy, and the application it went to (see `Handoff::run`).
-    OpenedFile(super::open_file::OpenCopy, Option<Option<String>>),
+    OpenedFile(super::open_file::OpenCopy, super::open_file::OpenedIn),
     Extraction(ExtractionReport),
     ExtractionPreview(Box<ExtractionPreview>),
     Tested(Box<arcforge_core::archive::TestReport>),
@@ -1750,8 +1750,8 @@ fn execute(
             let copy =
                 super::open_file::OpenCopy::prepare(&document.snapshot, *entry, &request.cancel)?;
             check_cancel(&request.cancel)?;
-            let application = handoff.run(&copy.path)?;
-            // The OS accepted the handoff. A late cancellation must keep its copy.
+            let application = handoff.run(&copy.path, &request.cancel)?;
+            // Keep a copy that the desktop opened or may have opened.
             return Ok(Completed::OpenedFile(copy, application));
         }
         Task::PlanInputs {

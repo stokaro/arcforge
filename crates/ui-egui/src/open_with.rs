@@ -15,7 +15,7 @@ use std::sync::{Arc, mpsc};
 use std::task::{Context as TaskContext, Poll, Waker};
 use std::time::{Duration, Instant};
 
-use arcforge_core::archive::EntryId;
+use arcforge_core::archive::{CancellationToken, EntryId};
 
 use super::row_menu::{MenuCommand, MenuEntry};
 use super::{AlertParent, PickerRepaint};
@@ -34,9 +34,17 @@ pub struct Application {
     pub windows_icon: Option<std::sync::Arc<[u8]>>,
 }
 
+/// The result of the platform's application chooser.
+pub enum ChooserOutcome {
+    Opened,
+    Canceled,
+    /// The desktop may have handed off the file despite a lost reply.
+    Unconfirmed(String),
+}
+
 /// Shows the platform's chooser for a temporary copy on a worker thread.
-/// True means the user picked an application. False means they canceled.
-pub type Chooser = Box<dyn Fn(&Path) -> Result<bool, String> + Send + Sync>;
+pub type Chooser =
+    Box<dyn Fn(&Path, &CancellationToken) -> Result<ChooserOutcome, String> + Send + Sync>;
 
 /// Prepares the chooser on the window's event loop. Its future can use
 /// thread-local window handles to obtain an owned parent identifier.

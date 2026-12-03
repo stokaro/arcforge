@@ -53,7 +53,7 @@ pub use filename_review::native::{
     FilenameReviewAction, FilenameReviewPreview, FilenameReviewView,
 };
 pub use help::{Desktop, HelpItem, TrashFile};
-pub use open_with::{Application, Applications, Chooser, ChooserFuture};
+pub use open_with::{Application, Applications, Chooser, ChooserFuture, ChooserOutcome};
 pub use preferences::settings_path;
 pub use relocation::{MOVE_TO_TRASH, MoveTarget, Place};
 pub use row_menu::{ContextMenu, FilesAction, MenuCommand, MenuEntry};
@@ -2820,12 +2820,22 @@ impl ArchiveWorkspace {
             }
             Ok(Completed::OpenedFile(copy, application)) => {
                 let label = archive_label(&copy.path);
-                self.status = match application {
-                    Some(Some(name)) => format!("Opened {label} in {name} · Temporary copy"),
-                    Some(None) => format!("Handed {label} to the chosen app · Temporary copy"),
-                    None => format!("Opened {label} in default app · Temporary copy"),
-                };
                 self.error = None;
+                self.status = match application {
+                    open_file::OpenedIn::Named(name) => {
+                        format!("Opened {label} in {name} · Temporary copy")
+                    }
+                    open_file::OpenedIn::Chosen => {
+                        format!("Handed {label} to the chosen app · Temporary copy")
+                    }
+                    open_file::OpenedIn::Default => {
+                        format!("Opened {label} in default app · Temporary copy")
+                    }
+                    open_file::OpenedIn::Unconfirmed(reason) => {
+                        self.error = Some(escape_display(&reason));
+                        format!("Could not confirm opening {label} · Temporary copy kept")
+                    }
+                };
                 self.opened_files.push(copy);
             }
             Ok(Completed::Extraction(report)) => {

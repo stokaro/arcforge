@@ -120,8 +120,17 @@ impl arcforge_ui_egui::Applications for Platform {
             Some(raw_window_handle::RawWindowHandle::Win32(handle)) => Some(handle.hwnd.get()),
             _ => None,
         };
-        let chooser: arcforge_ui_egui::Chooser =
-            Box::new(move |path| arcforge_platform_windows::choose_application(path, owner));
+        use arcforge_ui_egui::ChooserOutcome;
+
+        let chooser: arcforge_ui_egui::Chooser = Box::new(move |path, _| {
+            arcforge_platform_windows::choose_application(path, owner).map(|opened| {
+                if opened {
+                    ChooserOutcome::Opened
+                } else {
+                    ChooserOutcome::Canceled
+                }
+            })
+        });
         Some(Box::pin(std::future::ready(chooser)))
     }
 }
@@ -167,6 +176,9 @@ impl arcforge_ui_egui::Applications for Platform {
         &self,
         parent: arcforge_ui_egui::AlertParent,
     ) -> Option<arcforge_ui_egui::ChooserFuture> {
+        use arcforge_platform_linux::ApplicationChoice;
+        use arcforge_ui_egui::ChooserOutcome;
+
         self.has_chooser().then(|| {
             Box::pin(async move {
                 let export = match parent.window {
@@ -179,9 +191,19 @@ impl arcforge_ui_egui::Applications for Platform {
                     }
                     None => None,
                 };
-                Box::new(move |path: &std::path::Path| {
-                    arcforge_platform_linux::choose_application(path, export.as_ref())
-                }) as arcforge_ui_egui::Chooser
+                let chooser: arcforge_ui_egui::Chooser = Box::new(move |path, cancel| {
+                    arcforge_platform_linux::choose_application(path, export.as_ref(), || {
+                        cancel.is_cancelled()
+                    })
+                    .map(|choice| match choice {
+                        ApplicationChoice::Opened => ChooserOutcome::Opened,
+                        ApplicationChoice::Canceled => ChooserOutcome::Canceled,
+                        ApplicationChoice::Unconfirmed(reason) => {
+                            ChooserOutcome::Unconfirmed(reason)
+                        }
+                    })
+                });
+                chooser
             }) as arcforge_ui_egui::ChooserFuture
         })
     }

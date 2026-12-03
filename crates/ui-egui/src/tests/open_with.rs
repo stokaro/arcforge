@@ -8,8 +8,8 @@ use std::time::{Duration, Instant};
 
 use super::*;
 use crate::open_with::{
-    Application, Applications, Chooser, ChooserFuture, Listing, OTHER, OpenWith, PendingChooser,
-    TITLE,
+    Application, Applications, Chooser, ChooserFuture, ChooserOutcome, Listing, OTHER, OpenWith,
+    PendingChooser, TITLE,
 };
 use crate::row_menu::{MenuCommand, MenuEntry};
 
@@ -29,6 +29,7 @@ struct FakeApplications {
     chooser: bool,
     chooser_ready: Option<Arc<AtomicBool>>,
     cancel_choice: bool,
+    unconfirmed: Option<String>,
 }
 
 impl Applications for FakeApplications {
@@ -52,11 +53,18 @@ impl Applications for FakeApplications {
     fn chooser(&self, _parent: AlertParent) -> Option<ChooserFuture> {
         let chosen = self.chosen.clone();
         let cancel_choice = self.cancel_choice;
+        let unconfirmed = self.unconfirmed.clone();
         self.chooser.then(|| {
-            let chooser: Chooser = Box::new(move |path: &Path| {
+            let chooser: Chooser = Box::new(move |path, _| {
                 let bytes = fs::read(path).map_err(|error| error.to_string())?;
                 chosen.lock().unwrap().push(bytes);
-                Ok(!cancel_choice)
+                Ok(if cancel_choice {
+                    ChooserOutcome::Canceled
+                } else if let Some(reason) = &unconfirmed {
+                    ChooserOutcome::Unconfirmed(reason.clone())
+                } else {
+                    ChooserOutcome::Opened
+                })
             });
             let ready = self.chooser_ready.clone();
             let mut chooser = Some(chooser);
@@ -443,4 +451,33 @@ fn a_pending_application_chooser_does_not_open_an_entry_from_a_new_generation() 
     assert!(!workspace.native_picker_pending());
     assert!(workspace.current.is_none());
     assert!(chosen.lock().unwrap().is_empty());
+}
+
+#[test]
+fn an_unconfirmed_handoff_keeps_the_file_available_to_the_chosen_app() {
+    let fixture = Fixture::new(b"unused.txt");
+    let context = egui::Context::default();
+    let applications = Arc::new(FakeApplications {
+        chooser: true,
+        unconfirmed: Some("The desktop stopped responding.".into()),
+        ..FakeApplications::default()
+    });
+    let mut workspace = workspace_with(&fixture, &context, Some(applications));
+    let entry = notes_id(&workspace);
+    workspace.open_with_chooser = Some(PendingChooser::new(entry, workspace.generation, &context));
+    workspace.service_native_picker(&NoNativeParent, &context);
+    finish_job(&mut workspace);
+
+    let [copy] = workspace.opened_files.as_slice() else {
+        panic!("keep the file when the chooser may already have handed it off");
+    };
+    assert_eq!(fs::read(&copy.path).unwrap(), b"notes");
+    assert_eq!(
+        workspace.status,
+        "Could not confirm opening notes.txt · Temporary copy kept"
+    );
+    assert_eq!(
+        workspace.error.as_deref(),
+        Some("The desktop stopped responding.")
+    );
 }

@@ -162,31 +162,151 @@ async fn read(proxy: &Proxy<'_>, namespace: &str, key: &str) -> Option<OwnedValu
     proxy.call("Read", &(namespace, key)).await.ok()
 }
 
-/// Wait for the OpenURI request's terminal response so the caller keeps
-/// both its temporary file and Wayland export alive while the chooser is open.
+/// Subscribe before dispatch so an immediate terminal response cannot be
+/// lost. Only transport calls are timed out. The user can take as long as
+/// needed in a working chooser.
 pub(super) async fn open_file(
     file: &std::fs::File,
-    parent: Option<&super::WindowExport>,
-) -> Result<(), ashpd::Error> {
-    use ashpd::desktop::open_uri::{OpenFileOptions, OpenURIProxy};
+    parent: &str,
+    canceled: impl Fn() -> bool,
+) -> zbus::Result<super::ApplicationChoice> {
+    use std::{hash::BuildHasher, time::Duration};
 
-    let proxy = OpenURIProxy::new().await?;
-    let version = proxy.version();
-    // Older portals ignore `ask` and could launch the default app instead.
-    if version < 3 {
-        return Err(ashpd::Error::RequiresVersion(3, version));
-    }
-    let mut options = OpenFileOptions::default();
-    options.ask = Some(true);
-    options.writeable = Some(false);
-    let request = proxy
-        .open_file(
-            parent.map(super::WindowExport::portal_identifier),
-            file,
-            options,
-        )
+    use futures_lite::future;
+
+    use super::ApplicationChoice::{Canceled, Unconfirmed};
+
+    const REQUEST: &str = "org.freedesktop.portal.Request";
+    const REQUEST_ROOT: &str = "/org/freedesktop/portal/desktop/request";
+    const TRANSPORT_LIMIT: Duration = Duration::from_secs(5);
+
+    let connection = zbus::connection::Builder::session()?
+        .method_timeout(TRANSPORT_LIMIT)
+        .build()
         .await?;
-    request.response()
+    let portal = Proxy::new(
+        &connection,
+        DESTINATION,
+        PATH,
+        "org.freedesktop.portal.OpenURI",
+    )
+    .await?;
+    let version = portal.get_property::<u32>("version").await?;
+    if version < 3 {
+        return Err(zbus::Error::Failure(format!(
+            "The desktop application chooser needs OpenURI portal version 3 (found {version})."
+        )));
+    }
+    let sender = connection.unique_name().ok_or(zbus::Error::MissingField)?;
+    let rule = MatchRule::builder()
+        .msg_type(zbus::message::Type::Signal)
+        .sender(DESTINATION)?
+        .destination(sender.clone())?
+        .path_namespace(REQUEST_ROOT)?
+        .interface(REQUEST)?
+        .member("Response")?
+        .build();
+    let mut replies = MessageStream::for_match_rule(rule, &connection, Some(16)).await?;
+    if canceled() {
+        return Ok(Canceled);
+    }
+
+    let nonce = std::hash::RandomState::new().hash_one(sender);
+    let mut options = HashMap::new();
+    options.insert("handle_token", Value::from(format!("arcforge_{nonce:x}")));
+    options.insert("ask", Value::from(true));
+    options.insert("writable", Value::from(false));
+    let handle: zbus::zvariant::OwnedObjectPath = match portal
+        .call(
+            "OpenFile",
+            &(parent, zbus::zvariant::Fd::from(file), options),
+        )
+        .await
+    {
+        Ok(handle) => handle,
+        Err(zbus::Error::MethodError(name, _, _))
+            if matches!(
+                name.as_str(),
+                "org.freedesktop.portal.Error.Cancelled"
+                    | "org.freedesktop.portal.Error.WindowDestroyed"
+            ) =>
+        {
+            return Ok(Canceled);
+        }
+        Err(error)
+            if matches!(&error, zbus::Error::MethodError(name, ..)
+                if name.as_str().starts_with("org.freedesktop.portal.Error.")) =>
+        {
+            return Err(error);
+        }
+        // A transport failure does not establish whether the portal opened
+        // the file. The temporary copy must remain available.
+        Err(error) => return Ok(Unconfirmed(error.to_string())),
+    };
+
+    let response = async {
+        while let Some(message) = replies.next().await {
+            let message = message?;
+            if message
+                .header()
+                .path()
+                .is_some_and(|path| path.as_str() == handle.as_str())
+            {
+                let (code, _): (u32, HashMap<String, OwnedValue>) = message.body().deserialize()?;
+                return Ok(code);
+            }
+        }
+        Err(zbus::Error::InvalidReply)
+    };
+    let mut response = std::pin::pin!(response);
+    let requested = async {
+        while !canceled() {
+            async_io::Timer::after(Duration::from_millis(40)).await;
+        }
+    };
+    if let Some(result) = future::or(async { Some(response.as_mut().await) }, async {
+        requested.await;
+        None
+    })
+    .await
+    {
+        return open_file_response(result);
+    }
+
+    // Close guarantees there will be no Response. If Close loses the race,
+    // a terminal response may already be queued. Give the reply priority.
+    let close = async {
+        let request = Proxy::new(&connection, DESTINATION, handle.as_str(), REQUEST).await?;
+        request.call::<_, _, ()>("Close", &()).await
+    };
+    let close = future::or(async { Ok(Some(response.as_mut().await)) }, async {
+        close.await.map(|()| None)
+    })
+    .await;
+    match close {
+        Ok(Some(result)) => open_file_response(result),
+        Ok(None) => Ok(Canceled),
+        Err(error) => {
+            future::or(async { open_file_response(response.await) }, async {
+                async_io::Timer::after(TRANSPORT_LIMIT).await;
+                Ok(Unconfirmed(error.to_string()))
+            })
+            .await
+        }
+    }
+}
+
+fn open_file_response(response: zbus::Result<u32>) -> zbus::Result<super::ApplicationChoice> {
+    use super::ApplicationChoice::{Canceled, Opened, Unconfirmed};
+
+    match response {
+        Ok(0) => Ok(Opened),
+        Ok(1) => Ok(Canceled),
+        Ok(_) => Err(zbus::Error::Failure(
+            "The desktop application chooser did not open the file.".into(),
+        )),
+        Err(error) => Ok(Unconfirmed(error.to_string())),
+    }
 }
 
 /// Ask the file manager to show `uri` selected in its folder.
