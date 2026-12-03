@@ -321,6 +321,16 @@ rars writing, with `Builder::new(ArchiveVersion::Rar70)`,
   rars archive with a large dictionary and small files therefore needs
   `-md` in RAR and UnRAR, where RAR's own does not.
 
+ArcForge's copy now fits a dictionary named for the RAR 7 target to the
+input as RAR does, and writes a v50 member when the fitted size is 4 GiB or
+less (#443, see the
+[copy's modifications](../reference/rars.md#fit-a-named-rar-7-dictionary-to-the-input)).
+A 64 KiB file written with 4224 MiB named now declares 128 KiB in a v50
+member, and UnRAR 6.24 tests and extracts it on macOS arm64; before, it
+failed with "Unknown method". The `dict` check was not run again, so the
+`notes.txt` result above is from before the change. The memory need for
+both files is unchanged.
+
 ## Recovery volumes
 
 `rev` packs 6 MiB (3 MiB of noise, seed 4051, and 3 MiB of generated

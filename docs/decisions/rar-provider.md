@@ -99,12 +99,12 @@ drops it when it updates the archive.
   over 4 GiB: RAR 7.23 writes RAR 5's member format up to 4 GiB. rars
   cannot write such an archive on a real machine. For the smallest size,
   4224 MiB, its writer asks for 72 GiB of working memory, where official
-  RAR uses 10.2 GiB. It also declares the requested dictionary for small
-  input, which RAR fits down, so RAR and UnRAR refuse such an archive
-  without `-md`; UnRAR reads it with the switch. ArcForge could offer the
-  target once rars writes a real archive over 4 GiB within about RAR's
-  memory (2.5 times the dictionary at 4224 MiB), fits the dictionary to the
-  input as RAR does, and UnRAR 7.23 tests the result.
+  RAR uses 10.2 GiB. Stock rars also declared the requested dictionary for
+  small input, which RAR fits down, so RAR and UnRAR refused such an
+  archive without `-md`. ArcForge's copy fits it as RAR does and writes a
+  v50 member up to 4 GiB (#443). ArcForge could offer the target once rars
+  writes a real archive over 4 GiB within about RAR's memory (2.5 times the
+  dictionary at 4224 MiB) and UnRAR 7.23 tests the result.
 
 With the RAR-like tuning, levels 1 and 2 create archives as fast as official
 RAR. At adoption levels 3 to 5 took 1.3 to 2.2 times its wall and CPU time
@@ -247,6 +247,9 @@ Existing issues: #83 (the adapter, its UI and its limits), #84 (volume sets),
   volumes, a damaged recovery volume or a damaged data volume, since rars
   had no parser for the RAR 3 recovery volume trailer. It now parses and
   checks the trailer and the volumes' own CRC32s.
+- #443, fixed in ArcForge's copy: the RAR 7 writer declared a named
+  dictionary for any input, so a small file written with 4224 MiB needed
+  `-md` in RAR and UnRAR. It now fits the dictionary to the input and
+  writes a v50 member up to 4 GiB, as RAR does.
 - Not filed yet, in rars: the writer's memory need for dictionaries over
-  4 GiB (72 GiB for 4224 MiB), a declared dictionary that does not shrink to
-  small input, and writing recovery volumes.
+  4 GiB (72 GiB for 4224 MiB) and writing recovery volumes.

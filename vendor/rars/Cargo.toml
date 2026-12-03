@@ -301,6 +301,10 @@ name = "rar50_write_order"
 path = "tests/rar50_write_order.rs"
 
 [[test]]
+name = "rar7_dictionary_fit"
+path = "tests/rar7_dictionary_fit.rs"
+
+[[test]]
 name = "rarvm_regressions"
 path = "tests/rarvm_regressions.rs"
 

@@ -460,7 +460,56 @@ so nothing is copied from them, and no UnRAR source was read.
 - Issue: #442.
 - Upstream: to be offered.
 
+### Fit a named RAR 7 dictionary to the input
+
+rars 0.13.2 fitted the dictionary it picked itself to the data, but used a
+named one as given. With `Builder::new(Rar70).dictionary_size(4224 MiB)`
+the evaluation's 13 KB `notes.txt` was written as a v70 member declaring
+4224 MiB, which UnRAR 7.23 and RAR refused to test or extract without
+`-md4224m`; RAR fits its `-md` size to the input (its manual: when the
+files are at most half the dictionary) and wrote a v50 member with 128 KiB
+for the same file (#405). UnRAR 6.24, which has no v70 decoder, reports
+"Unknown method" for such an archive.
+
+For the RAR 7 target a named dictionary is now the most the writer uses.
+It is checked as before, then fitted as the RAR 5 path fits its own
+choice: the smallest power-of-two multiple of 128 KiB that reaches past the
+largest member, or the whole archive when it is solid, but without the
+level's cap, and never above the named size. A stored member reaches
+nothing and gets 128 KiB, and a source of unknown length keeps the named
+size. A size fitted below the named one is a power of two, and one of
+4 GiB or less is written as a v50 member, as such sizes were before, so a
+dictionary over 4 GiB is declared only for data that reaches past 4 GiB. A
+size between two powers of two, such as 192 KiB, stands in a v70 member
+once the data reaches past the one below it. The RAR 5 target keeps a
+named dictionary as given, as upstream's test pins.
+
+A rewrite of a RAR 7 archive asks for the source's dictionary, so its small
+members now come out as v50 members, which UnRAR 6 reads too.
+
+- Files: `src/rar50/write/filter_policy.rs` (`dictionary_size_for_options`,
+  `named_rar7_dictionary_size`).
+- Tests: `tests/rar7_dictionary_fit.rs`: a 64 KiB file with 4224 MiB named
+  declares at most what the RAR 5 path picks (128 KiB, v50) and decodes;
+  before the change it declared 4429185024 bytes. The window reaches the
+  larger member, or the solid stream, and a stored member gets 128 KiB; a
+  192 KiB size stands for 160 KiB of input in a v70 member and is fitted to
+  128 KiB for 100 KiB; sizes the format cannot take are still refused. A
+  unit test in `src/rar50/write/mod.rs` covers the reach up to 4 GiB and
+  past it. The tests that write v70 members with 192 KiB
+  (`writer_uses_rar7_dictionary_fields_when_size_needs_v1_encoding`, the
+  RAR 7 case of `src/rar50/independent_history_tests.rs` and
+  `preserving_builder_keeps_rar7_compression_version` in
+  `tests/rewrite_settings.rs`) now give them more than 128 KiB of data.
+- Evaluation: on macOS arm64 the evaluation harness's `dict-create`
+  operation wrote the 64 KiB file with 4224 MiB named. Before the change
+  UnRAR 6.24 listed it as `-md=4096M` and `t` failed with "Unknown method"
+  (exit code 2); after it, `lta` shows `RAR 5.0(v50) -m3 -md=128K`, `t`
+  passes, and `x` gives back the file. UnRAR 7.23 was not run on it.
+- Issue: #443.
+- Upstream: to be offered.
+
 ### Manifest
 
-`Cargo.toml` registers the six new test targets, since the published
+`Cargo.toml` registers the seven new test targets, since the published
 manifest lists its tests explicitly.

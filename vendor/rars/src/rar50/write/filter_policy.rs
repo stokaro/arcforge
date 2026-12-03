@@ -399,23 +399,49 @@ pub(super) fn fitted_dictionary_size(content: u64, level: u8, tuning: Compressio
     size
 }
 
+/// A dictionary named for the RAR 7 target, fitted to what one window has to
+/// reach: the smallest of the format's power-of-two sizes that reaches past
+/// `content`, or the named size if that is smaller.
+fn named_rar7_dictionary_size(named: u64, content: u64) -> u64 {
+    let mut size = DEFAULT_RAR50_DICTIONARY_SIZE;
+    while size < named && size <= content {
+        size *= 2;
+    }
+    size.min(named)
+}
+
 /// The dictionary to write with, either the caller's or one fitted to the data.
 ///
 /// `content` is what one window has to reach across: the whole archive when the
 /// members share a dictionary, otherwise the largest member. `memory_limit` is
 /// the workspace budget the write has to stay inside.
 ///
-/// A dictionary the caller named is validated and used as given: if it does not
-/// fit the budget the write fails saying so, which is the answer to a request
-/// that cannot be met. A fitted one is shrunk to fit instead, because it has no
-/// business failing a write that the smaller default would have finished.
+/// A dictionary the caller named is validated and, for the RAR 5 target, used
+/// as given: if it does not fit the budget the write fails saying so, which is
+/// the answer to a request that cannot be met. A fitted one is shrunk to fit
+/// instead, because it has no business failing a write that the smaller default
+/// would have finished.
+///
+/// For the RAR 7 target a named dictionary is the most the writer uses, and it
+/// is fitted to the data as RAR fits its `-md` size. A size fitted below the
+/// named one is a power of two, and up to 4 GiB RAR 5 can declare it, so such
+/// a member is written in RAR 5's format, which every RAR 5 reader takes. A
+/// dictionary over 4 GiB, which UnRAR and RAR refuse unless they are told its
+/// size, is then declared only for data that reaches past 4 GiB, as RAR 7
+/// declares it.
 pub(super) fn dictionary_size_for_options(
     options: WriterOptions,
     content: u64,
     memory_limit: u64,
 ) -> Result<u64> {
     let size = match options.dictionary_size {
-        Some(size) => size,
+        Some(named) => {
+            validate_dictionary_size(options.target, named)?;
+            match options.target {
+                crate::ArchiveVersion::Rar70 => named_rar7_dictionary_size(named, content),
+                _ => named,
+            }
+        }
         None => {
             let level = resolved_level(options.compression_level);
             let mut fitted = fitted_dictionary_size(content, level, options.tuning);
