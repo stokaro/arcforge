@@ -122,13 +122,13 @@ fn copy_then_remove(
             // write error only now, and a power loss must not leave neither
             // the archive nor its copy, so the copy is flushed first.
             match fs::OpenOptions::new().write(true).open(&partial) {
-                Ok(file) => file.sync_all(),
+                Ok(file) => crate::durable::sync_all(&file),
                 // `fs::copy` keeps a read-only mode. A read handle flushes on
                 // Unix; Windows needs write access, so such a copy is not
                 // flushed there, as before.
                 Err(error) if error.kind() == std::io::ErrorKind::PermissionDenied => {
                     if cfg!(unix) {
-                        fs::File::open(&partial).and_then(|file| file.sync_all())
+                        fs::File::open(&partial).and_then(|file| crate::durable::sync_all(&file))
                     } else {
                         Ok(())
                     }
@@ -167,12 +167,49 @@ fn copy_then_remove(
         let _ = fs::remove_file(&partial);
         return Err(error);
     }
-    let source_kept = fs::remove_file(source).err().map(|error| error.to_string());
+    // The rename must be on the volume before the original goes, or a power
+    // loss could leave the copy only under its hidden name.
+    let source_kept = match sync_folder(destination) {
+        Ok(()) => fs::remove_file(source).err().map(|error| error.to_string()),
+        Err(error) => Some(format!(
+            "the copy's folder could not be flushed to its volume ({error})"
+        )),
+    };
     Ok(MovedFile {
         path: destination.to_owned(),
         copied: true,
         source_kept,
     })
+}
+
+/// Flush the folder that holds `path`. A file system that cannot flush a
+/// folder says `EINVAL` or `ENOTSUP`; nothing more can be done there, so
+/// that counts as flushed. Windows has no folder flush through std, and
+/// NTFS journals the rename.
+fn sync_folder(path: &Path) -> std::io::Result<()> {
+    #[cfg(unix)]
+    {
+        use rustix::io::Errno;
+        let folder = match path.parent() {
+            Some(folder) if !folder.as_os_str().is_empty() => folder,
+            _ => Path::new("."),
+        };
+        match fs::File::open(folder).and_then(|folder| crate::durable::sync_all(&folder)) {
+            Err(error)
+                if [Errno::INVAL, Errno::NOTSUP]
+                    .iter()
+                    .any(|refused| error.raw_os_error() == Some(refused.raw_os_error())) =>
+            {
+                Ok(())
+            }
+            result => result,
+        }
+    }
+    #[cfg(not(unix))]
+    {
+        let _ = path;
+        Ok(())
+    }
 }
 
 /// A hidden name beside the destination for the copy in progress.

@@ -664,7 +664,7 @@ fn atomic_write(
     options.write(true).create_new(true);
     let mut file = target.parent.open_with(&stage.leaf, &options)?;
     file.write_all(bytes)?;
-    file.sync_all()?;
+    crate::durable::sync_all(&file)?;
     // Retain the created inode until publication so a removed/recreated staging
     // name cannot inherit the same recycled identity or substitute other bytes.
     let identity = same_file::Handle::from_file(file.into_std())?;

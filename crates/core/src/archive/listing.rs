@@ -655,7 +655,7 @@ pub(super) fn export_listing_inner(
         &mut writer,
     )?;
     writer.flush()?;
-    writer.get_ref().sync_all()?;
+    crate::durable::sync_all(writer.get_ref())?;
     drop(writer);
     before_publish();
     // Recheck after flush, immediately before the one-way publication boundary.

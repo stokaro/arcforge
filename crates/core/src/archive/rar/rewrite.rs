@@ -720,7 +720,7 @@ pub(super) fn save(
                 .set_permissions(std::fs::Permissions::from_mode(0o700))?;
         }
     }
-    file.sync_all()?;
+    crate::durable::sync_all(&file)?;
     let bytes_written = file.metadata()?.len();
     // Bind approval to the stage that is verified, including metadata
     // changes that do not advance its modification time.

@@ -532,7 +532,7 @@ pub fn create_rar(
     sample.bytes_done = bytes_total;
     sample.entries_done = planned.len() as u64;
     progress(sample);
-    file.sync_all()?;
+    crate::durable::sync_all(&file)?;
     let bytes_written = file.metadata()?.len();
     let identity = Handle::from_file(staging.open_file()?)?;
     if identity != written_identity {

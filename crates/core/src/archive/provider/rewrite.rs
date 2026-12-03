@@ -964,7 +964,7 @@ fn rewrite_from_reader(
         existing.as_ref(),
         (source.identity.as_file(), &source.path),
     )?;
-    writer.get_ref().sync_all()?;
+    crate::durable::sync_all(writer.get_ref())?;
     let bytes_written = writer.get_ref().metadata()?.len();
     // Bind approval to the stage we will verify, including metadata changes
     // that do not advance the ordinary last-write time.

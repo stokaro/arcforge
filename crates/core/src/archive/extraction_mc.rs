@@ -143,7 +143,7 @@ impl McTemporaryOutput {
                     modified = Some(self.file.metadata()?.modified()?);
                 }
             }
-            self.file.sync_all()?;
+            crate::durable::sync_all(&self.file)?;
             confirm_source()?;
             check()?;
             self.verify_target(written)?;
@@ -184,7 +184,7 @@ impl McTemporaryOutput {
             ));
         }
         self.file.set_len(0)?;
-        self.file.sync_all()
+        crate::durable::sync_all(&self.file)
     }
 }
 

@@ -542,7 +542,7 @@ fn export_entry_to(
         if let Some(acl) = arcforge_platform_fs::inherited_acl(&target.parent, false)? {
             acl.apply(&file)?;
         }
-        file.sync_all()?;
+        crate::durable::sync_all(&file)?;
         stream.finish()?;
         target.verify_parent()?;
         stage
@@ -2243,7 +2243,7 @@ impl<'p> Output<'_, 'p> {
             // file (a full drive-cache flush on macOS) made a 2,841-file
             // archive take 11 s instead of under 1 s.
             if matches!(how, WriteKind::Replace { .. }) {
-                file.sync_all()?;
+                crate::durable::sync_all(&file)?;
             }
             Ok(verified)
         })();
@@ -3585,7 +3585,7 @@ fn finish_replace(
     #[cfg(target_os = "macos")]
     if let Some(acl) = arcforge_platform_fs::inherited_acl(directory, false)? {
         acl.apply(file)?;
-        file.sync_all()?;
+        crate::durable::sync_all(file)?;
     }
     #[cfg(windows)]
     let renamed = arcforge_platform_fs::replace_open_file(file, directory, name);
