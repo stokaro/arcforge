@@ -2528,6 +2528,7 @@ impl ArchiveWorkspace {
         self.settings_window(ui.ctx());
         self.commands_window(ui.ctx());
         self.show_preview_window(ui.ctx());
+        desktop_menu::finish_menu_keyboard_focus(ui.ctx());
     }
 
     /// The measured Files and Inspector widths of this frame, in egui points.

@@ -181,11 +181,30 @@ pub(super) fn restore_menu_keyboard_focus(context: &egui::Context) {
         previous
     });
     if let Some(MenuReturnFocus(previous)) = previous {
+        if previous.is_some() && context.input(|input| input.pointer.any_click()) {
+            context.data_mut(|data| data.insert_temp(id.with("after-layout"), previous));
+        }
         context.memory_mut(|memory| {
             if let Some(previous) = previous {
                 memory.request_focus(previous);
             } else if let Some(current) = memory.focused() {
                 memory.surrender_focus(current);
+            }
+        });
+    }
+}
+
+pub(super) fn finish_menu_keyboard_focus(context: &egui::Context) {
+    let id = menu_return_focus_id(context).with("after-layout");
+    let previous = context
+        .data_mut(|data| data.remove_temp::<Option<egui::Id>>(id))
+        .flatten();
+    if let Some(previous) = previous {
+        // A widget rendered after the menu can surrender focus on the same
+        // outside click. Restore it after layout if the command left no focus.
+        context.memory_mut(|memory| {
+            if memory.focused().is_none() {
+                memory.request_focus(previous);
             }
         });
     }

@@ -548,7 +548,8 @@ record the X11 workflow and the Mutter Wayland before-and-after test at the
 default and minimum Settings sizes, including restart and reset.
 The [toolbar visibility captures](../../screenshots/toolbar-visibility/README.md)
 record the empty workspace, a restart with the strip hidden, and search before
-and after restoring it.
+and after restoring it. In Plasma Wayland, a toolbar action chosen by mouse
+after Alt+V returns keyboard focus to the existing search field.
 [Windows command bar guidance](https://learn.microsoft.com/en-us/windows/apps/develop/ui/controls/command-bar) ·
 [GNOME keyboard guidance](https://developer.gnome.org/hig/reference/keyboard.html) ·
 [KDE toolbar layout](https://develop.kde.org/hig/layout_and_nav/) ·
