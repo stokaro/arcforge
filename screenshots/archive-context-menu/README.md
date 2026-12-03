@@ -118,6 +118,45 @@ separator and **Choose another app**. The report's `scale-200.json`
 records 1600 × 1200 and 1920 × 1080 at 64 Hz. Both modes exposed 100%
 and 125%. Desktop evidence at 200% and across a monitor move remains open.
 
+### Packaged app logos in the Windows submenu
+
+A [Windows ARM64 replay](https://github.com/stokaro/arcforge/actions/runs/47186833469)
+hovered over **Open with** for `Documents/Guide.txt` in the generated
+`workspace-demo.zip`. The app ran on a temporary interactive Windows
+desktop and the runner restored the original desktop afterward. The
+[original popup at 96 DPI](windows-packaged-open-with/01-arm64-before.png)
+shows Notepad with an empty icon position. The observer and ArcForge
+independently reported no item bitmap for the same native submenu.
+
+The [Shell trace](https://github.com/stokaro/arcforge/actions/runs/47187864096)
+found a packaged app resource reference for `NotepadAppList.png`.
+`SHDefExtractIconW` reported `E_FAIL` before pixel conversion. ArcForge
+now asks the Shell to resolve the installed package asset and decodes the
+image with WIC. Ordinary executable and DLL icon resources continue to
+use the Shell extractor. [Microsoft Shell API](https://learn.microsoft.com/en-us/windows/win32/api/shlwapi/nf-shlwapi-shloadindirectstring)
+
+The [verification workflow](https://github.com/stokaro/arcforge/actions/runs/47189600374)
+built application source `7eb477ec4c66486871d38b3690aaf7a80ddc82b3`
+on both architectures. The capture-only checkout
+`a1c26cb2904a101992fab69088d230d8bbcc2622` changes the observer and
+the diagnostic capture path. Both desktops completed the full native
+capture sequence at 96 DPI and restored the original Windows desktop.
+The Open with pictures are original 205 × 59 pixel screen copies. In
+each run the observer matches the native menu handles and observes a
+16 × 16 bitmap on the Notepad item. [Replay results](windows-packaged-open-with/replay.json)
+
+| System | Captured popup |
+| --- | --- |
+| Windows 11 ARM64, build 26200.9974 | [Notepad with its packaged app logo](windows-packaged-open-with/02-arm64-after.png) |
+| Hosted Windows x64, build 26100.33828 | [Notepad with its installed app icon](windows-packaged-open-with/03-x64-after.png) |
+
+Select the same archive entry, right-click, and hover over **Open with**
+until the submenu appears. On a hosted desktop where a system window
+covers the fixture, run the [probe workflow](https://github.com/stokaro/arcforge/blob/a1c26cb2904a101992fab69088d230d8bbcc2622/.github/workflows/windows-packaged-menu-icons-probe.yml)
+on the disposable runner. It verifies the active test desktop and reads
+the attached native menu bitmaps. Handler launch and moving between
+display scales are separate checks.
+
 ## Open Preview from the row menu in Plasma Wayland
 
 Right-click `README.txt` in the archive and choose **Preview**. KWin

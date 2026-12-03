@@ -1,0 +1,77 @@
+{
+  "baseline_arm64": {
+    "source_commit": "89e072529d9a46184dd791c01432ea6fb7738038",
+    "operating_system": "Microsoft Windows [Version 10.0.26200.9974]",
+    "target": "aarch64-pc-windows-msvc",
+    "dpi": 96,
+    "pointer_hover_verified": true,
+    "desktop_copy": "verified-nine-points",
+    "application_process_verified": true,
+    "parent_and_submenu_handles_match": true,
+    "submenu_pixel_dimensions": [
+      205,
+      59
+    ],
+    "menu_items": [
+      "Notepad",
+      "Choose another app"
+    ],
+    "notepad_bitmap_dimensions": null,
+    "fixture": {
+      "name": "workspace-demo.zip",
+      "entry": "Documents/Guide.txt"
+    }
+  },
+  "fixed_arm64": {
+    "source_commit": "a1c26cb2904a101992fab69088d230d8bbcc2622",
+    "operating_system": "Microsoft Windows [Version 10.0.26200.9974]",
+    "target": "aarch64-pc-windows-msvc",
+    "dpi": 96,
+    "pointer_hover_verified": true,
+    "desktop_copy": "verified-nine-points",
+    "application_process_verified": true,
+    "parent_and_submenu_handles_match": true,
+    "submenu_pixel_dimensions": [
+      205,
+      59
+    ],
+    "menu_items": [
+      "Notepad",
+      "Choose another app"
+    ],
+    "notepad_bitmap_dimensions": [
+      16,
+      16
+    ],
+    "fixture": {
+      "name": "workspace-demo.zip",
+      "entry": "Documents/Guide.txt"
+    }
+  },
+  "fixed_x64": {
+    "source_commit": "a1c26cb2904a101992fab69088d230d8bbcc2622",
+    "operating_system": "Microsoft Windows [Version 10.0.26100.33828]",
+    "target": "x86_64-pc-windows-msvc",
+    "dpi": 96,
+    "pointer_hover_verified": true,
+    "desktop_copy": "verified-nine-points",
+    "application_process_verified": true,
+    "parent_and_submenu_handles_match": true,
+    "submenu_pixel_dimensions": [
+      205,
+      59
+    ],
+    "menu_items": [
+      "Notepad",
+      "Choose another app"
+    ],
+    "notepad_bitmap_dimensions": [
+      16,
+      16
+    ],
+    "fixture": {
+      "name": "workspace-demo.zip",
+      "entry": "Documents/Guide.txt"
+    }
+  }
+}

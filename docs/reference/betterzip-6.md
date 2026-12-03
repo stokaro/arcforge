@@ -470,8 +470,12 @@ editor keeps its contents and receives subsequent ordinary typing.
 [Native caption focus captures](../../screenshots/windows-caption-mnemonic/README.md)
 record opening Go while Search is focused.
 Windows 10 and windows without DWM frame extension use the standard Windows
-title bar and native menu bar. Open with requests Shell association icons at
-the Windows display scale. Its icon bitmaps are 16 physical pixels at 100%,
+title bar and native menu bar. Open with uses the icon reported by each
+Shell association. For an indirect packaged logo reference, ArcForge asks
+Windows to resolve the installed asset and converts it with Windows Imaging
+Component. [Shell association icon locations](https://learn.microsoft.com/en-us/windows/win32/api/shobjidl_core/nf-shobjidl_core-iassochandler-geticonlocation) · [Indirect packaged resources](https://learn.microsoft.com/en-us/windows/win32/api/shlwapi/nf-shlwapi-shloadindirectstring)
+
+Open with requests icons at the Windows display scale. Its icon bitmaps are 16 physical pixels at 100%,
 20 at 125%, and 32 at 200%. The worker caches each file type at the requested size
 so moving the window between monitors can refresh the icons. ArcForge's
 interface zoom has no effect on the Windows menu. The graphical executable
