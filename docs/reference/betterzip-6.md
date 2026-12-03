@@ -518,8 +518,11 @@ fields remain available to newer versions.
 The automatic setting keeps the default command order above. Icons only, Icons
 and text, and Text only apply to the user's chosen order. Commands that do not
 fit move into the More commands menu, retaining split menus and disabled state.
-The File, Edit and View menus still offer the workspace commands when a user
-hides toolbar buttons. An open search row includes its own Close search action.
+View > Hide toolbar removes the entire command strip and saves the choice.
+View > Show toolbar restores the customized buttons in their previous order.
+The application menu and its command routes stay available when the strip is
+hidden. Ctrl+F or Edit > Search archive opens an independent search row with
+its own Close search action. An active search stays open through either toggle.
 The workspace's existing renderer supplies the Settings content because the
 current Windows and Linux shells expose no native preferences page. The OS
 provides the secondary window frame. Mac toolbar customization stays with AppKit.
@@ -528,7 +531,8 @@ record the X11 workflow and the Mutter Wayland before-and-after test at the
 default and minimum Settings sizes, including restart and reset.
 [Windows command bar guidance](https://learn.microsoft.com/en-us/windows/apps/develop/ui/controls/command-bar) ·
 [GNOME keyboard guidance](https://developer.gnome.org/hig/reference/keyboard.html) ·
-[KDE toolbar layout](https://develop.kde.org/hig/layout_and_nav/)
+[KDE toolbar layout](https://develop.kde.org/hig/layout_and_nav/) ·
+[KDE show/hide toolbar action](https://develop.kde.org/docs/administration/kiosk/keys/)
 
 **Command strip rendering exception (#334).** The Windows `ToolbarWindow32`
 control clipped disabled labels in the owner’s startup capture, including
