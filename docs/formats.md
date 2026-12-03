@@ -417,7 +417,7 @@ Epic #6 row: RAR generations/RAR5/new versions/solid/passwords/volumes/recovery.
 
 | Operation | Status | Evidence or issue | Note |
 | --- | --- | --- | --- |
-| detect | partial |  | The RAR 1.3, RAR 1.5 to 4 and RAR 5 signatures at the start of the file. A self-extracting RAR, which starts with a program, is not recognized yet. |
+| detect | partial |  | The RAR 1.3, RAR 1.5 to 4 and RAR 5 signatures at the start of the file. A self-extracting RAR, which starts with a program, is not recognized yet (#423). |
 | list | partial |  | Every generation from RAR 1.3 to 7, solid or not. Legacy names without a Unicode field use the encoding detected across all names and wait for confirmation, as ZIP's do. The first part of a volume set is refused (#84); an archive whose headers are encrypted asks for a password that cannot be given yet (#49). |
 | metadata | partial |  | Info shows the version, solid and locked flags, recovery record, comment and each entry's method, dictionary, host, times, attributes, CRC32 or BLAKE2sp and link target. |
 | read_stream | partial |  | Preview and Hash decode one file; in a solid archive the files before it are decoded too, as RAR itself does. |

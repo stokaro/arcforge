@@ -853,7 +853,7 @@ pub const RECORDS: &[FormatRecord] = &[
                 O::Detect,
                 S::Partial,
                 RAR_PROVIDER,
-                "The RAR 1.3, RAR 1.5 to 4 and RAR 5 signatures at the start of the file. A self-extracting RAR, which starts with a program, is not recognized yet.",
+                "The RAR 1.3, RAR 1.5 to 4 and RAR 5 signatures at the start of the file. A self-extracting RAR, which starts with a program, is not recognized yet (#423).",
             ),
             offered(
                 O::List,
