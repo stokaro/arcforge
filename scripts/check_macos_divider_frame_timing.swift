@@ -96,6 +96,25 @@ func capture(_ name: String) throws -> NSBitmapImageRep {
     for _ in 0..<200 where command.isRunning { pause(0.01) }
     if command.isRunning { command.terminate(); throw ProbeFailure(description: "Capture timed out") }
     guard command.terminationStatus == 0, let bitmap = NSBitmapImageRep(data: try Data(contentsOf: url)) else { throw ProbeFailure(description: "Native capture failed") }
+    try checkFrame()
+    let region = [rect.minX, rect.minY, rect.width, rect.height]
+        .map { String(Int($0.rounded())) }.joined(separator: ",")
+    let desktop = Process()
+    desktop.executableURL = command.executableURL
+    desktop.arguments = ["-x", "-R" + region, out.appendingPathComponent(name + "-desktop.png").path]
+    do {
+        try desktop.run()
+        for _ in 0..<200 where desktop.isRunning { pause(0.01) }
+        if desktop.isRunning {
+            desktop.terminate()
+            FileHandle.standardError.write(Data("Desktop-region capture timed out.\n".utf8))
+        } else if desktop.terminationStatus != 0 {
+            FileHandle.standardError.write(Data("Desktop-region capture failed.\n".utf8))
+        }
+    } catch {
+        FileHandle.standardError.write(Data("Desktop-region capture could not start: \(error)\n".utf8))
+    }
+    try checkFrame()
     return bitmap
 }
 
