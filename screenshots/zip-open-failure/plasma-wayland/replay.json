@@ -1,0 +1,31 @@
+{
+  "baseline_source": "e47396401fe1ed3100358c109eabf75f3e92dd7d",
+  "application_source": "ef335376ebd403f4437f292df306195b430e566d",
+  "target": "aarch64-unknown-linux-gnu",
+  "companion_source": "1ccfbdcc1070001b5b0176ed6a50b9e000c01b67",
+  "companion_artifact": "https://github.com/stokaro/arcforge/actions/runs/47056651114/artifacts/15693654700",
+  "status": "passed",
+  "installed_helper": "/usr/libexec/arcforge/arcforge-alert-kde",
+  "native_wayland_owned_and_modal": true,
+  "outside_click_blocked": true,
+  "cancel_returned_keyboard_focus": true,
+  "cancel_did_not_recover": true,
+  "reopened_through_kde_picker": true,
+  "default_scan_recovered": [
+    "Guide.txt",
+    "Notes.txt"
+  ],
+  "read_only_reason_visible": true,
+  "input_unchanged": true,
+  "synthetic_zip_sha256": "9c758e39066242ea053e2e366d4b5e603870b18d6781a4ad716bede02927b652",
+  "first_alert_surfaces": [
+    "wl_surface#28",
+    "wl_surface#36",
+    "xdg_dialog_v1#51"
+  ],
+  "second_alert_surfaces": [
+    "wl_surface#28",
+    "wl_surface#36",
+    "xdg_dialog_v1#51"
+  ]
+}

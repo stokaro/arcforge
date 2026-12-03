@@ -50,6 +50,38 @@ the collapsed Details expander (#205). The harness closed it with
 Known difference: on macOS the technical reason is in the error bar, not in
 the alert.
 
+## Plasma Wayland open failure and recovery
+
+The [main Linux ARM64 bundle](https://github.com/stokaro/arcforge/actions/runs/47157320129/artifacts/15752806968)
+at `e473964` opened a second KDE dialog when the user clicked Open in the
+parent window. The first alert had an imported Wayland parent and a modal
+request. The compositor still delivered a click to the parent. The
+[before frame](plasma-wayland/01-picker-over-report.png) shows the chooser
+that took keyboard focus from the report.
+
+Build the fixed application at `ef335376ebd403f4437f292df306195b430e566d`
+with Rust 1.100.1 and `CARGO_PROFILE_DEV_DEBUG=0 cargo build --locked -p arcforge`.
+Both runs use the [installed Debian ARM64 KDE companion](https://github.com/stokaro/arcforge/actions/runs/47056651114/artifacts/15693654700)
+from `1ccfbdc`. Its source matches both application revisions. Both packages
+matched their published checksums.
+
+Debian 13.8 ARM64 ran Plasma and KWin 6.3.6 in Weston 14.0.2 with Breeze
+light at 1×. The 1280 × 780 client appears in the original 1600 × 1000
+desktop captures with native window decorations. The fixture starts with
+two Stored entries, `Guide.txt` and `Notes.txt`. Each contains
+`ArcForge recovery fixture: <entry name>\n`. The file ends before the first
+central directory entry.
+
+| Scene | Observed result |
+| --- | --- |
+| [Click on the parent while Details is open](plasma-wayland/02-details-and-blocked-parent-click.png) | The Breeze dialog shows the technical reason. An XTEST click over Open neither opens a chooser nor moves keyboard focus from the report. |
+| [Escape](plasma-wayland/03-canceled.png) | Cancel closes the report, restores keyboard focus, and leaves the archive workspace empty. |
+| [Scan for Entries](plasma-wayland/04-recovered-info.png) | Ctrl+O opens the native KDE picker after dismissal. Choose the same fixture and press Return in the next report. ArcForge recovers two entries, and the Info tab explains that saving is unavailable. The input file stays byte-identical. |
+
+[Replay results](plasma-wayland/replay.json) ·
+[Wayland trace excerpts](plasma-wayland/protocol-excerpt.txt) ·
+[Desktop package versions](plasma-wayland/versions.txt)
+
 ## Capture details
 
 The PNGs came from

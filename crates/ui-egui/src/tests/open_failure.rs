@@ -196,7 +196,7 @@ fn each_case_offers_only_the_actions_that_can_work() {
 }
 
 #[test]
-fn the_owned_open_failure_blocks_the_workspace_until_cancelled() {
+fn the_owned_open_failure_blocks_the_workspace_until_answered() {
     let context = egui::Context::default();
     let (_fixture, mut workspace, _) = failed_open(&incomplete(), None, &context);
     let response = Arc::new(std::sync::Mutex::new(None));
